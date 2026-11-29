@@ -6,10 +6,13 @@
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cancelledPaused } from "../../src/app/cancel-paused.js";
-import { isCancelMarked, isMarkedAlive } from "../../src/app/cancel-marks.js";
+import { cancelTransitionOf, isCancelMarked, isMarkedAlive } from "../../src/app/cancel-marks.js";
 import { CANCEL_REQUEST_KEY } from "../../src/app/cancel-requests.js";
+import { InterruptKind } from "../../src/app/interrupt-requests.js";
+import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { endRestingCancelled, RESTING } from "../../src/app/cancel-resting.js";
 import { cancelThread } from "../../src/app/cancel-thread.js";
+import { ExecutionStoppedError } from "../../src/app/lease-stopped.js";
 import { ExecutionCancelledError, KeyTextRule } from "../../src/core/errors.js";
 import { ExecutionOperation } from "../../src/core/observability.js";
 import { LeaseTakeoverReason } from "../../src/infrastructure/execution-audit-log.repository.js";
@@ -466,5 +469,96 @@ describe("#1356: `app.cancel` of a thread", () => {
       requestedAt: "2026-11-20T10:00:00.000Z",
       ownerId: "owner-1",
     });
+  });
+});
+
+describe("#1356: the history row of a cancel", () => {
+  const thread = { tenantId: "acme", threadId: "thread-1" };
+
+  it("is Cancelling, with the actor and the reason only when there are ones", () => {
+    expect(cancelTransitionOf(thread, { ownerId: null })).toStrictEqual({
+      tenantId: "acme",
+      threadId: "thread-1",
+      toStatus: "cancelling",
+      trigger: "cancel",
+    });
+    expect(cancelTransitionOf(thread, { ownerId: "op", reason: "why" })).toStrictEqual({
+      tenantId: "acme",
+      threadId: "thread-1",
+      toStatus: "cancelling",
+      trigger: "cancel",
+      actor: "op",
+      reason: "why",
+    });
+  });
+});
+
+describe("#1356: the stop of a thread resting paused", () => {
+  const stopOf = (over: Record<string, unknown> = {}) => ({
+    ownerId: "op",
+    reason: "why",
+    kind: InterruptKind.Stop,
+    mode: InterruptMode.AfterStep,
+    ...over,
+  });
+
+  it("writes the stop's mark and key with its owner, reason and mode, and ends the run with the thread's stop while paused", async () => {
+    const made = partsOf({ found: [pausedRun(), pausedRun()] });
+    const requestStop = vi.fn(() => Promise.resolve());
+    Object.assign(made.leases, { requestStop });
+
+    expect(await cancelledPaused(made.parts, THREAD, undefined, stopOf())).toBe(true);
+
+    expect(requestStop).toHaveBeenCalledWith(TREE, "after-step", {
+      tenantId: "acme",
+      threadId: "thread-1",
+      toStatus: "stopping",
+      trigger: "stop",
+      actor: "op",
+      reason: "why",
+    });
+    expect(made.leases.requestCancel).not.toHaveBeenCalled();
+    expect(made.trees.saveIfAbsentInTree).toHaveBeenCalledWith(TREE, CANCEL_REQUEST_KEY, {
+      kind: "stop",
+      requestedAt: "2026-11-20T10:00:00.000Z",
+      ownerId: "op",
+      mode: "after-step",
+      reason: "why",
+    });
+    const [, , end] = ended.end.mock.calls[0] as [unknown, unknown, Record<string, unknown>];
+    expect(end.cause).toBeInstanceOf(ExecutionStoppedError);
+    expect(end.cause).toHaveProperty("message", 'thread "thread-1" was stopped while paused');
+    expect(end.cause).toHaveProperty("details", { reason: "why" });
+  });
+
+  it("a cancel's command with a reason and an owner writes them on the cancel's mark and ends with the cancel's reason", async () => {
+    const made = partsOf({ found: [pausedRun(), pausedRun()] });
+    await cancelledPaused(made.parts, THREAD, undefined, { ownerId: "op", reason: "why" });
+    expect(made.leases.requestCancel).toHaveBeenCalledWith(TREE, {
+      tenantId: "acme",
+      threadId: "thread-1",
+      toStatus: "cancelling",
+      trigger: "cancel",
+      actor: "op",
+      reason: "why",
+    });
+    expect(made.trees.saveIfAbsentInTree).toHaveBeenCalledWith(TREE, CANCEL_REQUEST_KEY, {
+      requestedAt: "2026-11-20T10:00:00.000Z",
+      ownerId: "op",
+      reason: "why",
+    });
+    const [, , end] = ended.end.mock.calls[0] as [unknown, unknown, Record<string, unknown>];
+    expect(end.cause).not.toBeInstanceOf(ExecutionStoppedError);
+    expect(end.cause).toHaveProperty("details", { reason: "why" });
+  });
+
+  it("a stop whose tree a holder ended as stopped counts as done", async () => {
+    const made = partsOf({
+      found: [pausedRun(), undefined],
+      record: { status: "stopped", threadId: "thread-1" },
+    });
+    Object.assign(made.leases, { requestStop: vi.fn(() => Promise.resolve()) });
+    expect(await cancelledPaused(made.parts, THREAD, undefined, stopOf())).toBe(true);
+    expect(made.trees.deleteAllInTree).toHaveBeenCalledWith(TREE);
   });
 });

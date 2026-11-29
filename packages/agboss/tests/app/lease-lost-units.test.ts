@@ -38,6 +38,7 @@ describe("#1356: a lease that is over", () => {
 
     expect(error).toBeInstanceOf(ExecutionLeaseLostError);
     expect(error.code).toBe("execution.lease-lost");
+    expect(error.rootExecutionId).toBe("root-1");
     expect(error.message).toBe(
       "the lease of execution root-1 expired before its store confirmed a renewal — the holder was frozen, or its store did not answer, for longer than the lease: this instance stops, the next take of the lease continues the execution",
     );
@@ -46,6 +47,7 @@ describe("#1356: a lease that is over", () => {
   it("taken while its holder waited for remote children: its own message", () => {
     const error = leaseTakenWhileYieldedError("root-1");
 
+    expect(error.rootExecutionId).toBe("root-1");
     expect(error.message).toBe(
       "the lease of execution root-1 is over — it expired while it waited for remote children, or another instance took it: this instance stops, the next take of the lease continues the execution",
     );
@@ -116,6 +118,13 @@ describe("#1356: a write an external system refused", () => {
     expect(error.token).toBe(3);
     expect(error.observedToken).toBe(5);
     expect(error.cause).toBe(cause);
+  });
+
+  it("has the cause the refusal gave, and none when it gave none", () => {
+    const cause = new Error("driver");
+    const base = { scopeKey: "acme:lease-1", token: 3 };
+    expect(fencedRefusalOf({ ...base, cause }).cause).toBe(cause);
+    expect(Object.hasOwn(fencedRefusalOf(base), "cause")).toBe(false);
   });
 
   it("a newer token seen is a newer take of the lease", () => {
