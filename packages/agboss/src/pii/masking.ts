@@ -16,7 +16,7 @@ export interface PiiFinding extends PiiMatch {
   readonly policy: string;
   readonly key: string;
   /** The key `key` rotates from (`previousSecret`): a token a thread holds under it is kept. */
-  readonly previousKey?: string;
+  readonly previousKey?: string | undefined;
   /** The more specific detector wins a tie (lower first). */
   readonly rank: number;
 }

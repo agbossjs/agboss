@@ -76,9 +76,8 @@ export function tokenOf(
   const digest = purposeDigestOf(key, PiiKeyPurpose.Pseudonym, normalised);
   for (let length = SHORT; ; length += 2) {
     const token = `<${label}:${digest.slice(0, length)}>`;
-    const taken = known[token];
-    const isFree =
-      taken === undefined || normalisedValue(label, taken) === normalisedValue(label, value);
+    // a prefix that stands for this very value was found by `heldToken`: one that is held stands for another
+    const isFree = known[token] === undefined;
     if (isFree || length === digest.length) return token;
   }
 }

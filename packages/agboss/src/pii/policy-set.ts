@@ -59,7 +59,7 @@ function valueFindings(
         label,
         action,
         key,
-        ...(previousKey === undefined ? {} : { previousKey }),
+        previousKey,
         policy: label,
         rank: -2,
       });

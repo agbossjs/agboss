@@ -92,16 +92,16 @@ export async function storedJudgedOutput(
   finish: string | undefined,
   output: unknown,
 ): Promise<unknown> {
-  const stored = finish === undefined ? output : storedOutputOf(deps, finish, output);
+  // Stryker disable next-line StringLiteral: equivalent: no finish is named by the empty text, nor by any other that no node has
+  const stored = storedOutputOf(deps, finish ?? "", output);
   return deps.pii === undefined ? stored : deps.pii.observability.value(stored);
 }
 
 /** One declared value of a start's input (a DTO, a list of them, or an optional one) as it is stored. */
 function maskedShape(shape: ValueShape, value: unknown, mask: FieldMask): unknown {
   if (typeof shape === "function") return maskedDtoValue(shape, value, mask, FileDto);
-  if (shape.kind === Wrapper.Optional) {
-    return value === undefined ? value : maskedShape(shape.inner, value, mask);
-  }
+  // a value that is missing is no object: it stays as it is, whatever it would be
+  if (shape.kind === Wrapper.Optional) return maskedShape(shape.inner, value, mask);
   return Array.isArray(value)
     ? (value as readonly unknown[]).map((item) => maskedItem(shape.variants, item, mask))
     : maskedItem(shape.variants, value, mask);

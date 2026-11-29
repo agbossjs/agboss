@@ -295,5 +295,14 @@
     "anchor": "export const orderKeyOf = (place: number): string =>",
     "kind": "wall-clock",
     "reason": "every place of the tree's undo order is then claimed under the same key (undefined), so after the first claim saveIfAbsentInTree answers false for ever and claimedSequence's probing loop (place = nextSequence(place), ask again) never ends: a loop of awaited promises that no timer, vitest's or Stryker's, can end, and whose mutated arrow runs once per turn of the loop, so Stryker's hit counter does not stop it either; run alone with the shard's tests the runner grows to its 4 GB heap limit in 16 s and dies (JavaScript heap out of memory), and on CI the run alone, 968.7 s, did not finish; tests/flow/runtime/durable-order-claims-units.test.ts asserts the exact key, the hang is the only reason the mutant is not Killed"
+  },
+  {
+    "shard": "files-pii",
+    "file": "src/pii/tokens.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "for (let length = SHORT; ; length += 2) {",
+    "kind": "wall-clock",
+    "reason": "the body of the search for a free prefix is emptied: a loop with no bound and no statement left to return from, so it spins for ever, and no statement of it runs for Stryker's hit counter to reach its limit; run alone with a limit of 600 s (3 x the shard's whole run on CI, and more) it did not finish"
   }
 ]
