@@ -286,5 +286,14 @@
     "anchor": "caller: { tenant: tenantKeyOf(tenantId), owner: callerKeyOf(tenantId, execution.ownerId) },",
     "kind": "runtime-error",
     "reason": "a read by url with no tenant or owner key in its share crashes the test process ('Cannot convert object to primitive value' in the runner, 'Test runner crashed'), which Stryker counts as an error, not a kill; the test of the pool share fails on it in a run alone (a tenant's second read no longer waits), the crash is only how the runner ends it"
+  },
+  {
+    "shard": "undo",
+    "file": "src/flow/runtime/compensation/durable-order.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "export const orderKeyOf = (place: number): string =>",
+    "kind": "wall-clock",
+    "reason": "every place of the tree's undo order is then claimed under the same key (undefined), so after the first claim saveIfAbsentInTree answers false for ever and claimedSequence's probing loop (place = nextSequence(place), ask again) never ends: a loop of awaited promises that no timer, vitest's or Stryker's, can end, and whose mutated arrow runs once per turn of the loop, so Stryker's hit counter does not stop it either; run alone with the shard's tests the runner grows to its 4 GB heap limit in 16 s and dies (JavaScript heap out of memory), and on CI the run alone, 968.7 s, did not finish; tests/flow/runtime/durable-order-claims-units.test.ts asserts the exact key, the hang is the only reason the mutant is not Killed"
   }
 ]
