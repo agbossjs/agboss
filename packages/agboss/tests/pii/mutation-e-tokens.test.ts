@@ -120,3 +120,25 @@ describe("the policy set's hash covers each setting", () => {
     expect(plain.withFieldKey("other")).not.toBe(plain);
   });
 });
+
+describe("#1356: a token the thread holds for the value, at any length", () => {
+  const digest = purposeDigestOf("key", PiiKeyPurpose.Pseudonym, "dana@example.com");
+
+  it("the full-digest token held for the value is the value's, though a shorter prefix is free", () => {
+    const known = { [`<email:${digest}>`]: "Dana@Example.com" };
+
+    expect(tokenOf("email", "dana@example.com", "key", known)).toBe(`<email:${digest}>`);
+  });
+
+  it("a prefix held for the same value is reused, one held for another is skipped", () => {
+    const other = { [`<email:${digest.slice(0, 6)}>`]: "someone@else.io" };
+    const same = { [`<email:${digest.slice(0, 8)}>`]: " DANA@example.com " };
+
+    expect(tokenOf("email", "dana@example.com", "key", other)).toBe(
+      `<email:${digest.slice(0, 8)}>`,
+    );
+    expect(tokenOf("email", "dana@example.com", "key", { ...other, ...same })).toBe(
+      `<email:${digest.slice(0, 8)}>`,
+    );
+  });
+});

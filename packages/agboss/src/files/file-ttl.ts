@@ -3,7 +3,8 @@ import { Ttl, type Milliseconds } from "../units/index.js";
 /** What is wrong with a policy's `ttl`: a whole number of milliseconds from 1, or `Ttl.Forever`. */
 export function ttlProblemsOf(ttl: Milliseconds | Ttl | undefined): readonly string[] {
   if (ttl === undefined || ttl === Ttl.Forever) return [];
-  if (typeof ttl === "number" && Number.isInteger(ttl) && ttl >= 1) return [];
+  // `Number.isInteger` is true of numbers only
+  if (Number.isInteger(ttl) && (ttl as number) >= 1) return [];
   return ["ttl is not a whole number of milliseconds from 1, or Ttl.Forever"];
 }
 

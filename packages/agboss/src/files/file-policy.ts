@@ -238,7 +238,7 @@ export function filePolicyExcesses(
   child: Class,
   metaOf: FilePolicyMetaOf = filePolicyMetaOf,
 ): readonly string[] {
-  if (metaOf(child) === undefined) return [];
+  // a class that is no `@FilePolicy` sets nothing, so it exceeds nothing
   return exceedsOf(fileLimitsUnder(metaOf, parent), fileLimitsUnder(metaOf, parent, child));
 }
 

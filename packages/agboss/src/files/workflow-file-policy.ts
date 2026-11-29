@@ -16,11 +16,14 @@ export function workflowOfStart(start: Class, workflows: readonly Class[]): Clas
   });
 }
 
+/** What the declarations (a map by class) hold nothing of: stands for no workflow. */
+const NO_WORKFLOW: object = Object.freeze({});
+
 /**
  * The `@FilePolicy` a workflow declares; `undefined` without one. What a profile's `filePolicy` slot or
  * `filePolicies` shelf leaves of it is `ComponentOptions`' to say — every reader asks that.
  */
 export function declaredFilePolicyOf(workflow: Class | undefined): Class | undefined {
-  const declaration = workflow === undefined ? undefined : declarationOf(workflow);
+  const declaration = declarationOf(workflow ?? NO_WORKFLOW);
   return declaration?.kind === ComponentKind.Workflow ? declaration.options.filePolicy : undefined;
 }
