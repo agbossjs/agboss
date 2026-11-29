@@ -1,0 +1,451 @@
+/**
+ * #1356 (cancel shard) — an operator's request to end a tree early as its keys and lease row keep it (#1341b): the
+ * value a key keeps, the request a value says, where a request is read and how a store error reads, and the error that
+ * ends the run.
+ */
+import { describe, expect, it, vi } from "vitest";
+import {
+  CANCEL_REQUEST_KEY,
+  InterruptKind,
+  interruptCauseOf,
+  interruptErrorOf,
+  interruptOf,
+  isStop,
+  markedInterruptOf,
+  maskedOperatorReason,
+  reasonOfError,
+  requestValueOf,
+  STOPPED_STOP_REASON,
+  stopModeOf,
+} from "../../src/app/interrupt-requests.js";
+import { InterruptMode } from "../../src/app/interrupt-types.js";
+import { ExecutionStoppedError } from "../../src/app/lease-stopped.js";
+import { ExecutionCancelledError } from "../../src/core/errors.js";
+import { RequestChecks } from "../../src/app/request-checks.js";
+import { stopTransitionOf, writeStopRequest } from "../../src/app/stop-requests.js";
+import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import { InMemoryExecutionTreeRepository } from "../../src/infrastructure/execution-tree.repository.js";
+
+const TREE = { tenantId: "acme", rootExecutionId: "root-1" };
+
+describe("maskedOperatorReason", () => {
+  it("is the reason as given when there is no mask, or no reason", async () => {
+    expect(await maskedOperatorReason({}, "why")).toBe("why");
+    expect(await maskedOperatorReason({}, undefined)).toBeUndefined();
+    const value = vi.fn(() => Promise.resolve("masked"));
+    const deps = { pii: { observability: { value } } };
+    expect(await maskedOperatorReason(deps, undefined)).toBeUndefined();
+    expect(value).not.toHaveBeenCalled();
+  });
+
+  it("is what the mask makes of the reason", async () => {
+    const value = vi.fn((text: unknown) => Promise.resolve(`<${String(text)}>`));
+    expect(await maskedOperatorReason({ pii: { observability: { value } } }, "why")).toBe("<why>");
+  });
+});
+
+describe("requestValueOf", () => {
+  it("keeps a stop's kind, its mode and reason, and never an undefined", () => {
+    expect(
+      requestValueOf({
+        kind: InterruptKind.Stop,
+        requestedAt: "t",
+        ownerId: "o",
+        mode: InterruptMode.AfterStep,
+        reason: "r",
+      }),
+    ).toStrictEqual({
+      kind: "stop",
+      requestedAt: "t",
+      ownerId: "o",
+      mode: "after-step",
+      reason: "r",
+    });
+    expect(requestValueOf({ requestedAt: "t", ownerId: null })).toStrictEqual({
+      requestedAt: "t",
+      ownerId: null,
+    });
+    expect(
+      requestValueOf({ kind: InterruptKind.Cancel, requestedAt: "t", ownerId: null }),
+    ).toStrictEqual({ requestedAt: "t", ownerId: null });
+    expect(
+      requestValueOf({
+        requestedAt: "t",
+        ownerId: null,
+        mode: undefined,
+        reason: undefined,
+      }),
+    ).toStrictEqual({ requestedAt: "t", ownerId: null });
+    expect(
+      requestValueOf({ requestedAt: "t", ownerId: null, mode: InterruptMode.Immediate }),
+    ).toStrictEqual({ requestedAt: "t", ownerId: null, mode: "immediate" });
+  });
+});
+
+/** A tree store holding `value` under the request key. */
+const holding = async (value: unknown) => {
+  const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+  await trees.saveIfAbsentInTree(TREE, CANCEL_REQUEST_KEY, value as never);
+  return trees;
+};
+
+describe("interruptOf", () => {
+  it("is undefined when no key is held", async () => {
+    expect(
+      await interruptOf(new InMemoryExecutionTreeRepository(new InMemoryDatabase()), TREE),
+    ).toBeUndefined();
+  });
+
+  it("reads a stop by its kind, its AfterStep mode and its text reason", async () => {
+    const trees = await holding({ kind: "stop", mode: "after-step", reason: "why" });
+    expect(await interruptOf(trees, TREE)).toStrictEqual({
+      kind: "stop",
+      mode: "after-step",
+      reason: "why",
+    });
+  });
+
+  it("reads a stop that is not AfterStep as Immediate, and a reason that is no text as none", async () => {
+    expect(
+      await interruptOf(await holding({ kind: "stop", mode: "immediate", reason: 4 }), TREE),
+    ).toStrictEqual({
+      kind: "stop",
+      mode: "immediate",
+    });
+    expect(await interruptOf(await holding({ kind: "stop", mode: "bogus" }), TREE)).toStrictEqual({
+      kind: "stop",
+      mode: "immediate",
+    });
+    expect(await interruptOf(await holding({ kind: "stop" }), TREE)).toStrictEqual({
+      kind: "stop",
+      mode: "immediate",
+    });
+  });
+
+  it("reads any other value as a cancel, Immediate whatever its mode, with its reason", async () => {
+    expect(
+      await interruptOf(await holding({ mode: "after-step", reason: "x" }), TREE),
+    ).toStrictEqual({
+      kind: "cancel",
+      mode: "immediate",
+      reason: "x",
+    });
+    expect(await interruptOf(await holding({ kind: "other" }), TREE)).toStrictEqual({
+      kind: "cancel",
+      mode: "immediate",
+    });
+    // a value that is no object — text, a number, a list, null, true — is a cancel with nothing in it
+    for (const value of ["stop", 3, ["kind", "stop"], null, true]) {
+      expect(await interruptOf(await holding(value), TREE)).toStrictEqual({
+        kind: "cancel",
+        mode: "immediate",
+      });
+    }
+  });
+
+  it("is outranked by a cancel marked on the lease row after a stop, and only a stop is", async () => {
+    const isCancelRequested = vi.fn(() => Promise.resolve(true));
+    const stop = await holding({ kind: "stop", mode: "after-step", reason: "r" });
+    expect(await interruptOf(stop, TREE, { isCancelRequested })).toStrictEqual({
+      kind: "cancel",
+      mode: "immediate",
+    });
+    expect(isCancelRequested).toHaveBeenCalledWith(TREE);
+    // a cancel's key is read without asking the row
+    isCancelRequested.mockClear();
+    expect(
+      await interruptOf(await holding({ reason: "c" }), TREE, { isCancelRequested }),
+    ).toStrictEqual({
+      kind: "cancel",
+      mode: "immediate",
+      reason: "c",
+    });
+    expect(isCancelRequested).not.toHaveBeenCalled();
+    // a row with no cancel leaves the stop; a lease reader that does not answer true too
+    expect(
+      await interruptOf(stop, TREE, { isCancelRequested: () => Promise.resolve(false) }),
+    ).toMatchObject({ kind: "stop", mode: "after-step" });
+  });
+
+  it("reads a store error as none", async () => {
+    const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    vi.spyOn(trees, "findByIdInTree").mockRejectedValue(new Error("down"));
+    expect(await interruptOf(trees, TREE)).toBeUndefined();
+    const stop = await holding({ kind: "stop" });
+    expect(
+      await interruptOf(stop, TREE, { isCancelRequested: () => Promise.reject(new Error("down")) }),
+    ).toBeUndefined();
+  });
+});
+
+describe("markedInterruptOf", () => {
+  const marked = (isCancelRequested: boolean, stop?: { readonly mode: InterruptMode }) => ({
+    markedOf: () => Promise.resolve({ isCancelRequested, ...(stop === undefined ? {} : { stop }) }),
+  });
+
+  it("is a cancel when the row says so, even beside a stop", async () => {
+    expect(
+      await markedInterruptOf(marked(true, { mode: InterruptMode.AfterStep }) as never, TREE),
+    ).toStrictEqual({ kind: "cancel", mode: "immediate" });
+  });
+
+  it("is the stop of the row with its mode, or none", async () => {
+    expect(
+      await markedInterruptOf(marked(false, { mode: InterruptMode.AfterStep }) as never, TREE),
+    ).toStrictEqual({ kind: "stop", mode: "after-step" });
+    expect(await markedInterruptOf(marked(false) as never, TREE)).toBeUndefined();
+  });
+
+  it("reads a store error as none", async () => {
+    expect(
+      await markedInterruptOf({ markedOf: () => Promise.reject(new Error("down")) }, TREE),
+    ).toBeUndefined();
+  });
+});
+
+describe("the error of a request", () => {
+  it("is a stop's or a cancel's, with its place and reason in details", () => {
+    const stopped = interruptErrorOf({ kind: InterruptKind.Stop, reason: "why" }, "t-1", " here");
+    expect(stopped).toBeInstanceOf(ExecutionStoppedError);
+    expect(stopped.message).toBe('thread "t-1" was stopped here');
+    expect(stopped.details).toStrictEqual({ reason: "why" });
+    const cancelled = interruptErrorOf({ kind: InterruptKind.Cancel }, "t-1");
+    expect(cancelled).not.toBeInstanceOf(ExecutionStoppedError);
+    expect(cancelled.message).toBe('thread "t-1" was cancelled');
+    expect(cancelled.details).toBeUndefined();
+    expect(interruptErrorOf({ kind: InterruptKind.Stop }, "t-1").message).toBe(
+      'thread "t-1" was stopped',
+    );
+    expect(
+      interruptErrorOf({ kind: InterruptKind.Cancel, reason: "r" }, "t-1").details,
+    ).toStrictEqual({
+      reason: "r",
+    });
+  });
+
+  it("gives its reason back only when it is a text of a cancel or stop", () => {
+    expect(reasonOfError(interruptErrorOf({ kind: InterruptKind.Stop, reason: "why" }, "t"))).toBe(
+      "why",
+    );
+    expect(reasonOfError(interruptErrorOf({ kind: InterruptKind.Cancel }, "t"))).toBeUndefined();
+    expect(reasonOfError(new Error("plain"))).toBeUndefined();
+    const notText = new ExecutionCancelledError({ details: { reason: 5 } as never });
+    expect(reasonOfError(notText)).toBeUndefined();
+    expect(reasonOfError("text")).toBeUndefined();
+  });
+
+  it("is a stop for a stop and what a stop caused, not for anything else", () => {
+    const stop = new ExecutionStoppedError();
+    expect(isStop(stop)).toBe(true);
+    expect(isStop(new Error("x", { cause: stop }))).toBe(true);
+    expect(isStop(new Error("x", { cause: new Error("y", { cause: stop }) }))).toBe(true);
+    expect(isStop(new ExecutionCancelledError())).toBe(false);
+    expect(isStop(new Error("x", { cause: "text" }))).toBe(false);
+    expect(isStop("stop")).toBe(false);
+    expect(isStop(undefined)).toBe(false);
+  });
+
+  it("names the reason of a stopped record", () => {
+    expect(STOPPED_STOP_REASON).toBe("the run was stopped");
+  });
+});
+
+describe("stopModeOf", () => {
+  const request = { kind: InterruptKind.Stop, mode: InterruptMode.AfterStep } as const;
+
+  it("is the request's mode for a cancel, or without a lease reader", async () => {
+    const stopOf = vi.fn(() => Promise.resolve({ mode: InterruptMode.Immediate }));
+    expect(
+      await stopModeOf(
+        { kind: InterruptKind.Cancel, mode: InterruptMode.AfterStep },
+        { stopOf },
+        TREE,
+      ),
+    ).toBe("after-step");
+    expect(stopOf).not.toHaveBeenCalled();
+    expect(await stopModeOf(request, undefined, TREE)).toBe("after-step");
+  });
+
+  it("is the mode the lease mark escalated to, else the request's, also when the row fails", async () => {
+    expect(
+      await stopModeOf(
+        request,
+        { stopOf: () => Promise.resolve({ mode: InterruptMode.Immediate }) } as never,
+        TREE,
+      ),
+    ).toBe("immediate");
+    expect(
+      await stopModeOf(request, { stopOf: () => Promise.resolve(undefined) } as never, TREE),
+    ).toBe("after-step");
+    expect(
+      await stopModeOf(request, { stopOf: () => Promise.reject(new Error("down")) } as never, TREE),
+    ).toBe("after-step");
+  });
+});
+
+describe("interruptCauseOf", () => {
+  it("is the error of the key's request, else of the lease row's mark, else a cancel", async () => {
+    const leases = (isCancelRequested: boolean, stop?: { readonly mode: InterruptMode }) =>
+      ({
+        isCancelRequested: () => Promise.resolve(isCancelRequested),
+        markedOf: () =>
+          Promise.resolve({ isCancelRequested, ...(stop === undefined ? {} : { stop }) }),
+      }) as never;
+    const withKey = await holding({ kind: "stop", reason: "key" });
+    const keyed = await interruptCauseOf({ trees: withKey, leases: leases(false) }, TREE, "t-9");
+    expect(keyed).toBeInstanceOf(ExecutionStoppedError);
+    expect(keyed.details).toStrictEqual({ reason: "key" });
+    const empty = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    expect(
+      await interruptCauseOf(
+        { trees: empty, leases: leases(false, { mode: InterruptMode.Immediate }) },
+        TREE,
+        "t-9",
+      ),
+    ).toBeInstanceOf(ExecutionStoppedError);
+    const nothing = await interruptCauseOf({ trees: empty, leases: leases(false) }, TREE, "t-9");
+    expect(nothing).not.toBeInstanceOf(ExecutionStoppedError);
+    expect(nothing.message).toBe('thread "t-9" was cancelled');
+  });
+});
+
+describe("RequestChecks", () => {
+  const thread = { tenantId: "acme", threadId: "t-1" };
+
+  it("runs the checks of a thread, in order, and counts them", async () => {
+    const checks = new RequestChecks();
+    const order: string[] = [];
+    checks.watching(thread, () => Promise.resolve(void order.push("a")));
+    checks.watching(thread, () => Promise.resolve(void order.push("b")));
+    checks.watching({ ...thread, threadId: "t-2" }, () =>
+      Promise.resolve(void order.push("other")),
+    );
+    expect(await checks.checked(thread)).toBe(2);
+    expect(order).toStrictEqual(["a", "b"]);
+    expect(await checks.checked({ tenantId: "acme", threadId: "none" })).toBe(0);
+  });
+
+  it("forgets a check once removed, and the thread with its last one", async () => {
+    const checks = new RequestChecks();
+    const first = vi.fn(() => Promise.resolve());
+    const second = vi.fn(() => Promise.resolve());
+    const removeFirst = checks.watching(thread, first);
+    const removeSecond = checks.watching(thread, second);
+    removeFirst();
+    expect(await checks.checked(thread)).toBe(1);
+    expect(first).not.toHaveBeenCalled();
+    removeSecond();
+    expect(await checks.checked(thread)).toBe(0);
+    // a thread watched again after it was emptied has its own set, which an old remover leaves alone
+    const third = vi.fn(() => Promise.resolve());
+    const removeThird = checks.watching(thread, third);
+    removeSecond();
+    removeFirst();
+    expect(await checks.checked(thread)).toBe(1);
+    removeThird();
+    expect(await checks.checked(thread)).toBe(0);
+  });
+
+  it("deletes the thread's key with its last check, and never the key a newer set took", () => {
+    const deleted: string[] = [];
+    const original = Map.prototype.delete;
+    const spy = vi.spyOn(Map.prototype, "delete").mockImplementation(function (
+      this: Map<unknown, unknown>,
+      key: unknown,
+    ) {
+      if (typeof key === "string" && key.includes("t-1")) deleted.push(key);
+      return original.call(this, key);
+    });
+    try {
+      const checks = new RequestChecks();
+      const first = vi.fn(() => Promise.resolve());
+      const second = vi.fn(() => Promise.resolve());
+      const removeFirst = checks.watching(thread, first);
+      const removeSecond = checks.watching(thread, second);
+      removeFirst();
+      expect(deleted).toStrictEqual([]);
+      removeSecond();
+      expect(deleted).toStrictEqual([JSON.stringify(["acme", "t-1"])]);
+      const removeThird = checks.watching(
+        thread,
+        vi.fn(() => Promise.resolve()),
+      );
+      removeSecond();
+      expect(deleted).toHaveLength(1);
+      removeThird();
+      expect(deleted).toHaveLength(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("keeps the set of a thread whose key was taken by a newer set when an old remover runs last", async () => {
+    const checks = new RequestChecks();
+    const a = vi.fn(() => Promise.resolve());
+    const removeA = checks.watching(thread, a);
+    const b = vi.fn(() => Promise.resolve());
+    const removeB = checks.watching(thread, b);
+    removeA();
+    removeB();
+    const c = vi.fn(() => Promise.resolve());
+    checks.watching(thread, c);
+    removeA();
+    removeB();
+    expect(await checks.checked(thread)).toBe(1);
+    expect(c).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the stop request", () => {
+  it("is a history row of Stopping, with its actor and reason only when given", () => {
+    const thread = { tenantId: "acme", threadId: "t-1" };
+    expect(stopTransitionOf(thread, { ownerId: null })).toStrictEqual({
+      tenantId: "acme",
+      threadId: "t-1",
+      toStatus: "stopping",
+      trigger: "stop",
+    });
+    expect(stopTransitionOf(thread, { ownerId: "op", reason: "why" })).toStrictEqual({
+      tenantId: "acme",
+      threadId: "t-1",
+      toStatus: "stopping",
+      trigger: "stop",
+      actor: "op",
+      reason: "why",
+    });
+  });
+
+  it("writes the lease mark with its row, then the tree key with a stop's value", async () => {
+    const requestStop = vi.fn(() => Promise.resolve());
+    const trees = new InMemoryExecutionTreeRepository(new InMemoryDatabase());
+    const request = {
+      requestedAt: "t",
+      ownerId: "op",
+      mode: InterruptMode.AfterStep,
+      reason: "why",
+    };
+    await writeStopRequest({ leases: { requestStop } as never, trees }, TREE, {
+      ...request,
+      threadId: "t-1",
+    });
+    expect(requestStop).toHaveBeenCalledWith(TREE, "after-step", {
+      tenantId: "acme",
+      threadId: "t-1",
+      toStatus: "stopping",
+      trigger: "stop",
+      actor: "op",
+      reason: "why",
+    });
+    expect(await trees.findByIdInTree(TREE, CANCEL_REQUEST_KEY)).toStrictEqual({
+      kind: "stop",
+      requestedAt: "t",
+      ownerId: "op",
+      mode: "after-step",
+      reason: "why",
+    });
+    // no thread: the mark is written without a row
+    requestStop.mockClear();
+    await writeStopRequest({ leases: { requestStop } as never, trees }, TREE, request);
+    expect(requestStop).toHaveBeenCalledWith(TREE, "after-step", undefined);
+  });
+});

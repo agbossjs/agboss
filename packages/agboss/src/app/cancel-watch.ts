@@ -1,6 +1,5 @@
 import type { ExecutionTreeRepository } from "../infrastructure/execution-tree.repository.js";
 import { isCancelRequested } from "./cancel-requests.js";
-import { cancelledErrorOf } from "./cancelled-run.js";
 import type { ExecutionLeases, HeldExecutionLease, RenewalCheck } from "./execution-leases.js";
 import {
   InterruptKind,
@@ -65,11 +64,7 @@ export function cancelWatchOf(
         return;
       }
       const kind = isStop(cause) ? InterruptKind.Stop : InterruptKind.Cancel;
-      controller.abort(
-        kind === InterruptKind.Cancel
-          ? cancelledErrorOf(state.threadId)
-          : interruptErrorOf({ kind }, state.threadId),
-      );
+      controller.abort(interruptErrorOf({ kind }, state.threadId));
     },
     check: async () => {
       if (controller.signal.aborted) return;

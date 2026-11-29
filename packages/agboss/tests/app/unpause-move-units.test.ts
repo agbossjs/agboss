@@ -1,0 +1,268 @@
+/**
+ * #1356 (cancel shard) — the move of `app.unpause` (#1341c), on its own: what it asks of the tree's lease, what ends the tree
+ * at the take, the lift of a tree parked at a step boundary and of one frozen at a business pause.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PauseError } from "../../src/core/error-families/pause-errors.js";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import { unpausedMove } from "../../src/app/unpause-move.js";
+import { LeaseTakeoverReason } from "../../src/infrastructure/execution-audit-log.repository.js";
+
+const mocks = vi.hoisted(() => ({
+  continueAgent: vi.fn(),
+  currentOutputOf: vi.fn(),
+  restedPassOf: vi.fn(),
+}));
+vi.mock("../../src/run/continue-agent.js", () => ({
+  continueAgent: (...args: unknown[]) => mocks.continueAgent(...args) as unknown,
+}));
+vi.mock("../../src/app/current-output.js", () => ({
+  currentOutputOf: (...args: unknown[]) => mocks.currentOutputOf(...args) as unknown,
+}));
+vi.mock("../../src/app/tree-expiry.js", () => ({
+  restedPassOf: (...args: unknown[]) => mocks.restedPassOf(...args) as unknown,
+}));
+
+beforeEach(() => {
+  for (const mock of Object.values(mocks)) mock.mockReset();
+});
+
+const TREE = { tenantId: "acme", rootExecutionId: "run-1" };
+const STATE = { runId: "run-1", threadId: "thread-1", tenantId: "acme", startedVersion: "1" };
+
+interface Options {
+  readonly record?: Record<string, unknown> | undefined;
+  readonly pauseLifted?: boolean;
+  readonly business?: boolean;
+  readonly ended?: unknown;
+}
+
+function setup(options: Options = {}) {
+  const lease = { release: vi.fn(() => Promise.resolve()), signal: new AbortController().signal };
+  const record =
+    "record" in options
+      ? options.record
+      : { id: "turn-1", threadId: "thread-1", status: "paused", route: ["a"], costUsd: 2 };
+  const turns = {
+    findByTenantIdAndRunId: vi.fn(() => Promise.resolve(record)),
+    completeIfStatus: vi.fn(() => Promise.resolve(true)),
+  };
+  const leases = {
+    hold: vi.fn(
+      (_tree: unknown, _signal: unknown, _take: { reason: string; isTakeover: boolean }) =>
+        Promise.resolve(lease),
+    ),
+    pauseOf: vi.fn(() =>
+      Promise.resolve(options.pauseLifted === true ? {} : { pause: { mode: "immediate" } }),
+    ),
+    unpause: vi.fn((_tree: unknown, _row: unknown) => Promise.resolve()),
+  };
+  const deps = {
+    turns,
+    pause: {
+      pauses: {
+        findAllByTenantIdAndRunId: undefined,
+        findAllByTenantIdAndRootExecutionId: vi.fn(() =>
+          Promise.resolve(options.business === true ? [{ status: "pending" }] : []),
+        ),
+      },
+    },
+  };
+  const parts = { deps, leases, paused: "paused" } as never;
+  const hooks = {
+    endedAtTake: vi.fn(() => Promise.resolve(options.ended)),
+    announce: vi.fn(() => Promise.resolve()),
+    drained: vi.fn(
+      (
+        _state: unknown,
+        _lease: unknown,
+        _pass: { pass: (moving: unknown, signal: AbortSignal) => unknown },
+      ) => Promise.resolve("drained"),
+    ),
+  };
+  return { parts, hooks, lease, turns, leases, deps };
+}
+
+const call = { signal: new AbortController().signal } as never;
+
+describe("#1356: the move of an unpause", () => {
+  it("takes the tree's lease with the call's signal, as the take of a resume", async () => {
+    const { parts, hooks, leases } = setup();
+    await unpausedMove(parts, hooks as never, STATE, call, {});
+    const [tree, signal, take] = leases.hold.mock.calls[0] ?? [];
+    expect(tree).toStrictEqual(TREE);
+    expect(signal).toBe((call as { signal: AbortSignal }).signal);
+    expect(take).toMatchObject({ reason: LeaseTakeoverReason.Resumed, isTakeover: false });
+  });
+
+  it("is what a cancel or stop request ended it with, the lease the hook's", async () => {
+    const { parts, hooks, lease, turns } = setup({ ended: "ended output" });
+    expect(await unpausedMove(parts, hooks as never, STATE, call, {})).toBe("ended output");
+    expect(hooks.endedAtTake).toHaveBeenCalledWith(STATE, lease);
+    expect(turns.findByTenantIdAndRunId).not.toHaveBeenCalled();
+    expect(hooks.drained).not.toHaveBeenCalled();
+  });
+
+  it("throws the error that ended it, and releases the lease", async () => {
+    const failure = new Error("undo failed");
+    const { parts, hooks, lease } = setup({ ended: failure });
+    await expect(unpausedMove(parts, hooks as never, STATE, call, {})).rejects.toBe(failure);
+    expect(lease.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a thread whose root ended, or is gone, as ended, and releases the lease", async () => {
+    for (const status of ["answered", "failed", "guarded", "stopped", "cancelled"]) {
+      const { parts, hooks, lease } = setup({
+        record: { id: "turn-1", threadId: "thread-1", status },
+      });
+      const error = await unpausedMove(parts, hooks as never, STATE, call, {}).catch(
+        (caught: unknown) => caught,
+      );
+      expect(error).toBeInstanceOf(ExecutionError.AlreadyTerminal);
+      expect((error as Error).message).toBe('thread "thread-1" has ended: it cannot be unpaused');
+      expect(lease.release).toHaveBeenCalledTimes(1);
+    }
+    const gone = setup({ record: undefined });
+    await expect(
+      unpausedMove(gone.parts, gone.hooks as never, STATE, call, {}),
+    ).rejects.toBeInstanceOf(ExecutionError.AlreadyTerminal);
+    const other = setup({ record: { id: "turn-1", threadId: "thread-2", status: "paused" } });
+    await expect(
+      unpausedMove(other.parts, other.hooks as never, STATE, call, {}),
+    ).rejects.toBeInstanceOf(ExecutionError.AlreadyTerminal);
+  });
+
+  it("refuses a tree another unpause lifted while this one waited: NotPaused", async () => {
+    const { parts, hooks, lease, leases } = setup({ pauseLifted: true });
+    const error = await unpausedMove(parts, hooks as never, STATE, call, {}).catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(PauseError.NotPaused);
+    expect((error as Error).message).toBe('thread "thread-1" is not paused from outside');
+    expect(leases.pauseOf).toHaveBeenCalledWith(TREE);
+    expect(lease.release).toHaveBeenCalledTimes(1);
+    expect(leases.unpause).not.toHaveBeenCalled();
+  });
+
+  describe("a tree parked at a step boundary", () => {
+    it("goes paused to running, then its mark is cleared, then it continues from its checkpoint under the lease", async () => {
+      const { parts, hooks, lease, turns, leases } = setup();
+      const order: string[] = [];
+      turns.completeIfStatus.mockImplementation(() =>
+        Promise.resolve(void order.push("record") as never),
+      );
+      leases.unpause.mockImplementation(() => Promise.resolve(void order.push("mark")));
+      hooks.announce.mockImplementation(() => Promise.resolve(void order.push("announce")));
+      hooks.drained.mockImplementation(() => {
+        order.push("drain");
+        return Promise.resolve("drained");
+      });
+
+      expect(
+        await unpausedMove(parts, hooks as never, STATE, call, { ownerId: "op", reason: "back" }),
+      ).toBe("drained");
+
+      const row = {
+        tenantId: "acme",
+        threadId: "thread-1",
+        toStatus: "running",
+        trigger: "unpause",
+        actor: "op",
+        reason: "back",
+      };
+      expect(order).toStrictEqual(["record", "mark", "announce", "drain"]);
+      expect(turns.completeIfStatus).toHaveBeenCalledWith(
+        "turn-1",
+        "paused",
+        { replyWith: "", status: "running", stopReason: "", route: ["a"], steps: [], costUsd: 2 },
+        row,
+      );
+      expect(leases.unpause).toHaveBeenCalledWith(TREE, row);
+      expect(hooks.announce).toHaveBeenCalledWith("unpaused", undefined, STATE, "back");
+      const [state, held, pass] = hooks.drained.mock.calls[0] ?? [];
+      expect(state).toBe(STATE);
+      expect(held).toBe(lease);
+      mocks.continueAgent.mockReturnValue("continued");
+      const signal = new AbortController().signal;
+      expect(pass?.pass("moving", signal)).toBe("continued");
+      expect(mocks.continueAgent).toHaveBeenCalledWith(
+        { ...STATE, turnId: "turn-1" },
+        "moving",
+        expect.objectContaining({ signal }),
+      );
+      expect(lease.release).not.toHaveBeenCalled();
+    });
+
+    it("has no actor and no reason on the row when it has none", async () => {
+      const { parts, hooks, leases } = setup();
+      await unpausedMove(parts, hooks as never, STATE, call, {});
+      expect(leases.unpause.mock.calls[0]?.[1]).toStrictEqual({
+        tenantId: "acme",
+        threadId: "thread-1",
+        toStatus: "running",
+        trigger: "unpause",
+      });
+    });
+
+    it("a record the holder that died left running is not written again, the mark is cleared all the same", async () => {
+      const { parts, hooks, turns, leases } = setup({
+        record: { id: "turn-1", threadId: "thread-1", status: "running" },
+      });
+      await unpausedMove(parts, hooks as never, STATE, call, {});
+      expect(turns.completeIfStatus).not.toHaveBeenCalled();
+      expect(leases.unpause).toHaveBeenCalledTimes(1);
+    });
+
+    it("releases the lease when the lift fails", async () => {
+      const { parts, hooks, lease, leases } = setup();
+      leases.unpause.mockRejectedValue(new Error("down"));
+      await expect(unpausedMove(parts, hooks as never, STATE, call, {})).rejects.toThrow("down");
+      expect(lease.release).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("a tree frozen while it rests at a business pause", () => {
+    const row = {
+      tenantId: "acme",
+      threadId: "thread-1",
+      toStatus: "paused",
+      trigger: "unpause",
+      actor: "op",
+      reason: "back",
+    };
+
+    it("is lifted and stays paused when nothing waited for it: its output, the lease released, no record written", async () => {
+      const { parts, hooks, lease, leases, turns, deps } = setup({ business: true });
+      mocks.restedPassOf.mockResolvedValue(undefined);
+      mocks.currentOutputOf.mockResolvedValue("rest output");
+
+      expect(
+        await unpausedMove(parts, hooks as never, STATE, call, { ownerId: "op", reason: "back" }),
+      ).toBe("rest output");
+
+      expect(leases.unpause).toHaveBeenCalledWith(TREE, row);
+      expect(mocks.restedPassOf).toHaveBeenCalledWith(parts, STATE, call, {
+        passed: new Set(),
+        tried: new Set(),
+      });
+      expect(mocks.currentOutputOf).toHaveBeenCalledWith(deps, "paused", STATE);
+      expect(lease.release).toHaveBeenCalledTimes(1);
+      expect(turns.completeIfStatus).not.toHaveBeenCalled();
+      expect(hooks.drained).not.toHaveBeenCalled();
+    });
+
+    it("takes what waited for it — an answer, a deadline — with the rest's own pass under the lease", async () => {
+      const { parts, hooks, lease } = setup({ business: true });
+      const planned = { resume: "resume", pass: vi.fn() };
+      mocks.restedPassOf.mockResolvedValue({ planned, reason: "answered" });
+
+      expect(
+        await unpausedMove(parts, hooks as never, STATE, call, { ownerId: "op", reason: "back" }),
+      ).toBe("drained");
+
+      expect(hooks.announce).toHaveBeenCalledWith("answered", "resume", STATE);
+      expect(hooks.drained).toHaveBeenCalledWith(STATE, lease, planned);
+      expect(lease.release).not.toHaveBeenCalled();
+    });
+  });
+});

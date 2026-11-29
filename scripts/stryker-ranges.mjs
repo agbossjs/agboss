@@ -46,7 +46,7 @@ export function spendShard() {
  */
 export function cancelShard() {
   return {
-    configFile: "vitest.mutation-takeover.config.ts",
+    configFile: "vitest.mutation-cancel.config.ts",
     mutate: [
       "src/app/cancel-{marks,paused,remote,requests,resting,thread,watch}.ts",
       // #1341b: a stop is a cancel that undoes nothing — its requests, thread call and lease marks

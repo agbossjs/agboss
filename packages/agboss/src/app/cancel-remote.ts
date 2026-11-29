@@ -81,11 +81,11 @@ export async function remoteInterrupt(
         request,
       );
   const now = running.length === 0 ? [] : await deps.turns.byIds(running.map(({ id }) => id));
-  const settlements: InterruptSettlement[] = [];
-  for (const record of now) settlements.push(await settled(parts, record));
+  const settlements = new Set<InterruptSettlement>();
+  for (const record of now) settlements.add(await settled(parts, record));
   return (
     [InterruptSettlement.Ended, InterruptSettlement.Requested].find((each) =>
-      settlements.includes(each),
+      settlements.has(each),
     ) ?? InterruptSettlement.None
   );
 }

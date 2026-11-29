@@ -6,6 +6,7 @@ import type {
   ExecutionTreeRepository,
   ExecutionTreeValue,
 } from "../infrastructure/execution-tree.repository.js";
+import { cancelledErrorOf } from "./cancelled-run.js";
 import { InterruptMode } from "./interrupt-types.js";
 import type { ExecutionLeases } from "./execution-leases.js";
 
@@ -68,10 +69,9 @@ export const requestValueOf = (request: RequestValue): ExecutionTreeValue => ({
   ...(request.reason === undefined ? {} : { reason: request.reason }),
 });
 
+/** A field of a stored value; none for a value that has no such field (text, a number, a list, `null`). */
 const fieldOf = (value: ExecutionTreeValue, field: string): ExecutionTreeValue | undefined =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Readonly<Record<string, ExecutionTreeValue>>)[field]
-    : undefined;
+  (value as Readonly<Record<string, ExecutionTreeValue>> | null)?.[field];
 
 /** The request a key's value says: a stop names itself, any other value is a cancel (as before #1341b). */
 function requestOf(value: ExecutionTreeValue): InterruptRequest {
@@ -93,23 +93,26 @@ function requestOf(value: ExecutionTreeValue): InterruptRequest {
  * The request the tree's keys hold, cancel first; `undefined` when there is none or a store error
  * hides it (asked again later — a read that fails never ends a tree).
  */
-export async function interruptOf(
+export const interruptOf = (
   trees: ExecutionTreeRepository,
   tree: ExecutionTree,
   leases?: Pick<ExecutionLeases, "isCancelRequested">,
+): Promise<InterruptRequest | undefined> =>
+  keyedInterruptOf(trees, tree, leases).catch(() => undefined);
+
+async function keyedInterruptOf(
+  trees: ExecutionTreeRepository,
+  tree: ExecutionTree,
+  leases: Pick<ExecutionLeases, "isCancelRequested"> | undefined,
 ): Promise<InterruptRequest | undefined> {
-  try {
-    // one key holds the first request, a cancel or a stop: one read, as a cancel alone always took
-    const found = await trees.findByIdInTree(tree, CANCEL_REQUEST_KEY);
-    if (found === undefined) return undefined;
-    const request = requestOf(found);
-    // `Cancel > Stop`: a stop's key is outranked by a cancel that came after it, marked on the lease row
-    const isOutranked =
-      request.kind === InterruptKind.Stop && (await leases?.isCancelRequested(tree)) === true;
-    return isOutranked ? { kind: InterruptKind.Cancel, mode: InterruptMode.Immediate } : request;
-  } catch {
-    return undefined;
-  }
+  // one key holds the first request, a cancel or a stop: one read, as a cancel alone always took
+  const found = await trees.findByIdInTree(tree, CANCEL_REQUEST_KEY);
+  if (found === undefined) return undefined;
+  const request = requestOf(found);
+  // `Cancel > Stop`: a stop's key is outranked by a cancel that came after it, marked on the lease row
+  const isOutranked =
+    request.kind === InterruptKind.Stop && (await leases?.isCancelRequested(tree)) === true;
+  return isOutranked ? { kind: InterruptKind.Cancel, mode: InterruptMode.Immediate } : request;
 }
 
 /**
@@ -120,13 +123,11 @@ export async function markedInterruptOf(
   leases: Pick<ExecutionLeases, "markedOf">,
   tree: ExecutionTree,
 ): Promise<InterruptRequest | undefined> {
-  try {
-    const { isCancelRequested, stop } = await leases.markedOf(tree);
-    if (isCancelRequested) return { kind: InterruptKind.Cancel, mode: InterruptMode.Immediate };
-    return stop === undefined ? undefined : { kind: InterruptKind.Stop, mode: stop.mode };
-  } catch {
-    return undefined;
-  }
+  const marked = await leases.markedOf(tree).catch(() => undefined);
+  if (marked === undefined) return undefined;
+  const { isCancelRequested, stop } = marked;
+  if (isCancelRequested) return { kind: InterruptKind.Cancel, mode: InterruptMode.Immediate };
+  return stop === undefined ? undefined : { kind: InterruptKind.Stop, mode: stop.mode };
 }
 
 /** The operator's reason as an error keeps it: in `details`, which no report ever prints. */
@@ -187,7 +188,7 @@ export async function interruptCauseOf(
   const request =
     (await interruptOf(parts.trees, tree, parts.leases)) ??
     (await markedInterruptOf(parts.leases, tree));
-  return interruptErrorOf(request ?? { kind: InterruptKind.Cancel }, threadId);
+  return request === undefined ? cancelledErrorOf(threadId) : interruptErrorOf(request, threadId);
 }
 
 /** The reason a stopped execution's record gives (#1341b). */

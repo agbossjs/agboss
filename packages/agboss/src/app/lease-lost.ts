@@ -145,7 +145,7 @@ export function fencedRefusalOf(refusal: FencedWriteRefusal): ExecutionError.Fen
     token,
     observedToken,
     ...scope,
-    ...(cause === undefined ? {} : { cause }),
+    cause,
   });
 }
 
