@@ -76,7 +76,7 @@ describe("#1356: the holder's watch over a stop", () => {
       isCancelRequested: () => Promise.resolve(false),
       stopOf: () => Promise.resolve({ mode: InterruptMode.Immediate }),
       pauseOf: () => Promise.resolve({}),
-    } as never);
+    });
     await watch.check();
     expect(watch.signal.reason).toBeInstanceOf(ExecutionStoppedError);
   });
@@ -139,7 +139,7 @@ describe("#1356: the holder's watch over a pause", () => {
       isCancelRequested: () => Promise.resolve(false),
       stopOf: () => Promise.resolve(undefined),
       pauseOf: () => Promise.resolve({}),
-    } as never);
+    });
     await watch.check();
     expect(watch.signal.aborted).toBe(false);
   });

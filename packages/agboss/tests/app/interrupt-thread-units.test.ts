@@ -448,7 +448,7 @@ describe("#1356: `app.unpause` of a thread", () => {
   );
 
   const unpause = (made: ReturnType<typeof partsOf>, options: Record<string, unknown> = {}) =>
-    unpauseThread(made.parts as never, "thread-1", { tenantId: "acme", ...options });
+    unpauseThread(made.parts, "thread-1", { tenantId: "acme", ...options });
 
   it("admits it as an Unpause", async () => {
     const made = partsOf({ records: [record({})], pauseMark: { mode: "after-step" } });
@@ -534,7 +534,7 @@ describe("#1356: `app.unpause` of a thread", () => {
 
 describe("#1356: `app.cancel` of a thread", () => {
   const cancel = (made: ReturnType<typeof partsOf>, options: Record<string, unknown> = {}) =>
-    cancelThread(made.parts as never, "thread-1", { tenantId: "acme", ...options });
+    cancelThread(made.parts, "thread-1", { tenantId: "acme", ...options });
 
   it("refuses what is no key's text, admitted as a Cancel", async () => {
     const made = partsOf({ running: true });

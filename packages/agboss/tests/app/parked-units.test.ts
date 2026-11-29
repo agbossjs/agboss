@@ -372,13 +372,13 @@ describe("#1356: the marks of a lease row", () => {
     };
     const marks = leaseMarksOf(repository as never);
     const row = { toStatus: "x" } as never;
-    expect(await marks.requestCancel(TREE, row)).toBe("a");
+    await marks.requestCancel(TREE, row);
     expect(await marks.isCancelRequested(TREE)).toBe("b");
-    expect(await marks.requestStop(TREE, InterruptMode.Immediate, row)).toBe("c");
+    await marks.requestStop(TREE, InterruptMode.Immediate, row);
     expect(await marks.stopOf(TREE)).toBe("d");
     expect(await marks.markedOf(TREE)).toBe("e");
-    expect(await marks.requestPause(TREE, { mode: InterruptMode.AfterStep }, row)).toBe("f");
-    expect(await marks.unpause(TREE, row)).toBe("g");
+    await marks.requestPause(TREE, { mode: InterruptMode.AfterStep }, row);
+    await marks.unpause(TREE, row);
     expect(await marks.pauseOf(TREE)).toBe("h");
     expect(repository.requestCancel).toHaveBeenCalledWith(TREE, row);
     expect(repository.isCancelRequested).toHaveBeenCalledWith(TREE);

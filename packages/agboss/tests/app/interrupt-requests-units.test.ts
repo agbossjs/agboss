@@ -229,7 +229,7 @@ describe("the error of a request", () => {
     );
     expect(reasonOfError(interruptErrorOf({ kind: InterruptKind.Cancel }, "t"))).toBeUndefined();
     expect(reasonOfError(new Error("plain"))).toBeUndefined();
-    const notText = new ExecutionCancelledError({ details: { reason: 5 } as never });
+    const notText = new ExecutionCancelledError({ details: { reason: 5 } });
     expect(reasonOfError(notText)).toBeUndefined();
     expect(reasonOfError("text")).toBeUndefined();
   });
@@ -270,15 +270,15 @@ describe("stopModeOf", () => {
     expect(
       await stopModeOf(
         request,
-        { stopOf: () => Promise.resolve({ mode: InterruptMode.Immediate }) } as never,
+        { stopOf: () => Promise.resolve({ mode: InterruptMode.Immediate }) },
         TREE,
       ),
     ).toBe("immediate");
+    expect(await stopModeOf(request, { stopOf: () => Promise.resolve(undefined) }, TREE)).toBe(
+      "after-step",
+    );
     expect(
-      await stopModeOf(request, { stopOf: () => Promise.resolve(undefined) } as never, TREE),
-    ).toBe("after-step");
-    expect(
-      await stopModeOf(request, { stopOf: () => Promise.reject(new Error("down")) } as never, TREE),
+      await stopModeOf(request, { stopOf: () => Promise.reject(new Error("down")) }, TREE),
     ).toBe("after-step");
   });
 });
@@ -347,15 +347,9 @@ describe("RequestChecks", () => {
   });
 
   it("deletes the thread's key with its last check, and never the key a newer set took", () => {
-    const deleted: string[] = [];
-    const original = Map.prototype.delete;
-    const spy = vi.spyOn(Map.prototype, "delete").mockImplementation(function (
-      this: Map<unknown, unknown>,
-      key: unknown,
-    ) {
-      if (typeof key === "string" && key.includes("t-1")) deleted.push(key);
-      return original.call(this, key);
-    });
+    const spy = vi.spyOn(Map.prototype, "delete");
+    const deleted = (): unknown[] =>
+      spy.mock.calls.map(([key]): unknown => key).filter((key) => String(key).includes("t-1"));
     try {
       const checks = new RequestChecks();
       const first = vi.fn(() => Promise.resolve());
@@ -363,17 +357,17 @@ describe("RequestChecks", () => {
       const removeFirst = checks.watching(thread, first);
       const removeSecond = checks.watching(thread, second);
       removeFirst();
-      expect(deleted).toStrictEqual([]);
+      expect(deleted()).toStrictEqual([]);
       removeSecond();
-      expect(deleted).toStrictEqual([JSON.stringify(["acme", "t-1"])]);
+      expect(deleted()).toStrictEqual([JSON.stringify(["acme", "t-1"])]);
       const removeThird = checks.watching(
         thread,
         vi.fn(() => Promise.resolve()),
       );
       removeSecond();
-      expect(deleted).toHaveLength(1);
+      expect(deleted()).toHaveLength(1);
       removeThird();
-      expect(deleted).toHaveLength(2);
+      expect(deleted()).toHaveLength(2);
     } finally {
       spy.mockRestore();
     }
