@@ -29,14 +29,22 @@ export interface InlineOffload {
   readonly ttl?: Milliseconds | undefined;
 }
 
-const inlineSizeOf = (file: FileDto): number =>
-  file.inline === undefined ? 0 : Buffer.from(file.inline, "base64").byteLength;
+/** An inline file with its inline text and the size of the bytes that text holds. */
+interface SizedInline {
+  readonly file: FileDto;
+  readonly inline: string;
+  readonly size: number;
+}
 
-/** The inline files that must leave a payload: every one over the file cap, then the largest until it fits. */
-export function filesToOffload(files: readonly FileDto[]): readonly FileDto[] {
+/** The files that must leave a payload, with their sizes: every one over the file cap, then the largest until it fits. */
+function leavingOf(files: readonly FileDto[]): readonly SizedInline[] {
   const sized = files
-    .filter((file) => file.inline !== undefined)
-    .map((file) => ({ file, size: inlineSizeOf(file) }));
+    .filter((file): file is FileDto & { inline: string } => file.inline !== undefined)
+    .map((file) => ({
+      file,
+      inline: file.inline,
+      size: Buffer.from(file.inline, "base64").byteLength,
+    }));
   const out = sized.filter(({ size }) => size > MAX_INLINE_FILE_BYTES);
   const left = sized
     .filter(({ size }) => size <= MAX_INLINE_FILE_BYTES)
@@ -47,19 +55,23 @@ export function filesToOffload(files: readonly FileDto[]): readonly FileDto[] {
     out.push(each);
     total -= each.size;
   }
-  return out.map(({ file }) => file);
+  return out;
 }
+
+/** The inline files that must leave a payload: every one over the file cap, then the largest until it fits. */
+export const filesToOffload = (files: readonly FileDto[]): readonly FileDto[] =>
+  leavingOf(files).map(({ file }) => file);
 
 /**
  * Refuses (`FileRefusal.InlineTooLarge`) the inline files that are over the caps when the store keeps
  * nothing (the inline default): nothing is written, so a caller checks before it writes anything.
  */
 export function assertInlineFits(files: readonly FileDto[], store: FileRepository): void {
-  const leaving = filesToOffload(files);
+  const leaving = leavingOf(files);
   if (leaving.length > 0 && isInlineFileStore(store))
     throw fileRefused({
       refusal: FileRefusal.InlineTooLarge,
-      sizeBytes: Math.max(...leaving.map(inlineSizeOf)),
+      sizeBytes: Math.max(...leaving.map(({ size }) => size)),
     });
 }
 
@@ -72,12 +84,11 @@ export async function offloadedInlineFiles(
   files: readonly FileDto[],
   offload: InlineOffload,
 ): Promise<void> {
-  const leaving = filesToOffload(files);
-  if (leaving.length === 0) return;
+  const leaving = leavingOf(files);
   assertInlineFits(files, offload.store);
   // the digest is the bytes' own, never the caller's claim: a key from a claimed digest would let a
   // caller poison another file's; every file is checked before the first is saved
-  const checked = leaving.map((file) => ownBytesOf(file));
+  const checked = leaving.map(ownBytesOf);
   for (const { file, bytes, sha256 } of checked) {
     const fileId = `${offload.ownerId}.${sha256}`;
     await offload.store.save({
@@ -99,18 +110,16 @@ export async function offloadedInlineFiles(
   }
 }
 
-const SHA256 = /^[0-9a-f]{64}$/;
-
 /** A file's decoded bytes with their own digest; a claimed digest or size that differs is refused. */
-function ownBytesOf(file: FileDto): {
+function ownBytesOf({ file, inline }: SizedInline): {
   readonly file: FileDto;
   readonly bytes: Uint8Array;
   readonly sha256: string;
 } {
-  const bytes = new Uint8Array(Buffer.from(file.inline ?? "", "base64"));
+  const bytes = new Uint8Array(Buffer.from(inline, "base64"));
   const sha256 = createHash("sha256").update(bytes).digest("hex");
-  const claimed = file.sha256;
-  const isDigestWrong = claimed !== undefined && (!SHA256.test(claimed) || claimed !== sha256);
+  // a claimed digest is the bytes' own or it is wrong: a text that is no digest never equals one
+  const isDigestWrong = file.sha256 !== undefined && file.sha256 !== sha256;
   const isSizeWrong = file.sizeBytes !== undefined && file.sizeBytes !== bytes.byteLength;
   if (isDigestWrong || isSizeWrong)
     throw fileUnavailable({ reason: FileUnavailableReason.DigestMismatch });

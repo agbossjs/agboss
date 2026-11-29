@@ -56,30 +56,35 @@ function canonical(value: unknown): string | undefined {
   try {
     return JSON.stringify(plain(value));
   } catch {
-    return undefined;
+    // not plain data: no text, so no two of them are the same
   }
+  return undefined;
 }
 
 function plain(value: unknown): unknown {
   if (value === null || typeof value === "string" || typeof value === "boolean") return value;
-  if (typeof value === "number" && Number.isFinite(value)) return value;
+  // `Number.isFinite` is false of what is no number
+  if (Number.isFinite(value)) return value;
   if (Array.isArray(value)) return value.map(plain);
-  if (typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype)
+  // what is no object (a function, a symbol, a bigint) has another prototype, and `undefined` has none to read: `canonical` ends it
+  if (Object.getPrototypeOf(value) === Object.prototype) {
+    const record = value as Record<string, unknown>;
     return Object.fromEntries(
-      Object.entries(value)
-        .sort(([x], [y]) => (x < y ? -1 : 1))
-        .map(([key, item]) => [key, plain(item)]),
+      Object.keys(record)
+        .sort()
+        .map((key) => [key, plain(record[key])]),
     );
-  throw new TypeError("not plain data");
+  }
+  throw new TypeError();
 }
 
 /** Two header sets are the same names with the same texts, or the same variables: another header may be another account. */
 function sameHeaders(a: DriverHeaders | undefined, b: DriverHeaders | undefined): boolean {
-  const [x, y] = [Object.entries(a ?? {}), Object.entries(b ?? {})];
+  const [x, y] = [Object.entries(a ?? {}), new Map(Object.entries(b ?? {}))];
   return (
-    x.length === y.length &&
+    x.length === y.size &&
     x.every(([name, value]) => {
-      const other = b?.[name];
+      const other = y.get(name);
       return other !== undefined && sameText(value, other);
     })
   );
@@ -87,7 +92,11 @@ function sameHeaders(a: DriverHeaders | undefined, b: DriverHeaders | undefined)
 
 /** Two base URLs are the same text, or the same variable. */
 const sameText = (a: DriverHeaders[string], b: DriverHeaders[string]): boolean =>
-  typeof a === "string" || typeof b === "string" ? a === b : variableOf(a) === variableOf(b);
+  readingOf(a) === readingOf(b);
+
+/** What a setting reads: its own text, or the process variable it names — never one for the other. */
+const readingOf = (setting: DriverHeaders[string]): string =>
+  typeof setting === "string" ? `text:${setting}` : `variable:${variableOf(setting)}`;
 
 /** The process variable a reference reads (`secret(…)` makes a `Secret`, `env(…)` a reference). */
 const variableOf = (reference: Exclude<DriverHeaders[string], string>): string =>

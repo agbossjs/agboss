@@ -20,6 +20,12 @@ export default defineConfig({
       // #1356: the inline offload
       "tests/config/file-policies-shelf.test.ts",
       "tests/app/inline-cap-answer-1316c.test.ts",
+      // #1356: the file policy's problems, expiry and errors are pinned beside the A2A file options
+      "tests/a2a/files/mutation/a2a-file-options-pins.test.ts",
+      "tests/a2a/files/mutation/a2a-file-errors-pins.test.ts",
+      "tests/a2a/files/file-ttl-1316b.test.ts",
+      "tests/a2a/files/a2a-file-store-rules.test.ts",
+      "tests/a2a/files/a2a-file-units.test.ts",
     ],
   },
 });

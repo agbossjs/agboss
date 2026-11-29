@@ -19,12 +19,17 @@ import { assertInlineFits, offloadedInlineFiles } from "./inline-cap.js";
 const MAX_DEPTH = 64;
 
 /** The file descriptors a value holds at any depth, in order: DTO instances, lists and plain records. */
-function fileDescriptorsIn(value: unknown, depth = 0): readonly FileDto[] {
-  if (depth > MAX_DEPTH || typeof value !== "object" || value === null) return [];
-  if (isFileDescriptor(value)) return [value];
+function* descriptorsIn(value: unknown, depth = 0): Generator<FileDto> {
+  if (depth > MAX_DEPTH || typeof value !== "object" || value === null) return;
+  if (isFileDescriptor(value)) {
+    yield value;
+    return;
+  }
   const items: unknown[] = Array.isArray(value) ? value : Object.values(value);
-  return items.flatMap((item) => fileDescriptorsIn(item, depth + 1));
+  for (const item of items) yield* descriptorsIn(item, depth + 1);
 }
+
+const fileDescriptorsIn = (value: unknown): readonly FileDto[] => Array.from(descriptorsIn(value));
 
 /** Whose payload it is: the tenant and the root execution its files belong to. */
 export interface InlineSite {
