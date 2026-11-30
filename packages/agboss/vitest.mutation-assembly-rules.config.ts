@@ -11,14 +11,19 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts"],
     include: [
+      "tests/models/{provider-*,cost}.test.ts",
       "tests/application/*.test.ts",
-      "tests/flow/analyse/options-rules-direct.test.ts",
+      "tests/flow/limit-values.test.ts",
+      "tests/flow/analyse/*.test.ts",
       // the limits a profile leaves read by the rules: the overlay's carrier, field by field
       "tests/config/workflow-limits-shelf.test.ts",
       "tests/units/timer-caps.test.ts",
       "tests/channels/{channel-rules-direct,pause-target-rules,pause-timing-rules,question-*,roles,discovery}.test.ts",
       "tests/calendar/working-calendar-rules.test.ts",
       "tests/graph/count-limit.test.ts",
+      "tests/health/{rules,health-rules-direct}.test.ts",
+      "tests/storage/*.test.ts",
+      "tests/app/tenant-required.test.ts",
     ],
   },
 });

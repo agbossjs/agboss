@@ -143,8 +143,7 @@ export function assemblyInfraShard() {
 
 /**
  * The `assembly-options` shard (#1356; #1313, #1318, #1324): an option a decorator does not take is refused (a
- * `maxToolCalls` that never limits, a `guardrail` that never guards): each decorator's key list and the rule that
- * reads them.
+ * `maxToolCalls` that never limits, a `guardrail` that never guards): the rule and the helpers that read the key lists.
  */
 export function assemblyOptionsShard() {
   return {
@@ -152,7 +151,17 @@ export function assemblyOptionsShard() {
     mutate: [
       "src/application/unknown-option-rules.ts",
       "src/components/{decorator-options,option-keys}.ts",
-      "src/components/option-lists/*.ts",
     ],
+  };
+}
+
+/**
+ * The `assembly-option-lists` shard (#1356): the key list of each decorator's options, held equal to `keyof` its
+ * options type, that the rule of `assembly-options` reads.
+ */
+export function assemblyOptionListsShard() {
+  return {
+    configFile: "vitest.mutation-assembly-option-lists.config.ts",
+    mutate: ["src/components/option-lists/*.ts"],
   };
 }

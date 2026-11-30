@@ -88,6 +88,7 @@ export const SHARDS = {
   "assembly-flow": ranges.assemblyFlowShard(),
   "assembly-infra": ranges.assemblyInfraShard(),
   "assembly-options": ranges.assemblyOptionsShard(),
+  "assembly-option-lists": ranges.assemblyOptionListsShard(),
 };
 
 const shard = process.env.MUTATION_SHARD ?? "fencing";

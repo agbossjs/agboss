@@ -64,6 +64,7 @@ export const TIMEOUTS_MS = {
   "assembly-flow": 120_000,
   "assembly-infra": 120_000,
   "assembly-options": 120_000,
+  "assembly-option-lists": 120_000,
 };
 
 /**

@@ -1,7 +1,7 @@
 import { defineConfig } from "vitest/config";
 
 /**
- * The tests Stryker runs on the option lists of the decorators and the rule that refuses an option a decorator does not take (#1356, shard `assembly-options` of `stryker.config.mjs`). One process, no pods.
+ * The tests Stryker runs on the rule that refuses an option a decorator does not take and the helpers that read the key lists (#1356, shard `assembly-options` of `stryker.config.mjs`). One process, no pods.
  */
 export default defineConfig({
   test: {
@@ -10,6 +10,21 @@ export default defineConfig({
     hookTimeout: 20_000,
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts"],
-    include: ["tests/application/*.test.ts", "tests/components/*.test.ts"],
+    include: [
+      "tests/models/{provider-*,cost}.test.ts",
+      "tests/application/*.test.ts",
+      "tests/flow/limit-values.test.ts",
+      "tests/flow/analyse/*.test.ts",
+      // the limits a profile leaves read by the rules: the overlay's carrier, field by field
+      "tests/config/workflow-limits-shelf.test.ts",
+      "tests/units/timer-caps.test.ts",
+      "tests/channels/{channel-rules-direct,pause-target-rules,pause-timing-rules,question-*,roles,discovery}.test.ts",
+      "tests/calendar/working-calendar-rules.test.ts",
+      "tests/graph/count-limit.test.ts",
+      "tests/health/{rules,health-rules-direct}.test.ts",
+      "tests/storage/*.test.ts",
+      "tests/app/tenant-required.test.ts",
+      "tests/components/*.test.ts",
+    ],
   },
 });
