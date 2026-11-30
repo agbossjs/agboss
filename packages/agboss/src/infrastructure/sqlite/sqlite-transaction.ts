@@ -161,4 +161,4 @@ export function controlsTransaction(sql: string): boolean {
 
 /** Space and comments: they neither start nor end a statement. */
 const isBlank = (token: string): boolean =>
-  /^\s*$/.test(token) || token.startsWith("--") || token.startsWith("/*");
+  token.trim() === "" || token.startsWith("--") || token.startsWith("/*");

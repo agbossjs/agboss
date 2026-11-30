@@ -22,8 +22,11 @@ function isBehind(
   row: { readonly lease: ExecutionLease; readonly released: boolean },
   lease: ExecutionLease,
 ): boolean {
-  if (row.lease.token !== lease.token) return row.lease.token > lease.token;
-  return row.lease.holderInstanceId !== lease.holderInstanceId || row.released;
+  if (row.lease.token > lease.token) return true;
+  return (
+    row.lease.token === lease.token &&
+    (row.lease.holderInstanceId !== lease.holderInstanceId || row.released)
+  );
 }
 
 /** Writes `lease` into its tree's row, held for good; refuses a stale one or a retired row. */
