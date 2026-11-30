@@ -91,9 +91,12 @@ const databaseProvidersOf = (
   database: StorageDriver | undefined,
   hasCluster: boolean,
 ): readonly Provider[] =>
-  (database?.providers ?? []).filter(
-    (provider) => !hasCluster || !(database?.coordinationStores ?? []).includes(provider as Class),
-  );
+  database === undefined
+    ? []
+    : database.providers.filter(
+        (provider) =>
+          !hasCluster || database.coordinationStores?.includes(provider as Class) !== true,
+      );
 
 /** A cluster's lease keeps its execution ids and its cancel mark in the database's lease row. */
 const executionIdStoreOf = (database: StorageDriver | undefined): readonly Provider[] =>

@@ -10,6 +10,10 @@ import { env, secret } from "../../src/environments/index.js";
 import { EXECUTION_ID_STORE } from "../../src/infrastructure/execution-id-store.js";
 import { InMemoryFileRepository } from "../../src/infrastructure/in-memory-file.repository.js";
 import { VirtualClock } from "../../src/testing/clock.js";
+import { IdGenerator } from "../../src/infrastructure/clock.js";
+import { Logger } from "../../src/infrastructure/logger.js";
+import { FileRedactor } from "../../src/files/file-redactor.js";
+import { FileTranscriber } from "../../src/files/file-transcriber.js";
 import {
   assembledStorageOf,
   classOf,
@@ -35,11 +39,21 @@ import { ttlProblemOf } from "../../src/storage/ttl-problem.js";
 import { Ttl, days, hours, seconds } from "../../src/units/index.js";
 import { SqliteCostLedgerRepository } from "../../src/index.js";
 
-class StoreA {}
-class StoreB {}
-class StoreC {}
-class StoreD {}
-class LeaseStore {}
+class StoreA {
+  readonly isStub = true;
+}
+class StoreB {
+  readonly isStub = true;
+}
+class StoreC {
+  readonly isStub = true;
+}
+class StoreD {
+  readonly isStub = true;
+}
+class LeaseStore {
+  readonly isStub = true;
+}
 
 const driverFor = (role: StorageRole, extra: Record<string, unknown> = {}) =>
   defineStorageDriver({
@@ -49,7 +63,7 @@ const driverFor = (role: StorageRole, extra: Record<string, unknown> = {}) =>
     settings: { kind: "stub" },
     providers: [],
     ...extra,
-  } as never);
+  });
 
 const OPTIONS = { auditLogTtl: days(90), ledgerEntriesTtl: days(30) } as const;
 
@@ -57,25 +71,31 @@ const database = (
   more: Record<string, unknown> = {},
   driver = driverFor(StorageRole.Database),
 ): Class => {
-  @DatabaseStorage({ ...OPTIONS, driver: driver as never, ...more } as never)
-  class MainDatabase {}
+  @DatabaseStorage({ ...OPTIONS, driver: driver as never, ...more })
+  class MainDatabase {
+    readonly isStub = true;
+  }
   return MainDatabase;
 };
 const cluster = (driver = driverFor(StorageRole.Cluster)): Class => {
   @ClusterStorage({ driver: driver as never })
-  class MainCluster {}
+  class MainCluster {
+    readonly isStub = true;
+  }
   return MainCluster;
 };
 const objects = (driver = driverFor(StorageRole.Objects)): Class => {
   @ObjectStorage({ driver: driver as never })
-  class MainObjects {}
+  class MainObjects {
+    readonly isStub = true;
+  }
   return MainObjects;
 };
 
 const APP = "stored-application";
 const codes = (found: readonly { code: string }[]) => found.map((one) => one.code);
 const violationsOf = (storage: unknown, more: Record<string, unknown> = {}) =>
-  storageViolations(APP, { storage, ...more } as never);
+  storageViolations(APP, { storage, ...more });
 
 describe("#1356: the slots of `storage`", () => {
   it("no storage, no violation", () => {
@@ -93,8 +113,14 @@ describe("#1356: the slots of `storage`", () => {
   });
 
   it("names a slot that holds no decorated class, by its name or kind", () => {
-    class Plain {}
-    const anonymous = [class {}][0];
+    class Plain {
+      readonly isStub = true;
+    }
+    const anonymous = [
+      class {
+        readonly isStub = true;
+      },
+    ][0];
 
     expect(violationsOf({ database: Plain, cluster: 5, objects: anonymous })).toEqual([
       {
@@ -178,6 +204,12 @@ describe("#1356: the drivers and the cluster", () => {
         nodes: [APP],
       },
     ]);
+  });
+
+  it("a cluster beside a database whose driver is invalid names the driver only", () => {
+    expect(
+      codes(violationsOf({ database: database({}, {} as never), cluster: cluster() })),
+    ).toEqual(["storage.driver-invalid"]);
   });
 
   it("a cluster beside a database that is none is for the slot rules to name", () => {
@@ -293,6 +325,11 @@ describe("#1356: a store listed beside the storage, and a retention beside a ttl
     ).toEqual([]);
   });
 
+  it("the contracts that are no store are never a conflict", () => {
+    for (const contract of [IdGenerator, Logger, FileRedactor, FileTranscriber])
+      expect(listedOf(database(), [contract as never])).toEqual([]);
+  });
+
   it("a file store is the objects' to name, only when the application declares them", () => {
     expect(listedOf(database(), [InMemoryFileRepository])).toEqual([]);
     expect(
@@ -328,7 +365,9 @@ describe("#1356: a store listed beside the storage, and a retention beside a ttl
 
 describe("#1356: what the storage components are read as", () => {
   it("declaredOf: a class is the database, an object names its slots, anything else none", () => {
-    class Db {}
+    class Db {
+      readonly isStub = true;
+    }
     const none = { database: undefined, cluster: undefined, objects: undefined };
 
     expect(declaredOf(Db)).toStrictEqual({ database: Db, cluster: undefined, objects: undefined });
@@ -352,6 +391,12 @@ describe("#1356: what the storage components are read as", () => {
     expect(Object.keys(assembledStorageOf(Db) ?? {})).toEqual(["database"]);
     expect(Object.keys(assembledStorageOf({ cluster: Cl }) ?? {})).toEqual(["cluster"]);
     expect(Object.keys(assembledStorageOf({ objects: Ob }) ?? {})).toEqual(["objects"]);
+  });
+
+  it("assembledStorageOf keeps the class and the record of each component", () => {
+    const Db = database();
+    const Cl = cluster();
+    const Ob = objects();
     const all = assembledStorageOf({ database: Db, cluster: Cl, objects: Ob });
     expect(all?.database?.cls).toBe(Db);
     expect(all?.cluster?.cls).toBe(Cl);
@@ -433,6 +478,14 @@ describe("#1356: what the container is given", () => {
     expect([...owned]).toEqual([StoreA]);
   });
 
+  it("a cluster with no database gives the cluster's stores alone", () => {
+    const only = assembledStorageOf({
+      cluster: cluster(driverFor(StorageRole.Cluster, { providers: [StoreC] })),
+    });
+
+    expect(storageProvidersOf(only ?? {}).providers).toEqual([StoreC]);
+  });
+
   it("an empty storage gives nothing", () => {
     expect(storageProvidersOf({})).toEqual({ providers: [], owned: new Set() });
   });
@@ -454,7 +507,7 @@ describe("#1356: what the container is given", () => {
     expect(merged.providers).toEqual([StoreA, StoreD]);
     expect(declaredOptionsOf(merged)).toBe(options);
     expect([...storageOwnedClassesOf(merged)]).toEqual([StoreA]);
-    expect(withStorageProviders({ storage: database() }).providers).toEqual([]);
+    expect(withStorageProviders({ storage: database(), providers: [] }).providers).toEqual([]);
   });
 });
 
@@ -481,6 +534,12 @@ describe("#1356: the settings, the lines of describe and the retentions", () => 
       /@DatabaseStorage driver/,
     );
     expect(() => resolvedStorageOf(storage, { DB_PATH: "x" })).toThrow(/@ObjectStorage driver/);
+    const raw = assembledStorageOf({ database: database({}, {} as never) });
+    expect(resolvedStorageOf(raw, {})).toStrictEqual({
+      database: undefined,
+      cluster: undefined,
+      objects: undefined,
+    });
     expect(resolvedStorageOf({}, {})).toStrictEqual({
       database: undefined,
       cluster: undefined,
@@ -492,14 +551,17 @@ describe("#1356: the settings, the lines of describe and the retentions", () => 
     const storage = assembledStorageOf({
       database: database(),
       cluster: cluster(driverFor(StorageRole.Cluster, { backend: "redis", describes: "a redis" })),
-      objects: objects(driverFor(StorageRole.Database)),
+      objects: objects(driverFor(StorageRole.Objects, { backend: "s3", describes: "a bucket" })),
     });
+    const wrong = assembledStorageOf({ objects: objects(driverFor(StorageRole.Database)) });
 
+    expect(storageLinesOf(wrong)).toEqual([]);
     expect(storageLinesOf(undefined)).toEqual([]);
     expect(storageLinesOf({})).toEqual([]);
     expect(storageLinesOf(storage)).toEqual([
       { role: "database", name: "main-database", backend: "stub-backend", describes: "a stub" },
       { role: "cluster", name: "main-cluster", backend: "redis", describes: "a redis" },
+      { role: "objects", name: "main-objects", backend: "s3", describes: "a bucket" },
     ]);
   });
 

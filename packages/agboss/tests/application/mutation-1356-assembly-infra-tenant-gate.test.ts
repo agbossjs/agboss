@@ -36,7 +36,8 @@ function recordingApp() {
       calls.push({ name, args });
       return `${name}-answer`;
     };
-  return { app: app as unknown as AnyTenantApp, calls };
+  const gated: AnyTenantApp = app as never;
+  return { app: gated, calls };
 }
 
 const rejection = async (call: Promise<unknown>) =>
@@ -45,30 +46,32 @@ const rejection = async (call: Promise<unknown>) =>
     (error: unknown) => error,
   );
 
+type Call = (...args: unknown[]) => Promise<unknown>;
+/** A call of `gated` by name, with arguments the types do not allow. */
+const callOf = (gated: AnyTenantApp, name: string): Call => {
+  const found: Call = Reflect.get(gated, name);
+  return found;
+};
+const POINT_WITH_REQUEST = new Set<string>([
+  "resume",
+  "setPauseTimeout",
+  "reassignPause",
+  "listExecutions",
+  "listPauses",
+  "pendingOutboundCallsOf",
+]);
+const TREE_READS = new Set<string>(["auditLogOf", "outboundCallsOf"]);
+
 /** Each call, made with the tenant `tenant` (or none) in the place it is read. */
 const invoke = (gated: AnyTenantApp, name: (typeof NAMES)[number], tenant: unknown) => {
-  const any = gated as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  const calls: Record<string, Call> = gated as never;
+  const call = Reflect.get(calls, name);
   const options = tenant === undefined ? undefined : { tenantId: tenant };
-  switch (name) {
-    case "execute":
-      return any.execute?.(
-        "start",
-        {},
-        tenant === undefined ? {} : { tenant: { tenantId: tenant } },
-      );
-    case "resume":
-    case "setPauseTimeout":
-    case "reassignPause":
-    case "listExecutions":
-    case "listPauses":
-    case "pendingOutboundCallsOf":
-      return any[name]?.({ ...options, id: 1 }, options);
-    case "auditLogOf":
-    case "outboundCallsOf":
-      return any[name]?.({ ...options, root: "r" });
-    default:
-      return any[name]?.("thread-1", options);
-  }
+  if (name === "execute")
+    return call("start", {}, tenant === undefined ? {} : { tenant: { tenantId: tenant } });
+  if (POINT_WITH_REQUEST.has(name)) return call({ ...options, id: 1 }, options);
+  if (TREE_READS.has(name)) return call({ ...options, root: "r" });
+  return call("thread-1", options);
 };
 
 describe("#1356: a gated app refuses each call that names no tenant", () => {
@@ -97,8 +100,7 @@ describe("#1356: a gated app refuses each call that names no tenant", () => {
   it("an `execute` with no options, a null tenant or none refuses; a tenant that is no text refuses", async () => {
     const { app } = recordingApp();
     const gated = tenantGated(true, app);
-    const execute = (...options: unknown[]) =>
-      (gated.execute as unknown as (...args: unknown[]) => Promise<unknown>)("s", {}, ...options);
+    const execute = (...options: unknown[]) => callOf(gated, "execute")("s", {}, ...options);
 
     for (const options of [
       [],
@@ -115,11 +117,9 @@ describe("#1356: a gated app refuses each call that names no tenant", () => {
     const gated = tenantGated(true, app);
 
     for (const options of [null, "acme", 7, {}])
-      expect(
-        await rejection(
-          (gated.cancel as unknown as (...a: unknown[]) => Promise<unknown>)("t", options),
-        ),
-      ).toBeInstanceOf(ValidationError.TenantRequired);
+      expect(await rejection(callOf(gated, "cancel")("t", options))).toBeInstanceOf(
+        ValidationError.TenantRequired,
+      );
   });
 
   it("a listing across tenants needs none, and anything but `true` does", async () => {
@@ -143,16 +143,16 @@ describe("#1356: a gated app refuses each call that names no tenant", () => {
     const gated = tenantGated(true, app);
     const options = { tenantId: "acme", more: 1 };
 
-    await gated.stop("t-1", options as never);
-    await gated.pause("t-2", options as never);
-    await gated.unpause("t-3", options as never);
+    await gated.stop("t-1", options);
+    await gated.pause("t-2", options);
+    await gated.unpause("t-3", options);
 
     expect(calls).toEqual([
       { name: "stop", args: ["t-1", options] },
       { name: "pause", args: ["t-2", options] },
       { name: "unpause", args: ["t-3", options] },
     ]);
-    expect((gated as unknown as { untouched: string }).untouched).toBe("kept");
+    expect(Reflect.get(gated, "untouched") as unknown).toBe("kept");
   });
 
   it("an application without a tenantContext is passed through as it is", () => {

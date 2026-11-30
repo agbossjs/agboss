@@ -125,8 +125,9 @@ function conflictViolations(
 ): RuleViolation[] {
   return listed.flatMap((provider) => {
     const cls = classOf(provider);
-    const contract = cls === undefined ? undefined : infrastructureContractOf(cls);
-    if (cls === undefined || contract === undefined || NOT_STORAGE.has(contract.name)) return [];
+    if (cls === undefined) return [];
+    const contract = infrastructureContractOf(cls);
+    if (contract === undefined || NOT_STORAGE.has(contract.name)) return [];
     // files: the objects' to name, only when the application declares them
     if (contract.name === "FileRepository" && storage.objects === undefined) return [];
     return [

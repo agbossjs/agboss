@@ -10,6 +10,7 @@ import {
   executionReadsOf,
   getExecutionIn,
   listExecutionsIn,
+  type ExecutionListing,
 } from "../../src/application/execution-listing.js";
 import type { ExecutionHistoryRepository } from "../../src/infrastructure/execution-history.repository.js";
 
@@ -32,14 +33,18 @@ function historyOf(
     if (failure !== undefined) throw failure as Error;
     return page;
   };
-  const history = {
+  const history: ExecutionHistoryRepository = {
     findAllByTenantIdAndStartedAtBetween: (query: unknown) => answer("tenant", query),
     findAllByStartedAtBetween: (query: unknown) => answer("all", query),
     findByTenantIdAndExecutionId: (tenantId: string, executionId: string) =>
       answer("get", { tenantId, executionId }),
-  } as unknown as ExecutionHistoryRepository;
+  } as never;
   return { history, calls };
 }
+
+type Query = ExecutionsQuery & ExecutionListing;
+const list = (history: ExecutionHistoryRepository, query: Query) =>
+  listExecutionsIn(history, query);
 
 const refusal = async (call: Promise<unknown>) => {
   const error = await call.then(
@@ -60,7 +65,7 @@ describe("#1356: a cursor and a limit are checked", () => {
   ])("%s is no cursor", async (_what, cursor) => {
     const { history, calls } = historyOf();
 
-    expect(await refusal(listExecutionsIn(history, { tenantId: "acme", cursor } as never))).toBe(
+    expect(await refusal(list(history, { tenantId: "acme", cursor } as never))).toBe(
       "invalid ExecutionsQuery: cursor: a cursor is the nextCursor of a page before: a non-empty text",
     );
     expect(calls).toEqual([]);
@@ -69,7 +74,7 @@ describe("#1356: a cursor and a limit are checked", () => {
   it("a text that was never sealed is refused as given", async () => {
     const { history } = historyOf();
 
-    expect(await refusal(listExecutionsIn(history, { tenantId: "acme", cursor: "abc" }))).toBe(
+    expect(await refusal(list(history, { tenantId: "acme", cursor: "abc" }))).toBe(
       "invalid ExecutionsQuery: cursor: a cursor is the nextCursor of a page before, as it was given",
     );
   });
@@ -77,7 +82,7 @@ describe("#1356: a cursor and a limit are checked", () => {
   it.each([0, 1001, 1.5, Number.NaN, "5"])("a limit of %s is refused", async (limit) => {
     const { history, calls } = historyOf();
 
-    expect(await refusal(listExecutionsIn(history, { tenantId: "acme", limit } as never))).toBe(
+    expect(await refusal(list(history, { tenantId: "acme", limit } as never))).toBe(
       "invalid ExecutionsQuery: limit: a page is a whole number of executions from 1 to 1000",
     );
     expect(calls).toEqual([]);
@@ -86,7 +91,7 @@ describe("#1356: a cursor and a limit are checked", () => {
   it.each([1, 1000])("a limit of %s is passed on to the store", async (limit) => {
     const { history, calls } = historyOf();
 
-    await listExecutionsIn(history, { tenantId: "acme", limit });
+    await list(history, { tenantId: "acme", limit });
 
     expect(calls[0]?.query.limit).toBe(limit);
   });
@@ -94,18 +99,16 @@ describe("#1356: a cursor and a limit are checked", () => {
   it("an unknown field is refused, naming the DTO", async () => {
     const { history } = historyOf();
 
-    expect(
-      await refusal(listExecutionsIn(history, { tenantId: "acme", after: "x" } as never)),
-    ).toMatch(/^invalid ExecutionsQuery: after/);
+    expect(await refusal(list(history, { tenantId: "acme", after: "x" } as never))).toMatch(
+      /^invalid ExecutionsQuery: after/,
+    );
   });
 
   it("an instant that is no instant is refused, naming its field, before any store is asked", async () => {
     const { history, calls } = historyOf();
 
     for (const field of ["startedAfter", "startedBefore"]) {
-      expect(
-        await refusal(listExecutionsIn(history, { tenantId: "acme", [field]: "5" } as never)),
-      ).toBe(
+      expect(await refusal(list(history, { tenantId: "acme", [field]: "5" }))).toBe(
         `invalid ExecutionsQuery: ${field}: a valid Date, or an ISO 8601 text with its zone (2026-11-26T10:00:00Z)`,
       );
     }
@@ -117,7 +120,7 @@ describe("#1356: what the store is asked", () => {
   it("a tenant's listing: the whole time by default, no cursor and no limit unless given", async () => {
     const { history, calls } = historyOf();
 
-    await listExecutionsIn(history, { tenantId: "acme" });
+    await list(history, { tenantId: "acme" });
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.method).toBe("tenant");
@@ -131,7 +134,7 @@ describe("#1356: what the store is asked", () => {
   it("a listing with no tenant reads the tenant `default`", async () => {
     const { history, calls } = historyOf();
 
-    await listExecutionsIn(history, {});
+    await list(history, {});
 
     expect(calls[0]?.query.tenantId).toBe("default");
     expect(calls[0]?.method).toBe("tenant");
@@ -140,7 +143,7 @@ describe("#1356: what the store is asked", () => {
   it("allTenants reads across tenants, and no tenant is named to the store", async () => {
     const { history, calls } = historyOf();
 
-    await listExecutionsIn(history, { allTenants: true, tenantId: "acme" } as never);
+    await list(history, { allTenants: true, tenantId: "acme" });
 
     expect(calls[0]?.method).toBe("all");
     expect(calls[0]?.query).toStrictEqual({
@@ -152,7 +155,7 @@ describe("#1356: what the store is asked", () => {
   it("allTenants: false is a tenant's listing", async () => {
     const { history, calls } = historyOf();
 
-    await listExecutionsIn(history, { allTenants: false, tenantId: "acme" } as never);
+    await list(history, { allTenants: false, tenantId: "acme" });
 
     expect(calls[0]?.method).toBe("tenant");
   });
@@ -167,7 +170,7 @@ describe("#1356: what the store is asked", () => {
       status: null,
     });
 
-    await listExecutionsIn(history, {
+    await list(history, {
       tenantId: "acme",
       startedAfter: new Date("2026-01-01T00:00:00Z"),
       startedBefore: "2026-02-01T00:00:00Z",
@@ -187,7 +190,7 @@ describe("#1356: what the store is asked", () => {
   it("a store that refuses the cursor with a RangeError is refused as the store gave it", async () => {
     const { history } = historyOf(undefined, new RangeError("gone"));
 
-    expect(await refusal(listExecutionsIn(history, { tenantId: "acme" }))).toBe(
+    expect(await refusal(list(history, { tenantId: "acme" }))).toBe(
       "invalid ExecutionsQuery: cursor: a cursor is the nextCursor of a page before, as the store gave it",
     );
   });
@@ -196,29 +199,27 @@ describe("#1356: what the store is asked", () => {
     const failure = new Error("down");
     const { history } = historyOf(undefined, failure);
 
-    await expect(listExecutionsIn(history, { tenantId: "acme" })).rejects.toBe(failure);
+    await expect(list(history, { tenantId: "acme" })).rejects.toBe(failure);
   });
 });
 
 describe("#1356: the cursor a page seals", () => {
   const page = { items: [], nextCursor: "next-1" };
-  const nextOf = async (query: ExecutionsQuery) => {
+  const nextOf = async (query: Query) => {
     const { history } = historyOf(page);
-    return (await listExecutionsIn(history, query)).nextCursor;
+    return (await list(history, query)).nextCursor;
   };
 
   it("a page with no more is no cursor", async () => {
     const { history } = historyOf({ items: [] });
 
-    expect(await listExecutionsIn(history, { tenantId: "acme" })).toStrictEqual({ items: [] });
+    expect(await list(history, { tenantId: "acme" })).toStrictEqual({ items: [] });
   });
 
   it("seals the store's position with the hash of the tenant, the window and the filters", async () => {
     expect(await nextOf({ tenantId: "acme" })).toBe(sealedCursor("next-1", EMPTY_HASH("acme")));
     expect(await nextOf({})).toBe(sealedCursor("next-1", EMPTY_HASH("default")));
-    expect(await nextOf({ allTenants: true } as never)).toBe(
-      sealedCursor("next-1", EMPTY_HASH(null)),
-    );
+    expect(await nextOf({ allTenants: true })).toBe(sealedCursor("next-1", EMPTY_HASH(null)));
     expect(
       await nextOf({
         tenantId: "acme",
@@ -259,9 +260,9 @@ describe("#1356: the cursor a page seals", () => {
   });
 
   it("is opened by the same query, and by no other tenant, scope or filter", async () => {
-    const cursor = await nextOf({ tenantId: "acme", workflow: "w" } as never);
+    const cursor = await nextOf({ tenantId: "acme", workflow: "w" });
     const opened = historyOf();
-    await listExecutionsIn(opened.history, { tenantId: "acme", workflow: "w", cursor } as never);
+    await list(opened.history, { tenantId: "acme", workflow: "w", cursor });
 
     expect(opened.calls[0]?.query.cursor).toBe("next-1");
     const other = historyOf();
@@ -274,7 +275,7 @@ describe("#1356: the cursor a page seals", () => {
       { tenantId: "acme", workflow: "w", startedAfter: new Date(1000) },
       { tenantId: "acme", workflow: "w", startedBefore: new Date(1000) },
     ])
-      expect(await refusal(listExecutionsIn(other.history, { ...query, cursor } as never))).toBe(
+      expect(await refusal(list(other.history, { ...query, cursor } as never))).toBe(
         "invalid ExecutionsQuery: cursor: this cursor belongs to a query with other filters or another tenant: start again without it",
       );
     expect(other.calls).toEqual([]);
@@ -285,7 +286,7 @@ describe("#1356: the filters after the store's page, and a single execution", ()
   it("keeps the records of the workflow and of the statuses asked", async () => {
     const items = [rec("a", "failed"), rec("a", "completed"), rec("b", "failed")];
     const read = async (query: unknown) =>
-      (await listExecutionsIn(historyOf({ items }).history, query as ExecutionsQuery)).items;
+      (await list(historyOf({ items }).history, query as ExecutionsQuery)).items;
 
     expect(await read({ tenantId: "t", workflow: "a" })).toEqual([items[0], items[1]]);
     expect(await read({ tenantId: "t", status: "failed" })).toEqual([items[0], items[2]]);

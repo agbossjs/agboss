@@ -16,11 +16,15 @@ import {
 import type { DriverModelProviderOptions } from "../../src/models/model-provider.decorator.js";
 import {
   providerFallbackViolations,
+  providerPriceViolations,
+  providerTimeoutViolations,
   providerNameViolations,
   providerRuleViolations,
 } from "../../src/models/provider-mode-rules.js";
 import { CircuitBreakerPolicy } from "../../src/models/circuit-breaker-policy.js";
-import { minutes, seconds } from "../../src/units/index.js";
+import { minutes, seconds, usd } from "../../src/units/index.js";
+import { MAX_TIMEOUT, timerProblemOf } from "../../src/units/timer-limits.js";
+import { modelPricesProblemOf } from "../../src/models/cost.js";
 import { answer } from "./transport/bedrock-provider.fixture.js";
 
 const breaker = CircuitBreakerPolicy.fixed({
@@ -54,20 +58,24 @@ const plain = (name: string) => ({
   circuitBreakerPolicy: breaker,
 });
 
-class NotAProvider {}
+class NotAProvider {
+  readonly isStub = true;
+}
 
 @ModelProvider({ ...plain("lone-model-provider") })
 class Lone extends Handler {}
 
 // a fallback that is no provider at all
-@ModelProvider({ ...plain("broken-model-provider"), fallback: NotAProvider as never })
+@ModelProvider({ ...plain("broken-model-provider"), fallback: NotAProvider })
 class Broken extends Handler {}
 
 @ModelProvider(driven("loop-a-model-provider"))
 class LoopA {}
-@ModelProvider({ ...driven("loop-b-model-provider"), fallback: LoopA })
+@ModelProvider({ ...driven("loop-c-model-provider"), fallback: LoopA })
+class LoopC {}
+@ModelProvider({ ...driven("loop-b-model-provider"), fallback: LoopC })
 class LoopB {}
-// closes the loop: A falls back to B, B back to A
+// closes the loop: A falls back to B, B to C, C back to A
 ModelProvider({ ...driven("loop-a-model-provider"), fallback: LoopB })(LoopA);
 
 @ModelProvider({ ...plain("chat-model-provider"), fallback: Lone })
@@ -99,6 +107,21 @@ class ChatToDecisions {}
 @ModelProvider({ timeout: seconds(5), driver: chatDriver, model: "x/2", fallback: SameOne })
 class ChatToChat {}
 
+@ModelProvider({ ...plain("transport-to-driven-model-provider"), fallback: SameOne })
+class TransportToDriven extends Handler {}
+
+@ModelProvider({ ...plain("slow-model-provider"), timeout: seconds(MAX_TIMEOUT / 1000 + 1) })
+class Slow extends Handler {}
+
+@ModelProvider({
+  ...plain("negative-model-provider"),
+  cost: {
+    kind: "from-prices",
+    prices: { m: { inputPerMillion: -5 as never, outputPerMillion: usd(2) } },
+  },
+})
+class Negative extends Handler {}
+
 const SCOPE = "scope-application";
 
 describe("#1356: providerFallbackViolations", () => {
@@ -122,9 +145,10 @@ describe("#1356: providerFallbackViolations", () => {
       {
         code: "model-provider.fallback-cycle",
         message:
-          "loop-a-model-provider (LoopA): its fallback chain comes back to loop-b-model-provider",
+          "loop-a-model-provider (LoopA): its fallback chain comes back to loop-c-model-provider",
         nodes: [SCOPE],
       },
+      expect.objectContaining({ code: "model-provider.fallback-cycle" }),
       expect.objectContaining({ code: "model-provider.fallback-cycle" }),
     ]);
   });
@@ -133,6 +157,7 @@ describe("#1356: providerFallbackViolations", () => {
     expect(providerFallbackViolations(SCOPE, [DrivenWithTransportBackup])).toEqual([]);
     expect(providerFallbackViolations(SCOPE, [Chatty])).toEqual([]);
     expect(providerFallbackViolations(SCOPE, [ChatToChat])).toEqual([]);
+    expect(providerFallbackViolations(SCOPE, [TransportToDriven])).toEqual([]);
     expect(providerFallbackViolations(SCOPE, [ChatToDecisions])).toEqual([
       {
         code: "model.incompatible-fallback-provider",
@@ -160,6 +185,36 @@ describe("#1356: providerNameViolations", () => {
   it("the whole list of rules reaches the fallback rules", () => {
     expect(providerRuleViolations(SCOPE, [Broken]).map((one) => one.code)).toEqual([
       "model-provider.fallback-cycle",
+    ]);
+  });
+});
+
+describe("#1356: a timeout and a price are named with their provider and node", () => {
+  it("timeout-invalid", () => {
+    const problem = timerProblemOf("timeout", seconds(MAX_TIMEOUT / 1000 + 1), MAX_TIMEOUT);
+
+    expect(problem).toBeDefined();
+    expect(providerTimeoutViolations(SCOPE, [Slow, Lone])).toEqual([
+      {
+        code: "limits.timeout-invalid",
+        message: `slow-model-provider (Slow): ${String(problem)}`,
+        nodes: [SCOPE],
+      },
+    ]);
+  });
+
+  it("price-invalid", () => {
+    const problem = modelPricesProblemOf({
+      m: { inputPerMillion: -5 as never, outputPerMillion: usd(2) },
+    });
+
+    expect(problem).toBeDefined();
+    expect(providerPriceViolations(SCOPE, [Negative, Lone])).toEqual([
+      {
+        code: "model.price-invalid",
+        message: `negative-model-provider (Negative): ${String(problem)}`,
+        nodes: [SCOPE],
+      },
     ]);
   });
 });
