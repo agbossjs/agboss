@@ -1,4 +1,4 @@
-import { recordedOptionsOf, type UnknownOption } from "../components/option-keys.js";
+import { isBag, recordedOptionsOf, type UnknownOption } from "../components/option-keys.js";
 import type { Class } from "../components/injection.js";
 import type { FlowGraph } from "../flow/analyse/flow-graph.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";
@@ -20,38 +20,39 @@ const shown = (key: string): string => {
   return clean.length > MAX_NAME ? `${clean.slice(0, MAX_NAME)}…` : clean;
 };
 
-const at = (rows: readonly (readonly number[])[], i: number, j: number): number =>
-  rows[i]?.[j] ?? 0;
+/** The edit-distance table, row after row: `width` cells to a row. */
+interface Table {
+  readonly cells: number[];
+  readonly width: number;
+}
+
+const at = (table: Table, i: number, j: number): number => table.cells[i * table.width + j] ?? 0;
 
 /** One cell of the edit-distance table: an insert, a delete, a change, or a swap of two neighbours. */
-function cell(a: string, b: string, rows: readonly (readonly number[])[], i: number, j: number) {
+function cell(a: string, b: string, table: Table, i: number, j: number) {
   const change = a[i - 1] === b[j - 1] ? 0 : 1;
   const best = Math.min(
-    at(rows, i - 1, j) + 1,
-    at(rows, i, j - 1) + 1,
-    at(rows, i - 1, j - 1) + change,
+    at(table, i - 1, j) + 1,
+    at(table, i, j - 1) + 1,
+    at(table, i - 1, j - 1) + change,
   );
-  const swapped = i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1];
-  return swapped ? Math.min(best, at(rows, i - 2, j - 2) + 1) : best;
+  // a character before the start of a string is `undefined`: it equals none, so a swap needs two on each side
+  const swapped = a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1];
+  return swapped ? Math.min(best, at(table, i - 2, j - 2) + 1) : best;
 }
 
 /** Edit distance with a swap as one edit (`modle` → `model`), for "did you mean". */
 function distance(a: string, b: string): number {
-  const rows: number[][] = [];
-  for (let i = 0; i <= a.length; i++) {
-    const row: number[] = [];
-    rows.push(row);
+  const table: Table = { cells: [], width: b.length + 1 };
+  for (let i = 0; i <= a.length; i++)
     for (let j = 0; j <= b.length; j++)
-      row.push(i === 0 || j === 0 ? i + j : cell(a, b, rows, i, j));
-  }
-  return at(rows, a.length, b.length);
+      table.cells.push(i === 0 || j === 0 ? i + j : cell(a, b, table, i, j));
+  return at(table, a.length, b.length);
 }
 
-/** The allowed key closest to `key`: a case-only difference, or within a third of its length (at least 1, at most `most` edits). */
+/** The allowed key closest to `key` (a case-only difference is no edit): within a third of its length (at least 1, at most `most` edits). */
 export function closestKey(key: string, allowed: readonly string[], most = 3): string | undefined {
   const lower = key.toLowerCase();
-  const same = allowed.find((name) => name.toLowerCase() === lower);
-  if (same !== undefined) return same;
   const limit = Math.min(most, Math.max(1, Math.floor(key.length / 3)));
   const costs = allowed.map((name) => ({ name, cost: distance(lower, name.toLowerCase()) }));
   const [best] = costs.filter((one) => one.cost <= limit).sort((a, b) => a.cost - b.cost);
@@ -71,9 +72,6 @@ const hint = (item: UnknownOption): string => {
 
 const nameOf = (cls: Class): string => cls.name || "(anonymous class)";
 
-const isBag = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /** The `name` a decorator's options give their class (a provider's `openai-model-provider`), shown after it. */
 const namedOf = (options: unknown): string => {
   const name = isBag(options) ? options.name : undefined;
@@ -87,7 +85,7 @@ const namedOf = (options: unknown): string => {
 function factoryViolationsOf(cls: Class, options: unknown, owner: string): RuleViolation[] {
   if (!isBag(options)) return [];
   return Object.entries(options).flatMap(([field, value]) =>
-    typeof value === "object" && value !== null
+    isBag(value)
       ? recordedOptionsOf(value).flatMap((made) =>
           made.unknown.map((item) => {
             const bag = item.bag === undefined ? "" : `${shown(item.bag)} of `;
@@ -132,11 +130,12 @@ interface Walk {
 function childrenOf(value: object, walk: Walk): readonly unknown[] {
   if (typeof value === "function") {
     const own = recordedOptionsOf(value);
-    walk.found.push(...(own.length === 0 ? [] : violationsOf(value as Class)));
+    walk.found.push(...violationsOf(value as Class));
     // an overlay subclass (`profile`) is listed, its decorated parent is not
     return [...own.map((recorded) => recorded.options), Object.getPrototypeOf(value)];
   }
   if (Array.isArray(value)) return value;
+  // Stryker disable next-line ArrayDeclaration: a stray entry is a string, which `visit` ignores like the empty list
   return isPlain(value) ? Object.values(value) : [];
 }
 
@@ -161,5 +160,6 @@ export function unknownOptionViolations(roots: readonly Class[]): RuleViolation[
 export const graphClassesOf = (workflow: Class, graph: FlowGraph): readonly Class[] => [
   workflow,
   ...[...graph.nodes.values()].map((node) => node.component),
+  // Stryker disable next-line ArrayDeclaration: a stray entry is a string, which `visit` ignores like the empty list
   ...graph.edges.flatMap((edge) => edge.launch?.arbitratedBy ?? []),
 ];
