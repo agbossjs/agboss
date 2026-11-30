@@ -26,8 +26,9 @@ const listedIn = (modules: readonly ProviderModule[]): readonly Class[] =>
 const msOf = (span: unknown): string =>
   isWorkingDuration(span) ? spanText(span) : `${String(span)} ms`;
 
-const hasHook = (target: Class, hook: string): boolean =>
-  typeof Reflect.get(target.prototype as object, hook) === "function";
+function hasHook(target: Class, hook: string): boolean {
+  return typeof Reflect.get(target.prototype as object, hook) === "function";
+}
 
 /** `[limits.timeout-invalid]`, `[pause.remind-before-*]` of one target. */
 function timeViolations(target: Class, options: PauseTargetOptions): RuleViolation[] {
@@ -70,7 +71,10 @@ function timeViolations(target: Class, options: PauseTargetOptions): RuleViolati
   return found;
 }
 
-const gridOf = declaredGridOfClass;
+/** Stands for a calendar that is no declared grid: `weekReaches` counts anything but a grid as reached. */
+class NoCalendar {
+  readonly none = true;
+}
 
 /**
  * `[working-calendar.invalid]` for a working span a grid cannot reach within 25 years (a sparse
@@ -81,12 +85,10 @@ function reachViolations(
   spans: readonly unknown[],
   source: Class | undefined,
 ): RuleViolation[] {
+  // a class calendar of its own is checked at each call; a declared week is a grid, checked here
+  const grid = declaredGridOfClass(source ?? NoCalendar) ?? NoCalendar;
   return spans.flatMap((span) =>
-    isWorkingDuration(span) &&
-    // a class calendar of its own is checked at each call; a declared week is a grid, checked here
-    source !== undefined &&
-    gridOf(source) !== undefined &&
-    !weekReaches(gridOf(source) as object, span)
+    isWorkingDuration(span) && !weekReaches(grid, span)
       ? [
           violation(
             "working-calendar.invalid",
