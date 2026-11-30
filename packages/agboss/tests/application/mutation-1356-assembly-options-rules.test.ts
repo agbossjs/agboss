@@ -67,7 +67,7 @@ const ALLOW = optionKeys<{
 const NONE = optionKeys<{ ok?: 1 }>()(["ok"]);
 
 /** A class that recorded `options` as `decorator` did. */
-function recorded(decorator: string, options: unknown, allow = NONE): Class {
+function recorded(decorator: string, options: unknown, allow = NONE) {
   class Recorded {
     readonly kind = "recorded";
   }

@@ -41,7 +41,7 @@ class SlowProvider {
 
 @ModelProvider(
   transport("priced-model-provider", {
-    cost: { kind: "from-prices", prices: { m: { inputPerMillion: -1, outputPerMillion: 1 } } },
+    cost: { kind: "from-prices", prices: { m: { inputPerMillion: -1 as never, outputPerMillion: 1 as never } } },
   }),
 )
 class PricedProvider {
@@ -50,8 +50,8 @@ class PricedProvider {
   }
 }
 
-@ModelProvider(transport("bare-model-provider", {}))
 class BareProvider {}
+ModelProvider(transport("bare-model-provider", {}))(BareProvider as never);
 
 const options = (rest: Partial<ApplicationOptions>): ApplicationOptions => ({
   name: "shop-application",

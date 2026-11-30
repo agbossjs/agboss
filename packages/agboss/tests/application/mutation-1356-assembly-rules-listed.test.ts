@@ -7,13 +7,18 @@ import type { ApplicationOptions } from "../../src/application/application.js";
 import { listedClassesOf } from "../../src/application/application-rules.js";
 import { DatabaseStorage, Injectable, SqliteDriver } from "../../src/index.js";
 import { withStorageProviders } from "../../src/storage/storage-assembly.js";
+import { hours } from "../../src/units/index.js";
 
 @Injectable()
 class PlainService {
   readonly fixture = true;
 }
 
-@DatabaseStorage({ driver: SqliteDriver({ path: ":memory:" }) })
+@DatabaseStorage({
+  driver: SqliteDriver({ path: ":memory:" }),
+  auditLogTtl: hours(1),
+  ledgerEntriesTtl: hours(1),
+})
 class MemoryDatabaseStorage {}
 
 describe("#1356: listedClassesOf with a storage component", () => {

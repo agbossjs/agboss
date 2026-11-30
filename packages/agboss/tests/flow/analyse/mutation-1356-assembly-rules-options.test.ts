@@ -10,7 +10,7 @@ import { graphOf, node } from "./graph-fixture.js";
 describe("#1356: the count limits of an agent", () => {
   it("names a maxModelCalls that is no whole number from 0, and takes one that is", () => {
     const agentWith = (maxModelCalls: number) => ({
-      ...node("busy-agent", "agent"),
+      ...node("busy-agent", ComponentKind.Agent),
       declaration: { kind: ComponentKind.Agent, options: { executionLimits: { maxModelCalls } } },
     });
     const contextOf = (maxModelCalls: number): AnalysisContext =>
