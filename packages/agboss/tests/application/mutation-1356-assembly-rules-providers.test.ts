@@ -50,7 +50,9 @@ class PricedProvider {
   }
 }
 
-class BareProvider {}
+class BareProvider {
+  readonly fixture = true;
+}
 ModelProvider(transport("bare-model-provider", {}))(BareProvider as never);
 
 const options = (rest: Partial<ApplicationOptions>): ApplicationOptions => ({
