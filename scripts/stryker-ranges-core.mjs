@@ -47,7 +47,9 @@ export function fencingEffectsShard() {
 
 /**
  * The SQLite fencing stores (#626): epochs, expiry, finish, yield and reclaim in SQL, the lease
- * check in the write's `BEGIN IMMEDIATE`, the scope's mark, the intent's compare-and-set
+ * check in the write's `BEGIN IMMEDIATE`, the scope's mark, the intent's compare-and-set.
+ * #1356: split in four shards by file — one shard of all took past 240 min cold (run 46294883581, 1324 mutants);
+ * `sqlite-tx`, `sqlite-gate` and `sqlite-calls` are the rest, all four on the one vitest config
  */
 export function sqliteStoresShard() {
   return {
@@ -55,27 +57,58 @@ export function sqliteStoresShard() {
     mutate: [
       "src/infrastructure/sqlite/sqlite-execution-lease.repository.ts",
       "src/infrastructure/sqlite/sqlite-fenced-effect.repository.ts",
-      // #1317c: the file's mutex, the hold of a runOnce, its ambient transaction handle and the gate of every repository
-      "src/infrastructure/sqlite/sqlite-{mutex,hold,transaction,gate,guard,attempt,cancel,open,lock-wait,served}.ts",
-      "src/infrastructure/sqlite/sqlite-outbound-call.repository.ts",
-      // #1317: the intent's compare-and-set write, as read in its own transaction
-      "src/infrastructure/sqlite/sqlite-outbound-call-write.ts",
-      "src/infrastructure/sqlite/sqlite-outbound-call-pages.ts",
-      // #825: the table's declared seq, and its upgrade
-      "src/infrastructure/sqlite/sqlite-outbound-call-schema.ts",
-      // #1321c: the baseline DDL — the keys, primary keys and unique indexes that fence and deduplicate
-      "src/infrastructure/sqlite/sqlite-tables.ts",
-      "src/infrastructure/sqlite/sqlite-baseline-schema.ts",
-      // #1286: the claim of a queued child — a row an instance excludes or an isolated worker owns is never its claim
-      "src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts",
-      "src/infrastructure/sqlite/sqlite-child-queue-rows.ts",
-      // #1286b: the targeted claim of an isolated worker's child, once, by its id
-      "src/infrastructure/sqlite/sqlite-isolated-claim.ts",
-      // #1321e (D6): the cluster's lease mirrored into the database row first — the token, the hold, the retire-before-expire, the fail-closed order of the two writes
+      // #1317c: the hold of a runOnce's attempt, and the cancel mark's write
+      "src/infrastructure/sqlite/sqlite-{attempt,cancel}.ts",
+    ],
+  };
+}
+
+/**
+ * The `sqlite-tx` shard (#1356): the file's mutex, the hold of a runOnce, the ambient transaction handle (#1317c) and
+ * the mark of a served request
+ */
+export function sqliteTxShard() {
+  return {
+    configFile: "vitest.mutation-sqlite.config.ts",
+    mutate: ["src/infrastructure/sqlite/sqlite-{mutex,hold,transaction,served}.ts"],
+  };
+}
+
+/**
+ * The `sqlite-gate` shard (#1356): the gate and guard of every repository, the open of a file (#1317c) and the
+ * cluster's lease mirrored into the database row first (#1321e, D6): the token, the hold, the retire-before-expire,
+ * the fail-closed order of the two writes
+ */
+export function sqliteGateShard() {
+  return {
+    configFile: "vitest.mutation-sqlite.config.ts",
+    mutate: [
+      "src/infrastructure/sqlite/sqlite-{gate,guard,open}.ts",
       "src/infrastructure/sqlite/sqlite-cluster-mirror.ts",
       "src/infrastructure/in-memory-cluster-mirror.ts",
       "src/infrastructure/cluster-lease{,-types}.ts",
       "src/application/id-store-class.ts",
+    ],
+  };
+}
+
+/**
+ * The `sqlite-calls` shard (#1356): the lock wait (#1317c), the outbound call's store and its tables (#1317, #825,
+ * #1321c: the keys, primary keys and unique indexes that fence and deduplicate) and the claim of a queued child
+ * (#1286: a row an instance excludes or an isolated worker owns is never its claim; #1286b: the targeted claim of an
+ * isolated worker's child, once, by its id)
+ */
+export function sqliteCallsShard() {
+  return {
+    configFile: "vitest.mutation-sqlite.config.ts",
+    mutate: [
+      "src/infrastructure/sqlite/sqlite-lock-wait.ts",
+      "src/infrastructure/sqlite/sqlite-outbound-call.repository.ts",
+      "src/infrastructure/sqlite/sqlite-outbound-call-{write,pages,schema}.ts",
+      "src/infrastructure/sqlite/sqlite-{tables,baseline-schema}.ts",
+      "src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts",
+      "src/infrastructure/sqlite/sqlite-child-queue-rows.ts",
+      "src/infrastructure/sqlite/sqlite-isolated-claim.ts",
     ],
   };
 }

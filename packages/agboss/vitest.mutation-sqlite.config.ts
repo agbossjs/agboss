@@ -18,6 +18,11 @@ export default defineConfig({
       "tests/infrastructure/sqlite/stored-not-json-sites.test.ts",
       "tests/infrastructure/{fence-fingerprint,store-conformance.sqlite,live-lease-sqlite,repeated-execution-id.sqlite,in-memory-fenced-effect-edges,execution-lease-*-bites}.test.ts",
       "tests/infrastructure/sqlite/{sqlite-fencing-edges,sqlite-fenced-effect,sqlite-run-once-hold,sqlite-lock-wait,sqlite-clean-retry,sqlite-finished-leases,sqlite-instances,sqlite-tenants,sqlite-persistence,sqlite-remote-children,subclass,sqlite-schema-version}.test.ts",
+      // #1356: the behavioral tests that kill the mutants of the four sqlite shards
+      "tests/infrastructure/sqlite/mutation-1356-sqlite-*.test.ts",
+      "tests/infrastructure/pause-fence-units.test.ts",
+      // the open of a database: its path, its pragmas in order, the busy timeout last
+      "tests/infrastructure/sqlite/sqlite-connection-units.test.ts",
       // #1321e: the cluster lease mirror, on the in-memory pair and on SQLite
       "tests/infrastructure/cluster-lease.test.ts",
       "tests/application/cluster-fence-pairing.test.ts",

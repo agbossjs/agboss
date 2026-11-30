@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, StatementSync } from "node:sqlite";
 import type { CleanAttempt } from "./sqlite-attempt.js";
 import type { SqliteMutex } from "./sqlite-mutex.js";
 import type { ServedGroups } from "./sqlite-served.js";
@@ -47,8 +47,9 @@ export function guardedDatabase(database: DatabaseSync, guards: StatementGuards)
       return (...args: unknown[]): unknown => {
         if (property === "exec") beforeStatement(guards, args[0]);
         const result: unknown = Reflect.apply(value, target, args);
-        return property === "prepare" && typeof result === "object" && result !== null
-          ? guardedStatement(result, args[0], guards)
+        // `prepare` is the one method that answers a statement
+        return property === "prepare"
+          ? guardedStatement(result as StatementSync, args[0], guards)
           : result;
       };
     },

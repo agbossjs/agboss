@@ -36,12 +36,14 @@ export function isolatedClaimOf(
 ): QueuedChildExecution | undefined {
   const { database } = connection;
   const { tenantId, executionId } = claim;
-  const { changes } = database
+  // the one statement claims the row and reads it as it is now: none when it is not `Queued` and `IsolatedWorker`
+  const row = database
     .prepare(
       `UPDATE child_execution_queue SET status = ?, instance_id = ?, claimed_at = ?
-       WHERE tenant_id = ? AND execution_id = ? AND status = ? AND placement = ?`,
+       WHERE tenant_id = ? AND execution_id = ? AND status = ? AND placement = ?
+       RETURNING *`,
     )
-    .run(
+    .get(
       ExecutionRecordStatus.Running,
       claim.instanceId,
       claim.at,
@@ -50,9 +52,5 @@ export function isolatedClaimOf(
       ExecutionRecordStatus.Queued,
       ChildPlacement.IsolatedWorker,
     );
-  if (Number(changes) !== 1) return undefined;
-  const row = database
-    .prepare("SELECT * FROM child_execution_queue WHERE tenant_id = ? AND execution_id = ?")
-    .get(tenantId, executionId);
   return row === undefined ? undefined : childOf(row);
 }

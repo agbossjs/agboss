@@ -69,13 +69,10 @@ async function span<TValue>(
   hold.scope = scope;
   const stop = new AbortController();
   const timer = capTimer(cap, stop.signal);
-  timer.catch(() => undefined);
   let result: TValue;
   try {
-    const running = Promise.resolve(work(scope.handle));
-    // a late rejection after the cap is the attempt's own: nobody listens to it any more
-    running.catch(() => undefined);
-    result = await Promise.race([running, timer]);
+    // the race listens to both: a late rejection after the cap is handled there, nobody else hears it
+    result = await Promise.race([Promise.resolve(work(scope.handle)), timer]);
     const { poison } = scope;
     if (poison !== undefined) throw poison;
     assertStillOpen(database);
