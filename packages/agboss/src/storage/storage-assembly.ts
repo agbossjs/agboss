@@ -131,11 +131,11 @@ export function resolvedStorageOf(
     meta: { readonly driver: unknown } | undefined,
     role: StorageRole,
   ): ResolvedSettings | undefined => {
-    const settings = driverOf(meta, role)?.settings;
-    return settings === undefined
+    const driver = driverOf(meta, role);
+    return driver === undefined
       ? undefined
       : (resolveReferences(
-          settings,
+          driver.settings,
           processEnv,
           `${DECORATOR_OF[role]} driver`,
         ) as ResolvedSettings);
