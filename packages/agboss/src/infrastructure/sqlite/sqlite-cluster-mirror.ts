@@ -37,8 +37,11 @@ const readRow = (database: DatabaseSync, tree: ExecutionTree) => {
 
 /** Whether the row says `lease` is stale: a higher token, another holder at the token, or ended at it. */
 function isBehind(row: z.infer<typeof Row>, lease: ExecutionLease): boolean {
-  if (row.lease_epoch !== lease.token) return row.lease_epoch > lease.token;
-  return row.holder_instance_id !== lease.holderInstanceId || row.released !== 0;
+  if (row.lease_epoch > lease.token) return true;
+  return (
+    row.lease_epoch === lease.token &&
+    (row.holder_instance_id !== lease.holderInstanceId || row.released !== 0)
+  );
 }
 
 /** Writes `lease` into its tree's row (inside the caller's transaction); refuses a stale one or a retired row. */
@@ -52,10 +55,7 @@ export function syncedOnSqlite(
   if (stored !== undefined && isBehind(stored, lease))
     return { outcome: ClusterLeaseSyncOutcome.Behind, rowToken: stored.lease_epoch };
   // a reclaim under an `Immediate` pause: its token fenced in this same statement (#1341c)
-  const fence =
-    take.isReclaim === true
-      ? `, ${reclaimedFenceSql("excluded.lease_epoch", "execution_leases.")}`
-      : "";
+  const fence = take.isReclaim === true ? `, ${reclaimedFenceSql("excluded.lease_epoch")}` : "";
   database
     .prepare(
       `INSERT INTO execution_leases (tenant_id, root_execution_id,

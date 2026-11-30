@@ -72,15 +72,6 @@
     "reason": "the decorator's body is removed: '(0, decorators[i]) is not a function' while the test files load, outside any test: counted as an error, not a kill; run alone: the same"
   },
   {
-    "shard": "sqlite-stores",
-    "file": "src/infrastructure/sqlite/sqlite-fenced-effect.repository.ts",
-    "mutator": "CallExpression",
-    "replacement": ";",
-    "anchor": "result.then(undefined, () => undefined);",
-    "kind": "runtime-error",
-    "reason": "the rejection of the work's promise is left unhandled: Node ends the test process ('Test runner crashed' twice), which Stryker counts as an error, not a kill; run alone: the same"
-  },
-  {
     "shard": "ledger-branch",
     "file": "src/flow/runtime/launch/branch-runner.ts",
     "mutator": "ObjectLiteral",

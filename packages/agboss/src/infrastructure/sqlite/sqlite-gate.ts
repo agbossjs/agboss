@@ -21,10 +21,10 @@ const NEVER_GATED: ReadonlySet<string> = new Set([
   "onStop",
 ]);
 
-/** Marks a function that is already a gate: a subclass registered after its base is not wrapped twice. */
-const GATED = Symbol("agboss.sqlite-gated");
-
 type AnyFunction = (this: object, ...args: unknown[]) => unknown;
+
+/** The functions that are already a gate: a subclass registered after its base is not wrapped twice. */
+const gates = new WeakSet<AnyFunction>();
 
 /**
  * Routes every operation of a SQLite implementation through its connection's mutex (#1317c): its
@@ -45,9 +45,9 @@ export function gatedSqliteImplementation(
     if (NEVER_GATED.has(name) || options.ungated?.includes(name) === true) continue;
     const descriptor = Object.getOwnPropertyDescriptor(prototype, name);
     const original = descriptor?.value as AnyFunction | undefined;
-    if (typeof original !== "function" || GATED in original) continue;
+    if (typeof original !== "function" || gates.has(original)) continue;
     const gated = gatedMethod(original, flagsOf(options, name), connectionOf);
-    Object.defineProperty(gated, GATED, { value: true });
+    gates.add(gated);
     Object.defineProperty(gated, "name", { value: name });
     Object.defineProperty(prototype, name, { ...descriptor, value: gated });
   }

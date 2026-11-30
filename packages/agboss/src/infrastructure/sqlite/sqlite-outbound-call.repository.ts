@@ -20,7 +20,12 @@ import { pendingOutboundCallOf } from "../fenced-effect-key.js";
 import { sqlitePageOf } from "./sqlite-outbound-call-pages.js";
 import { OUTBOUND_CALL_COLUMNS, recordFound, recordOf } from "./sqlite-outbound-call-schema.js";
 import { writtenOver } from "./sqlite-outbound-call-write.js";
-import { checkSqliteCancel, SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
+import {
+  checkSqliteCancel,
+  oneRowChanged,
+  SqliteConnection,
+  sqliteImplementation,
+} from "./sqlite-connection.js";
 import { checkSqliteFence, raiseSqliteMark } from "./sqlite-fenced-effect.repository.js";
 
 /**
@@ -84,7 +89,8 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
           JSON.stringify(record),
           key.businessKey ?? null,
         );
-      return Number(changes) === 1;
+      // the row was read absent in this transaction, so the insert cannot be ignored
+      return oneRowChanged(changes);
     });
   }
 
@@ -189,7 +195,7 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
   #changed(
     key: EffectKey,
     change: (found: OutboundCallRecord) => OutboundCallRecord | undefined,
-    isSend = false,
+    isSend: boolean,
     expiresAt: number | null = null,
   ): boolean {
     return this.#inFence(key, () => {

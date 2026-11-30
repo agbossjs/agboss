@@ -68,7 +68,6 @@ export class CleanAttempt {
     if (this.#isOpen || !this.#database.isOpen || this.#database.isTransaction) return work();
     const before = this.#totalChanges();
     this.#isOpen = true;
-    this.#isOwner = false;
     let result: TValue;
     try {
       result = work();

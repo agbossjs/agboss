@@ -19,6 +19,10 @@ export const SHARDS = {
   fencing: core.fencingShard(),
   "fencing-effects": core.fencingEffectsShard(),
   "sqlite-stores": core.sqliteStoresShard(),
+  // #1356: the SQLite stores' other files, one shard each (a cold run of the one shard took past 240 min)
+  "sqlite-tx": core.sqliteTxShard(),
+  "sqlite-gate": core.sqliteGateShard(),
+  "sqlite-calls": core.sqliteCallsShard(),
   "keys-and-calls": core.keysAndCallsShard(),
   // the holder's side of a takeover (#633): a lease yielded only while every caller waits and no
   // step runs (#471), a release that waits for its attempts (#508), the takes and their reports
