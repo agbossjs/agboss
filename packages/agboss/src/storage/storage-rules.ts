@@ -80,13 +80,13 @@ function driverViolations(application: string, storage: AssembledStorage): RuleV
 /** A cluster has a durable database lease store to keep its ids and cancel marks in. */
 function clusterViolations(application: string, storage: AssembledStorage): RuleViolation[] {
   const { cluster, database } = storage;
-  if (cluster === undefined) return [];
-  const driver = driverOf(database?.meta, StorageRole.Database);
+  if (cluster === undefined || database === undefined) return [];
+  const driver = driverOf(database.meta, StorageRole.Database);
   if (driver === undefined || driver.leaseStore !== undefined) return [];
   return [
     violation(
       "storage.cluster-needs-durable-lease-store",
-      `${cluster.cls.name} is the cluster, but ${database?.cls.name ?? "the database"}'s driver keeps no durable lease rows (${driver.backend}): a cluster's leases keep their execution ids and cancel marks in the database — use a database driver that does (SqliteDriver, PostgresDriver, MongoDriver)`,
+      `${cluster.cls.name} is the cluster, but ${database.cls.name}'s driver keeps no durable lease rows (${driver.backend}): a cluster's leases keep their execution ids and cancel marks in the database — use a database driver that does (SqliteDriver, PostgresDriver, MongoDriver)`,
       [application],
     ),
   ];

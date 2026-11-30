@@ -21,6 +21,7 @@ export default defineConfig({
       "tests/channels/{channel-rules-direct,pause-target-rules,pause-timing-rules,question-*,roles,discovery}.test.ts",
       "tests/calendar/working-calendar-rules.test.ts",
       "tests/graph/count-limit.test.ts",
+      "tests/models/mutation-1356-assembly-infra-*.test.ts",
       "tests/health/{rules,health-rules-direct}.test.ts",
       "tests/storage/*.test.ts",
       "tests/app/tenant-required.test.ts",

@@ -161,8 +161,9 @@ export function storageLinesOf(storage: AssembledStorage | undefined): readonly 
     [StorageRole.Objects, storage.objects],
   ].flatMap(([role, entry]) => {
     const found = entry as AssembledStorage["database"];
-    const driver = driverOf(found?.meta, role as StorageRole);
-    return found === undefined || driver === undefined
+    if (found === undefined) return [];
+    const driver = driverOf(found.meta, role as StorageRole);
+    return driver === undefined
       ? []
       : [
           {
