@@ -41,7 +41,10 @@ class SlowProvider {
 
 @ModelProvider(
   transport("priced-model-provider", {
-    cost: { kind: "from-prices", prices: { m: { inputPerMillion: -1 as never, outputPerMillion: 1 as never } } },
+    cost: {
+      kind: "from-prices",
+      prices: { m: { inputPerMillion: -1 as never, outputPerMillion: 1 as never } },
+    },
   }),
 )
 class PricedProvider {
