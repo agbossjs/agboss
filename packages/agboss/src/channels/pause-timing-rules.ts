@@ -73,7 +73,7 @@ function timeViolations(target: Class, options: PauseTargetOptions): RuleViolati
 
 /** Stands for a calendar that is no declared grid: `weekReaches` counts anything but a grid as reached. */
 class NoCalendar {
-  readonly none = true;
+  declare readonly none: true;
 }
 
 /**
