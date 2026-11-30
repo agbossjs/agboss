@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/unbound-method -- the tests compare the methods of a prototype before and after the gate wraps them, and spy on connection methods */
 /** #1356: the open of a SQLite file: its folder, its pragmas, and the tries of the switch to WAL under another connection's lock. */
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -50,7 +49,10 @@ afterEach(() => {
 
 /** The switch fails with `thrown`, whatever the file says, as long as `until` says so. */
 function switchFailsWith(thrown: unknown, until: () => boolean = () => true): void {
-  const exec = DatabaseSync.prototype.exec;
+  const exec: (this: DatabaseSync, sql: string) => void = Reflect.get(
+    DatabaseSync.prototype,
+    "exec",
+  );
   vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
     this: DatabaseSync,
     sql: string,

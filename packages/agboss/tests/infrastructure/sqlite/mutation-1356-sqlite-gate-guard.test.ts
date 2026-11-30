@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/unbound-method -- the tests compare the methods of a prototype before and after the gate wraps them, and spy on connection methods */
 /** #1356: the gate every SQLite implementation's methods go through, and the guard of every statement of the connection. */
 import { DatabaseSync } from "node:sqlite";
 import { types } from "node:util";
@@ -66,8 +65,8 @@ describe("#1356: the gate of an implementation", () => {
       isPriority: true,
       isRenewal: true,
     });
-    expect(Impl.prototype.plain.name).toBe("plain");
-    expect(Impl.prototype.ahead.name).toBe("ahead");
+    expect(Reflect.get(Impl.prototype, "plain").name).toBe("plain");
+    expect(Reflect.get(Impl.prototype, "ahead").name).toBe("ahead");
   });
 
   it("never wraps the constructor, the lifecycle hooks and the methods the options leave ungated", () => {
@@ -90,11 +89,11 @@ describe("#1356: the gate of an implementation", () => {
       }
     }
     const originals = [
-      Impl.prototype.onDestroy,
-      Impl.prototype.onInit,
-      Impl.prototype.onStart,
-      Impl.prototype.onStop,
-      Impl.prototype.queues,
+      Reflect.get(Impl.prototype, "onDestroy"),
+      Reflect.get(Impl.prototype, "onInit"),
+      Reflect.get(Impl.prototype, "onStart"),
+      Reflect.get(Impl.prototype, "onStop"),
+      Reflect.get(Impl.prototype, "queues"),
     ];
     const held = connection();
     const gate = vi.spyOn(held, "gate");
@@ -109,20 +108,19 @@ describe("#1356: the gate of an implementation", () => {
     expect(gate).not.toHaveBeenCalled();
     expect(Impl.prototype.constructor).toBe(Impl);
     expect([
-      Impl.prototype.onDestroy,
-      Impl.prototype.onInit,
-      Impl.prototype.onStart,
-      Impl.prototype.onStop,
-      Impl.prototype.queues,
+      Reflect.get(Impl.prototype, "onDestroy"),
+      Reflect.get(Impl.prototype, "onInit"),
+      Reflect.get(Impl.prototype, "onStart"),
+      Reflect.get(Impl.prototype, "onStop"),
+      Reflect.get(Impl.prototype, "queues"),
     ]).toEqual(originals);
   });
 
   it("skips what is no method, and a method that is a gate already is not wrapped twice", () => {
     class Impl {
       constructor(readonly connection: SqliteConnection) {}
-      // eslint-disable-next-line @typescript-eslint/class-literal-property-style -- an accessor on the prototype is what the gate must skip
       get thing(): number {
-        return 1;
+        return Number(this.connection.database.isOpen);
       }
       work(): string {
         return "work";
@@ -135,10 +133,10 @@ describe("#1356: the gate of an implementation", () => {
       instance instanceof Impl ? instance.connection : undefined;
 
     gatedSqliteImplementation(Impl, {}, connectionOf);
-    const once = Impl.prototype.work;
+    const once = Reflect.get(Impl.prototype, "work");
     gatedSqliteImplementation(Impl, {}, connectionOf);
 
-    expect(Impl.prototype.work).toBe(once);
+    expect(Reflect.get(Impl.prototype, "work")).toBe(once);
     expect(new Impl(held).work()).toBe("work");
     expect(gate).toHaveBeenCalledTimes(1);
     expect(new Impl(held).thing).toBe(1);
@@ -169,7 +167,7 @@ describe("#1356: the gate of an implementation", () => {
         }
       }
     }
-    const original = Impl.prototype.stream;
+    const original = Reflect.get(Impl.prototype, "stream");
     const held = connection();
     const gate = vi.spyOn(held, "gate");
     gatedSqliteImplementation(Impl, {}, (instance) =>

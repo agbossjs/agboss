@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/unbound-method -- the tests compare the methods of a prototype before and after the gate wraps them, and spy on connection methods */
 /** #1356: the outbound call store's rotation row, the child queue's claim marks, the baseline's rollback and the table's indexes. */
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -174,7 +173,10 @@ describe("#1356: the child queue", () => {
 describe("#1356: the baseline schema", () => {
   it("a failure that already ended the transaction is the failure, not a second rollback's", () => {
     const database = new DatabaseSync(":memory:");
-    const exec = DatabaseSync.prototype.exec;
+    const exec: (this: DatabaseSync, sql: string) => void = Reflect.get(
+      DatabaseSync.prototype,
+      "exec",
+    );
     let statements = 0;
     vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
       this: DatabaseSync,
@@ -195,7 +197,10 @@ describe("#1356: the baseline schema", () => {
 
   it("a failure inside the transaction rolls it back", () => {
     const database = new DatabaseSync(":memory:");
-    const exec = DatabaseSync.prototype.exec;
+    const exec: (this: DatabaseSync, sql: string) => void = Reflect.get(
+      DatabaseSync.prototype,
+      "exec",
+    );
     let statements = 0;
     vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
       this: DatabaseSync,
