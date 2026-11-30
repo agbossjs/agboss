@@ -74,16 +74,17 @@ export function budgetReplyShard() {
 }
 
 /**
- * The `assembly-rules` shard (#1366, round 4 of acceptance X): the assembly's rules on a limit or a price — the
- * limits of the application and its providers' timeouts and prices, a workflow's step and concurrency limits, the
- * count limits of a flow and of a question tool, a question's deadline and working time, a limit handler that spends,
- * a tool's expiry and the health check's timers — and the list that wires them in. Every file is mutated whole.
+ * The `assembly-rules` shard (#1366, round 4 of acceptance X; split in four by #1356 after its cold run hit the 4 h
+ * limit of a CI job): the assembly's rules on a limit or a price — the limits of the application and its providers'
+ * timeouts and prices, the count limits of a flow and of a question tool, a question's deadline and working time, a
+ * tool's expiry — and the list that wires them in. Every file is mutated whole. Its parts: `assembly-flow` (a flow's
+ * step and concurrency limits), `assembly-infra` (storage, tenants, providers, health) and `assembly-options` (the
+ * option lists of the decorators).
  */
 export function assemblyRulesShard() {
   return {
     configFile: "vitest.mutation-assembly-rules.config.ts",
     mutate: [
-      "src/models/provider-mode-rules.ts",
       "src/application/application-rules.ts",
       "src/application/limit-rules.ts",
       "src/application/limit-fields.ts",
@@ -91,31 +92,76 @@ export function assemblyRulesShard() {
       "src/channels/pause-target-rules.ts",
       "src/channels/pause-setting-rules.ts",
       "src/flow/analyse/rules/options.ts",
-      "src/flow/analyse/rules/limit-handlers.ts",
       "src/channels/pause-timing-rules.ts",
       "src/components/tool-timeout-rules.ts",
+    ],
+  };
+}
+
+/**
+ * The `assembly-flow` shard (#1356): a flow's step and concurrency limits at build time — the steps a run takes and
+ * their default, the recursion and limit-handler rules, the history's ttl and the strongly connected parts the
+ * limits are held against.
+ */
+export function assemblyFlowShard() {
+  return {
+    configFile: "vitest.mutation-assembly-flow.config.ts",
+    mutate: [
+      "src/flow/analyse/rules/limit-handlers.ts",
       "src/flow/analyse/rules/recursion.ts",
       "src/flow/analyse/steps.ts",
       "src/flow/analyse/steps-default.ts",
       "src/flow/analyse/rules/history-ttl.ts",
       "src/flow/analyse/strongly-connected.ts",
+    ],
+  };
+}
+
+/**
+ * The `assembly-infra` shard (#1356): a provider's price, timeout and mode, the health check's timers, which storage
+ * holds the leases, the idempotency keys and the retention (#1321), which database the forks of an IsolatedWorker
+ * child share (#1286b) and the tenant gate of App (#1324e): a call that names no tenant is refused before any store
+ * is read.
+ */
+export function assemblyInfraShard() {
+  return {
+    configFile: "vitest.mutation-assembly-infra.config.ts",
+    mutate: [
+      "src/models/provider-mode-rules.ts",
       "src/health/health-check.ts",
-      // #1321: which storage holds the leases, the idempotency keys and the retention
       "src/storage/storage-assembly.ts",
       "src/storage/storage-rules.ts",
       "src/storage/storage-secret-rules.ts",
       "src/storage/ttl-problem.ts",
-      // #1286b: which database the forks of an IsolatedWorker child share
       "src/application/isolated-storage.ts",
-      // #1324e: the tenant gate of App — a call that names no tenant is refused before any store is read
       "src/app/tenant-gate.ts",
       "src/application/tenant-gated-app.ts",
       "src/application/execution-listing.ts",
-      // #1313, #1318, #1324: an option a decorator does not take is refused (a `maxToolCalls` that never limits, a
-      // `guardrail` that never guards): each decorator's key list and the rule that reads them
+    ],
+  };
+}
+
+/**
+ * The `assembly-options` shard (#1356; #1313, #1318, #1324): an option a decorator does not take is refused (a
+ * `maxToolCalls` that never limits, a `guardrail` that never guards): the rule and the helpers that read the key lists.
+ */
+export function assemblyOptionsShard() {
+  return {
+    configFile: "vitest.mutation-assembly-options.config.ts",
+    mutate: [
       "src/application/unknown-option-rules.ts",
       "src/components/{decorator-options,option-keys}.ts",
-      "src/components/option-lists/*.ts",
     ],
+  };
+}
+
+/**
+ * The `assembly-option-lists` shard (#1356): the key list of each decorator's options, held equal to `keyof` its
+ * options type, that the rule of `assembly-options` reads.
+ */
+export function assemblyOptionListsShard() {
+  return {
+    configFile: "vitest.mutation-assembly-option-lists.config.ts",
+    mutate: ["src/components/option-lists/*.ts"],
   };
 }

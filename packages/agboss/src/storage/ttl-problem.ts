@@ -11,7 +11,7 @@ const MAX_TTL = hours(24 * 365 * 100);
  * lease's 30 s, so that a late zombie or a retried write is still refused, never let through.
  */
 export function ttlProblemOf(value: unknown, isAboveLease: boolean): string | undefined {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
+  if (typeof value !== "number" || !(value > 0) || value === Number.POSITIVE_INFINITY)
     return `is ${shownValueOf(value)}, not a positive duration`;
   if (value > MAX_TTL)
     return `is ${String(value)} ms, above a century (${String(MAX_TTL)} ms) — a cutoff a date cannot hold`;

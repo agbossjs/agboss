@@ -3,7 +3,7 @@ import { movedRetentionViolations, retentionViolations } from "./retention.js";
 import { budgetOf } from "../budgets/budget.js";
 import { budgetRuleViolations, budgetsOfApplication } from "../budgets/budget-rules.js";
 import type { OverlaidBudgets } from "../budgets/budget-overlay.js";
-import { createdClassesOf, type Class, type Provider } from "../components/injection.js";
+import { createdClassesOf, type Class } from "../components/injection.js";
 import { moduleOf } from "../components/module.js";
 import { declarationOf } from "../flow/decorators/declaration.js";
 import { kebabNameProblem, kindSuffixProblem, type NameKind } from "../flow/names.js";
@@ -28,7 +28,7 @@ import { storeDescriptorViolations } from "./store-descriptor-rule.js";
 import { a2aMessageStoreViolations, a2aTaskStoreViolations } from "../a2a/a2a-task-store-rule.js";
 import { messageSkillViolations } from "../a2a/a2a-message-skill-rule.js";
 import { nestedFileFieldViolations } from "../a2a/a2a-nested-file-rule.js";
-import { limitViolations } from "./limit-rules.js";
+import { limitViolations, withNamedModelProvider } from "./limit-rules.js";
 import { storageOwnedClassesOf } from "../storage/storage-assembly.js";
 import { storageViolations } from "../storage/storage-rules.js";
 
@@ -166,14 +166,6 @@ function infrastructureViolations(options: ApplicationOptions): RuleViolation[] 
     });
   });
 }
-
-/** The application's providers and, besides them, the model provider it names (#1313): checked like a listed one. */
-const withNamedModelProvider = (options: ApplicationOptions): readonly Provider[] => [
-  ...new Set([
-    ...(options.providers ?? []),
-    ...(options.modelProvider === undefined ? [] : [options.modelProvider]),
-  ]),
-];
 
 export function applicationRuleViolations(
   application: Class,

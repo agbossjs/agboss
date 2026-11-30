@@ -73,7 +73,8 @@ interface RecordedOptions {
 /** A class may carry several framework decorators (`@Channel` and `@ChannelRole`): each is kept. */
 const recorded = new WeakMap<object, readonly RecordedOptions[]>();
 
-const isBag = (value: unknown): value is Readonly<Record<string, unknown>> =>
+/** A plain-looking bag of options: an object that is neither `null` nor a list. */
+export const isBag = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Where a top-level key that this decorator does not take lives: the nested bag that has it, if one does. */

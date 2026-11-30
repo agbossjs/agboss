@@ -22,7 +22,8 @@ export function historyTtlRules(context: AnalysisContext): readonly RuleViolatio
     return [violation("limits.history-ttl-required", message, [name])];
   }
   if (historyTtl === Ttl.Forever || historyTtl === Ttl.None) return [];
-  if (typeof historyTtl === "number" && Number.isFinite(historyTtl) && historyTtl > 0) return [];
+  if (typeof historyTtl === "number" && historyTtl > 0 && historyTtl < Number.POSITIVE_INFINITY)
+    return [];
   const message =
     `${name} has historyTtl: ${shownLimit(historyTtl)}, not a duration above 0, Ttl.Forever or Ttl.None — ` +
     "@Workflow({ historyTtl: days(90) }) keeps the history of its finished executions for 90 days";

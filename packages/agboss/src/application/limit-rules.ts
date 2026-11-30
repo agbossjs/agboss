@@ -1,6 +1,7 @@
 import { violation, type RuleViolation } from "../graph/rule-error.js";
 import { MAX_TIMEOUT, timerProblemOf } from "../units/timer-limits.js";
 import { providerTimeoutViolations } from "../models/provider-mode-rules.js";
+import type { Provider } from "../components/injection.js";
 import type { ApplicationOptions } from "./application.js";
 
 /**
@@ -31,12 +32,17 @@ function stepCapViolations(options: ApplicationOptions): RuleViolation[] {
   return [violation("limits.max-concurrent-steps-invalid", message, [options.name])];
 }
 
+/** The application's providers and, besides them, the model provider it names (#1313): checked like a listed one. */
+export const withNamedModelProvider = (options: ApplicationOptions): readonly Provider[] => [
+  ...new Set([
+    ...(options.providers ?? []),
+    ...(options.modelProvider === undefined ? [] : [options.modelProvider]),
+  ]),
+];
+
 /** The application's limits: its caps, its timers (#1141) and its providers' timeouts. */
 export const limitViolations = (options: ApplicationOptions): RuleViolation[] => [
   ...stepCapViolations(options),
   ...timerSettingViolations(options),
-  ...providerTimeoutViolations(options.name, [
-    ...(options.providers ?? []),
-    ...(options.modelProvider === undefined ? [] : [options.modelProvider]),
-  ]),
+  ...providerTimeoutViolations(options.name, withNamedModelProvider(options)),
 ];

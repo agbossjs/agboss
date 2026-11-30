@@ -82,7 +82,8 @@ function channelViolations(
         ),
       );
     }
-    if (typeof ttl !== "number" || !Number.isFinite(ttl) || ttl <= EXECUTION_LEASE) {
+    // `Number.isFinite` is false for anything that is no number
+    if (!Number.isFinite(ttl) || ttl <= EXECUTION_LEASE) {
       found.push(
         violation(
           "channel.ttl-invalid",

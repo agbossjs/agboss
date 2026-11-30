@@ -90,7 +90,7 @@
     "reason": "the branch node's body is emptied, so a branch never answers and its launch never joins: a launch test that runs the whole graph does not end, and vitest's testTimeout does not end it; run alone with a limit of 300 s (25 x the shard's whole run) the shard's tests did not finish; a run in which a unit test of the node fails first reads the mutant as Killed (told, not failed)"
   },
   {
-    "shard": "assembly-rules",
+    "shard": "assembly-infra",
     "file": "src/health/health-check.ts",
     "mutator": "BlockStatement",
     "replacement": "{}",
@@ -99,7 +99,7 @@
     "reason": "the body of HealthCheck is emptied, so the decorator it returns is undefined: every test file that decorates a class with it fails to load ('decorators[i] is not a function') outside any test, which Stryker counts as an error, not a kill; run alone: the same"
   },
   {
-    "shard": "assembly-rules",
+    "shard": "assembly-infra",
     "file": "src/health/health-check.ts",
     "mutator": "BlockStatement",
     "replacement": "{}",
@@ -295,5 +295,68 @@
     "anchor": "for (let length = SHORT; ; length += 2) {",
     "kind": "wall-clock",
     "reason": "the body of the search for a free prefix is emptied: a loop with no bound and no statement left to return from, so it spins for ever, and no statement of it runs for Stryker's hit counter to reach its limit; run alone with a limit of 600 s (3 x the shard's whole run on CI, and more) it did not finish"
+  },
+  {
+    "shard": "assembly-options",
+    "file": "src/components/option-keys.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "<T>() =>",
+    "kind": "runtime-error",
+    "reason": "the allowlist builder is replaced by one that returns nothing: every decorator that lists its keys at import throws '(0 , optionKeys)(...) is not a function' while a test file loads, outside any test, which Stryker counts as an error, not a kill; run alone: the same"
+  },
+  {
+    "shard": "assembly-options",
+    "file": "src/components/option-keys.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "): OptionKeys => {",
+    "kind": "runtime-error",
+    "reason": "the body of the builder is emptied, so it returns undefined and every decorator that lists its keys at import fails while a test file loads ('Cannot read properties of undefined (reading nested)'), outside any test, which Stryker counts as an error, not a kill; run alone: the same"
+  },
+  {
+    "shard": "assembly-options",
+    "file": "src/components/option-keys.ts",
+    "mutator": "LogicalOperator",
+    "replacement": "nested && {}",
+    "anchor": "const bags = new Map(Object.entries<OptionKeys | undefined>(nested ??",
+    "kind": "runtime-error",
+    "reason": "a list given with no nested bags reads 'undefined' for them, so Object.entries throws ('Cannot convert undefined or null to object') while a test file loads the decorators' lists, outside any test, which Stryker counts as an error, not a kill; run alone: the same"
+  },
+  {
+    "shard": "assembly-options",
+    "file": "src/components/option-keys.ts",
+    "mutator": "ObjectLiteral",
+    "replacement": "{}",
+    "anchor": "return {",
+    "kind": "runtime-error",
+    "reason": "the object the builder returns is emptied, so its `keys` is undefined and every decorator that reads a nested list at import throws ('allowed.keys is not iterable') while a test file loads, outside any test, which Stryker counts as an error, not a kill; run alone: the same"
+  },
+  {
+    "shard": "assembly-options",
+    "file": "src/components/option-keys.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "[...bags].flatMap(",
+    "kind": "runtime-error",
+    "reason": "the nested bags are mapped to nothing, so a list that has a nested one holds undefined for it and the first decorator that reads it throws ('is not iterable') while a test file loads, outside any test, which Stryker counts as an error, not a kill; run alone: the same"
+  },
+  {
+    "shard": "assembly-options",
+    "file": "src/components/option-keys.ts",
+    "mutator": "LogicalOperator",
+    "replacement": "recorded.get(target) && []",
+    "anchor": "recorded.set(target, [...(recorded.get(target) ??",
+    "kind": "runtime-error",
+    "reason": "a class's earlier records are replaced by an empty list, so a class with two framework decorators (`@Channel` and `@ChannelRole`) loses the first's record: an `Object.entries` of the second throws while a test file loads, outside any test, which Stryker counts as an error, not a kill; run alone: the same"
+  },
+  {
+    "shard": "assembly-options",
+    "file": "src/components/option-keys.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "true",
+    "anchor": "if (nested !== undefined && isBag(value))",
+    "kind": "runtime-error",
+    "reason": "a key whose list has no nested bag is read as if it had one, so the decorator that records its options throws ('Cannot read properties of undefined (reading nested)') at import, while a test file loads, outside any test, which Stryker counts as an error, not a kill; run alone: the same"
   }
 ]

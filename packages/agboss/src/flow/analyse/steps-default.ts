@@ -6,8 +6,8 @@ import type { AnalysisContext } from "./rules/context.js";
 import { maxStepsOf, mostStepsFrom } from "./steps.js";
 
 /** What 0.1.0 counted: agents and routers only. */
-const isOldStep = (node: FlowNode | undefined): boolean =>
-  node?.kind === ComponentKind.Agent || node?.kind === ComponentKind.Router;
+const isOldStep = (node: FlowNode): boolean =>
+  node.kind === ComponentKind.Agent || node.kind === ComponentKind.Router;
 
 /**
  * `[limits.max-steps-above-0.1.0-default]` (#1278, D8): a flow without a `maxSteps` whose worst

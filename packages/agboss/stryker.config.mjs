@@ -88,6 +88,11 @@ export const SHARDS = {
   "budget-reply": ranges.budgetReplyShard(),
   // the assembly's rules on a limit or a price, mutated whole (#1366)
   "assembly-rules": ranges.assemblyRulesShard(),
+  // the rest of what `assembly-rules` held before its cold run hit the job's 4 h limit (#1356)
+  "assembly-flow": ranges.assemblyFlowShard(),
+  "assembly-infra": ranges.assemblyInfraShard(),
+  "assembly-options": ranges.assemblyOptionsShard(),
+  "assembly-option-lists": ranges.assemblyOptionListsShard(),
 };
 
 const shard = process.env.MUTATION_SHARD ?? "fencing";

@@ -91,9 +91,12 @@ const databaseProvidersOf = (
   database: StorageDriver | undefined,
   hasCluster: boolean,
 ): readonly Provider[] =>
-  (database?.providers ?? []).filter(
-    (provider) => !hasCluster || !(database?.coordinationStores ?? []).includes(provider as Class),
-  );
+  database === undefined
+    ? []
+    : database.providers.filter(
+        (provider) =>
+          !hasCluster || database.coordinationStores?.includes(provider as Class) !== true,
+      );
 
 /** A cluster's lease keeps its execution ids and its cancel mark in the database's lease row. */
 const executionIdStoreOf = (database: StorageDriver | undefined): readonly Provider[] =>
@@ -128,11 +131,11 @@ export function resolvedStorageOf(
     meta: { readonly driver: unknown } | undefined,
     role: StorageRole,
   ): ResolvedSettings | undefined => {
-    const settings = driverOf(meta, role)?.settings;
-    return settings === undefined
+    const driver = driverOf(meta, role);
+    return driver === undefined
       ? undefined
       : (resolveReferences(
-          settings,
+          driver.settings,
           processEnv,
           `${DECORATOR_OF[role]} driver`,
         ) as ResolvedSettings);
@@ -161,8 +164,9 @@ export function storageLinesOf(storage: AssembledStorage | undefined): readonly 
     [StorageRole.Objects, storage.objects],
   ].flatMap(([role, entry]) => {
     const found = entry as AssembledStorage["database"];
-    const driver = driverOf(found?.meta, role as StorageRole);
-    return found === undefined || driver === undefined
+    if (found === undefined) return [];
+    const driver = driverOf(found.meta, role as StorageRole);
+    return driver === undefined
       ? []
       : [
           {
