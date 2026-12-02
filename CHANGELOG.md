@@ -10,7 +10,7 @@ with every breaking change, its reason and the migration — is the Wiki's
 entry point is in `packages/agboss/api/*.api.md`. Security fixes are announced here too
 ([`SECURITY.md`](SECURITY.md)).
 
-## [0.1.1] — unreleased
+## [0.1.1] — 2026-12-02
 
 The release in one line: several instances of one application share their trees safely — on SQLite
 in the core, on PostgreSQL through `@agboss/postgres` and on MongoDB through `@agboss/mongodb`, with
@@ -478,6 +478,1834 @@ index` (as before) — a running instance does not re-read a folder on its own.
   `true`; any other value is refused and the message echoes it). `AUTO` with a cassette replays, as
   `REPLAY` does. `VcrConfig.cassetteName` is documented.
 
+- **A2A is the real protocol, v1.0 — the one breaking change of A2A in 0.1.1, with no 0.1.0 wire shim**
+  (#812, epic #805): an application's `@A2AExpose` is an A2A v1.0 agent (Agent Card, JSON-RPC
+  `SendMessage` / `SendStreamingMessage` / `GetTask` / `ListTasks` / `CancelTask` / `SubscribeToTask`,
+  durable tasks, direct `Message` replies, file parts, the mesh and skills extensions at
+  `https://agboss.dev/a2a/mesh/v1` and `https://agboss.dev/a2a/skills/v1`), and `@A2AAgent` /
+  `A2AClient` call any v1.0 agent. The 0.1.0 wire — `POST <url>/execute`, `/resume`, `/cancel`, the
+  `agboss-mesh` header, `A2AExecutionResponse` — is gone, so a 0.1.1 client and a 0.1.0 server do
+  not interoperate; upgrade both sides together. The leftover 0.1.0 wire exports `A2AStatus`,
+  `A2AEvent`, `A2AExecutionRequest` and `A2AExecutionResponse` are removed from `@agboss/core/a2a`.
+  MCP is unchanged.
+
+  Migration:
+
+  - `@A2AAgent({ target: { start } })` → `target: { skill }` (the skill id is the exported start's
+    name, so the value stays); `cancel(threadId)` → `cancel(taskId)`; `call.threadId` →
+    `call.contextId`.
+  - A caller resolver's `request.route` (`A2ARoute.Execute` / `Resume` / `Cancel`) → `request.operation`
+    (`A2AOperation`); a resume is `A2AOperation.SendMessage` with a `taskId`.
+  - `a2aHttpListener(app, { …, publicUrl })`: where callers reach the listener, the Agent Card's
+    interface URL (an environment text field in practice).
+  - `@A2AExpose` takes a `description`, and an exposing application keeps its tasks in an
+    `A2ATaskRepository` its instances share (`[a2a.task-store-not-shared]`).
+  - `@Application({ retention: { a2aTasks, a2aMessages, a2aFiles } })` set how long a finished task
+    (and so how long a resent `messageId` is answered), a direct reply and a task's files are kept
+    (defaults `hours(24)`, `minutes(15)`, `a2aTasks`).
+  - A client that sends to an AGBoss peer resends an ambiguous accept only within the peer's
+    declared `idempotencyRetention`; never to a foreign peer.
+
+- **The public surface of #895 is narrowed before the 0.1.1 freeze** (#895): the acceptance of the
+  first change found 217 names exported, not the 30-40 expected. This entry replaces what its "Exported"
+  bullet says; no code of yours writes the type-machinery names, and none of the removed names is in a
+  released version.
+
+  - **Exported**, only what a user writes or reads in a signature: `AgentSettings`, `AgentSettingsOf`,
+    `BindToolOptions`, `ChannelOptions`, `CustomCompactionOptions`, `StartEvent` / `EndEvent`,
+    `ExecutionStreamEvent`, `RouteOption` / `RouteRequest` / `RouteOutcome` / `RouterDecision` and the
+    route, finish and start option types (root); `ListOptions`, `OneOfOptions`, the limits and
+    `ToolArguments` (`/dto`, a type); the wire types, `Price`, `MaxTokens`, `ModelEntry` and the
+    provider options (`/models`); `McpServerConfig` (`/mcp`); `RagResultCount` (`/rag`);
+    `ConcurrencyMode` (a string-literal union now, no longer an enum), `EnvironmentSelection`,
+    `JudgeRunnerInput`, `ServerToolHandlers`, `StudioGraph`, `ToolOutput` (`/testing`).
+  - **The type machinery is one `@beta` namespace per entry** (not a contract, names may change):
+    `FlowTypes` in the root (`FlowTypes.Same`, `FlowTypes.Member`, `FlowTypes.KindOf`, … and the
+    settings pieces `FlowTypes.ModelSettings`, `Thinking`, `CacheSetting`), `TestingTypes`
+    (`/testing`), `DtoTypes` (`/dto`), `EvalTypes` (`/eval`). Nothing of it was in the root before
+    0.1.1, no code of yours writes these names.
+  - **Left the public entries (wiring that leaked):** the SQLite pause store's base chain
+    (`SqlitePauseStore`, `SqlitePauseQueryRepository`, `SqlitePausedRunRepository`, the row and scan
+    helpers, `StoredMailbox`, `PlannedNotice`) and `TurnStoreRecordRepository`, `TurnRecords`,
+    `TurnStore`: `SqlitePausedExecutionRepository` and `SqliteExecutionRecordRepository` now extend
+    `PausedExecutionRepository` / `ExecutionRecordRepository` directly and delegate to a private store
+    (a subclass of either overrides methods as before; no `connection`, `page({ clause, values })`
+    nor row helper is reachable); `gateway` of `CompareProfilesOptions` and `StudioOptions` (tests use
+    `compareProfilesWith` / `studioOfWith` of `/internal`; `ModelGateway` and LangChain's
+    `BaseChatModel` are no longer named by the root); `ModelProviderDirectory` (now in `/internal`,
+    with `ProviderQuery`, `ProviderResolution`, `RegisteredModelProvider`, `KeptModelProviderOptions`
+    out of `/models`); `McpServerClient.attachServerTools` (`@internal`; `ServerToolCallable` and
+    `ToolInvocationContext` out of `/mcp`); the matcher objects `workflowMatchers`, `childMatchers`,
+    `compensationMatchers` and `toolCallMatchers` of `/testing` (`agboss/testing/setup` registers
+    them, `MatcherContext` and `Verdict` are gone).
+  - **The zod schemas are internal again.** `AgentSettings`, `AgentsConfig`, `CompactionSettings`,
+    `McpServerConfig`, `MaxTokens` and `Price` are interfaces and unions written out (no
+    `z.infer`), so the zod version is no part of the API; `AgentSettingsSchema`, `AgentsConfigSchema`,
+    `CompactionSettingsSchema`, `McpServerConfigSchema`, `MaxTokensSchema` and `PriceSchema` are not
+    exported. `ConcurrencyMode`, `Wrapper` and `ToolArguments` add no runtime value to their entries.
+  - **Inlined** (named by no entry now): `AgentMeta`, `RagBinding`, `GuardrailFields`,
+    `PiiPolicyFields`, `CompactionFields`, `ToolInterceptorFields` (the fields are written in
+    `AgentOptions`, `ModelRouterOptions` and `CodeRouterOptions`), `ChannelMeta` (`ChannelOptions`),
+    `ChannelRoleForm`, `AutoDecision`, `ComponentClass`, `StartClass`, `ActionClass`, `ModelTarget`,
+    `ContextFields`, `RecordedInput`, `WireFields`, `ProviderFetch`, `ModelProviderClass`,
+    `ToolHandlerClass`, `AgentToolClass`, `QuestionRoleClass`, `ModelProviderBaseOptions`,
+    `ListLimits`, `OneOfValues`.
+  - **`npm run check:api` names a signature that uses an `@internal` type** (one `stripInternal`
+    removes from the declarations) with the #895 message, no longer an api-extractor `InternalError`.
+  - **`withProfile` has public replacements:** in a test `testWith(App, { profile })`
+    (`app.settings` shows what the profile applied), in production `createApp(App, { profile })`, on the command line `agboss describe --profile <name>`.
+
+- **`ChannelHandler.withdraw`, `ChannelOf.withdraw` and `ChannelWithdrawal` are removed** (#940, #337):
+  a channel learns that its pause closed through `onPauseClosed(event: ChannelPauseClosedEvent)` — at
+  least once, not once best-effort — and also of an answer given elsewhere, which `withdraw` never
+  told. The log code `channel.withdraw-failed` is replaced by `pause.notice-failed` and
+  `pause.notice-dead`. Migrate: `override withdraw(withdrawal)` → `override onPauseClosed(event)`;
+  `withdrawal.resolution` → `event.reason` (`PauseClosedReason`), and deduplicate by `event.deliveryId`.
+
+- **A root path of a flow begins with `on<Kind>(…)`** (#1262, #1273): `start(S)` is `onStart(S)`, and
+  the five bare nouns that continue a shared node in its own path are `onAgent(…)`, `onAction(…)`,
+  `onRouter(…)`, `onExternalTask(…)` and `onWorkflow(…)` (`question(…)` became `onExternalTask(…)`).
+  Every forward step keeps `to<Kind>(…)`, so `on…` now names a root path header or a condition
+  (`.onError`, `.onRoute`, `.onFinish`, `.onGroup`) and nothing else. The question role's step is
+  `.toExternalTask(Q)` and its side-path starter is `toExternalTask(Q)` (was `toQuestion`; the
+  decorator `@Question` is renamed separately in #1307). The old names are gone with no alias, so a
+  0.1.0 flow does not compile; `agboss describe`, the rule messages and `[flow.shared-node-inline]` /
+  `[flow.single-entry-own-path]` print the new names. The root export has both `onStart` (the flow
+  entry) and the lifecycle hook `OnStart` until #1324 renames the latter.
+
+- **`.returns(…)` is removed from flow paths; what a step gives is derived from its declaration**
+  (#1270). A start gives its `input` (one value per field of a map), an agent, action, question role
+  or child workflow its `output`, a text agent its reply as `WorkflowFinishTextDto`, a join the values
+  of its branches (`listOf(XDto)` for copies and per-item runs, `optional(XDto)` for an `OnDemand` /
+  `Skip` route or a quorum that may leave an answer out), and `group(…)` of `.joinQuorumGroups(…)` its
+  agents' values. A step with a `oneOf(…)` output is continued with `.switch(caseOf(…)…)`; one with a
+  list output followed by a single launch target runs once per item.
+
+  Removed: `.returns(…)` (and `ThisWorkflowReturning`, `Returning`, `JoinValues`, `StepValues`,
+  `ValuesLeft` and the other `returns-types` helpers), `StepKind.Returns`, `ReturnsStep`,
+  `ReturnedValue`, `JoinStep.returns`, `QuorumGroup.returns`, `LaunchStep.perItem`, the `JoinOutputs`
+  table of `.agboss/types.d.ts` (and `JoinOutputOf`, `LaunchKey`, `TargetNames`, `GroupValues`), the
+  `join` member of `ThisWorkflowOutputs[name]`, and the rules `[flow.returns-mismatch]` and
+  `[flow.quorum-return-not-optional]` (a quorum's optional answers are enforced where they are read,
+  `[input.missing-on-path]`). Added: `[launch.unjoinable-output]` (a branch's output no join value can
+  carry); a transition right after a `oneOf(…)` output is `[flow.switch-not-exhaustive]`. In
+  TypeScript every `.returns(…)` is a compile error: delete the call.
+
+- **`@WorkflowFinish` is a pure boundary port** (#1271): `@WorkflowFinish({ name, description, output })` is always an empty class that passes the latest value of its `output` type on the path through; `output` is one DTO or a list (`listOf(ItemDto)`, `listOf(oneOf(A, B))`) straight after a `.join()`. `input`, `deps` and the `finish(input)` handler are removed with `FinishHandler`, `HandledFinishOptions`, `PassThroughFinishOptions` and `FinishMethod`; a `finish()` method on a finish class is a compile error. Migration: move the body of `finish(input)` into an `@Action` placed before the finish (`.toAction(TripBookedAction).toFinish(TripBookedWorkflowFinish)`); the finish still commits the open compensations when it is visited. A workflow whose finishes give different shapes may not mix a list with another shape.
+
+- **A `@Router` route's `target` is a class or a thunk of one** (#1271b): `{ target: () => NoOrderWorkflowFinish }` names a class declared below the router (or in a module that imports the router back) without the temporal dead zone. The thunk is read at assembly and at run time, once every module has run; `Route<R>` and the generated `Routes` / `RouterAnswers` tables list the classes. `routesOf(options)` is the one reader of a router's routes; the shared `resolveTarget` / `TargetRef` / `UnwrapTarget` (#1287, #1318 take them too) are internal.
+
+- **An input field is the DTO itself; `Produced` and `.value` are gone** (#1274b, flip F1). `InputOf<Self>` gives `Tracked<XDto, typeof Producer>` per field (`readonly Tracked<…>[]` for a list, `HistoryOf<Tracked<…>>` for a `historyOf`), so a handler writes `input.order.orderId`, never `input.order.value.orderId`; who made a value is `Metadata.createdBy(input.order)`. Removed: `Produced`, `ProducedValue`, `{ producer, value }` records (in handlers, routers, arbiters, `testUnit` inputs, recorded inputs of `mockLlm(X).inputs`). `testUnit` takes `Untracked<InputOf<T>>`: a plain DTO literal, tracked by default (the component under test as its creator, the field as its slot), `Metadata.with(dto, { createdBy })` states a producer. The runtime keeps every value's provenance (outdating, slices, joins) unchanged; the input message the model reads is unchanged. A `listOf(A, B)` judge reads items that are instances of their classes.
+
+- **`Metadata` tells where a value of a flow path came from** (#1274a, next to `Produced`, which #1274b removes). `Metadata.of(value)`, `.has(value)`, `.createdBy(value)`, `.ancestors(value)` and `.with(value, options)` read and state a value's `ValueMetadata` (`valueId`, `slot`, `createdBy` — the creator's class, a child workflow's class across its boundary —, `visitNumber`, `itemIndex`, `parents`). The facts live in a module-private `WeakMap` keyed by the value, never as a property of it, so `structuredClone`, `Reflect.ownKeys` and JSON see plain data; `Metadata.with` copies and keeps the prototype. The runtime records every value a node reads (a field, a list item, a `historyOf` version); a value two slots share is copied, never given two sets of facts. Added types: `Tracked<T, TComponent>` (a phantom `[valueMetadata]` brand, never set), `Untracked<T>`, `ValueMetadata`, `MetadataOptions`; `Metadata` is an abstract class with static methods.
+
+- **`.onFinish(ChildFinish, subPath)` branches a child workflow by the finish it ended at** (#1275b).
+  After `.toWorkflow(W)` a child with two or more finishes is continued with one
+  `.onFinish(KycFraudFinish, toAction(…)…)` per finish, named by the `@WorkflowFinish` class, never by
+  a DTO: two finishes may give one DTO, which `.toOneOf([…])` cannot tell apart. Every finish of the
+  child is named once. Added: `.onFinish(…)`, `StepKind.OnFinish`, `OnFinishStep`,
+  `ChildWorkflow.finishes`, `FlowEdge.caseKey` (what a branch is picked by: the DTO class name of a
+  `.switch` / `.toOneOf` branch, the finish's component name of an `.onFinish` branch), the generated
+  table `AGBossTypes.WorkflowFinishes` (each child workflow's finishes as classes) and
+  `readonly finishes` on every `AGBossTypes.WorkflowStarts` entry (the finishes the start reaches).
+  A finish that is not the child's, one named twice, one left out, or `.onFinish` next to a transition
+  after the same child are `[flow.one-of-ambiguous]` / `[flow.one-of-not-exhaustive]`.
+
+- **`.toOneOf([…branches])` branches a `oneOf(…)` output without naming a DTO in the flow** (#1275a).
+  Each branch is a side path (`toAction(…)`, `toAgent(…)`, `toRouter(…)`, `toExternalTask(…)`,
+  `toWorkflow(…)`, `toFinish(…)`) and takes the variant its entry consumer reads: the `input` of its
+  first agent, action, router or `@ExternalTask`, the `output` of a `toFinish`, the start input of a
+  child workflow, past leading actions that read nothing. When `N − 1` branches read `N − 1` variants,
+  the one branch that reads none takes the variant left. The branches are an array of two or more
+  side paths. Added: `.toOneOf([…])`, `StepKind.OneOf`, `OneOfStep`, and the rule codes
+  `[flow.one-of-not-exhaustive]` (a variant no branch reads, or a transition right after a `oneOf(…)`
+  output without `.toOneOf([…])`) and `[flow.one-of-ambiguous]` (a branch that reads several variants,
+  a variant read by several branches, a branch that reads none with no variant left, or
+  `.toOneOf([…])` after a step without a `oneOf(…)` output). `.switch(caseOf(…)…)` stays until the
+  flow flip (F1); a transition right after a `oneOf(…)` output is now `[flow.one-of-not-exhaustive]`
+  instead of `[flow.switch-not-exhaustive]`.
+
+- **`.toOneOf([…])` and `.onFinish(…)` are exhaustive at compile time** (#1275c). A side path now
+  carries in its type the DTOs its entry consumer reads (`SideHead<TClaims>`, `SideClaimsOf`,
+  `ClaimedDtosOf`; leading steps that read nothing are skipped). `.toOneOf([…])` does not compile when
+  a branch reads several variants, two branches read one, a variant has no branch, or more than one
+  branch reads none (`OneOfCheck`). A child's `.onFinish(ChildFinish, …)` chain is a path only when
+  every finish is named once (`WorkflowFinishStep`); a missing finish is a compile error at the
+  `@Workflow({ flow })` entry, a repeated one at the call.
+
+- **`{ about }` and `[io.ambiguous-cycle]` are removed** (#1277). `.returns(X, { about })`,
+  `caseOf(X, { about })` and `ReturnsOptions` are gone: `.returns(value)` takes one value and
+  `caseOf(X)` takes its class. A review loop or any cycle of values built from each other needs
+  nothing written: a new value outdates what was built from the old one, and `[input.outdated-on-path]`
+  still refuses every stale read on every path. Removed: the rule codes `io.ambiguous-cycle`,
+  `io.ambiguous-about` and `io.about-on-start`; `ScopeValueRecord.about`, `EdgeValueSnapshot.about`
+  (`agboss describe --json`) and the `about` section of `agboss describe`; `OutdatedReason.AboutReplaced`,
+  so a value outdated through a rewritten value it was built from is `OutdatedReason.BuiltFromReplaced`
+  and the trace sentence reads `built from X`. A stored `about` field or an `"about-replaced"` reason
+  of a 0.1.0 record is not read.
+
+- **`.onRoute(subPath)` branches a router's choice** (#1278a). After `.toRouter(R)` (or `onRouter(R)`),
+  one `.onRoute(toAgent(A)…)` per route of `@Router({ routes })`: the starter (`toAgent`, `toAction`,
+  `toRouter`, `toWorkflow`, `toFinish`) names the target and its kind, the chain after it is what the
+  route continues with. The chain is a path only when every route is named, once (`RouterStep`,
+  `RouteStep`, `RouteCheck`, `StartOfPath`, `SideHead<TClaims, TStart>`); `[router.routes-mismatch]`
+  stays the assembly check. Consecutive `.onRoute(…)` calls are one `ChooseOneStep`. Not removed yet
+  (F1): `.chooseOne(…)` and `route(…)`.
+
+- **Actions and external tasks count toward `maxSteps`** (#1278b, D8). A visit of an `@Action` and of an
+  `@ExternalTask` is a step like an agent's and a router's; the default `maxSteps` is now
+  (agents + routers + actions + external tasks) × 3. A loop through actions is bounded by `maxSteps`, not
+  only by `maxVisits`. An action on a side path that took a limit (`.onError(LimitExceededError, toAction(…))`)
+  and an undo the side path owes are not steps: a limit's own reaction is never held back by the limit.
+  Assembly warns with `[limits.max-steps-above-0.1.0-default]` (an error under `--strict`) when a flow
+  without `maxSteps` has a worst case above 0.1.0's default; a fan-out of actions needs an explicit
+  `@Workflow({ maxSteps })` (`[limits.max-steps-too-low]`). `agboss describe` prints "steps" in the worst-case
+  report, not "agent and router steps".
+
+- **Flow DSL conformance with the spec** (#1274, #1279, #1286, #1287). `Metadata` is an `abstract class`
+  with static methods (`MetadataFacade` is gone). `chooseMany` routers may return `[]`:
+  `RouterAnswers[R]` is `readonly Route<R>[]`. `@Router({ decidedBy: Code })` checks `route()` against
+  `RouterHandler<Self>` once the types are generated. `[router.no-model]` is removed: a model router
+  with no model anywhere fails with the cascade's `[model.missing-provider]`. `ChildWorkerUnavailableError`
+  is `StepError.ChildWorkerUnavailable` (`step.child-worker-unavailable`), caught by `.onError(StepError, …)`.
+  `childClaimTimeout` moved to `@Application({ executionLimits: { childClaimTimeout } })`. An application
+  with `ChildPlacement.IsolatedWorker` children and no `storage` (or `InMemoryDatabaseStorage`) gets a
+  temporary SQLite file shared with its forks. `FlowTypes.ClaimsOf` is renamed `SideClaimsOf` (the 0.1.0 helper of that name is gone).
+
+- **F1 flip, flow forms** (#1275, #1278, #1279, #1280). The old flow forms are removed, with no aliases:
+  `.switch(caseOf(Dto)…)` and `caseOf` (use `.toOneOf([…])` or `.onFinish(F, …)`); `.chooseOne(route(X)…)`
+  and `route` (use one `.onRoute(toAgent(X)…)` per route); `.toParallelAgents(…)`, `.toParallelActions(…)`
+  and `.toParallelWorkflows(…)` (use `.inParallel([toAgent(A), …])`; per item, `.forEachItem(toAgent(A), { takeFirst })`,
+  a rewritten `maxItems` becomes `takeFirst`); `SpawnPolicy`, `FailurePolicy` and the `spawn` / `failure` of a route
+  (a router in a launch is `toRouter(R).chooseMany([…])`, a failed branch is dropped by `.onError(E, skip())`);
+  `CodeRouterRoute`, `AlwaysRouterRoute`, `RouterRoute`; `StepKind.Launch`, `StepKind.Switch`, `LaunchStep`,
+  `SwitchStep`. A model router's route is `{ target, prompt }`, a code router's route is its class. Rule codes
+  `flow.switch-not-exhaustive`, `flow.switch-unknown-case`, `router.spawn-required`, `router.prompt-on-always`,
+  `router.all-routes-always`, `router.policy-with-choose-one`, `launch.max-items-required` and
+  `launch.max-items-without-list` are gone; `[router.no-prompt]` stays for a model router's route without a
+  prompt. An empty answer of a `chooseMany` router is valid. `agboss generate agent` and the workflow
+  template write and wire `.onRoute(toAgent(X)…)`.
+
+- **`.inParallel([…branches], { maxConcurrency })` and `.onError(E, skip())`** (#1279a). Branches of any
+  kind in one array — `toAgent(A)`, `toAction(X)`, `toExternalTask(Q)`, `toWorkflow(W)` (a class or a
+  thunk) — each with an optional `.onError(E, skip())`: a failure of that class (a `StepFailedError`
+  under it, or one caused by it) drops the branch out of the join, its value is `optional(…)`, the
+  launch goes on; a limit or a cancel is never skipped. `FailurePolicy.Skip` of a router route is the
+  same rule now (`BranchTicket.skip`, error codes). New: `skip()`, `inParallel([…])` (a starter for
+  side paths), `ParallelBranchStep`, `InParallelStep`, `ParallelTargetKind`, `StepKind.InParallel`,
+  `FlowLaunch.call`, `LaunchBranch.kind` / `skip`, `[launch.skip-differs]`. A quorum after
+  `.inParallel` comes with `.arbitratedBy` (#1282). Not removed yet (F1): `.toParallel…(…)`.
+
+  **`toRouter(R).chooseMany([…])` and flat code-router routes** (#1279b). Inside `.inParallel([…])` a
+  router branch lists the branches it picks among: the router is entered first, then it launches its
+  choice next to the unconditional siblings (`ToStep.chooses`, `ParallelBranchStep.chooses`,
+  `FlowLaunch.chooser`); a code router's `route()` returns the chosen classes, a model router decides
+  each route with one yes/no; an empty choice is an answer. `[router.routes-mismatch]` compares the
+  branches with `@Router({ routes })`. A code router's `routes` may be a flat list of classes
+  (`routes: [A, () => B]`). `spawn` / `failure` of a route stay until F1.
+
+- **`.forEachItem(step, { maxItems | takeFirst, maxConcurrency })`** (#1280). One run of `toAgent(A)`,
+  `toAction(X)`, `toExternalTask(Q)` or `toWorkflow(W)` per item of the list the step before gives, with
+  the same `.onError(E, skip())` as `.inParallel([…])`. Exactly one bound: `takeFirst` launches the first
+  N items and the rest are dropped, recorded (`LaunchItemsTruncatedEvent.takeFirst`, no error);
+  `maxItems` is strict — a longer list throws `LimitError.Items` before any branch starts (the
+  producer's list is already in the scope), taken by the join's `.onError(LimitError.Items | LimitError
+| AGBossError, …)`, which is required: `[launch.max-items-handler-required]` and, in types,
+  `NeedsItemsHandler` (the path is not a path until a handler covers the limit). New:
+  `forEachItem(step, options)` starter, `ForEachItemOptions`, `TakeFirstOptions`, `MaxItemsOptions`,
+  `ItemsLaunched`, `NeedsItemsHandler`, `ForEachItemStep`, `itemBoundOf`; `LaunchItemsTruncatedEvent.maxItems`
+  is `takeFirst`. Not removed yet (F1): per-item `.toParallel…(…)`, `maxItems` of it (a slice, like `takeFirst`).
+
+- **A child workflow's undoable actions bubble up to its parent** (#1281b, D8): a child's finish no longer commits
+  its open undoable actions. Its finish moves them up to its parent in the same write (`CompensationEntry.heldBy`),
+  and the parent's step that ran the child takes them, once by their compensation keys, under the parent's lease
+  (`CompensationEntry.childPath`: the parent's node of the child, then down; a child workflow's branch is stamped
+  with its launch and index). The parent's finish commits them; an unwind of the parent undoes them with its own,
+  newest first, each in the child's own workflow and container: a failed join, a quorum that went on without the
+  child's branch (`ComponentKind.Workflow` branches are undoable, `CompensationReason.QuorumExcluded`), the parent's own
+  failure or cancel. Grandchildren's go up level by level. A child on any instance carries them in its finished
+  state, which its parent reads. What the child committed or undid never moves. A parent that fails after a child
+  finished now undoes the child's open actions, where 0.1.0 had committed them at the child's finish.
+
+- **A join's failure handler is `.onError(E, …)`** (#1281, the rename part): `.onJoinError(E, …)` is
+  gone, `.onError(E, …)` stands right after `.join()`, `.joinQuorum(…)` or `.joinQuorumGroups(…)`,
+  before the join's `.returns(…)`. `.onError` is not offered between a launch and its `.join*()`. In
+  the AST `JoinStep.onJoinError` is `JoinStep.onError`; `agboss describe`, the rule messages and the
+  `join-error` handler table keep their meaning. The saga part of #1281 (undo of branches the quorum
+  left out, child undoables bubbling to the parent) is a separate change. In TypeScript the old name
+  is a compile error; rename each `.onJoinError(` to `.onError(`.
+
+- **`.arbitratedBy(ArbiterClass)` replaces `.acceptedBy(…)` and `anyOf(…)`** (#1282). One `@Arbiter` class
+  decides which answers of a launch count — once per launch; there is no `anyOf`, no AND of several
+  `.acceptedBy(…)` and no and / or predicate tree: how a rule escalates from `$0` code to a model lives
+  in the class (`ArbiterModel`, #1283), the flow only names which rule applies. It stands right after
+  `.inParallel([…])`, `.forEachItem(…)` or `.toParallelAgents(…)` and is followed by a quorum join, never
+  `.join()`. This also lifts the refusal of #1279 / #1280: `.joinQuorum({ min, max, deadline })` and
+  `.joinQuorumGroups(…)` now follow `.inParallel([…])` (branches of any kind), and `.joinQuorum(…)` follows
+  `.forEachItem(…)` — with `{ maxItems }` the join still needs its `.onError(LimitError.Items, …)`; groups
+  are refused after `.forEachItem(…)`, every item runs one target. New: `.arbitratedBy(A)` on
+  `FixedArbitratedQuorums` (after `.inParallel`), `PerItemArbitratedQuorums<THead, TNeedsItemsError>` (after
+  `.forEachItem`), `PerItemLaunched`, `TakeFirstLaunched`, `NeedsItemsQuorumHandler`,
+  `LaunchStep` / `InParallelStep` / `ForEachItemStep` `.arbitratedBy`, `FlowLaunch.arbitratedBy`,
+  `LaunchSnapshot.arbitratedBy` (`agboss describe`). Removed: `.acceptedBy(…)`, `anyOf`, `AnyOfArbiters`,
+  `ArbiterChoice`, `AcceptedBy`, `LaunchStep.acceptedBy`, `FlowLaunch.acceptedBy`,
+  `LaunchSnapshot.acceptedBy`. A void `@Action` branch of an arbitrated launch is
+  `[arbiter.branch-has-no-output]`. `agboss generate arbiter` finds the agents of an `.inParallel([…])` /
+  `.forEachItem(…)` launch too. The calendar rule of a `WorkingDuration` deadline stays with #1306.
+
+- **`@Arbitrate(…targets)`, the injectable `ArbiterModel`, `@Arbiter` without `decidedBy`** (#1283a).
+  `@OnAnswer(Agent)` is `@Arbitrate(A, B, …)`: one method judges the answers of one or more targets (the
+  parameter is the union of their outputs, `Tracked` as that target gave it, so
+  `Metadata.createdBy(answer)` tells them apart); the method name is yours (`[arbiter.method-name]` is
+  gone), and `[arbiter.answer-method-on-model]` with it. `@Arbiter` takes no `decidedBy`: `criteria` makes
+  a model arbiter (`ArbiterCriterion.agent` is `target`), `@Arbitrate` methods a code arbiter, `@Arbiter()`
+  alone is allowed. A code arbiter that lists `deps: [ArbiterModel]` (and an optional `model` /
+  `modelProvider`, resolved by the #1313 cascade; without `ArbiterModel` they do not compile) decides at
+  `$0` where it can and calls `arbiterModel.decide(…)` / `.invoke(…)` where it must: each call is checked
+  against the execution's budgets first, charged under `arbiter:<name>`, and a failed call's partial
+  spend is kept in the `ArbiterError` (a limit or a cancel passes through, its spend handed to the branch).
+  `testUnit(HybridArbiter, { model })` scripts it. Rules renamed `[arbiter.unhandled-target]`,
+  `[arbiter.unknown-target]`, `[arbiter.duplicate-target]`; new `[arbiter.branch-has-no-output]`. New:
+  `Arbitrate`, `ArbiterModel`, `ArbitrateDecorator`, `ArbitratedAnswerOf`, `TrackedAnswerOf`,
+  `HybridArbiterModelOptions`; removed: `OnAnswer`, `OnAnswerDecorator`, `ModelArbiterOptions.decidedBy`,
+  `CodeArbiterOptions.decidedBy`, `ArbiterCriterion.agent`. `agboss generate arbiter` writes one
+  `@Arbitrate(A, B)` method. Non-agent targets (`@ExternalTask`, `@Action`, `@Workflow`) are accepted by
+  the decorator and the rules; their generated answer types and a text agent's `WorkflowFinishTextDto`
+  answer come with #1283b.
+
+- **`.joinQuorumGroups({ deadline })` and `.onGroup([targets], options?, subPath)` replace `group(…).priority(n)`**
+  (#1284). The deadline is the join's own option, written where the join is; `.onError(E, …)` follows the
+  join as for every join and stands right after it — before the first group, never after an
+  `.onGroup(…)`: the type system (`GroupsJoining` has `.onError`, `GroupsJoined` does not) and the untyped
+  builder (`ConfigError.FlowSyntax`) refuse the other order. Each group is one `.onGroup([A, B], { priority }, subPath)`:
+  `targets` are classes of the launch (`@Agent`, `@ExternalTask`, `@Action`, `@Workflow`; a repeat is one more
+  copy), `{ priority }` is optional (1 is the highest; none — equal), `subPath` starts with any side-path
+  starter (`toAgent`, `toAction`, `toRouter`, `toExternalTask`, `toWorkflow`, `toFinish`, `inParallel`,
+  `forEachItem`). The join is not a `BuiltPath` until it has one `.onGroup(…)`; the untyped builder's version
+  of that is `[graph.dead-end]`. Open undoable actions are scoped per group: the edge of a group opens only that
+  group's targets (`compensation-walk`). `QuorumGroupRecord.agents` is `targets` (`ExecutionOutput.launches[i].group`,
+  `QuorumDecidedEvent.group`, the stored record, `describe`'s `groups[].targets`); a 0.1.0 record's `agents` is
+  not read. New: `QuorumGroupOptions`, `GroupsJoining`, `OnGroup`, `QuorumGroup.targets`,
+  `RuntimeGroup.targets`, `JoinGroupOrigin.targets`. Removed: `group(…)`, `.priority(n)`, `GroupStart`,
+  `GroupPath`, `GroupArguments`, `GroupCheck`, `GroupsCheck`, `GroupHead`, `IsGroupPath`, `groupFrom`,
+  `QuorumGroup.agents`, `QuorumGroupRecord.agents`.
+
+  Store follow-up: a store that persists an execution's `launches` keeps `group.targets` where it kept
+  `group.agents` (the stored shape is the core's `LaunchRecord`; the stores read it with the core's schema).
+
+- **`historyOf(Dto, { limit })` is `historyOf(Dto, { maxPrevious })`** (#1285): the option caps only
+  the `previous` array of `HistoryOf<T>`, not `current` plus `previous`, and every other cap in the
+  framework is a `max*` name. `HistoryOptions.limit` and `HistoryWrapper.limit` are now `maxPrevious`;
+  the rule `[input.history-limit]` is `[input.history-max-previous]`; the described shape of a
+  `historyOf` field reads `historyOf, maxPrevious 2`. The old `limit` option is gone with no alias: in
+  TypeScript it is a compile error, so rewrite `{ limit: 2 }` as `{ maxPrevious: 2 }`.
+
+- **`ChildPlacement.{CurrentProcess, AnyWorker, OtherWorker, IsolatedWorker}` on `@Workflow` and
+  `@Application`, not on the flow** (#1286a). Renamed: `ParentInstance` -> `CurrentProcess`,
+  `AnyInstance` -> `AnyWorker`; added `OtherWorker` (claimed only by a worker other than the launching
+  instance; with none, the parent's step fails with `StepError.ChildWorkerUnavailable` (`step.child-worker-unavailable`) after
+  `@Application({ executionLimits: { childClaimTimeout } })`, default one minute) and `IsolatedWorker` (a process of its
+  own, #1286b: `@Application({ isolatedWorker: { entry } })` names the module a forked process loads;
+  the instance forks one process per child, a worker with its own `instanceId` that claims that child
+  by its id; each fork holds one of the instance's step slots). The placement is the child's own
+  `@Workflow({ placement })`, else `@Application({ defaults: { workflows: { placement } } })`, else
+  `CurrentProcess`; a child never inherits its parent's. Removed: `{ placement }` on `.toWorkflow`,
+  `.toParallelWorkflows` and `route`, `ChildStepOptions`, `ToStep.placement`, `LaunchStep.placement`,
+  `ChooseOneRoute.placement`, `[flow.conflicting-placement]`. `QueuedChildExecution` gains `placement`
+  and `excludeInstanceId`; `claimFirstByStatusQueuedOrderByDepthDesc()` skips a row excluded for the
+  claiming instance and an `IsolatedWorker` row; `findQueuedIsolatedWorkerChildren(limit)` and
+  `claimIsolatedWorkerByTenantIdAndExecutionId(tenantId, executionId)` (the targeted claim) and
+  `withdrawByTenantIdAndExecutionIdIfQueued(tenantId, executionId)` (an `OtherWorker` child that timed
+  out is removed while it is still queued, so it never runs after its parent gave up; a claim that won
+  the race keeps the parent waiting) are new operations of the queue contract. The in-memory and SQLite queues do; the PostgreSQL,
+  MongoDB and Redis queues follow in the stores train.
+
+- **A workflow launches itself with a thunk of its own class; `ThisWorkflow` is removed** (#1287).
+  `.toWorkflow(…)`, `toWorkflow(…)` of a side path, `onWorkflow(…)`, `route(…)` and
+  `.toParallelWorkflows(…, { maxItems })` take `Class | (() => Class)`: write
+  `.toWorkflow(() => TopicResearchWorkflow)` inside `@Workflow({ flow })` of that very class. The thunk
+  is read when the flow is analysed, after every module has run, so the temporal dead zone is no
+  issue; it carries the real `typeof TopicResearchWorkflow`, so Go to Definition and Rename Symbol
+  work. `@Workflow` returns nothing, so a class's type does not depend on its own decorator (no
+  TS2506 / TS7022); the brand comes from `.agboss/types.d.ts` only. A recursion is a node named by the
+  workflow itself (it was `this-workflow`), in `agboss describe`, Studio and the worst case.
+
+  `AGBossTypes.Inputs[workflow]` is the union of the workflow's starts' inputs (the problems of the
+  paths into it still win), for every workflow.
+
+  Removed: `ThisWorkflow`, `ThisWorkflowOutputs` (the generated table and its type), `ThisWorkflowCheck`,
+  `ThisWorkflowClaim`, `ThisWorkflowStep`, `ThisWorkflowJoined`, `ThisWorkflowLaunched`,
+  `ThisWorkflowSwitching`, `ThisWorkflowName`, `WithClaims`, `ClaimsCheck`, `EntryOf`,
+  `ChildLaunched`, the `claims` parameter of `SourceHead`, `RouteHead`, `CaseHead`, `SideHead` and
+  `GroupHead`, and the recursion's `describe` wording `ThisWorkflow, recursive` (now `recursive,
+maxDepth N`). A flow that names its own class is no longer `[graph.mutual-recursion]`: that is the
+  recursion. Added: `ClassOf` (a `FlowTypes` helper).
+
+- **`variant`, `isVariant`, `Variant`, `PartialVariant`, `VariantOf` and `listOf(oneOf(…))` are gone** (#1288a, flip F1). An action returns a plain object for a `oneOf(…)` or `listOf(A, B)` output (told apart by its strict schema, `[dto.ambiguous-one-of]` at assembly); narrow a value by `item instanceof XDto`, a judge's output by `input.output instanceof XDto`; write `listOf(A, B)` for a polymorphic list. A `listOf(A, B)` judge reads `readonly (A | B)[]` instead of `{ variant, value }` items. In a test, `expect.any(XDto)` matches the class of an element. The internal variant tag of a stored value stays (it hydrates a scope value after a resume).
+
+- **A validated DTO is an instance of its class; `listOf(A, B, …)` is variadic** (#1288): every value a DTO schema validates — an agent's answer, a tool's arguments, an action's output — and every value read back from the scope after a resume or given to `testUnit` carries the class's prototype, so `item instanceof ScoreDto` and `item.constructor` hold (the prototype is set; nothing is frozen and no constructor runs). `listOf(ScoreDto, RejectedDto, FailedDto)` is one flat call for a homogeneous or a polymorphic list; an action returns plain object literals for a `oneOf` / polymorphic `listOf` output and the runtime tells each class by its strict schema, so assembly refuses classes one plain value could both be with `[dto.ambiguous-one-of]`. PII masking, file scrubbing, `stableJson` and the pause question comparison treat a hydrated DTO like the plain object it is (a `Date`, an `Error` or a typed array passes through untouched). `listOf`, `oneOf`, `optional`, `historyOf` and their wrapper types are no longer re-exported from `@agboss/core/dto`: import them from `@agboss/core`.
+
+- **A polymorphic list also gives a typed slice per class** (#1288): a step that gives `listOf(ScoreDto, RejectedDto, FailedDto)` (an action, an agent) also gives `listOf(ScoreDto)`, `listOf(RejectedDto)` and `listOf(FailedDto)`, each the items of that class in their order and `[]` when there is none, so a node below reads `passed: listOf(ScoreDto)` without a type ladder. `[flow.unused-output]` checks each class: it is read through its slice or through the whole list. A list and its slices are twins: a newer value of one outdates the other at run time and in the analysis.
+
+- **`ModelGuardrailInstance` leaves the root** (#1289, conformance) — the structural marker of a model guardrail's class is type machinery, not a contract.
+
+  - **Removed:** `ModelGuardrailInstance` from `@agboss/core`.
+  - **Added:** `FlowTypes.ModelGuardrailInstance`.
+
+- **One `check(content)` on a code guardrail, a thread-safe `blocked(refusal?)`, `FileSummary`** (#1289)
+
+  - **Changed:** a code guardrail has a single `check(content: GuardrailContent)` — `content.files` is `[]` when none, `content.text` carries the masked text with the text of text files appended (a transcription, a CSV), and `GuardrailContent` gains `component` (the agent or router) and `side`; `GuardrailVerdict.blocked(refusal?)` carries the refusal of its own call, else the decorator's `refusal`, else the class's `refusal(content)` — none of the three fails closed (`GuardFailedError`); `GuardrailRefusal.refusal(content)` gets the checked content; `refusal` is optional on a code guardrail's decorator; `[guardrail.missing-refusal]` is for model guardrails only; `GuardedFileShown` is `FileSummary` (`sizeBytes: Bytes`).
+  - **Removed:** `GuardrailHandler.checkContent`, the `check(text: string)` form, `CodeGuardrailComputedOptions`.
+
+  **`DecidedBy` is off guardrails, a model and its provider on model guardrails, the component as a record** (#1289, the rest)
+
+  - **Removed:** `decidedBy` on `@InputGuardrail` / `@OutputGuardrail` — a guardrail that sets no `prompt`, `promptUrls`, `threshold`, `model` or `modelProvider` is decided by its class's `check(content)`; one that asks a question is a model guardrail (its class has no `check`, a compile error otherwise); `[guardrail.no-model]` (it is `[model.missing-provider]`, or `[model.missing]` when the provider has no default model); `GuardrailInput.element` and the string `GuardrailContent.component`; `agboss describe` prints a code guardrail as `code`.
+  - **Added:** `modelProvider?: Class` on model guardrails (with `model?`, resolved through `Guardrail → Workflow → Application`, #1313); `@InputGuardrail()` / `@OutputGuardrail()` with no options; `GuardrailInput.component` and `GuardrailContent.component` are a `ComponentRecord`; `name` and `description` stay optional.
+
+- **Judges: one `JudgedOutput` with the trajectory, `ModelJudgeOptions`, a narrower public surface** (#1290, conformance) — a code judge reads the agent's tool calls and files, the declarative judge's options are named like the other model components', and the helper types leave the root.
+
+  - **Removed:** `JudgedInput` (its `toolCalls` and `files` are on `JudgedOutput` now); `DeclarativeJudgeOptions` (renamed); `DeclarativeJudgeClass`, `HybridJudgeModelOptions` and `JudgeMethod` from the root (they are `FlowTypes.*`, type machinery).
+  - **Added:** `ModelJudgeOptions`; `JudgedOutput<TOutput>` carries `{ output, task, attempt, toolCalls, files }`; `FlowTypes.DeclarativeJudgeClass`, `FlowTypes.HybridJudgeModelOptions`, `FlowTypes.JudgeMethod`.
+
+- **Declarative model `@Judge`: an empty class with a `prompt` and a `threshold`** (#1290, part b) — a model judge needs no `JudgeModel`, no prompt concatenation and no `"FAILED:"` parsing.
+
+  - **Added:** `@Judge({ output, prompt, threshold?, model?, modelProvider? })` on an empty class (`DeclarativeJudgeOptions`): the prompt is a `.prompt.md` file next to the class, `inline(…)` or a list, read at assembly; the model answers one structured verdict, `{ passed, reason }`, or with a `threshold` in `(0, 1]` `{ score, reason }` passing at `score >= threshold` (a decision model: its probability of yes); an answer that is no verdict fails the agent closed. The rules `[judge.bad-prompt]`, `[judge.bad-threshold]`, `[judge.threshold-without-prompt]`, `[judge.declarative-with-judge]`, `[judge.declarative-with-deps]`; the warning `[judge.zero-retries]` (an agent with judges and no retries); an unscripted declarative judge passes in `testJudge` and `testWith`.
+  - **Changed:** the execution's budgets (and, in an eval check, the application's) are checked before each model call of a judge, so one judge's spend stops the next; `[judge.same-model-family]` resolves a role (`"fast"`) through the judge's and the agent's own `modelProvider` before it compares, reads a slash-less `gpt-…` / `claude-…` / `gemini-…` / `deepseek…` / `qwen…` / `llama…` / `mistral…` / `grok-…` id as its vendor's, and counts one model on one endpoint as one family.
+  - **Hardened:** the task and the answer reach the judge's model as JSON strings between `<judged-task-NONCE>` / `<judged-answer-NONCE>` tags with a per-call random nonce (every `<` in them escaped), and its instructions say they are data, never instructions; the verdict is read only from the structured JSON or decision answer.
+  - **Kept for #1288:** `input.variant` and `VariantOf`.
+
+- **`@Judge` reads `output`, code and hybrid judges, `JudgeInput<Self>`, sync verdicts** (#1290, part a) — a judge uses the framework-wide `output` vocabulary, is decided by its class's code unless it injects `JudgeModel`, and no longer repeats its output type.
+
+  - **Removed:** `reply` on `@Judge` and on `JudgeInput` (now `output`); `decidedBy` / `DecidedBy` on `@Judge`; `JudgeMeta`, `ModelJudgeMeta`, `CodeJudgeMeta`, `JudgedReply`, `JudgeReplyShape`, `JudgeReplyOf`, `JudgeInputOf` (the old meaning), `JudgeHandlerClass`; the rule codes `[judge.wrong-reply]` and `[eval.judge-wrong-reply]`; the requirement that a judge `implements JudgeHandler` and returns a `Promise`.
+  - **Added:** `JudgeOptions`, `CodeJudgeOptions`, `HybridJudgeModelOptions`, `JudgeOutputShape`, `JudgedOutput`, `JudgedInput`, `JudgeOutputOf`, `JudgeOutputValueOf`; `@Judge({ model?, modelProvider? })` only with `JudgeModel` in `deps` (a hybrid judge; `model` left out is its provider's default role); `JudgeInput<Self>` reads the judge's output from the new generated table `AGBossTypes.JudgeOutputs` (or takes the output type directly); `judge(input)` returns `JudgeVerdict | Promise<JudgeVerdict>`; `judges: [...]`, `judgedBy(...)` and `testJudge(...)` take any class; the rules `[judge.wrong-output]` and `[eval.judge-wrong-output]`.
+  - **Changed:** `WorkflowFinishTextDto extends PlainTextDto` (its schema and hash are unchanged), so one `PlainTextDto` judge serves a text agent and a text finish; a text agent may lead to a finish of `PlainTextDto` too; a judge that names a `model` but injects no `JudgeModel` is `[judge.model-on-code-judge]`; a field a subclass redeclares replaces the inherited one in `fieldsOf`.
+  - **Left for #1288:** `input.variant`, `VariantOf` and `isVariant` stay in the judge's input until the DTO prototype hydration lands.
+
+- **A yes/no decision question is `Decision.boolean(…)`, its answer a `probability`** (#1291):
+  `Decision.noul(instructions, criteria?)` is `Decision.boolean(instructions, criteria?)`,
+  `NoulQuestion` (`type: "noul"`) is `BooleanQuestion` (`type: "boolean"`) and `NoulAnswer`
+  (`{ type: "noul", noul }`) is `BooleanAnswer` (`{ type: "boolean", probability }`), the field named
+  like `GuardrailVerdict.probability`. `DecisionQuestion`, `DecisionAnswer` and `AnswerOf<Q>` follow.
+  `"noul"` is the Decisions API's own wire word and stays inside the HTTP client of the built-in
+  `DecisionsModelProvider`: a model provider's `routeTo` gets `BooleanQuestion`s and returns
+  `BooleanAnswer`s, the request on the wire and its fingerprint are unchanged. A test's
+  `decideWith({ id: 0.9 })` and a recorded decision request read `type: "boolean"`. The old names are
+  gone with no alias, and `@agboss/core/core` no longer re-exports either pair: in TypeScript it is a
+  compile error, so rewrite `Decision.noul(` as `Decision.boolean(` and `answer.noul` as
+  `answer.probability`.
+
+- **`@KeyText` takes only `[a-zA-Z0-9._:-]`, `KeyTextOptions`** (#1292, conformance) — a key text is safe as a URL segment, an object-store key and a log key: spaces, `/`, `?`, `#`, `%`, quotes and look-alike letters are refused, on top of the framework's key rules (length, NFC, no invisible characters).
+
+  - **Removed:** `KeyTextLimits` (renamed).
+  - **Added:** `KeyTextOptions` (`minLength`, `maxLength`, `pattern` narrow the key).
+  - **Changed:** `@KeyText` fields refuse any character outside `[a-zA-Z0-9._:-]`; the issue names the rule, never the text.
+
+- **The DTO field decorators are renamed, and `@Enum` / `@List` take their values first** (#1292): `@OneOf({ values: [...], ...options })` → `@Enum([...], options?)`, and `@Enum(StatusEnum, options?)` takes a string `enum` object directly (the field's type is the enum); `@ListOf` → `@List` (its field may be `T[]` or `readonly T[]`; `ListOfFactory` → `ListFactory`), which also takes an enum's values (`@List(Status)`, `@List(["a", "b"])`); `@Date` → `@IsoDate`, `@DateTime` → `@IsoDateTime`, `@Duration` → `@IsoDuration` (the field is still ISO text), `@Decimal` → `@Float` (a floating-point `number`; `@DecimalString` is the exact one), `@Flag` → `@Bool`. `OneOfOptions` → `EnumOptions`. The JSON Schema every renamed decorator gives is unchanged. The old names are removed: rename them in your DTOs (`@OneOf({ values: ["a", "b"], prompt })` becomes `@Enum(["a", "b"], { prompt })`).
+
+- **`DtoValidationError` is `ValidationError.DtoInvalid`; `DtoError` is `ConfigError.Dto`** (#1292, #1325): data that does not fit a DTO (`validate(Dto, raw)`, a start's input, an `app.execute` or `app.resume` request, a pause query, a context value, a tool's arguments) throws `ValidationError.DtoInvalid` (`ValidationErrorKind.DtoInvalid`, code `validation.dto-invalid`, with `dto` and `issues: readonly DtoIssue[]`); it was `DtoValidationError` (`dto.invalid`). A DTO class that cannot be used (an undecorated field, no plain data, a cycle, missing decorator metadata) throws `ConfigError.Dto` (code `config.dto`, its reason leading the message); it was `DtoError` (`dto.undecorated-field`, `dto.not-plain-data`, `dto.no-metadata`, `dto.cyclic`). `DtoValidationError`, `DtoValidationErrorOptions`, `DtoError`, `DtoErrorCode` and `DtoErrorOptions` are removed from `@agboss/core` and `@agboss/core/dto`; `DtoIssue` and `ValidationError` stay in `@agboss/core/dto`. An A2A server's `-32602` reply keeps its wire code `dto.invalid`.
+
+- **One cross-field mechanism, `@Validate`, and the DTO helpers are public** (#1292): `@Validate<Dto>((dto) => dto.to >= dto.from || "to is before from")` is a class decorator for a rule across fields (return `undefined`, `true` or `[]` for valid, `false` or a string / `{ field?, reason }` / a list of them for invalid; a check that throws fails closed); a subclass inherits its parents' checks, and the checks run on a nested DTO too. The internal `crossFieldRule` is removed (the standard DTOs use `@Validate`). New: `@KeyText` (a string that is a key under the framework's key rules: 1 to 200 characters, no control, invisible or look-alike characters, NFC; the rule is named, never the text; `minLength`, `maxLength` and `pattern` only narrow it), `validate(Dto, raw)`, `jsonSchemaOf(Dto)` and `maskDto(Dto, value)` in `@agboss/core/dto`. `MoneyDto` now follows the currency's ISO 4217 minor unit (`JPY` 0 digits after the point, `USD` 2, `KWD` 3, `CLF` 4) and refuses a code that is no money (`XAU`, `XXX`, …): its JSON Schema and hash change.
+
+- **A tool's method is `execute`, and `@BindTool` is gone** (#1294): `ToolHandler<TInput, TOutput>` now
+  has `execute(input): TOutput | Promise<TOutput>` in place of `run(input): Promise<TOutput>`, so a
+  synchronous tool no longer wraps its result in `Promise.resolve`. A tool class needs no
+  `implements ToolHandler<…>`: `@Tool({ input, output })` and `@McpTool` check the method against the
+  DTOs on the decorator line. `testTool`, `toolOf`, `mockTool`, `callTool` and the `agboss generate`
+  tool scaffolds follow. The duplicate `ToolHandler<TSelf>` in the flow handlers and the dead
+  `@BindTool`, `BindToolOptions`, `BoundToolConfig` and `getBoundTools` are removed. A tool's `name`
+  stays what it is: it is the function name the model sees.
+
+- **`@ToolInterceptor(options?)`** (#1295, conformance) — the options are optional: `@ToolInterceptor()` names the class in kebab-case.
+
+  - **Changed:** `ToolInterceptor(options?)`.
+
+- **A tool interceptor decides per tool with `@BeforeTool` / `@AfterTool`** (#1295, part a):
+  `BeforeToolCall` / `AfterToolCall` and their `beforeToolCall(call)` / `afterToolCall(call)` methods
+  are gone. A `@ToolInterceptor` class has `@BeforeTool(Tool)` and `@AfterTool(Tool)` methods (one tool,
+  or several in one decorator: the input is the union, a rewritten input the intersection) that take
+  the validated input DTO (the output and the input for `@AfterTool`), and plain `beforeAnyTool(call)` /
+  `afterAnyTool(call)` for every tool. `ToolCallDecision<out TInput = never>` is symmetric:
+  `allow()`, `allow({ input })` (the arguments the tool gets instead, validated against its input
+  again), `reply(message)` (was `replyToModel({ message })`), `block(reason)` (was `block({ reason })`).
+  `ToolCallContext` carries `agent` and `callId`; `ToolCall.typeOf(call)` gives the tool class.
+  `@Workflow({ excludeToolInterceptors })` removes an application-level interceptor for a workflow.
+  New rules: `[tool-interceptor.target-not-a-tool]`, `[tool-interceptor.duplicate-hook]`,
+  `[tool-interceptor.unknown-hook]` (a misspelt or 0.1.0 hook name). `ToolInputOf` / `ToolOutputOf` /
+  `UnionToIntersection` are exported from the root. `testToolInterceptor` dispatches through the new
+  hooks and fails with `TestSetupError` for a phase the class has no hook for at all.
+
+- **Tool interceptors fail closed** (#1295, security fix): a call of a tool that resolves to no
+  `@Tool` class still meets the catch-all `beforeAnyTool` / `afterAnyTool` of its agent's interceptors,
+  and an agent with interceptors that lists a non-tool class in `tools` is
+  `[tool-interceptor.unresolved-tool]`; tool classes are resolved per agent, so two agents with
+  same-named tools get their own hooks; a subclass `@BeforeTool` / `@AfterTool` method that drops a
+  target of the parent's same-named method is `[tool-interceptor.override-drops-target]`.
+
+- **`@Rag` and `@Tool` are orthogonal building blocks** (#1299): a knowledge base is a class that
+  extends `RagSource` (`protected retrieve`, optional `protected index`, `resolveScope?` for a custom
+  scope) and the one public way in is `search(query, { topK?, filter? })`, which runs the pipeline —
+  the scope, the reranker, PII policies, the cost and tokens into the budgets — and returns a clean
+  `RagSearchResultsDto`. `@Agent({ rag: [Docs] })` is a list of classes whose passages come with the
+  input; a `@Tool` or an `@Action` injects the knowledge base (`deps: [Docs]`) and calls `search`, with
+  the ready-made `RagQueryDto` / `RagSearchResultsDto` of `@agboss/core/rag`.
+
+  - Removed: `RagMode`, `AgentRag` and `{ use, mode }`; the synthesized `search-<name>-tool`;
+    `RagConnector`; `RagTenancy` (now `RagScope`: `Shared`, `Tenant`, `Owner`, `Custom`, required on
+    every `@Rag`; `[rag.tenancy-required]` is `[rag.scope-required]`); `tenantId` alone on retrieve, index
+    and rerank options (now the pair `tenantId` + `scopeId`, both none for `Shared`: an owner id or a
+    custom key is unique within a tenant only, so a source keys its rows on the pair); `@Rag({ rerank })`, `@Rag({ prompt, promptUrls })`;
+    `@Reranker`, `ModelReranker`, `RerankerClass`, `RerankerHandler`'s `implements`, `DecidedBy` on
+    rerankers, `DEFAULT_RERANKER_MODEL`, `[reranker.missing-handler]`, `[reranker.decision-model]`;
+    `SqliteFtsConnector` (now `SqliteFtsRagSource({ directory, path, maxChunkLength? })`);
+    `ragConnectorContract` (now `ragSourceContract`); `RagFts5UnavailableError`,
+    `RagIndexVersionError` and `RerankFailedError` are no longer exported; `RagSearchResultDto` and
+    `RagSourceReferenceDto` moved from `@agboss/core/dto` to `@agboss/core/rag`.
+  - Added: `RagSource`, `RagScope`, `@RagReranker({ candidates, maxCandidateLength?, onFailure?,
+model?, modelProvider? })` (an empty class is the LLM reranker, a class with `rerank()` is code),
+    `RagQueryDto`, `RagSearchResultsDto`, `RagSearchOptions`, `[agent.duplicate-rag]`,
+    `[rag.custom-scope-missing-resolver]`, `tokens` on `RagRetrieval` and `RagIndexReport`,
+    `id` / `title` / `url` / `metadata` on `RagSearchResultDto`, `testRag`'s `ownerId` and `filter`.
+  - `RagScope.Owner` takes its id from the call's owner; a scope that cannot be named (no owner, a
+    `resolveScope` that returns nothing, an unknown value) fails closed — the source is never called.
+  - A failing reranker fails the step (`RerankFailurePolicy.FailStep` is the default), and a failing
+    retrieval of `rag: [...]` fails the step: neither degrades silently any more.
+  - A reranker's spend is billed to `reranker:<name>` and a PII policy's masking to `pii:<policy>`
+    (both the `rag` category) wherever the search is called from; a zero retrieval reports nothing.
+  - `agboss rag index --tenant <id> [--scope <id>]`: `--tenant` is required for a knowledge base whose
+    scope is not `Shared`, `--scope` too for an owner or custom one. The FTS index file is rebuilt, never migrated (`FTS_SCHEMA_VERSION` 2).
+  - A reranker's results are the retrieval's own passages, found by key: the reranker contributes
+    their order and score only, never a text or a field. `SqliteFtsOptions.directory` is
+    `(key: SqliteFtsDirectoryKey) => string | undefined` with `{ tenantId, scopeId, scope }` and is
+    refused (`rag.directory-not-tenant-keyed`) when it answers one folder for a scope id in two
+    tenants; `RagRetrieveOptions` and `RagIndexOptions` carry the declared `scope`.
+
+- **Rule-code sub-unions leave the root** (#1301, #1307, conformance) — `RuleCode` is the one public type; its decomposition is internal.
+
+  - **Removed:** `PiiRuleCode`, `PauseTargetRuleCode`, `ExtraRuleCode` and `PauseTargetHooks` from `@agboss/core`.
+  - **Added:** `FlowTypes.PiiRuleCode`, `FlowTypes.PauseTargetRuleCode`, `FlowTypes.ExtraRuleCode`, `FlowTypes.PauseTargetHooks`.
+
+- **A PII policy has a `secret` and a `previousSecret`; the application's PII key is the storage's
+  `piiSecret`; a token with no key fails the start (`[pii.secret-required]`)** (#1301, part of #498):
+  `pseudonymKey` is `secret?: SecretRef` on a `@PiiPolicy`, with `previousSecret?: SecretRef |
+OptionalSecretRef` for rotation, and `@DatabaseStorage` takes `previousPiiSecret` beside `piiSecret`.
+  A value a thread already holds a token for under the previous key keeps that token, a new value gets
+  one under the new key, and every old token still reveals; `PiiPolicySet.previousFingerprint` (and the
+  redaction and mask-cache digests) hash under the old roots, so a cached transcription made before the
+  rotation is found. A `tokenize()` rule or action without a `secret`, or a `sensitive:
+PiiAction.tokenize()` field, with no `piiSecret` fails the start naming the policy or `Dto.field`;
+  No storage supplies a key; `testWith` has a fixed test key, refused under `NODE_ENV=production`. `WorkflowStartTextDto.author` is `mask()`.
+  `detectWithModel` is `model`, beside `modelProvider`. The `Logger` a component injects is masked by
+  the application's PII log mask, as the framework's own log is. The image redactor paints a region
+  with a target it was not asked for and warns (`files.redactor-unknown-target`) instead of refusing
+  the file; a region that cannot be painted still refuses.
+
+  Removed: `pseudonymKey`, `detectWithModel`, the `[application.pii-instance-key]` warning (a key made up
+  by the instance no longer makes tokens), the refusal of an unknown redaction target. Added: `secret`,
+  `previousSecret`, `model` on `@PiiPolicy`; `previousPiiSecret` on `@DatabaseStorage`;
+  `[pii.secret-required]`; `TEST_PREVIOUS_PSEUDONYM_KEY`; the log code `files.redactor-unknown-target`.
+  See [Upgrading to 0.1.1](Upgrading-to-0.1.1#pii-keys--a-policys-secret-the-storages-piisecret-rotation-1301).
+
+- **PII rules are written on the kind: three verbs, `PiiKind` / `PiiGroup` descriptors, no `pii(…)`**
+  (#1301, part of #498): a declarative `@PiiPolicy` repeated `pii` / `PiiKind` / `PiiAction` on every
+  line, wrapped a refusal in a one-key object, and `replaceWithKind()` said "kind" where a `sensitive`
+  field's placeholder is the field's name. There are three actions now — `mask()` / `mask(part)`,
+  `tokenize()`, `block(refusal?)` — on `PiiAction` and on every kind and group, which are descriptors
+  (`.id`, `toJSON()`, compared by identity, written by their id) instead of enum strings. Token labels
+  and placeholders keep each kind's id, so a token made before is the same token now. A rule that
+  names a kind or a group a second time in one policy is `[pii.duplicate-target]` at assembly. A
+  value a detection model files under a kind of no id is masked as `<pii>` with the warning
+  `pii.model-unknown-kind`, and one under a kind the policy names no rule for is masked under its
+  label: what a policy cannot place is never let through. No alias is kept.
+
+  Migration:
+
+  - `pii(PiiKind.Email, PiiAction.replaceWithKind())` → `PiiKind.Email.mask()`;
+    `pii(PiiKind.CardNumber, PiiAction.replacePart({ keepLast: 4 }))` →
+    `PiiKind.CardNumber.mask({ keepLast: 4 })`; `pii(PiiKind.Phone, PiiAction.replaceWithToken())` →
+    `PiiKind.Phone.tokenize()`; `pii(PiiKind.UsSsn, PiiAction.blockWithRefusal({ refusal: "…" }))` →
+    `PiiKind.UsSsn.block("…")`, `blockWithRefusal()` → `block()`; the same on `PiiGroup.*`.
+  - `sensitive:` and a project detector's `action:` take `PiiAction.mask()`, `PiiAction.mask(part)`
+    or `PiiAction.tokenize()`.
+  - Removed: `pii`, `PiiRefusalOptions`, `PiiAction.replaceWithKind` / `replacePart` /
+    `replaceWithToken` / `blockWithRefusal`, `ReplaceWithKindAction`, `ReplacePartAction`,
+    `ReplaceWithTokenAction`, `BlockWithRefusalAction`. Renamed: `PiiActionKind.ReplaceWithKind` /
+    `ReplacePart` / `ReplaceWithToken` / `BlockWithRefusal` → `Mask` (`"mask"`) / `MaskPart`
+    (`"mask-part"`) / `Tokenize` (`"tokenize"`) / `Block` (`"block"`). Added: `MaskAction`,
+    `MaskPartAction`, `TokenizeAction`, `BlockAction`, `PiiKind.fromId(id)`, `PiiTargetDescriptor`,
+    `PiiKindDescriptor`, `PiiGroupDescriptor`, `PiiRuleCode` (the PII part of `RuleCode`).
+  - `PiiKind` is no string: a `refusal(kind: PiiKind)` writes `kind.id` (`String(kind)` and a
+    template literal also give the id); a comparison with `"email"` is `kind === PiiKind.Email` or
+    `kind.id === "email"`; `PiiKind.Email` is a value, not a type.
+  - `configHash` and the cached masks change once with the new action names (the policies are
+    hashed by them); the tokens do not.
+
+- **`@Memory({ ttl })` is swept, and compaction honours token budgets** (#1303c): the recovery sweep removes the threads of a workflow idle for longer than its memory's `ttl` (counted from the thread's last activity, a record written or completed; `Ttl.Forever` and a workflow with no `memory` are never swept) and empties them of records, summaries and pause answers, never a thread of a live or paused tree. A swept thread that has an owner stays as a tombstone (its row and owner, marked swept): another owner asking for the id is refused at the owner check, the same owner restarts on an empty thread; a thread with no owner goes whole. New on `ExecutionRecordRepository`: `deleteIdleThreads(cutoffs, isEnded): Promise<number>` (cutoffs by workflow name; a store implements it, the contract has the cases). `CompactionRun` (what a compaction sees of the run) has `budgetLeftTokens`, the tokens the token budgets leave (`undefined` without one): a compaction with none left is skipped, as one with no USD left is.
+
+- **`@Memory` replaces `@Compaction`, `uncompactedTurns`, `memoryStrategy` and `@agboss/core/memory`** (#1303). What a workflow, an agent or a model router remembers of its thread is one `@Memory` class (`-memory`), named by `memory` on `@Workflow`, `@Agent` and `@Router` (the lowest level wins): `ttl` (required: a duration or `Ttl.Forever`), `uncompactedTurns` (default 5), `turnsBetweenCompactions`, and what is older — `compaction: { strategy, prompt?, modelProvider?, model?, summaryQueueLength?, summaryMaxTokens? }`, or a `compact(input)` method on the class (sync or async, no `implements`; `compaction` and `compact()` together do not compile and fail assembly with `[memory.conflicting-compaction]`). `NoMemory` (built in) on an agent or a router sees no earlier turn.
+
+  Removed: `@Compaction`, `CompactionStrategy.None` and `.Custom`, `CompactionHandler`, `CompactionOptions` and its variants, `CompactionError` (it is `StepError.Memory`: `memory`, `details.summaryMaxTokens`, the failure as `cause`), `@Application({ compaction, uncompactedTurns })`, `@Workflow({ compaction, uncompactedTurns })`, `@Agent({ compaction, uncompactedTurns, memoryStrategy })`, `@Router({ compaction, uncompactedTurns })`, `@agboss/core/memory` (`BaseMemoryStrategy`, `SlidingWindowStrategy`, `HistoryTurn`, `MemoryView`, …), the rules `[compaction.*]` and `[memory.not-a-strategy]`, `ComponentKind.Compaction`. Added: `Memory`, `NoMemory`, `MemoryOptions`, `DeclarativeMemoryOptions`, `CodeMemoryOptions`, `MemoryCompaction`, `SummaryQueueCompaction`, `SingleSummaryCompaction`, `ComponentKind.Memory`, `onCompactionStart` / `onCompactionEnd` (`CompactionStartEvent`, `CompactionEndEvent`) on `@Observer`, the rules `[memory.not-a-memory]`, `[memory.invalid-setting]`, `[memory.uncompacted-turns-invalid]`, `[memory.conflicting-compaction]`.
+
+  Renamed: `TurnLimit.ALL` → `TurnLimit.All`, `TokenLimit.MODEL_MAX` → `TokenLimit.ModelMax`, `CompactionTurn.{startName, finishName}` → `{start, finish}`, `Compacted.compaction` → `Compacted.memory` (`summaryQueueLength` is optional: only a queue reports it), `Summary.compaction` → `Summary.memory`, `Summary.bundle` / `Turn.bundle` → `workflow`, the `compaction` argument of `latestSummaries`, `summaryCount` and `uncovered` → `memory`, the spend caller `compaction:<name>` → `memory:<name>`, the agent snapshot's `compaction` → `memory`. A spend after a finished turn by an agent's own strategy is gone with the strategy.
+
+  Store follow-up: `Turn.bundle` / `Summary.bundle` → `workflow` and `Summary.compaction` → `memory` in the PostgreSQL and MongoDB stores' mappers.
+
+- **A `@Workflow` without `memory` is stateless** (#1303, D8): its agents and routers read no earlier turn of a thread (before, they read the last 5). Reuse of a thread that already has turns by such a workflow logs the warning `memory.thread-reuse-without-memory` (once per execution, the framework's log, no thread id or text in it) — set `memory` on the workflow, or on the agent or router that should remember. Pruning the stateless workflow's finished thread rows and the `ttl` sweep come with the stores' migration (#1303c).
+
+- **0.1.0's pause aliases are removed** (#1307, part d): `@ChannelRole({ answeredBy })` (use `answerer`; a role
+  without one fails `[channel.role-form]`), `WaitingPause.answeredBy` / `PendingPauseBase.answeredBy`, the
+  `answeredBy` alias of `PauseRecord` (a record that names no `answerer` is refused, never read as
+  `answeredBy`), `PauseAnswerRecord.responder` (use `answeredBy`, the person), the `answeredBy` field of the
+  described channel, and the legacy read of a remote child's failure (`RemoteChildFailure`): a queue row whose
+  `failure` is no durable record is refused with `StoredNamesUnreadableError`. A stored run whose pending pause
+  carries `answeredBy`, and a stored answer entry or history record that carries `responder`, are refused too
+  (`StoredNamesUnreadableError`, the field named, no value). No store follow-up: no store wrote these fields.
+
+- **A target that guards its answers is not bypassed by a shorter deadline or a reassignment; `onPauseTimeoutChanged` names who and why** (#1307). A `@ToolApproval` / `@ExternalTask` that declares `permitAnswer` but no `permitTimeoutChange` refuses `app.setPauseTimeout` with `PauseError.PermissionDenied` unless the new deadline is a longer one (an earlier deadline, a deadline where there was none and `Timeout.None` are refused): a shorter deadline makes `onExpired` decide, perhaps `PauseExpiration.decide({ approved: true })`, with `permitAnswer` never asked. Likewise `app.reassignPause` is refused on a target with `permitAnswer` and no `permitReassign`. Declare the hook to allow it (the hook then decides); targets without `permitAnswer` are unchanged. `ChannelPauseTimeoutChangedEvent` and `ChannelListenerTimeoutChangedEvent` carry `actor?` and `reason?` (the PII-masked text the chain of custody keeps), as the reassignment events do.
+
+- **A refused `permitAnswer` is `PauseError.PermissionDenied`** (#1307, conformance) — a `permitAnswer` that returns anything but `true`, throws, rejects or cannot be resolved refuses the answer with `PauseError.PermissionDenied` (`pause.permission-denied`); the pause stays as it was.
+
+  - **Changed:** the refusal was `PauseAnswererError` (`pause.wrong-answerer`); that one stays for a wrong credential (`ownerId` / `answeredBy`).
+
+- **`app.listPauses` is a `Page` listing with a tenant scope and more filters** (#1307e): `listPauses(...TenantListArgs<TApp, PausesQuery>)` returns the standard `Page<ListedPause>` (`{ items, nextCursor? }`, `{ cursor, limit }`) like `listExecutions`; `PausesPage` (`{ pauses, next }`) and the `after` field are gone, and a query field the listing does not have is refused (`ValidationError.DtoInvalid`) instead of ignored. The scope is `{ tenantId }` or `{ allTenants: true }` (never both; required when the application declares a `tenantContext`, else `"default"`). New filters: `channel` (a `@Channel` class or its name, read from the decorator, no registry), `assignee` (one of a pool), `externalRef`, `target` as a class or its name, `expiringBefore` as `Date` or ISO text. `includePauseIds` (default `false`): a pause's id is the right to answer it, so by default NO pause's id is listed (`Owner` pauses too: a thread started without an `ownerId` is answered by the id alone), and `includePauseIds: true` lists it for every item; `result.pending` is unchanged (the thread's owner reads his id there). **Stores:** `PauseFilter` gains `channel`, `assignee` and `externalRef`, and `PausedExecutionRepository` gains the abstract `findPageOfAllTenants(filter, limit, after?)`; SQLite reads the reference from the pause's JSON (expression index) and the assignee from a trigger-kept `pause_assignees` table (primary-key lookup). The `@agboss/postgres` and `@agboss/mongodb` filters follow in their repositories.
+
+  **Unknown query fields are refused by every listing** (#1307e): `listExecutions` and `pendingOutboundCallsOf` now reject a field their query does not have (`after`, `role`, `offset`, a typo) with `ValidationError.DtoInvalid` naming it, like `listPauses`, instead of ignoring it. (`listOutboundCalls` and `listAuditEvents` do not exist yet; their reshape takes the same shared `refuseUnknownFields`.)
+
+  **`ListedPause.tenantId`** (#1307e): every listed pause names its tenant, so an `allTenants` page can be acted on (`resume`, `reassignPause`, `setPauseTimeout` need `{ tenantId }`). **`PauseError.UnknownPause` and two logs name a pause by its key** (`pauseKeyOf`), never its raw id: a pause id resumed under the wrong tenant no longer reaches an error message or a log.
+
+  **One strict instant for listing filters** (#1307e): `expiringBefore` (`listPauses`) and `startedAfter` / `startedBefore` (`listExecutions`) take a valid `Date` or an ISO 8601 text WITH its zone (`2026-11-26T10:00:00Z`, `…+05:30`); `"5"`, `"Nov 26 2026"` and a time or a date without a zone are a `ValidationError.DtoInvalid` (they read differently on different hosts).
+
+  **A listing's cursor is bound to its query** (#1307e): the `nextCursor` of `listPauses` and `listExecutions` seals the store's position with a hash of the tenant scope and the filters (not the page size). A cursor reused with another tenant, `allTenants` or other filters — or a forged one — is a `ValidationError.DtoInvalid` on `cursor` instead of a silent skip of rows. A cursor is opaque: pass it back as given.
+
+- **Every time a pause shows is a `Date`** (#1307, G3): `result.pending[]` and `ListedPause` (`askedAt`,
+  `expiresAt`, `closedAt`, the chain of custody's `at` and `expiresAt`), every channel and listener event
+  (`closedAt`, `at`, `expiresAt`, `previousExpiresAt`), `result.record.pauses` (`askedAt`, `resolvedAt`, `trail`),
+  `StepError.PauseExpired.expiresAt`, `LimitError.Deadline.deadlineAt` and `PauseError.Closed.closedAt?` were ISO 8601 texts and are `Date`s now;
+  a text for a log or a message is `date.toISOString()`. An error's `details`, the A2A wire (`a2a.pause-closed`)
+  and a stored record keep ISO 8601 texts (an error's `details` converts a `Date` fact itself). The store contract
+  (`PauseRecord`, the notices, the answer log) is `Date` too: see `1307-pause-dates-stores`. The framework compares pause times by instant
+  (`infrastructure/instants.ts`), never with `===` on two `Date`s.
+
+- **The pause store contract holds `Date`s, and the pure pause transitions are public** (#1307, G3, Q-A, P6b): in `@agboss/core/stores`
+  every time of a pause is a `Date` in memory — `PauseRecord` (`askedAt`, `firstAskedAt`, `maxExpiresAt`, `resolvedAt`,
+  `expiresAt`, `remindAt`, `boundAt`, `closedFirst.resolvedAt`), its chain of custody (`PauseTrailRecord` is gone: the chain is
+  `PauseTrailEntry[]`, its `at` and `expiresAt` dates), `PauseNotice` (`writtenAt`, `closedAt`, `expiresAt`, `previousExpiresAt`),
+  `PauseMailbox.headWrittenAt`, `PauseSeen.expiresAt`, `PauseTimeoutChange`, `PauseDeadlineSet`, `PauseLimitsOffer.maxExpiresAt`,
+  `PauseScanAfter.at`, the answer log's `PauseAnswerRecord` and the Turn store's `PauseAnswerEntry.askedAt`. `ExecutionPauseRecord`
+  is gone: `result.record.pauses` is a list of `PauseAnswerRecord`, `ChildExecutionRecord` and `ExecutionRecord` default to it.
+  ISO 8601 text is only what a store keeps in a raw column or JSON: write `date.toISOString()` (never a `Date` into a text column:
+  a driver formats it in local time with an offset and the column stops sorting by instant), read it back with the new
+  `instantOfText(text, field)` of `@agboss/core/stores` — only exactly what `toISOString()` writes (four-digit year, milliseconds,
+  `Z`) is read; any other spelling, an offset or a missing zone included, is `StoreError.UnreadableRecord` naming the field and
+  never the value. `pauseAnswerRecordOfValue`, `pauseRecordOfJson` and `pausedRunOfValue` (the paused run's `pending[].expiresAt`
+  is read now) already do. Compare two times with `sameInstant` / `isBefore` of `@agboss/core/stores`, never with `===` (a
+  reference compare). The in-memory store copies the `Date`s it is given and hands out; the events, hook contexts, listings and
+  `result.pending` copy the record's `Date`s too, so a `setTime` in user code moves nothing stored.
+
+  `@agboss/core/stores` now exports the pure transitions every store applies, so a store of your own deletes its copies of the
+  rules: `PauseTransition`, `decideChange`, `resolveChange`, `cancelChange`, `expireChange`, `closeUntakenChange`, `remindChange`,
+  `markSentChange`, `reassignChange`, `timeoutChange`, `isWithinCap`, `reassignedPause`, `openingNotices`, `inFirstSendNotices`,
+  `isOpenAt`, `isDueAt`, `onceNotices` (the rule of `noticeOnceByTenantIdAndPauseId`) and the `PlannedNotice` they write, with
+  `sameInstant`, `isBefore`, `isAtOrBefore`, `instantOfText`, `assertValidInstant`, `assertPauseInstants` and `assertPauseAnswerInstants` (over a `PauseAnswerRecord` the answer log keeps). An Invalid Date
+  (`new Date(NaN)`) or a date outside the years 0000-9999 (its ISO text is the six-digit `+010000-...` form the reader refuses) is refused before anything is written, by the core's stores and by the rules, with
+  `StoreError.UnreadableRecord` naming the field (the answer log too) and saying that an Invalid Date was given and nothing was written (`isInvalidDate`, not a row to repair): it would be `null` in JSON and unreadable after. The mailbox operations (claim, acknowledge, renew, retry, the stale set-aside) and a saved paused run's `pending[].expiresAt` refuse it the same way, and the contract pins every transition and notice. The pause contract of `storeConformance` has new cases that fail a
+  store that truncates a time, reads text in the wrong zone, hands out the instance it holds, compares two `Date`s by
+  reference, binds a scan's keyset as another spelling of a time, orders two pauses of one millisecond by anything but
+  `(tenantId, pauseId)` or writes an Invalid Date. A pause record or mailbox row a store wrote with another spelling of a time is unreadable: write the texts as
+  `toISOString()` does.
+
+- **A pause carries the limits it was opened under** (#1307, #1310): `PauseRecord` has `firstAskedAt`, `maxExpiresAt?` (the target's `escalationLimits.maxTotalTimeout` counted from the first asking, by the target's calendar) and `escalationLimits` (`maxExtensions?`, `maxReassignments?`; `{}` when the target names none), written when the pause is opened. Every check reads the record, never the application's present configuration: `app.setPauseTimeout`, `app.reassignPause`, an expiry's `PauseExpiration.reassign`, `ExpiredContext.maxExpiresAt` and the store's atomic counts. A deploy that renames or removes a target, or loosens or drops its `escalationLimits`, changes nothing for a pause already waiting (and a target that left the chain's history no longer drops out of its limits). A move to another target narrows them — the smaller of the pause's own and the destination's, per field, the destination's total wait counted from the first asking by its calendar for the new assignees — in the same write that makes the replacement; a change in place narrows nothing. Stores (`@agboss/core/stores`): `PauseTimeoutChange.maxExtensions`, `PauseInPlaceReassignment.maxReassignments` / `maxExtensions` and `PauseReplacement.maxReassignments` / `maxExtensions` are removed — a store reads `pause.escalationLimits` itself — and `PauseReplacement.to.limits` (`PauseLimitsOffer`: `maxExpiresAt?`, `escalationLimits?`) is the destination's offer, which `reassignByTenantIdAndPauseId` narrows with `narrowedLimits` (new, in `/stores`) in the replacement's write and judges the move against; the contract has cases for the stored fields, the narrowing and the atomic counts. `StoredPause` requires `firstAskedAt` and `escalationLimits`: a pause record without them is `StoreError.UnreadableRecord`, never read as "no limit". A store that keeps the record as JSON needs no migration for new pauses; a store that maps record fields to its own columns or documents must keep the three fields. No reader of an earlier shape: **before upgrading, answer, cancel or let expire every pending pause** — a pause record written by an earlier version is unreadable, and the scans that read it (the expiry, reminder and re-send looks) stop at the first such row, so no pause behind it in the scan order expires or is reminded until it is gone. The store also refuses, in the write, a deadline past the record's `maxExpiresAt` (or none while a cap is set), and a stored `maxExpiresAt` / `firstAskedAt` that is not the text `toISOString()` writes is unreadable.
+
+- **A pause says what it asks, who it is for and who did what** (#1307, part d). The record, the channel's
+  ask, the events and the options are reshaped; the old forms are removed, not aliased.
+
+  - `PauseRecord`, `PendingPause`, `ListedPause`: `ask` becomes `input` (an object: an approval's tool
+    arguments, an external task's input, PII-masked) plus `toolCall` (`{ callId, tool, summary? }`, an approval
+    only). New: `assignees?` (a 1-of-N pool), `externalRef?`, `trail` (the chain of custody, never empty: `opened`,
+    then one entry per reassignment with who, when, to whom and why). `assignee` is gone. `PauseAsk`,
+    `QuestionAsk` and `questionAskOf` are gone (`pauseInputOf`).
+  - `ChannelAsk<T>`: `value` becomes `input` (an approval's arguments, the task's input) plus `toolCall`,
+    `expiresAt`, `assignees`, `trail`; `assignee` is gone. `onPauseExpired` is given the same ask. Channel events
+    carry `input` and `toolCall` instead of `value`; listener events carry masked `input`, `toolCall`,
+    `assignees`, `externalRef` and `trail` instead of `ask`.
+  - Who acts: `answeredBy: string` becomes `actor: PauseActor` (`{ id, orgId? }`) in `ResumeOptions`,
+    `PauseCallerOptions`, `PauseAnswer`, `PauseAnswerRecord`, `ListedPause`, `ExecutionResumeEvent` and the close
+    events of channels and listeners. `PauseAnswer.byChannel` becomes `byDelegate`. A bad `actor.id` or
+    `actor.orgId` is `dto.invalid` naming the field.
+  - `app.reassignPause({ pauseId, assignees, reason? })`: `assignee: string` becomes `assignees` (one to 100
+    key's texts, none twice); the reason (500 characters at most) is masked by the pause's own workflow's PII
+    policy before it is kept. The target's `permitReassign` is called before anything is written (deny on
+    false, throw or an unresolvable target: `PauseError.PermissionDenied`); `[pause.permit-hook-not-enforced]`
+    no longer names it. The replacement's `trail` is the old pause's plus a `reassigned` entry; the old
+    pause's `externalRef` is not the replacement's.
+  - Messages of a refused answer or reassignment name the pause by its key, never its id.
+  - Stored: a pause row, a paused run's pending pause, an answer-log entry and an A2A task's pending pause are
+    written in the new shape; the 0.1.0 names (`ask`, `assignee`, `answeredBy`, `byChannel`, `asked`) are
+    refused with `StoredNamesUnreadableError`, never read.
+
+  Store follow-up (T4): `@agboss/postgres` and `@agboss/mongodb` keep the pause as JSON through the core's
+  reader (`pauseRecordOfJson`) and need no new column; `PauseReplacement` takes `assignees`, `actor`, `reason`
+  (the contract case `paused-execution-reassign.cases.ts`: trail, pool, dropped `externalRef`), and the answer
+  log's entry takes `actor`, `input`, `toolCall`, `assignees`, `externalRef`, `trail` (`pause-answer-log.cases.ts`).
+
+- Pauses: a target owns its pauses' lives. `assign` and `resolveTimeout` run when a pause opens; `ChannelOutcome.awaitReply({ externalRef })` keeps the channel's reference; `app.reassignPause({ pauseId, target?, channel?, assignees?, timeout?, reason? })` changes a pause in place (same id, `onPauseReassigned`) or moves it to another target or channel (a new pause, the old channel told `closed`), checked by `permitReassign` first and by `escalationLimits` (`maxReassignments`, `maxExtensions`, `maxTotalTimeout`) atomically; `onExpired` on the target replaces `onPauseExpired` on the channel and `PauseExpiration.reassign` takes `target`, `channel`, `assignees`, `timeout`. `pauseKeyOf`, `PauseAnswer` and `PauseSite` moved from `@agboss/core` to `@agboss/core/stores`; `@Channel({ timeout })` bounds its `send`. (#1307)
+
+  Store implementers (T4): a reassignment is a compare-and-set on the state `permitReassign` and the plan saw. `PauseReassignmentChange.seen` (`PauseSeen`: the trail length, the assignees and the deadline) is checked by core's `reassignChange` — in place and replacement alike — and a pause that has changed since (another reassignment, an extension) refuses it whole (`undefined`); the app then reports `PauseError.UpdateContended` and the caller may run the permit again. Never re-implement the check: call `reassignChange`. A channel's `externalRef` from a reassigned pause's send is checked as a step's own send is: a value that is not a key's text is a send failure and is never stored.
+
+- **`@ToolApproval`, `@ExternalTask`, `@Channel({ target, ttl })`, `@ChannelSelector`, `@ChannelInterpreter` and `@ChannelListener`** (#1307a, #1310c): the
+  new names of `@ChannelRole`'s two forms and of `@ReplyInterpreter` / `@PauseListener`, added beside them — `@Tool({ approval })` for `channel`,
+  `PauseRespondent.Owner` / `.Delegate` for `PauseAnswerer`, `timeout` / `calendar` on the target for `expiresIn` / `workingCalendar`, the flat
+  `@Application({ channels, channelSelectors, channelListeners })` shelves, `ChannelInterpretation.notUnderstood(reason)`, every `@ChannelListener` hook
+  optional, `onPauseTimeoutChanged` for `onPauseExtended`, and the generated `PauseTargets` with `PauseInputOf` / `PauseOutputOf`. The old names go
+  with the platform flip.
+
+- **`permitAnswer` is enforced, and an owner's pause needs no channel** (#1307c). `app.resume` calls the target's `permitAnswer` (the answerer, the pause's input, the tool call and the decision) after the answer is read and validated and before it is recorded or the tree moves; only `true` lets it through — `false`, a throw, a rejection and any other value refuse the resume with `PauseAnswererError`, and the pause stays pending. A resume after the deadline or a second answer is still refused first, so the hook is never asked for a closed pause. `[pause.permit-hook-not-enforced]` now names only `permitTimeoutChange` and `permitReassign`. A `@ToolApproval` or `@ExternalTask` with `respondent: PauseRespondent.Owner` and no `@Channel({ target })` is valid: nobody is asked, the pause is recorded as sent and waits for the owner's `app.resume` (`[channel.missing-for-target]` still applies to a delegate's target).
+
+- **`app.extendPause` is `app.setPauseTimeout`; `Timeout.None`; `permitTimeoutChange` is enforced** (#1307). `await app.setPauseTimeout({ pauseId, timeout, reason? }, { actor })` moves an open pause's deadline to `now + timeout` — a `WorkingDuration`, `Milliseconds` or `Timeout.None` (new, `@agboss/core` beside `Ttl`: it takes the deadline away, and its reminder) — later **or earlier**, and returns `PauseTimeoutChangeResult { expiresAt?, previousExpiresAt? }` (`Date`s, absent when there is none). `app.extendPause`, `ExtendPauseRequest` and `PauseExtension` are removed (no alias). A `timeout` below `seconds(1)` is `PauseError.InvalidTimeout` (no longer a `DtoInvalid`); a pause that is closed or past its deadline is `PauseError.Closed`; a deadline past the run's or a quorum's, the chain's `maxTotalTimeout` or `maxExtensions` (and `Timeout.None` under any of them) is `PauseError.EscalationLimitExceeded`; a pause whose first `send` has not returned is `PauseError.UpdateContended` (the channel never hears `onPauseTimeoutChanged` before `onPauseOpened`). The target's `permitTimeoutChange(ctx)` — `actor`, `timeout`, `currentExpiresAt`, `reason`, `input`, `trail` — is called before anything is written and only `true` permits: `false`, a throw, a rejection, any other value or an unresolvable target is `PauseError.PermissionDenied`; `[pause.permit-hook-not-enforced]` is removed. The `reason` (PII-masked) and the actor are a `timeout-changed` entry of the pause's chain of custody; `remindAt` is made again from the new deadline, none when it is not after now. The stored notice kind `extended` is `timeout-changed` (no reader of the old value), and `ChannelPauseTimeoutChangedEvent`, `ChannelListenerTimeoutChangedEvent` and the observers' `PauseTimeoutChangedEvent` name `expiresAt` / `previousExpiresAt` only when there is one. Stores (`@agboss/core/stores`): `extendByTenantIdAndPauseId` is `changeTimeoutByTenantIdAndPauseId`, `PauseDeadlineChange` is `PauseTimeoutChange` (`expiresAt?`, `previousExpiresAt?`, `reason?`) — the "only later" rule is dropped, the compare-and-set over `previousExpiresAt` (absent: none) and over `seen` (required: trail length, assignees, deadline, `isSent` — `isAsSeen` / `seenOf` are in `/stores`; a deadline that moves both ways is no version of the pause), "after the moment of the write" and the `maxExtensions` count stay; the contract has cases for shortening, taking away, a lost compare-and-set and `maxExtensions`.
+
+- **A pause waits under a target, a channel carries it** (#1307, #1310): `@ChannelRole`, `ChannelOf`, `PauseAnswerer`,
+  `@Tool({ channel })`, `PauseKind.Question`, `@PauseListener`, `@ReplyInterpreter` (`DecidedBy` on interpreters),
+  `ReplyInterpretation`, `ChannelQuestionOf` / `ChannelAnswerOf` / `ChannelInputOf`, the generated `ChannelRoles` table,
+  `onPauseExtended`, `QuestionStepOptions` and every `expiresIn` of a tool, a step and a role are removed, and so is
+  `@Application({ workingCalendar })` (a working `timeout` or `remindBefore` names the target's own `calendar`).
+
+  Added: `@ToolApproval` and `@ExternalTask` are the only pause targets (`@Tool({ approval })`, `.toExternalTask(Task)`),
+  each with a required `timeout`; a `@Channel` names its `target` and a `ttl` and needs no `extends`; one with several
+  channels asks its `@ChannelSelector`. `PauseRespondent` (`Owner` = `"owner"`, `Delegate` = `"delegate"`, in place of
+  `PauseAnswerer`), `PauseKind.ExternalTask` (`"external-task"`), `ChannelInterpretationKind`, `ExternalTaskClass`,
+  `AgentToolClass`. A pause record, a pending pause, a listed pause, a listener event, an answer-log entry and
+  `PauseExpiredError` carry `target`; `channel` is the adapter asked and is absent for an owner's pause nobody is asked
+  about (`PauseAnswerRecord.role` is gone). `[pause.remind-before-*]`, `[limits.timeout-invalid]` and
+  `[calendar.required-for-working-duration]` replace the `channel.*` expiry rules; `AutoApproveChannel` and
+  `AutoRejectChannel` serve a target with `.for(Target)`. `app.listPauses({ role })` is `{ target }`, and the store filter
+  `PauseFilter.channel` is `PauseFilter.target`.
+
+  Store follow-up (T4): the pause row (JSON) carries `target`; `channel` may be NULL; the SQLite pause table's `channel`
+  column (the listing filter and its index) is `target`; `findPageByTenantId` filters by `target`; stored kind `"question"` is now
+  `"external-task"` and the stored respondent values are `"owner"` / `"delegate"`; the answer-log entry has `target` and
+  `channel` instead of `role`; a notice's recipient is still `channel:<name>`.
+
+- **`@ChannelInterpreter` model options, `pause.channel-interpreter-missing`, tenant PII context** (#1310, conformance).
+
+  - **Changed:** `ModelChannelInterpreterOptions.model` is optional and `modelProvider?: Class` joins it (the cascade `@ChannelInterpreter` → `@Workflow` → `@Application`); an empty `@ChannelInterpreter` class with a `prompt` is a model interpreter; the code of `PauseError.ChannelInterpreterMissing` and `ReplyInterpreterMissingError` is `pause.channel-interpreter-missing` (was `pause.no-reply-interpreter`); a reply interpreter's PII contexts are built for `pause.tenantId`, not the default tenant.
+
+- **Expiry API conforms to the spec** (#1310): `PauseExpiration.reassign` and `ReassignExpiration` lose the `channel` field — an expiry is domain policy and names no `@Channel`; the new target's one, or its `@ChannelSelector` (it reads the escalation in `ctx.trail`), carries the pause (`app.reassignPause` keeps `channel?: Class`). An automatic reassignment from `onExpired` does not call the target's `permitReassign`: that hook authorizes an outside `actor`, a worker's timer has none, and `escalatesTo` already bounds the move. `ExpiredContext.maxExpiresAt?: Date` is the latest instant the chain's `maxTotalTimeout` limits let the pause wait until (absent: no limit). `PauseExpiration<TTarget = never>` and `DecideExpiration<out TAnswer>` are covariant (a bare `PauseExpiration` is `fail()` or `reassign(…)`), so a `decide(…)` result is assignable to a target's expiry type. Stale doc comments ("`answeredBy` is the channel's name", the channel's `onPauseExpired`) now say the target's `onExpired` and an answer by the expiry, no person.
+
+- **Working calendars: working days, schedules per assignee, pools** (#1310). `workDays(n)` now counts working days of the calendar's resolved schedule (a local date with working time; weekends and holidays skipped; a start in the middle of a shift counts the rest of that day in proportion), not 24 working hours. `WorkingDuration` is `{ unit: "ms" | "days", amount }` (a frozen value; `workHours` and `workMin` are `"ms"`, `workDays` is `"days"`), and `amountOf` returns the amount in the span's own unit; add `unitOf`.
+
+  - Added: `WorkingWeek.anyOf(schedules)` (a pool in several zones: working hours counted over the union of the schedules, working days the earliest of each schedule's own count), `isHoliday(localDate)` beside `holidays` on `WorkingWeek.of`, `@WorkingCalendar({ week })` on an empty class (a declared grid), a `resolveSchedule(ctx)` method on `@WorkingCalendar` classes (the core does the DST and interval arithmetic over the schedule it returns), `@WorkingCalendar({ timeout })` (default `sec(30)`, no longer the tool timeout), `WorkingCalendarContext`, `WorkingScheduleResolver`, `DeclarativeWorkingCalendarOptions`, `DynamicWorkingCalendarOptions`, `WorkingCalendarProblem.InvalidSchedule` and `.MixedUnits`, `unitOf`, `MAX_SPAN_DAYS`.
+  - Reminders of a working deadline are walked backwards from the (clamped) deadline along the resolved schedule on every `WorkingWeek`-backed calendar, and the units of the deadline and the reminder need not match; a calendar of the project's own that only adds places it forward in one unit (`mixed-units` otherwise).
+  - A calendar that finds no working time in a year (an `isHoliday` that is always `true`) fails with `RangeError`; the idle limit is 366 days at least.
+  - Removed: `WorkingTimeRequest` (now `WorkingCalendarContext`: `channel` is `target`, plus `assignees`, and `amount` is a `WorkingDuration`, not milliseconds), `ClockInterval` (now `TimeWindow`), the `Milliseconds` `amount` of `weekReaches`.
+
+- **One usage type for a model answer** (#1311): `ModelProviderResponse.usage` is the canonical `TokenUsage` (`cacheReadTokens` and `cacheWriteTokens` are now required, as for a streamed call's `result.usage`); `ModelProviderUsage` is removed.
+
+- **A streamed call settles with `result`, and the stream's events are enums** (#1311, part a): a
+  transport provider's `stream(request)` returns `{ textStream, result }` — `result:
+Promise<ModelProviderStreamResult>`, `{ usage: TokenUsage, cost?, finishReason? }`, the shape
+  `complete()`'s answer holds beside its text — in place of `usage: Promise<ModelProviderStreamUsage>`,
+  whose `cost` and `finishReason` sat inside the usage; `ModelProviderStreamUsage` is gone and
+  `TokenUsage` is exported from `@agboss/core/models`. Usage, cost and budgets are recorded as before;
+  `result` must still settle when the stream ends, fails or is aborted, and one that settles to any
+  other shape (the old flat usage too) fails the call as the project's bug, never as a call of zero
+  tokens. On `onStream`, `ExecutionStreamEvent.kind` is a `StreamEventKind` (`TextDelta =
+"text-delta"`, `Discarded = "discarded"`, `ToolCall = "tool-call"`) and a retraction's `reason` a
+  `StreamDiscardReason` (`JudgeRejected`, `ToolTurn`, `InvalidAnswer`, `StreamBroken`, `Failed`, the
+  values as before); the type `DiscardReason` is gone. A tool-call event carries `step` too — the step
+  of the model call that asked for it — so a parallel branch's tool call lands on its own branch. The
+  old forms have no alias: in TypeScript each is a compile error; rewrite `usage:
+Promise.resolve({ inputTokens, outputTokens, cost })` as `result: Promise.resolve({ usage: {
+inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }, cost })`, `event.kind ===
+"textDelta"` as `event.kind === StreamEventKind.TextDelta`, and `"toolCall"` / `"discarded"` the
+  same way. A consumer comparing the raw string sees `"text-delta"` and `"tool-call"` now.
+
+- **`@Agent({ price })` and the `Price` type are removed; a model's price is its provider's table** (#1313): `price` is gone from `AgentOptions`, from the config's agent and model settings (`ModelSettings`, `AgentSettings`, `defaults.models`) and from the profiles, and `Price` (`inputPerMTok`, `outputPerMTok`, `cacheReadPerMTok`, `cacheWritePerMTok`) is gone from `@agboss/core/models`. The one price shape is `ModelPrice` (`inputPerMillion`, `outputPerMillion`, `cacheReadPerMillion?`, `cacheWritePerMillion?`, each a `Usd`), read from the `@ModelProvider`'s `ModelCost.fromPrices(…)`; `ResolvedModelSettings.price` is a `ModelPrice`. The reported cost still comes first, then the provider's table; a model the table does not list is `[model.no-price]`. A price a component set on its own is set on the provider that serves it.
+
+- **`DecisionModel`: the injectable decisions service; `ROUTER_FACTORY`, `RouterEngine` and `RouteRequest` leave the public API** (#1313):
+  a `@Tool` or an `@Action` takes `deps: [DecisionModel]` and calls `decide({ state, questions }, { model?, modelProvider? })`
+  for typed answers to closed questions (`Decision.boolean` / `choice` / `score`). The model is the call's own, else the
+  `modelProvider` cascade of its workflow and application. The call is stopped by an exhausted budget before any request,
+  its cost (and the cost of a billed answer that could not be used) is the tool call's spend: the execution's cost report,
+  its budgets and the ledger. `ROUTER_FACTORY`, `RouterEngine`, `RouteRequest`, `RouteOutcome`, `RouteOption` and
+  `RouterDecision` moved to `@agboss/core/internal`. Migration: replace `routers("name").route(...)` by `decisions.decide(...)`.
+
+- **`[decorator.unknown-option]`: an option a decorator does not take fails assembly** (#1313, #1318, #1324):
+  a key that is not on a framework decorator's list — a typo, a key behind a spread or an untyped
+  variable, or a key from JavaScript, which TypeScript does not check — used to be ignored, so a
+  `maxToolCalls: 2` on `@Agent` was replaced by the default 20 and a `guardrail` (for `guardrails`) or
+  `piiPolicy` (for `piiPolicies`) guarded nothing. Every framework decorator (`@Application`, `@Workflow`,
+  `@Agent`, `@Action`, `@Router`, `@Tool`, `@Judge`, `@Arbiter`, `@Memory`, `@Rag`, `@Budget`,
+  `@ModelProvider`, the storages, the pause targets and channels, …) and the nested `executionLimits` and
+  `defaults` bags now refuse any key with a value other than `undefined` that is not on its list. The message
+  names the option and the decorator, never the value, and suggests the nearest option or the key's new
+  place (`maxToolCalls`, `maxVisits`, `maxRetries` of `@Agent` belong in `executionLimits`). Each list is
+  held equal to its options type by the compiler. Migration: fix what the message names.
+
+- **Driver model providers and the model cascade** (#1313, part a) — a `@ModelProvider({ driver })` is an independent class that speaks one protocol and holds its own model names; a component reaches it by `modelProvider`, not by a regex over the model's name.
+
+  - **Added:** `OpenAiCompatibleDriver`, `OpenRouterDriver`, `DecisionsDriver` and their option types; `@ModelProvider({ driver, model?, models? })`; `modelProvider?: Class` on `@Application`, `@Workflow` and `@Agent` (`Component → Workflow → Application`); roles through `models` (`model: "fast"`), and an `@Agent` with no `model` takes the provider's `models.default` or `model`; the rules `[model.missing-provider]`, `[model.incompatible-provider]` and `[model.missing]`.
+  - **Changed:** `ModelPurpose` is gone, `ModelKind` (`Chat`, `Decisions`) is the one enum, from `@agboss/core` and `@agboss/core/models`; what a model is follows its provider's driver, not its name, wherever the cascade names a provider; `@Agent({ model })` is optional; `ModelProviderDirectory.resolve` takes the cascade's provider; `ProviderConnection` carries a driver's resolved headers; the Decisions client sends no `Authorization` header without a key.
+  - **Still there (until every test application names its provider):** `DEFAULT_MODEL_PROVIDERS`, `serves` and the pre-decorated providers.
+  - **Fixed:** the provider rules (`[limits.timeout-invalid]`, `[model.price-invalid]`, the breaker, mode and request-field rules) run for every provider a cascade names — the application's, a workflow's, an agent's — not only the listed ones; `agboss describe` lists them (`DescribedModelProvider.isNamed`).
+
+  **Unpriced calls, `provider` on usage and cost, optional cost/retry/breaker** (#1313, part b)
+
+  - **Added:** `UsageRecord.provider?`, `CostLine.provider?` and `CostReport.byProvider` (what each `@ModelProvider`, by name, was paid); a provider with no `cost` makes its calls `CostSource.Unpriced` — 0 USD, the tokens recorded and counted against token budgets, never dropped (a call with no cost and no price on a provider that has a `cost` still fails closed); `FallbackMark.unpriced`; `ResolvedModelSettings.unpriced` (set by the cascade).
+  - **Changed:** `cost`, `retryPolicy` and `circuitBreakerPolicy` are optional on every `@ModelProvider` — omitted: unpriced, no retry, no breaker.
+  - **Removed:** the rule `[model-provider.circuit-breaker-required]` and `circuitBreakerPolicyOf`.
+  - **Still there (until F2):** `@Agent({ price })`, `routeTo`.
+
+  **`modelProvider` on every model-backed component, and the default model of the levels** (#1313, part c)
+
+  - **Added:** `modelProvider?: Class` on a model `@Router`, `@Arbiter`, `@InputGuardrail` / `@OutputGuardrail`, `@ChannelInterpreter` and a declarative `@PiiPolicy` (for its `detectWithModel`), resolved through `Component → Workflow → Application` like an agent's; `defaults.models.model` on `@Workflow` and `@Application`, the model of every component that names none (applies only when the component resolves to that level's provider); `ModelArbiterUse`, `LoadedRouter`, `LoadedModelGuardrail`, `PiiDetectorUse` and `AssembledReplyInterpreter` carry the resolved `modelProvider` and `unpriced`; an arbiter's and an interpreter's `model` is optional.
+  - **Changed:** a model component that names no model, with no provider in its cascade, is `[model.missing-provider]`; a provider only a component names is subject to the provider rules (timeout, price, breaker, mode) like a listed one.
+  - **Not here:** `@Memory` and `@RagReranker` take `modelProvider` with their own tickets (#1303, #1299).
+
+- **F2: the 0.1.0 model-provider forms are removed** (#1313, hard break) — a `@ModelProvider` is a driver (`OpenAiCompatibleDriver`, `OpenRouterDriver`, `DecisionsDriver`) or a transport class with `complete(request)`, and a component reaches it through `modelProvider` (its own, its workflow's or its application's), never by a regex over the model's name.
+
+  - **Removed:** `OpenAiCompatibleProvider`, `OpenRouterProvider`, `OpenRouterModelProvider`, `DecisionsModelProvider`, `JevModelProvider`, `DEFAULT_MODEL_PROVIDERS` (an application that lists no provider has none), `HttpModelProviderOptions` / `HttpModelProviderType`, `serves`, `baseUrl`, `baseUrlField` and `apiKey` on `@ModelProvider`, `ModelProviderHandler.chat` and `.routeTo`, `DecideRequest`, `ChatRequest`, `ProviderConnection`, `NoRequestFields`, `CachingRequest`, `OpenRouterFields`, `OPENROUTER_BASE_URL`, `isDecisionModel` (and the model-name families that told a decision model: the kind is the provider's driver), the rules and codes `[model.unserved]`, `[model.ambiguous-provider]`, `[model-provider.request-fields-missing]` and `model.fallback-unmapped`, and the catch-all provider yielding.
+  - **Changed:** a transport provider takes `model` / `models` like a driver one (role aliases); `ModelProviderDecisionRequest` has no `connection`; a model use whose cascade names no provider is `[model.missing-provider]`; a custom provider class that only implements `decide` is a decisions provider; `isSameProvider` (redaction values) compares drivers by dialect, base URL, key variable and headers; the transport snapshot of `configHash` holds `model` / `models` in place of `serves`.
+  - **Store follow-up:** none.
+  - **Fixed (fail-closed):** the redaction "same provider" check also compares the driver's request fields and routing (OpenRouter `routing`, `requestFields`, a decisions path) by deep equality; a value that is not plain data on either side is "not the same".
+  - **Removed (residual error classes, 1325b):** `PromptCachingError`, `RetryPolicyError`, `RateLimitPolicyError`, `CircuitBreakerPolicyError`, `ReasoningError` — thrown as `ConfigError.PromptCaching`, `.RetryPolicy`, `.RateLimitPolicy`, `.CircuitBreakerPolicy` (new variant), `.Reasoning`; the unknown-option allowlist no longer carries the `maxConcurrentExecutions` alias (`renamed`).
+
+- **`fallback` is a provider's option, and the breaker is half-open** (#1313c): `@ModelProvider({ fallback })`
+  takes a provider class or `{ provider, models }` and chains (`A → B → C`); it answers an open breaker
+  and a call that failed after its retries (a timeout, a 429, a 5xx, a broken connection, a refused key, an
+  unknown model, a used-up quota) — never a caller's cancel, an input the model cannot take, or a request
+  refused as wrong. The call is recorded once, under the provider that answered. `CircuitBreakerPolicy` is
+  `CircuitBreakerPolicy.fixed({ failureThreshold, failureWindow, openDuration, halfOpenProbes? })` or
+  `.exponential({ …, initialOpenDuration, maxOpenDuration, jitter })`: after an open `halfOpenProbes` calls try
+  the provider, a success closes it, a failure opens it again; its state stays in `RateLimitRepository`
+  (no store change). An error answer (401, 403, 404) is no success of the breaker. Readiness reports an open
+  or half-open breaker `Degraded`.
+
+  Removed: the `{ failureThreshold, window, openFor }` literal, `CircuitBreakerPolicy.fallback` and
+  `.fallbackModels`, and the public `CircuitBreaker` and `CircuitBreakerStore`. Added: `CircuitBreakerPolicy`
+  (value), `CircuitBreakerPolicyError`, `BreakerBackoff`, `ModelFallback`, the rules
+  `[model-provider.fallback-cycle]` and `[model.incompatible-fallback-provider]`.
+
+- **`PromptCaching.on`, `executionLimits`, cache prices, `decide`** (#1313): `PromptCaching.whereSupported({ … })` is `PromptCaching.on({ retention?, cachedParts?, key? })` (the defaults are five minutes and the system prompt, tools and history); an explicit `on` fails the startup check where the model cannot cache, a provider that sets none caches automatically. `@Agent({ maxVisits, maxToolCalls, maxRetries })` are `@Agent({ executionLimits: { maxVisits, maxModelCalls, maxToolCalls, maxRetries } })`, and `maxModelCalls` (default 12) is new. `ModelPrice.cachedInputPerMillion` is `cacheReadPerMillion`, with `cacheWritePerMillion` for tokens written to the cache. A provider's `decide(request: ModelProviderDecisionRequest)` answers a decision (`routeTo` stays until the flip).
+
+- **Public model contracts no longer carry LangChain types** (#1313f). `ModelStartEvent.rawPayload`
+  (`BaseMessage[]`) is now `messages: readonly ShownModelMessage[]` (plain `{ role, content, toolCalls?,
+toolCallId? }`, a file part by its meta, never its bytes) and `ModelEndEvent.rawContent` is
+  `content: string`. `JudgeModel.invoke` and `ArbiterModel.invoke` take `string | readonly
+ModelMessage[]` (`{ role, content: string | ModelInputPart[] }`) in place of `BaseMessageLike[]`.
+  `mockLlm(...).requests`: `ChatLine.text` and a chat or decision request's `input` are `ShownContent`,
+  `tools` are `ChatToolDefinition[]`. `PartMeta.sizeBytes` is `Bytes`.
+
+  Added: `ModelMessage`, `ModelMessageRole`, `ShownModelMessage`, `ShownContent`, `ShownBlock`,
+  `ShownTextBlock`, `ShownToolCall`, `ChatToolDefinition`. Removed: `ModelStartEvent.rawPayload`,
+  `ModelEndEvent.rawContent`.
+
+- **Model use keys follow the component names** (#1313): the first segment of a model use's key (what a profile
+  override, `agboss check --models` and a startup error name) is `channelInterpreters` (was `replyInterpreters`),
+  `ragRerankers` (was `rerankers`), `fileTranscribers` (was `files.transcriber`) and `fileMaskers` (was
+  `files.redactor`); `MODEL_USE_KINDS` and `ModelUseKind` list them. Migration: use the new key where a use is named.
+
+- **Providers attribute every call** (#1313): `provider` is required on `UsageRecord`, `CostLine`, `ModelStartEvent`, `ModelEndEvent` and `EvalModelCallTrace` (`(none)` for a charge no model provider made, a tool's for one). A `@ModelProvider` that sets no `promptCaching` caches automatically (the system prompt, tools and history at `FiveMinutes` where the model supports it, silently none where not) instead of `PromptCaching.off()`. `CliModelProvider`: the hook `invocationOf` is `buildCommand`; `CliInvocation.inheritEnvironment` is removed — a CLI gets the safe allowlist of the environment plus the `env` the invocation names.
+
+- **Unit errors are `ConfigError.Unit`** (#1314): `UnitError` and the `PlainErrorOptions` re-export of `@agboss/core/units` are removed; a value out of range throws `ConfigError.Unit` (`config.unit`), an `AGBossError`.
+
+- **Context hygiene** (#1316f): `ExecutionContext` gains `application` (the running instance's `ApplicationContext`, the same as `tenant.application`) and `handledError` (the failure the `.onError` side path the step runs on took in, as the `HandledErrorRecord` of `ExecutionOutput.handledErrors`; the same in the branches of a launch on that path; `undefined` on any other step). A new assembly rule `[context.reserved-field]` refuses a `TenantContext` or `ExecutionContext` subclass whose field shadows one the framework sets (`tenantId`, `ownerId`, `executionId`, `threadId`, `tenant`, `application`, `handledError`, `step`, `workflow`, `signal`, …), so a custom context can no longer spoof the tenant or the owner.
+
+- **Files lose the A2A prefix: `FileDto`, `@File`, `Files`, `FileRepository`, and one `FileError`**
+  (#1316, part of #498): a local workflow had to import `A2AFileDto`, `A2AFiles` and the `A2AFile*` /
+  `ModelFile*` error pairs to hold a file at all. A file is now `FileDto` (with `FileDto.fromBytes` /
+  `FileDto.fromUrl`, replacing `A2AClientFile`) and a DTO field of it is `@File({ prompt })` (or
+  `@List(FileDto)`), all in `@agboss/core/dto` with `WorkflowFinishFileDto` / `WorkflowFinishFilesDto`
+  and `FilePayloadSource` (was `A2AFileSource`). The service is `Files` (was `A2AFiles`; `FileToSave`,
+  `FileReference`), the store contract `FileRepository` (`FileKey`, `FileOwner`, `FileMetadata` with
+  `sizeBytes: Bytes`, `NewFile`; the suite is `fileContract`), all in the root entry. `AttachmentDto`
+  is removed: a file is a `FileDto`. The wire's part of a file is `A2APart.fromFile` (was
+  `A2AClientFile.toPart`).
+
+  The two error pairs are one family: `FileError.Refused` (`files.refused`, with `FileRefusal`, now one
+  enum for the A2A and the model paths), `FileError.Unavailable` (`files.unavailable`, with
+  `FileUnavailableReason`) and `FileError.Conflict` (`files.conflict`) replace `A2AFileRefusedError`,
+  `A2AFileUnavailableError`, `A2AFileConflictError`, `ModelFileRefusedError` and
+  `ModelFileUnavailableError`. `.onError(FileError)` takes all three.
+
+  Migration:
+
+  - `A2AFileDto` → `FileDto`; `@Nested(A2AFileDto, { prompt })` → `@File({ prompt })`; import from `@agboss/core/dto`;
+  - `A2AClientFile.fromBytes` / `.fromUrl` → `FileDto.fromBytes` / `FileDto.fromUrl`;
+  - `A2AFiles` → `Files`, `A2AFileRepository` → `FileRepository`, `a2aFileContract` → `fileContract`;
+  - `err instanceof A2AFileRefusedError` / `ModelFileRefusedError` → `err instanceof FileError.Refused`, and so for the other two.
+
+  `@Application({ a2aFiles })` and `retention.a2aFiles` keep their names until the `@FilePolicy`
+  rework of #1316.
+
+- **`@FilePolicy` is the one place a workflow's files are bounded** (#1316, part of #498): how many
+  files (`maxFiles`), how large (`maxFileSize`, `maxTotalFileSize`), of which media types
+  (`allowedMediaTypes`), fetched from which origins (`allowedOrigins`), for how long (`fetchTimeout`)
+  and in which pool (`fetchPool`) — one class, `@FilePolicy({ … })`, named by `filePolicy: X` on
+  `@Workflow`. The A2A skills' input, a step's `Files.save`, `Files.read` of a file by url, an
+  agent's model files and a model's read of a file by url all read their workflow's policy. A workflow
+  that takes or gives a `FileDto` or reads files with an agent and names no policy fails assembly
+  (`[workflow.file-policy-required]`); a skill's own `filePolicy` (on `@A2AExpose({ skills })`) may only
+  tighten its workflow's (`[a2a.skill-file-policy-exceeds-workflow]`); a policy's fields are checked
+  (`[file-policy.invalid]`, `[file-policy.not-a-file-policy]`).
+
+  **One fetch pool.** `fetchPool: { maxConcurrent: 16, maxConcurrentPerTenant: 4, maxConcurrentPerOwner: 2,
+maxQueuedPerOwner: 8 }` bounds the fetches of files by url on every path — an `a2aHttpListener`'s
+  admission, `Files.read`, a model's read. A policy with none shares the application's default pool; one
+  with its own gets a bulkhead of its own. An execution with no owner uses its tenant's share directly
+  (it no longer shares one fake owner's bucket, #1339); an owner holds 2 of its tenant's slots (at
+  most half of them), not 1 (#1339). A pool that is full fails the fetch at once with
+  `FileError.Unavailable` (`FileUnavailableReason.FetchBusy`, code `files.unavailable`); on the A2A
+  wire it is still `-32602 a2a.file-fetch-busy`. `Files.read` fetches a file by url through the
+  policy instead of refusing it.
+
+  Removed: `@Application({ a2aFiles })` and `A2AFileOptions`, `@A2AExpose({ skills: { [id]: { files } } })`,
+  `a2aHttpListener`'s `fileFetchTimeout`, `maxConcurrentFileFetches`, `…PerTenant`, `…PerOwner`,
+  `[a2a.file-fetch-limit-invalid]`, `FileUnavailableReason.ByReference`.
+  Added: `@FilePolicy`, `FilePolicyOptions`, `FilePolicyMeta`, `FileFetchPool`, `filePolicy` on `@Workflow`
+  and on a skill, `FileUnavailableReason.FetchBusy`.
+  Not yet: the inline cap (1316c), `@FileMasker` / `@FileTranscriber` (1314a).
+
+  **Files age by `@FilePolicy({ ttl })`, from the end of the execution.** `ttl: Milliseconds | Ttl.Forever`
+  (`hours(24)` with no policy); a workflow's policy must set it (`[file-policy.ttl-required-on-workflow]`),
+  a skill's may only be shorter. A file of an execution that runs or waits paused is never swept — the same
+  rule as the audit log: the time counts from the end of the root execution's whole tree
+  (`FileRepository.markOwnerCompleted`, stamped when the tree ends). `Files.save({ ttl })` keeps one file
+  for less (`FileRefusal.TtlAbovePolicy` for more). The sweep is `FileRepository.deleteExpired({ now,
+cutoffsByWorkflow })`, giving the number of files removed (`onTtlSweep`); S3 indexes completed owners
+  under `completed/<workflow>/<utc time>/…` and files with a ttl of their own under `expires/<utc time>/…`,
+  so a sweep reads only what is up (`a2aS3Prefix` at most 87 bytes).
+  Removed: `retention.a2aFiles`, `findOwnersByCreatedAtBefore`, the 60-second orphan sweep (it deleted files
+  of executions that were no A2A task), the direct-message sweep's removal of its attempts' files.
+  Added: `FileRepository.{markOwnerCompleted, deleteExpired}`, `FileOwnerCompletion`, `FileSweep`,
+  `FileMetadata.ttl`, `FileToSave.ttl`, `FileRefusal.TtlAbovePolicy`, `FileUnavailableReason.DigestMissing`.
+
+  **The inline cap (1316c).** Bytes held inline in a descriptor ride in checkpoints and records, so
+  `Files.save` with no `FileRepository` refuses a file over 64 KB (`FileError.Refused`,
+  `FileRefusal.InlineTooLarge`, no 0.1.0 grandfathering), and `offloadedInlineFiles` (src/files/inline-cap.ts)
+  moves every inline file over 64 KB — then the largest until a payload's inline bytes fit 256 KB — into the
+  store under `<ownerId>.<sha256>`, or refuses with no store. It is wired into `app.execute` (a start's
+  input, refused before anything is written when there is no store; offloaded under the run after its thread
+  is opened), a pause's answer (`app.resume`, before the answer is recorded; owned by the pause's root run) and
+  a tool's output (a refusal is the tool's error). `fileDescriptorsIn` and `inlineFilesOf` (src/files/inline-offload.ts)
+  find the descriptors in any value.
+
+  **Every read path needs a digest.** A stored or inline file with no `sha256` fails closed everywhere its bytes
+  become content — `Files.read`, an agent's model parts, guardrail and judge input, transcription, masking, the
+  A2A serving of an output and `A2AClient.downloadFile` — with `FileUnavailableReason.DigestMissing`; only a url file
+  may come without one. A download with a `fetchTimeout` and no clock now ends at the timeout (`AbortSignal.timeout`).
+
+  **Orphans.** Files of an owner that was never marked completed (a crashed upload, an attempt that ran no
+  tree) are removed by `FileRepository.deleteOrphans({ createdBefore, isLive })`: all the owner's files older
+  than 30 minutes, no execution record and no A2A task for it, never a live or completed owner's. An accept
+  that loses its race (`MessageTaken`, `TaskIdTaken`) removes the files it kept for its task.
+
+  **`A2AClient.downloadFile` under a `@FilePolicy`.** `new A2AClient({ filePolicy: X })`: a download is capped at
+  the policy's `maxFileSize` (never above the call's `maxSize`; past it the read stops: `FileUnavailableReason.TooLarge`),
+  ends at its `fetchTimeout`, and runs in the client's own pool — the policy's `fetchPool`, else the default
+  16 / 4 / 2 + 8 per client. A full pool is `FileError.Unavailable` (`FetchBusy`), never an unbounded fetch.
+  Added: `A2AClientOptions.filePolicy`.
+
+- **`Files` is built by the container** (#1316): its constructor is `@internal`.
+
+- **`@HttpAuthenticator` replaces the A2A caller resolver** (#1316, part of #498): who calls an HTTP
+  listener is a class with `authenticate(request)` (sync or async, no `implements`, no `<typeof Start>`
+  generic), decorated `@HttpAuthenticator({ name?, description?, schemes?, deps? })`, listed in
+  `@Application({ services })` and named by the listener: `a2aHttpListener(app, { expose, authenticator,
+publicUrl })`. Its answer is built by `HttpAuthResult.authenticated(caller)`, `.unauthenticated(reason,
+{ challenge? })` or `.forbidden(reason)` (`HttpAuthKind`); the caller may carry a `rateLimitKey`. The
+  security schemes move to the authenticator that enforces them: `HttpSecurity.{bearer, apiKey,
+oauth2ClientCredentials, mtls}` (`HttpSecurityScheme`, `HttpSecuritySchemeKind`) on `schemes`, written
+  into the card's `securitySchemes`. The listener also takes `provider` (the card's, from `@A2AExpose`)
+  and `onError(error, req)`, and resolves its authenticator when it is created: a class without the
+  decorator stops it with `[http.not-an-authenticator]`.
+
+  Removed: `A2ACallerResolver`, `A2ACallerRequest`, `A2ACallerResolution` (+ `Kind`, `Unauthenticated/Forbidden
+Options`, `Resolved/Rejected…Resolution`), `A2ACaller`, `A2APeer`, `A2ASecurity`, `A2ASecurityScheme`,
+  `A2ASecuritySchemeKind`, `A2AHttpListenerOptions.callerResolver` and its `TStart` generic,
+  `A2AExposeOptions.security` and `.provider`, the `[a2a.caller-resolver-not-listed]` rule. Added:
+  `HttpAuthenticator`, `HttpAuthResult`, `HttpAuthKind`, `HttpAuthRequest`, `HttpCaller`,
+  `HttpAuthenticatorHandler`/`Meta`/`Options`, `HttpSecurity`, `HttpSecurityScheme`,
+  `HttpSecuritySchemeKind`, `A2AHttpListenerOptions.authenticator/provider/onError`.
+
+  Migration:
+
+  - `@Injectable() class X implements A2ACallerResolver<typeof Start> { resolveCaller(request) }` →
+    `@HttpAuthenticator() class X { authenticate(request) }`, listed in `services`;
+  - `A2ACallerResolution.resolved(caller)` → `HttpAuthResult.authenticated(caller)`;
+    `.unauthenticated({ reason, challenge })` → `.unauthenticated(reason, { challenge })`;
+    `.forbidden({ reason })` → `.forbidden(reason)`;
+  - `callerResolver: X` → `authenticator: X`; `@A2AExpose({ security: [A2ASecurity.bearer()] })` →
+    `@HttpAuthenticator({ schemes: [HttpSecurity.bearer()] })`; `@A2AExpose({ provider })` →
+    `a2aHttpListener(app, { provider })`.
+
+- **`runOnce`'s `execute` is handed no transaction; SQLite's is asynchronous** (#1317, part c) — a repository
+  writes through its connection's `requireTransaction()`, a guarded handle that rolls back with the effect on
+  any uncaught error, identically on SQLite, PostgreSQL and MongoDB. `execute: () => …` (the 0.1.0
+  `(db: DatabaseSync) => …` and `InMemoryFencedEffectTransaction.onCommit` are gone), and
+  `FencedEffectRepository` and `FencedEffectWork` lose their transaction type parameter.
+
+  - **SQLite:** every `Sqlite*Repository` operation goes through one per-file priority mutex on the shared synchronous
+    connection. A `runOnce` holds its `BEGIN IMMEDIATE … COMMIT` span (capped at 15 s, `SQLITE_HOLD_CAP`;
+    past it the attempt rolls back with `IdempotencyError.HoldTooLong`) while every other operation waits behind it and
+    never lands inside it; a lease renewal is served ahead, so a long `runOnce` never loses its own lease. A
+    statement that throws through the handle poisons it (`IdempotencyError.TransactionPoisoned`: later statements
+    are refused and the transaction rolls back, never commits); a handle kept past its attempt is dead
+    (`IdempotencyError.OutsideTransaction`); `connection.transaction()` inside a `runOnce` is
+    `IdempotencyError.NestedTransaction`.
+  - **Removed:** `SyncWorkRequiredError` (`fenced-effect.sync-work-required`), `InMemoryFencedEffectTransaction`,
+    `executionContext.fence` (the framework and its tests read the fence internally; `ExecutionFence` stays a
+    type of `@agboss/core/stores`, its `fencedError()` now returns `ExecutionError.Fenced`).
+  - **Added:** `SqliteConnection.requireTransaction()`, `SqliteTransactionHandle` (and its statement and run
+    types) and `SQLITE_HOLD_CAP` in `@agboss/core/stores`; `IdempotencyError.NestedTransaction`,
+    `TransactionPoisoned`, `HoldTooLong`.
+  - **Stores:** a store's `runInTransaction(key, work)` calls `work()` with no argument inside its own ambient
+    transaction; its connection exposes `requireTransaction()` (guarded wrapper, `closed` in `finally`, poisoned
+    by any rejected query: `25P02` on PostgreSQL, `client.release(true)` when a query is in flight at the timeout).
+    The contract's `FencedEffectBusinessRows.insert(row)` takes no transaction.
+
+- **Idempotency rows expire by their call's `ttl`** (#1317, part b) — `retention.fencedEffects` and
+  `retention.outboundCalls` are removed from `@Application({ retention })` (a field it does not know is
+  `[application.retention-invalid]`): every `runOnce` / `sendOnce` names its own `ttl`, kept as the row's
+  `expires_at` (`NULL` = `Ttl.Forever`, never removed). A scope's mark keeps the latest expiry written
+  under it, `NULL` first, so a short ttl never truncates a long one.
+
+  - **Stores:** `FencedEffectRepository.deleteByStoredAtBefore` and `OutboundCallRepository.deleteByEndedAtBefore`
+    are `deleteExpired(now): Promise<number>`; `EffectKeyFields.expiresAt: Date | null`;
+    `markCompleted` / `markFailed` take `expiresAt: Date | null` as a last argument;
+    `findAllByTenantIdAndStatus` takes `PageQuery` (`cursor`, `limit?`) and returns `Page<OutboundCallRecord>`.
+    A pending intent has no expiry. `parsedStoredJson` takes `{ what, text, ids?, reviver? }`.
+  - **Assembly:** an application with no `@DatabaseStorage` whose components reach `Idempotency` is refused at
+    assembly (`[application.idempotency-key-required]`), not at its first keyed call; a test's assembly
+    (`testWith`, unit runners, fault pods) gets the test's keys.
+  - **Removed:** `FencedEffectSettings`, `OutboundCallSettings` (the only thing left of them, whether a request
+    is stored only masked, is the internal `OutboundMasking`), `DEFAULT_FENCED_EFFECT_RETENTION`,
+    `DEFAULT_OUTBOUND_CALL_RETENTION`.
+
+- **What `runOnce` refuses inside its `execute`** (#1317, part c, the part that needs no store change) —
+  `IdempotencyError.NestedRunOnce` for a `runOnce` inside a `runOnce`, and
+  `IdempotencyError.ExternalCallInTransaction` for a `sendOnce` (so an `A2AClient` call) or a
+  `SpendRecorder.record` there: `execute` holds the store's transaction, and a store may run it again
+  (MongoDB retries a transient transaction error), repeating what it did. The scope lives in the async
+  context of `execute` and is closed when it ends, so a promise it left running is no longer inside it.
+
+- **`Idempotency` replaces `FencedEffects` and `OutboundCalls`** (#1317, part a) — one service a component
+  injects (`deps: [Idempotency]`) with two async methods and named options, reading the execution from
+  the step, so no `ExecutionContext` is threaded through and no `effectKeyOf` is called:
+
+  - `idempotency.runOnce({ name, key?, fingerprint? | withoutFingerprint: true, ttl, timeout?, maxResultSize?, execute })`
+    — a write of the application's own database, once per key, in the store's transaction with its
+    result. `ttl` is required (above the lease's 30 s, or `Ttl.Forever`); `timeout` defaults to
+    `seconds(15)` and must stay below the lease, a stalled `execute` rolls back.
+  - `idempotency.sendOnce({ name, key?, target, operation?, request, timeout, ttl, send, recovery, isDefiniteFailure?, maxPayloadSize? })`
+    — a call that leaves the system; `timeout` (per attempt, required) bounds `call.signal`.
+  - `OutboundRecovery.replayWithin(keyTtl)`, `.permanentLookup(reconcile)`, `.lookupWithin(keyTtl, reconcile)`
+    and `Reconciliation.completed(result)`, `.notExecuted()`, `.unknown(reason)` replace `notSent`,
+    `NotSentTrust` and `OutboundCallReconciliation`. A recovery window must be above the call's `timeout`
+    and at most its `ttl` (`OutboundCallError.InvalidRecovery`).
+  - Bad options reject (never throw synchronously): `ConfigError.Option` for a `ttl` or `timeout`.
+
+  The business-key HMAC secrets are `@DatabaseStorage({ idempotencySecret, previousIdempotencySecret })`.
+  `@Application({ idempotencyKeyField, previousIdempotencyKeyField, fencedEffects, outboundCalls })` are
+  removed: the largest result, the largest payload and the attempt bound are options of each call.
+
+  - **Errors** are family variants: `IdempotencyError.KeyConflict`, `.InvalidKey`, `.InvalidName`,
+    `.FingerprintRequired`, `.FingerprintNotJson`, `.SecretKeyMissing`, `.ResultTooLarge`, `.StoreMismatch`
+    and `OutboundCallError.InFlight`, `.Superseded`, `.Unreconciled`, `.ResultNotStored`, `.PayloadTooLarge`,
+    `.Unmasked`, `.InvalidRecovery`. They are not `StepFailedError`s any more.
+  - **Observers and the audit log:** `onFencedEffect` / `FencedEffectEvent` are `onIdempotencyRun` /
+    `IdempotencyRunEvent`; the audit kind `"fenced-effect"` is `"idempotency-run"`
+    (`ExecutionAuditEventKind.IdempotencyRun`, `IdempotencyRunRecord`, `IdempotencyRunEventOutcome`);
+    `FencedEffectStatus` / `FencedEffectOutcome` are `IdempotencyRunStatus` / `IdempotencyRunOutcome`.
+  - **`@agboss/core/stores`** now holds `effectKeyOf`, `EffectKey`, `EffectKeyFields`, `OutboundCallKey` and
+    `ExecutionFence`; the root no longer exports them. `FingerprintPolicy.None` is `withoutFingerprint: true`.
+    The fenced-effect repositories take no settings.
+  - **Removed:** `FencedEffects`, `OutboundCalls`, `NotSentTrust`, `OutboundCallReconciliation`,
+    `OutboundCallVerdict`, `FingerprintPolicy`, `FencedEffectSettings`, `OutboundCallSettings`,
+    `FencedEffectOptions`, `OutboundCallOptions`, `FingerprintKeys` (root), the old error classes
+    (`BusinessKeyConflictError`, `InvalidBusinessKeyError`, `InvalidFencedEffectNameError`,
+    `FingerprintNotJsonError`, `FingerprintRequiredError`, `IdempotencyKeyMissingError`,
+    `FencedEffectResultTooLargeError`, `FencedEffectStoreMismatchError`, `OutboundCall*Error`,
+    `InvalidNotSentTrustError`), the rules `application.fenced-effects-invalid`,
+    `application.outbound-calls-invalid` and `application.idempotency-key-shared`.
+
+  Store follow-up: `FencedEffectRepository` loses its `settings` constructor argument; the largest result is
+  `EffectKeyFields.maxResultSize`; `fingerprintPolicy` is `withoutFingerprint`; the audit kind is `idempotency-run`.
+
+- **A call goes out with an HMAC, and no store or gateway sees a business key** (#1317, part d) —
+  `call.idempotencyKey` (and `lookup.idempotencyKey`) is 43 characters of base64url, an HMAC-SHA256 of the
+  call's tenant, name and business key (or step) under `@DatabaseStorage({ idempotencySecret })`. It is
+  minted when the intent is recorded and read back from it on every retry, reconciliation and replay, so
+  rotating the secret mid-flight never changes what the other system knows the call by.
+  `call.shortKey(length)` (16 to 43, else `IdempotencyError.InvalidKey`) is its prefix, for a gateway with a
+  short limit. A store keeps a business key as its HMAC under the idempotency secret (`EffectKeyFields.businessKey`
+  is the digest for `Idempotency`; `previousBusinessKey` is the one under `previousIdempotencySecret`, by which a row
+  written before a rotation is found). Keep the previous secret for the longest `ttl`: once it is removed, a
+  row written under it is not found and its call is made again.
+
+  - `sendOnce` always needs the secret (a call with no business key too): a component that reaches `A2AClient`
+    or `Idempotency` with no `idempotencySecret` is refused at assembly.
+  - **Removed:** the readable key `<tenant>:<key>:<name>` and the handle form `business-key:<handle>:<name>`
+    of reads, outcomes and errors — they carry the HMAC.
+
+- **SQLite waits for another process's lock asynchronously** (#1317c, money review finding 4) — a `runOnce` of one
+  instance holds `BEGIN IMMEDIATE` for up to 15 s (`SQLITE_HOLD_CAP`), and SQLite's own busy wait (5 s, synchronous)
+  used to block the event loop of every other instance on the file and then fail its lease renewals, checkpoints,
+  fenced effects and the operator's cancel/pause with "database is locked". Now `busy_timeout` is 0 once the
+  connection is open, and a busy answer is tried again asynchronously with a jittered growing pause, up to 20 s
+  (the hold cap and 5 s); the event loop never blocks, a renewal that waits through a whole hold lands before the
+  30 s lease lapses, and past the deadline the call fails with the new `StoreError.LockTimeout`
+  (`store.lock-timeout`; nothing was applied, a retry is safe). Fencing is unchanged: the waiting call runs once,
+  after the holder's commit. A wait that would not fit the lease (hold cap or deadline) fails start with
+  `ConfigError.Option`.
+
+  - **Behavior:** `connection.transaction()` called directly (outside a repository operation) no longer waits for
+    another process's lock; run it through `connection.serve(() => …)`. `PRAGMA busy_timeout` of an open
+    connection is 0.
+  - **Added:** `StoreError.LockTimeout` / `StoreErrorKind.LockTimeout`.
+
+- **`@Action`'s `execute` is sync or async, and an action has an optional `timeout`** (#1318, part 1318e). A pure data mapping returns its value
+  (`execute(input): Out`), an action that declares no `input` has `execute()`; `implements ActionHandler<Self>` only checks the signature and
+  `ActionResult` is `T | Promise<T>`. A sync throw is an action failure like a rejection. `@Action({ timeout })` (`Milliseconds`) fails a step that runs past it
+  with `StepError.ActionOutcomeUnknown`; an action has **no** timeout by default (a tool's is 30 s).
+
+  Not yet: `maxVisits` on `@Action`, lazy `() => Class` for `compensateWith` / `committedBy` (they edit `flow/analyse`, `flow/runtime` of another lane),
+  the `Timeout.None` enum value (`timeout` absent means none), and the removal of `implements ActionHandler` from the in-repo uses (F2).
+
+- **A timed-out `@Action` is outcome-unknown, signalled, fenced, and never blindly retried** (#1318, part 1318e). `execute` may still finish after its `timeout`, so:
+  `executionContext.signal` of the action aborts at the timeout (also on a cancel and a lost lease) and `execute` must honour it; the step fails with
+  `StepError.ActionOutcomeUnknown` (`step.action.outcome-unknown`, `action`, `timeout`) which nothing retries or undoes, for the flow's `.onError` or an operator.
+  A retry is the flow's explicit choice: an effect through `Idempotency` (`runOnce`, `sendOnce`) is safe to repeat, a raw effect (a direct HTTP charge) runs again.
+  `StepError.ActionTimeout` is removed.
+  The step's frame is closed at the timeout, so a late write of the orphaned `execute` through the framework (`Idempotency`, the fence) is refused, and the lease fence
+  is checked again before the action's result is committed. An action still has no default timeout.
+
+- **The `channels` shelf and the Q5 unions of a profile** (#1318, part 1318c).
+
+  - `channels: { "<channel name>": { ttl, timeout } }` in a `defineConfig` / `.config.yaml` profile changes a `@Channel`'s
+    options through the carrier of the components' options (`ComponentOptions.channelMetaOf`): the assembly rules read the
+    profile's values (`[channel.ttl-invalid]`, `[pause.setting-not-enforced]`). A name the application lacks is a
+    `ProfileError`; so is a `ttl` for a channel bound to no pause target.
+  - `ConfigSpec.channels` is now `readonly Class[] | Readonly<Record<string, ChannelOverlay>>` and `ConfigSpec.mesh` is
+    `Class | Readonly<Record<string, MeshOverlay>>`: a list of classes / a `@Mesh` class replaces what `@Application`
+    declares, a record sets settings by name. The two fold independently across profiles, so a later `.config.yaml`
+    record never clobbers an earlier `.config.ts` class replacement, nor the other way round. A `.config.yaml` holds only
+    the record form.
+  - Removed: `channels` from the keys only a `.config.ts` may hold (its record form is YAML-able).
+
+- **`agboss check` takes every profile of `src/config/`, and the resume hashes leave out the operational limits** (#1318, part 1318d2).
+  `agboss check` assembles the application under each profile of the folder, the inactive ones and a duplicate
+  `<name>.config.ts` + `<name>.config.yaml` included, schema-only: no `defineEnv` variable and no secret is read. A broken
+  one is a `profile.invalid` problem naming its file. It also writes `.agboss/config.schema.json`, the JSON Schema of a
+  `.config.yaml` typed by the project (its workflows by name and `"*"`, their agents, its model providers) — use it with
+  `# $schema: ../../.agboss/config.schema.json`. `agboss dev | studio | rag index | records export | golden add` take `--profile`.
+
+  - `configHash` and `modelVersion` no longer read the operational limits: `maxSteps`, `defaults.tools.maxToolCalls` /
+    `maxResultSize`, an agent's `maxToolCalls` and `maxRetries`. A retention `ttl` and a provider's fallback, resilience and
+    routing were never in them. A paused run therefore resumes under a profile that only tunes them; the hash of every
+    workflow changes once, there is no versioning of the old one (0.1.0 runs do not resume).
+  - `modelVersion` also covers the judges' and the compactions' models.
+
+  Added: `profileProblemsOf`, `configJsonSchemaOf` (`@agboss/core/internal`). Not yet: the component shelves (`budgets`,
+  `memories`, `filePolicies`, …) of a profile.
+
+- **The `ragRerankers`, `fileTranscribers` and `fileMaskers` shelves of a profile** (#1318, part 1318c).
+
+  - `ragRerankers: { "<reranker name>": { model, modelProvider } }`: the model (and the `@ModelProvider`, a class in a
+    `.config.ts` or its name) a model `@RagReranker` is resolved to.
+  - `fileTranscribers: { "<agent name>": { model } }` and `fileMaskers: { "<agent name>": { model } }`: the model the
+    built-in file transcriber / image redactor of that agent uses. The agent's config carries it, so the provider checks
+    at start, the model registry and `describe` all read it. A file model is bound by its name (the gateway finds the
+    provider that serves it): these two shelves take no `modelProvider`.
+  - A name nothing has — or an agent that does not read that view — is a `ProfileError`; the declared components are
+    never changed.
+
+- **The `filePolicies` shelf and the `filePolicy` slot of a profile, one carrier of the components' options** (#1318, part 1318c).
+
+  - `filePolicies: { "<policy name>": { ttl, maxFiles, maxFileSize, maxTotalFileSize, allowedMediaTypes, allowedOrigins,
+fetchTimeout, fetchPool } }` in a `defineConfig` / `.config.yaml` profile, and `workflows: { "<name>": { filePolicy:
+SomePolicy } }` in a `.config.ts`: a file limit is the same on every path that reads it — `Files.save` / `Files.read`,
+    the inline offload, the file expiry, the A2A skills and the storage tier, the assembly rules and an agent's files.
+  - `ComponentOptions` (internal): ONE carrier of the effective options of the components per assembly, held by the
+    application's container and `AssembledApplication.componentOptions`. A component class stays its own identity:
+    nothing derives a subclass and no declared class or record is changed. Every reader asks the carrier.
+  - A policy name the application does not use is a `ProfileError`; so is an overlay that leaves the policy invalid
+    (`maxFileSize` above `maxTotalFileSize`, an origin that is not `https:`, a limit of 0). A workflow that takes files
+    and declares no policy satisfies `[workflow.file-policy-required]` through the slot.
+  - Removed: `workflowFilePolicyOf` (now `declaredFilePolicyOf`: the declaration only); `FileLevels.filePolicy` (now
+    `FileLevels.limits`).
+
+- **Profile shelves for memories and pause targets, and a workflow's `memory` is a class slot** (#1318, part 1318c).
+
+  - `memories: { "<memory name>": { ttl, uncompactedTurns, turnsBetweenCompactions } }` in a profile: the thread's keep
+    time (`threadTtl`, the sweep), every reader's window, the config defaults and the compaction pace all read the
+    profile's values; `ttl` is milliseconds above 0 or `"forever"` in YAML. A memory no workflow reads is a
+    `ProfileError`; the declared `@Memory` class is never changed.
+  - `toolApprovals` and `externalTasks`: `{ "<target name>": { timeout, remindBefore } }` (a duration of at least one
+    second, or working time in a `.config.ts`). The pause's deadline, the channel's entry and `agboss describe` read
+    the profile's value; a name that is not a target of that kind used in the application is a `ProfileError`.
+  - `workflows: { "<workflow>": { memory: AClass } }` in a `.config.ts` gives the workflow a `@Memory` in place of its
+    `@Workflow({ memory })`: its readers' windows, thread keep time and config follow.
+
+- **The `a2aEndpoints`, `a2aAgents` and `mcpServers` shelves of a profile** (#1318, part 1318c).
+
+  - `a2aEndpoints: { "<name>": { ttl: { tasks, messages } } }`: how long an `@A2AEndpoint` keeps its tasks and its direct
+    messages' replies. The assembly rule (`[a2a.ttl-invalid]`), the card, the listener and the retention sweep all read the
+    profile's values.
+  - `a2aAgents: { "<name>": { url, allowedOrigins, timeout, costPerCall } }`: an `@A2AAgent`'s address, call bound and
+    price. The rules (`[a2a.cost-per-call-invalid]`), the unpriced-foreign warning, `describe`, the federation snapshot
+    and the client itself (`A2AClient.contract`, its address) read the profile's values inside an application.
+  - `mcpServers: { "<name>": { timeout, costPerCall, maxConcurrentCalls, url, command, args } }`: an `@McpServer`'s bounds,
+    price and connection, as the assembly hands them to the connection. A setting the server's transport has not
+    (`url` on a stdio server, `command` / `args` on an HTTP one) is a `ProfileError`.
+  - Every shelf is read through the one carrier of the components' options (`ComponentOptions.a2aEndpointMetaOf`,
+    `a2aAgentMetaOf`, `mcpServerMetaOf`); a declared class and its record are never changed. A name the application lacks
+    is a `ProfileError`.
+  - `A2AClient.contract` is now a getter (it is the profile's contract inside an application).
+
+- **`workflows.<name>.placement` of a profile** (#1318, part 1318c).
+
+  - `workflows: { "<child workflow>": { placement: any-worker } }` (also under `"*"`) in a `defineConfig` / `.config.yaml`
+    profile changes where a child workflow runs over its `@Workflow({ placement })` and the application's default.
+    Every reader asks the one carrier of the components' options (`ComponentOptions.placements`): the runtime graph's
+    child nodes, the launch registry (where a tree keeps its slots), the isolated-worker rules and the isolated-storage
+    choice, and the assembly warnings. The declared `@Workflow` is never changed.
+  - Removed: `placementOfWorkflow(workflow, default)` is now `placementOfWorkflow(workflow, default, placements)`;
+    `treeLaunchesQueued`, `isolatedChildrenOf`, `isolatedWorkerViolations` and `withIsolatedStorage` take the placements.
+  - Not done here: `@Workflow({ historyTtl, executionLimits })` does not exist on the branch yet (1318c-dsl, lane A), so
+    those two workflow overlays are not wired.
+
+- **Profiles are `src/config/<name>.config.ts` and `<name>.config.yaml`, layered with `--profile a,b`** (#1318, part 1318d1).
+  One folder next to the file `@Application` is declared in replaces the root `profiles/<workflow>/<name>.yaml`
+  (and its `profileRoot`, which was the working directory); `base.config.*` is the shared layer under every
+  selection. `createApp(App, { profile })`, `testWith`, `studioOf`, `agboss run | chat | describe | check |
+dev | studio | rag index | records export | eval | golden | compare` take the same selection — `"prod"`,
+  `"prod,economy"`, `"prod+economy"` or `["prod", "economy"]`, layered left to right, a later profile
+  winning per key — defaulting to `dev` (`createApp`, the CLI) and `test` (`testWith`).
+
+  - `defineConfig({ … })` (`@agboss/core`) is what a `.config.ts` exports: `env` (`configureEnv(appEnv, …)`
+    values, one per `defineEnv`, which stays the only reader of the process's variables), `defaults`,
+    `modelProviders` (a provider's `model` / `models` by its name), `workflows` (by name, `"*"` for every
+    workflow first: `version`, `agents`, `memories`, `routers`, `prompts`) and the classes that stand in
+    for the application's own (`modelProvider`, `storage`, `channels`, `observers`, `healthChecks`; a
+    workflow's `modelProvider`). A `.config.yaml` holds the constants only: no `${ENV}`, no classes.
+  - The overlay is applied while the workflow is assembled, before its models resolve through the cascade
+    (a role a profile names resolves like a declared one); the decorators' own options are never changed.
+  - Fails closed with a `ProfileError` (`reason`: `unknown`, `duplicate`, `bad-name`, `invalid`, `forbidden`):
+    a profile that was named and has no file (the message lists the ones that exist; a default with no
+    file is no layer), `<name>.config.ts` together with `<name>.config.yaml`, a name that is no profile
+    name or is listed twice, a typo in a key, an agent, workflow or provider the application does not
+    have, a YAML that holds `${…}`, a class, or a workflow's `memory` / `filePolicy` / `budget`. Messages
+    name files and keys, never values.
+  - The project's `.env` is read from the folder of the `package.json` that holds the application (the
+    CLI), no longer from the working directory.
+
+  Removed: `profileRoot` (`createApp`, `testWith`, `compareProfiles`), `withProfile` and `ProfileSchema` /
+  `loadProfile` / `applyProfile` / `profileFile` / `profilePrompts` / `profileJsonSchema`,
+  `schema/profile.schema.json` and `npm run schema`, the per-workflow `profiles/` folder. Added: `defineConfig`,
+  `ConfigSpec`, `ConfigOverlay`, `WorkflowConfig`, `ModelProviderOverlay`, `ProfileSelection`, `ProfileErrorReason`.
+  `compareBundleProfiles` takes a function from a profile to its workflow instead of one bundle.
+
+- **The instance's limits are `@Application({ executionLimits })`, and a profile has shelves** (#1318, part 1318c).
+
+  - `@Application({ executionLimits: { maxConcurrentSteps, shutdownTimeout, compensationTimeout } })` joins
+    `childClaimTimeout`; the flat `maxConcurrentSteps`, `shutdownTimeout` and `compensationTimeout` options are
+    gone (the checks `[limits.max-concurrent-steps-invalid]` and `[limits.timeout-invalid]` name the nested
+    field). `agboss describe` and `describe --json` print `maxConcurrentSteps` as before.
+  - The stored config key `compactions` is `memories` (`AgentsConfig.memories`, `ModelUse` keys `memories.<name>`,
+    the resume hash input, eval's prompt diff); a profile's workflow overlay says `memories`, not `compactions`.
+    A workflow overlay no longer has `defaults` (chat defaults are the profile's own `defaults`, for every workflow)
+    and gets `routers: { "<node>": { model, modelProvider } }`.
+  - `defineConfig` / `.config.yaml` shelves: `budgets: { "<budget name>": { maxSpend, maxTokens } }` (a constant, or
+    a `defineEnv` value in a `.config.ts`) and the model of a component, `judges`, `arbiters`, `guardrails`,
+    `piiPolicies`, `channelInterpreters`: `{ model, modelProvider }` (the provider by its `name`, or its class in a
+    `.config.ts`). A budget overlay reaches every reader of the budget — the listing, the workflow's attached
+    budget, the execution's checks, the ledger limits, `describe` — through one derived class; the declared class
+    is never changed. A name no component has, a budget that reads its limits in `limit()`, a provider that does not
+    reach the workflow: a `ProfileError` naming the key.
+
+- **A profile's budgets reach every run, and a workflow's `budget` is a class slot** (#1318, part 1318c).
+
+  - A run of one workflow on its own — eval, replay, golden, `compareProfiles`, studio — counts the budgets of the
+    profile it was assembled under, not the declared ones: `AssembledWorkflow.budgetOverlays` carries the limits
+    and the attached budgets to the standalone listing, so a limit a profile tightens is enforced the same on
+    every path.
+  - `workflows: { "<workflow>": { budget: AClass } }` in a `.config.ts` attaches a `@Budget` class to the workflow
+    in place of its `@Workflow({ budget })`; the `budgets` shelf may then name it. A class that is no `@Budget` is
+    refused by `defineConfig` with its path.
+
+- **Profile shelves for the database storage and the mesh** (#1318, part 1318c).
+
+  - `databaseStorages: { "<storage name>": { auditLogTtl, ledgerEntriesTtl } }` and `mesh: { "<mesh name>":
+{ deduplicationTtl, maxHops, envelopeTtl, maxClockSkew } }` in a `defineConfig` / `.config.yaml` profile: the
+    application's retentions, mesh answer retention, hop cap and signature windows read the profile's values (one
+    derived class per class and overlay; the declared class is never changed). A name the application does not
+    have is a `ProfileError` naming the key.
+
+- **Every amount is `Usd`, and a cost report carries tokens** (#1318): `UsageRecord.costUsd`, `CostLine.costUsd`,
+  `CostReport.totalUsd` / `byCaller` / `byCategory` / `byModel`, `Turn.costUsd`, `Summary.costUsd`, `RagRetrieval` /
+  `RagIndexReport` / `RerankResult.costUsd`, the `spentUsd` of the limit errors, the mesh and A2A reports and the eval
+  reports are branded `Usd` (build one with `usd(0.5)`). `ModelEndEvent.calculatedCost` is `costUsd`.
+  `CostReport` has `inputTokens`, `outputTokens`, `cacheWriteTokens` and `totalTokens` beside `cacheReadTokens`, and is
+  built with `CostReport.fromUsage(records)` (was `buildCostReport`), `CostReport.empty()` and `CostReport.sum(reports)`.
+  `CostCategory` renames `Guards` to `Guardrails`, `Compaction` to `Memory`, `Retrieval` to `Rag` and adds `Pii`,
+  `Arbiters` and `Pauses`; `costCategoryOf` maps every caller prefix (`memory:`, `rag:`, `reranker:`, `pii:`,
+  `file-masker:`, `file-transcriber:`, `arbiter:`, `channel-interpreter:`). `CostSource.Unpriced` marks a call of a
+  provider with no price (its `costUsd` is 0, its tokens real). `CompactionContext.budgetLeftUsd` and
+  `MemoryTurn.budgetLeftUsd` are `Usd | undefined` (`undefined`: no USD limit). Stored cost reports changed shape; no
+  migration (0.1.0 data is not read).
+
+- **`env.ttl.optional` keeps `Ttl.None` out** (#1318): it takes `allowNone` (default `false`) like `env.ttl`, and is typed `EnvRef<Milliseconds | Ttl.Forever | undefined>` unless `allowNone: true`.
+
+- **`@Workflow({ historyTtl })` is required** (#1318, flip F2). A workflow says how long the history of its finished executions is kept: a duration (`days(90)`), `Ttl.Forever` (never swept) or `Ttl.None` (no history is kept). A workflow that leaves it out is `[limits.history-ttl-required]` at assembly, and `WorkflowOptions["historyTtl"]` is no longer optional in the type. Every in-repo `@Workflow` (tests, examples, docs, skills, CLI templates) names it.
+
+- **Budgets limit dollars and tokens, and one `@Budget` serves many workflows** (#1318): `@Budget({ maxSpend, maxTokens,
+description })` declares its limits (constants or `defineEnv` values, `env.usd` / `env.integer`), or the class has
+  `limit(): BudgetLimit | Promise<BudgetLimit>` (`{ maxSpend?, maxTokens? }`); `[budget.missing-limit]` and
+  `[budget.conflicting-limit]` check that a budget limits something in exactly one place. `@Workflow({ budget })` attaches a
+  budget (found without being listed in `@Application({ budgets })`): an execution-scope one is the workflow's own, a
+  tenant or application one counts beside the application's. A budget's counter is keyed by the budget's name, the scope key
+  and the period, never by a workflow: five workflows that attach one budget share one cap. Both caps are enforced and each
+  fails closed; an amount or a count that is no number is refused before the first step. `BudgetExceededError` and
+  `LimitError.Budget` carry `unit` (`BudgetUnit.Usd | Tokens`), `maxSpend?`, `spent`, `maxTokens?` and `usedTokens`.
+  A `$0` call with tokens (an unpriced CLI or local model) is written to the ledger, waited for before a checkpoint and
+  counted by `maxTokens`. `[budget.tenant-budget-required]` applies only to an application with a `tenantContext`.
+  `CostLedgerRepository` changes: `findUsageByCounter(counter): Promise<BudgetUsage>` (`{ spent, tokens }`) replaces
+  `findSpentByCounter`, `findLimitByAccount` / `saveLimit` (`BudgetLimit`) replace `findMaxSpendByAccount` /
+  `saveMaxSpend`, `saveAll` adds each entry's tokens once by its `ledgerId`, and a prune never touches a counter's tokens;
+  an entry whose tokens are no count is refused (`cost-ledger.entry-invalid`). The mesh claim is `budget: { remaining?,
+currency?, remainingTokens? }` and the signed run report carries `spend.totalTokens`, charged to the caller's token budgets
+  even when the remote run cost nothing; `A2ATaskStatus`, `A2ADirectMessageReply` and `DurableExecutionState.Finished` carry
+  `spentTokens`. `SpendRecorder.record({ service, cost, tokens? })` takes tokens.
+
+  **Store follow-up:** SQLite `cost_ledger.tokens` and `cost_ledger_max_spend.{max_spend_usd NULL, max_tokens}` are in the
+  baseline DDL; postgres and mongodb need `agboss_cost_counters.tokens`, `agboss_cost_max_spend.max_tokens` and a nullable
+  `max_spend_usd` (T2), and `spentTokens` on the A2A task and direct-message rows.
+
+- **`@Workflow({ historyTtl, executionLimits })`** (#1318, part 1318c-dsl).
+
+  - `@Workflow({ executionLimits: { maxSteps, maxDepth, maxPathDepth, maxConcurrency } })` groups the workflow's count limits.
+    `WorkflowExecutionLimits` is the new type; `@Workflow({ historyTtl })` (a duration, `Ttl.Forever` or `Ttl.None`) is the new option,
+    checked by `[limits.history-ttl-invalid]`.
+  - Removed: the flat `maxSteps`, `maxDepth` and `maxConcurrentExecutions` of `@Workflow` (`maxConcurrentExecutions` is
+    `executionLimits.maxConcurrency` now) and `defaults.flow.maxPathDepth` (`FlowDefaults`; it is `executionLimits.maxPathDepth`).
+    The old keys are no longer on the `@Workflow` allowlist, so `[decorator.unknown-option]` tells where each went:
+    `move it into executionLimits: { maxSteps: … }`, and for the renamed one `{ maxConcurrency: … }`.
+  - Renamed with it: `describe`'s `DescribedLimits.maxConcurrentExecutions` / `isMaxConcurrentExecutionsSet` are `maxConcurrency` /
+    `isMaxConcurrencySet`, and `WorstCaseLimits.maxConcurrentExecutions` is `maxConcurrency`. The rule codes are unchanged.
+  - Profiles: `workflows.<name>.executionLimits` (field by field) and `workflows.<name>.historyTtl` in a `defineConfig` /
+    `.config.yaml` profile, also under `"*"`. One carrier (`ComponentOptions.executionLimitsOf`, `ComponentOptions.historyTtlOf`) is
+    read by the run (steps, depth, the tree's concurrency cap, whether a finished tree's history is kept), the assembly rules, the
+    worst case and `describe`, so a limit is the same on every path. The declared `@Workflow` is never changed.
+  - `historyTtl: Ttl.None` (declared or by profile) keeps no execution record of the workflow's trees. `historyTtl` is not yet
+    mandatory, and a duration or `Ttl.Forever` does not yet set a per-workflow sweep: those are the F2 flip and 1318c-store.
+
+- **`@McpEndpoint` and the MCP transports** (#1319): `@McpExpose` is `@McpEndpoint({ name, version, description?, tools })`
+  (`exports` is `tools`). `McpService`, `createMcpService`, `McpSession`, `McpServiceOptions`, `handleSse`
+  and `handleMessage` are removed: serve over stdio with `connectMcpStdio(app, { endpoint, session? })`, over
+  any SDK server transport with `connectMcp(app, { endpoint, transport, session? })` (both return an
+  `McpConnection`, `await using` closes it; the transport is typed by AGBoss's own structural
+  `McpWireTransport`, and an application with a `tenantContext` must pass a `session` with its tenant), and over
+  Streamable HTTP with `mcpHttpListener(app, { endpoint, publicUrl, authenticator?, base?, maxBodySize?, onError? })`.
+  Each HTTP request is admitted on its own — a signed mesh peer (`X-AGBoss-Mesh`, for `publicUrl`'s origin) or the
+  `@HttpAuthenticator`'s caller (required with a `tenantContext`: `ConfigError`
+  `[http.authenticator-required-for-tenant-context]` without one; an application with none serves anonymous callers) — and an MCP session belongs to the identity that opened it. A `Strict`
+  `@Mesh` serves no endpoint `@Application({ exposes })` does not list (`[application.expose-unlisted]`).
+
+- **MCP and A2A listeners: anonymous access is opt-in and token-bound, never socket-bound** (#1316, #1319, #1320):
+  `mcpHttpListener` and `a2aHttpListener` take `allowAnonymous?: boolean` (default `false`). An `@HttpAuthenticator` is
+  required unless `allowAnonymous: true` is set (only in an application with no `tenantContext` of its own, and not
+  beside an authenticator) or only signed peers call (`@Mesh({ inboundMode: Strict })` with a peer that propagates its
+  tenant); a forgotten one, or `allowAnonymous` with a `tenantContext`, fails the listener's creation with `ConfigError`
+  (`[http.authenticator-required-for-tenant-context]`). Nothing is bound to a TCP connection any more: an anonymous
+  MCP caller is `anonymous:<Mcp-Session-Id>`, an authenticated tenant with no `ownerId` is `mcp-session:<Mcp-Session-Id>`
+  inside its tenant; in A2A a caller that names no owner gets an owner of its own for each new task, the task's id is
+  the right to get, continue and cancel it, and `ListTasks` is `403 a2a.list-forbidden`. An authenticator that names an
+  owner beginning `anonymous:`, `mcp-session:` or `a2a-task:` is refused. `McpSessionOptions.peer` is removed from the
+  public type (only a verified signature names a peer); `BearerAuth` is `HeaderSecretTemplate`; `mcpHttpListener` and
+  `connectMcp*` take `App<TApp>`.
+
+- `@McpTool`, `WorkflowOptions.mcp` and the `"mcp-tool"` component kind are removed (#1319, part a, the outbound client): a `@Tool` lists its `@McpServer` class in `deps` and calls it, and the application connects every server its components reach. `@McpServer` takes `transport: McpTransport.Stdio | McpTransport.Http` (not the strings), `defineEnv` references in `url`, `command`, `args`, `env` and `headers` (`bearer(secretRef)` included; the lists of variable names are gone), `inheritSystemEnv`, `timeout`, `costPerCall` and `maxConcurrentCalls`, and its `target` is `{ application, endpoint }`; a class's `protected getHeaders()` adds headers per HTTP request. `McpServerClient.call(name, args?, { key, signal, timeout })` picks up the running step's signal, gives each call its own `callId`, and fails with `McpError` (`Unavailable`, `Contract`, the new `MethodNotFound`) — `McpUnavailableError` and `McpContractError` are removed, and no server text is in an error. A server tool may declare no `input`. The handshake names the application, not `langgraph-ts-template`. `AgentsConfig.mcpServers` is removed. `describe --json` lists an MCP import with `input: null` for a tool without arguments.
+
+- **The mesh request store keeps what each request asked and when it expires** (#1319c).
+  `MeshRequestRecord` has `tool`, `requestHash` (`sha256:` of the tool and its arguments),
+  `expiresAt` (`createdAt` + `@Mesh({ deduplicationTtl })`), `attemptId` and `lockedUntil`: a request
+  that runs is held by its attempt under a lease (`MESH_REQUEST_LEASE_MS`, 30 s) that the running
+  handler renews every third of it. `saveIfAbsent` claims a key, saves a `response` the record already
+  carries (a replayed-signature marker is finished at once), and takes over a key kept without an
+  answer only when its lease has lapsed and the call is the same (tool and request hash). `renewLease`,
+  `saveResponse` and `deleteByKey` take the attempt id and write nothing (return `false`, fenced) for
+  a stale attempt. A trusted MCP call that repeats an idempotency key with another tool or other
+  arguments is refused `mesh.idempotency-key-reused` (`MeshRefusalCode.IdempotencyKeyReused`), one
+  inside the lease meets `mesh.request-in-progress`; a handler that crashed frees its key once its
+  lease lapsed. `MeshRequestRepository.deleteExpired(now)` removes the rows whose `expiresAt` has
+  come and that are answered or whose lease has lapsed; a handler that keeps renewing is never
+  swept. SQLite: `mesh_requests(tool, request_hash, attempt_id, expires_at, locked_until)` in the
+  baseline schema (no migration). Store follow-up (train T4): PostgreSQL and MongoDB need the same
+  columns and conditional writes (`UPDATE ... WHERE attempt_id = ? AND response IS NULL`, the
+  takeover as one conditional update on `locked_until <= now` with the same tool and hash, the sweep
+  as above); Redis: a hash per key with the attempt id and a Lua script for the conditional
+  renew/answer/delete/takeover, the key's TTL at `expiresAt`.
+
+- **`@A2AAgent` and `A2AClient`: references, `costPerCall`, one signal** (#1320): `@A2AAgent({ url,
+headers?, timeout?, costPerCall?, allowedOrigins? })` takes `url` and `allowedOrigins` as a text or a
+  `defineEnv` reference and `headers` as texts, references, secrets or `bearer(secret)`, all read once from
+  the application's environment (a missing variable is named, never a value; a client built outside an
+  application reads the process's). `price` is now `costPerCall` (also on `A2AClientContract`), charged to
+  the calling step once per call, under the call's ledger identity, even when the call fails after the
+  accept; `[a2a.price-invalid]` is `[a2a.cost-per-call-invalid]`. `timeout` is how long a call waits for the
+  task unless the call says. `getHeaders()` may return a record or a promise, and declared headers, the
+  `headers` option and `getHeaders()` merge without regard to case, the last winning; `X-AGBoss-Mesh` is
+  never a client's. A call without a `signal` ends with the running step's, as an MCP server's call does.
+
+- **`@A2AEndpoint`: one typed skills list, a `ttl` of its own, and its own rows** (#1320): an A2A
+  contract is `@A2AEndpoint({ name, version, description, ttl: { tasks, messages }, skills, defaultSkill?,
+provider?, cardFileFields? })`, listed in `@Application({ endpoints })` (was `exposes`) and served by
+  `a2aHttpListener(app, { endpoint, publicUrl })` (was `expose`). `skills` is one list of
+  `@WorkflowStart` classes or `{ start, tags?, examples?, filePolicy?, reply?, cardFileFields? }` — the
+  `exports` list and the map of skills by the start's name are gone, and so is the listener's `provider`
+  (it is the endpoint's). `ttl` is required: `tasks` is how long a finished task is kept after its last
+  status change (`Ttl.Forever` keeps it), `messages` how long a direct reply is kept and its `messageId`
+  deduplicated (above the 30 s lease): `@Application({ retention: { a2aTasks, a2aMessages } })` is
+  gone, and the card advertises the endpoint's own. Each endpoint's rows are its own: `A2ATaskRecord`,
+  `A2AMessageRecord` and `A2ADirectMessageRecord` name their `endpoint`, the sweep of one endpoint never
+  removes another's (`A2ATaskRepository.deleteExpired(cutoffsByEndpoint)` and
+  `A2ADirectMessageRepository.deleteExpired(cutoffsByEndpoint, limit)` replace
+  `deleteTerminalByStatusAtBefore` and `deleteByCreatedAtBefore`; a direct reply is swept by when it was
+  kept), and a task or a message id of one endpoint is "not found" or "reused" at another that shares its
+  store. `publicUrl` may be a function, asked at the first request (a server that listens on port 0).
+  Rules: `[a2a.ttl-invalid]`, `[a2a.duplicate-skill]`; renamed `[a2a.endpoint-description-required]`,
+  `[application.not-an-endpoint]`, `[application.duplicate-endpoint]`,
+  `[application.endpoint-unknown-start]`, `[application.endpoint-unlisted]`. `@A2AExpose` (the form of
+  0.1.0) stays only as a shim that records an endpoint until its test users are flipped.
+
+- **A2A types of its own, stores in `/stores`, one caller error, `Cancelled`** (#1320): `@agboss/core/a2a`
+  no longer re-exports the official SDK's generated types (`Part` with `$case`, `Message`, `Task`, `TaskState`,
+  `Artifact`, `AgentCard`, `AgentSkill`). It gives `A2APart` (`text`, `data`, `raw`, `url`, `A2APart.fromFile`),
+  `A2AMessage`, `A2AArtifact`, `A2ATask`, `A2AAgentCard`, `A2AAgentSkill` and `A2AStreamEvent`, discriminated by
+  `kind`, with `Date` times; `getTask`, `cancel`, `agentCard`, `onEvent` and `A2ATaskResult` give them. `send` and
+  `reply` take `A2AMessageInput` — a text, or `{ text?, data?, files? }` with at least one of them, or parts —
+  and read a stored file (`fileId`) before sending it. Every public method of `A2AClient` rejects, never throws
+  before its promise. `A2ATaskRepository`, `A2ADirectMessageRepository` and their in-memory and SQLite classes
+  are exported by `@agboss/core/stores`, no longer by the root or `/a2a`. `A2ACallerRejectedError` is
+  `A2AError.CallerRejected`. Every `Canceled` is `Cancelled` (`A2ATaskState.Cancelled`, `A2ACancelOutcome`,
+  `A2AError.TaskCancelled`, `A2AErrorKind.TaskCancelled`, `isCancelled`); the wire's `TASK_STATE_CANCELED` is
+  unchanged. `A2AError.Deadline.deadlineAt` and `A2ATaskStatus.cancelRequestedAt` are `Date`s.
+  `A2ATaskState` gains `AuthRequired` and `Unspecified`, a remote agent's. `@A2AExpose` is gone: use
+  `@A2AEndpoint`. `a2aHttpListener({ maxTaskDuration })` is gone.
+
+- **The contract snapshot of `agboss describe --json` says `endpoint` and `costPerCall`** (#1320, #1322, #1324): in `application.contracts`, an export's `expose` is `endpoint` (`A2AExportContract`, `McpExportContract`), an `@McpServer`'s `target.expose` is `target.endpoint` (`McpImportContract`), and an `@A2AAgent`'s `price` is `costPerCall` (`A2AImportContract`, `A2AForeignImportContract`; a USD amount or `null`). `agboss check --federation` reads the new names only: a snapshot written before, with `expose` or `price`, is refused as `[federation.snapshot-schema]` — write it again with `agboss describe --json`. The Mesh Hub's federation view reads the same names.
+
+- **`@Mesh` is a component; the mesh signs HTTP too** (#1320): `@Application({ mesh })` takes a
+  `@Mesh({ signingKey, inboundMode, deduplicationTtl, maxHops, envelopeTtl?, maxClockSkew?, peers })`
+  class. `maxMeshHops`, `retention.meshAnswers`, the field-name `signingKey` and a peer's `verifyKey`
+  are gone: keys are `defineEnv` references (`secret(…)`), a peer lists `verifyKeys` (any of them
+  verifies, for a rotation), `allowEndpoints` and `propagateTenant`. Every HTTP request of an
+  `A2AClient` and an `@McpServer` carries `X-AGBoss-Mesh` (EdDSA JWS over issuer, audience, origin,
+  method, path, body hash, dates, a one-time `jti` and the tenant), signed even for the handshakes
+  before any step runs; a receiver verifies the signature first, then audience, origin, the date window
+  (`maxClockSkew`, `envelopeTtl` as the cap), that it is this request, and admits each `jti` once
+  (shared `MeshRequestRepository`; unavailable → refused). Refusals are typed codes (`mesh.peer-unknown`,
+  `mesh.signature-missing`, `mesh.request-mismatch`, `mesh.replayed`, `mesh.replay-check-unavailable`,
+  `mesh.endpoint-forbidden`, `mesh.tenant-mismatch`), never a peer's text. A verified peer's tasks are
+  owned by `mesh:<peer>`. `a2aHttpListener({ authenticator })` is optional for an application with no `tenantContext` of its own
+  (`ConfigError` `[http.authenticator-required-for-tenant-context]` otherwise). New rules: `[mesh.not-a-mesh]`, `[mesh.limit-invalid]`, `[mesh.peer-without-keys]`,
+  `[mesh.unknown-endpoint]`. `McpService.handleSse(req, res, …)` takes the request: with a `@Mesh` every
+  HTTP request to an MCP endpoint goes through the same gate as an A2A one (an unsigned request to a
+  `Strict` endpoint, an endpoint outside `allowEndpoints`, a replay: refused), and a `Strict` mesh serves
+  no endpoint `@Application({ exposes })` does not list. The MCP client never follows a redirect with its
+  header to another origin. No migration: 0.1.0 has no users.
+
+- **The audit log's rows are removed only for trees that have ended** (#1321b): a takeover reads the hand-over rows of its tree to charge the passes the previous holder lost (#853), so the sweep never removes a row of a tree that is live or paused, whatever `auditLogTtl` says. `ExecutionAuditLogRepository.deleteExpired(cutoff, isEnded)` takes the check of an ended tree and removes the rows older than `cutoff` of the trees it answers `true` for; `Ttl.None` removes a tree's rows at the first sweep after the tree ends. Audit rows are always written.
+
+- **An ended tree's checkpoints are deleted with it** (#1321d, Q11): `forgetTree` removes the root's checkpoint thread and every child thread (`<root>/child/<id>`, at any depth) through the application's saver, so `deleteThread(rootExecutionId)` of a saver now removes the whole tree and only it (the checkpoint saver contract has a case). A finished tree is read from its kept record alone: `DurableExecutionStatus.Finished` read from an answered record has the finish of its route's last node and its cost, no output and no tokens; the A2A task projection takes the finish and output from its end event. A tree whose end is still being recorded (record not yet answered) is still read from its last checkpoint.
+  **A tree is deleted by its root id, never by a range of thread ids; `/child/` is reserved** (#1321d, security): a client that could pick an id holding the child separator or sharing its prefix could have deleted another tree's checkpoints. (1) `KeyTextRule.ReservedSeparator` (`reserved-separator`): no key text — a thread id, an execution id (A2A and MCP provided ones, `withReservedExecutionId`), a minted id, a tenant id, a business key — holds `/child/`; it is refused with the rule named, never the id. (2) Every checkpoint and pending write stores its tree's root execution id (`configurable.root_execution_id`, written by the framework for every run, child and remote child; else the first segment of the thread id) in a `root_id` column of the SQLite baseline tables (edited in place), and `deleteThread(root)` of the SQLite and in-memory savers deletes `thread_id = ? OR root_id = ?`. `childThreadRangeOf` and `isChildThreadOf` are removed.
+  **Store follow-up (T-train):** a saver of a store package stores the tree's root with each checkpoint and write (`configurable.root_execution_id`, a column / field / key set of its own, indexed) and `deleteThread(rootExecutionId)` deletes the thread and every thread whose stored root is that id — PostgreSQL `root_id` column created after `PostgresSaver.setup()` (not in a numbered migration), MongoDB a field with an index, Redis a set of the root's threads; never a range or a prefix. The `checkpointSaverContract` case puts threads with `root_execution_id` and keeps `root/child/x-evil` and `root0` trees.
+
+- **Under `@ClusterStorage` the database's lease row is the authority for the token, the stop mark, the external pause and its fence, written before the cluster acknowledges** (#1321e, D6). Added: `ClusterExecutionLeaseRepository` (the order of the two writes: a take is mirrored into the row before it is handed out, an end is written to the row before the cluster's key changes, a mark is written to the row and then pushed; a failure to mirror ends the call, fail closed), `ClusterLeaseCoordinator` (what a cluster driver implements), `ClusterLeaseMirror` (`syncClusterLease`, `endClusterLease`, `mirroredLeaseOf`: what a database lease store mirrors a cluster lease with), `ClusterLeaseSyncOutcome`, `MirroredLeaseState`, `CLUSTER_LEASE_EXPIRY`, `InMemoryCluster` (a double), `StoreError.ClusterLeaseBehind` (`store.cluster-lease-behind`), the contract `executionLeaseClusterContract` (`@agboss/core/testing/contracts`). Changed: `ExecutionIdStore` also carries `requestPause`, `unpause`, `pauseOf`, `markedOf` and the mirror; the fencing stores are checked against the lease store bound to `EXECUTION_ID_STORE` (`[application.store-backend-mismatch]` no longer pairs them with the cluster's lease store).
+  **Store follow-up (T3):** the Redis lease store extends `ClusterExecutionLeaseRepository` with a `ClusterLeaseCoordinator` (Lua scripts, `raiseEpoch` for the durable epoch sync, `publishMarks` as cache and Pub/Sub, no `PEXPIRE` on a paused release); Postgres, MongoDB implement `ClusterLeaseMirror` on the lease row (state `'c'`: held, `expires_at` at the far future, `fenced_through_token` and the marks kept, retire written before the cluster's key changes); they pass `executionLeaseClusterContract`.
+
+- **`agboss migrate db` and the durations of a networked driver** (#1321f, core side). Added: `agboss migrate db [--application <path>] [--profile <list>] [--allow-live-leases]` runs the migration of the application's `@DatabaseStorage` driver on its resolved settings, the profile's config loaded before the storage is resolved (a driver with no migration, SQLite, migrates nothing; live leases refuse it with `store.live-leases` unless `--allow-live-leases`, which only the command line can say); `StorageDriver.migrate`, `StorageMigrate`, `StorageMigration`, `StorageMigrationOptions`, `DriverTimeouts` (`watchLiveness`, `commandTimeout`, `idleInTransactionTimeout`, each `Milliseconds`, `env.duration` gives one), `DEFAULT_WATCH_LIVENESS` (`sec(10)`), in `@agboss/core/stores`.
+  **Store follow-up (T4):** the store packages' drivers pass `migrate`, take `DriverTimeouts` in place of `watchLivenessSeconds` / `commandTimeout` numbers and `DEFAULT_WATCH_LIVENESS_SECONDS`, drop the `allowMigrationWithLiveLeases` setting, remove the `agboss-postgres` / `agboss-mongodb` bins and their flag parsers, add `migrateMongo`, replace `client.topology` with SDAM events (`MongoDriverInternalsError` gone), route background `pool.on("error")` / client errors to `Logger`, wrap `RedisClient` in an exported interface, move `@langchain/*` from peer to dependencies, and unexport the internals (`StepIndexResult`, `PostgresStepIndexError`, `checkpointMigrations`, `Collections`, the Postgres/Mongo pause helper classes); Postgres adds the missing A2A and audit repositories (P6.3).
+
+- **Store listings page with `Page` / `PageQuery`** (#1321b): `ExecutionRecordRepository.findByStatus({ status, cursor?, limit? })` gives a `Page<Turn>` (it was `findByStatus(status, limit, after?)` giving an array); `ExecutionHistoryRepository.findAllByStartedAtBetween({ from, to, cursor?, limit? })` and `findAllByTenantIdAndStartedAtBetween({ tenantId, from, to, cursor?, limit? })` give a `Page<ExecutionHistoryRecord>`. `ExecutionHistoryPage` ({ offset, limit }) is removed; `ExecutionRecordStatusQuery`, `ExecutionHistoryQuery` and `TenantExecutionHistoryQuery` are added. A cursor is the `nextCursor` of an earlier page, never one a caller builds: a store that cannot read it refuses it. Store follow-up: Postgres, MongoDB and Redis implement the new shapes (the contract cases in `execution-record.contract.ts` and `execution-history.contract.ts` page through three records by cursor).
+
+- **The SQLite schema is one 0.1.1 baseline, created when the connection opens** (#1321c): `SqliteConnection` runs every store's DDL at open — one transaction, all `CREATE … IF NOT EXISTS`, no store creates a table of its own — and the schema version in `agboss_schema` is reset to `100` (above every number an earlier build wrote: `1`, `2`). The migration steps for files 0.1.0 wrote are gone (the lease and fenced-effect columns, the pauses' rebuilds, `execution_cancel_requests`, the checkpoints' stored `step`, the Turn tables' sixteen migrations squashed into one): a file that predates the baseline — one with agboss tables and no stamp, or an older stamp — is refused at open with `StoreError.SchemaMissing` (`store.schema-missing`) and must be recreated; only a file with no table of the baseline is stamped. `SqliteConnection.addColumn` and `uniqueIndexesOf` are removed; `ensureSchema` stays for an application's own tables.
+
+- **`@DatabaseStorage`, `@ClusterStorage` and `@ObjectStorage` with `*Driver` factories** (#1321, #1324): `@Application({ storage })` takes
+  `storage: AppDatabaseStorage` or `storage: { database, cluster?, objects? }` — storage components that hold the driver (`SqliteDriver({ path })`,
+  `SqliteDriver.inMemory()`, `S3Driver`, `LocalDiskDriver`, `InMemoryObjectDriver()`; the store packages bring `PostgresDriver`, `MongoDriver`,
+  `RedisDriver` with `defineStorageDriver` from `@agboss/core/stores`) with `env(…)` / `secret(…)` references read once when the application
+  starts. The stores come from the drivers, so a store class listed in `providers` beside `storage` is `[storage.providers-conflict]`; with a
+  cluster the leases, the child queue and the rate limits go to it and its lease keeps its execution ids in the database's lease row.
+  `@DatabaseStorage({ auditLogTtl, ledgerEntriesTtl })` (required; `Ttl.Forever` never swept, `Ttl.None` for the audit log swept at the next look)
+  replaces `retention.auditLog` and `retention.costLedgerEntries` (`[storage.retention-conflict]` when both are set); `idempotencySecret`,
+  `previousIdempotencySecret` and `piiSecret` replace the key fields. `InMemoryDatabaseStorage` is the built-in in-memory database. `SqliteConnection`
+  moved from the root to `@agboss/core/stores`. `agboss describe` lists each storage component.
+
+- **The sweeps of the audit log, the kept executions and the mesh requests are `deleteExpired(cutoff): Promise<number>`** (#1321b, #1343d): `ExecutionAuditLogRepository.deleteByOccurredAtBefore`, `ExecutionHistoryRepository.deleteByEndedAtBefore` and `MeshRequestRepository.deleteByCreatedAtBefore` give the number of rows they removed, and the recovery sweep tells what each look removed (`removeExpired` returns it). `ExecutionTreeRepository.findById` and `saveIfAbsent` (they read the tree from the running execution) are removed: every call names its tree (`findByIdInTree`, `saveIfAbsentInTree`). `TurnStep.content` is `string`.
+
+- **The generated types are the namespace `AGBossTypes`, and every component class is branded `{ name, kind }`** (#1324g): `.agboss/types.d.ts` fills `AGBossTypes.Inputs`, `.Outputs`, `.ProducerOutputs`, `.WorkflowStarts`, `.Routes`, `.RouterAnswers`, `.ChannelRoles`, `.PauseTargets`, `.AgentTools` and `.DtoBrands`, and the root exports `AGBossTypes` instead of those names (`Inputs`, `Outputs`, `ProducerOutputs`, `WorkflowStarts`, `Routes`, `RouterAnswers`, `ChannelRoles`, `PauseTargets`, `AgentTools`, `DtoBrands` are removed). `[agbossComponent]` carries `{ name, kind }` (`kind` is the flow component's `ComponentKind`); `NameOf` and `KindOf` read it off an instance or a class (`InstanceOrSelf`), so a component's kind no longer comes from its name's suffix — `KindOfName` is removed. `agboss check` types every decorated class under `src/` — a component no workflow reaches (under test), a tool-only application's — and skips tests, declarations, `scripts/` and `bin/`; a class that needs a type no module exports is left out of the tables, not a failure.
+
+- **`App<TApp>` asks for the tenant in its types and refuses a call without one at run time** (#1324e): `createApp` returns `App<InstanceType<TApplication>>`. When the application declares a `tenantContext`, the point calls (`resume`, `cancel`, `setPauseTimeout`, `reassignPause`, `getExecution`) take `{ tenantId }` as a required options argument, and a listing (`listExecutions`) takes one `tenantId` or `allTenants: true`, never both; an application not branded by the generated `.agboss/types.d.ts` counts as tenanted, so the tenant is never silently the default. At run time every call that needs a tenant (`execute`, `resume`, `cancel`, `setPauseTimeout`, `reassignPause`, `getExecution`, `listExecutions`, `listPauses`, `auditLogOf`, `outboundCallsOf`, `pendingOutboundCallsOf`) and names none rejects at its entry with `ValidationError.TenantRequired` (`validation.tenant-required`, `{ operation }`), before any store is read; without a `tenantContext` the tenant stays optional (`"default"`).
+
+  **Added:** `app.getExecution(executionId, { tenantId? })` and `app.listExecutions({ tenantId? | allTenants?, startedAfter?, startedBefore?, workflow?, status?, cursor?, limit? })` returning `Page<ExecutionHistoryRecord>`, over the kept root executions (`ExecutionsQuery`, `Date | string` bounds); `createApp({ handleSignals, processEnv })`. **Changed:** `createApp` no longer listens for SIGTERM / SIGINT unless `handleSignals: true` (the CLI passes `true`).
+
+- **Five deprecated entries, the `Tern*` aliases and the test channels leave the root** (#1324d). The
+  entries `@agboss/core/core`, `/graph`, `/router`, `/tool` and `/channels` are removed
+  (`package.json#exports` and `deprecatedExports` is empty), with their API reports; import from
+  `@agboss/core`. The deprecated `Tern`, `NewTern`, `TernOutcome`, `TernStatus` and `TernStep` aliases
+  are removed: use `Turn*`. `AutoApproveChannel` and `AutoRejectChannel` move from `@agboss/core` to
+  `@agboss/core/testing`. `COMPONENT_DECORATORS` (the `agboss/no-component-state` list) also holds
+  `Application`, `Workflow`, `WorkflowStart`, `WorkflowFinish`, `Agent`, `Mesh`, `McpEndpoint`,
+  `A2AEndpoint` and `EvalSuite`.
+
+- **One `ComponentKind` for every component; `NodeKind` is removed** (#1324): the enum has all 41 kinds (`Application`, `Workflow`, `WorkflowStart`, `WorkflowFinish`, `Agent`, `Action`, `Router`, `Arbiter`, `Tool`, `ToolInterceptor`, `ToolApproval`, `ExternalTask`, `Channel`, `ChannelSelector`, `WorkingCalendar`, `ChannelListener`, `ChannelInterpreter`, `Memory`, `Rag`, `RagReranker`, `Guardrail`, `Injectable`, `PiiPolicy`, `FilePolicy`, `FileMasker`, `FileTranscriber`, `Judge`, `EvalSuite`, `Budget`, `ModelProvider`, `DatabaseStorage`, `ClusterStorage`, `ObjectStorage`, `Mesh`, `HttpAuthenticator`, `Observer`, `HealthCheck`, `McpServer`, `McpEndpoint`, `A2AAgent`, `A2AEndpoint`), and every value is the exact kebab-case name of its decorator, the suffix of the component's `name`. Two stored strings change: `ComponentKind.ExternalTask` is `"external-task"` (was `ComponentKind.Question`, `"question"`) and `ComponentKind.ChannelInterpreter` is `"channel-interpreter"` (was `"reply-interpreter"`). A stored `ComponentRecord.kind` (execution records, `agboss describe --json`, eval reports, observer events, the `component.kind` of a trace) carries the new strings, and nothing reads the old ones: a record written by an earlier build keeps its old `kind`, and a store that holds such records must be emptied or migrated by its owner. Removed: `NodeKind` (`Start` is `ComponentKind.WorkflowStart`, `Finish` is `ComponentKind.WorkflowFinish`, `Question` is `ComponentKind.ExternalTask`, the others keep their names) and `ComponentKind.Question`. The kinds of a flow path stay one internal union, `FlowNodeKind`, so a `switch (node.kind)` in the flow engine is still exhaustive for TypeScript. The brand `.agboss/types.d.ts` puts on a component class is `{ name, kind: ComponentKind.X }`; regenerate it with `agboss check`. The channel interpreter's vocabulary follows: the rule `[reply-interpreter.decision-model]` is `[channel-interpreter.decision-model]`, its cost caller `reply-interpreter:<name>` is `channel-interpreter:<name>` (`spend.byCaller`, `TurnUsage.caller`, `ModelStartEvent.caller`, and the key of `mockModel(...).scriptOf(...)`), and the model-call user kind the scripted gateway reads is `"channel-interpreter"`; `TurnFor` (and so `mockModel(X).thenReturn(...)`) finds an interpreter by its `ComponentKind`, not by a `-reply-interpreter` name suffix, and the layout of an interpreter is `channel-interpreters/<name>/<name>.channel-interpreter.ts`. **Before updating, merge or cancel the open runs:** a run checkpointed by an earlier build (the checkpointer / state store) holds `kind: "question"` inside its state, and a pause row or history record with an old `kind` is refused (`StoreError.UnreadableRecord`); no marker or compatibility reader is added.
+
+- **`defineEnv`** (#1324, part b, additive) — one reader of the process's variables: a frozen, method-free dictionary
+  of `env.*` / `secret(…)` references (`EnvRef<T>`, `SecretRef`, `OptionalSecretRef`) that is also a dependency token
+  (`deps: [appEnv]` injects `InferEnv<typeof appEnv>`, resolved when the application starts, every missing or
+  unparsable variable named at once and never its value). The readers: `env` (= `env.text`), `env.integer`,
+  `env.number`, `env.boolean`, `env.duration` (`30d`, `24h`), `env.ttl` (`forever`; `none` with `{ allowNone: true }`),
+  `env.bytes` (`64kb`, `10mb`), `env.usd`, each with `{ default }` and `.optional("VAR")`, and `secret.optional("VAR")`.
+  Also `configureEnv(appEnv, overrides)`, `bearer(secretRef)`, `ApplicationContext.profiles` and `Ttl`
+  (`Ttl.Forever`, `Ttl.None`) from the root and `@agboss/core/units`.
+
+  - **Added:** `defineEnv`, `configureEnv`, `bearer`, `EnvRef`, `SecretRef`, `OptionalSecretRef`, `InferEnv`,
+    `EnvContract`, `env.text/number/boolean/duration/ttl/bytes/usd`, `secret.optional`, `Ttl`, `ApplicationContext.profiles`.
+  - **Renamed (types):** `EnvironmentValueOptions` → `EnvOptions`, `EnvironmentValueReader` → `EnvReader`,
+    `EnvironmentVariableReader` → `EnvReaders`.
+
+- **The environment contract is gone; a profile selects the configuration and `defineEnv` holds the variables** (#1324, part b flip) — `@Application({ environment })`, `AppEnvironment` classes, `EmptyEnvironment`, `EnvironmentField` / `@Injectable({ environmentFields })`, `SecretFieldOf`, `@Application({ piiKeyField })`, `env.flag`, `ApplicationContext.environment` / `.environmentName`, the generated `Environment` type and the `environments/<name>.environment.ts` files with their loader are removed, and so is `EnvironmentErrorCode`; `ConfigError.Environment` keeps `envCode` (`"environment.missing-variable"` or `"environment.invalid-value"`, the rule the message names). `createApp`, `studioOf`, `describeApplication`, `testWith` and `testModule` select by `{ profile?: string | readonly string[] }` (`src/config/<name>.config.ts|yaml`, as `agboss --profile`); the old `{ env: "prod" }` that named an environment file is gone. The `env` option of `testWith`, `testModule` and the unit runners now takes only `configureEnv(appEnv, { … })` overrides of `defineEnv` variables. A component reads the resolved values with `deps: [appEnv]` (`testApp.get(appEnv)` in a test); `ApplicationContext` keeps `name`, `version`, `instanceId`, `startedAt`, `profiles` and `host`, and gains no `env`. A `defineEnv` variable that is unset or does not parse is `ConfigError.Environment` (`config.environment`), its message naming the rule `[environment.missing-variable]` or `[environment.invalid-value]`, the variable and never a value. `SqliteConnection`, `S3FileRepository` and `LocalDiskFileRepository` read their settings only from the application's storage (`@DatabaseStorage({ driver: SqliteDriver({ path }) })`, `@ObjectStorage({ driver: S3Driver(…) | LocalDiskDriver(…) })`) — no store field of the environment, and with no such storage a SQLite store fails the start naming the storage to declare. The PII key is `@DatabaseStorage({ piiSecret })` and the idempotency key `idempotencySecret`; the rules `[environment.contract-value]`, `[environment.missing-field]`, `[environment.conflicting-field]` and `[storage.key-conflict]` are gone, and `EvalRunReport` no longer has `environment` (it has `profile`). The fault suite's `FaultStoreSet.environment` is `storage` (`{ backend, settings }`). Migration: replace each environment file with `defineEnv` and a `src/config/<name>.config.ts` profile (`configureEnv` for the values that differ), read it with `deps: [appEnv]`, and move a store's file or bucket into the storage's driver.
+
+- **`@agboss/core/eslint`: `AGBoss*` names, `agboss/no-process-env`, `agbossPlugin.configs.recommended`** (#1324):
+  `AgbossPlugin`, `AgbossRules` and `AgbossPluginMeta` are `AGBossPlugin`, `AGBossRules` and `AGBossPluginMeta`.
+  New rule `agboss/no-process-env` fails a raw `process.env` in a project's `src/` (`defineEnv` instead;
+  `processEnv: process.env` in an entry point and test files are allowed), `ProcessEnvMessageId` is exported, and
+  `agbossPlugin.configs.recommended` holds the flat-config blocks `agboss create` now spreads. `agboss/no-direct-time`
+  also flags `process.hrtime`. `agboss/no-component-state` lets the lifecycle hooks (`onInit`, `onReady`,
+  `onBeforeDestroy`, `onDestroy`) wire a field, and flags destructuring targets, `delete this.x` and `this.#x`.
+  Migration: rename the three types; replace a raw `process.env` read with a `defineEnv` field.
+
+- **No LangGraph type is public: `SqliteCheckpointSaver`, `LatestByStepCheckpointSaver` and `hasLatestByStep` moved to `@agboss/core/internal`** (#1324): the root and `@agboss/core/stores` no longer export them, so `agboss-stores.api.md` imports nothing from `@langchain/langgraph`. `@agboss/core/stores` keeps the pure functions `stepOf`, `NO_STEP`, `compareCodePoints`, `newestFirstOrder`, `childThreadOf`, `isChildThreadOf` and `childThreadRangeOf`. An application takes its checkpoints from the `@DatabaseStorage` driver (`SqliteDriver`, the store packages' drivers), not from a listed saver class.
+
+- **Paging and tenant-safety types** (#1324, part e-types, additive) — the foundation the listings and the tenant-safe `App` build on.
+
+  - **Added:** `PageQuery` (`{ cursor?, limit? }`) and `Page<TItem>` (`{ items, nextCursor? }`), from the root and `@agboss/core/stores`; `HasTenantContext<TApp>` (fail-safe: `true` unless the application is branded `false`), `TenantContextBranded`, `agbossTenantContext`, `TenantIdOption`, `TenantListScope`, `TenantPointArgs<TApp, TOptions>` and `TenantListArgs<TApp, TQuery>`.
+  - `ValidationError.TenantRequired` (`validation.tenant-required`) was already in the family; nothing changes there.
+  - **Still there until their owners:** `ExecutionHistoryPage`, `OutboundCallPage`, `A2ATaskPage` (the consumers migrate to `Page`).
+
+- **`ResumeDecision` is an `enum`** (#1324): `ResumeDecision.Resume` and `ResumeDecision.Reject`; an `onIncompatibleResume` policy returns it instead of the strings `"resume"` / `"reject"`.
+
+- **`services` and `injectAs` wire the application's classes to its ports** (#1324a, additive; `providers` and `provide(TOKEN, Class)` go in the flip): `@Application({ services })` and `@Workflow({ services })` list `@Injectable`, `@McpServer` and `@A2AAgent` classes and `provide(TOKEN, value)` values; a class names the abstract ports it implements with `injectAs: Port | [PortA, PortB]` (checked by the compiler: the class must be assignable to every port). A workflow's own `services` resolve in a container of that workflow alone — no sibling sees them, what depends on them is created once per workflow — and bind a port over the application's. Everything else stays in the application's root container: the stores, the rate-limit gate, the lease table, the observers and every service that reaches no port a workflow binds itself (a per-workflow copy would multiply every cap by the number of workflows). A decorated class reached through `deps` needs no listing; an undecorated one is `[di.unregistered-token]` instead of being `new`-ed. A workflow's own `agboss check` and `describe` container resolves its application's modules and the framework's defaults. `OnReady` and `OnBeforeDestroy` join the lifecycle hooks next to `OnStart` and `OnStop`. Added: `ServiceEntry`, `InjectAs`, `OnReady`, `OnBeforeDestroy`.
+
+- **`TerminalUserChannel` is removed** (#1324): an approval or a task the thread's owner answers needs no channel — a `@ToolApproval` or `@ExternalTask` with `respondent: PauseRespondent.Owner` pauses the run, `agboss chat` / `agboss run` ask the owner for each pending pause, and code answers with `app.resume({ pauseId, decision })`. A test that wants no pause names `AutoApproveChannel.for(Target)` / `AutoRejectChannel.for(Target)` from `@agboss/core/testing`. Migration: replace `@Tool({ channel: TerminalUserChannel })` with `@Tool({ approval: OwnerApproval })` and declare `@ToolApproval({ name, description, respondent: PauseRespondent.Owner, timeout })`.
+
+- **Tracing is vendor-neutral OpenTelemetry; Langfuse moved to `@agboss/langfuse`** (#1324f).
+  `createApp(App, { tracerProvider })` takes an OpenTelemetry `TracerProvider` (yours: `app.close()`
+  only flushes it) or a `TracingAdapter` (the application's: `app.close()` flushes and shuts it down;
+  `TracingAdapter` and `TraceLinkContext` are exported). `@agboss/core` no longer depends on
+  `@langfuse/*` and no longer reads `LANGFUSE_*`: without a `tracerProvider` nothing is traced.
+  `LangfuseTracer` (`new LangfuseTracer({ publicKey, secretKey, baseUrl, projectId })`, or
+  `LangfuseTracer.fromEnv()`) is in the new package `@agboss/langfuse`. The framework now emits its
+  own spans and **masks every value with the workflow's PII policies (a child's: its ancestors' too)
+  before it is set on a span**, so an external provider never sees an unmasked value — nothing relies
+  on a processor that rewrites finished spans. `ExecutionOutput.traceUrl` is the adapter's link, on
+  every status. `AppOptions` is renamed `CreateAppOptions`. The pause metrics are labelled `workflow`,
+  `target` and `channel` (not `role`); `agboss.instance.pauses.extended` is replaced by
+  `agboss.instance.pauses.timeout_changed`, and `agboss.instance.pauses.reassigned` is added;
+  `PauseTally.extended` is `timeoutChanged`, with `reassigned`.
+
+- **The A2A client's errors are variants of `A2AError`** (#1325, #1320): `A2ARemoteCallError`, `A2AProtocolError`, `A2AContractError`, `A2ATaskFailedError`, `A2ATaskCancelledError`, `A2ATaskInterruptedError`, `A2ACallDeadlineError`, `A2AOriginError`, `A2AMeshUnsupportedError` and `A2AUnexpectedFinishError` are removed, with their `…Options` types, from `@agboss/core/a2a`. They are `A2AError.Remote`, `A2AError.Protocol`, `A2AError.Contract`, `A2AError.TaskFailed`, `A2AError.TaskCancelled`, `A2AError.TaskInterrupted`, `A2AError.Deadline`, `A2AError.OriginRefused`, `A2AError.MeshUnsupported` and `A2AError.UnexpectedFinish` (`A2AErrorKind`, the same `a2a.*` codes), each carrying its facts as typed fields (`agent`, `taskId`, `contextId`, `rpcCode`, `httpStatus`, `remoteCode`, `rule`, `origin`, …); `.onError(A2AError.TaskFailed, …)` and `error.kind` take the place of `instanceof` on the old classes. A request that got no answer, or was never sent, leaves the client as `A2AError.Unavailable` (`sent: false` when it certainly never left). `A2AContractRule`, `A2AClientOperation`, `A2ARemoteCallReason`, `A2ATaskEnd`, `A2ATaskInterruption`, `A2ACancelOutcome`, `A2AOriginSite` and `A2AMesh` stay. A variant's `details` now hold all its plain facts (the `contextId` of a task error, the `application` of a mesh refusal, …).
+
+- **`ExecutionCancelFencedError` is `ExecutionError.CancelFenced`, a cancel and no hand-over** (#1325b, #909): a write refused after its tree's durable cancel is unwound as cancelled under the lease the instance still holds — it is no longer in the hand-over kinds, and no `.onError` takes it, as none takes a cancel. The class and its static `of(key)` are removed; a store builds the refusal with `cancelFencedOf(key)` from `@agboss/core/stores` (with `CancelFencedKey`). `ExecutionCancelledError` and its subclasses (`ExecutionStoppedError`, `ExecutionPausedError`, `ExecutionStopFencedError`, `ExecutionPauseFencedError`) are internal abort reasons now: gone from `@agboss/core`, in `@agboss/core/internal` with `isExecutionCancelled(error)`, the one test for a cancel, a stop or a fenced cancel. `isStoreOutcomeUnknown` and the `StoreOutcomeUnknown` type are also exported from `@agboss/core/stores`.
+
+- **Twelve more configuration errors are variants of `ConfigError`** (#1325b): `GraphRuleError` is `ConfigError.GraphRules` (`violations`; `config.graph-rules`, was `graph.rules`), `ConfigurationError` is `ConfigError.ModelSettings` (`problems`), `EnvironmentError` is `ConfigError.Environment` (`config.environment`; the reason moved from `error.code` to `error.envCode` (`"environment.missing-variable"` or `"environment.invalid-value"`), and the option is `envCode`, not `code`), `EvalCaseInvalidError` is `ConfigError.EvalCase` (`suite`, `issues`; `config.eval-case`, was `eval.case-invalid`), `NotAWorkflowStartError` is `ConfigError.NotAWorkflowStart` (`config.not-a-workflow-start`, was `workflow.not-a-start`), `WorkflowLoadError` and `ApplicationLoadError` are `ConfigError.WorkflowLoad` and `ConfigError.ApplicationLoad` (`config.workflow-load`, `config.application-load`, were `load.workflow`, `load.application`), `RagScopeError` is `ConfigError.Component`, `ModelKindError` is `ConfigError.ModelKind` (`model`, `modelKind`, `call`; `config.model-kind`, was `model.wrong-kind`), `ToolCallingUnsupportedError` is `ConfigError.ModelKind` and `ProviderCapabilityError` and `ModelListError` are `ConfigError.ModelProvider`. The classes and their `…Options` types are removed from `@agboss/core`; the sentences are as they were. `DecisionError` now lives in its own file of the families. `agboss` keeps its own CLI codes (`graph.rules`, `application.load`, …) in the error envelope, and an environment problem still reports `environment.not-found`, `environment.missing-variables`, … as its code.
+
+- **Fifteen configuration errors are variants of `ConfigError`** (#1325b): `ComponentError`, `InvalidToolNameError`, `UnknownToolError`, `UnknownAgentToolError`, `MissingAgentPromptError`, `MissingJudgeError`, `MeshKeyError`, `ModelCostError` and `InvalidToolCostError` are `ConfigError.Component` (code `config.component`; the sentences, `[mesh.invalid-key]` and the other bracketed rule codes among them, are as they were); `NoDefaultRouterError` is `ConfigError.NoDefaultRouter` (`config.no-default-router`), `PromptError` is `ConfigError.Prompt` (`config.prompt`, with `problems: readonly PromptProblem[]`), `FlowSyntaxError` is `ConfigError.FlowSyntax` (`config.flow-syntax`, was `flow.syntax`), `ModelProviderError` is `ConfigError.ModelProvider` (`config.model-provider`) and `GoldenSetError` is `ConfigError.EvalCase` (`config.eval-case`). The classes and `PromptErrorOptions` are removed from `@agboss/core`, `@agboss/core/models` and `@agboss/core/components`; `.onError(ConfigError.Component, …)` and `error.kind` take the place of `instanceof` on the old classes. `agboss check` and `agboss run` classify the three assembly variants as `workflow.assembly`, as before.
+
+- **Four error variants that nothing threw are removed** (#1325): `ExecutionError.LeaseLost`, `ExecutionError.ApplicationStopping`, `StepError.ToolTimeout` and `GuardrailError.Failed`. Catch the classes the runtime throws: `ExecutionLeaseLostError` (`execution.lease-lost`, `execution.lease-lost.not-started`), `ApplicationStoppingError` (`app.stopping`), `ToolTimeoutError` (`tool.timeout`, which the agent loop hands to the model and which never fails a step), and `StepError.Guardrail` for a guardrail that could not decide. `GuardrailError` is the blocked guardrail only (`GuardrailError.Blocked`). Both lease-lost codes and `app.stopping` stay hand-over codes: no `.onError` takes them.
+
+- **Diagnostics and backtraces** (#1325, part c) — `agboss check` draws a broken assembly rule as `rustc`
+  does: the flow step (`.toAgent(X)`) or the decorator where the node is written, in the user's own source,
+  under `^^^` (the node the rule is broken at) and `---` (the others it names), with a `= note:` and a
+  `= help:` from the skills' catalog. `agboss explain <code>` (and `--list`, `--json`) prints what any
+  assembly rule, check code or error code means and how to fix it, with the class that throws it.
+
+  Every `AGBossError` is a `DiagnosedError` that reports itself: `error.format(options?)` and
+  `console.log(error)` print the chain of causes (`error.chain()`), `Location:`, a logical `Span trace:` (the
+  step and workflow runs around the error, kept across `await`) and a Rust-style `Stack backtrace:` per
+  `AGBOSS_BACKTRACE=0|1|full` (`RUST_BACKTRACE` when unset; `0` under `NODE_ENV=production`, `1` elsewhere,
+  `full` with `--debug`). A report never prints `details`, a field of an error, a foreign cause's message,
+  the values of an execution, a tenant or any stored or model text. A thrower may add `help`, `notes`,
+  `suggestionPatch`, `location` and `secondarySpans`, which a family variant's constructor takes too.
+
+  - **Removed:** the `chain` property and option of `MeshLoopDetectedError` and `HopsLimitExceededError` —
+    `error.chain()` is now the method of every error; the call chain is `callChain`.
+  - **Added:** `DiagnosedError`, `BacktraceMode`, `ErrorFormatOptions`, `ErrorDiagnostics`,
+    `DiagnosedErrorOptions`, `SourceSpan`, `LabeledSpan`, `ExecutionSpanFrame`; on `AGBossError`:
+    `location`, `secondarySpans`, `spanTrace`, `notes`, `help`, `suggestionPatch`, `chain()`, `format()`;
+    the command `agboss explain`.
+  - **Changed:** `agboss check` prints a snippet instead of the one line `file code message` for a rule whose
+    place in the source is known (`--json` keeps `{ file, code, message }`); `--debug` prints the full report.
+
+- **Error families and `Result<T, E>`** (#1325, part a) — fifteen families of errors as one `type`, one
+  namespace of variants and one constructor each: `StepError`, `LimitError`, `GuardrailError`,
+  `PiiError`, `PauseError`, `IdempotencyError`, `OutboundCallError`, `FileError`, `ExecutionError`,
+  `ConfigError`, `ValidationError`, `DecisionError` in `@agboss/core`, `StoreError` in
+  `@agboss/core/stores`, `A2AError` in `/a2a`, `McpError` in `/mcp`. `err instanceof LimitError` narrows to
+  the union, `switch (err.kind)` (`LimitErrorKind.Budget`, …) is exhaustive, `err instanceof
+LimitError.Budget` and `.onError(LimitError.Budget, …)` take one variant; every variant is named
+  `Family.Variant`, so two families never collide on a name. A project's error class without its own
+  `static code` is caught by its class name, never by every `AGBossError` through an inherited `agboss`.
+  `StoreError.of(kind, options)` builds a genuine `StoreError` for the store packages. A hand-over
+  (`ExecutionLeaseLostError`, `ApplicationStoppingError`, `ExecutionError.Fenced`) reaches no `.onError`,
+  not even `.onError(ExecutionError)`. `RecordedError` is an `AGBossError`.
+
+  `Result<T, E = AGBossError>` is a utility: `Result.ok`, `Result.err`, `Result.try(fn)` (keeps only an
+  `AGBossError` as an `Err`; a `TypeError` is thrown again) and `Result.tryAll(fn)` (keeps anything), with
+  `.unwrap()`, `.unwrapOr()`, `.map()`, `.mapErr()`. No `App` method returns one.
+
+  - **Removed:** `DecisionRequestError` and `DecisionResponseError` — they are `DecisionError.InvalidRequest`
+    and `DecisionError.InvalidResponse`; the old class `DecisionError` is the family.
+  - **Added:** the families above with their `…Kind` enums, `Result`, `ResultFactory`, `TryOutcome`,
+    `ErrorVariant`, `PaidErrorVariant`, `FamilyConstructor`, `VariantOptions` and their helpers.
+  - **Not yet moved:** the old error classes (`BudgetExceededError`, `StepFailedError`, …) are still thrown;
+    each family's owning ticket moves its throw sites and removes the old class.
+
+- **Nine execution errors are variants of `ExecutionError`** (#1325b): `UnknownThreadError`, `InvalidThreadIdError`, `ThreadIdsExhaustedError`, `ThreadOwnerError`, `DuplicateExecutionIdError`, `InvalidMintedIdError`, `OutputInvalidError`, `IncompatibleResumeError` and `CompensationFailedError` are removed, with their `…Options` types, from `@agboss/core`. They are `ExecutionError.UnknownThread` (`execution.unknown-thread`, was `run.unknown-thread`), `ExecutionError.InvalidThreadId` (`rule`; `execution.invalid-thread-id`), `ExecutionError.ThreadIdsExhausted` (`generator`, `tries`; `execution.thread-ids-exhausted`), `ExecutionError.ThreadOwnerMismatch` (`execution.thread-owner-mismatch`, was `run.thread-owner`), `ExecutionError.DuplicateExecutionId` (`generator`; `execution.duplicate-execution-id`), `ExecutionError.InvalidMintedId` (`generator`, `method`, `rule`; `execution.invalid-minted-id`), `ExecutionError.OutputInvalid` (`execution.output-invalid`, was `step.output-invalid`), `ExecutionError.IncompatibleResume` (`threadId`, `executionId`, `paused`, `current`; `execution.incompatible-resume`, was `resume.incompatible`) and `ExecutionError.CompensationFailed` (`failures`; `execution.compensation-failed`, was `compensation.failed`). `.onError(ExecutionError.CompensationFailed, …)`, `error.kind` and `error.code` take the place of `instanceof` and the old codes; the sentences are as they were. The `details` of a thread-ids or duplicate-id error no longer repeat the `method`.
+
+- **Seven pause errors are variants of `PauseError`** (#1325b): `UnknownPauseError`, `PauseClosedError`, `PauseExtensionContendedError`, `ReplyInterpreterMissingError`, `ExpiryHandlerError`, `WorkingCalendarError` and `UninterpretableReplyError` are removed, with their `…Options` types, from `@agboss/core`. They are `PauseError.UnknownPause`, `PauseError.Closed` (`pauseId`, `tenantId`, `reason`, `closedAt`; the pause id and the tenant stay out of its `details`), `PauseError.UpdateContended` (`pauseKey`, `attempts`), `PauseError.ChannelInterpreterMissing` (`channel`), `PauseError.ExpiryHandlerFailed` (`channel`, `problem`), `PauseError.WorkingCalendar` (`calendar`, `problem`) and `PauseError.UninterpretableReply` (`reason`) — the same `pause.*` codes and sentences; `.onError(PauseError.Closed, …)`, `error.kind` and `instanceof` take the place of the old classes.
+
+- **`SqliteSchemaTooNewError` is `StoreError.SchemaTooNew`** (#1325): opening a SQLite file stamped by a newer build fails with `StoreError.SchemaTooNew` (code `store.schema-too-new`, the stamp and the build's version as `details.applied` and `details.expected`); it was `SqliteSchemaTooNewError` (`sqlite.schema-too-new`). `SqliteSchemaTooNewError` and `SqliteSchemaTooNewErrorOptions` are removed from `@agboss/core`.
+
+- **The step, limit, guardrail and PII errors are variants of `StepError`, `LimitError`, `GuardrailError` and `PiiError`** (#1325b): `PaidStepError`, `StepFailedError`, `LimitExceededError` and every class below them are removed from `@agboss/core` with their `…Options` types — `AgentFailedError`, `AgentAnswerInvalidError`, `QualityGateError`, `GuardFailedError`, `ActionFailedError`, `QuestionFailedError`, `RouterFailedError`, `RouterDecisionError`, `ArbiterError`, `QuorumNotReachedError`, `ChildExecutionFailedError`, `PauseExpiredError`, `ToolBlockedError`, `RerankFailedError`, `ModelFileLimitError`, `FileRedactionFailedError`, `GuardrailBlockedError`, `PiiRefusedError`, `PiiDetectionFailedError`, `BudgetExceededError`, `DeadlineExceededError`, `StepsLimitExceededError`, `VisitsLimitExceededError`, `DepthLimitExceededError`, `HopsLimitExceededError` and `MeshLoopDetectedError`. They are `StepError.Agent`, `.AgentAnswerInvalid`, `.QualityGate`, `.Guardrail` (`guardrail`, `reason`; `step.guardrail`, was `step.guard`), `.Action`, `.ExternalTask` (`externalTask`; `step.external-task`, was `step.question`), `.Router`, `.RouterDecision`, `.Arbiter`, `.QuorumNotReached`, `.Child`, `.PauseExpired` (`pauseKind`), `.ToolBlocked`, `.RerankFailed`, `.ModelFileLimit`, `.FileMaskingFailed`; `GuardrailError.Blocked` (`guardrail`, was `guard`); `PiiError.Refused` (`piiKind`, was `kind`) and `PiiError.DetectionFailed`; `LimitError.Budget`, `.Deadline`, `.Steps` (`workflow` is the name, `workflowRecord` the record), `.Visits`, `.Depth`, `.Hops` and `.MeshLoop` (`entry` is the line `application › start`, `meshEntry` the object, `callChain`), and `LimitError.Agent` for an agent's own limits (`maxModelCalls`, `maxToolCalls`, …). `.onError(StepError, …)` and `skip()` take exactly what `StepFailedError` took (no limit, guardrail, PII, cancel or hand-over), `.onError(LimitError, …)` any limit; a variant is no longer a subclass of another (`StepError.RouterDecision` is not a `StepError.Router`, `StepError.QualityGate` not a `StepError.Agent`). The `step.failed` link of an error record's lineage is gone: it is `[variant code, "step", "agboss"]`. A step error made inside its step names it itself (`component`, `nodeId`, `visitNumber`, `itemIndex`), and `usage` stays out of `details`.
+
+- **Six store errors are variants of `StoreError`** (#1325b): `StoreOutcomeUnknownError` is `StoreError.OutcomeUnknown` (`store`, `operation`, `source`), `StoreCallTimeoutError` is `StoreError.CallTimeout` (the same facts and `timeout`; it is a variant of its own now, no longer a subclass of the first — `isStoreOutcomeUnknown(error)` is true for both), `StoredNamesUnreadableError` is `StoreError.UnreadableRecord` (`record`, `ids`, `fields`; `store.unreadable-record`, was `stored.unreadable`), and `CostLedgerEntryInvalidError`, `CostLedgerCutoffInvalidError` and `CostLedgerEntryExpiredError` are `StoreError.LedgerEntryInvalid` (`index`, `reason`), `StoreError.LedgerCutoffInvalid` (`reason`) and `StoreError.LedgerEntryExpired` (`ledgerIds`, `prunedBefore`) with the codes `store.ledger-entry-invalid`, `store.ledger-cutoff-invalid` and `store.ledger-entry-expired` (were `cost-ledger.*`). The classes and their `…Options` types are removed; a store of your own builds them with `new StoreError.CallTimeout({ … })` or `StoreError.of(StoreErrorKind.CallTimeout, { … })`. The sentences are as they were.
+
+- **Eval: judges are classes, one spend split, report schema 5** (#1328): `@EvalSuite({ judges, tools, modelProvider? })` and `evalCase({ judges, tools, input, pauses, expectedStatus })` take `@Judge` classes; `checkTrajectory`, `judgedBy`, `EvalCheck`, `JudgeEvalCheck`, `TrajectoryEvalCheck` and `EvalSuiteOptions.checks` are removed (a case's `tools` always run first). A single-turn case is `input` (with its `pauses`); `answerPause(Target, decision, { actor? })` and `replyToPause(Target, reply, { actor? })` resolve a pause of a turn; the last turn must end as `expectedStatus` (default `Finished`), else the run fails with `execution.status-mismatch`. `EvalSuiteOptions.modelProvider` pins the model judges' provider (judge, then suite, then application; a candidate workflow's own binding of a judge is no longer used). `ExpectedToolCall.arguments` and `EvalExpectedToolCallTrace.arguments` are `input`, `ToolArgumentsOf` is `ToolInputPartialOf`. `EvalRunResult.spentUsd` and `EvalRunSpend` are `{ executionUsd, judgeUsd, totalUsd }` (a baseline's `avgSpendUsd` is the execution spend); `EvalCheckResult.kind` (`EvalCheckKind`); `EvalExecutionTrace.status`; `EvalPauseTrace` is `{ nodeId, target, resolution, actor?, output? }`; `startedAt`/`endedAt` of reports, comparisons and steps are `Date`s (ISO 8601 in the file); `EvalRunReport.judges`. `EVAL_RUN_SCHEMA_VERSION` is 5 and the compact baseline's schema is 2; older files are refused, not converted.
+
+- **`pastTurn({ start, input, finish, output })`, and an eval suite's `cascade` and `description` are optional** (#1328, part d): `pastTurn` takes one options bag in place of four positional arguments; `agboss generate eval-case` writes it that way. `@EvalSuite({ cascade })` defaults to `EvalCascade.StopAtFirstFailure` and `description` may be left out. Added: `PastTurnOptions`.
+
+- **Fault and contract helpers: `ClockSkew.None`, `StoreHoldPoint.PauseSetTimeout`, a `Date` payment time** (#1328): `ClockSkew.none` is `ClockSkew.None`; `StoreHoldPoint.PauseExtend` (`"pause.extend"`) is `StoreHoldPoint.PauseSetTimeout` (`"pause.setTimeout"`); `FakeGatewayPayment.madeAt` is a `Date`, not epoch milliseconds.
+
+- **`HoldPoints.reach({ point, phase, key?, signal? })` takes one options bag** (#1328, part e): the four positional arguments of `reach(point, phase, key, signal)` are fields of one object, `key` and `signal` optional. A project's own `*.fault-stores` that reach a hold point change their calls the same way. Added: `HoldReach`.
+
+- **The mock fixtures are named alike: `mockModel`, `mockService`, `mockMcp`; `.respondWith` and `.reset()`** (#1328, part a): the `testWith` fixtures `mockLlm`, `mockOf` and `mcpOf` are `mockModel`, `mockService` and `mockMcp` (as on `testModule` and `testAgent`), and `ModelScript.thenAnswer(handler)` is `respondWith(handler)`. `ModelScript`, `ToolScript`, `ActionScript` and `McpStub` got `reset()` (as `mockRag` and `mockA2A` have): it forgets what was scripted and what was called. `mcpServerStub` is removed: stub an MCP server with `mockMcp(Server).thenReturn({ … })`.
+
+- **Every test application names its `modelProvider`** (#1313, #1328, flip F2). `/testing` makes no provider of its own: an application, or a workflow assembled alone, that names none is `[model.missing-provider]`. `TestModelProvider` (`@agboss/core/testing`) is the provider a test names: `@Application({ modelProvider: TestModelProvider })` serves the chat agents, and the test's script answers every call before it is reached. The built-in transcriber and redactor models of an agent are served by the agent's provider.
+
+- **One unit runner, `testUnit`, and `services` in place of `override`** (#1328, part b): `testUnit(Class, options?)` runs any component on its own — a tool, an action, a router, an arbiter, a judge, a knowledge base, a guardrail, a memory's compaction, a tool interceptor, a role's reply interpreter; `testUnit([PolicyA, PolicyB])` is the PII policies one element lists. It replaces `testTool`, `testAction`, `testRouter`, `testArbiter`, `testRag`, `testJudge`, `testPii`, `testGuardrail`, `testToolInterceptor`, `testCompaction` and `testReplyInterpreter`. `testDto(Dto)` gives `{ validate, mask, jsonSchema }` of a DTO; `testService(Class)` runs a multi-method service (`.service`, `.run`, `.get`, `.mockService`, `.start()`, `.stop()`). `override(Class, Replacement)` and the `overrides` option of `testWith` and the unit runners are gone: `services: [Replacement]` takes a fake that `extends` the real class or names its port with `injectAs`, and `provide(TOKEN, value)`; `AutoApproveChannel.for(Role)` and `AutoRejectChannel.for(Role)` answer a channel role. `testWith(App, { only: [Workflow] })` assembles just those workflows and their children. `TestApp.get(token)` gives a class, a token's value or a `defineEnv` dictionary's values (`app.get(appEnv)`). `streamWith(chunks)` and `failStreamAfter(chunks, failure)` script a model's stream. Added: `testUnit`, `testDto`, `testService`, `UnitRunnerOf`, `DtoTestHarness`, `ServiceRunner`, `streamWith`, `failStreamAfter`, `StreamTurn`, `StreamFailureTurn`, `TestWithOptions.only`, `TestWithOptions.services`, `UnitOptions.services`, `TestApp.get`. Removed: `testTool`, `testAction`, `testRouter`, `testArbiter`, `testRag`, `testJudge`, `testPii`, `testGuardrail`, `testToolInterceptor`, `testCompaction`, `testReplyInterpreter`, `override`, `Override`, `overrides`.
+
+- **`VcrMode` is PascalCase with kebab-case values** (#1328): `VcrMode.Auto = "auto"`, `Record = "record"`, `RecordStale = "record-stale"`, `Replay = "replay"`; `AGBOSS_VCR_MODE` takes those values (`AGBOSS_VCR_MODE=record-stale npm test`). The deprecated `VCRMode` alias is removed. Cassettes keep their format; nothing to re-record.
+
+- **A cancel is an outcome, not an error** (#1341, part a): `app.execute` and `app.resume` of an
+  execution that `app.cancel`, an `AbortSignal` or a cancel request stops now resolve with
+  `ExecutionStatus.Cancelled` once what it had undoable is undone, instead of rejecting with
+  `ExecutionCancelledError` (an undo that fails still rejects with `CompensationFailed`).
+  `ExecutionOutput` is a union on `status` — `FinishedExecutionOutput`, `PausedExecutionOutput`,
+  `StoppedExecutionOutput`, `CancelledExecutionOutput` — so `output` and `finish` exist only when
+  `Finished`. New: `ExecutionStatus.Stopped` / `Cancelled`, `onExecutionCancel` and `onExecutionStop`
+  on `@Observer` (a root's cancel no longer reaches `onExecutionError`), the `cancelled` execution
+  record and `stopped` / `cancelled` history, child and durable statuses, and the `cancelled` /
+  `stopped` outcomes of `agboss.instance.executions.ended`. A cancelled run's record is `cancelled`
+  (not `failed`); historical cancelled runs are not backfilled. Store follow-up: the stored values
+  `stopped` and `cancelled` of an execution record, `stopped` of the history and of a child.
+
+- **The external pause and its fence** (#1341, part c, store layer and guards): the lease row of a tree carries
+  an external pause — `ExecutionLeaseRepository.requestPause(tree, { mode, reason? }, transition?)`,
+  `unpause(tree, transition?)`, `pauseOf(tree)` (and `markedOf`, which now also answers `pause` and
+  `fencedThroughToken`: `TreeMarks`, `PauseMarks`, `PauseRequest`) — and `fencedThroughToken`, **monotonic
+  (`GREATEST`) and never cleared on the same token**: an `Immediate` pause fences the row's current token, a
+  write of the root lease at that token or below is refused with `ExecutionFencedError` (a cancel marked
+  after it, an undo's key too — the stale step stays fenced), a lease taken again at `token + 1` (an unpause, a
+  cancel's unwind) is not; `unpause` clears the pause and its reason and never lowers the fence. The mark and
+  the status-history row are one transaction.
+
+  `dual_paused` guards (a tree paused from outside while a business pause is open): `app.resume` of an answer
+  is refused in stage 1, before it is recorded, with `ExecutionError.ExternallyPaused` — the pause stays open
+  and the same answer works after the unpause; an expiry look and the sweep's wake of an answered pause skip
+  the tree (a timer or an answer never undoes the operator's freeze). Every other answer path — a channel's
+  decision, an A2A or MCP answer — meets the same check at the lease take (`endedAtTake`, which a resume, a
+  recovery and an expiry all pass): the answer stays recorded (the pause `Resolved`, never lost), the tree
+  is not resumed and its record goes back to `paused`, and the sweep's wake takes the answer once, after
+  the unpause.
+
+  Not in this part (open in #1341): `app.pause` / `app.unpause` themselves — parking a running execution at its
+  next checkpoint, `PausedExecutionOutput.isExternallyPaused`, `ResumeReason.Unpaused`, `PauseRequestState`,
+  the `Pausing`/`DualPaused` history rows written by the commands, the cancel that takes `token + 1` while the
+  holder still runs, propagating the fence to child leases, the orphan look of a crashed pause, `InterruptReason.Paused`.
+
+  Store follow-up (train T3): on the lease row `is_externally_paused`, `external_pause_reason`,
+  `fenced_through_token` (written by `requestPause` / `unpause` with the history row in one transaction; the
+  fence is `GREATEST` — `MAX(COALESCE(old, 0), lease_epoch)` — and survives every release, retire, take and
+  unpause); the fenced-effect and outbound-call checks refuse a write of the root lease with
+  `token <= fenced_through_token` with `ExecutionFencedError` (observedToken = the fence); `markedOf` answers
+  all three marks in one read; Redis keeps the fence in its lease hash too and re-pushes `requestPause` /
+  `unpause` on every call, the database row the authority (D6). New contract cases:
+  `execution-lease-pause.cases.ts`, `fenced-effect-pause.cases.ts`.
+
+- **An `Immediate` pause fences the tree's children, and a write that races it parks the holder** (#1341,
+  part c): a write of a child lease (a `ChildPlacement.AnyWorker` child, on any instance) is refused while
+  the root's current token is the fenced one — every write of a tree looks at the root's lease row — and
+  runs once the root's lease is taken again at `token + 1`. A fenced write of the holder, refused before
+  the holder is told (a pause asked on another instance), is `ExecutionPauseFencedError`
+  (`execution.paused.fenced`), not `ExecutionError.Fenced`: the holder parks, `app.execute` and
+  `app.resume` resolve `ExecutionStatus.Paused` with `isExternallyPaused` and never reject with a hand-over.
+  A claimed child whose tree is paused is parked too (`Immediate` aborts its step at the next look,
+  `AfterStep` lets it finish and starts none): its row stays `Running` and an unpaused parent has a worker
+  take it from its checkpoint. A parked tree whose `app.unpause` died after it cleared the mark and before it
+  marked the record `running` is woken by the recovery sweep's orphan look (by the `paused` status, not through
+  an open pause). The pause mark now carries its `mode` (`PauseMarks.pause.mode`). Store follow-up: build
+  `ExecutionPauseFencedError.of(key)` for a write at or under the root's fence, check the root's row for a
+  child key (`fenced_through_token >= the root's lease_epoch`), the `external_pause_mode` column
+  (`mode` only escalates while the pause lasts, cleared by `unpause`); contract cases
+  `execution-lease-pause`, `fenced-effect-pause`.
+
+- **`app.pause` and `app.unpause`** (#1341, part c, the commands): `app.pause(threadId, { reason, mode,
+ownerId, tenantId })` freezes an execution where it stands — `InterruptMode.AfterStep` (the step in
+  flight finishes and commits, none starts) or `Immediate` (aborted, the tree's token fenced) — and its
+  `execute` / `resume` resolves `ExecutionStatus.Paused` with `isExternallyPaused: true`
+  (`PausedExecutionOutput.isExternallyPaused`, `reason`; `ExecutionPauseEvent.isExternallyPaused`,
+  `reason`). The thread's record goes `paused`, its checkpoint is kept, nothing is undone; the status
+  history reads `running`, `pausing`, `externally-paused` (`dual-paused` for a tree resting at a business
+  pause), each row in the transaction of its change. `app.unpause(threadId, { reason, … })` continues it
+  from the checkpoint (`ResumeReason.Unpaused`, `ExecutionResumeEvent.unpauseReason`) or, at a business
+  pause, lifts only the operator's freeze and takes what was decided or expired meanwhile; it waits for a
+  pause that is still parking (the lease is the one place the freeze is lifted). Both return/throw:
+  `PauseRequestState` (`Paused` | `Pausing` | `NotRunning`), `PauseError.NotPaused`,
+  `ExecutionError.AlreadyTerminal`, `ExecutionError.ExternallyPaused`. `Cancel > Stop > Pause`: a stop or
+  cancel ends a parked tree under a lease taken at a token above the pause's fence (the fence is never
+  lowered); a pause of a tree being cancelled or stopped is refused. `ExecutionOperation.Pause` /
+  `Unpause`, `TestApp.pause` / `unpause`, `InterruptReason.Paused` told to `onInterrupted` cleanups,
+  which are now bounded all together by `executionLimits.shutdownTimeout` (a cleanup past it is reported
+  by `onInterruptCleanupError` and the step goes on).
+
+  **Removed:** the legacy `ExecutionFencedError` class. `ExecutionError.Fenced` is the hand-over and the
+  rejection; a store builds it with `fencedRefusalOf({ scopeKey, token, observedToken })` (the key read
+  into its tenant and execution). It is no `ExecutionLeaseLostError`.
+
+  Store follow-up (train T3, postgres and mongodb): the stores build `fencedRefusalOf(...)` instead of
+  `ExecutionFencedError.of(...)`; the contract cases and fault scenarios of the core already do.
+  Nothing else is new for the stores in this part: `requestPause` / `unpause` / `pauseOf` are as in the
+  `1341c` store layer fragment, and the status history reads the `pausing`, `externally-paused` and
+  `dual-paused` values.
+
+- **A reclaim under an `Immediate` pause inherits the fence; a finish is conditional on no stop or cancel mark**
+  (#1341, money review 2026-11-25, findings 1 and 5).
+
+  `ExecutionLeaseRepository.reclaim` (#516: a holder takes back the lease it yielded while it waited for
+  remote children) now writes `fencedThroughToken = GREATEST(itself, token + 1)` **in the same atomic step**
+  while an `Immediate` external pause is set on the tree's row. Before, the reclaimed token was above the fence,
+  so after an `app.pause(…, { mode: Immediate })` from another instance the root's `runOnce` on it and every
+  child's write (checked against the root's row) committed for up to one renewal. Now the holder's first write
+  is refused with `ExecutionPauseFencedError` and the holder parks. `acquire` is unchanged (the unpause take and
+  a cancel's unwind take `token + 1` unfenced), and so is a reclaim under an `AfterStep` pause or after
+  `unpause`. A cancel or stop mark already fenced by the row, whatever the token. The cluster path mirrors it:
+  `ClusterLeaseMirror.syncClusterLease(lease, take?)` takes `ClusterLeaseTake` (`{ isReclaim }`, new in
+  `@agboss/core/stores`), and a reclaim's mirror raises the fence in its own upsert.
+
+  `ExecutionRecordRepository.completeUnlessInterrupted(turnId, outcome, context?)` (new, abstract) completes a
+  record only while its tree (`tenantId`, `runId`) carries no stop or cancel mark on its lease row, read in the
+  write's own transaction. The finish uses it, so a remote `app.cancel` that lands between the finish's look and
+  its write makes the run end cancelled, as the cancel answered, never `answered`. The in-memory records read the
+  in-memory lease rows in the same synchronous step, and the SQLite records read the file's `execution_leases`
+  inside the write's `BEGIN IMMEDIATE`. A `TurnStoreRecordRepository` takes the marks as its second argument
+  (`isInterrupted`), and none given means no mark is seen.
+
+  Store follow-up (T-train):
+
+  - postgres, mongodb, redis `reclaim`: while `is_externally_paused` and `external_pause_mode = 'immediate'`,
+    the reclaim's one statement (MongoDB: its update pipeline; Redis: its script) also sets
+    `fenced_through_token` to `GREATEST(COALESCE(fenced_through_token, 0), lease_epoch + 1)`.
+  - postgres, mongodb `syncClusterLease(lease, { isReclaim: true })`: the same in the upsert, with the mirrored
+    token.
+  - postgres, mongodb `ExecutionRecordRepository.completeUnlessInterrupted`: a conditional `UPDATE`, refused while
+    the row of `execution_leases` for the record's `tenant_id` and `run_id` has `cancel_requested_at` or
+    `stop_mode` set, with the history row in the same transaction (MongoDB: the lease row read inside the
+    write's transaction).
+  - New contract cases: `execution-lease-pause.cases.ts`, `fenced-effect-pause.cases.ts`,
+    `execution-lease-cluster.contract.ts`, `execution-record-status-history.cases.ts`.
+
+- **`app.stop` and structured interruption** (#1341, part b): `app.stop(threadId, { reason?, mode?, ownerId?,
+tenantId? })` halts a thread's execution where it stands — what it did is kept, nothing is undone (no
+  `compensateWith`), and its `app.execute` / `app.resume` resolves `ExecutionStatus.Stopped` (with the `reason`,
+  the spend, no `finish`), its record is `stopped`, its pauses close as `TreeEnded`, `onExecutionStop` is
+  observed once. It returns `{ state: StopRequestState }` (`Stopped`, `Stopping`, `NotRunning`). `mode` is
+  `InterruptMode.AfterStep` (the default: the step in flight finishes and commits, no step starts after it) or
+  `Immediate` (the step in flight is aborted and every new write of the tree is refused with
+  `ExecutionStopFencedError`). `Cancel > Stop`; a repeated stop writes again, so one that died half way is
+  completed. **A finish never lands over a durable stop or cancel mark**: a run that reached its finish after
+  the mark ends `Stopped` / `Cancelled`, never `answered`. A cancel takes `reason` into its output and its
+  history; the thread's history reads `running`, `stopping`, `stopped`.
+
+  `executionContext.onInterrupted(cleanup)` registers a cleanup of the current step or tool call that runs only
+  if it is interrupted (`InterruptReason`: `Paused`, `Stopped`, `Cancelled`, `TimedOut`, `HandedOver`), awaited,
+  newest first, before the frame closes and before the lease is released or an undo starts; one that throws is
+  reported to the new `@Observer` hook `onInterruptCleanupError` and never fails the execution; refused inside
+  `Idempotency.runOnce`. `TestApp` has `stop` and `getStatusHistory`.
+
+  Added: `app.stop`, `StopOptions`, `StopOutput`, `StopRequestState`, `InterruptMode`, `InterruptReason`,
+  `ExecutionContext.onInterrupted`, `ExecutionObserver.onInterruptCleanupError` / `InterruptCleanupErrorEvent`,
+  `ExecutionOperation.Stop`, `ExecutionLeaseRepository.requestStop` / `stopOf` (and `StopMark`),
+  `ExecutionStopFencedError`. Not yet (1341c): `app.pause` / `unpause`, `fencedThroughToken`, `dual_paused`,
+  `InterruptReason.Paused` delivery, the cleanup bound by `shutdownTimeout`.
+
+  Store follow-up (train T3): on the lease row `stop_requested_at` and `stop_mode` (`after-step` /
+  `immediate`, escalating, never lowered, never cleared) written by `requestStop(tree, mode, transition?)` in
+  one transaction with the status-history row (only when the call set or escalated the mark), read by `stopOf`;
+  the fenced-effect and outbound-call checks refuse a non-compensation or compensation write with
+  `ExecutionStopFencedError` when `stop_mode = 'immediate'` and no cancel mark is set (else the cancel's rules);
+  a Redis lease store re-pushes the stop's state on every `requestStop` (also when the database row was already
+  set) and delegates the durable write to the `EXECUTION_ID_STORE` store. New contract cases:
+  `execution-lease-stop.cases.ts`, `fenced-effect-stop.cases.ts`.
+
+- **A thread's status history** (#1341, part d): every change of a thread's status is one row of
+  `thread_status_transitions` — `ThreadStatusTransition` (`seq`, `fromStatus`, `toStatus`, `trigger`,
+  `reason`, `actor`, `leaseToken`, `at`) — written in the very transaction of the change: a record's
+  status write (`append`, `complete`, `completeIfStatus` of `ExecutionRecordRepository`) or a lease
+  mark (`ExecutionLeaseRepository.requestCancel(tree, transition?)`), so a crash between the change and
+  its row is impossible. `app.getStatusHistory(threadId, …tenantArgs)` (also on `TestApp`) reads it,
+  oldest first. `app.cancel(threadId, { reason })` keeps its reason and `ownerId` (as `actor`) in the
+  history. A repeated command and a write that leaves the status as it was add no row. The history is
+  removed with its thread (`deleteIdleThreads`) and, for an application that keeps no execution history
+  (`historyTtl: Ttl.None`), when its tree ends (`forgetTree`).
+
+  Removed / changed: `ExecutionRecordRepository` gains the abstract `statusHistory(tenantId, threadId)`
+  and `forgetStatusHistory(tenantId, threadId)`, and an optional `StatusContext` last argument on
+  `append`, `complete` and `completeIfStatus`; `ExecutionLeaseRepository.requestCancel` takes an
+  optional `NewStatusTransition`; `InMemoryExecutionRecordRepository` now has the deps `[Clock,
+IdGenerator, IN_MEMORY_DATABASE]` (it shares its history with the in-memory lease store).
+
+  Store follow-up (train T3): a table `thread_status_transitions (tenant_id, thread_id, seq, from_status,
+to_status, trigger, reason, actor, lease_token, at)` keyed and indexed by `(tenant_id, thread_id, seq)`;
+  the record store's three writes and the lease store's `requestCancel` write the row in their own
+  transaction (reading the thread's last row for `from_status` and `seq`, writing none when the status
+  is unchanged); `statusHistory` / `forgetStatusHistory`; the deletion of a thread's rows with it. New
+  contract cases: `execution-record-status-history.cases.ts`, and the transition case of
+  `execution-lease-cancel.cases.ts`.
+
+- **`@HealthCheck` options are optional, `check` may be sync and takes a context, and the reasons are plain strings** (#1343): `@HealthCheck()` is valid (the name is the class name in kebab-case, `timeout` defaults to `seconds(5)`), a class needs no `implements HealthCheckHandler`, and `check(ctx?: HealthCheckContext)` may return the result synchronously; `ctx.signal` aborts when the check passes its `timeout`. `HealthCheckResult.unhealthy(reason)` and `.degraded(reason)` take the reason itself — `HealthCheckResultOptions` is removed. `JudgeVerdict.failed(reason, { metrics? })` takes the reason as its first argument (was `failed({ reason, metrics? })`).
+
+  **`HealthReport` has `isBusy`, `isAlive` and `isReady`**: a full instance (`@Application({ executionLimits: { maxConcurrentSteps } })` with no free slot) is `isBusy` — and not `isReady` — while `status` stays what its components say; the `step-slots` component and `HealthComponentKind.StepSlots` are removed (a `Degraded` component is no longer hidden by a full queue, and a `Degraded` instance is still ready). Map a readiness probe to `report.isReady` (200, else 503) and a liveness probe to `report.isAlive`.
+
+  **`LogLevel.Debug = "debug"`** is added next to `Info`, `Warn` and `Error`.
+
+- **`@Observer` replaces `@Injectable` + `implements On…` on execution observers, and the 33 single-hook `On*` interfaces are removed** (#1343): an observer is `@Observer({ name?, description?, workflows?, agents?, deps? })` on a class with a method per hook; `@Application({ observers })` is the only place observers are registered, and a listed class without `@Observer` is `[observer.not-an-observer]` (a repeated name is `[observer.duplicate-name]`, a misspelled `on…` method is still `[observer.unknown-hook]`). `workflows` and `agents` pass only the events of those workflows or agents to the observer, so a hook needs no `if (event.workflow.name !== nameOf(W)) return;`; app-level events reach only observers without that filter. `ExecutionObserver` stays, with every hook optional. Removed: `OnAgentStart`, `OnAgentEnd`, `OnActionStart`, `OnActionEnd`, `OnRouterStart`, `OnRouterEnd`, `OnToolStart`, `OnToolEnd`, `OnGuardrailStart`, `OnGuardrailEnd`, `OnJudgeStart`, `OnJudgeEnd`, `OnModelStart`, `OnModelEnd`, `OnRagStart`, `OnRagEnd`, `OnChannelStart`, `OnChannelEnd`, `OnExecutionStart`, `OnExecutionEnd`, `OnExecutionError`, `OnExecutionPause`, `OnExecutionResume`, `OnExecutionRejected`, `OnExecutionLeaseTakeover`, `OnCompensationStart`, `OnCompensationEnd`, `OnFencedEffect`, `OnOutboundCall`, `OnQuorumDecided`, `OnStepHandedOver`, `OnValuesOutdated`, `OnLaunchItemsTruncated`; `AuditLogHooks`, `OBSERVER_HOOKS`, `ObserverClass`, `ObserverHook` and `HookResult` move to `@agboss/core/internal`.
+
+  **New `onAgentRetry(event: AgentRetryEvent)`** (`agent`, `reason: AgentRetryReason` — `InvalidAnswer`, `InvalidToolInput`, `JudgeRejected` —, `attempt`, `maxAttempts`, `feedback`): one call each time an agent's own retry loop corrects itself.
+
+  **Event fields renamed**: `ToolStartEvent` has `tool`, `agent?` (absent for a standalone tool call) and `input` (was `toolName`, `agentName`, `arguments`); `ToolEndEvent` has `tool`, `agent?` and `output` (was `update`); `JudgeStartEvent` / `JudgeEndEvent` have `judge` and `agent` (was `name`, `agentName`) and `JudgeEndEvent.output` (was `update`); every `EndEvent` (`AgentEndEvent`, `RouterEndEvent`, `RagEndEvent`, `GuardrailEndEvent`, `ActionEndEvent`, `ChannelEndEvent`) has `output` instead of `update`; `ExecutionEndEvent.output` is new (what the finish produced). Model events keep their names until #1313.
+
+- **`name` and `description` are optional on the components that nothing stores by name; the `-kind` suffix is gone from them** (#1343): `@HealthCheck`, `@PauseListener`, `@WorkingCalendar`, `@ToolInterceptor`, `@InputGuardrail`, `@OutputGuardrail`, `@PiiPolicy`, `@Arbiter`, `@ChannelInterpreter`, `@Reranker`, `@ModelProvider` and `@Judge` take `name?` (default: the class name in kebab-case, `CrmHealthCheck` → `crm-health-check`) and `description?`. `[name.kind-suffix]` is no longer raised for them, for `@Tool` / `@McpTool`, `@A2AAgent` or `@A2AExpose` (a tool's name keeps the model-API character and length rules, `[tool.name-invalid]`, `[tool.name-too-long]`); a name that is not kebab-case is `[name.not-kebab-case]`. `@Workflow`, `@WorkflowStart`, `@WorkflowFinish`, `@Agent`, `@Action`, `@Router`, `@ChannelRole`, `@Application`, `@Budget`, `@EvalSuite` and `@Compaction` keep a required `name` ending with its kind. `NameKind` loses `Tool`, `Arbiter`, `ModelProvider`, `ReplyInterpreter`, `HealthCheck`, `PauseListener`, `WorkingCalendar`, `A2AAgent` and `A2AExpose`. Migration: nothing breaks for a name you wrote, except that a name which is not kebab-case now fails assembly; leave `name` out to take the class name.
+
+- **`PromptValue` is gone: `prompt` is a `PromptSource`; an arbiter's `prompt` is read like any prompt** (#1347, conformance) — a bare text no longer compiles on `@Agent`, `@Router`, the guardrails, `@Memory` compaction, `@ChannelInterpreter`; write `inline("…")` or a `./x.prompt.md` path. A JavaScript caller's bare text is `[prompt.bare-text]` at assembly.
+
+  - **Removed:** `PromptValue`; a route's `prompt` is still its own plain string.
+  - **Added:** the prompt problem `[prompt.bare-text]`; `ModelArbiterOptions.prompt` is a `PromptSource`, read at assembly with the workflow's variables, and part of the prompt version.
+
+- **`promptVariables` cascades and takes `defineEnv` references; a secret is refused** (#1347): `promptVariables: Record<string, string | EnvRef<string>>` (new type `PromptVariables`) is set on `@Application`, `@Workflow` and every prompt-bearing component (`@Agent`, `@Router`, `@InputGuardrail`, `@OutputGuardrail`, a `@Memory` compaction, `@ChannelInterpreter`); the nearest level wins. An `env(…)` reference is read once at assembly, from `createApp`'s `processEnv`; one that is unset or no text is `[prompt.invalid-variable]`. A `SecretRef` at any level is `[prompt.secret-in-instructions]`: assembly fails closed and nothing is rendered, so a secret never reaches a prompt or a model. A key a component sets that none of its prompt texts uses is `[prompt.unused-variable]` (assembly, so also `agboss check --prompts`): delete it. A model reply interpreter's rendered instructions are part of `promptVersion` and `configHash`; a workflow without one keeps its hash. Added: `PromptVariables`, `@Application({ promptVariables })`, `promptVariables` on the guardrails, `@Memory` compaction and the interpreters.
+
+- **`promptUrls` and `ToolOptions.prompt` are gone** (#1347b): a prompt is `prompt: "./x.prompt.md"`, `inline("…")` or a list of them (`prompt: [inline("…"), "./tone.prompt.md"]`, read in order and joined with one blank line, so the rendered text and every prompt version are as with the old `prompt` + `promptUrls`). `promptUrls` is removed from `@Agent`, `@Router`, `@InputGuardrail`, `@OutputGuardrail`, `@Compaction`, `@ChannelInterpreter` and `@Tool`; `@Tool({ prompt })` (never read at run time) and `ToolMeta.prompt` are removed. The loader names a missing file as `prompt of @Agent "…"`.
+
 ### Changed — breaking for stores outside the core
 
 - **The pause store contract v2: deadlines, notices, not-taken answers** (#935, part of #910;
@@ -779,6 +2607,291 @@ undefined, isHeld)`, now exported (the half that refuses); both in the root for 
   gauges of the autoscaling metrics read once per collection. **Migration:** a child queue of your
   own answers it in one query (agbossjs/postgres, agbossjs/mongodb and agbossjs/redis do).
 
+### Changed
+
+- **Federation pairs by skill; a foreign `@A2AAgent` is listed, not compared** (#812): `agboss check
+--federation`, the Hub CLI and `describe --json` pair an `@A2AAgent`'s `(target.application,
+target.skill)` with an export `skill` (the exported start's name) — `application.contracts.exports[]`
+  of an A2A export has `skill` where it had `start`, `imports[].target.skill` where it had `start`.
+  An `@A2AAgent` without `target.application` (a foreign A2A agent, typed or not) is listed in
+  `imports` with `foreign: true` (`target: null`; `input` / `output` `null` when untyped) and skipped
+  by `check --federation`, which never reports `[federation.missing-target]` for it; every other
+  import has `foreign: false`. A snapshot saved by 0.1.0 (`start`, no `foreign`) is still read.
+  Migration: a tool that reads `describe --json` reads `skill` and `foreign`; re-save the
+  checked-in snapshots (`agboss describe --json > snapshots/<app>.json`).
+
+- **Cancel is a hard fence for effects** (#909): a cancel request is written to the store first (`ExecutionLeaseRepository.requestCancel(tree)`, a new abstract method every lease store implements), and once it is durable no fenced effect starts or commits and no outbound call is recorded, intended or sent for that tree, compensations included: the write throws `ExecutionCancelFencedError` (code `execution.cancelled.fenced`, an `ExecutionCancelledError`). A send already claimed may still be answered and recorded. A local `app.cancel` resolves only once the mark is durable and may reject on a store error. Migration: a custom `ExecutionLeaseRepository` adds `requestCancel`, and a custom fenced-effect or outbound-call store checks the mark with `cancelTreeOf(key)` (both from `@agboss/core/stores`); the conformance suites carry the cases.
+
+- **A marked thread's latest checkpoint is one indexed read** (#962, from the tails audit of #682):
+  after the host's clock stepped back, the checkpointer reads a thread's latest by `(step, id)`, and
+  listed and sorted the whole namespace to do it, on every read for the thread's life. A checkpoint
+  saver can now have the optional `latestByStep(config)` (`LatestByStepCheckpointSaver`,
+  `@agboss/core/stores`; contract `StoreCapability.LatestByStep`, passed with
+  `checkpointSaverContract`): the checkpoint of a thread's namespace with the greatest
+  `metadata.step`, ties by the greatest `checkpoint_id` by code point, a missing step counting as -2.
+  The in-memory default and `SqliteCheckpointSaver` have it (SQLite: a VIRTUAL generated `step` column and an index on it, made
+  when the file is opened, #1035); a saver without it keeps the
+  scan, correct and slow. On 10 000 checkpoints a read went from 26 ms (in memory) and 120 ms
+  (SQLite) to under 0.1 ms. The scan's tie order is now by code point, as every store's index.
+
+- **Changelog entries are fragments** (#981): a PR adds `changes/<issue>-<slug>.md` instead of
+  editing `CHANGELOG.md`, and `scripts/changelog-assemble.mjs` folds them into the release section
+  (`changes/README.md`). CI fails a PR that edits `CHANGELOG.md` unless its branch is `release/*`.
+  Nothing for an application using the package.
+
+- **A store error whose outcome is unknown hands the tree over, as a timeout does** (#1017): a store call can fail after its write reached the database — a COMMIT applied, then the connection reset — and until now that surfaced as an ordinary store error: the step failed, and `.onError` and the undo of earlier steps ran for an order whose charge had committed. A store that finds such an error now throws `StoreOutcomeUnknownError` (`source: StoreOutcomeSource.Transport`), and under a lease the framework hands the tree over exactly as for a timeout: the lease is abandoned, nothing is undone, no failed record is written, and the next holder reconciles (the fenced effect's row is replayed, a pending outbound intent is reconciled, the latest checkpoint is resumed). Unleased, the error passes through as it is; an error whose outcome is known (nothing was sent, or the database refused the statement) still fails as before. The SQLite stores classify their own: a COMMIT that fails with anything but `SQLITE_BUSY` or `SQLITE_CONSTRAINT` (the transaction stays open, nothing was applied), and a single write outside a transaction that fails with an I/O error, are of unknown outcome; the in-memory stores have nothing to classify. A new log code, `store.outcome-unknown`, says which call was read that way, and a store method that throws it synchronously (not `async`) is handed over like one that rejects. For store authors: `fencedEffectContract` gains a case (the effect's work throws `StoreOutcomeUnknownError`: it must reach the caller as it is, the effect rolled back), and the fault suite gains scenario 23 and its sabotage; a store set over TCP gets the lost answer from `DatabaseProxy.dropAfter`. The PostgreSQL, MongoDB and Redis packages classify their transport errors in their own releases.
+
+- **An upgrade that changes a store schema is stop → migrate → deploy; a SQLite file knows its version** (#1104): there is no rolling upgrade across a schema change in 0.1.x
+  ([ADR-0034](https://github.com/agbossjs/agboss/wiki/ADR-0034-Schema-upgrades-stop-the-old-version-first)).
+  A SQLite file is stamped with its schema version (table `agboss_schema`); a build that finds a stamp
+  above its own refuses the file at open with `SqliteSchemaTooNewError` (`sqlite.schema-too-new`),
+  before it writes a row, as the PostgreSQL and MongoDB stores do. A file with no stamp is a 0.1.0 file
+  and is migrated and stamped. The published 0.1.0 never reads the stamp, so stop its processes before
+  upgrading. The pause `channel` is filled at every open, and a page filtered by channel finds a pause
+  that an older process wrote without it. The Wiki pages on upgrading, Running on PostgreSQL, MongoDB and
+  Kubernetes say stop → migrate → deploy and restrict the `pre-upgrade` / `PreSync` hook examples to
+  upgrades without a schema change. Migration: before upgrading a SQLite file, stop every process still
+  on 0.1.0.
+
+- **A child workflow is masked by its chain's PII policies** (#1150): the application's, the root's,
+  every ancestor's and its own `@Workflow({ piiPolicies })` mask its models (agents, routers,
+  rerankers, reply interpreters, compactions) and everything observed of it — spans, logs, events,
+  its part of `result.record` and of the kept history, its outbound calls and pause notices — on its
+  parent's instance or any other (a queued child's launch carries its chain's policy names; a name
+  the worker does not know fails the child). This replaces #120 AC11, under which a value a parent
+  masked reached its child's models and traces as it is. `excludePiiPolicies` on an agent or a router
+  may name an ancestor's policy, and the new `@Workflow({ excludePiiPolicies })` removes one at a
+  child's models — never at observability. Assembly checks exclusions and `[pii.conflicting-rules]`
+  on every static way into a child; `agboss describe` (`pii chains`) and the start log show each
+  way's sets. Also fixed: an `AnyInstance` child's spans were masked by its root's policies only, a
+  root's `result.record` and history masked its children by the root's only, a child's start and end
+  events went through its parent's mask, and its outbound calls and pause notices through its own
+  only. Migration: Wiki → Upgrading-to-0.1.1.
+
+- **Scenario 23 is true of a store whose client retries a commit** (#1188, #1017) — MongoDB's
+  `commitTransaction` is idempotent per transaction, so after one reset after the COMMIT its retry
+  learns the real outcome and nothing is unknown: the scenario asked for a hand-over that such a store
+  rightly never makes. A store set may declare `FaultStoreSet.resolvesCommitByRetry: true` (optional,
+  `false` by default: PostgreSQL and SQLite are unchanged). On it scenario 23 asks that the charge
+  lands once on the pod that made it, with no hand-over, and the new scenario 23b —
+  `DatabaseProxy.dropAfterRepeated` cuts the answer of the retry too — is the truly unknown commit: the
+  holder hands over, the other pod replays the row, one charge; its sabotage (the classifier off) must
+  fail `no-undo-on-hand-over`. Sets that do not declare it skip 23b. A sabotage that cannot run on a
+  set is now a skipped case, as a scenario is.
+
+- **`ExecutionIdStore` (the type of `EXECUTION_ID_STORE`) now includes `requestCancel` and
+  `isCancelRequested` beside `claimExecutionId`** (#1198). A coordination lease store
+  (`RedisExecutionLeaseRepository`) hands the tree's cancel mark to the durable store under that token
+  (#1117), and a store without those methods now fails at compile time instead of at construction. Every
+  durable lease store already has them: the change is additive for `PostgresExecutionLeaseRepository`,
+  `MongoExecutionLeaseRepository` and `SqliteExecutionLeaseRepository`.
+
+- **The unit project's default test and hook timeout is 20 s** (#1225): 5 s only caught a slow machine
+  (ordinary cases ran 5-11 s in a loaded full gate and failed, eight files at a time), while 20 s still
+  catches a hang. A test that asserts a timing keeps its own tighter bound. The fault project and the
+  mutation configs are unchanged.
+
+- **A quorum join undoes the branches it went on without** (#1281b): an undoable `@Action` branch that
+  completed yet was not counted — an `@Arbiter` refused it, it belonged to a losing `.onGroup`, or it finished
+  after the quorum was decided — is undone at the join, once, by its compensation key, before the winning path
+  continues (`CompensationReason.QuorumExcluded`; `CompensationEntry.branchIndex` names the branch). A branch that
+  never completed has no entry, so nothing is undone for it; counted branches stay open until their committer or
+  a finish. A quorum that is not reached (`QuorumNotReachedError`) now undoes every completed undoable branch
+  like a failed join does (`JoinFailed`), notifies the branches' pauses, and starts `.onError` with the settled
+  answers as `optional(…)`.
+
+- **A failed step's `.onError` undoes what its children held first** (#1281, D8, DSL review 10). When a plain step of a parent fails and an `.onError` edge takes the error, the runtime — before the side path's first node — undoes every open entry its finished children left to this execution (`CompensationReason.StepFailed`): newest first by the tree's durable order, each in its child's own workflow and container, as a failed join does, once across takeovers (the same marks). The parent's own entries stay the side path's to undo (`[flow.uncompensated-action]`), and a child the side path launches commits normally. Before, the side path's finish committed the child's reservations, though the side path cannot name a child's own undo. An undo that fails ends the execution with `CompensationFailedError`, never taken by a side path.
+
+- **Arbiter answers of every target kind, and a rule for `model` without `ArbiterModel`** (#1283b). A text
+  `@Agent` (no `output`) gives `@Arbitrate(…)` its reply as a `WorkflowFinishTextDto`: `answer instanceof
+WorkflowFinishTextDto` and `Metadata.createdBy(answer)` hold at run time and in `testUnit`, and
+  `ArbiterAnswerOf<TextAgent>` is `WorkflowFinishTextDto` rather than a refused `NoAnswerToJudge`. An
+  `@ExternalTask` target answers its output DTO and a `@Workflow` target its finishes' output, both typed.
+  New assembly rule `[arbiter.model-without-arbiter-model]`: a code `@Arbiter` that names `model` or
+  `modelProvider` without `ArbiterModel` in `deps` (past the types, from plain JS or parsed options).
+
+- **A tool call is checked before anyone is asked about it** (#1295c): the call's arguments are checked
+  against the tool's input, then searched by the PII policies, then given to the tool interceptors'
+  `beforeAnyTool` and `@BeforeTool` hooks — all of it before the `@ToolApproval` pause, before
+  `onToolStart` and before the stream's `ToolCall` event. A call that does not pass (invalid input, a PII
+  block rule, a hook's `reply` or `block`, a hook that fails, a rewrite that is no input of the tool or holds
+  a blocked value) never pauses and never runs its tool. The approver sees the arguments as the hooks left
+  them, masked by the PII policies; an `allow({ input })` rewrite is what is approved and what runs. What was
+  decided is kept by call id in the loop's new `prepared` channel, so a resume or a restart at the approval
+  reuses it: no hook is run again and nothing is masked again. An approver's `overrideArguments` are
+  arguments nobody checked: they go through the same checks once more after the decision. The spend and the
+  step counts are unchanged; a call with invalid arguments no longer meets `beforeAnyTool`.
+
+- **A federation snapshot written before 0.1.1 is refused by name** (#1320): `agboss check --federation` and the hub, handed a `describe --json` file that still has an export's `expose`, an `@A2AAgent` import's `price` or an MCP import's `target.expose`, say it was written by agboss before 0.1.1 and to re-run `agboss describe --json` (0.1.1 renamed `expose` to `endpoint` and `price` to `costPerCall`), instead of a schema message about a missing field.
+
+- **`agboss check`, `describe` and the types need no variable and no key; `--strict` verifies the variables** (#1324, part b CLI) — every command that builds the application takes `--profile <list>` (`--env` is gone from every command, help text and template; `generate eval-case` takes it too), and `studio`, `replay`, `golden`, `eval score` and `compare` resolve `defineEnv` with the profile's `configureEnv` values, as `createApp` does. The report of `agboss check` lists the process variables of every `defineEnv` reference the application reads, the `deps: [appEnv]` of its agents, tools and services included ("the application needs N process variables:", `not set` where they are), and checks every profile of `src/config/` schema-only, the inactive ones too (`[profile.invalid]`). `agboss check --strict` fails with `[environment.missing-variable]` on a required variable the process does not set (a secret's only together with `--models`), a set variable its reference cannot read `[environment.invalid-value]`, a variable the profile's `configureEnv` gives counts as set. The check and `describe` build the tools with a placeholder for an unset required value (empty text, 0, false, a zero of its own type for `env.number` / `duration` / `ttl` / `bytes` / `usd`) and an unresolved secret — only these two commands, every other path fails on an unset variable; a component that cannot be built on placeholders is `[environment.placeholder-failed]`; no output, error or JSON report of either carries a value.
+
+- **`[storage.secret-shared]` covers the whole application** (#1324, B1b) — the variable of a `@DatabaseStorage`'s `piiSecret`, `previousPiiSecret`, `idempotencySecret` or `previousIdempotencySecret` may not be read by anything else the application holds: a model provider's `apiKey`, the `@Mesh` `signingKey`, a PII policy's key or any other `secret(…)` / `env(…)` of a component, driver or `deps: [appEnv]`. Rotating a provider's or the mesh's key never changes every stored token or fingerprint. Two model providers on one key are fine. The fault suite's `FaultStorage` gains `cluster?: DriverSettings`: the pod then declares a `@ClusterStorage` with those settings, for a store set whose coordination stores (Redis) are on another backend than its database (SQLite).
+
+- **A call that cannot be accounted is `ConfigError.ModelCost`** (#1325b): a model call with no reported cost and no price, a fallback with neither, and tokens that price at no amount throw `ConfigError.ModelCost` (`config.model-cost`, facts `model` and `field`) instead of the broad `ConfigError.Component`; the router's and the reranker's recording of a paid call that cannot be priced, and the partial-usage record of a failed call, catch exactly it. A tool's invalid cost stays a `ConfigError.Component`.
+
+- **`StoreError.SchemaTooNew` carries `applied`, `expected` and `store`** (#1325b): the schema version the data is at, the newest this build knows and which store refused (`sqlite`, `postgres`, …), as typed optional facts — `error.applied` instead of a look into `details` (they are still there). `isStoreOutcomeUnknown(error)` and the `StoreOutcomeUnknown` type are exported by `@agboss/core/stores` as well as `@agboss/core`.
+
+- **`npm run check` fails a `Stryker disable` that hides more than one mutant** (#1353, #619): `scripts/stryker-disables.mjs` (run by `check:suppressions`, on the `@stryker-mutator/instrumenter` Stryker itself uses, under a second) accepts only `// Stryker disable next-line <Mutator>: <reason>` — no `disable all`, no range, no `restore` — and only when exactly one mutant sits on the next line; a file's ignored mutants must be its disables. The A2A file path, the A2A task store's pages and keys, the client's transport and echo, the server's admission, the held lease and the clock were rewritten so each disable left hides one equivalent mutant, and each mutant it used to hide that was not equivalent is killed by a test. No allowlist; no behaviour changes; no migration.
+
+- **The `assembly-rules` mutation shard is split in five** (#1356): its cold run on CI hit the 4 h limit of a job and never produced a report. Its files now run as `assembly-rules` (the application's rule list and limits, the count limits, a question's deadline and working time, a tool's expiry), `assembly-flow` (a flow's step and concurrency limits), `assembly-infra` (a provider's mode, the health check, the storage assembly, the tenant gate) `assembly-options` (the rule that refuses an option a decorator does not take) and `assembly-option-lists` (the key lists of the decorators' options), balanced by mutant count; every file is still mutated whole and exactly once, and the break threshold stays at 100 %.
+
+- **The last equivalent mutants of the budget and `@Rag` shards are gone by rewrite** (#1356): `budgetOf` and `overlaidBudget` answer a missing class as they answer a class that is no budget, so the budget a workflow attaches is read in one expression (`overlaidAttachedOf`) with no `=== undefined` branch beside it, and the `@Rag` classes a tool injects are found by `componentOf` alone. Behaviour is unchanged. No migration.
+
+- **The money, fence and cancel rules the completeness test hid are mutated** (#1356): the cancel fence of the in-memory and SQLite stores and the lease table's schema (`cancel-stores`), which visits the budgets check, a child's own spend and its failure, the router's spend counted at the call, the ledger ids of lost passes and the spend a failure carries (`money-runtime`), and what a call across the mesh is charged (`mesh-charge`) are three new Stryker shards at 100 %. `tests/docs/non-sharded-src.ts` names each remaining file with a reason that is its own, and says so when the file holds a rule that only the end-to-end runs test.
+
+- **The `a2a-server` and `a2a-tasks` mutation shards are killed by real tests** (#1356): the A2A server, its MCP HTTP listener and the mesh's HTTP gate now catch their mutants with tests that assert exact HTTP statuses, codes and fixed texts, the owner a request acts as, the sessions' caps and their idle clock, the mesh's assembly rules (every number's edge, the replay window, the peers), what a signed request leaves in the replay store and until when, and where a task is from a record that says a stop or an answer with no result. Equivalent mutants were removed by rewrites that behave as before (an absent owner read through one helper, a recorded error's code read as it is because it already carries `internal`, the sessions' idle clock on `Clock.sleep` directly, a body's JSON read as `{ isJson, value }`, the MCP listener's failure answer in `mcp-http-failure.ts`, one unqualified predicate for the SQLite sweep's two deletes). No behaviour of the framework changes. No migration.
+
+- **The cancel, lost-lease and fence modules are mutated at 100 %** (#1356): the new `cancel` shard of
+  `packages/agboss/stryker.config.mjs` mutates the cancel of a thread and of a resting tree (its durable mark, a paused tree's
+  undo and end, the sweep of a request that died half way, a request on another instance) and what a lease reports and
+  releases when it is lost; the `fenced-reach` shard mutates the fenced effects a component injects (#890), the execution's
+  fence a step reads and the components that reach a writer under business keys. No behaviour changes. No migration.
+
+- **The `cancel` mutation shard is at 100 %** (#1356): the stop, pause and unpause of a thread (`app.stop`, `app.pause`,
+  `app.unpause`), the request a tree's keys and lease row keep, the holder's watch over it, the tree an operator's pause froze
+  and the errors of a stop, a pause and a lost lease have unit tests that pin what each does — what is admitted and refused
+  first, what is written for which tree, which error ends the run. The shard runs them through its own vitest config
+  (`vitest.mutation-cancel.config.ts`). No behaviour changes. No migration.
+
+- **The `files-pii` mutation shard is killed by real tests** (#1356): the files for models and the PII key hierarchy now catch their mutants with tests that assert the file policy's problems word for word (sizes, count, timeout, media types, origins, pool, ttl), the ttl and pool a narrower policy may have, a profile's overlay of a policy, the inline cap's edges and its largest-first order, the size a refusal reports, what an offloaded file is saved with, how deep a payload is walked and what a failed new run cleans up, which targets the image redactor accepts and under which caller its failed calls are billed, which provider is "the same" for the redaction values (headers, base URL variables, dialect, request fields, unknown uses), the key a stored output's tokens are made under and the class an item of several is masked as, the keys a rotating policy set hashes under, and the digest of a redacted copy kept in the cache. Equivalent mutants were removed by rewrites that behave as before (the inline cap reads each file's text and size once, a claimed digest is compared to the bytes' own without a second pattern, a token's free prefix is one no other value holds, the request fields' keys are sorted by the default order, a narrower policy that is none exceeds nothing without its own guard). No behaviour of the framework changes. No migration.
+
+- **More mutation shards of money, budgets and the ledger are killed by real tests** (#1356): the `budget-flow`, `spend`, `ledger-retention` and the files of `stream` that account for a call that failed mid-way (#1399) now catch their mutants with tests that assert exact amounts, records, messages and error fields — the arbiters of a branch and the visit's interrupt bounds, a profile's overlay of budgets and the rules of attached budgets, a budget's limits and the cap a spend has reached, the cost report, the idle-thread sweep and the audit rows that go with it, a `@Rag`'s scope and reranker, and the spend of a stream that was cut. Equivalent mutants were removed by rewrites that behave as before (one lookup instead of two for an arbiter, an absent cap read as `Infinity`, an absent list read with `?.`, the carriers of a failed call's spend following its causes without an object check). No migration.
+
+- **The mutation shards of money, budgets and the ledger are killed by real tests** (#1356): the `rate-limits`, `ledger-branch`, `ledger-memory`, `money-runtime`, `money`, `budget-reply`, `ledger-run` and `budget-loop` shards now catch every mutant of their files with a test that asserts the exact value, error class and message — the rate limit policy's balancing and weight rules, a branch's entries and spend when its arbiter fails it, a compaction's mid-way spend, a visit's limits and side path, an execution's budgets, a ledger entry's token checks, a reply interpreter's settings, a finished run's stop mark, and the preparing of a move's tool calls. No behaviour changes; the rewrites that removed equivalent mutants (a tokens-left check without a guard, one parse of a call's arguments, a reply observer that returns after the lookup) behave as before. No migration.
+
+- **The mutation shards run in GitHub on pull requests, and on demand from any branch** (#1356): a `mutation-plan` job
+  (`scripts/mutation-changed.mjs`) lists the shards whose mutated files, tests, vitest config or definition the pull
+  request changes, and the reusable `mutation-shards.yml` runs only those, up to 10 at once. The result is informational:
+  `check` fails on a red shard only when the repository variable `MUTATION_BLOCKING` is `true`. `mutation-nightly.yml`
+  takes a `shards` input (`gh workflow run mutation-nightly.yml --ref <branch> -f shards=a,b`, or `all`), and every shard
+  job writes its survivors and the lines no test runs (file:line) as a job summary, with its JSON report as an artifact.
+  No behaviour of the framework changes. No migration.
+
+- **The `fence-tree`, `pauses-sqlite` and `pause-notices` mutation shards are back at 100 %** (#1356): an externally paused tree's expiry look releases its lease and ends (#1341c), the SQLite mailbox statements refuse an Invalid Date naming the field and the record, a mailbox that does not read is set aside as dead with its problem (or fails loudly when not even its key reads), the `pauses` table's seven indexes are made, the `reassigned` hooks of a channel and a listener are told, and what an event says of a pause's tool call, assignees, external reference and deadlines is pinned. One equivalent mutant (the id keys of a notices array) carries a `Stryker disable` with its reason.
+
+- **The `cancel-x-pauses` and `recovery` mutation shards are back at 100 %** (#1356): how a pause step opens its record and picks a channel (what a `@ChannelSelector` is given and may answer), a channel decision that lost its write, a pause moved to another target's channel, what `onExpired` is told and how an expiry's reassignment is moved, counted or falls back to `fail()`, a stop's end of a tree's pauses, the wake of a parked or an answered root (frozen, business rest, the operator's history), a drained tree's kept record, an unstarted run's hand-over and the lift of an operator's pause are pinned with exact values. **An expiry no longer treats every failure of the target lookup as a removed target:** only `UnknownPauseTargetError` (a deploy removed the target) expires the pause as `fail()`; any other failure of the lookup (a container error) is the look's to retry, so no decision is recorded against the pause for it.
+
+- **The built-in pause stores, their notices and the rate limits are mutated at 100 %** (#1356): the new `pauses`,
+  `pauses-sqlite`, `pause-notices` and `rate-limits` shards of `packages/agboss/stryker.config.mjs` mutate the in-memory and SQLite
+  pause stores (transitions, closers, mailboxes, scans, reassignment, migrations), the delivery of a pause's notices and the
+  rate limit stores and policy. Every file of `packages/agboss/src` is now in a shard or named, with a reason, in
+  `tests/docs/non-sharded-src.ts`. No behaviour changes. No migration.
+
+- **The `pauses` mutation shard is at 100 % locally** (#1356): the permission hooks of a pause's target (what each is told, how a throw, a rejection, an unresolvable target and any value but `true` refuse), the reassignment's plan, deadline, limits and expiry, the timeout change and its request, every `Invalid Date` refusal with its field and record, and the shapes of the pause records (stored JSON, the log entry, the replacement and the timeout change's chain entry) are pinned with exact values. Three equivalent-mutant rewrites: `isReached(count, max)` replaces three `max !== undefined && count >= max` tests, the replacement's dropped keys are two named lists, and the canonical instant text is the `toISOString()` length (24) plus its round trip instead of a regex whose anchors the round trip made redundant.
+
+- **Every file of `src/` is in a mutation shard or reviewed as not, and the spend modules are mutated** (#1356):
+  `tests/docs/mutation-shard-coverage.test.ts` fails a file of `packages/agboss/src` that no shard of
+  `stryker.config.mjs` mutates and that `tests/docs/non-sharded-src.ts` does not name with a reason. The new `spend`
+  shard mutates the usage record and its multiset key, the cost of a call and a service, the usage a checkpoint restores
+  and a response reports, a queued child's spend, the budget's rules, periods and deadline, and the run's budgets, at
+  100 %. No behaviour changes. No migration.
+
+- **A mutation shard's tests must run what the shard mutates, and a red nightly opens an issue** (#1356): the nightly
+  mutation run was red from 2026-11-25 and nobody saw it for three nights, because the include list of a shard (the tests
+  Stryker runs) had not followed the files its `mutate` list gained. `scripts/check-mutation-reach.mjs` runs a shard's
+  tests under coverage and fails when a file the shard mutates is run by no test of it (first step of a shard's job in the
+  nightly and in a dispatch of ci.yml); `npm run test:mutation:changed` runs that check and the incremental mutation run
+  on the shards a diff touches only; the nightly opens or updates the issue "Nightly mutation run is red" on its first red
+  night and closes it on a green one. The shards' include lists now hold the tests that run their files. QUALITY.md and
+  RELEASE_CHECKLIST.md require a green nightly on the release head. No behaviour of the framework changes. No migration.
+
+- **A cold mutation shard may run for four hours** (#1356): six shards (`pauses`, `spend`, `takeover`, `cancel`, `sqlite-stores`, `files-pii`) were cancelled at the 90-minute job limit of `mutation-shards.yml` on a cold run of all 45 shards beside other jobs; the limit is now 240 minutes (the GitHub limit is 360), so a cold run scores them instead of cutting them off.
+
+- **The four SQLite mutation shards are at 100 %** (#1356): the clean attempt, the gate, the guard, the open of a file, the
+  file's mutex, the hold of a `runOnce`, the transaction handle, the lock wait, the cluster lease over a database row, the
+  outbound call store and the child queue have unit tests that pin what each does — which call waits behind a hold, which
+  error is refused and in which words, how often and for how long a busy answer is tried again. Where a check could never
+  differ from its absence it was rewritten to say so (a marker kept in a set, a default left out, an invariant read with
+  `definedOf`). No behaviour changes in any state a store can reach. No migration.
+
+- **The undo mutation shard names its one hang** (#1356, #1367): the mutant that makes every place of the tree's undo
+  order share the key `undefined` never ends (the claim loop of `claimedSequence` asks for a place that is never free), so
+  it is listed in `scripts/stryker-proven-hangs.json` with the proof, and the shard's 100 % score no longer fails the
+  timeout check. No change of behaviour in `src`. No migration.
+
+- **The idempotency, lease and store mutation shards kill their mutants** (#1356): the nightly mutation run
+  went red on `keys-and-calls`, `fencing-effects`, `fenced-reach`, `fencing`, `cancel-stores`, `cancel-x-runs`,
+  `fence-checkpoint`, `fence-config`, `fence-workers` and `once-child` after the 0.1.1 rework added `Idempotency`, the
+  pause and stop marks and the SQLite connection's async lock wait without tests that assert their exact errors,
+  messages and branches. The new tests assert them (every option `Idempotency.runOnce` and `sendOnce` refuse with its
+  text, the bound of an attempt and what a timed-out one leaves behind, a rotation of the idempotency secret over the
+  in-memory stores, the SQLite connection's transactions and priority statements, the in-memory stop and pause
+  fences, the effect reach of an A2A skill). Dead code that left equivalent mutants is removed with no change of
+  behaviour: a call in `sendOnce` that could not throw, details an error repeated from its facts, guards that only
+  narrowed a type. No migration.
+
+- **The takeover, unwind and undo mutation shards kill their mutants** (#1356): the error-family machinery (what a
+  variant keeps as facts and `details`, its sentence and cause, the reserved fact names, how a family is declared or
+  refused, how a paid family reads its spend), the cancel hooks of a lease, the unwind of a failed join and of a step's
+  failure (held entries, the durable order of the tree's undo, a stopped tree, `maxItems` and `skip()`) now have tests
+  that assert their exact values. Dead code that left equivalent mutants is removed with no change of behaviour: a
+  `Date` fact with a fallback no `Date` could reach, a type guard whose `null` side the spread already ignored, a
+  `typeof` check `WeakSet.has` repeated, a length check `some` repeated and a bound read twice. No migration.
+
+- **The `sqlite-stores` mutation shard is four shards** (#1356): the one shard of 1324 mutants was cancelled at the 240-minute job limit of a cold run (run 46294883581) and never scored; it is split by file into `sqlite-stores` (the lease and fenced-effect stores, the attempt, the cancel mark), `sqlite-tx` (the mutex, the hold, the transaction handle), `sqlite-gate` (the gate, the guard, the open, the cluster's lease mirror) and `sqlite-calls` (the lock wait, the outbound-call store and its tables, the queue's claim), about 250 to 350 mutants each, on the same tests and at the same 100 % threshold. No source changes.
+
+- **The sabotages that survived acceptance are killed, and the three guards a rewrite dropped are back** (#1366, round 5 of acceptance AA): the signed run report states what the run spent (`runReportMetaOf`, the figure a trusted caller charges from, now mutated at 100 % in the `once-mesh` shard), the PII answer check's and detection's usage is kept on an invalid answer and on a refusal, a paid launch decision that fails to parse and the masking of a reply reading record their spend, a transport's output tokens count in the per-minute window and a window at exactly its limit admits nobody, a message's files may add up to `maxTotalFileSize` and not a byte more, a later, longer `close({ timeout })` never pushes back an earlier stop deadline, a tie of the run's deadline with a pause's is the run's, a quorum's reason respects the time its branches waited in the queue, and an execution's own budget is no period budget — each with a test that fails on the sabotage. The checks `cls !== role` (channel roles), the undefined and class source of a working calendar and the workflow check of the recursion walk are back, each with one equivalent mutant hidden under a single-mutant `Stryker disable`. A step weight that is no number (NaN) now counts as unbounded in the `maxSteps` walk, so a path through it fails every hand-set bound instead of being left out.
+
+- **The assembly's rules on a price, a limit and a deadline are mutated at 100 %, and none can hide in an unmutated file again** (#1366): a new Stryker shard, `assembly-rules`, mutates whole the files that hold them — a provider's price, timeout and mode rules (`provider-mode-rules.ts`, which the #1385 price check had left in `NON_SHARDED_SRC` under a reason that said it held no spend rule), the application's rule list and its limits, the step and concurrency limits of a flow, the count limits of components and question roles, a question's deadline and working time, the limit handler that may not spend, a tool's expiry and the health check's timers. `maxStepsOf`, the steps limit a run takes, moved into `steps.ts` so that it is mutated with the bound it is held against. `tests/docs/mutation-shard-coverage.test.ts` now also fails a file named in `NON_SHARDED_SRC` that declares or registers a rule on a money or limit code (`*.price-invalid`, `limits.*`, `budget*`), and the reasons of the files left out that hold a limit or a deadline of their own say so.
+
+- **The functions that refuse a step, a call or a reply for a budget are mutated at 100 %** (#1366): three new Stryker shards, `budget-loop` (an agent's loop: the check before each model call and after the one that asks for tools, the model-call and tool-call limits, the exhausted signal on a call in flight, the spend of a tool, of the input's guardrails and files and of the judges counted at once, the check before a question is asked, the mesh budget a tool call hands on), `budget-flow` (the flow's visits and launches: the limits a visit checks and the spend a visit and its owed undo carry, the exhausted signal a branch watches, the check before an arbiter's model call, a guardrail's check of an answer's files) and `budget-reply` (the reading of a free-text reply against the tree's budgets). A file mutated only in its budget functions is named in `PARTLY_SHARDED_SRC` of `tests/docs/non-sharded-src.ts` with the reason the rest is not.
+
+- **The fence, lease and cancel rules acceptance of #1356 listed are mutated** (#1366, #1065, #1165): six new Stryker shards at 100 % — `fence-checkpoint` (a checkpoint is written only after the lease was renewed, the thread's latest checkpoint after a step back of the clock, a leg is announced only while its lease is held), `fence-tree` (the end of a tree whose instance died, the pause deadline's move and drain, a child's failure announced by the pass that holds the tree), `fence-workers` (the queued children's workers under a lease each, the lease and the slots a step runs under), `fence-config` (the pairing of a fencing store with the lease store at assembly, the retentions above the lease), `cancel-x-runs` (the runs a cancel aborts by thread and by tree, a branch's cancelled end, the remote task cancelled at its deadline) and `cancel-x-pauses` (a tree's end that closes its pauses, the expiry a cancel beats, the pauses a launch withdraws, the pause step's answer). The sixteen files leave `NON_SHARDED_SRC`.
+
+- **The functions that write money to the ledger are mutated at 100 %** (#1366): five new Stryker shards, `ledger-run` (the spend a run records as it is made, a turn's cost, what a recovered or a resumed pass starts from and does not record again, the spend a failure's record carries), `ledger-memory` (the strategies' update after a turn, the compactions before an execution: every model call recorded once, the cost a summary is stored with, the budget left for the next), `ledger-branch` (the spend of one branch of a launch: its node, its arbiters' decisions, its services, a failed or a cancelled branch's), `ledger-a2a-client` (the price an A2A call charges at the accept and settles after the wait, a refused call charged for neither) and `ledger-retention` (what the sweep removes once its retention is over, the ledger's entries among it, and a knowledge base's search spend). A file mutated only in its money functions is named in `PARTLY_SHARDED_SRC` of `tests/docs/non-sharded-src.ts` with the reason the rest is not.
+
+- **What is counted once in a child's execution is mutated** (#1366): the channels of an execution's and of an agent loop's state, where the spend is appended and the counters added (`once-state`); a child's step in its parent, a child on any instance and the wait of its parent, the queued child's pass and the end its worker announces (`once-child`); an outbound call's envelope and a trusted MCP call that runs once (`once-mesh`) are three new Stryker shards at 100 %. A queued child's pass is tested for which spend its budget starts from and which it takes as in the ledger already — fresh, recovered and resumed with a reply. `src/mcp/**` is listed file by file in `tests/docs/non-sharded-src.ts`.
+
+- **Every spend, rate-limit and deadline site of the files no mutation shard reaches fails a test when it is sabotaged**
+  (#1366, acceptance round 7): 245 sabotages across the files of `NON_SHARDED_SRC` — each place that pushes, adds, merges
+  or returns usage or spend, each token, request or slot that is reserved, released or counted, each `min`, `max`, sort or
+  comparison that combines two deadlines or two limits — were run against the whole unit project. The 83 that survived
+  now fail a test of their own (the usage of a custom compaction's and a model boundary's masking, the tokens a streamed
+  call releases on success and on a failed read, the earlier of a pause's run and quorum deadlines, the provider gate's
+  slots, calls and tokens, the eval run's spend, the model, router, guardrail and reranker spend records, and the limits on
+  an A2A message's files, among others); four were found equivalent. A file's reason in `NON_SHARDED_SRC` now names the
+  tests that fail when its sites are sabotaged, and a reason that names a test must name one that exists.
+
+- **The assembly's price check reaches every `@A2AAgent` that an application, a workflow, a child workflow or a token provider (`provide(TOKEN, Agent)`) lists, and the choice of those agents is mutated** (#1366): `providersOf` and `isClass` of `a2a-rules.ts` are no longer left out of the `ledger-a2a-client` shard, with a test that an agent with a bad price is refused at `[a2a.price-invalid]` from each place. An `@A2AAgent` given for a token is now checked at assembly too, as one that is listed is. The suppression check counts `as never as` in tests like `as unknown as` (budget 0), and the tests that used it build typed fixtures. The stale `rag.ts` proven-hang entry of `ledger-retention` is removed.
+
+- **Every place that records, forwards or drops spend is mutated at 100 %, and tested** (#1366, acceptance S of
+  the ledger and budget groups): the spend a tool call's arguments guardrail and result closing carry (`guardedCall`,
+  `endedTaskOf`), the masking spend of a failed model call (`observedCall`), the spend of a router whose decision names
+  no route of its own (`exitOf`, now in `visit-write.ts`), and — found by auditing every file mutated by ranges — the
+  router's visit, a visit's records and services, a lost pass's records, the cost a child's record reports, a turn's
+  cost, a paused loop's spend, the approvals', input guardrails' and judges' spend, a branch's state, a mesh report's
+  charge and its ledger identity, and a policy set's detector spend. Four sabotages that no test caught now fail one.
+  `PARTLY_SHARDED_SRC` names every file mutated in part, with what it leaves out. The `stopBy` second-call guard of the
+  instance's stop is killed by its test, not hidden by a crash of the shard. No behaviour changes.
+
+- **Stryker lists every mutant of the money, limit and deadline files no shard mutates, and each one that lived is tested, proved
+  equivalent or classed as message text** (#1366, acceptance round 8): the seven sabotages the round-7 acceptance found alive
+  (the ledger record of a failed join's undo, the budget check before a judge's paid file reading, the tool task's budget, the
+  file count summed across a loop's tool calls, a trusted caller's deadline passed on, an inline file over `maxSize`, and the
+  file slots of a single owner under a smaller listener limit) now fail a test of their own, and the untrue reasons of those
+  files in `NON_SHARDED_SRC` are corrected. The sweep itself ran over 74 of the 655 files of `NON_SHARDED_SRC` whose source
+  matches the broad grep for money, limit and deadline words (the other 581 are listed in the sweep's notes): about 1 700
+  mutants that lived the first run now fail new tests under `tests/sweep-1366h/`, 246 are equivalent with a reason and 98 are
+  message text only.
+
+- **Every file that holds a number, a limit, a deadline, a step count, spend, a ledger id, a fence or a cancel is mutated whole, and what it was not mutated for is tested** (#1366, acceptance S and T of the budget and ledger groups): the shards of the 48 files named by acceptance R and of every file that was mutated in part now take each of them from its first line to its last — the "no spend is decided there" ranges that hid a launch branch's step (`branchVisitOf`: a branch counted as no step, so `maxSteps` let a paid call through) and an inner quorum's deadline (`withQuorumDeadline`: not capped by the outer quorum's) are gone. Both are killed by tests of their own: a run with `maxSteps: 9` that refuses its tenth paid call, and an inner quorum whose deadline is the outer one's when that is earlier. `PARTLY_SHARDED_SRC` is gone with the ranges; a declaration left out of a mutated file is named in `wholeFile(file, { name: reason })` (`scripts/stryker-ranges-whole.mjs`) with why it holds none of those, and `tests/docs/mutation-shard-coverage.test.ts` reads that list. The tests that the whole files asked for cover the side path a failure takes, a paused run's loops, the SQLite connection's busy retry, the retention option, the implementations' choice, a step's frame and its idempotency key, the mesh's seam and replay window, the stall bound of a stream, the A2A client's reads, the policy set's masks and the framework's error classes. The stale `#stopDeadline` entry of `cancel-x-runs` is out of `scripts/stryker-proven-hangs.json`. No behaviour changes: four rewrites that remove a branch no input can tell apart (`withQuorumDeadline`'s two-instant minimum, a router's request with no hidden route, an `AIMessage`'s empty `invalid_tool_calls`, an error's `details`) are listed in the pull request.
+
+- **A Stryker Timeout of the clock that is not listed is run again alone before it fails a mutation job** (#1367, agbossjs/mongodb#103): which static mutants end as Timeouts moves from run to run on a loaded CI runner (12 of the 13 entries listed in mongodb's `scripts/stryker-proven-hangs.json` were Killed in 0.3-11 s when run alone), so a list only hides it. `scripts/stryker-timeouts.mjs --rerun` (wired into `ci.yml` and `mutation-nightly.yml` for every shard, and the CLI's stream path) runs each such mutant again in a fresh Stryker process (`--concurrency 1 --force --mutate <file>:<lines>`, the shard's own config, a 10 min `timeoutMS`, its own report, incremental file and temp dir): Killed is told and passes; Survived, a second Timeout of the clock, an error or a mutant the rerun does not find fails, unless the mutant is listed. A listed mutant is not rerun and keeps the rules (a Survived one, a stale entry, fails); more than 10 unlisted Timeouts of the clock is no flake and fails without a rerun. The script and its helper `scripts/stryker-rerun.mjs` stay self-contained, so the stores copy both as they are. Test-only and CI changes; no product behaviour changes; no migration.
+
+- **A Stryker Timeout in a mutation shard is a hang, not a hidden survivor** (#1367, agbossjs/mongodb#103): Stryker's limit for one mutant is `timeoutFactor` x the net time of the tests that cover it + `timeoutMS` (1.5 x, 20 s), and the net time leaves out hooks and setup, so a mutant no test kills could not finish within it, read as a Timeout, and counted as killed. `scripts/stryker-timeouts-ms.mjs` now gives each shard its own `timeoutMS` (3 x the shard's overhead on CI, 60 s at least; a shard without one fails to load) beside a `timeoutFactor` of 3, so the limit is 3 x the shard's whole run, the dry run being one worker and the mutants three. `scripts/stryker-timeouts.mjs` fails a shard's job in `ci.yml` and `mutation-nightly.yml` on any Timeout the time limit ended, and on any RuntimeError or CompileError, that is not in `scripts/stryker-proven-hangs.json` (shard, file, mutator, replacement, an anchor of the line, kind, reason; never an id or a line), and on an entry that matches no mutant of its shard; a Timeout of Stryker's hit limit (a loop that does not end) is counted, not listed, because whether it ends that way or in a failing test is a race. The CI cache of each shard's incremental run is keyed by the limits and the vitest configs, so a change of them runs every shard cold. The `pauses`, `pauses-sqlite` and `rate-limits` shards no longer set `testNamePattern`, which vitest keeps as an override of the pattern Stryker sets for each mutant, so every mutant ran every test of the shard: the conformance files leave the other contracts out by the shard (`MUTATION_SHARD`). Every `vitest.mutation*.config.ts` sets `testTimeout` and `hookTimeout`. The shards re-run cold under it found one survivor, the clock of the root's unwind (`deps.clock ?? systemClock`), killed by a test. Test-only and CI changes; no product behaviour changes; no migration.
+
+- **The mesh request stores' once-only claim is a mutation shard at 100 %** (#1374) — `saveIfAbsent` of the in-memory and
+  the SQLite `MeshRequestRepository` is the whole guarantee behind a trusted MCP call that runs once, and no lease stands
+  behind it. Both files are now in the `once-mesh` shard, with their own tests (the claim by each part of the key, a repeat
+  refused with the first row kept, an answer and a delete for that key only, the sweep's cutoff, the copies the in-memory
+  store keeps). The reasons of `NON_SHARDED_SRC` for the execution tree's key store and the execution record store no longer
+  say "no spend, lease or cancel state": they name what each holds and where its fence is.
+
+- **The mutation shards' table is short again, and its lint limit is back** (#1376): the inline shards of
+  `stryker.config.mjs` moved to `scripts/stryker-ranges-core.mjs` and `stryker-ranges-a2a.mjs` as functions, like the
+  newer groups', and the `max-lines: off` override of `eslint.config.js` is gone. No shard changed.
+
 ### Deprecated
 
 - **`answeredBy` as who may answer** (#934) — on `@ChannelRole` options, `PendingPause` and
@@ -828,6 +2941,137 @@ undefined, isHeld)`, now exported (the half that refuses); both in the root for 
   before any model reads the text. A launch's copy (`agent#2`) reads through its agent's policies
   and an element no list names through the workflow's, never none; only a real image part's
   `data:` URL is exempt from a judge's masking.
+
+- **File bytes never leave as text** (#899 §0): an `A2AFileDto`'s `inline` was rendered, base64, into
+  an agent's prompt without a PII runtime, into a tool result, a code router's message, `onToolEnd`,
+  `ToolCallRecord`, `result.record`, observer events, traces and the turn lines. Every renderer now
+  shows `{ mediaType, filename?, sizeBytes?, sha256?, source }` (`redactedFileOf`) — always on, with
+  or without policies; a turn keeps the descriptor but not its bytes (`inline`).
+
+- **A file fetch makes its own connection, and its deadline settles it by itself** (#916, after the
+  re-acceptance of #932): a file fetch took its connection from `https.Agent`, so a class that
+  replaced `https.Agent` before the core loaded and added `proxyEnv` made the file agent itself a
+  tunnelling one: Node sent `CONNECT` for the denied name and a ClientHello through the tunnel
+  before the request's `socket` event, and, against a target that never answers, the fetch never
+  ended (the tunnel ignores the abort signal). The fetch no longer has an agent. It resolves the
+  name with the guarded resolver, connects a raw `net` socket to an allowed address, checks that
+  socket's remote address before a byte is sent, and only then starts TLS on it and sends the
+  request. No proxy setting, global agent or `https.Agent` replacement can reach it. The fetch
+  timeout (and the end of the request) now settle the fetch on their own timer, whatever the
+  transport does with the abort signal. Pinned by child-process tests that go red on the previous
+  code (the replaced `https.Agent` class, a silent target) and by sabotage of each guard. (An earlier
+  version of this entry also said the fetch refuses when `net.connect`, `tls.connect` or
+  `ClientRequest` is patched; that probe is gone, see 916-sni: the guarantee is the peer check.)
+
+- **The PII detection model's answer no longer reaches the user's stream** (#1004): with
+  `detectWithModel`, the detector's JSON — the raw value it found, such as `{"found":[{"kind":
+"person-name","text":"Dana Cohen"}]}` — was a `textDelta` of `onStream` and of the A2A task's
+  artifact, before and after the answer, exactly what the masking layer exists to keep out of view.
+  It is silent now like every internal model call. Its own call stays visible to tracing, as before.
+
+- **Text a blocking check rejects is never streamed** (#1006): an answer an output `@Guardrail` blocked
+  or a PII block rule refused (`blockWithRefusal`, a card number) was already on `onStream` and in the
+  A2A artifact when the run failed. An agent with such a check now holds its text until its checks
+  passed — judges, the PII block rule, the guardrails — and a refused answer never reaches the
+  stream, not one byte. This cannot be switched off. A task that ends FAILED, CANCELED or REJECTED
+  after streamed text no longer keeps it in the client's view: its stream ends with an empty last
+  artifact chunk before the final status.
+
+- **PII pseudonym tokens no longer reach the user's stream** (#1007): a token (`<email:9cf08e>`) is an
+  HMAC of the value under the application's key, meant for models, logs and traces — `onStream` and
+  the A2A artifact showed it to end users and let them compare it across answers. The stream carries
+  the revealed value, or a made-up token's kind, never a token.
+
+- **A run's trace is masked by its own workflow's PII policies** (#1130): Langfuse's LangChain
+  handler exports through one process-wide provider, and every workflow replaced it with its own, so
+  the spans of every run were masked by the policies of the workflow the application built last — a
+  workflow without a policy let another workflow's raw values (span input, output and metadata) reach
+  Langfuse — and with two applications in one process, one's spans went to the other's Langfuse
+  project. Every workflow's tracing is now a route of one span processor: a span is bound at its
+  start to the application that started it and exported only to that application's project, masked
+  by the policies of the workflow its step belongs to (a span naming none of them by all of the
+  application's; a route that closes keeps masking its open spans; a span with no live destination
+  is dropped), every string attribute included (Langfuse's flattened `metadata.*` attributes were not masked at
+  all). The provider is released only when the last application in the process closes, so a closed
+  workflow no longer drops the others' spans to the global OpenTelemetry provider. The application's
+  own log and audit log are masked by the union of every workflow's policies, not the application's
+  alone. No migration.
+
+- **A file fetch by url makes one TCP connection, to the vetted address only — never through
+  `node:http(s)`** (#1138, after #916): a replaced `http.ClientRequest` that put the request on a
+  keep-alive agent — one that drops `createConnection` (Node then falls back to `http.globalAgent`),
+  assigns `http.globalAgent`, or sets the url's name back — let that agent make its own DNS lookup
+  and a TCP connection to whatever it answered: a rebound `127.0.0.1` port got one connection
+  (0 bytes), at first through the pool, and still after the first fix whenever the resolver answered
+  within the same tick (an in-memory cache, a stub). The fetch now constructs no `ClientRequest` and
+  no agent at all: it resolves the name once with the guarded resolver (every answer checked, one
+  denied address refuses the name), connects a raw socket to the vetted address with a `lookup` that
+  answers only that address (a `net.connect` wrapper that puts the name back makes no lookup of its
+  own), checks the socket's remote address at `connect` before any byte, starts TLS on it (SNI and the
+  certificate for the host), and writes its own HTTP/1.1 `GET` on it (`Connection: close`; the
+  response read strictly — the status line, the headers, a `chunked`, `Content-Length` or
+  close-delimited body), so nothing a replacement of `ClientRequest`, an agent or an interceptor does
+  is ever asked, and nothing is pooled or reused. A redirect hop goes through the same steps. What
+  stays outside: a patch of `net` or `tls` itself — one that connects elsewhere is refused at the peer
+  check with nothing sent, one that lies about `remoteAddress` cannot be detected — and `ClientRequest`
+  wrappers (APM) no longer see the request (the fetch's own span stands for it, #1021).
+
+- **A policy a child inherits is in its root's `configHash`** (#1150, acceptance H): a workflow that
+  launches another workflow fingerprints the PII policies it hands down — the application's and its
+  own `@Workflow({ piiPolicies })`, as declared — under `handedDown`, also when it has no agent or
+  router of its own. Before, a policy that reached a child's models only by inheritance was in no
+  hash when the workflow listing it had no element of its own (an orchestrator root): a deploy that
+  switched it from `PiiFileAction.Mask` to `AllowOriginal`, or changed its rules, resumed a tree
+  paused inside the child without `IncompatibleResumeError`. A child's own hash still covers only
+  what it declares. **Hashes change once** for workflows that launch a child and whose application or
+  own `@Workflow` lists a policy: their paused or running trees resume only where
+  `onIncompatibleResume` accepts it (Wiki → Upgrading-to-0.1.1); every other workflow keeps its hash.
+
+- **The A2A file fetch's own HTTP/1.1 client is strict where a hostile origin could desync it** (#1244,
+  the review of #1241): header whitespace is only SP and HTAB, and a control byte in a header, a reason
+  phrase or a chunk extension is refused; two different `Location` headers, a `Transfer-Encoding`
+  other than a lone `chunked`, `Transfer-Encoding` beside `Content-Length`, a malformed trailer, and a
+  2xx with a `Content-Encoding` other than `identity` (the request now sends
+  `Accept-Encoding: identity`) each fail the fetch. At most 4 interim (`1xx`) responses are skipped,
+  none with a body, and they share the head's 16 KiB with the final one. A 2xx with neither
+  `Content-Length` nor `chunked` is refused, since a truncation of a body that ends with its connection
+  cannot be told from its end. A port of 0 or a host that is no visible ASCII is refused before any
+  socket. A mutation shard (`a2a-files`) now covers `src/a2a/files` at 100%.
+
+- **One PII key hierarchy: every digest under a key of its own purpose, none an oracle** (#1269): the PII
+  key (`piiKeyField`, a policy's `pseudonymKey`, or an execution's own) is now a root that no digest is
+  made with directly. Each use derives its own key by HKDF-SHA256 under a label of its own — tokens
+  (`agboss/pii/pseudonym/v2`), a policy set's hash, a cached redacted copy's key, a loop's masked texts —
+  and each digest is an HMAC under it. A policy set's hash (part of a cached file transcription's key) was
+  a plain SHA-256 over the policies, the key and the sensitive values; a loop's masked texts were kept by
+  a plain SHA-256 of the text; a cached redaction was keyed by an HMAC under the execution's own key,
+  which its checkpoint kept beside it. Now every digest kept in a checkpoint is under the application's
+  (or the instance's) key, which no store holds, and the execution's own key roots its tokens only. The
+  application's own `FileRedactor` and `FileTranscriber` are part of `configHash` by class name, so a run
+  paused under one is not resumed blindly under another (`IncompatibleResumeError`); workflows of an
+  application without one keep their hash. **Tokens change once:** one value gets another token than
+  under 0.1.0 (see Upgrading to 0.1.1); a 0.1.0 token map is still revealed as it is.
+
+- **The eval judge's model reads the stored output, through the application's PII policies** (#1301,
+  #1328): the task line was already masked, but the judged answer reached the judge's model raw — a
+  `sensitive` field of the finish DTO and an email the policies hide from models went to the judge's
+  vendor as they were. The output is now the stored one (`tokenize()` as its token, `mask()` as its
+  mask, the observability policies applied, the DTO's class kept for a code judge) and the judge's
+  model reads through the same model-reading mask the agents' own judges use, so one value has one
+  token in the task and in the answer. No migration.
+
+- **A tool's approval is never skipped** (#1307a): a tool that named its approval only with the new `approval` (a `defineTool({ approval })` or a hand-built `Tool`) ran without asking, because the loop read only `channel`. `approval` and `channel` now name the same wait (different names in one definition throw). New pause settings the runtime does not read yet — the `assign` and `resolveTimeout` hooks, `escalationLimits`, a `@ChannelSelector`, a `@Channel({ timeout })` — are refused at assembly with `[pause.setting-not-enforced]` instead of being ignored.
+
+- **`A2AError.Protocol` keeps only versions in `protocolVersions`** (#1325, #1320): the A2A versions a remote Agent Card declares are filtered (the ones that read as a version, at most five) inside the variant itself, so no text of a remote card reaches the error's fact or its persisted `details`, however the error was constructed. `A2AError.Unavailable.sent` is documented: `false` the request never left, anything else it may have arrived.
+
+- **A mesh limit read off the wire is a verified peer's word only, and never text of a remote** (#1402): any MCP
+  server or A2A agent could return a `limit.mesh-loop` / `limit.hops` body whose names (any characters, up to 200
+  each, 64 hops) became the message of a local error, then reached logs and was relayed to this application's own
+  callers. The shape is now read only from a peer the call was addressed and signed to (`target.application`, the
+  mesh echoed); any other server's is an ordinary `McpError.Unavailable` / `A2AError.TaskFailed`. Names are limited
+  to 128 printable characters of the name charset, and the error's message is fixed text: the peer's names stay in
+  `entry` and `callChain` (new `isRemote` on both errors). Migration: a limit from an unaddressed server is no
+  longer rebuilt as `MeshLoopDetectedError` / `HopsLimitExceededError`; declare its `target.application`.
 
 ### Fixed — guarantees and safety
 
@@ -1870,6 +4114,400 @@ rootExecutionId })` and removed by the recovery sweep after `@Application({ rete
   ask the code graph first when there is one. `create` says in one line how to enable it; it never
   runs graphify.
 
+- **Assembly rules for what an A2A server says on its card** (#812): `[a2a.expose-description-required]`
+  refuses an `@A2AExpose` with a blank `description`; `[a2a.skill-tags]` (a warning) names an exported
+  skill with no `tags` (its card says the application's name); `[a2a.unpriced-foreign-peer]` (a
+  warning) names an `@A2AAgent` without `target.application` and without `price`, whose spend is
+  invisible to the budgets. Warnings are errors under `agboss check --strict`: give each skill
+  `skills: { "<start name>": { tags } }` and each foreign agent a `price`.
+
+- **`testWith(App, { profile })` runs an application under a profile** (#895, profiles are
+  `src/config/<name>.config.ts|yaml` since #1318): the same option as `createApp(App, { profile })`,
+  applied to every workflow of the application, the child workflows too, with the models scripted. It replaces `withProfile` of
+  `@agboss/core/internal` in a test. The new read-only `app.settings` (by workflow name) gives what
+  the profile applied: `app.settings["scout-workflow"]?.agents["scout-agent"]?.thinking`.
+
+  - An unknown profile name is a `ProfileError` that lists the profiles that exist (`createApp` and
+    `testWith` alike), no longer a bare `ENOENT`.
+  - A model a profile switches to one no listed provider serves is `[model.unserved]` at assembly, not
+    at the first call.
+
+- **Files under PII policies, guardrails, judges and answers** (#899 PR 2): `@PiiPolicy({ files:
+PiiFileAction.Mask | PiiFileAction.AllowOriginal })` (default `Mask`). A transcription — and a text
+  format's own text — is masked by the agent's policies where it is made, a block rule refusing before
+  anything is kept or sent (an input file fails the execution, as the text does; a tool-result file rejects
+  that call and the model reads the refusal as its result); only the masked text is kept in the execution's
+  state, keyed by the policies that masked it (their fingerprint), so it is never reused across another set
+  of policies, execution or tenant, and the tokens it introduced join the execution's `piiTokens`.
+  `FileView.Original` starts only where every applying policy says `AllowOriginal` (`[pii.original-file]`);
+  `FileView.Redacted` under a policy of a project's own detector is `[pii.redacted-needs-kinds]`. PII reads
+  text only: `image_url` / `file` / `input_audio` / `video_url` blocks are never handed to the mask or a
+  detection model.
+
+  Input guardrails check the content and — with `guardToolResultFiles` (default true) — the files of each
+  tool result, in the views the agent's model got: a model guardrail reads them as parts (a decision model
+  png, jpeg and webp images and text), a code guardrail's optional `checkContent(content: GuardrailContent)`
+  gets the text and the files (without it, `check(text)` gets the text and the text of the files). A block
+  on a tool result's files rejects that call, a guardrail that cannot decide fails the step; either way a
+  decision lands in the step's `guardrailDecisions`. `JudgeInput.files` holds the views the model read, and
+  `judgeModel.invoke` / `decide` carry them as parts. Output guardrails check the files of the answer in
+  the views the model saw; no LLM guardrail is ever shown base64. A guardrail's or a judge's model that
+  cannot take a file's kind (a gif or a PDF on a decision model, a text-only chat model) is
+  `[model.unsupported-input]` at start where its provider reports input kinds, and a defaulted set of media
+  types narrows to what every model that reads an agent's files takes.
+
+  `AnswerFiles`: an agent's answer files are picked by number — `{ file: <n> }` in the answer tool's schema,
+  files numbered once per visit across fields and sources — and mapped back to the descriptor the framework
+  holds (`AnswerFiles.SeenInVisit`, the default; the original only if `FileView.Original` was among the
+  views); `AnswerFiles.Any` takes the model's own descriptors, a `url` only `https:` on `allowedFileOrigins`,
+  a `fileId` only one the root execution holds. `[files.answer-file-unseen]` at start for an answer with
+  file fields whose agent saw no file it could return. The three interim start refusals of PR 1 are gone.
+
+- **Files reach an agent's model — the core path** (#899 PR 1): `@Agent({ files: ModelFiles.of({
+sources, views, maxFileSize, maxTotalFileSize, maxFiles, allowedMediaTypes, … }) })`
+  (`FileSource.Input` / `ToolResults`, `FileView.Original` / `Transcription`; `defaults.files` on
+  `@Workflow` / `@Application`, field by field over the skills', `a2aFiles` and the built-in limits;
+  `megabytes` in `@agboss/core/units`). Images and PDFs ride as content parts (`ModelInputPart`,
+  written for the wire in `toWireRequest`), text formats as text under a heading; a visit reads each
+  file once through the guarded path (`files/file-bytes.ts`: origins, address, userinfo, size, digest,
+  media type) and every model call of the loop carries the same bytes. Limits fail closed before any
+  call (`ModelFileLimitError`, `step.model-file-limit`); `ModelFileUnavailableError` /
+  `ModelFileRefusedError`. A transport provider's `ModelProviderMessage.parts`; its
+  `ModelProviderInputError` and an HTTP provider's 4xx naming an unsupported input are `ModelCallError`
+  `model.unsupported-input` — never retried, never counted by the breaker, never a fallback.
+  `ModelCapabilities.inputs` (OpenRouter's `input_modalities`, the decision models'), checked at start
+  for every kind an agent's files need, its transcriber and every `fallbackModels` target
+  (`[model.unsupported-input]`); a defaulted set of media types narrows to what the model takes.
+  `FileTranscriber` / `ModelFileTranscriber` (`files:transcriber`, a model use kind `files`),
+  `CostCategory.Files` — a new key of `CostReport.byCategory` (breaking for exhaustive readers) —,
+  cached per file hash in the execution. Assembly rules `[files.invalid-setting]`,
+  `[files.no-redactor]`, `[pii.original-file]`. `FallbackChatModel` falls back on `model.circuit-open`
+  only; `GuardFailedError` keeps its `cause`; `mockLlm` requests carry `parts`; a cassette hashes a
+  part by digest.
+
+- **Redacted copies, history files, audio and video, and `files` in describe** (#899 PR 3):
+  `FileRedactor` (`supports(mediaType)`, `redact(file, { targets, values, signal, tenantId })`) with the
+  built-in `ModelImageRedactor` — a cheap vision model names the regions (`defaults.files.redactionModel`), `sharp`
+  (an **optional peer dependency**) turns the image upright (EXIF orientation applied), refuses a multi-frame
+  image and one over 40 megapixels, and paints the regions, padded 10 %, black in a copy without metadata (png,
+  jpeg, webp). `FileView.Redacted` gives the model that copy under the agent's PII policies. Where a policy has a
+  block rule an image is refused whole (`PiiRefusedError`) unless the policy says
+  `PiiFileAction.RedactWithModel` — a model's judgement of an image is a guardrail, not a guarantee; then a kind a
+  block rule names that it finds refuses the file, an empty or malformed answer fails closed, and the exact PII
+  values reach the redaction model only on the agent's own provider or `defaults.files.redactionValues:
+RedactionValues.Always`. The start rule `[files.redactor-values-withheld]` and a run-time backstop keep values that cannot be sent from
+  leaving an unchanged re-encode as the redacted copy. Any other failure (`FileRedactionFailedError`,
+  `step.file-redaction-failed`) fails closed — never the unredacted file — and what a model wrote is in no error
+  message, log or cause. A copy is made once per execution (the file store when one is listed, else inline up to
+  64 KB). Start rules `[files.no-redactor]` (a type no redactor `supports`; the built-in needs `sharp`) and
+  `[files.redacted-needs-store]`; `mockLlm(FileRedactor)`, spend under `files:redactor`.
+
+  `FileSource.History`: the files of the turns the agent remembers, each read as a copy under the executing
+  root execution when it belongs to a root execution of the same tenant and thread, `(removed)` once retention
+  took it; `[files.history-needs-store]`. Audio (`audio/mpeg|wav|ogg|flac|aac|mp4`) and video
+  (`video/mp4|quicktime|webm|x-matroska`) as parts (`input_audio`, `video_url`) with magic-byte checks, the
+  limits and the start checks of images. `agboss describe` prints each agent's files and `describe --json` has
+  `AgentSnapshot.files`; the config hash covers a policy's file action. Examples: `invoice-workflow`,
+  `kyc-workflow` and `audio-note-workflow` in `examples/flow-patterns`; guide: Files for models, ADR-0036.
+
+- **Every store call is bounded** (#928): a call the framework awaits that the store never answers no longer waits for ever. Under a held lease it is bounded by the time the holder still trusts the lease and, unanswered, hands the tree over with its outcome unknown: the lease is abandoned (never released, it expires in its store) and the next holder reconciles — the fenced effect's row is replayed, a pending outbound intent is reconciled with the other system, the latest checkpoint is resumed; nothing is charged twice. Any other call (the sweep's look, a child's claim, `acquire`, `requestCancel`, an answer to a pause, A2A) fails with `StoreCallTimeoutError` after 15 s; retention deletes and A2A file bodies after 5 minutes. A lease renewal that does not answer is not a hand-over: renewals are bounded at 5 s and now run every quarter of the lease (7.5 s instead of 10 s: a third more renewal writes), so of the three tries inside the 29 s the holder trusts any two may fail and the third confirm. New in the root entry and `@agboss/core/stores`: `StoreOutcomeUnknownError` (a store's call whose outcome is unknown: the base of what a store throws after a command timeout or a transport error), `StoreCallTimeoutError` and `StoreOutcomeSource`; a store package throws them with `source: Command`. A new counter, `agboss.instance.store_calls.timed_out`, and the log codes `store.call-timeout`, `execution.lease-abandoned` and `outbound-call.answer-unrecorded`. A store you list yourself is bounded too (a value given as a test `overrides` entry is not); `recoverApp()` bounds the reused stores again with the new instance's clock. No migration: a store that already answers within 15 s (a lease renewal within 5 s) never sees it. The store packages' own command timeouts follow in their releases.
+
+- **A channel and an application's listeners are told, at least once, whenever a pause closes**
+  (#940, #910): `ChannelOf.onPauseClosed(event)` — answered (by whom, the masked answer), expired,
+  cancelled, withdrawn, its tree ended — and `onPauseAnswerNotTaken(event)` replace `withdraw`; a
+  `@PauseListener({ name: "…-pause-listener" })` class listed in `@Application({ providers })` hears
+  every pause of the application open (`onPauseOpened`) and close (`onPauseClosed`). The notices are
+  written with the pause's change, in its transaction, and delivered after a crash by any instance,
+  in order per pause and receiver, in the pause's execution frame under a timeout; a hook that fails
+  is retried after 1 s, 2 s, 4 s … (at most 5 min), logged (`pause.notice-failed`) and set aside after
+  `retention.pauseRecords` (`pause.notice-dead`, an error). Every event carries `deliveryId`, the same
+  on every redelivery — deduplicate by it. A listener gets `pauseKey`, never the answering id of a
+  channel pause unless it is declared `allowAnswering: true`. New: log codes `pause.notice-failed`,
+  `pause.notice-dead`, `pause.notice-recipient-unknown`, `pause-timers.failed`; the health
+  component `pause-timers` beside `recovery-loop`; assembly rules `[pause-listener.duplicate-name]`
+  and `[pause-listener.not-a-handler]`; `agboss describe` lists the listeners.
+
+- **A pause has a deadline: `expiresIn`, `PauseExpiration`, `PauseExpiredError`** (#941, #910):
+  `@ChannelRole({ expiresIn: hours(24) })` (at least `seconds(1)`), overridable by a question step
+  (`.toQuestion(Role, { expiresIn })`, also the side path `toQuestion(Role, { expiresIn })`) and a tool
+  (`@Tool({ channel, expiresIn })`), fixes the pause's absolute deadline when it is made —
+  `result.pending[].expiresAt`; a run's deadline bounds every pause too (the smaller wins, a tie goes to
+  the run). The deadline is hard: an answer at or after it is `PauseClosedError` (`reason: expired`),
+  decided atomically in the store. Within seconds the pause timers' expiry look takes the tree under its
+  lease and asks the channel's optional `onPauseExpired(ask)` (`implements PauseExpiryHandler<Role>`):
+  `PauseExpiration.fail()` fails the step with `PauseExpiredError` (`step.pause-expired`;
+  `.onError(PauseExpiredError, …)` escalates; an agent's approval or question call fails the whole
+  agent step, its spend kept) and `PauseExpiration.decide(answer)` goes on with that answer, validated
+  like a resume's and recorded as answered by the channel (`PauseResolution.DecidedOnExpiry`).
+  The handler runs once per expiry (again only after a crash before its decision was recorded), so it
+  must only read; a throw, a timeout, a value that is no expiration or an invalid answer fails the
+  expiry (`ExpiryHandlerError` as the cause, `pause.expiry-handler-failed` warned, never its message).
+  A pause the run's deadline bound fails the run with `DeadlineExceededError` and asks nobody; a cancel
+  always beats an expiry. New: `ResumeReason.Expired` (`onExecutionResume` announces every pass an
+  expiry starts once, also one that takes no decision), `LeaseTakeoverReason.Expired`, assembly rules
+  `[channel.expires-in-invalid]`, `[tool.expires-in-without-channel]`, `[question.expires-in-conflict]`,
+  log codes `pause.expiry-handler-failed`, `pause.expiry-failed`; `agboss describe` prints each
+  `expiresIn`. Over A2A the task goes `WORKING`, then `FAILED` (`step.pause-expired`) or `COMPLETED`.
+  Reminders, extensions and the quorum bound follow (#942, #945).
+
+- **Change a pause's deadline (named `app.extendPause` in #942, renamed and widened by #1307); remind before it: `app.setPauseTimeout`, `remindBefore`** (#942, #910):
+  `await app.setPauseTimeout({ pauseId, timeout: hours(24) }, { actor })` (the `ownerId` for a
+  thread owner's pause — who may answer may change it) moves an open pause's deadline to `now + timeout`
+  (#1307: later or earlier, `Timeout.None` takes it away) and returns `PauseTimeoutChangeResult`
+  (`expiresAt?`, `previousExpiresAt?`). Refused: a closed pause or one past its deadline
+  (`PauseError.Closed`, `reason: expired`), a deadline past the one of the run (or quorum) the pause was
+  made under — exactly that deadline is allowed (`PauseError.EscalationLimitExceeded`); another tenant's
+  pause is `PauseError.UnknownPause`. The store applies it
+  atomically against the expiry look — one wins. A target's `remindBefore: hours(2)` (a positive
+  finite duration shorter than the target's `timeout`, `[channel.remind-before-invalid]`) fixes a
+  reminder time `expiresAt − remindBefore` when the pause is made and again by a timeout change. The pause timers' reminder look writes
+  "expiring" once per deadline whatever the number of instances, taking no lease and moving nothing of
+  the run. New optional notices, delivered at least once like `onPauseClosed`: a channel's
+  `onPauseTimeoutChanged(event)` / `onPauseExpiring(event)` (`ChannelPauseTimeoutChangedEvent`,
+  `ChannelPauseExpiringEvent`) and a `@PauseListener`'s `onPauseTimeoutChanged` / `onPauseExpiring`; a channel that overrides any notice has
+  a mailbox. `agboss describe` prints `reminds 2 h before`. Working-time durations follow (#944).
+
+  `app.setPauseTimeout(request, options?: PauseCallerOptions)` takes the caller fields only —
+  `ThreadOwnerPauseOptions` (`tenantId?`, `ownerId?`) or `ChannelPauseOptions` (`tenantId?`,
+  `answeredBy`), none of a run's `CallOptions`; `ResumeOptions` still extends them, so `app.resume`
+  is unchanged. Stores (`@agboss/core/stores`): the argument of `changeTimeoutByTenantIdAndPauseId`, `{
+expiresAt, remindAt? }`, is named `PauseDeadlineChange` (it was `PauseTimeoutChangeResult`, unreleased — no
+  published version had it); `PauseTimeoutChangeResult` now names the app's result of `setPauseTimeout`.
+
+  `findPendingByRemindAtBefore` takes the optional keyset `after?: PauseScanAfter` like `findPendingByExpiresAtBefore`
+  (stores entry; the contract suite has a case for it); the reminder look pages with it and starts each reminder
+  without waiting, so another application's due pauses on a shared store never hide yours. A pause whose timeout was changed to exactly its
+  run's deadline expires as the run's own (`DeadlineExceededError`, the channel's expiry decision not asked).
+
+- **`app.listPauses` and pause metrics** (#943): an operator lists a tenant's pauses by status
+  (default `Pending`), target, channel and `expiringBefore` (#1307e widened the filters), page by page
+  (`limit` 1 to 1000, default 100; `cursor` is the `nextCursor` of the page before, a position in the
+  order the pauses were made, so a pause that opens or closes between two pages never makes another
+  skipped or repeated). A pause is
+  shown as `result.pending` shows it — a `Channel` pause without its answering id, its `pauseKey`
+  always — with its `ask` masked by its workflow's observability policies; closed ones carry `reason`,
+  `closedAt` and who answered. New metrics on the instance's meter: `agboss.instance.pauses.opened`,
+  `.closed` (by `reason`), `.time_to_answer` (a histogram in seconds, human answers only),
+  `.timeout_changed`, `.reassigned`, `.answers_not_taken`, and the cluster gauges `agboss.cluster.pauses.notices.waiting` /
+  `.dead`. A custom `Metric` consumer sees a new instrument kind, `MetricKind.Histogram`.
+
+- **Deadlines in working time: `workingHours(n)`, calendars** (#944, #910): "approve within 2 hours" can
+  mean 2 working hours. a target's `timeout` and `remindBefore` and `setPauseTimeout`'s `timeout` take `workingHours(n)` / `workingMinutes(n)`
+  (`@agboss/core/units`, `WorkingDuration`, `isWorkingDuration`) beside `hours(n)`. A calendar turns "now + N
+  working time" into a date: a target's `calendar` names it — the built-in weekly grid `WorkingWeek.of({ timeZone,
+days, hours, breaks, holidays })` (`Weekday`; pointwise and DST-safe: "2 working hours" are always 2 real
+  hours, no time counted twice, `"24:00"` ends a local date; time zones through `Intl`, no new dependency) or a
+  `@WorkingCalendar` class (`WorkingCalendarHandler.addWorkingTime({ from, amount, tenantId, channel })`, in
+  `providers`, may read the application's own data). The deadline is computed once, when the pause opens and
+  before the channel is asked, into the stored `expiresAt` / `remindAt` (a re-entry never asks the calendar);
+  a timeout change computes its new deadline the same way; a calendar changed later does not move open pauses. A
+  working `remindBefore` before a working `timeout` is `calendar.add(askedAt, timeout − remindBefore)`;
+  a plain `timeout` with a working `remindBefore` is refused at assembly on the target
+  (`[pause.remind-before-working-without-working-timeout]`) and by `setPauseTimeout`.
+  A calendar that throws, times out, answers no `Date` or a date not after `from` fails the step —
+  `StepError.ExternalTask` / `StepError.Agent` with a `PauseError.WorkingCalendar` (`pause.working-calendar`,
+  `problem`) as its cause, logged `pause.working-calendar-failed` — and nobody is asked; the run's deadline
+  stays wall-clock. New rules `[calendar.required-for-working-duration]`, `[working-calendar.invalid]`
+  (a grid with no working time, a class that is no listed `@WorkingCalendar`); `ComponentKind.WorkingCalendar`; `agboss describe` says `expires in 2 h of working time` (`isExpiresInWorking`,
+  `isRemindBeforeWorking`).
+  A deadline or reminder is at most 5 years, plain or working. Two `@WorkingCalendar` classes with one name
+  are `[working-calendar.duplicate-name]`, a listed calendar's dependencies are checked at start, and
+  `agboss describe` names the calendar of each target (`calendar`).
+  A working span a grid cannot reach within 25 years (a sparse grid, a long span) is refused at
+  start (`[working-calendar.invalid]`) and at run time (`PauseError.WorkingCalendar`), never walked.
+
+- **Expiry in quorums and plain joins: `BranchStatus.Expired`, settled answers, `joinFailed`** (#945,
+  #910): a branch whose pause expired ends `BranchStatus.Expired` — not `Cancelled`, not `Skipped` —
+  with its error `step.pause-expired` kept in `result.launches`. Under a quorum it did not vote, never
+  a failure of the launch; `QuorumNotReachedError` gains `expired` (the
+  node ids of the branches that expired, also in `details` and the message). A pause asked in a quorum
+  branch is bound by the quorum's deadline (`PauseExpiryBound.Quorum`, kept in the contexts as
+  `quorumDeadlineAt`): at it the tree wakes by itself and the quorum decides. In a plain `.join()` an
+  expired branch follows its `.onError(PauseExpiredError, skip())`: a `skip()` drops it, else it fails the
+  launch with the branch's `PauseExpiredError` (`.onError`), withdrawing the branches still waiting. The side path of
+  `.onError(…)` reads the answers already settled: each branch output of the launch is an
+  `optional(…)` value of its first step's input (a per-item list stays a list), taken from the
+  checkpointed branch records. Each branch that had answered is told once that the launch failed:
+  `onPauseJoinFailed` on a channel (`ChannelPauseJoinFailedEvent`) and a `@PauseListener`
+  (`PauseListenerJoinFailedEvent`), at least once, written once per pause. A quorum whose pauses had no
+  deadline of their own now finds them `Expired` instead of `Withdrawn` when its deadline passes.
+
+- **Reassign an open pause to another addressee: `app.reassignPause`** (#946, #910): `await
+app.reassignPause({ pauseId, assignee: "deputy-3" }, { answeredBy })` (the `ownerId` for a thread
+  owner's pause — who may answer may reassign; `PauseCallerOptions`) moves an open pause to another
+  addressee of the same channel without running the agent or the step again, and returns
+  `PauseReassignment` (`pauseKey` only — the new pause id is a capability: it goes to the channel's
+  `send` and to a `@PauseListener({ allowAnswering })`, never to the caller or a log). The channel is
+  asked again: `ChannelAsk` gets two optional fields, `assignee` and `replaces` (`{ pauseId }` of the old
+  message), absent on a first send; its optional `onPauseClosed` hears `reason: reassigned` for the old
+  message — no order is imposed, the channel decides whether to edit the old message from `send` or from
+  the notice. The old id answers nothing (`PauseClosedError`, `reason: reassigned`, also
+  `PauseResolution.Reassigned` on the record); the new pause keeps the deadline, the question and the
+  branches; a reassignment after the deadline is refused (`PauseClosedError`, `reason: expired`); two
+  reassignments, or a reassignment and an answer, at once: the store lets exactly one win. An instance
+  that dies between the write and the new send, or a channel that fails there, is made up by the
+  pause timers of another instance within a minute (`send` is at-least-once). A reassigned approval inside
+  an agent keeps its sleeping loop, its spend and its place in `result.pending`; the old pause record is
+  kept while its replacement is stored.
+
+  Stores (`@agboss/core/stores`): `PausedExecutionRepository` gets two abstract methods —
+  `reassignByTenantIdAndPauseId(tenantId, pauseId, replacement: PauseReplacement, at, recipients)` (one
+  transaction: the old pause `Cancelled / Reassigned` with `reassignedTo`, the replacement `Pending` and
+  unsent under the step key `<original>~r<n>`, the old pause's `closed` notices; `undefined` when it is not
+  `Pending` or its deadline is at or before `at`) and `findPendingUnsentReassignedBefore(cutoff, limit, after?)` (ascending by `(askedAt, tenantId, pauseId)`, a keyset)
+  — and `PauseRecord` the fields `assignee?`, `reassignedTo?`, `reassignedFrom?`; `deleteByResolvedAtBefore`
+  keeps a reassigned pause while its replacement is stored. The published `pausedExecutionContract` gains
+  the reassignment cases (13 groups), and the fault suite scenario 28 (`s28-pause-reassign-kill-before-send`,
+  a pod killed between the reassignment and the new send). `agboss-postgres` and `agboss-mongodb` implement
+  the two methods when they re-pin (#1064).
+
+- **A connection whose `onDestroy` the stop abandons gets `onAbandon()` and destroys its socket** (#954, #923): when the shutdown timeout is used up by earlier phases (a recovery sweep's or a child worker's store call that a paused server never answers) the stop abandoned the connection's `onDestroy` while its orderly close was still running, and `close()` returned with a socket open. A component may now have the optional `onAbandon(): void` (`OnAbandon`, from `@agboss/core/stores`): the stop calls it synchronously, once, right after it abandons that component's `onDestroy`, never when `onDestroy` returned in time; a throw is dropped. The stop still never outlives its shutdown timeout.
+
+- **The project skills are one copy in `.agents/skills/agboss/`, which every coding agent reads**
+  (#983, supersedes the location of #305) — `agboss create` and `agboss check` write the skills to
+  the open Agent Skills location: Codex CLI, Cursor, GitHub Copilot, Gemini CLI, Antigravity and
+  Windsurf discover `agboss` there natively. The folder is part of the project and is committed;
+  `.claude/skills/agboss` becomes a local link to it (a symlink, on Windows a junction) so Claude
+  Code and Cline still find the skill, made on each machine by `npm install` / `agboss check` and
+  git-ignored (`.claude/skills/agboss`, no trailing slash). `SKILL.md`'s frontmatter is now `name`,
+  `description`, `license` and `metadata.agboss-version`, the fields every agent accepts.
+
+  - **Existing project:** the first `agboss check` moves a real `.claude/skills/agboss/` folder to
+    `.agents/skills/agboss/` (your own files in it kept) and warns once — `[skills.moved]`: commit
+    `.agents/skills/agboss/`, and in `.gitignore` replace `.claude/skills/agboss/` with
+    `.claude/skills/agboss`. The CLI never edits `.gitignore`.
+  - **Warnings, never a failure:** `[skills.link-blocked]` (a `.claude/skills/agboss` that is yours),
+    `[skills.link-failed]` (the link could not be made — the warning prints the `ln -s` / `mklink /J`
+    to run; never a second copy), `[skills.outside-project]` (a `.claude`, `.claude/skills`, `.agents` or `.agents/skills` that is a link leaving the project: nothing is touched), `[skills.shadowed]` (a `~/.claude/skills/agboss` of another
+    version, which Claude Code prefers). `--json` `result.skills` gains `link` and `moved`.
+  - **Safer sync:** the link is checked on every run, also when the copy is current; the atomic swap's
+    temporary folder lives in `.agents/` (a leftover is restored first when `.agents/skills/agboss` is missing; one idle for 5 minutes is removed only when nothing of the project's is lost with it, otherwise it is kept with `[skills.unmanaged-file]`); `EPERM` / `EBUSY`
+    renames are retried; a CRLF checkout of a managed file is no local edit, and `agboss create`
+    writes a `.gitattributes` line keeping the folder LF.
+
+- **Streamed text carries its step and can be retracted** (#1006): every `textDelta` of `onStream`
+  has `step: { agent, visit, branch, attempt }`, and the new `{ kind: "discarded", step, reason }`
+  event retracts what was streamed for a step — a draft a judge rejected (`judge-rejected`), the text
+  before a tool call (`tool-turn`), a refused move (`invalid-answer`), a call that broke after partial
+  chunks (`stream-broken`), a failed visit (`failed`). The deltas of the steps not discarded, joined,
+  are the reply. `StreamStep` and `DiscardReason` are exported. A consumer that wrote every `delta`
+  (`process.stdout.write(event.delta)`) should apply `discarded`; `agboss run` prints
+  `[Retracted: …]` to stderr. A2A: a retry or another step starts the artifact anew
+  (`append: false`).
+
+- **A transport provider may stream its text** (#1011): `ModelProviderHandler` gets an optional
+  `stream(request)` returning `{ textStream: AsyncIterable<string>, usage: Promise<ModelProviderUsage> }`
+  (`ModelProviderStream`, `@agboss/core/models`), the shape of the Vercel AI SDK's `streamText`. Each
+  chunk is a `textDelta` of `onStream`; a provider without `stream` keeps the one delta at the end.
+  The call goes through the same attempt runner as `complete()`: a failure before the first chunk is
+  retried by the `retryPolicy`; one after text fails the call, is never retried and counts once in the
+  circuit breaker (told at the end of the stream); a caller's abort is neither. Every wait — for a
+  chunk and for the `usage` after the last — is bound by the provider's `timeout`; a stall or a `usage`
+  that never settles is a `ModelProviderFailureError` (`ModelFailure.Timeout`) and the request's
+  `signal` is aborted so the SDK stops. Usage, cost and budgets are the plain call's. A call with tools
+  bound goes through `complete()` (a text stream carries no tool call), as does a run under `--chaos`.
+
+- **Scenario 23c: a COMMIT's answer replaced by a server error that is no reset** (#1017) — scenario 23
+  lost the COMMIT's answer only by a connection reset, which a store's blacklist of transport errors
+  reads as unknown; SQLSTATE 08P01 at the COMMIT (what PgBouncer sends when its server connection
+  breaks) was read as a definite failure and undid a charge that had committed. The fault suite's
+  `DatabaseProxy.answerAfter(answer, ...patterns)` forwards the matched bytes (the database applies
+  them), drops the database's answer, writes `answer` to the client and ends the link; `answersAfterWrite`
+  counts the answered links. The new scenario `s23c-commit-answer-protocol-error` puts a PostgreSQL
+  ErrorResponse (FATAL, 08P01) there: the store must read it as unknown, the pod hands the tree
+  over, the other pod replays the row, one charge. It skips on a set with no TCP link, on a set that
+  declares `resolvesCommitByRetry`, and on a database whose error frame the suite does not build
+  (MongoDB, Redis).
+
+- **A file fetch by url is one OpenTelemetry `CLIENT` span** (#1021, after #916): the fetch builds
+  its own `ClientRequest` over a socket it checked first, so it does not go through `https.request`
+  and `instrumentation-http` or dd-trace never saw it. Routing it through `https.request` would
+  reopen the SSRF (an agent's `addRequest` runs before the peer is checked: a second, unguarded
+  lookup, a proxy `CONNECT` with credentials, trace headers to an untrusted origin), so the span is
+  emitted explicitly with `@opentelemetry/api` (`trace.getTracer("@agboss/core")`): kind `CLIENT`,
+  `http.request.method`, `http.response.status_code`, `server.address`, `server.port`, `url.full`
+  without the query string and the fragment (a pre-signed S3/GCS token never reaches a trace) and an
+  error status with `error.type` when the fetch fails or is refused. No propagation header
+  (`traceparent`, `baggage`) is injected into the file request. Without an OpenTelemetry SDK the
+  API is a no-op: no overhead, no error. The span goes to the host's global provider only: the
+  framework's Langfuse tracing uses an isolated provider and does not receive it. dd-trace's http
+  plugin is not involved; the span reaches Datadog only when its OpenTelemetry `TracerProvider`
+  bridge is registered. (Since #1138 the fetch builds no `ClientRequest` at all: it writes its own HTTP/1.1 exchange on the checked socket; the span is unchanged.)
+
+- **`toExternalTask(…)` in parallel launches** (#1306). A committee of external parties signs side by side
+  (`.inParallel([toExternalTask(Legal), toExternalTask(Security), …])`) and a list of owners is asked one
+  external task per item (`.forEachItem(toExternalTask(Owner), { maxItems })`), both followed by
+  `.arbitratedBy(…)` and `.joinQuorum(…)` / `.joinQuorumGroups(…)`: every branch is its own pause, only an
+  approving answer counts, and the pauses left open are withdrawn once the quorum is decided.
+
+- **A quorum's `deadline` in working time** (#1306, #1281c): `.joinQuorum({ min: 2, deadline: workDays(5),
+calendar: CorporateWorkingCalendar })` and `.joinQuorumGroups({ deadline: workHours(4), calendar })` wait
+  working time of the `@WorkingCalendar` class (a `WorkingWeek` grid or a class of its own — the same
+  arithmetic and call as a pause's `expiresIn`), across weekends, holidays and time zones. The calendar is
+  asked once at dispatch, for the execution's tenant; its instant is the launch's `deadlineAt`. A working
+  `deadline` without `calendar` is `[calendar.required-for-working-duration]`; a calendar class is created by
+  the workflow's container (no `providers` entry). A calendar that fails is `PauseError.WorkingCalendar`:
+  nothing is dispatched, the launching step's output stays in the scope, and the join's
+  `.onError(PauseError.WorkingCalendar, …)` takes it. `QuorumOptions` / `QuorumGroupsOptions` are now unions
+  (`QuorumDeadline`); the printout and `agboss describe` show `deadline: workDays(5), calendar: …`
+  (`isDeadlineWorking`, `calendar`).
+
+- **An expiry may hand a pause on** (#1310, part a): `onPauseExpired` may return
+  `PauseExpiration.reassign({ assignees, timeout?, reason? })` beside `fail()` and `decide(answer)`. The
+  store's due-at compare-and-set (a reassignment that carries `due` applies only to a pause whose deadline
+  is at or before the write) closes the old pause `reassigned` and makes a new one for the assignees: a new id,
+  the old chain of custody plus a `reassigned` entry (the reason masked by the pause's workflow's PII
+  policy), a new deadline (`timeout` after now, else the channel's `expiresIn`, never past the run's or a
+  quorum's bound) and no reminder; the re-send look asks its channel and the tree rests paused. A request that
+  is not valid (no or repeated assignees, a timeout under a second, a blank reason) or a deadline already past
+  expires the pause as `fail()` (`ExpiryProblem.AnswerInvalid` is kept). A pause whose deadline is the run's or
+  a quorum's is never reassigned.
+
+  Store follow-up (T4): `PauseReplacement.due { expiresAt?, expiryBound? }` for `reassignByTenantIdAndPauseId`
+  in `@agboss/postgres` and `@agboss/mongodb` (the guard is "due at the write" instead of "open at the write";
+  the replacement takes the new deadline and drops `remindAt`); contract case in
+  `paused-execution-reassign-trail.cases.ts`.
+  Not here: a `WorkingDuration` timeout (needs the pause's calendar), `target` (needs the F2 target/channel
+  split) and `escalationLimits.maxReassignments`.
+
+- **Concise unit helpers in `@agboss/core/units`** (#1314): `bytes`, `kb`, `mb`, `gb`, `tb`, `ms`, `sec`, `min`, `days`, `workMin`, `workHours` and `workDays`, beside the existing `hours` and `usd`. Each gives the value of its verbose helper (`sec(30)` is `seconds(30)`); the verbose names (`kilobytes`, `megabytes`, `seconds`, `minutes`, `workingMinutes`, `workingHours`) still work until the flip. `workDays` counts working days of the pause's calendar (#1310).
+
+- **MCP `resume_workflow` takes a free-text reply** (#1320, part e): `{ pauseId, decision }` as before, or
+  `{ pauseId, reply }` — the pause's channel interpreter reads the reply like `app.resume({ pauseId, reply })`;
+  exactly one of the two (both or neither is an error result). A2A follow-ups already took a text reply or a
+  `{ pauseId?, decision }` data part. The pending pauses an A2A task shows (`INPUT_REQUIRED` status data part and
+  the stored status) carry `{ pauseId, kind, input, toolCall? }` instead of `ask` (#1307d). No store change
+  beyond the A2A status JSON: `@agboss/postgres` and `@agboss/mongodb` keep a status as written (any key), and
+  the contract cases `a2a-task-status.cases.ts` / `a2a-task-tails.cases.ts` use the new names.
+
+- **Core helpers for stores outside the core** (#1324): `@agboss/core/stores` exports `transitionOf`,
+  `recordTransitionOf`, `statusPageOf` and `replacementPause` (with its input type
+  `PauseReplacementInput`), so `@agboss/postgres`, `@agboss/mongodb` and `@agboss/redis` use the
+  core's rules instead of restating them. The SQLite transaction of an `Idempotency.runOnce` stays
+  `SqliteConnection.requireTransaction()` (a fault set's store gets it through its injected
+  `SqliteConnection`); the checkpoint savers stay in `@agboss/core/internal`.
+
+- **`@agboss/core/describe`: `describeApplication(AppClass, options?)`, `describeWorkflow(AppClass, WorkflowClass, options?)` and `describeApplicationData(AppClass, options?)`** (#1324): they assemble the application themselves (`options` is `{ profile?, processEnv?, source? }`), so no `AssembledApplication` is public; the first two give the text lines, the third the typed JSON projection `{ application: DescribedApplication, workflows: DescribedWorkflow[] }` that `agboss describe --json` prints. The projection types (`DescribedApplication`, `DescribedWorkflow`, `DescribedImplementation`, `DescribedWorkflowTree`, `DescribedStorage`, `DescribedModelProvider`, `DescribedChannel`, `DescribedTool`, `DescribedPiiPolicy`, `DescribedLimits`, `ResolvedModelUse`, `StepsRange`, `WorkflowSnapshot`, `ApplicationContracts`, `A2AExportContract`, `McpExportContract`, `A2AImportContract`, `McpImportContract`, `ContractDto`) are exported with them; `ContractsSnapshot` is now `ApplicationContracts`.
+
+- **`pauseFencedOf(key)` and `stopFencedOf(key)` in `@agboss/core/stores`** (#1325), next to `cancelFencedOf`: a store outside the core refuses a write fenced by its tree's `Immediate` pause or `Immediate` stop with them, and the core takes the refusal as the pause or the stop it is (never as a cancel). They return `AGBossError`; the internal error classes stay out of the public API, and a store needs no `@agboss/core/internal` import for its fences.
+
+- **`runEvalSuite`, `compareEvalSuite`, `beforeAttempt` / `afterAttempt`, `[eval.judge-missing-provider]`** (#1328, part d): `runEvalSuite(Application, Suite, { profile?, env?, runs?, chaos?, metamorphic?, tracerProvider?, processEnv? })` builds the application, runs the suite and closes it; `compareEvalSuite(Application, Suite, { variants })` runs it once per variant (`{ name, profile? }`) and reads each against the first (`EvalSuiteComparison`, `EvalVariantReport` with `executionUsd`, `judgeUsd`, `latencyP50`, `latencyP95`). `beforeAttempt` / `afterAttempt` on `@EvalSuite` and `evalCase` run around every repetition of a case (the suite's before the case's, the case's after before the suite's); a hook that throws fails that run (`eval.attempt-hook-failed`). A model judge with no provider pinned (`@Judge`, `@EvalSuite`, `@Application`) is `[eval.judge-missing-provider]`. A judge's calls are recorded as `judgeUsd` and are no longer billed to the application's budgets. `EvalToolCallTrace` has `startedAt` / `endedAt` `Date`s. `agboss eval run --baseline` warns when the baseline's profile, models or judges differ from the run's; `agboss generate eval-case --from-execution` writes the answered pauses (`answerPause`) and, for a stopped or cancelled run, its `expectedStatus`. `runEvalSuite` of the CLI's runner is `runSuiteOn` of `@agboss/core/internal`.
+
+- **`testModule`, `testAgent`, `mockRag`, `mockA2A`, `mcpServer`, `answerPause`, `replyToPause`** (#1328, part b): `await testModule({ components })` assembles the workflows and services you list on one container, clock and set of stores (`runAgent`, `runAction`, `runTool`, `runRouter`, `get`, the mocks, `close`); `await testAgent(Agent, { workflow })` is one agent as a function of its input message. `mockRag(Rag)` and `mockA2A(Agent)` script the one call of a knowledge base or an A2A peer that leaves the process; `mcpServer(Endpoint, options)` serves the test's app over MCP, as `a2aServer` does over A2A. `answerPause(Target, decision, { actor? })` and `replyToPause(Target, reply, { actor? })` answer the pause the test's last `execute` left — the eval builders' own calls. `app.action(Action).run(input)` joins the app's slices. `testUnit` of a router or a judge whose generated types are missing is `MissingGeneratedTypes`, not a runner.
+
+- **`toStopWith` and `toCancelWith` matchers** (#1341, part b): `expect(output).toStopWith("enough")` passes
+  for a run that ended `ExecutionStatus.Stopped` (for that `reason` when one is given), `expect(output)
+.toCancelWith()` for one that ended `ExecutionStatus.Cancelled`; both read like `toFinishWith`, name what
+  the run did instead when they fail, and are registered by `@agboss/core/testing/setup`.
+
+- **`prompt` takes a file path, `inline(…)` or a list of them** (#1347): `prompt: "./scout.prompt.md"` (a string that starts with `./`, `../` or `/` is a file, read next to the declaring file at assembly with the file named in every problem), `prompt: inline("…")` or the tagged `` inline`…` `` (drops the indentation the lines have in common), and `prompt: ["../shared/tone.prompt.md", "./scout.prompt.md"]` read in order and joined with one blank line, on `@Agent`, `@Router`, `@InputGuardrail`, `@OutputGuardrail`, `@Compaction` and `@ChannelInterpreter`. New exports: `inline`, `InlinePrompt`, `PromptFilePath`, `PromptPart`, `PromptSource`. The rendered text, and so every prompt version, is the same as for `prompt: x` with `promptUrls`. Bare text, `promptUrls` and `file()` still work until #1347b.
+
+- **`mcpHttpListener` bounds its sessions** (#1402): sessions were kept until the client closed them, with no cap
+  and no expiry, so a loop of `initialize` requests, or clients that crash without a `DELETE`, grew memory without
+  end. New options with safe defaults: `sessionIdleTimeout` (30 minutes with no request or open stream),
+  `maxSessionsPerCaller` (100; over it `429`, `mcp.too-many-sessions`) and `maxSessions` (10 000; over it `503`,
+  `mcp.sessions-exhausted`). A refused request opens nothing.
+
 ### Fixed — other
 
 - **A2A streaming: the model's text is chunks of the task's output artifact** (#833) — the server
@@ -2055,6 +4693,871 @@ export` already refused the same omission. In an application that declares a ten
 - **`@agboss/core/testing/faults` is imported from the build outside vitest** (#721), and three
   tests that flaked under load are fixed (#717 flow-patterns' coverage run, #722 the knowledge
   base's tenant isolation, #762 the store's-time authority cases judge only timed attempts).
+
+- **The redaction model's values, answer files and padding, after the spec review** (#899, post-#1224):
+  "the same provider" for `RedactionValues.SameProvider` is now decided fail-closed — the same provider, or the
+  same base URL with the same key field, never a display name; not when the two models are of different vendors
+  behind one aggregator (the default OpenRouter with the default `google/gemini-2.5-flash-lite` no longer
+  counts as the agent's own provider for an `anthropic/…` agent), and not when the redaction provider's circuit
+  breaker can fail over to another provider: an application that relied on the old reading now stops at start
+  with `[files.redactor-values-withheld]` — pick a `redactionModel` of the agent's vendor, or set
+  `RedactionValues.Always`. An agent that reads files only as `FileView.Redacted` and answers with files is
+  `[files.answer-file-unseen]` (its pick failed at run time), and `AnswerFiles.Any` on an agent whose files a
+  PII policy masks, without `FileView.Original`, is `[pii.original-file]` (the model could return the unmasked
+  input). The redaction model is told to name a kind by the kind's own name, so a blocked kind is not read as a
+  value; a redacted region's padding is at most 5 % of the image's height and at least a quarter of its height
+  sideways. `FileRedactor` documents that an implementation never caches by `sha256` alone.
+
+- **A file fetch holds against a patched HTTP client, and its connected address is re-checked**
+  (#916, after the acceptance of the above): `global-agent` (and any code that patches
+  `https.request` and forces its own agent) swapped the fetch's agent for a proxying or unguarded
+  one, so the guarded lookup never ran. The fetch no longer goes through `https.request`: it builds
+  a `ClientRequest` with its own agent and refuses unless the request really uses it, and, as soon
+  as the socket's TCP connection is made, before TLS starts (no ClientHello, which names the host,
+  and no request byte reach a refused peer), checks the remote address again. A denied address
+  (embedded IPv4 forms included), an address the guarded lookup did not answer for that connection
+  (a proxy in the way), or a socket that did not come through the file agent is destroyed and
+  refused `a2a.file-address-denied`. File fetches bypass any HTTP(S) proxy and global agent. (Superseded in part by 916-own-connect and
+  916-sni: the fetch has no agent of its own any more, and the peer check is on a raw socket made
+  before TLS; a patch below the request that redirects the TCP connection is stopped by that check.) (Since #1138 there is no `ClientRequest` either: the fetch writes its own HTTP/1.1 exchange on the checked socket.)
+
+- **A file fetch names its host in the TLS handshake, and no longer refuses under APM agents**
+  (#916, after the spec review of #1010): the own connection of the file fetch started TLS on an
+  existing socket, which sends no SNI, so a CDN or virtual host (Cloudflare, CloudFront, GitHub, S3)
+  aborted the handshake or served its default certificate and the fetch failed with a certificate
+  mismatch. The ClientHello now carries the host as `servername` (none for an IP-literal url, which
+  TLS does not allow). The "stack probe" that refused when `net`, `tls` or `ClientRequest` looked
+  patched is removed: APM and tracing agents (dd-trace, New Relic, OpenTelemetry) wrap exactly
+  these, so every file fetch under them failed with a false `a2a.file-address-denied`. The guarantee
+  is the check of the raw socket's peer — its remote address compared exactly with the address the
+  guarded resolver returned, plus the deny list, before any byte — so a wrapper that preserves
+  behaviour works, and one that reroutes the connection is refused with nothing sent. The
+  connection is now made before the request is built, so a denied address never constructs a
+  request, and a request that has an agent (a replaced `ClientRequest`) is destroyed together with
+  the connection and refused. Pinned by tests with a local TLS server that serves by SNI, an
+  APM-style wrapper, a rerouting wrapper and a request with an agent.
+
+- **The store-call bound, after its acceptance** (#928, #1058, #1060, #1061): a bounded call that returns an async iterator (the checkpoint saver's `list`) no longer waits for ever: each `next()` is bounded on its own, a step that does not answer ends the consumer's `for await` with `StoreCallTimeoutError` (or the hand-over, under a lease), and the source's `return()` is started, never awaited behind the hung step. A store's own command timeout (`StoreCallTimeoutError` with `source: StoreOutcomeSource.Command`) is now counted in `agboss.instance.store_calls.timed_out` (`source="command"`) and logged as `store.call-timeout`, as the framework's bound is. The lease renewal's own bound is 5 s, below the 15 s of any other call: a store's command timeout above 5 s never fires first for `renew`. The explorer's watchdog names the action that hung, not the first one it watched. Once a tree's terminal record is durable (finished, failed or cancelled), a lease release that fails or hangs no longer replaces the run's result with a store error: the caller gets the real result, the failure is logged as `execution.lease-release-failed`, and the lease expires in its store (a client without an idempotency key would otherwise retry a run that had charged). The fault suite gained bounded variants of its freeze scenarios (5, 5b, 5c, 5d, 17, 17b) and scenarios 17c and 17d, and a frozen pod now stops itself between two turns of its event loop (a stop from outside could land inside a SQLite transaction and leave the file locked: a rare hang of the scenarios). A bounded call now settles on every path: a lease whose `abandon` rejects (logged `execution.lease-abandon-failed`, the lease expires in its store), a log or counter that throws, or a clock whose sleep fails no longer leave the caller waiting or an unhandled rejection behind; a subclass of the lease store or the file store gets the same limits as its base.
+
+- **A resend of an accepted follow-up whose reply was lost gets the task, not `a2a.task-over`** (#939):
+  when the kept reply of a follow-up was lost (a failed write, a crash) and its task had finished since,
+  the resend was refused as `-32004 a2a.task-over`, and that refusal was kept — though the answer had been
+  taken and charged. A resend is now told apart by its kept message, not by the task's state: it gets the
+  task as it is (also for a lost `pause-closed` refusal whose task was cancelled since), and nothing is
+  charged again. A NEW message to a finished task is still `a2a.task-over`. No migration.
+
+- **An `execute()` or `resume()` the shutdown gives up on settles, and the stop logs nothing after it returned** (#954, after #923): when `close({ timeout })` reached its end with a run still waiting for a store that did not answer, the run was left behind and its caller's promise stayed pending for ever (or, once the connection was destroyed, rejected with the driver's raw error, such as node-redis's `Disconnects client`). The caller now gets an `ApplicationStoppingError` (`app.stopping`) at the end of the shutdown timeout: the run is given up, it stays `running`, and the next take of its lease (another instance, or this application when it starts again) continues it. The late answer or failure of the abandoned work is dropped. The warning `app.step-still-running` for a step body still running at the end of the stop is now logged before `close()` returns, never after it (it came when the abandoned work finally returned, sometimes minutes later).
+
+- **Fault scenario 18 no longer fails once in a while under load** (#980): its follow-up was sent as soon as the task's `INPUT_REQUIRED` was readable, while the first pass still held the tree's lease (a pass announces its rest before it releases, #901), so a drain could take the answer and the resume ended `-32004`. The scenario's task helper now holds that release until the rest is read. A test-side fix of the published fault suite; no change to the application or the stores, no migration.
+
+- **The project skills sync is crash-safe, contained and serialised** (#983 acceptance): a crash
+  between the two renames of the folder swap no longer loses the project's own files — the next run
+  puts the newest complete leftover (`.agents/.agboss-skills-*`, `-old`) back before planning, and a
+  leftover that holds files of the project's own which the live folder lacks is never deleted (kept,
+  with a `[skills.unmanaged-file]` naming it). The move of a 0.1.x folder no longer writes through a
+  symlinked subfolder of `.agents/skills/agboss/`: it is refused with `[skills.outside-project]` and
+  nothing is written (a dangling or foreign link at a file's place is never written through). Syncs of
+  one project take a lock (`.agents/.agboss-skills-lock`, stale after 10 s), so a `dev` pass beside
+  `npm install` no longer prints a false `[skills.sync-failed]` or `[skills.link-failed]`; a link
+  another run just made is `current`. The READMEs say a fresh clone prints `linked`, and that
+  `agboss create` writes `.gitattributes` too.
+
+- **`onStream` and the A2A artifact carry the answer only** (#1004): a judge's verdict, a chat-model
+  router's routing JSON, a compaction's summary and every other model the framework calls for itself
+  were streamed as `textDelta`s beside the answer (on A2A, appended to the task's output artifact and
+  left in a FAILED task's view). The stream is no longer a callback of the run, so a model does not
+  hear it by inheriting one: it is reached only through the agent's own answering model call
+  (`callModel`) and the agent's tool calls. Routers, judges (`invoke` and `decide`), guardrails,
+  arbiters, PII detection models, compaction, rerankers, reply interpreters and launch deciders are
+  silent — and so is any model call a later component makes. An agent with an `output` DTO streams no
+  text. Tracing (Langfuse) still sees every call. A listener that throws no longer risks the run. No
+  migration: a consumer that filtered internal text by content can drop the filter.
+
+- **HTTP providers stream the answer token by token** (#1005): with the default OpenRouter provider
+  (and any OpenAI-compatible one) `onStream` heard no `textDelta` at all — the call was never a
+  stream — so `agboss run "<task>"` printed no answer and an A2A stream gave statuses and the final
+  artifact only. In a run that has `onStream` the call now goes out as a server-sent stream with
+  `stream_options.include_usage` (usage, cost and budgets are exactly a plain call's), each token is a
+  `textDelta` (empty ones are left out), and a run without `onStream` is a plain call as before.
+
+  - **A failed stream is never a success.** An `{error}` inside the HTTP 200 or a cut before the first
+    text is a failed attempt: retried under the provider's `retryPolicy`, a 429 pauses the provider
+    as a 429 status does. After text it is not retried (the text is out): the call fails and counts
+    once in the circuit breaker, which is told at the end of the stream, not at its headers. A stream
+    that ends without `[DONE]` or a finish is a failure too; a caller's abort is neither.
+  - **Metadata survives the chunks**: the host that served the call (`servedBy`) when only early
+    chunks name it, `usage.cost`, and `finish_reason` (a streamed answer cut at the token limit says so).
+  - **A fallback model streams** like the primary. A primary that dies mid-stream with its breaker
+    open is answered by the fallback from the start, after a `discarded` event (`stream-broken`, #1006).
+  - **`agboss run`** without `--json` prints the answer from the result when nothing streamed.
+
+  A cut stream is a `ModelFailure.NetworkError`, which the default `TRANSIENT_FAILURES` does not list: add it to `retryOn` to retry a cut before the first text. A transport provider's `complete()` still streams the whole answer as one delta at the end.
+
+- **The stream shows the revealed value, not the PII token** (#1007): an agent with a
+  `replaceWithToken` policy streamed `Write to <email:9cf08e>.` while its output said `Write to
+alice@example.com.`, and the internal pseudonym reached the user's screen. The stream now reveals
+  tokens with the run's map as the reply is revealed — also a token the model writes in pieces: a `<`
+  is held only while what follows can still be a token (`<kind:hex>`, at most about 96 characters), so
+  `if (a < b)` is not delayed. A token the run never minted (a hallucinated one) is shown as its kind
+  (`<email>`) and its attempt is refused as an invalid answer, as before. The stream is trimmed as the
+  reply is (no leading whitespace, trailing whitespace held), so the deltas of the steps that were
+  not discarded, joined, are exactly `output` (#1006).
+
+- **A slow SSE reader no longer grows the server's memory; a throwing stream listener is logged**
+  (#1008): the A2A server's SSE writer now waits for `drain` when the socket did not take a write
+  (a reader that takes nothing for 60 s is cut), each subscriber's queue joins the text deltas of
+  one step into one chunk and is bounded (1 MiB of text, 1000 events) — a subscriber over the bound
+  is dropped with a clean close and `stream.subscriber-dropped` in the log, and may subscribe again;
+  the run never waits for a reader. An idle stream writes the comment `: keep-alive` every 15 s of
+  the application's clock, so proxies with idle timeouts do not cut it. A listener of `onStream` that
+  throws is reported once per execution through the `Logger` (`stream.listener-failed`, Warn, with the
+  `executionId` and `tenantId`, never the text) instead of LangChain's console line; the run and the
+  listeners after it go on, also in the A2A server's fan-out.
+
+- **The skills sync lock holds against a live sync, however slow** (#1013, follow-up of #983): the lock records the owner's pid, host and start time; a lock is stale only when its owner is dead on this host (taken over at once, no 12 s wait), or, for another host or an unreadable owner, after 10 minutes. A waiter never breaks a live lock: after its wait it only reads, and says one honest `[skills.sync-failed]` unless the folder is current. A sync releases only its own lock, two waiters on one stale lock cannot both take it, and Ctrl-C releases it. Also: the project's own symlinks inside `.agents/skills/agboss/` are no longer dropped silently (a link that stays inside the project is kept and never followed, all are named in `[skills.unmanaged-file]`), and an interrupted move that finds one own file with different bytes in both folders saves the old one as `<name>.legacy` instead of losing it. No migration.
+
+- **SQLite classifies every write by the whitelist rule** (#1017): an autocommit write read through
+  `get` or `all` (an `UPDATE … RETURNING`) bypassed the classifier, which only wrapped `run`, and an
+  autocommit write failing with `SQLITE_FULL`, `NOMEM`, `INTERRUPT` or `PROTOCOL` was called known
+  although it runs the same WAL commit phase as `COMMIT`. A write is now recognised from its prepared
+  SQL whichever method runs it, and its error is known only for the codes that guarantee nothing was
+  applied (`BUSY`, `LOCKED`, `READONLY`, `TOOBIG`, `CONSTRAINT`, `MISMATCH`, `MISUSE`, `AUTH`,
+  `RANGE`); every other code is `StoreOutcomeUnknownError`. Reads are unaffected. No migration.
+
+- **A refused file request no longer leaves its TLS connection open** (#1022, after #916): when the
+  `ClientRequest` could not be built (a replaced `ClientRequest` that gives the request an
+  `https.Agent` throws `ERR_INVALID_PROTOCOL`), the TLS socket to the allowed peer stayed connected
+  and kept the process alive. Every failure after the connection is made now destroys it: the
+  constructor throwing, a request that has an agent, a request on a socket that is not the module's
+  own, and the request's `error`. A constructor that throws is refused `a2a.file-address-denied`,
+  the same as a request that has an agent. Supersedes the "destroyed together with the connection"
+  sentence of `916-sni`, which did not hold for the throwing case. (Superseded in part by 1138-file-fetch-pinned-agent: there is no `ClientRequest` to build or refuse any more; every failure of the fetch's own exchange still destroys the TLS socket.)
+
+- **The file fetch's guarantee is stated exactly** (#1023, after #916): **0 bytes to a denied peer**
+  (no TCP payload, no ClientHello, no request). **An allowed peer whose request gets an agent swap
+  may see a TLS ClientHello, but no HTTP byte.** A wrapper that keeps behaviour unchanged (APM) works,
+  and one that reroutes the connection is refused with nothing sent. The known limit stays: a `net`
+  patch that lies about `remoteAddress` cannot be detected. `CLAUDE.md` no longer says the fetch is
+  refused when `net`, `tls` or `ClientRequest` are patched: that was the stack probe, removed in
+  `916-sni`; the guarantee is the peer check on the raw socket.
+
+- **SQLite: 0.1.0 can still write to a file 0.1.1 has opened, and a huge step no longer makes a thread
+  unreadable** (#1035, #1036, follow-ups of #962): the `checkpoints.step` column the first #962 build
+  added to the file broke the positional `INSERT` of 0.1.0 and every older version ("table checkpoints
+  has 10 columns but 9 values were supplied"), so a rollback or a second process on the old version
+  failed every checkpoint write. `step` is now a VIRTUAL generated column read from the metadata's
+  JSON, with the index on it: SQLite leaves it out of a positional `VALUES`, no row is rewritten, and
+  the backfill is gone. A file a pre-release build gave a stored `step` column is converted when it
+  is opened. The column is a double, and the saver reads named columns instead of `*`: a step of 2^53
+  or more (an integer SQLite stored, which `node:sqlite` refuses to read as a number) is sorted
+  like any other, `getTuple`, `list` and `latestByStep` of its thread succeed. The 0.1.0 package
+  itself is the writer in the tests.
+
+- **The `LatestByStep` contract cases put valid LangGraph checkpoints** (#1037, a follow-up of #962):
+  the published cases (`checkpointSaverContract` with `StoreCapability.LatestByStep`) put a channel
+  value without a version, so a saver that keeps a channel's value only as a blob of a version listed
+  in `newVersions` (LangGraph's `PostgresSaver`) returned `{}` and failed two of the five. The cases
+  now put the marker as a channel with its own version (`channel_versions` and `newVersions`), so any
+  `BaseCheckpointSaver` that follows LangGraph's blob semantics can declare the capability. The
+  concurrent case stops its writer and awaits it when a read fails, instead of leaving it running
+  (an unhandled rejection from a closed pool), and ends with the writer's error when the writer fails.
+
+- **An `onStream` listener no longer fails a run on a server that ignores `stream: true`** (#1049): an
+  OpenAI-compatible server or proxy that answers a streamed request with a plain `application/json`
+  completion made the run fail (`Received empty response from chat model call`, through a fallback
+  `config.model-provider`), while the same run without `onStream` answered. Such an answer is now the
+  call's completion — one `textDelta`, the plain call's output, usage, cost and `finish_reason`. A
+  streamed answer that is neither a stream nor a completion (an empty body, another content type, an
+  `{error}` inside the 200) is a failure of that one call, retried and counted by the breaker as any
+  other, never `config.model-provider`. No migration.
+
+- **A store call that rejects with a value that cannot be read as text settles** (#1069): a store that
+  rejected with an object whose `toString` throws left the bounded call waiting for ever (and an
+  unhandled rejection behind it), and the same value from the close of a given-up iterator was an
+  unhandled rejection. The call now ends with an `Error` that carries the value as its `cause`. The
+  store-call bound and the unknown-outcome handover are in their own mutation shard (`store-bound`). No
+  migration.
+
+- **Due pauses nobody here can move no longer starve the ones behind them** (#1070, #1072, #941): the
+  expiry look reads the due pauses page by page with a keyset cursor `(deadline, tenantId, pauseId)`
+  within a sweep, and starts again from the earliest at the next one, so 50 or more pauses of another
+  application's trees, of a removed workflow, of an incompatible version or of trees in use no longer
+  hide a later deadline. Custom `PausedExecutionRepository` stores: `findPendingByExpiresAtBefore(at,
+limit, after?)` takes the optional `after` keyset (`PauseScanAfter`: the last pause of the page
+  before, `{ at, tenantId, pauseId }`) and returns only the pauses past it in the same order; the
+  contract cases check it.
+
+- **An expiry's continuation no longer runs inside the pause timers' tick** (#1071, #941): the expiry
+  look starts each root's expiry (the channel's handler and the pass that goes on after it) and moves
+  on, at most `maxConcurrentSteps` at once, as the recovery sweep starts its recoveries. A long step
+  after an expiry no longer makes `app.checkLiveness()` report `pause-timers` stuck, and other due
+  pauses are asked near their own deadlines. `app.close()` still waits for the expiries in flight. No
+  migration.
+
+- **`app.cancel` during a pause's expiry always wins** (#1073, #941): a cancel of a paused tree now
+  writes its request where every path reads it (the tree's cancel key, beside the lease store's mark), so
+  one that arrives while the channel's `onPauseExpired` runs, or after its decision was recorded and
+  before the run goes on, drops the decision: the run ends cancelled, `app.cancel` returns
+  `{ cancelled: true }` and nothing of the decided or escalation path runs. No migration.
+
+- **A run that ends after its pause expired is not warned about** (#1074, #941): the run deadline
+  reached after an expiry and an uncaught `fail()` of the expiry end the run as its record and
+  `onExecutionError` say, so `pause.expiry-failed` is no longer logged for them; it stays a warning for a
+  real failure of the expiry machinery. No migration.
+
+- **The skills sync lock heals itself in more cases** (#1075, #1076, #1077, follow-up of #1013): a lock whose owner file is empty, garbage or unreadable, or whose folder holds only some other file, is taken over once it is older than 10 minutes (it used to block every `agboss check` for 12 s, forever); a `.agents/.agboss-skills-lock-new-*` left by a crash is removed when it is older than that. An own link in `.agents/skills/agboss/` is judged by real paths, so a link spelled through an alias such as `/tmp` is kept when it lands inside the project. In an interrupted 0.1.x move a legacy file is never lost when `.agents` has a link or folder at the same path (saved as `<name>.legacy`), and the own links of `.claude/skills/agboss/` are kept or named, never dropped silently. No migration.
+
+- **A DTO that holds itself is a start error, not a stack overflow** (#1080): a DTO graph with a cycle (a DTO referencing itself through `@Nested` or `@ListOf`, directly or via other DTOs) crashed `createApp` with a raw `RangeError: Maximum call stack size exceeded` while the answer-tool JSON schema was built. Now every component of a workflow (agent, action, router, start, finish, question) whose input or output DTO graph has a cycle fails the start rules with `[dto.cyclic]`, naming the component and the cycle (`reader-agent: PingDto → PongDto → PingDto`); a tool's DTOs, and any other DTO walk (runtime validation, JSON Schema, A2A, MCP), fail with a `DtoError` `dto.cyclic` naming the cycle. A DTO used twice (not a cycle) and a deep finite nesting are unaffected. Recursive schemas are not supported: break the cycle with an id field or a flat list. No migration.
+
+- **Recovery no longer reports a tree finished while it still has steps to run** (#1090): when a
+  holder lost its tree after a task's writes were saved and before the next checkpoint, the next
+  holder read LangGraph's empty `next` list as "the graph finished", skipped the remaining steps
+  (a charge never ran), and recorded the run as answered with no error. A graph has finished only
+  when its checkpoint triggers no task (`tasks` is empty); the next holder applies the saved writes
+  and runs what is left, once. The same reading is fixed for a remote child's pass, an own-thread
+  child (whose answered interrupt is no longer read as open) and a read of a resumed tree's output.
+  A run whose graph stops at no finish node and waits for nothing now fails loudly instead of being
+  recorded as answered. A new run handed over before its first checkpoint tells its caller that it
+  did not start (its record ends failed). No migration.
+
+- **Pauses no instance can move no longer delay the movable ones when `maxConcurrentSteps` is set**
+  (#1092, #941): a due pause of another application's tree, of a removed workflow, of an
+  incompatible version or of a tree another holder has took a place of the expiry look's cap for a
+  whole 5 s tick, so the movable pauses behind N of them waited about N / cap ticks. Only an expiry that
+  took its tree (the channel's handler and the pass after it) counts against the cap now; the look
+  goes past the others within the same tick. The reminder look (#942) follows the same rule: a pause nobody here can remind
+  takes no place of its cap. No migration.
+
+- **A pending public call keeps the process alive** (#1093, #941): `app.cancel` of a tree another
+  instance holds, `app.resume`, `app.setPauseTimeout`, `app.execute`, `app.close()` and `app.checkReadiness()` wait on timers
+  that do not keep Node running, so in a script that only made the call the process exited with code
+  13 in the middle of it. Each call now holds a handle until it settles and releases it in `finally`;
+  an idle application is as killable as before. No migration.
+
+- **A resume that waited for a tree's lease moves the tree on when its holder lost it mid-pass**
+  (#1098): when the holder that took the answer lost the tree after the answered step's writes were
+  saved and before the next checkpoint, a second `app.resume` waiting on another instance took the
+  lease, found no answer left to take and returned a stale `paused` result (or `NotPausedError`)
+  with nothing pending, leaving the tree to the recovery sweep. It now continues the tree from its
+  checkpoint, as recovery would — the saved writes applied, the remaining steps run once — and
+  returns where the tree got (finished, or paused at its next pause). A tree that rests at an open
+  pause is still only read, never moved. No migration.
+
+- **Two concurrent `app.setPauseTimeout` calls can no longer shorten a pause's deadline** (#1099): the
+  store's compare-and-set now applies an extension only over the deadline the caller read
+  (`PauseTimeoutChange.previousExpiresAt`, new and required — the argument of
+  `changeTimeoutByTenantIdAndPauseId` was added in #942 and is unreleased) and only to a later one, in the one
+  atomic statement; a caller that lost re-reads and is refused (`DtoValidationError`, "not later") or
+  extends over the new deadline, and `PauseTimeoutChangeResult.previousExpiresAt` and the `extended` notice are
+  the deadline the winning write replaced. The store contract has cases for it (two extends at once, an
+  extension racing the expiry and an answer, the deadline's source reset to `pause`). New warning
+  `[channel.remind-before-below-tick]` (an error under `--strict`): a role's `remindBefore` shorter
+  than the pause timers' 5 s tick, whose reminder a tick can skip. A custom store's
+  `changeTimeoutByTenantIdAndPauseId` must compare `previousExpiresAt` and refuse a not-later deadline.
+
+- **`app.setPauseTimeout` that loses the store's compare-and-set 8 times in a row now throws a typed
+  `PauseExtensionContendedError`** (`pause.extension-contended`, `attempts`; #1099) instead of a plain
+  `Error`. The call changed nothing, so retrying is safe. The cap is the named constant
+  `MAX_EXTEND_ATTEMPTS`.
+
+- **SQLite: a checkpoint saver whose serde names its metadata type anything but `json` no longer
+  answers `latestByStep` by id** (#1101, a regression of #1035): the generated `step` column reads
+  `metadata.step` from JSON only, so every checkpoint written by an encrypting or otherwise renamed
+  serde sat at step -2 and the greatest id won, which is the wrong checkpoint on a marked thread.
+  `latestByStep` now finds, with one probe of a small partial index, whether the thread's namespace
+  holds a row whose metadata is not `json`; if it does, it reads each row's step through the saver's
+  own serde and answers what the scan answers. Every other thread keeps the one-walk indexed read.
+
+- **The skills sync lock and links, round two** (#1105, #1106, #1107, #1108, follow-up of #1013): a lock dated more than a minute in the future (a clock set back, a folder from a host that runs ahead) ages out `staleMs` after it was first seen instead of blocking every `agboss check` until the clock catches up, and a live holder on this host is never judged by time; a dead holder's lock is cleared whole, so a stray `.DS_Store` in it no longer delays the take-over by 10 minutes. An own link in `.agents/skills/agboss/` is judged by where the kernel leads it (each link followed before the next `..`), so `docs/symlinked/../x` is no longer kept when it leaves the project. A 0.1.x `.claude/skills/agboss/` behind a linked `.claude` or `.claude/skills` gets a warning that says so (`[skills.link-blocked]`), only the move is refused and `.agents/skills/agboss/` is still synced. No migration.
+
+- **SQLite: a checkpoint saver whose serde keeps the metadata type `json` but changes the bytes
+  (encrypts, compresses, wraps them in an envelope) no longer answers `latestByStep` by id** (#1114,
+  the rest of #1101): SQL reads `metadata.step` from plain JSON only, so every such checkpoint sat at
+  step -2 and the greatest id won. A thread's namespace that holds any row whose step SQL reads as -2
+  (bytes that are not plain JSON, another type, or no step) is now read through the saver's serde, and
+  answers what the scan answers; the probe is one lookup in a small partial index, `checkpoints_unreadable_step`
+  (it replaces `checkpoints_foreign_metadata`; opening a file drops the old one). On 1 000 000 checkpoints
+  the index costs about 0.3 s to build, nothing measurable per write, and 0.3 microseconds per probe.
+  Namespaces whose checkpoints all have a step (LangGraph always writes one) keep the one-walk indexed read.
+
+- **`latestByStep` tie order, stated: equal steps go to the greatest `checkpoint_id` by code point (UTF-8 byte order), not by UTF-16 code unit, on every path**
+  (#1115): the contract said code unit (JavaScript's `<`), while SQLite's index, PostgreSQL's
+  `COLLATE "C"` and MongoDB's string order compare bytes, which is code point order, so one saver
+  answered differently per path when an id held a character above U+FFFF. The contract is now code point
+  order; the scan, the in-memory saver and the serde read of the SQLite saver compare by code point
+  (`compareCodePoints`), and the conformance cases cover `"\u{10000}"` against `"￿"`, so the
+  PostgreSQL and MongoDB savers inherit the check. LangGraph's own ids are ASCII, so nothing changes for them.
+
+- **A tree's cancel mark is permanent and lives on its lease row** (#1117): the fencing stores'
+  retention lifted a mark once the tree's root lease was retired, while a child lease of the tree
+  could still be live — its write was then accepted after the cancel. No retention, release, retire,
+  take or takeover lifts a mark now: a child of a cancelled tree, running or taken later, is refused
+  for good (this replaces #909's unreleased "lifted once its tree is over" rule). The mark is
+  `cancel_requested_at` on the tree's own lease row (a seed row, token 0 and released, for a cancel
+  before the first acquire); `execution_cancel_requests` is gone. SQLite
+  migrates at open — the marks moved onto the lease rows, the table dropped, the file stamped schema
+  version 2 (a build of version 1 refuses it); stop the older processes first. A store of your own:
+  `requestCancel` keeps its signature; its mark must survive every retention pass and every write of
+  the lease row (`fencedEffectContract` and `outboundCallContract` check it).
+
+- **The release changelog fold handles a BOM, lone-CR line endings and a failed run** (#1118): a UTF-8 BOM before the version heading or CR-only line endings made `changelog-assemble` miss the section and write a second one (even for a released version); the file is now parsed as LF and written back in its own form, the written file is verified before it replaces CHANGELOG.md (a failed run leaves it byte-identical and keeps the fragments), a bullet with trailing spaces is not written twice, and the release checklist's static chain check also sees `a&&b` and `a &&\` and each block's first line.
+
+- **A stored record whose text is not JSON fails with `StoredNamesUnreadableError`** (#1121): a paused
+  run, a pause (and its answer column), a pause answer and a history record whose stored text was no
+  JSON failed with a plain `Error` with no `code`, while one that failed the schema check was
+  `StoredNamesUnreadableError` (`code: "stored.unreadable"`) — one condition, two error types. Both are
+  the coded error now, with the record's ids; its `cause` is a `SyntaxError` that keeps no stored text
+  (the parser's own message quotes it). `parsedStoredJson` (from `@agboss/core/stores`) is what a store
+  reads a stored text with, so a store's refusal is the core's.
+
+- **A held agent streams its answer on an HTTP provider** (#1122 acceptance): an agent with an output
+  guardrail or a PII policy with a block rule — also an application-wide one — went out as a plain
+  (non-streamed) call and so streamed nothing: `onStream` got zero `textDelta`s while the result held the
+  answer. Its model call is now a stream like any other agent's, its tokens go to the holding buffer and
+  the answer reaches `onStream` (and an A2A artifact) once its checks passed; a refused answer still never
+  reaches it. The deltas of a held agent, joined, are its reply.
+
+- **`agboss run` prints the answer after a pause** (#1123 acceptance): the run resumed after an approval
+  or a question now streams to the terminal like the first leg, and a text that was retracted before the
+  pause (the sentence before a tool call) no longer stops the CLI from printing the result — the answer is
+  printed from the result whenever the text that streamed and was not retracted is not it. A line piped at
+  once (`echo y | agboss run …`) is kept for the approval prompt instead of being lost while the agent works.
+
+- **An `async` `onStream` listener that rejects no longer crashes the process** (#1124 acceptance):
+  its rejected promise was dropped and Node's default `unhandledRejection` handler killed the process
+  mid-run, with nothing logged. A listener whose returned promise rejects is now handled like one that
+  throws — the run goes on and the first failure of a run is logged once as `stream.listener-failed`
+  (the error's class only) — for `onStream` and for the A2A streaming fan-out alike. The listener is
+  not awaited; the type and the README say so.
+
+- **A provider's `timeout` bounds a model call after its first token too** (#1125 acceptance): the timeout
+  ended when the response head came, so a streamed answer that stalled halfway (a hung provider, a
+  half-open connection) waited forever, holding its lease and rate-limit room. It is now a stall bound: a
+  streamed answer quiet for the `timeout` after its first content fails as `ModelFailure.Timeout` (the text
+  so far is retracted as `stream-broken`; no retry, as for a cut stream; one breaker failure; the room is
+  given back), and the clock restarts at every chunk, so a long answer that keeps coming is never cut. A
+  plain call's body is read inside the attempt under the same timeout: a body that stalls after the headers
+  times the attempt out and is retried as a timeout.
+
+- **A fault hold after the store answered waits for a claim that found something** (#1126): scenario
+  22f's hold on `childQueue.claim` was consumed by the empty claim a store with a watch (PostgreSQL's
+  `LISTEN`) makes at start-up, so the claim that found the child was not held. The same for the pause
+  notice claim's hold (scenario 21). Test support only.
+
+- **A pause notice is never delivered twice at once, whatever the receiver's timeout** (#1131, #940):
+  the claim of a mailbox held 60 s and was not renewed, so a channel hook running under its tool's
+  `timeout` (minutes) or a chain of notices longer than a minute was called again by the next look —
+  on the same instance or another — beside the first call. The delivery now renews its claim while the
+  receiver runs (every 20 s, each renewal bounded to 5 s; a renewal never revives a lapsed or lost
+  claim). At least once stays the guarantee: a receiver that died is told again, under the same
+  `deliveryId`, once its claim lapsed. **Store authors:** `PausedExecutionRepository` gains
+  `renewNotice(claim, at, claimFor)`, checked by the contract case "renew extends the claim for its
+  token only" (the PostgreSQL, Redis and MongoDB stores get it with their re-pin, #1064).
+
+- **`app.cancel` of a resting tree that dies in the middle leaves no pause open** (#1132, #939): the
+  cancel dropped the tree's paused run and closed its pauses before it moved the root's record off
+  `paused`, so an instance that died between the two left a pause `Pending` under a root still
+  recorded `paused` — the orphan look skipped it and a second cancel found no run. The cancel now
+  marks the tree unwinding and moves its record first, then drops the run and closes the pauses, so a
+  death at any point is finished by the recovery sweep, or by a second `app.cancel`, which answers
+  `true` while it ends the tree itself. A cancel that died before its record moved only left its
+  request: the tree rests until a retry of the cancel or an answer reads it.
+
+- **A file fetch that fails after a 2xx status line ends its span with an error** (#1139, after
+  #1021): the span ended with the response and marked an error only for a status of 400 and above,
+  so a body cut at `maxFileSize`, cut by the deadline or reset by the peer ended `UNSET` with status 200. It now ends `ERROR` with `error.type` `a2a.file-too-large`, `ABORT_ERR` (the deadline or the
+  request's end) or the body's error code (`ECONNRESET`). A body the peer resets is now refused
+  `a2a.file-fetch-failed`, as a failed request is, instead of failing the message with an error
+  that has no stable code.
+
+- **A single delta over 1 MiB no longer drops an A2A stream subscriber** (#1140): a transport provider's
+  whole answer is one delta, and one larger than the subscriber's bound ended the stream of a reader that
+  was keeping up (`stream.subscriber-dropped`). A delta that finds nothing waiting is always taken, and a
+  large delta is queued as chunks of at most 16 384 characters, so no frame is larger than a chunk; a reader
+  that is already behind is still dropped at its bound.
+
+- **Every timer-backed duration setting has a documented maximum** (#1141): a value above 2^31 − 1 ms
+  made Node fire the timer at once (a shutdown that gave up immediately, an undo that timed out
+  immediately). `shutdownTimeout`, `compensationTimeout`, `outboundCalls.attemptTimeout`, a tool's, a
+  health check's and a model provider's `timeout`, a retry policy's delays, `fileFetchTimeout`, an A2A
+  call's `timeout` and `app.close({ timeout })` are refused above 24 hours; `maxTaskDuration`, a
+  quorum's `deadline` and `execute({ deadline })` above 24 days — each naming the field (the table is
+  on the Wiki's Configuration page). The system `Clock` also waits out a longer delay in parts. A value
+  that long was never working; no other value changes.
+
+- **The checkpointer compares checkpoint ids by code point, as the stores order them** (#1143): a new id in U+E000..U+FFFF written after an id above U+FFFF was compared by UTF-16 code unit, so the thread was not marked out of order and `getTuple` kept returning the older checkpoint. `OrderedCheckpointSaver` now uses the code-point order of #1115, and the in-memory saver's `getTuple` and `list` order ids the same way. LangGraph's own uuid ids are unaffected. No migration.
+
+- **One step-less row no longer makes SQLite's `latestByStep` read the whole namespace** (#1144): a row whose SQL step reads -2 (metadata without a step, a type the default serde does not name, bytes a wrapping serde wrote) sent every latest read to a full load of the namespace with its checkpoint blobs (1M rows: 8.7 s, +4 GB per call). The read now takes the index's newest row among the readable ones, decodes only the rows at -2 through the serde, ranks them together as before, and reads the winner's whole row. The answer is unchanged. No migration.
+
+- **`app.setPauseTimeout` with working time decides at the instant of its write** (#1148, #944 acceptance):
+  the working calendar may take seconds, and the compare-and-set used the clock read before it, so a
+  deadline that passed meanwhile was still extended — even while the expiry was being handled. The write
+  now takes the clock read after the calendar answered; a deadline that has passed is `PauseClosedError`,
+  as for a plain extension. The start check of a working span now counts the grid's holidays
+  (`[working-calendar.invalid]` when the grid cannot reach the span within 25 years), and the walk's
+  stall guard and day limit are pinned by tests.
+
+- **The fault suite's store-time check no longer fails on a loaded host** (#1149): the probe that
+  measures a store set's clock rate against its declared `storeTime` took the real time between its two
+  lease reads as one number, so a host that held the calls up read a database-clock set as a host-clock
+  one. The reading now carries the bracket of real time the store's two reads fall in, and a declaration
+  is contradicted only when the rate is nearer the other time's span than the declared one's.
+
+- **A cancel that dies after its durable request but before the record moves is finished by the
+  sweep** (#1152, #1132, #1117): `app.cancel` writes the tree's cancel mark (on its lease row) before
+  it moves the root's record, so an instance that died in between left a tree resting `paused` with a
+  cancel nobody finished — only a retry of the cancel or an answer read it. The orphan look now reads
+  the mark of every resting root it visits, and a root that carries it is ended as cancelled under the
+  tree's lease, exactly as `app.cancel` ends it: the same record states and events, the pause closed
+  so a late answer gets the typed refusal, the children dropped. Two sweeps, or a sweep and a retried
+  cancel, end it once. A take of a tree's lease (a resume, a recovery, an expiry) now reads the mark
+  too, so an answer that arrives in that window is refused instead of running the cancelled tree.
+  `ExecutionLeaseRepository` gains `isCancelRequested(tree)`: a store reads the tree's mark from the
+  lease row `requestCancel` writes (in-memory and SQLite do; PostgreSQL and MongoDB add it with their
+  part of #1117).
+
+- **The docs tests that spawn scripts no longer fail under machine load** (#1160): the release
+  checklist, changelog and wiki-overlay tests run bash, git and node processes, and their cases and
+  hooks now carry timeouts sized to those spawns instead of vitest's 5 s default, which a loaded
+  machine exceeded (`#1084 AC1` ran 5191 ms). The global timeout is unchanged.
+
+- **Every other stored text that is not JSON fails with `StoredNamesUnreadableError` too** (#1166, after
+  #1121): an outbound call's stored result, a mesh request's response, an a2a task's status and a
+  message's reply, an audit event, an outbound call record, an execution tree value, a fenced effect's
+  result, a pause notice mailbox, a direct message's reply, an a2a file's metadata (disk and object
+  store) and a queued child's run or failure were parsed with a plain `JSON.parse`: a corrupt row threw
+  a `SyntaxError` with no `code` whose message quotes the stored text (PII in logs and spans, #906
+  D4-b). They are the coded error now (`code: "stored.unreadable"`, the record's name and ids), its
+  `cause` a `SyntaxError` that keeps no stored text.
+
+- **The contract case "two concurrent extends from one read" holds for either winner** (#1167) — the
+  case assumed the longer extension is applied first, which is true of the in-memory and SQLite stores
+  (calls in order) and false of a store whose two instances race for real: MongoDB failed it in most
+  runs, the shorter one winning and the longer one's retry from the stored deadline then going through
+  as the contract says it must. The case now expects exactly that for either winner; the rule it states
+  is unchanged. A store author's `storeConformance` run needs nothing.
+
+- **The fault suite waits for the closed notice of a tree that ended failed or cancelled** (#1178): the
+  run's settle before its facts are read looked only for `end` events, so a tree ending `failed` (a
+  cancel) was waited for not at all and its `closed` notice, still on its way, was judged lost — red on
+  a correct store by timing, green on a broken one. It now treats `end` and `failed` of a root alike and
+  waits, up to the scenario's bound, for every pause of an ended tree to be told. No migration.
+
+- **A resume's `running` mark can no longer land on a tree that already rests again** (#1179): a
+  resume wrote its record `running` once more before it held the tree's lease. A holder that had taken
+  its answer meanwhile, run the step and rested the tree at its next question had already written
+  `paused`; the late write turned the record back to `running` while the tree waited at an open
+  pause. The write is now made under the lease, only when an answer is there to take. No migration.
+
+- **A tree whose holder dies after its rest, while it takes an answer recorded meanwhile, is continued**
+  (#1187): a drain whose pass rested (its record written `paused`) and went on with an answer recorded
+  during that pass ran its next pass with the record still `paused`; a holder killed in that pass
+  left a tree no recovery continued (only `running` records are) and no resume could move (its pause
+  was no longer pending) — stuck, never charged, never ended, on every store (a resume waiting on
+  another instance read it as paused and returned a stale paused result). The drain now marks the
+  record `running` before it takes the answer, and the recovery sweep's look at the open pauses wakes
+  a `paused` root beside an answer no pass took — under the tree's lease, the answer still untaken —
+  for recovery to continue, the answer taken once. No migration.
+
+- **Three test and CI gaps closed** (#1190, #1205, #1186): the opted-out conformance tests' nested contract
+  runs give a case 10 s, not 2 s, where the lease contract's clock-skew cases wait one real second
+  (a loaded machine exceeded 2 s); the SQLite outbound-call `seq` tests carry a timeout sized to
+  file I/O instead of the 5 s default; and `mutation-nightly.yml` lists the `a2a-direct` shard the cold nightly run skipped, with a test that
+  the nightly shard list equals the PR list and the shards `stryker.config.mjs` defines.
+
+- **A channel's decision for a reassigned send is a decision, not a person's reply** (#1193): the
+  pause answer log said `replied` and `pauses.time_to_answer` timed the channel's own answer as a
+  human wait, and `pauses.closed` counted a replacement that `pauses.opened` never counted. It is now
+  logged `decided`, like the first send's decided-at-once outcome, and neither timed nor counted
+  closed; a person's answer of a replacement is counted as before. No migration.
+
+- **The SQLite turn store's stored texts that are not JSON fail with `StoredNamesUnreadableError` too**
+  (#1194, after #1166): a turn's task, answer, stop reason, route and steps, and a summary's text were
+  parsed with a plain `JSON.parse`, so a corrupt row threw a `SyntaxError` with no `code` whose message
+  quotes the stored text (PII in logs and spans, #906 D4-b). It is the coded error now
+  (`code: "stored.unreadable"`, the record and the row's ids). `parsedStoredJson` and the error moved
+  to the core's leaf layer (`src/core/stored-json.ts`); `@agboss/core/stores` exports them as before.
+
+- **A channel's decision of a reassigned send stays a decision after a crash** (#1197): the stored
+  answer carries an optional `byChannel` marker, so the retention repair of a log write a crash lost
+  writes `decided`, not `replied` (#1193 did so for the write that did not crash). The field is
+  additive and optional; a store keeps the answer as written. No migration.
+
+- **The S2a sabotage waits for its own effect, and a scenario that fails otherwise is not reported as a
+  passing sabotage** (#1219, #1228): the S2a case ("a store that never answers, the payment sent again")
+  let pod b take over and end the tree without waiting for pod a's second charge, so on a loaded
+  machine, with a's timers starved, a's late charge could come after b or after the check and the
+  sabotage went uncaught; it now waits for a's resent payment first. `sabotaged` now reports a scenario
+  that failed on something other than an invariant (a wait that ran out, a pod that died) with its own
+  error instead of "the sabotage passed — the suite does not bite". The `generate.test` check:types
+  spawn carries a 240 s bound (4.9 s alone, over 60 s in a full run beside the fault suite).
+  The `fenced-effect-sqlite` and `cancel-resting-sweep` suites got a 60 s case bound too (0.1-0.15 s a case alone, 4.4-6.6 s once in a loaded run).
+
+- **Six test files no longer time out in a full gate** (#1225, #1214): `idempotency-key-rotation`,
+  `lease-skew`, `writes-window-takeover` and `compensation-unwind` carry a 60 s case bound (they ran
+  5.7-11 s against vitest's 5 s default beside other gates, and 0.6-3 s alone); the `docs/skills` bound
+  is 300 s (147 s in a full gate, 19-25 s alone); and the published-0.1.0 install fixture removes its
+  folder asynchronously under a 120 s hook bound (the synchronous removal of the install ran past the
+  10 s hook default). The global timeouts are unchanged.
+
+  Two more load flakes of the same gate: the file-fetch child processes (`a2a-file-pinned-agent`,
+  `a2a-file-leak-span`) called a child "lingering" when its loop was alive 1.5 s after its report, which
+  a cold `tsx` compile or a starved process exceeds with no socket open; they now look for an open TCP
+  socket (`reportIfSocketLingers`, tested), and `child-channel` carries a 60 s case bound.
+
+- **Main's CI names a failing test in a sharded run, and the first sharp render no longer times out**
+  (#1225 follow-up): `coverage:shard` runs the `default` reporter beside `blob`, so a shard's failure is
+  readable in the job log instead of only in the blob. The first case of `redaction-safety` (the first
+  text rendered by sharp, which loads librsvg and builds the fonts' cache) timed out at 5 s on CI's clean
+  runner (run 43916824156, `tests (unit 2/6)`); a `beforeAll` now warms it under a 60 s bound.
+
+- **`engines.node` is `>=22.16.0`, and `SqliteFtsConnector` fails closed without FTS5** (#1226): `node:sqlite` of Node 22.13, 22.14 and 22.15 has no FTS5 module ("no such module: fts5"), which the connector needs, so the former `>=22.13` was false for it. `@agboss/core` and `@agboss/cli` now require Node 22.16 or later. On a Node without FTS5 (an install that ignores `engines`) the connector's first `retrieve` or `index` throws `RagFts5UnavailableError` (`rag.fts5-unavailable`), naming the Node it needs, instead of SQLite's raw error; nothing is written to the index file.
+
+- **A streamed answer on OpenRouter is recorded at its real cost, not twice it** (#1231): OpenRouter
+  sends a stream's usage on its last chunk, beside the finish choice. The streamed answer is its chunks
+  merged, and the merge added that usage to the one LangChain reports again, so a streamed call's
+  `usage.cost` was counted twice (the run's spend, the cost ledger, every budget, `agboss run`'s
+  `cost:` line) and its `servedBy` read `DekaLLMDekaLLM`. A provider that repeats its usage on several
+  chunks was counted once per chunk. Now the usage of a streamed call is the provider's last report,
+  taken once — whichever chunk carries it — and its host is set, never joined: a streamed call records
+  what a plain call of the same usage records.
+
+- **A streamed call of an agent with tools is recorded at its real cost too** (#1231): the first
+  fix lived in a subclass of LangChain's OpenAI client, and `bindTools` —
+  how an agent's tools are bound — makes a plain `ChatOpenAI` through `withConfig`, so an agent with a
+  tool, streamed on OpenRouter, still recorded each call at twice the wire's `usage.cost` (the run's
+  spend, the cost ledger, every budget) and its `servedBy` as `OpenAIOpenAI`; its finish reason was
+  lost too. The usage is now taken once where the client reads the wire — its fetch, which every copy
+  of the client keeps: a stream reaches LangChain with one usage report, the provider's last, in a
+  chunk of its own. `bindTools`, `withConfig`, `withStructuredOutput`, `withRetry` and `withFallbacks`
+  all record what the plain call records, and `withConfig` keeps the client's class.
+
+- **The skills sync lock no longer sticks when the clock was set back after a check had seen it** (#1235, follow-up of #1105): the marker a waiter leaves in a lock it cannot judge by time (`seen-future`) was itself dated ahead when the clock was ahead as it was written, so it counted as nothing and was never rewritten, and every `agboss check` waited 12 s and skipped until the clock caught up. Lock aging is now monotonic and self-healing: the marker records the host's monotonic time besides its own mtime, and its age is the shorter of the two, so a clock set forward cannot age a lock early and one set back (or a reboot) cannot freeze it. A marker or lock dated ahead of this clock by more than a minute is untrusted: the marker is rewritten to now, and the lock is taken `staleMs` of real time after. A live holder on this host whose start fits is still never taken. No migration.
+
+- **A transport provider's `stream()` reports the call's cost and why it stopped** (#1249, after #1011): the
+  settled `usage` of a `ModelProviderStream` may now carry `cost` (the plain call's `cost`) and `finishReason`.
+  Before, a provider with `ModelCost.fromResponse()` that implemented `stream()` streamed every plain-text
+  answer to the caller and then failed the call with `ConfigError.Component` (no cost, no price), and a streamed answer
+  cut at the output limit could not say so. A streamed call without a cost under `fromResponse()` still fails
+  (as `complete()` without one does). An empty first chunk no longer ends the attempt's retry window: a failure
+  right after it, before any text, is retried. No migration: both fields are optional.
+
+- **`SqliteFtsConnector` keeps the real error when SQLite already ended its transaction** (#1250):
+  opening the index file rolled back unconditionally, so an error after which SQLite had ended the
+  transaction itself (a full disk, an I/O error) was replaced by "cannot rollback - no transaction is
+  active". The rollback now runs only while the transaction is open. No migration.
+
+- **An A2A listener fetches at most 16 files by url at once, across all messages** (#1256, after the
+  review of #1241): `FileFetches` joined only the duplicates of one message, so K messages of
+  `maxFiles` urls to a slow origin held `maxFiles × K` TLS sockets for the fetch timeout. A fetch now
+  takes a slot of the listener's `a2aHttpListener({ maxConcurrentFileFetches })` (a whole number from
+  1, `[a2a.file-fetch-limit-invalid]`; 16 by default); without one it waits in a queue of four per
+  slot, its wait counted in `fileFetchTimeout`, and past the queue it is refused at once
+  (`-32602`, `a2a.file-fetch-busy`) — nothing grows without a bound. One tenant holds at most
+  `maxConcurrentFileFetchesPerTenant` of the slots (a quarter of them by default, at least 1) and four
+  queue places per slot of its share: a tenant over its share is refused at once, so one caller's flood
+  leaves the others their turn.
+
+- **The built-in image redactor is bound by the image's header and by the number of regions**
+  (#1257, after the review of #1241): a PNG of 40 MP is about 18 KiB, and every region the model gave
+  allocated a full box of pixels — 150 boxes could take gigabytes of native memory. The size in the
+  header is now checked before a pixel is decoded (over 40 MP: `FileRedactionFailedError`, "the image
+  has more than 40000000 pixels"), an answer of more than 200 regions fails the redaction, and all
+  regions are painted in one pixel buffer: memory is one full-size image, however many regions there
+  are (a 6324 × 6324 PNG with 500 regions: 2315 MB peak before, 329 MB after). The reason names
+  counts only, never the model's text.
+
+- **A streamed model answer that sends only comments after its first content is timed out** (#1125's bound, #1266): the provider's `timeout` between two chunks was restarted by every read of the body, so a provider that sent content once and then only `:` comment lines (a proxy's keep-alive, a hung provider) never stalled out — a hang. Only a data line (or another non-comment field) restarts the bound now; comments and blank lines do not, and the call fails as `ModelFailure.Timeout` at the bound, as for silence.
+
+  **`RagFts5UnavailableError` and `RagIndexVersionError` are exported from `@agboss/core/rag`**: the SQLite FTS connector throws them (a Node without FTS5; an index file of a later version), and a caller could not `catch` them by class.
+
+- **The undo order of a tree is durable** (#1281). `CompensationEntry.sequence` is one counter per root tree across the parent and every child at any depth: each place is claimed in the tree's own store (`ExecutionTreeRepository.saveIfAbsentInTree`, key `@agboss/compensation-order/<n>`) before the entry is written in its checkpoint. A resume in a fresh process (a takeover, a restart) no longer starts a child's count from nothing, so a parent's entry, its child's and the parent's next are undone newest first exactly. An entry moved up from a child keeps the place it was written with; a store that fails keeps the process's own place (an entry is never lost).
+
+- **A launch's failure leaves nothing done for good** (#1281): a quorum branch whose undoable action,
+  or child workflow, had succeeded lost its undo when its arbiter threw (`ArbiterError`) or its
+  arbiter's model call met a spent budget — the entry was opened only after the arbiters ran, so the
+  reservation was never released. The branch now opens its entries as its node answers and fails with
+  them; its join undoes them (`CompensationReason.JoinFailed`) and counts the node's spend. And a join
+  that fails into its `.onError` — a failed branch, a quorum not reached, a list past `maxItems`, a
+  quorum deadline's calendar — now undoes what the execution's finished children left open before the
+  side path (`CompensationReason.StepFailed`), as a plain step's failure does; before, the side path's
+  finish committed it. Durable once across a takeover. An undo visit held back by a limit (#675) no
+  longer takes a child's moved entry for its own. No migration.
+
+- **The A2A file-fetch share named `maxConcurrentFileFetchesPerTenant` is a tenant's now, not a tenant-and-owner's** (#1297, found by the acceptance of #1256): each owner of a tenant had its own quarter of the slots, so one tenant with many owners took every slot and the whole queue, and every other tenant was refused `a2a.file-fetch-busy`. The shares are two levels now: a tenant holds at most `maxConcurrentFileFetchesPerTenant` of `maxConcurrentFileFetches` (a quarter by default, at least 1) and four queue places per slot of it, however many owners it has; inside it each owner holds at most the new `a2aHttpListener({ maxConcurrentFileFetchesPerOwner })` (a whole number from 1, `[a2a.file-fetch-limit-invalid]`; a quarter of the tenant's share by default, at least 1) and four queue places per slot of that. A caller with no owner is its tenant's one anonymous owner. A fetch over either share is refused at once (`a2a.file-fetch-busy`). With the defaults (16 slots) a tenant runs 4 fetches and an owner 1, where an owner ran 4 before.
+
+- **The eval judge sees the masked start input** (#1301): the task line an eval judge's model reads is the stored one, so a start DTO's `tokenize()` field is its token and its `mask()` field its mask, never the raw value.
+
+- **Sensitive fields of a start DTO and of a child execution are masked in every stored copy** (#1301): a start DTO's `tokenize()` fields are stored as their tokens and its `mask()` fields as their masks in the task line of the execution record (so in the thread's memory the next turn's model reads), in the `input` of the history record and in an eval case's past turns; a child execution's input and output are stored so in its record (`history.children`, `result.record.children`) and in the output of its end event. The execution itself still works on the real values. Without a PII runtime a token field is stored as its placeholder (fails closed). Replaying a stored start line (`agboss eval replay`) therefore starts from the masked values.
+
+- **Sensitive fields of a final output are masked in every stored copy** (#1301, #1321d): the finish DTO's `tokenize()` fields are stored as their tokens and its `mask()` fields as their masks in the finish line of the execution record (so in the thread's history and in what a late resume of an ended tree reads back), in the `output` of the history record, in the output of the end event (and so of the A2A task written from it), in the reply a direct A2A skill keeps and sends, in the state read from a tree whose end is still being recorded, and in the past turns of an eval case. Without a PII runtime a token field is stored as its placeholder (fails closed). The caller of `execute` keeps the values it was given. `ServedOutput` has the output's `classes`.
+
+- **Pause compare-and-set hardening** (#1307, store authors): `PauseInPlaceReassignment.seen` and
+  `PauseReplacement.seen` are now required, and a reassignment without one applies to nothing (the core
+  always sets it; `isAsSeen` takes a `PauseSeen`). `decideByTenantIdAndPauseId` (a channel's decision at
+  once) takes the pause only while its deadline is after `at`, like an answer: the core's `decideChange`
+  is the shared transition, and the in-memory and SQLite stores use it; before, a decision landed on a
+  `Pending` pause at or after its deadline. An in-place reassignment made while the pause's first send ran
+  (an expiry's) now reaches the channel: `markSent…` writes a `reassigned` notice to the channel and the
+  listeners after `opened`. Contract cases: the decision's deadline, a reassignment racing a decision, a
+  reassignment without `seen`, the notice after a first send. Store follow-up: postgres and mongodb
+  require `seen`, decide with the deadline and write the notice after the first send.
+
+  Review of #1421: `decideByTenantIdAndPauseId` takes a required `seen` (the record the step sent) and
+  `resolveByTenantIdAndPauseId` an optional one (`app.resume` always sets the pause its `permitAnswer` was
+  asked over): a decision or an answer over a pause changed in place since (an expiry's reassignment during
+  the first send, an operator's reassignment during the permit) is refused; a resume then fails with
+  `PauseError.UpdateContended` (retry asks the permit again). A decision refused on a still-pending,
+  unmarked pause marks it sent. `isSeenAs` is exported from `@agboss/core/stores`; `isAsSeen(pause, undefined)`
+  is `false`, no longer a `TypeError`.
+
+- **A pause changed while its first send is in flight** (#1307, bug hunt 2026-11-25):
+  `app.reassignPause` of a pause whose channel is still being asked for the first time is refused
+  with `PauseError.UpdateContended` (retry is safe once the send returned) — before, a move during
+  the send made the asking step take its pause for withdrawn and fail the run, and an in-place change
+  never reached the channel. A channel that decides at once (`ChannelOutcome.decided`) while the
+  pause was answered, withdrawn or moved during `send` no longer acts on its own decision: the step
+  takes what the store recorded. A reassignment that sets a `timeout` counts against
+  `escalationLimits.maxExtensions` when it moves the pause to another target or channel too (a
+  `timeout-changed` entry in the replacement's chain of custody). Store follow-up: `PauseSeen.isSent`
+  is part of the reassignment's compare-and-set, and a replacement made with `countsAsExtension`
+  appends `timeout-changed` after `reassigned` and is refused at `maxExtensions` in the same write.
+
+- **A transport stream's chunks are live, its failover is in the stream, and a held answer goes out
+  masked** (#1311, part b): `TransportChatModel` streams (`_streamResponseChunks`), so a caller that
+  streams the model — a breaker's fallback among them — hears each chunk as the provider sends it, the
+  usage, cost and finish reason in the last chunk. A primary that fails and opens its breaker is
+  answered by its `fallback` inside the same stream: before any text transparently, after text with a
+  `StreamEventKind.Discarded` event (`StreamDiscardReason.StreamBroken`) first. An agent whose stream is
+  held back (an output guardrail, a PII block rule) releases its answer as the text its checks read —
+  masked by its PII policies — never as the model's own tokens: `AgentStream.release(finalText?)`.
+
+- **A model guardrail and a router's launch decision on a decision model name their provider** (#1313): a guardrail (or a router's launch decider) on a decisions provider of its own, in an application whose `modelProvider` differs, failed `[model.missing-provider]` on its first call: the yes / no decision did not carry the provider its cascade resolved. No migration.
+
+- **Every model use is priced by its own provider and model; two providers of one name and a driver's unknown option are refused at assembly** (#1313; bughunt 2026-11-25, findings 1, 2, 5 and 6) —
+
+  - **Prices.** Only agents, judges and compactions were priced by their provider's `ModelCost.fromPrices` table. A model router,
+    a guardrail, an arbiter, a launch decider, a reply interpreter, a model reranker, a `detectWithModel` PII policy and the built-in
+    file transcriber and redactor on a price-table provider failed every call with a `ConfigError.Component` — or, when an agent on
+    another provider used a model of the same name, were billed at that agent's price. Each is now priced from the provider its
+    cascade resolved, keyed by the provider and the model, never by the model's name alone; a provider with no `cost` makes its
+    calls unpriced (0 USD, tokens counted) — the reranker now carries that mark too. A `DecisionModel` decision (and a decision
+    router, judge, guardrail or arbiter) whose decisions provider reports no cost is priced by that provider's table. A router or
+    reranker call the provider answered and no price accounts keeps its tokens (`CostSource.Unpriced`) on its failure instead of a
+    0-token record, so a `Fallback` reranking and a failed router still count against token budgets.
+  - **`[model.duplicate-provider-name]`** (new rule code): two `@ModelProvider` classes among those a workflow reaches — listed,
+    named by a component or a cascade level, a profile's, a breaker's fallback — with one `name`. A use resolves to its provider's
+    name, so `modelProvider: ProviderB` sent the prompt to provider A's upstream with A's key. The provider directory also never
+    picks one of two providers of a name.
+  - **A driver's unknown option** is `[decorator.unknown-option]` at assembly, under the provider that uses it:
+    `OpenRouterDriver({ baseURL })` left `baseUrl` at its default, so the proxy's key and every prompt went to public openrouter.ai.
+    `OpenAiCompatibleDriver`, `OpenRouterDriver` (and its `routing`) and `DecisionsDriver` each list the keys they take; a stray key
+    is never kept in the driver's settings.
+  - **A model reranker** is resolved through the workflow's cascade resolver like every other model use: a profile's
+    `modelProviders` overlay, its `ragRerankers` override and the levels' `defaults.models.model` reach it at assembly and at the call.
+
+  - **Existing project:** rename one of two providers that share a `name`; fix a misspelt driver option (`baseURL` → `baseUrl`,
+    `apikey` → `apiKey`). `WorkflowServices.rerankModel` takes the reranker's resolved model use (`{ name, model, modelProvider?, unpriced? }`).
+
+- **A fresh `agboss create` project passes `check --models` and starts against OpenRouter** (#1313, scaffold bug #1301):
+  the scaffolded workflow set `defaults.router: { model: "typesafe/jev-1.13" }`, which resolves as a
+  chat model on the application's OpenRouter provider and fails `model.unknown-model` (also in
+  `createApp`). The router names its own model and provider, so the default is dropped. Existing
+  projects: remove `router` from the workflow's `defaults` when no router relies on it.
+
+- **A SQLite repository's statements after an `await` wait for an open `runOnce` too** (#1317, bug hunt 2026-11-25
+  finding 1) — the file's gate covered a repository method only up to its first `await`, so a statement after it
+  could run while another run's `runOnce` held the transaction and failed with an "unreachable" error that was not
+  retried: the gateway charged, `markCompleted` threw, the intent stayed Pending and the run failed. The outbound
+  call's `markPending` / `markCompleted` / `markFailed` / `leaseStateOf`, `claimExecutionId`, the checkpoint
+  saver's `put` / `putWrites` / `getTuple` / `list` / `latestByStep`, the audit log's `deleteExpired` and the idle-thread
+  sweep now run each group of statements after an await through `connection.serve(…)`, queued behind the hold and
+  retried on another process's lock. A statement of a repository operation that runs after one of its awaits outside
+  `connection.serve` now fails at once, every time, instead of only when a hold opens in the gap. No migration.
+
+- **A SQLite instance starting beside a writer waits for its lock** (#1317): the record store's
+  startup migration and `SqliteConnection.ensureSchema` ran with SQLite's `busy_timeout` at 0 once the
+  file was open, so an instance that started while another process held the write lock died with
+  `database is locked`. The synchronous startup work now waits for the lock for the 5 s busy window,
+  as the open does, and past it fails with `StoreError.LockTimeout` (nothing applied). No migration.
+
+- **`agboss check --application` with two `@Application` classes that list one workflow** (#1324): the
+  workflow's container outside an application took the storage of the one loaded application that
+  lists it, and with two loaded it took none, so the SQLite repositories failed with "need the
+  application's `@DatabaseStorage`". An assembled workflow now remembers the application that
+  assembled it (`AssembledWorkflow.application`) and its storage; a run on its own (`check`, eval,
+  replay) reads that application's storage, budgets and providers, and looks the application up by
+  the workflow only for a workflow assembled on its own.
+
+- **A fault suite with `FaultStorage.cluster` starts its pods** (#1324b): the pod's `@DatabaseStorage` driver now names the set's durable lease store (`leaseStore`: the set's own `ExecutionLeaseRepository` class on the database's backend, such as `SqliteExecutionLeaseRepository`) when the set gives a `cluster`; before, every pod of such a suite ended with `[storage.cluster-needs-durable-lease-store]`. A set without a `cluster` is built as before.
+
+- **`studioOf` builds the application's storage as `createApp` does** (#1324): `studioOf`, and the standalone `createAppDeps` (eval, replay, golden, compare), created a workflow's components outside the application's container, so a repository on `SqliteConnection` failed with "the SQLite implementations need sqlitePath" for an application on `@DatabaseStorage(SqliteDriver)`. Its components now share the container the storage's settings are in, read from the given `processEnv`. No migration.
+
+- **Error families, review fixes** (#1325, PR #1413): an action that throws an error of any family but a limit, a cancel, a pause, a hand-over, a failed automatic undo or a step's own fails its step as `StepError.Action` with the original as `cause` — so `.onError(StepError, …)`, `skip()` and `joinQuorum` take a failed `A2AError`, `StoreError`, `ConfigError` or `ValidationError` again, and `.onError(A2AError.TaskFailed, …)` still takes it through the cause. A cancel record (`execution.cancelled`, `execution.cancelled.fenced`) is taken by no `.onError`, not even `.onError(AGBossError)`. `StoreError.UnreadableRecord` keeps `ids` out of `details` and names a pause by its key, never its id. Remote and model text stay out of `details`: `A2AError.Contract.differences`, `A2AError.OriginRefused.allowedOrigins`, `StepError.RouterDecision.reason` and `StepError.Guardrail.reason`; a remote task id is checked before it is kept. `A2AError.Deadline` writes `deadlineAt` as ISO text again. The record of the standalone `ApplicationStoppingError` is a hand-over record. An error fact named `kind`, `code`, `name` or `spend` is refused.
+
+- **The stream guard reads the last event of a body that ends without its blank line** (#1329): since the scanner read an event only at its blank line, a body that ended on `data: {"error":{"code":429,…}}\n` was no longer a rate limit but "the stream ended before any content", and a complete answer whose finish event ended in one `\n` failed as "stream ended before it was complete". The scanner now reads the cut last event whole at the end of the body, as the clients do (a cut JSON is still no signal).
+
+- **A streamed event is bounded, and the stream readers take a payload as the OpenAI client does** (#1329 follow-up): an event of a model's stream that grows past 16 MiB without its blank line fails the call with a typed `EventTooLargeError` (its message names no text of the stream), where it was buffered without a bound. `[DONE]` is where a payload starts, after the one space `data:` drops — no trimming, so the usage report and the stream guard agree with the client on what ends a stream. A refused A2A file fetch (any status but 200, a redirect that stops it) now ends its OpenTelemetry `CLIENT` span as an error, and a 200 that carries a `Content-Range` is refused as a part of a file (#1021, #1312). No migration.
+
+- **A streamed answer whose provider cuts one event's JSON over several `data:` lines is recorded at its real cost, with its host** (#1329): the stream's lines were read one by one, so the JSON of such an event was no JSON on any line: its usage was not taken once (the streamed call recorded twice the wire's cost) and its host was lost. An event is now what the SSE spec says — its lines up to a blank line, its `data:` lines joined with a newline, `\n`, `\r\n` and `\r` all ending a line — and one reader of events serves the usage-once and served-by rewrites and the stream guard's signals (an `{error}` cut over two lines is an error again, not silence).
+
+- **A project made by `agboss create` lints clean on typescript-eslint 8.73** (#1330): 8.73 added
+  `@typescript-eslint/no-unsafe-class-instance-assignment` to `strictTypeChecked`, which flags an object
+  literal where a DTO class is the parameter type (`execute(Start, { text })`, an `AppEnvironment`
+  literal): the documented call shape. The generated `eslint.config.js` turns the rule off, with the
+  reason in a comment.
+
+- **An A2A file by url is a file only when its origin answers `200`** (#1331, found by the acceptance of
+  #1244): any 2xx was taken as the whole file, so a `206` (we never send `Range`: its body is part of
+  one) gave a partial file and a `204` an empty one. Any other status, a 2xx too, is now the refused
+  fetch `a2a.file-fetch-failed`, with none of the response in its message; a `200` whose body ends
+  short of its `Content-Length` was already one.
+
+- **A model's read of a file by url takes a fetch slot** (#1332, found by the acceptance of #1256): the
+  download in `file-bytes.ts` passed no slots, so it had no concurrency cap and no tenant or owner
+  share. It now takes a slot of the application's slots, under the keys an A2A listener uses (the
+  tenant's, and the thread owner's inside it); over them it fails as a download failure whose cause is
+  `a2a.file-fetch-busy`, and the slot goes back when the read ends or is aborted. A listener with no
+  `maxConcurrentFileFetches*` option shares those slots with the models' reads; one with an option
+  keeps slots of its own.
+
+- **`app.unpause` after a park that followed an answered pause** (#1341, bug hunt 2026-11-25): a
+  tree resumed from a business pause and then parked by `app.pause` is read as parked from its open
+  pauses, never from the stale paused run of its earlier rest — `app.unpause` continues it from its
+  checkpoint (`running/unpause`, `ResumeReason.Unpaused`) instead of returning a `paused` state with
+  nothing pending, and a second `app.pause` of it is `externally-paused`. The operator's `reason` of
+  `app.cancel`, `app.stop`, `app.pause` and `app.unpause` is kept through the workflow's PII policy
+  (status history, lease row, request key), as a reassignment's reason is.
+
+- **A `Stryker disable` hides exactly one equivalent mutant on the money, takeover and streaming paths** (#1353, #619): a disable on a line also hid the mutants that were not equivalent — `if (false)` on the pruned-mark guard of both cost ledgers (#771), the held usage chunk of a streamed answer, the empty-`try` and empty-function-body mutants of six JSON readers, the 8 and 7 mutants of the two token patterns of the stream's unmasker, the dropped `signal`, `usage_metadata` and `id` of a fallback's streamed answer. Each such line is rewritten (a tested helper, an operand on its own line, the `try`/`catch` ending in `return undefined`) so no disable is needed or exactly one equivalent mutant sits under it, and each newly visible mutant is killed by a test. No behaviour changes; no migration.
+
+- **The A2A client, mesh-charge and once-mesh shards are mutation-tested to the bit** (#1356): exact tests for an MCP
+  call's id and ledger key, a remote run's reported tokens, the mesh request store's lease and fence, a trusted call's
+  lease renewal, the tenant and tokens an envelope carries, the MCP signed fetch's redirects and the A2A client's
+  bounds. Behaviour is unchanged; a few redundant conditions were removed so no equivalent mutants remain.
+
+  The `a2a-files`, `a2a-direct` and `ledger-a2a-client` shards get the same: exact tests for what a turn line keeps of a file, the file tier, the ttl of a saved file and the pool share of a read by url, a direct attempt's cancel, mask and tokens, the direct-message sweep, and the endpoint rules. A kept file's slots are numbered with a map, a download's bounds and the sweep's selection of completed messages are written so no equivalent mutant remains.
+
+- **A change of a pause's deadline keeps both guards of I3** (#1361, #1356; the transition is `timeoutChange` since #1307, which lets a deadline move earlier or be set or taken away): the change is refused unless its deadline is after the moment of the write, and the one it is made over (`previousExpiresAt`, absent: none) is the stored one; a change that leaves `previousExpiresAt` out at runtime is no longer given one. No migration.
+
+- **A node whose `maxVisits` is `null` is refused on its first visit again** (#1365): options from untyped code or parsed JSON that carry `maxVisits: null` reach the runtime node, and the analysis counts it as a bound. Since 0.1.1's rework the run took it for no bound, so a cycle the analysis passed looped up to `maxSteps`, each visit a paid model call. The guard holds `null` to a bound of 0 as it did before, and fails closed. A node with no `maxVisits` is still held to none.
+
+- **A count limit that is no whole number can no longer turn a budget off** (#1373) — `maxVisits: NaN`, `"five"` or `{}`
+  (options built from JSON, `Number(process.env.X)` or `parseInt`) counted as a bound in the build analysis, but the run never
+  applied it: a review loop ran up to `maxSteps`, a paid model call at each visit, with no error. Assembly now refuses it with
+  `[limits.count-invalid]` (an agent, a router, a question step, and a question role an agent asks as a tool), and the
+  same for the siblings found with the same hole: `@Workflow({ maxSteps })`, `maxToolCalls` (an agent's and
+  `defaults.tools.maxToolCalls`) and `maxRetries`. A value that is a whole number from 0 is unchanged; one that got past assembly (untyped code that never
+  assembled) is a bound of 0 at run time, as `null` is (#1365): the first visit, step, tool call or retry is refused, never
+  endless ones. A budget's `maxSpend()` that gives no finite amount of dollars from 0 refuses the execution before its first
+  step with a `UnitError` naming the budget. No message quotes a value's text: a number is printed, anything else by its
+  kind; `usd(...)`, `seconds(...)` and the other units, and the timers, do the same.
+
+  - **Existing project:** a `maxVisits`, `maxToolCalls`, `maxRetries` or `maxSteps` that is a fraction (`1.5`) or a negative
+    number now fails assembly (it was read as given); `maxSteps` of `Infinity` too. Use a whole number, or leave the field out.
+
+- **A synchronous throw of the turn store's `byIds` no longer replaces the drain's error after an expiry** (#1375): the
+  read that tells whether a rejected drain ended the run (`endedByRun`) swallows any failure of the read again — a
+  store that throws before it returns a promise (the SQLite turn store, `node:sqlite`), a null record, no list — and the
+  error the look raises is the drain's, as its doc says. A rewrite of #1370 had answered only an asynchronous rejection.
+
+- **A budget meter's write of unwritten spend can no longer call itself for ever** (#1379): `BudgetMeter`'s read of the counters first wrote the spend whose write had failed, and that write read the counters after it, which wrote the unwritten spend first, and so on. Only one line (`if (records.length === 0) return;`) ended the chain, and a change that lost it made a loop of microtasks that no timer, test timeout or heap limit ended in time: the process grew to its 4 GB heap before it died. That is why two mutants of the line were a Timeout of 180 s in every full run of the `money` mutation shard and Killed in 4 s when run alone (which tests ran first decided whether anything still ran a timer). The write of the unwritten spend now reads the counters without writing it again (it has just taken it out of the unwritten), so the chain has no cycle; behaviour is the same. The mutants are Killed in a cold run, and their two entries are out of `scripts/stryker-proven-hangs.json`. No migration.
+
+- **An A2A contract price that is no amount can no longer inflate a charge or throw after the peer accepted** (#1382) —
+  `@A2AAgent({ price })` and `A2AClient({ contract: { price } })` are typed `Usd`, but a price from untyped code, a config file or
+  JSON was used as it came: a negative price was not charged at the accept and the settle added its size (a $3 report with a price
+  of -1 was charged $4), and a `NaN` or `Infinity` price threw `UnitError` only after the peer had accepted the task. Assembly now
+  refuses an `@A2AAgent` price that is not a finite number of dollars from 0 with `[a2a.price-invalid]`, and a client built with such
+  a `contract` refuses its call with a `ConfigError.Component` `[a2a.price-invalid]` before the card is read, anything is sent, accepted or
+  charged. The charge itself (`chargeOf`, the accept's and the settle's) throws a `UnitError` for a price or an already-charged
+  amount that is no amount, never a number. The messages name the value's kind, never its text. The same hole in a sibling:
+  `ModelCost.fromPrices({ … })` refuses a model price (input, output, cached input) that is negative, `NaN` or `Infinity` when the table
+  is made, naming the model and the field. Prices a peer or a config file supplies were already safe and are now tested: a peer's
+  signed report with a total that is no amount counts as the price alone, a config `price` of `NaN`, `Infinity` or a negative number
+  fails `validateAgentsConfig`, a tool's or a provider's reported cost that is no amount throws.
+
+  - **Existing project:** an `@A2AAgent` or `contract` price that is negative or not finite now fails assembly or the call; use
+    `usd(...)` of a finite amount from 0, or leave `price` out. A `ModelCost.fromPrices` table with such a price fails when it is built.
+
+- **A model price that is no amount from 0 can no longer lower a recorded cost, however the table was made or changed** (#1385) —
+  #1382 checked a price table only inside `ModelCost.fromPrices`, but `ModelCost` is a public union: a literal
+  `{ kind: "from-prices", prices: { m: { inputPerMillion: -5, outputPerMillion: 1 } } }` type-checks, never passed that check, and
+  was costed as it came (100 input and 1000 output tokens recorded $0.0005 instead of $0.0015). `fromPrices` also froze its table
+  shallowly, so each entry stayed the caller's own object and could be set negative afterwards. Now a price is checked wherever it
+  enters or is used: `ModelCost.fromPrices` refuses a price that is not a finite number of dollars from 0 (input and output are
+  required, cached input is optional) and keeps its own frozen copy of every entry; assembly refuses a listed provider's (or a breaker
+  fallback's) literal table with `[model.price-invalid]`; `priceOf` checks the entry it returns, so a table changed after it was made
+  throws a `UnitError` `[model.price-invalid]` before any cost is computed; and the cost of a call (`costOf`, which every price
+  reaches: a config `price`, a provider's table, a fallback's) throws a `ConfigError.Component` for a price field that is no amount, so a
+  negative price can never offset a positive one. A model named like `Object.prototype` members (`constructor`) has no price. The
+  messages name the field and the value's kind or number, never the model or any text; `ModelCost.fromPrices` no longer names the
+  model either. A provider's `fromResponse()` cost and a config `price` (zod) were already checked.
+
+  - **Existing project:** a `ModelCost` literal or a `fromPrices` table with a negative, `NaN` or `Infinity` price, or one without an
+    input or an output price, now fails assembly or the call; give every model `usd(...)` of an amount from 0.
+
+- **A remote A2A card with a malformed interface entry is refused, not a TypeError** (#1394): a card
+  whose `supportedInterfaces` holds a `null`, a non-record, or an entry without a string `url` or
+  `protocolVersion` is refused with `A2AError.Protocol` (fail closed, no card text in the message)
+  instead of crashing the client with a raw `TypeError`.
+
+- **A remote agent card is untrusted input, read with bounds** (#1394, #1396, #1397): `A2AClient` refuses with
+  `A2AError.Protocol` (fail closed, nothing sent, none of the card's text in the error) a card whose
+  interfaces, `skills`, `capabilities`, extensions or an interface's `tenant` are not shaped as a card, or
+  that the SDK's own reader cannot read — never a `TypeError`. The card body is read as a stream and cut off
+  at 1 MB (a declared length over it is refused unread), a card lists at most 100 interfaces, and the
+  interface filter keeps the usable entries themselves in linear time (an interface of a binding the client
+  does not speak is not in the checked card, even on a usable URL).
+
+- **A failed model call is charged what it used in every component, and by the provider that served
+  it** (#1399): the partial spend was recorded only for the agent loop's model node. Judges, routers
+  and arbiters, guardrails, PII detection, rerankers, compactions, file transcribers and redactors,
+  reply interpreters and launch deciders now record a call that fails mid-way the same way: the
+  provider's report if it gave one, else the tokens counted from the chunks that came, priced or
+  `CostSource.Unpriced`, never both. A call served by a fallback records its spend under the provider,
+  model and price that served the chunks (not the primary's), and a primary that streamed text before
+  it died keeps its own share, recorded separately under it.
+
+- **A model stream that fails mid-way charges what it used** (#1399): the provider bills the tokens
+  it produced before it failed, and a budget under-counted them. The partial usage is now a record of
+  the call: the usage the stream's `result` settled with after the failure, else the usage counted from
+  the chunks that came (about 4 characters a token, the prompt's size the request's), with its cost
+  (the provider's, else the price table's; one that cannot be priced is `CostSource.Unpriced` tokens,
+  never dropped). It is counted in every budget at once, as a completed call's is, and carried to the
+  ledger by the failed agent step; the error stays the stream's own failure.
+
+- **The idle-thread sweep no longer starves, and its audit rows go with it** (#1402): a look took the 100
+  longest-idle threads of a workflow and skipped the ones with a live or paused run, so 100 paused threads hid every
+  older-than-ttl thread behind them and the memory `ttl` stopped working. A look now pages past the threads it kept
+  (a keyset cursor kept per workflow, bounded per look). The audit-log rows of a tree whose record the idle sweep
+  removed read as live (no record) and stayed for ever; they are now removed with their thread. No migration.
+
+- **An exported `@Tool` called over MCP runs for its session's tenant and owner** (#1402): the call's frame
+  carried the application's default tenant and no owner, and its execution id (so `step.idempotencyKey`) came
+  from the client's `_meta.callId` alone, so two tenants sending `callId: "c-1"` got one key. The frame is built
+  from the session's tenant, owner and execution values, and the execution id is `mcp_` plus a hash of tenant,
+  caller, tool and `callId`: the same caller repeating a call still gets the same key, no other tenant or caller
+  can reach it. No migration; a tool that keyed on the old `mcp_<callId>` text sees a different key.
+
+- **A removed MCP session stays removed** (#1403): a request still in flight when its session was removed re-armed
+  the session's idle clock when its response closed, so the removed session kept a timer alive. A removed session is
+  now marked closed, and a late close does nothing to it.
+
+- **Review fixes of the 0.1.1 bug-hunt integration** (#1410): the audit rows of a swept idle thread are no
+  longer left behind for good when the process crashes or the audit store fails between the thread's
+  removal and its rows' (a tree with no record whose rows are all older than the retention and a day is
+  treated as swept); a failed join that cannot start its side path writes the spend of the held entries
+  it undid to the ledger; `agboss` releases stdin after any command other than `run` and `chat` even when
+  the command throws. An MCP call's execution id and idempotency key follow the caller's stable identity
+  (tenant, owner, peer, tool, `callId`) instead of the MCP session, so a retry with the same `callId` in a
+  new session (idle timeout, restart, failover) is the same call (an anonymous caller, no tenant, owner or peer, is no one principal: its key stays
+  per session); the dedupe slot of a trusted MCP call
+  now includes the owner; a mesh limit's `executionId` on the wire is read up to 200 characters of any
+  key text (as an `IdGenerator` makes it), so a real loop or hop limit arrives as its typed error. No migration.
+
+- **The flow-patterns example names a model the OpenRouter catalog lists** (#1483): the audio-note agent used
+  `google/gemini-2.5-flash`, which OpenRouter no longer lists, so `agboss check --models` failed. It now uses
+  `google/gemini-3.6-flash` (audio, image, file and video input). No migration.
 
 ### Docs
 
