@@ -209,6 +209,31 @@ describe("#1310b properties: working days, against the minute oracle", () => {
       RUNS,
     );
   });
+
+  describe("#1310b pinned: working days from the last hours of a 25-hour date", () => {
+    it("Pacific/Chatham, from 23:01 on 2026-04-05 (the date the clocks went back): a quarter of a day ends where the per-date definition says", () => {
+      // the start's date began 24 h 01 min before the start: the oracle's scan must reach it (seed -783514496)
+      const grid = {
+        zone: "Pacific/Chatham",
+        holidays: ["2026-04-01", "2026-11-02"],
+        days: [0, 1, 2, 3, 4, 5, 6],
+        hours: [
+          [0, 360],
+          [480, 1020],
+          [1320, 1440],
+        ],
+        breaks: [
+          [75, 105],
+          [720, 780],
+        ],
+      } as const;
+      const from = 1775384160000;
+      const expected = scanDaysAfter(oracleOf(grid), from, 0.25, 16 * DAY);
+
+      expect(expected).toBe(1775400124546);
+      expect(addTo(calendarOf(grid), from, workDays(0.25))).toBe(1775400124546);
+    });
+  });
 });
 
 describe("#1310b properties: WorkingWeek.anyOf", () => {

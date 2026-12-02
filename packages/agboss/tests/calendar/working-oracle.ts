@@ -90,12 +90,14 @@ export function scanAfter(oracle: Oracle, from: number, needMs: number, limit: n
 /**
  * `workDays(days)` by the definition, from minute counts: each local date with working minutes `D`
  * counts 1; the start's date counts `rest / D`; the last partial day advances `ceil(share × D)` ms.
- * `limit` bounds the scan, in ms.
+ * `limit` bounds the scan, in ms. The scan starts two days before the start: the start's own date
+ * is at most 25 h long (a clock change) and may begin more than a day before the start, so a
+ * scan from one day before would miss its first minutes and count the date short.
  */
 export function scanDaysAfter(oracle: Oracle, from: number, days: number, limit: number): number {
   const startMinute = Math.floor(from / MINUTE) * MINUTE;
   const byDate = new Map<string, number[]>();
-  for (let minute = startMinute - DAY; minute < startMinute + limit; minute += MINUTE) {
+  for (let minute = startMinute - 2 * DAY; minute < startMinute + limit; minute += MINUTE) {
     if (!oracle.isWorking(minute)) continue;
     const date = oracle.dateOf(minute);
     byDate.set(date, [...(byDate.get(date) ?? []), minute]);
