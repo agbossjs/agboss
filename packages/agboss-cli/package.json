@@ -1,7 +1,7 @@
 {
   "name": "@agboss/cli",
   "version": "0.1.1",
-  "description": "Official CLI for the AGBoss TypeScript AI agent framework — project scaffolding (agboss create), code generators, static graph & saga verification (agboss check), describe --json, chat, and eval.",
+  "description": "CLI for AGBoss HarnessDSL: agboss check rejects an agent harness that would break in production before any model is called; also create, generate, describe, chat and eval.",
   "type": "module",
   "license": "Apache-2.0",
   "publishConfig": {
@@ -20,17 +20,15 @@
   "keywords": [
     "agboss",
     "agboss-cli",
+    "harnessdsl",
     "cli",
+    "static-analysis",
+    "agent-harness",
     "langgraph",
     "ai-agents",
-    "agent-framework",
-    "multi-agent",
     "typescript",
     "scaffolding",
     "codegen",
-    "mcp",
-    "rag",
-    "openapi",
     "llm-evaluation"
   ],
   "engines": {

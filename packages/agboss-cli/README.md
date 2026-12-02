@@ -1,10 +1,10 @@
-# @agboss/cli — Official CLI for AGBoss
+# @agboss/cli — the HarnessDSL command line
 
 [![Docs](https://img.shields.io/badge/docs-agboss.dev%2Fcli-258ceb)](https://agboss.dev/cli/)
 [![npm](https://img.shields.io/npm/v/@agboss/cli?color=258ceb)](https://www.npmjs.com/package/@agboss/cli)
 [![License](https://img.shields.io/badge/License-Apache_2.0-258ceb.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 
-`@agboss/cli` provides the `agboss` (short alias `agb`) command-line interface, static graph compiler (`agboss check`), code generator (`agboss generate`), evaluation runner (`agboss eval`), and local Mesh Hub UI (`agboss hub`) for the [**AGBoss**](https://agboss.dev) TypeScript AI agent framework on [LangGraph](https://www.langchain.com/langgraph).
+`@agboss/cli` is the command line of [**AGBoss**](https://agboss.dev) — HarnessDSL, a typed language for agent harnesses, embedded in TypeScript and compiled to [LangGraph](https://www.langchain.com/langgraph). It provides the `agboss` (short alias `agb`) command: the compiler check (`agboss check`) that rejects the harness that would break in production before any model is called, the project scaffolder (`agboss create`), the code generator (`agboss generate`), the evaluation runner (`agboss eval`), and the local Mesh Hub UI (`agboss hub`).
 
 > **Current release (`v0.1.1`):** [`@agboss/core@0.1.1`](https://www.npmjs.com/package/@agboss/core) (production runtime) and [`@agboss/cli@0.1.1`](https://www.npmjs.com/package/@agboss/cli) (CLI & static workflow compiler) are publicly published on `registry.npmjs.org` under the official `agboss` npm organization.
 
