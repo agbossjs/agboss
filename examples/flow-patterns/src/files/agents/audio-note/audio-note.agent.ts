@@ -7,7 +7,7 @@ import { AudioNoteRequestDto } from "../../dto/audio-note-request.dto.js";
   name: "audio-note-agent",
   description: "Summarises a voice note",
   prompt: inline("Summarise the voice note in one sentence."),
-  model: "google/gemini-2.5-flash",
+  model: "google/gemini-3.6-flash",
   input: { request: AudioNoteRequestDto },
   files: ModelFiles.of({
     views: [FileView.Original],
