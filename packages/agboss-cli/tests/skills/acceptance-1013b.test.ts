@@ -34,7 +34,7 @@ import { fingerprintOf } from "../../src/skills/lock-watch.js";
 import { MANIFEST_FILE, readManifest } from "../../src/skills/manifest.js";
 import { carryOver } from "../../src/skills/migrate.js";
 import { SkillsSyncStatus, SkillsWarningCode } from "../../src/skills/status.js";
-import { syncSkills } from "../../src/skills/sync.js";
+import { syncAgboss as syncSkills } from "./agboss-skill.js";
 import { deadPid, lockOf, noHome, oldProject, thisHost, writeLock } from "./lock-helpers.js";
 
 const THIRTY_MIN = 30 * 60_000;
@@ -484,7 +484,7 @@ describe("#1013 guarantees no test protected: the new place of a carried link, a
     const target = join(root, "a/agboss");
     mkdirSync(target);
 
-    const warnings = carryOver(root, target, [
+    const warnings = carryOver(root, "agboss", target, [
       { from: join(root, ".claude/skills/agboss/l.md"), path: "l.md", isLink: true },
     ]);
 
@@ -510,7 +510,7 @@ describe("#1013 guarantees no test protected: the new place of a carried link, a
       isLink: true,
     }));
 
-    const warnings = carryOver(root, target, kept);
+    const warnings = carryOver(root, "agboss", target, kept);
 
     expect(readdirSync(target).filter((name) => name.endsWith(".legacy"))).toEqual([
       "other.md.legacy",

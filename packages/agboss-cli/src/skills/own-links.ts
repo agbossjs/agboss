@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { MANIFEST_FILE } from "./manifest.js";
 import { realPrefix, resolveReal } from "./real-target.js";
 import type { KeptFile } from "./replace.js";
-import { SKILLS_FOLDER, SkillsWarningCode, type SkillsWarning } from "./status.js";
+import { skillFolderOf, SkillsWarningCode, type SkillsWarning } from "./status.js";
 
 /**
  * The project's own links inside `.agents/skills/agboss/` (#1013): a file or folder of the
@@ -51,8 +51,9 @@ export function staysInside(root: string, file: string, place: string): boolean 
 /** The links of `folder` (`.agents/skills/agboss/`, or the 0.1.x one) at `root` that the source does not own, and the warnings. */
 export function ownLinksOf(
   root: string,
+  name: string,
   sourcePaths: readonly string[],
-  folder: string = SKILLS_FOLDER,
+  folder: string = skillFolderOf(name),
 ): OwnLinks {
   // where a kept link is written: always the new folder, whatever folder it is read from
   const kept: KeptFile[] = [];
@@ -69,7 +70,7 @@ export function ownLinksOf(
       say(path, "where agboss has a file — replaced by agboss's");
     else if (
       staysInside(root, join(root, at), join(root, at)) &&
-      staysInside(root, join(root, at), join(root, SKILLS_FOLDER, path))
+      staysInside(root, join(root, at), join(root, skillFolderOf(name), path))
     ) {
       kept.push({ from: join(root, at), path, isLink: true });
       say(path, "— kept as it is, not followed");

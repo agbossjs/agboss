@@ -9,8 +9,9 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { MANIFEST_FILE, manifestOf, manifestText } from "./manifest.js";
+import type { PlanSource } from "./plan.js";
 import type { SkillFile } from "./source.js";
 import { TEMP_PREFIX } from "./status.js";
 
@@ -104,21 +105,27 @@ function swapIn(written: string, target: string, ops: ReplaceOps): void {
   ops.rm(old);
 }
 
-/** Replaces `target` (`<root>/.agents/skills/agboss`) with `files` of `version`, keeping `kept`. */
+/** Replaces `target` (`<root>/.agents/skills/<name>`) with `files` of `source`, keeping `kept`. */
 export function replaceSkillsFolder(
   target: string,
   files: readonly SkillFile[],
-  version: string,
+  source: PlanSource,
   kept: readonly KeptFile[],
   ops: ReplaceOps = REAL_REPLACE_OPS,
 ): void {
   const scratch = dirname(dirname(target));
   mkdirSync(dirname(target), { recursive: true });
-  const written = join(scratch, `${TEMP_PREFIX}${randomBytes(4).toString("hex")}`);
+  const written = join(
+    scratch,
+    `${TEMP_PREFIX}${basename(target)}-${randomBytes(4).toString("hex")}`,
+  );
   try {
     writeAll(written, files);
     keepAll(written, kept);
-    writeFileSync(join(written, MANIFEST_FILE), manifestText(manifestOf(version, files)));
+    writeFileSync(
+      join(written, MANIFEST_FILE),
+      manifestText(manifestOf(source.version, files, source.revision)),
+    );
     swapIn(written, target, ops);
   } finally {
     ops.rm(written);

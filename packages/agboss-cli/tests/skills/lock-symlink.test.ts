@@ -23,7 +23,7 @@ import { SEEN_MARKER } from "../../src/skills/lock-files.js";
 import { OWNER_PREFIX } from "../../src/skills/lock-owner.js";
 import { fingerprintOf, renewOwner } from "../../src/skills/lock-watch.js";
 import { SkillsWarningCode } from "../../src/skills/status.js";
-import { syncSkills } from "../../src/skills/sync.js";
+import { syncAgboss as syncSkills } from "./agboss-skill.js";
 import { lockOf, noHome, oldProject, writeLock } from "./lock-helpers.js";
 
 const LONG_AGO = new Date("2001-02-03T04:05:06Z");

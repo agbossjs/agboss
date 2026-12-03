@@ -25,20 +25,21 @@ function homeFolder(): string | undefined {
   }
 }
 
-/** The warning for a personal agboss skill of another version than `version`, if there is one. */
+/** The warning for a personal skill `name` of another version than `version`, if there is one. */
 export function shadowWarning(
+  name: string,
   version: string,
   home: () => string | undefined = homeFolder,
 ): SkillsWarning | undefined {
   try {
     const folder = home();
     if (folder === undefined) return undefined;
-    const skill = readFileSync(join(folder, ".claude", "skills", "agboss", "SKILL.md"), "utf8");
+    const skill = readFileSync(join(folder, ".claude", "skills", name, "SKILL.md"), "utf8");
     const found = versionIn(skill);
     if (found === version) return undefined;
     return {
       code: SkillsWarningCode.Shadowed,
-      message: `~/.claude/skills/agboss is agboss ${found ?? "of an unknown version"} — Claude Code uses a personal skill over the project's (${version}); remove it: rm -rf ~/.claude/skills/agboss`,
+      message: `~/.claude/skills/${name} is agboss ${found ?? "of an unknown version"} — Claude Code uses a personal skill over the project's (${version}); remove it: rm -rf ~/.claude/skills/${name}`,
     };
   } catch {
     return undefined;
