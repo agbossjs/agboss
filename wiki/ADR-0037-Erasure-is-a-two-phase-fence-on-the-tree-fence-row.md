@@ -1,0 +1,54 @@
+# ADR-0037: Erasure is a two-phase fence on the tree-fence row
+
+Status: accepted (#1469, #1471, #1336; #1453 decisions 25 and 46). Builds on ADR-0030-A (cancel is a fence).
+
+## Context
+
+Erasing a tenant, an owner, a thread (or anonymising an actor) must stop every writer that still moves the
+erased executions, and prove that none writes afterwards. The cancel fence (#909) alone cannot: it is bypassed by
+`isCompensation` writes, it is not checked by `OutboundCallRepository.markCompleted` / `markFailed`, and
+stores that are not fenced do not read it. Its mark also lives on the root's lease row, which a child's fenced
+transaction locks `FOR SHARE` and the root's renewal locks `FOR UPDATE` (#1336): a long fenced write abandons the
+root's holder. Erasure builds on the cancel mark, so the mark gets its own row once, with the erasure fields in
+it from the start, and the schema is not reshaped twice.
+
+## Decision
+
+1. **A separate tree-fence row, `agboss_tree_fences`**, one per execution tree (root), that lease renewals never
+   lock. It holds: `cancel_requested_at`, `stop_mode`, `fenced_through_token`, an irreversible `erased_at`,
+   and the `frameworkHold` state (`held_at`, `lift_at`, `hold_epoch`, reason, build; #1458). The row is inserted
+   in the same transaction as the initial claim of the execution id, which also checks the active
+   `erasure_blocks`.
+2. **`erased_at` is irreversible.** Once set it is never cleared. `fenced_through_token` is raised atomically by
+   `InterruptMode.Immediate` for a `frameworkHold`; a fenced write whose token is at or below it is refused.
+   `checkTreeFence` reads `cancel_requested_at`, `fenced_through_token` and `erased_at`.
+3. **Two phases.** Phase 1 blocks and drains: an active `erasure_blocks` record refuses new executions, resumes,
+   A2A and MCP starts for the selector; every live tree in scope gets `cancel_requested_at`, its pauses are
+   withdrawn and open undos run within `undoDrainTimeout` (fail closed by default; `abandonUndo: true` proceeds
+   and reports them). Phase 2 commits `erased_at` on each tree's row in a standalone single-row transaction
+   touching `agboss_tree_fences` only, and only then erases by the data map.
+4. **After `erased_at`, the fence refuses every payload write for the tree**, including `isCompensation` writes,
+   `OutboundCallRepository.markCompleted` / `markFailed`, `A2ADirectMessageRepository.markCompleted`, the
+   direct transactional `PostgresCheckpointSaver` (it reads `erased_at FOR SHARE` in the same transaction as
+   `put` / `putWrites`; a missing `tenant_id` fails closed), records, history, pauses, queue rows and tree keys.
+   Opaque ids, fence tokens and the marks themselves stay.
+5. **Redis carries the same fact as a permanent `e` flag in `lease-marks`.** Strict order: the database
+   `erased_at` commits first; then Redis runs, atomically, `HSET lease-marks e 1`, `HDEL lease-marks r` and
+   `DELETE_TREE`. Both the `SAVE` and the `PUBLISH_MARKS` scripts are guarded on `e == '1'`, so a thawed worker
+   can neither enqueue nor re-inject an erased pause reason. The flag needs a durable, no-eviction Redis.
+6. **Lock order (PostgreSQL).** Every multi-row transaction takes locks in one order:
+   `agboss_execution_leases` (child) -> `agboss_fenced_effect_marks` -> `agboss_tree_fences` -> `LOCK_THREAD`.
+   MongoDB has no `FOR SHARE`: transactions touching `agboss_tree_fences` are short with bounded `WriteConflict`
+   retries. Both are verified by concurrency tests.
+7. **Durable jobs.** An erasure is a row in `agboss_erasure_jobs`, resumed by the recovery sweep; the block stays
+   active until `completed`, and the single report is idempotent.
+
+## Consequences
+
+- A root's renewal no longer meets a child's fence lock; the cancel mark keeps #1302's guarantee (the root's
+  mark read is fenced).
+- All payload-writing stores check one row, so a writer that outlives the erasure is refused by the same rule
+  everywhere.
+- The store contracts change once (#1043); the PostgreSQL, MongoDB and Redis stores follow. 0.1.2 does not
+  promise a rolling deployment from 0.1.1 (decisions 21 and 23).
+- Deleting an `agboss_threads` owner tombstone intentionally lets the `threadId` be reused.
