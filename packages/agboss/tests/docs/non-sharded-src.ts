@@ -1781,4 +1781,18 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "the workflow's runtime graph with the levels its defaults came from remembered, moved out of `assemble.ts` as it was (#1318c) to keep it under the line limit: it reads where child workflows run through the carrier of the components' options; no decision of spend, lease, fence or cancel; covered by tests/config/placement-shelf.test.ts and tests/flow/runtime/remote-children-rules.test.ts",
     ["src/components/assemble-graph.ts"],
   ),
+  ...reviewed(
+    "split out of `assemble.ts` and `internal.ts` as they were (train keeper, #1401, #862) to keep them under the line limit: the application's listed fields and the PII-policy test, and the CLI entry's model exports; they decide no spend, limit, lease or fence; covered by tests/application and tests/public-api",
+    ["src/application/assemble-fields.ts", "src/internal-models.ts", "src/public/retrieval.ts"],
+  ),
+  ...reviewed(
+    "added by lanes of the 0.1.2 train with no shard decision yet (train keeper, to be reviewed by the owner: #1459 recorded-state, #887 retrieval records and call events, the start of the listed workflows): data shapes, observer reports and the build order of the workflows; none decides a spend, a limit, a lease or a fence of its own",
+    [
+      "src/app/recorded-state.ts",
+      "src/application/start-workflows.ts",
+      "src/flow/runtime/rag-calls.ts",
+      "src/graph/agent-loop/call-end-events.ts",
+      "src/graph/agent-loop/call-searches.ts",
+    ],
+  ),
 ]);
