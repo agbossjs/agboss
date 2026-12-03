@@ -68,3 +68,13 @@ export const week = (options: WorkingWeekOptions): WorkingCalendarHandler =>
 
 export const HOUR = 3_600_000;
 export const MINUTE = 60_000;
+
+const WEEKDAY_OF: ReadonlyMap<number, Weekday> = new Map(ALL_DAYS.map((day) => [day, day]));
+
+/** Day numbers of a grid that shares no code with the calendar, as its `Weekday`s. */
+export const weekdaysOf = (days: readonly number[]): Weekday[] =>
+  days.map((day) => {
+    const weekday = WEEKDAY_OF.get(day);
+    if (weekday === undefined) throw new RangeError(`no weekday ${String(day)}`);
+    return weekday;
+  });

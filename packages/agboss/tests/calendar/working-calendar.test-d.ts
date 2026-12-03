@@ -6,6 +6,7 @@
  */
 import { describe, expectTypeOf, it } from "vitest";
 import {
+  Weekday,
   WorkingCalendar,
   WorkingWeek,
   type TimeWindow,
@@ -63,7 +64,7 @@ describe("#1310b: WorkingWeek", () => {
 describe("#1310b: @WorkingCalendar", () => {
   const week: WorkingWeekOptions = {
     timeZone: "UTC",
-    days: [1],
+    days: [Weekday.Monday],
     hours: [{ from: "09:00", to: "17:00" }],
   };
 

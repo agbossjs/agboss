@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { newRunContext } from "../../src/core/run-context.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
-import type { ToolTask } from "../../src/graph/agent-loop/state.js";
+import { PreparedFrom, type ToolTask } from "../../src/graph/agent-loop/state.js";
 import { makeToolNode } from "../../src/graph/agent-loop/tools-node.js";
 import { runTool } from "../../src/graph/agent-loop/run-tool.js";
 import { inToolCallFrame } from "../../src/flow/context/frame.js";
@@ -91,20 +91,19 @@ const READY = {
   kind: "ready",
   args: { q: 1 },
   shown: { q: 1 },
-  from: "model",
+  from: PreparedFrom.Model,
   tool: "lookup-tool",
   argsDigest: argsDigestOf({ q: 1 }),
 } as const;
 
-const taskOf = (changes: Record<string, unknown> = {}): ToolTask =>
-  ({
-    callId: "c1",
-    tool: "lookup-tool",
-    args: { q: 1 },
-    runId: "run-1",
-    prepared: READY,
-    ...changes,
-  }) as ToolTask;
+const taskOf = (changes: Record<string, unknown> = {}): ToolTask => ({
+  callId: "c1",
+  tool: "lookup-tool",
+  args: { q: 1 },
+  runId: "run-1",
+  prepared: READY,
+  ...changes,
+});
 
 /** A task whose call was prepared to end as `end` says (#1295c). */
 const endedTaskOf = (end: Record<string, unknown>) =>

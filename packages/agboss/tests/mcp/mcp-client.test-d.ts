@@ -74,13 +74,8 @@ describe("#1319a: McpServerClient.call", () => {
 
 describe("#1319a: the removed forms do not compile", () => {
   it("a transport is the enum, not its text", () => {
-    McpServer({
-      name: "kb",
-      // @ts-expect-error — McpTransport.Stdio, not "stdio"
-      transport: "stdio",
-      command: "x",
-      tools,
-    });
+    // McpTransport.Stdio, not "stdio"
+    expectTypeOf<"stdio">().not.toExtend<McpTransport>();
     McpServer({
       name: "kb",
       transport: McpTransport.Stdio,

@@ -48,6 +48,15 @@ export const FAULT_REPLAY_KEY_RETENTION = seconds(1);
 /** The attempt bound of a payment: below the replay-only key retention, so a crash can be reconciled inside it. */
 const FAULT_PAYMENT_TIMEOUT = 500 as Milliseconds;
 
+/** The order's `payment` text as the pod's enum. */
+const PAYMENT_OF: Readonly<Record<FaultOrderDto["payment"], FaultPayment>> = {
+  lookup: FaultPayment.Lookup,
+  "replay-only": FaultPayment.ReplayOnly,
+  "replay-only-trusted-as-lookup": FaultPayment.ReplayOnlyTrustedAsLookup,
+  "every-error-definite": FaultPayment.EveryErrorDefinite,
+  "unknown-as-not-sent": FaultPayment.UnknownAsNotSent,
+};
+
 /** What a payment declares beside its send, by how it talks to the gateway: how definite a failure is. */
 const isDefiniteOf =
   (payment: FaultPayment) =>
@@ -113,7 +122,7 @@ export class FaultPayAction {
     readonly order: Tracked<FaultOrderDto>;
   }): Promise<FaultPaymentDto> {
     const { orderId, chargeId } = input.charge;
-    const payment = input.order.payment as FaultPayment;
+    const payment = PAYMENT_OF[input.order.payment];
     const { signal } = this.executionContext;
     const where = { ...whereOf(this.applicationContext, this.executionContext), orderId };
     await this.faultPodLink.atStep(FaultStepPoint.PayBefore, where, signal);

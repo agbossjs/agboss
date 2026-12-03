@@ -107,8 +107,8 @@ function globalReferences(scopeManager: TSESLint.Scope.ScopeManager): TSESLint.S
 }
 
 export const noDirectTime: TSESLint.RuleModule<DirectTimeMessageId> = {
-  defaultOptions: [],
   meta: {
+    defaultOptions: [],
     type: "problem",
     docs: { description: "No direct time: the application's Clock only" },
     messages: { direct: "`{{what}}` reads the time directly: {{advice}}." },

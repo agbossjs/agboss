@@ -284,8 +284,6 @@ describe("#1325a: StoreError.of builds the variant of a kind for the store packa
   });
 
   it("a kind that is none fails closed with a TypeError", () => {
-    const wrong = "nope" as stores.StoreErrorKind;
-
-    expect(() => stores.StoreError.of(wrong, {})).toThrow(TypeError);
+    expect(() => stores.StoreError.of("nope" as never, {} as never)).toThrow(TypeError);
   });
 });

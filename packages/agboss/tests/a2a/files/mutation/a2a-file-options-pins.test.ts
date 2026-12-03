@@ -193,12 +193,12 @@ describe("the card file fields", () => {
     const violations = cardFileFieldsViolations(
       "the-expose",
       {
-        cardFileFields: "other" as A2ACardFileFields,
+        cardFileFields: "other" as never,
         skills: {
           gone: { cardFileFields: A2ACardFileFields.Marker },
           unset: {},
           kept: { cardFileFields: A2ACardFileFields.Extension },
-          odd: { cardFileFields: "nope" as A2ACardFileFields },
+          odd: { cardFileFields: "nope" as never },
         },
       },
       new Set(["kept", "odd"]),

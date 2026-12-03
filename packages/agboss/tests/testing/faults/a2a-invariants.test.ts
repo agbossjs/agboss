@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { SqliteA2ATaskRepository } from "../../../src/stores/index.js";
-import type { ExecutionHistoryRecord } from "../../../src/infrastructure/execution-history.repository.js";
+import {
+  ExecutionHistoryStatus,
+  type ExecutionHistoryRecord,
+} from "../../../src/infrastructure/execution-history.repository.js";
 import {
   SqliteExecutionLeaseRepository,
   SqlitePausedExecutionRepository,
@@ -218,9 +221,12 @@ describe("#811 AC4: one execution per A2A task, its end for good", () => {
   });
 
   it("two root records under one task id", () => {
-    const record = (status: string) =>
+    const record = (status: ExecutionHistoryStatus) =>
       ({ executionId: TASK, rootExecutionId: TASK, status }) as ExecutionHistoryRecord;
-    const run = runOf([], undefined, [record("cancelled"), record("finished")]);
+    const run = runOf([], undefined, [
+      record(ExecutionHistoryStatus.Cancelled),
+      record(ExecutionHistoryStatus.Finished),
+    ]);
 
     expect(messagesOf(run)).toEqual([`task ${TASK} has 2 root records: cancelled, finished`]);
   });

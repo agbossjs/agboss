@@ -76,8 +76,9 @@ describe("#817: one ledger state on a usage record", () => {
 
 describe("#817 AC5: the closed sets are enums", () => {
   it("a string literal is no CostSource; a report's categories are keyed by CostCategory", () => {
-    // @ts-expect-error -- CostSource is an enum
-    const source: CostSource = "api";
+    // CostSource is an enum
+    expectTypeOf<"api">().not.toExtend<CostSource>();
+    const source = CostSource.PriceTable as CostSource;
     const api: CostSource = CostSource.Api;
     expectTypeOf<`${CostCategory}`>().toEqualTypeOf<
       | "agents"

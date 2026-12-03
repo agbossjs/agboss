@@ -32,7 +32,7 @@ const decimalString = (scale: number | undefined): z.ZodType<string> => {
 const listed = (codes: ReadonlySet<string>, pattern: RegExp, what: string): z.ZodType<string> =>
   z
     .string()
-    .regex(pattern, { message: `not ${what}`, abort: true })
+    .regex(pattern, { error: `not ${what}`, abort: true })
     .refine((code) => codes.has(code), `not ${what}`);
 
 const text = (settings: FieldSettings): z.ZodType<string> => {
