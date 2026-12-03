@@ -23,6 +23,7 @@ import { applicationRuleViolations, budgetsOfApplication } from "./application-r
 import { carrierRuleViolations } from "./carrier-rules.js";
 import { assembledRetentionsOf, retentionOf } from "./retention.js";
 import { sharedStorageSecretViolations } from "./storage-secret-sharing.js";
+import { piiSecretRequiredViolations } from "./pii-secret-rule.js";
 import { idempotencyKeyViolations, keyFieldsOf } from "./assembled-keys.js";
 import { storageFieldsOf, type StorageFields } from "../storage/storage-fields.js";
 import { crossWorkflowViolations } from "./workflow-rules.js";
@@ -259,6 +260,8 @@ export async function applicationOf(
   };
   // the storage's secrets are read by nothing else (#1324b): needs the assembled workflows and options
   throwIfAny(sharedStorageSecretViolations(result), []);
+  // a durable database with a PII surface needs the key a checkpoint is sealed under (#1401); a test's assembly has its own
+  if (assembly.withoutIdempotencyKeys !== true) throwIfAny(piiSecretRequiredViolations(result), []);
   rememberProfileEnv(assembled, result.envOverrides);
   return result;
 }

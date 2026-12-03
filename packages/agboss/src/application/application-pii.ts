@@ -25,7 +25,7 @@ export interface ApplicationPiiKey {
 }
 
 /** The DTOs that may carry a `sensitive` field: the contexts, the workflows' paths and the tools'. */
-const dtosOf = (assembled: AssembledApplication): readonly DtoClass[] => [
+export const piiDtosOf = (assembled: AssembledApplication): readonly DtoClass[] => [
   assembled.tenantContext,
   assembled.executionContext,
   ...assembled.workflows.flatMap((workflow) => [
@@ -41,7 +41,7 @@ const tokenizingOf = (assembled: AssembledApplication): readonly string[] => {
     ...policiesTokenizing([...new Set([...assembled.piiPolicies, ...policies])]).map(
       (name) => `policy ${name}`,
     ),
-    ...tokenizeFieldsOf(dtosOf(assembled)).map((field) => `field ${field}`),
+    ...tokenizeFieldsOf(piiDtosOf(assembled)).map((field) => `field ${field}`),
   ];
 };
 

@@ -367,7 +367,11 @@ everywhere (longer when a prefix is taken in the execution). The key comes from 
   made up by the instance would give one value another token on each. `InMemoryDatabaseStorage`
   supplies none; `testWith` has a fixed test key, refused under `NODE_ENV=production`. Nothing tokenizes
   and no key is named: a key of the instance masks its logs and traces. The built-in
-  `WorkflowStartTextDto.author` is `mask()`, so a text start needs no key.
+  `WorkflowStartTextDto.author` is `mask()`, so a text start needs no key. A durable database
+  (anything but `InMemoryDatabaseStorage`, `:memory:` or a temporary file) with any `@PiiPolicy`, any `@Rag` or any
+  `sensitive: PiiAction.*` field of the project's DTOs also needs the key, whatever the action: a checkpoint holds real
+  values and is sealed under it (#1401) — `[pii.secret-required]` at assembly and in `agboss check`; a `testWith`
+  assembly keeps its own key.
 
 **Rotating a key.** Name the old one as the policy's `previousSecret` (or the storage's
 `previousPiiSecret`; `secret.optional("…")` may be unset once the rotation is done). A thread that
@@ -401,7 +405,7 @@ hash, so a digest of a guessable value (a phone number, a name) is no oracle for
 | Key id          | `agboss/pii/key-id/v2`          | the token key                                                                                              | which key a policy set makes tokens with, inside its hash only                                                                                                                |
 | Checkpoint seal | `agboss/pii/checkpoint-seal/v1` | the application's key (`piiSecret`); none under an instance's own key                                      | AES-256-GCM over every channel value, pending write and `metadata.writes` a checkpoint holds (#1401)                                                                          |
 
-**A checkpoint is sealed at rest** (#1401): with a `piiSecret` (a test's fixed key included) every value a checkpoint holds — the agent loop's tool arguments, messages, results and PII tokens among them — is encrypted before it reaches any store and opened on the way back; the store keeps ciphertext only, whatever it is. A rotation (`previousPiiSecret`) opens what the old key sealed, and the next write seals under the new one. A value no key opens, or one that was never sealed, is a `CheckpointUnsealError` (`checkpoint.unseal-failed`): the resume fails closed, the checkpoint is not touched and its tree is not forgotten. Without a `piiSecret` (an instance's own key) nothing is sealed.
+**A checkpoint is sealed at rest** (#1401): with a `piiSecret` (a test's fixed key included) every value a checkpoint holds — the agent loop's tool arguments, messages, results and PII tokens among them — is encrypted before it reaches any store and opened on the way back; the store keeps ciphertext only, whatever it is. A rotation (`previousPiiSecret`) opens what the old key sealed, and the next write seals under the new one. A value no key opens, or one that was never sealed, is a `CheckpointUnsealError` (`checkpoint.unseal-failed`): the resume fails closed, the checkpoint is not touched and its tree is not forgotten. Without a `piiSecret` (an instance's own key, or a `testWith` application that names none) nothing is sealed; a `testWith` application that declares `piiSecret` is sealed under the test's fixed key, rotation included. The decisions and approvals channels are sealed with the rest: an approver's override arguments are never plaintext in a checkpoint.
 
 Two uses never share a key, so one input gives a different digest in each (a value's token is never
 the key of its cached text). A label is never reused: a new scheme is a new label.

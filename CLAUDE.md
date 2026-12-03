@@ -2073,7 +2073,7 @@ target.skill)` with the export whose `skill` — the exported start's name — i
   no storage — `InMemoryDatabaseStorage` too — supplies one; the test key is refused under `NODE_ENV=production`). Anything that tokenizes —
   a `tokenize()` rule or action without its own `secret`, a `sensitive: PiiAction.tokenize()`
   field — with no key fails the start, `[pii.secret-required]`, naming the policy or `Dto.field`
-  (the built-in `WorkflowStartTextDto.author` is `mask()`, so a text start needs no key). Nothing
+  (the built-in `WorkflowStartTextDto.author` is `mask()`, so a text start needs no key); a durable database with any `@PiiPolicy`, `@Rag` or project `sensitive: PiiAction.*` field needs it too (#1401, the checkpoint is sealed under it). Nothing
   tokenizes and no key → a key of the instance masks its logs and traces. **Rotation (#1301):**
   `previousSecret` of a policy / `previousPiiSecret` of the storage is the key rotated out
   (`secret.optional(…)` may be unset): a value a thread already holds a token for under it keeps
