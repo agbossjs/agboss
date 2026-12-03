@@ -18,6 +18,8 @@ import {
 } from "../../src/testing/index.js";
 import type * as Testing from "../../src/testing/index.js";
 import type { MissingGeneratedTypes } from "../../src/flow/generated-types.js";
+import { ComponentKind } from "../../src/flow/runtime/records.js";
+import type { CassetteCheck } from "../../src/testing/vcr-check.js";
 import { OffRouteRouter } from "./units/fakes.js";
 import { ContactPiiPolicy, GroundedJudge, HandbookRag, SearchJobsTool } from "./fixtures/units.js";
 
@@ -107,5 +109,14 @@ describe("#996: inline documents and the decide-only component", () => {
       }
     }
     expectTypeOf<Testing.IsComponentUnit<DecideOnly>>().toEqualTypeOf<true>();
+  });
+});
+
+describe("#996: the removed names", () => {
+  it("ComponentKind.FileMasker is FileRedactor, and CassetteCheck has no hints", () => {
+    // @ts-expect-error — renamed to ComponentKind.FileRedactor
+    ComponentKind.FileMasker.toString();
+    expectTypeOf<`${ComponentKind.FileRedactor}`>().toEqualTypeOf<"file-redactor">();
+    expectTypeOf<CassetteCheck>().not.toHaveProperty("hints");
   });
 });

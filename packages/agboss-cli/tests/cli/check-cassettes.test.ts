@@ -1,7 +1,7 @@
 /**
  * #395 PR 4: `agboss check --cassettes` — every `*.cassette.json` under the project compared with the
  * application's components, without running a test: a changed component is `vcr.stale-cassette`
- * (exit 3), a version 1 cassette a hint, a fresh one passes.
+ * (exit 3), a version 1 cassette is unreadable (re-record it), a fresh one passes.
  */
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -58,16 +58,23 @@ describe("agboss check --cassettes", () => {
     ]);
   });
 
-  it("a version 1 cassette is a hint, not a problem; without the flag nothing is read", async () => {
+  it("a version 1 cassette is unreadable: test.cassette-missing with the re-record command, exit 3; without the flag nothing is read", async () => {
     const cwd = projectWith("coder-agent", {}, 1);
 
-    const checked = await agboss(["check", "--cassettes", "--application", WORKFLOW], cwd);
+    const checked = await agboss(
+      ["check", "--cassettes", "--application", WORKFLOW, "--json"],
+      cwd,
+    );
     const plain = await agboss(["check", "--application", WORKFLOW], cwd);
 
-    expect(checked.code).toBe(0);
-    expect(checked.stdout).toContain("hint: ");
-    expect(checked.stdout).toContain("is a version 1 cassette");
-    expect(checked.stdout).toContain("cassettes: 1 checked");
+    expect(checked.code).toBe(3);
+    expect((envelope(checked).result as CheckResult).problems).toEqual([
+      {
+        file: join("tests", "__snapshots__", "run.cassette.json"),
+        code: "test.cassette-missing",
+        message: expect.stringContaining("is a version 1 cassette"),
+      },
+    ]);
     expect(plain.code).toBe(0);
     expect(plain.stdout).not.toContain("cassettes:");
   });

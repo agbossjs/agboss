@@ -30,7 +30,7 @@ describe("#996: the atomic test of each component kind", () => {
       ComponentKind.ChannelSelector,
       ComponentKind.WorkingCalendar,
       ComponentKind.HttpAuthenticator,
-      ComponentKind.FileMasker,
+      ComponentKind.FileRedactor,
       ComponentKind.FileTranscriber,
       ComponentKind.RagReranker,
       ComponentKind.Budget,

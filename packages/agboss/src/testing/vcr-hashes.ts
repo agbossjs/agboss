@@ -74,7 +74,7 @@ export const NO_HASHES: CassetteHashes = {
 
 /**
  * What changed in an interaction's component since it was recorded: none when the recording has no
- * hashes (a version 1 cassette, a component recorded by name only).
+ * hashes (a component recorded by name only).
  */
 export function changesOf(interaction: Interaction, hashes: CassetteHashes): CassetteChange[] {
   const { promptHash, schemaHash } = interaction;

@@ -579,7 +579,7 @@ decides what to show:
 | `trace`                                | every call in order: caller, category, model, cost, how it was priced, tokens                   |
 
 Categories come from the caller: `tool:*` and `action:*` → tools, `memory:*` → memory, `rag:*` and `reranker:*` → rag, `pii:*` → pii,
-`files:*`, `file-masker:*` and `file-transcriber:*` → files, `arbiter:*` → arbiters, `channel-interpreter:*` → pauses, `guardrail:*` → guardrails,
+`files:*`, `file-redactor:*` and `file-transcriber:*` → files, `arbiter:*` → arbiters, `channel-interpreter:*` → pauses, `guardrail:*` → guardrails,
 `router:quality:*` and `judge:*` → review, other `router:*` → routing, an agent name → agents. A resumed (paused) run reports the whole
 run.
 

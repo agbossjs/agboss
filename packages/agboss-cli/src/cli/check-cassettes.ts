@@ -13,16 +13,13 @@ const UNREADABLE_CASSETTE = "test.cassette-missing";
  * `agboss check --cassettes` (#395 PR 4): every `*.cassette.json` under the project directory
  * compared with the application's components, no test run — a component whose prompt or schema
  * hash changed since it was recorded, or one the application no longer has, is
- * `[vcr.stale-cassette]`; a version 1 cassette (no hashes) is a printed hint, never a problem.
+ * `[vcr.stale-cassette]`; a version 1 cassette (no hashes), a format no longer read, is `[test.cassette-missing]` with the re-record command.
  */
 export function cassetteProblems({ context, assembled }: CheckTarget): Promise<CheckProblem[]> {
   const root = context.io.cwd;
   const files = cassetteFilesUnder(root);
   const found = checkCassettes(files, assembled.workflows);
   const shown = (file: string): string => path.relative(root, file) || file;
-  found.hints.forEach((hint) => {
-    context.say(`hint: ${hint}`);
-  });
   context.say(`cassettes: ${String(files.length)} checked`);
   return Promise.resolve([
     ...found.stale.map(({ file, message }) => ({

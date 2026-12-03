@@ -1572,8 +1572,8 @@ no longer has, fails with `StaleCassetteError` (`vcr.stale-cassette`: `file`, `c
 `VcrMode.RecordStale` replays the rest and records only the stale components' calls anew (a model
 key needed for those only): `AGBOSS_VCR_MODE=record-stale npm test`. `npx agboss check --cassettes`
 finds the same without running a test (`[vcr.stale-cassette]`, exit 3). A version 1 cassette (no
-hashes) still replays, without stale detection, and prints a hint to re-record it once with
-`AGBOSS_VCR_MODE=record npm test`.
+hashes) is no longer read (`CassetteMissingError`; `check --cassettes` lists it as unreadable):
+re-record it with `AGBOSS_VCR_MODE=record npm test`.
 
 ## The testing loops: the order to work in
 

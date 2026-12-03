@@ -1461,10 +1461,9 @@ questions are its code's — a change of them is a request that no longer matche
 `CassetteMissingError`), a model guardrail by its question, a model arbiter by its prompt and
 criteria, a compaction that writes summaries by its prompt and strategy, a model reply interpreter
 by its instructions and answer, a PII policy that detects with a model by the kinds it asks for. A
-component decided by code calls no model and is never in a cassette. A **version 1** cassette (recorded before #395) has no
-hashes: it still replays, without stale detection, and prints a hint once per run (a Node warning,
-`vcr.v1-cassette`) — re-record it once with `AGBOSS_VCR_MODE=record npm test`; `RecordStale`
-re-records a version 1 cassette whole. A recorded reply keeps its unparsable tool calls
+component decided by code calls no model and is never in a cassette. A **version 1** cassette (recorded before #395, no
+hashes) is no longer read: a replay fails with `CassetteMissingError` and `agboss check --cassettes`
+lists it as unreadable — re-record it with `AGBOSS_VCR_MODE=record npm test`. A recorded reply keeps its unparsable tool calls
 (`invalid_tool_calls`) too.
 
 ## Files — `mockModel(FileTranscriber)`, `mockModel(FileRedactor)` (#899)

@@ -2,7 +2,7 @@
  * #395 PR 4: cassette v2 — every interaction keeps its component and that component's
  * `promptHash` / `schemaHash`; a replay of a component that changed since is a
  * `StaleCassetteError` (`vcr.stale-cassette`), `VcrMode.RecordStale` (or `AGBOSS_VCR_MODE`)
- * records only the stale components anew, a version 1 cassette still replays with a hint, and
+ * records only the stale components anew, a version 1 cassette is unreadable, and
  * `checkCassettes` (`agboss check --cassettes`) gives the same verdict without a test.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,6 +13,7 @@ import { applicationOf } from "../../src/application/assemble.js";
 import {
   callTool,
   CassetteChange,
+  CassetteMissingError,
   replyWith,
   routeTo,
   StaleCassetteError,
@@ -220,24 +221,21 @@ describe("VcrMode.RecordStale", () => {
 });
 
 describe("a version 1 cassette", () => {
-  it("replays without stale detection and hints once how to upgrade it", async () => {
+  it("is no longer read: a replay and a re-record of the stale fail asking to record it", async () => {
     const { interactions } = withChangedAgent(read(file));
     const v1 = interactions.map(({ component, promptHash, schemaHash, ...rest }) => {
       expect([component, promptHash, schemaHash].length).toBe(3);
       return rest;
     });
     write(file, { version: 1, interactions: v1 });
-    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
     const hashes = await hashesOfDesk();
 
-    const first = Cassette.replaying(file, hashes, (failure) => failure);
-    Cassette.replaying(file, hashes, (failure) => failure);
-
-    expect(() => first.chat("agent:support-agent", "unrecorded")).toThrow(
-      "has no recording of this agent:support-agent request",
+    expect(() => Cassette.replaying(file, hashes, (failure) => failure)).toThrow(
+      CassetteMissingError,
     );
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0]?.[0])).toContain("version 1 cassette");
+    expect(() => Cassette.recordingStale(file, hashes, (failure) => failure)).toThrow(
+      /is a version 1 cassette .* no longer read — re-record it/,
+    );
   });
 });
 
@@ -246,7 +244,6 @@ describe("checkCassettes — agboss check --cassettes", () => {
     const { workflows } = await applicationOf(DeskApplication);
     expect(checkCassettes([file], workflows)).toEqual({
       stale: [],
-      hints: [],
       unreadable: [],
     });
 
@@ -264,8 +261,13 @@ describe("checkCassettes — agboss check --cassettes", () => {
       { file, component: "support-agent", changes: [CassetteChange.Prompt] },
     ]);
     expect(found.stale[0]?.message).toContain("AGBOSS_VCR_MODE=record-stale npm test");
-    expect(found.hints).toEqual([expect.stringContaining(`${old} is a version 1 cassette`)]);
-    expect(found.unreadable).toMatchObject([{ file: broken }]);
+    expect(found.unreadable).toHaveLength(2);
+    expect(found.unreadable).toEqual(
+      expect.arrayContaining([
+        { file: old, message: expect.stringContaining("is a version 1 cassette") },
+        { file: broken, message: expect.any(String) },
+      ]),
+    );
   });
 
   it("a component the application no longer has is stale too", async () => {

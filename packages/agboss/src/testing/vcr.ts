@@ -35,8 +35,7 @@ export enum VcrMode {
   Auto = "auto",
   /**
    * Replay the cassette, but record anew the calls of every component whose prompt or schema hash
-   * changed since it was recorded (#395 PR 4) — the others are kept as they are; a version 1
-   * cassette (no hashes) is recorded again whole.
+   * changed since it was recorded (#395 PR 4) — the others are kept as they are.
    */
   RecordStale = "record-stale",
 }

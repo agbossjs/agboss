@@ -339,7 +339,6 @@ export function calibrateJudges(report: EvalRunReport, labels: readonly EvalLabe
 
 // @public
 export interface CassetteCheck {
-    readonly hints: readonly string[];
     // (undocumented)
     readonly stale: readonly StaleCassette[];
     readonly unreadable: readonly {

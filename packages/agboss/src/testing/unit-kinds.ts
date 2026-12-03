@@ -44,7 +44,7 @@ export const ATOMIC_TEST_OF: Readonly<Record<ComponentKind, AtomicTest>> = {
   [ComponentKind.Injectable]: AtomicTest.Service,
   [ComponentKind.PiiPolicy]: AtomicTest.Unit,
   [ComponentKind.FilePolicy]: AtomicTest.Declarative,
-  [ComponentKind.FileMasker]: AtomicTest.Unit,
+  [ComponentKind.FileRedactor]: AtomicTest.Unit,
   [ComponentKind.FileTranscriber]: AtomicTest.Unit,
   [ComponentKind.Judge]: AtomicTest.Unit,
   [ComponentKind.EvalSuite]: AtomicTest.Application,
