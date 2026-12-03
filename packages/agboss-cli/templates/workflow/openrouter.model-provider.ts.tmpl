@@ -30,6 +30,8 @@ import { minutes, seconds } from "@agboss/core/units";
     routing: { ignore: ["Inceptron"] },
   }),
   timeout: minutes(2),
+  // the whole streamed answer, however many chunks keep coming (timeout is only the silence between two)
+  maxStreamDuration: minutes(5),
   // OpenRouter returns each call's cost
   cost: ModelCost.fromResponse(),
   reasoning: Reasoning.modelDecides(),
@@ -59,6 +61,7 @@ export class OpenRouterModelProvider {}
     apiKey: secret("OPENROUTER_API_KEY"),
   }),
   timeout: seconds(30),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   retryPolicy: RetryPolicy.exponential({
     maxAttempts: 3,
