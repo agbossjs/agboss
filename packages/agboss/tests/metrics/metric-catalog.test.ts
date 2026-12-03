@@ -20,6 +20,7 @@ import {
   type ExecutionStopEvent,
   type StepHandedOverEvent,
 } from "../../src/index.js";
+import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { testWith } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
@@ -86,6 +87,8 @@ const DOCUMENTED = {
   ],
   "agboss.cluster.pauses.notices.waiting": [MetricKind.ObservableGauge, "{mailbox}", []],
   "agboss.cluster.pauses.notices.dead": [MetricKind.ObservableGauge, "{mailbox}", []],
+  "agboss.instance.executions.held": [MetricKind.Counter, "{execution}", ["workflow", "reason"]],
+  "agboss.cluster.executions.held": [MetricKind.ObservableGauge, "{execution}", []],
 } as const;
 
 const KIND_OF_TYPE: Readonly<Record<string, MetricKind>> = {
@@ -96,7 +99,11 @@ const KIND_OF_TYPE: Readonly<Record<string, MetricKind>> = {
 
 /** Every label value the code can give, by key. */
 const BOUNDED: Readonly<Record<string, readonly string[]>> = {
-  reason: [...Object.values(LeaseTakeoverReason), ...Object.values(HandOverReason)],
+  reason: [
+    ...Object.values(LeaseTakeoverReason),
+    ...Object.values(HandOverReason),
+    ...Object.values(HoldReason),
+  ],
   outcome: ["finished", "failed", "cancelled", ...Object.values(CompensationStatus)],
   workflow: ["metrics-batch-workflow", "remote-item-workflow"],
 };

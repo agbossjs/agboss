@@ -22,6 +22,9 @@ export type ExecutionIdStore = Pick<
   | "requestPause"
   | "unpause"
   | "pauseOf"
+  | "raiseFrameworkHold"
+  | "clearFrameworkHold"
+  | "listFrameworkHolds"
   | "markedOf"
 > &
   ClusterLeaseMirror;

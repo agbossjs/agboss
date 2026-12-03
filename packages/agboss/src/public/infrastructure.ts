@@ -33,6 +33,17 @@ export {
   type StatusContext,
   type ThreadStatusTransition,
 } from "../turns/index.js";
+// the framework's hold on a tree (#1458)
+export {
+  heldCursorOf,
+  heldCursorParsed,
+  HoldReason,
+  type FrameworkHold,
+  type FrameworkHoldRequest,
+  type HeldTree,
+  type HeldTreePage,
+  type HeldTreeQuery,
+} from "../infrastructure/execution-hold.js";
 export type {
   PauseMarks,
   PauseRequest,

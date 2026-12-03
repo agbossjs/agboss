@@ -69,9 +69,14 @@ export async function parkedRecord(
   const record = await turns.findByTenantIdAndRunId(state.tenantId, state.runId);
   if (record?.threadId !== state.threadId) return;
   const isDual = result.pending.length > 0;
+  const isHeld = result.isHeld === true;
   const context = {
-    toStatus: isDual ? ThreadStatus.DualPaused : ThreadStatus.ExternallyPaused,
-    trigger: StatusTrigger.Pause,
+    toStatus: isHeld
+      ? ThreadStatus.Held
+      : isDual
+        ? ThreadStatus.DualPaused
+        : ThreadStatus.ExternallyPaused,
+    trigger: isHeld ? StatusTrigger.Hold : StatusTrigger.Pause,
     ...(result.reason === undefined ? {} : { reason: result.reason }),
     ...(lease.token === undefined ? {} : { leaseToken: lease.token }),
   };
@@ -95,10 +100,22 @@ export async function parkedAtRest(
   result: PausedExecutionOutput,
   lease: Pick<HeldExecutionLease, "token">,
 ): Promise<PausedExecutionOutput | undefined> {
-  const { pause } = await parts.leases.pauseOf({
+  const { pause, hold } = await parts.leases.pauseOf({
     tenantId: state.tenantId,
     rootExecutionId: state.runId,
   });
+  // the framework's hold (#1458): its own slot, parked as a held tree whatever an operator's pause says
+  if (hold !== undefined || result.isHeld === true) {
+    if (hold === undefined) throw new ExecutionLeaseLostError({ rootExecutionId: state.runId });
+    const held = {
+      ...result,
+      isExternallyPaused: pause !== undefined,
+      isHeld: true as const,
+      holdReason: hold.reason,
+    };
+    await parkedRecord(parts, state, held, lease);
+    return held;
+  }
   if (!result.isExternallyPaused && pause === undefined) return undefined;
   // a pass that met a pause which is not there any more — a write refused by a fence the holder could
   // not tell from its own pause (a stale one) — parks nothing: the tree is another holder's

@@ -68,6 +68,12 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
   /** What failed or cancelled it; none otherwise. */
   readonly error?: ErrorRecord;
   /**
+   * `true` when its checkpoint could not be unsealed (#1401) as it was stopped (#1458: `app.stop` overrides
+   * the framework's hold when the key is lost for good): the record is the header only — ids, status, times —
+   * and carries no path, scope, spend or contexts. Absent otherwise.
+   */
+  readonly checkpointUnreadable?: true;
+  /**
    * Its tree's rows of the audit log (#501) when the record was saved, oldest first: who took its
    * lease over and which of its steps were handed over. None in a record saved before #501.
    */

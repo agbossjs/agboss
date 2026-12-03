@@ -41,6 +41,8 @@ export enum HealthComponentKind {
   ModelProvider = "model-provider",
   /** A project's `@HealthCheck`. */
   HealthCheck = "health-check",
+  /** The executions the framework holds (#1458): `Degraded` while any is held, with how many and why. The count is expected to be zero. */
+  HeldExecutions = "held-executions",
 }
 
 /** One component of a report. */

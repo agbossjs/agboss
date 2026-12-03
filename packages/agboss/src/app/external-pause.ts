@@ -1,5 +1,6 @@
 import { currentOutputOf } from "./current-output.js";
-import type { ExecutionOutput } from "./types.js";
+import { ExecutionStatus, type ExecutionOutput } from "./types.js";
+import { StatusTrigger, ThreadStatus } from "../turns/index.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
 import { treeOf } from "./tree-ends.js";
@@ -16,12 +17,17 @@ import type { ExecutionLeases } from "./execution-leases.js";
  * the coordination store says (D6).
  */
 
-/** Whether the tree's lease row carries an external pause; a store that fails rejects. */
+/**
+ * Whether the tree is frozen: its fence row carries an operator's pause or the framework's hold (#1458, its
+ * own slot) — nothing moves it, an answer, an expiry, a reminder or a reassignment included; a store that
+ * fails rejects.
+ */
 export async function isExternallyPaused(
   leases: Pick<ExecutionLeases, "pauseOf">,
   tree: ExecutionTree,
 ): Promise<boolean> {
-  return (await leases.pauseOf(tree)).pause !== undefined;
+  const marks = await leases.pauseOf(tree);
+  return marks.pause !== undefined || marks.hold !== undefined;
 }
 
 /**
@@ -33,7 +39,15 @@ export async function assertNotExternallyPaused(
   leases: Pick<ExecutionLeases, "pauseOf"> | undefined,
   tree: ExecutionTree,
 ): Promise<void> {
-  if (leases === undefined || !(await isExternallyPaused(leases, tree))) return;
+  if (leases === undefined) return;
+  const marks = await leases.pauseOf(tree);
+  // the framework's hold (#1458): lifted by `app.liftHold`, never by `app.unpause`
+  if (marks.hold !== undefined)
+    throw new ExecutionError.Held({
+      message:
+        "the execution is held by the framework: an operator lifts the hold (app.liftHold), then answer its pause again",
+    });
+  if (marks.pause === undefined) return;
   throw new ExecutionError.ExternallyPaused({
     message:
       "the execution is paused from outside (app.pause): app.unpause(threadId) first, then answer its pause again",
@@ -52,14 +66,27 @@ export async function heldWhileFrozen(
   state: TreeState,
   lease: HeldExecutionLease,
 ): Promise<boolean> {
-  if (!(await isExternallyPaused(parts.leases, treeOf(state)))) return false;
+  const marks = await parts.leases.pauseOf(treeOf(state));
+  if (marks.pause === undefined && marks.hold === undefined) return false;
   try {
     const record = await parts.deps.turns.findByTenantIdAndRunId(state.tenantId, state.runId);
-    if (record !== undefined)
-      await parts.deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Running, {
-        ...record,
-        status: ExecutionRecordStatus.Paused,
-      });
+    // the framework's hold (#1458): the thread's status stays `Held`, not the `Paused` a business rest makes
+    const context =
+      marks.hold === undefined
+        ? undefined
+        : { toStatus: ThreadStatus.Held, trigger: StatusTrigger.Hold };
+    if (record !== undefined) {
+      const paused = { ...record, status: ExecutionRecordStatus.Paused };
+      if (context === undefined)
+        await parts.deps.turns.completeIfStatus(record.id, ExecutionRecordStatus.Running, paused);
+      else
+        await parts.deps.turns.completeIfStatus(
+          record.id,
+          ExecutionRecordStatus.Running,
+          paused,
+          context,
+        );
+    }
   } finally {
     await lease.release();
   }
@@ -73,5 +100,9 @@ export async function frozenOutputOf(
   lease: HeldExecutionLease,
 ): Promise<ExecutionOutput | undefined> {
   if (!(await heldWhileFrozen(parts, state, lease))) return undefined;
-  return currentOutputOf(parts.deps, parts.paused, state);
+  const output = await currentOutputOf(parts.deps, parts.paused, state);
+  const { hold } = await parts.leases.pauseOf(treeOf(state));
+  return hold !== undefined && output.status === ExecutionStatus.Paused
+    ? { ...output, isHeld: true, holdReason: hold.reason }
+    : output;
 }

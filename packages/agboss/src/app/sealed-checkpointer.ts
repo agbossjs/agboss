@@ -6,7 +6,7 @@ import {
   type CheckpointMetadata,
   type CheckpointTuple,
 } from "@langchain/langgraph";
-import { AGBossError } from "../core/errors.js";
+import { AGBossError, type AGBossErrorOptions } from "../core/errors.js";
 import { withUsageRead } from "./restored-usage.js";
 import { PiiKeyPurpose, purposeKeyOf } from "../pii/key-hierarchy.js";
 
@@ -25,6 +25,11 @@ export enum UnsealReason {
   Malformed = "malformed",
 }
 
+/** What a `CheckpointUnsealError` is made from: why, and the cause when there is one. */
+export interface CheckpointUnsealErrorOptions extends AGBossErrorOptions {
+  readonly reason: UnsealReason;
+}
+
 /**
  * A checkpoint value could not be unsealed (#1401): the `piiSecret` it was sealed under is missing or
  * rotated out, or the value was never sealed. The resume fails closed — the checkpoint is not touched, its
@@ -39,9 +44,11 @@ export class CheckpointUnsealError extends AGBossError {
   /** Why: no key opens it, it was never sealed, or its envelope is not this version's. */
   readonly reason: UnsealReason;
 
-  constructor(reason: UnsealReason) {
+  constructor(options: CheckpointUnsealErrorOptions) {
+    const { reason, ...rest } = options;
     super(
       `a checkpoint value could not be unsealed (${reason}): the application's PII secret does not open it`,
+      rest,
     );
     this.reason = reason;
   }
@@ -160,10 +167,10 @@ export class SealingCheckpointSaver extends BaseCheckpointSaver {
   /** `stored` opened: the current key, then the previous one; never a value in the error. */
   async #open(config: RunnableConfig, channel: string, stored: unknown): Promise<unknown> {
     if (stored === undefined || stored === null) return stored;
-    if (!isSealed(stored)) throw new CheckpointUnsealError(UnsealReason.Plain);
+    if (!isSealed(stored)) throw new CheckpointUnsealError({ reason: UnsealReason.Plain });
     const raw = Buffer.from(typeof stored.d === "string" ? stored.d : "", "base64");
     if (raw.length < IV_BYTES + TAG_BYTES + 1)
-      throw new CheckpointUnsealError(UnsealReason.Malformed);
+      throw new CheckpointUnsealError({ reason: UnsealReason.Malformed });
     const plain = this.#decrypted(raw, aadOf(config, channel));
     const split = plain.indexOf(10);
     const type = plain.subarray(0, split).toString();
@@ -185,7 +192,7 @@ export class SealingCheckpointSaver extends BaseCheckpointSaver {
         // the other key, if any: a value is never in the error
       }
     }
-    throw new CheckpointUnsealError(UnsealReason.KeyLost);
+    throw new CheckpointUnsealError({ reason: UnsealReason.KeyLost });
   }
 
   async #opened(tuple: CheckpointTuple): Promise<CheckpointTuple> {

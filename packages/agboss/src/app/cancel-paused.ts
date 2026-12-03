@@ -2,7 +2,7 @@ import { ExecutionError } from "../core/error-families/run-errors.js";
 import { InterruptKind, interruptErrorOf } from "./interrupt-requests.js";
 import type { InterruptMode } from "./interrupt-types.js";
 import { writeCancelRequest, type CancelParts } from "./cancel-requests.js";
-import { endedWithoutPass, rootRecordOf } from "./ended-tree.js";
+import { assertUndoReadable, endedWithoutPass, rootRecordOf } from "./ended-tree.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import type { ThreadKey } from "./live-runs.js";
 import { treeOf } from "./tree-ends.js";
@@ -50,6 +50,8 @@ export async function cancelledPaused(
   // the mark first (#909): from here on no effect of the tree but its undo's is accepted; and the
   // tree key (#1073), the one request an expiry's holder or a lease taken over reads
   const requested = { tenantId: thread.tenantId, rootExecutionId: tree.runId };
+  // a cancel of a tree whose checkpoint no key opens (#1401, #1458) fails closed before its mark is written
+  await assertUndoReadable(deps, { ...tree, startedVersion }, command);
   await requestedBy(parts, requested, thread, command);
   const take = rootTakeOf(deps.pause, tree.runId, LeaseTakeoverReason.Cancelled);
   const lease = await leases.hold(treeOf({ ...tree, startedVersion }), undefined, take);

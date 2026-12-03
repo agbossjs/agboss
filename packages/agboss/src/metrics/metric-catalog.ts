@@ -168,6 +168,17 @@ export const METRICS = {
     "Answers the instance closed because no step took them, by workflow, target, channel and reason (cancelled, tree-ended)",
     ["workflow", "target", "channel", "reason"],
   ),
+  executionsHeld: counter(
+    "agboss.instance.executions.held",
+    "{execution}",
+    "Executions the instance held (#1458: the framework froze them instead of failing them; the count is expected to be zero), by workflow and reason",
+    ["workflow", "reason"],
+  ),
+  heldExecutions: gauge(
+    "agboss.cluster.executions.held",
+    "{execution}",
+    "Execution trees the framework holds now, over the whole application (aggregate with max)",
+  ),
   noticesWaiting: gauge(
     "agboss.cluster.pauses.notices.waiting",
     "{mailbox}",

@@ -5,6 +5,10 @@ import {
   type ExecutionIdentity,
   type ExecutionLease,
   type PauseMarks,
+  type FrameworkHold,
+  type FrameworkHoldRequest,
+  type HeldTreePage,
+  type HeldTreeQuery,
   type PauseRequest,
   type StopMark,
   type TreeMarks,
@@ -106,6 +110,24 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
 
   pauseOf(tree: ExecutionTree): Promise<PauseMarks> {
     return this.repository.pauseOf(tree);
+  }
+
+  async raiseFrameworkHold(
+    tree: ExecutionTree,
+    request: FrameworkHoldRequest,
+    transition?: NewStatusTransition,
+  ): Promise<FrameworkHold> {
+    await this.gate.passed();
+    return this.repository.raiseFrameworkHold(tree, request, transition);
+  }
+
+  async clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
+    await this.gate.passed();
+    return this.repository.clearFrameworkHold(tree, transition);
+  }
+
+  listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {
+    return this.repository.listFrameworkHolds(query);
   }
 
   override markedOf(tree: ExecutionTree): Promise<TreeMarks> {

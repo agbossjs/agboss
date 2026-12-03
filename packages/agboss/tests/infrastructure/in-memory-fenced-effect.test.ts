@@ -63,6 +63,15 @@ class ElsewhereExecutionLeaseRepository extends ExecutionLeaseRepository {
   pauseOf(): Promise<Record<string, never>> {
     return Promise.resolve({});
   }
+  raiseFrameworkHold(): Promise<never> {
+    return Promise.reject(new Error("no hold here"));
+  }
+  clearFrameworkHold(): Promise<void> {
+    return Promise.resolve();
+  }
+  listFrameworkHolds(): Promise<{ readonly items: readonly [] }> {
+    return Promise.resolve({ items: [] });
+  }
   ping(): Promise<void> {
     return Promise.resolve();
   }

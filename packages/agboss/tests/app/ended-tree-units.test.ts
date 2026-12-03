@@ -7,19 +7,35 @@ import { usd } from "../../src/units/index.js";
  */
 import { describe, expect, it, vi } from "vitest";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
+import { ExecutionStoppedError } from "../../src/app/lease-stopped.js";
 import { ExecutionStatus } from "../../src/app/types.js";
 import type { AppDeps } from "../../src/app/app-deps.js";
 import { endedWithoutPass, type EndedTreeParts } from "../../src/app/ended-tree.js";
 
 vi.mock("../../src/app/compensation/root-unwind.js", () => ({
-  markTreeUnwinding: () => Promise.resolve(),
+  markTreeUnwinding: () => {
+    kept.unwound += 1;
+    return Promise.resolve();
+  },
 }));
 vi.mock("../../src/app/tree-unwind.js", () => ({
   undoneTreeEnd: (_deps: unknown, _state: unknown, failure: { error: Error }) =>
     Promise.resolve(failure.error),
 }));
-vi.mock("../../src/app/tree-ends.js", () => ({ forgetTree: () => Promise.resolve() }));
+vi.mock("../../src/app/tree-ends.js", () => ({
+  forgetTree: () => {
+    kept.forgotten += 1;
+    return Promise.resolve();
+  },
+  treeOf: (state: { tenantId: string; runId: string }) => ({
+    tenantId: state.tenantId,
+    rootExecutionId: state.runId,
+  }),
+}));
 const kept = vi.hoisted(() => ({
+  isUnreadable: false,
+  forgotten: 0,
+  unwound: 0,
   ends: [] as unknown[][],
   tallied: [] as unknown[][],
   lost: [] as unknown[],
@@ -30,6 +46,9 @@ vi.mock("../../src/app/execution-history.js", () => ({
     kept.ends.push(args);
     return {};
   },
+}));
+vi.mock("../../src/app/checkpoint-readable.js", () => ({
+  isCheckpointUnreadable: () => Promise.resolve(kept.isUnreadable),
 }));
 vi.mock("../../src/app/lost-attempt.js", () => ({
   lostRunUsageOf: () => Promise.resolve(kept.lost),
@@ -58,6 +77,7 @@ function partsOf(isFailedHere: boolean, recordThread = "thread-1") {
   };
   const findByTenantIdAndRunId = vi.fn(() => Promise.resolve(record));
   const completeIfStatus = vi.fn(() => Promise.resolve(isFailedHere));
+  const clearFrameworkHold = vi.fn(() => Promise.resolve());
   const onExecutionStop = vi.fn(() => Promise.resolve());
   const onExecutionCancel = vi.fn(() => Promise.resolve());
   const deps: AppDeps = {
@@ -67,6 +87,7 @@ function partsOf(isFailedHere: boolean, recordThread = "thread-1") {
   const parts: EndedTreeParts = {
     deps,
     paused: { find: () => Promise.resolve(undefined), drop: vi.fn() },
+    leases: { clearFrameworkHold },
   } as never;
   return {
     parts,
@@ -75,6 +96,7 @@ function partsOf(isFailedHere: boolean, recordThread = "thread-1") {
     onExecutionCancel,
     findByTenantIdAndRunId,
     completeIfStatus,
+    clearFrameworkHold,
   };
 }
 
@@ -182,5 +204,57 @@ describe("#633: endedWithoutPass", () => {
     expect(onExecutionCancel).not.toHaveBeenCalled();
     expect(onExecutionError).not.toHaveBeenCalled();
     shown.output = undefined;
+  });
+
+  it("#1458: an ended tree is no longer held — the hold is cleared with the tree's keys", async () => {
+    const { parts, clearFrameworkHold: clear } = partsOf(true);
+
+    await endedWithoutPass(parts, STATE, end());
+
+    expect(clear).toHaveBeenCalledWith({ tenantId: "acme", rootExecutionId: "root-1" });
+  });
+
+  it("#1458: a cancel of a tree whose checkpoint no key opens is HoldUndoBlocked before any write: nothing marked, ended, forgotten or cleared", async () => {
+    kept.isUnreadable = true;
+    kept.forgotten = 0;
+    kept.unwound = 0;
+    const { parts, completeIfStatus, onExecutionError, clearFrameworkHold: clear } = partsOf(true);
+
+    await expect(endedWithoutPass(parts, STATE, end())).rejects.toMatchObject({
+      code: "execution.hold-undo-blocked",
+    });
+
+    expect(completeIfStatus).not.toHaveBeenCalled();
+    expect(onExecutionError).not.toHaveBeenCalled();
+    expect(kept.forgotten).toBe(0);
+    expect(kept.unwound).toBe(0);
+    expect(clear).not.toHaveBeenCalled();
+    kept.isUnreadable = false;
+  });
+
+  it("#1458: a stop of such a tree goes on — it undoes nothing: the unwinding mark is not written, the record is ended, the hold cleared", async () => {
+    kept.isUnreadable = true;
+    kept.unwound = 0;
+    const { parts, completeIfStatus, clearFrameworkHold: clear } = partsOf(true);
+
+    const ended = await endedWithoutPass(parts, STATE, {
+      ...end(),
+      cause: new ExecutionStoppedError(),
+    });
+
+    expect(ended.isEnded).toBe(true);
+    expect(kept.unwound).toBe(0);
+    expect(completeIfStatus).toHaveBeenCalled();
+    expect(clear).toHaveBeenCalledTimes(1);
+    kept.isUnreadable = false;
+  });
+
+  it("#1458: a readable checkpoint is marked unwinding as before", async () => {
+    kept.unwound = 0;
+    const { parts } = partsOf(true);
+
+    await endedWithoutPass(parts, STATE, end());
+
+    expect(kept.unwound).toBe(1);
   });
 });

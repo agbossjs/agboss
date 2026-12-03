@@ -477,13 +477,19 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
     // (undocumented)
     claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
     // (undocumented)
+    clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+    // (undocumented)
     isCancelRequested(tree: ExecutionTree): Promise<boolean>;
+    // (undocumented)
+    listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     // (undocumented)
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
     // (undocumented)
     pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
     // (undocumented)
     ping(): Promise<void>;
+    // (undocumented)
+    raiseFrameworkHold(tree: ExecutionTree, request: FrameworkHoldRequest, transition?: NewStatusTransition): Promise<FrameworkHold>;
     // (undocumented)
     reclaim(lease: ExecutionLease, duration: Milliseconds): Promise<ExecutionLease | undefined>;
     // (undocumented)
@@ -998,6 +1004,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     // (undocumented)
     readonly application: ApplicationRecord;
     readonly auditLog?: readonly ExecutionAuditEventRecord[];
+    readonly checkpointUnreadable?: true;
     readonly contexts: ExecutionContextRecord;
     // (undocumented)
     readonly endedAt?: string;
@@ -1074,10 +1081,13 @@ export interface ExecutionLease {
 export abstract class ExecutionLeaseRepository {
     abstract acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
     abstract claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
+    abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
+    abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
     abstract pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
     abstract ping(): Promise<void>;
+    abstract raiseFrameworkHold(tree: ExecutionTree, request: FrameworkHoldRequest, transition?: NewStatusTransition): Promise<FrameworkHold>;
     abstract reclaim(executionLease: ExecutionLease, duration: Milliseconds): Promise<ExecutionLease | undefined>;
     abstract release(executionLease: ExecutionLease): Promise<void>;
     abstract renew(executionLease: ExecutionLease, duration: Milliseconds): Promise<Milliseconds | undefined>;
@@ -2670,6 +2680,18 @@ export class SqliteConnection implements OnDestroy {
 }
 
 // @public
+export abstract class SqliteHoldLeases extends SqliteClusterMirror {
+    // (undocumented)
+    clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+    // (undocumented)
+    protected abstract readonly clock: Pick<StoreClock, "now">;
+    // (undocumented)
+    listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
+    // (undocumented)
+    raiseFrameworkHold(tree: ExecutionTree, request: FrameworkHoldRequest, transition?: NewStatusTransition): Promise<FrameworkHold>;
+}
+
+// @public
 export interface SqliteTransactionHandle {
     // (undocumented)
     exec(sql: string): void;
@@ -3314,6 +3336,9 @@ export interface WrittenLedgerMark {
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "requestPause".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "unpause".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "pauseOf".
+// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "raiseFrameworkHold".
+// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "clearFrameworkHold".
+// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "listFrameworkHolds".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "markedOf".
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "CostLedgerRepository".
 // src/infrastructure/effect-key.ts - (ae-undocumented) Missing documentation for "tenantId".
@@ -3500,6 +3525,10 @@ export interface WrittenLedgerMark {
 // src/infrastructure/sqlite/sqlite-cluster-mirror.ts - (ae-undocumented) Missing documentation for "syncClusterLease".
 // src/infrastructure/sqlite/sqlite-cluster-mirror.ts - (ae-undocumented) Missing documentation for "endClusterLease".
 // src/infrastructure/sqlite/sqlite-cluster-mirror.ts - (ae-undocumented) Missing documentation for "mirroredLeaseOf".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "clock".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "raiseFrameworkHold".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "clearFrameworkHold".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "listFrameworkHolds".
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "changes".
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "lastInsertRowid".
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "run".

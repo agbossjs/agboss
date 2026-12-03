@@ -112,6 +112,8 @@ export {
 } from "../infrastructure/cluster-lease.js";
 export { InMemoryCluster, type ClusterOutage } from "../infrastructure/in-memory-cluster-lease.js";
 export { SqliteClusterMirror } from "../infrastructure/sqlite/sqlite-cluster-mirror.js";
+// the framework's hold of a tree on the SQLite lease store, the base of `SqliteExecutionLeaseRepository` (#1458)
+export { SqliteHoldLeases } from "../infrastructure/sqlite/sqlite-hold-leases.js";
 // a direct A2A message's claim of its id among the A2A task store's messages (#860)
 export {
   DIRECT_MESSAGE_CLAIM,

@@ -1,4 +1,5 @@
 import { leaseMarksOf } from "./lease-marks.js";
+import type { TreeMarkOps } from "./hold-marks.js";
 import type { NewStatusTransition } from "../turns/index.js";
 import { scopeKeyOf } from "./lease-lost.js";
 import type * as AuditLog from "./audit-log.js";
@@ -89,10 +90,7 @@ export type RenewalCheck = () => Promise<void>;
  * The tree's lease and its marks, as the app moves a tree (`requestStop` and `stopOf` are the lease
  * store's own, #1341b: the stop is durable on its backend, idempotent, the mode only escalates).
  */
-export interface ExecutionLeases extends Pick<
-  ExecutionLeaseRepository,
-  "requestStop" | "stopOf" | "markedOf" | "requestPause" | "unpause" | "pauseOf"
-> {
+export interface ExecutionLeases extends TreeMarkOps {
   /**
    * The tree's lease: at once when free, else once its holder releases it or its lease expires;
    * `signal` (the caller's) ends the wait with its reason.

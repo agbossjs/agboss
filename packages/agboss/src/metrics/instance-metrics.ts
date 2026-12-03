@@ -11,6 +11,7 @@ import type { ExecutionObserver } from "../core/observer-hooks.js";
 import type { UnknownCostTally } from "../core/observer-manager.js";
 import type { ChildExecutionQueueRepository } from "../infrastructure/child-execution-queue.repository.js";
 import type { Clock } from "../infrastructure/clock.js";
+import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import { frameworkPackageJson } from "../package-json.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
@@ -37,6 +38,8 @@ export interface MetricSources {
   readonly queue: ChildExecutionQueueRepository;
   /** The pause store: its mailboxes are counted at collection (#943). */
   readonly pauses: Pick<PausedExecutionRepository, "countNotices">;
+  /** The lease store: the trees the framework holds are counted at collection (#1458). */
+  readonly holds?: { readonly listFrameworkHolds: ExecutionLeaseRepository["listFrameworkHolds"] };
   readonly clock: Clock;
   readonly log: FrameworkLog;
   /** The instance's step slots; absent = no `maxConcurrentSteps`, no slot gauges. */
@@ -109,6 +112,39 @@ function noticeGaugesOf(meter: Meter, sources: MetricSources): Registration {
   return { callback, observables: [waiting, dead] };
 }
 
+/** The most held trees one collection counts: a page of this size, a few pages at most. */
+const HELD_PAGE = 500;
+const HELD_PAGES = 20;
+
+/** The cluster's held trees (#1458): one store read per collection; a failed read reports none. */
+function heldGaugeOf(meter: Meter, sources: MetricSources): Registration {
+  const held = gaugeOf(meter, METRICS.heldExecutions);
+  let isFailing = false;
+  const callback: BatchObservableCallback = async (result) => {
+    const { holds } = sources;
+    if (holds === undefined) return;
+    try {
+      let count = 0;
+      let after: string | undefined;
+      for (let page = 0; page < HELD_PAGES; page += 1) {
+        const found = await holds.listFrameworkHolds({ limit: HELD_PAGE, after });
+        count += found.items.length;
+        after = found.next;
+        if (after === undefined) break;
+      }
+      isFailing = false;
+      result.observe(held, count);
+    } catch (error) {
+      if (!isFailing) {
+        const message = `the held executions could not be counted for the metrics: ${String(error)}`;
+        sources.log.warn("metrics.held-unreadable", message);
+      }
+      isFailing = true;
+    }
+  };
+  return { callback, observables: [held] };
+}
+
 /** The instance's own gauges: its held leases, and its step slots when it caps them. */
 function instanceGaugesOf(
   meter: Meter,
@@ -160,6 +196,7 @@ export class InstanceMetrics {
     this.#registrations = [
       clusterGaugesOf(this.#meter, sources),
       noticeGaugesOf(this.#meter, sources),
+      heldGaugeOf(this.#meter, sources),
       instanceGaugesOf(this.#meter, sources, this.heldLeases),
     ];
     for (const { callback, observables } of this.#registrations)

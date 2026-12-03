@@ -72,6 +72,7 @@ export function unpausedInMemory(
 export function inMemoryPauseOf(database: InMemoryDatabase, tree: ExecutionTree): PauseMarks {
   const row = database.treeFences.get(treeKeyOf(tree.tenantId, tree.rootExecutionId));
   return {
+    ...(row?.hold === undefined ? {} : { hold: { ...row.hold, holdEpoch: row.holdEpoch ?? 1 } }),
     ...(row?.externalPause === undefined ? {} : { pause: row.externalPause }),
     ...(row?.fencedThroughToken === undefined
       ? {}
