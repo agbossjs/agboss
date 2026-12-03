@@ -21,8 +21,11 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
   review: {
     summary:
       "what waits for a signature — items with no approval, items edited since, forks, removed items with no retirement — each distinct change once with its count, and since when; nothing is signed",
-    usage: "agboss eval review [--suite <name>] [--json] [--application <path>]",
+    usage:
+      "agboss eval review [--suite <name>] [--json] [--application <path>] | --judge <name> --list [--json]",
     options: [
+      text("judge", "<name>", "with --list: the judge's approved fixtures and the drafts waiting"),
+      flag("list", "with --judge: list the fixtures instead of the items that wait"),
       text(
         "suite",
         "<name>",
@@ -36,8 +39,14 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
     summary:
       "sign what waits: one batch, one touch of the key, appended to eval/approvals.jsonl after each distinct change is shown once with its count; refuses where nobody can touch a hardware key",
     usage:
-      "agboss eval approve --key <path> [--suite <name>] [--item <id,…>] [--kind structural|calibration] [--reason <text>] [--application <path>]",
+      "agboss eval approve --key <path> [--suite <name>] [--item <id,…>] [--kind structural|calibration] [--reason <text>] [--application <path>] | --judge <name> --fixture <id,…> --key <path>",
     options: [
+      text("judge", "<name>", "with --fixture: approve drafts of this judge's fixtures"),
+      text(
+        "fixture",
+        "<id,…>",
+        "with --judge: the drafts moved into the judge's fixtures and signed with the judge, in one batch",
+      ),
       text("key", "<path>", "the approver's key file (its .pub beside it)", { required: true }),
       text(
         "suite",

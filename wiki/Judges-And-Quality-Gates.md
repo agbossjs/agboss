@@ -454,8 +454,13 @@ judge signed (`agboss eval approve`) before the gate runs, and too few fixtures 
 hash and the profile, for `--judge-gate-ttl` (default: `judgeGateTtl` of `gates.yaml`, else no cache);
 `protected`, `release` and `schedule` gates use a ttl of 0. `--skip-judge-gate` runs without the gate: the run
 says it is unverified, and `--save-baseline` refuses it. A fixture carries the `tenant` and `execution` values
-the judge's injected contexts read, like an eval case. Still to come: `agboss eval seed-judge`, signing single
-fixtures, the project gate's own check, `eval calibrate --live` and `eval rescore-baseline`.
+the judge's injected contexts read, like an eval case. Drafts wait in `judges/<judge>.fixture-drafts.jsonl`, outside the judge's surface:
+`agboss eval review --judge <J> --list` shows them, `agboss eval approve --judge <J> --fixture <ids> --key <path>`
+moves the chosen ones into the fixtures file and signs the judge in the same batch — only the fixtures: the judge
+must already be approved, and a change of any other part of it stops the command (both files are put back if the
+signature fails). A fixture's `id` is `[A-Za-z0-9._-]+`, and what review prints of a draft has its control
+characters replaced. Still to come: `agboss eval seed-judge`, the project gate's own check, `eval calibrate --live`
+and `eval rescore-baseline`.
 
 ## `[judge.wrong-output]`
 

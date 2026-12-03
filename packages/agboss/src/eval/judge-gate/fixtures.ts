@@ -53,12 +53,15 @@ export interface JudgeFixture {
 
 const text = z.string().min(1);
 
+/** A fixture's id is printed and signed: a plain word, never a control character or a space. */
+const fixtureId = z.string().regex(/^[A-Za-z0-9._-]+$/);
+
 /** An object, as `z.looseObject({})` takes it: a tool call is checked as far as a gate reads it. */
 const isObject = (value: unknown): boolean =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const FixtureSchema = z.strictObject({
-  id: text,
+  id: fixtureId,
   kind: z.enum(JudgeFixtureKind),
   finish: text,
   output: z.unknown(),

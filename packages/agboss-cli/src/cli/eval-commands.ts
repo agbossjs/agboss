@@ -1,4 +1,5 @@
 /** `agboss eval run | score | show | calibrate | ui` (#396 S4, #397): one command of subcommands, each its own schema. */
+import { JUDGE_GATE_OPTIONS } from "./eval-judge-gate-options.js";
 import { EVAL_TRUST_SUBCOMMANDS } from "./eval-trust-commands.js";
 import {
   APPLICATION,
@@ -109,20 +110,7 @@ export const EVAL_COMMAND: CommandSpec = {
           "run each case's variants too, each against the relation it declares (check metamorphic); on by default with --mode stability",
         ),
         flag("no-metamorphic", "with --mode stability: do not run the variants"),
-        flag(
-          "skip-judge-gate",
-          "do not verify the suite's model judges on their fixtures first: the run is unverified; refused with --save-baseline",
-        ),
-        text(
-          "judge-gate-runs",
-          "<k>",
-          "how many times each fixture is run through a judge in the Judge Gate (default 1)",
-        ),
-        text(
-          "judge-gate-ttl",
-          "<duration>",
-          "reuse a reliable Judge Gate verdict of the same judge surface for this long (30m, 24h, 7d; 0: never); default judgeGateTtl of gates.yaml",
-        ),
+        ...JUDGE_GATE_OPTIONS,
         APPLICATION,
         PROFILE,
       ],

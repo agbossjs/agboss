@@ -1,0 +1,162 @@
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { ChangeKind, ItemState, type ItemToSign } from "@agboss/core/internal";
+import {
+  flagOption,
+  textOption,
+  type CommandContext,
+  type CommandOutcome,
+} from "../cli/context.js";
+import { CliError, usageError } from "../cli/errors.js";
+import { analyse, requireHuman, requireRegistry, signAndAppend } from "./approve-analysis.js";
+import {
+  chosenOf,
+  countsOf,
+  filesOf,
+  otherChangedParts,
+  printable,
+  readLines,
+  textOfFile,
+  type JudgeFiles,
+} from "./judge-fixtures-files.js";
+
+/**
+ * A judge's fixtures on their way to a signature (#871, #1467): `seed-judge` writes drafts to
+ * `eval-suites/judges/<judge>.fixture-drafts.jsonl`, outside the judge's surface, so a draft changes
+ * nothing that is signed. `eval approve --judge <J> --fixture <ids>` moves the chosen drafts into
+ * `<J>.fixtures.jsonl` — which the judge's surface hashes — and signs the judge item in the same
+ * batch. It signs only the fixtures: the judge must already be approved, and any other changed part
+ * stops the command. If the signature cannot be made, both files are put back.
+ */
+
+/** `agboss eval review --judge <J> --list [--json]`: the approved fixtures and the drafts waiting. */
+export async function reviewJudgeCommand(context: CommandContext): Promise<CommandOutcome> {
+  const judge = textOption(context.values, "judge") ?? "";
+  if (!flagOption(context.values, "list"))
+    throw usageError(
+      "eval review",
+      "usage.option-value",
+      "--judge needs --list: agboss eval review --judge <J> --list",
+    );
+  const files = await filesOf(context, judge);
+  const approved = readLines(files.fixtures).map((one) => one.fixture);
+  const drafts = readLines(files.drafts).map((one) => one.fixture);
+  context.say(
+    `${printable(judge)}: ${JSON.stringify(countsOf(approved))} in ${printable(files.fixtures)}`,
+  );
+  context.say(`${String(drafts.length)} drafts waiting in ${printable(files.drafts)}:`);
+  for (const draft of drafts)
+    context.say(
+      `  ${printable(draft.id)}  ${printable(draft.kind)}${draft.note === undefined ? "" : `  — ${printable(draft.note)}`}`,
+    );
+  return {
+    result: {
+      judge,
+      approved: countsOf(approved),
+      drafts: drafts.map(({ id, kind, note }) => ({ id, kind, note: note ?? null })),
+    },
+  };
+}
+
+function restore(file: string, text: string, existed: boolean): void {
+  if (existed || text !== "") writeFileSync(file, text);
+}
+
+/** Signs the judge item in its new form and appends the batch. */
+async function signJudge(
+  context: CommandContext,
+  what: {
+    readonly judge: string;
+    readonly ids: readonly string[];
+    readonly registry: ReturnType<typeof requireRegistry>;
+    readonly files: JudgeFiles;
+    readonly before: Readonly<Record<string, string>>;
+  },
+): Promise<CommandOutcome> {
+  const { judge, ids, registry, files, before } = what;
+  const found = await analyse(context);
+  const surface = found.surfaces.get(`judge:${judge}`);
+  const status = found.statuses.find((one) => one.itemId === `judge:${judge}`);
+  if (surface === undefined || status === undefined)
+    throw new CliError("project", "eval.surface-uncanonical", `no surface for judge ${judge}`);
+  const others = otherChangedParts(before, surface.parts);
+  if (others.length > 0)
+    throw new CliError(
+      "conflict",
+      "eval.surface-changed",
+      `judge ${printable(judge)} changed in more than its fixtures while they were approved (${others.join(", ")}) — nothing was signed`,
+    );
+  const item: ItemToSign = {
+    itemId: surface.itemId,
+    itemKind: surface.kind,
+    surfaceHash: surface.hash,
+    parts: surface.parts,
+    previous: status.heads,
+    changeKind: ChangeKind.Calibration,
+    reason: `fixtures approved: ${ids.join(", ")}`,
+  };
+  const batchId = signAndAppend(context, found, registry, [item], "eval approve");
+  context.say(
+    `approved ${String(ids.length)} fixtures of ${judge}, batch ${batchId} → ${found.trust.paths.ledger}`,
+  );
+  return {
+    result: { judge, approved: ids, batchId },
+    modified: [found.trust.paths.ledger, files.fixtures, files.drafts],
+  };
+}
+
+const linesOf = (rows: readonly { readonly line: string }[]): string =>
+  rows.length === 0 ? "" : `${rows.map((one) => one.line).join("\n")}\n`;
+
+/** The judge's surface parts as they are signed; a judge that is not approved as it is stops a fixtures approval. */
+function requireApprovedJudge(
+  found: Awaited<ReturnType<typeof analyse>>,
+  judge: string,
+): Readonly<Record<string, string>> {
+  const was = found.statuses.find((one) => one.itemId === `judge:${judge}`);
+  if (was?.state !== ItemState.Approved)
+    throw usageError(
+      "eval approve",
+      "usage.option-value",
+      `judge ${printable(judge)} is ${was?.state ?? "unknown"}, not approved: its prompt, model, code or settings changed (or it was never signed) — agboss eval review shows what waits; sign the judge with agboss eval approve --item judge:${printable(judge)} before approving fixtures, so a fixtures approval signs nothing else`,
+    );
+  return found.surfaces.get(`judge:${judge}`)?.parts ?? {};
+}
+
+/** `agboss eval approve --judge <J> --fixture <id,…> --key <path>`: the chosen drafts become fixtures, signed with the judge. */
+export async function approveJudgeFixturesCommand(
+  context: CommandContext,
+): Promise<CommandOutcome> {
+  const judge = textOption(context.values, "judge") ?? "";
+  const ids = (textOption(context.values, "fixture") ?? "").split(",").filter((one) => one !== "");
+  if (ids.length === 0)
+    throw usageError(
+      "eval approve",
+      "usage.missing-argument",
+      "--judge needs --fixture <id,…>: the drafts to approve",
+    );
+  const files = await filesOf(context, judge);
+  const first = await analyse(context);
+  const registry = requireRegistry(first.trust, "eval approve");
+  requireHuman(
+    context,
+    first.trust,
+    "eval approve",
+    `agboss eval approve --judge ${judge} --fixture ${ids.join(",")} --key <your hardware key>`,
+  );
+  const partsBefore = requireApprovedJudge(first, judge);
+  const drafts = readLines(files.drafts);
+  const { chosen, kept } = chosenOf(judge, ids, files, drafts);
+  const before = { fixtures: textOfFile(files.fixtures), drafts: textOfFile(files.drafts) };
+  const existed = existsSync(files.fixtures);
+  mkdirSync(dirname(files.fixtures), { recursive: true });
+  writeFileSync(files.fixtures, linesOf([...kept, ...chosen]));
+  writeFileSync(files.drafts, linesOf(drafts.filter((one) => !ids.includes(one.fixture.id))));
+  try {
+    return await signJudge(context, { judge, ids, registry, files, before: partsBefore });
+  } catch (error) {
+    writeFileSync(files.drafts, before.drafts);
+    restore(files.fixtures, before.fixtures, existed);
+    throw error;
+  }
+}
