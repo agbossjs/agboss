@@ -1267,9 +1267,15 @@ type CheckClaims<TClaims extends readonly unknown[], TVariants, TSeen = never, T
 
 // @public
 export class CheckpointUnsealError extends AGBossError {
-    constructor(reason: UnsealReason);
+    constructor(options: CheckpointUnsealErrorOptions);
     static readonly code: string;
     readonly code: "checkpoint.unseal-failed";
+    readonly reason: UnsealReason;
+}
+
+// @public
+export interface CheckpointUnsealErrorOptions extends AGBossErrorOptions {
+    // (undocumented)
     readonly reason: UnsealReason;
 }
 
@@ -7476,6 +7482,24 @@ interface RagRerankerBase {
 }
 
 // @public
+export class RagSearchResultDto {
+    // (undocumented)
+    id?: string;
+    // (undocumented)
+    metadata?: Readonly<Record<string, JsonPrimitive>>;
+    // (undocumented)
+    score?: number;
+    // (undocumented)
+    source: string;
+    // (undocumented)
+    text: string;
+    // (undocumented)
+    title?: string;
+    // (undocumented)
+    url?: string;
+}
+
+// @public
 export type RagStartEvent = StartEvent<string>;
 
 // @public
@@ -10050,6 +10074,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/app/outbound-recovery.ts - (ae-undocumented) Missing documentation for "kind".
 // src/app/outbound-recovery.ts - (ae-undocumented) Missing documentation for "reconcile".
 // src/app/paused-runs.ts - (ae-undocumented) Missing documentation for "run".
+// src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "reason".
 // src/app/tenant-args.ts - (ae-undocumented) Missing documentation for "[agbossTenantContext]".
 // src/app/tenant-args.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "Finished".
@@ -11307,6 +11332,13 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/pii/pii-policy.decorator.ts - (ae-undocumented) Missing documentation for "description".
 // src/pii/pii-policy.decorator.ts - (ae-undocumented) Missing documentation for "deps".
 // src/pii/pii-policy.decorator.ts - (ae-undocumented) Missing documentation for "rules".
+// src/rag/dto.ts - (ae-undocumented) Missing documentation for "text".
+// src/rag/dto.ts - (ae-undocumented) Missing documentation for "source".
+// src/rag/dto.ts - (ae-undocumented) Missing documentation for "score".
+// src/rag/dto.ts - (ae-undocumented) Missing documentation for "id".
+// src/rag/dto.ts - (ae-undocumented) Missing documentation for "title".
+// src/rag/dto.ts - (ae-undocumented) Missing documentation for "url".
+// src/rag/dto.ts - (ae-undocumented) Missing documentation for "metadata".
 // src/rag/reranker.decorator.ts - (ae-undocumented) Missing documentation for "description".
 // src/run/compaction.ts - (ae-undocumented) Missing documentation for "toTurn".
 // src/run/resume-agent.ts - (ae-undocumented) Missing documentation for "code".
