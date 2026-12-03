@@ -122,6 +122,7 @@ Module dependency rules: [Architecture](Architecture).
 | Tickets, discussion, **specs, implementation plans**   | GitHub Issues                                          |
 | How the system works **now**                           | this Wiki                                              |
 | Why a significant decision was made                    | Wiki pages `ADR-NNNN-…` → [ADR](ADR)                   |
+| The words of 0.1.2, exit codes, build identity         | [Glossary](Glossary)                                   |
 | Rules for code, types, agents, FinOps, tests · process | `QUALITY.md` · `WORKFLOW.md` · `CLAUDE.md` in the repo |
 | The truth                                              | the code                                               |
 

@@ -63,6 +63,16 @@ interface Walk {
   readonly entries: Map<ts.Statement, ClosureEntry>;
   readonly queue: ts.Statement[];
   complete: boolean;
+  readonly boundary?: (statement: ts.Statement) => boolean;
+}
+
+/** How a closure is walked. */
+export interface ClosureOptions {
+  /**
+   * A statement the walk enters but does not look inside: it is an entry of the closure, and what it
+   * refers to is not followed — another component, whose own closure is its own (#1460). The root is never a boundary.
+   */
+  readonly boundary?: (statement: ts.Statement) => boolean;
 }
 
 function add(walk: Walk, statement: ts.Statement, via: ClosureEntry["via"]): void {
@@ -170,10 +180,15 @@ const byPlace = (left: ClosureEntry, right: ClosureEntry): number =>
       : 1;
 
 /** The closure of the top-level `statement` of a project file. */
-export function closureOfStatement(project: SourceProject, statement: ts.Statement): Closure {
-  const walk: Walk = { project, entries: new Map(), queue: [], complete: true };
+export function closureOfStatement(
+  project: SourceProject,
+  statement: ts.Statement,
+  options: ClosureOptions = {},
+): Closure {
+  const walk: Walk = { project, entries: new Map(), queue: [], complete: true, ...options };
   add(walk, statement, "root");
-  for (const next of walk.queue) visit(walk, next);
+  for (const next of walk.queue)
+    if (next === statement || walk.boundary?.(next) !== true) visit(walk, next);
   const entries = [...walk.entries.values()].sort(byPlace);
   const root = walk.entries.get(statement);
   if (root === undefined)

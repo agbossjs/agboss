@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { URL } from "node:url";
+import { lstatSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { URL, fileURLToPath } from "node:url";
 
 /**
  * Mutation testing of `agboss run`'s stream path (#1048): the stream listener that prints, the text
@@ -17,6 +17,33 @@ function functionOf(file, firstLine) {
   return `${file}:${String(start + 1)}-${String(end + 1)}`;
 }
 
+const TEMP_DIR = ".stryker-tmp-cli-stream";
+
+const isLink = (path) => {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The tests import the core's fixtures and test server by paths beside this package
+ * (`../../../agboss/tests/...`, `../../../../../agboss/src/...`). The sandbox is a copy of this package
+ * in `<TEMP_DIR>/sandbox-...`, exactly as deep as the package is in `packages/`, so every one of those
+ * paths resolves in the sandbox to `<TEMP_DIR>/agboss`: a link to the core package, made here when the
+ * config is read (#1210). That is what lets the run go in a sandbox, not in place: an in-place run
+ * edits the working tree and drops the executable bit of `bin/agboss.js`.
+ */
+function linkCoreBesideSandbox() {
+  const tempDir = fileURLToPath(new URL(TEMP_DIR, import.meta.url));
+  const link = `${tempDir}/agboss`;
+  mkdirSync(tempDir, { recursive: true });
+  if (!isLink(link)) symlinkSync("../../agboss", link, "dir");
+}
+
+linkCoreBesideSandbox();
+
 export default {
   testRunner: "vitest",
   vitest: { configFile: "vitest.mutation-stream.config.ts" },
@@ -26,9 +53,6 @@ export default {
     functionOf("src/cli/approve.ts", "export function unstreamedAnswer("),
     functionOf("src/cli.ts", "function streamTo("),
   ],
-  // the tests import the core's test server by a path beside this package (`../../../agboss/tests`),
-  // which a sandbox copy two directories deeper does not have
-  inPlace: true,
   coverageAnalysis: "perTest",
   concurrency: 3,
   incremental: true,
@@ -37,5 +61,5 @@ export default {
   jsonReporter: { fileName: "reports/mutation/cli-stream.json" },
   thresholds: { high: 100, low: 95, break: 100 },
   timeoutMS: 30000,
-  tempDirName: ".stryker-tmp-cli-stream",
+  tempDirName: TEMP_DIR,
 };

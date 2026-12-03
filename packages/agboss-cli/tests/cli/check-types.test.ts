@@ -58,7 +58,7 @@ describe("#270 AC13: agboss check writes .agboss/types.d.ts", () => {
     expect(envelope(call)).toMatchObject({
       ok: true,
       result: {
-        checks: ["assembly", "environment", "application", "prompts", "types"],
+        checks: ["assembly", "environment", "application", "statelessness", "prompts", "types"],
         problems: [],
         types: ".agboss/types.d.ts",
       },
