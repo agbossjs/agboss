@@ -446,6 +446,7 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
       "name",
       "description",
       "timeout",
+      "maxStreamDuration",
       "cost",
       "retryPolicy",
       "rateLimitPolicy",
