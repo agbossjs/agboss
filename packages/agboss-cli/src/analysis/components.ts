@@ -24,7 +24,8 @@ export interface SourceComponent {
   readonly decoratorNode: ts.Decorator;
 }
 
-const isFramework = (specifier: string): boolean =>
+/** Whether a module specifier names the framework or one of its entries. */
+export const isFramework = (specifier: string): boolean =>
   specifier === "@agboss/core" || specifier.startsWith("@agboss/core/");
 
 /** What a file imports from the framework: local name → the name exported, and the namespace locals. */
