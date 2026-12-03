@@ -510,11 +510,14 @@ export interface EdgeValueSnapshot {
 }
 
 // @public
+export type EffectKind = "tool" | "action" | "service" | "port" | "token" | "mcp-server" | "a2a-agent";
+
+// @public
 export interface EffectSnapshot {
+    readonly allowances?: readonly Allowance[];
+    readonly effect?: string;
     // (undocumented)
-    readonly effect?: StepEffectClass;
-    // (undocumented)
-    readonly kind: "tool" | "action";
+    readonly kind: EffectKind;
     // (undocumented)
     readonly name: string;
     readonly reason?: string;
@@ -848,7 +851,6 @@ export interface WorstCaseChild {
 // src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "workflows".
 // src/describe/effects.ts - (ae-undocumented) Missing documentation for "name".
 // src/describe/effects.ts - (ae-undocumented) Missing documentation for "kind".
-// src/describe/effects.ts - (ae-undocumented) Missing documentation for "effect".
 // src/describe/files.ts - (ae-undocumented) Missing documentation for "sources".
 // src/describe/files.ts - (ae-undocumented) Missing documentation for "views".
 // src/describe/files.ts - (ae-undocumented) Missing documentation for "maxFileSize".

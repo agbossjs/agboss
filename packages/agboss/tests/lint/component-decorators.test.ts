@@ -201,6 +201,8 @@ describe("#402 AC1: `this.x = …` in a method of every component is reported", 
  * each with why — a new decorator must land in `COMPONENT_DECORATORS` or here.
  */
 const NOT_COMPONENTS: Readonly<Record<string, string>> = {
+  Port: "an abstract class's statement of what its calls do (#1459): the container never creates it",
+  AllowAmbientEffects: "an allowance recorded on a class (#1459): it makes no class a component",
   Arbitrate: "a method decorator (of a code @Arbiter)",
   SqliteDriver: "a driver factory (#1321): settings for a storage component, not a class",
   S3Driver: "a driver factory (#1321): settings for a storage component, not a class",

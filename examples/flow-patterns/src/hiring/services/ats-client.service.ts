@@ -6,7 +6,11 @@ export class AtsUnavailableError extends Error {
 }
 
 /** The ATS (a service: the I/O); every call carries the step's idempotency key. */
-@Injectable()
+@Injectable({
+  effect: "writes-idempotent",
+  reason:
+    "every call carries the step's Idempotency-Key header: the ATS registers, confirms and withdraws an offer once per key",
+})
 export class AtsClientService {
   async registerOffer(candidateId: string, role: string, idempotencyKey: string): Promise<string> {
     const response: Response = await fetch("https://ats.example.com/offers", {

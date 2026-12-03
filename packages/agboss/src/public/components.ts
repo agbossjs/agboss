@@ -14,12 +14,27 @@ export {
   type GuardrailComputedOptions,
   type GuardrailRefusal,
   type GuardrailTextOptions,
+  type InjectableBaseOptions,
   type InjectableOptions,
   type ToolHandler,
   type ToolBaseOptions,
   type ToolOptions,
 } from "../components/decorators.js";
 export type { StepEffectClass, StepEffectOptions } from "../components/step-effect.js";
+export type {
+  ExternalEffectOptions,
+  PortEffectOptions,
+  RecordedServiceEffect,
+  ServiceEffectClass,
+  ServiceEffectOptions,
+} from "../components/service-effect.js";
+export { Port } from "../components/port.js";
+export {
+  AllowAmbientEffects,
+  type Allowance,
+  type AllowanceKind,
+  type AllowanceOptions,
+} from "../components/allowances.js";
 export {
   GuardrailVerdict,
   type GuardrailContent,

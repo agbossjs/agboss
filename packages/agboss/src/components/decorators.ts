@@ -15,6 +15,7 @@ import type { Class, ResolvedAll, Token } from "./injection.js";
 import type { McpServerClient, ServerTools } from "./mcp-client.js";
 import { recordComponent } from "./metadata.js";
 import type { StepEffectOptions } from "./step-effect.js";
+import type { ExternalEffectOptions, ServiceEffectOptions } from "./service-effect.js";
 import { recordInjectAs, type InjectAs, type PortInstances } from "./injection.js";
 
 /**
@@ -106,7 +107,13 @@ export function Tool<
 }
 
 /** The options of `@Injectable`. */
-export interface InjectableOptions<
+export type InjectableOptions<
+  D extends readonly Token[],
+  TPorts extends InjectAs = readonly [],
+> = InjectableBaseOptions<D, TPorts> & ServiceEffectOptions;
+
+/** The options of `@Injectable` but its `effect` statement (#1459). */
+export interface InjectableBaseOptions<
   D extends readonly Token[],
   TPorts extends InjectAs = readonly [],
 > {
@@ -128,7 +135,14 @@ export function Injectable<
 >(options: InjectableOptions<D, TPorts> = {}) {
   return <C extends new (...args: ResolvedAll<D>) => PortInstances<TPorts>>(value: C): C => {
     recordOptionKeys(value, "Injectable", options, INJECTABLE_KEYS);
-    recordComponent(value, { kind: "injectable", meta: { deps: options.deps ?? [] } });
+    recordComponent(value, {
+      kind: "injectable",
+      meta: {
+        deps: options.deps ?? [],
+        ...(options.effect === undefined ? {} : { effect: options.effect }),
+        ...(options.reason === undefined ? {} : { reason: options.reason }),
+      },
+    });
     recordInjectAs(value, options.injectAs);
     return value;
   };
@@ -140,7 +154,15 @@ export type McpServerOptions<TTools extends ServerTools> = {
   readonly name: string;
   /** The server tools the application calls, which type the class's `call`. */
   readonly tools: TTools;
-} & McpServerConfig;
+  /**
+   * What one server tool does when it is not what the server says (#1459): `{ read_file: "reads" }`
+   * on a server that `writes-external`. A tool of no entry takes the server's `effect`.
+   */
+  readonly toolEffects?: Readonly<
+    Partial<Record<keyof TTools & string, "reads" | "writes-external" | "writes-idempotent">>
+  >;
+} & McpServerConfig &
+  ExternalEffectOptions;
 
 /**
  * An MCP server the application connects to: its connection and the server tools it calls
@@ -154,8 +176,20 @@ export function McpServer<
 >(options: McpServerOptions<TTools> & { readonly injectAs?: TPorts }) {
   return <C extends new () => McpServerClient<TTools> & PortInstances<TPorts>>(value: C): C => {
     recordOptionKeys(value, "McpServer", options, MCP_SERVER_KEYS);
-    const { name, tools, injectAs, ...config } = options;
-    recordComponent(value, { kind: "mcp-server", meta: { name, config, tools } });
+    const { name, tools, injectAs, effect, reason, toolEffects, ...config } = options;
+    recordComponent(value, {
+      kind: "mcp-server",
+      meta: {
+        name,
+        config,
+        tools,
+        ...(effect === undefined ? {} : { effect }),
+        ...(reason === undefined ? {} : { reason }),
+        ...(toolEffects === undefined
+          ? {}
+          : { toolEffects: toolEffects as Readonly<Record<string, string>> }),
+      },
+    });
     recordInjectAs(value, injectAs);
     return value;
   };

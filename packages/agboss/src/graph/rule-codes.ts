@@ -93,6 +93,7 @@ export type RuleCode =
   | "effect.reason-required"
   | "effect.read-only-reaches-write"
   | "effect.idempotent-unprotected"
+  | "effect.port-incompatible"
   | "effect.undo-not-idempotent"
   | "effect.read-only-with-undo"
   | "a2a.message-skill-pause"

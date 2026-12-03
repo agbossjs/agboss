@@ -10,7 +10,8 @@ import {
 import { hours, seconds } from "@agboss/core/units";
 import { TripFlightDto, TripRequestDto } from "../dto/trip.dto.js";
 import {
-  BookingDeskService,
+  FlightBookingPort,
+  FlightLookupPort,
   FlightBookingState,
   type FlightLookup,
 } from "../services/booking-desk.service.js";
@@ -36,11 +37,12 @@ function reconciliationOf(found: FlightLookup): Reconciliation<TripFlightDto> {
   input: { request: TripRequestDto },
   output: TripFlightDto,
   compensateWith: CancelFlightAction, // a failed join cancels it automatically
-  deps: [BookingDeskService, Idempotency],
+  deps: [FlightBookingPort, FlightLookupPort, Idempotency],
 })
 export class BookFlightAction implements ActionHandler<BookFlightAction> {
   constructor(
-    private readonly bookingDeskService: BookingDeskService,
+    private readonly flightBookingPort: FlightBookingPort,
+    private readonly flightLookupPort: FlightLookupPort,
     private readonly idempotency: Idempotency,
   ) {}
 
@@ -55,7 +57,7 @@ export class BookFlightAction implements ActionHandler<BookFlightAction> {
       ttl: hours(48),
       send: async (call) => ({
         // the call's signal: a step that stops ends its request, so its attempt's owner is gone
-        bookingId: await this.bookingDeskService.bookFlight(
+        bookingId: await this.flightBookingPort.bookFlight(
           destination,
           call.idempotencyKey,
           call.signal,
@@ -63,7 +65,7 @@ export class BookFlightAction implements ActionHandler<BookFlightAction> {
       }),
       // the airline's own bookings are looked up, not its key store: "missing" is true at any age
       recovery: OutboundRecovery.permanentLookup(async (lookup) =>
-        reconciliationOf(await this.bookingDeskService.findFlight(lookup.idempotencyKey)),
+        reconciliationOf(await this.flightLookupPort.findFlight(lookup.idempotencyKey)),
       ),
     });
     return { bookingId: result.bookingId };

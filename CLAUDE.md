@@ -1605,7 +1605,12 @@ export class SeenJobsRepository {
   `[tool.duplicate-name]`. A tool's `effect` is required (#1459): `"read-only"`, `"idempotent"` or `"at-least-once"` with a
   `reason` — the same option on `@Action`; `agboss check` verifies it against what the class reaches
   through `deps` (`[effect.undeclared]`, `[effect.read-only-reaches-write]`,
-  `[effect.idempotent-unprotected]`, `[effect.undo-not-idempotent]`, …) and `readOnly` is gone. A tool's `timeout` has units: `@Tool({ timeout: seconds(5) })` (default
+  `[effect.idempotent-unprotected]`, `[effect.undo-not-idempotent]`, …) and `readOnly` is gone. A
+  service, an abstract `@Port`, an `InjectionToken`, an `@McpServer` and an `@A2AAgent` say what they do
+  with the same option (`"pure"`, `"reads"`, `"writes-idempotent"` + `reason`, `"writes-db"`,
+  `"writes-external"`): the one statement `check` takes on trust; `[effect.service-undeclared]`,
+  `[effect.ambient-io]`, `[effect.read-only-kind]` and `[effect.unprotected-write]` read the source,
+  and `@AllowAmbientEffects({ reason })` is the narrow hatch (it does not exempt a class from declaring `effect`). A tool's `timeout` has units: `@Tool({ timeout: seconds(5) })` (default
   30 s; there is no `timeoutMs`). What a model reads of one result is bounded (#336):
   `maxResultSize: kilobytes(256)` on `@Tool`, else `defaults.tools.maxResultSize`
   (application → workflow), else 128 KB, in bytes of UTF-8 — a longer rendered result (an error's,

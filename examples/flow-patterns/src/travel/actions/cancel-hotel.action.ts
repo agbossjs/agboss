@@ -7,7 +7,7 @@ import {
 } from "@agboss/core";
 import { hours } from "@agboss/core/units";
 import { TripHotelDto } from "../dto/trip.dto.js";
-import { BookingDeskService } from "../services/booking-desk.service.js";
+import { BookingCancelPort } from "../services/booking-desk.service.js";
 
 /**
  * The undo of `book-hotel-action`. A rollback runs again after a takeover, so its write goes through `Idempotency.runOnce`:
@@ -18,11 +18,11 @@ import { BookingDeskService } from "../services/booking-desk.service.js";
   description: "Cancels the booked hotel",
   effect: "idempotent",
   input: { hotel: TripHotelDto },
-  deps: [BookingDeskService, ExecutionContext, Idempotency],
+  deps: [BookingCancelPort, ExecutionContext, Idempotency],
 })
 export class CancelHotelAction implements ActionHandler<CancelHotelAction> {
   constructor(
-    private readonly bookingDeskService: BookingDeskService,
+    private readonly bookingDeskService: BookingCancelPort,
     private readonly executionContext: ExecutionContext,
     private readonly idempotency: Idempotency,
   ) {}

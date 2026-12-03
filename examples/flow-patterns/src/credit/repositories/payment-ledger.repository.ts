@@ -41,7 +41,7 @@ function chargeRowOf(row: Record<string, unknown> | undefined): PaymentChargeRow
  * replays the receipt instead of charging twice. The ledger keeps no idempotency key and no
  * fencing table of its own.
  */
-@Injectable({ deps: [SqliteConnection] })
+@Injectable({ deps: [SqliteConnection], effect: "writes-db" })
 export class PaymentLedgerRepository {
   constructor(private readonly sqliteConnection: SqliteConnection) {
     sqliteConnection.ensureSchema("payment-charges", SCHEMA);

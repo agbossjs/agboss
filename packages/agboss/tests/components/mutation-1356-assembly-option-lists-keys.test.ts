@@ -192,7 +192,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
     ],
   },
   INJECTABLE_KEYS: {
-    keys: ["deps", "injectAs"],
+    keys: ["deps", "injectAs", "effect", "reason"],
   },
   JUDGE_KEYS: {
     keys: [
@@ -360,6 +360,8 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
       "injectAs",
       "input",
       "output",
+      "effect",
+      "reason",
     ],
   },
   A2A_ENDPOINT_KEYS: {
@@ -417,6 +419,9 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
     keys: [
       "name",
       "tools",
+      "toolEffects",
+      "effect",
+      "reason",
       "injectAs",
       "transport",
       "target",

@@ -49,7 +49,7 @@ describe("#371 AC1: two DTO classes of one name in two workflows of one applicat
     expect(json).toMatchObject({
       ok: false,
       result: {
-        checks: ["assembly", "environment", "application", "statelessness", "prompts"],
+        checks: ["assembly", "environment", "application", "statelessness", "effects", "prompts"],
         problems: [
           { file: FLIGHTS, code: "dto.duplicate-name", message: expect.stringMatching(CLASH) },
         ],

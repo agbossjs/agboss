@@ -69,6 +69,9 @@ export interface AgentExecutionOptions {
 }
 
 // @public
+export const allowancesOf: (cls: Class) => readonly Allowance[];
+
+// @public
 export interface AppDeps extends AgentExecutionDeps<string> {
     readonly close: (executionsDone?: () => Promise<void>) => Promise<void>;
     // (undocumented)

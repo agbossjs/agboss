@@ -1,7 +1,7 @@
 import { Injectable } from "@agboss/core";
 
 /** Where a recruiter hears from the send-offer workflow (a service: the I/O). */
-@Injectable()
+@Injectable({ effect: "writes-external" })
 export class RecruiterDeskService {
   /** Posts a letter for the recruiter to approve, in the terminal: the reply names `replyKey`. */
   post(note: string, replyKey: string): void {

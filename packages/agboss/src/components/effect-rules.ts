@@ -7,7 +7,8 @@ import { A2AMesh } from "../a2a/client/a2a-guard-errors.js";
 import { flowClassesOf, withChildWorkflows } from "../flow/analyse/child-workflow.js";
 import { declarationOf } from "../flow/decorators/declaration.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";
-import type { Class } from "./injection.js";
+import { tokenName, type Class, type Token } from "./injection.js";
+import { serviceViolations } from "./service-rules.js";
 import { componentOf } from "./metadata.js";
 import type { StepEffectClass } from "./step-effect.js";
 
@@ -73,8 +74,9 @@ function nameOf(cls: Class): string {
 }
 
 /** Whether a reached class makes a repeat of the step safe: `Idempotency`, the fenced-effect store it writes through, or an AGBoss mesh peer. */
-function isProtection(effect: Class): boolean {
+function isProtection(effect: Token): boolean {
   if (effect === Idempotency || effect === FencedEffectRepository) return true;
+  if (typeof effect !== "function") return false;
   const meta = componentOf(effect);
   if (meta?.kind !== "a2a-agent") return false;
   const { mesh, target } = meta.meta;
@@ -129,7 +131,7 @@ function reachProblems(cls: Class, effect: unknown, bound: readonly Class[]): Ru
     return [
       violation(
         "effect.read-only-reaches-write",
-        `${name} is read-only but reaches ${reached.map((one) => one.name).join(", ")}, which change things outside the run — declare idempotent or at-least-once`,
+        `${name} is read-only but reaches ${reached.map((one) => tokenName(one)).join(", ")}, which change things outside the run — declare idempotent or at-least-once`,
         [name],
       ),
     ];
@@ -174,6 +176,11 @@ function undoProblems(cls: Class): RuleViolation[] {
 /** `[effect.*]` of an application: every tool and action against its own statement and what it reaches. */
 export function effectViolations(options: ApplicationOptions): RuleViolation[] {
   const bound = boundClassesOf(options);
+  return [...serviceViolations(bound), ...stepViolations(options, bound)];
+}
+
+/** The problems of every tool and action. */
+function stepViolations(options: ApplicationOptions, bound: readonly Class[]): RuleViolation[] {
   return stepsOf(options).flatMap((cls) => {
     const statement = statementOf(cls);
     if (statement === undefined) return [];

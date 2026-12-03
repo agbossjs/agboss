@@ -176,6 +176,7 @@ export { type ExecutionStreamEvent, type StreamStep } from "./run/types.js";
 export { childSourcesIn, configSnapshot, type ChildSnapshotSources } from "./run/versions.js";
 export { shortVersion, versionOf } from "./turns/index.js";
 export { isMcpFacade } from "./tools/index.js";
+export { allowancesOf } from "./components/allowances.js";
 export { applicationOf, type AssembledApplication } from "./application/assemble.js";
 export { deferredEnvResolverOf, envResolverOf, profileEnvOf } from "./application/env-overrides.js";
 export { migratedDatabaseOf, type DatabaseMigrationRun } from "./storage/storage-migrate.js";

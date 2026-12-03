@@ -15,6 +15,7 @@ import { DeskCallDto, DeskReplyDto } from "../dto/desk-call.dto.js";
   input: DeskCallDto,
   output: DeskReplyDto,
   costPerCall: usd(0.001), // per call: counted in the calling tool's spend
+  effect: "reads", // it asks the desk about orders and changes nothing there
   deps: [ExecutionContext],
 })
 export class DeskA2AAgent extends A2AClient<DeskCallDto, DeskReplyDto> {

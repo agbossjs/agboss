@@ -92,7 +92,7 @@ export type {
 } from "./application.js";
 export type { ChannelImplementationReason, DescribedChannel } from "./channels.js";
 export type { DescribedChild, DescribedLaunch, DescribedWorkflowTree } from "./tree.js";
-export type { EffectSnapshot } from "./effects.js";
+export type { EffectKind, EffectSnapshot } from "./effects.js";
 export type { DescribedModelProvider } from "./model-providers.js";
 export type { DescribedStorage } from "../storage/storage-assembly.js";
 export type { DescribedLimits } from "./limits.js";

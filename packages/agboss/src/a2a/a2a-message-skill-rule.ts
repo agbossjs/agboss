@@ -1,7 +1,7 @@
 import { ComponentKind } from "../flow/runtime/records.js";
 import type { ApplicationOptions } from "../application/application.js";
 import { isExternalTask, pauseTargetOf } from "../channels/pause-targets.js";
-import type { Class } from "../components/injection.js";
+import { tokenName, type Class } from "../components/injection.js";
 import { componentOf } from "../components/metadata.js";
 import { flowClassesOf, withChildWorkflows } from "../flow/analyse/child-workflow.js";
 import { declarationOf } from "../flow/decorators/declaration.js";
@@ -83,7 +83,7 @@ function effectProblem(cls: Class, bound: readonly Class[]): SkillProblem | unde
     ? undefined
     : {
         code: "a2a.message-skill-effect",
-        text: `${cls.name} injects ${effect.name}, which changes things outside the run`,
+        text: `${cls.name} injects ${tokenName(effect)}, which changes things outside the run`,
       };
 }
 

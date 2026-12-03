@@ -435,8 +435,16 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
-    "the effect statement of a tool and an action and its check (#1459): a language rule reads each declaration against what the class reaches through `deps`, and describe prints it — no spend, limit, lease, fence or cancel decision, nothing is written; covered by tests/components/effect-rules.test.ts, tests/components/effect-options.test-d.ts and tests/describe/effects.test.ts",
-    ["src/components/effect-rules.ts", "src/components/step-effect.ts", "src/describe/effects.ts"],
+    "the effect statement of a tool and an action and its check (#1459): a language rule reads each declaration against what the class reaches through `deps`, and describe prints it — no spend, limit, lease, fence or cancel decision, nothing is written; covered by tests/components/effect-rules.test.ts, tests/components/service-effects.test.ts, tests/components/effect-options.test-d.ts, tests/components/service-effect-options.test-d.ts and tests/describe/effects.test.ts",
+    [
+      "src/components/allowances.ts",
+      "src/components/effect-rules.ts",
+      "src/components/port.ts",
+      "src/components/service-effect.ts",
+      "src/components/service-rules.ts",
+      "src/components/step-effect.ts",
+      "src/describe/effects.ts",
+    ],
   ),
   ...reviewed(
     "runs a code reply interpreter and wraps its answer; code interpreters report no usage",

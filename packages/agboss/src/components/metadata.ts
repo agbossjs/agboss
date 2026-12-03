@@ -5,6 +5,7 @@ import type { Bytes, Milliseconds } from "../units/index.js";
 import type { ServerTools } from "./mcp-client.js";
 import type { Class, Token } from "./injection.js";
 import type { StepEffectClass } from "./step-effect.js";
+import type { ServiceEffectClass } from "./service-effect.js";
 import type { ChannelOptions } from "./decorators.js";
 import type { McpEndpointOptions } from "../mcp/mcp-endpoint.decorator.js";
 
@@ -40,6 +41,11 @@ export type ComponentMeta =
         readonly name: string;
         readonly config: McpServerConfig;
         readonly tools: ServerTools;
+        /** What the server says it does (#1459); a JS caller may leave it out: it counts as `writes-external`. */
+        readonly effect?: ServiceEffectClass;
+        readonly reason?: string;
+        /** Per server tool, where it differs from the server. */
+        readonly toolEffects?: Readonly<Record<string, string>>;
       };
     }
   /** `@McpEndpoint` (`@agboss/core/mcp`): what `connectMcp` / `mcpHttpListener` expose to MCP clients. */
@@ -53,7 +59,15 @@ export type ComponentMeta =
       readonly kind: "channel";
       readonly meta: ChannelOptions & { readonly deps: readonly Token[] };
     }
-  | { readonly kind: "injectable"; readonly meta: { readonly deps: readonly Token[] } }
+  | {
+      readonly kind: "injectable";
+      readonly meta: {
+        readonly deps: readonly Token[];
+        /** What the service says it does (#1459); none: pure unless the check finds a reason it must say. */
+        readonly effect?: ServiceEffectClass;
+        readonly reason?: string;
+      };
+    }
   | {
       readonly kind: "rag";
       readonly meta: {

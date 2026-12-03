@@ -66,6 +66,7 @@ describe("#198 AC3: agboss check runs every key-free validation", () => {
       "environment",
       "application",
       "statelessness",
+      "effects",
       "prompts",
       "types",
     ]);
@@ -93,6 +94,7 @@ describe("#198 AC3: agboss check runs every key-free validation", () => {
       ["environment", undefined],
       ["application", undefined],
       ["statelessness", undefined],
+      ["effects", undefined],
       ["prompts", undefined],
       ["models", "models"],
       ["cassettes", "cassettes"],
@@ -127,6 +129,7 @@ describe("#199 + #198: the prompts check runs on every agboss check", () => {
       "environment",
       "application",
       "statelessness",
+      "effects",
       "prompts",
       "types",
     ]);

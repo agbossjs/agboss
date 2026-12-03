@@ -241,7 +241,7 @@
         "name": "desk-workflow",
         "version": "1.0.0",
         "profile": "base",
-        "config": "d90b6e5f",
+        "config": "9458284b",
         "piiPolicies": [
           {
             "name": "customer-id-pii-policy",
@@ -335,7 +335,7 @@
           "least": 1,
           "most": 1
         },
-        "configHash": "d90b6e5fa7fda7ba5131f3dcee4b5319478427754c5f9bfb1f746c6ec95111fc",
+        "configHash": "9458284b7913fd1ff5d7fdbbd302e0cb086d3c15040470f081ecdf7ad807372a",
         "starts": [
           "desk-workflow-start"
         ],
@@ -630,6 +630,11 @@
             "name": "order-status-tool",
             "kind": "tool",
             "effect": "read-only"
+          },
+          {
+            "name": "OrderDeskService",
+            "kind": "service",
+            "effect": "reads"
           },
           {
             "name": "search-shipping-policy-tool",

@@ -89,6 +89,101 @@ Every `@Tool` says what a repeat of its call does — the one required option `e
 A tool that says nothing is `[effect.undeclared]`, and `@Tool({ readOnly })` of 0.1.1 is gone. The
 same option, with the same three values, is on `@Action`.
 
+### What a service says it does
+
+A tool's statement is checked against what it reaches through `deps` (#1459). That needs one
+statement about each client, made once, where the client is held — on the service, on the abstract
+port, on the `InjectionToken`, on the MCP server and on the A2A agent. `check` takes it on trust;
+everything above it is checked:
+
+```ts
+import { Injectable, InjectionToken, Port, Tool } from "@agboss/core";
+import { Text } from "@agboss/core/dto";
+
+class MailQueryDto {
+  @Text({ prompt: "the address" })
+  address!: string;
+}
+
+class MailAnswerDto {
+  @Text({ prompt: "what was found" })
+  found!: string;
+}
+
+/** A client of a mail API: one statement, for every tool that holds it. */
+@Injectable({ effect: "writes-external" })
+export class MailClient {
+  send(address: string): Promise<string> {
+    return Promise.resolve(`sent to ${address}`);
+  }
+}
+
+/** The reading half of an API and its writing half are two ports of one class. */
+@Port({ effect: "reads" })
+export abstract class MailLookup {
+  abstract find(address: string): Promise<string>;
+}
+
+@Port({ effect: "writes-external" })
+export abstract class MailSender {
+  abstract send(address: string): Promise<string>;
+}
+
+@Injectable({ effect: "writes-external", injectAs: [MailLookup, MailSender] })
+export class MailDesk implements MailLookup, MailSender {
+  find(address: string): Promise<string> {
+    return Promise.resolve(`found ${address}`);
+  }
+  send(address: string): Promise<string> {
+    return Promise.resolve(`sent to ${address}`);
+  }
+}
+
+/** A client held in a token says what it does, or the token holds pure data. */
+export const SENDER = new InjectionToken<{ send(address: string): Promise<string> }>("sender", {
+  effect: "writes-external",
+});
+
+/** Reads only: it injects the reading port, so it passes `agboss check`; `MailSender` would not. */
+@Tool({
+  name: "find-mail-tool",
+  description: "Looks an address up",
+  effect: "read-only",
+  input: MailQueryDto,
+  output: MailAnswerDto,
+  deps: [MailLookup],
+})
+export class FindMailTool {
+  constructor(private readonly lookup: MailLookup) {}
+
+  async execute({ address }: MailQueryDto): Promise<MailAnswerDto> {
+    return { found: await this.lookup.find(address) };
+  }
+}
+```
+
+- `effect` on a service, port, token, `@McpServer` (with `toolEffects` for the tools that differ) or
+  `@A2AAgent` is one of `"pure"`, `"reads"`, `"writes-idempotent"` (with a `reason`, printed by
+  `agboss describe`: an SQL `UPSERT`, an HTTP `PUT` or a call with the client's own key),
+  `"writes-db"` (the application's own database, inside `Idempotency.runOnce`) or
+  `"writes-external"` (a call that does something, inside `Idempotency.sendOnce`).
+- An implementation says at least what each port it serves says (`[effect.port-incompatible]`). A
+  tool that injects a port is checked against the port's statement alone.
+- A service that holds a client must say so: `[effect.service-undeclared]` when its constructor or
+  `deps` reach a port, a token, a third-party client or a framework token that does I/O, or its code
+  or a helper module it imports uses `fetch`, `process.env` and the like, or loads a runtime
+  import outside `@agboss/*` and the pure Node modules. A service that touches nothing says nothing.
+- A tool or an action that does I/O itself (`fetch`, `node:http`, a file write, a child process),
+  or through a helper module, is `[effect.ambient-io]` unless it carries
+  `@AllowAmbientEffects({ reason })` — a reason that is never empty and is printed by
+  `agboss describe`. The hatch exempts nothing from declaring `effect`.
+- A component that is read-only by kind — a router, a judge, a guardrail, a `@ToolApproval` or
+  `@ExternalTask` and its async hooks — injects nothing that writes (`[effect.read-only-kind]`).
+- In an `idempotent` tool or action a write goes through `Idempotency` callback of its kind: a
+  `writes-db` call inside `runOnce`, a `writes-external` call inside `sendOnce`'s `send`, a
+  `writes-idempotent` call inside `fenced` or `runOnce`; anything else is
+  `[effect.unprotected-write]`.
+
 ## Names
 
 A tool's `name` is what the model calls (#268 AC9, #1343a): letters, digits, `_` and `-`, at most 64

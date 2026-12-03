@@ -77,6 +77,9 @@ export const MCP_SERVER_KEYS = optionKeys<
 >()([
   "name",
   "tools",
+  "toolEffects",
+  "effect",
+  "reason",
   "injectAs",
   "transport",
   "target",
@@ -111,6 +114,8 @@ export const A2A_AGENT_KEYS = optionKeys<A2AAgentConfig>()([
   "injectAs",
   "input",
   "output",
+  "effect",
+  "reason",
 ]);
 
 export const A2A_ENDPOINT_KEYS = optionKeys<A2AEndpointOptions>()([

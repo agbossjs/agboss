@@ -19,6 +19,7 @@ import { checkReportOf, type CheckReport } from "./cli/check-report.js";
 import { CliError } from "./cli/errors.js";
 import { writeCheckedTypes } from "./cli/flow-types.js";
 import { skillsField, syncCommandSkills } from "./cli/skills.js";
+import { effectProblems } from "./cli/check-effects.js";
 import { stateProblems } from "./cli/check-state.js";
 import { checkProblemsOf } from "./cli/types-problems.js";
 
@@ -65,6 +66,8 @@ export const CHECKS: readonly ApplicationCheck[] = [
   { name: "application", run: applicationProblems },
   // the language layer's check of the source: a component keeps no state (#1460)
   { name: "statelessness", run: stateProblems },
+  // what a service says it does and what the components above it do (#1459)
+  { name: "effects", run: effectProblems },
   {
     // assembly reads and checks every prompt (#199): its problems are reported as prompt.* by
     // assemble(); an application that assembled has none left

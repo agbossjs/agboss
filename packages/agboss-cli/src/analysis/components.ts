@@ -57,17 +57,35 @@ function frameworkImportsOf(file: ts.SourceFile): FrameworkImports {
   return found;
 }
 
+/** The name a decorator expression imports from the framework (any name), told by the import; undefined for none. */
+function frameworkNameOf(expression: ts.Expression, imports: FrameworkImports): string | undefined {
+  const callee = ts.isCallExpression(expression) ? expression.expression : expression;
+  if (ts.isIdentifier(callee)) return imports.named.get(callee.text);
+  if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression))
+    return imports.namespaces.has(callee.expression.text) ? callee.name.text : undefined;
+  return undefined;
+}
+
 /** The framework decorator a decorator expression names, if it is one. */
 function decoratorNameOf(
   expression: ts.Expression,
   imports: FrameworkImports,
 ): ComponentDecoratorName | undefined {
-  const callee = ts.isCallExpression(expression) ? expression.expression : expression;
-  let name: string | undefined;
-  if (ts.isIdentifier(callee)) name = imports.named.get(callee.text);
-  else if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression))
-    name = imports.namespaces.has(callee.expression.text) ? callee.name.text : undefined;
+  const name = frameworkNameOf(expression, imports);
   return name !== undefined && NAMES.has(name) ? (name as ComponentDecoratorName) : undefined;
+}
+
+/** The framework name one decorator of a class in its file imports; undefined for a decorator that is not the framework's. */
+export function frameworkDecoratorName(
+  decorator: ts.Decorator,
+  file: ts.SourceFile = decorator.getSourceFile(),
+): string | undefined {
+  return frameworkNameOf(decorator.expression, frameworkImportsOf(file));
+}
+
+/** What the file imports from the framework: the names a local identifier stands for. */
+export function frameworkImportOf(file: ts.SourceFile, local: string): string | undefined {
+  return frameworkImportsOf(file).named.get(local);
 }
 
 /** The component classes of one source file: top-level classes, in the order written. */
