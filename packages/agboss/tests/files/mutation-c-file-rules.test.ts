@@ -117,8 +117,8 @@ describe("[files.invalid-setting]: sources and views", () => {
   });
 
   it("a source and a view that are none, among valid ones", async () => {
-    const source = ["bogus"].join("") as FileSource;
-    const view = ["sketch"].join("") as FileView;
+    const source = ["bogus"].join("") as never;
+    const view = ["sketch"].join("") as never;
     const { name, found } = await patchedBy({
       sources: [FileSource.Input, FileSource.ToolResults, FileSource.History, source],
       views: [FileView.Original, FileView.Transcription, view],
@@ -160,7 +160,7 @@ describe("[files.invalid-setting]: numbers and answerFiles", () => {
   });
 
   it("an answerFiles that is none", async () => {
-    const { name, found } = await patchedBy({ answerFiles: ["some"].join("") as AnswerFiles });
+    const { name, found } = await patchedBy({ answerFiles: ["some"].join("") as never });
 
     expect(found.map((item) => item.message)).toEqual([
       `${name}: files — answerFiles is not an AnswerFiles`,

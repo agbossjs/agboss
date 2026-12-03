@@ -38,7 +38,7 @@ const A2A_EXPORT = z
   })
   .refine((entry) => entry.skill !== undefined || entry.start !== undefined, {
     path: ["skill"],
-    message: "Invalid input: expected string, received undefined",
+    error: "Invalid input: expected string, received undefined",
   })
   .transform(({ start, skill, ...rest }) => ({ ...rest, skill: skill ?? start ?? "" }));
 
@@ -69,7 +69,7 @@ const A2A_IMPORT = z
   })
   .refine((entry) => entry.target.skill !== undefined || entry.target.start !== undefined, {
     path: ["target", "skill"],
-    message: "Invalid input: expected string, received undefined",
+    error: "Invalid input: expected string, received undefined",
   })
   .transform(({ target: { start, skill, ...target }, ...rest }) => ({
     ...rest,

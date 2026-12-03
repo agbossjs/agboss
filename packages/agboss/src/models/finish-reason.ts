@@ -12,7 +12,9 @@ export enum FinishReason {
   ContentFilter = "content_filter",
 }
 
-const KNOWN: ReadonlySet<string> = new Set(Object.values(FinishReason));
+const KNOWN: ReadonlyMap<string, FinishReason> = new Map(
+  Object.values(FinishReason).map((reason) => [reason, reason]),
+);
 
 /** A provider's own words for a reason the contract names. */
 const ALIASES: Readonly<Record<string, FinishReason>> = {
@@ -26,7 +28,7 @@ export function finishReasonOf(message: AIMessage): FinishReason | undefined {
   const reported = (message.response_metadata as { readonly finish_reason?: unknown })
     .finish_reason;
   if (typeof reported !== "string") return undefined;
-  return KNOWN.has(reported) ? (reported as FinishReason) : ALIASES[reported];
+  return KNOWN.get(reported) ?? ALIASES[reported];
 }
 
 /** Whether the answer was cut at the call's `max_tokens` (`finish_reason: "length"`). */

@@ -204,7 +204,7 @@ describe("#904 item 5 AC5.1: the setting, checked and described", () => {
 
   it("a value of no A2ACardFileFields, a skill it does not export: refused at assembly", () => {
     const expose = {
-      cardFileFields: "inline" as A2ACardFileFields,
+      cardFileFields: "inline" as never,
       skills: { "other-workflow-start": { cardFileFields: A2ACardFileFields.Marker } },
     };
 

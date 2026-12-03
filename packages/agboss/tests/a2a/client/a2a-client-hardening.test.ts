@@ -6,7 +6,7 @@
  * a deadline went, the price charged at the accept, the mesh refused when it cannot ride, remote
  * strings kept out of errors.
  */
-import { TaskState, type Task } from "@a2a-js/sdk";
+import { Role, TaskState, type Task } from "@a2a-js/sdk";
 import { RestUnsupportedOperationError } from "@a2a-js/sdk/errors";
 import { describe, expect, it } from "vitest";
 import {
@@ -408,7 +408,7 @@ describe("the mesh refused where it cannot ride", () => {
           messageId: "m",
           contextId: "",
           taskId: "",
-          role: 1,
+          role: Role.ROLE_USER,
           parts: [],
           metadata: undefined,
           extensions: [],

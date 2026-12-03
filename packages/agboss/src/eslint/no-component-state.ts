@@ -109,8 +109,8 @@ function writeTargetsOf(target: TSESTree.Node | null): readonly TSESTree.Node[] 
 }
 
 export const noComponentState: TSESLint.RuleModule<ComponentStateMessageId> = {
-  defaultOptions: [],
   meta: {
+    defaultOptions: [],
     type: "problem",
     docs: { description: "No state on `this` outside the constructor of a component" },
     messages: {

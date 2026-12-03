@@ -200,7 +200,7 @@ describe("#1356: a channel is told the notices it has a hook for", () => {
     const { parts } = partsOf();
 
     await tell(parts, "channel:refund", PauseNoticeKind.Opened);
-    await tell(parts, "channel:refund", "later-kind" as PauseNoticeKind);
+    await tell(parts, "channel:refund", "later-kind" as never);
 
     expect(told).toEqual([]);
   });
@@ -366,7 +366,7 @@ describe("#1356: a listener is told the notices it has a method for", () => {
       metrics: { handler: handlerWith(ALL), includePauseIds: false },
     });
 
-    await tell(parts, "listener:metrics", "later-kind" as PauseNoticeKind);
+    await tell(parts, "listener:metrics", "later-kind" as never);
 
     expect(told).toEqual([]);
   });

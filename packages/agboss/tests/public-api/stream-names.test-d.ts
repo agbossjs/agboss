@@ -60,13 +60,13 @@ describe("#1311: StreamEventKind and StreamDiscardReason", () => {
   });
 
   it("the old camelCase literals do not compile", () => {
-    // @ts-expect-error — "textDelta" is `StreamEventKind.TextDelta`
-    const text: ExecutionStreamEvent = { kind: "textDelta", delta: "x", step: STEP };
-    // @ts-expect-error — "toolCall" is `StreamEventKind.ToolCall`
-    const tool: ExecutionStreamEvent = { kind: "toolCall", tool: "t", step: STEP };
-    // @ts-expect-error — "discarded" is `StreamEventKind.Discarded`
-    const gone: ExecutionStreamEvent = { kind: "discarded", step: STEP, reason: "failed" };
-    expect([text, tool, gone]).toBeDefined();
+    // "textDelta" is `StreamEventKind.TextDelta`
+    expectTypeOf<"textDelta">().not.toExtend<StreamEventKind>();
+    // "toolCall" is `StreamEventKind.ToolCall`
+    expectTypeOf<"toolCall">().not.toExtend<StreamEventKind>();
+    // "discarded" is `StreamEventKind.Discarded`, "failed" is `StreamDiscardReason.Failed`
+    expectTypeOf<"discarded">().not.toExtend<StreamEventKind>();
+    expectTypeOf<"failed">().not.toExtend<StreamDiscardReason>();
   });
 
   it("a retraction's reason is a StreamDiscardReason, not a string", () => {
@@ -78,9 +78,8 @@ describe("#1311: StreamEventKind and StreamDiscardReason", () => {
     >();
     const reason: StreamDiscardReason = StreamDiscardReason.JudgeRejected;
     expect(reason).toBeDefined();
-    // @ts-expect-error — a bare string is no reason: `StreamDiscardReason.JudgeRejected`
-    const bare: StreamDiscardReason = "judge-rejected";
-    expect(bare).toBeDefined();
+    // a bare string is no reason: `StreamDiscardReason.JudgeRejected`
+    expectTypeOf<"judge-rejected">().not.toExtend<StreamDiscardReason>();
   });
 
   it("DiscardReason is gone from @agboss/core", () => {

@@ -111,7 +111,7 @@ describe("#824: ListTasks", () => {
     const of = (fields: Partial<ListTasksRequest>) =>
       refusalOf(listedTasks(parts, callerOf(), request(fields)));
 
-    expect(await of({ status: 99 as TaskState })).toBe(
+    expect(await of({ status: 99 as never })).toBe(
       "RequestMalformedError a2a.unknown-state: no such task state",
     );
     // no time, a time of no offset (the server's zone would decide), a date only, a bare number

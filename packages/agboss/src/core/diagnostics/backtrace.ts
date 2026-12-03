@@ -10,11 +10,9 @@ export enum BacktraceMode {
   Full = "full",
 }
 
-const MODES: readonly string[] = Object.values(BacktraceMode);
-
 /** `AGBOSS_BACKTRACE`'s value as a mode; `undefined` for a value that is none. */
 const modeOf = (value: string | undefined): BacktraceMode | undefined =>
-  value !== undefined && MODES.includes(value) ? (value as BacktraceMode) : undefined;
+  Object.values(BacktraceMode).find((mode) => mode === value);
 
 /**
  * The mode a process runs in: `AGBOSS_BACKTRACE=0|1|full`, else `RUST_BACKTRACE` (`0`, `1`, `full`),

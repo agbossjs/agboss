@@ -17,11 +17,16 @@ import {
 } from "../../../src/flow/runtime/limits.js";
 
 const node = (id: string) => ({ id }) as never;
-const entry = (key: string, compensator: string, sequence: number, status = "open") => ({
+const entry = (
+  key: string,
+  compensator: string,
+  sequence: number,
+  status = CompensationEntryStatus.Open,
+) => ({
   key,
   compensator,
   sequence,
-  status: status as CompensationEntryStatus,
+  status,
 });
 const stateOf = (changes: Record<string, unknown> = {}) =>
   ({ sidePath: null, compensations: [], ...changes }) as never;
@@ -44,9 +49,9 @@ describe("#1366: the side path a visit is on", () => {
 describe("#1366: a side path entered", () => {
   const open = [
     entry("k1", "undo-a", 1),
-    entry("k2", "undo-b", 2, "closed"),
+    entry("k2", "undo-b", 2, CompensationEntryStatus.Closed),
     entry("k3", "undo-c", 3),
-    entry("k4", "undo-d", 4, "committed"),
+    entry("k4", "undo-d", 4, CompensationEntryStatus.Committed),
   ];
 
   it("leads to the node the failure was taken to, owes the undos of every entry open now, and took a limit when the failure is one", () => {
@@ -135,7 +140,10 @@ describe("#1366: an owed undo", () => {
     const notOwed = { ...owing, sidePath: { ...owing.sidePath, owed: ["k1"] } };
     const closed = {
       ...owing,
-      compensations: [entry("k1", "undo-b", 1), entry("k2", "undo-b", 2, "closed")],
+      compensations: [
+        entry("k1", "undo-b", 1),
+        entry("k2", "undo-b", 2, CompensationEntryStatus.Closed),
+      ],
       sidePath: { ...owing.sidePath, owed: ["k2"] },
     };
 

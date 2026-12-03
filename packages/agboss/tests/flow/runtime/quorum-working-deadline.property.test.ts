@@ -30,7 +30,7 @@ import {
   type WorkingDuration,
 } from "../../../src/units/index.js";
 import { testFrame } from "../../helpers/frame.js";
-import { ALL_DAYS, TEL_AVIV, WEEKDAYS } from "../../calendar/helpers.js";
+import { ALL_DAYS, TEL_AVIV, WEEKDAYS, weekdaysOf } from "../../calendar/helpers.js";
 import { DAY, MINUTE, oracleOf, scanAfter, scanDaysAfter } from "../../calendar/working-oracle.js";
 import type { OracleGrid } from "../../calendar/working-oracle.js";
 
@@ -185,7 +185,7 @@ const clockText = (minutes: number): string =>
 const weekOf = (grid: OracleGrid): WorkingCalendarHandler => {
   const options: WorkingWeekOptions = {
     timeZone: grid.zone,
-    days: [...grid.days],
+    days: weekdaysOf(grid.days),
     hours: grid.hours.map(([from, to]) => ({ from: clockText(from), to: clockText(to) })),
     breaks: grid.breaks.map(([from, to]) => ({ from: clockText(from), to: clockText(to) })),
     holidays: [...grid.holidays],

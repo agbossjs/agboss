@@ -2,7 +2,7 @@
  * #899 §1, §5: the assembly rules of an agent's files, reported with all the others — an invalid
  * setting, a redacted view nothing can make, an original file under a PII policy.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { applicationOf } from "../../src/application/assemble.js";
 import { FileSource, FileView, ModelFiles } from "../../src/files/model-files.js";
 import type { DtoClass } from "../../src/dto/types.js";
@@ -228,10 +228,12 @@ describe("AC3: [files.no-redactor], [pii.original-file], [pii.redacted-needs-kin
       name: "wrong-files-pii-policy",
       description: "Says something else",
       rules: [PiiKind.CardNumber.mask()],
-      // @ts-expect-error a string that is no PiiFileAction
-      files: "maybe",
+      files: "maybe" as never,
     })
     class WrongPolicy {}
+
+    // a string that is no PiiFileAction
+    expectTypeOf<"maybe">().not.toExtend<PiiFileAction>();
 
     expect(await codesOf(readerApplication({ piiPolicies: [WrongPolicy] }))).toEqual([
       "files.invalid-setting",

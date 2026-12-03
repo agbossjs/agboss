@@ -1,6 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-nocheck
 import { describe, it, expect, vi } from "vitest";
+import { PreparedFrom } from "../../../src/graph/agent-loop/state.js";
 import { NO_BUDGET_CHECK } from "../../../src/budgets/execution-budgets.js";
 import { makeReplyNode } from "../../../src/graph/agent-loop/reply-node.js";
 import { NO_ANSWER_TOOLS } from "../../../src/flow/runtime/answer-tools.js";
@@ -77,7 +78,7 @@ describe("agent-loop coverage", () => {
         tool: "t1",
         arguments: "{}",
         args: {},
-        prepared: { kind: "ready", args: {}, shown: {}, from: "model" },
+        prepared: { kind: "ready", args: {}, shown: {}, from: PreparedFrom.Model },
       },
       {},
     );
@@ -110,7 +111,7 @@ describe("agent-loop coverage", () => {
         tool: "t1",
         arguments: "{}",
         args: {},
-        prepared: { kind: "ready", args: {}, shown: {}, from: "model" },
+        prepared: { kind: "ready", args: {}, shown: {}, from: PreparedFrom.Model },
       },
       {},
     );

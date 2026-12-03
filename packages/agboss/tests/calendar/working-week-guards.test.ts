@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { Weekday, WorkingWeek } from "../../src/index.js";
 import { unestimatedWorkingWeek, weekReaches } from "../../src/calendar/working-week.js";
-import { HOUR, TEL_AVIV, week } from "./helpers.js";
+import { HOUR, TEL_AVIV, WEEKDAYS, week } from "./helpers.js";
 import { workMs } from "./units.js";
 
 const request = (from: string, amount: number) => ({
@@ -94,7 +94,7 @@ describe("#1148: the start check counts the holidays", () => {
   it("a holiday costs a share of a week: 1/days of it, so a five-day week shrugs off a few hundred", () => {
     const office = WorkingWeek.of({
       timeZone: "UTC",
-      days: [1, 2, 3, 4, 5],
+      days: WEEKDAYS,
       hours: [{ from: "09:00", to: "17:00" }],
       holidays: mondays(100),
     });

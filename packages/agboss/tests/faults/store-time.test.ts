@@ -171,7 +171,7 @@ describe("#799 AC1: a set that does not declare its store time is refused", () =
   ])("%s: FaultStoreTimeError, naming both choices", (_case, storeTime) => {
     const error: unknown = (() => {
       try {
-        return storeTimeOf({ ...sqlite, storeTime: storeTime as FaultStoreTime });
+        return storeTimeOf({ ...sqlite, storeTime: storeTime as never });
       } catch (thrown) {
         return thrown;
       }
