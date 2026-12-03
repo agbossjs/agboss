@@ -7,11 +7,56 @@
 [![CI](https://github.com/agbossjs/agboss/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/agbossjs/agboss/actions/workflows/ci.yml)
 [![coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/agbossjs/agboss/badges/coverage.json)](https://github.com/agbossjs/agboss/actions/workflows/ci.yml)
 
-**AGBoss** ([agboss.dev](https://agboss.dev)) is **HarnessDSL**: a typed language for agent harnesses, embedded in TypeScript and compiled to [LangGraph](https://www.langchain.com/langgraph). **Verified before they run. Correct when things go wrong. Built to evolve for years.** Its compiler (`agboss check`) rejects the harness that would break in production before any model is called; its runtime keeps every guarantee under failure, proven by tests that break it on purpose. A harness is written as strictly typed decorator components — agents, actions, routers, arbiters, tools, MCP servers, A2A services, and knowledge bases are strictly typed decorator components — assembled in an `@Application` container with constructor dependency injection, compile-time structural Path Scope verification (`agboss check`), declared action compensation (`compensateWith` / `committedBy`) with explicit rollback side paths (`.onError` to an undo `@Action`) and automatic LIFO compensation, two-phase human-in-the-loop pauses (`@ToolApproval`, `@ExternalTask`, `@Channel`), pre-call FinOps budgets (`@Budget`), boundary PII token masking (`@PiiPolicy`), multi-instance SQLite WAL leases and child work-stealing (`ChildPlacement.AnyWorker`), signed Agent Mesh envelopes (`@A2AEndpoint`, `@A2AAgent`, `agboss hub`), and a 5-loop evaluation & testing pipeline (`@EvalSuite`, `testWith` + 10 unit runners).
+**AGBoss** ([agboss.dev](https://agboss.dev)) is **HarnessDSL**: a typed language for agent harnesses, embedded in TypeScript and compiled to [LangGraph](https://www.langchain.com/langgraph). You write a harness as strictly typed decorator classes (agents, routers, tools, actions) assembled in an `@Application`; the compiler, `agboss check`, rejects a harness that would break in production before any model is called, and the runtime keeps its guarantees when things fail, proven by tests that break it on purpose. **Verified before they run. Correct when things go wrong. Built to evolve for years.**
 
 > **Current release (`v0.1.1`):** [`@agboss/core@0.1.1`](https://www.npmjs.com/package/@agboss/core) (production runtime) and [`@agboss/cli@0.1.1`](https://www.npmjs.com/package/@agboss/cli) (CLI & static workflow compiler) are publicly published on `registry.npmjs.org` under the official `agboss` npm organization.
 
 **Documentation:** [https://agboss.dev](https://agboss.dev) · **Quick Start:** [https://agboss.dev/getting-started/quick-start/](https://agboss.dev/getting-started/quick-start/) · **CLI Reference:** [https://agboss.dev/cli/](https://agboss.dev/cli/) · **Examples:** [https://github.com/agbossjs/agboss-examples](https://github.com/agbossjs/agboss-examples)
+
+## What does AGBoss give you?
+
+| You need                                         | AGBoss gives you                                                                                                                                     | Where it lives                                         |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| A harness that cannot be wired wrong             | `agboss check` verifies the flow, the data each step reads (Path Scope), names, limits and budgets at compile time, before any model call            | `@agboss/cli`                                          |
+| Correct behaviour when a step or a process fails | Fenced execution leases, child work-stealing across instances, declared compensation (`compensateWith` / `committedBy`) with automatic LIFO rollback | `@agboss/core`                                         |
+| A hard cap on what a run may spend               | `@Budget` per execution, tenant and application, in dollars and tokens, checked before each call                                                     | `@agboss/core`                                         |
+| A person in the loop                             | Two-phase pauses: `@ToolApproval`, `@ExternalTask`, `@Channel` with free-text reply interpreters                                                     | `@agboss/core`                                         |
+| Sensitive data kept from models                  | `@PiiPolicy` masks and reveals values only at the model boundary                                                                                     | `@agboss/core`                                         |
+| Many instances on one database                   | SQLite WAL by default; PostgreSQL, MongoDB and Redis stores for production                                                                           | `@agboss/postgres`, `@agboss/mongodb`, `@agboss/redis` |
+| Agents that talk to other agents and tools       | MCP servers, A2A v1.0 endpoints and clients, signed Agent Mesh envelopes, knowledge bases (`@Rag`)                                                   | `@agboss/core`                                         |
+| Proof that it works                              | `testWith` with ten unit runners, `@EvalSuite` with pass@k and pass^k, a fault suite that kills processes on purpose                                 | `@agboss/core`, the store packages                     |
+
+## Which packages are there?
+
+| Package                                                              | Version | Role                                                                                                                        |
+| -------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- |
+| [`@agboss/core`](https://www.npmjs.com/package/@agboss/core)         | 0.1.1   | The production runtime: decorators, execution graph, DI container, store contracts, testing, evaluation                     |
+| [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli)           | 0.1.1   | The compiler and tools: `agboss check`, `create`, `generate`, `describe`, `chat`, `eval`, `studio`                          |
+| [`@agboss/postgres`](https://www.npmjs.com/package/@agboss/postgres) | 0.1.1   | PostgreSQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/postgres))      |
+| [`@agboss/mongodb`](https://www.npmjs.com/package/@agboss/mongodb)   | 0.1.1   | MongoDB stores on a replica set ([repository](https://github.com/agbossjs/mongodb))                                         |
+| [`@agboss/redis`](https://www.npmjs.com/package/@agboss/redis)       | 0.1.1   | Redis coordination: leases, child queue, rate limits on a durable primary ([repository](https://github.com/agbossjs/redis)) |
+
+## Frequently asked questions
+
+### What is HarnessDSL?
+
+A typed language, embedded in TypeScript, for the harness around an agent: its flow, tools, limits, budgets, pauses and recovery. A harness is ordinary TypeScript classes with decorators; the compiler checks them and compiles the flow to a LangGraph graph.
+
+### How is AGBoss different from LangGraph?
+
+AGBoss compiles to LangGraph and uses it as the execution engine. It adds what LangGraph leaves to you: compile-time verification of the whole harness, declared compensation, cost budgets, PII masking at the model boundary, fenced leases for several instances, and tests that inject failures.
+
+### What do I need to run it?
+
+Node.js 22.16 or newer and TypeScript. Models come through a model provider you list in the `@Application`: OpenRouter, any OpenAI-compatible API, the Decisions API for decision models, or your own transport.
+
+### How do I start?
+
+Run `npm exec --yes --package=@agboss/cli@0.1.1 -- agboss create my-app`, then `cd my-app && npm install`. The project comes with a working agent, a test that runs offline, and reference guides for AI coding agents.
+
+### What is the licence?
+
+Apache-2.0.
 
 ## Use it
 
