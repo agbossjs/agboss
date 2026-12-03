@@ -15,6 +15,8 @@ import { judgeUseOf } from "./judge-check.js";
 import { runCaseOnce, type SuiteRunParts } from "./case-run.js";
 import {
   caseReportOf,
+  EvalRunMode,
+  EvalStopReason,
   EVAL_RUN_KIND,
   EVAL_RUN_SCHEMA_VERSION,
   summaryOf,
@@ -31,16 +33,22 @@ import {
 
 /** How a suite is run. */
 export interface EvalRunOptions {
-  /** How many times each case runs: the k of pass@k / pass^k (n = k, S2 Q6). */
-  readonly runs: number;
+  /**
+   * How many times each case is planned to run: the k of pass@k / pass^k (n = k, S2 Q6). Default:
+   * the suite's `runs`, else 1 in `FastGate` and 3 in `StabilityMeasurement` (#864).
+   */
+  readonly runs?: number;
+  /** `FastGate` (default) stops a case at its first failure; `StabilityMeasurement` runs every planned run (#864). */
+  readonly mode?: EvalRunMode;
   /**
    * The chaos the application was built with (`builtApplicationOf`'s, the same object, #396 PR 6): what
    * it injected goes into the artifact's `chaos`.
    */
   readonly chaos?: ChaosOptions;
   /**
-   * `--metamorphic` (#396 PR 7): every case's `variants` run too — the same tools, the same
-   * required calls — as the check `metamorphic`, after the suite's checks.
+   * Whether every case's `variants` run too — the same tools, the same required calls — as the
+   * check `metamorphic`, after the suite's checks (#396 PR 7). Default: no in `FastGate`, yes in
+   * `StabilityMeasurement` (`--no-metamorphic` turns them off, #864).
    */
   readonly metamorphic?: boolean;
   /** Told after each run, in order (the CLI prints progress). */
@@ -50,7 +58,11 @@ export interface EvalRunOptions {
 }
 
 /** The parts every run of the suite shares. */
-function partsOf(built: BuiltApplication, suite: Class, isMetamorphic: boolean): SuiteRunParts {
+function partsOf(
+  built: BuiltApplication,
+  suite: Class,
+  how: { readonly isMetamorphic: boolean; readonly mode: EvalRunMode },
+): SuiteRunParts {
   const { application } = built.assembled;
   const checked = checkEvalSuite(application, suite);
   // a judge's model provider: its own, else the suite's, else the application's — never the candidate's
@@ -71,26 +83,50 @@ function partsOf(built: BuiltApplication, suite: Class, isMetamorphic: boolean):
     start,
     suite: meta,
     newThreadId,
-    isMetamorphic,
+    isMetamorphic: how.isMetamorphic,
+    mode: how.mode,
   };
+}
+
+/** The k a run plans for each case: asked for, else the suite's, else the mode's default. */
+function plannedRunsOf(
+  options: Pick<EvalRunOptions, "runs" | "mode">,
+  suite: { readonly runs?: number | undefined },
+): number {
+  const mode = options.mode ?? EvalRunMode.FastGate;
+  const planned = options.runs ?? suite.runs ?? (mode === EvalRunMode.StabilityMeasurement ? 3 : 1);
+  if (!Number.isInteger(planned) || planned < 1)
+    throw new RangeError(`runs: a whole number from 1, got ${String(planned)}`);
+  return planned;
 }
 
 async function caseReport(
   parts: SuiteRunParts,
   written: EvalCase,
-  options: EvalRunOptions,
+  run: { readonly planned: number; readonly onRun?: EvalRunOptions["onRun"] },
 ): Promise<EvalCaseReport> {
   const results: EvalRunResult[] = [];
-  for (let run = 1; run <= options.runs; run += 1) {
-    const result = await runCaseOnce(parts, written, run);
-    options.onRun?.(written.name, result);
+  let stopReason: EvalStopReason | undefined;
+  for (let number = 1; number <= run.planned; number += 1) {
+    const result = await runCaseOnce(parts, written, number);
+    run.onRun?.(written.name, result);
     results.push(result);
+    // FastGate: a failed run decides pass^k, the runs left would only spend; the stability measurement runs them
+    if (!result.passed && parts.mode === EvalRunMode.FastGate) {
+      stopReason = EvalStopReason.FastGateFailed;
+      break;
+    }
   }
   const isMetamorphic = parts.isMetamorphic === true;
   const hash = caseHashOf(written, parts.suite, parts.suite.cascade, isMetamorphic);
   const mask = parts.deps.pii?.observability;
   const expectation = await caseExpectationOf(written, parts.suite, mask, isMetamorphic);
-  return { ...caseReportOf(written.name, hash, results), expectation };
+  const reported = caseReportOf(
+    { name: written.name, caseHash: hash, planned: run.planned },
+    results,
+    stopReason,
+  );
+  return { ...reported, expectation };
 }
 
 /** Every model judge the suite runs, once, with the provider it is pinned to. */
@@ -111,13 +147,15 @@ export async function runSuiteOn(
   suite: Class,
   options: EvalRunOptions,
 ): Promise<EvalRunReport> {
-  if (!Number.isInteger(options.runs) || options.runs < 1)
-    throw new RangeError(`runs: a whole number from 1, got ${String(options.runs)}`);
-  const parts = partsOf(built, suite, options.metamorphic === true);
+  const mode = options.mode ?? EvalRunMode.FastGate;
+  const isMetamorphic = options.metamorphic ?? mode === EvalRunMode.StabilityMeasurement;
+  const parts = partsOf(built, suite, { isMetamorphic, mode });
+  const planned = plannedRunsOf(options, parts.suite);
   const { clock } = built.infrastructure;
   const startedAt = clock.now();
   const cases: EvalCaseReport[] = [];
-  for (const written of parts.suite.cases) cases.push(await caseReport(parts, written, options));
+  for (const written of parts.suite.cases)
+    cases.push(await caseReport(parts, written, { planned, onRun: options.onRun }));
   const { config } = parts.deps;
   const results = cases.flatMap((found) => found.runResults);
   const sumOf = (pick: (result: EvalRunResult) => number): Usd =>
@@ -135,7 +173,8 @@ export async function runSuiteOn(
     workflow: { name: config.name, version: config.version },
     configHash: workflowIdentityOf(parts.deps).configHash,
     start: parts.start.name,
-    runs: options.runs,
+    runs: planned,
+    mode,
     cascade: parts.suite.cascade,
     startedAt,
     endedAt: clock.now(),
@@ -145,6 +184,6 @@ export async function runSuiteOn(
     ...ranOnOf(parts.bundle, options.profile),
     judges: judgesOf(parts),
     ...(options.chaos === undefined ? {} : { chaos: modelChaosOf(options.chaos).summary() }),
-    ...(options.metamorphic === true ? { metamorphic: true } : {}),
+    ...(isMetamorphic ? { metamorphic: true } : {}),
   };
 }

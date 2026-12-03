@@ -31,7 +31,9 @@ const VERDICTS: Readonly<Record<CaseComparison, { readonly text: string; readonl
   };
 
 const passesText = (passes: EvalCasePasses | undefined): string =>
-  passes === undefined ? "—" : `${String(passes.passed)}/${String(passes.runs)}`;
+  passes === undefined
+    ? "—"
+    : `${String(passes.passed)}/${String(passes.executed)}${passes.executed < passes.planned ? ` of ${String(passes.planned)}` : ""}`;
 
 /** The case's name, linked to its entry when this run has it. */
 function caseLink(report: EvalRunReport, name: string): HtmlElement {

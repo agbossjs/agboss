@@ -36,6 +36,8 @@ export interface EvalSuiteOptions<TStart extends Class = Class> {
   readonly beforeAttempt?: EvalAttemptHook;
   /** After every run of every case, after the case's own `afterAttempt`, whether the run passed or not. */
   readonly afterAttempt?: EvalAttemptHook;
+  /** How many times each case is planned to run by default (`--runs` overrides it); else 1, 3 in the stability measurement (#864). */
+  readonly runs?: number;
   /** What a failed check does to the ones after it; default `EvalCascade.StopAtFirstFailure`. */
   readonly cascade?: EvalCascade;
   /** The cases, each name unique (`[eval.duplicate-case]`); their turns typed by `start`'s input. */

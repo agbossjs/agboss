@@ -1629,7 +1629,7 @@ snapshot among them checks that a changed export got a new version
 2. Loop 3: the same run on `main` gives the run artifact (`--report`), kept as the reference the
    next runs are read against. `npx agboss eval show <run.json> --html <report.html>` renders a saved
    artifact again — in CI, from the artifact a run already made, without a second model bill. A
-   branch runs `npx agboss eval run --suite <name> --runs <k> --baseline <run.json>
+   branch runs `npx agboss eval run --suite <name> --runs <k> --mode stability --baseline <run.json>
 --fail-on-regression` — each case against the same case on `main`, exit 5 (`eval.regressed`)
    only when a case stable there (pass^k) is not now. A case that flapped on `main` too is
    quarantined (`CaseComparison.FlakyOnBaseline`), never a failure: move it to deterministic code.
@@ -1735,12 +1735,12 @@ export class ScreeningEvalSuite {}
 ## Running a suite: `agboss eval run`
 
 ```
-npx agboss eval run --suite screening-eval-suite --runs 3 --report .artifacts/eval/main.json
+npx agboss eval run --suite screening-eval-suite --runs 3 --mode stability --report .artifacts/eval/main.json
 ```
 
 - The application is built as `createApp` builds it: the
   suite is assembled first (its rules, then its cases' values — `eval.case-invalid`, exit 3), then
-  every case runs `--runs` times (default 1), one run after the other, each on a thread of its own.
+  every case runs up to `--runs` times (the suite's `runs`, else 1; 3 with `--mode stability`), one run after the other, each on a thread of its own.
   `--suite` names the suite by its full name; with one suite in the application it may be left out
   (several and none named, or an unknown name → `eval.unknown-suite`, exit 2, the suites listed).
 - A run: the case's `history` written into its thread (no model call), its `turns` through
@@ -1757,8 +1757,13 @@ npx agboss eval run --suite screening-eval-suite --runs 3 --report .artifacts/ev
 - A turn that fails (or an earlier one that pauses) ends the run: `error: { code, message }`, no
   checks, the run failed.
 - A run passes when every check that ran passed; a skipped check fails the run. Per case **pass@k**
-  = at least one of the k runs passed, **pass^k** = every run passed; a case with pass@k and not
-  pass^k is printed `unstable` (`isUnstable` in the artifact).
+  = at least one of the k planned runs passed, **pass^k** = every planned run ran and passed; a case
+  with passes and failures is printed `unstable` (`isUnstable` in the artifact).
+- Two modes (#864): `--mode fast-gate` (default) stops a case at its first failed run — the runs left
+  are **skipped** (never a pass or a failure), so are the variants of a failed case, and pass@k is
+  `"unknown"` when none passed; `--mode stability` runs every planned run and variant (k defaults to
+  3, variants on unless `--no-metamorphic`). A case reports `planned`, `executed`, `passed`,
+  `failed`, `skipped` and `stopReason` apart.
 - It prints one row per case — `pass@3 pass^3 runs first failure` (`✓✗✓`, `run 2: trajectory: …`)
   — and the totals (`pass@3 3/3 · pass^3 2/3 · unstable 1 · judge calls 8 (1 skipped by the
 cascade) · spent $0.3120`). `--report <run.json>` writes the run artifact — `kind:
@@ -1812,7 +1817,7 @@ score` scores or `npx agboss golden add` saves.
 ### Against a baseline: `--baseline <run.json> [--fail-on-regression]` and `--save-baseline <baseline.json>`
 
 ```
-npx agboss eval run --suite screening-eval-suite --runs 3 --baseline main.json --fail-on-regression
+npx agboss eval run --suite screening-eval-suite --runs 3 --mode stability --baseline main.json --fail-on-regression
 ```
 
 - `--save-baseline <baseline.json>` writes a compact, git-diff-friendly baseline snapshot (`kind: "agboss.eval-baseline"`, `schemaVersion: 1`, per-case `caseId`, `caseHash`, `runs`, `passed`, `passAtK`, `passHatK`, `flaky`, `avgSpendUsd`, `verdictSummary`) meant for `eval/baseline/main-baseline.json`, while full run artifacts (`--report`) stay in gitignored `.agboss/eval/`.
@@ -1821,7 +1826,7 @@ npx agboss eval run --suite screening-eval-suite --runs 3 --baseline main.json -
   `kind`, another `schemaVersion`, a missing field (`eval.run-invalid`), no file
   (`eval.run-not-found`) or a run of another suite (`eval.run-invalid`) — exit 2. `--fail-on-regression` needs `--baseline`.
 - Each case is compared by name — `CaseComparison`: `Regressed` (pass^k on the baseline, not now),
-  `Improved` (no pass@k there, pass@k now), `Unchanged`, `FlakyOnBaseline` (pass@k without pass^k on
+  `Improved` (every planned run failed there — never an `"unknown"` pass@k — and pass@k now), `Unchanged`, `FlakyOnBaseline` (pass@k without pass^k on
   the baseline: quarantined), `New`, `Removed`, `Changed` (another `caseHash`: the case, its tools'
   expectations, its judges, the suite's checks or cascade changed — not compared).
 - It prints `case baseline candidate verdict` (`3/3 1/3 regressed`, `flaky-on-baseline

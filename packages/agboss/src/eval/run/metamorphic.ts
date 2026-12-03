@@ -6,7 +6,7 @@ import type { CaseContextValues } from "./case-frame.js";
 import { writeCaseHistory } from "./case-history.js";
 import type { SuiteRunParts } from "./case-run.js";
 import { runTurns } from "./case-turns.js";
-import { EvalCheckKind, METAMORPHIC_CHECK, type EvalCheckResult } from "./report.js";
+import { EvalCheckKind, EvalRunMode, METAMORPHIC_CHECK, type EvalCheckResult } from "./report.js";
 import { ranToolNames, trajectoryFailures } from "./trajectory.js";
 
 /**
@@ -14,7 +14,7 @@ import { ranToolNames, trajectoryFailures } from "./trajectory.js";
  * reworded — runs on a thread of its own with the case's history and earlier turns, and must call
  * the same set of tool classes as the case's own last turn, with the case's `tools.required` (and
  * their partial arguments) met again: a reworded question that changes what the agent does is a
- * failure of the run, whatever its answer says.
+ * failure of the run, whatever its answer says. `FastGate` stops at the first variant that breaks it.
  */
 
 /** What the check says, and what its variants' runs spent. */
@@ -25,6 +25,20 @@ export interface MetamorphicOutcome {
 
 const listed = (names: readonly string[]): string =>
   names.length === 0 ? "no tool" : names.join(", ");
+
+/** A variant check's metrics (#864): the variants planned, run and skipped; a skipped one is neither passed nor failed. */
+export const variantCountsOf = (
+  planned: number,
+  executed: number,
+): {
+  readonly variants: number;
+  readonly executedVariants: number;
+  readonly skippedVariants: number;
+} => ({
+  variants: planned,
+  executedVariants: executed,
+  skippedVariants: planned - executed,
+});
 
 /** Why one variant breaks the relation; none = it holds. */
 async function variantFailures(
@@ -72,12 +86,16 @@ export async function runMetamorphicCheck(
   const expectedTools = ranToolNames(original);
   const failures: string[] = [];
   let spentUsd: Usd = usd(0);
+  let executed = 0;
   for (const [index, variant] of (written.variants ?? []).entries()) {
     const found = await variantFailures(parts, written, { variant, index, values }, expectedTools);
+    executed += 1;
     failures.push(...found.failures);
     spentUsd = usd(spentUsd + found.spentUsd);
+    // FastGate: the first variant that breaks the relation decides the check; the stability measurement runs them all
+    if (found.failures.length > 0 && parts.mode === EvalRunMode.FastGate) break;
   }
-  const metrics = { variants: written.variants?.length ?? 0 };
+  const metrics = variantCountsOf(written.variants?.length ?? 0, executed);
   const result: EvalCheckResult =
     failures.length === 0
       ? {

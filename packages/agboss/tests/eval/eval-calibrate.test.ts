@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   CheckStatus,
   EVAL_RUN_KIND,
+  EvalRunMode,
   EVAL_RUN_SCHEMA_VERSION,
   EvalCascade,
   type EvalCheckResult,
@@ -51,7 +52,12 @@ const runOf = (
 });
 
 const reportOf = (runResults: readonly EvalRunResult[]): EvalRunReport => {
-  const cases = [caseReportOf("refund", "refund-hash", runResults)];
+  const cases = [
+    caseReportOf(
+      { name: "refund", caseHash: "refund-hash", planned: runResults.length },
+      runResults,
+    ),
+  ];
   return {
     kind: EVAL_RUN_KIND,
     schemaVersion: EVAL_RUN_SCHEMA_VERSION,
@@ -61,6 +67,7 @@ const reportOf = (runResults: readonly EvalRunResult[]): EvalRunReport => {
     configHash: "7c1e09",
     start: "chat-workflow-start",
     runs: runResults.length,
+    mode: EvalRunMode.StabilityMeasurement,
     cascade: EvalCascade.RunAll,
     startedAt: new Date("2026-01-05T09:00:00.000Z"),
     endedAt: new Date("2026-01-05T09:01:00.000Z"),

@@ -176,6 +176,7 @@ export const EVAL_SUITE_KEYS = optionKeys<EvalSuiteOptions>()([
   "modelProvider",
   "beforeAttempt",
   "afterAttempt",
+  "runs",
   "cascade",
   "cases",
 ]);

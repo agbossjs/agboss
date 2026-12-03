@@ -51,7 +51,7 @@ describe("#397 PR 1: the HTML report of a run artifact", () => {
   it("a version 3 artifact's header (#397 PR 3): profile, AGBoss, masking policies, models", () => {
     const page = renderEvalReportPage({
       ...REFUNDS_ARTIFACT,
-      schemaVersion: 5,
+      schemaVersion: 6,
       profile: "cheaper",
       agbossVersion: "0.1.0",
       piiPolicies: ["contact-pii-policy"],

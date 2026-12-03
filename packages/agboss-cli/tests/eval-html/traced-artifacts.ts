@@ -203,7 +203,7 @@ export const TRACED_ARTIFACT: EvalRunReport = {
     ],
     2,
   ),
-  schemaVersion: 5,
+  schemaVersion: 6,
   baseline: {
     file: ".agboss/eval/main.json",
     configHash: "1b2c3d4e5f",
@@ -213,19 +213,19 @@ export const TRACED_ARTIFACT: EvalRunReport = {
       {
         name: "refund-within-policy",
         comparison: CaseComparison.Unchanged,
-        baseline: { passed: 2, runs: 2 },
-        candidate: { passed: 2, runs: 2 },
+        baseline: { passed: 2, executed: 2, planned: 2 },
+        candidate: { passed: 2, executed: 2, planned: 2 },
       },
       {
         name: "looks-the-order-up",
         comparison: CaseComparison.Regressed,
-        baseline: { passed: 2, runs: 2 },
-        candidate: { passed: 1, runs: 2 },
+        baseline: { passed: 2, executed: 2, planned: 2 },
+        candidate: { passed: 1, executed: 2, planned: 2 },
       },
       {
         name: "refund-by-phone",
         comparison: CaseComparison.Removed,
-        baseline: { passed: 1, runs: 2 },
+        baseline: { passed: 1, executed: 2, planned: 2 },
       },
     ],
     regressed: ["looks-the-order-up"],

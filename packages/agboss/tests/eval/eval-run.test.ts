@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   CheckStatus,
   EvalCascade,
+  EvalRunMode,
   EvalSuite,
   evalCase,
   pastTurn,
@@ -353,12 +354,18 @@ describe("#396 PR 2: pass@k and pass^k over k runs", () => {
       );
     scriptJudge(env, "yes", "yes");
 
-    const report = await runSuiteOn(built, FlakyEvalSuite, { runs: 3 });
+    const report = await runSuiteOn(built, FlakyEvalSuite, {
+      runs: 3,
+      mode: EvalRunMode.StabilityMeasurement,
+    });
 
     expect(report.cases[0]).toMatchObject({
       name: "looks-the-order-up",
+      planned: 3,
+      executed: 3,
       passed: 2,
-      runs: 3,
+      failed: 1,
+      skipped: 0,
       passAtK: true,
       passHatK: false,
       isUnstable: true,
@@ -367,6 +374,10 @@ describe("#396 PR 2: pass@k and pass^k over k runs", () => {
     expect(report.summary).toEqual({
       cases: 1,
       passAtK: 1,
+      passAtKUnknown: 0,
+      plannedRuns: 3,
+      executedRuns: 3,
+      skippedRuns: 0,
       passHatK: 0,
       unstable: 1,
       judgeCalls: 2,

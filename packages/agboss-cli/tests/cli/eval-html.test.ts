@@ -42,6 +42,8 @@ describe("#397 PR 1: agboss eval run --html", () => {
         "desk-eval-suite",
         "--runs",
         "2",
+        "--mode",
+        "stability",
         "--report",
         report,
         "--html",
@@ -72,7 +74,7 @@ describe("#397 PR 1: agboss eval show", () => {
     expect(call.code).toBe(0);
     const lines = call.stdout.split("\n");
     expect(lines[0]).toBe(
-      "refunds-eval-suite · refunds-workflow 1.4.0 · config 3f9a1c · 3 cases × 3 runs",
+      "refunds-eval-suite · refunds-workflow 1.4.0 · config 3f9a1c · 3 cases × 3 runs · stability",
     );
     expect(lines[2]).toBe("refund-within-policy             yes     yes     ✓✓✓");
     expect(lines.at(-2)).toMatch(/^html → .*shown\.html \(\d+\.\d KB, self-contained\)$/u);
@@ -120,7 +122,7 @@ describe("#397 PR 1: agboss eval show", () => {
       "an unknown schema version",
       fileWith("version.json", JSON.stringify({ ...REFUNDS_ARTIFACT, schemaVersion: 4 })),
       "eval.run-invalid",
-      "schemaVersion 4 — this agboss reads 5 only",
+      "schemaVersion 4 — this agboss reads 6 only",
     ],
     [
       "a field missing",
@@ -218,7 +220,7 @@ describe("#397 PR 1: agboss eval show", () => {
       ],
       20,
     );
-    const file = fileWith("big.json", JSON.stringify({ ...big, schemaVersion: 5 }));
+    const file = fileWith("big.json", JSON.stringify({ ...big, schemaVersion: 6 }));
     const html = join(CWD, "big.html");
 
     const call = await agboss(["eval", "show", file, "--html", html], CWD);

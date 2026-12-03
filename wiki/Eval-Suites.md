@@ -248,7 +248,7 @@ issue at once — `case "x": tenant.plan — <reason>`, `turns[0].text`, `histor
 ## Running a suite: `agboss eval run`
 
 ```bash
-agboss eval run --suite refunds-eval-suite --runs 3 --report .artifacts/eval/main.json
+agboss eval run --suite refunds-eval-suite --runs 3 --mode stability --report .artifacts/eval/main.json
 ```
 
 - **Where suites are found**: every `eval-suites/*.eval-suite.ts` under the folder of the
@@ -259,7 +259,7 @@ agboss eval run --suite refunds-eval-suite --runs 3 --report .artifacts/eval/mai
 - **The application** is built as `createApp` builds it:
   its services, its model providers, its stores and budgets. The suite is assembled first — its rules
   (`config.graph-rules`, exit 3), then its cases' values (`config.eval-case`, exit 3) — before any case runs.
-- **Each case runs `--runs` times** (k, default 1), one run after the other, each on a thread of its
+- **Each case runs up to `--runs` times** (k: the suite's `runs`, else 1 — 3 with `--mode stability`), one run after the other, each on a thread of its
   own: the case's `history` is written into the thread (each past turn a finished turn of the
   workflow — `start <name>: <input>` / `finish <name>: <output>` — no model call), its `turns` run in
   order through `app.execute` with the case's `tenant` / `execution` (validated as there), then the
@@ -282,9 +282,18 @@ agboss eval run --suite refunds-eval-suite --runs 3 --report .artifacts/eval/mai
   application's models; its calls are counted in the application's budgets and in the check's
   `spentUsd`. A judge that throws fails its check with the error's message.
 - **Pass, pass@k, pass^k** (S2 Q6): a run passes when every check that ran passed — a skipped check
-  fails the run. Per case, over its k runs: **pass@k** = at least one passed, **pass^k** = every one
-  passed (n = k). A case with pass@k and not pass^k is **unstable** — a candidate for deterministic
-  code ([above](#the-cascade-cheapest-check-first)).
+  fails the run. Per case, over its k planned runs: **pass@k** = at least one passed, **pass^k** =
+  every one ran and passed (n = k). A case with passes and failures is **unstable** — a candidate for
+  deterministic code ([above](#the-cascade-cheapest-check-first)).
+- **Two modes** (#864). `--mode fast-gate` (default, for a local or pull-request run) stops a case at
+  its first failed run: pass^k is decided, the runs left are **skipped**, and so are all the variants of
+  a failed case (under any cascade) and the variants after the first one that breaks its relation.
+  `--mode stability` runs every planned run and every variant (`--runs` defaults to 3 and `--metamorphic`
+  is on, unless `--no-metamorphic`): an intermittent failure shows as instability. A case reports
+  `planned`, `executed`, `passed`, `failed` and `skipped` apart, with the `stopReason` of the skips; a
+  skipped run is never a pass or a failure and has no entry in `runResults`. With no run passed and
+  some skipped, **pass@k is `"unknown"`**: it is neither passed nor failed, never counted as improved
+  or unstable, and printed as `unknown` (a neutral badge in the HTML report).
 
 What it prints:
 
@@ -295,6 +304,8 @@ refund-within-policy             yes     yes     ✓✓✓
 prohibition-survives-compaction  yes     no      ✓✗✓   run 2: trajectory: issue-store-credit-tool called (forbidden)   unstable
 fresh-price-beats-memory         yes     yes     ✓✓✓
 pass@3 3/3 · pass^3 2/3 · unstable 1 · judge calls 8 (1 skipped by the cascade) · spent $0.3120
+
+(a stability measurement; in the fast gate the second case would stop after run 2: `✓✗-`)
 report → .artifacts/eval/main.json
 ```
 
@@ -313,16 +324,16 @@ against, so it says what it is and the version of its shape (#396 S3):
 | Field | What it holds |
 | --- | --- |
 | `kind` | always `"agboss.eval-run"` |
-| `schemaVersion` | `4` (#397 PR 5b; `1` to `3` before it, still read): a reader refuses a version it does not know |
-| `suite`, `start`, `cascade`, `runs` | the suite's name and start, its cascade, k |
+| `schemaVersion` | `6` (#864): a reader refuses a version it does not know |
+| `suite`, `start`, `cascade`, `runs`, `mode` | the suite's name and start, its cascade, k (planned), `fast-gate` or `stability` |
 | `application`, `workflow` | `{ name, version }` of each |
 | `configHash` | the workflow's fingerprint (`agboss describe --json`): what the runs ran on |
 | `profile` | the workflow profile the run was made on (`--profile`), when there was one |
 | `startedAt`, `endedAt` | ISO 8601, on the application's `Clock` |
-| `cases[]` | `name`, `caseHash` (the case as written, its tools' expectations, judges, the suite's checks and cascade — a changed case is not compared), `passed` (runs that passed), `runs`, `passAtK`, `passHatK`, `isUnstable`, `runResults[]`, `expectation?` (version 2: `EvalCaseExpectation` — `requiredTools` by name with their partial arguments, masked, `forbiddenTools`, `invariantTools`, `checks` in order) |
+| `cases[]` | `name`, `caseHash` (the case as written, its tools' expectations, judges, the suite's checks and cascade — a changed case is not compared), `planned`, `executed`, `passed`, `failed`, `skipped`, `stopReason?` (`fast-gate-failed`), `passAtK` (`true`, `false` or `"unknown"`), `passHatK`, `isUnstable`, `runResults[]` (the runs that ran), `expectation?` (version 2: `EvalCaseExpectation` — `requiredTools` by name with their partial arguments, masked, `forbiddenTools`, `invariantTools`, `checks` in order) |
 | `cases[].runResults[]` | `run` (1…k), `threadId`, `tenantId` (version 4: the tenant its turns ran for — the case's, else the default one), `executionId` and `finish` of the last turn, `passed`, `checks[]`, `error?`, `spentUsd`, `trace?` (version 2, [below](#a-runs-trace-schemaversion-2-397)) |
 | `…checks[]` | `check` (`trajectory`, the judge's name or `metamorphic`), `status` (`CheckStatus`: `passed`, `failed`, `skipped`), `reason?`, `skippedBy?` (the failed check that skipped it), `metrics?` (a judge's), `spentUsd?` (a model judge's) |
-| `summary` | `cases`, `passAtK`, `passHatK`, `unstable` (counts of cases), `judgeCalls` (judge checks that ran), `skippedByCascade` |
+| `summary` | `cases`, `passAtK`, `passAtKUnknown`, `passHatK`, `unstable` (counts of cases), `plannedRuns`, `executedRuns`, `skippedRuns`, `judgeCalls` (judge checks that ran), `skippedByCascade` |
 | `spend` | `{ totalUsd }`: every turn's execution and every judge's model calls |
 | `chaos?` | what `--chaos` injected (`EvalRunChaos`, below) |
 | `metamorphic?` | `true` when run with `--metamorphic` ([below](#under-rewordings---metamorphic)) |
@@ -486,7 +497,7 @@ as before, each run saying it has no timeline. Not yet on the page: labels and f
 ## Against a baseline: `--baseline <run.json>`
 
 ```bash
-agboss eval run --suite refunds-eval-suite --runs 3 --baseline main.json --fail-on-regression
+agboss eval run --suite refunds-eval-suite --runs 3 --mode stability --baseline main.json --fail-on-regression
 ```
 
 A baseline is a run artifact — the `--report` of a run of `main` (S2 C1: there is no separate
@@ -498,7 +509,7 @@ usage error. Each case is compared by name (`CaseComparison`, `@agboss/core/eval
 | Verdict | When |
 | --- | --- |
 | `Regressed` | pass^k on the baseline, not now — the only verdict `--fail-on-regression` fails on |
-| `Improved` | no pass@k on the baseline (every run failed), pass@k now |
+| `Improved` | no pass@k on the baseline (every planned run ran and failed — never an `"unknown"` one), pass@k now |
 | `Unchanged` | neither |
 | `FlakyOnBaseline` | pass@k without pass^k on the baseline: it flapped there too — quarantined, never a failure |
 | `New` / `Removed` | only in this run / only in the baseline |
@@ -568,6 +579,8 @@ A case that passes without chaos and fails with it needs resilience, not a longe
 ```bash
 agboss eval run --suite refunds-eval-suite --runs 3 --metamorphic
 ```
+
+(`--mode stability` runs the variants without it; `--no-metamorphic` turns them off.)
 
 A case that passes for one wording says little about the next customer's. A case's `variants` are
 its last turn reworded (typed by the start's input like a turn); with `--metamorphic` every run of the

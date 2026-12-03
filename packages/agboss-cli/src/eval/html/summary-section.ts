@@ -11,21 +11,31 @@ interface SummaryTile {
 }
 
 function tilesOf(report: EvalRunReport): readonly SummaryTile[] {
-  const { summary, runs } = report;
-  const k = String(runs);
+  const { summary } = report;
+  const k = String(report.runs);
   return [
     {
       label: `pass@${k}`,
       value: shareText(summary.passAtK, summary.cases),
-      note: "cases that passed at least once",
+      note:
+        summary.passAtKUnknown === 0
+          ? "cases that passed at least once"
+          : `cases that passed at least once; ${String(summary.passAtKUnknown)} unknown (runs skipped after a failure)`,
     },
     {
       label: `pass^${k}`,
       value: shareText(summary.passHatK, summary.cases),
       note: "cases that passed every run",
     },
-    { label: "Cases", value: String(summary.cases), note: `each run ${k} times` },
-    { label: "Attempts", value: String(summary.cases * runs), note: "runs of every case" },
+    { label: "Cases", value: String(summary.cases), note: `each planned ${k} times` },
+    {
+      label: "Attempts",
+      value: String(summary.executedRuns),
+      note:
+        summary.skippedRuns === 0
+          ? "runs of every case"
+          : `of ${String(summary.plannedRuns)} planned; ${String(summary.skippedRuns)} skipped`,
+    },
     { label: "Unstable", value: String(summary.unstable), note: `pass@${k} without pass^${k}` },
     {
       label: "Judge calls",

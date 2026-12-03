@@ -24,6 +24,7 @@ export const reportHeaderOf = (report: EvalRunReport, nav?: HtmlElement): HtmlEl
       ["Profile", report.profile ?? (report.agbossVersion === undefined ? "" : "none")],
       ["Start", report.start],
       ["Runs per case (k)", String(report.runs)],
+      ["Mode", report.mode],
       ["Cascade", report.cascade],
       ["Started", report.startedAt.toISOString()],
       ["Ended", report.endedAt.toISOString()],

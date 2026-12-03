@@ -11,12 +11,14 @@ import type { EvalCaseReport, EvalRunReport } from "./report.js";
  * artifact, by name. A changed definition (`caseHash`) is `Changed` and not compared; a case that
  * flapped on the baseline (pass@k without pass^k) is `FlakyOnBaseline` — quarantined, never a
  * regression; `Regressed` = pass^k on the baseline and not now; `Improved` = no pass@k on the
- * baseline and pass@k now.
+ * baseline and pass@k now. A pass@k that is `"unknown"` (#864: runs skipped after a failure) never
+ * counts as passed, failed, improved or unstable.
  */
 
 const passesOf = (found: EvalCaseReport): EvalCasePasses => ({
   passed: found.passed,
-  runs: found.runs,
+  executed: found.executed,
+  planned: found.planned,
 });
 
 /** The verdict of a case present in both runs. */
@@ -24,7 +26,8 @@ function verdictOf(baseline: EvalCaseReport, candidate: EvalCaseReport): CaseCom
   if (baseline.caseHash !== candidate.caseHash) return CaseComparison.Changed;
   if (baseline.isUnstable) return CaseComparison.FlakyOnBaseline;
   if (baseline.passHatK && !candidate.passHatK) return CaseComparison.Regressed;
-  if (!baseline.passAtK && candidate.passAtK) return CaseComparison.Improved;
+  // an unknown pass@k (runs skipped after a failure) is neither a failure to improve on nor an improvement
+  if (baseline.passAtK === false && candidate.passAtK === true) return CaseComparison.Improved;
   return CaseComparison.Unchanged;
 }
 

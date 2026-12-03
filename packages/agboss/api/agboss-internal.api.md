@@ -856,9 +856,10 @@ export type EvalLabelsRead = {
 export interface EvalRunOptions {
     readonly chaos?: ChaosOptions;
     readonly metamorphic?: boolean;
+    readonly mode?: EvalRunMode;
     readonly onRun?: (name: string, result: EvalRunResult) => void;
     readonly profile?: string;
-    readonly runs: number;
+    readonly runs?: number;
 }
 
 // @public

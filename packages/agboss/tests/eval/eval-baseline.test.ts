@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   CaseComparison,
   EVAL_RUN_KIND,
+  EvalRunMode,
   EVAL_RUN_SCHEMA_VERSION,
   EvalCascade,
   type EvalCaseReport,
@@ -35,8 +36,7 @@ const caseOf = (
   caseHash = `${name}-hash`,
 ): EvalCaseReport =>
   caseReportOf(
-    name,
-    caseHash,
+    { name, caseHash, planned: runs.length },
     runs.map((passed, index) => runOf(index + 1, passed)),
   );
 
@@ -52,6 +52,7 @@ const reportOf = (cases: readonly EvalCaseReport[]): EvalRunReport => ({
   configHash: "7c1e09",
   start: "chat-workflow-start",
   runs: 3,
+  mode: EvalRunMode.StabilityMeasurement,
   cascade: EvalCascade.StopAtFirstFailure,
   startedAt: new Date("2026-01-05T09:00:00.000Z"),
   endedAt: new Date("2026-01-05T09:01:00.000Z"),
@@ -100,8 +101,8 @@ describe("#396 PR 3: each case against its baseline", () => {
     expect(comparison.cases[0]).toEqual({
       name: "stable-then-broken",
       comparison: CaseComparison.Regressed,
-      baseline: { passed: 3, runs: 3 },
-      candidate: { passed: 1, runs: 3 },
+      baseline: { passed: 3, executed: 3, planned: 3 },
+      candidate: { passed: 1, executed: 3, planned: 3 },
     });
     expect(comparison).toMatchObject({
       file: "main.json",
@@ -138,7 +139,7 @@ describe("#396 PR 3: the baseline artifact read back", () => {
     });
     expect(evalRunReportOf({ ...BASELINE, schemaVersion: 4 })).toEqual({
       kind: "invalid",
-      reason: "schemaVersion 4 — this agboss reads 5 only",
+      reason: "schemaVersion 4 — this agboss reads 6 only",
     });
     expect(evalRunReportOf({ ...BASELINE, cases: [{ name: "x" }] })).toMatchObject({
       kind: "invalid",

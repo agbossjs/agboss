@@ -29,8 +29,12 @@ function readCompactBaseline(
   const cases: EvalCaseReport[] = raw.cases.map((c: CompactBaselineCase) => ({
     name: c.caseId,
     caseHash: c.caseHash,
+    planned: c.planned,
+    executed: c.executed,
     passed: c.passed,
-    runs: c.runs,
+    failed: c.failed,
+    skipped: c.skipped,
+    ...(c.stopReason === undefined ? {} : { stopReason: c.stopReason }),
     passAtK: c.passAtK,
     passHatK: c.passHatK,
     isUnstable: c.flaky,
@@ -106,7 +110,9 @@ const VERDICT_TEXT: Readonly<Record<CaseComparison, string>> = {
 };
 
 const passesText = (passes: EvalCasePasses | undefined): string =>
-  passes === undefined ? "—" : `${String(passes.passed)}/${String(passes.runs)}`;
+  passes === undefined
+    ? "—"
+    : `${String(passes.passed)}/${String(passes.executed)}${passes.executed < passes.planned ? ` of ${String(passes.planned)}` : ""}`;
 
 /** One row per case — baseline, candidate, verdict — and the counts. */
 export function comparisonLines(comparison: EvalRunComparison): string[] {

@@ -23,11 +23,12 @@ import {
   METAMORPHIC_CHECK,
   TRAJECTORY_CHECK,
   EvalCheckKind,
+  EvalRunMode,
   type EvalCheckResult,
   type EvalRunResult,
 } from "./report.js";
 import { trajectoryFailures } from "./trajectory.js";
-import { runMetamorphicCheck } from "./metamorphic.js";
+import { runMetamorphicCheck, variantCountsOf } from "./metamorphic.js";
 import { runTraceOf } from "./run-trace.js";
 import { failedRunOf, spendOf, statusMismatchOf } from "./case-result.js";
 import { nameOf } from "../../components/name-of.js";
@@ -57,6 +58,8 @@ export interface SuiteRunParts {
   readonly newThreadId: () => string;
   /** `--metamorphic` (#396 PR 7): each case's variants run too, after its checks. */
   readonly isMetamorphic?: boolean;
+  /** `FastGate` stops at the first failure, of a run and of a variant, and runs no variants of a failed case (#864). */
+  readonly mode: EvalRunMode;
 }
 
 /** The name of a check in reports. */
@@ -110,12 +113,9 @@ async function runChecks(
     if (result.status === CheckStatus.Failed) failed ??= result.check;
     results.push(result);
   }
-  const metamorphic = await metamorphicResultOf(
-    parts,
-    written,
-    turn,
-    isStopping() ? failed : undefined,
-  );
+  // FastGate: a case that failed runs no variants, under any cascade
+  const skippedBy = parts.mode === EvalRunMode.FastGate || isStopping() ? failed : undefined;
+  const metamorphic = await metamorphicResultOf(parts, written, turn, skippedBy);
   return metamorphic === undefined ? results : [...results, metamorphic];
 }
 
@@ -136,6 +136,7 @@ async function metamorphicResultOf(
       kind: EvalCheckKind.Metamorphic,
       status: CheckStatus.Skipped,
       skippedBy,
+      metrics: variantCountsOf(written.variants?.length ?? 0, 0),
     };
   return (await runMetamorphicCheck(parts, written, turn.values, turn.toolCalls)).result;
 }

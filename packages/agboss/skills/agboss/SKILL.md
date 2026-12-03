@@ -134,8 +134,8 @@ npm test                                                           # scripted mo
   `toolInvariant`, checks in a declared order with `EvalCascade` — free trajectory invariants
   (a case's `tools`), then code judges (`@Judge({ })`), then model
   judges. `npx agboss check` assembles them too (Loop 0).
-- **Loops 2 and 3** (a live model, paid): `npx agboss eval run --suite <name> --runs <k> --report
-<run.json> [--save-baseline <baseline.json>]` — each case k times on the real application, the cascade per run, pass@k and
+- **Loops 2 and 3** (a live model, paid): `npx agboss eval run --suite <name> --runs <k> [--mode stability] --report
+<run.json> [--save-baseline <baseline.json>]` — each case up to k times on the real application (the default fast gate stops a case at its first failed run and reports pass@k `unknown` for the runs it skipped; `--mode stability` runs all k and the variants), the cascade per run, pass@k and
   pass^k per case, the compact baseline snapshot (`--save-baseline eval/baseline/main-baseline.json`) kept in git from `main` as the reference while full run artifacts go into gitignored `.agboss/eval/` (`--html <file>` writes it as
   one self-contained page — each run's timeline, the baseline diff, and for an unstable case the
   node where its attempts part ways; `npx agboss eval show <run.json> --html <file>` renders a saved one,

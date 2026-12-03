@@ -21,18 +21,25 @@ export const EVAL_COMMAND: CommandSpec = {
   subcommands: {
     run: {
       summary:
-        "run an eval suite: every case --runs times, its checks under the cascade, pass@k / pass^k",
+        "run an eval suite: every case up to --runs times (a fast gate stops a case at its first failure; --mode stability runs them all), its checks under the cascade, pass@k / pass^k",
       usage:
-        "agboss eval run [--suite <name>] [--runs <k>] [--report <run.json>] [--save-baseline <file.json>] [--html <file>] [--baseline <run.json> [--fail-on-regression]] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]] [--metamorphic] [--profile <list>]",
+        "agboss eval run [--suite <name>] [--runs <k>] [--mode <fast-gate|stability>] [--report <run.json>] [--save-baseline <file.json>] [--html <file>] [--baseline <run.json> [--fail-on-regression]] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]] [--metamorphic | --no-metamorphic] [--profile <list>]",
       options: [
         text(
           "suite",
           "<name>",
           "the @EvalSuite, by its full name (refunds-eval-suite); optional with one suite",
         ),
-        text("runs", "<k>", "how many times each case runs: the k of pass@k / pass^k", {
-          default: "1",
-        }),
+        text(
+          "runs",
+          "<k>",
+          "how many times each case is planned to run: the k of pass@k / pass^k (default: the suite's runs, else 1; 3 with --mode stability)",
+        ),
+        text(
+          "mode",
+          "<fast-gate|stability>",
+          "fast-gate (default) stops a case at its first failed run and variant — the runs left are skipped, pass@k unknown; stability runs every planned run and variant",
+        ),
         text("report", "<run.json>", "write the run artifact (agboss.eval-run) to this file"),
         text(
           "save-baseline",
@@ -62,8 +69,9 @@ export const EVAL_COMMAND: CommandSpec = {
         ),
         flag(
           "metamorphic",
-          "run each case's variants too: the same tools, the same required calls (check metamorphic)",
+          "run each case's variants too: the same tools, the same required calls (check metamorphic); on by default with --mode stability",
         ),
+        flag("no-metamorphic", "with --mode stability: do not run the variants"),
         flag(
           "fail-on-regression",
           "with --baseline: exit 5 (eval.regressed) when a case stable on the baseline regressed",

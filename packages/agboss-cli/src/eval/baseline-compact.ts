@@ -1,17 +1,31 @@
-import { CheckStatus, type EvalCaseReport, type EvalRunReport } from "@agboss/core/eval";
+import {
+  CheckStatus,
+  type EvalCaseReport,
+  type EvalPassAtK,
+  type EvalRunReport,
+  type EvalStopReason,
+} from "@agboss/core/eval";
 
 /** Compact baseline snapshot kind (`--save-baseline <file.json>`). */
 export const EVAL_BASELINE_KIND = "agboss.eval-baseline";
-/** 2 (#1328): the profile, models and judges it ran on, `executionUsd` average, ISO 8601 timestamps. */
-export const EVAL_BASELINE_SCHEMA_VERSION = 2;
+/**
+ * 2 (#1328): the profile, models and judges it ran on, `executionUsd` average, ISO 8601 timestamps;
+ * 3 (#864): the run's `mode`, each case's planned / executed / failed / skipped runs and `stopReason`
+ * in place of its `runs`, and a `passAtK` that may be `"unknown"`.
+ */
+export const EVAL_BASELINE_SCHEMA_VERSION = 3;
 
 /** Per-case metrics in a compact git-diff-friendly baseline file. */
 export interface CompactBaselineCase {
   readonly caseId: string;
   readonly caseHash: string;
-  readonly runs: number;
+  readonly planned: number;
+  readonly executed: number;
   readonly passed: number;
-  readonly passAtK: boolean;
+  readonly failed: number;
+  readonly skipped: number;
+  readonly stopReason?: EvalStopReason;
+  readonly passAtK: EvalPassAtK;
   readonly passHatK: boolean;
   readonly flaky: boolean;
   readonly avgSpendUsd: number;
@@ -28,6 +42,7 @@ export interface CompactEvalBaseline {
   readonly configHash: EvalRunReport["configHash"];
   readonly start: EvalRunReport["start"];
   readonly runs: EvalRunReport["runs"];
+  readonly mode: EvalRunReport["mode"];
   readonly cascade: EvalRunReport["cascade"];
   readonly startedAt: EvalRunReport["startedAt"];
   readonly endedAt: EvalRunReport["endedAt"];
@@ -42,14 +57,15 @@ export interface CompactEvalBaseline {
 
 function verdictSummaryOf(found: EvalCaseReport): string {
   const names = [...new Set(found.runResults.flatMap((r) => r.checks.map((c) => c.check)))];
-  if (names.length === 0) return `${String(found.passed)}/${String(found.runs)} passed`;
+  const ran = `${String(found.executed)}${found.skipped === 0 ? "" : ` of ${String(found.planned)}`}`;
+  if (names.length === 0) return `${String(found.passed)}/${ran} passed`;
   const parts = names.map((check) => {
     const ok = found.runResults.filter((r) =>
       r.checks.some((c) => c.check === check && c.status === CheckStatus.Passed),
     ).length;
-    return `${check}: ${String(ok)}/${String(found.runs)} passed`;
+    return `${check}: ${String(ok)}/${String(found.executed)} passed`;
   });
-  return `${String(found.passed)}/${String(found.runs)} passed (${parts.join(", ")})`;
+  return `${String(found.passed)}/${ran} passed (${parts.join(", ")})`;
 }
 
 function compactCaseOf(found: EvalCaseReport): CompactBaselineCase {
@@ -60,8 +76,12 @@ function compactCaseOf(found: EvalCaseReport): CompactBaselineCase {
   return {
     caseId: found.name,
     caseHash: found.caseHash,
-    runs: found.runs,
+    planned: found.planned,
+    executed: found.executed,
     passed: found.passed,
+    failed: found.failed,
+    skipped: found.skipped,
+    ...(found.stopReason === undefined ? {} : { stopReason: found.stopReason }),
     passAtK: found.passAtK,
     passHatK: found.passHatK,
     flaky: found.isUnstable,
@@ -81,6 +101,7 @@ export function compactBaselineOf(report: EvalRunReport): CompactEvalBaseline {
     configHash: report.configHash,
     start: report.start,
     runs: report.runs,
+    mode: report.mode,
     cascade: report.cascade,
     startedAt: report.startedAt,
     endedAt: report.endedAt,

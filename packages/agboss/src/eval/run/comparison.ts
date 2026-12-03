@@ -7,7 +7,7 @@
 export enum CaseComparison {
   /** pass^k on the baseline, not now: the only verdict `--fail-on-regression` fails on. */
   Regressed = "regressed",
-  /** No pass@k on the baseline (every run failed), pass@k now. */
+  /** No pass@k on the baseline (every planned run ran and failed; never an `"unknown"` one), pass@k now. */
   Improved = "improved",
   /** Neither regressed nor improved. */
   Unchanged = "unchanged",
@@ -21,10 +21,11 @@ export enum CaseComparison {
   Changed = "changed",
 }
 
-/** One case's runs that passed, of how many. */
+/** One case's runs that passed, of those that ran and of those planned (#864). */
 export interface EvalCasePasses {
   readonly passed: number;
-  readonly runs: number;
+  readonly executed: number;
+  readonly planned: number;
 }
 
 /** One case against its baseline. */

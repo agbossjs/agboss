@@ -120,7 +120,7 @@ describe("#396 PR 2: agboss eval run", () => {
     expect(envelope(call)).toMatchObject({ error: { code: "graph.rules" } });
   });
 
-  it("runs every case k times: the table, the totals, the artifact", async () => {
+  it("the fast gate (default) stops a case at its first failed run: the table, the totals, the artifact", async () => {
     const report = join(CWD, "eval", "run.json");
     const call = await agboss(
       [...RUN, "--suite", "desk-eval-suite", "--runs", "2", "--report", report],
@@ -130,19 +130,53 @@ describe("#396 PR 2: agboss eval run", () => {
     expect(call.code).toBe(0);
     const lines = call.stdout.split("\n");
     expect(lines[0]).toMatch(
-      /^desk-eval-suite · lookup-workflow 1\.0\.0 · config \w{6} · 2 cases × 2 runs$/,
+      /^desk-eval-suite · lookup-workflow 1\.0\.0 · config \w{6} · 2 cases × 2 runs · fast-gate$/,
     );
+    expect(lines.slice(1, 4)).toEqual([
+      "case              pass@2   pass^2  runs  first failure",
+      "looks-order-7-up  yes      yes     ✓✓",
+      'looks-order-8-up  unknown  no      ✗-    run 1: trajectory: lookup-tool not called with {"orderId":"8"} (required; 1 call(s))',
+    ]);
+    expect(lines[4]).toMatch(
+      /^pass@2 1\/2 \(1 unknown\) · pass\^2 1\/2 · unstable 0 · 3 of 4 runs executed, 1 skipped · judge calls 2 \(1 skipped by the cascade\) · spent \$\d+\.\d{4}$/,
+    );
+    expect(lines[5]).toBe(`report → ${report}`);
+    const written = JSON.parse(readFileSync(report, "utf8")) as EvalRunResult;
+    expect(written).toMatchObject({
+      kind: "agboss.eval-run",
+      suite: "desk-eval-suite",
+      runs: 2,
+      mode: "fast-gate",
+    });
+  });
+
+  it("--mode stability runs every planned run: the case that fails fails twice, pass@2 is known", async () => {
+    const call = await agboss(
+      [...RUN, "--suite", "desk-eval-suite", "--runs", "2", "--mode", "stability"],
+      CWD,
+    );
+
+    expect(call.code).toBe(0);
+    const lines = call.stdout.split("\n");
+    expect(lines[0]).toContain("2 cases × 2 runs · stability");
     expect(lines.slice(1, 4)).toEqual([
       "case              pass@2  pass^2  runs  first failure",
       "looks-order-7-up  yes     yes     ✓✓",
       'looks-order-8-up  no      no      ✗✗    run 1: trajectory: lookup-tool not called with {"orderId":"8"} (required; 1 call(s))',
     ]);
-    expect(lines[4]).toMatch(
-      /^pass@2 1\/2 · pass\^2 1\/2 · unstable 0 · judge calls 2 \(2 skipped by the cascade\) · spent \$\d+\.\d{4}$/,
+  });
+
+  it("--mode takes fast-gate or stability; --metamorphic and --no-metamorphic exclude each other", async () => {
+    const mode = await agboss([...RUN, "--suite", "desk-eval-suite", "--mode", "slow"], CWD);
+    expect(mode.code).toBe(2);
+    expect(mode.stderr).toContain('option --mode needs fast-gate or stability, got "slow"');
+
+    const both = await agboss(
+      [...RUN, "--suite", "desk-eval-suite", "--metamorphic", "--no-metamorphic"],
+      CWD,
     );
-    expect(lines[5]).toBe(`report → ${report}`);
-    const written = JSON.parse(readFileSync(report, "utf8")) as EvalRunResult;
-    expect(written).toMatchObject({ kind: "agboss.eval-run", suite: "desk-eval-suite", runs: 2 });
+    expect(both.code).toBe(2);
+    expect(both.stderr).toContain("cannot be given together");
   });
 
   it("--json: the artifact is the envelope's result, the file in created", async () => {
@@ -186,8 +220,11 @@ describe("#396 PR 2: agboss check checks the eval suites (Loop 0)", () => {
 interface BaselineCase {
   name: string;
   caseHash: string;
+  planned: number;
+  executed: number;
   passed: number;
-  runs: number;
+  failed: number;
+  skipped: number;
   passAtK: boolean;
   passHatK: boolean;
   isUnstable: boolean;
@@ -195,7 +232,10 @@ interface BaselineCase {
 
 async function baselineWith(file: string, edit: (cases: BaselineCase[]) => void): Promise<string> {
   const path = join(CWD, file);
-  await agboss([...RUN, "--suite", "desk-eval-suite", "--runs", "2", "--report", path], CWD);
+  await agboss(
+    [...RUN, "--suite", "desk-eval-suite", "--runs", "2", "--mode", "stability", "--report", path],
+    CWD,
+  );
   const written = JSON.parse(readFileSync(path, "utf8")) as { cases: BaselineCase[] };
   edit(written.cases);
   writeFileSync(path, JSON.stringify(written));
@@ -204,14 +244,30 @@ async function baselineWith(file: string, edit: (cases: BaselineCase[]) => void)
 
 /** The second case (it fails every run) as if it had passed every run on the baseline. */
 const stableOnBaseline = (cases: BaselineCase[]): void => {
-  Object.assign(cases[1] ?? {}, { passed: 2, passAtK: true, passHatK: true, isUnstable: false });
+  Object.assign(cases[1] ?? {}, {
+    passed: 2,
+    failed: 0,
+    passAtK: true,
+    passHatK: true,
+    isUnstable: false,
+  });
 };
 
 describe("#396 PR 3: agboss eval run --baseline", () => {
   it("each case against the baseline; without --fail-on-regression a regression exits 0", async () => {
     const baseline = await baselineWith("stable.json", stableOnBaseline);
     const call = await agboss(
-      [...RUN, "--suite", "desk-eval-suite", "--runs", "2", "--baseline", baseline],
+      [
+        ...RUN,
+        "--suite",
+        "desk-eval-suite",
+        "--runs",
+        "2",
+        "--mode",
+        "stability",
+        "--baseline",
+        baseline,
+      ],
       CWD,
     );
 
@@ -229,7 +285,17 @@ describe("#396 PR 3: agboss eval run --baseline", () => {
   it("--save-baseline writes a compact git-friendly baseline snapshot that --baseline compares against", async () => {
     const baselinePath = join(CWD, "compact-baseline.json");
     const saveCall = await agboss(
-      [...RUN, "--suite", "desk-eval-suite", "--runs", "2", "--save-baseline", baselinePath],
+      [
+        ...RUN,
+        "--suite",
+        "desk-eval-suite",
+        "--runs",
+        "2",
+        "--mode",
+        "stability",
+        "--save-baseline",
+        baselinePath,
+      ],
       CWD,
     );
     expect(saveCall.code).toBe(0);
@@ -239,7 +305,8 @@ describe("#396 PR 3: agboss eval run --baseline", () => {
       cases: {
         caseId: string;
         caseHash: string;
-        runs: number;
+        planned: number;
+        executed: number;
         passed: number;
         passAtK: boolean;
         passHatK: boolean;
@@ -249,11 +316,12 @@ describe("#396 PR 3: agboss eval run --baseline", () => {
       }[];
     };
     expect(snapshot.kind).toBe("agboss.eval-baseline");
-    expect(snapshot.schemaVersion).toBe(2);
+    expect(snapshot.schemaVersion).toBe(3);
     expect(snapshot.cases).toHaveLength(2);
     expect(snapshot.cases[0]).toMatchObject({
       caseId: "looks-order-7-up",
-      runs: 2,
+      planned: 2,
+      executed: 2,
       passed: 2,
       passAtK: true,
       passHatK: true,
@@ -264,6 +332,7 @@ describe("#396 PR 3: agboss eval run --baseline", () => {
     // Edit case 2 in the compact baseline to simulate a previously passing case and verify regression gate
     Object.assign(snapshot.cases[1] ?? {}, {
       passed: 2,
+      failed: 0,
       passAtK: true,
       passHatK: true,
       flaky: false,
@@ -277,6 +346,8 @@ describe("#396 PR 3: agboss eval run --baseline", () => {
         "desk-eval-suite",
         "--runs",
         "2",
+        "--mode",
+        "stability",
         "--baseline",
         baselinePath,
         "--fail-on-regression",
@@ -296,6 +367,8 @@ describe("#396 PR 3: agboss eval run --baseline", () => {
         "desk-eval-suite",
         "--runs",
         "2",
+        "--mode",
+        "stability",
         "--baseline",
         baseline,
         "--fail-on-regression",
@@ -321,6 +394,7 @@ describe("#396 PR 3: agboss eval run --baseline", () => {
     const baseline = await baselineWith("flaky.json", (cases) => {
       Object.assign(cases[1] ?? {}, {
         passed: 1,
+        failed: 1,
         passAtK: true,
         passHatK: false,
         isUnstable: true,
@@ -333,6 +407,8 @@ describe("#396 PR 3: agboss eval run --baseline", () => {
         "desk-eval-suite",
         "--runs",
         "2",
+        "--mode",
+        "stability",
         "--baseline",
         baseline,
         "--fail-on-regression",
@@ -359,6 +435,8 @@ describe("#396 PR 3: agboss eval run --baseline", () => {
         "desk-eval-suite",
         "--runs",
         "2",
+        "--mode",
+        "stability",
         "--baseline",
         baseline,
         "--fail-on-regression",
@@ -382,7 +460,7 @@ describe("#396 PR 3: agboss eval run --baseline", () => {
     expect(envelope(call)).toMatchObject({
       error: {
         code: "eval.run-invalid",
-        message: `${path} is not a run artifact this agboss reads: schemaVersion 4 — this agboss reads 5 only`,
+        message: `${path} is not a run artifact this agboss reads: schemaVersion 4 — this agboss reads 6 only`,
       },
     });
   });
@@ -415,6 +493,8 @@ describe("#396 PR 6: agboss eval run --chaos", () => {
         ...SUITE,
         "--runs",
         "2",
+        "--mode",
+        "stability",
         "--chaos",
         "1",
         "--chaos-seed",

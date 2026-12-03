@@ -4,7 +4,7 @@ import { builtApplicationOf, type BuildApplicationOptions } from "../../applicat
 import type { ProfileSelection } from "../../config/profile-names.js";
 import type { Class } from "../../components/injection.js";
 import type { ChaosOptions } from "../chaos/chaos-failure.js";
-import type { EvalRunReport } from "./report.js";
+import type { EvalRunMode, EvalRunReport } from "./report.js";
 import { runSuiteOn } from "./run-suite.js";
 
 /**
@@ -17,11 +17,13 @@ import { runSuiteOn } from "./run-suite.js";
 export interface RunEvalSuiteOptions {
   /** The profiles the application is built with (`--profile`): `"economy"`, `["prod", "economy"]`. */
   readonly profile?: ProfileSelection | undefined;
-  /** How many times each case runs — the k of pass@k and pass^k; default 1. */
+  /** How many times each case is planned to run — the k of pass@k and pass^k; default: the suite's `runs`, else 1 (3 in `StabilityMeasurement`). */
   readonly runs?: number;
+  /** `FastGate` (default) stops a case at its first failure; `StabilityMeasurement` runs everything planned (#864). */
+  readonly mode?: EvalRunMode;
   /** `--chaos`: failures injected into the candidate's model calls, never into a judge's. */
   readonly chaos?: ChaosOptions;
-  /** `--metamorphic`: every case's `variants` run too, as the check `metamorphic`. */
+  /** Every case's `variants` run too, as the check `metamorphic`; default: no in `FastGate`, yes in `StabilityMeasurement`. */
   readonly metamorphic?: boolean;
   /** Where the run's spans go; the application closes an adapter it was given. */
   readonly tracerProvider?: TracerProvider | TracingAdapter;
@@ -49,10 +51,11 @@ export async function runEvalSuiteWith(
   try {
     const profile = profileTextOf(options.profile);
     return await runSuiteOn(built, suite, {
-      runs: options.runs ?? 1,
+      ...(options.runs === undefined ? {} : { runs: options.runs }),
+      ...(options.mode === undefined ? {} : { mode: options.mode }),
       ...(profile === undefined ? {} : { profile }),
       ...(options.chaos === undefined ? {} : { chaos: options.chaos }),
-      ...(options.metamorphic === true ? { metamorphic: true } : {}),
+      ...(options.metamorphic === undefined ? {} : { metamorphic: options.metamorphic }),
     });
   } finally {
     await built.app.close();

@@ -8,11 +8,13 @@ import type { CommandContext } from "../cli/context.js";
 
 /**
  * What `agboss eval run` prints (#396 PR 2): a line on the suite and what it ran on, one row per
- * case — pass@k, pass^k, each run as ✓ / ✗, the first failure, "unstable" for pass@k without
+ * case — pass@k (`unknown` when runs were skipped and none passed), pass^k, each run as ✓ / ✗ (a skipped one as -), the first failure, "unstable" for pass@k without
  * pass^k — and the totals.
  */
 
-const yes = (value: boolean): string => (value ? "yes" : "no");
+/** `yes`, `no`, or `unknown` for a pass@k whose skipped runs could still have passed (#864). */
+const yes = (value: boolean | "unknown"): string =>
+  value === "unknown" ? "unknown" : value ? "yes" : "no";
 
 /** The first reason a run failed: its turn's error, or its first failed check. */
 function firstFailureOf(result: EvalRunResult): string | undefined {
@@ -32,7 +34,12 @@ export function firstFailureOfCase(found: EvalCaseReport): string {
 
 /** The header: the suite, its workflow, the config it ran on, cases × runs. */
 export const headerOf = (report: EvalRunReport): string =>
-  `${report.suite} · ${report.workflow.name} ${report.workflow.version} · config ${report.configHash.slice(0, 6)} · ${String(report.cases.length)} cases × ${String(report.runs)} runs`;
+  `${report.suite} · ${report.workflow.name} ${report.workflow.version} · config ${report.configHash.slice(0, 6)} · ${String(report.cases.length)} cases × ${String(report.runs)} runs · ${report.mode}`;
+
+/** Each executed run as ✓ / ✗, each skipped one as `-`: a skipped run is neither (#864). */
+export const runsOf = (found: EvalCaseReport): string =>
+  found.runResults.map((result) => (result.passed ? "✓" : "✗")).join("") +
+  "-".repeat(found.skipped);
 
 /** One row per case, under a header row; columns padded to the longest value. */
 export function caseLines(report: EvalRunReport): string[] {
@@ -41,7 +48,7 @@ export function caseLines(report: EvalRunReport): string[] {
     found.name,
     yes(found.passAtK),
     yes(found.passHatK),
-    found.runResults.map((result) => (result.passed ? "✓" : "✗")).join(""),
+    runsOf(found),
     [firstFailureOfCase(found), found.isUnstable ? "unstable" : ""]
       .filter((part) => part !== "")
       .join("   "),
@@ -64,9 +71,14 @@ export function summaryLine(report: EvalRunReport): string {
   const k = String(runs);
   const of = `/${String(summary.cases)}`;
   return [
-    `pass@${k} ${String(summary.passAtK)}${of}`,
+    `pass@${k} ${String(summary.passAtK)}${of}${summary.passAtKUnknown === 0 ? "" : ` (${String(summary.passAtKUnknown)} unknown)`}`,
     `pass^${k} ${String(summary.passHatK)}${of}`,
     `unstable ${String(summary.unstable)}`,
+    ...(summary.skippedRuns === 0
+      ? []
+      : [
+          `${String(summary.executedRuns)} of ${String(summary.plannedRuns)} runs executed, ${String(summary.skippedRuns)} skipped`,
+        ]),
     `judge calls ${String(summary.judgeCalls)} (${String(summary.skippedByCascade)} skipped by the cascade)`,
     `spent $${report.spend.totalUsd.toFixed(4)}`,
   ].join(" · ");

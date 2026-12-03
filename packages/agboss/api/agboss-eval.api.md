@@ -56,7 +56,7 @@ export interface CompareEvalSuiteOptions extends Pick<RunEvalSuiteOptions, "runs
 export const EVAL_RUN_KIND = "agboss.eval-run";
 
 // @public
-export const EVAL_RUN_SCHEMA_VERSION = 5;
+export const EVAL_RUN_SCHEMA_VERSION = 6;
 
 // @public
 export interface EvalAttempt {
@@ -131,25 +131,30 @@ export type EvalCaseOf<TStart> = Omit<EvalCase, "tenant" | "execution" | "turns"
 // @public
 export interface EvalCasePasses {
     // (undocumented)
+    readonly executed: number;
+    // (undocumented)
     readonly passed: number;
     // (undocumented)
-    readonly runs: number;
+    readonly planned: number;
 }
 
 // @public
 export interface EvalCaseReport {
     readonly caseHash: string;
+    readonly executed: number;
     readonly expectation?: EvalCaseExpectation;
+    readonly failed: number;
     readonly isUnstable: boolean;
     // (undocumented)
     readonly name: string;
-    readonly passAtK: boolean;
+    readonly passAtK: EvalPassAtK;
     readonly passed: number;
     readonly passHatK: boolean;
+    readonly planned: number;
     // (undocumented)
     readonly runResults: readonly EvalRunResult[];
-    // (undocumented)
-    readonly runs: number;
+    readonly skipped: number;
+    readonly stopReason?: EvalStopReason;
 }
 
 // @public
@@ -382,6 +387,9 @@ export interface EvalModelUse {
 }
 
 // @public
+export type EvalPassAtK = boolean | "unknown";
+
+// @public
 export interface EvalPastTurn {
     // (undocumented)
     readonly finish: Class;
@@ -473,6 +481,14 @@ export interface EvalRunError {
 }
 
 // @public
+export enum EvalRunMode {
+    // (undocumented)
+    FastGate = "fast-gate",
+    // (undocumented)
+    StabilityMeasurement = "stability"
+}
+
+// @public
 export interface EvalRunReport {
     readonly agbossVersion?: string;
     // (undocumented)
@@ -490,6 +506,7 @@ export interface EvalRunReport {
     // (undocumented)
     readonly kind: typeof EVAL_RUN_KIND;
     readonly metamorphic?: boolean;
+    readonly mode: EvalRunMode;
     readonly models?: readonly EvalModelUse[];
     readonly piiPolicies?: readonly string[];
     readonly profile?: string;
@@ -543,11 +560,17 @@ export interface EvalRunSpend {
 export interface EvalRunSummary {
     // (undocumented)
     readonly cases: number;
+    // (undocumented)
+    readonly executedRuns: number;
     readonly judgeCalls: number;
     readonly passAtK: number;
+    readonly passAtKUnknown: number;
     readonly passHatK: number;
+    readonly plannedRuns: number;
     // (undocumented)
     readonly skippedByCascade: number;
+    // (undocumented)
+    readonly skippedRuns: number;
     // (undocumented)
     readonly unstable: number;
 }
@@ -593,6 +616,11 @@ export interface EvalStepTrace {
 }
 
 // @public
+export enum EvalStopReason {
+    FastGateFailed = "fast-gate-failed"
+}
+
+// @public
 export function EvalSuite<const TStart extends Class>(options: EvalSuiteOptions<TStart>): <C extends Class>(value: C) => C;
 
 // @public
@@ -625,6 +653,7 @@ export interface EvalSuiteOptions<TStart extends Class = Class> {
     readonly judges?: readonly Class<object>[];
     readonly modelProvider?: Class;
     readonly name: string;
+    readonly runs?: number;
     readonly start: TStart;
     readonly tools?: EvalToolExpectations;
 }
@@ -760,6 +789,7 @@ export const runEvalSuite: (application: Class, suite: Class, options?: RunEvalS
 export interface RunEvalSuiteOptions {
     readonly chaos?: ChaosOptions;
     readonly metamorphic?: boolean;
+    readonly mode?: EvalRunMode;
     readonly processEnv?: NodeJS.ProcessEnv;
     readonly profile?: ProfileSelection | undefined;
     readonly runs?: number;
@@ -831,7 +861,8 @@ export const turn: <const TInput>(input: TInput, options?: {
 // src/eval/run/compare-suite.ts - (ae-undocumented) Missing documentation for "suite".
 // src/eval/run/compare-suite.ts - (ae-undocumented) Missing documentation for "variants".
 // src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "passed".
-// src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "runs".
+// src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "executed".
+// src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "planned".
 // src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "name".
 // src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "comparison".
 // src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "startedAt".
@@ -841,6 +872,8 @@ export const turn: <const TInput>(input: TInput, options?: {
 // src/eval/run/ran-on.ts - (ae-undocumented) Missing documentation for "kind".
 // src/eval/run/ran-on.ts - (ae-undocumented) Missing documentation for "model".
 // src/eval/run/ran-on.ts - (ae-undocumented) Missing documentation for "provider".
+// src/eval/run/report.ts - (ae-undocumented) Missing documentation for "FastGate".
+// src/eval/run/report.ts - (ae-undocumented) Missing documentation for "StabilityMeasurement".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "Tools".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "Judge".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "Metamorphic".
@@ -850,9 +883,10 @@ export const turn: <const TInput>(input: TInput, options?: {
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "checks".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "name".
-// src/eval/run/report.ts - (ae-undocumented) Missing documentation for "runs".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "runResults".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "cases".
+// src/eval/run/report.ts - (ae-undocumented) Missing documentation for "executedRuns".
+// src/eval/run/report.ts - (ae-undocumented) Missing documentation for "skippedRuns".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "unstable".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "skippedByCascade".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "name".

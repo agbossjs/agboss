@@ -7,12 +7,11 @@ import {
   type FoundEvalSuite,
 } from "@agboss/core/internal";
 import type { Class } from "@agboss/core";
-import type { EvalRunReport } from "@agboss/core/eval";
+import { EvalRunMode, type EvalRunReport } from "@agboss/core/eval";
 import { loadCliApplication } from "../cli/cli-application.js";
 import {
   flagOption,
   loadOptions,
-  requiredText,
   textOption,
   type CommandContext,
   type CommandOutcome,
@@ -30,10 +29,11 @@ import { chaosLine, chaosOf } from "./chaos-options.js";
 import { printRunTable } from "./run-report.js";
 
 /**
- * `agboss eval run [--suite <name>] [--runs <k>] [--report <run.json>] [--html <file>] [--baseline
- * <run.json> [--fail-on-regression]] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]] [--metamorphic]
- * [--profile <list>]` (#396 PR 2, PR 3, PR 6 — failures injected into its model calls): the
- * application built as `createApp` builds it, the suite run on it — every case `--runs` times — its
+ * `agboss eval run [--suite <name>] [--runs <k>] [--mode <fast-gate|stability>] [--report <run.json>] [--html <file>] [--baseline
+ * <run.json> [--fail-on-regression]] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]]
+ * [--metamorphic | --no-metamorphic] [--profile <list>]` (#396 PR 2, PR 3, PR 6 — failures injected into its model calls): the
+ * application built as `createApp` builds it, the suite run on it — every case up to `--runs` times
+ * (#864: the fast gate stops a case at its first failure, `--mode stability` runs them all) — its
  * table printed, each case against the baseline, the artifact written with `--report`, then its HTML
  * report with `--html` (#397 PR 1). The exit code says whether it ran — and, with
  * `--fail-on-regression`, 5 when a case regressed.
@@ -41,9 +41,10 @@ import { printRunTable } from "./run-report.js";
 
 const COMMAND = "eval run";
 
-/** `--runs <k>`: a whole number from 1. */
-function runsOf(context: CommandContext): number {
-  const given = requiredText(context.values, "runs");
+/** `--runs <k>`: a whole number from 1; none without it (the suite's or the mode's k runs). */
+function runsOf(context: CommandContext): number | undefined {
+  const given = textOption(context.values, "runs");
+  if (given === undefined) return undefined;
   const runs = Number(given);
   if (Number.isInteger(runs) && runs >= 1) return runs;
   throw usageError(
@@ -51,6 +52,35 @@ function runsOf(context: CommandContext): number {
     "usage.option-value",
     `option --runs needs a whole number from 1, got "${given}"`,
   );
+}
+
+/** `--mode <fast-gate|stability>`: the fast gate by default. */
+function modeOf(context: CommandContext): EvalRunMode {
+  const given = textOption(context.values, "mode");
+  if (given === undefined) return EvalRunMode.FastGate;
+  const mode = new Map<string, EvalRunMode>(
+    Object.values(EvalRunMode).map((known) => [known, known]),
+  ).get(given);
+  if (mode !== undefined) return mode;
+  throw usageError(
+    COMMAND,
+    "usage.option-value",
+    `option --mode needs ${Object.values(EvalRunMode).join(" or ")}, got "${given}"`,
+  );
+}
+
+/** `--metamorphic` / `--no-metamorphic`: none without either (the mode decides). */
+function metamorphicOf(context: CommandContext): boolean | undefined {
+  const on = flagOption(context.values, "metamorphic");
+  const off = flagOption(context.values, "no-metamorphic");
+  if (on && off)
+    throw usageError(
+      COMMAND,
+      "usage.option-value",
+      "options --metamorphic and --no-metamorphic cannot be given together",
+    );
+  if (on) return true;
+  return off ? false : undefined;
 }
 
 /** The suite `--suite` names — optional when the application has one. */
@@ -103,26 +133,33 @@ async function writtenOf(context: CommandContext, report: EvalRunReport): Promis
   return [path, saveBaseline, html].filter((file) => file !== undefined);
 }
 
-/** How the suite runs: k, the profile for the header, the chaos it was built with, `--metamorphic`. */
-function runOptionsOf(context: CommandContext, runs: number, chaos: ChaosOptions | undefined) {
+/** How the suite runs: k, the mode, the profile for the header, the chaos it was built with, the variants. */
+function runOptionsOf(
+  context: CommandContext,
+  runs: number | undefined,
+  chaos: ChaosOptions | undefined,
+) {
   const profile = textOption(context.values, "profile");
+  const metamorphic = metamorphicOf(context);
   return {
-    runs,
+    mode: modeOf(context),
+    ...(runs === undefined ? {} : { runs }),
     ...(profile === undefined ? {} : { profile }),
     ...(chaos === undefined ? {} : { chaos }),
-    ...(flagOption(context.values, "metamorphic") ? { metamorphic: true } : {}),
+    ...(metamorphic === undefined ? {} : { metamorphic }),
   };
 }
 
 export async function evalRunCommand(context: CommandContext): Promise<CommandOutcome> {
-  const runs = runsOf(context);
+  const chaos = chaosOf(context);
+  // every option is read before anything is loaded or built: a usage error costs nothing
+  const options = runOptionsOf(context, runsOf(context), chaos);
   const loaded = await loadCliApplication(context);
   const found = suiteOf(context, await loadEvalSuites(loaded.application, loadOptions(context)));
   const baseline = baselineOf(context, found.name);
-  const chaos = chaosOf(context);
   const built = await buildOf(context, loaded.application, chaos);
   try {
-    const ran = await runSuiteOn(built, found.suite, runOptionsOf(context, runs, chaos));
+    const ran = await runSuiteOn(built, found.suite, options);
     printRunTable(context, ran);
     if (ran.chaos !== undefined) context.say(chaosLine(ran.chaos));
     const comparison =

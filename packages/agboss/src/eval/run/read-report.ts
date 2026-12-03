@@ -8,13 +8,15 @@ import {
   EVAL_RUN_KIND,
   EVAL_RUN_SCHEMA_VERSION,
   EvalCheckKind,
+  EvalRunMode,
+  EvalStopReason,
   type EvalRunReport,
 } from "./report.js";
 import { CaseExpectationSchema, DateSchema, ExecutionTraceSchema } from "./trace-schema.js";
 
 /**
  * The one reader of run artifacts (#396 PR 3, #397 S4): a file `agboss eval run --baseline` compares
- * with and `agboss eval show` renders — its `kind`, its `schemaVersion` (5 only; any other
+ * with and `agboss eval show` renders — its `kind`, its `schemaVersion` (6 only; any other
  * version is refused) and every field of `EvalRunReport`, the optional `baseline`
  * comparison and the version 2 `trace` / `expectation` (#397 PR 2) included, validated with zod inside the framework. Fields it does not know are kept, so a newer
  * artifact's additions pass through untouched.
@@ -55,16 +57,20 @@ const RunSchema = z.looseObject({
 const CaseSchema = z.looseObject({
   name: z.string(),
   caseHash: z.string(),
+  planned: count,
+  executed: count,
   passed: count,
-  runs: count,
-  passAtK: z.boolean(),
+  failed: count,
+  skipped: count,
+  stopReason: z.enum(EvalStopReason).optional(),
+  passAtK: z.union([z.boolean(), z.literal("unknown")]),
   passHatK: z.boolean(),
   isUnstable: z.boolean(),
   runResults: z.array(RunSchema),
   expectation: CaseExpectationSchema.optional(),
 });
 
-const PassesSchema = z.looseObject({ passed: count, runs: count });
+const PassesSchema = z.looseObject({ passed: count, executed: count, planned: count });
 
 /** `baseline` (#396 PR 3): the run against `--baseline`, what a baseline-diff view reads. */
 const ComparisonSchema = z.looseObject({
@@ -114,6 +120,7 @@ const ReportSchema: z.ZodType<EvalRunReport> = z.looseObject({
   configHash: z.string(),
   start: z.string(),
   runs: z.number().int().positive(),
+  mode: z.enum(EvalRunMode),
   cascade: z.enum(EvalCascade),
   startedAt: DateSchema,
   endedAt: DateSchema,
@@ -121,6 +128,10 @@ const ReportSchema: z.ZodType<EvalRunReport> = z.looseObject({
   summary: z.looseObject({
     cases: count,
     passAtK: count,
+    passAtKUnknown: count,
+    plannedRuns: count,
+    executedRuns: count,
+    skippedRuns: count,
     passHatK: count,
     unstable: count,
     judgeCalls: count,

@@ -47,14 +47,25 @@ function dotOf(caseIndex: number, result: EvalRunResult): HtmlElement {
 const badge = (text: string, tone: string): HtmlElement =>
   element("span", { class: `badge badge-${tone}` }, [text]);
 
+/** pass@k as a badge: an unknown one (skipped runs, none passed) is neutral, never passed or failed (#864). */
+function passAtKBadge(found: EvalCaseReport, k: string): HtmlElement {
+  if (found.passAtK === "unknown") return badge(`pass@${k} unknown`, "neutral");
+  return badge(`pass@${k} ${found.passAtK ? "yes" : "no"}`, found.passAtK ? "passed" : "failed");
+}
+
+/** How many runs ran and passed; the skipped ones, and why, when there are some. */
+function runsText(found: EvalCaseReport): string {
+  const ran = `${String(found.passed)} of ${String(found.executed)} runs passed`;
+  if (found.skipped === 0) return ran;
+  return `${ran}; ${String(found.skipped)} of ${String(found.planned)} planned skipped (${found.stopReason ?? "not run"})`;
+}
+
 function badgesOf(found: EvalCaseReport, k: string): HtmlElement {
   return element("p", { class: "badges" }, [
-    badge(`pass@${k} ${found.passAtK ? "yes" : "no"}`, found.passAtK ? "passed" : "failed"),
+    passAtKBadge(found, k),
     badge(`pass^${k} ${found.passHatK ? "yes" : "no"}`, found.passHatK ? "passed" : "failed"),
     found.isUnstable && badge("unstable", "unstable"),
-    element("span", { class: "muted" }, [
-      `${String(found.passed)} of ${String(found.runs)} runs passed`,
-    ]),
+    element("span", { class: "muted" }, [runsText(found)]),
   ]);
 }
 

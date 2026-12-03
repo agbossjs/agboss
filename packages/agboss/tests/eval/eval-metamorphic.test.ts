@@ -88,7 +88,7 @@ describe("#396 PR 7: agboss eval run --metamorphic", () => {
         check: "metamorphic",
         kind: EvalCheckKind.Metamorphic,
         status: CheckStatus.Passed,
-        metrics: { variants: 1 },
+        metrics: { variants: 1, executedVariants: 1, skippedVariants: 0 },
       }),
     ]);
     expect(run?.passed).toBe(true);
@@ -158,6 +158,7 @@ describe("#396 PR 7: agboss eval run --metamorphic", () => {
       kind: EvalCheckKind.Metamorphic,
       status: CheckStatus.Skipped,
       skippedBy: "trajectory",
+      metrics: { variants: 1, executedVariants: 0, skippedVariants: 1 },
     });
   });
 });
