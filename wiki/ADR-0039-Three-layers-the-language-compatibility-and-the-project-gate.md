@@ -1,4 +1,4 @@
-# ADR-0038: Three layers — the language, compatibility and the project gate
+# ADR-0039: Three layers — the language, compatibility and the project gate
 
 Status: accepted (#1464). Part of #1454 (the language); decisions 16, 26, 43, 49, 58, 67 and 74 of #1453.
 

@@ -3,7 +3,7 @@ section: Breaking
 issue: 1464
 ---
 
-**`agboss check` is the language, and the rest of what it did has a command of its own** (#1464, ADR-0038): three layers, each defined by what it reads, with one exit-code table so CI tells from the code alone which layer failed — `3` language, `6` compatibility, `7` project gate (`4` conflict and `5` quality keep their meaning; `8` is reserved for an eval a judge, a budget or a holdout blocked). `agboss check` is a pure function of the source: no `process.env`, no `.env`, no git, no network, no skills written; it fails on errors only. There is no migration script (clean slate): rewrite the calls.
+**`agboss check` is the language, and the rest of what it did has a command of its own** (#1464, ADR-0039): three layers, each defined by what it reads, with one exit-code table so CI tells from the code alone which layer failed — `3` language, `6` compatibility, `7` project gate (`4` conflict and `5` quality keep their meaning; `8` is reserved for an eval a judge, a budget or a holdout blocked). `agboss check` is a pure function of the source: no `process.env`, no `.env`, no git, no network, no skills written; it fails on errors only. There is no migration script (clean slate): rewrite the calls.
 
 | 0.1.1                                                                    | 0.1.2                                                                                                                                   |
 | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
