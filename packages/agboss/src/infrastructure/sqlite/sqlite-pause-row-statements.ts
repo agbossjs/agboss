@@ -1,9 +1,15 @@
 import { assertPauseInstants } from "../pause-instants-valid.js";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { PauseResolution, PauseStatus, pauseKeyOf, type PauseRecord } from "../pause-record.js";
+import {
+  PauseResolution,
+  PauseStatus,
+  pauseKeyOf,
+  pauseKeyOfColumns,
+  type PauseRecord,
+} from "../pause-record.js";
 import { pauseRecordOfJson } from "../stored-pause.js";
-import { parsedStoredJson } from "../stored-step.js";
+import { parsedStoredJson, readStoredRow } from "../../core/stored-json.js";
 
 /**
  * A pause row of `SqlitePausedExecutionRepository` read and written (#267 S35, S107): its columns
@@ -42,15 +48,19 @@ const JsonObject = z.record(z.string(), z.unknown());
  * unreadable value names the pause and the field).
  */
 export function toPauseRecord(row: unknown): PauseRecord {
-  const r = PauseRow.parse(row);
+  const r = readStoredRow({
+    what: "pause",
+    row,
+    schema: PauseRow,
+    ids: (columns) => ({ pause: pauseKeyOfColumns(columns) }),
+  });
   return pauseRecordOfJson({
-    ...JsonObject.parse(
-      parsedStoredJson({
-        what: "pause",
-        text: r.pause,
-        ids: { pause: pauseKeyOf(r.tenant_id, r.pause_id) },
-      }),
-    ),
+    ...parsedStoredJson({
+      what: "pause",
+      text: r.pause,
+      ids: { pause: pauseKeyOf(r.tenant_id, r.pause_id) },
+      schema: JsonObject,
+    }),
     tenantId: r.tenant_id,
     pauseId: r.pause_id,
     stepKey: r.step_key,

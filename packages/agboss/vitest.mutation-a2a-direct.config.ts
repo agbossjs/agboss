@@ -17,6 +17,7 @@ export default defineConfig({
     include: [
       // #1166: a stored text that is no JSON is the coded unreadable refusal, at every site
       "tests/infrastructure/sqlite/stored-not-json-sites.test.ts",
+      "tests/infrastructure/sqlite/stored-wrong-json-sites.test.ts",
       "tests/a2a/direct/*.test.ts",
       "tests/infrastructure/a2a-direct-message.contract.test.ts",
       "tests/infrastructure/a2a-direct-message-units.test.ts",

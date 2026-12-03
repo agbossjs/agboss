@@ -5,6 +5,7 @@ import { issuedKey } from "../issued-keys.js";
 import type { EffectKey, EffectKeyFields } from "../fenced-effect.repository.js";
 import type { OutboundCallRecord } from "../outbound-call-record.js";
 import { parsedStoredJson } from "../stored-step.js";
+import { readStoredRow } from "../../core/stored-json.js";
 
 /**
  * The `outbound_calls` table (#505, #825). `seq` is the row's place in the record order — an
@@ -49,14 +50,19 @@ export const AS_READ =
   "status = ? AND json_extract(record, '$.attempt') = ? AND json_extract(record, '$.attemptOwner') = ?";
 
 const RecordRow = z.object({ record: z.string() });
+/** What a row's record has at least: an object that names its call and where it is (#1230). */
+const StoredRecord = z.looseObject({ name: z.string(), status: z.string() });
 
 /** A row's record, as the store wrote it. */
-export const recordOf = (row: unknown): OutboundCallRecord =>
-  // written by this store from an OutboundCallRecord
-  parsedStoredJson({
+export const recordOf = (row: unknown): OutboundCallRecord => {
+  // the column holds exactly what `save` wrote, an object (checked)
+  const record: unknown = parsedStoredJson({
     what: "outbound call record",
-    text: RecordRow.parse(row).record,
-  }) as OutboundCallRecord;
+    text: readStoredRow({ what: "outbound call record", row, schema: RecordRow }).record,
+    schema: StoredRecord,
+  });
+  return record as OutboundCallRecord;
+};
 
 /**
  * The intent of `key`: under its own business key — or, after a rotation of the idempotency secret

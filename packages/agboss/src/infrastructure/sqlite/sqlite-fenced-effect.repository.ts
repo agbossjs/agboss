@@ -6,14 +6,8 @@ import { z } from "zod";
 import {} from "../../app/lease-lost.js";
 import { Injectable } from "../../components/decorators.js";
 import { StoreClock } from "../clock.js";
-import { parsedStoredJson } from "../stored-step.js";
-import {
-  assertBusinessKey,
-  assertEffectName,
-  replayedFromOf,
-  storedKeyFactsOf,
-  type StoredKeyFacts,
-} from "../fenced-effect-key.js";
+import { replayOfRow } from "./sqlite-fenced-effect-replay.js";
+import { assertBusinessKey, assertEffectName, storedKeyFactsOf } from "../fenced-effect-key.js";
 import {
   FencedEffectRepository,
   IdempotencyRunStatus,
@@ -30,12 +24,6 @@ const LeaseRow = z.object({
   released: z.number(),
 });
 const MarkRow = z.object({ highest_token: z.number() });
-const ResultRow = z.object({
-  token: z.number(),
-  result: z.string(),
-  facts: z.string().default("{}"),
-});
-
 /** A stored row of `key`: in the step's table, or by its business key (#508). */
 function storedRowOf(database: DatabaseSync, key: EffectKey): unknown {
   if (key.businessKey === undefined)
@@ -166,21 +154,7 @@ export class SqliteFencedEffectRepository extends FencedEffectRepository {
       raiseSqliteMark(database, key, now);
       return storedRowOf(database, key);
     });
-    if (stored !== undefined) {
-      const { token, result, facts } = ResultRow.parse(stored);
-      // written by this store from the key's facts; checked by replayedFromOf
-      const ids = { name: key.name };
-      const replayedFrom = replayedFromOf(
-        key,
-        parsedStoredJson({ what: "fenced effect facts", text: facts, ids }) as StoredKeyFacts,
-      );
-      return {
-        status: IdempotencyRunStatus.Replayed,
-        result: parsedStoredJson({ what: "fenced effect result", text: result, ids }) as TResult,
-        token,
-        ...(replayedFrom === undefined ? {} : { replayedFrom }),
-      };
-    }
+    if (stored !== undefined) return replayOfRow<TResult>(key, stored);
     // #909: no stored result — a new effect after a durable cancel is refused, the work not run
     trusted(() => {
       checkSqliteCancel(database, key);

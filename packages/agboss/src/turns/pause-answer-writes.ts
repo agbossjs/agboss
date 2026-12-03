@@ -1,5 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { z } from "zod";
+import { readStoredRow } from "../core/stored-json.js";
 import type { PauseAnswerEntry, TurnStore } from "./types.js";
 
 /** The row a pause answer is kept as: its `asked_at` is the `toISOString()` text of the instant (a column sorts by it). */
@@ -41,7 +42,11 @@ export function pauseAnswerWrites(
            ORDER BY asked_at, rowid`,
         )
         .all(tenantId, rootExecutionId);
-      return Promise.resolve(rows.map((row) => PauseAnswerRow.parse(row).record));
+      return Promise.resolve(
+        rows.map(
+          (row) => readStoredRow({ what: "pause answer", row, schema: PauseAnswerRow }).record,
+        ),
+      );
     },
   };
 }

@@ -3,6 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { FileOwner, FileOwnerCompletion } from "./file.repository.js";
 import { parsedStoredJson } from "./stored-step.js";
+import { StoredFileCompletion } from "./stored-file-schemas.js";
 
 /** The folder of the owners' completion marks: not a tenant's. */
 export const COMPLETED_OWNERS = "completed-owners";
@@ -25,7 +26,11 @@ export async function completionsIn(folder: string): Promise<readonly FileOwnerC
   const found: FileOwnerCompletion[] = [];
   for (const name of names) {
     const text = await readFile(join(dir, name), "utf8");
-    const stored = parsedStoredJson({ what: "file completion", text }) as StoredCompletion;
+    const stored = parsedStoredJson({
+      what: "file completion",
+      text,
+      schema: StoredFileCompletion,
+    }) as StoredCompletion;
     found.push({ ...stored, completedAt: new Date(stored.completedAt) });
   }
   return found;

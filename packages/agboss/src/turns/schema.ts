@@ -4,7 +4,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { parsedStoredJson } from "../core/stored-json.js";
+import { idsOfColumns, parsedStoredJson, readStoredRow } from "../core/stored-json.js";
 import { TURN_STATUSES, type Turn } from "./types.js";
 
 /**
@@ -86,11 +86,16 @@ type StoredIds = Readonly<Record<string, string | undefined>>;
 
 /** The free text a column keeps (`storedTextOf`). */
 export const textOf = (stored: string, what: string, ids: StoredIds): string =>
-  z.string().parse(parsedStoredJson({ what, text: stored, ids }));
+  parsedStoredJson({ what, text: stored, ids, schema: z.string() });
 
 /** A database row → a typed Turn; rows are validated, never trusted. */
 export function toTurn(row: unknown): Turn {
-  const r = TurnRow.parse(row);
+  const r = readStoredRow({
+    what: "turn",
+    row,
+    schema: TurnRow,
+    ids: (columns) => idsOfColumns(columns, { turnId: "id", runId: "run_id" }),
+  });
   const ids = { turnId: r.id, runId: r.run_id ?? undefined };
   return {
     id: r.id,
@@ -103,8 +108,8 @@ export function toTurn(row: unknown): Turn {
     replyWith: textOf(r.replyWith, "turn answer", ids),
     status: r.status,
     stopReason: textOf(r.stop_reason, "turn stop reason", ids),
-    route: Route.parse(parsedStoredJson({ what: "turn route", text: r.route, ids })),
-    steps: Steps.parse(parsedStoredJson({ what: "turn steps", text: r.steps, ids })),
+    route: parsedStoredJson({ what: "turn route", text: r.route, ids, schema: Route }),
+    steps: parsedStoredJson({ what: "turn steps", text: r.steps, ids, schema: Steps }),
     costUsd: usd(r.cost_usd),
     promptVersion: r.prompt_version,
     modelVersion: r.model_version,

@@ -7,6 +7,7 @@ import {
 } from "../mesh-request.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { parsedStoredJson } from "../stored-step.js";
+import { idsOfColumns, readStoredRow } from "../../core/stored-json.js";
 
 const Row = z.object({
   tenant_id: z.string(),
@@ -83,7 +84,12 @@ export class SqliteMeshRequestRepository extends MeshRequestRepository {
       .prepare(`SELECT * FROM mesh_requests WHERE ${KEY}`)
       .get(key.tenantId, key.peer, key.idempotencyKey);
     if (row === undefined) return Promise.resolve(undefined);
-    const parsed = Row.parse(row);
+    const parsed = readStoredRow({
+      what: "mesh request",
+      row,
+      schema: Row,
+      ids: (columns) => idsOfColumns(columns, { peer: "peer", idempotencyKey: "idempotency_key" }),
+    });
     const record: MeshRequestRecord = {
       tenantId: parsed.tenant_id,
       peer: parsed.peer,

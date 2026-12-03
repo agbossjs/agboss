@@ -7,6 +7,8 @@
  * (`pendingOutboundCallOf`). The core's own stores use the same functions.
  */
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
+import { StoreError } from "../../src/core/error-families/store-errors.js";
+import { StoredKeyFactsSchema } from "../../src/infrastructure/fenced-effect-key.js";
 import { effectKeyForTesting } from "../../src/testing/contracts/effect-key.js";
 import { describe, expect, it } from "vitest";
 import * as root from "../../src/index.js";
@@ -22,6 +24,16 @@ import {
   type OutboundCallIntent,
   type StoredKeyFacts,
 } from "../../src/stores/index.js";
+
+/** The error a synchronous call throws. */
+const thrownBy = (call: () => unknown): unknown => {
+  try {
+    call();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+};
 
 const STEP: EffectKey = effectKeyForTesting({
   scopeKey: "default:root-1",
@@ -151,8 +163,25 @@ describe("#526 AC5: replayedFromOf — the replay and conflict rule", () => {
     ["an execution that is not a text", { ...OTHER_STEP, executionId: null }],
   ])("a stored step that is not one (%s) is refused, never trusted", (_case, origin) => {
     expect(() => replayedFromOf(BUSINESS, { fingerprint: "f-10", origin })).toThrow(
-      "a stored fenced-effect row's origin is not a step ({ executionId, nodeId, visitNumber })",
+      StoreError.UnreadableRecord,
     );
+    expect(thrownBy(() => replayedFromOf(BUSINESS, { fingerprint: "f-10", origin }))).toMatchObject(
+      {
+        code: "store.unreadable-record",
+        record: "fenced effect facts",
+        fields: "origin",
+      },
+    );
+  });
+
+  it("#1230: the facts a store reads are an object whose fingerprint is a text or none, and whose step may be anything it checks", () => {
+    const read = (value: unknown) => StoredKeyFactsSchema.safeParse(value).success;
+
+    expect(read({})).toBe(true);
+    expect(read({ fingerprint: null, origin: "anything" })).toBe(true);
+    expect(read({ fingerprint: "f", extra: 1 })).toBe(true);
+    for (const wrong of [null, 42, "text", [], { fingerprint: 5 }, { fingerprint: {} }])
+      expect(read(wrong), JSON.stringify(wrong)).toBe(false);
   });
 
   it("a stored step comes back as it was read (a JSON column parsed)", () => {

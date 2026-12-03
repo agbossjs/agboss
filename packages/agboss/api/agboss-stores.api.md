@@ -5,6 +5,7 @@
 ```ts
 
 import type { DatabaseSync } from 'node:sqlite';
+import type { z } from 'zod';
 
 // @public
 export interface A2ADirectMessageAttempt {
@@ -1566,6 +1567,9 @@ export enum LedgerState {
 export function markSentChange(pause: PauseRecord, recipients: PauseRecipients, externalRef?: string): PauseTransition;
 
 // @public
+export const MAX_STORED_JSON_DEPTH = 512;
+
+// @public
 export interface MeshOrigin {
     readonly executionId: string;
     readonly parentExecutionId?: string;
@@ -1924,12 +1928,22 @@ export interface PageQuery {
 }
 
 // @public
-export function parsedStoredJson(options: {
-    readonly what: string;
-    readonly text: string;
+export function parsedStoredJson<S extends z.ZodType>(options: ParsedStoredJsonOptions & {
+    readonly schema: S;
+}): z.output<S>;
+
+// @public (undocumented)
+export function parsedStoredJson(options: ParsedStoredJsonOptions): unknown;
+
+// @public (undocumented)
+export interface ParsedStoredJsonOptions {
     readonly ids?: Readonly<Record<string, string | undefined>>;
+    // (undocumented)
     readonly reviver?: (key: string, value: unknown) => unknown;
-}): unknown;
+    // (undocumented)
+    readonly text: string;
+    readonly what: string;
+}
 
 // @public
 export interface PauseAnswer {
@@ -2473,6 +2487,14 @@ export abstract class RateLimitRepository {
     abstract release(rateLimitLease: RateLimitLease): Promise<void>;
     abstract renew(rateLimitLease: RateLimitLease, lease: Milliseconds): Promise<boolean>;
 }
+
+// @public
+export function readStoredValue<S extends z.ZodType>(options: {
+    readonly what: string;
+    readonly value: unknown;
+    readonly schema: S;
+    readonly ids?: Readonly<Record<string, string | undefined>>;
+}): z.output<S>;
 
 // @public (undocumented)
 export function reassignChange(pause: PauseRecord, change: PauseReassignmentChange, takenStepKeys: ReadonlySet<string>, at: Date, recipients: PauseRecipients): PauseTransition | undefined;
@@ -3198,6 +3220,10 @@ export interface WrittenLedgerMark {
 // src/core/errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/core/errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/core/errors.ts - (ae-undocumented) Missing documentation for "details".
+// src/core/stored-json.ts - (ae-undocumented) Missing documentation for "parsedStoredJson".
+// src/core/stored-json.ts - (ae-undocumented) Missing documentation for "ParsedStoredJsonOptions".
+// src/core/stored-json.ts - (ae-undocumented) Missing documentation for "text".
+// src/core/stored-json.ts - (ae-undocumented) Missing documentation for "reviver".
 // src/finops/cost-category.ts - (ae-undocumented) Missing documentation for "Agents".
 // src/finops/cost-category.ts - (ae-undocumented) Missing documentation for "Routing".
 // src/finops/cost-category.ts - (ae-undocumented) Missing documentation for "Guardrails".

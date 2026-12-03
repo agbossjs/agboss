@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { PauseClosedReason, pauseKeyOf } from "../pause-record.js";
+import { PauseClosedReason, pauseKeyOf, pauseKeyOfColumns } from "../pause-record.js";
 import type { StoredMailbox } from "../pause-mailboxes.js";
 import { PauseNoticeKind } from "../pause-notices.js";
 import { definedOf } from "../clock.js";
 import { instantOfText } from "../instants.js";
-import { parsedStoredJson, readStored, StoredInstant } from "../stored-step.js";
+import { parsedStoredJson, StoredInstant } from "../stored-step.js";
+import { readStoredRow } from "../../core/stored-json.js";
 
 /** The `pause_notices` table (#935) and how its rows read: validated on the way out; its times only as `toISOString()` writes them. */
 const MAILBOX = "pause notice mailbox";
@@ -45,22 +46,22 @@ const MailboxRow = z.object({
 
 /** A mailbox row as the mailbox it keeps. */
 export function toMailbox(row: unknown): StoredMailbox {
-  const r = MailboxRow.parse(row);
+  const r = readStoredRow({
+    what: "pause notice mailbox",
+    row,
+    schema: MailboxRow,
+    ids: (columns) => ({ pause: pauseKeyOfColumns(columns) }),
+  });
   return {
     tenantId: r.tenant_id,
     pauseId: r.pause_id,
     recipient: r.recipient,
-    notices: readStored(
-      z.array(StoredNotice),
-      parsedStoredJson({
-        what: "pause notice mailbox",
-        text: r.notices,
-        ids: { pause: pauseKeyOf(r.tenant_id, r.pause_id) },
-      }),
-      "pause notice mailbox",
-      // Stryker disable next-line ArrayDeclaration: equivalent: the value read is the notices' array, no key of it names an id, so any key list reads no id
-      [],
-    ),
+    notices: parsedStoredJson({
+      what: "pause notice mailbox",
+      text: r.notices,
+      ids: { pause: pauseKeyOf(r.tenant_id, r.pause_id) },
+      schema: z.array(StoredNotice),
+    }),
     delivered: r.delivered,
     attempts: r.attempts,
     nextAttemptAt: instantOfText(r.next_attempt_at, "next_attempt_at", MAILBOX),
