@@ -5,6 +5,7 @@ import type { ModelScript } from "../../testing/script-book.js";
 import type { EvalCase } from "../suite/cases.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import type { EvalObserved } from "../suite/variant-relation.js";
+import type { SpendMeter } from "./spend-meter.js";
 import type { EvalRunOptions } from "./run-suite.js";
 
 /** What a test can script on the node's models before a run (the scripted models of `testAgent`). */
@@ -31,6 +32,7 @@ export interface NodeContext {
   readonly meta: EvalSuiteMeta;
   readonly baseDir: string;
   readonly seams: NodeRunSeams | undefined;
+  readonly meter?: SpendMeter;
 }
 
 /** What one run of a node gave, before its checks. */
@@ -39,4 +41,5 @@ export interface NodeOutcome {
   readonly toolCalls: readonly ToolCallRecord[];
   readonly answer: unknown;
   readonly spentUsd: Usd;
+  readonly spentTokens: number;
 }

@@ -1,8 +1,9 @@
+import type { BuiltApplication } from "../../application/create-app.js";
+import type { SpendMeter } from "./spend-meter.js";
 import type { AppDeps } from "../../app/app-deps.js";
 import type { AssembledWorkflow } from "../../workflow.js";
 import { ExecutionStatus, type AnyTenantApp } from "../../app/types.js";
 import type { ApplicationStart } from "../../application/application-starts.js";
-import { usd } from "../../units/index.js";
 import type { EvalCase } from "../suite/cases.js";
 import {
   CheckStatus,
@@ -14,9 +15,8 @@ import {
   type EvalCheck,
 } from "../suite/checks.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
-import { caseContextValuesOf, type CaseContextValues } from "./case-frame.js";
+import { type CaseContextValues } from "./case-frame.js";
 import { runTurns } from "./case-turns.js";
-import { hooksOf, runHooks } from "./attempt-hooks.js";
 import { writeCaseHistory } from "./case-history.js";
 import { runJudgeCheck, type JudgedTurn } from "./judge-check.js";
 import { judgedTurnOf } from "./judged-thread.js";
@@ -44,7 +44,7 @@ import { nameOf } from "../../components/name-of.js";
  */
 
 /** Which run of a case, on which thread, for whom. */
-interface RunIds {
+export interface RunIds {
   readonly run: number;
   readonly threadId: string;
   readonly tenantId: string;
@@ -64,6 +64,10 @@ export interface SuiteRunParts {
   readonly isMetamorphic?: boolean;
   /** `FastGate` stops at the first failure, of a run and of a variant, and runs no variants of a failed case (#864). */
   readonly mode: EvalRunMode;
+  /** Every attempt (a run, a variant) runs on an instance of its own built from this one (#884); absent: on `app`. */
+  readonly isolation?: { readonly built: BuiltApplication };
+  /** The suite's spend meter (#884). */
+  readonly meter?: SpendMeter;
 }
 
 /** The name of a check in reports. */
@@ -99,7 +103,11 @@ async function runChecks(
   parts: SuiteRunParts,
   written: EvalCase,
   turn: JudgedTurn,
-  ended: { readonly isEndExpected: boolean; readonly observed: EvalObserved },
+  ended: {
+    readonly isEndExpected: boolean;
+    readonly observed: EvalObserved;
+    readonly run: number;
+  },
 ): Promise<readonly EvalCheckResult[]> {
   const { isEndExpected } = ended;
   const results: EvalCheckResult[] = [];
@@ -129,53 +137,14 @@ async function runChecks(
   const metamorphic = await metamorphicResultOf(
     parts,
     written,
-    { turn, observed: ended.observed },
+    { turn, observed: ended.observed, run: ended.run },
     skippedBy,
   );
   return metamorphic === undefined ? results : [...results, metamorphic];
 }
 
-/**
- * One run of a case: its result, every check that ran passed or not. The `beforeAttempt` hooks run
- * ahead of it (one that throws fails the run before it starts), the `afterAttempt` hooks after it
- * always — also when it failed — and one that throws fails a run that passed.
- */
-export async function runCaseOnce(
-  parts: SuiteRunParts,
-  written: EvalCase,
-  run: number,
-): Promise<EvalRunResult> {
-  const values = caseContextValuesOf(parts.deps, written);
-  const threadId = parts.newThreadId();
-  const ids = { run, threadId, tenantId: values.tenant.tenantId };
-  const attempt = { case: written.name, run };
-  const notStarted = await runHooks(
-    hooksOf(parts, written, "beforeAttempt"),
-    attempt,
-    "beforeAttempt",
-  );
-  let ran: EvalRunResult;
-  try {
-    ran =
-      notStarted === undefined
-        ? await runAttempt(parts, written, { values, ids })
-        : failedRunOf(ids, notStarted, usd(0));
-  } catch (error) {
-    // the run broke for a reason of its own: the cleanup still happens, and it is the one that is thrown
-    await runHooks(hooksOf(parts, written, "afterAttempt"), attempt, "afterAttempt");
-    throw error;
-  }
-  const notCleaned = await runHooks(
-    hooksOf(parts, written, "afterAttempt"),
-    attempt,
-    "afterAttempt",
-  );
-  if (notCleaned === undefined || ran.error !== undefined) return ran;
-  return { ...ran, passed: false, error: notCleaned };
-}
-
 /** The run itself: the thread, the turns, the checks. */
-async function runAttempt(
+export async function runAttempt(
   parts: SuiteRunParts,
   written: EvalCase,
   context: { readonly values: CaseContextValues; readonly ids: RunIds },
@@ -188,7 +157,8 @@ async function runAttempt(
     written.history ?? [],
   );
   const turns = await runTurns(parts, written, { threadId, values });
-  if (turns.kind === "failed") return failedRunOf(ids, turns.error, turns.spentUsd);
+  if (turns.kind === "failed")
+    return failedRunOf(ids, turns.error, turns.spentUsd, { tokens: turns.spentTokens });
   const { last } = turns;
   const turn = await judgedTurnOf(parts.deps, parts.start.name, { written, turns, values });
   const expected = written.expectedStatus ?? ExecutionStatus.Finished;
@@ -196,10 +166,12 @@ async function runAttempt(
     return failedRunOf(ids, statusMismatchOf(last, expected), turns.spentUsd, {
       executionId: last.executionId,
       trace: await runTraceOf(parts, last),
+      tokens: turns.spentTokens,
     });
   const checks = await runChecks(parts, written, turn, {
     isEndExpected: expected !== ExecutionStatus.Finished,
     observed: observedOf(last),
+    run,
   });
   const trace = await runTraceOf(parts, last);
   return {
@@ -211,6 +183,7 @@ async function runAttempt(
     passed: checks.every((check) => check.status === CheckStatus.Passed),
     checks,
     ...spendOf(turns.spentUsd, checks),
+    executionTokens: turns.spentTokens,
     ...(trace === undefined ? {} : { trace }),
     observed: observedOf(last),
   };

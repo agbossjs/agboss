@@ -1,10 +1,13 @@
 import type { TracerProvider } from "@opentelemetry/api";
 import type { TracingAdapter } from "../../tracing/types.js";
-import { builtApplicationOf, type BuildApplicationOptions } from "../../application/create-app.js";
+import type { BuildApplicationOptions } from "../../application/create-app.js";
 import type { ProfileSelection } from "../../config/profile-names.js";
 import type { Class } from "../../components/injection.js";
 import type { ChaosOptions } from "../chaos/chaos-failure.js";
 import type { EvalRunMode, EvalRunReport } from "./report.js";
+import { builtForEvalOf } from "./attempt-isolation.js";
+import type { Usd } from "../../units/index.js";
+import { budgetOf } from "./spend-meter.js";
 import { runSuiteOn } from "./run-suite.js";
 import { lazyLoad } from "../../infrastructure/clock.js";
 import { evalSuiteOf } from "../suite/eval-suite.decorator.js";
@@ -32,6 +35,9 @@ export interface RunEvalSuiteOptions {
   readonly tracerProvider?: TracerProvider | TracingAdapter;
   /** The process environment: model provider keys, MCP servers, stores. Default `process.env`. */
   readonly processEnv?: NodeJS.ProcessEnv;
+  /** What the whole run may spend (`--max-spend`, `--max-tokens`): the runs left are skipped once one is reached (#884). */
+  readonly maxSpendUsd?: Usd;
+  readonly maxTokens?: number;
   /** A suite of one node (#862): the folder its model and tool cassettes are read from (the suite file's); default the working directory. */
   readonly suiteDir?: string;
 }
@@ -49,6 +55,7 @@ function nodeOptionsOf(
     ...(options.mode === undefined ? {} : { mode: options.mode }),
     ...(options.metamorphic === undefined ? {} : { metamorphic: options.metamorphic }),
     ...(options.suiteDir === undefined ? {} : { suiteDir: options.suiteDir }),
+    ...budgetOf(options),
     ...(options.seams?.script === undefined ? {} : { seams: { script: options.seams.script } }),
   };
 }
@@ -81,7 +88,11 @@ export async function runEvalSuiteWith(
       suite,
       nodeOptionsOf(options),
     );
-  const built = await builtApplicationOf(application, buildOptionsOf(options));
+  const built = await builtForEvalOf(
+    application,
+    buildOptionsOf(options),
+    evalSuiteOf(suite)?.name,
+  );
   try {
     const profile = profileTextOf(options.profile);
     return await runSuiteOn(built, suite, {
@@ -90,6 +101,7 @@ export async function runEvalSuiteWith(
       ...(profile === undefined ? {} : { profile }),
       ...(options.chaos === undefined ? {} : { chaos: options.chaos }),
       ...(options.metamorphic === undefined ? {} : { metamorphic: options.metamorphic }),
+      ...budgetOf(options),
     });
   } finally {
     await built.app.close();

@@ -11,6 +11,7 @@ import type { EvalCase } from "../suite/cases.js";
 import { nodeKindOf } from "../suite/node-suite-rules.js";
 import { caseExpectationOf } from "./expectation.js";
 import { caseHashOf } from "./case-hash.js";
+import { SpendMeter, budgetOf, hasBudget, type EvalBudgetReport } from "./spend-meter.js";
 import { runNodeCaseOnce, type NodeRunPlan } from "./node-case-run.js";
 import type { NodeContext, NodeRunOptions } from "./node-types.js";
 import {
@@ -61,9 +62,14 @@ async function caseReportFor(
   const results: EvalRunResult[] = [];
   let stopReason: EvalStopReason | undefined;
   for (let number = 1; number <= run.planned; number += 1) {
+    if (ctx.meter?.isExceeded() === true) {
+      stopReason = EvalStopReason.BudgetExceeded;
+      break;
+    }
     const result = await runNodeCaseOnce(ctx, written, { ...run.plan, number });
     run.onRun?.(written.name, result);
     results.push(result);
+    ctx.meter?.charge({ usd: result.totalUsd, tokens: result.executionTokens ?? 0 });
     if (!result.passed && run.plan.mode === EvalRunMode.FastGate) {
       stopReason = EvalStopReason.FastGateFailed;
       break;
@@ -101,6 +107,7 @@ function reportOf(
     readonly startedAt: Date;
     readonly endedAt: Date;
     readonly cases: readonly EvalCaseReport[];
+    readonly budget: EvalBudgetReport | undefined;
   },
 ): EvalRunReport {
   const { meta } = ctx;
@@ -127,6 +134,7 @@ function reportOf(
     spend: spendOf(cases),
     judges: [],
     ...(ran.isMetamorphic ? { metamorphic: true } : {}),
+    ...(ran.budget === undefined ? {} : { budget: ran.budget }),
   };
 }
 
@@ -144,11 +152,13 @@ export async function runNodeSuite(
   const mode = options.mode ?? EvalRunMode.FastGate;
   const isMetamorphic = options.metamorphic ?? mode === EvalRunMode.StabilityMeasurement;
   const planned = plannedOf(options, meta.runs, mode);
+  const meter = new SpendMeter(budgetOf(options));
   const ctx: NodeContext = {
     application,
     meta,
     baseDir: options.suiteDir ?? process.cwd(),
     seams: options.seams,
+    meter,
   };
   const clock = new SystemClock();
   const startedAt = clock.now();
@@ -169,6 +179,7 @@ export async function runNodeSuite(
     startedAt,
     endedAt: clock.now(),
     cases,
+    budget: hasBudget(options) ? meter.report() : undefined,
   });
 }
 

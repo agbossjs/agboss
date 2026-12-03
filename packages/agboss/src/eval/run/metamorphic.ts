@@ -5,6 +5,8 @@ import { CheckStatus } from "../suite/checks.js";
 import type { CaseContextValues } from "./case-frame.js";
 import { writeCaseHistory } from "./case-history.js";
 import type { SuiteRunParts } from "./case-run.js";
+import { hooksOf, runHooks } from "./attempt-hooks.js";
+import { attemptOf, withAttemptApp } from "./attempt-scope.js";
 import { runTurns } from "./case-turns.js";
 import { EvalCheckKind, EvalRunMode, METAMORPHIC_CHECK, type EvalCheckResult } from "./report.js";
 import { observedOf } from "./observed.js";
@@ -41,6 +43,41 @@ export const variantCountsOf = (
 
 /** Why one variant's run does not have its relation; none = it holds. */
 async function variantFailures(
+  suiteParts: SuiteRunParts,
+  written: EvalCase,
+  run: {
+    readonly variant: EvalVariant;
+    readonly index: number;
+    readonly values: CaseContextValues;
+    readonly number: number;
+  },
+  base: EvalObserved,
+): Promise<{ readonly failures: readonly string[]; readonly spentUsd: Usd }> {
+  const label = `variant ${String(run.index + 1)}`;
+  // a variant is an attempt of its own (#884): its hooks, its instance
+  const attempt = attemptOf(suiteParts.suite.name, {
+    case: written.name,
+    run: run.number,
+    variant: run.index + 1,
+  });
+  const before = await runHooks(
+    hooksOf(suiteParts, written, "beforeAttempt"),
+    attempt,
+    "beforeAttempt",
+  );
+  let found: { readonly failures: readonly string[]; readonly spentUsd: Usd };
+  try {
+    found =
+      before === undefined
+        ? await withAttemptApp(suiteParts, (parts) => variantOn(parts, written, run, base))
+        : { failures: [`${label}: ${before.code}`], spentUsd: usd(0) };
+  } finally {
+    await runHooks(hooksOf(suiteParts, written, "afterAttempt"), attempt, "afterAttempt");
+  }
+  return found;
+}
+
+async function variantOn(
   parts: SuiteRunParts,
   written: EvalCase,
   run: {
@@ -77,12 +114,13 @@ export async function runMetamorphicCheck(
   written: EvalCase,
   values: CaseContextValues,
   base: EvalObserved,
+  number: number,
 ): Promise<MetamorphicOutcome> {
   const failures: string[] = [];
   let spentUsd: Usd = usd(0);
   let executed = 0;
   for (const [index, variant] of (written.variants ?? []).entries()) {
-    const found = await variantFailures(parts, written, { variant, index, values }, base);
+    const found = await variantFailures(parts, written, { variant, index, values, number }, base);
     executed += 1;
     failures.push(...found.failures);
     spentUsd = usd(spentUsd + found.spentUsd);
@@ -117,7 +155,7 @@ export async function runMetamorphicCheck(
 export async function metamorphicResultOf(
   parts: SuiteRunParts,
   written: EvalCase,
-  base: { readonly turn: JudgedTurn; readonly observed: EvalObserved },
+  base: { readonly turn: JudgedTurn; readonly observed: EvalObserved; readonly run: number },
   skippedBy: string | undefined,
 ): Promise<EvalCheckResult | undefined> {
   if (parts.isMetamorphic !== true || (written.variants?.length ?? 0) === 0) return undefined;
@@ -129,5 +167,6 @@ export async function metamorphicResultOf(
       skippedBy,
       metrics: variantCountsOf(written.variants?.length ?? 0, 0),
     };
-  return (await runMetamorphicCheck(parts, written, base.turn.values, base.observed)).result;
+  return (await runMetamorphicCheck(parts, written, base.turn.values, base.observed, base.run))
+    .result;
 }

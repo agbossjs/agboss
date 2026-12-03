@@ -165,7 +165,7 @@ describe("#396 PR 2: a case's history, turns and contexts", () => {
       );
     scriptJudge(env, "yes");
 
-    const report = await runSuiteOn(built, RefundsEvalSuite, { runs: 1 });
+    const report = await runSuiteOn(built, RefundsEvalSuite, { runs: 1, isolateAttempts: false });
 
     const [run] = report.cases[0]?.runResults ?? [];
     expect(run?.passed).toBe(true);
@@ -198,7 +198,7 @@ describe("#396 PR 2: a case's history, turns and contexts", () => {
       );
     scriptJudge(env, "yes");
 
-    const report = await runSuiteOn(built, RefundsEvalSuite, { runs: 1 });
+    const report = await runSuiteOn(built, RefundsEvalSuite, { runs: 1, isolateAttempts: false });
 
     const { records } = built.infrastructure;
     const threadId = report.cases[0]?.runResults[0]?.threadId ?? "";

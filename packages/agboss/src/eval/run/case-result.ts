@@ -39,7 +39,11 @@ export const failedRunOf = (
   ids: { readonly run: number; readonly threadId: string; readonly tenantId: string },
   error: EvalRunError,
   spentUsd: Usd,
-  found: { readonly executionId?: string; readonly trace?: EvalExecutionTrace | undefined } = {},
+  found: {
+    readonly executionId?: string;
+    readonly trace?: EvalExecutionTrace | undefined;
+    readonly tokens?: number;
+  } = {},
 ): EvalRunResult => ({
   ...ids,
   ...(found.executionId === undefined ? {} : { executionId: found.executionId }),
@@ -49,6 +53,7 @@ export const failedRunOf = (
   executionUsd: spentUsd,
   judgeUsd: usd(0),
   totalUsd: spentUsd,
+  ...(found.tokens === undefined ? {} : { executionTokens: found.tokens }),
   ...(found.trace === undefined ? {} : { trace: found.trace }),
 });
 

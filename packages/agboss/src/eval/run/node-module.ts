@@ -91,6 +91,7 @@ async function agentOutcome(
     toolCalls: ran.toolCalls,
     answer,
     spentUsd: ran.spend.totalUsd,
+    spentTokens: ran.spend.totalTokens,
   };
 }
 
@@ -114,6 +115,7 @@ async function routerOutcome(
     toolCalls: [],
     answer: route,
     spentUsd: ran.spend.totalUsd,
+    spentTokens: ran.spend.totalTokens,
   };
 }
 

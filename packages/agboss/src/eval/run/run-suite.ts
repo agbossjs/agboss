@@ -12,7 +12,9 @@ import { caseHashOf } from "./case-hash.js";
 import { caseExpectationOf } from "./expectation.js";
 import { ranOnOf, type EvalModelUse } from "./ran-on.js";
 import { judgeUseOf } from "./judge-check.js";
-import { runCaseOnce, type SuiteRunParts } from "./case-run.js";
+import { SpendMeter, budgetOf, hasBudget } from "./spend-meter.js";
+import type { SuiteRunParts } from "./case-run.js";
+import { runCaseOnce } from "./case-once.js";
 import {
   caseReportOf,
   EvalRunMode,
@@ -55,13 +57,30 @@ export interface EvalRunOptions {
   readonly onRun?: (name: string, result: EvalRunResult) => void;
   /** The profile the application was built on (`--profile`), for the artifact's header. */
   readonly profile?: string;
+  /**
+   * What the whole run may spend, in USD (`--max-spend`) and in tokens (`--max-tokens`): once one is
+   * reached no attempt starts, the runs left are skipped (`EvalStopReason.BudgetExceeded`, their
+   * pass@k / pass^k `"unknown"`) and the artifact's `budget` says which limit stopped it (#884).
+   */
+  readonly maxSpendUsd?: Usd;
+  readonly maxTokens?: number;
+  /**
+   * Whether every attempt (each run of a case, each variant) runs on an instance of its own with
+   * in-memory stores (default) or all of them on the instance the suite was given (#884).
+   */
+  readonly isolateAttempts?: boolean;
 }
 
 /** The parts every run of the suite shares. */
 function partsOf(
   built: BuiltApplication,
   suite: Class,
-  how: { readonly isMetamorphic: boolean; readonly mode: EvalRunMode },
+  how: {
+    readonly isMetamorphic: boolean;
+    readonly mode: EvalRunMode;
+    readonly meter: SpendMeter;
+    readonly isIsolated: boolean;
+  },
 ): SuiteRunParts {
   const { application } = built.assembled;
   const checked = checkEvalSuite(application, suite);
@@ -85,6 +104,8 @@ function partsOf(
     newThreadId,
     isMetamorphic: how.isMetamorphic,
     mode: how.mode,
+    meter: how.meter,
+    ...(how.isIsolated ? { isolation: { built } } : {}),
   };
 }
 
@@ -108,9 +129,14 @@ async function caseReport(
   const results: EvalRunResult[] = [];
   let stopReason: EvalStopReason | undefined;
   for (let number = 1; number <= run.planned; number += 1) {
+    if (parts.meter?.isExceeded() === true) {
+      stopReason = EvalStopReason.BudgetExceeded;
+      break;
+    }
     const result = await runCaseOnce(parts, written, number);
     run.onRun?.(written.name, result);
     results.push(result);
+    parts.meter?.charge({ usd: result.totalUsd, tokens: result.executionTokens ?? 0 });
     // FastGate: a failed run decides pass^k, the runs left would only spend; the stability measurement runs them
     if (!result.passed && parts.mode === EvalRunMode.FastGate) {
       stopReason = EvalStopReason.FastGateFailed;
@@ -127,6 +153,18 @@ async function caseReport(
     stopReason,
   );
   return { ...reported, expectation };
+}
+
+/** What the suite's runs spent: the candidate's executions, the judges, both. */
+function spendOfCases(cases: readonly EvalCaseReport[]): EvalRunReport["spend"] {
+  const results = cases.flatMap((found) => found.runResults);
+  const sumOf = (pick: (result: EvalRunResult) => number): Usd =>
+    usd(results.reduce((sum, result) => sum + pick(result), 0));
+  return {
+    executionUsd: sumOf((result) => result.executionUsd),
+    judgeUsd: sumOf((result) => result.judgeUsd),
+    totalUsd: sumOf((result) => result.totalUsd),
+  };
 }
 
 /** Every model judge the suite runs, once, with the provider it is pinned to. */
@@ -149,7 +187,13 @@ export async function runSuiteOn(
 ): Promise<EvalRunReport> {
   const mode = options.mode ?? EvalRunMode.FastGate;
   const isMetamorphic = options.metamorphic ?? mode === EvalRunMode.StabilityMeasurement;
-  const parts = partsOf(built, suite, { isMetamorphic, mode });
+  const meter = new SpendMeter(budgetOf(options));
+  const parts = partsOf(built, suite, {
+    isMetamorphic,
+    mode,
+    meter,
+    isIsolated: options.isolateAttempts !== false,
+  });
   const planned = plannedRunsOf(options, parts.suite);
   const { clock } = built.infrastructure;
   const startedAt = clock.now();
@@ -157,14 +201,7 @@ export async function runSuiteOn(
   for (const written of parts.suite.cases)
     cases.push(await caseReport(parts, written, { planned, onRun: options.onRun }));
   const { config } = parts.deps;
-  const results = cases.flatMap((found) => found.runResults);
-  const sumOf = (pick: (result: EvalRunResult) => number): Usd =>
-    usd(results.reduce((sum, result) => sum + pick(result), 0));
-  const spend = {
-    executionUsd: sumOf((result) => result.executionUsd),
-    judgeUsd: sumOf((result) => result.judgeUsd),
-    totalUsd: sumOf((result) => result.totalUsd),
-  };
+  const spend = spendOfCases(cases);
   return {
     kind: EVAL_RUN_KIND,
     schemaVersion: EVAL_RUN_SCHEMA_VERSION,
@@ -185,5 +222,6 @@ export async function runSuiteOn(
     judges: judgesOf(parts),
     ...(options.chaos === undefined ? {} : { chaos: modelChaosOf(options.chaos).summary() }),
     ...(isMetamorphic ? { metamorphic: true } : {}),
+    ...(hasBudget(options) ? { budget: meter.report() } : {}),
   };
 }

@@ -25,8 +25,14 @@ export type TurnsOutcome =
       /** How each turn before the last one ended, in order. */
       readonly earlier: readonly ExecutionOutput[];
       readonly spentUsd: Usd;
+      readonly spentTokens: number;
     }
-  | { readonly kind: "failed"; readonly error: EvalRunError; readonly spentUsd: Usd };
+  | {
+      readonly kind: "failed";
+      readonly error: EvalRunError;
+      readonly spentUsd: Usd;
+      readonly spentTokens: number;
+    };
 
 const errorOf = (error: unknown): EvalRunError =>
   error instanceof AGBossError
@@ -99,12 +105,18 @@ export async function runTurns(
   const expected = written.expectedStatus ?? ExecutionStatus.Finished;
   // a turn's cumulative spend is read once, after all its pauses resolved: never added twice
   let spentUsd: Usd = usd(0);
+  let spentTokens = 0;
   let last: ExecutionOutput | undefined;
   const outputs: ExecutionOutput[] = [];
   for (const [index, turn] of turns.entries()) {
     if (last?.status === ExecutionStatus.Paused) {
       const message = `turn ${String(index)} paused: the turns after it cannot run`;
-      return { kind: "failed", error: { code: "execution.paused", message }, spentUsd };
+      return {
+        kind: "failed",
+        error: { code: "execution.paused", message },
+        spentUsd,
+        spentTokens,
+      };
     }
     try {
       const isLast = index === turns.length - 1;
@@ -115,14 +127,15 @@ export async function runTurns(
       );
       last = ran.outputs.at(-1);
     } catch (error) {
-      return { kind: "failed", error: errorOf(error), spentUsd };
+      return { kind: "failed", error: errorOf(error), spentUsd, spentTokens };
     }
     if (last === undefined) throw new Error(`case "${written.name}" ran a turn with no output`);
     outputs.push(last);
     spentUsd = usd(spentUsd + last.spend.totalUsd);
+    spentTokens += last.spend.totalTokens;
     const failure = endFailureOf(last, { index, isLast: index === turns.length - 1, expected });
-    if (failure !== undefined) return { kind: "failed", error: failure, spentUsd };
+    if (failure !== undefined) return { kind: "failed", error: failure, spentUsd, spentTokens };
   }
   if (last === undefined) throw new Error(`case "${written.name}" has no turns`);
-  return { kind: "ended", last, earlier: outputs.slice(0, -1), spentUsd };
+  return { kind: "ended", last, earlier: outputs.slice(0, -1), spentUsd, spentTokens };
 }

@@ -1,3 +1,4 @@
+import type { EvalBudgetReport } from "./spend-meter.js";
 import { type Usd } from "../../units/index.js";
 import type { JudgeMetrics } from "../../components/judge-decorators.js";
 import { CheckStatus, type EvalCascade } from "../suite/checks.js";
@@ -114,6 +115,8 @@ export interface EvalRunResult {
   readonly judgeUsd: Usd;
   /** `executionUsd` and `judgeUsd`. */
   readonly totalUsd: Usd;
+  /** The tokens the run's own turns spent (not its judges' or its variants'): what `--max-tokens` counts (#884). */
+  readonly executionTokens?: number;
   /**
    * The last turn's execution step by step, masked (#397 PR 2, schemaVersion 2); absent when that
    * turn threw before it had a record, and in a version 1 artifact.
@@ -242,6 +245,8 @@ export interface EvalRunReport {
   readonly metamorphic?: boolean;
   /** What `--chaos` injected into the run's model calls (#396 PR 6); absent without it. */
   readonly chaos?: EvalRunChaos;
+  /** What `--max-spend` / `--max-tokens` allowed and the run spent; absent without a limit (#884). */
+  readonly budget?: EvalBudgetReport;
   /** The run against `--baseline <run.json>` (#396 PR 3); absent without one. */
   readonly baseline?: EvalRunComparison;
 }

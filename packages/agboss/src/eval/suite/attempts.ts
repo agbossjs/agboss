@@ -11,6 +11,12 @@ export interface EvalAttempt {
   readonly case: string;
   /** The repetition, from 1 to `runs`. */
   readonly run: number;
+  /** The variant of the case this attempt runs (1 for its first), absent for the case's own run (#884). */
+  readonly variant?: number;
+  /** The worker that runs it: `worker-1`, `worker-2`, … — a hook isolates its schema or container by it (#884). */
+  readonly workerId: string;
+  /** `<suite>/<case>/<run>` (`/v<variant>`): the same on every run of the suite, so a hook names its own resources by it (#884). */
+  readonly attemptId: string;
 }
 
 /** A hook around one run of a case: the suite's first before, last after. */

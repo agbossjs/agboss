@@ -70,7 +70,7 @@ describe("#1366: the spend of an eval run", () => {
     env.book.name(key, AnswerGroundedJudge.name);
     env.book.scriptOf(key).thenReturn(replyWith("yes", { cost: usd(0.125) }));
 
-    const report = await runSuiteOn(built, SpendEvalSuite, { runs: 1 });
+    const report = await runSuiteOn(built, SpendEvalSuite, { runs: 1, isolateAttempts: false });
 
     const [run] = report.cases[0]?.runResults ?? [];
     expect(run?.checks.map((check) => [check.check, check.spentUsd])).toEqual([

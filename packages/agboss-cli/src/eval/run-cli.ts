@@ -1,5 +1,5 @@
 import {
-  builtApplicationOf,
+  builtForEvalOf,
   compareEvalRuns,
   loadEvalSuites,
   runNodeSuite,
@@ -107,9 +107,9 @@ export function suiteOf(
   );
 }
 
-/** The application built as `createApp` builds it — with the run's chaos, when it injects some. */
+/** The application as `eval run` builds it (storage in memory, one instance per attempt) — with the run's chaos, when it injects some. */
 function buildOf(context: CommandContext, application: Class, chaos: ChaosOptions | undefined) {
-  return builtApplicationOf(application, {
+  return builtForEvalOf(application, {
     ...(chaos === undefined ? {} : { chaos }),
     profile: textOption(context.values, "profile"),
     processEnv: context.io.env,

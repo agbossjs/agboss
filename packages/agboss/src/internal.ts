@@ -81,6 +81,7 @@ export { formatComparison } from "./eval/compare-report.js";
 export { evaluate } from "./eval/eval.js";
 export { checkEvalSuite, evalSuiteWarningsOf } from "./eval/suite/check-suite.js";
 export { runSuiteOn, type EvalRunOptions } from "./eval/run/run-suite.js";
+export { builtForEvalOf } from "./eval/run/attempt-isolation.js";
 export { runEvalSuiteWith } from "./eval/run/public-run.js";
 export * from "./eval/internal-eval.js";
 export { compareEvalSuiteWith } from "./eval/run/compare-suite.js";

@@ -14,6 +14,7 @@ import {
   type EvalCheckResult,
   type EvalRunResult,
 } from "./report.js";
+import { attemptOf as attemptIdsOf } from "./attempt-scope.js";
 import { spendOf } from "./case-result.js";
 
 /** One run of one case of a suite of one node (#862): the node run in its own module, the checks, the variants, the hooks around them. */
@@ -85,6 +86,7 @@ async function attemptOf(
     passed: checks.every((check) => check.status === CheckStatus.Passed),
     checks,
     ...spendOf(outcome.spentUsd, checks),
+    executionTokens: outcome.spentTokens,
     observed: outcome.observed,
   };
 }
@@ -100,6 +102,6 @@ export function runNodeCaseOnce(
     threadId: `node-${written.name}-${String(plan.number)}`,
     tenantId: "default",
   };
-  const attempt = { case: written.name, run: plan.number };
+  const attempt = attemptIdsOf(ctx.meta.name, { case: written.name, run: plan.number });
   return hookOutcomeOf(ctx.meta, written, attempt, () => attemptOf(ctx, written, { ids, plan }));
 }

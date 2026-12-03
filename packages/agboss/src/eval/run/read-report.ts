@@ -1,3 +1,4 @@
+import { EvalBudgetLimit } from "./spend-meter.js";
 import { storedUsd } from "../../finops/cost-report.js";
 import { z } from "zod";
 import { ExecutionStatus } from "../../app/types.js";
@@ -52,6 +53,7 @@ const RunSchema = z.looseObject({
   executionUsd: storedUsd,
   judgeUsd: storedUsd,
   totalUsd: storedUsd,
+  executionTokens: count.optional(),
   trace: ExecutionTraceSchema.optional(),
   observed: z
     .looseObject({
@@ -112,6 +114,14 @@ const ChaosSchema = z.looseObject({
   }),
 });
 
+const BudgetSchema = z.looseObject({
+  maxSpendUsd: storedUsd.optional(),
+  maxTokens: count.optional(),
+  spentUsd: storedUsd,
+  spentTokens: count,
+  exceeded: z.enum(EvalBudgetLimit).optional(),
+});
+
 const ModelUseSchema = z.looseObject({
   component: z.string(),
   kind: z.enum(ComponentKind),
@@ -155,6 +165,7 @@ const ReportSchema: z.ZodType<EvalRunReport> = z.looseObject({
   chaos: ChaosSchema.optional(),
   metamorphic: z.boolean().optional(),
   baseline: ComparisonSchema.optional(),
+  budget: BudgetSchema.optional(),
   profile: z.string().optional(),
   agbossVersion: z.string().optional(),
   models: z.array(ModelUseSchema).optional(),

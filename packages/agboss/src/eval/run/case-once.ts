@@ -1,0 +1,53 @@
+import { usd } from "../../units/index.js";
+import type { EvalCase } from "../suite/cases.js";
+import { hooksOf, runHooks } from "./attempt-hooks.js";
+import { attemptOf, withAttemptApp } from "./attempt-scope.js";
+import { caseContextValuesOf } from "./case-frame.js";
+import { failedRunOf } from "./case-result.js";
+import { runAttempt, type RunIds, type SuiteRunParts } from "./case-run.js";
+import type { EvalRunResult } from "./report.js";
+
+/**
+ * One run of a case: its result, every check that ran passed or not. The `beforeAttempt` hooks run
+ * ahead of it (one that throws fails the run before it starts), the `afterAttempt` hooks after it
+ * always — also when it failed — and one that throws fails a run that passed.
+ */
+export async function runCaseOnce(
+  suiteParts: SuiteRunParts,
+  written: EvalCase,
+  run: number,
+): Promise<EvalRunResult> {
+  const attempt = attemptOf(suiteParts.suite.name, { case: written.name, run });
+  const hooks = (phase: "beforeAttempt" | "afterAttempt") => hooksOf(suiteParts, written, phase);
+  const notStarted = await runHooks(hooks("beforeAttempt"), attempt, "beforeAttempt");
+  let ran: EvalRunResult;
+  try {
+    ran =
+      notStarted === undefined
+        ? await withAttemptApp(suiteParts, (parts) => runAttemptOn(parts, written, run))
+        : failedRunOf(idsOf(suiteParts, written, run), notStarted, usd(0));
+  } catch (error) {
+    // the run broke for a reason of its own: the cleanup still happens, and it is the one that is thrown
+    await runHooks(hooks("afterAttempt"), attempt, "afterAttempt");
+    throw error;
+  }
+  const notCleaned = await runHooks(hooks("afterAttempt"), attempt, "afterAttempt");
+  if (notCleaned === undefined || ran.error !== undefined) return ran;
+  return { ...ran, passed: false, error: notCleaned };
+}
+
+const idsOf = (parts: SuiteRunParts, written: EvalCase, run: number): RunIds => ({
+  run,
+  threadId: parts.newThreadId(),
+  tenantId: caseContextValuesOf(parts.deps, written).tenant.tenantId,
+});
+
+function runAttemptOn(
+  parts: SuiteRunParts,
+  written: EvalCase,
+  run: number,
+): Promise<EvalRunResult> {
+  const values = caseContextValuesOf(parts.deps, written);
+  const ids = { run, threadId: parts.newThreadId(), tenantId: values.tenant.tenantId };
+  return runAttempt(parts, written, { values, ids });
+}

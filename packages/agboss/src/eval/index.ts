@@ -155,3 +155,4 @@ export {
   type JudgeOnceResult,
   type RunJudgeGateOptions,
 } from "./judge-gate/run.js";
+export { EvalBudgetLimit, type EvalBudget, type EvalBudgetReport } from "./run/spend-meter.js";

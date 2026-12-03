@@ -69,12 +69,44 @@ export const EVAL_RUN_SCHEMA_VERSION = 6;
 
 // @public
 export interface EvalAttempt {
+    readonly attemptId: string;
     readonly case: string;
     readonly run: number;
+    readonly variant?: number;
+    readonly workerId: string;
 }
 
 // @public
 export type EvalAttemptHook = (attempt: EvalAttempt) => void | Promise<void>;
+
+// @public
+export interface EvalBudget {
+    // (undocumented)
+    readonly maxSpendUsd?: Usd;
+    // (undocumented)
+    readonly maxTokens?: number;
+}
+
+// @public
+export enum EvalBudgetLimit {
+    // (undocumented)
+    Spend = "spend",
+    // (undocumented)
+    Tokens = "tokens"
+}
+
+// @public
+export interface EvalBudgetReport {
+    readonly exceeded?: EvalBudgetLimit;
+    // (undocumented)
+    readonly maxSpendUsd?: Usd;
+    // (undocumented)
+    readonly maxTokens?: number;
+    // (undocumented)
+    readonly spentTokens: number;
+    // (undocumented)
+    readonly spentUsd: Usd;
+}
 
 // @public
 export interface EvalCalibration {
@@ -572,6 +604,7 @@ export interface EvalRunReport {
     // (undocumented)
     readonly application: EvalRunComponent;
     readonly baseline?: EvalRunComparison;
+    readonly budget?: EvalBudgetReport;
     // (undocumented)
     readonly cascade: EvalCascade;
     // (undocumented)
@@ -614,6 +647,7 @@ export interface EvalRunResult {
     readonly checks: readonly EvalCheckResult[];
     readonly error?: EvalRunError;
     readonly executionId?: string;
+    readonly executionTokens?: number;
     readonly executionUsd: Usd;
     readonly finish?: string;
     readonly judgeUsd: Usd;
@@ -1067,6 +1101,9 @@ export const runEvalSuite: (application: Class, suite: Class, options?: RunEvalS
 // @public
 export interface RunEvalSuiteOptions {
     readonly chaos?: ChaosOptions;
+    readonly maxSpendUsd?: Usd;
+    // (undocumented)
+    readonly maxTokens?: number;
     readonly metamorphic?: boolean;
     readonly mode?: EvalRunMode;
     readonly processEnv?: NodeJS.ProcessEnv;
@@ -1238,6 +1275,7 @@ export enum VariantRelationKind {
 // src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "startedAt".
 // src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "runs".
 // src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "cases".
+// src/eval/run/public-run.ts - (ae-undocumented) Missing documentation for "maxTokens".
 // src/eval/run/ran-on.ts - (ae-undocumented) Missing documentation for "component".
 // src/eval/run/ran-on.ts - (ae-undocumented) Missing documentation for "kind".
 // src/eval/run/ran-on.ts - (ae-undocumented) Missing documentation for "model".
@@ -1274,6 +1312,14 @@ export enum VariantRelationKind {
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "cases".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "summary".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "spend".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "Spend".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "Tokens".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "maxSpendUsd".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "maxTokens".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "maxSpendUsd".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "maxTokens".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "spentUsd".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "spentTokens".
 // src/eval/run/trace.ts - (ae-undocumented) Missing documentation for "code".
 // src/eval/run/trace.ts - (ae-undocumented) Missing documentation for "message".
 // src/eval/run/trace.ts - (ae-undocumented) Missing documentation for "model".

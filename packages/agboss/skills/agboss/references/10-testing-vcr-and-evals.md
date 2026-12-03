@@ -1767,6 +1767,7 @@ npx agboss eval run --suite screening-eval-suite --runs 3 --mode stability --rep
 - A run passes when every check that ran passed; a skipped check fails the run. Per case **pass@k**
   = at least one of the k planned runs passed, **pass^k** = every planned run ran and passed; a case
   with passes and failures is printed `unstable` (`isUnstable` in the artifact).
+- Isolated attempts (#884): every run of a case and every variant runs on its own instance with in-memory stores (the durable `@DatabaseStorage` / `@ClusterStorage` are never opened; `@ObjectStorage` becomes `InMemoryObjectDriver`), provider rate limits shared by the suite; `EvalAttempt` is `{ case, run, variant?, workerId, attemptId }`; `maxSpendUsd` / `maxTokens` stop the run (`EvalStopReason.BudgetExceeded`, `budget` in the artifact); `isolateAttempts: false` shares one instance.
 - Two modes (#864): `--mode fast-gate` (default) stops a case at its first failed run — the runs left
   are **skipped** (never a pass or a failure), so are the variants of a failed case, and pass@k is
   `"unknown"` when none passed; `--mode stability` runs every planned run and variant (k defaults to

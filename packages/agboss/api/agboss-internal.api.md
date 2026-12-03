@@ -323,12 +323,16 @@ export interface BuiltApplication {
     // (undocumented)
     readonly infrastructure: Infrastructure;
     readonly log: FrameworkLog;
+    readonly rebuild: (change?: BuiltApplicationChange) => Promise<BuiltApplication>;
     // (undocumented)
     readonly workflows: readonly BuiltApp[];
 }
 
 // @public
 export function builtApplicationOf(application: Class, options?: BuildApplicationOptions, seams?: InstanceSeams): Promise<BuiltApplication>;
+
+// @public
+export function builtForEvalOf(application: Class, options?: BuildApplicationOptions, suite?: string): Promise<BuiltApplication>;
 
 // @public
 export function calibrateJudges(report: EvalRunReport, labels: readonly EvalLabel[]): EvalCalibrationResult;
@@ -874,6 +878,10 @@ export type EvalLabelsRead = {
 // @public
 export interface EvalRunOptions {
     readonly chaos?: ChaosOptions;
+    readonly isolateAttempts?: boolean;
+    readonly maxSpendUsd?: Usd;
+    // (undocumented)
+    readonly maxTokens?: number;
     readonly metamorphic?: boolean;
     readonly mode?: EvalRunMode;
     readonly onRun?: (name: string, result: EvalRunResult) => void;
@@ -2161,6 +2169,7 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/eval/golden.ts - (ae-undocumented) Missing documentation for "saveGolden".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "visitNumber".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "reason".
+// src/eval/run/run-suite.ts - (ae-undocumented) Missing documentation for "maxTokens".
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "kind".
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "schemaVersion".
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "suite".
