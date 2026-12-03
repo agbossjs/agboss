@@ -28,13 +28,14 @@
 
 ## Which packages are there?
 
-| Package                                                              | Version | Role                                                                                                                        |
-| -------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- |
-| [`@agboss/core`](https://www.npmjs.com/package/@agboss/core)         | 0.1.1   | The production runtime: decorators, execution graph, DI container, store contracts, testing, evaluation                     |
-| [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli)           | 0.1.1   | The compiler and tools: `agboss check`, `create`, `generate`, `describe`, `chat`, `eval`, `studio`                          |
-| [`@agboss/postgres`](https://www.npmjs.com/package/@agboss/postgres) | 0.1.1   | PostgreSQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/postgres))      |
-| [`@agboss/mongodb`](https://www.npmjs.com/package/@agboss/mongodb)   | 0.1.1   | MongoDB stores on a replica set ([repository](https://github.com/agbossjs/mongodb))                                         |
-| [`@agboss/redis`](https://www.npmjs.com/package/@agboss/redis)       | 0.1.1   | Redis coordination: leases, child queue, rate limits on a durable primary ([repository](https://github.com/agbossjs/redis)) |
+| Package                                                              | Version | Role                                                                                                                               |
+| -------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| [`@agboss/core`](https://www.npmjs.com/package/@agboss/core)         | 0.1.1   | The production runtime: decorators, execution graph, DI container, store contracts, testing, evaluation                            |
+| [`@agboss/cli`](https://www.npmjs.com/package/@agboss/cli)           | 0.1.1   | The compiler and tools: `agboss check`, `create`, `generate`, `describe`, `chat`, `eval`, `studio`                                 |
+| [`@agboss/langfuse`](https://www.npmjs.com/package/@agboss/langfuse) | 0.1.1   | Langfuse tracing: `LangfuseTracer`, an adapter for `createApp({ tracerProvider })` that exports the PII-masked OpenTelemetry spans |
+| [`@agboss/postgres`](https://www.npmjs.com/package/@agboss/postgres) | 0.1.1   | PostgreSQL stores: leases, checkpoints, records, queue, A2A tasks ([repository](https://github.com/agbossjs/postgres))             |
+| [`@agboss/mongodb`](https://www.npmjs.com/package/@agboss/mongodb)   | 0.1.1   | MongoDB stores on a replica set ([repository](https://github.com/agbossjs/mongodb))                                                |
+| [`@agboss/redis`](https://www.npmjs.com/package/@agboss/redis)       | 0.1.1   | Redis coordination: leases, child queue, rate limits on a durable primary ([repository](https://github.com/agbossjs/redis))        |
 
 ## Frequently asked questions
 
