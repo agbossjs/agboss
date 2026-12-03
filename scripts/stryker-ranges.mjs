@@ -12,6 +12,9 @@ export function filesPiiShard() {
       // #1301: what a sensitive field of a stored output or start line shows — a token or a mask, never the value
       "src/pii/final-output-mask.ts",
       "src/app/history-finish.ts",
+      // #1401: a checkpoint sealed at rest under the piiSecret, and the rule that a durable database with a PII surface has the key
+      "src/app/sealed-checkpointer.ts",
+      "src/application/{pii-secret-rule,sealed-infrastructure}.ts",
     ],
   };
 }
