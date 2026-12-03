@@ -61,7 +61,14 @@ describe("#198 AC3: agboss check runs every key-free validation", () => {
       error: { code: "check.failed" },
     });
     const result = parsed.result as CheckResult;
-    expect(result.checks).toEqual(["assembly", "environment", "application", "prompts", "types"]);
+    expect(result.checks).toEqual([
+      "assembly",
+      "environment",
+      "application",
+      "statelessness",
+      "prompts",
+      "types",
+    ]);
     expect(result.problems.map((p) => p.code)).toEqual(
       expect.arrayContaining(["graph.dead-end", "graph.unreachable-node"]),
     );
@@ -85,6 +92,7 @@ describe("#198 AC3: agboss check runs every key-free validation", () => {
     expect(CHECKS.map((check) => [check.name, check.flag])).toEqual([
       ["environment", undefined],
       ["application", undefined],
+      ["statelessness", undefined],
       ["prompts", undefined],
       ["models", "models"],
       ["cassettes", "cassettes"],
@@ -114,7 +122,14 @@ describe("#199 + #198: the prompts check runs on every agboss check", () => {
     const result = envelope(call).result as CheckResult & {
       problems: readonly { line?: number }[];
     };
-    expect(result.checks).toEqual(["assembly", "environment", "application", "prompts", "types"]);
+    expect(result.checks).toEqual([
+      "assembly",
+      "environment",
+      "application",
+      "statelessness",
+      "prompts",
+      "types",
+    ]);
     expect(result.problems[1]).toEqual({
       file: TYPO,
       line: 4,

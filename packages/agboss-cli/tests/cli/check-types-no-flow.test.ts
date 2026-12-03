@@ -49,7 +49,7 @@ describe("#376 AC1: an application module outside src/ that does not export its 
     expect(json).toMatchObject({
       ok: false,
       result: {
-        checks: ["assembly", "environment", "application", "prompts"],
+        checks: ["assembly", "environment", "application", "statelessness", "prompts"],
         problems: [{ file: TRIP_ONLY, code: "types.no-flow", message: NO_FLOW }],
       },
     });
@@ -95,7 +95,7 @@ describe("#376 AC3: a project whose types are written", () => {
 
     expect(call.code).toBe(0);
     expect(call.stdout).toContain(
-      `ok: ${PARTS} — assembly, environment, application, prompts, types`,
+      `ok: ${PARTS} — assembly, environment, application, statelessness, prompts, types`,
     );
     expect(existsSync(typesOf(cwd))).toBe(true);
   });

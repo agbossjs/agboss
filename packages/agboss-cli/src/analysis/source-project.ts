@@ -77,12 +77,24 @@ function configOf(root: string, path: string | undefined): ts.ParsedCommandLine 
   return { ...parsed, options: { ...parsed.options, noEmit: true } };
 }
 
+/** Whether a file is a TypeScript source (not a declaration) outside `root` or under `node_modules`. */
+function isForeignSource(root: string, name: string): boolean {
+  if (/\.d\.[cm]?ts$/.test(name) || !/\.[cm]?tsx?$/.test(name)) return false;
+  const path = relative(root, name).split("\\").join("/");
+  return isAbsolute(path) || path.startsWith("..") || path.split("/").includes("node_modules");
+}
+
 /** Opens the project at `root`. */
 export function openSourceProject(options: SourceProjectOptions): SourceProject {
   const root = resolve(options.root);
   const config = configOf(root, options.tsconfig);
   const roots = options.files?.map((file) => resolve(root, file)) ?? config.fileNames;
   const host = ts.createCompilerHost(config.options, true);
+  // a source outside the project (a sibling package's, a dependency's) is never analysed: it is not
+  // parsed either, which keeps a project that imports a framework from its sources cheap
+  const read = host.getSourceFile.bind(host);
+  host.getSourceFile = (name, ...rest) =>
+    isForeignSource(root, name) ? undefined : read(name, ...rest);
   const program = ts.createProgram({ rootNames: roots, options: config.options, host });
   const pathOf = (file: ts.SourceFile): string | undefined => {
     const path = relative(root, file.fileName).split("\\").join("/");
