@@ -1,6 +1,6 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { ModelProviderStream, ModelProviderStreamResult } from "./transport.js";
-import { holdsUsage } from "./usage-shape.js";
+import { assertReportedCost, holdsUsage } from "./usage-shape.js";
 
 const isAsyncIterable = (value: unknown): value is AsyncIterable<string> =>
   typeof value === "object" && value !== null && Symbol.asyncIterator in value;
@@ -40,7 +40,10 @@ function isResult(settled: unknown): settled is ModelProviderStreamResult {
 
 /** The settled `result`, checked: a malformed one fails the call, loudly. */
 function resultOf(settled: unknown, provider: string): ModelProviderStreamResult {
-  if (isResult(settled)) return settled;
+  if (isResult(settled)) {
+    assertReportedCost(settled, provider, "stream(request).result");
+    return settled;
+  }
   throw new ConfigError.ModelProvider({
     message: `${provider}: stream(request).result must settle to ${RESULT_SHAPE}`,
   });

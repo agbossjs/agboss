@@ -1,5 +1,5 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
-import { holdsUsage } from "./usage-shape.js";
+import { assertReportedCost, holdsUsage } from "./usage-shape.js";
 import {
   AIMessage,
   ToolMessage,
@@ -101,7 +101,10 @@ function checkResponse(
 ): asserts response is ModelProviderResponse {
   const isObject = typeof response === "object" && response !== null;
   // whole, non-negative tokens and a good cost, as a stream's result is held to (#1298)
-  if (isObject && typeof Reflect.get(response, "text") === "string" && holdsUsage(response)) return;
+  if (isObject && typeof Reflect.get(response, "text") === "string" && holdsUsage(response)) {
+    assertReportedCost(response, provider, "complete(request)");
+    return;
+  }
   throw new ConfigError.ModelProvider({
     message: `${provider}: complete(request) must answer { text, toolCalls?, usage: { inputTokens, outputTokens }, cost?, finishReason? }`,
   });

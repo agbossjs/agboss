@@ -130,8 +130,8 @@ describe("#1298 AC1: a stream's settled usage is checked before the breaker is t
     async (_name, cost) => {
       const { error, told, released } = await consumedWith({ usage: USAGE, cost });
 
-      expect(error).toBeInstanceOf(ConfigError.ModelProvider);
-      expect((error as Error).message).toBe(STREAM_MESSAGE);
+      expect(error).toBeInstanceOf(ConfigError.ModelCost);
+      expect(error).toMatchObject({ code: "config.model-cost", field: "cost" });
       expect(told).toEqual([]);
       expect(released).toEqual([0]);
     },
@@ -196,9 +196,12 @@ describe("#1298 AC2: complete()'s response is checked the same way", () => {
     }
   });
 
-  it.each(BAD_COSTS)("a cost that is %s is the project's bug", (_name, cost) => {
-    expect(() => aiMessageOf(response({ cost }), "m", "p")).toThrow(ConfigError.ModelProvider);
-  });
+  it.each(BAD_COSTS)(
+    "a cost that is %s is ConfigError.ModelCost, as a stream's is",
+    (_name, cost) => {
+      expect(() => aiMessageOf(response({ cost }), "m", "p")).toThrow(ConfigError.ModelCost);
+    },
+  );
 
   it.each([
     ["null", null],
