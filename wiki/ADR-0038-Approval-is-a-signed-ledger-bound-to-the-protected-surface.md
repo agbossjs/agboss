@@ -1,0 +1,160 @@
+# ADR-0038: Approval is a signed ledger bound to the protected surface
+
+Status: accepted (#1467; with #1466, #1468, #1461 and #1485; #1453 decisions 11, 12, 13 and every later
+decision that names #1467: 18, 20, 27, 28, 36, 37, 38, 39, 50, 58, 64, 65, 67, 68 and 78). The words are
+defined in the [Glossary](Glossary).
+
+## Context
+
+The spec says an agent never approves its own work. Until #1467 nothing made it true: `eval approve` and the
+`status` field of a case are as available to a coding agent as to a person, a hand-written case with no
+`status` is approved at once, and `reviewed` says the opposite of its name. A red gate could be turned green
+without fixing the node: delete the failing case, move it to a lower tier, edit its world, loosen a threshold,
+edit a judge's prompt, edit the baseline or a score cache by hand (#1466). Nothing bound the process that
+serves users to what the gate checked (#1461), and a lockfile pins the bytes of `@agboss/*` without saying that
+npm built them from `agbossjs/*` (#1485). A holdout set that protected CI runs as often as it likes, and
+publishes per case, is fitted to by thirty iterations (#1468).
+
+The model has to hold against whoever iterates on a node — a coding agent first of all — and be checked by the
+gate itself, offline, with no hosting service, years after a record was made.
+
+## Decision
+
+1. **Everything the gate decides is a protected surface.** Four kinds of item, each with a hash of its meaning,
+   not of its file's bytes: a case, a suite policy, a judge, and the project's own policy (`gates.yaml`, the
+   resolved script bodies of `tests.command` and `build.command`, the test runner's config, the signature level
+   required — decisions 3, 11 and 39). Reformatting, renaming a file or moving a case changes nothing. The
+   suite policy holds no set of cases, no case tier and no file path, and the project policy no set of suites:
+   a deleted case, suite, judge or baseline is caught as `orphaned` by the ledger and by the base-branch diff,
+   so parallel branches still merge (decision 37, #1467 AC12). A code digest is the normalised TypeScript AST
+   of the symbol with the closure of the in-project symbols it references (decision 50). The pure digest
+   helpers are delivered with #1466 and reused as they are by #863 and #1461 (decision 69).
+2. **Derived artifacts are not protected, they are bound.** A baseline and a score cache record the surface
+   hashes they were produced from, per section (`core`, `full`); one that does not match is refused. The
+   cache directory is banned from git (`[eval.cache-tracked-in-git]`); on a pull request it is restored
+   read-only from the protected default branch, signed by the attester, and it is off on `schedule`,
+   `release` and every holdout run. A run's result is never evidence because it lies in the repository: the
+   gate's own job produces it (decision 26).
+3. **`approved` is derived, not stored.** An item is approved when the ledger holds a valid record over its
+   current surface hash. An edit makes it stale by itself; a removed approved item with no retirement record is
+   `orphaned`. The state `reviewed` is gone.
+4. **The ledger is a chain per item, and a branch only appends** (decision 13). An entry names the entries of
+   the same item it replaces (`previousRecordIds`); only the head counts, so a case put back to a content it
+   once had is stale. A line of the base ledger that a branch lacks fails the gate. Different items merge as a
+   union of lines with no new signature; two branches that signed one item leave a fork, closed by one entry
+   naming both heads. An honest revert is not free: it is stale until a person signs it.
+5. **One touch signs a batch.** A hardware key with a touch gives one signature per touch, so the ledger unit
+   is one batch record per JSONL line, with one SSHSIG over its canonical payload; one touch signs 1 or 800
+   items (decision 38). Before signing the approver is shown each distinct change once, with its count, and
+   the queue says how many items wait and since when (decision 20). Records say whether a change is
+   structural or calibration (a signature and a reason) or semantic (a signature and an approved intent
+   change, #1449), and whether the item is an invariant, so an item cannot be untagged to loosen it
+   (decisions 27 and 40).
+6. **Signatures are domain-separated and verified by us.** Every payload binds `registryGenesisHash`, and each
+   role has its own SSHSIG namespace: `agboss.approval.v1`, `agboss.signers.v1`,
+   `agboss.build-attestation.v1`, `agboss.eval-cache.v1`, `agboss.holdout.v1`. Under a hardware-key policy the
+   verifier asserts the FIDO2 user-presence bit, which rejects keys made with `no-touch-required`. Verification
+   is pure TypeScript on `node:crypto` (SSHSIG v1, Ed25519 and ECDSA P-256, the `sk-` key types): it never
+   shells out to `ssh-keygen`, which is missing in slim, Alpine and distroless images and on older Windows. It is
+   tested against signatures OpenSSH itself makes. Only signing calls `ssh-keygen`, probing the OpenSSH that
+   has FIDO2 support (decisions 50 and 58).
+7. **The signature level is a line of the protected policy:** a hardware key with a touch (an agent in a shell
+   cannot sign); a software key, accepted with a warning that says it does not protect against an agent that
+   can read it; none, only until the project has its first baseline (Day 0). Policy and ledger protection
+   switch on whenever a baseline exists on the base or the current branch, or a registry or a pinned root is
+   present; introducing the first baseline needs initialised signing (decision 39).
+8. **The signers' registry is a chain in the repository with a root pinned outside it.** It is appended to
+   only, and every record after the first is signed by an approver it already holds. A record names the
+   signer, the key, the kind of signer and a role: an `approver`; a `custodian` (holdout, #1468); an `attester`,
+   CI's key, permitted only to sign build attestations and protected-branch eval caches, never approvals,
+   policies or signers. The first record's `registryGenesisHash` is pinned in CI and deployment config, with an
+   optional `AGBOSS_SIGNERS_MINIMUM_SEQUENCE` that blocks a rollback. Without CI the pin is a file in the
+   operating system's config directory, keyed by the realpath of the git common directory (one for every
+   worktree), advancing monotonically; with neither, a local check warns and CI fails closed. The registry is
+   strictly linear: no union merge, the second pull request rebases and signs again (decision 50).
+9. **Retiring and revoking a signer differ** (decision 38). `retire` is a rotation: it pins `ledgerCutoffDigest`,
+   so lines the key signs later are refused, while its earlier approvals and attestations stay valid on
+   restart. `revoke` is for a compromised key: it turns only the active heads the key signed into stale (so a
+   live approver can supersede them without rewriting history), rejects its attestations and must co-revoke or
+   reaffirm every active signer the key added. A compromised retired attester key needs `revoke` and a raised
+   minimum sequence.
+10. **The policy is protected and a baseline is a ratchet** (decisions 11 and 12). A baseline that got
+    stricter than on its base branch passes with no signature; one that got weaker is a signed item.
+    Unsigned `--save-baseline` passes only with no worsening of a discrete metric and continuous metrics within
+    `ratchetNoiseFloor` of the last signed anchor over the cases both share (default `3%` cost, `3%` tokens,
+    `15%` latency), so drift cannot compound across pull requests; the Pareto tolerances of a pull request
+    never allow it. A time-boxed loosening is an active ledger waiver with the pre-loosening metric, checked
+    on every later run until restored or superseded (decision 40).
+11. **What runs is what was checked** (#1461). `build` writes one manifest, `agboss.manifest.json`: per-node
+    source digests, the file inventory and its digest, per-profile runtime configuration, model identity (a
+    pinned, observed or alias snapshot per model slot and fallback hop), prompt identity, and `packageProvenance`.
+    The gate attests every profile it evaluates with the attester's key; start verifies, offline and in pure
+    `node:crypto`. Where `AGBOSS_SIGNERS_ROOT` is set, a missing manifest or an unattested active profile fails
+    closed (so does a composite profile such as `prod,debug` unless that exact combination is attested). One
+    override variable with a reason permits an unattested start or a model-snapshot mismatch, and the reason
+    is in the start log, health, a metric and every record (decisions 28, 39, 63 and 67). The manifest's
+    format has its own page of reference; this record owns what an attestation means.
+12. **The framework's own supply chain is verified, not signed by us** (#1485, decision 64). In `gate run protected` and `gate run release`, after `gate check` and before tests and evals, every `@agboss/*` package in the
+    lockfile is checked against Sigstore SLSA provenance for its canonical `agbossjs/*` repository and
+    workflow, in the CLI package only; the result is sealed into `packageProvenance`. The project's
+    attester never signs a framework release. Missing or mismatched provenance fails with exit 7; a signed
+    override in `gates.yaml` covers an air-gapped mirror and is recorded as `overridden`. `check`, `gate check` and start make no network call.
+13. **The holdout is in custody** (#1468). Its content lives outside the working tree under an immutable,
+    versioned `holdoutReference` pinned per suite; protected CI and a custodian with a hardware key read it,
+    and pull request CI never mounts its credentials or runs pull request code beside it. Only the gap and the
+    verdict leave, never a result per case. It runs only on `release` and `schedule` gates, inside a query
+    budget; the budget, the burn log, the gap and the judge hash live in an external holdout state store signed
+    under `agboss.holdout.v1`, outside git, so an agent cannot reset or mine them (decisions 29 and 40). Every
+    change of the set publishes a new reference signed by the custodian before the merge; blind migrations that
+    keep an approval are gone. A case opened to debug is burned and a replacement is owed.
+14. **Text from production is data.** The commands that read history print structure by default and free text
+    only on an explicit flag, inside a marked envelope naming its origin (decision 18).
+15. **Hardware-signing commands refuse where nobody can touch the key.** `eval approve`, `eval deprecate`, the
+    `signers` and `holdout` commands exit 2 with `usage.human-touch-required` in a non-interactive shell and
+    print the exact command a person runs (decision 78). `signers init` signs an existing `gates.yaml` so the
+    gate is green on Day 1 (decision 68).
+16. **Not decided here:** a finding lifecycle on the ledger (a failure fingerprint that suppresses red cases).
+    A signed intent change makes the case green again, which is cleaner; it is revisited in 0.1.3 only if
+    real use needs it (decision 65).
+
+### What an agent can do
+
+An agent, or a trace that talked an agent into something, can edit code and read the secrets of its own
+environment. It cannot sign (no hardware key to touch), cannot add itself or replace the registry (the pin
+is outside the repository), cannot read the holdout or attest a build (the attester's key and the
+holdout credentials are CI's, on protected refs). The envelope around text from production lowers the chance
+that a trace talks an agent into acting; these bounds are what holds.
+
+### What is assumed of CI
+
+The attestation and the holdout are safe only where a pull request can neither change the workflow that runs
+them nor read their secrets: protected refs and protected environments. A pull request's own run proves
+nothing about them. The CI templates (#1003) set this up. An attester's key is a long-lived secret of CI:
+whoever reads it can attest a build. A workflow's own identity with no stored secret is the stronger form; the
+registry's format names the kind of signer and leaves room for it.
+
+### What each part does not protect
+
+- The ledger does not rest on branch protection or CODEOWNERS; they may be added, the guarantee does not need
+  them. A software key does not protect against an agent that can read it.
+- A registry whose root is pinned nowhere cannot be told from one rewritten whole; the gate says the pin is
+  missing.
+- No protection against the custodian, and no secrecy of production data: the PII rules apply to a holdout
+  case as to any other.
+- No reproducible build of `node_modules`: the lockfile's digest stands for it, and `@agboss/*` provenance
+  covers only the framework's own packages in 0.1.2.
+- The surface hash decides nothing about whether a change is right: it makes every change visible and
+  attributable.
+
+## Consequences
+
+- A coding agent that rewrites expectations and runs `eval approve` signs nothing; the gate reports the
+  changed items as stale and does not pass. A reviewer signs the same items with one touch.
+- A project with a single approver cannot recover from a lost hardware key; it is told so when it turns
+  signing on. With two, one signs the removal and the addition of a key.
+- An honest revert, a migration and a recalibrated judge each need a signature; the cost is a ledger format,
+  canonicalisation, code digests, a key registry and one more setup step (the pin).
+- The verification code is ours to keep for years, with a format version in the canonical form. Every known
+  way around a gate is a test in which the gate must not pass, and a way found later is added to the list.
+- The framework can stop a rollout: an emergency fix that skipped CI needs the recorded override.
+- The names of the codes and files in the issues are provisional until example code is agreed.

@@ -133,7 +133,7 @@ async function comment(
   const stopped = (): boolean => stop.signal.aborted || response.destroyed;
   while (!stopped()) {
     await step.clock.sleep(step.every, stop.signal);
-    if (!stopped()) response.write(": keep-alive\n\n");
+    if (!stopped()) response.write(Buffer.from(": keep-alive\n\n")); // bytes, as every SSE write (#1252)
   }
 }
 
@@ -141,7 +141,8 @@ async function play(script: SseScript, response: ServerResponse): Promise<void> 
   response.writeHead(script.status ?? 200, { "content-type": "text/event-stream" });
   for (const step of script.steps) {
     if (step.kind === "wait") await step.gate.opened;
-    if (step.kind === "events") for (const each of step.events) response.write(frame(each));
+    if (step.kind === "events")
+      for (const each of step.events) response.write(Buffer.from(frame(each))); // bytes (#1252)
     if (step.kind === "comments") await comment(step, response);
     if (step.kind === "cut") return void response.destroy();
     if (step.kind === "end") return void response.end();
