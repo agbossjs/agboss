@@ -41,3 +41,4 @@ One page per significant, hard-to-reverse decision: `ADR-NNNN-Title`, from
 | [0034 — Schema upgrades stop the old version first](ADR-0034-Schema-upgrades-stop-the-old-version-first) | Accepted |
 | [0035 — Working-time deadlines are computed once, when the pause opens](ADR-0035-Working-time-deadlines-are-computed-once-at-pause-open) | Accepted |
 | [0036 — Files reach models through sources and views](ADR-0036-Files-reach-models-through-views) | Accepted |
+| [0037 — Erasure is a two-phase fence on the tree-fence row](ADR-0037-Erasure-is-a-two-phase-fence-on-the-tree-fence-row) | Accepted |
