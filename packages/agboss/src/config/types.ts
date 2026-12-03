@@ -94,6 +94,11 @@ export const ModelSettingsSchema = z.object({
    */
   modelProvider: z.string().min(1).optional(),
   /**
+   * A provider's pinned or observed version of `model` (#1466): part of a judge's model identity and of
+   * the build manifest's, so a model that changed behind an alias is seen, not trusted.
+   */
+  modelSnapshot: z.string().min(1).optional(),
+  /**
    * The provider has no `cost` (#1313): a call with no reported cost and no price is recorded
    * `CostSource.Unpriced` at 0 USD, its tokens counted — set by the cascade, never by hand.
    */

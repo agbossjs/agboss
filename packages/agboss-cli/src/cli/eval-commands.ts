@@ -1,4 +1,5 @@
 /** `agboss eval run | score | show | calibrate | ui` (#396 S4, #397): one command of subcommands, each its own schema. */
+import { EVAL_TRUST_SUBCOMMANDS } from "./eval-trust-commands.js";
 import {
   APPLICATION,
   flag,
@@ -15,8 +16,8 @@ const HTML = text("html", "<file>", "write the run as one self-contained HTML re
 export const EVAL_COMMAND: CommandSpec = {
   summary:
     "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), recorded runs scored with Jev (score), draft cases of a node suite seeded at $0 (seed)",
-  usage: "agboss eval <run|score|show|calibrate|ui|seed> [options]",
-  positionals: "run | score | show | calibrate | ui | seed",
+  usage: "agboss eval <run|score|show|calibrate|ui|seed|surfaces> [options]",
+  positionals: "run | score | show | calibrate | ui | seed | surfaces",
   options: [],
   subcommands: {
     run: {
@@ -157,6 +158,7 @@ export const EVAL_COMMAND: CommandSpec = {
         APPLICATION,
       ],
     },
+    ...EVAL_TRUST_SUBCOMMANDS,
   },
 };
 

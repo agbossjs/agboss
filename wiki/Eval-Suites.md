@@ -698,6 +698,25 @@ A route of a router no recorded run reaches is listed under `unresolved` and get
 is invented for a branch nothing specifies.
 
 
+## What a signature covers: `agboss eval surfaces`
+
+Everything that can change a gate's verdict is a **protected surface** (#1466, [ADR-0038](ADR-0038-Approval-is-a-signed-ledger-bound-to-the-protected-surface)):
+a case, a suite's policy, a judge and the project's own policy (`gates.yaml`). Each is a set of named
+parts, each part the digest of its **meaning**, and one **surface hash** over them; reformatting a file,
+renaming it, reordering keys or moving a case to another file changes nothing, and a value the canonical
+form cannot say (`NaN`, a cycle) is an error, never a silent gap.
+
+```bash
+agboss eval surfaces --suite desk-eval-suite   # every surface, its parts and its hash — nothing runs
+```
+
+| Item | Its parts |
+| --- | --- |
+| a case | `turns` (inputs and scripted pauses), `history`, `contexts` (the suite's defaults merged), `variants`, `world` (`given`) and the digests of the files it reads, `expected`, `expectedStatus`, `tools`, `retrieval`, `judges`, `hooks`, and `tier`, `tags`, `cohorts`, `isInvariant`, `security` where it has them |
+| a suite's policy | the evaluated `target` or `start`, `toolEvalMode`, the `sandbox` stubs with their source digests, `modelProvider`, the suite's `judges`, `tools` and hooks, `runs`, `cascade`, and slices, tolerances, Pareto budgets and the holdout binding where it has them — **no** set of cases and no file path |
+| a judge | its prompt identity (template, variable slots, rendered prompt, the answer's `schemaHash`), its model identity (never an `endpoint`), threshold, fixtures, tolerances and — for a judge with code — the digest of its source |
+| the project's policy | `gates.yaml`, the resolved `test` and `build` script bodies, the test runner's config, the runtime-affecting `compilerOptions` of `tsconfig.json` (never per node) and the signature level |
+
 ## A case from a kept execution: `agboss generate eval-case`
 
 ```bash

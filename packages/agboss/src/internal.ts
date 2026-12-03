@@ -203,3 +203,4 @@ export { OBSERVER_HOOKS, type ObserverClass, type ObserverHook } from "./core/ob
 export type { HookResult } from "./core/hook-result.js";
 export type { AuditLogHooks } from "./flow/observers/audit-log.js";
 export * from "./internal-cancel.js";
+export * from "./internal-trust.js";

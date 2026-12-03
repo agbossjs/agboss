@@ -56,6 +56,8 @@ export interface ModelSettings {
   cache?: CacheSetting | undefined;
   /** The `@ModelProvider` this model is served from, by `name` (#1313); absent = by `serves`. */
   modelProvider?: string | undefined;
+  /** A provider's pinned or observed version of `model` (#1466): part of a judge's model identity. */
+  modelSnapshot?: string | undefined;
   /** The provider has no `cost`: a call left unpriced is `CostSource.Unpriced` (#1313). */
   unpriced?: true | undefined;
 }

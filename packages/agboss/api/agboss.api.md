@@ -5724,6 +5724,7 @@ interface ModelSettings {
     // (undocumented)
     model: string;
     modelProvider?: string | undefined;
+    modelSnapshot?: string | undefined;
     // (undocumented)
     temperature?: number | undefined;
     // (undocumented)
