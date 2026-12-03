@@ -78,9 +78,14 @@ it from the start, and the schema is not reshaped twice.
     file), the in-memory stores in one synchronous step, so no two rows are locked across a wait. The lock
     order of decision 6 is for PostgreSQL only; MongoDB uses short transactions with bounded retries.
 
-### Open at the spec owner
+### Answers of the spec owner (Decision 80)
 
-Not decided here, to be added before the schema lands: whether the `Immediate` stop's fence (#1341b,
-`stop_mode`) is read by `checkTreeFence` from the fence row; whether the operator pause's
-`fencedThroughToken` (#1341c) moves to the fence row or two tokens coexist; and whether the PostgreSQL
-checkpoint saver has two or three tables.
+- **One monotonic `fenced_through_token` per tree** (`GREATEST`), on `agboss_tree_fences` beside
+  `cancel_requested_at`, `stop_mode`, the operator pause, the framework hold and `erased_at`. The lease row
+  keeps the lease alone (holder, token, expiry).
+- **`stop_mode` moves** to the fence row, and `checkTreeFence` checks all four fences — `erased_at`,
+  `cancel_requested_at`, `stop_mode = Immediate`, `fenced_through_token >= token` — in one read of one row.
+- **Two PostgreSQL checkpoint tables**, `agboss_checkpoints` and `agboss_checkpoint_writes`, bytes inline
+  (decision 61 supersedes the three tables of decision 46).
+- This ADR is the one ADR of #1469: the data map, the selectors, actor anonymisation and what stays are added
+  to it before #1470 and #1471.
