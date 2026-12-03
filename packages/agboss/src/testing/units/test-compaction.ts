@@ -27,7 +27,7 @@ import { summaryInputTextOf, summaryOf, type CompactionRun } from "../../run/com
 import { compactedBy } from "../../run/custom-compaction.js";
 import { TestSetupError } from "../errors.js";
 import { compactionKeyOf } from "../scripted-gateway.js";
-import { callTimeoutOf, UnitSite, type UnitFrame } from "./unit-site.js";
+import { callFrameOf, UnitSite, type UnitFrame } from "./unit-site.js";
 import { unitChatSettings } from "./unit-models.js";
 import type { UnitCallOptions, UnitClock, UnitModelOptions, UnitRun } from "./unit-types.js";
 
@@ -210,7 +210,7 @@ export function compactionUnit<
     input: CompactionInput,
     call: UnitCallOptions = {},
   ): Promise<UnitRun<CompactionResult>> => {
-    const frame = { component: compaction, caller: key, ...callTimeoutOf(call.timeout) };
+    const frame = { component: compaction, caller: key, ...callFrameOf(call) };
     const declared = meta.compaction;
     if (declared === undefined) {
       return site.run(frame, async () => {

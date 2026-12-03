@@ -27,7 +27,7 @@ import type { JudgeBinding } from "../../llm/registry.js";
 import { providerKindsOf } from "../../models/resolution.js";
 import { isModelProviderClass, modelProviderOf } from "../../models/model-provider.decorator.js";
 import { judgeKeyOf } from "../scripted-gateway.js";
-import { callTimeoutOf, UnitSite } from "./unit-site.js";
+import { callFrameOf, UnitSite } from "./unit-site.js";
 import { unitChatSettings } from "./unit-models.js";
 import type { FileContent } from "../../files/file-bytes.js";
 import type { UnitCallOptions, UnitClock, UnitModelOptions, UnitRun } from "./unit-types.js";
@@ -151,7 +151,7 @@ export function judgeUnit<
     const frame = {
       component: judge,
       caller: judgeKeyOf(meta.name),
-      ...callTimeoutOf(call.timeout),
+      ...callFrameOf(call),
     };
     // a declarative judge's criterion, read as at assembly (#1290)
     const declared = await loadedCriterionOf(meta);

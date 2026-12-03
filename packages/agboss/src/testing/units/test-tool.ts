@@ -9,7 +9,7 @@ import {
   type ToolInputOf,
   type ToolOutputOf,
 } from "../../tools/index.js";
-import { UnitSite } from "./unit-site.js";
+import { callFrameOf, UnitSite } from "./unit-site.js";
 import type { UnitCallOptions, UnitClock, UnitOptions, UnitRun } from "./unit-types.js";
 
 /** What a tool class is: `execute(input)`. */
@@ -58,7 +58,13 @@ export function toolUnit<
     const valid = validate(meta.input, input);
     const delay = call.timeout ?? meta.timeout ?? DEFAULT_TOOL_TIMEOUT;
     const timeout = { delay, reason: (): Error => new ToolTimeoutError({ timeout: delay }) };
-    const frame = { component: tool, caller: `tool:${meta.name}`, callId: "test-call", timeout };
+    const frame = {
+      component: tool,
+      caller: `tool:${meta.name}`,
+      callId: "test-call",
+      timeout,
+      over: callFrameOf(call).over,
+    };
     // the container creates the class itself: an instance of the tool, `execute` included
     const instance = site.instanceOf(tool) as RunnableTool;
     return site.run(frame, async () => {

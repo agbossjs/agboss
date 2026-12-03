@@ -14,7 +14,7 @@ import { hydratedForShape } from "../../flow/runtime/shape-hydration.js";
 import { checkedActionValue } from "../../flow/runtime/runners/action.js";
 import { Wrapper } from "../../flow/dto-wrappers.js";
 import { TestSetupError } from "../errors.js";
-import { callTimeoutOf, UnitSite } from "./unit-site.js";
+import { callFrameOf, UnitSite } from "./unit-site.js";
 import type { UnitCallOptions, UnitClock, UnitOptions, UnitRun } from "./unit-types.js";
 
 /** An action's input as `execute` takes it: its fields, tracked DTOs. */
@@ -127,7 +127,7 @@ export function actionUnit<
     input: Untracked<ActionInputOf<InstanceType<TAction>>>,
     call: UnitCallOptions = {},
   ): Promise<UnitRun<ActionOutputOf<InstanceType<TAction>>>> => {
-    const frame = { component: action, caller: `action:${name}`, ...callTimeoutOf(call.timeout) };
+    const frame = { component: action, caller: `action:${name}`, ...callFrameOf(call) };
     // the container creates the class itself: an instance of the action, `execute` included
     const instance = site.instanceOf(action) as ExecutableAction;
     return site.run(frame, async () => {

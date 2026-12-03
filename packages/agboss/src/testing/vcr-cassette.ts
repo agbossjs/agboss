@@ -117,10 +117,16 @@ export class Cassette {
     return new Cassette(file, CassetteMode.RecordStale, kept, hashes, stale, report);
   }
 
-  /** Whether a call under `key` goes to the real model and is recorded. */
-  records(key: string): boolean {
+  /**
+   * Whether a call under `key` with this `request` goes to the real model and is recorded: every one
+   * while recording; under `RecordStale`, those of a stale component, and those of a component kept
+   * as it was recorded whose request shifted because a stale upstream was recorded anew — no
+   * recording of it is left to replay.
+   */
+  records(key: string, request: string): boolean {
     if (this.mode === CassetteMode.Record) return true;
-    return this.mode === CassetteMode.RecordStale && this.stale.has(componentOfKey(key));
+    if (this.mode !== CassetteMode.RecordStale) return false;
+    return this.stale.has(componentOfKey(key)) || !this.#hasUnused(key, request);
   }
 
   chat(key: string, request: string): StoredReply {
@@ -146,7 +152,21 @@ export class Cassette {
   record(call: RecordedCall): void {
     const interaction: Interaction = { ...call, ...this.hashes.of(call.key) };
     this.interactions.push(interaction);
+    // a call recorded now is a call made: the next equal request takes the next recording, as a replay's does
+    const id = `${call.kind} ${call.key} ${call.request}`;
+    this.#used.set(id, (this.#used.get(id) ?? 0) + 1);
     writeCassette(this.file, this.interactions);
+  }
+
+  /** Whether a recording of this request is left that no call of this test has taken. */
+  #hasUnused(key: string, request: string): boolean {
+    const kinds = ["chat", "decision", "decide"] as const;
+    const recorded = this.interactions.filter((i) => i.key === key && i.request === request).length;
+    const taken = kinds.reduce(
+      (sum, kind) => sum + (this.#used.get(`${kind} ${key} ${request}`) ?? 0),
+      0,
+    );
+    return recorded > taken;
   }
 
   #take(kind: Interaction["kind"], key: string, request: string): Interaction | undefined {

@@ -39,6 +39,11 @@ export class ScriptBook {
     this.#labels.set(key, label);
   }
 
+  /** How the test names the component behind a key; the key when it named none. */
+  labelOf(key: string): string {
+    return this.#labels.get(key) ?? key;
+  }
+
   scriptOf(key: string): ComponentScript {
     const existing = this.#scripts.get(key);
     if (existing !== undefined) return existing;

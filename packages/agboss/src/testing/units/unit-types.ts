@@ -3,6 +3,7 @@ import type { TestEnvOverrides } from "../../application/env-overrides.js";
 import type { Milliseconds } from "../../units/index.js";
 import type { VirtualClock } from "../clock.js";
 import type { TurnFor } from "../script-types.js";
+import type { TenantValues } from "../../flow/context/context-values.js";
 import type { ServiceEntry } from "../../components/injection.js";
 import type { ExecutionContext } from "../../flow/context/execution-context.js";
 import type { TenantContext } from "../../flow/context/tenant-context.js";
@@ -59,6 +60,22 @@ export interface UnitModelOptions<
 
 /** What one call of a unit runner takes besides its input. */
 export interface UnitCallOptions {
+  /**
+   * The tenant this call runs for (`ContextValues` of the runner's `tenantContext`), over the
+   * runner's own: one runner declared once in a `describe` serves a case per tenant. The fence lease
+   * of its fenced effects stays the runner's.
+   */
+  readonly tenant?: (TenantValues & Readonly<Record<string, unknown>>) | undefined;
+  /** The execution-context values of this call (`ContextValues` of the runner's `executionContext`), over the runner's own. */
+  readonly execution?: Readonly<Record<string, unknown>> | undefined;
+  /** Who this call is made for (`executionContext.ownerId`), over the runner's `ownerId`. */
+  readonly ownerId?: string | undefined;
+  /**
+   * The answers of the component's model for this call, queued after those of the runner's
+   * `model` — for a component that calls one (a judge, a router, a guardrail, a compaction, …); any
+   * other is a `TestSetupError`. A turn nothing used fails the test.
+   */
+  readonly model?: UnitModelScript | undefined;
   /**
    * The call's `executionContext.signal` aborts after this long on the runner's clock (a tool:
    * its own `timeout` when not given); the call then rejects with the timeout.

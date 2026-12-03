@@ -8,7 +8,7 @@ import { checkRags } from "../../rag/rag-checks.js";
 import { rerankerKeyOf } from "../scripted-gateway.js";
 import type { ExecutionContext } from "../../flow/context/execution-context.js";
 import type { TenantContext } from "../../flow/context/tenant-context.js";
-import { callTimeoutOf, UnitSite } from "./unit-site.js";
+import { callFrameOf, UnitSite } from "./unit-site.js";
 import type { UnitCallOptions, UnitClock, UnitModelOptions, UnitRun } from "./unit-types.js";
 
 /** What one search of a unit runner takes besides its query. */
@@ -46,7 +46,7 @@ export function ragUnit<
     // the container creates the class itself: an instance of the knowledge base, with its pipeline
     const source = site.instanceOf(rag);
     const runtime = ragRuntimeOf(source as object);
-    const frame = { component: rag, caller, ...callTimeoutOf(call.timeout) };
+    const frame = { component: rag, caller, ...callFrameOf(call) };
     return site.run(frame, async ({ signal, spent }) => {
       if (runtime === undefined) throw new TypeError(`testUnit: ${rag.name} is no RagSource`);
       const retrieval = await runtime.retrieve(query, {

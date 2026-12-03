@@ -15,7 +15,7 @@ import type { Untracked } from "../../flow/metadata.js";
 import type { RecordedInputOf } from "../script-types.js";
 import { routerKeyOf } from "../scripted-gateway.js";
 import { checkedCodeAnswer, isLaunchScript, modelDecision } from "./router-unit.js";
-import { callTimeoutOf, UnitSite } from "./unit-site.js";
+import { callFrameOf, UnitSite } from "./unit-site.js";
 import type { UnitCallOptions, UnitClock, UnitModelOptions, UnitRun } from "./unit-types.js";
 
 /** One router deciding: `await runRouter({ message })` → `{ output: SupportAgent, spend }`. */
@@ -71,7 +71,7 @@ export function routerUnit<
     call: UnitCallOptions = {},
   ): Promise<UnitRun<RouterAnswerOf<InstanceType<TRouter>>>> => {
     const caller = routerKeyOf(declared.name);
-    const frame = { component: router, caller, ...callTimeoutOf(call.timeout) };
+    const frame = { component: router, caller, ...callFrameOf(call) };
     return site.run(frame, async ({ spent }) => {
       if (unit.model === undefined) {
         // the container creates the class itself: a code router, `route` included

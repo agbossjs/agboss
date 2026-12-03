@@ -12,6 +12,7 @@ import { CassetteMissingError, StaleCassetteError, TestSetupError } from "./erro
 import { cassetteHashesOf, type CassetteHashes } from "./vcr-hashes.js";
 import { chatKeyOf, routerKeyOf } from "./scripted-gateway.js";
 import { Cassette, requestHashOf } from "./vcr-cassette.js";
+import { defaultCassetteDir } from "./vcr-location.js";
 import { VcrChatModel } from "./vcr-chat-model.js";
 
 // VCR (#204): a test answers from a cassette instead of scripts — every model call recorded once,
@@ -73,7 +74,7 @@ export interface VcrConfig {
    * `[vcr.record-in-ci]`, unless `AGBOSS_VCR_RECORD_IN_CI=1` (#839).
    */
   readonly mode?: VcrMode;
-  /** Where `<cassetteName>.cassette.json` lives; default `__snapshots__` (from the working directory). */
+  /** Where `<cassetteName>.cassette.json` lives; default `__snapshots__` next to the test file. */
   readonly dir?: string;
 }
 
@@ -143,7 +144,7 @@ function configuredModeOf(config: VcrConfig): VcrMode | undefined {
 }
 
 export const cassetteFileOf = (config: VcrConfig): string =>
-  path.join(config.dir ?? "__snapshots__", `${config.cassetteName}.cassette.json`);
+  path.join(config.dir ?? defaultCassetteDir(), `${config.cassetteName}.cassette.json`);
 
 function cassetteOf(
   file: string,
@@ -172,7 +173,7 @@ async function decideOf(
 ): Promise<DecisionOutcome> {
   const { model, request } = spec;
   const hash = requestHashOf({ model, state: request.state, questions: request.questions });
-  if (!cassette.records(spec.caller)) return cassette.decide(spec.caller, hash);
+  if (!cassette.records(spec.caller, hash)) return cassette.decide(spec.caller, hash);
   const decide = real().decide;
   if (decide === undefined)
     throw new DecisionError.InvalidRequest({
@@ -203,7 +204,7 @@ export function vcrGateway(
     routeTo: async (spec): Promise<RouteOutcome> => {
       const key = routerKeyOf(spec.router);
       const request = decisionRequestOf(spec);
-      if (cassette.records(key)) {
+      if (cassette.records(key, request)) {
         const outcome = await real().routeTo(spec);
         cassette.record({ kind: "decision", key, request, outcome });
         return outcome;

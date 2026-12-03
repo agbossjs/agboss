@@ -1311,6 +1311,8 @@ and `agent.mockModel(Judge).thenReturn(…)` exercises its rejection and the ret
 nothing used. Every runner blocks the network for its own calls alone (`allowNetwork: ["localhost"]` opens a loopback
 server).
 
+Single-purpose components run the same way with their own method: `testUnit(DirectoryHealthCheck)`, `testUnit(SlackChannel)`, `testUnit(TenantAuthenticator)`, `testUnit(OfficeCalendar)`, `testUnit(DeskBudget)`, a code reranker, a custom model provider, a `FileRedactor` / `FileTranscriber` give a service runner — `await run.run((self) => self.send(ask), { tenant, execution })`, `run.mockService(Dependency)`, `run.start()` / `run.stop()`; `testService(Class)` is the same for a service, an observer, a channel listener and an `@A2AAgent`. Every call takes `{ tenant, execution, ownerId, model, timeout }` over its runner's own.
+
 The other runners, the same way:
 
 <!-- snippet-context
@@ -1540,7 +1542,7 @@ test("a strong candidate is hired", async ({ app }) => {
 });
 ```
 
-`Auto` records a missing cassette (`__snapshots__/screening-hire.cassette.json`, committed) and
+`Auto` records a missing cassette (`__snapshots__/screening-hire.cassette.json` next to the test file, committed; a recording reads the provider keys of the project's `.env` and reaches its model providers' hosts only) and
 replays an existing one; `Replay` (the default under `CI`) fails a call the cassette does not hold
 with `CassetteMissingError` (`test.cassette-missing`); `Record` always calls the models.
 `AGBOSS_VCR_MODE` (a `VcrMode` member's value) overrides every test's own mode for one run.

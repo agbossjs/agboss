@@ -140,11 +140,13 @@ export type { ActionSlice } from "./slices.js";
 export {
   testUnit,
   type FailClosed,
+  type IsComponentUnit,
   type IsFlowNode,
   type OtherUnitRunners,
   type UnitRunnerOf,
 } from "./units/test-unit.js";
 export type { ToolInstance, ToolRunner } from "./units/test-tool.js";
+export type { ComponentRunner } from "./units/test-component.js";
 export type { ToolInputOf, ToolOutputOf } from "../tools/index.js";
 export type { ActionInputOf, ActionOutputOf, ActionRunner } from "./units/test-action.js";
 export type { JudgeRunner } from "./units/test-judge.js";

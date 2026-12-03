@@ -1104,7 +1104,7 @@ call in the frame of its step, as the flow would: an `ExecutionContext` of the e
 takes them and checked by the classes' field decorators, a wrong one a `ValidationError.DtoInvalid` when the
 runner is made — else the default tenant), `executionContext.signal` aborting
 after `timeout` on the runner's `VirtualClock` (`run.clock`), `SpendRecorder` and the component's
-model calls into the call's `spend`. A component that calls a model answers from `model` — one turn
+model calls into the call's `spend`. A call takes `{ tenant, execution, ownerId, model, timeout }` too: the tenant and execution values of that call over the runner's own, and the answers of the component's model for that call, queued after the runner's — a runner declared once in a `describe` serves every `it`. Every unit runner blocks the network for its own calls (`allowNetwork: ["localhost"]` opens a loopback server), so tests running at once never share each other's hosts. A component that calls a model answers from `model` — one turn
 per call, a list for several (`replyWith`, `decideWith`, `routeTo`, `failWith`, typed like
 `mockModel(X).thenReturn(…)`). DTO values are plain objects; a step's input fields are
 plain DTOs (tracked by default: `Metadata.with(dto, { createdBy: Producer })` states a producer). Every call gives `{ output, spend }`; a
@@ -1122,6 +1122,8 @@ failure rejects as the component threw it.
 | `testUnit(Role, options)`   | `run({ ask, reply }, { timeout })` — typed by the role (#644) | `{ isUnderstood: true, answer }` or `{ isUnderstood: false, reason }`, as `app.resume({ reply })` reads it |
 | `testUnit([Policies], options)`          | `.mask(text)`, `.reveal(text)`                             | the masked text; the revealed one           |
 | `testUnit(Memory, options)`   | `run({ previousSummaries, turnsToCompact }, { timeout })` (#395) | `{ summaries, requests }` (`CompactionResult`) |
+| `testUnit(Channel \| ChannelSelector \| WorkingCalendar \| HttpAuthenticator \| a code RagReranker \| Budget \| HealthCheck \| a custom ModelProvider \| a FileRedactor \| a FileTranscriber)` (#996) | `run((self) => self.send(ask), { tenant, execution, timeout })` — the component's own method on the instance the container made (`.service`, `.get(token)`, `.mockService(Dependency)`, `.start()` / `.stop()`) | what the method returned |
+| `testService(Service \| Observer \| ChannelListener \| A2AAgent)` | the same runner | what the method returned |
 
 <!-- snippet-context
 import { OrderBook, OrderStatus } from "./job-scout.js";
@@ -1403,8 +1405,11 @@ test("the scout answers a first message", async ({ app }) => {
 
 1. **Recording** (first run, with a model key): every model call — agents, judges, compaction,
    routers, guardrails, decision judges — goes to the real model and is written to
-   `<dir>/<cassetteName>.cassette.json` (`dir` defaults to `__snapshots__` under the working
-   directory). Commit the cassette. A transport `@ModelProvider` ([Model providers](Model-providers),
+   `<dir>/<cassetteName>.cassette.json` (`dir` defaults to `__snapshots__` next to the test file).
+   Commit the cassette. On a project's first day nothing else is set up: a recording reads the keys of the
+   project's `.env` (in the working directory) that the process does not set, and may reach the hosts of
+   the application's `@ModelProvider`s — a tool's or an MCP server's host stays blocked; a replay and every
+   run under `CI` read no file and open no host. A transport `@ModelProvider` ([Model providers](Model-providers),
    #385) records like an HTTP one, with no key when it needs none (#439): the recording builds the
    providers as `createApp` does — the transport created by the test app's container on its first
    call, its `onInit` → `onStart` first — so an offline project records its cassettes at $0.

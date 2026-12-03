@@ -318,6 +318,9 @@ export interface CompensationMatchers<R = unknown> {
 }
 
 // @public
+export type ComponentRunner<TInstance> = ServiceRunner<TInstance>;
+
+// @public
 export type ConcurrencyMode = "sequential" | "real" | "in-order";
 
 // @public
@@ -638,6 +641,31 @@ export interface InvalidToolCallTurn<TName extends string = string> {
     readonly kind: "invalid-tool-call";
     readonly tool: TName;
 }
+
+// @public
+export type IsComponentUnit<TInstance> = TInstance extends {
+    send(ask: never): unknown;
+} | {
+    selectChannel(ctx: never): unknown;
+} | {
+    addWorkingTime(request: never): unknown;
+} | {
+    authenticate(request: never): unknown;
+} | {
+    rerank(...args: never[]): unknown;
+} | {
+    maxSpend(): unknown;
+} | {
+    limit(): unknown;
+} | {
+    check(ctx: never): HealthCheckResult | Promise<HealthCheckResult>;
+} | {
+    complete(request: never): unknown;
+} | {
+    redact(file: never, options: never): unknown;
+} | {
+    transcribe(file: never, options: never): unknown;
+} ? true : false;
 
 // @public
 export type IsFlowNode<TInstance, TKind extends keyof KindLabels> = [KindOf<TInstance>] extends [
@@ -1424,6 +1452,10 @@ export type TurnFor<TSelf> = IsKnown<TSelf> extends false ? ScriptedTurn : [Kind
 
 // @public
 export interface UnitCallOptions {
+    readonly execution?: Readonly<Record<string, unknown>> | undefined;
+    readonly model?: UnitModelScript | undefined;
+    readonly ownerId?: string | undefined;
+    readonly tenant?: (TenantValues & Readonly<Record<string, unknown>>) | undefined;
     readonly timeout?: Milliseconds;
 }
 
@@ -1462,7 +1494,7 @@ export type UnitRunnerOf<TClass extends Class> = IsFlowNode<InstanceType<TClass>
     route(input: never): unknown;
 } ? FailClosed<RouterRunner<RecordedInputOf<InstanceType<TClass>>, RouterAnswerOf<InstanceType<TClass>>>, RouterAnswerOf<InstanceType<TClass>>> : InstanceType<TClass> extends {
     judge(input: never): unknown;
-} ? TClass extends Class<object> ? FailClosed<JudgeRunner<JudgeOutputOf<TClass>>, JudgeOutputOf<TClass>> : never : InstanceType<TClass> extends RagSource ? RagRunner : OtherUnitRunners<InstanceType<TClass>>;
+} ? TClass extends Class<object> ? FailClosed<JudgeRunner<JudgeOutputOf<TClass>>, JudgeOutputOf<TClass>> : never : InstanceType<TClass> extends RagSource ? RagRunner : IsComponentUnit<InstanceType<TClass>> extends true ? ComponentRunner<InstanceType<TClass>> : OtherUnitRunners<InstanceType<TClass>>;
 
 // @public
 export const UNSCRIPTED_SUMMARY = "(summary of the earlier turns)";

@@ -9,7 +9,7 @@ import { flowArbiterModelFactory } from "../../graph/router-model.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import { TestSetupError } from "../errors.js";
 import { arbiterKeyOf } from "../scripted-gateway.js";
-import { callTimeoutOf, UnitSite } from "./unit-site.js";
+import { callFrameOf, UnitSite } from "./unit-site.js";
 import { unitRouterDeps } from "./unit-models.js";
 import type { UnitCallOptions, UnitClock, UnitModelOptions, UnitRun } from "./unit-types.js";
 
@@ -56,7 +56,7 @@ export function arbiterUnit<
     const frame = {
       component: arbiter,
       caller: arbiterKeyOf(name),
-      ...callTimeoutOf(call.timeout),
+      ...callFrameOf(call),
     };
     return site.run(frame, async ({ signal, spent }) => {
       // a declarative arbiter's prompt, read as at assembly (#1347)

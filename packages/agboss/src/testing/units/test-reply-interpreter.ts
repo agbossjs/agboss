@@ -20,7 +20,7 @@ import { throwIfViolated } from "../../graph/rule-error.js";
 import { PiiPolicySet } from "../../pii/policy-set.js";
 import { TestSetupError } from "../errors.js";
 import { replyInterpreterKeyOf } from "../scripted-gateway.js";
-import { callTimeoutOf, UnitSite } from "./unit-site.js";
+import { callFrameOf, UnitSite } from "./unit-site.js";
 import { unitRouterDeps } from "./unit-models.js";
 import type { UnitCallOptions, UnitClock, UnitModelOptions, UnitRun } from "./unit-types.js";
 
@@ -108,7 +108,7 @@ function readingsOf<TRole extends Class>(
       instanceOf: (cls: Class) => site.instanceOf(cls),
     };
     const caller = replyInterpreterKeyOf(interpreter.name);
-    const frame = { component: interpreter.interpreter, caller, ...callTimeoutOf(call.timeout) };
+    const frame = { component: interpreter.interpreter, caller, ...callFrameOf(call) };
     return site.run(frame, async ({ spent }) => {
       const at = currentFrame();
       if (at === undefined) throw new TypeError("a unit call runs in its frame");

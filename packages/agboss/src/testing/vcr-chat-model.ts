@@ -95,7 +95,7 @@ export class VcrChatModel extends BaseChatModel {
     runManager?: CallbackManagerForLLMRun,
   ): Promise<ChatResult> {
     const request = chatRequestOf(this.model, messages, this.tools);
-    const reply = this.cassette.records(this.key)
+    const reply = this.cassette.records(this.key, request)
       ? await this.#record(messages, request, options.signal)
       : this.cassette.chat(this.key, request);
     const message = new AIMessage({ ...reply }); // a copy: LangChain fills in the fields it is given

@@ -20,7 +20,7 @@ import { hooksOf, methodsOf } from "../../tool-interceptors/assembly.js";
 import type { ToolInputOf, ToolOutputOf } from "../../tools/index.js";
 import { TestSetupError } from "../errors.js";
 import type { ToolInstance } from "./test-tool.js";
-import { callTimeoutOf, UnitSite, type UnitFrame } from "./unit-site.js";
+import { callFrameOf, UnitSite, type UnitFrame } from "./unit-site.js";
 import type { UnitCallOptions, UnitClock, UnitOptions, UnitRun } from "./unit-types.js";
 
 const toolMetaOf = (tool: Class): ToolMeta => requireComponent(tool, "tool", "testUnit").meta;
@@ -60,7 +60,7 @@ const frameOf = (tool: Class, call: UnitCallOptions): UnitFrame => ({
   component: tool,
   caller: `tool:${toolMetaOf(tool).name}`,
   callId: "test-call",
-  ...callTimeoutOf(call.timeout),
+  ...callFrameOf(call),
 });
 
 /** What an interceptor reads of a call to `tool`. */

@@ -11,7 +11,7 @@ import { CLOSE_TIMEOUT, closedWithin } from "./bounded-close.js";
 import { VirtualClock } from "./clock.js";
 import { startOf } from "./start-at.js";
 import { assemblyOf, tracingOf, type TestWithSeams } from "./test-with-seams.js";
-import { testNetworkPolicy, type NetworkPolicy } from "./network-guard.js";
+import type { NetworkPolicy } from "./network-guard.js";
 import { SkewedClock } from "./clock-skew.js";
 import { onlyWorkflows } from "./only-workflows.js";
 import { branchSchedulerOf } from "./branch-scheduler.js";
@@ -30,6 +30,7 @@ import { reusableInfrastructure } from "../infrastructure/contracts.js";
 import { InMemoryDatabase } from "../infrastructure/in-memory-database.js";
 import { gatewaySeamOf } from "./gateway-seam.js";
 import type { VcrConfig } from "./vcr.js";
+import { networkPolicyOf, vcrEnvOf } from "./vcr-recording.js";
 import { testKeyedProcessEnvOf, testPiiKeyOf } from "./pii-parts.js";
 import { bindingsOf } from "./services.js";
 import type { TestConcurrency } from "./concurrency/test-concurrency.js";
@@ -168,7 +169,7 @@ export class TestEnvironment {
   ) {
     this.tenant = options.tenant;
     this.execution = options.execution;
-    this.networkPolicy = testNetworkPolicy(options.allowNetwork, this.book);
+    this.networkPolicy = networkPolicyOf(options, assembled.workflows, processEnv, this.book);
     this.clock = new VirtualClock(startOf(options.startAt));
     const { workflows } = assembled;
     this.#nodes = workflows.flatMap((workflow) => [...workflow.graph.nodes.values()]);
@@ -188,7 +189,7 @@ export class TestEnvironment {
     this.#options = {
       processEnv,
       envOverrides: envOverridesOf(options.env),
-      ...gatewaySeamOf(workflows, options.vcr, this, testEnv()),
+      ...gatewaySeamOf(workflows, options.vcr, this, processEnv),
       ...tracingOf(options),
       connectMcp: stubbedMcpConnect(this.mcp, labels, real),
       container: { ...this.mocks.container, replacements: bindings.replacements },
@@ -205,7 +206,8 @@ export class TestEnvironment {
     const assembled = await applicationOf(application, assemblyOf(options), "testWith");
     const restricted =
       options.only === undefined ? assembled : onlyWorkflows(assembled, options.only);
-    return new TestEnvironment(restricted, options, testKeyedProcessEnvOf(restricted, testEnv()));
+    const env = vcrEnvOf(options.vcr, testEnv());
+    return new TestEnvironment(restricted, options, testKeyedProcessEnvOf(restricted, env));
   }
 
   /**

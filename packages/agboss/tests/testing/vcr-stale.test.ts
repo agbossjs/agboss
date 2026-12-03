@@ -148,6 +148,27 @@ async function hashesOfDesk(): Promise<CassetteHashes> {
   return cassetteHashesOf((await applicationOf(DeskApplication)).workflows);
 }
 
+describe("VcrMode.RecordStale: a component kept as recorded whose request shifted", () => {
+  it("is recorded anew too, once — its recording matches no request now, and a matching one still replays (#996)", async () => {
+    const hashes = await hashesOfDesk();
+    const router = read(file).interactions.find((i) => i.key === "router:main-router") as
+      (StoredInteraction & { request: string }) | undefined;
+    const opened = Cassette.recordingStale(file, hashes, (failure) => failure);
+
+    // the router is unchanged: what it recorded replays, what it was never asked is recorded
+    expect(opened.records("router:main-router", router?.request ?? "")).toBe(false);
+    expect(opened.records("router:main-router", "a request an upstream answer shifted")).toBe(true);
+    // a call recorded now is taken: the same request again has no recording left to replay
+    opened.record({
+      kind: "decision",
+      key: "router:main-router",
+      request: "a request an upstream answer shifted",
+      outcome: { kind: "failed", reason: "x" },
+    });
+    expect(opened.records("router:main-router", "a request an upstream answer shifted")).toBe(true);
+  });
+});
+
 describe("VcrMode.RecordStale", () => {
   it("records the stale component's calls anew and keeps the others as recorded", async () => {
     const changed = withChangedAgent(read(file));
