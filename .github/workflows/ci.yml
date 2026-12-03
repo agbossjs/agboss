@@ -147,11 +147,12 @@ jobs:
       - run: npm run coverage -w @agboss/cli -w flow-patterns-example
       - run: npm run check:models
 
-  # #1226: `engines.node` is a floor CI otherwise never runs (.nvmrc is Node 24). The RAG tests, whose
-  # connector needs FTS5 of `node:sqlite` (absent before Node 22.16), run on exactly that floor.
+  # #1226, #1253: `engines.node` is a floor CI otherwise never runs (.nvmrc is Node 24): the unit project and the
+  # CLI's suite run on exactly that floor on every pull request (the RAG tests, whose connector needs FTS5 of
+  # `node:sqlite`, absent before Node 22.16, are in `unit`). Faults and the Node 24 / 26 runs are nightly: node-matrix.yml.
   engines-floor:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -160,9 +161,19 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - name: RAG tests on the engines floor
-        run: ../../node_modules/.bin/vitest run --project unit tests/rag
+      # the example's generated types: a test lints the example's workflow modules with types
+      - run: npm run types -w flow-patterns-example
+      # Node 22.16 runs a .ts file only with the flag (24 strips types by default) and warns that node:sqlite is
+      # experimental, on a stderr some tests hold empty: the same two options for both suites.
+      - name: Unit tests on the engines floor
+        env:
+          NODE_OPTIONS: --experimental-strip-types --disable-warning=ExperimentalWarning
+        run: ../../node_modules/.bin/vitest run --project unit
         working-directory: packages/agboss
+      - name: CLI tests on the engines floor
+        env:
+          NODE_OPTIONS: --experimental-strip-types --disable-warning=ExperimentalWarning
+        run: npm test -w @agboss/cli
 
   # The one required check. Red unless every job above passed: a skipped or cancelled job is not
   # a pass here (GitHub counts a skipped required job as one, hence `always()` and the test).

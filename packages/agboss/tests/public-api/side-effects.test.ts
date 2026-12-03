@@ -46,10 +46,12 @@ process.env = new Proxy(process.env, {
 
 // stdout / stderr are created on first use: open them first, they are not the package's handles
 void [process.stdout, process.stderr];
-const before = process.getActiveResourcesInfo();
+// a CloseReq is a pending close of a handle already closed (Node 22 reports one of stdio's), not a handle held
+const open = () => process.getActiveResourcesInfo().filter((kind) => kind !== "CloseReq");
+const before = open();
 const api = await import(process.argv[2]);
 await new Promise((resolve) => setImmediate(resolve));
-const after = process.getActiveResourcesInfo();
+const after = open();
 
 process.stdout.write(
   JSON.stringify({ exports: Object.keys(api), loaded: [...loaded], reads: [...reads], before, after }),
