@@ -1,5 +1,6 @@
 import { storedUsd } from "../../finops/cost-report.js";
 import { z } from "zod";
+import { ExecutionStatus } from "../../app/types.js";
 import { ComponentKind } from "../../flow/runtime/records.js";
 import { CheckStatus, EvalCascade } from "../suite/checks.js";
 import { ChaosFailure } from "../chaos/chaos-failure.js";
@@ -52,6 +53,15 @@ const RunSchema = z.looseObject({
   judgeUsd: storedUsd,
   totalUsd: storedUsd,
   trace: ExecutionTraceSchema.optional(),
+  observed: z
+    .looseObject({
+      status: z.enum(ExecutionStatus),
+      finish: z.string().optional(),
+      route: z.array(z.string()),
+      decision: z.string().optional(),
+      tools: z.array(z.string()),
+    })
+    .optional(),
 });
 
 const CaseSchema = z.looseObject({
@@ -119,6 +129,9 @@ const ReportSchema: z.ZodType<EvalRunReport> = z.looseObject({
   workflow: ComponentSchema,
   configHash: z.string(),
   start: z.string(),
+  target: z
+    .looseObject({ kind: z.enum([ComponentKind.Agent, ComponentKind.Router]), name: z.string() })
+    .optional(),
   runs: z.number().int().positive(),
   mode: z.enum(EvalRunMode),
   cascade: z.enum(EvalCascade),

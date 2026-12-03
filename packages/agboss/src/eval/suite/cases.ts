@@ -4,6 +4,8 @@ import type { ExecutionStatus } from "../../app/types.js";
 import type { EvalAttemptHook } from "./attempts.js";
 import type { EvalPauseScript } from "./pauses.js";
 import type { EvalToolExpectations } from "./tool-expectations.js";
+import type { EvalGiven, EvalNodeExpected } from "./node-case.js";
+import type { VariantRelation } from "./variant-relation.js";
 
 /**
  * The cases of an eval suite (#396): each one a thread of its own — `history` written into it
@@ -17,6 +19,12 @@ export interface EvalTurn<TInput = unknown> {
   readonly input: TInput;
   /** The pauses this turn meets, answered in this order (`answerPause`, `replyToPause`). */
   readonly pauses?: readonly EvalPauseScript[];
+}
+
+/** One variant of a case: its last turn reworded or changed, and the relation its run must have to the case's (#862). */
+export interface EvalVariant<TInput = unknown> extends EvalTurn<TInput> {
+  /** What must hold between this variant's run and the case's own: written, never assumed. */
+  readonly relation: VariantRelation;
 }
 
 /** One past turn written into the case's thread, not run: a start's input and a finish's output. */
@@ -52,8 +60,12 @@ export interface EvalCase {
   readonly tools?: EvalToolExpectations;
   /** `@Judge` classes of this case only, after the suite's. */
   readonly judges?: readonly Class<object>[];
-  /** Rewordings of the last turn (`--metamorphic`): the same tools, the same key arguments. */
-  readonly variants?: readonly EvalTurn[];
+  /** Variants of the last turn (`--metamorphic`), each with the relation its run must have to the case's. */
+  readonly variants?: readonly EvalVariant[];
+  /** The world a node case runs in (`@EvalSuite({ target })` only): what its tools, MCP servers, knowledge bases and A2A peers answer, and the time (#862). */
+  readonly given?: EvalGiven;
+  /** What a node case expects of its node besides its `tools` (`@EvalSuite({ target })` only): the route a router takes, the answer an agent gives (#862). */
+  readonly expected?: EvalNodeExpected;
   /** Before each run of this case (after the suite's `beforeAttempt`): reset what the run reads. */
   readonly beforeAttempt?: EvalAttemptHook;
   /** After each run of this case, passed or not (before the suite's `afterAttempt`). */
@@ -76,13 +88,13 @@ export type EvalTurnsOf<TStart> =
       readonly turns: readonly EvalTurn<EvalValueOf<ExecutionInputOf<TStart>>>[];
       readonly input?: never;
       readonly pauses?: never;
-      readonly variants?: readonly EvalTurn<EvalValueOf<ExecutionInputOf<TStart>>>[];
+      readonly variants?: readonly EvalVariant<EvalValueOf<ExecutionInputOf<TStart>>>[];
     }
   | {
       readonly input: EvalValueOf<ExecutionInputOf<TStart>>;
       readonly pauses?: readonly EvalPauseScript[];
       readonly turns?: never;
-      readonly variants?: readonly EvalTurn<EvalValueOf<ExecutionInputOf<TStart>>>[];
+      readonly variants?: readonly EvalVariant<EvalValueOf<ExecutionInputOf<TStart>>>[];
     };
 
 /** `tenant` / `execution` of a case for a start: required where its application declares them. */
@@ -99,7 +111,7 @@ export type EvalContextsOf<TStart> = {
  */
 export type EvalCaseOf<TStart> = Omit<
   EvalCase,
-  "tenant" | "execution" | "turns" | "input" | "pauses" | "variants"
+  "tenant" | "execution" | "turns" | "input" | "pauses" | "variants" | "given" | "expected"
 > &
   EvalContextsOf<TStart> &
   EvalTurnsOf<TStart>;
@@ -109,6 +121,13 @@ export const turn = <const TInput>(
   input: TInput,
   options: { readonly pauses?: readonly EvalPauseScript[] } = {},
 ): EvalTurn<TInput> => Object.freeze({ input, ...options });
+
+/** One variant of a case: the last turn's input and the relation its run must have to the case's own (#862). */
+export const variant = <const TInput>(
+  input: TInput,
+  relation: VariantRelation,
+  options: { readonly pauses?: readonly EvalPauseScript[] } = {},
+): EvalVariant<TInput> => Object.freeze({ input, relation, ...options });
 
 /** The turns a case runs: its own, or the one turn its `input` and `pauses` say. */
 export function turnsOfCase(written: EvalCase): readonly EvalTurn[] {

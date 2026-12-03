@@ -82,6 +82,9 @@ export { evaluate } from "./eval/eval.js";
 export { checkEvalSuite, evalSuiteWarningsOf } from "./eval/suite/check-suite.js";
 export { runSuiteOn, type EvalRunOptions } from "./eval/run/run-suite.js";
 export { runEvalSuiteWith } from "./eval/run/public-run.js";
+export { runNodeSuite, suiteDirOf } from "./eval/run/node-run.js";
+export type { NodeRunOptions } from "./eval/run/node-types.js";
+export { evalSuiteOf } from "./eval/suite/eval-suite.decorator.js";
 export { compareEvalSuiteWith } from "./eval/run/compare-suite.js";
 export { loadEvalSuites, type FoundEvalSuite } from "./loader/load-eval-suites.js";
 export {

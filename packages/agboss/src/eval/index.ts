@@ -5,14 +5,40 @@
  */
 export {
   EvalSuite,
+  type EvalNodeSuiteOptions,
+  type EvalSuiteCommon,
   type EvalSuiteMeta,
   type EvalSuiteOptions,
 } from "./suite/eval-suite.decorator.js";
+export {
+  ToolEvalMode,
+  type EvalGiven,
+  type EvalNodeExpected,
+  type GivenA2A,
+  type GivenMcp,
+  type GivenRag,
+  type GivenTool,
+} from "./suite/node-case.js";
+export {
+  customRelation,
+  expectedFinish,
+  expectedRoute,
+  mustClarify,
+  sameDecision,
+  sameRoute,
+  VariantRelationKind,
+  type CustomRelationCheck,
+  type CustomRelationResult,
+  type EvalObserved,
+  type VariantRelation,
+} from "./suite/variant-relation.js";
 export {
   evalCase,
   pastTurn,
   type PastTurnOptions,
   turn,
+  variant,
+  type EvalVariant,
   type EvalCase,
   type EvalCaseOf,
   type EvalPastTurn,

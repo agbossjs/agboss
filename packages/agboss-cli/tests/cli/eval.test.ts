@@ -95,7 +95,7 @@ describe("#396 PR 2: agboss eval run", () => {
 
     expect(call.code).toBe(2);
     expect(call.stderr).toContain(
-      "the application has 2 eval suites: name one with --suite — its suites (eval-suites/*.eval-suite.ts): broken-eval-suite, desk-eval-suite",
+      "the application has 3 eval suites: name one with --suite — its suites (eval-suites/*.eval-suite.ts): broken-eval-suite, desk-eval-suite, lookup-agent-eval-suite",
     );
   });
 
@@ -194,6 +194,32 @@ describe("#396 PR 2: agboss eval run", () => {
       ["looks-order-7-up", true, true],
       ["looks-order-8-up", false, false],
     ]);
+  });
+});
+
+describe("#862: agboss eval run on a suite of one node", () => {
+  const NODE = [...RUN, "--suite", "lookup-agent-eval-suite"] as const;
+
+  it("runs the agent alone: no application is built, a model nothing answers for fails the run closed", async () => {
+    const call = await agboss([...NODE, "--json"], CWD);
+
+    const result = envelope(call).result as {
+      target: { kind: string; name: string };
+      cases: { runResults: { passed: boolean; error?: { code: string } }[] }[];
+    };
+    expect(result.target).toEqual({ kind: "agent", name: "lookup-agent" });
+    expect(result.cases[0]?.runResults[0]).toMatchObject({ passed: false });
+    expect(result.cases[0]?.runResults[0]?.error?.code).toBeDefined();
+  });
+
+  it("--chaos and --profile do not apply to a node run alone", async () => {
+    const chaos = await agboss([...NODE, "--chaos", "0.5", "--chaos-seed", "1"], CWD);
+    const profile = await agboss([...NODE, "--profile", "economy"], CWD);
+
+    expect(chaos.code).toBe(2);
+    expect(chaos.stderr).toContain("option --chaos does not apply to lookup-agent-eval-suite");
+    expect(profile.code).toBe(2);
+    expect(profile.stderr).toContain("option --profile does not apply to lookup-agent-eval-suite");
   });
 });
 

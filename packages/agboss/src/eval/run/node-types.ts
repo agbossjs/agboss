@@ -1,0 +1,42 @@
+import type { Class } from "../../components/injection.js";
+import type { ToolCallRecord } from "../../flow/runtime/tool-calls.js";
+import type { Usd } from "../../units/index.js";
+import type { ModelScript } from "../../testing/script-book.js";
+import type { EvalCase } from "../suite/cases.js";
+import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
+import type { EvalObserved } from "../suite/variant-relation.js";
+import type { EvalRunOptions } from "./run-suite.js";
+
+/** What a test can script on the node's models before a run (the scripted models of `testAgent`). */
+export interface NodeScripts {
+  mockModel(component?: Class): ModelScript;
+}
+
+/** The seams of an isolated run: a test scripts the models; nothing else is replaced. */
+export interface NodeRunSeams {
+  readonly script?: (node: NodeScripts, written: EvalCase) => void;
+}
+
+/** What `runNodeSuite` takes beyond a workflow suite's options. */
+export interface NodeRunOptions extends EvalRunOptions {
+  /** Where the suite's file is: the model and tool cassettes are read from beside it. */
+  readonly suiteDir?: string;
+  /** The seams of the run: a test scripts the node's models. */
+  readonly seams?: NodeRunSeams;
+}
+
+/** What one suite of a node runs on. */
+export interface NodeContext {
+  readonly application: Class;
+  readonly meta: EvalSuiteMeta;
+  readonly baseDir: string;
+  readonly seams: NodeRunSeams | undefined;
+}
+
+/** What one run of a node gave, before its checks. */
+export interface NodeOutcome {
+  readonly observed: EvalObserved;
+  readonly toolCalls: readonly ToolCallRecord[];
+  readonly answer: unknown;
+  readonly spentUsd: Usd;
+}

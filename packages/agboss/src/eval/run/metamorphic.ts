@@ -1,20 +1,22 @@
 import { type Usd, usd } from "../../units/index.js";
-import type { ToolCallRecord } from "../../flow/runtime/tool-calls.js";
-import { turnsOfCase, type EvalCase, type EvalTurn } from "../suite/cases.js";
-import { CheckStatus, toolsOf } from "../suite/checks.js";
+import type { JudgedTurn } from "./judge-check.js";
+import { turnsOfCase, type EvalCase, type EvalVariant } from "../suite/cases.js";
+import { CheckStatus } from "../suite/checks.js";
 import type { CaseContextValues } from "./case-frame.js";
 import { writeCaseHistory } from "./case-history.js";
 import type { SuiteRunParts } from "./case-run.js";
 import { runTurns } from "./case-turns.js";
 import { EvalCheckKind, EvalRunMode, METAMORPHIC_CHECK, type EvalCheckResult } from "./report.js";
-import { ranToolNames, trajectoryFailures } from "./trajectory.js";
+import { observedOf } from "./observed.js";
+import { relationFailure, type EvalObserved } from "../suite/variant-relation.js";
 
 /**
- * `agboss eval run --metamorphic` (#396 PR 7, S2 Q12a): each of a case's `variants` — its last turn
- * reworded — runs on a thread of its own with the case's history and earlier turns, and must call
- * the same set of tool classes as the case's own last turn, with the case's `tools.required` (and
- * their partial arguments) met again: a reworded question that changes what the agent does is a
- * failure of the run, whatever its answer says. `FastGate` stops at the first variant that breaks it.
+ * `agboss eval run --metamorphic` (#396 PR 7, #862): each of a case's `variants` — its last turn
+ * reworded or changed — runs on a thread of its own with the case's history and earlier turns, and
+ * its run must have the relation to the case's own run that the variant declares (`sameRoute()`,
+ * `sameDecision()`, `mustClarify()`, `expectedRoute(…)`, `expectedFinish(…)`, `customRelation(…)`):
+ * a paraphrase keeps the decision, a threshold-crossing counterfactual changes it on purpose, and
+ * nothing is assumed. `FastGate` stops at the first variant whose relation does not hold.
  */
 
 /** What the check says, and what its variants' runs spent. */
@@ -22,9 +24,6 @@ export interface MetamorphicOutcome {
   readonly result: EvalCheckResult;
   readonly spentUsd: Usd;
 }
-
-const listed = (names: readonly string[]): string =>
-  names.length === 0 ? "no tool" : names.join(", ");
 
 /** A variant check's metrics (#864): the variants planned, run and skipped; a skipped one is neither passed nor failed. */
 export const variantCountsOf = (
@@ -40,12 +39,16 @@ export const variantCountsOf = (
   skippedVariants: planned - executed,
 });
 
-/** Why one variant breaks the relation; none = it holds. */
+/** Why one variant's run does not have its relation; none = it holds. */
 async function variantFailures(
   parts: SuiteRunParts,
   written: EvalCase,
-  run: { readonly variant: EvalTurn; readonly index: number; readonly values: CaseContextValues },
-  expectedTools: readonly string[],
+  run: {
+    readonly variant: EvalVariant;
+    readonly index: number;
+    readonly values: CaseContextValues;
+  },
+  base: EvalObserved,
 ): Promise<{ readonly failures: readonly string[]; readonly spentUsd: Usd }> {
   const label = `variant ${String(run.index + 1)}`;
   const threadId = parts.newThreadId();
@@ -61,38 +64,29 @@ async function variantFailures(
       failures: [`${label}: ${outcome.error.code}: ${outcome.error.message}`],
       spentUsd: outcome.spentUsd,
     };
-  const calls = outcome.last.toolCalls;
-  const tools = ranToolNames(calls);
-  const sameTools =
-    tools.length === expectedTools.length && tools.every((name, i) => name === expectedTools[i]);
-  const missing = trajectoryFailures(
-    { required: toolsOf(parts.suite.tools, written.tools)?.required ?? [] },
-    calls,
-  );
-  const failures = [
-    ...(sameTools ? [] : [`${label} calls ${listed(tools)}, not ${listed(expectedTools)}`]),
-    ...missing.map((reason) => `${label}: ${reason}`),
-  ];
-  return { failures, spentUsd: outcome.spentUsd };
+  const failure = relationFailure(run.variant.relation, base, observedOf(outcome.last));
+  return {
+    failures: failure === undefined ? [] : [`${label} ${failure}`],
+    spentUsd: outcome.spentUsd,
+  };
 }
 
-/** Every variant of the case against its own last turn's tool calls. */
+/** Every variant of the case against its own last turn's run. */
 export async function runMetamorphicCheck(
   parts: SuiteRunParts,
   written: EvalCase,
   values: CaseContextValues,
-  original: readonly ToolCallRecord[],
+  base: EvalObserved,
 ): Promise<MetamorphicOutcome> {
-  const expectedTools = ranToolNames(original);
   const failures: string[] = [];
   let spentUsd: Usd = usd(0);
   let executed = 0;
   for (const [index, variant] of (written.variants ?? []).entries()) {
-    const found = await variantFailures(parts, written, { variant, index, values }, expectedTools);
+    const found = await variantFailures(parts, written, { variant, index, values }, base);
     executed += 1;
     failures.push(...found.failures);
     spentUsd = usd(spentUsd + found.spentUsd);
-    // FastGate: the first variant that breaks the relation decides the check; the stability measurement runs them all
+    // FastGate: the first variant that breaks its relation decides the check; the stability measurement runs them all
     if (found.failures.length > 0 && parts.mode === EvalRunMode.FastGate) break;
   }
   const metrics = variantCountsOf(written.variants?.length ?? 0, executed);
@@ -114,4 +108,26 @@ export async function runMetamorphicCheck(
           spentUsd,
         };
   return { result, spentUsd };
+}
+
+/**
+ * `--metamorphic` (#396 PR 7), after every other check — the costliest, the variants' runs:
+ * skipped when the cascade stopped at `skippedBy`; none for a case without variants.
+ */
+export async function metamorphicResultOf(
+  parts: SuiteRunParts,
+  written: EvalCase,
+  base: { readonly turn: JudgedTurn; readonly observed: EvalObserved },
+  skippedBy: string | undefined,
+): Promise<EvalCheckResult | undefined> {
+  if (parts.isMetamorphic !== true || (written.variants?.length ?? 0) === 0) return undefined;
+  if (skippedBy !== undefined)
+    return {
+      check: METAMORPHIC_CHECK,
+      kind: EvalCheckKind.Metamorphic,
+      status: CheckStatus.Skipped,
+      skippedBy,
+      metrics: variantCountsOf(written.variants?.length ?? 0, 0),
+    };
+  return (await runMetamorphicCheck(parts, written, base.turn.values, base.observed)).result;
 }

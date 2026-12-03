@@ -4,7 +4,7 @@ import type { Class } from "../../components/injection.js";
 import { ExecutionContext } from "../../flow/context/execution-context.js";
 import { TenantContext } from "../../flow/context/tenant-context.js";
 import { throwIfViolated } from "../../graph/rule-error.js";
-import { caseValueIssues } from "./case-values.js";
+import { caseValueIssues, nodeCaseValueIssues } from "./case-values.js";
 import { evalSuiteOf, type EvalSuiteMeta } from "./eval-suite.decorator.js";
 import { evalSuiteViolations, evalSuiteWarnings } from "./suite-rules.js";
 import type { RuleViolation } from "../../graph/rule-error.js";
@@ -28,9 +28,21 @@ export function checkEvalSuite(application: Class, suite: Class): EvalSuiteMeta 
     tenantContext: options.tenantContext ?? TenantContext,
     executionContext: options.executionContext ?? ExecutionContext,
   };
-  const issues = caseValueIssues(meta.start, contexts, meta.cases);
+  // the suite's `tenant` / `execution` are the defaults of every case that gives none of its own (#862)
+  const cases = meta.cases.map((written) => ({
+    ...written,
+    ...(written.tenant === undefined && meta.tenant !== undefined ? { tenant: meta.tenant } : {}),
+    ...(written.execution === undefined && meta.execution !== undefined
+      ? { execution: meta.execution }
+      : {}),
+  }));
+  const issues =
+    meta.start === undefined
+      ? nodeCaseValueIssues(contexts, cases)
+      : caseValueIssues(meta.start, contexts, cases);
   if (issues.length > 0) throw new ConfigError.EvalCase({ suite: meta.name, issues });
-  return meta;
+  // nothing merged: the suite as recorded
+  return meta.tenant === undefined && meta.execution === undefined ? meta : { ...meta, cases };
 }
 
 /**

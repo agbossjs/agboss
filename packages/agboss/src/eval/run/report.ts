@@ -5,6 +5,8 @@ import type { EvalRunComparison } from "./comparison.js";
 import type { EvalRunChaos } from "../chaos/chaos-failure.js";
 import type { EvalCaseExpectation, EvalExecutionTrace } from "./trace.js";
 import type { EvalModelUse } from "./ran-on.js";
+import type { EvalObserved } from "../suite/variant-relation.js";
+import type { ComponentKind } from "../../flow/runtime/records.js";
 
 /**
  * The run artifact of `agboss eval run --report <run.json>` (#396 PR 2, S3): every case run `runs`
@@ -110,6 +112,11 @@ export interface EvalRunResult {
    * turn threw before it had a record, and in a version 1 artifact.
    */
   readonly trace?: EvalExecutionTrace;
+  /**
+   * What the last turn showed of itself: its status, finish, route and tools — non-gating history, never
+   * what a case expects (#862, #1453 decision 52). Absent in an artifact written before it.
+   */
+  readonly observed?: EvalObserved;
 }
 
 /**
@@ -189,6 +196,15 @@ export interface EvalRunReport {
   /** The workflow's fingerprint (`agboss describe --json`): what the runs ran on. */
   readonly configHash: string;
   readonly start: string;
+  /**
+   * The node a suite of one node ran (#862): for such a suite `workflow` names it with the
+   * application's version, `start` is its name and `configHash` the hash of its kind and name
+   * (TODO #1466: the node's surface hash). Absent for a suite of a workflow.
+   */
+  readonly target?: {
+    readonly kind: ComponentKind.Agent | ComponentKind.Router;
+    readonly name: string;
+  };
   /** How many times each case was planned to run: the k of pass@k. */
   readonly runs: number;
   /** How the suite was run (#864): `FastGate` may stop a case early, `StabilityMeasurement` never does. */

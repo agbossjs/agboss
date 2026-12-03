@@ -2,7 +2,10 @@ import {
   builtApplicationOf,
   compareEvalRuns,
   loadEvalSuites,
+  runNodeSuite,
   runSuiteOn,
+  evalSuiteOf,
+  suiteDirOf,
   type ChaosOptions,
   type FoundEvalSuite,
 } from "@agboss/core/internal";
@@ -150,33 +153,73 @@ function runOptionsOf(
   };
 }
 
+/** What is done with a run once it ran: the table, the baseline, the files. */
+async function finishedOf(
+  context: CommandContext,
+  found: FoundEvalSuite,
+  ran: EvalRunReport,
+  warnings: readonly string[],
+): Promise<CommandOutcome> {
+  const baseline = baselineOf(context, found.name);
+  printRunTable(context, ran);
+  if (ran.chaos !== undefined) context.say(chaosLine(ran.chaos));
+  const comparison =
+    baseline === undefined ? undefined : compareEvalRuns(baseline.report, ran, baseline.file);
+  const report = comparison === undefined ? ran : { ...ran, baseline: comparison };
+  if (comparison !== undefined) comparisonLines(comparison).forEach(context.say);
+  const created = await writtenOf(context, report);
+  const failure = comparison === undefined ? undefined : regressionFailure(context, comparison);
+  return {
+    result: report,
+    ...(created.length === 0 ? {} : { created }),
+    warnings: [
+      ...warnings,
+      ...(baseline === undefined ? [] : environmentWarningsOf(baseline.report, ran)),
+    ],
+    ...(failure === undefined ? {} : { failure }),
+  };
+}
+
+/** A suite of one node (#862) runs the node alone: no application is built, no profile or chaos applies to it. */
+async function nodeRunOf(
+  context: CommandContext,
+  application: Class,
+  found: FoundEvalSuite,
+  chaos: ChaosOptions | undefined,
+): Promise<CommandOutcome> {
+  for (const [given, option] of [
+    [chaos !== undefined, "--chaos"],
+    [textOption(context.values, "profile") !== undefined, "--profile"],
+  ] as const)
+    if (given)
+      throw usageError(
+        COMMAND,
+        "usage.option-value",
+        `option ${option} does not apply to ${found.name}: a suite of one node runs the node alone, on no application`,
+      );
+  const { mode, runs, metamorphic } = runOptionsOf(context, runsOf(context), undefined);
+  const ran = await runNodeSuite(application, found.suite, {
+    mode,
+    ...(runs === undefined ? {} : { runs }),
+    ...(metamorphic === undefined ? {} : { metamorphic }),
+    suiteDir: suiteDirOf(found.file),
+  });
+  return finishedOf(context, found, ran, []);
+}
+
 export async function evalRunCommand(context: CommandContext): Promise<CommandOutcome> {
   const chaos = chaosOf(context);
   // every option is read before anything is loaded or built: a usage error costs nothing
   const options = runOptionsOf(context, runsOf(context), chaos);
   const loaded = await loadCliApplication(context);
   const found = suiteOf(context, await loadEvalSuites(loaded.application, loadOptions(context)));
-  const baseline = baselineOf(context, found.name);
+  if (evalSuiteOf(found.suite)?.target !== undefined)
+    return nodeRunOf(context, loaded.application, found, chaos);
+  baselineOf(context, found.name);
   const built = await buildOf(context, loaded.application, chaos);
   try {
     const ran = await runSuiteOn(built, found.suite, options);
-    printRunTable(context, ran);
-    if (ran.chaos !== undefined) context.say(chaosLine(ran.chaos));
-    const comparison =
-      baseline === undefined ? undefined : compareEvalRuns(baseline.report, ran, baseline.file);
-    const report = comparison === undefined ? ran : { ...ran, baseline: comparison };
-    if (comparison !== undefined) comparisonLines(comparison).forEach(context.say);
-    const created = await writtenOf(context, report);
-    const failure = comparison === undefined ? undefined : regressionFailure(context, comparison);
-    return {
-      result: report,
-      ...(created.length === 0 ? {} : { created }),
-      warnings: [
-        ...built.app.warnings,
-        ...(baseline === undefined ? [] : environmentWarningsOf(baseline.report, ran)),
-      ],
-      ...(failure === undefined ? {} : { failure }),
-    };
+    return await finishedOf(context, found, ran, built.app.warnings);
   } finally {
     await built.app.close();
   }

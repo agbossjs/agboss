@@ -53,6 +53,15 @@ export interface CompareEvalSuiteOptions extends Pick<RunEvalSuiteOptions, "runs
 }
 
 // @public
+export const customRelation: (check: CustomRelationCheck) => VariantRelation;
+
+// @public
+export type CustomRelationCheck = (base: EvalObserved, variant: EvalObserved) => CustomRelationResult;
+
+// @public
+export type CustomRelationResult = true | string;
+
+// @public
 export const EVAL_RUN_KIND = "agboss.eval-run";
 
 // @public
@@ -90,7 +99,9 @@ export interface EvalCase {
     readonly afterAttempt?: EvalAttemptHook;
     readonly beforeAttempt?: EvalAttemptHook;
     readonly execution?: unknown;
+    readonly expected?: EvalNodeExpected;
     readonly expectedStatus?: ExecutionStatus;
+    readonly given?: EvalGiven;
     readonly history?: readonly EvalPastTurn[];
     readonly input?: unknown;
     readonly judges?: readonly Class<object>[];
@@ -99,7 +110,7 @@ export interface EvalCase {
     readonly tenant?: unknown;
     readonly tools?: EvalToolExpectations;
     readonly turns?: readonly EvalTurn[];
-    readonly variants?: readonly EvalTurn[];
+    readonly variants?: readonly EvalVariant[];
 }
 
 // @public
@@ -126,7 +137,7 @@ export interface EvalCaseExpectation {
 }
 
 // @public
-export type EvalCaseOf<TStart> = Omit<EvalCase, "tenant" | "execution" | "turns" | "input" | "pauses" | "variants"> & EvalContextsOf<TStart> & EvalTurnsOf<TStart>;
+export type EvalCaseOf<TStart> = Omit<EvalCase, "tenant" | "execution" | "turns" | "input" | "pauses" | "variants" | "given" | "expected"> & EvalContextsOf<TStart> & EvalTurnsOf<TStart>;
 
 // @public
 export interface EvalCasePasses {
@@ -265,6 +276,19 @@ export interface EvalExpectedToolCallTrace {
 }
 
 // @public
+export interface EvalGiven {
+    // (undocumented)
+    readonly a2a?: readonly GivenA2A[];
+    // (undocumented)
+    readonly mcp?: readonly GivenMcp[];
+    readonly now?: Date | string;
+    // (undocumented)
+    readonly rag?: readonly GivenRag[];
+    // (undocumented)
+    readonly tools?: readonly GivenTool[];
+}
+
+// @public
 export interface EvalGuardrailDecisionTrace {
     // (undocumented)
     readonly guardrail: string;
@@ -387,6 +411,37 @@ export interface EvalModelUse {
 }
 
 // @public
+export interface EvalNodeExpected {
+    readonly output?: Readonly<Record<string, unknown>>;
+    readonly route?: Class;
+}
+
+// @public
+export interface EvalNodeSuiteOptions<TTarget extends Class = Class> extends EvalSuiteCommon {
+    readonly cases: readonly EvalCase[];
+    readonly modelCassette?: {
+        readonly name?: string;
+        readonly dir?: string;
+        readonly mode?: "record" | "replay" | "auto" | "record-stale";
+    };
+    readonly sandbox?: readonly ServiceEntry[];
+    // (undocumented)
+    readonly start?: never;
+    readonly target: TTarget;
+    readonly toolCassette?: string;
+    readonly toolEvalMode?: ToolEvalMode;
+}
+
+// @public
+export interface EvalObserved {
+    readonly decision?: string;
+    readonly finish?: string;
+    readonly route: readonly string[];
+    readonly status: ExecutionStatus;
+    readonly tools: readonly string[];
+}
+
+// @public
 export type EvalPassAtK = boolean | "unknown";
 
 // @public
@@ -440,7 +495,7 @@ export interface EvalRaterAgreement {
 }
 
 // @public
-export type EvalRuleCode = "eval.judge-missing-provider";
+export type EvalRuleCode = "eval.judge-missing-provider" | "eval.start-or-target" | "eval.unknown-target" | "eval.target-judges-unsupported" | "eval.node-only-field" | "eval.tool-eval-mode-options" | "eval.live-repeats-effect" | "eval.relation-not-applicable" | "eval.expected-not-applicable";
 
 // @public
 export interface EvalRunChaos {
@@ -522,6 +577,10 @@ export interface EvalRunReport {
     readonly suite: string;
     // (undocumented)
     readonly summary: EvalRunSummary;
+    readonly target?: {
+        readonly kind: ComponentKind.Agent | ComponentKind.Router;
+        readonly name: string;
+    };
     // (undocumented)
     readonly workflow: EvalRunComponent;
 }
@@ -535,6 +594,7 @@ export interface EvalRunResult {
     readonly executionUsd: Usd;
     readonly finish?: string;
     readonly judgeUsd: Usd;
+    readonly observed?: EvalObserved;
     readonly passed: boolean;
     readonly run: number;
     readonly tenantId?: string;
@@ -623,6 +683,24 @@ export enum EvalStopReason {
 // @public
 export function EvalSuite<const TStart extends Class>(options: EvalSuiteOptions<TStart>): <C extends Class>(value: C) => C;
 
+// @public (undocumented)
+export function EvalSuite<const TTarget extends Class>(options: EvalNodeSuiteOptions<TTarget>): <C extends Class>(value: C) => C;
+
+// @public
+export interface EvalSuiteCommon {
+    readonly afterAttempt?: EvalAttemptHook;
+    readonly beforeAttempt?: EvalAttemptHook;
+    readonly cascade?: EvalCascade;
+    readonly description?: string;
+    readonly execution?: unknown;
+    readonly judges?: readonly Class<object>[];
+    readonly modelProvider?: Class;
+    readonly name: string;
+    readonly runs?: number;
+    readonly tenant?: unknown;
+    readonly tools?: EvalToolExpectations;
+}
+
 // @public
 export interface EvalSuiteComparison {
     readonly comparisons: readonly EvalRunComparison[];
@@ -634,28 +712,23 @@ export interface EvalSuiteComparison {
 }
 
 // @public
-export interface EvalSuiteMeta extends Omit<EvalSuiteOptions, "cases" | "cascade" | "judges"> {
+export interface EvalSuiteMeta extends Omit<EvalSuiteCommon, "cascade" | "judges">, Pick<EvalNodeSuiteOptions, "toolEvalMode" | "toolCassette" | "sandbox" | "modelCassette"> {
     // (undocumented)
     readonly cascade: EvalCascade;
     // (undocumented)
     readonly cases: readonly EvalCase[];
     // (undocumented)
     readonly judges: readonly Class<object>[];
+    readonly start?: Class;
+    readonly target?: Class;
 }
 
 // @public
-export interface EvalSuiteOptions<TStart extends Class = Class> {
-    readonly afterAttempt?: EvalAttemptHook;
-    readonly beforeAttempt?: EvalAttemptHook;
-    readonly cascade?: EvalCascade;
+export interface EvalSuiteOptions<TStart extends Class = Class> extends EvalSuiteCommon {
     readonly cases: readonly EvalCaseOf<InstanceType<TStart>>[];
-    readonly description?: string;
-    readonly judges?: readonly Class<object>[];
-    readonly modelProvider?: Class;
-    readonly name: string;
-    readonly runs?: number;
     readonly start: TStart;
-    readonly tools?: EvalToolExpectations;
+    // (undocumented)
+    readonly target?: never;
 }
 
 // @public
@@ -724,12 +797,12 @@ type EvalTurnsOf<TStart> = {
     readonly turns: readonly EvalTurn<EvalValueOf<ExecutionInputOf<TStart>>>[];
     readonly input?: never;
     readonly pauses?: never;
-    readonly variants?: readonly EvalTurn<EvalValueOf<ExecutionInputOf<TStart>>>[];
+    readonly variants?: readonly EvalVariant<EvalValueOf<ExecutionInputOf<TStart>>>[];
 } | {
     readonly input: EvalValueOf<ExecutionInputOf<TStart>>;
     readonly pauses?: readonly EvalPauseScript[];
     readonly turns?: never;
-    readonly variants?: readonly EvalTurn<EvalValueOf<ExecutionInputOf<TStart>>>[];
+    readonly variants?: readonly EvalVariant<EvalValueOf<ExecutionInputOf<TStart>>>[];
 };
 
 declare namespace EvalTypes {
@@ -745,6 +818,11 @@ export type EvalValueOf<TValue> = TValue extends readonly (infer TItem)[] ? read
 } : TValue;
 
 // @public
+export interface EvalVariant<TInput = unknown> extends EvalTurn<TInput> {
+    readonly relation: VariantRelation;
+}
+
+// @public
 export interface EvalVariantReport {
     readonly executionUsd: Usd;
     readonly judgeUsd: Usd;
@@ -758,11 +836,54 @@ export interface EvalVariantReport {
 }
 
 // @public
+export const expectedFinish: (finish: Class) => VariantRelation;
+
+// @public
+export const expectedRoute: (target: Class) => VariantRelation;
+
+// @public
 export interface ExpectedToolCall<TTool extends Class<ToolHandler<never, unknown>> = Class<ToolHandler<never, unknown>>> {
     readonly input?: ToolInputPartialOf<TTool>;
     // (undocumented)
     readonly tool: TTool;
 }
+
+// @public
+export interface GivenA2A {
+    // (undocumented)
+    readonly agent: Class;
+    // (undocumented)
+    readonly returns: readonly unknown[];
+}
+
+// @public
+export interface GivenMcp {
+    // (undocumented)
+    readonly returns: readonly unknown[];
+    // (undocumented)
+    readonly server: Class;
+    // (undocumented)
+    readonly tool: string;
+}
+
+// @public
+export interface GivenRag {
+    // (undocumented)
+    readonly rag: Class;
+    // (undocumented)
+    readonly returns: readonly RagRetrieval[];
+}
+
+// @public
+export interface GivenTool {
+    // (undocumented)
+    readonly returns: readonly unknown[];
+    // (undocumented)
+    readonly tool: Class;
+}
+
+// @public
+export const mustClarify: () => VariantRelation;
 
 // @public
 export function pastTurn<TStart extends Class, TFinish extends Class>(options: PastTurnOptions<TStart, TFinish>): EvalPastTurn;
@@ -793,11 +914,30 @@ export interface RunEvalSuiteOptions {
     readonly processEnv?: NodeJS.ProcessEnv;
     readonly profile?: ProfileSelection | undefined;
     readonly runs?: number;
+    readonly suiteDir?: string;
     readonly tracerProvider?: TracerProvider | TracingAdapter;
 }
 
 // @public
+export const sameDecision: () => VariantRelation;
+
+// @public
+export const sameRoute: () => VariantRelation;
+
+// @public
 export function toolCall<const TTool extends Class<ToolHandler<never, unknown>>>(tool: TTool, input?: ToolInputPartialOf<TTool>): ExpectedToolCall<TTool>;
+
+// @public
+export enum ToolEvalMode {
+    // (undocumented)
+    Cassette = "cassette",
+    // (undocumented)
+    Live = "live",
+    // (undocumented)
+    Mock = "mock",
+    // (undocumented)
+    Sandbox = "sandbox"
+}
 
 // @public
 export type ToolInputPartialOf<TTool extends Class<ToolHandler<never, unknown>>> = PartialValues<ToolInputOf<InstanceType<TTool>>>;
@@ -816,6 +956,45 @@ export const toolInvariant: <const TTool extends Class<ToolHandler<never, unknow
 export const turn: <const TInput>(input: TInput, options?: {
     readonly pauses?: readonly EvalPauseScript[];
 }) => EvalTurn<TInput>;
+
+// @public
+export const variant: <const TInput>(input: TInput, relation: VariantRelation, options?: {
+    readonly pauses?: readonly EvalPauseScript[];
+}) => EvalVariant<TInput>;
+
+// @public
+export type VariantRelation = {
+    readonly kind: VariantRelationKind.SameRoute;
+} | {
+    readonly kind: VariantRelationKind.SameDecision;
+} | {
+    readonly kind: VariantRelationKind.MustClarify;
+} | {
+    readonly kind: VariantRelationKind.ExpectedRoute;
+    readonly target: Class;
+} | {
+    readonly kind: VariantRelationKind.ExpectedFinish;
+    readonly finish: Class;
+} | {
+    readonly kind: VariantRelationKind.Custom;
+    readonly check: CustomRelationCheck;
+};
+
+// @public
+export enum VariantRelationKind {
+    // (undocumented)
+    Custom = "custom",
+    // (undocumented)
+    ExpectedFinish = "expected-finish",
+    // (undocumented)
+    ExpectedRoute = "expected-route",
+    // (undocumented)
+    MustClarify = "must-clarify",
+    // (undocumented)
+    SameDecision = "same-decision",
+    // (undocumented)
+    SameRoute = "same-route"
+}
 
 // Warnings were encountered during analysis:
 //
@@ -971,12 +1150,38 @@ export const turn: <const TInput>(input: TInput, options?: {
 // src/eval/suite/cases.ts - (ae-undocumented) Missing documentation for "output".
 // src/eval/suite/checks.ts - (ae-undocumented) Missing documentation for "Passed".
 // src/eval/suite/checks.ts - (ae-undocumented) Missing documentation for "Failed".
+// src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "target".
+// src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "start".
 // src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "cascade".
 // src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "judges".
 // src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "cases".
+// src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "EvalSuite".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "Cassette".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "Mock".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "Sandbox".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "Live".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "tool".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "returns".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "server".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "tool".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "returns".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "rag".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "returns".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "agent".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "returns".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "tools".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "mcp".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "rag".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "a2a".
 // src/eval/suite/pauses.ts - (ae-undocumented) Missing documentation for "actor".
 // src/eval/suite/tool-expectations.ts - (ae-undocumented) Missing documentation for "tool".
 // src/eval/suite/tool-expectations.ts - (ae-undocumented) Missing documentation for "tool".
+// src/eval/suite/variant-relation.ts - (ae-undocumented) Missing documentation for "SameRoute".
+// src/eval/suite/variant-relation.ts - (ae-undocumented) Missing documentation for "SameDecision".
+// src/eval/suite/variant-relation.ts - (ae-undocumented) Missing documentation for "MustClarify".
+// src/eval/suite/variant-relation.ts - (ae-undocumented) Missing documentation for "ExpectedRoute".
+// src/eval/suite/variant-relation.ts - (ae-undocumented) Missing documentation for "ExpectedFinish".
+// src/eval/suite/variant-relation.ts - (ae-undocumented) Missing documentation for "Custom".
 
 // (No @packageDocumentation comment for this package)
 

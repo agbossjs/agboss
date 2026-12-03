@@ -878,6 +878,9 @@ export type EvalRunReportRead = {
 };
 
 // @public
+export const evalSuiteOf: (cls: Class) => EvalSuiteMeta | undefined;
+
+// @public
 export function evalSuiteWarningsOf(application: Class, suite: Class): readonly RuleViolation[];
 
 // @public
@@ -1435,6 +1438,12 @@ export interface ModelUse {
 export function modelUsesOf(config: AgentsConfigOf<string>, routers: readonly ModelNamingRouter[], components?: ModelNamingComponents, kinds?: ProviderKinds): readonly ModelUse[];
 
 // @public
+export interface NodeRunOptions extends EvalRunOptions {
+    readonly seams?: NodeRunSeams;
+    readonly suiteDir?: string;
+}
+
+// @public
 export interface ObservedExecution {
     // (undocumented)
     readonly execution: Readonly<Record<string, unknown>>;
@@ -1644,8 +1653,11 @@ export const ruleExplanationOf: (code: string) => RuleExplanation | undefined;
 
 // @public
 export function runEvalSuiteWith(application: Class, suite: Class, options?: RunEvalSuiteOptions & {
-    readonly seams?: Pick<BuildApplicationOptions, "gateway">;
+    readonly seams?: Pick<BuildApplicationOptions, "gateway"> & NodeRunSeams;
 }): Promise<EvalRunReport>;
+
+// @public
+export function runNodeSuite(application: Class, suite: Class, options?: NodeRunOptions): Promise<EvalRunReport>;
 
 // @public
 export function runSuiteOn(built: BuiltApplication, suite: Class, options: EvalRunOptions): Promise<EvalRunReport>;
@@ -1757,6 +1769,9 @@ export interface StudioOptions {
     readonly processEnv?: NodeJS.ProcessEnv;
     readonly profile?: ProfileSelection | undefined;
 }
+
+// @public
+export const suiteDirOf: (file: string) => string;
 
 // @public
 export function textRequestOf(graph: RuntimeGraph, text: string): StartRequest;

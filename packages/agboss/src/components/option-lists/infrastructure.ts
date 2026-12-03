@@ -1,7 +1,10 @@
 /** The keys of the infrastructure and the contracts an application serves or calls: each list is held equal to `keyof` its options type (see `option-keys.ts`). */
 import type { A2AAgentConfig } from "../../a2a/a2a-decorator.js";
 import type { A2AEndpointOptions } from "../../a2a/a2a-endpoint.decorator.js";
-import type { EvalSuiteOptions } from "../../eval/suite/eval-suite.decorator.js";
+import type {
+  EvalNodeSuiteOptions,
+  EvalSuiteOptions,
+} from "../../eval/suite/eval-suite.decorator.js";
 import type { HttpAuthenticatorOptions } from "../../http/http-authenticator.js";
 import type { McpEndpointOptions } from "../../mcp/mcp-endpoint.decorator.js";
 import type { MeshOptions } from "../../mesh/mesh.decorator.js";
@@ -172,10 +175,17 @@ export const OBJECT_STORAGE_KEYS = optionKeys<ObjectStorageOptions>()([
   "driver",
 ]);
 
-export const EVAL_SUITE_KEYS = optionKeys<EvalSuiteOptions>()([
+export const EVAL_SUITE_KEYS = optionKeys<EvalSuiteOptions | EvalNodeSuiteOptions>()([
   "name",
   "description",
   "start",
+  "target",
+  "tenant",
+  "execution",
+  "toolEvalMode",
+  "toolCassette",
+  "sandbox",
+  "modelCassette",
   "judges",
   "tools",
   "modelProvider",

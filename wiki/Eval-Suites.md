@@ -150,9 +150,11 @@ import {
   EvalSuite,
   evalCase,
   pastTurn,
+  sameDecision,
   toolCall,
   toolInvariant,
   turn,
+  variant,
 } from "@agboss/core/eval";
 
 @EvalSuite({
@@ -188,7 +190,7 @@ import {
       turns: [turn({ text: "Now order 9, please" })],
       tools: { required: [toolCall(RefundTool, { orderId: "9" })] },
       judges: [RefundReportedJudge], // after the suite's judges, for this case only
-      variants: [turn({ text: "Please refund order 9 as well" })], // rewordings: the same tools
+      variants: [variant({ text: "Please refund order 9 as well" }, sameDecision())], // a rewording keeps the decision
     }),
   ],
 })
@@ -209,7 +211,7 @@ export class RefundsEvalSuite {}
   (`toolInvariant(Tool, (input) => boolean)` — every call of the tool, its input typed by the tool's
   DTO).
 - **`judges`** — judges of this case only, after the suite's checks.
-- **`variants`** — rewordings of the last turn, for metamorphic runs.
+- **`variants`** — the last turn reworded or changed, each with the relation its run must have to the case's own (`variant(input, relation)`), for metamorphic runs.
 
 ## The cascade: cheapest check first
 
@@ -583,26 +585,82 @@ agboss eval run --suite refunds-eval-suite --runs 3 --metamorphic
 (`--mode stability` runs the variants without it; `--no-metamorphic` turns them off.)
 
 A case that passes for one wording says little about the next customer's. A case's `variants` are
-its last turn reworded (typed by the start's input like a turn); with `--metamorphic` every run of the
-case runs each variant too, on a thread of its own — the case's `history` written, its earlier turns
-run, then the variant in place of the last turn.
+its last turn reworded or changed (typed by the start's input like a turn), and **each declares the
+relation its run must have to the case's own** — nothing is assumed: a paraphrase keeps the decision,
+a counterfactual that crosses a business threshold changes it on purpose, and a variant that drops a
+required fact must make the run ask. With `--metamorphic` every run of the case runs each variant too,
+on a thread of its own — the case's `history` written, its earlier turns run, then the variant in
+place of the last turn.
+
+```ts
+variants: [
+  variant({ text: "Please refund order 9 as well" }, sameDecision()), // same finish
+  variant({ text: "Refund order 9, 9 000 dollars" }, expectedFinish(HandOverWorkflowFinish)), // over the limit: a person decides
+  variant({ text: "Refund my order" }, mustClarify()), // no order number: the run stops to ask
+],
+```
+
+The relations are a closed union: `sameRoute()` (the same nodes in the same order), `sameDecision()`
+(the same finish; for a node, the same route, answer class or answer), `mustClarify()` (the run ends
+paused, asking), `expectedRoute(Node)` (the run goes through it), `expectedFinish(Finish)` and
+`customRelation((base, variant) => true | "reason")`, a pure function of what the two runs observed
+(`EvalObserved`: `status`, `finish`, `route`, `decision`, `tools`).
 
 The check `metamorphic` comes after the suite's checks and the case's judges, under the cascade: with
 `StopAtFirstFailure` it is `skipped` once one failed, and no variant runs. It passes when every
-variant called the same set of tool classes as the case's own last turn (the calls that ran) and met
-the case's `tools.required` again — the same partials; otherwise it fails with each reason:
+variant's run has its declared relation; otherwise it fails with each reason, naming routes, classes
+and counts, never a value:
 
 ```
-variant 1 calls get-order-tool, not get-order-tool, refund-tool; variant 1: refund-tool not called (required)
+variant 2 ends at desk-workflow-finish, not hand-over-workflow-finish (expected-finish)
 ```
 
 Its `metrics` are `{ variants: n }`, and the variants' spend is the run's. A case without `variants`
 gets no such check. The artifact says `metamorphic: true`; a case's `caseHash` covers its variants
-only with the flag, so a run with it is `Changed` against a baseline without it — never `Regressed`.
-The check is no judge: calibration and `summary.judgeCalls` leave it out.
+and their relations only with the flag, so a run with it is `Changed` against a baseline without it
+— never `Regressed`. The check is no judge: calibration and `summary.judgeCalls` leave it out. Each
+run also keeps what it `observed` (status, finish, route, tools) — history, never what a case expects.
 
-A case whose rewording calls other tools depends on its wording: let the tool descriptions say when
-each tool is for, or move the choice into code (a `DecidedBy.Code` `@Router`).
+## A suite of one node
+
+`@EvalSuite({ target })` runs an `@Agent` or a `@Router` **on its own** — wired in a workflow or not;
+nothing of the workflow around it runs and no store of the application is opened (`testAgent` /
+`testModule` underneath, each run of each case in a module of its own). The suite sets `tenant` /
+`execution` defaults a case's own values replace.
+
+```ts
+@EvalSuite({
+  name: "desk-agent-eval-suite",
+  target: DeskAgent,
+  tenant: { tenantId: "acme", plan: "pro" },
+  modelCassette: { name: "desk-agent" }, // the model answers from a VCR cassette, recorded once
+  cases: [
+    evalCase({
+      name: "where-is-order-7",
+      input: "Where is order 7?",
+      given: { tools: [{ tool: GetOrderTool, returns: [{ status: "shipped" }] }] },
+      expected: { output: { text: "Order 7 shipped." } },
+      tools: { required: [toolCall(GetOrderTool, { orderId: "7" })] },
+      variants: [variant("Has order 7 shipped?", sameDecision())],
+    }),
+  ],
+})
+export class DeskAgentEvalSuite {}
+```
+
+- **`toolEvalMode`** says what lies outside the process: `Mock` (default) — every boundary answers
+  from the case's `given` (`tools`, `mcp`, `rag`, `a2a`, `now`), and a tool nothing answers for fails
+  the run (`eval.boundary-unstubbed`), never runs for real; `Cassette` — answers from the suite's
+  `toolCassette` file (`*.tool-cassette.json`, `kind: "agboss.tool-cassette"`, apart from the model's
+  VCR cassette); `Sandbox` — the tools run over the `sandbox` services the suite lists; `Live` — the
+  real tools run, and a repeat (`runs` above 1, variants) is `[eval.live-repeats-effect]` unless every
+  tool is `"read-only"`.
+- **`expected`** is what a node must give: `route` for a router (the component it chooses), `output`
+  for an agent (key fields of its answer); `tools` as in any case. A router's `variants` may use
+  `sameRoute()` / `expectedRoute(…)`; an agent's not (`[eval.relation-not-applicable]`).
+- A suite of one node takes no `judges` yet (`[eval.target-judges-unsupported]`); `--chaos` and
+  `--profile` do not apply to it; the report names it under `target`.
+- Suites are found in `eval-suites/` under the application's folder **and** at the project's root.
 
 ## A case from a kept execution: `agboss generate eval-case`
 

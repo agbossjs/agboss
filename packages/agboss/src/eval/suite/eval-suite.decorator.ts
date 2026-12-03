@@ -2,7 +2,9 @@ import { recordOptionKeys } from "../../components/option-keys.js";
 import { EVAL_SUITE_KEYS } from "../../components/decorator-options.js";
 import type { Class } from "../../components/injection.js";
 import type { EvalAttemptHook } from "./attempts.js";
+import type { ServiceEntry } from "../../components/injection.js";
 import type { EvalCase, EvalCaseOf } from "./cases.js";
+import type { ToolEvalMode } from "./node-case.js";
 import { EvalCascade } from "./checks.js";
 import type { EvalToolExpectations } from "./tool-expectations.js";
 
@@ -13,14 +15,12 @@ import type { EvalToolExpectations } from "./tool-expectations.js";
  * import (the runner is the CLI's, loaded on demand).
  */
 
-/** What every suite declares. */
-export interface EvalSuiteOptions<TStart extends Class = Class> {
+/** What every suite declares, whether it runs a workflow's start or one node. */
+export interface EvalSuiteCommon {
   /** Kebab-case, ending with `-eval-suite` (`[name.kind-suffix]`): `--suite <name>`. */
   readonly name: string;
   /** What the suite checks, for a reader of the report. */
   readonly description?: string;
-  /** The `@WorkflowStart` every turn goes through: a start of the application (`[eval.unknown-start]`). */
-  readonly start: TStart;
   /** The `@Judge` classes of every run, after the tools check, in order. */
   readonly judges?: readonly Class<object>[];
   /** Tool expectations of every case, together with each case's own `tools`. */
@@ -40,12 +40,61 @@ export interface EvalSuiteOptions<TStart extends Class = Class> {
   readonly runs?: number;
   /** What a failed check does to the ones after it; default `EvalCascade.StopAtFirstFailure`. */
   readonly cascade?: EvalCascade;
+  /** The tenant's values of every case that gives none of its own: a case's own `tenant` wins as a whole (#862). */
+  readonly tenant?: unknown;
+  /** The execution's values of every case that gives none of its own (#862). */
+  readonly execution?: unknown;
+}
+
+/** A suite of a workflow: every case a thread of turns through one start. */
+export interface EvalSuiteOptions<TStart extends Class = Class> extends EvalSuiteCommon {
+  /** The `@WorkflowStart` every turn goes through: a start of the application (`[eval.unknown-start]`). */
+  readonly start: TStart;
+  readonly target?: never;
   /** The cases, each name unique (`[eval.duplicate-case]`); their turns typed by `start`'s input. */
   readonly cases: readonly EvalCaseOf<InstanceType<TStart>>[];
 }
 
+/**
+ * A suite of one node (#862): an `@Agent` or `@Router` runs on its own, wired in a workflow or not,
+ * its model, prompt and tools its own declaration and nothing of the workflow around it run.
+ */
+export interface EvalNodeSuiteOptions<TTarget extends Class = Class> extends EvalSuiteCommon {
+  /** The `@Agent` or `@Router` the cases run (`[eval.unknown-target]`). */
+  readonly target: TTarget;
+  readonly start?: never;
+  /**
+   * How the node meets what lies outside the process; default `ToolEvalMode.Mock`: a boundary no
+   * `given` answers for fails the run — a repeated run never repeats a real side effect silently.
+   */
+  readonly toolEvalMode?: ToolEvalMode;
+  /** `ToolEvalMode.Cassette`: the tool cassette file, relative to the suite's file (`*.tool-cassette.json`). */
+  readonly toolCassette?: string;
+  /** `ToolEvalMode.Sandbox`: the services (fakes) the node's tools run over in place of the real ones. */
+  readonly sandbox?: readonly ServiceEntry[];
+  /**
+   * The model cassette (VCR) the node's model calls answer from: recorded once with the real model,
+   * replayed after; default name the suite's, in `__snapshots__` next to the suite's file. Without
+   * it the node's model is never reached: a node with a model call fails the run.
+   */
+  readonly modelCassette?: {
+    readonly name?: string;
+    readonly dir?: string;
+    readonly mode?: "record" | "replay" | "auto" | "record-stale";
+  };
+  /** The cases, each name unique; `input` is what the node reads (an agent's message or fields, a router's message). */
+  readonly cases: readonly EvalCase[];
+}
+
 /** A suite as recorded: its options with the cases as written. */
-export interface EvalSuiteMeta extends Omit<EvalSuiteOptions, "cases" | "cascade" | "judges"> {
+export interface EvalSuiteMeta
+  extends
+    Omit<EvalSuiteCommon, "cascade" | "judges">,
+    Pick<EvalNodeSuiteOptions, "toolEvalMode" | "toolCassette" | "sandbox" | "modelCassette"> {
+  /** The start of a workflow suite; none for a node suite. */
+  readonly start?: Class;
+  /** The node of a node suite; none for a workflow suite. */
+  readonly target?: Class;
   readonly cascade: EvalCascade;
   readonly judges: readonly Class<object>[];
   readonly cases: readonly EvalCase[];
@@ -59,6 +108,12 @@ export const evalSuiteOf = (cls: Class): EvalSuiteMeta | undefined => suites.get
 /** Declares an eval suite: its start, judges, tools, cascade and cases (`agboss eval run --suite <name>`). */
 export function EvalSuite<const TStart extends Class>(
   options: EvalSuiteOptions<TStart>,
+): <C extends Class>(value: C) => C;
+export function EvalSuite<const TTarget extends Class>(
+  options: EvalNodeSuiteOptions<TTarget>,
+): <C extends Class>(value: C) => C;
+export function EvalSuite(
+  options: EvalSuiteOptions | EvalNodeSuiteOptions,
 ): <C extends Class>(value: C) => C {
   return (value) => {
     recordOptionKeys(value, "EvalSuite", options, EVAL_SUITE_KEYS);

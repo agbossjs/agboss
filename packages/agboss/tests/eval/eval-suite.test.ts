@@ -20,9 +20,11 @@ import {
   EvalSuite,
   evalCase,
   pastTurn,
+  sameDecision,
   toolCall,
   toolInvariant,
   turn,
+  variant,
 } from "../../src/eval/index.js";
 import { checkEvalSuite } from "../../src/eval/suite/check-suite.js";
 import { evalSuiteOf } from "../../src/eval/suite/eval-suite.decorator.js";
@@ -100,7 +102,7 @@ class RefundListJudge implements JudgeHandler<readonly RefundCardOutputDto[]> {
       turns: [turn({ text: "And order 7?" })],
       tools: { required: [toolCall(RefundCardTool)] },
       judges: [RefundedJudge],
-      variants: [turn({ text: "Order 7 too, please" })],
+      variants: [variant({ text: "Order 7 too, please" }, sameDecision())],
     }),
   ],
 })

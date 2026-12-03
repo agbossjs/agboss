@@ -20,7 +20,6 @@ import { hooksOf, runHooks } from "./attempt-hooks.js";
 import { writeCaseHistory } from "./case-history.js";
 import { runJudgeCheck, type JudgedTurn } from "./judge-check.js";
 import {
-  METAMORPHIC_CHECK,
   TRAJECTORY_CHECK,
   EvalCheckKind,
   EvalRunMode,
@@ -28,7 +27,9 @@ import {
   type EvalRunResult,
 } from "./report.js";
 import { trajectoryFailures } from "./trajectory.js";
-import { runMetamorphicCheck, variantCountsOf } from "./metamorphic.js";
+import { metamorphicResultOf } from "./metamorphic.js";
+import { observedOf } from "./observed.js";
+import type { EvalObserved } from "../suite/variant-relation.js";
 import { runTraceOf } from "./run-trace.js";
 import { failedRunOf, spendOf, statusMismatchOf } from "./case-result.js";
 import { nameOf } from "../../components/name-of.js";
@@ -89,8 +90,9 @@ async function runChecks(
   parts: SuiteRunParts,
   written: EvalCase,
   turn: JudgedTurn,
-  isEndExpected: boolean,
+  ended: { readonly isEndExpected: boolean; readonly observed: EvalObserved },
 ): Promise<readonly EvalCheckResult[]> {
+  const { isEndExpected } = ended;
   const results: EvalCheckResult[] = [];
   let failed: string | undefined;
   const isStopping = (): boolean =>
@@ -115,30 +117,13 @@ async function runChecks(
   }
   // FastGate: a case that failed runs no variants, under any cascade
   const skippedBy = parts.mode === EvalRunMode.FastGate || isStopping() ? failed : undefined;
-  const metamorphic = await metamorphicResultOf(parts, written, turn, skippedBy);
+  const metamorphic = await metamorphicResultOf(
+    parts,
+    written,
+    { turn, observed: ended.observed },
+    skippedBy,
+  );
   return metamorphic === undefined ? results : [...results, metamorphic];
-}
-
-/**
- * `--metamorphic` (#396 PR 7), after every other check — the costliest, the variants' runs:
- * skipped when the cascade stopped at `skippedBy`; none for a case without variants.
- */
-async function metamorphicResultOf(
-  parts: SuiteRunParts,
-  written: EvalCase,
-  turn: JudgedTurn,
-  skippedBy: string | undefined,
-): Promise<EvalCheckResult | undefined> {
-  if (parts.isMetamorphic !== true || (written.variants?.length ?? 0) === 0) return undefined;
-  if (skippedBy !== undefined)
-    return {
-      check: METAMORPHIC_CHECK,
-      kind: EvalCheckKind.Metamorphic,
-      status: CheckStatus.Skipped,
-      skippedBy,
-      metrics: variantCountsOf(written.variants?.length ?? 0, 0),
-    };
-  return (await runMetamorphicCheck(parts, written, turn.values, turn.toolCalls)).result;
 }
 
 // the task line and the output are the stored ones: the judge's model sees a token or a mask, never a raw
@@ -220,7 +205,10 @@ async function runAttempt(
       executionId: last.executionId,
       trace: await runTraceOf(parts, last),
     });
-  const checks = await runChecks(parts, written, turn, expected !== ExecutionStatus.Finished);
+  const checks = await runChecks(parts, written, turn, {
+    isEndExpected: expected !== ExecutionStatus.Finished,
+    observed: observedOf(last),
+  });
   const trace = await runTraceOf(parts, last);
   return {
     run,
@@ -232,5 +220,6 @@ async function runAttempt(
     checks,
     ...spendOf(turns.spentUsd, checks),
     ...(trace === undefined ? {} : { trace }),
+    observed: observedOf(last),
   };
 }

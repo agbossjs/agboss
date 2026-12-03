@@ -21,6 +21,7 @@ import { kindSuffixProblem } from "../../flow/names.js";
 import { violation, type RuleViolation } from "../../graph/rule-error.js";
 import type { JudgeEvalCheck } from "./checks.js";
 import type { EvalSuiteMeta } from "./eval-suite.decorator.js";
+import { nodeSuiteViolations } from "./node-suite-rules.js";
 
 /**
  * The assembly rules of an `@EvalSuite` (#396), against the application it runs on: its `name`
@@ -101,6 +102,7 @@ function reachedOutputs(
  */
 export function evalSuiteWarnings(application: Class, meta: EvalSuiteMeta): RuleViolation[] {
   const { options } = requireApplication(application, "checkEvalSuite");
+  if (meta.start === undefined) return [];
   const graph = openedBy(options.workflows, meta.start)?.graph;
   const agents: readonly JudgedAgent[] = graph === undefined ? [] : agentsOf(graph);
   return judgesOf(meta).flatMap((check) =>
@@ -110,12 +112,13 @@ export function evalSuiteWarnings(application: Class, meta: EvalSuiteMeta): Rule
 
 function wrongOutput(
   meta: EvalSuiteMeta,
+  start: Class,
   check: JudgeEvalCheck,
   outputs: readonly DtoClass[],
 ): RuleViolation[] {
   const judge = checkedJudgeOf(`@EvalSuite "${meta.name}"`, check.judge).meta;
   const outputsJudged = judgedShapeOf(judge.output);
-  const what = `${meta.name}: ${judge.name} judges ${shapeLabel(judge.output)}, but the runs of ${startNameOf(meta.start)} end at finishes with ${outputs.map(dtoLabel).join(", ") || "no output"}`;
+  const what = `${meta.name}: ${judge.name} judges ${shapeLabel(judge.output)}, but the runs of ${startNameOf(start)} end at finishes with ${outputs.map(dtoLabel).join(", ") || "no output"}`;
   if (outputsJudged.isList)
     return [
       violation(
@@ -154,6 +157,29 @@ function missingProviders(application: Class, meta: EvalSuiteMeta): RuleViolatio
   });
 }
 
+/** What only a node suite has, on a suite of a workflow's start (fail closed: it would be ignored). */
+function startSuiteViolations(meta: EvalSuiteMeta): RuleViolation[] {
+  const only = (field: string): RuleViolation =>
+    violation(
+      "eval.node-only-field",
+      `${meta.name}: ${field} belongs to a suite of one node (@EvalSuite({ target })), and this suite runs a workflow's start`,
+      [meta.name],
+    );
+  const options = Object.entries({
+    toolEvalMode: meta.toolEvalMode,
+    toolCassette: meta.toolCassette,
+    sandbox: meta.sandbox,
+    modelCassette: meta.modelCassette,
+  })
+    .filter(([, value]) => value !== undefined)
+    .map(([key]) => key);
+  const cases = meta.cases.flatMap((c) => [
+    ...(c.given === undefined ? [] : [only(`case "${c.name}": given`)]),
+    ...(c.expected === undefined ? [] : [only(`case "${c.name}": expected`)]),
+  ]);
+  return [...options.map(only), ...cases];
+}
+
 /** Every rule violation of a suite on its application. */
 export function evalSuiteViolations(
   application: Class,
@@ -162,15 +188,18 @@ export function evalSuiteViolations(
 ): RuleViolation[] {
   const found = [...nameViolations(suite, meta), ...duplicateCases(meta)];
   const { options } = requireApplication(application, "checkEvalSuite");
-  const outputs = reachedOutputs(options.workflows, meta.start);
+  const { start } = meta;
+  if (start === undefined) return [...found, ...nodeSuiteViolations(meta)];
+  const outputs = reachedOutputs(options.workflows, start);
   if (outputs === undefined) {
     const starts = startsOfApplication(application).map((start) => start.name);
-    const message = `${meta.name}: ${startNameOf(meta.start)} is not a start of ${application.name} — its starts: ${starts.join(", ")}`;
+    const message = `${meta.name}: ${startNameOf(start)} is not a start of ${application.name} — its starts: ${starts.join(", ")}`;
     return [...found, violation("eval.unknown-start", message, [meta.name])];
   }
   return [
     ...found,
-    ...judgesOf(meta).flatMap((check) => wrongOutput(meta, check, outputs)),
+    ...startSuiteViolations(meta),
+    ...judgesOf(meta).flatMap((check) => wrongOutput(meta, start, check, outputs)),
     ...missingProviders(application, meta),
   ];
 }

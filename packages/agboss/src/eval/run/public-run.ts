@@ -6,6 +6,9 @@ import type { Class } from "../../components/injection.js";
 import type { ChaosOptions } from "../chaos/chaos-failure.js";
 import type { EvalRunMode, EvalRunReport } from "./report.js";
 import { runSuiteOn } from "./run-suite.js";
+import { lazyLoad } from "../../infrastructure/clock.js";
+import { evalSuiteOf } from "../suite/eval-suite.decorator.js";
+import type { NodeRunOptions, NodeRunSeams } from "./node-types.js";
 
 /**
  * `runEvalSuite(Application, Suite, options?)` (#1328d, `@agboss/core/eval`): the suite run in code,
@@ -29,25 +32,56 @@ export interface RunEvalSuiteOptions {
   readonly tracerProvider?: TracerProvider | TracingAdapter;
   /** The process environment: model provider keys, MCP servers, stores. Default `process.env`. */
   readonly processEnv?: NodeJS.ProcessEnv;
+  /** A suite of one node (#862): the folder its model and tool cassettes are read from (the suite file's); default the working directory. */
+  readonly suiteDir?: string;
 }
 
 /** The profile as the report's header names it: layers joined with `+`. */
 const profileTextOf = (profile: ProfileSelection | undefined): string | undefined =>
   profile === undefined ? undefined : typeof profile === "string" ? profile : profile.join("+");
 
-/** `runEvalSuite` with the model gateway (and the other seams of the internal build path) replaced: a test's scripted models (`@agboss/core/internal`). */
-export async function runEvalSuiteWith(
-  application: Class,
-  suite: Class,
-  options: RunEvalSuiteOptions & { readonly seams?: Pick<BuildApplicationOptions, "gateway"> } = {},
-): Promise<EvalRunReport> {
-  const built = await builtApplicationOf(application, {
-    ...options.seams,
+/** What a run of a node suite takes of the options of `runEvalSuite`. */
+function nodeOptionsOf(
+  options: RunEvalSuiteOptions & { readonly seams?: NodeRunSeams | undefined },
+): NodeRunOptions {
+  return {
+    ...(options.runs === undefined ? {} : { runs: options.runs }),
+    ...(options.mode === undefined ? {} : { mode: options.mode }),
+    ...(options.metamorphic === undefined ? {} : { metamorphic: options.metamorphic }),
+    ...(options.suiteDir === undefined ? {} : { suiteDir: options.suiteDir }),
+    ...(options.seams?.script === undefined ? {} : { seams: { script: options.seams.script } }),
+  };
+}
+
+/** What the application of a workflow suite is built with. */
+function buildOptionsOf(
+  options: RunEvalSuiteOptions & { readonly seams?: Pick<BuildApplicationOptions, "gateway"> },
+): BuildApplicationOptions {
+  return {
+    ...(options.seams?.gateway === undefined ? {} : { gateway: options.seams.gateway }),
     ...(options.chaos === undefined ? {} : { chaos: options.chaos }),
     profile: options.profile,
     ...(options.tracerProvider === undefined ? {} : { tracerProvider: options.tracerProvider }),
     ...(options.processEnv === undefined ? {} : { processEnv: options.processEnv }),
-  });
+  };
+}
+
+/** `runEvalSuite` with the model gateway (and the other seams of the internal build path) replaced: a test's scripted models (`@agboss/core/internal`). */
+export async function runEvalSuiteWith(
+  application: Class,
+  suite: Class,
+  options: RunEvalSuiteOptions & {
+    readonly seams?: Pick<BuildApplicationOptions, "gateway"> & NodeRunSeams;
+  } = {},
+): Promise<EvalRunReport> {
+  // a suite of one node runs the node alone: no application is built, no store opened (#862)
+  if (evalSuiteOf(suite)?.target !== undefined)
+    return (await lazyLoad(import("./node-run.js"))).runNodeSuite(
+      application,
+      suite,
+      nodeOptionsOf(options),
+    );
+  const built = await builtApplicationOf(application, buildOptionsOf(options));
   try {
     const profile = profileTextOf(options.profile);
     return await runSuiteOn(built, suite, {

@@ -1666,9 +1666,11 @@ import {
   EvalSuite,
   evalCase,
   pastTurn,
+  sameDecision,
   toolCall,
   toolInvariant,
   turn,
+  variant,
 } from "@agboss/core/eval";
 import { HireSavedJudge } from "../judges/hire-saved/hire-saved.judge.js";
 import { ReasonedVerdictJudge } from "../judges/reasoned-verdict/reasoned-verdict.judge.js";
@@ -1707,7 +1709,7 @@ import { ScreeningWorkflowStart } from "../workflows/screening/screening.workflo
         }),
       ],
       turns: [turn({ name: "Ben", cv: "Go, 4 years" })],
-      variants: [turn({ name: "Ben", cv: "Four years of Go" })], // rewordings: the same tools
+      variants: [variant({ name: "Ben", cv: "Four years of Go" }, sameDecision())], // a rewording keeps the decision
     }),
   ],
 })
@@ -1889,16 +1891,24 @@ npx agboss eval run --suite screening-eval-suite --chaos 0.2 --chaos-seed 7 --ch
 npx agboss eval run --suite screening-eval-suite --runs 3 --metamorphic
 ```
 
-- Each `variants` entry of a case is its last turn reworded (typed by the start's input like a
-  turn). With `--metamorphic` every run of the case runs each variant too, on a thread of its own:
+- Each `variants` entry of a case is its last turn reworded or changed (typed by the start's input
+  like a turn) with the relation its run must have to the case's own: `variant(input, relation)`,
+  relation one of `sameRoute()`, `sameDecision()`, `mustClarify()`, `expectedRoute(Node)`,
+  `expectedFinish(Finish)`, `customRelation((base, variant) => true | "reason")` (#862) — a
+  paraphrase keeps the decision, a threshold-crossing counterfactual changes it on purpose; nothing is
+  assumed. With `--metamorphic` every run of the case runs each variant too, on a thread of its own:
   the case's `history` written, its earlier turns run, then the variant in place of the last turn.
 - The check `metamorphic` comes after the suite's checks and the case's judges, under the cascade
   (`StopAtFirstFailure`: skipped once one failed — no variant runs, nothing more is spent). It passes
-  when every variant called the same set of tool classes as the case's own last turn (the calls that
-  ran) and met the case's `tools.required` again (the same partials); else it fails with each reason
-  — `variant 1 calls lookup-tool, not lookup-tool, refund-tool; variant 1: refund-tool not called
-(required)`. `metrics: { variants: n }`; the variants' spend is the run's. A case without
-  `variants` gets no such check.
+  when every variant's run has its relation, else it fails with each reason (names, never values) —
+  `variant 1 ends at lookup-finish, not hand-over-finish (expected-finish)`. `metrics: { variants: n }`;
+  the variants' spend is the run's. A case without `variants` gets no such check. Each run keeps its
+  non-gating `observed` (status, finish, route, tools).
+- `@EvalSuite({ target: SomeAgent | SomeRouter, cases })` (#862) runs one node alone, no workflow, no
+  store: `given: { tools, mcp, rag, a2a, now }` answers its boundaries (`toolEvalMode` `Mock` default,
+  `Cassette` with `toolCassette`, `Sandbox` with `sandbox` services, `Live` — repeats only of
+  read-only tools), `expected: { route | output }`, `modelCassette` for its model, suite-level
+  `tenant` / `execution` defaults; no judges yet; `eval-suites/` at the project root is found too.
 - The artifact (and `--json`) says `metamorphic: true`; the case's `caseHash` covers its variants
   only then, so a run with the flag is `Changed` against a baseline without it — never `Regressed`.
   The check is no judge: calibration and the judge counts leave it out.

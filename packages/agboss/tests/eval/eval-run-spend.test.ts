@@ -5,7 +5,14 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { BudgetScope } from "../../src/budgets/budget.js";
-import { EvalCascade, EvalSuite, evalCase, turn } from "../../src/eval/index.js";
+import {
+  EvalCascade,
+  EvalSuite,
+  evalCase,
+  sameDecision,
+  turn,
+  variant,
+} from "../../src/eval/index.js";
 import { runSuiteOn } from "../../src/eval/run/run-suite.js";
 import { TestEnvironment } from "../../src/testing/environment.js";
 import { replyWith } from "../../src/testing/index.js";
@@ -33,7 +40,7 @@ const TENANT = { tenantId: "eval-acme", plan: "pro" } as const;
       tenant: TENANT,
       execution: { userId: "eval-user-1" },
       turns: [turn({ text: "Where is order 9?" })],
-      variants: [turn({ text: "Order 9, where is it?" })],
+      variants: [variant({ text: "Order 9, where is it?" }, sameDecision())],
       judges: [AnswerGroundedJudge],
     }),
   ],

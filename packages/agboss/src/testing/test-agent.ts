@@ -56,7 +56,15 @@ export interface AgentStreamRun extends AsyncIterable<ExecutionStreamEvent> {
  */
 export interface AgentRunner<TAgent extends Class = Class> extends Pick<
   TestModule,
-  "mockTool" | "mockService" | "mockMcp" | "mockRag" | "mockA2A" | "clock" | "close" | "get"
+  | "mockTool"
+  | "mockService"
+  | "mockMcp"
+  | "mockRag"
+  | "mockA2A"
+  | "clock"
+  | "close"
+  | "get"
+  | "ready"
 > {
   (input: AgentInputOf<TAgent>, options?: AgentCallOf<TAgent>): Promise<string>;
   run(input: AgentInputOf<TAgent>, options?: AgentCallOf<TAgent>): Promise<AgentRun>;
@@ -143,6 +151,7 @@ export async function testAgent<TAgent extends Class>(
     mockA2A: module.mockA2A.bind(module),
     clock: module.clock,
     get: module.get.bind(module),
+    ready: () => module.ready(),
     close: () => module.close(),
   });
 }

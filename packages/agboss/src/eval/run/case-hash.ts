@@ -6,6 +6,7 @@ import { turnsOfCase, type EvalCase } from "../suite/cases.js";
 import { checksOf, toolsOf, type EvalCascade } from "../suite/checks.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import { checkNameOf } from "./case-run.js";
+import { relationDataOf } from "../suite/variant-relation.js";
 
 /**
  * The hash of a case as written (#396 PR 2, S2 Q7): its values, its tools' expectations (an
@@ -16,7 +17,12 @@ import { checkNameOf } from "./case-run.js";
 
 /** `--metamorphic` checks the variants too (#396 PR 7): another hash, never compared with a run without. */
 function metamorphicDataOf(written: EvalCase, isMetamorphic: boolean) {
-  const variants = isMetamorphic ? (written.variants ?? []).map((turn) => turn.input) : [];
+  const variants = isMetamorphic
+    ? (written.variants ?? []).map((one) => ({
+        input: one.input,
+        relation: relationDataOf(one.relation),
+      }))
+    : [];
   return variants.length === 0 ? {} : { metamorphic: variants };
 }
 

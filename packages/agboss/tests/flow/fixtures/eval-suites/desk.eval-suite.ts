@@ -1,4 +1,12 @@
-import { EvalCascade, EvalSuite, evalCase, toolCall, turn } from "../../../../src/eval/index.js";
+import {
+  EvalCascade,
+  EvalSuite,
+  evalCase,
+  sameDecision,
+  toolCall,
+  turn,
+  variant,
+} from "../../../../src/eval/index.js";
 import { AskWorkflowStart, LookupTool, QuotesLookupJudge } from "../evals.fixture.js";
 
 @EvalSuite({
@@ -11,7 +19,7 @@ import { AskWorkflowStart, LookupTool, QuotesLookupJudge } from "../evals.fixtur
     evalCase({
       name: "looks-order-7-up",
       turns: [turn({ text: "Where is order 7?" })],
-      variants: [turn({ text: "Has order 7 shipped yet?" })],
+      variants: [variant({ text: "Has order 7 shipped yet?" }, sameDecision())],
       tools: { required: [toolCall(LookupTool, { orderId: "7" })] },
     }),
     evalCase({

@@ -64,6 +64,8 @@ export interface TestModule {
   ): Promise<UnitRun<ToolOutput<TOutput>>>;
   /** The component a router chooses for an input message. */
   runRouter(router: Class, input: string, options?: TestRunOptions): Promise<UnitRun<Class>>;
+  /** Builds the module's app now (a run does it on its first call): what `get` reads needs it (#862). */
+  ready(): Promise<void>;
   /** What the module's container holds for a token. */
   get<TToken extends Token>(token: TToken): Resolved<TToken>;
   /** The script of an agent, a router or a `@Judge`'s model (by class). */
@@ -153,6 +155,7 @@ export async function testModule(options: TestModuleOptions): Promise<TestModule
     runAction: (action, input, call) => app.runAction(action, input, call),
     runTool: (tool, input, call) => app.runTool(tool, input, call),
     runRouter: (router, input, call) => app.runRouter(router, input, call),
+    ready: () => app.ready(),
     get: (token) => app.get(token),
     mockModel: (component) => environment.mockModel(component),
     mockTool: (tool) => environment.mocks.mockTool(tool),

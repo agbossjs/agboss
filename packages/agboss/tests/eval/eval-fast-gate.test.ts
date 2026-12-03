@@ -12,8 +12,10 @@ import {
   EvalStopReason,
   EvalSuite,
   evalCase,
+  customRelation,
   toolCall,
   turn,
+  variant,
 } from "../../src/eval/index.js";
 import { compareEvalRuns } from "../../src/eval/run/compare-runs.js";
 import { caseReportOf, summaryOf } from "../../src/eval/run/report.js";
@@ -30,14 +32,21 @@ import {
   RefundTool,
 } from "../flow/fixtures/eval-desk.fixture.js";
 
+/** Variants must run the same tools as the case's own run. */
+const sameTools = customRelation((base, variant) =>
+  base.tools.join(", ") === variant.tools.join(", ")
+    ? true
+    : `calls ${variant.tools.join(", ") || "no tool"}, not ${base.tools.join(", ")}`,
+);
+
 const refundCase = {
   name: "refund-reworded",
   tenant: { tenantId: "eval-acme", plan: "pro" },
   execution: { userId: "eval-user-1" },
   turns: [turn({ text: "Refund order 7, it arrived broken" })],
   variants: [
-    turn({ text: "Order 7 came broken. I want my money back." }),
-    turn({ text: "Please return the money for order 7." }),
+    variant({ text: "Order 7 came broken. I want my money back." }, sameTools),
+    variant({ text: "Please return the money for order 7." }, sameTools),
   ],
   tools: { required: [toolCall(GetOrderTool, { orderId: "7" }), toolCall(RefundTool)] },
 } as const;

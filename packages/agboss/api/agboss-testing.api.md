@@ -94,7 +94,7 @@ export interface AgentRun extends UnitRun<string> {
 }
 
 // @public
-export interface AgentRunner<TAgent extends Class = Class> extends Pick<TestModule, "mockTool" | "mockService" | "mockMcp" | "mockRag" | "mockA2A" | "clock" | "close" | "get"> {
+export interface AgentRunner<TAgent extends Class = Class> extends Pick<TestModule, "mockTool" | "mockService" | "mockMcp" | "mockRag" | "mockA2A" | "clock" | "close" | "get" | "ready"> {
     // (undocumented)
     (input: AgentInputOf<TAgent>, options?: AgentCallOf<TAgent>): Promise<string>;
     mockModel(component?: Class): ModelScript;
@@ -1266,6 +1266,7 @@ export interface TestModule {
     mockService<T>(service: Class<T>): Mocked<T>;
     // (undocumented)
     mockTool(tool: Class): ToolScript;
+    ready(): Promise<void>;
     renderAgentPrompt(agent: Class, input: AgentInput, options?: TestRunOptions): Promise<RenderedPrompt>;
     runAction(action: Class, input: unknown, options?: TestRunOptions): Promise<UnitRun<unknown>>;
     runAgent(agent: Class, input: AgentInput, options?: AgentCallOptions): Promise<AgentRun>;
