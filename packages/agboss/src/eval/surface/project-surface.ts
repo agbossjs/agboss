@@ -3,7 +3,7 @@ import { canonicalOptionsOf, type SurfaceContext } from "./context.js";
 
 /**
  * The protected surface of the project's own policy (#1466, decisions 11, 39 and 80): the gate's
- * `gates.yaml`, the resolved bodies of the scripts it runs, the test runner's configuration, the
+ * `gates.yaml`, every script of the project and its workspaces, the test runner's configuration, the
  * runtime-affecting compiler options of `tsconfig.json` and the signature level it requires. Not the set
  * of registered suites: removing one is `orphaned` in the ledger.
  */
@@ -23,8 +23,8 @@ export const RUNTIME_COMPILER_OPTIONS = [
 export interface ProjectPolicyEvidence {
   /** The parsed `gates.yaml`; `undefined` when the file is absent (an absent policy is a surface of its own). */
   readonly policy?: unknown;
-  /** The resolved body of the script `tests.command` and `build.command` run. */
-  readonly scripts?: Readonly<Record<string, string>>;
+  /** Every script of the project's `package.json` and of each workspace's, whole, by the directory of the manifest. */
+  readonly scripts?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /** The digest of the test runner's configuration file (`vitest.config.*`). */
   readonly runnerConfigDigest?: string;
   /** The `compilerOptions` of `tsconfig.json`; only `RUNTIME_COMPILER_OPTIONS` are taken. */

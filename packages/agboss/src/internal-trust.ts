@@ -80,6 +80,7 @@ export {
   type VerifiedRecord,
 } from "./trust/ledger.js";
 export { verifyLedger } from "./trust/ledger-verify.js";
+export { approvedSigningLevelOf } from "./trust/policy-level.js";
 export {
   deriveStates,
   findingsOfStatuses,

@@ -4,8 +4,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
-  canonicalDigest,
-  headsOf,
+  approvedSigningLevelOf,
   policyOfYaml,
   verifyLedger,
   verifyRegistry,
@@ -126,18 +125,6 @@ const STRICTNESS: readonly SigningMode[] = ["none", "ssh-key", "hardware"];
 const stricter = (a: SigningMode, b: SigningMode): SigningMode =>
   STRICTNESS.indexOf(a) >= STRICTNESS.indexOf(b) ? a : b;
 
-/**
- * The signature level the last approved project policy required, read from the part digest the ledger
- * recorded; none when the policy was never approved. An unapproved edit of `gates.yaml` can raise the
- * level but never lower it (#1466 decision 11: the policy is protected).
- */
-function approvedModeOf(ledgerText: string, registry: VerifiedRegistry): SigningMode | undefined {
-  const lenient = verifyLedger(ledgerText, registry, "none");
-  const head = headsOf(lenient.records).get("project-policy")?.[0];
-  const recorded = head?.entry.parts?.signature;
-  return STRICTNESS.find((level) => canonicalDigest(level) === recorded);
-}
-
 /** Everything read from the trust files. */
 export interface TrustState {
   readonly paths: TrustPaths;
@@ -156,7 +143,8 @@ export function readTrust(context: CommandContext, root: string): TrustState {
   const ledgerText = existsSync(paths.ledger) ? readFileSync(paths.ledger, "utf8") : "";
   const pin = pinOf(root, context.io.env);
   const registry = registryText === undefined ? undefined : verifyRegistry(registryText, pin);
-  const approved = registry === undefined ? undefined : approvedModeOf(ledgerText, registry);
+  const approved =
+    registry === undefined ? undefined : approvedSigningLevelOf(ledgerText, registry);
   const declared = signingModeOf(root);
   const mode = approved === undefined ? declared : stricter(declared, approved);
   const ledger = registry === undefined ? undefined : verifyLedger(ledgerText, registry, mode);

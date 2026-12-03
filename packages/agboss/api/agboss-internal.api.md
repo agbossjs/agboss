@@ -171,6 +171,9 @@ export const applicationWarningsOf: (assembled: AssembledApplication) => readonl
 export const APPROVAL_NAMESPACE = "agboss.approval.v1";
 
 // @public
+export function approvedSigningLevelOf(ledgerText: string, registry: VerifiedRegistry): SigningMode | undefined;
+
+// @public
 export interface AssembledApplication extends StorageFields, P.ProfileFields {
     // (undocumented)
     readonly application: Class;
@@ -1912,7 +1915,7 @@ export interface ProjectPolicyEvidence {
     readonly compilerOptions?: Readonly<Record<string, unknown>>;
     readonly policy?: unknown;
     readonly runnerConfigDigest?: string;
-    readonly scripts?: Readonly<Record<string, string>>;
+    readonly scripts?: Readonly<Record<string, Readonly<Record<string, string>>>>;
     readonly signatureLevel?: string;
 }
 
