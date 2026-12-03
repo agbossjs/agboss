@@ -19,6 +19,10 @@ export { UnsupportedPattern };
 const MAX_SOURCE = 256;
 const ALLOWED_FLAGS = new Set(["g", "i", "y"]);
 const ATTEMPTS = 16;
+/** The longest shortest value a pattern may have, and the most nodes one value may be made of. */
+const MAX_SHORTEST = 4096;
+const MAX_STEPS = 20_000;
+const saturated = (length: number): number => Math.min(MAX_SHORTEST + 1, length);
 
 /** How far past its shortest value a pattern may be asked to go on attempt `attempt`. */
 const reachOf = (attempt: number): number => 3 + attempt * 4;
@@ -31,17 +35,19 @@ function shortestOf(node: Node): number {
     case "chars":
       return 1;
     case "seq":
-      return node.items.reduce((sum, item) => sum + shortestOf(item), 0);
+      return node.items.reduce((sum, item) => saturated(sum + shortestOf(item)), 0);
     case "alt":
       return Math.min(...node.options.map(shortestOf));
     case "repeat":
-      return node.min * shortestOf(node.node);
+      return saturated(node.min * shortestOf(node.node));
   }
 }
 
 /** The characters a value may still grow by: the flexible repeats spend it, mostly all of it. */
 interface Budget {
   left: number;
+  /** The nodes that may still be made: nested minimums cannot multiply without end. */
+  steps: number;
 }
 
 const isSurrogateHalf = (point: number): boolean => point >= 0xd800 && point <= 0xdfff;
@@ -65,7 +71,11 @@ function repeated(
   stream: SurrogateStream,
   budget: Budget,
 ): string {
-  const parts = Array.from({ length: node.min }, () => made(node.node, stream, budget));
+  const parts = Array.from({ length: node.min }, () => {
+    const part = made(node.node, stream, budget);
+    budget.left -= part.length;
+    return part;
+  });
   // most repeats spend all they may, some stop early: the lengths of a value vary
   const spendsAll = stream.below(4) !== 0;
   while (
@@ -81,6 +91,8 @@ function repeated(
 }
 
 function made(node: Node, stream: SurrogateStream, budget: Budget): string {
+  budget.steps -= 1;
+  if (budget.steps < 0) unsupported("a pattern that takes too many steps to make");
   switch (node.type) {
     case "text":
       return node.text;
@@ -120,13 +132,15 @@ export function patternValueOf(
   const tree = treeOf(pattern);
   const test = new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, ""));
   const shortest = shortestOf(tree);
+  if (shortest > Math.min(MAX_SHORTEST, limits.maxLength ?? MAX_SHORTEST))
+    unsupported("a pattern whose shortest value is too long");
   const minLength = limits.minLength ?? 0;
   const maxLength = limits.maxLength ?? Number.POSITIVE_INFINITY;
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     const own = stream.attempt(attempt);
     const low = Math.max(shortest, minLength);
     const target = own.between(low, Math.max(low, Math.min(maxLength, low + reachOf(attempt))));
-    const value = made(tree, own, { left: target - shortest });
+    const value = made(tree, own, { left: target - shortest, steps: MAX_STEPS });
     if (value.length >= minLength && value.length <= maxLength && test.test(value)) return value;
   }
   return undefined;

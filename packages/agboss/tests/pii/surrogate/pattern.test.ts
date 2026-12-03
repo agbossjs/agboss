@@ -82,6 +82,9 @@ describe("#885: a value of a safe pattern", () => {
     /^(?:a|b+)*$/,
     new RegExp(`^${"a".repeat(300)}$`),
     /^(((((((((a)))))))))$/,
+    /^((a{999}){999}){999}$/,
+    /^(((a{0}){999}){999}){999}$/,
+    /^(a{1000}){1000}$/,
     /^[^\w\W]$/,
   ])("%s is unsupported and fails closed", (pattern) => {
     unsupported(pattern);
