@@ -91,3 +91,21 @@ describe("#1328b: testModule, testAgent and the boundary mocks", () => {
     void ({} as Testing.RagStub).thenFail("down");
   });
 });
+
+describe("#996: inline documents and the decide-only component", () => {
+  it("documents is an option of a knowledge base only", () => {
+    const documents = [{ id: "a", source: "a.md", text: "a" }];
+    expectTypeOf(testUnit(HandbookRag, { documents })).toEqualTypeOf<RagRunner>();
+    // @ts-expect-error a tool has no documents
+    testUnit(SearchJobsTool, { documents });
+  });
+
+  it("a class with only decide(request) is a single-purpose component", () => {
+    class DecideOnly {
+      decide(_request: { readonly text: string }): string {
+        return "";
+      }
+    }
+    expectTypeOf<Testing.IsComponentUnit<DecideOnly>>().toEqualTypeOf<true>();
+  });
+});

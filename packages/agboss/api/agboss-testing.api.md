@@ -364,6 +364,9 @@ export interface DtoTestHarness<TDto extends object> {
 }
 
 // @public
+export function evaluateRetrieval(results: readonly RagSearchResultDto[], expected: RetrievalExpectation): RetrievalEvaluation;
+
+// @public
 export interface ExpectedChildExecution {
     readonly cancelled?: boolean;
     readonly failedWith?: ErrorClass;
@@ -666,6 +669,8 @@ export type IsComponentUnit<TInstance> = TInstance extends {
     redact(file: never, options: never): unknown;
 } | {
     transcribe(file: never, options: never): unknown;
+} | {
+    decide(request: never): unknown;
 } ? true : false;
 
 // @public
@@ -850,6 +855,21 @@ export interface RagCallOptions extends UnitCallOptions {
 }
 
 // @public
+export interface RagFixtureDocument {
+    readonly id?: string;
+    // (undocumented)
+    readonly metadata?: Readonly<Record<string, JsonPrimitive>>;
+    readonly scopeId?: string;
+    readonly source: string;
+    readonly tenantId?: string;
+    readonly text: string;
+    // (undocumented)
+    readonly title?: string;
+    // (undocumented)
+    readonly url?: string;
+}
+
+// @public
 export interface RagRunner extends UnitClock {
     // (undocumented)
     (query: string, options?: RagCallOptions): Promise<UnitRun<readonly RagSearchResultDto[]>>;
@@ -857,6 +877,11 @@ export interface RagRunner extends UnitClock {
 
 // @public
 export type RagStub = BoundaryStub<string, RagRetrieval>;
+
+// @public
+export interface RagUnitOptions<TExecution extends ExecutionContext = ExecutionContext, TTenant extends TenantContext = TenantContext> extends UnitModelOptions<unknown, TExecution, TTenant> {
+    readonly documents?: readonly RagFixtureDocument[];
+}
 
 // @public
 export type RecordedInputOf<TSelf> = IsKnown<TSelf> extends true ? InputOf<TSelf> : Readonly<Record<string, unknown>>;
@@ -917,6 +942,33 @@ export function replyWithInvalidAnswer<TDto extends DtoClass>(dto: TDto, value: 
 
 // @public (undocumented)
 export function replyWithInvalidAnswer<TDto extends DtoClass>(dto: TDto, values: readonly InvalidFields[], details?: AnswerDetails): InvalidAnswerTurn<InstanceType<TDto>, true>;
+
+// @public
+export interface RetrievalEvaluation {
+    readonly considered: number;
+    readonly forbiddenFound: readonly string[];
+    // (undocumented)
+    readonly missingDocIds: readonly string[];
+    // (undocumented)
+    readonly missingSources: readonly string[];
+    // (undocumented)
+    readonly pass: boolean;
+    readonly recall?: number;
+}
+
+// @public
+export interface RetrievalExpectation {
+    readonly forbiddenDocIds?: readonly string[];
+    readonly k?: number;
+    readonly minRecallAtK?: number;
+    readonly requiredDocIds?: readonly string[];
+    readonly requiredSources?: readonly string[];
+}
+
+// @public
+export interface RetrievalMatchers<R = unknown> {
+    toMatchRetrieval(expected: RetrievalExpectation): R;
+}
 
 // @public
 export type ReturnedCheckOf<TSelf, TDto extends DtoClass> = IsKnown<TSelf> extends false ? unknown : InstanceType<TDto> extends ReturnedValueOf<ReturnedOf<TSelf>> ? unknown : {
@@ -1321,7 +1373,7 @@ export interface TestStepOptions {
 }
 
 // @public
-export function testUnit<TTarget extends Class | readonly Class[], TExecution extends ExecutionContext = ExecutionContext, TTenant extends TenantContext = TenantContext>(component: TTarget, options?: UnitModelOptions<TTarget extends Class ? InstanceType<TTarget> : unknown, TExecution, TTenant>): TTarget extends readonly Class[] ? PiiRunner : TTarget extends Class ? UnitRunnerOf<TTarget> : never;
+export function testUnit<TTarget extends Class | readonly Class[], TExecution extends ExecutionContext = ExecutionContext, TTenant extends TenantContext = TenantContext>(component: TTarget, options?: UnitModelOptions<TTarget extends Class ? InstanceType<TTarget> : unknown, TExecution, TTenant> & (TTarget extends Class<RagSource> ? Pick<RagUnitOptions, "documents"> : unknown)): TTarget extends readonly Class[] ? PiiRunner : TTarget extends Class ? UnitRunnerOf<TTarget> : never;
 
 // @public
 export function testWith<TApplication extends Class>(application: ApplicationClass<TApplication>, options?: TestWithOptions): TestAPI<WorkflowFixtures>;
@@ -1733,6 +1785,9 @@ export interface WorkflowMatchers<R = unknown> {
 // src/testing/model-script.ts - (ae-undocumented) Missing documentation for "role".
 // src/testing/model-script.ts - (ae-undocumented) Missing documentation for "text".
 // src/testing/model-script.ts - (ae-undocumented) Missing documentation for "thenReturn".
+// src/testing/retrieval.ts - (ae-undocumented) Missing documentation for "pass".
+// src/testing/retrieval.ts - (ae-undocumented) Missing documentation for "missingDocIds".
+// src/testing/retrieval.ts - (ae-undocumented) Missing documentation for "missingSources".
 // src/testing/script.ts - (ae-undocumented) Missing documentation for "replyWith".
 // src/testing/script.ts - (ae-undocumented) Missing documentation for "replyWith".
 // src/testing/script.ts - (ae-undocumented) Missing documentation for "routeTo".
@@ -1814,6 +1869,9 @@ export interface WorkflowMatchers<R = unknown> {
 // src/testing/units/test-tool-interceptor.ts - (ae-undocumented) Missing documentation for "afterToolCall".
 // src/testing/units/test-tool.ts - (ae-undocumented) Missing documentation for "execute".
 // src/testing/units/test-tool.ts - (ae-undocumented) Missing documentation for "__call".
+// src/testing/units/unit-rag-documents.ts - (ae-undocumented) Missing documentation for "title".
+// src/testing/units/unit-rag-documents.ts - (ae-undocumented) Missing documentation for "url".
+// src/testing/units/unit-rag-documents.ts - (ae-undocumented) Missing documentation for "metadata".
 // src/testing/units/unit-types.ts - (ae-undocumented) Missing documentation for "output".
 
 // (No @packageDocumentation comment for this package)

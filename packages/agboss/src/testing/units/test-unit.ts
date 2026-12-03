@@ -25,7 +25,7 @@ import { compactionUnit, type CompactionRunner } from "./test-compaction.js";
 import { guardrailUnit, type GuardrailRunner } from "./test-guardrail.js";
 import { judgeUnit, type JudgeRunner } from "./test-judge.js";
 import { piiUnit, type PiiRunner } from "./test-pii.js";
-import { ragUnit, type RagRunner } from "./test-rag.js";
+import { ragUnit, type RagRunner, type RagUnitOptions } from "./test-rag.js";
 import { replyInterpreterUnit, type ReplyInterpreterRunner } from "./test-reply-interpreter.js";
 import { interceptorUnit, type ToolInterceptorRunner } from "./test-tool-interceptor.js";
 import { routerUnit, type RouterRunner } from "./test-router.js";
@@ -127,6 +127,7 @@ export type IsComponentUnit<TInstance> = TInstance extends
   | { complete(request: never): unknown }
   | { redact(file: never, options: never): unknown }
   | { transcribe(file: never, options: never): unknown }
+  | { decide(request: never): unknown }
   ? true
   : false;
 
@@ -176,7 +177,8 @@ export function testUnit<
     TTarget extends Class ? InstanceType<TTarget> : unknown,
     TExecution,
     TTenant
-  >,
+  > &
+    (TTarget extends Class<RagSource> ? Pick<RagUnitOptions, "documents"> : unknown),
 ): TTarget extends readonly Class[]
   ? PiiRunner
   : TTarget extends Class

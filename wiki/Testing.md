@@ -730,6 +730,7 @@ pause is `test.no-open-pause`.
 | `toHaveScriptedToolCalls([Tool, …])`             | `mockModel(Agent)`         | its model called exactly these tools, in order (was `toHaveCalledTools`, #395) |
 | `toHaveCalledTools([Tool, …])`                   | a run result             | each tool was called at least once by the root's agents, in any order, whatever its status; `.not`: none of them was (#395) |
 | `toHaveToolCallMatching(Tool, partialOrCheck)`   | a run result             | some call of `Tool` has an input matching the deep partial, or the check `(input) => boolean` (run on calls whose input passed the tool's input check); `.not`: none does (#395) |
+| `toMatchRetrieval({ requiredDocIds?, requiredSources?, forbiddenDocIds?, minRecallAtK?, k? })` | a `testUnit(Rag)` run or its results | within the first `k` results (all without `k`): none of `forbiddenDocIds`, every `requiredSources`, and every `requiredDocIds` (or `minRecallAtK` of them, in `(0, 1]`); `.not`: it does not match; the pure `evaluateRetrieval(results, expectation)` gives the same verdict (#996) |
 | `toHaveBeenAskedWith({ input?, system?, … })`      | `mockModel(X)`             | some request has these parts (strings as substrings) |
 | `toHaveChildExecutions(W, [{ item, finish \| failedWith \| cancelled }, …])` | a run result | the executions of child workflow `W` in the result's tree, in item order, are exactly these (#263) |
 | `toHaveHandledError(E, { at?, by? })`             | a run result             | an error of `E` (or caused by one) happened at `at` and the side path starting at `by` took it (#263) |
@@ -1170,6 +1171,11 @@ it("looks the order up in the book it is given", async () => {
   `StepError.Arbiter`, never a rejection.
 - **`testUnit`** calls `retrieve(query, { topK, signal })` (`topK` default the `@Rag`'s); its reported
   `costUsd` is the spend, as `rag:<name>`.
+  `testUnit(Rag, { documents: [{ id, source, text, title?, url?, metadata?, tenantId?, scopeId? }] })`
+  replaces only that read with an in-memory SQLite FTS5 index of the documents (the chunking and
+  BM25 of `SqliteFtsRagSource`; `retrieve` is not called): the call's scope (`Shared`, `Tenant`,
+  `Owner`, `Custom`) picks the documents of its `tenantId` / `scopeId`, and the reranker and the
+  spend stay the pipeline's (#996).
 - **`testUnit`**: `reply` is a plain object of the judge's `reply` (`JudgeHandler<TReply>`: a
   `JobReportDto`, `OfferDto | RefusalDto`, `{ text }` for `PlainTextDto`), and `variant` the class it
   stands for (#262 S125: `JobReportDto`, `OfferDto` or `RefusalDto`, `PlainTextDto`; for a

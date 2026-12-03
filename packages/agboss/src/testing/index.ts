@@ -158,7 +158,7 @@ export type {
 export type { PiiRunner } from "./units/test-pii.js";
 export type { RouterRunner } from "./units/test-router.js";
 export type { ArbiterRunner } from "./units/test-arbiter.js";
-export type { RagCallOptions, RagRunner } from "./units/test-rag.js";
+export type { RagCallOptions, RagRunner, RagUnitOptions } from "./units/test-rag.js";
 export type {
   GuardrailCallOptions,
   GuardrailCheck,
@@ -194,6 +194,8 @@ export {
 } from "./child-matchers.js";
 export { type CompensationMatchers, type ExpectedCompensation } from "./compensation-matchers.js";
 export { type ToolCallExpectation, type ToolCallMatchers } from "./tool-call-matchers.js";
+export * from "./retrieval.js";
+export type { RetrievalMatchers } from "./retrieval-matchers.js";
 export { UNSCRIPTED_SUMMARY } from "./scripted-gateway.js";
 // #818: the graphs `agboss studio` serves, for a test that renders or inspects them
 export { studioOf, type StudioGraph, type StudioGraphs, type StudioOptions } from "../studio.js";

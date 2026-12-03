@@ -1,7 +1,7 @@
 import type { Container } from "../../components/container/container.js";
 import { componentOf } from "../../components/metadata.js";
 import { ragMeta } from "../../components/rag.js";
-import { buildRagRuntime } from "../../components/rag-retrieval.js";
+import { buildRagRuntime, type RagFetch } from "../../components/rag-retrieval.js";
 import type { Class } from "../../components/injection.js";
 import type { RuntimeContexts } from "../../flow/context/runtime-contexts.js";
 import type { ModelGateway } from "../../llm/gateway.js";
@@ -18,6 +18,7 @@ export function bindUnitRag(
   contexts: RuntimeContexts,
   container: Container,
   gateway: () => ModelGateway,
+  fetch?: RagFetch,
 ): void {
   if (!isRagSource(instance)) return;
   const cls = instance.constructor as Class;
@@ -35,6 +36,6 @@ export function bindUnitRag(
   };
   bindRagRuntime(
     instance,
-    buildRagRuntime(ragMeta(cls), instance, (dep) => container.get(dep), services, {}),
+    buildRagRuntime(ragMeta(cls), instance, (dep) => container.get(dep), services, {}, fetch),
   );
 }
