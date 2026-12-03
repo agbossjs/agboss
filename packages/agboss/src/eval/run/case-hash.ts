@@ -4,6 +4,7 @@ import { nameOf } from "../../components/name-of.js";
 import { sortedJson } from "../../flow/runtime/json.js";
 import { turnsOfCase, type EvalCase } from "../suite/cases.js";
 import { checksOf, toolsOf, type EvalCascade } from "../suite/checks.js";
+import { hasRetrievalExpectations, retrievalDataOf } from "../suite/retrieval-expectations.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import { checkNameOf } from "./case-run.js";
 import { relationDataOf } from "../suite/variant-relation.js";
@@ -57,6 +58,10 @@ function caseDataOf(
         holds: invariant.holds.toString(),
       })),
     },
+    // present only for a case that expects something of its retrievals: no case's hash changes without it (#887)
+    ...(hasRetrievalExpectations(written.retrieval)
+      ? { retrieval: retrievalDataOf(written.retrieval) }
+      : {}),
     checks: checksOf(suite, written).map(checkNameOf),
     expectedStatus: written.expectedStatus ?? ExecutionStatus.Finished,
     cascade,

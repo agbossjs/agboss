@@ -22,6 +22,7 @@ import { violation, type RuleViolation } from "../../graph/rule-error.js";
 import type { JudgeEvalCheck } from "./checks.js";
 import type { EvalSuiteMeta } from "./eval-suite.decorator.js";
 import { nodeSuiteViolations } from "./node-suite-rules.js";
+import { retrievalProblemOf } from "./retrieval-expectations.js";
 
 /**
  * The assembly rules of an `@EvalSuite` (#396), against the application it runs on: its `name`
@@ -180,13 +181,24 @@ function startSuiteViolations(meta: EvalSuiteMeta): RuleViolation[] {
   return [...options.map(only), ...cases];
 }
 
+/** `[eval.bad-retrieval]`: a case's `retrieval` expectations that cannot be met or mean nothing (#887). */
+function badRetrievals(meta: EvalSuiteMeta): RuleViolation[] {
+  return meta.cases.flatMap((written) => {
+    if (written.retrieval === undefined) return [];
+    const problem = retrievalProblemOf(written.retrieval);
+    if (problem === undefined) return [];
+    const message = `${meta.name}: case "${written.name}" — retrieval: ${problem}`;
+    return [violation("eval.bad-retrieval", message, [meta.name])];
+  });
+}
+
 /** Every rule violation of a suite on its application. */
 export function evalSuiteViolations(
   application: Class,
   suite: Class,
   meta: EvalSuiteMeta,
 ): RuleViolation[] {
-  const found = [...nameViolations(suite, meta), ...duplicateCases(meta)];
+  const found = [...nameViolations(suite, meta), ...duplicateCases(meta), ...badRetrievals(meta)];
   const { options } = requireApplication(application, "checkEvalSuite");
   const { start } = meta;
   if (start === undefined) return [...found, ...nodeSuiteViolations(meta)];

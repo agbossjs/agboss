@@ -1,15 +1,15 @@
 import type { AppDeps } from "../../app/app-deps.js";
 import type { AssembledWorkflow } from "../../workflow.js";
-import { ExecutionStatus, type AnyTenantApp, type ExecutionOutput } from "../../app/types.js";
-import { storedJudgedOutput, storedStartLine } from "../../pii/final-output-mask.js";
+import { ExecutionStatus, type AnyTenantApp } from "../../app/types.js";
 import type { ApplicationStart } from "../../application/application-starts.js";
 import { usd } from "../../units/index.js";
-import { turnsOfCase, type EvalCase, type EvalTurn } from "../suite/cases.js";
+import type { EvalCase } from "../suite/cases.js";
 import {
   CheckStatus,
   EvalCascade,
   checksOf,
   isJudgeCheck,
+  isRetrievalCheck,
   toolsOf,
   type EvalCheck,
 } from "../suite/checks.js";
@@ -19,8 +19,10 @@ import { runTurns } from "./case-turns.js";
 import { hooksOf, runHooks } from "./attempt-hooks.js";
 import { writeCaseHistory } from "./case-history.js";
 import { runJudgeCheck, type JudgedTurn } from "./judge-check.js";
+import { judgedTurnOf } from "./judged-thread.js";
 import {
   TRAJECTORY_CHECK,
+  RETRIEVAL_CHECK,
   EvalCheckKind,
   EvalRunMode,
   type EvalCheckResult,
@@ -30,8 +32,9 @@ import { trajectoryFailures } from "./trajectory.js";
 import { metamorphicResultOf } from "./metamorphic.js";
 import { observedOf } from "./observed.js";
 import type { EvalObserved } from "../suite/variant-relation.js";
+import { retrievalFailures } from "../suite/retrieval-expectations.js";
 import { runTraceOf } from "./run-trace.js";
-import { failedRunOf, spendOf, statusMismatchOf } from "./case-result.js";
+import { deterministicResult, failedRunOf, spendOf, statusMismatchOf } from "./case-result.js";
 import { nameOf } from "../../components/name-of.js";
 
 /**
@@ -64,12 +67,16 @@ export interface SuiteRunParts {
 }
 
 /** The name of a check in reports. */
-export const checkNameOf = (check: EvalCheck): string =>
-  isJudgeCheck(check) ? nameOf(check.judge) : TRAJECTORY_CHECK;
+export const checkNameOf = (check: EvalCheck): string => {
+  if (isJudgeCheck(check)) return nameOf(check.judge);
+  return isRetrievalCheck(check) ? RETRIEVAL_CHECK : TRAJECTORY_CHECK;
+};
 
 /** What a check is: the tools expectations, or a judge. */
-const kindOf = (check: EvalCheck): EvalCheckKind =>
-  isJudgeCheck(check) ? EvalCheckKind.Judge : EvalCheckKind.Tools;
+const kindOf = (check: EvalCheck): EvalCheckKind => {
+  if (isJudgeCheck(check)) return EvalCheckKind.Judge;
+  return isRetrievalCheck(check) ? EvalCheckKind.Retrieval : EvalCheckKind.Tools;
+};
 
 async function runCheck(
   parts: SuiteRunParts,
@@ -79,10 +86,12 @@ async function runCheck(
 ): Promise<EvalCheckResult> {
   if (isJudgeCheck(check))
     return runJudgeCheck(parts.deps, check.judge, turn, parts.suite.modelProvider);
+  if (isRetrievalCheck(check)) {
+    const failures = retrievalFailures(written.retrieval, turn.retrievals);
+    return deterministicResult(RETRIEVAL_CHECK, EvalCheckKind.Retrieval, failures);
+  }
   const failures = trajectoryFailures(toolsOf(parts.suite.tools, written.tools), turn.toolCalls);
-  const kind = EvalCheckKind.Tools;
-  if (failures.length === 0) return { check: TRAJECTORY_CHECK, kind, status: CheckStatus.Passed };
-  return { check: TRAJECTORY_CHECK, kind, status: CheckStatus.Failed, reason: failures.join("; ") };
+  return deterministicResult(TRAJECTORY_CHECK, EvalCheckKind.Tools, failures);
 }
 
 /** The suite's checks, then the case's own judges, under the cascade. */
@@ -125,23 +134,6 @@ async function runChecks(
   );
   return metamorphic === undefined ? results : [...results, metamorphic];
 }
-
-// the task line and the output are the stored ones: the judge's model sees a token or a mask, never a raw
-// sensitive value (#1301, #1328)
-const judgedTurnOf = async (
-  parts: SuiteRunParts,
-  lastTurn: EvalTurn | undefined,
-  last: ExecutionOutput,
-  values: CaseContextValues,
-): Promise<JudgedTurn> => ({
-  executionId: last.executionId,
-  threadId: last.threadId,
-  values,
-  finish: last.finish,
-  output: await storedJudgedOutput(parts.deps, last.finish?.name, last.output),
-  task: await storedStartLine(parts.deps, parts.start.name, lastTurn?.input),
-  toolCalls: last.toolCalls,
-});
 
 /**
  * One run of a case: its result, every check that ran passed or not. The `beforeAttempt` hooks run
@@ -198,7 +190,7 @@ async function runAttempt(
   const turns = await runTurns(parts, written, { threadId, values });
   if (turns.kind === "failed") return failedRunOf(ids, turns.error, turns.spentUsd);
   const { last } = turns;
-  const turn = await judgedTurnOf(parts, turnsOfCase(written).at(-1), last, values);
+  const turn = await judgedTurnOf(parts.deps, parts.start.name, { written, turns, values });
   const expected = written.expectedStatus ?? ExecutionStatus.Finished;
   if (last.status !== expected)
     return failedRunOf(ids, statusMismatchOf(last, expected), turns.spentUsd, {

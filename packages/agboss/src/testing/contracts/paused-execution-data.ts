@@ -34,7 +34,7 @@ export const pausedRunOf = (threadId: string, runId = "run-1"): PausedExecution 
     budgetUsd: Number.POSITIVE_INFINITY,
     path: ["start", "clerk"],
     cost: CostReport.fromUsage([]),
-    data: { scope: {}, outdatedValues: [], lastError: null },
+    data: { scope: {}, outdatedValues: [], lastError: null, retrievals: [] },
     pending: [],
   },
   workflowVersion: "1.0.0",

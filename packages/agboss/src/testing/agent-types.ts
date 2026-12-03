@@ -2,6 +2,7 @@ import type { ExecutionStreamEvent } from "../run/types.js";
 import type { TenantValues } from "../flow/context/context-values.js";
 import type { JudgeVerdictRecord, GuardrailDecisionRecord } from "../flow/runtime/step-records.js";
 import type { ToolCallRecord } from "../flow/runtime/tool-calls.js";
+import type { RagCallRecord } from "../flow/runtime/rag-calls.js";
 import type { TestRunOptions } from "./slices.js";
 import type { UnitRun } from "./units/unit-types.js";
 
@@ -43,6 +44,8 @@ export interface AgentRun extends UnitRun<string> {
   readonly variant: string | undefined;
   /** The tool calls of the visit, in call order. */
   readonly toolCalls: readonly ToolCallRecord[];
+  /** The searches of its knowledge bases in the visit, in the order they ran (#887). */
+  readonly retrievals: readonly RagCallRecord[];
   /** What each judge decided of each reply, retries included. */
   readonly judgeVerdicts: readonly JudgeVerdictRecord[];
   /** What each guardrail decided of what the model read or answered. */

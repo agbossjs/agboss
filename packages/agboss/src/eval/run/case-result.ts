@@ -7,12 +7,23 @@ import {
   type EvalRunResult,
 } from "./report.js";
 import type { EvalExecutionTrace } from "./trace.js";
+import { CheckStatus } from "../suite/checks.js";
 
 /**
  * The parts of a run's result that are not its checks (#1328d): a run that failed before its
  * checks (a turn, or the status the case expects), and the spend split between the candidate's
  * executions and the judges.
  */
+
+/** A $0 check's result: passed with no failure, else failed with every reason. */
+export const deterministicResult = (
+  check: string,
+  kind: EvalCheckKind,
+  failures: readonly string[],
+): EvalCheckResult =>
+  failures.length === 0
+    ? { check, kind, status: CheckStatus.Passed }
+    : { check, kind, status: CheckStatus.Failed, reason: failures.join("; ") };
 
 /** A run that ended where the case does not expect: how it ended and how it should have. */
 export const statusMismatchOf = (

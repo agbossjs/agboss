@@ -102,6 +102,7 @@ export function stateOf(
     memory: history.length === 0 ? {} : { [agent]: { turns: history.length, summaries: [] } },
     approvals: [],
     toolCalls: [],
+    retrievals: [],
     stepRecords: [],
     launch: null,
     branchRecords: [],

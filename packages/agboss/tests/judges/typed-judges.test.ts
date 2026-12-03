@@ -212,7 +212,14 @@ describe("a oneOf judge", () => {
 
     expect(offer.output).toEqual(JudgeVerdict.passed({ metrics: { salary: 10 } }));
     expect(refusal.output).toEqual(JudgeVerdict.failed("a refusal says why"));
-    const task = { task: "t", attempt: 0, toolCalls: [], files: [] } as const;
+    const task = {
+      task: "t",
+      attempt: 0,
+      toolCalls: [],
+      retrievals: [],
+      history: [],
+      files: [],
+    } as const;
     expect(salaryOf({ variant: OfferDto, output: { salary: 3 }, ...task })).toBe(3);
   });
 

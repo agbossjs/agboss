@@ -210,6 +210,14 @@ export class RefundsEvalSuite {}
   partial of the tool's input; without it any call), `forbidden` (tool classes), `invariants`
   (`toolInvariant(Tool, (input) => boolean)` — every call of the tool, its input typed by the tool's
   DTO).
+- **`retrieval`** (#887) — what the run's knowledge bases must and must not have found, a check at
+  $0 after the tools: `requiredDocIds` (passages by `id`), `requiredSources` (documents by `source`),
+  `forbiddenDocIds`, `minRecallAtK` (the share of `requiredDocIds` found, in (0, 1]; each search's
+  results are its top K). It reads the searches of every agent of the run's tree in every turn of the
+  case. It is named `retrieval` in reports (`EvalCheckKind.Retrieval`), is no judge call (`judgeCalls`
+  does not count it) and no part of a judge's calibration; `[eval.bad-retrieval]` refuses
+  `minRecallAtK` without `requiredDocIds`, a share outside (0, 1], an empty entry and an id both
+  required and forbidden.
 - **`judges`** — judges of this case only, after the suite's checks.
 - **`variants`** — the last turn reworded or changed, each with the relation its run must have to the case's own (`variant(input, relation)`), for metamorphic runs.
 

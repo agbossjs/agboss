@@ -7,6 +7,7 @@ import {
 } from "../../flow/runtime/carried-records.js";
 import type { AsyncNode } from "../types.js";
 import { callsOf, invalidCallsOf } from "./deps.js";
+import type { RagCallRecord } from "../../flow/runtime/rag-calls.js";
 import type { AgentLoopStateType, AgentLoopUpdate } from "./state.js";
 
 /**
@@ -23,8 +24,15 @@ export function loopRecordsOf(state: AgentLoopStateType): Partial<CarriedRecords
     const record = state.callRecords[call.callId];
     return record === undefined ? [] : [record];
   });
+  const searched = move.flatMap((call) =>
+    (state.results[call.callId]?.searches ?? []).map((search): RagCallRecord => ({
+      ...search,
+      turnIndex: state.history.length,
+    })),
+  );
   return {
     toolCalls: [...state.trajectory, ...ended],
+    retrievals: [...state.retrievals, ...searched],
     judgeVerdicts: state.judgeVerdicts,
     guardrailDecisions: state.guardrailDecisions,
   };

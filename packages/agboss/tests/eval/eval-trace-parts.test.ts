@@ -87,6 +87,7 @@ const CHILD: ChildExecutionRecord = {
   path: ["check-workflow-start"],
   spend: CostReport.fromUsage([]),
   toolCalls: [],
+  retrievals: [],
   steps: [visitOf(stepOf("check-workflow-start", ComponentKind.WorkflowStart))],
   pauses: [],
   children: [],
@@ -126,6 +127,7 @@ const RECORD: ExecutionRecord = {
       endedAt: "2026-01-05T09:00:04.000Z",
     },
   ],
+  retrievals: [],
   toolCalls: [
     {
       step: stepOf("refund-tool", ComponentKind.Tool, {

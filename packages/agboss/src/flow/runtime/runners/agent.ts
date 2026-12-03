@@ -158,10 +158,10 @@ export async function agentVisit(
   const value: NodeValue = result.answer ?? { value: { text: result.reply } };
   await reportNodeEvent((base) => deps.observer?.onAgentEnd({ ...base, name, output: value }));
   const read = readInput(deps.graph, node, state).read;
-  const { approvals, piiTokens, toolCalls, judgeVerdicts } = result;
+  const { approvals, piiTokens, toolCalls, retrievals, judgeVerdicts } = result;
   const usage = [...result.usage, ...guarded.usage];
   const guardrailDecisions = [...result.guardrailDecisions, ...guarded.decisions];
-  const records = { toolCalls, judgeVerdicts, guardrailDecisions };
+  const records = { toolCalls, retrievals, judgeVerdicts, guardrailDecisions };
   return {
     value,
     read,

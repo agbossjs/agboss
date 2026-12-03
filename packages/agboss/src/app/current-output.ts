@@ -49,6 +49,7 @@ const recordsOf = (state: Partial<ExecutionStateType>) => ({
   handledErrors: state.handledErrors ?? [],
   compensations: compensationRecordsOf(state.compensations),
   toolCalls: state.toolCalls ?? [],
+  retrievals: state.retrievals ?? [],
 });
 
 /**

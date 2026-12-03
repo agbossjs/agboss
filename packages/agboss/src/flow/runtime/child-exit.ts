@@ -59,13 +59,20 @@ export const ownUsageOf = (
 const ownRecordsOf = (
   state: ExecutionStateType | undefined,
   carried: CarriedRecords | undefined,
-): Pick<EndedChildRecord, "path" | "toolCalls" | "steps" | "children"> => {
+): Pick<EndedChildRecord, "path" | "toolCalls" | "retrievals" | "steps" | "children"> => {
   const failed = carried ?? carriedRecordsOf(undefined);
   if (state === undefined)
-    return { path: [], toolCalls: [...failed.toolCalls], steps: [...failed.steps], children: [] };
+    return {
+      path: [],
+      toolCalls: [...failed.toolCalls],
+      retrievals: [...failed.retrievals],
+      steps: [...failed.steps],
+      children: [],
+    };
   return {
     path: state.path,
     toolCalls: [...state.toolCalls, ...failed.toolCalls],
+    retrievals: [...state.retrievals, ...failed.retrievals],
     steps: [...state.stepRecords, ...failed.steps],
     children: state.children,
   };

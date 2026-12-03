@@ -6,6 +6,8 @@ import type { CompensationRecord } from "../flow/compensation.js";
 import { OutdatedReason, type ScopeValueRecord } from "../flow/runtime/records.js";
 import type { OutdatedValueRecord } from "../flow/runtime/records.js";
 import { ToolCallStatus, type ToolCallRecord } from "../flow/runtime/tool-calls.js";
+import { RagCallMode, type RagCallRecord } from "../flow/runtime/rag-calls.js";
+import type { RagSearchResultDto } from "../rag/dto.js";
 import type { ExecutionStepRecord } from "../flow/runtime/step-records.js";
 import type { StepRecord } from "../flow/context/execution-context.js";
 import { storedUsd } from "../finops/cost-report.js";
@@ -135,6 +137,28 @@ export const StoredToolCall: z.ZodType<ToolCallRecord> = z.object({
   remote: z.object({ application: text, executionId: text }).optional(),
 });
 
+/** One passage a search found (#887): its text, source and score, and what its source knows of it. */
+const StoredRagResult: z.ZodType<RagSearchResultDto> = z.object({
+  text,
+  source: text,
+  score: count.optional(),
+  id: text.optional(),
+  title: text.optional(),
+  url: text.optional(),
+  metadata: z.record(text, z.union([text, count, z.boolean(), z.null()])).optional(),
+});
+
+/** One search of a knowledge base (#887). */
+export const StoredRagCall: z.ZodType<RagCallRecord> = z.object({
+  rag: text,
+  query: text,
+  results: z.array(StoredRagResult),
+  mode: z.enum(RagCallMode),
+  agent: text,
+  callId: text.optional(),
+  turnIndex: count,
+});
+
 const scopeShape = {
   valueId: text,
   slot: text,
@@ -202,6 +226,7 @@ export const storedEndedShape = {
   path: z.array(text),
   spend: StoredCostReport,
   toolCalls: z.array(StoredToolCall),
+  retrievals: z.array(StoredRagCall).default([]),
   steps: z.array(StoredExecutionStep),
 };
 

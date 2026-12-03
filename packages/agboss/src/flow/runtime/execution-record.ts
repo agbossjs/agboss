@@ -7,6 +7,7 @@ import type { PauseActor, PauseTrailEntry } from "../../channels/pause-contexts.
 import type { PauseResolution } from "../../infrastructure/pause-record.js";
 import type { StepRecord } from "../context/execution-context.js";
 import type { ToolCallRecord } from "./tool-calls.js";
+import type { RagCallRecord } from "./rag-calls.js";
 import type { ExecutionStepRecord } from "./step-records.js";
 import type { ExecutionOrigin } from "../../mesh/mesh-envelope.js";
 import { type PauseRespondent } from "../../pause/respondent.js";
@@ -36,6 +37,8 @@ export interface ExecutionRecord<TPause = PauseAnswerRecord> {
   readonly compensations: readonly CompensationRecord[];
   /** Its own agents' tool calls (#395), in call order; a child's are in its `ChildExecutionRecord`. */
   readonly toolCalls: readonly ToolCallRecord[];
+  /** Its own agents' searches of knowledge bases (#887), in the order they ran; a child's are in its `ChildExecutionRecord`. */
+  readonly retrievals: readonly RagCallRecord[];
   /**
    * One record per visit of its own nodes (#395 C3), in the order the visits ended: the step, a
    * hash of its input, what it decided (#401: a route, a variant's class or a hash of its answer —

@@ -30,6 +30,7 @@ const child = {
 } as never;
 const carried = {
   toolCalls: [{ carried: "tool" }],
+  retrievals: [{ carried: "search" }],
   judgeVerdicts: [],
   guardrailDecisions: [],
   steps: [{ carried: "step" }],
@@ -48,6 +49,7 @@ describe("#1366: the records a child that ended keeps", () => {
       path: [],
       children: [],
       toolCalls: [{ carried: "tool" }],
+      retrievals: [{ carried: "search" }],
       steps: [{ carried: "step" }],
     });
   });
@@ -56,6 +58,7 @@ describe("#1366: the records a child that ended keeps", () => {
     const state = {
       path: ["start", "agent"],
       toolCalls: [{ own: "tool" }],
+      retrievals: [{ own: "search" }],
       stepRecords: [{ own: "step" }],
       children: [{ own: "child" }],
     } as never;
@@ -65,6 +68,7 @@ describe("#1366: the records a child that ended keeps", () => {
     expect(record).toMatchObject({
       path: ["start", "agent"],
       toolCalls: [{ own: "tool" }, { carried: "tool" }],
+      retrievals: [{ own: "search" }, { carried: "search" }],
       steps: [{ own: "step" }, { carried: "step" }],
       children: [{ own: "child" }],
     });
@@ -74,6 +78,7 @@ describe("#1366: the records a child that ended keeps", () => {
     const state = {
       path: [],
       toolCalls: [{ own: "tool" }],
+      retrievals: [],
       stepRecords: [],
       children: [],
     } as never;

@@ -52,6 +52,7 @@ export function historyRecordOf(
     pauses: [],
     compensations: [],
     toolCalls: [],
+    retrievals: [],
     steps: [],
     executionId,
     rootExecutionId: executionId,

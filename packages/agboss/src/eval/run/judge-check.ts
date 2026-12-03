@@ -15,6 +15,8 @@ import { plainOutputClassOf } from "../../flow/finish-output.js";
 import { isJudgedBy, judgedShapeOf } from "../../flow/analyse/rules/text-agents.js";
 import { runInFrame } from "../../flow/context/frame.js";
 import type { ToolCallRecord } from "../../flow/runtime/tool-calls.js";
+import type { RagCallRecord } from "../../flow/runtime/rag-calls.js";
+import type { HistoryTurn } from "../../flow/runtime/history.js";
 import { modelReadingMaskOf } from "../../pii/model-boundary.js";
 import { meteredModel } from "../../graph/agent-loop/judge-model.js";
 import { DEFAULT_MODEL_ALIAS } from "../../models/model-cascade.js";
@@ -44,6 +46,10 @@ export interface JudgedTurn extends JudgedExecution {
   /** The last turn's start line (`start <name>: <input>`). */
   readonly task: string;
   readonly toolCalls: readonly ToolCallRecord[];
+  /** What the knowledge bases gave every agent of the turn's execution tree, in the order the searches ran (#887). */
+  readonly retrievals: readonly RagCallRecord[];
+  /** The thread's turns before the last one (#887). */
+  readonly history: readonly HistoryTurn[];
 }
 
 /** The output class of the finish a run ended at; undefined = not a finish of the workflow. */
@@ -136,6 +142,8 @@ export async function runJudgeCheck(
     task: turn.task,
     attempt: 0,
     toolCalls: turn.toolCalls,
+    retrievals: turn.retrievals,
+    history: turn.history,
     files: [],
   };
   const frame = judgeFrameOf(deps, turn, { type: judge, name: meta.name });

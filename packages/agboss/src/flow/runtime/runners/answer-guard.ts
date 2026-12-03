@@ -127,8 +127,12 @@ export async function guardedAnswer(
   };
   const passed = await runGuardrails(guardrails, checked, deps.observer).catch((error: unknown) => {
     // an output guardrail blocked the answer: the visit's records go with its failure (#395 S6)
-    const { toolCalls, judgeVerdicts, guardrailDecisions } = result;
-    carryRecords(error, { toolCalls, judgeVerdicts, guardrailDecisions }, CarriedOrder.Before);
+    const { toolCalls, retrievals, judgeVerdicts, guardrailDecisions } = result;
+    carryRecords(
+      error,
+      { toolCalls, retrievals, judgeVerdicts, guardrailDecisions },
+      CarriedOrder.Before,
+    );
     throw error;
   });
   return {

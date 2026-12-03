@@ -55,6 +55,8 @@ export type EvalPassAtK = boolean | "unknown";
 /** What decided one check: the tools expectations, a judge, or the metamorphic variants. */
 export enum EvalCheckKind {
   Tools = "tools",
+  /** The case's `retrieval` expectations (#887): $0, never counted as a judge call. */
+  Retrieval = "retrieval",
   Judge = "judge",
   Metamorphic = "metamorphic",
 }
@@ -293,6 +295,9 @@ export function summaryOf(cases: readonly EvalCaseReport[]): EvalRunSummary {
 
 /** The name of the trajectory check in reports. */
 export const TRAJECTORY_CHECK = "trajectory";
+
+/** The name of the retrieval check in reports (#887). */
+export const RETRIEVAL_CHECK = "retrieval";
 
 /** The name of the `--metamorphic` check in reports (#396 PR 7). */
 export const METAMORPHIC_CHECK = "metamorphic";

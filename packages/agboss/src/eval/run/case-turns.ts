@@ -19,7 +19,13 @@ import type { EvalRunError } from "./report.js";
 
 /** How the turns of a run went: the last turn's output, or why one could not end. */
 export type TurnsOutcome =
-  | { readonly kind: "ended"; readonly last: ExecutionOutput; readonly spentUsd: Usd }
+  | {
+      readonly kind: "ended";
+      readonly last: ExecutionOutput;
+      /** How each turn before the last one ended, in order. */
+      readonly earlier: readonly ExecutionOutput[];
+      readonly spentUsd: Usd;
+    }
   | { readonly kind: "failed"; readonly error: EvalRunError; readonly spentUsd: Usd };
 
 const errorOf = (error: unknown): EvalRunError =>
@@ -94,6 +100,7 @@ export async function runTurns(
   // a turn's cumulative spend is read once, after all its pauses resolved: never added twice
   let spentUsd: Usd = usd(0);
   let last: ExecutionOutput | undefined;
+  const outputs: ExecutionOutput[] = [];
   for (const [index, turn] of turns.entries()) {
     if (last?.status === ExecutionStatus.Paused) {
       const message = `turn ${String(index)} paused: the turns after it cannot run`;
@@ -111,10 +118,11 @@ export async function runTurns(
       return { kind: "failed", error: errorOf(error), spentUsd };
     }
     if (last === undefined) throw new Error(`case "${written.name}" ran a turn with no output`);
+    outputs.push(last);
     spentUsd = usd(spentUsd + last.spend.totalUsd);
     const failure = endFailureOf(last, { index, isLast: index === turns.length - 1, expected });
     if (failure !== undefined) return { kind: "failed", error: failure, spentUsd };
   }
   if (last === undefined) throw new Error(`case "${written.name}" has no turns`);
-  return { kind: "ended", last, spentUsd };
+  return { kind: "ended", last, earlier: outputs.slice(0, -1), spentUsd };
 }

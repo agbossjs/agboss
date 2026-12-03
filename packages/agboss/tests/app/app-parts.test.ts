@@ -99,7 +99,7 @@ describe("AC12: the app's parts", () => {
       runId: "r",
       finish: "task-finish",
       output: { text: "done" },
-      data: { scope: {}, outdatedValues: [], lastError: null },
+      data: { scope: {}, outdatedValues: [], lastError: null, retrievals: [] },
       compacted: [
         {
           memory: "conversation-memory",
@@ -129,6 +129,7 @@ describe("AC12: the app's parts", () => {
       pauses: [],
       compensations: [],
       toolCalls: [],
+      retrievals: [],
       steps: [],
     });
   });

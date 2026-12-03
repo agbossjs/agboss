@@ -52,6 +52,7 @@ export const finished = (): ExecutionOutput => ({
   handledErrors: [],
   compensations: [],
   toolCalls: [],
+  retrievals: [],
 });
 
 /** One run the app was asked for. */

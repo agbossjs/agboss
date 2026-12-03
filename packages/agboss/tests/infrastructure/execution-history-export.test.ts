@@ -40,6 +40,7 @@ const recordOf = (n: number, tenantId = "acme"): ExecutionHistoryRecord => ({
   pauses: [],
   compensations: [],
   toolCalls: [],
+  retrievals: [],
   steps: [],
   executionId: `e${String(n).padStart(4, "0")}`,
   rootExecutionId: `e${String(n).padStart(4, "0")}`,

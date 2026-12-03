@@ -6,6 +6,7 @@ import { bareRecordOf, ComponentKind } from "../../flow/runtime/records.js";
 import { HumanMessage } from "@langchain/core/messages";
 import { formatMemory } from "../../flow/runtime/history.js";
 import { gatherKnowledge } from "../nodes/knowledge.js";
+import { RagCallMode, type RagCallRecord } from "../../flow/runtime/rag-calls.js";
 import type { ApprovalRecord } from "../../pause/index.js";
 import type { AsyncNode } from "../types.js";
 import type { AgentLoopDeps } from "./deps.js";
@@ -206,6 +207,13 @@ export function makeInputNode(deps: AgentLoopDeps): AsyncNode<AgentLoopStateType
       piiTokens: { ...guarded.piiTokens, ...files.tokens },
       piiMasked: { ...guarded.piiMasked, ...maskedPiecesOf(files, mask) },
       guardrailDecisions: [...guarded.decisions],
+      // what its knowledge bases found for the task (#887)
+      retrievals: knowledge.searches.map((search): RagCallRecord => ({
+        ...search,
+        mode: RagCallMode.Context,
+        agent: agent.name,
+        turnIndex: state.history.length,
+      })),
       ...filesUpdateOf(state, files),
     };
   };

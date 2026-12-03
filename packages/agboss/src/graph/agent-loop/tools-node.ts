@@ -5,7 +5,7 @@ import { callerOfSpend } from "../../finops/explicit-caller.js";
 import type { AnyTool, ToolInvocationContext, ToolOutput } from "../../tools/index.js";
 import { readingAgent, closedResult, type ClosedResult } from "./tool-pii.js";
 import { toolNamed, type AgentLoopDeps } from "./deps.js";
-import { reportInvalidInput } from "./retry-event.js";
+import { reportCallEnd } from "./call-end-events.js";
 import { callStepOf, endedCallRecordOf, type CallTimes } from "./call-records.js";
 import { withFiles } from "../../files/tool-files.js";
 import type { GuardrailDecisionRecord } from "../../flow/runtime/step-records.js";
@@ -13,6 +13,8 @@ import type { PiiTokenMap } from "../../pii/tokens.js";
 import { toolRecordOf } from "../../flow/runtime/tool-keys.js";
 import type { StepRecord } from "../../flow/context/execution-context.js";
 import type { ToolCallRecord } from "../../flow/runtime/tool-calls.js";
+import type { RagCallBody } from "../../flow/runtime/rag-calls.js";
+import { callSearchesOf } from "./call-searches.js";
 import { afterCall, interceptorsOf } from "./tool-interception.js";
 import { keepStopCause, type ToolCallStop } from "./tool-stops.js";
 import { storedCallOf } from "./stored-call.js";
@@ -164,6 +166,7 @@ function runTask(
     const reportUsage = (spent: UsageRecord): void => {
       keep({ ...spent, caller: callerOfSpend(spent, caller) });
     };
+    const found = callSearchesOf(deps.agent.name, task.callId); // its knowledge bases' searches (#887)
     const event = { tool: task.tool, agent: deps.agent.name };
     await reportNodeEvent((b) => deps.observer?.onToolStart({ ...b, ...event, input: task.args }));
     // the loop calls the tool itself, so no LangChain tool callback fires: stream it (#848)
@@ -172,7 +175,7 @@ function runTask(
     const mesh = toolMeshCallOf(tool, deps.budgets, startedAt); // its remote calls' (#398)
     const guarded = await inToolCallFrame(
       task.callId,
-      { reportUsage, meshCall: mesh.services },
+      { reportUsage, reportRetrieval: found.report, meshCall: mesh.services },
       () =>
         guardedCall(deps, tool, task, (args) =>
           readingAgent(deps, task, () => offloadedOutput(deps, callOf(tool, task, context, args))),
@@ -182,37 +185,27 @@ function runTask(
     const ended = await withFiles(deps, tool, task, guarded);
     const { closed } = ended;
     const record = recordOf(tool, task, ended, { startedAt, endedAt: runCtx.clock.now() }, mesh);
-    await reportToolEnd(deps, event, closed);
-    await reportInvalidInput(deps, tool, task);
-    return endedTaskOf(tool, task, ended, { record, usage });
+    await reportCallEnd(deps, { tool, task, event }, closed);
+    return endedTaskOf(tool, task, ended, { record, usage, searches: found.searches });
   };
 }
-
-/** `onToolEnd` of a call that ended: what the model reads of it. */
-const reportToolEnd = (
-  deps: AgentLoopDeps,
-  event: { readonly tool: string; readonly agent: string },
-  closed: ClosedResult,
-): Promise<void> =>
-  reportNodeEvent((base) =>
-    deps.observer?.onToolEnd({
-      ...base,
-      ...event,
-      output: closed.content,
-      isResultTruncated: closed.isTruncated,
-    }),
-  );
 
 /** What an ended task stores: its result and record by call id, its spend, PII and validation. */
 function endedTaskOf(
   tool: AnyTool,
   task: ToolTask,
   guarded: GuardedCall,
-  ended: { readonly record: ToolCallRecord; readonly usage: readonly UsageRecord[] },
+  ended: {
+    readonly record: ToolCallRecord;
+    readonly usage: readonly UsageRecord[];
+    readonly searches: readonly RagCallBody[];
+  },
 ): AgentLoopUpdate {
   const { closed } = guarded;
   const { content, piiTokens, piiMasked } = closed;
-  const results = { [task.callId]: storedCallOf(task, content, guarded) };
+  const results = {
+    [task.callId]: storedCallOf(task, content, { ...guarded, searches: ended.searches }),
+  };
   // arguments its tool's input check refused: one more validation attempt of the step (#268 S93)
   const invalidArguments = tool.input.safeParse(task.args).success ? 0 : 1;
   const callRecords = { [task.callId]: ended.record };

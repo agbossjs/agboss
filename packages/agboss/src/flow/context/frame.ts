@@ -10,6 +10,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { registerSpanTraceSource } from "../../core/diagnostics/span-trace.js";
 import { spanFramesOf } from "./frame-span-trace.js";
 import type { UsageRecord } from "../../finops/usage.js";
+import type { RagSearchReport } from "../runtime/rag-calls.js";
 import type { Milliseconds } from "../../units/index.js";
 import { idempotencyKeyOf } from "./idempotency.js";
 import type { StepDescriptor, WorkflowDescriptor } from "./execution-context.js";
@@ -181,6 +182,11 @@ export function depthOf(execution: ExecutionFacts): number {
  */
 export interface FrameServices {
   readonly reportUsage?: (usage: UsageRecord) => void;
+  /**
+   * Where a search of a `@Rag` made inside a tool call is recorded (#887): the agent's loop keeps it
+   * with the visit's retrievals. Absent where no loop is (an action's step, a unit runner): not recorded.
+   */
+  readonly reportRetrieval?: (search: RagSearchReport) => void;
   /**
    * The step's input as its node reads it (`InputOf<X>`, read when asked): what a test's
    * `when(…)` script binds a model call to (#262). Absent in a tool call's frame.

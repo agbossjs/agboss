@@ -1,5 +1,6 @@
 import type { CompensationEntry } from "../flow/compensation.js";
 import type { ToolCallRecord } from "../flow/runtime/tool-calls.js";
+import type { RagCallRecord } from "../flow/runtime/rag-calls.js";
 import type { ExecutionStepRecord } from "../flow/runtime/step-records.js";
 import type { LaunchRecord } from "../flow/runtime/launch/records.js";
 import type { EndedChildRecord, HandledErrorRecord } from "../flow/runtime/child-records.js";
@@ -147,6 +148,8 @@ export interface ExecutionData {
   readonly compensations?: readonly CompensationEntry[];
   /** Its agents' tool calls (#395); absent in a run stored before them. */
   readonly toolCalls?: readonly ToolCallRecord[];
+  /** Its agents' searches of knowledge bases (#887). */
+  readonly retrievals: readonly RagCallRecord[];
   /** One record per visit (#395 C3); absent in a run stored before them. */
   readonly steps?: readonly ExecutionStepRecord[];
   /** Where its request came from (#398 PR 2): a trusted mesh peer's. */

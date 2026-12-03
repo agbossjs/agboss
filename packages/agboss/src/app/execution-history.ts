@@ -7,7 +7,6 @@ import { currentAuditEventOf } from "../infrastructure/execution-audit-log.repos
 import { errorRecordOf } from "../core/error-record.js";
 import { CostReport, type UsageRecord } from "../finops/usage.js";
 import { compensationRecordsOf, type CompensationRecord } from "../flow/compensation.js";
-import { DEFAULT_CONTEXT_VALUES } from "../flow/context/context-values.js";
 import { withChildPauses } from "../flow/runtime/child-records.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
 import { nodeRecordIn } from "../flow/runtime/workflow-keys.js";
@@ -23,6 +22,8 @@ import type { AppDeps } from "./app-deps.js";
 import type { ExecutionHistoryKeeper } from "./app-deps-parts.js";
 
 export { historyKeeperOf, type ExecutionHistoryKeeper } from "./app-deps-parts.js";
+export { EMPTY_STATE, type RecordedState } from "./recorded-state.js";
+import { EMPTY_STATE, type RecordedState } from "./recorded-state.js";
 import { executionEventAt } from "./run-events.js";
 import type { TreeState } from "./tree-move-types.js";
 import { ExecutionStatus } from "./types.js";
@@ -86,49 +87,6 @@ export const historyEndOf = (
   ...(lostUsage.length === 0 ? {} : { lostUsage }),
 });
 
-/** The channels a record reads. */
-export type RecordedState = Pick<
-  ExecutionStateType,
-  | "start"
-  | "startInput"
-  | "startedAt"
-  | "contexts"
-  | "path"
-  | "scope"
-  | "outdatedValues"
-  | "lastError"
-  | "finish"
-  | "output"
-  | "usage"
-  | "children"
-  | "compensations"
-  | "toolCalls"
-  | "stepRecords"
-  | "launches"
-  | "handledErrors"
->;
-
-/** Those channels as a state before its first write holds them. */
-export const EMPTY_STATE: RecordedState = {
-  start: "",
-  startInput: undefined,
-  startedAt: "",
-  contexts: DEFAULT_CONTEXT_VALUES,
-  path: [],
-  scope: {},
-  outdatedValues: [],
-  lastError: null,
-  finish: "",
-  output: undefined,
-  usage: [],
-  children: [],
-  compensations: [],
-  toolCalls: [],
-  stepRecords: [],
-  launches: [],
-  handledErrors: [],
-};
-
 /** The root's last checkpoint state, every channel a record reads present. */
 export async function checkpointStateOf(deps: AppDeps, state: TreeState): Promise<RecordedState> {
   const snapshot = await readingGraphOf(deps).getState(runConfig(state.runId));
@@ -151,6 +109,7 @@ const recordPartOf = (values: RecordedState, end: HistoryEnd) => ({
   pauses: [],
   compensations: compensationRecordsOf(values.compensations),
   toolCalls: values.toolCalls,
+  retrievals: values.retrievals,
   steps: values.stepRecords,
   ...originOf(values.contexts.mesh?.trusted),
 });

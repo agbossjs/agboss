@@ -803,6 +803,12 @@ message), `Blocked` (a tool interceptor's `block`: the step fails with `StepErro
   `toolCallsOf(Tool, toolCalls)` gives one tool's calls typed by its input and output
   (`TypedToolCall`: narrowed by `status`). `testUnit` takes `toolCalls` optionally — `[]` when not
   given.
+- A judge reads what the agent's knowledge bases gave it in the visit as `input.retrievals`
+  (`RagCallRecord`: the `@Rag`, the query, the passages with their `id`s, context or tool mode; narrowed
+  to one knowledge base by `ragCallsOf(Rag, input.retrievals)`) and the thread's earlier turns as
+  `input.history`. `result.retrievals` (own) and `result.children[i].retrievals` hold the searches of a
+  run; `testUnit` takes both optionally — `[]` when not given. An eval case's `retrieval: { requiredDocIds,
+requiredSources, forbiddenDocIds, minRecallAtK }` is a `$0` check after the tools, never a judge call.
 - A model call whose arguments are no JSON (truncated — the provider's `invalid_tool_calls`) is an
   `InvalidArguments` call: the model reads why and tries again, the step's `validationAttempts`
   counts it; it is never an empty reply. A truncated **answer** is an invalid answer

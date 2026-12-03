@@ -89,6 +89,7 @@ export interface AgentRun extends UnitRun<string> {
     readonly answer: unknown;
     readonly guardrailDecisions: readonly GuardrailDecisionRecord[];
     readonly judgeVerdicts: readonly JudgeVerdictRecord[];
+    readonly retrievals: readonly RagCallRecord[];
     readonly toolCalls: readonly ToolCallRecord[];
     readonly variant: string | undefined;
 }
@@ -682,8 +683,10 @@ export interface JudgeRunner<TOutput> extends UnitClock {
 }
 
 // @public
-export type JudgeRunnerInput<TOutput> = JudgedOutput<TOutput> extends infer TInput ? TInput extends unknown ? Omit<TInput, "toolCalls" | "files"> & {
+export type JudgeRunnerInput<TOutput> = JudgedOutput<TOutput> extends infer TInput ? TInput extends unknown ? Omit<TInput, "toolCalls" | "retrievals" | "history" | "files"> & {
     readonly toolCalls?: readonly ToolCallRecord[];
+    readonly retrievals?: readonly RagCallRecord[];
+    readonly history?: readonly HistoryTurn[];
     readonly files?: readonly FileContent[];
 } : never : never;
 

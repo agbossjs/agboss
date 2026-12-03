@@ -124,7 +124,8 @@ npm test                                                           # scripted mo
   through `result.toolCalls` (`ToolCallRecord`, `ToolCallStatus`, `toolCallsOf`): which tools ran,
   with what, how each ended — never the position of a step. `result.record.steps`
   (`{ includeRecord: true }`) has each visit's judge verdicts, guardrail decisions, spend and `inputHash`;
-  a judge reads the visit's calls as `input.toolCalls`.
+  a judge reads the visit's calls as `input.toolCalls`, the passages its knowledge bases gave as
+  `input.retrievals` (`ragCallsOf(Rag, …)`) and the thread's earlier turns as `input.history`.
 - **A stale cassette** (`StaleCassetteError`, `[vcr.stale-cassette]` — a component's prompt or
   schema changed since it was recorded; `npx agboss check --cassettes` finds it without a test):
   never edit the cassette by hand — re-record its stale interactions with

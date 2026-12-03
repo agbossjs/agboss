@@ -4,6 +4,7 @@ import type { ChildExecutionRecord, HandledErrorRecord } from "../flow/runtime/c
 import type { CostReport } from "../finops/usage.js";
 import type { ExecutionRecord } from "../flow/runtime/execution-record.js";
 import type { ToolCallRecord } from "../flow/runtime/tool-calls.js";
+import type { RagCallRecord } from "../flow/runtime/rag-calls.js";
 import type { ComponentRecord } from "../flow/runtime/records.js";
 import type { PendingPause } from "../pause/index.js";
 import type { Compacted } from "../run/compaction.js";
@@ -50,6 +51,13 @@ export interface ExecutionOutputBase {
    * Real values, like `output`; `result.record.toolCalls` holds them masked.
    */
   readonly toolCalls: readonly ToolCallRecord[];
+  /**
+   * Its own agents' searches of knowledge bases (#887), in the order they ran — each with the `@Rag`,
+   * the query, the passages found (with their `id`s) and the agent that asked; a child's are in
+   * `result.children`. Real values, like `toolCalls`; `ragCallsOf(Handbook, result.retrievals)` types
+   * one knowledge base's.
+   */
+  readonly retrievals: readonly RagCallRecord[];
   /** What the compactions did before this execution read its thread (#120 S132), when one did. */
   readonly compacted?: readonly Compacted[];
   /** The conversation in the tracing UI (session = thread), when tracing is on. */

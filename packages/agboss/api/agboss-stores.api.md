@@ -879,6 +879,7 @@ export interface EndedChildRecord {
     readonly output?: unknown;
     readonly parentExecutionId: string;
     readonly path: readonly string[];
+    readonly retrievals: readonly RagCallRecord[];
     readonly rootExecutionId: string;
     readonly spend: CostReport;
     readonly start: ComponentRecord;
@@ -964,6 +965,7 @@ export interface ExecutionData {
     readonly origin?: ExecutionOrigin;
     // (undocumented)
     readonly outdatedValues: readonly OutdatedValueRecord[];
+    readonly retrievals: readonly RagCallRecord[];
     // (undocumented)
     readonly scope: ScopeRecords;
     readonly steps?: readonly ExecutionStepRecord[];
@@ -1107,6 +1109,7 @@ export interface ExecutionRecord<TPause = PauseAnswerRecord> {
     // (undocumented)
     readonly path: readonly string[];
     readonly pauses: readonly TPause[];
+    readonly retrievals: readonly RagCallRecord[];
     // (undocumented)
     readonly scope: readonly ScopeValueRecord[];
     // (undocumented)

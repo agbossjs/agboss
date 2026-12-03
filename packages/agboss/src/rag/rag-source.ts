@@ -102,6 +102,7 @@ export abstract class RagSource<TFilter = never> {
       ...(options?.filter === undefined ? {} : { filter: options.filter }),
     });
     reportSpend(frame, runtime.name, retrieval);
+    frame.services.reportRetrieval?.({ rag: runtime.name, query, results: retrieval.results });
     return { results: retrieval.results };
   }
 }

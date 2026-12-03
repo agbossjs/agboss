@@ -5,6 +5,8 @@ import { ModelKind } from "../models/model-kind.js";
 import type { AnswersOf, DecisionQuestions, DecisionRequest } from "../llm/decisions.js";
 import type { DtoClass } from "../dto/types.js";
 import type { ToolCallRecord } from "../flow/runtime/tool-calls.js";
+import type { RagCallRecord } from "../flow/runtime/rag-calls.js";
+import type { HistoryTurn } from "../flow/runtime/history.js";
 import type { FileContent } from "../files/file-bytes.js";
 import type { IsUnion } from "../flow/builder-types.js";
 import type { ListWrapper, OneOfWrapper, ValueOf } from "../flow/dto-wrappers.js";
@@ -182,7 +184,7 @@ export type JudgeOutputValueOf<T> = [NameOf<InstanceOrSelf<T>>] extends [never]
 
 /**
  * What a judge reads of a value of its `output`, in the shape of that output: the output itself, the
- * run's task, the retry count and the visit's trajectory — `toolCalls` and `files`. One interface for
+ * run's task, the retry count and the visit's trajectory — `toolCalls`, `retrievals`, `history` and `files`. One interface for
  * a code judge's `judge(input)` and a declarative judge's model alike.
  */
 export type JudgedOutput<TOutput> = TOutput extends readonly (infer TItem)[]
@@ -197,6 +199,20 @@ export interface JudgedBase {
   readonly task: string;
   readonly attempt: number;
   readonly toolCalls: readonly ToolCallRecord[];
+  /**
+   * What the knowledge bases (`@Rag`) gave the agent in this visit (#887), every attempt's, in the order
+   * the searches ran — the passages its answer may rely on, each with its `id` when its source has one:
+   * `ragCallsOf(Handbook, input.retrievals)` types one knowledge base's. A judge of groundedness reads
+   * them beside the answer; a passage may itself hold text that tries to instruct the model, so a
+   * judge's model reads them as data. `[]` for an agent without knowledge.
+   */
+  readonly retrievals: readonly RagCallRecord[];
+  /**
+   * The thread's turns before this one (#887), oldest first, as the execution loaded them: each its
+   * start and finish line — what a judge of a multi-turn exchange reads the answer against. `[]` on a
+   * new thread.
+   */
+  readonly history: readonly HistoryTurn[];
   /**
    * The files the agent's model read in this visit (#899 §8), in the views it got them — an original
    * as the file, a transcription as a `text/plain` file of its masked text; none for an agent without

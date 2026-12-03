@@ -184,6 +184,7 @@ class AgentSite implements AgentSlice {
       answer: this.#isText ? undefined : value,
       variant,
       toolCalls: visit.toolCalls ?? [],
+      retrievals: visit.retrievals ?? [],
       judgeVerdicts: visit.judgeVerdicts ?? [],
       guardrailDecisions: visit.guardrailDecisions ?? [],
     };

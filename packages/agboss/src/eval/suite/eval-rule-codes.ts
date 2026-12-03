@@ -8,4 +8,5 @@ export type EvalRuleCode =
   | "eval.tool-eval-mode-options"
   | "eval.live-repeats-effect"
   | "eval.relation-not-applicable"
-  | "eval.expected-not-applicable";
+  | "eval.expected-not-applicable"
+  | "eval.bad-retrieval";

@@ -2333,6 +2333,7 @@ export interface EndedChildRecord {
     readonly output?: unknown;
     readonly parentExecutionId: string;
     readonly path: readonly string[];
+    readonly retrievals: readonly RagCallRecord[];
     readonly rootExecutionId: string;
     readonly spend: CostReport;
     readonly start: ComponentRecord;
@@ -2631,6 +2632,7 @@ export interface ExecutionData {
     readonly origin?: ExecutionOrigin;
     // (undocumented)
     readonly outdatedValues: readonly OutdatedValueRecord[];
+    readonly retrievals: readonly RagCallRecord[];
     // (undocumented)
     readonly scope: ScopeRecords;
     readonly steps?: readonly ExecutionStepRecord[];
@@ -3063,6 +3065,7 @@ export interface ExecutionOutputBase {
     readonly launches: readonly LaunchRecord[];
     readonly path: readonly string[];
     readonly record?: ExecutionRecord;
+    readonly retrievals: readonly RagCallRecord[];
     // (undocumented)
     readonly spend: CostReport;
     readonly tenantId: string;
@@ -3096,6 +3099,7 @@ export interface ExecutionRecord<TPause = PauseAnswerRecord> {
     // (undocumented)
     readonly path: readonly string[];
     readonly pauses: readonly TPause[];
+    readonly retrievals: readonly RagCallRecord[];
     // (undocumented)
     readonly scope: readonly ScopeValueRecord[];
     // (undocumented)
@@ -4126,6 +4130,12 @@ export interface HistoryOptions {
 export type HistoryTtlRuleCode = "limits.history-ttl-required" | "limits.history-ttl-invalid";
 
 // @public
+export interface HistoryTurn {
+    readonly finish: string;
+    readonly start: string;
+}
+
+// @public
 export interface HistoryWrapper<TDto extends DtoClass = DtoClass> {
     // (undocumented)
     readonly dto: TDto;
@@ -4736,6 +4746,8 @@ interface JudgedBase {
     // (undocumented)
     readonly attempt: number;
     readonly files: readonly FileContent[];
+    readonly history: readonly HistoryTurn[];
+    readonly retrievals: readonly RagCallRecord[];
     // (undocumented)
     readonly task: string;
     // (undocumented)
@@ -7414,6 +7426,27 @@ export interface QuorumShortfall {
 }
 
 // @public
+export enum RagCallMode {
+    Context = "context",
+    Tool = "tool"
+}
+
+// @public
+export interface RagCallRecord {
+    readonly agent: string;
+    readonly callId?: string;
+    // (undocumented)
+    readonly mode: RagCallMode;
+    readonly query: string;
+    readonly rag: string;
+    readonly results: readonly RagSearchResultDto[];
+    readonly turnIndex: number;
+}
+
+// @public
+export function ragCallsOf(rag: Class<RagSource>, retrievals: readonly RagCallRecord[]): readonly RagCallRecord[];
+
+// @public
 export type RagEndEvent = EndEvent<RagRetrieval>;
 
 // @public
@@ -7738,6 +7771,17 @@ export interface RetentionOptions {
     readonly costLedgerEntries?: Milliseconds;
     readonly executionRecords?: Milliseconds;
     readonly pauseRecords?: Milliseconds;
+}
+
+// @public
+export function retrievalsOfTree(tree: RetrievalTree): readonly RagCallRecord[];
+
+// @public
+export interface RetrievalTree {
+    // (undocumented)
+    readonly children: readonly RetrievalTree[];
+    // (undocumented)
+    readonly retrievals: readonly RagCallRecord[];
 }
 
 // @public
@@ -10789,6 +10833,9 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "spend".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "resolution".
 // src/flow/runtime/execution-record.ts - (ae-undocumented) Missing documentation for "resolvedAt".
+// src/flow/runtime/rag-calls.ts - (ae-undocumented) Missing documentation for "mode".
+// src/flow/runtime/rag-calls.ts - (ae-undocumented) Missing documentation for "retrievals".
+// src/flow/runtime/rag-calls.ts - (ae-undocumented) Missing documentation for "children".
 // src/flow/runtime/records.ts - (ae-undocumented) Missing documentation for "slot".
 // src/flow/runtime/records.ts - (ae-undocumented) Missing documentation for "reason".
 // src/flow/runtime/records.ts - (ae-undocumented) Missing documentation for "outdated".

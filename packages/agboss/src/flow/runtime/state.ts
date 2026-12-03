@@ -17,6 +17,7 @@ import { mergeTokens, type PiiTokenMap } from "../../pii/tokens.js";
 import type { EndedChildRecord, ChildIdentityRecord, HandledErrorRecord } from "./child-records.js";
 import { mergeCompensations, type CompensationEntry } from "../compensation.js";
 import type { ToolCallRecord } from "./tool-calls.js";
+import type { RagCallRecord } from "./rag-calls.js";
 import type { ExecutionStepRecord } from "./step-records.js";
 import type { SidePathRecord } from "./limits.js";
 
@@ -107,6 +108,8 @@ export const ExecutionState = Annotation.Root({
   approvals: Annotation<ApprovalRecord[]>({ reducer: append, default: () => [] }),
   /** Its agents' tool calls (#395), in the order their visits ended, each visit's in call order. */
   toolCalls: Annotation<ToolCallRecord[]>({ reducer: append, default: () => [] }),
+  /** Its agents' searches of knowledge bases (#887), in the order their visits ended, each visit's in the order they ran. */
+  retrievals: Annotation<RagCallRecord[]>({ reducer: append, default: () => [] }),
   /** One record per visit of a node (#395 C3), in the order the visits ended (`record.steps`). */
   stepRecords: Annotation<ExecutionStepRecord[]>({ reducer: append, default: () => [] }),
   /**

@@ -23,6 +23,7 @@ import {
   StoredOrigin,
   StoredOutdatedValue,
   StoredScopeValue,
+  StoredRagCall,
   StoredToolCall,
   storedEndedShape,
   StoredWorkflow,
@@ -49,6 +50,7 @@ const executed = {
   pauses: z.array(PauseAnswerRecordSchema),
   compensations: z.array(StoredCompensation),
   toolCalls: z.array(StoredToolCall),
+  retrievals: z.array(StoredRagCall).default([]),
   steps: z.array(StoredExecutionStep),
   origin: StoredOrigin.optional(),
 };

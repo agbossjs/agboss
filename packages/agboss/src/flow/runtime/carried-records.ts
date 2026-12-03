@@ -4,10 +4,11 @@ import type {
   JudgeVerdictRecord,
 } from "./step-records.js";
 import type { ToolCallRecord } from "./tool-calls.js";
+import type { RagCallRecord } from "./rag-calls.js";
 
 /**
  * What a failed visit carries to where its failure is recorded (#395 S6), the way a failure carries
- * the spend its state does not hold: the visit's tool calls, its judges' verdicts and its
+ * the spend its state does not hold: the visit's tool calls, its retrievals, its judges' verdicts and its
  * guardrails' decisions — attached where it failed (the agent's loop, a guardrail), read by the
  * visit that records the failure (a side path, a failed branch) — and, when no side path takes it,
  * the visit's own step record, read by the child execution it ends.
@@ -17,6 +18,7 @@ import type { ToolCallRecord } from "./tool-calls.js";
  */
 export interface CarriedRecords {
   readonly toolCalls: readonly ToolCallRecord[];
+  readonly retrievals: readonly RagCallRecord[];
   readonly judgeVerdicts: readonly JudgeVerdictRecord[];
   readonly guardrailDecisions: readonly GuardrailDecisionRecord[];
   /** The failed visit's step record, once no side path took the failure. */
@@ -25,6 +27,7 @@ export interface CarriedRecords {
 
 const NOTHING: CarriedRecords = {
   toolCalls: [],
+  retrievals: [],
   judgeVerdicts: [],
   guardrailDecisions: [],
   steps: [],
@@ -68,6 +71,7 @@ export function carryRecords(
     order === CarriedOrder.After ? [...had, ...(added ?? [])] : [...(added ?? []), ...had];
   carried.set(error, {
     toolCalls: joined(known.toolCalls, records.toolCalls),
+    retrievals: joined(known.retrievals, records.retrievals),
     judgeVerdicts: joined(known.judgeVerdicts, records.judgeVerdicts),
     guardrailDecisions: joined(known.guardrailDecisions, records.guardrailDecisions),
     steps: joined(known.steps, records.steps),

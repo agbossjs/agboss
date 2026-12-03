@@ -36,6 +36,7 @@ const run = (parts: Record<string, unknown>): ExecutionOutput => ({
   handledErrors: [],
   compensations: [],
   toolCalls: [],
+  retrievals: [],
   finish: bareRecordOf("reply-workflow-finish", ComponentKind.WorkflowFinish),
   output: { text: "Hi." },
   pending: [],

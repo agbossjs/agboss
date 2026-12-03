@@ -107,6 +107,7 @@ export interface EvalCase {
     readonly judges?: readonly Class<object>[];
     readonly name: string;
     readonly pauses?: readonly EvalPauseScript[];
+    readonly retrieval?: EvalRetrievalExpectations;
     readonly tenant?: unknown;
     readonly tools?: EvalToolExpectations;
     readonly turns?: readonly EvalTurn[];
@@ -134,6 +135,7 @@ export interface EvalCaseExpectation {
     readonly invariantTools: readonly string[];
     // (undocumented)
     readonly requiredTools: readonly EvalExpectedToolCallTrace[];
+    readonly retrieval?: EvalRetrievalData;
 }
 
 // @public
@@ -174,6 +176,7 @@ export enum EvalCheckKind {
     Judge = "judge",
     // (undocumented)
     Metamorphic = "metamorphic",
+    Retrieval = "retrieval",
     // (undocumented)
     Tools = "tools"
 }
@@ -495,7 +498,27 @@ export interface EvalRaterAgreement {
 }
 
 // @public
-export type EvalRuleCode = "eval.judge-missing-provider" | "eval.start-or-target" | "eval.unknown-target" | "eval.target-judges-unsupported" | "eval.node-only-field" | "eval.tool-eval-mode-options" | "eval.live-repeats-effect" | "eval.relation-not-applicable" | "eval.expected-not-applicable";
+export interface EvalRetrievalData {
+    // (undocumented)
+    readonly forbiddenDocIds: readonly string[];
+    // (undocumented)
+    readonly minRecallAtK?: number;
+    // (undocumented)
+    readonly requiredDocIds: readonly string[];
+    // (undocumented)
+    readonly requiredSources: readonly string[];
+}
+
+// @public
+export interface EvalRetrievalExpectations {
+    readonly forbiddenDocIds?: readonly string[];
+    readonly minRecallAtK?: number;
+    readonly requiredDocIds?: readonly string[];
+    readonly requiredSources?: readonly string[];
+}
+
+// @public
+export type EvalRuleCode = "eval.judge-missing-provider" | "eval.start-or-target" | "eval.unknown-target" | "eval.target-judges-unsupported" | "eval.node-only-field" | "eval.tool-eval-mode-options" | "eval.live-repeats-effect" | "eval.relation-not-applicable" | "eval.expected-not-applicable" | "eval.bad-retrieval";
 
 // @public
 export interface EvalRunChaos {
@@ -1174,6 +1197,10 @@ export enum VariantRelationKind {
 // src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "rag".
 // src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "a2a".
 // src/eval/suite/pauses.ts - (ae-undocumented) Missing documentation for "actor".
+// src/eval/suite/retrieval-expectations.ts - (ae-undocumented) Missing documentation for "requiredDocIds".
+// src/eval/suite/retrieval-expectations.ts - (ae-undocumented) Missing documentation for "requiredSources".
+// src/eval/suite/retrieval-expectations.ts - (ae-undocumented) Missing documentation for "forbiddenDocIds".
+// src/eval/suite/retrieval-expectations.ts - (ae-undocumented) Missing documentation for "minRecallAtK".
 // src/eval/suite/tool-expectations.ts - (ae-undocumented) Missing documentation for "tool".
 // src/eval/suite/tool-expectations.ts - (ae-undocumented) Missing documentation for "tool".
 // src/eval/suite/variant-relation.ts - (ae-undocumented) Missing documentation for "SameRoute".

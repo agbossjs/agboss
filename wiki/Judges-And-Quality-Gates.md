@@ -404,6 +404,22 @@ export class LookedUpJudge implements JudgeHandler<PlainTextDto> {
 the agent step's `result.record.steps[i].judgeVerdicts` (`judge`, `attempt`, `passed`, `reason?`,
 `metrics?`).
 
+## A judge that reads the passages and the thread
+
+`input.retrievals` (#887) holds what the agent's knowledge bases gave it in the visit — the context-mode
+passages (`@Agent({ rag })`) first, then each search its tools made, in the order they ran, every
+attempt's, with real values. Each record (`RagCallRecord`) is the `@Rag`'s name, the `query`, the
+`results` (each with its `id` when its source has one), the `mode` (`RagCallMode.Context` or `.Tool`), the
+`agent`, the `callId` of the tool call that searched and the `turnIndex` of the turn on the thread.
+`ragCallsOf(Handbook, input.retrievals)` gives one knowledge base's searches. A judge of groundedness
+fails an answer no passage backs; a passage may itself hold text that tries to instruct a model, so a
+judge's model reads it as data (what it sends is masked like the agent's). `input.history` holds the
+thread's turns before this one (`HistoryTurn`: the `start` and `finish` lines, as the execution loaded
+them), for a judge of a multi-turn exchange. An eval case's judge reads the searches of every turn of
+the case, its children's too, and the case's turns before the last; `result.retrievals` and
+`result.children[i].retrievals` hold them in a run. `testUnit(Judge)` takes both optionally — `[]` when
+not given — so a unit test written before them needs no edit.
+
 ## `[judge.wrong-output]`
 
 The agent's answer and its judge's `output` have one shape — one value or a list — and every class

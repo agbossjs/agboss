@@ -6,6 +6,7 @@ import type { EvalPauseScript } from "./pauses.js";
 import type { EvalToolExpectations } from "./tool-expectations.js";
 import type { EvalGiven, EvalNodeExpected } from "./node-case.js";
 import type { VariantRelation } from "./variant-relation.js";
+import type { EvalRetrievalExpectations } from "./retrieval-expectations.js";
 
 /**
  * The cases of an eval suite (#396): each one a thread of its own — `history` written into it
@@ -58,6 +59,8 @@ export interface EvalCase {
   readonly expectedStatus?: ExecutionStatus;
   /** What the run's tool calls must and must not be, checked before the judges. */
   readonly tools?: EvalToolExpectations;
+  /** What the run's knowledge bases must and must not have found, checked at $0 after the tools (#887). */
+  readonly retrieval?: EvalRetrievalExpectations;
   /** `@Judge` classes of this case only, after the suite's. */
   readonly judges?: readonly Class<object>[];
   /** Variants of the last turn (`--metamorphic`), each with the relation its run must have to the case's. */

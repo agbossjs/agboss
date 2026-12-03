@@ -113,6 +113,10 @@ export {
   type ToolInputPartialOf,
   type ToolInvariant,
 } from "./suite/tool-expectations.js";
+export type {
+  EvalRetrievalData,
+  EvalRetrievalExpectations,
+} from "./suite/retrieval-expectations.js";
 /** @beta Type machinery of the eval cases: not a contract, names may change. */
 export type * as EvalTypes from "./eval-types.js";
 export { runEvalSuite, type RunEvalSuiteOptions } from "./run/public-run.js";

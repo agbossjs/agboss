@@ -129,5 +129,13 @@ export const CaseExpectationSchema: z.ZodType<EvalCaseExpectation> = z.looseObje
   requiredTools: z.array(z.looseObject({ tool: z.string(), input: z.unknown().optional() })),
   forbiddenTools: z.array(z.string()),
   invariantTools: z.array(z.string()),
+  retrieval: z
+    .looseObject({
+      requiredDocIds: z.array(z.string()),
+      requiredSources: z.array(z.string()),
+      forbiddenDocIds: z.array(z.string()),
+      minRecallAtK: z.number().optional(),
+    })
+    .optional(),
   checks: z.array(z.string()),
 });

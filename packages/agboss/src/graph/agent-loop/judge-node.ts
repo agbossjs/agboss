@@ -95,6 +95,8 @@ function judgedInputOf(
     task: state.inputMessage,
     attempt: state.retries,
     toolCalls: state.trajectory,
+    retrievals: state.retrievals,
+    history: state.history,
     files,
   };
   if (state.answer === null) return { ...base, variant: PlainTextDto, output: { text } };
