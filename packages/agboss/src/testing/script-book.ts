@@ -47,6 +47,11 @@ export class ScriptBook {
     return created;
   }
 
+  /** Whether a test scripted the component behind a key (a turn, a `when`, a handler). */
+  isScripted(key: string): boolean {
+    return this.#scripts.get(key)?.isScripted ?? false;
+  }
+
   /** Another script whose leftovers fail the test (`mockTool(…).thenFail(…)`). */
   expect(expectation: ScriptedExpectation): void {
     this.#expectations.push(expectation);

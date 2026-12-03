@@ -11,6 +11,7 @@ unit runner. Real-model checks are recorded cassettes (VCR) and evals.
 | time: timeouts, retries, retention, leases                                                                    | the `clock` fixture: `await clock.advance(seconds(31))`                                                                           |
 | a restart, a second instance                                                                                  | `recoverApp()`, `testWith(App, { instances: 2 })` → `apps`                                                                        |
 | one tool, action, router, arbiter, knowledge base, judge, guardrail, PII policy, tool interceptor, compaction | its unit runner: `testUnit`                                                                                                       |
+| one `@Agent`, no workflow: its prompt, tools, guardrails, PII, memory and judges                              | `testAgent(Agent)` → `agent(input)`, `agent.run`, `agent.stream`, `agent.renderPrompt`                                            |
 | real model answers, replayed in CI                                                                            | `testWith(App, { vcr: { cassetteName } })`                                                                                        |
 | what a live-model run must do, case by case                                                                   | `@EvalSuite` (`@agboss/core/eval`): cases, case `tools`, `judges`, `EvalCascade`; `npx agboss eval run --suite <name> --runs <k>` |
 | quality over real traffic                                                                                     | `npx agboss golden add`, `npx agboss eval score`, `npx agboss compare`                                                            |
@@ -1297,6 +1298,18 @@ it("testUnit: input and output validated, a service replaced by a class", async 
   expect(spend.totalUsd).toBe(0);
 });
 ```
+
+One `@Agent` runs without any workflow: `testAgent(Agent, { components: [Provider], modelProvider: Provider })`
+assembles a workflow of that one agent, the services its tools, judges and guardrails use, and budgets far above a
+scripted test's spend. `await agent("Where is order 9?")` is its reply (a text agent's text, else its answer's JSON);
+`agent.run(input, { tenant, execution, history, model })` is an `AgentRun` (`answer`, `toolCalls`, `judgeVerdicts`,
+`guardrailDecisions`, `spend`); `agent.stream(input)` iterates its stream events (`.result` is the run);
+`await agent.renderPrompt(input)` is `{ instructions, message }` with no model call. The input is a string, or the
+agent's declared `input` fields as plain values. A code `@Judge` always runs; a model `@Judge` nobody scripted passes,
+and `agent.mockModel(Judge).thenReturn(…)` exercises its rejection and the retry. `agent.mockService(Dependency)`,
+`mockTool`, `mockMcp`, `mockRag`, `mockA2A` stub the agent's boundaries; `agent.close()` fails the test for a script
+nothing used. Every runner blocks the network for its own calls alone (`allowNetwork: ["localhost"]` opens a loopback
+server).
 
 The other runners, the same way:
 

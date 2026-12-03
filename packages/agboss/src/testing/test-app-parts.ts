@@ -5,12 +5,13 @@ import type { BuiltApplication } from "../application/create-app.js";
 import type { Class, Resolved, Token } from "../components/injection.js";
 import { definedOf } from "../infrastructure/clock.js";
 import type { TestEnvironment } from "./environment.js";
+import { withBlockedNetwork } from "./network-guard.js";
+import { agentSlice } from "./agent-run.js";
 import { TestSetupError } from "./errors.js";
 import { toolNameOf } from "./script.js";
 import { TenantOperation } from "../app/tenant-gate.js";
 import {
   actionSlice,
-  agentSlice,
   routerSlice,
   sliceTenantOf,
   toolSlice,
@@ -40,7 +41,7 @@ export function forwardedControlOf(readyApp: () => AnyTenantApp): ExecutionContr
 export async function checked<T>(environment: TestEnvironment, work: () => Promise<T>): Promise<T> {
   let value: T;
   try {
-    value = await work();
+    value = await withBlockedNetwork(environment.networkPolicy, work);
   } catch (error) {
     throw environment.book.takeFailure() ?? error;
   }
@@ -82,7 +83,7 @@ export function workflowWithTool(built: BuiltApplication, tool: Class): BuiltApp
 export const slicesOf = (
   environment: TestEnvironment,
   built: () => Promise<BuiltApplication>,
-): Pick<TestApp, "runAction" | "runAgent" | "runRouter" | "runTool"> => {
+): Pick<TestApp, "runAction" | "runAgent" | "renderAgentPrompt" | "runRouter" | "runTool"> => {
   const tenantFor = (
     app: BuiltApp,
     operation: TenantOperation,
@@ -92,6 +93,12 @@ export const slicesOf = (
       call: options?.tenant,
       suite: environment.tenant,
     });
+  /** The agent's slice, once the tenant of the call is checked. */
+  const agentOf = async (agent: Class, options: TestRunOptions | undefined) => {
+    const app = workflowWith(await built(), agent);
+    tenantFor(app, TenantOperation.RunAgent, options);
+    return agentSlice(app, agent, (key) => environment.book.isScripted(key));
+  };
   return {
     runAction: (action, input, options) =>
       checked(environment, async () => {
@@ -100,11 +107,16 @@ export const slicesOf = (
         return actionSlice(app, action).run(input, tenant);
       }),
     runAgent: (agent, task, options) =>
-      checked(environment, async () => {
-        const app = workflowWith(await built(), agent);
-        tenantFor(app, TenantOperation.RunAgent, options);
-        return agentSlice(app, agent).replyWith(task);
-      }),
+      checked(environment, async () =>
+        (await agentOf(agent, options)).replyWith(task, options?.tenant ?? environment.tenant, {
+          ...options,
+          execution: options?.execution ?? environment.execution,
+        }),
+      ),
+    renderAgentPrompt: (agent, input, options) =>
+      checked(environment, async () =>
+        (await agentOf(agent, options)).renderPrompt(input, options?.tenant ?? environment.tenant),
+      ),
     runRouter: (router, input, options) =>
       checked(environment, async () => {
         const app = workflowWith(await built(), router);
@@ -166,13 +178,20 @@ export const runsOf = (
     ),
 });
 
-/** The call's options with the test's tenant (`testWith(App, { tenant })`) where the call names none. */
+/**
+ * The call's options with the test's tenant and execution values (`testWith(App, { tenant, execution })`)
+ * where the call names none.
+ */
 function withSuiteTenant<TOptions extends readonly unknown[]>(
   environment: TestEnvironment,
   options: TOptions,
 ): TOptions {
-  const { tenant } = environment;
+  const { tenant, execution } = environment;
   const [first] = options as readonly (Readonly<Record<string, unknown>> | undefined)[];
-  if (tenant === undefined || first?.tenant !== undefined) return options;
-  return [{ ...first, tenant }] as unknown as TOptions;
+  const defaults = {
+    ...(tenant === undefined || first?.tenant !== undefined ? {} : { tenant }),
+    ...(execution === undefined || first?.execution !== undefined ? {} : { execution }),
+  };
+  if (Object.keys(defaults).length === 0) return options;
+  return [{ ...first, ...defaults }] as unknown as TOptions;
 }

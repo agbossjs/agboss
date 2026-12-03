@@ -58,18 +58,64 @@ export interface ActionSlice {
 }
 
 // @public
-export interface AgentRunner extends Pick<TestModule, "mockTool" | "mockService" | "mockMcp" | "mockRag" | "mockA2A" | "clock" | "close" | "get"> {
+export interface AgentCallOf<TAgent extends Class> extends AgentCallOptions {
+    readonly model?: UnitModelScript<InstanceType<TAgent>>;
+}
+
+// @public
+export interface AgentCallOptions extends TestRunOptions {
+    readonly execution?: Readonly<Record<string, unknown>> | undefined;
+    readonly history?: readonly AgentHistoryTurn[];
+    readonly onStream?: (event: ExecutionStreamEvent) => void;
+    readonly ownerId?: string | undefined;
+}
+
+// @public
+export interface AgentHistoryTurn {
     // (undocumented)
-    (input: string): Promise<string>;
+    readonly input: string;
+    // (undocumented)
+    readonly reply: string;
+}
+
+// @public
+export type AgentInput = string | Readonly<Record<string, unknown>>;
+
+// @public
+export type AgentInputOf<TAgent extends Class> = string | Untracked<RecordedInputOf<InstanceType<TAgent>>>;
+
+// @public
+export interface AgentRun extends UnitRun<string> {
+    readonly answer: unknown;
+    readonly guardrailDecisions: readonly GuardrailDecisionRecord[];
+    readonly judgeVerdicts: readonly JudgeVerdictRecord[];
+    readonly toolCalls: readonly ToolCallRecord[];
+    readonly variant: string | undefined;
+}
+
+// @public
+export interface AgentRunner<TAgent extends Class = Class> extends Pick<TestModule, "mockTool" | "mockService" | "mockMcp" | "mockRag" | "mockA2A" | "clock" | "close" | "get"> {
+    // (undocumented)
+    (input: AgentInputOf<TAgent>, options?: AgentCallOf<TAgent>): Promise<string>;
     mockModel(component?: Class): ModelScript;
     // (undocumented)
-    run(input: string): Promise<string>;
+    renderPrompt(input: AgentInputOf<TAgent>, options?: Pick<AgentCallOptions, "tenant">): Promise<RenderedPrompt>;
+    // (undocumented)
+    run(input: AgentInputOf<TAgent>, options?: AgentCallOf<TAgent>): Promise<AgentRun>;
+    // (undocumented)
+    stream(input: AgentInputOf<TAgent>, options?: AgentCallOf<TAgent>): AgentStreamRun;
 }
 
 // @public
 export interface AgentSlice {
+    renderPrompt(input: AgentInput, tenant: TenantValues | undefined): RenderedPrompt;
     // (undocumented)
-    replyWith(input: string): Promise<UnitRun<string>>;
+    replyWith(input: AgentInput, tenant: TenantValues | undefined, options: AgentCallOptions): Promise<AgentRun>;
+}
+
+// @public
+export interface AgentStreamRun extends AsyncIterable<ExecutionStreamEvent> {
+    readonly result: Promise<AgentRun>;
 }
 
 // @public
@@ -785,6 +831,12 @@ export type RagStub = BoundaryStub<string, RagRetrieval>;
 export type RecordedInputOf<TSelf> = IsKnown<TSelf> extends true ? InputOf<TSelf> : Readonly<Record<string, unknown>>;
 
 // @public
+export interface RenderedPrompt {
+    readonly instructions: string;
+    readonly message: string;
+}
+
+// @public
 export type ReplyInterpreterReading<TRole> = {
     readonly isUnderstood: true;
     readonly answer: PauseOutputOf<TRole>;
@@ -1012,12 +1064,12 @@ export interface StudioOptions {
 }
 
 // @public
-export function testAgent(agent: Class, options: TestAgentOptions): Promise<AgentRunner>;
+export function testAgent<TAgent extends Class>(agent: TAgent, options?: TestAgentOptions): Promise<AgentRunner<TAgent>>;
 
 // @public
 export interface TestAgentOptions extends Omit<TestModuleOptions, "components"> {
     readonly components?: readonly Class[];
-    readonly workflow: Class;
+    readonly workflow?: Class;
 }
 
 // @public
@@ -1026,8 +1078,10 @@ export interface TestApp extends Pick<AnyTenantApp, "execute" | "resume" | "setP
     readonly clock: VirtualClock;
     get<TToken extends Token>(token: TToken): Resolved<TToken>;
     ready(): Promise<void>;
+    renderAgentPrompt(agent: Class, input: AgentInput, options?: TestRunOptions): Promise<RenderedPrompt>;
     runAction(action: Class, input: unknown, options?: TestRunOptions): Promise<UnitRun<unknown>>;
-    runAgent(agent: Class, input: string, options?: TestRunOptions): Promise<UnitRun<string>>;
+    // (undocumented)
+    runAgent(agent: Class, input: AgentInput, options?: AgentCallOptions): Promise<AgentRun>;
     runRouter(router: Class, input: string, options?: TestRunOptions): Promise<UnitRun<Class>>;
     runTool<TInput, TOutput>(tool: ToolClassOf<TInput, TOutput>, input: TInput, options?: TestRunOptions): Promise<UnitRun<ToolOutput<TOutput>>>;
     readonly settings: Readonly<Record<string, AgentsConfigOf<string>>>;
@@ -1184,8 +1238,9 @@ export interface TestModule {
     mockService<T>(service: Class<T>): Mocked<T>;
     // (undocumented)
     mockTool(tool: Class): ToolScript;
+    renderAgentPrompt(agent: Class, input: AgentInput, options?: TestRunOptions): Promise<RenderedPrompt>;
     runAction(action: Class, input: unknown, options?: TestRunOptions): Promise<UnitRun<unknown>>;
-    runAgent(agent: Class, input: string, options?: TestRunOptions): Promise<UnitRun<string>>;
+    runAgent(agent: Class, input: AgentInput, options?: AgentCallOptions): Promise<AgentRun>;
     runRouter(router: Class, input: string, options?: TestRunOptions): Promise<UnitRun<Class>>;
     runTool<TInput, TOutput>(tool: ToolClassOf<TInput, TOutput>, input: TInput, options?: TestRunOptions): Promise<UnitRun<ToolOutput<TOutput>>>;
 }
@@ -1244,6 +1299,7 @@ export interface TestWithOptions extends TestWithSeams {
     readonly allowNetwork?: readonly string[];
     readonly concurrency?: TestConcurrency;
     readonly env?: TestEnvOverrides | undefined;
+    readonly execution?: Readonly<Record<string, unknown>>;
     readonly instances?: number | readonly TestInstanceOptions[];
     readonly only?: readonly Class[];
     readonly profile?: ProfileSelection | undefined;
@@ -1386,6 +1442,7 @@ export type UnitModelScript<TSelf = unknown> = TurnFor<TSelf> | readonly TurnFor
 
 // @public
 export interface UnitOptions<TExecution extends ExecutionContext = ExecutionContext, TTenant extends TenantContext = TenantContext> extends Omit<TestContextOptions<TExecution, TTenant>, "application"> {
+    readonly allowNetwork?: readonly string[];
     readonly env?: TestEnvOverrides;
     readonly ownerId?: string;
     readonly services?: readonly ServiceEntry[];
@@ -1533,6 +1590,9 @@ export interface WorkflowMatchers<R = unknown> {
 // src/models/model-failure.ts - (ae-undocumented) Missing documentation for "RateLimited".
 // src/models/model-failure.ts - (ae-undocumented) Missing documentation for "ServerError".
 // src/models/model-failure.ts - (ae-undocumented) Missing documentation for "NetworkError".
+// src/testing/agent-types.ts - (ae-undocumented) Missing documentation for "input".
+// src/testing/agent-types.ts - (ae-undocumented) Missing documentation for "reply".
+// src/testing/agent-types.ts - (ae-undocumented) Missing documentation for "replyWith".
 // src/testing/clock-skew.ts - (ae-undocumented) Missing documentation for "now".
 // src/testing/clock-skew.ts - (ae-undocumented) Missing documentation for "monotonicNow".
 // src/testing/compensation-matchers.ts - (ae-undocumented) Missing documentation for "reason".
@@ -1649,11 +1709,13 @@ export interface WorkflowMatchers<R = unknown> {
 // src/testing/script.ts - (ae-undocumented) Missing documentation for "failure".
 // src/testing/slices.ts - (ae-undocumented) Missing documentation for "invoke".
 // src/testing/slices.ts - (ae-undocumented) Missing documentation for "routeTo".
-// src/testing/slices.ts - (ae-undocumented) Missing documentation for "replyWith".
 // src/testing/slices.ts - (ae-undocumented) Missing documentation for "run".
 // src/testing/test-agent.ts - (ae-undocumented) Missing documentation for "__call".
 // src/testing/test-agent.ts - (ae-undocumented) Missing documentation for "run".
+// src/testing/test-agent.ts - (ae-undocumented) Missing documentation for "stream".
+// src/testing/test-agent.ts - (ae-undocumented) Missing documentation for "renderPrompt".
 // src/testing/test-app.ts - (ae-undocumented) Missing documentation for "clock".
+// src/testing/test-app.ts - (ae-undocumented) Missing documentation for "runAgent".
 // src/testing/test-model-provider.ts - (ae-undocumented) Missing documentation for "complete".
 // src/testing/test-model-provider.ts - (ae-undocumented) Missing documentation for "decide".
 // src/testing/test-module.ts - (ae-undocumented) Missing documentation for "mockTool".

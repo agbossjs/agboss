@@ -2,10 +2,10 @@ import { test, type Mocked, type TestAPI, type TestContext } from "vitest";
 import type { ApplicationClass } from "../application/types.js";
 import type { Class } from "../components/injection.js";
 import type { McpServerClient, ServerTools } from "../components/mcp-client.js";
+import { withBlockedNetwork } from "./network-guard.js";
 import { TestEnvironment, type TestWithOptions } from "./environment.js";
 import { testInstancesOf } from "./instances.js";
 import type { McpStub } from "./mcp-stubs.js";
-import { blockNetwork } from "./network-guard.js";
 import type { ModelScript } from "./script-book.js";
 import type { ActionScript } from "./action-script.js";
 import type { ToolScript } from "./tool-script.js";
@@ -128,14 +128,9 @@ async function withEnvironment(
   use: (environment: TestEnvironment) => Promise<void>,
 ): Promise<void> {
   const environment = await TestEnvironment.of(testSetup.application, testSetup.options);
-  const unblock = blockNetwork({
-    allowed: testSetup.options.allowNetwork ?? [],
-    onBlocked: (error) => environment.book.report(error),
-  });
   try {
-    await use(environment);
+    await withBlockedNetwork(environment.networkPolicy, () => use(environment));
   } finally {
-    unblock();
     await environment.close();
   }
   const leftovers = task.result?.state === "fail" ? undefined : environment.book.leftoverFailure();

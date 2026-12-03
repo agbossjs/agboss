@@ -25,6 +25,7 @@ import { ScriptBook, type ModelScript } from "../script-book.js";
 import type { TurnFor } from "../script-types.js";
 import { createScriptedGateway } from "../scripted-gateway.js";
 import type { UnitModelScript, UnitOptions, UnitRun } from "./unit-types.js";
+import { testNetworkPolicy, withBlockedNetwork, type NetworkPolicy } from "../network-guard.js";
 import { testFenceLeaseOf } from "../fence.js";
 import { UnitFencedEffects } from "./unit-fenced-effects.js";
 import type { FrameLease } from "../../flow/context/frame.js";
@@ -111,6 +112,8 @@ export class UnitSite {
   #gateway: ModelGateway | undefined;
   /** Who the unit's calls are made for (`ownerId`); default none. */
   readonly #ownerId: string | undefined;
+  /** The hosts its calls may reach: none but the options' `allowNetwork`; a blocked call fails the test. */
+  readonly #network: NetworkPolicy;
 
   constructor(options: UnitOptions, extra: UnitContainerExtras = {}) {
     this.contexts = unitContexts(this.clock, options);
@@ -123,6 +126,7 @@ export class UnitSite {
     });
     this.#fencedEffects = new UnitFencedEffects(this.#lease, options.fence ?? {}, this.clock);
     this.#ownerId = options.ownerId;
+    this.#network = testNetworkPolicy(options.allowNetwork, this.book);
     this.container = unitContainer(
       this.clock,
       this.contexts,
@@ -153,7 +157,12 @@ export class UnitSite {
   }
 
   /** Runs one call in its frame; a failure the scripts reported wins over what the call threw. */
-  async run<TOutput>(frame: UnitFrame, work: UnitWork<TOutput>): Promise<UnitRun<TOutput>> {
+  run<TOutput>(frame: UnitFrame, work: UnitWork<TOutput>): Promise<UnitRun<TOutput>> {
+    // the call's network is its runner's alone: a test running beside it allows its own hosts
+    return withBlockedNetwork(this.#network, () => this.#run(frame, work));
+  }
+
+  async #run<TOutput>(frame: UnitFrame, work: UnitWork<TOutput>): Promise<UnitRun<TOutput>> {
     const spent: UsageRecord[] = [];
     const timeout =
       frame.timeout && timeoutOn(this.clock, frame.timeout.delay, frame.timeout.reason);

@@ -1,11 +1,7 @@
-import { NO_BUDGET_CHECK } from "../budgets/execution-budgets.js";
 import type { BuiltApp } from "../app/create-app.js";
 import type { Class } from "../components/injection.js";
-import { agentDefinitions } from "../graph/agent-definitions.js";
-import { agentLoopGraph, loopInputOf, noJudges } from "../graph/agent-loop/index.js";
 import { StepError } from "../core/error-families/step-errors.js";
 import { routerFailureOf } from "../flow/runtime/router-error.js";
-import type { ExecutionStateType } from "../flow/runtime/state.js";
 import type { ToolOutput } from "../tools/index.js";
 import { CostReport, type UsageRecord } from "../finops/usage.js";
 import type { TenantContext } from "../flow/context/tenant-context.js";
@@ -16,7 +12,6 @@ import { toolNameOf } from "./script.js";
 import { standaloneCallFrameOf } from "../flow/context/call-frame.js";
 import { workflowIdentityOf } from "../flow/runtime/workflow-keys.js";
 import { runInFrame, type FrameSpec } from "../flow/context/frame.js";
-import { DEFAULT_CONTEXT_VALUES } from "../flow/context/context-values.js";
 import {
   contextsOutsideExecution,
   defaultTenantOf,
@@ -48,14 +43,6 @@ export interface ToolSlice<TInput, TOutput> {
 /** One router of the app on its own: an input message in, the component it chooses out. */
 export interface RouterSlice {
   routeTo(input: string): Promise<UnitRun<Class>>;
-}
-
-/**
- * One agent of the app on its own: an input message in, its reply out — its text, or its answer's
- * JSON (no flow, no approval pause).
- */
-export interface AgentSlice {
-  replyWith(input: string): Promise<UnitRun<string>>;
 }
 
 /** A tool class, typed by its `execute`. */
@@ -114,66 +101,6 @@ export function routerSlice(built: BuiltApp, target: Class): RouterSlice {
       }
       const records = [...(outcome.usage === undefined ? [] : [outcome.usage])];
       return { output: chosen.component, spend: CostReport.fromUsage(records) };
-    },
-  };
-}
-
-/** A loop's input before anything ran: the input message, nothing spent yet. */
-const freshState = (runId: string): ExecutionStateType => ({
-  runId,
-  start: "",
-  startInput: {},
-  startedAt: "",
-  startedVersion: "",
-  contexts: DEFAULT_CONTEXT_VALUES,
-  scope: {},
-  outdatedValues: [],
-  path: [],
-  visits: {},
-  steps: 0,
-  lastError: null,
-  next: "",
-  finish: "",
-  output: undefined,
-  budgetUsd: Number.POSITIVE_INFINITY,
-  usage: [],
-  budgets: [],
-  history: [],
-  memory: {},
-  approvals: [],
-  toolCalls: [],
-  stepRecords: [],
-  launch: null,
-  branchRecords: [],
-  launches: [],
-  piiTokens: {},
-  piiKey: null,
-  fileTranscripts: {},
-  child: null,
-  children: [],
-  handledErrors: [],
-  sidePath: null,
-  compensations: [],
-});
-
-export function agentSlice(built: BuiltApp, target: Class): AgentSlice {
-  const name = nodeNameOf(target);
-  const agent = agentDefinitions(built.deps).get(name);
-  if (agent === undefined) {
-    throw new TestSetupError({
-      message: `app.runAgent(${target.name}): not an agent of this application`,
-    });
-  }
-  const loop = agentLoopGraph({
-    agent,
-    bundle: built.deps.config.name,
-    budgets: NO_BUDGET_CHECK,
-    judges: noJudges,
-  });
-  return {
-    replyWith: async (input) => {
-      const after = await loop.invoke(loopInputOf(freshState("agent-slice"), name, input));
-      return { output: after.reply ?? "", spend: CostReport.fromUsage(after.usage) };
     },
   };
 }

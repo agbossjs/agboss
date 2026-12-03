@@ -7,6 +7,7 @@ import type { AgentsConfigOf } from "../config/types.js";
 import type { VirtualClock } from "./clock.js";
 import type { TestEnvironment } from "./environment.js";
 import { TestFailure } from "./errors.js";
+import type { AgentCallOptions, AgentInput, AgentRun, RenderedPrompt } from "./agent-types.js";
 import type { TestRunOptions, ToolClassOf } from "./slices.js";
 import type { UnitRun } from "./units/unit-types.js";
 import type { ToolOutput } from "../tools/index.js";
@@ -68,8 +69,13 @@ export interface TestApp extends Pick<
   get<TToken extends Token>(token: TToken): Resolved<TToken>;
   /** One action of the app on its own, as its step runs it: its input in, its output out (#1328). */
   runAction(action: Class, input: unknown, options?: TestRunOptions): Promise<UnitRun<unknown>>;
-  /** One agent of the app on its own: an input message in, its reply out — its text, or its answer's JSON. */
-  runAgent(agent: Class, input: string, options?: TestRunOptions): Promise<UnitRun<string>>;
+  runAgent(agent: Class, input: AgentInput, options?: AgentCallOptions): Promise<AgentRun>;
+  /** What one agent of the app would read for an input — its instructions and its input message — with no model call. */
+  renderAgentPrompt(
+    agent: Class,
+    input: AgentInput,
+    options?: TestRunOptions,
+  ): Promise<RenderedPrompt>;
   /** One router of the app on its own: an input message in, the component it chooses out. */
   runRouter(router: Class, input: string, options?: TestRunOptions): Promise<UnitRun<Class>>;
   /** One tool of the app, as the agents get it (validation, timeout, errors as results). */

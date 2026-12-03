@@ -643,7 +643,7 @@ with no tenant of its own and none from `testWith(App, { tenant })`
   runs in an execution of its own, so an injected `ExecutionContext` reads (`step.callId`
   `"tool-slice"`);
 - `app.runRouter(X, text)` → the node it chooses;
-- `app.runAgent(X, task)` → its answer (its model, prompt and tools; no flow, no approval pause);
+- `app.runAgent(X, input, options?)` → an `AgentRun` (`output`, `spend`, `answer`, `variant`, `toolCalls`, `judgeVerdicts`, `guardrailDecisions`): the agent's own visit — its model, prompt, tools, interceptors, guardrails, PII policies, memory and judges — with no flow and no approval pause (a gated tool is approved); `app.renderAgentPrompt(X, input)` what its model would read, with no model call;
 - `app.runAction(X, input)` → what its `execute` gives, in a step's frame of an execution of its own.
 
 ### `testModule` and `testAgent` — a slice of an application (#1328)
@@ -654,10 +654,49 @@ assembles the workflows and services you list — nothing else of the applicatio
 A workflow in `components` goes to the application's `workflows`, every other class to its `providers`;
 the rest of the options are `testWith`'s (`services`, `profile`, `only`, …) and the `@Application`'s
 (`tenantContext`, `budgets`, `storage`, `piiPolicies`, …). It gives `runAgent`, `runAction`, `runTool`,
-`runRouter` (the slices above), `get(token)`, `clock`, `mockModel`, `mockTool`, `mockAction`, `mockService`,
-`mockMcp`, `mockRag`, `mockA2A`, and `close()` — which fails the test for a script nothing used.
-`await testAgent(DeskAgent, { workflow: DeskWorkflow, … })` is one agent of it as a function of its input
-message (`await agent("Where is order 9?")`), its model `agent.mockModel()`.
+`runRouter`, `renderAgentPrompt` (the slices above), `get(token)`, `clock`, `mockModel`, `mockTool`, `mockAction`, `mockService`,
+`mockMcp`, `mockRag`, `mockA2A`, and `close()` — which fails the test for a script nothing used. A module
+is built with the test's `tenant` and `execution` values, as `testWith` is.
+
+### `testAgent` — one agent, no workflow (#995)
+
+`const agent = await testAgent(DeskAgent, { components: [DeskModelProvider], modelProvider: DeskModelProvider })`
+runs one `@Agent` on its own, at `$0`: no `@Workflow` or `@Application` of yours. An agent's prompt, model, tools
+and judges are its own declaration, so the test assembles around it a workflow of one agent, the services its tools,
+judges and guardrails reach through their `deps` (listed for you: `agent.mockService(OrderBook)` finds the one its
+tool uses), and budgets far above what a scripted test spends. Naming `{ workflow: DeskWorkflow }` runs the agent as
+that workflow configures it (its defaults, services and policies).
+
+```ts no-check: DeskAgent and its fixtures are the project's
+const agent = await testAgent(DeskAgent, { components: [DeskModelProvider], modelProvider: DeskModelProvider });
+agent.mockService(OrderBook).find.mockResolvedValue("arrived broken");
+agent.mockModel().thenReturn(callTool(LookupTool, { orderId: "9" }), replyWith(DeskAnswerDto, { text: "It arrived broken." }));
+
+const run = await agent.run("Where is order 9?", { tenant: { tenantId: "acme" } });
+
+expect(run.answer).toMatchObject({ text: "It arrived broken." });
+expect(run.toolCalls).toHaveLength(1);
+```
+
+- `await agent(input)` is the reply — a text agent's text, else its answer's JSON; `agent.run(input)` is the
+  `AgentRun` of the same call; `agent.stream(input)` is an async iterable of the call's stream events with the
+  call's `result`; `await agent.renderPrompt(input)` is `{ instructions, message }`, what the model reads before
+  its first turn.
+- `input` is a string — the message as the model reads it — or the agent's declared `input` fields as plain values
+  (`{ query: { orderId: "7" } }`, no tracked DTOs): the framework renders them into the message as the flow does,
+  and a field the agent does not declare is a `TestSetupError`.
+- A call takes `{ tenant, execution, history, ownerId, model }`: the tenant and the execution-context values of
+  that call (over the `tenant` / `execution` of the runner's options: an application that declares an
+  `executionContext` refuses a call with neither), the thread's earlier turns the agent remembers
+  (`history: [{ input, reply }]`), and its own model turns for the call (`model: replyWith(…)`, queued after
+  `mockModel()`'s). A runner declared once in a `describe` serves every `it` this way.
+- Judges are symmetric: a code `@Judge` always runs; a model `@Judge` nobody scripted passes (so a test of
+  something else stays green); `agent.mockModel(PoliteJudge).thenReturn(replyWith("no"), replyWith("yes"))`
+  exercises its rejection and the agent's retry.
+- The components' lifecycle (`onInit` / `onStart` at the runner's first call, `onStop` / `onDestroy` at
+  `agent.close()`) runs once per runner, and `close()` fails the test for a script nothing used.
+- The network is blocked for the call alone, for every unit runner and module (`allowNetwork: ["localhost"]` to
+  open a loopback server): tests running at once never share each other's hosts.
 
 ### `mockRag` and `mockA2A` — the other boundaries
 

@@ -11,6 +11,7 @@ import { CLOSE_TIMEOUT, closedWithin } from "./bounded-close.js";
 import { VirtualClock } from "./clock.js";
 import { startOf } from "./start-at.js";
 import { assemblyOf, tracingOf, type TestWithSeams } from "./test-with-seams.js";
+import { testNetworkPolicy, type NetworkPolicy } from "./network-guard.js";
 import { SkewedClock } from "./clock-skew.js";
 import { onlyWorkflows } from "./only-workflows.js";
 import { branchSchedulerOf } from "./branch-scheduler.js";
@@ -21,13 +22,14 @@ import { SequentialIdGenerator } from "./id-generator.js";
 import { TestSetupError } from "./errors.js";
 import { McpStubs, stubbedMcpConnect, type McpStub } from "./mcp-stubs.js";
 import { ScriptBook, type ModelScript } from "./script-book.js";
-import { createScriptedGateway, kindsOf, type ModelTarget } from "./scripted-gateway.js";
+import type { ModelTarget } from "./scripted-gateway.js";
 import { ModelTargets, scriptKeyOf } from "./model-targets.js";
 import { mcpServersOf, usedComponentsOf } from "./workflow-parts.js";
 import { TestMocks } from "./test-mocks.js";
 import { reusableInfrastructure } from "../infrastructure/contracts.js";
 import { InMemoryDatabase } from "../infrastructure/in-memory-database.js";
-import { vcrGatewayOverProviders, type VcrConfig } from "./vcr.js";
+import { gatewaySeamOf } from "./gateway-seam.js";
+import type { VcrConfig } from "./vcr.js";
 import { testKeyedProcessEnvOf, testPiiKeyOf } from "./pii-parts.js";
 import { bindingsOf } from "./services.js";
 import type { TestConcurrency } from "./concurrency/test-concurrency.js";
@@ -55,6 +57,8 @@ export interface TestWithOptions extends TestWithSeams {
    * (`ValidationError.TenantRequired`).
    */
   readonly tenant?: TenantValues & Readonly<Record<string, unknown>>;
+  /** The execution-context values calls run with when they name none (`ContextValues` of the `ExecutionContext`). */
+  readonly execution?: Readonly<Record<string, unknown>>;
   /** Components kept real: MCP server classes connect through their configured transports. */
   readonly real?: readonly Class[];
   /** Hosts a test may reach (`localhost` covers every loopback address); everything else is blocked. */
@@ -136,6 +140,10 @@ export class TestEnvironment {
   readonly mocks: TestMocks;
   /** The tenant of the test (`testWith(App, { tenant })`), when it names one. */
   readonly tenant: TenantValues | undefined;
+  /** The execution values of the test (`testWith(App, { execution })`), when it names them. */
+  readonly execution: Readonly<Record<string, unknown>> | undefined;
+  /** The hosts the test may reach and where a blocked call is reported (its `allowNetwork`). */
+  readonly networkPolicy: NetworkPolicy;
   /** What the last `execute` or `resume` of any app of the test gave: `answerPause` answers its pause. */
   lastOutput: ExecutionOutput | undefined;
   readonly #apps: BuiltApplication[] = [];
@@ -159,6 +167,8 @@ export class TestEnvironment {
     processEnv: NodeJS.ProcessEnv,
   ) {
     this.tenant = options.tenant;
+    this.execution = options.execution;
+    this.networkPolicy = testNetworkPolicy(options.allowNetwork, this.book);
     this.clock = new VirtualClock(startOf(options.startAt));
     const { workflows } = assembled;
     this.#nodes = workflows.flatMap((workflow) => [...workflow.graph.nodes.values()]);
@@ -178,18 +188,7 @@ export class TestEnvironment {
     this.#options = {
       processEnv,
       envOverrides: envOverridesOf(options.env),
-      // a recording builds the providers' gateway as createApp does: its transports from this
-      // app's container (#439)
-      ...(options.vcr
-        ? {
-            gatewayOverProviders: vcrGatewayOverProviders(
-              workflows,
-              options.vcr,
-              testEnv(),
-              (failure) => this.book.report(failure),
-            ),
-          }
-        : { gateway: createScriptedGateway(this.book, this.clock, kindsOf(workflows)) }),
+      ...gatewaySeamOf(workflows, options.vcr, this, testEnv()),
       ...tracingOf(options),
       connectMcp: stubbedMcpConnect(this.mcp, labels, real),
       container: { ...this.mocks.container, replacements: bindings.replacements },
