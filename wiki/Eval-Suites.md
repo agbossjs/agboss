@@ -22,7 +22,7 @@ by its runner, `agboss eval run` ([below](#running-a-suite-agboss-eval-run), #39
 
 <!-- snippet-context
 import { Ttl } from "@agboss/core";
-import { inline, Application, Injectable, Judge, JudgeModel, JudgeVerdict, Tool, Workflow, WorkflowFinish, WorkflowStart, Agent, onStart, type JudgeHandler, type JudgeInput, type ToolHandler } from "@agboss/core";
+import { inline, Application, Injectable, Judge, JudgeChatModel, JudgeVerdict, Tool, Workflow, WorkflowFinish, WorkflowStart, Agent, onStart, type JudgeHandler, type JudgeInput, type ToolHandler } from "@agboss/core";
 import { Integer, Text, WorkflowStartTextDto } from "@agboss/core/dto";
 -->
 
@@ -125,9 +125,9 @@ export class RefundReportedJudge implements JudgeHandler<RefundDoneDto> {
 }
 
 // a model judge: paid
-@Judge({ name: "polite-refund-judge", model: "moonshotai/kimi-k2.6", output: RefundDoneDto, deps: [JudgeModel] })
+@Judge({ name: "polite-refund-judge", model: "moonshotai/kimi-k2.6", output: RefundDoneDto, deps: [JudgeChatModel] })
 export class PoliteRefundJudge implements JudgeHandler<RefundDoneDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeChatModel) {}
 
   async judge({ output }: JudgeInput<RefundDoneDto>): Promise<JudgeVerdict> {
     const answer = await this.judgeModel.invoke(`Is "${output.status}" polite? Answer yes or no.`);
@@ -214,7 +214,7 @@ export class RefundsEvalSuite {}
 ## The cascade: cheapest check first
 
 The order is a declaration, never a convention: free trajectory invariants first, then code judges
-(a `@Judge` with no `JudgeModel` in its `deps`, [Judges](Judges-And-Quality-Gates)), then model judges.
+(a `@Judge` with no judge model in its `deps`, [Judges](Judges-And-Quality-Gates)), then model judges.
 Under `EvalCascade.StopAtFirstFailure` a paid judge runs only on a run the free checks passed.
 
 When a case passes at least once in k runs but not every time (pass@k high, pass^k low), do not grow

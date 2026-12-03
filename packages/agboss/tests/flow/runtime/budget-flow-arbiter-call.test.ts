@@ -1,5 +1,5 @@
 /**
- * #1283 (budget-flow shard) — the `ArbiterModel` a hybrid arbiter injects: each call checks the execution's
+ * #1283 (budget-flow shard) — the `ArbiterChatModel` a hybrid arbiter injects: each call checks the execution's
  * budgets first (a spent one stops it before the model is asked), a decision's cost and a chat reply's cost
  * are billed into the answer's spend under `arbiter:<name>`, a decision the provider billed and the questions
  * did not fit is billed too (#1399), a kind it cannot serve is `ConfigError.ModelKind`, and the model reads the
@@ -40,7 +40,7 @@ function callOf(options: { beforeCall?: () => Promise<void>; reading?: unknown }
   };
 }
 
-describe("#1283: a decision of the injected ArbiterModel", () => {
+describe("#1283: a decision of the injected ArbiterDecisionModel", () => {
   const decisions = (outcome: () => Promise<unknown>) => {
     const decide = vi.fn(outcome);
     return {
@@ -156,7 +156,7 @@ describe("#1283: a decision of the injected ArbiterModel", () => {
   });
 });
 
-describe("#1283: a chat call of the injected ArbiterModel", () => {
+describe("#1283: a chat call of the injected ArbiterChatModel", () => {
   const chatting = (reply: AIMessage | Error) => {
     const invoke = vi.fn(() =>
       reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply),

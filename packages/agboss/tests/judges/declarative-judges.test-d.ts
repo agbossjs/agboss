@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from "vitest";
 import { PlainTextDto } from "../../src/dto/index.js";
-import { Judge, JudgeModel, JudgeVerdict } from "../../src/index.js";
+import { Judge, JudgeChatModel, JudgeVerdict } from "../../src/index.js";
 import { inline, type PromptSource } from "../../src/components/prompt-source.js";
 import type { ModelJudgeOptions } from "../../src/components/judge-declaration.js";
 
@@ -34,7 +34,7 @@ describe("#1290b: the declarative @Judge overload", () => {
 
   it("a declarative judge injects nothing", () => {
     // @ts-expect-error -- an empty class has no deps
-    Judge({ output: PlainTextDto, prompt: inline("x"), deps: [JudgeModel] });
+    Judge({ output: PlainTextDto, prompt: inline("x"), deps: [JudgeChatModel] });
   });
 
   it("a bare text with no path prefix is no prompt file", () => {
@@ -54,9 +54,9 @@ describe("#1290b: the declarative @Judge overload", () => {
     Judge({ output: PlainTextDto, prompt: inline("x"), decidedBy: "model" });
   });
 
-  it("a code judge still takes model and modelProvider only with JudgeModel in deps", () => {
-    Judge({ output: PlainTextDto, deps: [JudgeModel], model: "m" });
-    // @ts-expect-error -- no JudgeModel in deps
+  it("a code judge still takes model and modelProvider only with JudgeChatModel in deps", () => {
+    Judge({ output: PlainTextDto, deps: [JudgeChatModel], model: "m" });
+    // @ts-expect-error -- no JudgeChatModel in deps
     Judge({ output: PlainTextDto, model: "m" });
   });
 });

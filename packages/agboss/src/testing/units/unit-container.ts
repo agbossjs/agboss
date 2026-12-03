@@ -6,9 +6,9 @@ import {
 } from "../../components/container/container.js";
 import { contextValuesOf } from "../../components/context-tokens.js";
 import type { Token } from "../../components/injection.js";
-import { JudgeModel } from "../../components/judge-decorators.js";
+import { JudgeChatModel, JudgeDecisionModel } from "../../components/judge-decorators.js";
 import { LiveJudgeModel } from "../../components/judge-call.js";
-import { ArbiterModel } from "../../flow/decorators/arbiter.js";
+import { ArbiterChatModel, ArbiterDecisionModel } from "../../flow/decorators/arbiter.js";
 import { LiveArbiterModel } from "../../flow/runtime/launch/arbiter-live.js";
 import { DecisionModel } from "../../components/decision-model.js";
 import { ROUTER_FACTORY } from "../../components/runtime.js";
@@ -52,8 +52,10 @@ export function unitContainer(
     [ROUTER_FACTORY, noRouterFactory],
     [DecisionModel, noDecisionModel],
     ...contextValuesOf(contexts),
-    [JudgeModel, new DependantValue((dependant) => new LiveJudgeModel(dependant))],
-    [ArbiterModel, new DependantValue((dependant) => new LiveArbiterModel(dependant))],
+    [JudgeChatModel, new DependantValue((dependant) => new LiveJudgeModel(dependant))],
+    [JudgeDecisionModel, new DependantValue((dependant) => new LiveJudgeModel(dependant))],
+    [ArbiterChatModel, new DependantValue((dependant) => new LiveArbiterModel(dependant))],
+    [ArbiterDecisionModel, new DependantValue((dependant) => new LiveArbiterModel(dependant))],
     [SpendRecorder, new DependantValue((dependant) => new LiveSpendRecorder(dependant))],
     [Clock, clock],
     // the runner's stores decide by its clock (#533)

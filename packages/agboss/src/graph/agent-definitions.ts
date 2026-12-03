@@ -27,7 +27,7 @@ function judgesOf<TName extends string>(
     if (judge === undefined)
       throw new ConfigError.Component({ message: `Judge "${name}" has no instance` });
     const { handler, output, declared } = judge;
-    // a code judge has no model; a judge with `JudgeModel` always has its binding
+    // a code judge has no model; a judge with a judge model in deps always has its binding
     if (!judge.hasModel) return { name, handler, output };
     const binding = deps.registry.judges.get(name);
     if (binding === undefined)

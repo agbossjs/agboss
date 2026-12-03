@@ -5,7 +5,7 @@ import {
   InputGuardrail,
   GuardrailVerdict,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   Tool,
   inline,
@@ -89,10 +89,10 @@ export class NotEmptyJudge {
   description: "The answer is polite",
   model: "test/judge",
   output: AloneAnswerDto,
-  deps: [JudgeModel],
+  deps: [JudgeChatModel],
 })
 export class PoliteJudge implements JudgeHandler<AloneAnswerDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeChatModel) {}
 
   async judge({ output }: JudgeInput<AloneAnswerDto>): Promise<JudgeVerdict> {
     const answer = await this.judgeModel.invoke(`Is this polite? ${output.text}`);

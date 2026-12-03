@@ -3,7 +3,7 @@ import {
   Agent,
   Injectable,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   Tool,
   ToolCallStatus,
@@ -76,7 +76,7 @@ export class TrajectoryLog {
   name: "looked-up-judge",
   model: "local/judge",
   output: PlainTextDto,
-  deps: [TrajectoryLog, JudgeModel],
+  deps: [TrajectoryLog, JudgeChatModel],
 })
 export class LookedUpJudge implements JudgeHandler<PlainTextDto> {
   constructor(private readonly trajectoryLog: TrajectoryLog) {}

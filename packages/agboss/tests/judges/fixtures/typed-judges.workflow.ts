@@ -2,7 +2,7 @@ import {
   Agent,
   Injectable,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   Workflow,
   WorkflowFinish,
@@ -55,11 +55,11 @@ export class VariantLog {
   name: "answer-grounded-judge",
   model: "local/judge",
   output: JobReportDto,
-  deps: [JudgeModel, JobSearch, VariantLog],
+  deps: [JudgeChatModel, JobSearch, VariantLog],
 })
 export class AnswerGroundedJudge implements JudgeHandler<JobReportDto> {
   constructor(
-    private readonly judgeModel: JudgeModel,
+    private readonly judgeModel: JudgeChatModel,
     private readonly jobSearch: JobSearch,
     private readonly variantLog: VariantLog,
   ) {}
@@ -135,7 +135,7 @@ export class RefusalDto {
   name: "fair-decision-judge",
   model: "local/judge",
   output: oneOf(OfferDto, RefusalDto),
-  deps: [VariantLog, JudgeModel],
+  deps: [VariantLog, JudgeChatModel],
 })
 export class FairDecisionJudge implements JudgeHandler<OfferDto | RefusalDto> {
   constructor(private readonly variantLog: VariantLog) {}
@@ -200,7 +200,7 @@ export class VariantJudgeWorkflow {}
 export class VariantJudgeApplication {}
 
 /** Judges one variant only. */
-@Judge({ name: "offer-only-judge", model: "local/judge", output: OfferDto, deps: [JudgeModel] })
+@Judge({ name: "offer-only-judge", model: "local/judge", output: OfferDto, deps: [JudgeChatModel] })
 export class OfferOnlyJudge implements JudgeHandler<OfferDto> {
   judge(): Promise<JudgeVerdict> {
     return Promise.resolve(JudgeVerdict.passed());
@@ -208,7 +208,7 @@ export class OfferOnlyJudge implements JudgeHandler<OfferDto> {
 }
 
 /** Judges text. */
-@Judge({ name: "text-judge", model: "local/judge", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({ name: "text-judge", model: "local/judge", output: PlainTextDto, deps: [JudgeChatModel] })
 export class TextJudge implements JudgeHandler<PlainTextDto> {
   judge({ output }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     return Promise.resolve(
@@ -324,7 +324,7 @@ export class WrongReplyApplication {}
   name: "jobs-judge",
   model: "local/judge",
   output: listOf(JobDto),
-  deps: [JobSearch, VariantLog, JudgeModel],
+  deps: [JobSearch, VariantLog, JudgeChatModel],
 })
 export class JobsJudge implements JudgeHandler<readonly JobDto[]> {
   constructor(
@@ -385,7 +385,7 @@ type Decisions = readonly (OfferDto | RefusalDto)[];
   name: "decisions-judge",
   model: "local/judge",
   output: listOf(OfferDto, RefusalDto),
-  deps: [VariantLog, JudgeModel],
+  deps: [VariantLog, JudgeChatModel],
 })
 export class DecisionsJudge implements JudgeHandler<Decisions> {
   constructor(private readonly variantLog: VariantLog) {}

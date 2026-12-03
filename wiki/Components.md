@@ -350,7 +350,7 @@ the class itself says how it decides. An empty class with `@Arbiter({ prompt, cr
 a model arbiter — one `criteria` entry per agent of the launch. A class with `@Arbiter({ name?, deps? })`
 and one or more `@Arbitrate(AgentA, AgentB)` methods decides by code: the method takes the answer
 (the plain answer; the copy or item through `deps: [ExecutionContext]`) and returns
-`boolean | Promise<boolean>` (`true` counts the answer, `false` refuses it). With `ArbiterModel` in
+`boolean | Promise<boolean>` (`true` counts the answer, `false` refuses it). With `ArbiterChatModel` in
 `deps` a method may also ask its own model (`this.arbiterModel.decide(…)` / `invoke(…)`). No
 `…Handler` interface: `@Arbitrate(…targets)` types the method itself, so a wrong answer type, return
 type or an extra parameter does not compile; coverage is `[arbiter.unhandled-agent]` at assembly. The whole contract
@@ -580,7 +580,7 @@ export class Shop {} // money: the application's @Budgets (FinOps → Budgets)
   a dependency on a contract it extends never finds it there, so
   `provide(EXECUTION_ID_STORE, PostgresExecutionLeaseRepository)` gives a Redis lease store its
   durable ids without a second lease store; a class listed too is one instance). The core provides `ExecutionContext` (the current
-  execution, [above](#the-execution-context)), `JudgeModel` (a judge's own model,
+  execution, [above](#the-execution-context)), `JudgeChatModel` / `JudgeDecisionModel` (a judge's own chat / decision model,
   [Judges](Judges-And-Quality-Gates)), `ROUTER_FACTORY` (router engines for cheap decisions inside
   components — their spend during a tool call is the tool's) and the context levels —
   `ApplicationContext` (`name`, `version`, `instanceId`, `startedAt`, `profiles`, `host`), the application's

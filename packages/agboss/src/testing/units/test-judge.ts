@@ -107,10 +107,10 @@ function bindingOf(
 
 /**
  * A `@Judge` on its own (#262 S55, S62): created by its own container (its `deps`, `overrides`,
- * the `environment`); its injected `JudgeModel` is its own `@Judge({ model })` answering from
+ * the `environment`); its injected judge model is its own `@Judge({ model })` answering from
  * `model` — `decideWith(…)` on a decision model, `replyWith(…)` on a chat model (`ConfigError.ModelKind`
  * for the wrong call, as at run time). Each call runs `judge(input)` in a step's frame; the
- * verdict is `output`, the model calls `spend` (`judge:<name>`). A declarative judge (#1290) has its model answer the verdict: script it with `replyWith('{"passed":true,"reason":""}')`, or `decideWith({ verdict: 0.9 })` on a decision model; unscripted it passes. A code judge (no `JudgeModel` in its `deps`)
+ * verdict is `output`, the model calls `spend` (`judge:<name>`). A declarative judge (#1290) has its model answer the verdict: script it with `replyWith('{"passed":true,"reason":""}')`, or `decideWith({ verdict: 0.9 })` on a decision model; unscripted it passes. A code judge (no judge model in its `deps`)
  * runs its `judge(input)` alone — no `model` script (one is a `TestSetupError`), no spend.
  */
 export function judgeUnit<
@@ -125,7 +125,7 @@ export function judgeUnit<
   const { meta } = checkedJudgeOf(`testUnit(${judge.name})`, judge);
   if (isCodeJudge(meta) && options.model !== undefined)
     throw new TestSetupError({
-      message: `testUnit(${judge.name}): ${meta.name} injects no JudgeModel (it is decided by code) — it calls no model; leave out model`,
+      message: `testUnit(${judge.name}): ${meta.name} injects no JudgeChatModel or JudgeDecisionModel (it is decided by code) — it calls no model; leave out model`,
     });
   const site = new UnitSite(options);
   site.scriptModel(judgeKeyOf(meta.name), judge.name, options.model);

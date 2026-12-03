@@ -527,7 +527,7 @@ describe("#1366: a code arbiter's method, and the launch deciding while it works
 });
 
 describe("#1283: a hybrid arbiter's own model calls are budgeted, charged and kept", () => {
-  /** An arbiter whose method calls the current `ArbiterModel` once per `asks`, then answers by `then`. */
+  /** An arbiter whose method calls the current `ArbiterChatModel` once per `asks`, then answers by `then`. */
   const hybrid = (name: string, method: (model: LiveArbiterModel) => unknown) => {
     const live = new LiveArbiterModel(name);
     return {

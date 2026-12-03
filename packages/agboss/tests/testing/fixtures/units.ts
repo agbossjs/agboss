@@ -1,7 +1,7 @@
 /**
  * #262 PR 3 — components for the unit runners (`testUnit`, `testUnit`, `testUnit`, `testUnit`,
  * `testUnit`): each injects what the runner gives (`ExecutionContext`, `SpendRecorder`,
- * `JudgeModel`, `ApplicationContext`) and a service the tests replace with `override(…)`.
+ * `JudgeChatModel`, `JudgeDecisionModel`, `ApplicationContext`) and a service the tests replace with `override(…)`.
  */
 import { RagScope } from "../../../src/rag/types.js";
 import { RagSource } from "../../../src/rag/rag-source.js";
@@ -12,7 +12,8 @@ import {
   Injectable,
   InputGuardrail,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
+  JudgeDecisionModel,
   JudgeVerdict,
   PiiAction,
   PiiKind,
@@ -126,10 +127,10 @@ export class BrokenJobsTool {
   model: "typesafe/jev-1.13",
   modelProvider: TestDecisionsModelProvider,
   output: PlainTextDto,
-  deps: [JudgeModel],
+  deps: [JudgeDecisionModel],
 })
 export class GroundedJudge implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeDecisionModel) {}
 
   async judge({ output, task }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     const answers = await this.judgeModel.decide({
@@ -148,10 +149,10 @@ export class GroundedJudge implements JudgeHandler<PlainTextDto> {
   name: "tone-judge",
   model: "moonshotai/kimi-k2.6",
   output: PlainTextDto,
-  deps: [JudgeModel],
+  deps: [JudgeChatModel],
 })
 export class ToneJudge implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeChatModel) {}
 
   async judge({ output }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     const said = await this.judgeModel.invoke(

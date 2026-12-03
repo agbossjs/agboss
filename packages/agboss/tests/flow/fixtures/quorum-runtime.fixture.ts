@@ -20,6 +20,7 @@ import {
   HirePanelAgent,
   HybridPanelArbiter,
   InRangeArbiter,
+  MismatchedHybridArbiter,
   LegalPanelAgent,
   NoQuorumPanelWorkflowFinish,
   PanelFailedWorkflowFinish,
@@ -355,3 +356,29 @@ export class RecoveryPanelApplication {}
   budgets: TEST_BUDGETS,
 })
 export class ChatPanelApplication {}
+
+@Workflow({
+  name: "mismatched-panel-workflow",
+  version: "1.0.0",
+  historyTtl: Ttl.Forever,
+  flow: [
+    onStart(PanelWorkflowStart)
+      .inParallel(PANEL.map((agent) => toAgent(agent)))
+      .arbitratedBy(MismatchedHybridArbiter)
+      .joinQuorum({ min: 1, max: 3 })
+      .onError(StepError.Arbiter, toFinish(PanelUnjudgedWorkflowFinish))
+      .toAgent(PanelSummaryAgent)
+      .toFinish(PanelReviewWorkflowFinish),
+  ],
+})
+export class MismatchedPanelWorkflow {}
+
+/** The hybrid arbiter asks decisions on the application's chat provider (#1463). */
+@Application({
+  name: "mismatched-panel-application",
+  modelProvider: TestModelProvider,
+  version: "1.0.0",
+  workflows: [MismatchedPanelWorkflow],
+  budgets: TEST_BUDGETS,
+})
+export class MismatchedPanelApplication {}

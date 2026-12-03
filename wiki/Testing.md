@@ -1165,7 +1165,7 @@ it("looks the order up in the book it is given", async () => {
   launch; a target outside its routes is `StepError.RouterDecision`, a failed call `StepError.Router`.
   A model router without its own `model` decides on a decision model, as `defaults.router` does.
 - **`testUnit`**: a code arbiter's `@Arbitrate(Target)` method gets the answer, tracked as the target
-  gave it; one that injects `ArbiterModel` asks its model, and a declarative arbiter asks its model
+  gave it; one that injects `ArbiterChatModel` asks its model, and a declarative arbiter asks its model
   with the target's criterion (`model: decideWith({ counts: 0.9 })`, spend as `arbiter:<name>`). One that throws, answers no boolean or whose model does not answer is
   `StepError.Arbiter`, never a rejection.
 - **`testUnit`** calls `retrieve(query, { topK, signal })` (`topK` default the `@Rag`'s); its reported
@@ -1175,7 +1175,7 @@ it("looks the order up in the book it is given", async () => {
   stands for (#262 S125: `JobReportDto`, `OfferDto` or `RefusalDto`, `PlainTextDto`; for a
   `listOf(A, B)` judge no `variant`, each item `{ variant, value }`), passed to it as given —
   another shape, or a `variant` with another class's value (`{ variant: OfferDto, reply: { why } }`),
-  does not compile (#262 S115, S125); the injected `JudgeModel` is the judge's own model
+  does not compile (#262 S115, S125); the injected `JudgeChatModel` is the judge's own model
   answering from `model` — `decideWith(…)` on a decision model, `replyWith(…)` on a chat model; the
   wrong call for its kind is `ConfigError.ModelKind`, as at run time. The output is the verdict,
   `JudgeVerdict.passed(…)` / `JudgeVerdict.failed(reason)`. A code judge (`decidedBy:
@@ -1211,11 +1211,11 @@ it("looks the order up in the book it is given", async () => {
   (`replyWith('{"found":[{"kind":"person-name","text":"Anna Smith"}]}')`).
 
 <!-- snippet-context
-import { Decision, Injectable, Judge, JudgeModel, JudgeVerdict, PiiAction, PiiKind, PiiPolicy, type JudgeHandler, type JudgeInput } from "@agboss/core";
+import { Decision, Injectable, Judge, JudgeChatModel, JudgeVerdict, PiiAction, PiiKind, PiiPolicy, type JudgeHandler, type JudgeInput } from "@agboss/core";
 import { PlainTextDto } from "@agboss/core/dto";
-@Judge({ name: "grounded-judge", model: "typesafe/jev-1.13", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({ name: "grounded-judge", model: "typesafe/jev-1.13", output: PlainTextDto, deps: [JudgeChatModel] })
 export class GroundedJudge implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeChatModel) {}
   async judge({ output, task }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     const answers = await this.judgeModel.decide({
       state: { task, reply: output.text },

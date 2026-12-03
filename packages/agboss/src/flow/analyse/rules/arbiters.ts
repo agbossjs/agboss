@@ -5,7 +5,7 @@ import type { ArbiterClass } from "../../ast.js";
 import {
   answerMethodsOf,
   arbiterOf,
-  ArbiterModel,
+  arbiterModelKindsOf,
   isCodeArbiter,
   type ArbiterDeclaration,
 } from "../../decorators/arbiter.js";
@@ -120,19 +120,27 @@ function voidBranches(
 }
 
 /**
- * A code arbiter has a model only when it injects `ArbiterModel`: `model` / `modelProvider` without it
+ * A code arbiter has a model only when it injects the Arbiter model: `model` / `modelProvider` without it
  * would name a model nothing can call (the types forbid it; plain JS and parsed options do not).
  */
 function modelWithoutArbiterModel(declaration: ArbiterDeclaration): readonly RuleViolation[] {
   const { options } = declaration;
-  if (!isCodeArbiter(options) || (options.deps ?? []).includes(ArbiterModel)) return [];
+  if (!isCodeArbiter(options) || arbiterModelKindsOf(options.deps).length > 0) return [];
   const named = [
     ...(options.model === undefined ? [] : ["model"]),
     ...(options.modelProvider === undefined ? [] : ["modelProvider"]),
   ];
   if (named.length === 0) return [];
-  const message = `${options.name} names ${named.join(" and ")} but does not inject ArbiterModel — add ArbiterModel to deps (a hybrid arbiter), or drop ${named.join(" and ")} (a code arbiter has no model)`;
+  const message = `${options.name} names ${named.join(" and ")} but does not inject ArbiterChatModel or ArbiterDecisionModel — add one to deps (a hybrid arbiter), or drop ${named.join(" and ")} (a code arbiter has no model)`;
   return [violation("arbiter.model-without-arbiter-model", message, [options.name])];
+}
+
+/** A hybrid arbiter calls one model of one kind: both tokens in `deps` name two (#1463). */
+function bothModelKinds(declaration: ArbiterDeclaration): readonly RuleViolation[] {
+  const { options } = declaration;
+  if (!isCodeArbiter(options) || arbiterModelKindsOf(options.deps).length < 2) return [];
+  const message = `${options.name} injects ArbiterChatModel and ArbiterDecisionModel — an arbiter calls one model of one kind: keep the token of the kind its @Arbitrate methods call`;
+  return [violation("arbiter.both-model-kinds", message, [options.name])];
 }
 
 function oneArbiter(
@@ -153,6 +161,7 @@ function oneArbiter(
   return [
     ...(suffix === undefined ? [] : [violation(suffix.code, suffix.message, [name])]),
     ...modelWithoutArbiterModel(declaration),
+    ...bothModelKinds(declaration),
     ...coverage(judging, targetClassOf),
     ...duplicates(judging),
     ...voidBranches(judging, context, targetClassOf),

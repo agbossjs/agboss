@@ -25,7 +25,7 @@ import { observedJudging } from "./arbiter-events.js";
  * The arbiter of a branch (#279 AC12, #1282): run inside the branch, under its slot and in its
  * frame, on the answer its target gave — one `.arbitratedBy(A)` per launch. A code arbiter's
  * `@Arbitrate(…targets)` method gets the answer (tracked as given by that target); with
- * `ArbiterModel` injected it may ask its own model; a declarative arbiter asks its model with the
+ * the Arbiter model injected it may ask its own model; a declarative arbiter asks its model with the
  * target's criterion. An arbiter that throws, returns something other than a boolean or whose model
  * does not answer fails the branch with `StepError.Arbiter` — never a rejection — carrying what its model
  * calls spent. A limit or a cancel passes through as it is, its spend handed to `keepSpend`. Once

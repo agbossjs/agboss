@@ -70,6 +70,8 @@ export interface ModelNamingRouter {
   readonly modelProvider?: string | undefined;
   /** What it reads of agents' files (#899 §8): a guardrail's. */
   readonly reads?: FileReader | undefined;
+  /** The kind of model its code calls (#1463): an arbiter's token names it; absent, its provider's driver says. */
+  readonly modelKind?: ModelKind | undefined;
 }
 
 /** What a model reads of agents' files, as the use says it (#899 §4, §8). */
@@ -183,7 +185,9 @@ function judgeUsesOf(
   const readers = judgeReadersOf(config);
   return Object.entries(config.judges ?? {}).map(([name, judge]): ModelUse => {
     const reads = fileReadsOf(readers.get(name));
-    return purposeOf(judge.modelProvider, kinds) === ModelKind.Decisions
+    // the token its code injects says the kind (#1463); a declarative judge's provider's driver says
+    const kind = judge.kind ?? purposeOf(judge.modelProvider, kinds);
+    return kind === ModelKind.Decisions
       ? {
           key: `judges.${name}`,
           model: judge.model,
@@ -201,7 +205,7 @@ const namedUse =
   (named: ModelNamingRouter): ModelUse => ({
     key: `${kind}.${named.name}`,
     model: named.model,
-    purpose: purposeOf(named.modelProvider, kinds),
+    purpose: named.modelKind ?? purposeOf(named.modelProvider, kinds),
     ...providerOf(named.modelProvider),
   });
 

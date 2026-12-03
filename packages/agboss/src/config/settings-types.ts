@@ -6,6 +6,7 @@
  */
 import type { ResolvedModelFiles } from "../files/file-settings.js";
 import type { CompactionStrategy } from "../memory/memory.decorator.js";
+import type { ModelKind } from "../models/model-kind.js";
 import type { CachedPart, CacheRetention } from "../models/prompt-caching.js";
 import type { ReasoningEffort } from "../models/reasoning.js";
 import type { RagScope, RerankFailurePolicy } from "../rag/types.js";
@@ -122,7 +123,7 @@ export interface AgentsConfig {
   };
   /** The `@Compaction`s its agents and model routers use, by name. */
   memories?: Record<string, CompactionSettings> | undefined;
-  /** `@Judge` models by judge name. */
-  judges?: Record<string, ModelSettings> | undefined;
+  /** `@Judge` models by judge name; `kind`: the kind of model a code judge's token names (#1463). */
+  judges?: Record<string, ModelSettings & { kind?: ModelKind | undefined }> | undefined;
   agents: Record<string, AgentSettings>;
 }

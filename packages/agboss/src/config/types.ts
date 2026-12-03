@@ -3,6 +3,7 @@ import { AgentFilesSchema } from "../files/files-schema.js";
 import type { PromptInput } from "../components/prompt-input.js";
 import type { AgentSettings, AgentsConfig, MaxTokens } from "./settings-types.js";
 import type { ModelPrice } from "../models/cost.js";
+import { ModelKind } from "../models/model-kind.js";
 
 import { z } from "zod";
 import { ReasoningEffort, type Reasoning } from "../models/reasoning.js";
@@ -117,6 +118,15 @@ export const CompactionSettingsSchema = z.object({
   summaryQueueLength: z.number().int().positive().optional(),
 });
 
+/**
+ * A judge's own model: the settings of any model, and the kind its code calls (#1463) — the token it
+ * injects names it (`JudgeChatModel` chat, `JudgeDecisionModel` decisions). Absent for a declarative
+ * judge, whose provider's driver says.
+ */
+export const JudgeSettingsSchema = ModelSettingsSchema.extend({
+  kind: z.enum(ModelKind).optional(),
+});
+
 export const AgentSettingsSchema = ModelSettingsSchema.extend({
   /** Files for the agent's model (#899), resolved over its workflow's and application's defaults. */
   files: AgentFilesSchema.optional(),
@@ -193,7 +203,7 @@ export const AgentsConfigSchema = z.object({
   /** The `@Compaction`s its agents and model routers use, by name (#120 PR 3). */
   memories: z.record(z.string(), CompactionSettingsSchema).optional(),
   /** `@Judge` models by judge name. */
-  judges: z.record(z.string(), ModelSettingsSchema).optional(),
+  judges: z.record(z.string(), JudgeSettingsSchema).optional(),
   agents: z.record(z.string(), AgentSettingsSchema),
 });
 

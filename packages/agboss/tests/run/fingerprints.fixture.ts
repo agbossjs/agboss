@@ -12,7 +12,7 @@ import {
   Ttl,
   DecidedBy,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   PiiKind,
   PiiPolicy,
@@ -98,7 +98,7 @@ function judgesOf(variant: DeskVariant): readonly Class<object>[] {
     name: "polite-judge",
     model: variant.judgeModel,
     output: PlainTextDto,
-    deps: [JudgeModel],
+    deps: [JudgeChatModel],
   })
   class PoliteJudge implements JudgeHandler<PlainTextDto> {
     judge(): Promise<JudgeVerdict> {

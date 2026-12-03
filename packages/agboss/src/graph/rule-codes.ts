@@ -45,8 +45,10 @@ export type RuleCode =
   | "arbiter.unknown-target"
   | "arbiter.duplicate-target"
   | "arbiter.branch-has-no-output"
-  // a code arbiter that names a model or a provider without `ArbiterModel` in `deps` (#1283b)
+  // a code arbiter that names a model or a provider without `ArbiterChatModel` or `ArbiterDecisionModel` in `deps` (#1283b)
   | "arbiter.model-without-arbiter-model"
+  // a code arbiter that injects both ArbiterChatModel and ArbiterDecisionModel (#1463)
+  | "arbiter.both-model-kinds"
   // child workflows (#263 PR 1), reported by `src/flow/analyse`
   | "graph.no-matching-start"
   | "graph.ambiguous-start"

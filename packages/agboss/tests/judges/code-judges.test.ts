@@ -2,7 +2,7 @@
  * #396 PR 1 — `@Judge({ })`: a judge decided by its `judge(input)` alone,
  * in an agent's quality gate beside a model judge (its services and the execution through `deps`,
  * no model call, no spend), refused at assembly with a model (`[judge.model-on-code-judge]`) or an
- * injected `JudgeModel`, and run by `testUnit` without a model script.
+ * injected `JudgeChatModel`, and run by `testUnit` without a model script.
  */
 import { StepError } from "../../src/core/error-families/step-errors.js";
 import { createTestAppWith } from "../../src/testing/create-app-with.js";
@@ -13,7 +13,7 @@ import { PlainTextDto } from "../../src/dto/index.js";
 import {
   Agent,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   Workflow,
   type JudgeHandler,
@@ -121,7 +121,7 @@ function gatedBy(judge: typeof NamedModelJudge, name: string) {
   return GatedApplication;
 }
 
-/** A class that is no judge model provider: a `modelProvider` of a judge with no `JudgeModel` does not compile. */
+/** A class that is no judge model provider: a `modelProvider` of a judge with no `JudgeChatModel` does not compile. */
 class SomeProvider {
   readonly name = "some-provider";
 }
@@ -129,19 +129,19 @@ class SomeProvider {
 describe("#396: [judge.model-on-code-judge] at assembly", () => {
   it("a code judge that names a model is refused", async () => {
     await expect(createTestAppWith(gatedBy(NamedModelJudge, "named"), offline())).rejects.toThrow(
-      /^\[judge\.model-on-code-judge\] @Judge NamedModelJudge \("named-model-judge"\): names a model, but it does not inject JudgeModel/u,
+      /^\[judge\.model-on-code-judge\] @Judge NamedModelJudge \("named-model-judge"\): names a model, but it injects neither JudgeChatModel nor JudgeDecisionModel/u,
     );
   });
 
-  it("model and modelProvider need JudgeModel in deps", () => {
-    // @ts-expect-error -- a judge with no JudgeModel in deps is decided by code: it names no model
+  it("model and modelProvider need JudgeChatModel in deps", () => {
+    // @ts-expect-error -- a judge with no JudgeChatModel in deps is decided by code: it names no model
     Judge({ name: "a-judge", model: "x", output: PlainTextDto });
     // @ts-expect-error -- nor a modelProvider
     Judge({ name: "b-judge", modelProvider: SomeProvider, output: PlainTextDto });
 
     expect(Judge({ name: "c-judge", output: PlainTextDto })).toBeTypeOf("function");
     expect(
-      Judge({ name: "d-judge", model: "x", output: PlainTextDto, deps: [JudgeModel] }),
+      Judge({ name: "d-judge", model: "x", output: PlainTextDto, deps: [JudgeChatModel] }),
     ).toBeTypeOf("function");
   });
 });
@@ -170,7 +170,7 @@ describe("#396: testUnit on a code judge", () => {
 
   it("a model script for a code judge is a mistake in the test", () => {
     expect(() => testUnit(NoBannedWordsJudge, { model: replyWith("PASS") })).toThrow(
-      /no-banned-words-judge injects no JudgeModel \(it is decided by code\) — it calls no model; leave out model/u,
+      /no-banned-words-judge injects no JudgeChatModel or JudgeDecisionModel \(it is decided by code\) — it calls no model; leave out model/u,
     );
   });
 

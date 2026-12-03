@@ -458,7 +458,7 @@ Not every answer is always needed: a **quorum** (#279) counts them — `.joinQuo
 deadline: seconds(30) })` goes on with the counted answers, `.joinQuorumGroups({ deadline }).onGroup([LegalAgent,
 CriticAgent], { priority: 1 }, toAgent(…)…)` with the first complete group (by priority),
 each group on its own path. `@Arbiter` classes decide which answers count, attached with
-`.arbitratedBy(X)` before the quorum (one arbiter per launch): by model, a criterion per target; by code, `@Arbitrate(A, B)` methods (with `ArbiterModel` injected, code that asks its own model only where it must). A single
+`.arbitratedBy(X)` before the quorum (one arbiter per launch): by model, a criterion per target; by code, `@Arbitrate(A, B)` methods (with `ArbiterChatModel` injected, code that asks its own model only where it must). A single
 answer a quorum may leave out is `optional(XDto)` — a step that requires it fails `agboss check` with
 `[input.missing-on-path]`. At run time the quorum is decided as answers arrive: once `max` answers are
 counted (or a group has won, or the quorum can no longer be reached) the other branches are
@@ -804,7 +804,7 @@ export default defineConfig({
 
 `@Agent({ judges: [AnswerGroundedJudge], executionLimits: { maxRetries: 1 } })` runs every judge on the agent's reply. A
 judge is a `@Judge({ output, deps })` class with a `judge(input)` method (sync or async); the
-container creates it with its `deps`. One that injects `JudgeModel` (`deps: [JudgeModel]`) calls its
+container creates it with its `deps`. One that injects `JudgeChatModel` (`deps: [JudgeChatModel]`) calls its
 **own** model through the model gateway, so its spend is in the run's cost report (`judge:<name>`,
 category `review`); one that does not is decided by code, at `$0`. A judge sees the agent's
 answer **as its DTO** (#262 S115): `output` names what it judges, in every shape an agent's `output`
@@ -830,7 +830,7 @@ one structured verdict — `{ passed, reason }`, or with a `threshold` `{ score,
 `score >= threshold` — and an answer that is no verdict fails the agent closed. The budgets are checked before
 each of its model calls, and in tests it passes unless scripted.
 
-A judge's model comes through the constructor (`deps: [JudgeModel]`): a chat model
+A judge's model comes through the constructor (`deps: [JudgeChatModel]`): a chat model
 (`judgeModel.invoke(...)`) or a **decision model** (`judgeModel.decide({ state, questions })`) —
 every model of OpenRouter's Decisions API:
 `typesafe/jev-1.13`, `openai/gpt-6-luna-decisions`, `perplexity/pplx-decider-v1(.1)-27b`,
@@ -869,7 +869,7 @@ const JOB_SEARCH = new InjectionToken<JobSearch>("JOB_SEARCH");
 import {
   Decision,
   Judge,
-  JudgeModel,
+  JudgeDecisionModel,
   JudgeVerdict,
   type JudgeHandler,
   type JudgeInput,
@@ -879,11 +879,11 @@ import {
   name: "answer-grounded-judge",
   model: "openai/gpt-6-luna-decisions",
   output: JobReportDto, // what it judges: the agent's output, as its DTO
-  deps: [JudgeModel, JOB_SEARCH],
+  deps: [JudgeDecisionModel, JOB_SEARCH],
 })
 export class AnswerGroundedJudge implements JudgeHandler<JobReportDto> {
   constructor(
-    private readonly judgeModel: JudgeModel,
+    private readonly judgeModel: JudgeDecisionModel,
     private readonly jobSearch: JobSearch,
   ) {}
 
@@ -931,10 +931,10 @@ export class RefusalDto {
 -->
 
 ```ts
-import { Judge, JudgeModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
+import { Judge, JudgeChatModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
 import { oneOf } from "@agboss/core";
 
-@Judge({ name: "fair-decision-judge", model: "typesafe/jev-1.13", output: oneOf(OfferDto, RefusalDto), deps: [JudgeModel] })
+@Judge({ name: "fair-decision-judge", model: "typesafe/jev-1.13", output: oneOf(OfferDto, RefusalDto), deps: [JudgeChatModel] })
 export class FairDecisionJudge implements JudgeHandler<OfferDto | RefusalDto> {
   judge(input: JudgeInput<OfferDto | RefusalDto>): Promise<JudgeVerdict> {
     if (input.output instanceof OfferDto) {

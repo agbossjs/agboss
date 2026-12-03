@@ -10,7 +10,7 @@ import { ChannelOutcome } from "../../src/channels/channel-outcome.js";
 import { PiiAction, PiiPolicy, type PiiMatch, type PiiPolicyHandler } from "../../src/pii/index.js";
 import {
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   type JudgeHandler,
 } from "../../src/components/judge-decorators.js";
@@ -119,7 +119,12 @@ class ApprovedTool {
 @Agent({ name: "approving-agent", description: "d", model: "test/a", tools: [ApprovedTool] })
 class ApprovingAgent {}
 
-@Judge({ name: "needs-judge", model: "test/j", output: PlainTextDto, deps: [MISSING, JudgeModel] })
+@Judge({
+  name: "needs-judge",
+  model: "test/j",
+  output: PlainTextDto,
+  deps: [MISSING, JudgeChatModel],
+})
 class NeedsJudge implements JudgeHandler<PlainTextDto> {
   constructor(readonly value: string) {}
   judge(): Promise<JudgeVerdict> {

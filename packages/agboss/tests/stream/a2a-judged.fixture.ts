@@ -5,7 +5,7 @@ import { A2AEndpoint } from "../../src/a2a/index.js";
 import {
   Agent,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   Workflow,
   WorkflowFinish,
@@ -22,9 +22,14 @@ import { DEFAULTS, MODEL_PROVIDERS } from "../judges/fixtures/judged.workflow.js
 import { HttpAuthResult, HttpAuthenticator } from "../../src/index.js";
 import { LocalModelProvider } from "../models/providers.fixture.js";
 
-@Judge({ name: "a2a-audit-judge", model: "local/judge", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({
+  name: "a2a-audit-judge",
+  model: "local/judge",
+  output: PlainTextDto,
+  deps: [JudgeChatModel],
+})
 export class A2AJudge implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeChatModel) {}
   async judge({ output }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     const said = await this.judgeModel.invoke(`RUBRIC ${output.text}`);
     return said.startsWith("PASS") ? JudgeVerdict.passed() : JudgeVerdict.failed("no");

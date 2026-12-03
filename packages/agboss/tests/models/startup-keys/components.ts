@@ -8,9 +8,7 @@ import {
   InputGuardrail,
   FileView,
   Judge,
-  JudgeModel,
   ModelFiles,
-  JudgeVerdict,
   PiiKind,
   PiiPolicy,
   Router,
@@ -20,7 +18,6 @@ import {
   WorkflowFinish,
   WorkflowStart,
   type Class,
-  type JudgeHandler,
   inline,
   ToolApproval,
   PauseRespondent,
@@ -71,13 +68,9 @@ export function everyKindWorkflows(
     model: models.judges,
     modelProvider: providers.judges,
     output: PlainTextDto,
-    deps: [JudgeModel],
+    prompt: inline("The reply is polite."),
   })
-  class ToneJudge implements JudgeHandler<PlainTextDto> {
-    judge(): Promise<JudgeVerdict> {
-      return Promise.resolve(JudgeVerdict.passed());
-    }
-  }
+  class ToneJudge {}
   @RagReranker({
     name: "docs-reranker",
     description: "Reranks",

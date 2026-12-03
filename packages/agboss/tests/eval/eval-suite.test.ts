@@ -6,7 +6,13 @@
  */
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { describe, expect, it } from "vitest";
-import { DecidedBy, Judge, JudgeModel, JudgeVerdict, type JudgeHandler } from "../../src/index.js";
+import {
+  DecidedBy,
+  Judge,
+  JudgeChatModel,
+  JudgeVerdict,
+  type JudgeHandler,
+} from "../../src/index.js";
 import { listOf } from "../../src/flow/dto-wrappers.js";
 import {
   CheckStatus,
@@ -50,7 +56,7 @@ class RefundedJudge implements JudgeHandler<RefundCardOutputDto> {
 }
 
 /** A model judge of the clinic's finish: no reply of the refunds desk. */
-@Judge({ name: "beds-judge", model: "local/judge", output: BedsDto, deps: [JudgeModel] })
+@Judge({ name: "beds-judge", model: "local/judge", output: BedsDto, deps: [JudgeChatModel] })
 class BedsJudge implements JudgeHandler<BedsDto> {
   judge(): Promise<JudgeVerdict> {
     return Promise.resolve(JudgeVerdict.passed());
@@ -290,10 +296,10 @@ describe("#396: the suite's assembly rules, every violation at once", () => {
       name: "unpinned-judge",
       model: "test/judge",
       output: RefundCardOutputDto,
-      deps: [JudgeModel],
+      deps: [JudgeChatModel],
     })
     class UnpinnedJudge implements JudgeHandler<RefundCardOutputDto> {
-      constructor(private readonly judgeModel: JudgeModel) {}
+      constructor(private readonly judgeModel: JudgeChatModel) {}
       async judge(): Promise<JudgeVerdict> {
         await this.judgeModel.invoke("?");
         return JudgeVerdict.passed();

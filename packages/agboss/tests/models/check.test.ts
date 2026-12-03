@@ -262,6 +262,8 @@ describe("AC6: fail fast — settings must fit their models, all problems at onc
       resolutionProblems(uses, listed)
         .filter((p) => p.code === "model.incompatible-provider")
         .map((p) => [p.key, p.supported]),
-    ).toEqual([["agents.c", `${DECISIONS} does not serve chat models`]]);
+    ).toEqual([
+      ["agents.c", `${DECISIONS} does not serve chat models (it is a decisions provider)`],
+    ]);
   });
 });

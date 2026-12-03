@@ -1,10 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { runJudgeCall } from "../components/judge-call.js";
+import { runJudgeCall, type JudgeModelCalls } from "../components/judge-call.js";
 import {
   JudgeVerdict,
   type AnyJudgeInput,
-  type JudgeModel,
   type RunnableJudge,
 } from "../components/judge-decorators.js";
 import type { JudgeBinding } from "../llm/registry.js";
@@ -171,7 +170,7 @@ export function decisionVerdictOf(judge: DeclaredJudge, probability: number): Ju
 export async function declarativeVerdictOf(
   judge: DeclaredJudge,
   judged: JudgedAnswer,
-  model: JudgeModel,
+  model: JudgeModelCalls,
 ): Promise<JudgeVerdict> {
   const nonce = newNonce();
   const state = judgedTextOf(judged, nonce);
@@ -207,13 +206,13 @@ export interface RunnableJudgeOf {
 
 /**
  * One judge's verdict on an input, whoever runs it (an agent's quality gate, an eval check, a unit
- * test): a class with `judge(input)` decides in its own code with its metered model as `JudgeModel`;
+ * test): a class with `judge(input)` decides in its own code with its metered model as the injected judge model (`JudgeChatModel` or `JudgeDecisionModel`);
  * a declarative judge has its model decide the criterion (#1290). A throw is a rejection.
  */
 export function verdictOfJudge(
   judge: RunnableJudgeOf,
   input: AnyJudgeInput,
-  model: JudgeModel,
+  model: JudgeModelCalls,
 ): Promise<JudgeVerdict> {
   const { declared, binding } = judge;
   if (declared === undefined) return runJudgeCall(model, () => judge.handler.judge(input));

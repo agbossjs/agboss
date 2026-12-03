@@ -1249,7 +1249,7 @@ Launch rules:
 
 After `.inParallel([…])` (or `.inParallel([toAgent(…)])`) a join may count answers instead of waiting for
 all. One `@Arbiter` class — `.arbitratedBy(A)`, once per launch — decides whether an answer counts;
-how it decides (code, model, or code that asks its own model through `ArbiterModel`) lives in that
+how it decides (code, model, or code that asks its own model through `ArbiterChatModel`) lives in that
 class, never in the flow: no `and` / `or` of arbiters, no `anyOf`. A method takes the answer of its
 targets — `ArbiterAnswerOf<typeof A>` is one target's, `ArbitratedAnswerOf<[typeof A, typeof B]>` the union.
 
@@ -1417,13 +1417,13 @@ import { SkillsPanelAgent } from "../../agents/skills-panel/skills-panel.agent.j
 export class ReasonedScoreArbiter {}
 ```
 
-A code arbiter that lists `ArbiterModel` in `deps` decides what it can at `$0` and asks its own model
+A code arbiter that lists `ArbiterChatModel` in `deps` decides what it can at `$0` and asks its own model
 (`model`, resolved like every model: its provider, its workflow's, its application's) only where it
 must — one class for the whole rule, so the flow names _which_ rule applies, never how it escalates:
 
 ```ts file=src/panel/arbiters/panel-score/panel-score.arbiter.ts
 import { DecisionsModelProvider } from "../../../model-providers/decisions.model-provider.js";
-import { Arbiter, ArbiterModel, Arbitrate, Decision, type ArbitratedAnswerOf } from "@agboss/core";
+import { Arbiter, ArbiterDecisionModel, Arbitrate, Decision, type ArbitratedAnswerOf } from "@agboss/core";
 import { CulturePanelAgent } from "../../agents/culture-panel/culture-panel.agent.js";
 import { RiskPanelAgent } from "../../agents/risk-panel/risk-panel.agent.js";
 import { SkillsPanelAgent } from "../../agents/skills-panel/skills-panel.agent.js";
@@ -1432,10 +1432,10 @@ import { SkillsPanelAgent } from "../../agents/skills-panel/skills-panel.agent.j
   name: "panel-score-arbiter",
   model: "typesafe/jev-1.13",
   modelProvider: DecisionsModelProvider,
-  deps: [ArbiterModel],
+  deps: [ArbiterDecisionModel],
 })
 export class PanelScoreArbiter {
-  constructor(private readonly arbiterModel: ArbiterModel) {}
+  constructor(private readonly arbiterModel: ArbiterDecisionModel) {}
 
   @Arbitrate(SkillsPanelAgent, CulturePanelAgent, RiskPanelAgent)
   async isCounted(

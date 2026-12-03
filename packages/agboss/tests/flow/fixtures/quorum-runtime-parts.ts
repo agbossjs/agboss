@@ -5,7 +5,7 @@ import {
   Observer,
   Agent,
   Arbiter,
-  ArbiterModel,
+  ArbiterDecisionModel,
   Clock,
   Decision,
   ExecutionContext,
@@ -29,6 +29,7 @@ import {
   ScoreReviewDto,
 } from "./quorum-dtos.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
+import { LocalModelProvider } from "../../models/providers.fixture.js";
 
 /**
  * #279 PR 2 — the components of the runtime's quorums (`quorum-runtime.fixture.ts` wires them): three
@@ -269,10 +270,10 @@ export class PanelChatArbiter {}
   name: "hybrid-panel-arbiter",
   model: "typesafe/jev-1.13",
   modelProvider: TestDecisionsModelProvider,
-  deps: [ArbiterModel],
+  deps: [ArbiterDecisionModel],
 })
 export class HybridPanelArbiter {
-  constructor(private readonly arbiterModel: ArbiterModel) {}
+  constructor(private readonly arbiterModel: ArbiterDecisionModel) {}
 
   @Arbitrate(SkillsPanelAgent, RisksPanelAgent, HirePanelAgent)
   async isCounted(answer: ScoreDto): Promise<boolean> {
@@ -394,5 +395,20 @@ export class NoQuorumPanelWorkflowFinish {}
 export class QuorumLog {
   onQuorumDecided(event: QuorumDecidedEvent): void {
     panel.decided.push(event);
+  }
+}
+
+/** Asks decisions, yet its provider (the application's) is a chat one: `[model.incompatible-provider]` at assembly (#1463). */
+@Arbiter({ name: "mismatched-hybrid-arbiter", model: "local/judge", modelProvider: LocalModelProvider, deps: [ArbiterDecisionModel] })
+export class MismatchedHybridArbiter {
+  constructor(private readonly arbiterModel: ArbiterDecisionModel) {}
+
+  @Arbitrate(SkillsPanelAgent, RisksPanelAgent, HirePanelAgent)
+  async isCounted(answer: ScoreDto): Promise<boolean> {
+    const read = await this.arbiterModel.decide({
+      state: `score ${String(answer.score)}`,
+      questions: { acceptable: Decision.boolean("Is this score acceptable?") },
+    });
+    return read.acceptable.probability > 0.7;
   }
 }

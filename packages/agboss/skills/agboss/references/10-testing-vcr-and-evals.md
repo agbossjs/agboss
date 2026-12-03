@@ -191,7 +191,7 @@ export class DecisionsModelProvider {}
 
 ```ts file=src/screening/judges/reasoned-verdict/reasoned-verdict.judge.ts
 import { DecisionsModelProvider } from "../../../model-providers/decisions.model-provider.js";
-import { Decision, Judge, JudgeModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
+import { Decision, Judge, JudgeDecisionModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
 import { VerdictDto } from "../../dto/verdict.dto.js";
 
 @Judge({
@@ -199,10 +199,10 @@ import { VerdictDto } from "../../dto/verdict.dto.js";
   model: "typesafe/jev-1.13",
   modelProvider: DecisionsModelProvider,
   output: VerdictDto,
-  deps: [JudgeModel],
+  deps: [JudgeDecisionModel],
 })
 export class ReasonedVerdictJudge implements JudgeHandler<VerdictDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeDecisionModel) {}
 
   async judge({ output }: JudgeInput<VerdictDto>): Promise<JudgeVerdict> {
     const answers = await this.judgeModel.decide({
@@ -1249,7 +1249,7 @@ it("complete() maps the request to the SDK, with the execution's tenant", async 
 One runner, `testUnit(Class)`, for every kind below (a list of `@PiiPolicy` classes is the policies one
 element lists); it builds the component's own container (its `deps`, `services` — fake classes that
 `extends` the real ones or name a port with `injectAs`, and `provide(TOKEN, value)` —, an `env: configureEnv(appEnv, { … })`) and
-runs every call in the frame of its step, so `ExecutionContext`, `SpendRecorder` and `JudgeModel`
+runs every call in the frame of its step, so `ExecutionContext`, `SpendRecorder` and `JudgeChatModel`
 work as in a run. Every call returns `{ output, spend }`; `run.clock` is its `VirtualClock`.
 
 `testDto(Dto)` is `{ validate, mask, jsonSchema }` of a DTO; `testService(Class)` runs a multi-method

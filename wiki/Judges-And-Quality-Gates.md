@@ -8,11 +8,11 @@ fill up with failed attempts — and once `maxRetries` retries are spent the run
 ## A judge
 
 A `@Judge({ output, deps })` class has a `judge(input)` method — sync or async, no `implements`
-needed; the container creates it with its `deps`. A judge that injects `JudgeModel` (`deps: [JudgeModel]`)
-calls its **own** model through the model gateway, so its spend is in the run's cost report
+needed; the container creates it with its `deps`. A judge that injects `JudgeChatModel` (`deps: [JudgeChatModel]`, a chat model) or
+`JudgeDecisionModel` (`deps: [JudgeDecisionModel]`, a decision model) calls its **own** model through the model gateway, so its spend is in the run's cost report
 (`judge:<name>`); `model` names it, and when it is left out the judge asks its provider's default
 role (`modelProvider`, else its workflow's, else its application's — [Model providers](Model-providers)).
-A judge that injects no `JudgeModel` is decided by code alone
+A judge that injects neither is decided by code alone
 ([A code judge](#a-code-judge-no-model)); it names no `model` (`[judge.model-on-code-judge]`).
 
 A judge sees the agent's answer **as its DTO** (#262 S115). `output` declares what it judges, in
@@ -29,7 +29,7 @@ every shape an agent's `output` has:
 `judge(input)` gets what it judges as data (`JudgeInput<Self>`: `variant`, `output`, `task` — the
 agent's input message, `attempt` — retries so far) and nothing else (#280: no `JudgeContext`); each judge
 gets its own copy of the answer, so none changes what the step gives. Its model comes through the
-constructor — `deps: [JudgeModel]`, each call going to the model of the judge whose `judge()` runs
+constructor — `deps: [JudgeChatModel]` (`invoke`) or `deps: [JudgeDecisionModel]` (`decide`), each call going to the model of the judge whose `judge()` runs
 (used anywhere else it throws `[judge.model-outside-judge]`); the execution, like in any component,
 through `deps: [ExecutionContext]` (the judged agent is `step.component`).
 
@@ -46,17 +46,17 @@ A verdict is built only with **`JudgeVerdict.passed({ metrics? })`** or
 failed verdict's `reason` is what the agent reads before its retry.
 
 ```ts file=judges/correctness.judge.ts
-import { Judge, JudgeModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
+import { Judge, JudgeChatModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
 import { PlainTextDto } from "@agboss/core/dto";
 
 @Judge({
   name: "correctness-judge",
   model: "moonshotai/kimi-k2.6",
   output: PlainTextDto, // a text agent's reply: { text }
-  deps: [JudgeModel],
+  deps: [JudgeChatModel],
 })
 export class CorrectnessJudge implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeChatModel) {}
 
   async judge({ output, task, attempt }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     const verdict = await this.judgeModel.invoke(
@@ -74,17 +74,17 @@ with `Decision.boolean` (yes/no → P(yes)), `Decision.choice` (an option, proba
 `Decision.score` (levels, lowest first → the level's index); the answers are typed by the questions:
 
 ```ts file=judges/grounded.judge.ts
-import { Decision, Judge, JudgeModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
+import { Decision, Judge, JudgeDecisionModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
 import { PlainTextDto } from "@agboss/core/dto";
 
 @Judge({
   name: "grounded-judge",
   model: "openai/gpt-6-luna-decisions",
   output: PlainTextDto,
-  deps: [JudgeModel],
+  deps: [JudgeDecisionModel],
 })
 export class GroundedJudge implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeDecisionModel) {}
 
   async judge({ output, task }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     const a = await this.judgeModel.decide({
@@ -101,7 +101,10 @@ export class GroundedJudge implements JudgeHandler<PlainTextDto> {
 }
 ```
 
-`decide` on a chat model or `invoke` on a decision model throws `ConfigError.ModelKind` (`config.model-kind`).
+The token names the kind of model the code calls: a chat provider under `JudgeDecisionModel` (or a decisions
+provider under `JudgeChatModel`) is `[model.incompatible-provider]` at assembly — it names the judge, the model
+and the provider's kind — not on the first answer. A judge that injects both tokens is `[judge.both-model-kinds]`.
+`ConfigError.ModelKind` (`config.model-kind`) stays as the run-time check for plain JavaScript and casts.
 
 ## A declarative judge: an empty class with a prompt
 
@@ -149,11 +152,11 @@ export class GroundedAnswerJudge {}
 ## A code judge: no model
 
 A judge whose rule is code — a length, a format, a side effect a service can look up — needs no
-model: a `@Judge` whose `deps` hold no `JudgeModel` decides by its `judge(input)` alone. No model call,
+model: a `@Judge` whose `deps` hold no `JudgeChatModel` or `JudgeDecisionModel` decides by its `judge(input)` alone. No model call,
 cost 0, nothing to script; its services and the execution come through `deps` like any component's.
-`model` and `modelProvider` are for a judge that injects `JudgeModel` — on a code judge they do not
+`model` and `modelProvider` are for a judge that injects a judge model — on a code judge they do not
 compile. One that names a `model` anyway (plain JS) fails assembly with
-`[judge.model-on-code-judge]`; a `JudgeModel` reached through a service throws the same code when
+`[judge.model-on-code-judge]`; a judge model reached through a service throws the same code when
 called. It runs in an agent's quality gate beside model judges — list the free one first, every
 judge runs — and in an eval suite's checks ([Eval suites](Eval-Suites)).
 
@@ -163,7 +166,7 @@ import { PlainTextDto } from "@agboss/core/dto";
 
 @Judge({
   name: "one-sentence-judge",
-  description: "The reply is one sentence", // no JudgeModel in deps: no model, no cost
+  description: "The reply is one sentence", // no judge model in deps: no model, no cost
   output: PlainTextDto,
   deps: [ExecutionContext],
 })
@@ -192,7 +195,7 @@ An agent with `output` answers a DTO; its judge declares that class and reads th
 parsing, no text matching. A judge may need no model call at all (its model stays required):
 
 ```ts file=judges/answer-grounded.judge.ts
-import { Injectable, Judge, JudgeModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
+import { Injectable, Judge, JudgeChatModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
 import { List, Text } from "@agboss/core/dto";
 
 export class JobDto {
@@ -219,11 +222,11 @@ export class JobSearch {
   name: "answer-grounded-judge",
   model: "typesafe/jev-1.13",
   output: JobReportDto,
-  deps: [JudgeModel, JobSearch],
+  deps: [JudgeChatModel, JobSearch],
 })
 export class AnswerGroundedJudge implements JudgeHandler<JobReportDto> {
   constructor(
-    private readonly judgeModel: JudgeModel,
+    private readonly judgeModel: JudgeChatModel,
     private readonly jobSearch: JobSearch,
   ) {}
 
@@ -260,10 +263,10 @@ export class RefusalDto {
 -->
 
 ```ts
-import { Judge, JudgeModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
+import { Judge, JudgeChatModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
 import { oneOf } from "@agboss/core";
 
-@Judge({ name: "fair-decision-judge", model: "typesafe/jev-1.13", output: oneOf(OfferDto, RefusalDto), deps: [JudgeModel] })
+@Judge({ name: "fair-decision-judge", model: "typesafe/jev-1.13", output: oneOf(OfferDto, RefusalDto), deps: [JudgeChatModel] })
 export class FairDecisionJudge implements JudgeHandler<OfferDto | RefusalDto> {
   judge(input: JudgeInput<OfferDto | RefusalDto>): Promise<JudgeVerdict> {
     if (input.output instanceof OfferDto) {
@@ -302,7 +305,7 @@ export class RefusalDto {
 -->
 
 ```ts
-import { Judge, JudgeModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
+import { Judge, JudgeChatModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
 import { listOf } from "@agboss/core";
 
 type Decisions = readonly (OfferDto | RefusalDto)[];
@@ -311,7 +314,7 @@ type Decisions = readonly (OfferDto | RefusalDto)[];
   name: "decisions-judge",
   model: "typesafe/jev-1.13",
   output: listOf(OfferDto, RefusalDto),
-  deps: [JudgeModel],
+  deps: [JudgeChatModel],
 })
 export class DecisionsJudge implements JudgeHandler<Decisions> {
   judge({ output }: JudgeInput<Decisions>): Promise<JudgeVerdict> {
@@ -330,11 +333,11 @@ export class DecisionsJudge implements JudgeHandler<Decisions> {
 A list agent's judge declares the list and gets its items (`variant` is `JobDto`):
 
 ```ts
-import { Judge, JudgeModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
+import { Judge, JudgeChatModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
 import { listOf } from "@agboss/core";
 import { JobDto, JobSearch } from "./judges/answer-grounded.judge.js";
 
-@Judge({ name: "jobs-judge", model: "typesafe/jev-1.13", output: listOf(JobDto), deps: [JobSearch, JudgeModel] })
+@Judge({ name: "jobs-judge", model: "typesafe/jev-1.13", output: listOf(JobDto), deps: [JobSearch, JudgeChatModel] })
 export class JobsJudge implements JudgeHandler<readonly JobDto[]> {
   constructor(private readonly jobSearch: JobSearch) {}
 
@@ -364,7 +367,7 @@ fail an answer that no successful lookup backs, without a model call; `toolCalls
 toolCalls)` types one tool's calls by its input and output once narrowed by `status`.
 
 <!-- snippet-context
-import { Judge, JudgeModel, JudgeVerdict, Tool, ToolCallStatus, toolCallsOf, type JudgeHandler, type JudgeInput } from "@agboss/core";
+import { Judge, JudgeChatModel, JudgeVerdict, Tool, ToolCallStatus, toolCallsOf, type JudgeHandler, type JudgeInput } from "@agboss/core";
 import { PlainTextDto, Text } from "@agboss/core/dto";
 export class OrderQuery {
   @Text() orderId!: string;
@@ -381,7 +384,7 @@ export class GetOrderTool {
 -->
 
 ```ts
-@Judge({ name: "looked-up-judge", model: "typesafe/jev-1.13", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({ name: "looked-up-judge", model: "typesafe/jev-1.13", output: PlainTextDto, deps: [JudgeChatModel] })
 export class LookedUpJudge implements JudgeHandler<PlainTextDto> {
   judge({ output, toolCalls }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     const lookups = toolCallsOf(GetOrderTool, toolCalls);

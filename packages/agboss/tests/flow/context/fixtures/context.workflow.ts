@@ -7,7 +7,7 @@ import {
   ExecutionContext,
   Injectable,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   Router,
   Tool,
@@ -100,11 +100,11 @@ export class NoteTool {
   name: "picky",
   model: "test/picky",
   output: DraftDto,
-  deps: [JudgeModel, ExecutionContext],
+  deps: [JudgeChatModel, ExecutionContext],
 })
 export class PickyJudge implements JudgeHandler<DraftDto> {
   constructor(
-    private readonly judgeModel: JudgeModel,
+    private readonly judgeModel: JudgeChatModel,
     private readonly executionContext: ExecutionContext,
   ) {}
 

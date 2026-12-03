@@ -19,7 +19,7 @@ import {
  * arbiter's own model — a decision model (`Decision.boolean` with the target's criterion) or a chat
  * model (one answer tool) — under the cost caller `arbiter:<name>`, the arbiter's `prompt` as its
  * instructions. The answer counts when P(yes) > 0.5. A failed call or an unreadable answer is a
- * failure, never a rejection. (The injectable `ArbiterModel` of a code arbiter is `arbiter-call.ts`.)
+ * failure, never a rejection. (The injectable the Arbiter model of a code arbiter is `arbiter-call.ts`.)
  */
 
 /** One answer to judge: the criterion of its target and the answer as JSON. */
@@ -45,7 +45,7 @@ export type ArbiterVerdict =
       readonly usage: readonly UsageRecord[];
     };
 
-/** A declarative model arbiter on its model (not the injectable `ArbiterModel` of #1283). */
+/** A declarative model arbiter on its model (not the injectable the Arbiter model of #1283). */
 export interface DeclarativeArbiterModel {
   /** `reading`: the answering agent's PII policies (#708) — the model reads the answer masked. */
   readonly judge: (

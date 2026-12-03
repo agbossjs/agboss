@@ -41,7 +41,7 @@ import type { BudgetOwnerQuestionExternalTask, BudgetOwnerReplyInterpreter, Chec
 import type { AuditorAgent, BoardSearchAgent, CandidateReviewWorkflowStart, CompanySearchWorkflowStart, CompanyShortlistAgent, CompanyShortlistWorkflowFinish, CompanyVetAgent, CultureScoreAgent, DealCriticAgent, DealRoomOpenedWorkflowFinish, DealWorkflowStart, DueDiligenceReportWorkflowFinish, FastScreenAgent, FitReviewWorkflowStart, FitSummaryAgent, FitSummaryWorkflowFinish, FullReviewAgent, LegalAgent, NotifyReviewerAction, OpenDealRoomAction, QuickRejectWorkflowFinish, ReviewerNotifiedWorkflowFinish, SalaryFitAgent, ScoreAAgent, ScoreBAgent, ScoreCAgent, ScoreReviewFailedWorkflowFinish, ScoreReviewWorkflowFinish, ScoreSummaryAgent, SecondOpinionRouter, SkillsScoreAgent } from "../tests/flow/fixtures/quorum-agents.js";
 import type { AuditDto, CandidateDto, CompanyShortlistDto, CultureScoreDto, DealCritiqueDto, DealDto, DueDiligenceReportDto, FastScreenDto, FitSummaryDto, LegalReviewDto, SalaryFitDto, ScoreDto, ScoreReviewDto, SkillsScoreDto } from "../tests/flow/fixtures/quorum-dtos.js";
 import type { ConfirmScoreTool, CriticPanelAgent, DealPanelWorkflowStart, DealReportPanelAgent, DealReportPanelWorkflowFinish, FastPanelAgent, HirePanelAgent, LegalPanelAgent, NoQuorumPanelWorkflowFinish, PanelFailedWorkflowFinish, PanelItemsWorkflowStart, PanelReviewWorkflowFinish, PanelSummaryAgent, PanelUnjudgedWorkflowFinish, PanelWorkflowStart, QuickRejectPanelWorkflowFinish, RisksPanelAgent, SecondOpinionPanelWorkflowFinish, SkillsPanelAgent, WaitTool } from "../tests/flow/fixtures/quorum-runtime-parts.js";
-import type { ArbitratedPanelApplication, ArbitratedPanelWorkflow, ChatPanelApplication, ChatPanelWorkflow, CheckedPanelApplication, CheckedPanelWorkflow, CopiesPanelApplication, CopiesPanelWorkflow, DealPanelApplication, DealPanelWorkflow, EachItemPanelApplication, EachItemPanelWorkflow, HybridPanelApplication, HybridPanelWorkflow, ItemPanelApplication, ItemPanelWorkflow, ModelPanelApplication, ModelPanelWorkflow, QuickPanelApplication, QuickPanelWorkflow, RecoveryPanelApplication, RecoveryPanelWorkflow, StrictPanelApplication, StrictPanelWorkflow } from "../tests/flow/fixtures/quorum-runtime.fixture.js";
+import type { ArbitratedPanelApplication, ArbitratedPanelWorkflow, ChatPanelApplication, ChatPanelWorkflow, CheckedPanelApplication, CheckedPanelWorkflow, CopiesPanelApplication, CopiesPanelWorkflow, DealPanelApplication, DealPanelWorkflow, EachItemPanelApplication, EachItemPanelWorkflow, HybridPanelApplication, HybridPanelWorkflow, ItemPanelApplication, ItemPanelWorkflow, MismatchedPanelApplication, MismatchedPanelWorkflow, ModelPanelApplication, ModelPanelWorkflow, QuickPanelApplication, QuickPanelWorkflow, RecoveryPanelApplication, RecoveryPanelWorkflow, StrictPanelApplication, StrictPanelWorkflow } from "../tests/flow/fixtures/quorum-runtime.fixture.js";
 import type { QuorumExcludedWorkflow, QuorumExcludedWorkflowStart, QuorumRefusedWorkflow, QuorumRefusedWorkflowStart, QuorumUndoApplication, ReviewReservationsAction } from "../tests/flow/fixtures/quorum-undo.fixture.js";
 import type { AuditApplication, AuditBrokenWorkflow, AuditBrokenWorkflowStart, AuditDaysWorkflow, AuditDaysWorkflowStart, AuditGroupsWorkflow, AuditGroupsWorkflowStart, AuditHoursWorkflow, AuditHoursWorkflowStart, AuditUnhandledWorkflow, AuditUnhandledWorkflowStart, AuditorExternalTask, CounselExternalTask } from "../tests/flow/fixtures/quorum-working-deadline.fixture.js";
 import type { CandidateReviewWorkflow, CompanySearchWorkflow, DueDiligenceWorkflow, FitReviewWorkflow } from "../tests/flow/fixtures/quorum.fixture.js";
@@ -671,6 +671,7 @@ declare module "../src/flow/generated-types.js" {
       "middle-trip-workflow": TripRequestDto;
       "middle-trip-workflow-finish": NoInput;
       "middle-trip-workflow-start": TripRequestDto;
+      "mismatched-panel-workflow": CandidateDto;
       "model-panel-workflow": CandidateDto;
       "nested-charged-trip-workflow": TripRequestDto;
       "nested-charged-trip-workflow-start": TripRequestDto;
@@ -3369,6 +3370,12 @@ declare module "../tests/flow/fixtures/quorum-runtime.fixture.js" {
   }
   interface ItemPanelWorkflow {
     readonly [agbossComponent]?: { readonly name: "item-panel-workflow"; readonly kind: ComponentKind.Workflow };
+  }
+  interface MismatchedPanelApplication {
+    readonly [agbossTenantContext]?: false;
+  }
+  interface MismatchedPanelWorkflow {
+    readonly [agbossComponent]?: { readonly name: "mismatched-panel-workflow"; readonly kind: ComponentKind.Workflow };
   }
   interface ModelPanelApplication {
     readonly [agbossTenantContext]?: false;

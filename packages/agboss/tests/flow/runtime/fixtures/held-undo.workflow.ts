@@ -2,7 +2,7 @@ import { LimitError } from "../../../../src/core/error-families/limit-errors.js"
 import {
   Action,
   Arbiter,
-  ArbiterModel,
+  ArbiterDecisionModel,
   Arbitrate,
   type CompensationReason,
   type CompensationStartEvent,
@@ -85,10 +85,10 @@ export class ThrowingTripArbiter {
   name: "asking-seat-arbiter",
   model: "typesafe/jev-1.13",
   modelProvider: TestDecisionsModelProvider,
-  deps: [ArbiterModel],
+  deps: [ArbiterDecisionModel],
 })
 export class AskingSeatArbiter {
-  constructor(private readonly arbiterModel: ArbiterModel) {}
+  constructor(private readonly arbiterModel: ArbiterDecisionModel) {}
 
   @Arbitrate(BookSeatAction)
   async isSeat(answer: TripSeatDto): Promise<boolean> {

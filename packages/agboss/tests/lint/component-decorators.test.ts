@@ -103,7 +103,7 @@ const FIXTURES: Readonly<Record<ComponentDecoratorName, string>> = {
     "findMatches(): void",
   ),
   Judge: statefulClass(
-    '@Judge({ name: "grounded-judge", model: "moonshotai/kimi-k2.6", output: AnswerDto, deps: [JudgeModel] })',
+    '@Judge({ name: "grounded-judge", model: "moonshotai/kimi-k2.6", output: AnswerDto, deps: [JudgeChatModel] })',
     "async judge(): Promise<void>",
   ),
   Arbiter: statefulClass('@Arbiter({ name: "in-range-arbiter" })', "isInRange(): void"),

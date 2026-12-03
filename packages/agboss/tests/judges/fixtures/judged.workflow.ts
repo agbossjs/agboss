@@ -12,7 +12,7 @@ import {
   Ttl,
 } from "../../../src/index.js";
 import {
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   type JudgeHandler,
   type JudgeInput,
@@ -37,12 +37,12 @@ export const RUBRIC = new InjectionToken<string>("RUBRIC");
   model: "local/judge",
   modelProvider: LocalModelProvider,
   output: PlainTextDto,
-  deps: [RUBRIC, JudgeModel],
+  deps: [RUBRIC, JudgeChatModel],
 })
 export class Grounded implements JudgeHandler<PlainTextDto> {
   constructor(
     private readonly rubric: string,
-    private readonly judgeModel: JudgeModel,
+    private readonly judgeModel: JudgeChatModel,
   ) {}
 
   async judge({ output, task }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
@@ -107,7 +107,7 @@ export class JudgedDesk {}
 export class JudgedDeskApplication {}
 
 /** A judge with no model: assembly must refuse it. */
-@Judge({ name: "modelless", model: "", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({ name: "modelless", model: "", output: PlainTextDto, deps: [JudgeChatModel] })
 export class Modelless implements JudgeHandler<PlainTextDto> {
   judge(): Promise<JudgeVerdict> {
     return Promise.resolve(JudgeVerdict.passed());

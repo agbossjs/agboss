@@ -793,7 +793,7 @@ workflows: { placement } } })`, else `CurrentProcess`; `OtherWorker` is never cl
   `.inParallel([…])`. `criteria: [{ target, prompt }]` with `model` and `prompt` — a model arbiter, one
   entry per target of the launch; `@Arbitrate(A, B, …) isMeaningful(answer: XDto): boolean` — an
   arbiter of code, a method per one or more targets (copy / item through `deps: [ExecutionContext]`);
-  `deps: [ArbiterModel]` (+ `model`) lets that code ask its own model where it must (charged under
+  `deps: [ArbiterChatModel]` (`invoke`) or `[ArbiterDecisionModel]` (`decide`), plus `model`, lets that code ask its own model where it must (the token names the kind; a provider of the other kind is `[model.incompatible-provider]`, #1463) (charged under
   `arbiter:<name>`, behind the budget check, partial spend kept); a missing target is
   `[arbiter.unhandled-target]`, an extra one `[arbiter.unknown-target]`, two `[arbiter.duplicate-target]`.
   What the counted answers give is derived from the launch (a repeated class or a shared
@@ -2292,15 +2292,15 @@ value or the other way round) fails assembly with `[judge.wrong-output]`. Verdic
 `StepError.QualityGate` (`rejections: [{ judge, reason }]`). `testUnit(Judge, …)({ variant, output,
 task, attempt })` takes `output` as a plain object, typed by the judge (a `variant` with another
 class's value does not compile). A judge's own model is a chat
-model (`judgeModel.invoke`, `deps: [JudgeModel]`) or a **decision model**
-(`judgeModel.decide({ state, questions })` with
+model (`judgeModel.invoke`, `deps: [JudgeChatModel]`) or a **decision model**
+(`judgeModel.decide({ state, questions })`, `deps: [JudgeDecisionModel]` — the token names the kind, and a provider of the other kind is `[model.incompatible-provider]` at assembly, #1463 — with
 `Decision.boolean` / `Decision.choice` / `Decision.score`, answers typed by the questions; `DECISION_MODELS`
-served by a `DecisionsDriver` provider). The wrong call for the model's kind throws `ConfigError.ModelKind`.
+served by a `DecisionsDriver` provider). A call of the wrong kind (plain JavaScript or a cast) throws `ConfigError.ModelKind`.
 Routers and guardrails use decision models too. README → Quality gates has a full judge. **Code
-judges (#396):** a `@Judge` with no `JudgeModel` in its `deps` (no `DecidedBy`; `model` / `modelProvider`
-compile only with `JudgeModel` in `deps` — then a hybrid, `model` left out = its provider's default role) decides by its `judge(input)` alone — no model call, cost 0, its services and the
-execution through `deps`; a `model` without `JudgeModel` is `[judge.model-on-code-judge]` at
-assembly (a `JudgeModel` reached through a service throws it when called); `WorkflowFinishTextDto extends PlainTextDto`, so one `PlainTextDto` judge serves a text agent and a text finish; it works in an agent's
+judges (#396):** a `@Judge` with no `JudgeChatModel` / `JudgeDecisionModel` in its `deps` (no `DecidedBy`; `model` / `modelProvider`
+compile only with one of them in `deps` — then a hybrid, `model` left out = its provider's default role) decides by its `judge(input)` alone — no model call, cost 0, its services and the
+execution through `deps`; a `model` without a judge model is `[judge.model-on-code-judge]` at
+assembly (a judge model reached through a service throws it when called); `WorkflowFinishTextDto extends PlainTextDto`, so one `PlainTextDto` judge serves a text agent and a text finish; it works in an agent's
 quality gate beside model judges, `mockModel(CodeJudge)` names why it has no script, `testUnit(J)`
 takes no `model` (one is a `TestSetupError`). A model judge whose model has its judged agent's vendor prefix (`openai` of
 `openai/gpt-6`; a suite's judge: any agent of its start's workflow) warns `[judge.same-model-family]`

@@ -19,7 +19,7 @@ import type { ChannelSenderAsk } from "../../../src/channels/channel-sender.js";
 import { Action } from "../../../src/flow/decorators/action.js";
 import {
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   type JudgeHandler,
   type JudgeInput,
@@ -138,7 +138,7 @@ export class KeptDto {
   text!: string;
 }
 
-@Judge({ name: "strict", model: "test/strict", output: KeptDto, deps: [Vault, JudgeModel] })
+@Judge({ name: "strict", model: "test/strict", output: KeptDto, deps: [Vault, JudgeChatModel] })
 export class StrictJudge implements JudgeHandler<KeptDto> {
   constructor(private readonly vault: Vault) {}
   judge({ output }: JudgeInput<KeptDto>): Promise<JudgeVerdict> {

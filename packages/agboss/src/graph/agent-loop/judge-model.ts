@@ -3,7 +3,7 @@ import { HumanMessage, type BaseMessage } from "@langchain/core/messages";
 import { chatMessagesOf, type ModelMessage } from "../../models/messages.js";
 import { decisionStateWith } from "../../files/decision-parts.js";
 import { contentWithPieces, type FilePiece } from "../../files/file-pieces.js";
-import type { JudgeModel } from "../../components/judge-decorators.js";
+import type { JudgeModelCalls } from "../../components/judge-call.js";
 import { recordUsage, type UsageRecord } from "../../finops/usage.js";
 import { ModelKind } from "../../llm/decision-errors.js";
 import type { AnswersOf, DecisionQuestions, DecisionRequest } from "../../llm/decisions.js";
@@ -48,7 +48,7 @@ function invokeOf(
   mask: ModelReadingMask | undefined,
   pieces: readonly FilePiece[],
   beforeCall: BeforeCall,
-): JudgeModel["invoke"] {
+): JudgeModelCalls["invoke"] {
   return async (given: string | readonly ModelMessage[]) => {
     const input = withPiecesIn(typeof given === "string" ? given : chatMessagesOf(given), pieces);
     if (binding.kind !== ModelKind.Chat) {
@@ -84,7 +84,7 @@ function decideOf(
   mask: ModelReadingMask | undefined,
   pieces: readonly FilePiece[],
   beforeCall: BeforeCall,
-): JudgeModel["decide"] {
+): JudgeModelCalls["decide"] {
   return async <const Q extends DecisionQuestions>(
     request: DecisionRequest<Q>,
   ): Promise<AnswersOf<Q>> => {
@@ -118,7 +118,7 @@ function decideOf(
 }
 
 /** The model of a code judge (#396): it has none, so every call is a mistake, named. */
-function noModelOf(judge: string): JudgeModel {
+function noModelOf(judge: string): JudgeModelCalls {
   const refuse = (member: string): never => {
     throw new ConfigError.Component({
       message: `[judge.model-on-code-judge] judge "${judge}" is decided by code and has no model — judgeModel.${member} is not available`,
@@ -143,7 +143,7 @@ export function meteredModel(
   mask?: ModelReadingMask,
   pieces: readonly FilePiece[] = [],
   beforeCall: BeforeCall = NO_CHECK,
-): JudgeModel {
+): JudgeModelCalls {
   const { binding } = judge;
   if (binding === undefined) return noModelOf(judge.name);
   return {

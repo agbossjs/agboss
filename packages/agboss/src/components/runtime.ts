@@ -13,11 +13,9 @@ import { z } from "zod";
 import { schemaOf } from "../dto/schema.js";
 import { defineTool, type AnyTool, type Tool } from "../tools/index.js";
 import { DecisionModel } from "./decision-model.js";
-import { liveCoreValuesOf } from "./live-core-values.js";
+import { liveCoreValuesOf, MODEL_TOKENS } from "./live-core-values.js";
 import { accountedRouters } from "./accounted-router.js";
-import { ArbiterModel } from "../flow/decorators/arbiter.js";
 import { SpendRecorder } from "./spend-recorder.js";
-import { JudgeModel } from "./judge-decorators.js";
 import { deferredEnvOf } from "../environments/define-env.js";
 import { contextsOutsideExecution } from "../flow/context/runtime-contexts.js";
 import { CONTEXT_TOKENS, contextValuesOf } from "./context-tokens.js";
@@ -42,8 +40,7 @@ export const ROUTER_FACTORY = new InjectionToken<(name: string) => RouterEngine>
 export const CORE_TOKENS = [
   ROUTER_FACTORY,
   ...CONTEXT_TOKENS,
-  JudgeModel,
-  ArbiterModel,
+  ...MODEL_TOKENS,
   SpendRecorder,
   DecisionModel,
   ComponentOptions,

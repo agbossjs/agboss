@@ -30,7 +30,7 @@ const nameOfTarget = (target: Class): string => declarationOf(target)?.options.n
 /**
  * An `@Arbiter` on its own (#262 S89, #279): a code arbiter created by its own container (its
  * `deps`, `overrides`, the `environment`) — its `@Arbitrate(Target)` method gets the answer, tracked
- * as given by the target; one that injects `ArbiterModel` asks its model, answering from `model`
+ * as given by the target; one that injects the Arbiter model asks its model, answering from `model`
  * like a declarative arbiter, which asks its own model with the target's criterion
  * (`decideWith({ counts: 0.9 })`, `{ cost }` for its spend, `arbiter:<name>`). An arbiter that
  * throws, returns no boolean or whose model does not answer rejects with `StepError.Arbiter` (the

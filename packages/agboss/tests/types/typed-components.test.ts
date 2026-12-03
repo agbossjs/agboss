@@ -4,7 +4,7 @@ import {
   InputGuardrail,
   Injectable,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   Tool,
   inline,
@@ -43,7 +43,7 @@ class Search {
   }
 }
 
-@Judge({ name: "fair", model: "test/judge", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({ name: "fair", model: "test/judge", output: PlainTextDto, deps: [JudgeChatModel] })
 class Fair {
   judge(_input: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     return Promise.resolve(JudgeVerdict.passed());
@@ -88,7 +88,7 @@ describe("#200 AC2: slots are typed by component kind", () => {
 describe("#262 S115: a judge judges the reply it declares, with a built verdict", () => {
   it("its handler's reply is its @Judge reply; a plain-object verdict does not compile", () => {
     // @ts-expect-error -- it declares reply: Query but judges a PlainTextDto
-    @Judge({ name: "mismatched-judge", model: "test/judge", output: Query, deps: [JudgeModel] })
+    @Judge({ name: "mismatched-judge", model: "test/judge", output: Query, deps: [JudgeChatModel] })
     class Mismatched {
       judge(input: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
         return Promise.resolve(
@@ -101,7 +101,7 @@ describe("#262 S115: a judge judges the reply it declares, with a built verdict"
       name: "plain-verdict-judge",
       model: "test/judge",
       output: PlainTextDto,
-      deps: [JudgeModel],
+      deps: [JudgeChatModel],
     })
     class PlainVerdict {
       judge(): Promise<JudgeVerdict> {
@@ -128,7 +128,7 @@ describe("#262 S125: a oneOf judge reads its variant", () => {
       name: "items-judge",
       model: "test/judge",
       output: listOf(SalaryDto, ReasonDto),
-      deps: [JudgeModel],
+      deps: [JudgeChatModel],
     })
     class Items {
       judge({ output }: JudgeInput<readonly (SalaryDto | ReasonDto)[]>): Promise<JudgeVerdict> {

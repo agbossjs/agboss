@@ -33,7 +33,7 @@ import type { FrameLease } from "../../flow/context/frame.js";
 /**
  * What a unit runner runs a component on (#262 S55, S62): its own container (the component's
  * `deps`, the `overrides`, the core values — the live `ExecutionContext`, `SpendRecorder`,
- * `JudgeModel`, the runner's `Clock`), an application context of the test environment, the
+ * the injected judge model, the runner's `Clock`), an application context of the test environment, the
  * scripted models of a test, and one frame per call: a step of the component in the execution
  * `test-execution` of the default tenant, with the call's signal (its timeout on the clock).
  */

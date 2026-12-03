@@ -1,6 +1,7 @@
 import { Agent, Decision, Judge, Workflow, Router, inline, Ttl } from "../../../src/index.js";
 import {
-  JudgeModel,
+  JudgeChatModel,
+  JudgeDecisionModel,
   JudgeVerdict,
   type JudgeHandler,
   type JudgeInput,
@@ -15,33 +16,41 @@ import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
 import { LocalModelProvider, TestDecisionsProvider } from "../../models/providers.fixture.js";
 
-/** On a chat model, yet asks for a decision. */
-@Judge({ name: "chat-decider", model: "local/judge", output: PlainTextDto, deps: [JudgeModel] })
+/** What plain JavaScript does: calls a member by name, whatever the token shows. */
+function callMember(model: object, member: string, argument: unknown): Promise<unknown> {
+  const call: unknown = Reflect.get(model, member);
+  if (typeof call !== "function") throw new TypeError(`no ${member} on the model`);
+  return Promise.resolve(Reflect.apply(call, model, [argument]));
+}
+
+/** On a chat model, yet asks for a decision: only a cast or plain JavaScript can (the token shows `invoke` alone). */
+@Judge({ name: "chat-decider", model: "local/judge", output: PlainTextDto, deps: [JudgeChatModel] })
 export class ChatDecider implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeChatModel) {}
 
   async judge({ output }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
-    const a = await this.judgeModel.decide({
+    // plain JavaScript reaches a member the token does not show: the run-time check answers
+    await callMember(this.judgeModel, "decide", {
       state: output.text,
       questions: { ok: Decision.boolean("The reply is fine") },
     });
-    return a.ok.probability > 0.5 ? JudgeVerdict.passed() : JudgeVerdict.failed("not fine");
+    return JudgeVerdict.passed();
   }
 }
 
-/** On a decision model, yet chats. */
+/** On a decision model, yet chats: only a cast or plain JavaScript can (the token shows `decide` alone). */
 @Judge({
   name: "decision-chatter",
   model: LUNA,
   modelProvider: TestDecisionsModelProvider,
   output: PlainTextDto,
-  deps: [JudgeModel],
+  deps: [JudgeDecisionModel],
 })
 export class DecisionChatter implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeDecisionModel) {}
 
   async judge({ output }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
-    const fine = (await this.judgeModel.invoke(`Is this fine? ${output.text}`)) === "yes";
+    const fine = (await callMember(this.judgeModel, "invoke", `Is this fine? ${output.text}`)) === "yes";
     return fine ? JudgeVerdict.passed() : JudgeVerdict.failed("not fine");
   }
 }
@@ -174,3 +183,87 @@ export class LunaRouted {}
   budgets: TEST_BUDGETS,
 })
 export class LunaRoutedApplication {}
+
+/** Says it decides, bound to a chat provider (the application's): `[model.incompatible-provider]` (#1463). */
+@Judge({ name: "mismatched-decider", model: "local/judge", output: PlainTextDto, deps: [JudgeDecisionModel] })
+export class MismatchedDecider implements JudgeHandler<PlainTextDto> {
+  constructor(private readonly judgeModel: JudgeDecisionModel) {}
+
+  async judge({ output }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
+    const a = await this.judgeModel.decide({
+      state: output.text,
+      questions: { ok: Decision.boolean("The reply is fine") },
+    });
+    return a.ok.probability > 0.5 ? JudgeVerdict.passed() : JudgeVerdict.failed("not fine");
+  }
+}
+
+/** Says it chats, bound to a decisions provider: `[model.incompatible-provider]` (#1463). */
+@Judge({
+  name: "mismatched-chatter",
+  model: LUNA,
+  modelProvider: TestDecisionsModelProvider,
+  output: PlainTextDto,
+  deps: [JudgeChatModel],
+})
+export class MismatchedChatter implements JudgeHandler<PlainTextDto> {
+  constructor(private readonly judgeModel: JudgeChatModel) {}
+
+  async judge({ output }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
+    const fine = (await this.judgeModel.invoke(`Is this fine? ${output.text}`)) === "yes";
+    return fine ? JudgeVerdict.passed() : JudgeVerdict.failed("not fine");
+  }
+}
+
+/** Injects both tokens: one judge, one model, one kind. */
+@Judge({
+  name: "both-kinds-judge",
+  model: "local/judge",
+  output: PlainTextDto,
+  deps: [JudgeChatModel, JudgeDecisionModel],
+})
+export class BothKindsJudge implements JudgeHandler<PlainTextDto> {
+  judge(): JudgeVerdict {
+    return JudgeVerdict.passed();
+  }
+}
+
+function deskOf(
+  name: string,
+  judge: typeof MismatchedDecider | typeof MismatchedChatter | typeof BothKindsJudge,
+) {
+  @Agent({
+    name: `${name}-agent`,
+    prompt: inline("Write."),
+    description: "Judged by a judge of the wrong model kind",
+    model: "local/llama",
+    judges: [judge],
+  })
+  class JudgedAgent {}
+
+  @Workflow({
+    name: `${name}-workflow`,
+    version: "1.0.0",
+    historyTtl: Ttl.Forever,
+    flow: [onStart(TaskStart)
+      .toAgent(JudgedAgent)
+      .toFinish(Reply)],
+    defaults: DEFAULTS,
+  })
+  class Desk {}
+
+  @Application({
+    name: `${name}-application`,
+    modelProvider: LocalModelProvider,
+    version: "1.0.0",
+    workflows: [Desk],
+    providers: MODEL_PROVIDERS,
+    budgets: TEST_BUDGETS,
+  })
+  class DeskApplication {}
+  return DeskApplication;
+}
+
+export const MismatchedDeciderApplication = deskOf("mismatched-decider", MismatchedDecider);
+export const MismatchedChatterApplication = deskOf("mismatched-chatter", MismatchedChatter);
+export const BothKindsApplication = deskOf("both-kinds", BothKindsJudge);

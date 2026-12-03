@@ -83,7 +83,8 @@ export { Agent, type AgentExecutionLimits, type AgentOptions } from "../flow/dec
 export { Action, type ActionBaseOptions, type ActionOptions } from "../flow/decorators/action.js";
 export {
   Arbiter,
-  ArbiterModel,
+  ArbiterChatModel,
+  ArbiterDecisionModel,
   Arbitrate,
   type AnswerJudgement,
   type ArbitratedAnswerOf,

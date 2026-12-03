@@ -7,7 +7,7 @@ import {
   ExecutionContext,
   Injectable,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   PiiKind,
   PiiPolicy,
@@ -240,10 +240,10 @@ export class RefundRecordedJudge {
   description: "The answer says what the tools found",
   model: "test/judge",
   output: DeskAnswerDto,
-  deps: [JudgeModel],
+  deps: [JudgeChatModel],
 })
 export class AnswerGroundedJudge implements JudgeHandler<DeskAnswerDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeChatModel) {}
 
   async judge({ output }: JudgeInput<DeskAnswerDto>): Promise<JudgeVerdict> {
     const answer = await this.judgeModel.invoke(`Is this grounded? ${output.text}`);

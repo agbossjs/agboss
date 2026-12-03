@@ -2,7 +2,7 @@ import {
   Agent,
   DecidedBy,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   Workflow,
   WorkflowFinish,
@@ -28,7 +28,7 @@ import { TestDecisionsModelProvider } from "../../../src/testing/test-model-prov
 
 const passes = (): Promise<JudgeVerdict> => Promise.resolve(JudgeVerdict.passed());
 
-@Judge({ name: "open-ai-judge", model: "openai/gpt-6", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({ name: "open-ai-judge", model: "openai/gpt-6", output: PlainTextDto, deps: [JudgeChatModel] })
 export class OpenAiJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;
 }
@@ -38,7 +38,7 @@ export class OpenAiJudge implements JudgeHandler<PlainTextDto> {
   model: "typesafe/jev-1.13",
   modelProvider: TestDecisionsModelProvider,
   output: PlainTextDto,
-  deps: [JudgeModel],
+  deps: [JudgeChatModel],
 })
 export class JevJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;
@@ -49,7 +49,7 @@ export class LengthJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;
 }
 
-@Judge({ name: "bare-judge", model: "mistral-large", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({ name: "bare-judge", model: "mistral-large", output: PlainTextDto, deps: [JudgeChatModel] })
 export class BareJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;
 }
@@ -99,14 +99,14 @@ export class AliasProvider {}
   model: "fast",
   modelProvider: AliasProvider,
   output: PlainTextDto,
-  deps: [JudgeModel],
+  deps: [JudgeChatModel],
 })
 export class AliasJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;
 }
 
 /** A judge of a bare `claude-…` id, a writer on a bare `gpt-…` id: two vendors. */
-@Judge({ name: "claude-judge", model: "claude-sonnet-5", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({ name: "claude-judge", model: "claude-sonnet-5", output: PlainTextDto, deps: [JudgeChatModel] })
 export class ClaudeJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;
 }
@@ -142,7 +142,7 @@ export class OtherProvider {}
   name: "mirror-judge",
   modelProvider: MirrorProvider,
   output: PlainTextDto,
-  deps: [JudgeModel],
+  deps: [JudgeChatModel],
 })
 export class MirrorJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;

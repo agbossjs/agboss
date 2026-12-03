@@ -1,6 +1,6 @@
 import { Agent, Decision, Judge, Workflow, inline, Ttl } from "../../../src/index.js";
 import {
-  JudgeModel,
+  JudgeDecisionModel,
   JudgeVerdict,
   type JudgeHandler,
   type JudgeInput,
@@ -27,10 +27,10 @@ export const PNG =
   model: LUNA,
   modelProvider: TestDecisionsModelProvider,
   output: PlainTextDto,
-  deps: [JudgeModel],
+  deps: [JudgeDecisionModel],
 })
 export class AnswerGrounded implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeDecisionModel) {}
 
   async judge({ output, task }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     const a = await this.judgeModel.decide({
@@ -61,10 +61,10 @@ export class AnswerGrounded implements JudgeHandler<PlainTextDto> {
   // the real Decisions wire (a base URL and a key): the wire test reads what goes out
   modelProvider: TestDecisionsProvider,
   output: PlainTextDto,
-  deps: [JudgeModel],
+  deps: [JudgeDecisionModel],
 })
 export class LooksRight implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeDecisionModel) {}
 
   async judge({ output }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     const a = await this.judgeModel.decide({

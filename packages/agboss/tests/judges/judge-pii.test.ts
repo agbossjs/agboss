@@ -7,7 +7,7 @@ import { describe, expect } from "vitest";
 import {
   Agent,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   Workflow,
   WorkflowFinish,
@@ -31,9 +31,14 @@ const EMAIL = "alice@example.com";
 const seen: string[] = [];
 
 /** Asks its model whether the reply is fine; keeps what the model said, as `judge()` got it. */
-@Judge({ name: "contact-judge", model: "local/judge", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({
+  name: "contact-judge",
+  model: "local/judge",
+  output: PlainTextDto,
+  deps: [JudgeChatModel],
+})
 class ContactJudge implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeChatModel) {}
 
   async judge({ output }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     const said = await this.judgeModel.invoke(`Is this reply fine? ${output.text}`);

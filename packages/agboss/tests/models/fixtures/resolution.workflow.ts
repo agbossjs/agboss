@@ -7,7 +7,7 @@ import {
   DecidedBy,
   Injectable,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   TokenLimit,
   Router,
   Workflow,
@@ -38,7 +38,7 @@ import {
  * every kind of model use (agents, model routers, the default router, guards, compaction, judges).
  */
 
-@Judge({ name: "nowhere-judge", model: "nowhere/judge", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({ name: "nowhere-judge", model: "nowhere/judge", output: PlainTextDto, deps: [JudgeChatModel] })
 export class NowhereJudge implements JudgeHandler<PlainTextDto> {
   judge(): Promise<JudgeVerdict> {
     return Promise.resolve(JudgeVerdict.passed());

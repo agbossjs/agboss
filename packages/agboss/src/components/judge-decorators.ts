@@ -1,6 +1,7 @@
 import { recordOptionKeys } from "./option-keys.js";
 import { JUDGE_KEYS } from "./decorator-options.js";
 import type { ModelMessage } from "../models/messages.js";
+import { ModelKind } from "../models/model-kind.js";
 import type { AnswersOf, DecisionQuestions, DecisionRequest } from "../llm/decisions.js";
 import type { DtoClass } from "../dto/types.js";
 import type { ToolCallRecord } from "../flow/runtime/tool-calls.js";
@@ -32,8 +33,8 @@ export type JudgeOutputShape = DtoClass | OneOfWrapper | ListWrapper;
 
 /**
  * `@Judge({ … })`'s options of a judge that decides by its class's `judge(input)`: by code alone
- * (`$0`, no model call), or — with `JudgeModel` in `deps` — by code and its own model (hybrid).
- * Without `JudgeModel` in `deps` a `model` / `modelProvider` does not compile.
+ * (`$0`, no model call), or — with `JudgeChatModel` / `JudgeDecisionModel` in `deps` — by code and its
+ * own model (hybrid). Without one of them in `deps` a `model` / `modelProvider` does not compile.
  */
 export interface CodeJudgeOptions<
   TOutput extends JudgeOutputShape = JudgeOutputShape,
@@ -49,19 +50,21 @@ export interface CodeJudgeOptions<
   readonly description?: string;
   /** Constructor dependencies, in order; checked against the constructor by the compiler. */
   readonly deps?: TDeps;
-  /** A judge with its own model does not declare a `prompt`: its class asks `JudgeModel`. */
+  /** A judge with its own model does not declare a `prompt`: its class asks its judge model. */
   readonly prompt?: never;
 }
 
-/** The `model` / `modelProvider` a judge may name: only one that injects `JudgeModel` has a model. */
+/** The `model` / `modelProvider` a judge may name: only one that injects a judge model has a model. */
 export type HybridJudgeModelOptions<TDeps extends readonly Token[]> = [
-  Extract<TDeps[number], typeof JudgeModel>,
+  Extract<TDeps[number], typeof JudgeChatModel | typeof JudgeDecisionModel>,
 ] extends [never]
   ? { readonly model?: never; readonly modelProvider?: never }
   : {
       /**
-       * The judge's own model: a chat model (`judgeModel.invoke`) or a decision model such as
-       * `openai/gpt-6-luna-decisions` (`judgeModel.decide`); a role of its provider when left out.
+       * The judge's own model: a chat model (`JudgeChatModel`) or a decision model such as
+       * `openai/gpt-6-luna-decisions` (`JudgeDecisionModel`) — the token in `deps` says which, and a
+       * provider of the other kind is `[model.incompatible-provider]` at assembly; a role of its
+       * provider when left out.
        */
       readonly model?: string;
       /** The `@ModelProvider` that serves it: its workflow's, its application's when left out. */
@@ -91,26 +94,42 @@ export type JudgeRecord = Omit<JudgeOptions, "name" | "deps" | "prompt"> & {
 export const isDeclarativeJudge = (meta: Pick<JudgeRecord, "prompt">): boolean =>
   meta.prompt !== undefined;
 
+/** The kinds of model a judge's `deps` inject: `JudgeChatModel` is a chat one, `JudgeDecisionModel` a decision one. */
+export const judgeModelKindsOf = (meta: Pick<JudgeRecord, "deps">): readonly ModelKind[] => [
+  ...(meta.deps.includes(JudgeChatModel) ? [ModelKind.Chat] : []),
+  ...(meta.deps.includes(JudgeDecisionModel) ? [ModelKind.Decisions] : []),
+];
+
 /**
- * Whether a judge decides by its class's code alone: it injects no `JudgeModel` and is not
+ * Whether a judge decides by its class's code alone: it injects no judge model and is not
  * declarative (a declarative judge always has its model).
  */
 export const isCodeJudge = (meta: Pick<JudgeRecord, "deps" | "prompt">): boolean =>
-  !isDeclarativeJudge(meta) && !meta.deps.includes(JudgeModel);
+  !isDeclarativeJudge(meta) && judgeModelKindsOf(meta).length === 0;
 
 /**
- * The judge's own model (`@Judge({ model })`), through the model gateway: every call is in the
- * run's cost report. Injected through the constructor (`deps: [JudgeModel]`, #280); each call goes
- * to the model of the judge whose `judge()` is running.
+ * The judge's own chat model (`@Judge({ model })`), through the model gateway: every call is in the
+ * run's cost report. Injected through the constructor (`deps: [JudgeChatModel]`); each call goes to
+ * the model of the judge whose `judge()` is running. A provider with a decisions driver is
+ * `[model.incompatible-provider]` at assembly, not on the judge's first answer.
  */
-export abstract class JudgeModel {
+export abstract class JudgeChatModel {
   /** The model id (`@Judge({ model })`). */
   abstract readonly model: string;
-  /** One chat call; returns the reply's text. On a decision model: `ConfigError.ModelKind`. */
+  /** One chat call; returns the reply's text. */
   abstract invoke(input: string | readonly ModelMessage[]): Promise<string>;
+}
+
+/**
+ * The judge's own decision model (`@Judge({ model })`), through the model gateway: every call is in
+ * the run's cost report. Injected through the constructor (`deps: [JudgeDecisionModel]`); a provider
+ * with a chat driver is `[model.incompatible-provider]` at assembly.
+ */
+export abstract class JudgeDecisionModel {
+  /** The model id (`@Judge({ model })`). */
+  abstract readonly model: string;
   /**
-   * One decision (questions from `Decision.choice / boolean / score`), its answers typed by them. On a
-   * chat model: `ConfigError.ModelKind`.
+   * One decision (questions from `Decision.choice / boolean / score`), its answers typed by them.
    */
   abstract decide<const Q extends DecisionQuestions>(
     request: DecisionRequest<Q>,
@@ -270,7 +289,7 @@ export interface RunnableJudge {
 export interface JudgeInstance {
   readonly handler: RunnableJudge;
   readonly output: JudgeOutputShape;
-  /** Whether it has its own model (`JudgeModel` in its `deps`): a code judge has none (`$0`). */
+  /** Whether it has its own model (`JudgeChatModel` or `JudgeDecisionModel` in its `deps`): a code judge has none (`$0`). */
   readonly hasModel: boolean;
   /** A declarative judge's criterion (#1290): read at assembly; its model decides it. */
   readonly declared?: { readonly prompt: string; readonly threshold?: number };
@@ -302,7 +321,7 @@ export interface JudgeMethod<TOutput extends JudgeOutputShape> {
  * A quality gate of an agent's output (`@Agent({ judges: [...], maxRetries })`), created by the
  * workflow's container with its `deps`; its model calls go through the model gateway. An empty class
  * with a `prompt` is a declarative model judge (#1290); a class with `judge(input)` decides by code at
- * `$0`; with `JudgeModel` in `deps` it asks its own model too (hybrid).
+ * `$0`; with `JudgeChatModel` or `JudgeDecisionModel` in `deps` it asks its own model too (hybrid).
  */
 export function Judge<const TOutput extends JudgeOutputShape>(
   options: ModelJudgeOptions<TOutput>,

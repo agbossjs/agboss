@@ -62,7 +62,7 @@ export function flowLaunchDeciderFactory(
 
 /**
  * A model arbiter's model (#279): its own `model`, a decision model or a chat model — a declarative
- * arbiter's, or the one a code arbiter injects as `ArbiterModel` (#1283); none for a code arbiter
+ * arbiter's, or the one a code arbiter injects as `ArbiterChatModel` or `ArbiterDecisionModel` (#1283); none for a code arbiter
  * without one.
  */
 export function flowArbiterModelFactory(
