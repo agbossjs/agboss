@@ -29,7 +29,7 @@ export interface JudgeModelCalls {
 const judging = new AsyncLocalStorage<JudgeModelCalls>();
 
 /**
- * Runs one judge's `judge()` — sync or async — with its model as the current the Judge model. A sync
+ * Runs one judge's `judge()` — sync or async — with its model as the current judge model. A sync
  * throw is a rejection, so the loop handles both alike.
  */
 export const runJudgeCall = <TResult>(

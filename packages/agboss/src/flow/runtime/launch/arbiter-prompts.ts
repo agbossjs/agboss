@@ -30,7 +30,7 @@ export async function arbiterPromptsOf(
 
 /**
  * One model arbiter's use outside a workflow assembly (a unit test): a declarative one's prompt read
- * as at assembly, with no workflow variables; a code arbiter that injects the Arbiter model has its
+ * as at assembly, with no workflow variables; a code arbiter that injects an arbiter model has its
  * own model and provider and no prompt; any other has none.
  */
 export async function unitArbiterUsesOf(arbiter: Class): Promise<readonly ModelArbiterUse[]> {

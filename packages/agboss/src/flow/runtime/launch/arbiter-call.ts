@@ -19,7 +19,7 @@ import {
 import type { LaunchDeciderDeps } from "./launch-decider.js";
 
 /**
- * The metered model behind the injected the Arbiter model of a code arbiter (#1283, `arbiter-live.ts`):
+ * The metered model behind the injected arbiter model of a code arbiter (#1283, `arbiter-live.ts`):
  * its `invoke` / `decide` go through the gateway, under the cost caller `arbiter:<name>`. Every call
  * checks the execution's budgets first, and what it spent — a failed call's partial spend too
  * (#1399) — goes into the answer's spend (`ArbiterCall.spent`).
@@ -127,7 +127,7 @@ function decideOf(
   };
 }
 
-/** The model arbiter `name` on its model: judging by `criteria`, and the the Arbiter model its code injects. */
+/** The model arbiter `name` on its model: judging by `criteria`, and the arbiter model its code injects. */
 export function createArbiterModels(
   name: string,
   model: RouterModel,

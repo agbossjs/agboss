@@ -17,7 +17,7 @@ import type {
 /** Which arbiter's model is current: one per async context, so arbiters of parallel branches never mix. */
 const arbiting = new AsyncLocalStorage<ArbiterModelCalls>();
 
-/** Runs one `@Arbitrate` method — sync or async — with its arbiter's model as the current the Arbiter model. */
+/** Runs one `@Arbitrate` method — sync or async — with its arbiter's model as the current arbiter model. */
 export const runArbiterCall = <TResult>(
   model: ArbiterModelCalls,
   work: () => TResult | Promise<TResult>,

@@ -34,7 +34,7 @@ function emptyModelProblemOf(judge: string, meta: JudgeRecord): string | undefin
 }
 
 /**
- * `[judge.model-on-code-judge]`: a judge that injects no the Judge model names no model; `[judge.no-model]`:
+ * `[judge.model-on-code-judge]`: a judge that injects no judge model names no model; `[judge.no-model]`:
  * a model named as an empty string (a model left out is its provider's role, #1313).
  */
 function modelProblemOf(cls: Class, meta: JudgeRecord): string | undefined {
@@ -83,7 +83,7 @@ function declarativeProblemOf(cls: Class, meta: JudgeRecord): string | undefined
 }
 
 /**
- * A `@Judge` class with its settings, checked: a judge that injects no the Judge model (a `$0` code
+ * A `@Judge` class with its settings, checked: a judge that injects no judge model (a `$0` code
  * judge) names no model. `where` names who lists it (`@Agent "x"`, `testJudge`).
  */
 export function checkedJudgeOf(where: string, cls: Class): JudgeClass {
@@ -133,7 +133,7 @@ function kindOf(meta: JudgeRecord): { readonly kind?: ModelKind } {
 }
 
 /**
- * The judges' models as the config holds them (`judges.<name>`): a judge that injects the Judge model has
+ * The judges' models as the config holds them (`judges.<name>`): a judge that injects a judge model has
  * one — the role its provider maps when it names none (#1313); a code judge has none.
  */
 export function judgeSettingsOf(

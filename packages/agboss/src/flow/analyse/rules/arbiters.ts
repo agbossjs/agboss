@@ -120,7 +120,7 @@ function voidBranches(
 }
 
 /**
- * A code arbiter has a model only when it injects the Arbiter model: `model` / `modelProvider` without it
+ * A code arbiter has a model only when it injects an arbiter model: `model` / `modelProvider` without it
  * would name a model nothing can call (the types forbid it; plain JS and parsed options do not).
  */
 function modelWithoutArbiterModel(declaration: ArbiterDeclaration): readonly RuleViolation[] {
