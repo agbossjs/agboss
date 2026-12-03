@@ -22,6 +22,7 @@ import { MIGRATE_COMMAND } from "./migrate-command.js";
 export { COMMON_OPTIONS, optionsOf, type CommandSpec, type OptionSpec } from "./options.js";
 import { EVAL_CASE_OPTIONS, EVAL_COMMAND } from "./eval-commands.js";
 import { HUB_COMMAND } from "./hub-commands.js";
+import { SIGNERS_COMMAND } from "./signers-commands.js";
 
 /** Commands that run one workflow of the application: chosen by its start (#268). */
 const START_COMMANDS: Readonly<Record<string, CommandSpec>> = {
@@ -133,6 +134,7 @@ const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     ],
   },
   hub: HUB_COMMAND,
+  signers: SIGNERS_COMMAND,
 };
 
 const SCAFFOLD_COMMANDS: Readonly<Record<string, CommandSpec>> = {

@@ -1,0 +1,30 @@
+import type { CommandHandler } from "../cli/context.js";
+import { usageError } from "../cli/errors.js";
+import { signersInitCommand } from "./signers-init.js";
+import {
+  signersAddCommand,
+  signersListCommand,
+  signersPinCommand,
+  signersRetireCommand,
+  signersRevokeCommand,
+} from "./signers-cli.js";
+
+/** `agboss signers <subcommand>`: the one the CLI parsed, first of the positionals. */
+export const handle: CommandHandler = async (context) => {
+  const [subcommand] = context.positionals;
+  const run = {
+    init: signersInitCommand,
+    add: signersAddCommand,
+    retire: signersRetireCommand,
+    revoke: signersRevokeCommand,
+    list: signersListCommand,
+    pin: signersPinCommand,
+  }[subcommand ?? ""];
+  if (run === undefined)
+    throw usageError(
+      "signers",
+      "usage.missing-argument",
+      "expected agboss signers init | add | retire | revoke | list | pin",
+    );
+  return run(context);
+};

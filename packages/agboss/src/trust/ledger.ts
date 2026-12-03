@@ -1,0 +1,167 @@
+import { canonicalJson, sha256Hex, withoutKey } from "./canonical.js";
+import type { RegisteredSigner } from "./registry.js";
+
+/**
+ * The approval ledger (#1467, ADR-0038): `eval/approvals.jsonl`, append-only, one signed batch per line —
+ * one touch of a hardware key is one signature, over 1 or 800 items. `approved` is derived, never stored:
+ * an item is approved when the head of its chain holds its current surface hash (`ledger-state`). The
+ * batches are checked against the registry by `ledger-verify`.
+ */
+
+/** Why a change was signed. */
+export enum ChangeKind {
+  /** A rewrite of what the item is (a case, a judge's prompt): a signature and a reason. */
+  Structural = "structural",
+  /** A recalibrated judge's tightening of what it accepts. */
+  Calibration = "calibration",
+  /** A change of what is right: with an approved intent change (#1449). */
+  Semantic = "semantic",
+  /** `eval deprecate`: the item is retired on purpose. */
+  Retire = "retire",
+  /** A time-boxed loosening of a baseline metric: an active waiver (#864). */
+  Waiver = "waiver",
+}
+
+/** One item signed in a batch. */
+export interface LedgerEntry {
+  readonly recordId: string;
+  readonly itemId: string;
+  /** `case`, `suite-policy`, `judge`, `project-policy`, `baseline`, `intent-change`. */
+  readonly itemKind: string;
+  /** What the signature covers; for `retire` the last surface the item had. */
+  readonly surfaceHash: string;
+  /** The records of this item this one replaces; only a head counts. */
+  readonly previousRecordIds: readonly string[];
+  readonly changeKind: ChangeKind;
+  /** The digests of the surface's parts: lets a later reviewer see which part changed (an extension of the entry). */
+  readonly parts?: Readonly<Record<string, string>>;
+  readonly reason?: string;
+  readonly intentChangeId?: string;
+  readonly isInvariant?: boolean;
+  /** A waiver: the baseline metric before the loosening. */
+  readonly preLooseningMetric?: unknown;
+  readonly expiresAt?: string;
+}
+
+/** What a batch signature covers. */
+export interface LedgerPayload {
+  readonly batchId: string;
+  readonly registryGenesisHash: string;
+  /** The fingerprint of the approver key that signed. */
+  readonly signer: string;
+  readonly timestamp: string;
+  readonly entries: readonly LedgerEntry[];
+}
+
+/** One line of the ledger. */
+export interface LedgerBatch extends LedgerPayload {
+  readonly signature: string;
+}
+
+/** The canonical text a batch's signature covers (a batch's own `signature` left out). */
+export const ledgerPayloadOf = (batch: LedgerPayload | LedgerBatch): string =>
+  canonicalJson(withoutKey(batch, "signature"));
+
+/** The id of a record: of its batch, item, surface, predecessors and kind — a forged id is caught by recomputing it. */
+export const recordIdOf = (
+  batchId: string,
+  entry: Pick<LedgerEntry, "itemId" | "surfaceHash" | "previousRecordIds" | "changeKind">,
+): string =>
+  `r-${sha256Hex(
+    canonicalJson({
+      batchId,
+      itemId: entry.itemId,
+      surfaceHash: entry.surfaceHash,
+      previousRecordIds: [...entry.previousRecordIds].sort(),
+      changeKind: entry.changeKind,
+    }),
+  ).slice(0, 32)}`;
+
+/** Stable codes of what a ledger check finds; the first five are the ones of the ticket. */
+export enum LedgerCode {
+  Stale = "eval.approval-stale",
+  Orphaned = "eval.approval-orphaned",
+  Unsigned = "eval.approval-unsigned",
+  Forked = "eval.approval-forked",
+  NotAppended = "eval.ledger-not-appended",
+  Malformed = "eval.ledger-malformed",
+  SignatureInvalid = "eval.approval-signature-invalid",
+  UnknownSigner = "eval.approval-signer-unknown",
+  WrongRole = "eval.approval-signer-role",
+  WrongRegistry = "eval.approval-registry-mismatch",
+  RecordId = "eval.approval-record-id",
+  ChainBroken = "eval.approval-chain-broken",
+  Retired = "eval.approval-signer-retired",
+  SignatureLevel = "eval.approval-signature-level",
+}
+
+/** One thing a check found. */
+export interface LedgerFinding {
+  readonly code: LedgerCode;
+  readonly itemId?: string;
+  readonly batchId?: string;
+  readonly recordId?: string;
+  readonly message: string;
+  readonly severity: "error" | "warning";
+}
+
+export const ledgerFinding = (
+  code: LedgerCode,
+  message: string,
+  where: { itemId?: string; batchId?: string; recordId?: string } = {},
+  severity: "error" | "warning" = "error",
+): LedgerFinding => ({ code, message: `[${code}] ${message}`, severity, ...where });
+
+/** The signature level the policy requires. */
+export type SigningMode = "hardware" | "ssh-key" | "none";
+
+/** A record that passed verification. */
+export interface VerifiedRecord {
+  readonly entry: LedgerEntry;
+  readonly batch: LedgerBatch;
+  /** The signer's state in the registry now: a revoked key's head is stale. */
+  readonly signer: RegisteredSigner;
+}
+
+/** The ledger after its batches were verified. */
+export interface VerifiedLedger {
+  /** The batches that verified, in file order. */
+  readonly batches: readonly LedgerBatch[];
+  readonly records: ReadonlyMap<string, VerifiedRecord>;
+  readonly findings: readonly LedgerFinding[];
+}
+
+const isBatch = (value: unknown): value is LedgerBatch => {
+  const batch = value as Partial<LedgerBatch> | null;
+  return (
+    typeof batch?.batchId === "string" &&
+    typeof batch.signature === "string" &&
+    Array.isArray(batch.entries)
+  );
+};
+
+/** Reads `approvals.jsonl`; a line that is not a batch is reported, never skipped. */
+export function parseLedger(text: string): { batches: LedgerBatch[]; findings: LedgerFinding[] } {
+  const batches: LedgerBatch[] = [];
+  const findings: LedgerFinding[] = [];
+  text
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .forEach((line, at) => {
+      let value: unknown;
+      try {
+        value = JSON.parse(line);
+      } catch {
+        value = undefined;
+      }
+      if (isBatch(value)) batches.push(value);
+      else
+        findings.push(
+          ledgerFinding(
+            LedgerCode.Malformed,
+            `line ${String(at + 1)} of the ledger is not a batch record`,
+          ),
+        );
+    });
+  return { batches, findings };
+}

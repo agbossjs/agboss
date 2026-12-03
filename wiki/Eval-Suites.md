@@ -698,7 +698,7 @@ A route of a router no recorded run reaches is listed under `unresolved` and get
 is invented for a branch nothing specifies.
 
 
-## What a signature covers: `agboss eval surfaces`
+## What a signature covers: `agboss eval surfaces`, `review`, `approve`
 
 Everything that can change a gate's verdict is a **protected surface** (#1466, [ADR-0038](ADR-0038-Approval-is-a-signed-ledger-bound-to-the-protected-surface)):
 a case, a suite's policy, a judge and the project's own policy (`gates.yaml`). Each is a set of named
@@ -707,7 +707,10 @@ renaming it, reordering keys or moving a case to another file changes nothing, a
 form cannot say (`NaN`, a cycle) is an error, never a silent gap.
 
 ```bash
-agboss eval surfaces --suite desk-eval-suite   # every surface, its parts and its hash — nothing runs
+agboss eval surfaces --suite desk-eval-suite      # every surface, its parts and its hash — nothing runs
+agboss eval review                                # what waits for a signature, each distinct change once with its count
+agboss eval approve --key ~/.ssh/id_ed25519_sk    # one touch of the key signs everything that waits
+agboss eval deprecate case:desk-eval-suite/old --reason "covered by refund-pro" --key …
 ```
 
 | Item | Its parts |
@@ -716,6 +719,13 @@ agboss eval surfaces --suite desk-eval-suite   # every surface, its parts and it
 | a suite's policy | the evaluated `target` or `start`, `toolEvalMode`, the `sandbox` stubs with their source digests, `modelProvider`, the suite's `judges`, `tools` and hooks, `runs`, `cascade`, and slices, tolerances, Pareto budgets and the holdout binding where it has them — **no** set of cases and no file path |
 | a judge | its prompt identity (template, variable slots, rendered prompt, the answer's `schemaHash`), its model identity (never an `endpoint`), threshold, fixtures, tolerances and — for a judge with code — the digest of its source |
 | the project's policy | `gates.yaml`, the resolved `test` and `build` script bodies, the test runner's config, the runtime-affecting `compilerOptions` of `tsconfig.json` (never per node) and the signature level |
+
+`approved` is **derived**, never stored: an item is approved when the head of its chain in
+`eval/approvals.jsonl` holds its current surface hash and an approver in `signers.jsonl` signed it.
+An edit makes it `stale` by itself; an approved item removed with no retirement record is `orphaned`; two
+branches that signed the same item leave a `forked` one, closed by one signature. A project whose
+`gates.yaml` requires a hardware key refuses `eval approve` in a shell nobody can touch the key in
+(`usage.human-touch-required`, exit 2) and prints the command a person runs.
 
 ## A case from a kept execution: `agboss generate eval-case`
 

@@ -1,6 +1,6 @@
 /**
- * The trust model's pure building blocks (#1466, ADR-0038), read by the CLI's `eval surfaces` and by the
- * build manifest (#1461): the canonical form and the surfaces.
+ * The trust model's pure building blocks (#1466, #1467; ADR-0038), read by the CLI's `eval surfaces`,
+ * `eval approve` and `gate check` and by the build manifest (#1461): the canonical form and the surfaces.
  */
 export {
   canonicalDigest,
@@ -46,3 +46,57 @@ export {
   type SurfaceContext,
 } from "./eval/surface/index.js";
 export { policyOfYaml } from "./trust/policy-file.js";
+export {
+  APPROVAL_NAMESPACE,
+  cutoffDigestOf,
+  genesisHashOf,
+  nextRegistryPayload,
+  parseRegistry,
+  registryPayloadOf,
+  RegistryCode,
+  SIGNERS_NAMESPACE,
+  SignerRole,
+  type NewRegistryRecord,
+  type RegisteredSigner,
+  type RegistryFinding,
+  type RegistryPayload,
+  type RegistryPin,
+  type RegistryRecord,
+  type RegistrySigner,
+  type VerifiedRegistry,
+} from "./trust/registry.js";
+export { verifyRegistry } from "./trust/registry-verify.js";
+export {
+  ChangeKind,
+  LedgerCode,
+  parseLedger,
+  recordIdOf,
+  type LedgerBatch,
+  type LedgerEntry,
+  type LedgerFinding,
+  type SigningMode,
+  type VerifiedLedger,
+  type VerifiedRecord,
+} from "./trust/ledger.js";
+export { verifyLedger } from "./trust/ledger-verify.js";
+export {
+  deriveStates,
+  findingsOfStatuses,
+  headsOf,
+  ItemState,
+  linesMissingFrom,
+  notAppendedFindings,
+  type ItemStatus,
+} from "./trust/ledger-state.js";
+export {
+  batchPayloadOf,
+  groupChanges,
+  lineOfBatch,
+  textToSign,
+  waitingOf,
+  type ChangeGroup,
+  type ItemToSign,
+  type Waiting,
+} from "./trust/batch.js";
+export { fingerprintOf, publicKeyOfLine, type SshPublicKey } from "./trust/ssh-key.js";
+export { signSshsig, verifySshsig } from "./trust/sshsig.js";
