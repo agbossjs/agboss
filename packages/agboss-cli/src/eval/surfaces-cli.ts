@@ -2,13 +2,18 @@ import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import {
   checkEvalSuite,
+  judgeWorldsOf,
   loadEvalSuites,
   SurfaceError,
   surfacesOfSuite,
   type Surface,
   type SurfaceContext,
 } from "@agboss/core/internal";
-import { loadCliApplication, type CliApplication } from "../cli/cli-application.js";
+import {
+  assembleApplication,
+  loadCliApplication,
+  type CliApplication,
+} from "../cli/cli-application.js";
 import {
   flagOption,
   loadOptions,
@@ -77,13 +82,31 @@ async function suiteSurfaces(
   const found = await loadEvalSuites(loaded.application, loadOptions(context));
   if (suite !== undefined && !found.some((one) => one.name === suite))
     throw usageError(COMMAND, "usage.option-value", `no eval suite named "${suite}"`);
-  return found
-    .filter((one) => suite === undefined || one.name === suite)
-    .flatMap((one) =>
-      surfacesOfSuite(checkEvalSuite(loaded.application, one.suite), known, {
-        dir: dirname(one.file),
-      }),
+  // a judge is what the workflow and the profile it is judged in resolve (#871): the application is
+  // assembled once, and only when a suite names a judge
+  let assembled: Awaited<ReturnType<typeof assembleApplication>> | undefined;
+  const surfaces: Surface[] = [];
+  for (const one of found.filter((one) => suite === undefined || one.name === suite)) {
+    const meta = checkEvalSuite(loaded.application, one.suite);
+    const hasJudges = meta.judges.length > 0 || meta.cases.some((c) => (c.judges ?? []).length > 0);
+    let worlds: Awaited<ReturnType<typeof judgeWorldsOf>> | undefined;
+    if (hasJudges) {
+      assembled ??= await assembleApplication(
+        context,
+        loaded,
+        textOption(context.values, "profile"),
+      );
+      worlds = await judgeWorldsOf(assembled, meta, context.io.env);
+    }
+    surfaces.push(
+      ...surfacesOfSuite(
+        meta,
+        worlds === undefined ? known : { ...known, judgeWorldOf: (cls) => worlds.get(cls) },
+        { dir: dirname(one.file) },
+      ),
     );
+  }
+  return surfaces;
 }
 
 /** The project's root: `--project`, else the folder of the application's `package.json`. */

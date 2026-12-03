@@ -27,6 +27,7 @@ import {
 } from "./baseline-save.js";
 import { COMMAND, concurrencyOf, runOptionsOf, runsOf, tierOf } from "./run-options.js";
 import { settledOf, type Settled, type Targets } from "./run-settle.js";
+import { gateWarningsOf } from "./judge-gate-cli.js";
 import { buildOf, isNodeSuite, meterOf, nodeRanOf, runningOf, type Shared } from "./run-shared.js";
 
 /** `agboss eval run --all` (#864): every suite of the application on one build of it, at most `--concurrency` cases at once. */
@@ -164,11 +165,14 @@ export async function runAllOf(
   const built: BuiltApplication | undefined = suites.every(isNodeSuite)
     ? undefined
     : await buildOf(context, loaded.application, chaos);
+  const gated: string[] = [];
   try {
-    const ranOf = (found: FoundEvalSuite): Promise<EvalRunReport> =>
-      built === undefined || isNodeSuite(found)
-        ? nodeRanOf(context, loaded.application, found, shared)
-        : runSuiteOn(built, found.suite, runningOf(options, shared));
+    const ranOf = async (found: FoundEvalSuite): Promise<EvalRunReport> => {
+      if (built === undefined || isNodeSuite(found))
+        return nodeRanOf(context, loaded.application, found, shared);
+      gated.push(...(await gateWarningsOf(context, built, found, loaded.application)));
+      return runSuiteOn(built, found.suite, runningOf(options, shared));
+    };
     const ran = await ranAllOf(suites, ranOf, concurrency === 1);
     const settled = await settledAllOf(context, suites, ran);
     const saved = await savedAllOf(context, settled);
@@ -179,6 +183,7 @@ export async function runAllOf(
       ...(files.length === 0 ? {} : { created: files }),
       warnings: [
         ...(built?.app.warnings ?? []),
+        ...gated,
         ...settled.flatMap((one) => one.warnings),
         ...saved.notes,
       ],

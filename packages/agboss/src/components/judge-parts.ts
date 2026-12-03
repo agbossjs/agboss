@@ -193,13 +193,14 @@ export async function withPromptsOf(
 
 /**
  * One declarative judge's criterion outside a workflow assembly (an eval check, a unit test): read as
- * at assembly, with no workflow variables. A judge with code has none.
+ * at assembly — with the variables of the `loader` it is given (a workflow's `promptVariables` over its
+ * application's, #871), else with none. A judge with code has none.
  */
 export async function loadedCriterionOf(
   meta: JudgeRecord,
+  loader: PromptLoader = new PromptLoader(),
 ): Promise<{ readonly prompt: string; readonly threshold?: number } | undefined> {
   if (meta.prompt === undefined) return undefined;
-  const loader = new PromptLoader();
   const prompt = await loader.load({
     label: `@Judge "${meta.name}"`,
     options: { prompt: meta.prompt },

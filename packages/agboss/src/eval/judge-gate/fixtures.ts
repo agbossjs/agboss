@@ -44,6 +44,9 @@ export interface JudgeFixture {
   readonly toolCalls?: readonly ToolCallRecord[];
   readonly retrievals?: readonly RagCallRecord[];
   readonly history?: readonly HistoryTurn[];
+  /** The tenant's and the execution's values the judge's injected contexts read, as an eval case gives them. */
+  readonly tenant?: unknown;
+  readonly execution?: unknown;
   /** Why this is the right verdict, for the person who reviews the fixture. */
   readonly note?: string;
 }
@@ -74,6 +77,8 @@ const FixtureSchema = z.strictObject({
     )
     .optional(),
   history: z.array(z.strictObject({ start: z.string(), finish: z.string() })).optional(),
+  tenant: z.unknown().optional(),
+  execution: z.unknown().optional(),
   note: z.string().optional(),
 });
 

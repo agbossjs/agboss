@@ -26,7 +26,7 @@ export const EVAL_COMMAND: CommandSpec = {
       summary:
         "run an eval suite: every case up to --runs times (a fast gate stops a case at its first failure; --mode stability runs them all), its checks under the cascade, pass@k / pass^k",
       usage:
-        "agboss eval run [--suite <name> | --all] [--concurrency <n>] [--tier <core|full>] [--runs <k>] [--mode <fast-gate|stability>] [--report <run.json>] [--save-baseline [<file.json>]] [--html <file>] [--baseline <file.json> | --no-baseline] [--baseline-dir <dir>] [--max-spend <usd>] [--max-tokens <n>] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]] [--metamorphic | --no-metamorphic] [--profile <list>]",
+        "agboss eval run [--suite <name> | --all] [--concurrency <n>] [--tier <core|full>] [--runs <k>] [--mode <fast-gate|stability>] [--report <run.json>] [--save-baseline [<file.json>]] [--html <file>] [--baseline <file.json> | --no-baseline] [--baseline-dir <dir>] [--max-spend <usd>] [--max-tokens <n>] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]] [--metamorphic | --no-metamorphic] [--skip-judge-gate] [--judge-gate-runs <k>] [--judge-gate-ttl <duration>] [--profile <list>]",
       options: [
         text(
           "suite",
@@ -109,6 +109,20 @@ export const EVAL_COMMAND: CommandSpec = {
           "run each case's variants too, each against the relation it declares (check metamorphic); on by default with --mode stability",
         ),
         flag("no-metamorphic", "with --mode stability: do not run the variants"),
+        flag(
+          "skip-judge-gate",
+          "do not verify the suite's model judges on their fixtures first: the run is unverified; refused with --save-baseline",
+        ),
+        text(
+          "judge-gate-runs",
+          "<k>",
+          "how many times each fixture is run through a judge in the Judge Gate (default 1)",
+        ),
+        text(
+          "judge-gate-ttl",
+          "<duration>",
+          "reuse a reliable Judge Gate verdict of the same judge surface for this long (30m, 24h, 7d; 0: never); default judgeGateTtl of gates.yaml",
+        ),
         APPLICATION,
         PROFILE,
       ],

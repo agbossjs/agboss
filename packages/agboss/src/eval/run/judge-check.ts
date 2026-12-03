@@ -8,6 +8,7 @@ import {
   type JudgeVerdict,
   type RunnableJudge,
 } from "../../components/judge-decorators.js";
+import type { PromptLoader } from "../../components/prompt-render.js";
 import { checkedJudgeOf, loadedCriterionOf } from "../../components/judge-parts.js";
 import type { DtoClass } from "../../dto/types.js";
 import { totalCost, type UsageRecord } from "../../finops/usage.js";
@@ -107,23 +108,33 @@ const verdictResult = (
   ...(spent.length === 0 ? {} : { spentUsd: totalCost(spent) }),
 });
 
-/** Runs one judge check on a case's last turn. */
-export async function runJudgeCheck(
+/** What one judge gave on a turn: its verdict and what the judge's calls cost. */
+export interface JudgedVerdict {
+  readonly verdict: JudgeVerdict;
+  readonly spent: readonly UsageRecord[];
+}
+
+/** A turn the judge does not judge (`why`) or whose judge threw: no verdict, never a failed answer. */
+export class JudgeGaveNoVerdict extends Error {
+  override name = "JudgeGaveNoVerdict";
+}
+
+/**
+ * The judge's verdict on a turn, or a rejection with `JudgeGaveNoVerdict` (the turn is not one the judge
+ * judges) or the judge's own error: the Judge Gate (#871) must tell a judge that failed an answer from a
+ * run that gave no verdict at all.
+ */
+export async function judgeVerdictOn(
   deps: AppDeps,
   judge: Class<object>,
   turn: JudgedTurn,
   suiteProvider?: Class,
-): Promise<EvalCheckResult> {
+  loader?: PromptLoader,
+): Promise<JudgedVerdict> {
   const { meta } = checkedJudgeOf(`eval judge`, judge);
   const output = turn.finish === undefined ? undefined : finishOutputOf(deps, turn.finish.name);
   const why = notJudged(meta, output, turn.finish?.name);
-  if (why !== undefined || output === undefined)
-    return {
-      check: meta.name,
-      kind: EvalCheckKind.Judge,
-      status: CheckStatus.Failed,
-      reason: why ?? "no output",
-    };
+  if (why !== undefined || output === undefined) throw new JudgeGaveNoVerdict(why ?? "no output");
   const spent: UsageRecord[] = [];
   const binding = bindingOf(deps, meta, suiteProvider);
   // a judge's calls are the yardstick's, not the candidate's: recorded as `judgeUsd`, never billed
@@ -135,7 +146,7 @@ export async function runJudgeCheck(
     modelReadingMaskOf(deps.pii?.workflowPolicies),
   );
   const handler = deps.container.get(judge) as RunnableJudge;
-  const declared = await loadedCriterionOf(meta);
+  const declared = await loadedCriterionOf(meta, loader);
   const input: AnyJudgeInput = {
     variant: output,
     output: turn.output,
@@ -147,12 +158,32 @@ export async function runJudgeCheck(
     files: [],
   };
   const frame = judgeFrameOf(deps, turn, { type: judge, name: meta.name });
+  const verdict = await runInFrame(frame, () =>
+    verdictOfJudge({ name: meta.name, handler, declared, binding }, input, model),
+  );
+  return { verdict, spent };
+}
+
+/** Runs one judge check on a case's last turn. */
+export async function runJudgeCheck(
+  deps: AppDeps,
+  judge: Class<object>,
+  turn: JudgedTurn,
+  suiteProvider?: Class,
+  loader?: PromptLoader,
+): Promise<EvalCheckResult> {
+  const { meta } = checkedJudgeOf(`eval judge`, judge);
   try {
-    const verdict = await runInFrame(frame, () =>
-      verdictOfJudge({ name: meta.name, handler, declared, binding }, input, model),
-    );
+    const { verdict, spent } = await judgeVerdictOn(deps, judge, turn, suiteProvider, loader);
     return verdictResult(meta.name, verdict, spent);
   } catch (error) {
+    if (error instanceof JudgeGaveNoVerdict)
+      return {
+        check: meta.name,
+        kind: EvalCheckKind.Judge,
+        status: CheckStatus.Failed,
+        reason: error.message,
+      };
     const reason = `${meta.name} threw: ${error instanceof Error ? error.message : String(error)}`;
     return { check: meta.name, kind: EvalCheckKind.Judge, status: CheckStatus.Failed, reason };
   }

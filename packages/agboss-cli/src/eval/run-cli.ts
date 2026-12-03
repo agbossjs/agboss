@@ -19,6 +19,7 @@ import { chaosOf } from "./chaos-options.js";
 import { checkAllOptions, runAllOf } from "./run-all.js";
 import { concurrencyOf, runOptionsOf, runsOf, suiteOf, tierOf } from "./run-options.js";
 import { finishedOf } from "./run-settle.js";
+import { gateWarningsOf, isGateSkipped } from "./judge-gate-cli.js";
 import { buildOf, isNodeSuite, meterOf, nodeRanOf, notForNode, runningOf } from "./run-shared.js";
 
 export { suiteOf } from "./run-options.js";
@@ -63,8 +64,10 @@ async function runOneOf(
   baselineOf(context, found.name, tierOf(context));
   const built = await buildOf(context, loaded.application, chaos);
   try {
+    // the judges verify before they score (#871); a judge that is not reliable blocks the run, exit 8
+    const gate = await gateWarningsOf(context, built, found, loaded.application);
     const ran = await runSuiteOn(built, found.suite, runningOf(options, shared));
-    return await finishedOf(context, found, ran, built.app.warnings);
+    return await finishedOf(context, found, ran, [...built.app.warnings, ...gate]);
   } finally {
     await built.app.close();
   }
@@ -76,6 +79,7 @@ export async function evalRunCommand(context: CommandContext): Promise<CommandOu
   // every option is read before anything is loaded or built: a usage error costs nothing
   runOptionsOf(context, runsOf(context), chaos);
   concurrencyOf(context, chaos);
+  isGateSkipped(context);
   if (isAll) checkAllOptions(context);
   const loaded = await loadCliApplication(context);
   if (isAll) return runAllOf(context, loaded, chaos);

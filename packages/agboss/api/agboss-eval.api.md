@@ -1062,6 +1062,8 @@ export const JUDGE_GATE_TOLERANCES: Readonly<Record<JudgeGateProfile, JudgeGateT
 
 // @public
 export interface JudgeFixture {
+    // (undocumented)
+    readonly execution?: unknown;
     readonly finish: string;
     // (undocumented)
     readonly history?: readonly HistoryTurn[];
@@ -1073,6 +1075,7 @@ export interface JudgeFixture {
     // (undocumented)
     readonly retrievals?: readonly RagCallRecord[];
     readonly task: string;
+    readonly tenant?: unknown;
     // (undocumented)
     readonly toolCalls?: readonly ToolCallRecord[];
 }
@@ -1365,6 +1368,7 @@ export enum VariantRelationKind {
 // src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "toolCalls".
 // src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "retrievals".
 // src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "history".
+// src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "execution".
 // src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "fixtureId".
 // src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "kind".
 // src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "passed".

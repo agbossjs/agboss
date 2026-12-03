@@ -870,6 +870,9 @@ export enum DurableExecutionStatus {
 export function durableStatusOf(state: DurableExecutionState): A2ATaskStatus | undefined;
 
 // @public
+export const effectiveTtlOf: (trigger: JudgeGateTrigger, policyTtlMs: number) => number;
+
+// @public
 export function envResolverOf(overrides: readonly EnvOverrides<EnvContract>[], processEnv?: NodeJS.ProcessEnv): (contract: EnvContract) => unknown;
 
 // @public
@@ -1337,6 +1340,9 @@ export function findingsOfStatuses(statuses: readonly ItemStatus[], options: {
 export const fingerprintOf: (blob: Buffer) => string;
 
 // @public
+export function fixtureJudgeOf(built: BuiltApplication, judge: Class<object>, suiteProvider?: Class): JudgeOnce;
+
+// @public
 export const flowLines: (flow: readonly FlowPath[], label?: ComponentLabel) => readonly string[];
 
 // @public
@@ -1385,6 +1391,9 @@ export type FunctionDigest = (fn: (...args: never[]) => unknown) => string;
 
 // @public
 export const functionSourceDigest: (fn: (...args: never[]) => unknown) => string;
+
+// @public
+export function gateSuiteJudges(built: BuiltApplication, meta: EvalSuiteMeta, options: SuiteGateOptions): Promise<readonly JudgeGateVerdict[]>;
 
 // @public
 export const GENERATED_TYPES_FILE = ".agboss/types.d.ts";
@@ -1490,6 +1499,9 @@ export interface InvalidVariable {
 export function invalidVariablesOf(assembled: AssembledApplication, processEnv: NodeJS.ProcessEnv): readonly InvalidVariable[];
 
 // @public
+export const isCacheBypassed: (ttlMs: number) => boolean;
+
+// @public
 export const isExecutionCancelled: (error: unknown) => error is ExecutionCancelledError | ExecutionError.CancelFenced;
 
 // @public
@@ -1561,12 +1573,93 @@ export interface JudgeEvidence {
 }
 
 // @public
-export function judgeEvidenceOf(record: Pick<JudgeRecord, "prompt" | "source" | "output">, read: (path: string) => string): {
+export function judgeEvidenceOf(record: Pick<JudgeRecord, "prompt" | "source" | "output">, read: (path: string) => string, renderedPrompt?: string): {
     readonly promptIdentityDigest: string;
 } | undefined;
 
 // @public
+export interface JudgeFixtureStanding {
+    // (undocumented)
+    readonly fixtures: readonly JudgeFixture[];
+    readonly isApproved: boolean | undefined;
+    // (undocumented)
+    readonly judge: string;
+}
+
+// @public
+export interface JudgeGateCacheEntry {
+    readonly at: string;
+    // (undocumented)
+    readonly itemId: string;
+    // (undocumented)
+    readonly profile: JudgeGateProfile;
+    // (undocumented)
+    readonly report: JudgeGateReport;
+    // (undocumented)
+    readonly schema: typeof JUDGE_GATE_CACHE_SCHEMA;
+    // (undocumented)
+    readonly surfaceHash: string;
+}
+
+// @public
+export function judgeGateCacheEntryOf(itemId: string, surfaceHash: string, report: JudgeGateReport, now: Date): JudgeGateCacheEntry | undefined;
+
+// @public
+export function judgeGateCacheHitOf(entry: unknown, want: {
+    readonly itemId: string;
+    readonly surfaceHash: string;
+    readonly profile: JudgeGateProfile;
+}, now: Date, ttlMs: number): JudgeGateReport | undefined;
+
+// @public
+export const judgeGateCacheKey: (itemId: string, surfaceHash: string, profile: JudgeGateProfile) => string;
+
+// @public
+export interface JudgeGateStore {
+    // (undocumented)
+    readonly now: Date;
+    // (undocumented)
+    readonly read: (key: string) => unknown;
+    readonly ttlMs: number;
+    // (undocumented)
+    readonly write: (key: string, entry: unknown) => void;
+}
+
+// @public
+export enum JudgeGateTrigger {
+    Local = "local",
+    // (undocumented)
+    Protected = "protected",
+    // (undocumented)
+    PullRequest = "pull-request",
+    // (undocumented)
+    Release = "release",
+    // (undocumented)
+    Schedule = "schedule"
+}
+
+// @public
+export function judgeGateTtlOf(value: unknown): number | undefined;
+
+// @public
+export interface JudgeGateVerdict {
+    // (undocumented)
+    readonly itemId: string;
+    // (undocumented)
+    readonly judge: string;
+    // (undocumented)
+    readonly report: JudgeGateReport;
+    // (undocumented)
+    readonly source: "cache" | "run";
+    // (undocumented)
+    readonly spentUsd: number;
+}
+
+// @public
 export function judgeSurfaceOf(record: Pick<JudgeRecord, "name" | "deps" | "prompt" | "threshold" | "model" | "modelProvider">, evidence: JudgeEvidence, context?: SurfaceContext): Surface;
+
+// @public
+export function judgeWorldsOf(assembled: AssembledApplication, meta: EvalSuiteMeta, env: NodeJS.ProcessEnv): Promise<ReadonlyMap<Class, JudgeWorld>>;
 
 // @public
 export interface KnowledgeRetrieval extends RagRetrieval {
@@ -1734,6 +1827,9 @@ export interface ModelIdentity extends ModelHop {
 
 // @public
 export function modelIdentityDigest(identity: ModelIdentity): string;
+
+// @public
+export function modelJudgesOf(meta: EvalSuiteMeta): readonly SuiteJudge[];
 
 // @public
 export class ModelProviderDirectory {
@@ -2319,6 +2415,19 @@ export interface SuiteFiles {
     readonly read?: (path: string) => string;
 }
 
+// @public (undocumented)
+export interface SuiteGateOptions {
+    // (undocumented)
+    readonly fixturesOf: (judge: string) => readonly JudgeFixture[];
+    // (undocumented)
+    readonly profile: JudgeGateProfile;
+    // (undocumented)
+    readonly runs?: number;
+    // (undocumented)
+    readonly store?: JudgeGateStore;
+    readonly surfaceHashOf: (judge: string) => string;
+}
+
 // @public
 export function suitePolicySurfaceOf(meta: Pick<EvalSuiteMeta, "name" | "start" | "target" | "toolEvalMode" | "sandbox" | "modelProvider" | "beforeAttempt" | "afterAttempt" | "judges" | "tools" | "runs" | "cascade">, context?: SurfaceContext): Surface;
 
@@ -2342,6 +2451,7 @@ export const SURFACE_FORMAT_VERSION = 1;
 // @public
 export interface SurfaceContext {
     readonly functionDigest?: FunctionDigest;
+    readonly judgeWorldOf?: (cls: Class) => JudgeWorld | undefined;
     readonly sourceDigestOf?: (cls: Class) => string | undefined;
 }
 
@@ -2462,6 +2572,9 @@ export interface TreeResume {
     readonly taken: readonly PauseRecord[];
     readonly values: Readonly<Record<string, string>>;
 }
+
+// @public
+export function unapprovedFixtureProblems(standing: JudgeFixtureStanding, profile: JudgeGateProfile): readonly JudgeGateProblem[];
 
 // @public
 export interface UnknownCostTally {
@@ -2877,6 +2990,30 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/eval/golden.ts - (ae-undocumented) Missing documentation for "goldenFile".
 // src/eval/golden.ts - (ae-undocumented) Missing documentation for "loadGolden".
 // src/eval/golden.ts - (ae-undocumented) Missing documentation for "saveGolden".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "schema".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "itemId".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "surfaceHash".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "profile".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "report".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "PullRequest".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "Protected".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "Release".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "Schedule".
+// src/eval/judge-gate/coverage.ts - (ae-undocumented) Missing documentation for "judge".
+// src/eval/judge-gate/coverage.ts - (ae-undocumented) Missing documentation for "fixtures".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "now".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "read".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "write".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "SuiteGateOptions".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "profile".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "runs".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "fixturesOf".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "store".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "judge".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "itemId".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "report".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "source".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "spentUsd".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "visitNumber".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "reason".
 // src/eval/run/eval-workers.ts - (ae-undocumented) Missing documentation for "EvalWorkers".

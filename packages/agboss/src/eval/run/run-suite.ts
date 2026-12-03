@@ -11,6 +11,7 @@ import type { EvalCase } from "../suite/cases.js";
 import { caseHashOf } from "./case-hash.js";
 import { caseExpectationOf } from "./expectation.js";
 import { ranOnOf, type EvalModelUse } from "./ran-on.js";
+import { criterionLoaderOf } from "../judge-gate/judge-world.js";
 import { judgeUseOf } from "./judge-check.js";
 import { budgetFieldOf, meterOfRun, type SpendMeter } from "./spend-meter.js";
 import { EvalWorkers, onWorkers, workersOf } from "./eval-workers.js";
@@ -124,6 +125,7 @@ function partsOf(
     isMetamorphic: how.isMetamorphic,
     mode: how.mode,
     meter: how.meter,
+    criterionLoader: criterionLoaderOf(built.assembled, workflow.deps.config.name, process.env),
     ...(how.isIsolated ? { isolation: { built } } : {}),
   };
 }

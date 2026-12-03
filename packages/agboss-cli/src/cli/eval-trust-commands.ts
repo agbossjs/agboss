@@ -1,8 +1,9 @@
 /** `agboss eval surfaces | review | approve | deprecate` (#1466, #1467): the trust model's subcommands of `eval`. */
-import { APPLICATION, flag, text, type CommandSpec, type OptionSpec } from "./options.js";
+import { APPLICATION, flag, PROFILE, text, type CommandSpec, type OptionSpec } from "./options.js";
 
 /** Where the ledger and the registry are, when not at the project's own places. */
 const LEDGER_FILES: readonly OptionSpec[] = [
+  PROFILE,
   text(
     "project",
     "<dir>",
@@ -81,6 +82,7 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
         "<dir>",
         "the project's root (default: the folder with the package.json above the application)",
       ),
+      PROFILE,
       APPLICATION,
     ],
   },

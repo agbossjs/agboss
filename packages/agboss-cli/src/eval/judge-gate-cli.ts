@@ -1,0 +1,227 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import {
+  checkEvalSuite,
+  effectiveTtlOf,
+  gateSuiteJudges,
+  ItemState,
+  JudgeGateTrigger,
+  judgeGateTtlOf,
+  modelJudgesOf,
+  policyOfYaml,
+  unapprovedFixtureProblems,
+  type BuiltApplication,
+  type FoundEvalSuite,
+  type JudgeGateVerdict,
+} from "@agboss/core/internal";
+import type { Class } from "@agboss/core";
+import {
+  JudgeGateOutcome,
+  JudgeGateProfile,
+  readJudgeFixtures,
+  type JudgeFixture,
+} from "@agboss/core/eval";
+import { textOption, flagOption, type CommandContext } from "../cli/context.js";
+import { CliError, usageError } from "../cli/errors.js";
+import { analyse } from "./approve-analysis.js";
+
+/**
+ * The Judge Gate before `eval run` (#871): every model judge of the suite is verified on its approved
+ * held-out fixtures before it scores anything. A judge that is not reliable blocks the run with exit 8
+ * (`eval.judge-unreliable`, `eval.judge-inconclusive`, `eval.judge-unapproved-fixtures`) — the agents
+ * are never blamed. A reliable verdict is cached in `.agboss/eval-cache/` for `judgeGateTtl`
+ * (`gates.yaml`, or `--judge-gate-ttl`); `protected`, `release` and `schedule` gates ask for a ttl of `0`.
+ * TODO #1464: `gate run <trigger>` passes its trigger; here every run is `Local` or the trigger named
+ * by the caller.
+ */
+
+const COMMAND = "eval run";
+
+/** `judgeGateTtl` of `gates.yaml` (`eval.judgeGateTtl`, else the project-wide line), in milliseconds; none: 0. */
+function policyTtlOf(root: string): number {
+  const file = ["gates.yaml", "gates.yml"].map((name) => join(root, name)).find(existsSync);
+  if (file === undefined) return 0;
+  const policy = policyOfYaml(readFileSync(file, "utf8")) as {
+    judgeGateTtl?: unknown;
+    eval?: { judgeGateTtl?: unknown };
+  } | null;
+  const given = policy?.eval?.judgeGateTtl ?? policy?.judgeGateTtl;
+  return given === undefined ? 0 : (judgeGateTtlOf(given) ?? 0);
+}
+
+function ttlOf(context: CommandContext, root: string, trigger: JudgeGateTrigger): number {
+  const given = textOption(context.values, "judge-gate-ttl");
+  const ttl = given === undefined ? policyTtlOf(root) : judgeGateTtlOf(given);
+  if (ttl === undefined)
+    throw usageError(
+      COMMAND,
+      "usage.option-value",
+      `option --judge-gate-ttl needs a duration (30m, 24h, 7d) or 0, got "${given ?? ""}"`,
+    );
+  return effectiveTtlOf(trigger, ttl);
+}
+
+function runsOf(context: CommandContext): number {
+  const given = textOption(context.values, "judge-gate-runs");
+  if (given === undefined) return 1;
+  const runs = Number(given);
+  if (Number.isInteger(runs) && runs >= 1) return runs;
+  throw usageError(
+    COMMAND,
+    "usage.option-value",
+    `option --judge-gate-runs needs a whole number from 1, got "${given}"`,
+  );
+}
+
+/** The held-out fixtures of a judge: `judges/<judge>.fixtures.jsonl` beside the suite's file; none without the file. */
+function fixturesFileOf(suiteFile: string, judge: string): readonly JudgeFixture[] {
+  const file = join(dirname(suiteFile), "judges", `${judge}.fixtures.jsonl`);
+  if (!existsSync(file)) return [];
+  const read = readJudgeFixtures(readFileSync(file, "utf8"));
+  if (read.kind === "invalid")
+    throw new CliError(
+      "project",
+      "eval.judge-fixtures-invalid",
+      `${file} is not a fixtures file: line ${String(read.line)}: ${read.reason}`,
+    );
+  return read.fixtures;
+}
+
+/** What the gate says of the suite's judges: warnings to print; a block is thrown. */
+export interface JudgeGateResult {
+  readonly warnings: readonly string[];
+  readonly verdicts: readonly {
+    readonly judge: string;
+    readonly outcome: JudgeGateOutcome;
+    readonly source: string;
+  }[];
+}
+
+/** Whether the run was asked to go without the gate; refuses it where a baseline would rest on it. */
+export function isGateSkipped(context: CommandContext): boolean {
+  const skip = flagOption(context.values, "skip-judge-gate");
+  if (skip && textOption(context.values, "save-baseline") !== undefined)
+    throw usageError(
+      COMMAND,
+      "usage.option-value",
+      "--skip-judge-gate and --save-baseline cannot be given together: a baseline rests on judges that were verified",
+    );
+  return skip;
+}
+
+/** The coverage problems of the suite's judges: too few fixtures, or a judge the ledger has not signed. */
+function coverageProblemsOf(
+  analysed: Awaited<ReturnType<typeof analyse>>,
+  found: FoundEvalSuite,
+  judges: ReturnType<typeof modelJudgesOf>,
+  profile: JudgeGateProfile,
+) {
+  return judges.flatMap(({ meta: record }) =>
+    unapprovedFixtureProblems(
+      {
+        judge: record.name,
+        isApproved:
+          analysed.trust.registry === undefined
+            ? undefined
+            : analysed.statuses.find((one) => one.itemId === `judge:${record.name}`)?.state ===
+              ItemState.Approved,
+        fixtures: fixturesFileOf(found.file, record.name),
+      },
+      profile,
+    ),
+  );
+}
+
+/** The file store of verdicts in `.agboss/eval-cache/`. */
+function storeOf(root: string, ttlMs: number) {
+  const dir = join(root, ".agboss", "eval-cache");
+  return {
+    ttlMs,
+    now: new Date(),
+    read: (key: string): unknown => {
+      try {
+        return JSON.parse(readFileSync(join(dir, key), "utf8")) as unknown;
+      } catch {
+        return undefined;
+      }
+    },
+    write: (key: string, entry: unknown): void => {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, key), `${JSON.stringify(entry, null, 2)}\n`);
+    },
+  };
+}
+
+/** The first judge that may not score, as the exit-8 error that says why. */
+function blockOf(verdicts: readonly JudgeGateVerdict[]): CliError | undefined {
+  const one = verdicts.find((verdict) => verdict.report.outcome !== JudgeGateOutcome.Reliable);
+  if (one === undefined) return undefined;
+  const unreliable = one.report.outcome === JudgeGateOutcome.Unreliable;
+  const wrong =
+    one.report.wrongFixtures.length === 0
+      ? ""
+      : ` (wrong on: ${one.report.wrongFixtures.join(", ")})`;
+  return new CliError(
+    "blocked",
+    unreliable ? "eval.judge-unreliable" : "eval.judge-inconclusive",
+    `judge ${one.judge} is ${one.report.outcome}: ${one.report.problems.map((p) => `[${p.code}] ${p.message}`).join("; ")}${wrong} — what it scores is not trusted; no agent is blamed`,
+  );
+}
+
+/** Runs the gate on the suite's model judges; throws exit 8 when one may not score. */
+export async function judgeGateOf(
+  context: CommandContext,
+  built: BuiltApplication,
+  found: FoundEvalSuite,
+  application: Class,
+  trigger: JudgeGateTrigger = JudgeGateTrigger.Local,
+): Promise<JudgeGateResult> {
+  const meta = checkEvalSuite(application, found.suite);
+  const judges = modelJudgesOf(meta);
+  if (judges.length === 0) return { warnings: [], verdicts: [] };
+  const profile =
+    trigger === JudgeGateTrigger.Protected || trigger === JudgeGateTrigger.Release
+      ? JudgeGateProfile.Strict
+      : JudgeGateProfile.Bootstrap;
+  const analysed = await analyse(context);
+  const problems = coverageProblemsOf(analysed, found, judges, profile);
+  if (problems.length > 0)
+    throw new CliError(
+      "blocked",
+      "eval.judge-unapproved-fixtures",
+      `[judge.unapproved-fixtures] ${problems.map((one) => one.message).join("; ")}`,
+    );
+  const verdicts = await gateSuiteJudges(built, meta, {
+    profile,
+    runs: runsOf(context),
+    fixturesOf: (judge) => fixturesFileOf(found.file, judge),
+    surfaceHashOf: (judge) => {
+      const surface = analysed.surfaces.get(`judge:${judge}`);
+      if (surface === undefined) throw new Error(`no surface for judge ${judge}`);
+      return surface.hash;
+    },
+    store: storeOf(analysed.root, ttlOf(context, analysed.root, trigger)),
+  });
+  const blocked = blockOf(verdicts);
+  if (blocked !== undefined) throw blocked;
+  return {
+    warnings: verdicts.flatMap((one) => one.report.warnings.map((w) => `${one.judge}: ${w}`)),
+    verdicts: verdicts.map((one) => ({
+      judge: one.judge,
+      outcome: one.report.outcome,
+      source: one.source,
+    })),
+  };
+}
+
+/** The warnings the gate leaves — or, with `--skip-judge-gate`, the notice that the run is unverified. */
+export async function gateWarningsOf(
+  context: CommandContext,
+  built: BuiltApplication,
+  found: FoundEvalSuite,
+  application: Class,
+): Promise<readonly string[]> {
+  if (flagOption(context.values, "skip-judge-gate"))
+    return ["--skip-judge-gate: the model judges were not verified — this run is unverified"];
+  return (await judgeGateOf(context, built, found, application)).warnings;
+}
