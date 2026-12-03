@@ -94,7 +94,14 @@ describe("#1251: events a run emits before its first listener attaches", () => {
       emit = onStream;
       return new Promise<void>((resolve) => (finish = resolve));
     });
-    return { runs, emit: (event: ExecutionStreamEvent) => emit(event), finish, settled };
+    return {
+      runs,
+      emit: (event: ExecutionStreamEvent) => {
+        emit(event);
+      },
+      finish,
+      settled,
+    };
   }
   const delta = (text: string): ExecutionStreamEvent => ({
     kind: StreamEventKind.TextDelta,
