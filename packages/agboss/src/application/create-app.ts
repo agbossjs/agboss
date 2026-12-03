@@ -7,6 +7,7 @@ import type { Class } from "../components/injection.js";
 import { contextsOf } from "./instance-contexts.js";
 import { withEnvOverrides } from "./env-overrides.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
+import { sealedInfrastructureOf } from "./sealed-infrastructure.js";
 import { gatedInfrastructure } from "./lease-gate.js";
 import { applicationContainerOf, clockOf, resolveInfrastructure } from "./application-container.js";
 import { instanceAppOf } from "./compose-app.js";
@@ -146,11 +147,13 @@ async function builtOn(
   );
   const container: ContainerOptions = { ...options.container, application: shared };
   const resolved = resolveInfrastructure(shared, { ...container, onCreate });
-  const infrastructure = gatedInfrastructure(resolved, seams.leaseGate);
+  const gated = gatedInfrastructure(resolved, seams.leaseGate);
   const { piiKey, mask, log } = instancePiiOf(assembled, {
-    ...{ shared, processEnv, seams, contexts, clock, infrastructure },
+    ...{ shared, processEnv, seams, contexts, clock, infrastructure: gated },
     container: { ...container, onCreate },
   });
+  // #1401: with a `piiSecret` named, a checkpoint reaches its store sealed
+  const infrastructure = sealedInfrastructureOf(gated, piiKey, assembled);
   const instance = await instancePartsOf(assembled, clock, log, infrastructure, contexts);
   const workflows: BuiltApp[] = [];
   const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure };

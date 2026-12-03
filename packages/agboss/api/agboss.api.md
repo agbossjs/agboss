@@ -1243,6 +1243,15 @@ export type ChannelStartEvent = StartEvent<unknown>;
 type CheckClaims<TClaims extends readonly unknown[], TVariants, TSeen = never, TLoose extends readonly unknown[] = []> = TClaims extends readonly [infer TFirst, ...infer TRest] ? [TFirst] extends [never] ? CheckClaims<TRest, TVariants, TSeen, [...TLoose, unknown]> : true extends IsUnion<TFirst> ? OneOfError<"a branch reads several variants of the oneOf — a branch takes exactly one"> : [Extract<TSeen, TFirst>] extends [never] ? CheckClaims<TRest, TVariants, TSeen | TFirst, TLoose> : OneOfError<"two branches read one variant of the oneOf — a variant has one branch"> : [Exclude<TVariants, TSeen>] extends [never] ? TLoose extends readonly [] ? unknown : OneOfError<"a branch reads no variant and none is left — one branch may read none"> : TLoose extends readonly [unknown] ? true extends IsUnion<Exclude<TVariants, TSeen>> ? OneOfError<"the oneOf is not exhaustive — a variant has no branch"> : unknown : OneOfError<"the oneOf is not exhaustive — a variant has no branch">;
 
 // @public
+export class CheckpointUnsealError extends AGBossError {
+    constructor(reason: UnsealReason);
+    // (undocumented)
+    static readonly code: string;
+    // (undocumented)
+    readonly reason: UnsealReason;
+}
+
+// @public
 export interface ChildExecutionEnd {
     readonly failure?: string | undefined;
     readonly status: ExecutionRecordStatus.Answered | ExecutionRecordStatus.Paused | ExecutionRecordStatus.Failed;
@@ -9439,6 +9448,13 @@ export interface UnpauseExecutionOptions extends CallOptions {
 }
 
 // @public
+export enum UnsealReason {
+    KeyLost = "key-lost",
+    Malformed = "malformed",
+    Plain = "plain"
+}
+
+// @public
 export type Untracked<T> = T extends readonly (infer TItem)[] ? readonly Untracked<TItem>[] : T extends {
     readonly [valueMetadata]: Class;
 } ? Omit<T, typeof valueMetadata> | T : T extends UntrackedLeaf ? T : T extends object ? {
@@ -9907,6 +9923,8 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/app/outbound-recovery.ts - (ae-undocumented) Missing documentation for "kind".
 // src/app/outbound-recovery.ts - (ae-undocumented) Missing documentation for "reconcile".
 // src/app/paused-runs.ts - (ae-undocumented) Missing documentation for "run".
+// src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "code".
+// src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "reason".
 // src/app/tenant-args.ts - (ae-undocumented) Missing documentation for "[agbossTenantContext]".
 // src/app/tenant-args.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "Finished".
