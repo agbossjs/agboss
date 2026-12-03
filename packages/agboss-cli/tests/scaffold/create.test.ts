@@ -121,7 +121,7 @@ describe("#268 AC8: agboss create", () => {
     expect(tool).toContain('import { ApiService } from "../services/api.service.js";');
     expect(tool).toContain("execute({ query }: SearchOrdersQueryDto): SearchOrdersResultDto {");
     const service = content("src/services/api.service.ts");
-    expect(service).toContain("@Injectable({ deps: [appEnv] })");
+    expect(service).toContain('@Injectable({ deps: [appEnv], effect: "pure" })');
     expect(service).toContain("constructor(private readonly config: InferEnv<typeof appEnv>) {}");
     expect(service).toContain("url(path: string): string {");
     expect(content("src/budgets/execution.budget.ts")).toContain(

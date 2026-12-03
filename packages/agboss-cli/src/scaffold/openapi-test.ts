@@ -51,6 +51,7 @@ export function testSource(op: OperationModel, baseUrl: string): string {
       typeImportOf(op),
       importLine([`${op.names.pascal}Tool`], `./${op.names.kebab}.tool.js`),
     ].join("\n"),
+    host: new URL(baseUrl).hostname,
     snake: `${op.names.kebab}-tool`,
     method: op.method,
     answer: answerOf(op),

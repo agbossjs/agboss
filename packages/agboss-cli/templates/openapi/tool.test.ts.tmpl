@@ -17,7 +17,7 @@ describe("{{snake}}", () => {
     const input: {{inputType}} = {{input}};
 
     // the tool on its own container (its API service created there), in a tool call's frame
-    await testUnit({{pascal}}Tool)(input);
+    await testUnit({{pascal}}Tool, { allowNetwork: ["{{host}}"] })(input);
 
     expect(calls).toHaveLength(1);
 {{urlCheck}}
