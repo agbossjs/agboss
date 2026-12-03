@@ -401,6 +401,13 @@ describe("#1230: a stored text nested too deep is unreadable, never walked", () 
     ).toThrow(StoreError.UnreadableRecord);
   });
 
+  it("the depth check is iterative: a valid text 3 000 000 deep is the coded refusal, never a RangeError", () => {
+    const error = thrownSync(() => parsedStoredJson({ what: "x", text: deep(3_000_000) }));
+
+    expect(error).toBeInstanceOf(StoreError.UnreadableRecord);
+    expect(error).not.toMatchObject({ isNotJson: true });
+  });
+
   it("a text that is no JSON stays the not-JSON refusal, however deep", () => {
     const error = thrownSync(() => parsedStoredJson({ what: "x", text: "[".repeat(1_000_000) }));
 
