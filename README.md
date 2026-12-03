@@ -24,7 +24,7 @@
 | Sensitive data kept from models                  | `@PiiPolicy` masks and reveals values only at the model boundary                                                                                     | `@agboss/core`                                         |
 | Many instances on one database                   | SQLite WAL by default; PostgreSQL, MongoDB and Redis stores for production                                                                           | `@agboss/postgres`, `@agboss/mongodb`, `@agboss/redis` |
 | Agents that talk to other agents and tools       | MCP servers, A2A v1.0 endpoints and clients, signed Agent Mesh envelopes, knowledge bases (`@Rag`)                                                   | `@agboss/core`                                         |
-| Proof that it works                              | `testWith` with ten unit runners, `@EvalSuite` with pass@k and pass^k, a fault suite that kills processes on purpose                                 | `@agboss/core`, the store packages                     |
+| Proof that it works                              | `testWith` for whole applications, `testUnit` for single components, `@EvalSuite` with pass@k and pass^k, a fault suite that kills processes on purpose                                 | `@agboss/core`, the store packages                     |
 
 ## Which packages are there?
 
