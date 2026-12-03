@@ -40,6 +40,21 @@ const typeImportOf = (op: OperationModel): string =>
     ? importLine(["NoInputDto"], "@agboss/core/dto", true)
     : importLine([op.input.name], `../dto/${dtoFileStem(op.input.name)}.dto.js`, true);
 
+/** What a hostname or an IP address of a spec's server URL may be: anything else is never written into source. */
+const HOST_PATTERN =
+  /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$|^\[[0-9a-f:.]+\]$/iu;
+
+/** The host the generated test opens to the network: the server URL's, refused unless it is a plain hostname or IP. */
+export function allowedHostOf(baseUrl: string): string {
+  const host = new URL(baseUrl).hostname;
+  if (!HOST_PATTERN.test(host)) {
+    throw new Error(
+      `the server URL's host is not a plain hostname or IP address: ${JSON.stringify(host)}`,
+    );
+  }
+  return host;
+}
+
 /** The tool's test: the API stubbed, the sample input sent, the request checked. */
 export function testSource(op: OperationModel, baseUrl: string): string {
   const input = op.input === undefined ? {} : sampleOf(op.input);
@@ -51,7 +66,7 @@ export function testSource(op: OperationModel, baseUrl: string): string {
       typeImportOf(op),
       importLine([`${op.names.pascal}Tool`], `./${op.names.kebab}.tool.js`),
     ].join("\n"),
-    host: new URL(baseUrl).hostname,
+    host: JSON.stringify(allowedHostOf(baseUrl)),
     snake: `${op.names.kebab}-tool`,
     method: op.method,
     answer: answerOf(op),
