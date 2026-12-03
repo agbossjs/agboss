@@ -103,7 +103,7 @@ export async function instanceMetricsOf(
   const { childQueue: queue, clock } = infrastructure;
   const pauses = infrastructure.pausedExecutions;
   const metrics = new Metrics({
-    ...{ meterProvider, queue, pauses, clock, log },
+    ...{ meterProvider, queue, pauses, clock, log, holds: infrastructure.executionLeases },
     stepSlots: instance.stepSlots,
   });
   created.push(metrics);

@@ -25,7 +25,7 @@ export enum UnsealReason {
   Malformed = "malformed",
 }
 
-/** The options of `CheckpointUnsealError`: why the value was not opened. */
+/** What a `CheckpointUnsealError` is made from: why, and the cause when there is one. */
 export interface CheckpointUnsealErrorOptions extends AGBossErrorOptions {
   readonly reason: UnsealReason;
 }
@@ -45,11 +45,12 @@ export class CheckpointUnsealError extends AGBossError {
   readonly reason: UnsealReason;
 
   constructor(options: CheckpointUnsealErrorOptions) {
+    const { reason, ...rest } = options;
     super(
-      `a checkpoint value could not be unsealed (${options.reason}): the application's PII secret does not open it`,
-      options,
+      `a checkpoint value could not be unsealed (${reason}): the application's PII secret does not open it`,
+      rest,
     );
-    this.reason = options.reason;
+    this.reason = reason;
   }
 }
 

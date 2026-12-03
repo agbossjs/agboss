@@ -25,6 +25,7 @@ export { historyKeeperOf, type ExecutionHistoryKeeper } from "./app-deps-parts.j
 export { EMPTY_STATE, type RecordedState } from "./recorded-state.js";
 import { EMPTY_STATE, type RecordedState } from "./recorded-state.js";
 import { executionEventAt } from "./run-events.js";
+import { keptValuesOf } from "./checkpoint-readable.js";
 import type { TreeState } from "./tree-move-types.js";
 import { ExecutionStatus } from "./types.js";
 
@@ -201,8 +202,10 @@ export async function keepExecutionRecord(
   const keeper = deps.executionHistory;
   if (keeper === undefined) return;
   try {
-    const values = await checkpointStateOf(deps, state);
-    const record = historyRecordOf(deps, keeper, state, values, end);
+    // a checkpoint no key opens (#1401) cannot give a record: the header only, flagged (#1458: `app.stop`
+    // is the escape hatch when the key is lost for good), so the execution still ends with a record
+    const { values, flag } = await keptValuesOf(deps, state);
+    const record = { ...historyRecordOf(deps, keeper, state, values, end), ...flag };
     await keeper.repository.save(await maskedRecordOf(deps, keeper, record));
   } catch (error) {
     const text = `the history of execution ${state.runId} could not be saved: ${String(error)}`;

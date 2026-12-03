@@ -15,6 +15,6 @@ export function seamApprovalOf(deps: GraphDeps<string>): ToolCallApproval | unde
     notices: deps.pause.notices,
     log: deps.log,
     observer: deps.observer,
-    ...(deps.clock === undefined ? {} : { clock: deps.clock }),
+    ...(deps.clock === undefined ? {} : { clock: deps.businessClock ?? deps.clock }),
   });
 }

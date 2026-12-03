@@ -119,10 +119,10 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * span and the report modules, the error options, and the flow's call-site registers: 8 modules of their own.
  * 1,560 at the 0.1.1 rework integration, round 2 (the root loaded 1,545): the judge, memory, rag-source,
  * flow and guardrail modules the rework chains added, each under the line limits.
- * 1,710 at the 0.1.2 train (the root loaded 1,704 over the 1,700 budget): the sealed checkpoint, the PII-secret
- * rule, the eval judge gate and the assembly fields split out of `assemble.ts` — modules of their own under the line limits.
+ * 1,730 at 0.1.2 (#1401, #1458: the root loaded 1,702 before the lift's modules): the checkpoint's seal, the
+ * framework's hold on a tree (its reasons, its in-memory marks, the park and the lift) and the step that must not run.
  */
-const MODULE_BUDGET = 1_710;
+const MODULE_BUDGET = 1_730;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

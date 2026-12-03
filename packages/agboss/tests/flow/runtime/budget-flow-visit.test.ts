@@ -65,7 +65,10 @@ vi.mock("../../../src/flow/runtime/launch/launch-exit.js", () => ({
   nextOfLaunch: vi.fn(),
 }));
 vi.mock("../../../src/flow/runtime/launch/launch-report.js", () => ({ reportTruncation: vi.fn() }));
-vi.mock("../../../src/flow/runtime/scope.js", () => ({ readInput: vi.fn(() => ({ fields: {} })) }));
+vi.mock("../../../src/flow/runtime/scope.js", () => ({
+  readInput: vi.fn(() => ({ fields: {} })),
+  assertInputPresent: vi.fn(),
+}));
 vi.mock("../../../src/flow/runtime/lost-pass-records.js", () => ({ recordLostPasses: vi.fn() }));
 vi.mock("../../../src/flow/context/frame.js", () => ({
   currentFrame: vi.fn(),

@@ -1,0 +1,160 @@
+import { existsSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import {
+  checkEvalSuite,
+  loadEvalSuites,
+  SurfaceError,
+  surfacesOfSuite,
+  type Surface,
+  type SurfaceContext,
+} from "@agboss/core/internal";
+import { loadCliApplication, type CliApplication } from "../cli/cli-application.js";
+import {
+  flagOption,
+  loadOptions,
+  textOption,
+  type CommandContext,
+  type CommandOutcome,
+} from "../cli/context.js";
+import { CliError, usageError } from "../cli/errors.js";
+import { componentDigestsOf } from "../analysis/source-digest.js";
+import { openSourceProject } from "../analysis/source-project.js";
+import { policySurfaceOf } from "./project-policy.js";
+
+/**
+ * `agboss eval surfaces [--suite <name> | --judge <name> | --policy | --all] [--json]` (#1466, #1480):
+ * every protected surface of the project — what a signature would cover — with the parts of each
+ * and its hash. Nothing runs, no model is called, no key is needed. The state of each (draft, approved,
+ * stale, orphaned) is what `eval review` adds.
+ */
+
+const COMMAND = "eval surfaces";
+
+/** The nearest folder above `file` with a `package.json`: the project the file is in; the working directory when none. */
+function projectRootOf(file: string, cwd: string): string {
+  for (let dir = dirname(file); dirname(dir) !== dir; dir = dirname(dir))
+    if (existsSync(join(dir, "package.json"))) return dir;
+  return cwd;
+}
+
+/**
+ * The digest a context gives a class: the source closure of the component, by its class name — the
+ * project opened from the application's file, and only when a surface asks for one.
+ */
+function contextOf(root: string, application: string): SurfaceContext {
+  let digests: ReadonlyMap<string, { readonly digest: string }> | undefined;
+  return {
+    sourceDigestOf: (cls) => {
+      digests ??= componentDigestsOf(
+        openSourceProject({ root, files: [relative(root, application)] }),
+      );
+      return digests.get(cls.name)?.digest;
+    },
+  };
+}
+
+/** Which surfaces are asked for. */
+export interface Selection {
+  readonly suite?: string;
+  readonly judge?: string;
+  readonly policyOnly?: boolean;
+  /** The project's policy goes with a suite's: it is an item of the ledger too. */
+  readonly withPolicy?: boolean;
+}
+
+const wantsPolicy = (selection: Selection): boolean =>
+  selection.policyOnly === true ||
+  selection.withPolicy === true ||
+  (selection.suite === undefined && selection.judge === undefined);
+
+/** The surfaces of the suites the selection names (every suite when it names none). */
+async function suiteSurfaces(
+  context: CommandContext,
+  loaded: CliApplication,
+  known: SurfaceContext,
+  suite: string | undefined,
+): Promise<readonly Surface[]> {
+  const found = await loadEvalSuites(loaded.application, loadOptions(context));
+  if (suite !== undefined && !found.some((one) => one.name === suite))
+    throw usageError(COMMAND, "usage.option-value", `no eval suite named "${suite}"`);
+  return found
+    .filter((one) => suite === undefined || one.name === suite)
+    .flatMap((one) =>
+      surfacesOfSuite(checkEvalSuite(loaded.application, one.suite), known, {
+        dir: dirname(one.file),
+      }),
+    );
+}
+
+/** The project's root: `--project`, else the folder of the application's `package.json`. */
+function rootOf(context: CommandContext, loaded: CliApplication): string {
+  const given = textOption(context.values, "project");
+  return given === undefined
+    ? projectRootOf(loaded.path.file, context.io.cwd)
+    : resolve(context.io.cwd, given);
+}
+
+/** Every surface the command was asked for, by item id; a surface that cannot be hashed is a project error. */
+export async function collectSurfaces(
+  context: CommandContext,
+  selection: Selection = {},
+): Promise<{ readonly surfaces: ReadonlyMap<string, Surface>; readonly root: string }> {
+  const loaded = await loadCliApplication(context);
+  const root = rootOf(context, loaded);
+  const known = contextOf(root, loaded.path.file);
+  const list: Surface[] = [];
+  try {
+    if (wantsPolicy(selection)) list.push(policySurfaceOf(root, known));
+    if (selection.policyOnly !== true)
+      list.push(...(await suiteSurfaces(context, loaded, known, selection.suite)));
+  } catch (error) {
+    if (error instanceof SurfaceError)
+      throw new CliError("project", "eval.surface-uncanonical", error.message);
+    throw error;
+  }
+  return { surfaces: new Map(list.map((one) => [one.itemId, one])), root };
+}
+
+const line = (one: Surface): string =>
+  `${one.hash.slice(0, 12)}  ${one.itemId}  [${Object.keys(one.parts).join(", ")}]`;
+
+/** The selection the options name; `--suite`, `--judge`, `--policy` and `--all` are exclusive. */
+function selectionOf(context: CommandContext): Selection {
+  const suite = textOption(context.values, "suite");
+  const judge = textOption(context.values, "judge");
+  const policyOnly = flagOption(context.values, "policy");
+  const chosen = [
+    suite,
+    judge,
+    policyOnly ? "" : undefined,
+    flagOption(context.values, "all") ? "" : undefined,
+  ];
+  if (chosen.filter((one) => one !== undefined).length > 1)
+    throw usageError(
+      COMMAND,
+      "usage.option-value",
+      "--suite, --judge, --policy and --all are exclusive",
+    );
+  return {
+    ...(suite === undefined ? {} : { suite }),
+    ...(judge === undefined ? {} : { judge }),
+    policyOnly,
+  };
+}
+
+export async function evalSurfacesCommand(context: CommandContext): Promise<CommandOutcome> {
+  const selection = selectionOf(context);
+  const { surfaces } = await collectSurfaces(context, selection);
+  const judge = selection.judge;
+  const listed = [...surfaces.values()]
+    .filter((one) => judge === undefined || one.itemId === `judge:${judge}`)
+    .sort((a, b) => (a.itemId < b.itemId ? -1 : 1));
+  if (judge !== undefined && listed.length === 0)
+    throw usageError(
+      COMMAND,
+      "usage.option-value",
+      `no judge named "${judge}" in the project's suites`,
+    );
+  for (const one of listed) context.say(line(one));
+  return { result: { surfaces: listed } };
+}

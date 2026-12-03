@@ -1,5 +1,5 @@
 import { defineFamily, type ErrorVariant, type FamilyConstructor } from "./family.js";
-import type { CancelFencedFacts } from "./run-error-facts.js";
+import type { CancelFencedFacts, HeldVariant, HoldUndoBlockedVariant } from "./run-error-facts.js";
 import type { KeyTextRule } from "../key-text-rule.js";
 import {
   cancelFencedMessageOf,
@@ -20,6 +20,8 @@ export enum ExecutionErrorKind {
   Erased = "erased",
   Fenced = "fenced",
   ExternallyPaused = "externally-paused",
+  Held = "held",
+  HoldUndoBlocked = "hold-undo-blocked",
   AlreadyTerminal = "already-terminal",
   IncompatibleResume = "incompatible-resume",
   UnknownThread = "unknown-thread",
@@ -42,6 +44,8 @@ export type ExecutionError =
   | ExecutionError.Erased
   | ExecutionError.Fenced
   | ExecutionError.ExternallyPaused
+  | ExecutionError.Held
+  | ExecutionError.HoldUndoBlocked
   | ExecutionError.AlreadyTerminal
   | ExecutionError.IncompatibleResume
   | ExecutionError.UnknownThread
@@ -81,6 +85,14 @@ export declare namespace ExecutionError {
     ExecutionErrorKind.ExternallyPaused,
     "execution.externally-paused"
   >;
+  /** The framework holds the execution (#1458): `app.resume` of its pause is refused until an operator lifts the hold (`app.liftHold`). */
+  export type Held = HeldVariant;
+  /**
+   * `app.cancel` of a held execution could not undo it (#1458): its checkpoint is unreadable (#1401, no key opens
+   * it) or an undo step is incompatible with the running build — nothing was changed, the checkpoint and the hold
+   * are as they were and `forgetTree` did not run. `app.stop` overrides the hold when the key is lost for good.
+   */
+  export type HoldUndoBlocked = HoldUndoBlockedVariant;
   /** The execution already ended. */
   export type AlreadyTerminal = ErrorVariant<
     ExecutionErrorKind.AlreadyTerminal,
@@ -175,6 +187,8 @@ export const ExecutionError: FamilyConstructor<
     Erased: ExecutionError.Erased;
     Fenced: ExecutionError.Fenced;
     ExternallyPaused: ExecutionError.ExternallyPaused;
+    Held: ExecutionError.Held;
+    HoldUndoBlocked: ExecutionError.HoldUndoBlocked;
     AlreadyTerminal: ExecutionError.AlreadyTerminal;
     IncompatibleResume: ExecutionError.IncompatibleResume;
     UnknownThread: ExecutionError.UnknownThread;
@@ -199,6 +213,8 @@ export const ExecutionError: FamilyConstructor<
     Erased: [erasedMessageOf, "execution.erased"],
     Fenced: ["an external system refused a write of this execution", "execution.lease-lost.fenced"],
     ExternallyPaused: ["the execution is paused from outside"],
+    Held: ["the execution is held by the framework"],
+    HoldUndoBlocked: ["the held execution cannot be undone: its checkpoint is unreadable"],
     AlreadyTerminal: ["the execution already ended"],
     IncompatibleResume: [incompatibleResumeMessageOf],
     UnknownThread: ["no such thread"],

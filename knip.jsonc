@@ -12,7 +12,7 @@
     "enumMembers": "off",
   },
   // `diff` is the system tool scripts/api-report.mjs shows a stale report with, not a package
-  "ignoreBinaries": ["diff"],
+  "ignoreBinaries": ["diff", "ssh-keygen"],
   "workspaces": {
     ".": {
       "entry": ["scripts/*.{mjs,cjs}", "scripts/release/*.mjs", "eslint.tests.js"],

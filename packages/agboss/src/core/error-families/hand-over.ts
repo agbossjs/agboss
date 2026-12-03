@@ -35,8 +35,10 @@ const NO_HANDLER_CODES: ReadonlySet<string> = new Set([
   ExecutionCancelledError.code,
   ExecutionError.CancelFenced.code,
   ExecutionError.Erased.code,
+  // a step the runtime did not run (#1458): `HeldStepError.code`, whose subclasses extend it
+  "execution.hold",
 ]);
 
-/** Whether a record is of a cancel or an erasure: no `.onError` takes it. */
+/** Whether a record is of a cancel, an erasure or a hold: no `.onError` takes it. */
 export const isNoHandlerRecord = (record: ErrorRecord): boolean =>
   record.lineage.some((code) => NO_HANDLER_CODES.has(code));

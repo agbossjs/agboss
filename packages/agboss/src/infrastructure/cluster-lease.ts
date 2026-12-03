@@ -15,6 +15,10 @@ import {
   type ExecutionIdentity,
   type ExecutionLease,
   type PauseMarks,
+  type FrameworkHold,
+  type FrameworkHoldRequest,
+  type HeldTreePage,
+  type HeldTreeQuery,
   type PauseRequest,
   type StopMark,
   type StoreDescriptor,
@@ -158,6 +162,25 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
 
   pauseOf(tree: ExecutionTree): Promise<PauseMarks> {
     return this.database.pauseOf(tree);
+  }
+
+  async raiseFrameworkHold(
+    tree: ExecutionTree,
+    request: FrameworkHoldRequest,
+    transition?: NewStatusTransition,
+  ): Promise<FrameworkHold> {
+    const hold = await this.database.raiseFrameworkHold(tree, request, transition);
+    await this.#pushed(tree);
+    return hold;
+  }
+
+  async clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
+    await this.database.clearFrameworkHold(tree, transition);
+    await this.#pushed(tree);
+  }
+
+  listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {
+    return this.database.listFrameworkHolds(query);
   }
 
   override markedOf(tree: ExecutionTree): Promise<TreeMarks> {

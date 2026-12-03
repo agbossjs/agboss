@@ -167,6 +167,7 @@ const StoredHistoryRecord: z.ZodType<ExecutionHistoryRecord> = z.object({
     execution: z.record(text, z.unknown()),
   }),
   error: StoredError.optional(),
+  checkpointUnreadable: z.literal(true).optional(),
   auditLog: z.array(StoredAuditEvent).optional(),
   outboundCalls: z.array(StoredOutboundCall).optional(),
   children: z.array(Child),

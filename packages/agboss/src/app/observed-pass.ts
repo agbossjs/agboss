@@ -11,6 +11,7 @@ import type { ExecutionOutput } from "./types.js";
 import { cancelledOutputOf } from "./cancelled-output.js";
 import { isPause } from "./lease-stopped.js";
 import { parkedOutputOf } from "./parked-output.js";
+import { heldOutputOf, holdReasonOf, raisedHold } from "./framework-hold.js";
 import { storedOutputOf } from "../pii/final-output-mask.js";
 
 /**
@@ -45,6 +46,10 @@ export function observedPass(
       );
       return await maskedRecordOf(result, deps);
     } catch (error) {
+      // the framework cannot continue the tree safely (#1458): it is held, no step ran, nothing undone
+      const holdReason = holdReasonOf(error);
+      if (holdReason !== undefined)
+        return heldOutputOf(deps, state, await raisedHold(parts, state, holdReason));
       if (!isExecutionCancelled(error)) throw error;
       // an operator's pause parks the tree (#1341c): nothing undone, no record ended — the pass
       // returns the paused output and the drain writes the rest (`passesOf`)

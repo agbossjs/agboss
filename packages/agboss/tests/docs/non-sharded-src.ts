@@ -79,6 +79,14 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
+    "a type alias (#1458): the marks of a tree's fence row as the app asks them of the lease store (the stop, the pause, the framework's hold) — no value and no decision of money, a limit, a deadline, a step, a fence or a cancel",
+    ["src/app/hold-marks.ts"],
+  ),
+  ...reviewed(
+    "the assembly rule `[pii.secret-required]` for a durable database (#1401): which PII surfaces an application has and whether its storage names `piiSecret` — a build-time check of declarations, nothing a run's guarantees rest on; covered by tests/application/pii-secret-durable.test.ts",
+    ["src/application/pii-secret-rule.ts"],
+  ),
+  ...reviewed(
     "the build-time list of the application's extra rule codes (#1321) and the instance sources' wiring: declarations; covered by tests/storage/storage-application.test.ts",
     ["src/graph/extra-rule-codes.ts", "src/application/instance-sources.ts"],
   ),

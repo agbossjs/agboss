@@ -68,6 +68,10 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
       "eval calibrate",
       "eval ui",
       "eval seed",
+      "eval review",
+      "eval approve",
+      "eval deprecate",
+      "eval surfaces",
     ]);
   });
 
@@ -268,6 +272,60 @@ describe("#870: agboss eval seed", () => {
     expect(call.code).toBe(2);
     expect(call.stderr).toContain('option --count needs a whole number from 1, got "0"');
   });
+});
+
+describe("#1466: agboss eval surfaces", () => {
+  interface Listed {
+    readonly kind: string;
+    readonly itemId: string;
+    readonly hash: string;
+    readonly parts: Record<string, string>;
+  }
+  const surfacesOf = async (...args: string[]): Promise<readonly Listed[]> => {
+    const call = await agboss(
+      ["eval", "surfaces", "--application", APPLICATION, "--json", ...args],
+      CWD,
+    );
+    expect(call.code).toBe(0);
+    return (envelope(call).result as { surfaces: Listed[] }).surfaces;
+  };
+
+  it("lists the policy and a suite's policy and cases by a stable hash", async () => {
+    const one = await surfacesOf("--suite", "lookup-agent-eval-suite");
+    expect(one.map((surface) => surface.itemId)).toEqual([
+      "case:lookup-agent-eval-suite/looks-order-7-up",
+      "suite-policy:lookup-agent-eval-suite",
+    ]);
+    expect(one.every((surface) => /^[0-9a-f]{64}$/.test(surface.hash))).toBe(true);
+    expect(
+      (await surfacesOf("--suite", "lookup-agent-eval-suite")).map((surface) => surface.hash),
+    ).toEqual(one.map((surface) => surface.hash));
+    const policy = await surfacesOf("--policy");
+    expect(policy.map((surface) => surface.itemId)).toEqual(["project-policy"]);
+  }, 180_000);
+
+  it("fails closed when a judge's source cannot be digested: the project does not import the framework by its package name", async () => {
+    // the framework's own fixtures import `../../src/index.js`, which the analyzer does not read as the framework
+    const call = await agboss(
+      ["eval", "surfaces", "--application", APPLICATION, "--suite", "desk-eval-suite"],
+      CWD,
+    );
+    expect(call.code).toBe(3);
+    expect(call.stderr).toContain("[eval.surface-uncanonical] judge:");
+  }, 180_000);
+
+  it("an unknown suite and a mix of selectors are usage errors", async () => {
+    const unknown = await agboss(
+      ["eval", "surfaces", "--application", APPLICATION, "--suite", "nope"],
+      CWD,
+    );
+    expect(unknown.code).toBe(2);
+    const mixed = await agboss(
+      ["eval", "surfaces", "--application", APPLICATION, "--policy", "--all"],
+      CWD,
+    );
+    expect(mixed.code).toBe(2);
+  }, 180_000);
 });
 
 describe("#396 PR 2: agboss check checks the eval suites (Loop 0)", () => {

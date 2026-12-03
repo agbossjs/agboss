@@ -24,6 +24,9 @@ describe("#1198: ExecutionIdStore asks for the cancel mark as well as the ids", 
         | "requestPause"
         | "unpause"
         | "pauseOf"
+        | "raiseFrameworkHold"
+        | "clearFrameworkHold"
+        | "listFrameworkHolds"
         | "markedOf"
       > &
         ClusterLeaseMirror

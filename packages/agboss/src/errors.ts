@@ -47,7 +47,11 @@ export {
   type CheckpointUnsealErrorOptions,
 } from "./app/sealed-checkpointer.js";
 export { cancelFencedErrorOf } from "./app/handed-over.js";
-export type { CancelFencedFacts } from "./core/error-families/run-error-facts.js";
+export type {
+  CancelFencedFacts,
+  HeldVariant,
+  HoldUndoBlockedVariant,
+} from "./core/error-families/run-error-facts.js";
 export type { DefaultedOptions } from "./core/error-families/family.js";
 export type { PauseExpiredFacts, StepDefaulted } from "./core/error-families/step-error-specs.js";
 export {

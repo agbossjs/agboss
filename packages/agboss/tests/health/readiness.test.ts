@@ -93,6 +93,7 @@ describe("#300 AC2: readiness", () => {
         kind: HealthComponentKind.ModelProvider,
         status: "healthy",
       },
+      { name: "held-executions", kind: HealthComponentKind.HeldExecutions, status: "healthy" },
     ]);
   });
 

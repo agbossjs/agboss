@@ -22,7 +22,8 @@ export function raisedFenceOnReclaim(
 ): void {
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
   const stored = database.treeFences.get(key);
-  if (stored?.externalPause?.mode !== InterruptMode.Immediate) return;
+  // an `Immediate` pause or the framework's hold (#1458): the reclaimed token is fenced in the same step
+  if (stored?.externalPause?.mode !== InterruptMode.Immediate && stored?.hold === undefined) return;
   database.treeFences.set(key, {
     ...stored,
     fencedThroughToken: Math.max(stored.fencedThroughToken ?? 0, token),

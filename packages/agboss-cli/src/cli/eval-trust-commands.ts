@@ -1,0 +1,87 @@
+/** `agboss eval surfaces | review | approve | deprecate` (#1466, #1467): the trust model's subcommands of `eval`. */
+import { APPLICATION, flag, text, type CommandSpec, type OptionSpec } from "./options.js";
+
+/** Where the ledger and the registry are, when not at the project's own places. */
+const LEDGER_FILES: readonly OptionSpec[] = [
+  text(
+    "project",
+    "<dir>",
+    "the project's root: where gates.yaml, signers.jsonl and eval/ are (default: the folder with the package.json above the application)",
+  ),
+  text(
+    "ledger",
+    "<file>",
+    "the approval ledger (default eval/approvals.jsonl at the project root)",
+  ),
+  text("signers", "<file>", "the signers' registry (default signers.jsonl at the project root)"),
+];
+
+export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
+  review: {
+    summary:
+      "what waits for a signature — items with no approval, items edited since, forks, removed items with no retirement — each distinct change once with its count, and since when; nothing is signed",
+    usage: "agboss eval review [--suite <name>] [--json] [--application <path>]",
+    options: [
+      text(
+        "suite",
+        "<name>",
+        "only this suite's policy and cases (judges and the project policy always)",
+      ),
+      ...LEDGER_FILES,
+      APPLICATION,
+    ],
+  },
+  approve: {
+    summary:
+      "sign what waits: one batch, one touch of the key, appended to eval/approvals.jsonl after each distinct change is shown once with its count; refuses where nobody can touch a hardware key",
+    usage:
+      "agboss eval approve --key <path> [--suite <name>] [--item <id,…>] [--kind structural|calibration] [--reason <text>] [--application <path>]",
+    options: [
+      text("key", "<path>", "the approver's key file (its .pub beside it)", { required: true }),
+      text(
+        "suite",
+        "<name>",
+        "only this suite's policy and cases (judges and the project policy always)",
+      ),
+      text("item", "<id,…>", "only these items (case:<suite>/<case>, judge:<name>, …)"),
+      text("kind", "<kind>", "structural (default) or calibration"),
+      text("reason", "<text>", "why, kept in the record"),
+      ...LEDGER_FILES,
+      APPLICATION,
+    ],
+  },
+  deprecate: {
+    summary:
+      "retire items on purpose: a signed retirement record, so a removed case, suite or judge is not reported as orphaned",
+    usage: "agboss eval deprecate <item-id…> --reason <text> --key <path> [--application <path>]",
+    positionals: "<item-id…>",
+    options: [
+      text("key", "<path>", "the approver's key file (its .pub beside it)", { required: true }),
+      text("reason", "<text>", "why the item is retired, kept in the record", { required: true }),
+      text("suite", "<name>", "read only this suite (default: every suite of the application)"),
+      ...LEDGER_FILES,
+      APPLICATION,
+    ],
+  },
+  surfaces: {
+    summary:
+      "every protected surface of the project — what a signature would cover: each case, suite policy, judge and the project's policy, with the parts of its surface and its hash; nothing runs, no key",
+    usage:
+      "agboss eval surfaces [--suite <name> | --judge <name> | --policy | --all] [--json] [--application <path>]",
+    options: [
+      text("suite", "<name>", "only this suite's policy, cases and judges"),
+      text("judge", "<name>", "only this judge's surface"),
+      flag(
+        "policy",
+        "only the project's own policy (gates.yaml, scripts, runner, compiler options)",
+      ),
+      flag("all", "everything (the default)"),
+      text(
+        "project",
+        "<dir>",
+        "the project's root (default: the folder with the package.json above the application)",
+      ),
+      APPLICATION,
+    ],
+  },
+};

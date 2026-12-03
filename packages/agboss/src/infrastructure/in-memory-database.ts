@@ -12,6 +12,7 @@ import { OutboundMasking } from "../app/outbound-masking.js";
 import type { StoredKeyFacts } from "./fenced-effect-key.js";
 import type { ThreadStatusTransition } from "../turns/index.js";
 import type { ExecutionLease } from "./execution-lease.repository.js";
+import type { HoldReason } from "./execution-hold.js";
 import type { ExecutionTreeValue } from "./execution-tree.repository.js";
 import type { RateLimitLease } from "./rate-limit.repository.js";
 import type { MeshRequestRecord } from "./mesh-request.repository.js";
@@ -256,6 +257,15 @@ export interface TreeFenceRow {
   readonly fencedThroughToken?: number;
   /** When the tree was erased (#1471, the `Clock`'s ms): irreversible; every write of it is refused. */
   readonly erasedAt?: number;
+  /** The framework's hold (#1458): its own slot beside `externalPause`, raised by `raiseFrameworkHold`. */
+  readonly hold?: {
+    readonly reason: HoldReason;
+    readonly heldByBuildId?: string;
+    readonly heldAt: number;
+    readonly liftAt: number | null;
+  };
+  /** The hold epoch (#1458): rises each time a hold is raised on the tree, never lowered, outlives a lift. */
+  readonly holdEpoch?: number;
 }
 
 /** The row key of a tree: its tenant and its root execution (`\u0000` never occurs in an id). */

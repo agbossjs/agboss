@@ -10,6 +10,10 @@ export const EXECUTION_LEASES_SCHEMA = `CREATE TABLE IF NOT EXISTS execution_lea
   yielded INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (tenant_id, root_execution_id));`;
 
+/** The held trees (#1458): what `app.listHeld`, the held gauge and the health component read. */
+export const TREE_FENCES_HELD_INDEX = `CREATE INDEX IF NOT EXISTS agboss_tree_fences_held
+  ON agboss_tree_fences (tenant_id, root_execution_id) WHERE hold_reason IS NOT NULL;`;
+
 /**
  * The trees' fences (#1336, ADR-0037): one row per tree, written by the marks' own operations
  * (`requestCancel`, `requestStop`, `requestPause`, `unpause`, and — in 0.1.2's erasure and hold — the

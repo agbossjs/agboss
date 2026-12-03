@@ -3,7 +3,7 @@ import { z } from "zod";
 import { Injectable } from "../../components/decorators.js";
 import type { Milliseconds } from "../../units/index.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
-import { Clock } from "../clock.js";
+import { Clock, RUNTIME_CLOCK } from "../clock.js";
 import { RateLimitRepository, type RateLimitLease } from "../rate-limit.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 
@@ -18,7 +18,7 @@ const Pause = z.object({ paused_until: z.number() });
  * only a slot still valid. Times are the framework clock's milliseconds. Listed in
  * the application's `@DatabaseStorage({ driver: SqliteDriver({ path }) })`.
  */
-@Injectable({ deps: [SqliteConnection, Clock, ApplicationContext] })
+@Injectable({ deps: [SqliteConnection, RUNTIME_CLOCK, ApplicationContext] })
 export class SqliteRateLimitRepository extends RateLimitRepository {
   constructor(
     private readonly connection: SqliteConnection,

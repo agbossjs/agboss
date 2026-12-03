@@ -11,6 +11,12 @@ import {
   type ExecutionIdentity,
   type ExecutionLease,
   type ExecutionTree,
+  type FrameworkHold,
+  type FrameworkHoldRequest,
+  type HeldTreePage,
+  type HeldTreeQuery,
+  heldCursorOf,
+  heldCursorParsed,
   InterruptMode,
   type PauseMarks,
   type StopMark,
@@ -35,6 +41,9 @@ export class LeaseTable {
   /** The trees' external pauses (#1341c) and the fences that outlive them. */
   readonly pauses = new Map<string, { readonly reason?: string; readonly mode: InterruptMode }>();
   readonly fences = new Map<string, number>();
+  /** The trees' framework holds (#1458). */
+  readonly holds = new Map<string, FrameworkHold>();
+  readonly epochs = new Map<string, number>();
 }
 
 const keyOf = (tenantId: string, rootExecutionId: string): string =>
@@ -105,11 +114,72 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
     return Promise.resolve();
   }
 
+  raiseFrameworkHold(tree: ExecutionTree, request: FrameworkHoldRequest): Promise<FrameworkHold> {
+    const key = keyOf(tree.tenantId, tree.rootExecutionId);
+    const token = this.table.rows.get(key)?.token ?? 0;
+    this.table.fences.set(key, Math.max(this.table.fences.get(key) ?? 0, token));
+    const known = this.table.holds.get(key);
+    if (known !== undefined) return Promise.resolve(known);
+    const hold: FrameworkHold = {
+      reason: request.reason,
+      ...(request.heldByBuildId === undefined ? {} : { heldByBuildId: request.heldByBuildId }),
+      heldAt: this.clock.now().getTime(),
+      liftAt: null,
+      holdEpoch: (this.table.epochs.get(key) ?? 0) + 1,
+    };
+    this.table.epochs.set(key, hold.holdEpoch);
+    this.table.holds.set(key, hold);
+    return Promise.resolve(hold);
+  }
+
+  clearFrameworkHold(tree: ExecutionTree): Promise<void> {
+    this.table.holds.delete(keyOf(tree.tenantId, tree.rootExecutionId));
+    return Promise.resolve();
+  }
+
+  listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {
+    const after = heldCursorParsed(query.after);
+    const all = [...this.table.holds]
+      .map(([key, hold]) => {
+        const [tenantId = "", rootExecutionId = ""] = JSON.parse(key) as string[];
+        return { tenantId, rootExecutionId, hold };
+      })
+      .filter((one) => query.tenantId === undefined || one.tenantId === query.tenantId)
+      .filter((one) => query.reason === undefined || one.hold.reason === query.reason)
+      .filter(
+        (one) =>
+          query.heldByBuildId === undefined || one.hold.heldByBuildId === query.heldByBuildId,
+      )
+      .sort((a, b) =>
+        a.tenantId === b.tenantId
+          ? a.rootExecutionId < b.rootExecutionId
+            ? -1
+            : 1
+          : a.tenantId < b.tenantId
+            ? -1
+            : 1,
+      )
+      .filter(
+        (one) =>
+          after === undefined ||
+          one.tenantId > after.tenantId ||
+          (one.tenantId === after.tenantId && one.rootExecutionId > after.rootExecutionId),
+      );
+    const items = all.slice(0, query.limit);
+    const last = items.at(-1);
+    return Promise.resolve({
+      items,
+      ...(all.length > query.limit && last !== undefined ? { next: heldCursorOf(last) } : {}),
+    });
+  }
+
   pauseOf(tree: ExecutionTree): Promise<PauseMarks> {
     const key = keyOf(tree.tenantId, tree.rootExecutionId);
     const pause = this.table.pauses.get(key);
     const fence = this.table.fences.get(key);
+    const hold = this.table.holds.get(key);
     return Promise.resolve({
+      ...(hold === undefined ? {} : { hold }),
       ...(pause === undefined ? {} : { pause }),
       ...(fence === undefined ? {} : { fencedThroughToken: fence }),
     });
@@ -219,7 +289,8 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
     this.table.rows.set(key, reclaimed);
     this.table.yielded.delete(key);
     // under an `Immediate` pause the reclaimed token inherits the fence, in this same step (#1341c)
-    if (this.table.pauses.get(key)?.mode === InterruptMode.Immediate)
+    // the framework's hold (#1458) fences the same way
+    if (this.table.pauses.get(key)?.mode === InterruptMode.Immediate || this.table.holds.has(key))
       this.table.fences.set(key, Math.max(this.table.fences.get(key) ?? 0, token));
     return Promise.resolve(reclaimed);
   }

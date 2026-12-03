@@ -13,7 +13,9 @@ import { runOptionsOf } from "./live-runs.js";
 import { treeOf } from "./tree-ends.js";
 import { restedPassOf } from "./tree-expiry.js";
 import type { PlannedPass, TreeCall, TreeMoveParts, TreeState } from "./tree-move-types.js";
-import type { ExecutionOutput } from "./types.js";
+import { heldOutputOf } from "./framework-hold.js";
+import type { FrameworkHold } from "../infrastructure/execution-hold.js";
+import { ExecutionStatus, type ExecutionOutput } from "./types.js";
 import { ResumeReason } from "../core/observability.js";
 import type { TreeResume } from "../run/resume-map.js";
 
@@ -105,12 +107,10 @@ export async function unpausedMove(
         message: `thread "${state.threadId}" has ended: it cannot be unpaused`,
       });
     }
-    // another unpause lifted it while this one waited for the lease
-    if ((await leases.pauseOf(tree)).pause === undefined) {
-      throw new PauseError.NotPaused({
-        message: `thread "${state.threadId}" is not paused from outside`,
-      });
-    }
+    // another unpause lifted it while this one waited for the lease; two slots (#1458): the operator's pause is
+    // lifted, the framework's hold is not — the tree stays frozen
+    const hold = await assertPausedFromOutside(leases, state);
+    if (hold !== undefined) return await liftedUnderHold(parts, { state, command, lease, hold });
     // from the tree's open pauses: a park after a resume leaves the earlier rest's paused run behind
     if (await isAtBusinessPause(deps, state))
       return await liftedAtRest(parts, hooks, { state, call, command, lease });
@@ -131,6 +131,43 @@ export async function unpausedMove(
     await lease.release();
     throw error;
   }
+}
+
+/** The tree still carries an operator's pause (`PauseError.NotPaused` when another unpause lifted it); the hold beside it, if any. */
+async function assertPausedFromOutside(
+  leases: Pick<TreeMoveParts["leases"], "pauseOf">,
+  state: TreeState,
+): Promise<FrameworkHold | undefined> {
+  const marks = await leases.pauseOf(treeOf(state));
+  if (marks.pause !== undefined) return marks.hold;
+  throw new PauseError.NotPaused({
+    message: `thread "${state.threadId}" is not paused from outside`,
+  });
+}
+
+/**
+ * The operator's pause lifted on a tree the framework holds too (#1458): only the pause slot is cleared, the lease
+ * is released and the tree rests, its output saying it is held — a business rest with its pending pauses, a tree
+ * parked at a step boundary from its checkpoint.
+ */
+async function liftedUnderHold(
+  parts: TreeMoveParts,
+  at: {
+    readonly state: TreeState;
+    readonly command: UnpauseCommand;
+    readonly lease: HeldExecutionLease;
+    readonly hold: Pick<FrameworkHold, "reason">;
+  },
+): Promise<ExecutionOutput> {
+  const { state, command, lease, hold } = at;
+  const { deps, leases, paused } = parts;
+  await leases.unpause(treeOf(state), liftOf(state, ThreadStatus.Held, command));
+  await lease.release();
+  if (!(await isAtBusinessPause(deps, state))) return heldOutputOf(deps, state, hold);
+  const output = await currentOutputOf(deps, paused, state);
+  return output.status === ExecutionStatus.Paused
+    ? { ...output, isHeld: true, holdReason: hold.reason }
+    : output;
 }
 
 /**

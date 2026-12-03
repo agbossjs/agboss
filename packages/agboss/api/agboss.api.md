@@ -2662,7 +2662,7 @@ export interface ExecutionEndEvent extends ExecutionEvent {
 }
 
 // @public
-export type ExecutionError = ExecutionError.CancelFenced | ExecutionError.Erased | ExecutionError.Fenced | ExecutionError.ExternallyPaused | ExecutionError.AlreadyTerminal | ExecutionError.IncompatibleResume | ExecutionError.UnknownThread | ExecutionError.InvalidThreadId | ExecutionError.InvalidMintedId | ExecutionError.ThreadIdsExhausted | ExecutionError.ThreadOwnerMismatch | ExecutionError.DuplicateExecutionId | ExecutionError.ContextUnavailable | ExecutionError.SpendOutsideStep | ExecutionError.CompensationFailed | ExecutionError.OutputInvalid | ExecutionError.NothingToRecover | ExecutionError.RemoteChildLost;
+export type ExecutionError = ExecutionError.CancelFenced | ExecutionError.Erased | ExecutionError.Fenced | ExecutionError.ExternallyPaused | ExecutionError.Held | ExecutionError.HoldUndoBlocked | ExecutionError.AlreadyTerminal | ExecutionError.IncompatibleResume | ExecutionError.UnknownThread | ExecutionError.InvalidThreadId | ExecutionError.InvalidMintedId | ExecutionError.ThreadIdsExhausted | ExecutionError.ThreadOwnerMismatch | ExecutionError.DuplicateExecutionId | ExecutionError.ContextUnavailable | ExecutionError.SpendOutsideStep | ExecutionError.CompensationFailed | ExecutionError.OutputInvalid | ExecutionError.NothingToRecover | ExecutionError.RemoteChildLost;
 
 // @public
 export namespace ExecutionError {
@@ -2684,6 +2684,8 @@ export namespace ExecutionError {
         readonly tenantId: string;
         readonly leaseExecutionId: string;
     };
+    export type Held = HeldVariant;
+    export type HoldUndoBlocked = HoldUndoBlockedVariant;
     export type IncompatibleResume = ErrorVariant<ExecutionErrorKind.IncompatibleResume, "execution.incompatible-resume"> & {
         readonly threadId: string;
         readonly executionId: string;
@@ -2716,6 +2718,8 @@ export const ExecutionError: FamilyConstructor<ExecutionError, {
     Erased: ExecutionError.Erased;
     Fenced: ExecutionError.Fenced;
     ExternallyPaused: ExecutionError.ExternallyPaused;
+    Held: ExecutionError.Held;
+    HoldUndoBlocked: ExecutionError.HoldUndoBlocked;
     AlreadyTerminal: ExecutionError.AlreadyTerminal;
     IncompatibleResume: ExecutionError.IncompatibleResume;
     UnknownThread: ExecutionError.UnknownThread;
@@ -2757,6 +2761,10 @@ export enum ExecutionErrorKind {
     ExternallyPaused = "externally-paused",
     // (undocumented)
     Fenced = "fenced",
+    // (undocumented)
+    Held = "held",
+    // (undocumented)
+    HoldUndoBlocked = "hold-undo-blocked",
     // (undocumented)
     IncompatibleResume = "incompatible-resume",
     // (undocumented)
@@ -2804,6 +2812,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     // (undocumented)
     readonly application: ApplicationRecord;
     readonly auditLog?: readonly ExecutionAuditEventRecord[];
+    readonly checkpointUnreadable?: true;
     readonly contexts: ExecutionContextRecord;
     // (undocumented)
     readonly endedAt?: string;
@@ -2873,7 +2882,7 @@ export interface ExecutionIds {
 }
 
 // @public
-export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "markedOf"> & ClusterLeaseMirror;
+export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "clearFrameworkHold" | "listFrameworkHolds" | "markedOf"> & ClusterLeaseMirror;
 
 // @public
 export type ExecutionInputOf<TInstance> = WorkflowStartEntry<TInstance> extends {
@@ -2913,10 +2922,13 @@ export interface ExecutionLeaseLostErrorOptions {
 export abstract class ExecutionLeaseRepository {
     abstract acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
     abstract claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
+    abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
+    abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
     abstract pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
     abstract ping(): Promise<void>;
+    abstract raiseFrameworkHold(tree: ExecutionTree, request: FrameworkHoldRequest, transition?: NewStatusTransition): Promise<FrameworkHold>;
     abstract reclaim(executionLease: ExecutionLease, duration: Milliseconds): Promise<ExecutionLease | undefined>;
     abstract release(executionLease: ExecutionLease): Promise<void>;
     abstract renew(executionLease: ExecutionLease, duration: Milliseconds): Promise<Milliseconds | undefined>;
@@ -3090,7 +3102,9 @@ export type ExecutionOutputOf<TInstance> = WorkflowStartEntry<TInstance> extends
 
 // @public
 export interface ExecutionPauseEvent extends ExecutionEvent {
+    readonly holdReason?: HoldReason;
     readonly isExternallyPaused: boolean;
+    readonly isHeld?: true;
     // (undocumented)
     readonly pending: readonly PendingPause[];
     readonly reason?: string | undefined;
@@ -3842,6 +3856,24 @@ export interface ForEachItemStep {
 export function formatLogEntry(entry: LogEntry): string;
 
 // @public
+export interface FrameworkHold {
+    readonly heldAt: number;
+    // (undocumented)
+    readonly heldByBuildId?: string | undefined;
+    readonly holdEpoch: number;
+    readonly liftAt: number | null;
+    // (undocumented)
+    readonly reason: HoldReason;
+}
+
+// @public
+export interface FrameworkHoldRequest {
+    readonly heldByBuildId?: string | undefined;
+    // (undocumented)
+    readonly reason: HoldReason;
+}
+
+// @public
 type GeneratedEntry<TTable, TInstance> = NameOf<TInstance> extends infer TName extends keyof TTable ? [TName] extends [never] ? MissingGeneratedTypes : TTable[TName] : MissingGeneratedTypes;
 
 // @public
@@ -4077,6 +4109,7 @@ export const HealthCheckResult: {
 export enum HealthComponentKind {
     Application = "application",
     HealthCheck = "health-check",
+    HeldExecutions = "held-executions",
     ModelProvider = "model-provider",
     PauseTimers = "pause-timers",
     RecoveryLoop = "recovery-loop",
@@ -4120,6 +4153,48 @@ export interface HealthyCheckResult {
 }
 
 // @public
+export const heldCursorOf: (tree: Pick<HeldTree, "tenantId" | "rootExecutionId">) => string;
+
+// @public
+export function heldCursorParsed(cursor: string | undefined): {
+    readonly tenantId: string;
+    readonly rootExecutionId: string;
+} | undefined;
+
+// @public
+export interface HeldTree {
+    // (undocumented)
+    readonly hold: FrameworkHold;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
+export interface HeldTreePage {
+    // (undocumented)
+    readonly items: readonly HeldTree[];
+    readonly next?: string | undefined;
+}
+
+// @public
+export interface HeldTreeQuery {
+    readonly after?: string | undefined;
+    // (undocumented)
+    readonly heldByBuildId?: string | undefined;
+    // (undocumented)
+    readonly limit: number;
+    // (undocumented)
+    readonly reason?: HoldReason | undefined;
+    // (undocumented)
+    readonly tenantId?: string | undefined;
+}
+
+// @public
+export type HeldVariant = ErrorVariant<ExecutionErrorKind.Held, "execution.held">;
+
+// @public
 export interface HistoryOf<TValue> {
     // (undocumented)
     readonly current: TValue;
@@ -4153,6 +4228,16 @@ export interface HistoryWrapper<TDto extends DtoClass = DtoClass> {
     // (undocumented)
     readonly maxPrevious?: number;
 }
+
+// @public
+export enum HoldReason {
+    CheckpointUnreadable = "checkpoint-unreadable",
+    RequiredInputMissing = "required-input-missing",
+    RestoredValueInvalid = "restored-value-invalid"
+}
+
+// @public
+export type HoldUndoBlockedVariant = ErrorVariant<ExecutionErrorKind.HoldUndoBlocked, "execution.hold-undo-blocked">;
 
 // @public
 export interface HostContext {
@@ -5730,6 +5815,7 @@ interface ModelSettings {
     // (undocumented)
     model: string;
     modelProvider?: string | undefined;
+    modelSnapshot?: string | undefined;
     // (undocumented)
     temperature?: number | undefined;
     // (undocumented)
@@ -6572,7 +6658,9 @@ export interface PausedExecution extends ResumeVersions {
 export interface PausedExecutionOutput extends ExecutionOutputBase {
     // (undocumented)
     readonly finish?: undefined;
+    readonly holdReason?: HoldReason;
     readonly isExternallyPaused: boolean;
+    readonly isHeld?: true;
     // (undocumented)
     readonly output?: undefined;
     readonly pending: readonly PendingPause[];
@@ -6787,6 +6875,7 @@ export enum PauseKind {
 // @public
 export interface PauseMarks {
     readonly fencedThroughToken?: number;
+    readonly hold?: FrameworkHold;
     readonly pause?: {
         readonly reason?: string;
         readonly mode: InterruptMode;
@@ -8223,11 +8312,13 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
 }
 
 // @public
-export class SqliteExecutionLeaseRepository extends SqliteClusterMirror {
+export class SqliteExecutionLeaseRepository extends SqliteHoldLeases {
     constructor(connection: SqliteConnection, clock: Pick<StoreClock, "now">, applicationContext: ApplicationContext);
     // (undocumented)
     acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
     claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
+    // (undocumented)
+    protected readonly clock: Pick<StoreClock, "now">;
     // (undocumented)
     isCancelRequested(tree: ExecutionTree): Promise<boolean>;
     // (undocumented)
@@ -8538,6 +8629,8 @@ export enum StatusTrigger {
     Cancel = "cancel",
     Fail = "fail",
     Finish = "finish",
+    Hold = "hold",
+    LiftHold = "lift-hold",
     Pause = "pause",
     Resume = "resume",
     Start = "start",
@@ -9085,6 +9178,7 @@ export enum ThreadStatus {
     ExternallyPaused = "externally-paused",
     Failed = "failed",
     Finished = "finished",
+    Held = "held",
     Paused = "paused",
     Pausing = "pausing",
     Running = "running",
@@ -10426,6 +10520,8 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "Erased".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "Fenced".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "ExternallyPaused".
+// src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "Held".
+// src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "HoldUndoBlocked".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "AlreadyTerminal".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "IncompatibleResume".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "UnknownThread".
@@ -10995,6 +11091,17 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "to".
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "ExecutionHistoryRepository".
+// src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "reason".
+// src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "reason".
+// src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "heldByBuildId".
+// src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "hold".
+// src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "limit".
+// src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "reason".
+// src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "heldByBuildId".
+// src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "items".
 // src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "holderInstanceId".
 // src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "token".
 // src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "isCancelRequested".
@@ -11089,6 +11196,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "findAllByStartedAtBetween".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "deleteExpired".
 // src/infrastructure/sqlite/sqlite-execution-lease.repository.ts - (ae-undocumented) Missing documentation for "store".
+// src/infrastructure/sqlite/sqlite-execution-lease.repository.ts - (ae-undocumented) Missing documentation for "clock".
 // src/infrastructure/sqlite/sqlite-execution-lease.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-execution-lease.repository.ts - (ae-undocumented) Missing documentation for "acquire".
 // src/infrastructure/sqlite/sqlite-execution-lease.repository.ts - (ae-undocumented) Missing documentation for "renew".

@@ -11,6 +11,8 @@ import {
   type BuiltApplicationChange,
 } from "../../application/create-app.js";
 import { applicationOf } from "../../application/assemble.js";
+import { SequentialIdGenerator } from "../../testing/id-generator.js";
+import { VirtualClock } from "../../testing/clock.js";
 import { InMemoryDatabase } from "../../infrastructure/in-memory-database.js";
 import { targetOf } from "../../app/store-call-bound.js";
 import { InMemoryDatabaseStorage } from "../../storage/in-memory-storage.js";
@@ -108,17 +110,31 @@ const sharedRateLimitsOf = (base: BuiltApplication): ReadonlyMap<Class, unknown>
   return new Map<Class, unknown>([[shared.constructor as Class, shared]]);
 };
 
+/** What an attempt pins: the business time (`given.now`); none = the instance's clock as it is. */
+export interface AttemptPin {
+  readonly now?: Date;
+}
+
 /**
  * What an attempt's instance is rebuilt with: a database of its own, the suite's rate limits and the
  * PII key of the suite. Nothing of the attempt reaches the base instance, nor the next attempt.
  */
-export function attemptChangeOf(base: BuiltApplication, suite: string): BuiltApplicationChange {
+export function attemptChangeOf(
+  base: BuiltApplication,
+  suite: string,
+  pin: AttemptPin = {},
+): BuiltApplicationChange {
   return {
     assembled: isolatedAssembledOf(base.assembled),
     seams: {
       database: new InMemoryDatabase(),
       quiet: true,
       piiTestKey: evalPiiKeyOf(suite),
+      // ids of the attempt's own: `thread-1`, `execution-1`, … — the same on every run of the suite
+      idGenerator: new SequentialIdGenerator(),
+      // the business time pinned (a pause's deadline, a budget's day, a memory's ttl); the runtime's
+      // — leases, rate limits, timeouts — stays on the instance's own clock
+      ...(pin.now === undefined ? {} : { businessClock: new VirtualClock(pin.now) }),
       reused: sharedRateLimitsOf(base),
     },
   };

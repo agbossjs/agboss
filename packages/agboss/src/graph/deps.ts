@@ -109,6 +109,11 @@ export interface GraphDeps<TName extends string> {
    */
   readonly clock?: Clock | undefined;
   /**
+   * The business time (#884): what a pause is asked, answered and expires on; absent = `clock`. An
+   * eval attempt pins it; in production and under `testWith` it is `clock`.
+   */
+  readonly businessClock?: Clock | undefined;
+  /**
    * The application's execution ids (#313, #591): every execution id it mints — roots, children,
    * recursion levels — from its `IdGenerator`, kept in its lease store before use; default random,
    * kept nowhere (a workflow run on its own).

@@ -52,7 +52,7 @@ describe("#198 AC1: every command has --help and a --json description", () => {
     expect(taking("--start")).toEqual(["chat", "run", "eval", "replay", "golden", "compare"]);
     expect(
       all.map((c) => c.name).filter((name) => !taking("--application").includes(name)),
-    ).toEqual(["hub", "explain", "create", "help"]); // the hub reads files, never a project (#401); explain reads a catalog (#1325c); migrate db takes one (#1321f)
+    ).toEqual(["hub", "signers", "explain", "create", "help"]); // the hub reads files, never a project (#401); signers reads the registry in the working directory (#1467); explain reads a catalog (#1325c); migrate db takes one (#1321f)
     // generate's --workflow is a workflow's full name, found in the application (#268 AC8)
     expect(taking("--workflow")).toEqual(["generate"]);
   });

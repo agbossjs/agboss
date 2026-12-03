@@ -48,6 +48,13 @@ async function evalCommand(context: CommandContext): Promise<CommandOutcome> {
   const [subcommand] = context.positionals;
   if (subcommand === "run") return (await import("./run-cli.js")).evalRunCommand(context);
   if (subcommand === "seed") return (await import("./seed-cli.js")).evalSeedCommand(context);
+  if (subcommand === "review") return (await import("./approve-cli.js")).evalReviewCommand(context);
+  if (subcommand === "approve")
+    return (await import("./approve-cli.js")).evalApproveCommand(context);
+  if (subcommand === "deprecate")
+    return (await import("./approve-cli.js")).evalDeprecateCommand(context);
+  if (subcommand === "surfaces")
+    return (await import("./surfaces-cli.js")).evalSurfacesCommand(context);
   if (subcommand === "show") return (await import("./show-cli.js")).evalShowCommand(context);
   if (subcommand === "ui") return (await import("./ui-cli.js")).evalUiCommand(context);
   if (subcommand === "calibrate")

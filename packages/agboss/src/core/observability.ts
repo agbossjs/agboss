@@ -1,3 +1,4 @@
+import type { HoldReason } from "../infrastructure/execution-hold.js";
 import { type Bytes, type Usd } from "../units/index.js";
 import type { InterruptReason } from "../app/interrupt-types.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
@@ -204,6 +205,10 @@ export interface ExecutionPauseEvent extends ExecutionEvent {
   readonly isExternallyPaused: boolean;
   /** Why the operator paused it, when they said. */
   readonly reason?: string | undefined;
+  /** The framework holds it (#1458): a stable `holdReason`, no payload; counted and logged. */
+  readonly isHeld?: true;
+  /** Why the framework holds it (only with `isHeld`). */
+  readonly holdReason?: HoldReason;
 }
 
 /** Why an execution continues (#265 S30). */

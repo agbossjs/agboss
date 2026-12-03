@@ -39,6 +39,7 @@ import {
   connectConfigured,
   mcpIdentityOf,
   observedBy,
+  clockPartsOf,
   treeDepsOf,
 } from "./app-deps-parts.js";
 import { tracingFor } from "./tracing-for.js";
@@ -49,9 +50,8 @@ import { componentsAtStart } from "./start-components.js";
 import { piiFor } from "./pii-parts.js";
 
 import type { ApplicationPiiKey } from "../application/application-pii.js";
-import type { Infrastructure } from "../infrastructure/contracts.js";
+import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
 import type { AuditLogWriter } from "./execution-leases.js";
-import type { Clock } from "../infrastructure/clock.js";
 import type { BranchScheduler } from "../flow/runtime/launch/branch-schedule.js";
 import type { ApplicationBudgets } from "../budgets/execution-budgets.js";
 import type { BudgetHandler } from "../budgets/budget.js";
@@ -208,7 +208,6 @@ const budgetsOf = (
   listing: BudgetListing | undefined,
   container: { readonly get: <T>(token: Class<T>) => T },
   infrastructure: Infrastructure,
-  clock: Clock,
 ): ApplicationBudgets | undefined =>
   listing === undefined
     ? undefined
@@ -216,7 +215,7 @@ const budgetsOf = (
         ...listing,
         resolve: (budget) => container.get(budget as Class<BudgetHandler>),
         ledger: infrastructure.costLedger,
-        clock,
+        clock: businessClockOf(infrastructure), // a budget's day and month are the business time (#884)
       };
 
 /**
@@ -259,7 +258,7 @@ export async function createWorkflowDeps(
   const pii = piiFor(bundle, config, { gateway, pricing, services, contexts, env }, parts);
   const tracing = await tracingFor(options, pii.observability, config.name, parts);
   const components = componentsAtStart(bundle, services);
-  const budgets = budgetsOf(parts.budgets, components.container, parts.infrastructure, clock);
+  const budgets = budgetsOf(parts.budgets, components.container, parts.infrastructure);
   const own = ownNoticesOf(parts.notices);
   const deps = {
     config,
@@ -278,9 +277,9 @@ export async function createWorkflowDeps(
     evaluation: evaluationFor(bundle, { turns, budgets }, gateway),
     tracing,
     contexts,
-    clock,
+    ...clockPartsOf(parts.infrastructure),
     replies: repliesFor(bundle, config, gateway, pricing, components.container),
-    ...observedBy(parts.observer, parts.infrastructure.logger, clock, pii.observability),
+    ...observedBy(parts.observer, parts.infrastructure, pii.observability),
     ...treeDepsOf(parts.infrastructure, withChainedChildren(parts, pii)), // #1150
     ...historyKeeperOf(historySourcesOf(parts, bundle), { clock, contexts, pii, answers: turns }),
     close: closeOf(parts.created === undefined ? lifecycle.created : undefined, mcp, tracing),

@@ -3,6 +3,14 @@ import type { InterruptMode } from "../app/interrupt-types.js";
 import type { NewStatusTransition } from "../turns/index.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import { waitOf } from "./clock.js";
+import type {
+  FrameworkHold,
+  FrameworkHoldRequest,
+  HeldTreePage,
+  HeldTreeQuery,
+} from "./execution-hold.js";
+
+export type { FrameworkHold, FrameworkHoldRequest, HeldTreePage, HeldTreeQuery };
 
 export { optsOutOfLeaseCheck, storeDescriptorOf } from "./store-descriptor.js";
 
@@ -284,8 +292,39 @@ export abstract class ExecutionLeaseRepository {
    */
   abstract unpause(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
 
-  /** The tree's external pause and its fence (#1341c), from its own lease row. */
+  /** The tree's external pause and its fence (#1341c), and its framework hold (#1458), from its own fence row. */
   abstract pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
+
+  /**
+   * Freezes the tree with the framework's hold (#1458, `frameworkHold`): its own slot beside an
+   * operator's pause, on the tree's fence row (a seed row before the first `acquire`), durable once this
+   * resolves. With the hold raised, `fencedThroughToken` becomes `GREATEST(itself, the root lease's
+   * current token)` in the same step (`InterruptMode.Immediate`): a write of the tree's root lease at
+   * that token or below is refused — a stale step in flight is fenced —, and a `reclaim` while the hold
+   * is set inherits the fence. `holdEpoch` rises by one and `heldAt` is the store's clock, only when this
+   * call raised the hold: a repeat on a held tree changes nothing and returns the hold as it is (the
+   * first reason stays). The thread's history row, when given, is written in the same transaction, once.
+   */
+  abstract raiseFrameworkHold(
+    tree: ExecutionTree,
+    request: FrameworkHoldRequest,
+    transition?: NewStatusTransition,
+  ): Promise<FrameworkHold>;
+
+  /**
+   * Clears the tree's framework hold (#1458): the hold's reason, build, `heldAt` and `liftAt` are removed in
+   * one step with the thread's history row, once; `holdEpoch` stays (it only rises) and so does the fence
+   * (`fencedThroughToken` is lifted only by a lease at a higher token). A tree not held is a no-op, no
+   * history row either. Called when a lift completes and when a held tree ends (`app.stop`, `app.cancelHeld`).
+   */
+  abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+
+  /**
+   * The trees the framework holds (#1458), in the order of `(tenantId, rootExecutionId)`: one page of at
+   * most `limit`, after the cursor, filtered by tenant, reason and build. What `app.listHeld`, the held
+   * gauge and the health component read.
+   */
+  abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
 
   /**
    * Both marks of the tree's lease row in one read (#1341b): what a take of the lease asks, so a
@@ -316,6 +355,8 @@ export interface PauseRequest {
 
 /** A tree's external pause (#1341c): the mark while it is set, and the fence that outlives it. */
 export interface PauseMarks {
+  /** Present while the framework holds the tree (#1458): its own slot, beside `pause`. */
+  readonly hold?: FrameworkHold;
   /** Present while the tree is paused from outside. */
   readonly pause?: { readonly reason?: string; readonly mode: InterruptMode };
   /** The highest token of the tree's root lease an `Immediate` pause fenced; never lowered. */

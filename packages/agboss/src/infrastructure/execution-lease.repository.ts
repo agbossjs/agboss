@@ -16,7 +16,7 @@ import {
   type TreeMarks,
   type StoreDescriptor,
 } from "./execution-lease-contract.js";
-import { InMemoryClusterMirror } from "./in-memory-cluster-mirror.js";
+import { InMemoryHoldLeases } from "./in-memory-hold-leases.js";
 import { inMemoryPauseOf, pausedInMemory, unpausedInMemory } from "./in-memory-pause-mark.js";
 import {
   inMemoryStopOf,
@@ -34,6 +34,7 @@ import {
 
 // the contract and its types live beside the in-memory default, as one module to every importer
 export * from "./execution-lease-contract.js";
+export * from "./execution-hold.js";
 
 /** Whether `acquire` refuses a stored lease: still held, or retired (#520). */
 const isRefused = (stored: ExecutionLeaseRow, now: Date): boolean =>
@@ -58,11 +59,11 @@ const isSameLease = (stored: ExecutionLease, held: ExecutionLease): boolean =>
  * handed out is a row of `executionIds` (#591), kept for the instance's life.
  */
 @Injectable({ deps: [StoreClock, ApplicationContext, IN_MEMORY_DATABASE] })
-export class InMemoryExecutionLeaseRepository extends InMemoryClusterMirror {
+export class InMemoryExecutionLeaseRepository extends InMemoryHoldLeases {
   static override readonly store: StoreDescriptor = { backend: "in-memory" };
 
   constructor(
-    private readonly clock: Pick<StoreClock, "now">,
+    protected readonly clock: Pick<StoreClock, "now">,
     private readonly applicationContext: ApplicationContext,
     database: InMemoryDatabase,
   ) {

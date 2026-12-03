@@ -4,6 +4,7 @@ import type {
   ExecutionCancelEvent,
   ExecutionEndEvent,
   ExecutionErrorEvent,
+  ExecutionPauseEvent,
   ExecutionStopEvent,
 } from "../core/observability.js";
 import type { ExecutionObserver } from "../core/observer-hooks.js";
@@ -37,7 +38,12 @@ export function metricsObserverOf(meter: Meter): ExecutionObserver {
   const handedOver = counterOf(meter, METRICS.handedOver);
   const ended = counterOf(meter, METRICS.executionsEnded);
   const compensations = counterOf(meter, METRICS.compensations);
+  const held = counterOf(meter, METRICS.executionsHeld);
   return {
+    onExecutionPause: (event: ExecutionPauseEvent) => {
+      if (event.isHeld === true && event.holdReason !== undefined)
+        held.add(1, { workflow: event.workflow.name, reason: event.holdReason });
+    },
     onExecutionLeaseTakeover: (event: ExecutionLeaseTakeoverEvent) => {
       takeovers.add(1, { reason: event.reason });
     },

@@ -1,5 +1,5 @@
 import type { StepCapacity } from "../app/step-slots.js";
-import type { Infrastructure } from "../infrastructure/contracts.js";
+import { businessClockOf, leasingOf, type Infrastructure } from "../infrastructure/contracts.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import { expiryLookOf, type ExpiringWorkflow } from "./pause-expiry-look.js";
 import type { PauseNoticeHub } from "./pause-notice-hub.js";
@@ -24,9 +24,17 @@ export function instanceTimersOf(
   workflows: readonly (ExpiringWorkflow & ResendingWorkflow)[],
   signal: AbortSignal,
 ): PauseTimers {
-  const { infrastructure, log, notices, stepSlots } = parts;
+  const { log, notices, stepSlots } = parts;
+  // the loop ticks and sleeps on the runtime's time; what its looks read as the time of a pause
+  // (a deadline, a reminder, a resend) is the business time, and their leases stay on the runtime's (#884)
+  const { infrastructure: running } = parts;
+  const infrastructure: Infrastructure = {
+    ...running,
+    clock: businessClockOf(running),
+    leasing: leasingOf(running),
+  };
   return startPauseTimers({
-    clock: infrastructure.clock,
+    clock: running.clock,
     log,
     signal,
     looks: [

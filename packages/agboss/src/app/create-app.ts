@@ -24,7 +24,7 @@ import { pausedRunBook } from "./paused-runs.js";
 import { knows } from "./parts.js";
 import { LiveRuns, runOptionsOf } from "./live-runs.js";
 import { executionLeasesOf } from "./execution-leases.js";
-import { leasingOf } from "../infrastructure/contracts.js";
+import { businessClockOf, leasingOf } from "../infrastructure/contracts.js";
 import { treeMovesOf } from "./tree-moves.js";
 import {
   contextValuesOf,
@@ -86,9 +86,11 @@ export async function buildApp(
   const policy = bundle.onIncompatibleResume;
   const { pausedExecutions: pauses, records: log } = parts.infrastructure;
   const { executionTrees: trees, clock, auditLog } = parts.infrastructure;
+  // pauses are asked, answered and expire on the business time (#884); leases and waits on the runtime's
+  const business = businessClockOf(parts.infrastructure);
   // a cancel and an answer write the notices of their sent pauses (#940)
   const marks = { turns: deps.turns, log: deps.log, notices: deps.pause?.notices };
-  const paused = pausedRunBook({ pauses, answers: log, notices: marks.notices }, current, clock);
+  const paused = pausedRunBook({ pauses, answers: log, notices: marks.notices }, current, business);
   const live = new LiveRuns();
   const leasing = leasingOf(parts.infrastructure);
   const leases = executionLeasesOf(leasing.repository, leasing.clock, {
@@ -102,7 +104,7 @@ export async function buildApp(
   const questions = treeQuestionAnswersOf(deps);
   const tools = treeToolsOf(deps);
   const answers = { pauses, paused, owned, tools, questions, current, policy, ...marks };
-  const replies = answerPartsOf(deps, clock, log);
+  const replies = answerPartsOf(deps, business, log);
   const ownerOf = async (tenantId: string, threadId: string): Promise<string | undefined> =>
     (await deps.turns.threadOwner(deps.config.name, tenantId, threadId))?.owner;
   const newThread = newThreadOf(deps, owned);
@@ -122,7 +124,7 @@ export async function buildApp(
     if (closed) throw new ApplicationStoppingError({ message: STOPPING });
   };
   const resuming = { ...answers, ...replies, admit, accepting, moves, ownerOf, inline, leases };
-  const resends = replacementSendsOf(resuming, { pauses, clock, deps });
+  const resends = replacementSendsOf(resuming, { pauses, clock: business, deps });
   const app: WorkflowApp = {
     name: deps.config.name,
     version: deps.config.version,
@@ -193,7 +195,7 @@ export async function buildApp(
     },
     ...interruptControlsOf(cancelParts, moves),
     resume: resumeOf(resuming),
-    setPauseTimeout: setPauseTimeoutOf({ pauses, owned, clock, accepting, deps }),
+    setPauseTimeout: setPauseTimeoutOf({ pauses, owned, clock: business, accepting, deps }),
     reassignPause: reassignPauseOf({ ...resends, owned, accepting }),
     close: async () => {
       closed = true;

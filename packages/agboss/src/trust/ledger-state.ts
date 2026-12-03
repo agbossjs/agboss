@@ -1,0 +1,186 @@
+import {
+  ChangeKind,
+  ledgerFinding,
+  LedgerCode,
+  type LedgerFinding,
+  type VerifiedLedger,
+  type VerifiedRecord,
+} from "./ledger.js";
+
+/**
+ * What an item is, derived from the ledger (#1467): `draft`, `approved`, `stale`, `retired`, `orphaned` or
+ * `forked`, and the findings the gate reports for the ones that hold it. A branch only appends to the ledger
+ * of its base; two branches that signed one item leave a fork.
+ */
+
+/** What an item is, derived. */
+export enum ItemState {
+  /** No approval: a machine made it or a hand wrote it. */
+  Draft = "draft",
+  /** The head holds the current surface hash and a live approver signed it. */
+  Approved = "approved",
+  /** It was approved and its surface changed since (or its signer was revoked, or it was put back to an older content). */
+  Stale = "stale",
+  /** It has a retirement record at the head of its chain. */
+  Retired = "retired",
+  /** It was approved, was removed, and has no retirement record. */
+  Orphaned = "orphaned",
+  /** Two heads: two branches signed it; one entry naming both closes it. */
+  Forked = "forked",
+}
+
+/** One item's derived state. */
+export interface ItemStatus {
+  readonly itemId: string;
+  readonly state: ItemState;
+  /** The surface hash now; none for an item that is gone. */
+  readonly current?: string;
+  /** The record in force (the head); for a fork, every head. */
+  readonly heads: readonly VerifiedRecord[];
+  readonly why?: "surface-changed" | "signer-revoked";
+}
+
+/** What is asked of one item now: its id and the surface hash it has. */
+export interface CurrentItem {
+  readonly itemId: string;
+  readonly hash: string;
+}
+
+/** The heads of every item's chain. */
+export function headsOf(
+  records: ReadonlyMap<string, VerifiedRecord>,
+): ReadonlyMap<string, readonly VerifiedRecord[]> {
+  const replaced = new Set([...records.values()].flatMap((one) => one.entry.previousRecordIds));
+  const heads = new Map<string, VerifiedRecord[]>();
+  for (const one of records.values()) {
+    if (replaced.has(one.entry.recordId)) continue;
+    heads.set(one.entry.itemId, [...(heads.get(one.entry.itemId) ?? []), one]);
+  }
+  return heads;
+}
+
+function statusOf(itemId: string, hash: string, heads: readonly VerifiedRecord[]): ItemStatus {
+  const [head] = heads;
+  const status = (state: ItemState, why?: ItemStatus["why"]): ItemStatus => ({
+    itemId,
+    state,
+    current: hash,
+    heads,
+    ...(why === undefined ? {} : { why }),
+  });
+  if (head === undefined) return status(ItemState.Draft);
+  if (heads.length > 1) return status(ItemState.Forked);
+  if (head.signer.status === "revoked") return status(ItemState.Stale, "signer-revoked");
+  if (head.entry.changeKind === ChangeKind.Retire) return status(ItemState.Retired);
+  return head.entry.surfaceHash === hash
+    ? status(ItemState.Approved)
+    : status(ItemState.Stale, "surface-changed");
+}
+
+/** Derives the state of every item that is, or was, in the project. */
+export function deriveStates(
+  ledger: VerifiedLedger,
+  current: readonly CurrentItem[],
+): readonly ItemStatus[] {
+  const heads = headsOf(ledger.records);
+  const now = new Map(current.map((one) => [one.itemId, one.hash]));
+  const out: ItemStatus[] = [...now].map(([itemId, hash]) =>
+    statusOf(itemId, hash, heads.get(itemId) ?? []),
+  );
+  for (const [itemId, own] of heads) {
+    if (now.has(itemId)) continue;
+    const retired = own.every((one) => one.entry.changeKind === ChangeKind.Retire);
+    out.push({ itemId, state: retired ? ItemState.Retired : ItemState.Orphaned, heads: own });
+  }
+  return out.sort((a, b) => (a.itemId < b.itemId ? -1 : 1));
+}
+
+const idsOf = (status: ItemStatus): string =>
+  status.heads.map((one) => one.entry.recordId).join(", ");
+
+function staleFinding(status: ItemStatus): LedgerFinding {
+  const head = status.heads[0];
+  const revoked = status.why === "signer-revoked" ? " (its signer was revoked)" : "";
+  return ledgerFinding(
+    LedgerCode.Stale,
+    `${status.itemId} changed since record ${head?.entry.recordId ?? "?"} approved it${revoked}: it holds the gate until it is signed again`,
+    { itemId: status.itemId, ...(head === undefined ? {} : { recordId: head.entry.recordId }) },
+  );
+}
+
+const forkedFinding = (status: ItemStatus): LedgerFinding =>
+  ledgerFinding(
+    LedgerCode.Forked,
+    `${status.itemId} has ${String(status.heads.length)} approval heads (${idsOf(status)}): one signature over its current surface that names both closes it`,
+    { itemId: status.itemId },
+  );
+
+const draftFinding = (status: ItemStatus, hasBaseline: boolean): LedgerFinding =>
+  ledgerFinding(
+    LedgerCode.Unsigned,
+    `${status.itemId} has no approval${hasBaseline ? "" : " (the project has no baseline yet: it counts, with this notice)"}`,
+    { itemId: status.itemId },
+    hasBaseline ? "error" : "warning",
+  );
+
+/** The finding of one status, when its state holds the gate. */
+function findingOf(status: ItemStatus, hasBaseline: boolean): LedgerFinding | undefined {
+  switch (status.state) {
+    case ItemState.Stale:
+      return staleFinding(status);
+    case ItemState.Orphaned:
+      return ledgerFinding(
+        LedgerCode.Orphaned,
+        `${status.itemId} was approved and is gone, and nothing retired it`,
+        { itemId: status.itemId },
+      );
+    case ItemState.Forked:
+      return forkedFinding(status);
+    case ItemState.Draft:
+      return draftFinding(status, hasBaseline);
+    default:
+      return undefined;
+  }
+}
+
+/** The findings of a set of statuses, the way the gate reports them: stale, orphaned, forked and — when the project has a baseline — unsigned. */
+export function findingsOfStatuses(
+  statuses: readonly ItemStatus[],
+  options: { readonly hasBaseline: boolean },
+): readonly LedgerFinding[] {
+  return statuses.flatMap((status) => findingOf(status, options.hasBaseline) ?? []);
+}
+
+/** The lines of `base` that `current` lacks: a branch only appends (#1467 AC11). */
+export function linesMissingFrom(baseText: string, currentText: string): readonly string[] {
+  const lines = (text: string): string[] =>
+    text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+  const have = new Set(lines(currentText));
+  return lines(baseText).filter((line) => !have.has(line));
+}
+
+function batchIdOf(line: string): string {
+  try {
+    return (JSON.parse(line) as { batchId?: string }).batchId ?? "(unreadable)";
+  } catch {
+    return "(unreadable)";
+  }
+}
+
+/** `[eval.ledger-not-appended]` for each line of the base ledger the branch lacks, naming its batch. */
+export function notAppendedFindings(
+  baseText: string,
+  currentText: string,
+): readonly LedgerFinding[] {
+  return linesMissingFrom(baseText, currentText).map((line) => {
+    const id = batchIdOf(line);
+    return ledgerFinding(
+      LedgerCode.NotAppended,
+      `the ledger of the base branch has batch ${id}, which this branch lacks: a branch only appends`,
+      { batchId: id },
+    );
+  });
+}

@@ -1,0 +1,145 @@
+import { appendFileSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import {
+  APPROVAL_NAMESPACE,
+  batchPayloadOf,
+  deriveStates,
+  findingsOfStatuses,
+  lineOfBatch,
+  publicKeyOfLine,
+  textToSign,
+  verifyLedger,
+  type ChangeGroup,
+  type ItemStatus,
+  type ItemToSign,
+  type LedgerFinding,
+  type Surface,
+  type VerifiedRegistry,
+} from "@agboss/core/internal";
+import { requiredText, textOption, type CommandContext } from "../cli/context.js";
+import { CliError, usageError } from "../cli/errors.js";
+import { publicKeyTextOf, signWithSshKeygen } from "./ssh-sign.js";
+import { collectSurfaces } from "./surfaces-cli.js";
+import { readTrust, type TrustState } from "./trust-store.js";
+
+/**
+ * What `eval review | approve | deprecate` share (#1467): the surfaces, the trust files and every item's
+ * derived state; the refusal where nobody can touch a hardware key; and signing a batch — verified against
+ * the registry before a line is written.
+ */
+
+/** An item of a `--suite` selection: its case, its policy; the judges and the project's policy go with every selection. */
+export const inSuite = (itemId: string, suite: string): boolean =>
+  itemId === `suite-policy:${suite}` || itemId.startsWith(`case:${suite}/`);
+
+export interface Analysis {
+  readonly root: string;
+  readonly surfaces: ReadonlyMap<string, Surface>;
+  readonly trust: TrustState;
+  readonly statuses: readonly ItemStatus[];
+  readonly findings: readonly LedgerFinding[];
+}
+
+/** The surfaces, the trust files and every item's derived state; with `--suite` only that suite's items and what it uses. */
+export async function analyse(context: CommandContext): Promise<Analysis> {
+  const suite = textOption(context.values, "suite");
+  const { surfaces, root } = await collectSurfaces(context, {
+    withPolicy: true,
+    ...(suite === undefined ? {} : { suite }),
+  });
+  const trust = readTrust(context, root);
+  const none = verifyLedger(
+    "",
+    { records: [], genesisHash: undefined, signers: new Map(), findings: [] },
+    trust.mode,
+  );
+  const statuses = deriveStates(
+    trust.ledger ?? none,
+    [...surfaces.values()].map((one) => ({ itemId: one.itemId, hash: one.hash })),
+  ).filter((one) => suite === undefined || surfaces.has(one.itemId) || inSuite(one.itemId, suite));
+  return {
+    root,
+    surfaces,
+    trust,
+    statuses,
+    findings: findingsOfStatuses(statuses, { hasBaseline: false }),
+  };
+}
+
+export const NEEDS_SIGNING =
+  "signing is not initialized: run `agboss signers init --key <your key>` once, so approvals have a registry to be checked against";
+
+/** The verified registry; a project with none, or one that does not verify, signs nothing. */
+export function requireRegistry(trust: TrustState, command: string): VerifiedRegistry {
+  if (trust.registry === undefined)
+    throw new CliError(
+      "project",
+      "eval.signing-not-initialized",
+      `agboss ${command}: ${NEEDS_SIGNING}`,
+    );
+  const broken = trust.registry.findings.find((one) => one.severity === "error");
+  if (broken !== undefined)
+    throw new CliError("project", "eval.registry-invalid", `agboss ${command}: ${broken.message}`);
+  return trust.registry;
+}
+
+/** What an agent in a shell cannot do: touch a hardware key. */
+export function requireHuman(
+  context: CommandContext,
+  trust: TrustState,
+  command: string,
+  next: string,
+): void {
+  if (trust.mode !== "hardware" || context.io.stdinIsTTY === true) return;
+  throw usageError(
+    command,
+    "usage.human-touch-required",
+    `this project requires a hardware key and nobody can touch one here (humanActionRequired). A person runs: ${next}`,
+  );
+}
+
+export const describeGroup = (group: ChangeGroup): string =>
+  `${String(group.count)} × ${group.itemKind}: ${group.kind}`;
+
+const withNewline = (text: string): string => (text === "" || text.endsWith("\n") ? "" : "\n");
+
+/** Signs `items` as one batch with the key at `--key`, verifies the result and appends it; returns the batch id. */
+export function signAndAppend(
+  context: CommandContext,
+  found: Analysis,
+  registry: VerifiedRegistry,
+  items: readonly ItemToSign[],
+  command: string,
+): string {
+  const keyPath = requiredText(context.values, "key");
+  const key = keyPath === "" ? undefined : publicKeyOfLine(publicKeyTextOf(keyPath));
+  if (key === undefined)
+    throw usageError(
+      command,
+      "usage.missing-argument",
+      "--key <path> names the signing key: an Ed25519 or ECDSA P-256 key, a FIDO2 sk- key included",
+    );
+  const payload = batchPayloadOf(
+    registry.genesisHash ?? "",
+    key.fingerprint,
+    new Date().toISOString(),
+    items,
+  );
+  const signature = signWithSshKeygen(
+    keyPath,
+    APPROVAL_NAMESPACE,
+    textToSign(payload),
+    context.io.env,
+  );
+  const line = `${withNewline(found.trust.ledgerText)}${lineOfBatch(payload, signature)}\n`;
+  const after = verifyLedger(`${found.trust.ledgerText}${line}`, registry, found.trust.mode);
+  if (!payload.entries.every((entry) => after.records.has(entry.recordId)))
+    throw new CliError(
+      "usage",
+      "usage.signing-rejected",
+      `agboss ${command}: the signature does not verify against the registry (${after.findings.map((one) => one.message).join("; ") || "no registered approver holds this key"}) — nothing was written`,
+    );
+  mkdirSync(dirname(found.trust.paths.ledger), { recursive: true });
+  appendFileSync(found.trust.paths.ledger, line);
+  return payload.batchId;
+}

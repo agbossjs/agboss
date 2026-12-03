@@ -15,6 +15,10 @@ import { ExecutionStatus, type ExecutionOutput } from "./types.js";
 import { parkedAtRest } from "./parked-output.js";
 import { markedInterruptOf } from "./interrupt-requests.js";
 import { treeOf } from "./tree-ends.js";
+import { executionEventAt } from "./run-events.js";
+import { assertRestoredValuesFitOf } from "./restored-check.js";
+import { heldOutputOf, holdReasonOf, raisedHold } from "./framework-hold.js";
+import type { HoldReason } from "../infrastructure/execution-hold.js";
 
 /** What the passes of a drain call back on: the announcement. */
 export interface DrainSteps {
@@ -58,11 +62,46 @@ async function endedAtRest(
   return parked;
 }
 
+/** The tree held at a rest or a plan that could not be read: the hold raised, told and parked. */
+async function heldAfter(
+  parts: TreeMoveParts,
+  state: TreeState,
+  held: HeldPass,
+  reason: HoldReason,
+): Promise<ExecutionOutput> {
+  const hold = await raisedHold(parts, state, reason);
+  const output = await heldOutputOf(parts.deps, state, hold);
+  await parts.deps.observer.onExecutionPause({
+    ...executionEventAt(state, parts.deps),
+    pending: [],
+    isExternallyPaused: false,
+    isHeld: true,
+    holdReason: hold.reason,
+  });
+  return (await parkedAtRest(parts, state, output, held.lease)) ?? output;
+}
+
 /**
  * The passes of a drain (Q58): each pass, the answers it took marked `Taken`, a cancel found at rest,
  * and the next answers or the due pauses' expiry (#941, I6), until the tree finishes, is stopped or cancelled, or rests with none left — its result.
+ * A checkpoint no key opens (#1401) at any of those reads holds the tree (#1458) instead of ending it.
  */
 export async function passesOf(
+  parts: TreeMoveParts,
+  steps: DrainSteps,
+  at: { readonly state: TreeState; readonly call: TreeCall },
+  run: { readonly held: HeldPass; readonly first: PlannedPass },
+): Promise<ExecutionOutput> {
+  try {
+    return await passesLoop(parts, steps, at, run);
+  } catch (error) {
+    const reason = holdReasonOf(error);
+    if (reason === undefined) throw error;
+    return heldAfter(parts, at.state, run.held, reason);
+  }
+}
+
+async function passesLoop(
   parts: TreeMoveParts,
   steps: DrainSteps,
   at: { readonly state: TreeState; readonly call: TreeCall },
@@ -72,6 +111,8 @@ export async function passesOf(
   let planned: PlannedPass | undefined = run.first;
   let result: ExecutionOutput;
   const track = { passed: new Set<string>(), tried: new Set<string>() };
+  // a tree continued under another configuration than its checkpoint's: its values are checked once (#1458)
+  await assertRestoredValuesFitOf(parts.deps, state);
   do {
     result = await observedPass(parts, state, call, run.held, planned.pass);
     // a pass a stop or a cancel ended took no answer: its pauses are closed with the tree's end

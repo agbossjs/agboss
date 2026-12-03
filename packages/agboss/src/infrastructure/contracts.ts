@@ -1,7 +1,7 @@
 import { BaseCheckpointSaver } from "@langchain/langgraph";
 import { InMemoryCheckpointSaver } from "./in-memory-checkpoint-saver.js";
-import type { Class } from "../components/injection.js";
-import { Clock, IdGenerator, RandomIdGenerator, SystemClock } from "./clock.js";
+import type { Class, InjectionToken } from "../components/injection.js";
+import { Clock, IdGenerator, RandomIdGenerator, RUNTIME_CLOCK, SystemClock } from "./clock.js";
 import { ConsoleLogger, Logger, SilentLogger } from "./logger.js";
 import { CostLedgerRepository, InMemoryCostLedgerRepository } from "./cost-ledger.repository.js";
 import {
@@ -141,8 +141,16 @@ export const boundedContractOf = (cls: Class): Class | undefined => {
 
 /** What an application instance runs on: one instance per contract. */
 export interface Infrastructure {
-  /** The instance's time (#262): the listed `Clock`, else the system's; a test's `VirtualClock`. */
+  /**
+   * The instance's runtime time (#262, #884): the listed `Clock`, else the system's; a test's
+   * `VirtualClock`. What leases, the provider gate, rate limits and every wait read.
+   */
   readonly clock: Clock;
+  /**
+   * The business time (#884): pause deadlines, budgets' windows, memory TTLs, history's times, what a
+   * component injecting `Clock` reads. Absent = `clock` (production, `testWith`).
+   */
+  readonly businessClock?: Clock;
   /** The ids it mints (#313): the listed `IdGenerator`, else random; a test's sequential one. */
   readonly idGenerator: IdGenerator;
   /** Where the framework's log goes: the listed `Logger`, else `ConsoleLogger` (standard error). */
@@ -193,8 +201,11 @@ export const leasingOf = (infrastructure: Infrastructure): Leasing =>
   };
 
 /** The infrastructure from the application's container (a listed class, else the default). */
-export const infrastructureOf = (resolve: (contract: Class) => unknown): Infrastructure => ({
-  clock: resolve(Clock) as Clock,
+export const infrastructureOf = (
+  resolve: (contract: Class | InjectionToken<unknown>) => unknown,
+): Infrastructure => ({
+  clock: resolve(RUNTIME_CLOCK) as Clock,
+  businessClock: resolve(Clock) as Clock,
   idGenerator: resolve(IdGenerator) as IdGenerator,
   logger: resolve(Logger) as Logger,
   // each contract resolves to an instance of a class that extends it (registrations by inheritance)
@@ -243,3 +254,8 @@ export const reusableInfrastructure = (
   );
 
 export { InMemoryCheckpointSaver };
+
+/** The business time of an instance (#884): its `businessClock`, else the one clock it has. */
+export const businessClockOf = (
+  infrastructure: Pick<Infrastructure, "clock" | "businessClock">,
+): Clock => infrastructure.businessClock ?? infrastructure.clock;
