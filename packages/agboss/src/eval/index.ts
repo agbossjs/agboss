@@ -154,3 +154,18 @@ export {
   type RunJudgeGateOptions,
 } from "./judge-gate/run.js";
 export { EvalBudgetLimit, type EvalBudget, type EvalBudgetReport } from "./run/spend-meter.js";
+export { EvalTier } from "./suite/tier.js";
+export {
+  DEFAULT_RATCHET_NOISE_FLOOR,
+  type EvalPareto,
+  type EvalRatchetNoiseFloor,
+  type EvalRunPolicy,
+  type EvalSlicePath,
+} from "./suite/policy.js";
+export type { EvalCaseMetrics } from "./run/case-metrics.js";
+export {
+  EvalParetoMetric,
+  type EvalGateComparison,
+  type EvalParetoBreach,
+  type EvalSliceComparison,
+} from "./run/compare-gates.js";

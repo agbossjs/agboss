@@ -1,74 +1,98 @@
-import type { EvalRunReport } from "@agboss/core/eval";
-import { EvalBudgetLimit, EvalStopReason } from "@agboss/core/eval";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { EvalRunReport, EvalTier } from "@agboss/core/eval";
 import { textOption, type CommandContext } from "../cli/context.js";
-import { CliError } from "../cli/errors.js";
+import type { CliError } from "../cli/errors.js";
 import { defaultBaselinePathOf } from "./baseline.js";
-import { compactBaselineOf } from "./baseline-compact.js";
+import { baselineTextOf, type CompactEvalBaseline } from "./baseline-compact.js";
+import { trustGateOf } from "./baseline-gate.js";
+import { planSaveOf } from "./baseline-plan.js";
+import { saveFailureOf } from "./baseline-refusals.js";
+import { compactBaselineSchema } from "./baseline-schema.js";
+import { activeWaiversOf } from "./baseline-waivers.js";
 import { writeOutputFile } from "./output-file.js";
+import { isCompactBaseline } from "./baseline-read.js";
+import { runArtifactInvalid } from "./run-artifact.js";
+import { collectSurfaces } from "./surfaces-cli.js";
+
+export { budgetFailure, isCutShort, saveFailureOf } from "./baseline-refusals.js";
 
 /** What `--save-baseline` writes, and when it refuses (#864). */
 
-/** Whether a limit ended the run with runs still to do: what the run measured is then not the whole. */
-export const isCutShort = (report: EvalRunReport): boolean =>
-  report.cases.some((found) => found.stopReason === EvalStopReason.BudgetExceeded);
-
-/** `eval.budget-exceeded` (exit 8): the limit that stopped the run and how much of it ran. */
-export function budgetFailure(report: EvalRunReport, isSaving: boolean): CliError {
-  const { budget, summary } = report;
-  const limit =
-    budget?.exceeded === EvalBudgetLimit.Tokens
-      ? `--max-tokens ${String(budget.maxTokens)} (${String(budget.spentTokens)} spent)`
-      : `--max-spend $${String(budget?.maxSpendUsd)} ($${(budget?.spentUsd ?? 0).toFixed(4)} spent)`;
-  const saved = isSaving ? ": no baseline was saved" : "";
-  return new CliError(
-    "blocked",
-    "eval.budget-exceeded",
-    `${limit} was reached: ${String(summary.executedRuns)} of ${String(summary.plannedRuns)} runs ran, ${String(summary.skippedRuns)} were skipped${saved}`,
-  );
+/** What a save comes to: the file, the baseline to write or the failure that stops it, and what is worth saying. */
+export interface SavePlan {
+  readonly file: string;
+  readonly baseline?: CompactEvalBaseline;
+  readonly failure?: CliError;
+  readonly notes: readonly string[];
 }
 
-/** A run with a case that did not pass every planned run is no baseline: `eval.baseline-broken` (exit 5). */
-function brokenFailure(report: EvalRunReport): CliError | undefined {
-  const broken = report.cases.filter((found) => found.passHatK !== true).map((found) => found.name);
-  if (broken.length === 0) return undefined;
-  return new CliError(
-    "quality",
-    "eval.baseline-broken",
-    `no baseline was saved: ${String(broken.length)} case${broken.length === 1 ? "" : "s"} did not pass every run — ${broken.join(", ")}`,
-  );
-}
-
-/** Why a run is no baseline: a limit cut it short, or a case did not pass every run; none = it may be saved. */
-export function saveFailureOf(report: EvalRunReport): CliError | undefined {
-  return isCutShort(report) ? budgetFailure(report, true) : brokenFailure(report);
-}
-
-/** Writes the run as the suite's baseline: `asked` is the file given, the empty text for the suite's own place. */
-export function writeBaseline(
+/** The compact baseline already at `file`; none when there is no file or it is a run artifact (which a baseline replaces). */
+function existingBaselineOf(
   context: CommandContext,
-  suite: string,
-  report: EvalRunReport,
-  asked: string,
-): string {
-  const file = asked === "" ? defaultBaselinePathOf(context, suite) : asked;
-  writeOutputFile(context, file, `${JSON.stringify(compactBaselineOf(report), null, 2)}\n`);
-  context.say(`baseline → ${file}`);
-  return file;
+  file: string,
+): CompactEvalBaseline | undefined {
+  const path = resolve(context.io.cwd, file);
+  if (!existsSync(path)) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    throw runArtifactInvalid(file, "not JSON");
+  }
+  if (!isCompactBaseline(parsed)) return undefined;
+  const read = compactBaselineSchema.safeParse(parsed);
+  if (!read.success)
+    throw runArtifactInvalid(
+      file,
+      `invalid agboss.eval-baseline: ${read.error.issues[0]?.message ?? ""}`,
+    );
+  return read.data;
 }
 
 /**
- * `--save-baseline` (#864): what the run measured, written as the suite's baseline — unless it was cut
- * short by a limit or has a failing case, so a broken run never overwrites one. The failure, or the
- * file written.
+ * What saving the run as the suite's baseline comes to (#864): the run must be whole and passing, the
+ * surfaces it measured approved, the baseline no worse than the ratchet allows. `asked` is the file given to
+ * `--save-baseline`, the empty text for the suite's own place.
  */
-export function savedBaselineOf(
+export async function savePlanOf(
   context: CommandContext,
-  suite: string,
-  report: EvalRunReport,
-): { readonly failure?: CliError; readonly file?: string } {
-  const asked = textOption(context.values, "save-baseline");
-  if (asked === undefined) return {};
-  const failure = saveFailureOf(report);
-  if (failure !== undefined) return { failure };
-  return { file: writeBaseline(context, suite, report, asked) };
+  run: { readonly report: EvalRunReport; readonly tier: EvalTier; readonly asked: string },
+): Promise<SavePlan> {
+  const { report, tier, asked } = run;
+  const file = asked === "" ? defaultBaselinePathOf(context, report.suite) : asked;
+  const refused = saveFailureOf(report);
+  if (refused !== undefined) return { file, failure: refused, notes: [] };
+  const { surfaces, root } = await collectSurfaces(context, { suite: report.suite });
+  const existing = existingBaselineOf(context, file);
+  const gate = trustGateOf(context, root, {
+    name: report.suite,
+    surfaces,
+    ran: report.cases.map((found) => found.name),
+    hasBaseline: existing !== undefined,
+  });
+  const now = new Date();
+  const planned = planSaveOf({
+    report,
+    tier,
+    existing,
+    surfaces: Object.fromEntries([...surfaces.values()].map((one) => [one.itemId, one.hash])),
+    blocking: gate.blocking,
+    ledger: gate.ledger,
+    waivers: activeWaiversOf(gate.ledger, report.suite, now),
+    now,
+  });
+  return { file, notes: gate.notes, ...planned };
 }
+
+/** Writes a plan's baseline; the file. */
+export function writeSavedBaseline(context: CommandContext, plan: SavePlan): string | undefined {
+  if (plan.baseline === undefined) return undefined;
+  writeOutputFile(context, plan.file, baselineTextOf(plan.baseline));
+  context.say(`baseline → ${plan.file}`);
+  return plan.file;
+}
+
+/** The file `--save-baseline` was given: the empty text for the suite's own place; none without the option. */
+export const askedSaveOf = (context: CommandContext): string | undefined =>
+  textOption(context.values, "save-baseline");

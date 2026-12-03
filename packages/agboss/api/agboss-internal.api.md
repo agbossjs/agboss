@@ -975,6 +975,7 @@ export interface EvalRunOptions {
     readonly onRun?: (name: string, result: EvalRunResult) => void;
     readonly profile?: string;
     readonly runs?: number;
+    readonly tier?: EvalTier;
     readonly workers?: EvalWorkers;
 }
 
@@ -2320,6 +2321,9 @@ export interface SuiteFiles {
 
 // @public
 export function suitePolicySurfaceOf(meta: Pick<EvalSuiteMeta, "name" | "start" | "target" | "toolEvalMode" | "sandbox" | "modelProvider" | "beforeAttempt" | "afterAttempt" | "judges" | "tools" | "runs" | "cascade">, context?: SurfaceContext): Surface;
+
+// @public
+export function summaryOf(cases: readonly EvalCaseReport[]): EvalRunSummary;
 
 // @public
 export interface Surface {

@@ -1,5 +1,5 @@
 import { compareEvalRuns, type FoundEvalSuite } from "@agboss/core/internal";
-import type { EvalRunReport } from "@agboss/core/eval";
+import type { EvalRunReport, EvalTier } from "@agboss/core/eval";
 import { textOption, type CommandContext, type CommandOutcome } from "../cli/context.js";
 import type { CliError } from "../cli/errors.js";
 import { writeOutputFile } from "./output-file.js";
@@ -9,7 +9,14 @@ import {
   environmentWarningsOf,
   regressionFailure,
 } from "./baseline.js";
-import { budgetFailure, isCutShort, savedBaselineOf } from "./baseline-save.js";
+import {
+  askedSaveOf,
+  budgetFailure,
+  isCutShort,
+  savePlanOf,
+  writeSavedBaseline,
+} from "./baseline-save.js";
+import { tierOf } from "./run-options.js";
 import { chaosLine } from "./chaos-options.js";
 import { printRunTable } from "./run-report.js";
 
@@ -53,8 +60,9 @@ export async function settledOf(
   found: FoundEvalSuite,
   ran: EvalRunReport,
   targets: Targets,
+  tier: EvalTier,
 ): Promise<Settled> {
-  const baseline = baselineOf(context, found.name);
+  const baseline = baselineOf(context, found.name, tier);
   printRunTable(context, ran);
   if (ran.chaos !== undefined) context.say(chaosLine(ran.chaos));
   const comparison =
@@ -81,20 +89,42 @@ export async function finishedOf(
     report: textOption(context.values, "report"),
     html: textOption(context.values, "html"),
   };
-  const settled = await settledOf(context, found, ran, targets);
-  const saved = savedBaselineOf(context, found.name, settled.report);
+  const tier = tierOf(context);
+  const settled = await settledOf(context, found, ran, targets, tier);
+  const saved = await savedOf(context, settled.report, tier);
   // a regression decides (5); a run the limit cut short decides nothing (8)
   const failure =
     settled.regression ??
     (isCutShort(settled.report)
-      ? budgetFailure(settled.report, textOption(context.values, "save-baseline") !== undefined)
+      ? budgetFailure(settled.report, askedSaveOf(context) !== undefined)
       : undefined) ??
     saved.failure;
-  const files = [...settled.files, ...(saved.file === undefined ? [] : [saved.file])];
+  const files = [...settled.files, ...saved.files];
   return {
     result: settled.report,
     ...(files.length === 0 ? {} : { created: files }),
-    warnings: [...warnings, ...settled.warnings],
+    warnings: [...warnings, ...settled.warnings, ...saved.notes],
     ...(failure === undefined ? {} : { failure }),
+  };
+}
+
+/** `--save-baseline` of one suite: the baseline written, or why it was not; what is worth saying. */
+async function savedOf(
+  context: CommandContext,
+  report: EvalRunReport,
+  tier: EvalTier,
+): Promise<{
+  readonly failure?: CliError;
+  readonly files: readonly string[];
+  readonly notes: readonly string[];
+}> {
+  const asked = askedSaveOf(context);
+  if (asked === undefined) return { files: [], notes: [] };
+  const plan = await savePlanOf(context, { report, tier, asked });
+  const file = writeSavedBaseline(context, plan);
+  return {
+    ...(plan.failure === undefined ? {} : { failure: plan.failure }),
+    files: file === undefined ? [] : [file],
+    notes: plan.notes,
   };
 }

@@ -244,6 +244,13 @@ A suite is assembled on its application before anything runs — every rule viol
 | `[eval.duplicate-case]`    | two cases share a `name`                                                           |
 | `[eval.runs-invalid]`      | `runs` is not a whole number from 1                                                |
 | `[eval.judge-wrong-reply]` | a judge judges no finish output the start reaches, or judges a list               |
+| `[eval.tier-invalid]`      | a case's `tier` is neither `core` nor `full`                                       |
+| `[eval.slice-invalid]`     | a `slices` dimension is not a word, or its path is not `input.` / `tenant.` / `execution.` and a dotted path of fields |
+| `[eval.slice-empty]`       | no case has a value at a slice's path: it would slice nothing, and never fail      |
+| `[eval.tolerance-invalid]` | `sliceTolerance` is not a share from 0 to 1                                        |
+| `[eval.pareto-invalid]`    | a Pareto budget is not a share from 0 (`maxRetryRate`: from 0 to 1)                |
+| `[eval.pareto-token-twin]` | `maxCostDelta` without `maxTokenDelta`: a provider with no prices never moves the cost |
+| `[eval.ratchet-floor-invalid]` | a `ratchetNoiseFloor` value is not a share from 0                            |
 
 An eval judge judges the output of the finish the run ended at, so its `reply` is a finish's
 `output` the start reaches — one value; `oneOf(…)` for several finishes. A judge's own rules apply
@@ -255,6 +262,40 @@ and an error under `--strict`.
 Then the cases' values: `ConfigError.EvalCase` (`config.eval-case`, from `agboss`) lists every
 issue at once — `case "x": tenant.plan — <reason>`, `turns[0].text`, `history[1].output.status`,
 `variants[0]`, `turns` (no turn) — the field named, never the value.
+
+## Tiers, cohorts and the gates beyond the cases (#864)
+
+A case has a **tier**: `EvalTier.Core` (the default) runs in every gate — the fast pull-request one —
+and `EvalTier.Full` only in the wider runs; `agboss eval run --tier core` runs the core cases, `--tier full`
+(the default) every case. Moving a case down a tier is a change of that case's own protected surface
+([#1466](ADR-0038-Approval-is-a-signed-ledger-bound-to-the-protected-surface)), so a failing case cannot be
+hidden by it.
+
+A case is in **cohorts**, `<dimension>:<value>` ids a run reports its pass rate by: the suite's `*`
+(every case), its `tags` (`region:eu` as written, a bare `refund` as `tag:refund`), `invariant:true` when
+`isInvariant: true`, and the `slices` of the suite — a dimension and where it is read:
+
+```ts no-check: a fragment of a suite's options
+@EvalSuite({
+  name: "refunds-eval-suite",
+  // …start, judges
+  slices: { region: "input.region", plan: "tenant.plan" }, // a case with no such value is in region:_unset
+  sliceTolerance: 0.05, // how far a cohort's pass rate may fall; an invariant's is 0
+  pareto: { maxCostDelta: 0.2, maxTokenDelta: 0.2, maxLatencyDelta: 0.5, maxRetryRate: 0.1 },
+  ratchetNoiseFloor: { cost: 0.03, tokens: 0.03, latency: 0.15 }, // the default
+  cases: [
+    evalCase({ name: "refund-within-policy", tags: ["intent:refund"], isInvariant: true, /* … */ }),
+  ],
+})
+```
+
+Against a baseline ([below](#against-a-baseline-baselines-all-and-the-limits)) a run is **regressed**
+(exit 5) when a case's pass^k falls (`eval.regressed`), a cohort's pass rate falls past its tolerance
+over the cases both have (`eval.slice-regressed`), or a Pareto budget is over: `maxCostDelta`,
+`maxTokenDelta`, `maxLatencyDelta` are the share more a run may cost, spend in tokens or take than the
+baseline over the same cases, `maxRetryRate` the share of runs that may need a retry
+(`eval.pareto-regressed`; a baseline of $0 has no cost to be over, the tokens' twin still gates). The
+budgets gate the run and never move the baseline: what `--save-baseline` writes is held by the ratchet.
 
 ## Running a suite: `agboss eval run`
 
@@ -552,10 +593,32 @@ baseline's `configHash`, `startedAt` and `runs`, `cases` (each `EvalCaseComparis
 
 ### `--save-baseline [<file.json>]`
 
-Writes what the run measured as the suite's baseline: the file given, else the suite's own place above. A
-baseline is only written from a run that was **not cut short** by a limit (`eval.budget-exceeded`, exit 8)
+Writes what the run measured as the suite's baseline: the file given, else the suite's own place above.
+A baseline is only written from a run that was **not cut short** by a limit (`eval.budget-exceeded`, exit 8)
 and in which **every case passed every run** — a broken run never overwrites one (`eval.baseline-broken`,
 exit 5). The comparison with the old baseline happens first, so a regression is still reported.
+
+The file (`agboss.eval-baseline`, `schemaVersion: 3`) is JSON with a fixed key order and **no timestamp**, so
+it diffs cleanly in git. It has two **sections**, `core` and `full` — the holdout's state lives in its
+own store, never here (#1468) — each with the surface hashes it was measured against (the suite's policy,
+its judges and its own cases, #1466), its cases (tier, cohorts, pass rates, the numbers of a run: cost,
+tokens, latency, retry rate), its **anchor** and the waivers that allowed it. A `--tier full` run writes
+both sections (the core one from its core-tier cases); `--tier core --save-baseline` writes the `core`
+section only and leaves the `full` one exactly as it was — with `pendingRescore: true` once the suite's
+policy or a judge changed under it, so its provenance is never claimed for what it was not measured on.
+
+Saving is refused when what the run measured is not approved: an item of the suite (a case that ran, its
+policy, a judge) that is stale, orphaned, forked or — once the project has a baseline — unsigned in the ledger
+(`eval.baseline-unsigned`, exit 7). A project with no `signers.jsonl` has signed nothing yet: it is told so
+and not checked. Nor may a baseline get worse by being saved (**the ratchet**, `eval.baseline-loosened`,
+exit 7): one that is the same or better passes unsigned; a case that held pass^k and does not, a case that
+was stable and flaps, or any retry added is refused outright; cost, tokens and latency, summed over the cases
+the saved file and the run share, may take on the suite's `ratchetNoiseFloor` (3 % / 3 % / 15 %) over the
+last **signed anchor** and no more — the anchor does not move with unsigned saves, so noise never
+compounds. Anything past that needs a **signed waiver** in `eval/approvals.jsonl` (`ChangeKind.Waiver` on the
+item `baseline:<suite>`, with the metric as it was — `preLooseningMetric` — and an `expiresAt`): while it is
+in force the save is allowed and re-anchors; after it expires, any save is refused while the baseline is
+still worse than the waiver recorded (`eval.waiver-expired`, exit 7) until it is restored or signed again.
 
 ### `--all` and `--concurrency <n>`
 

@@ -19,7 +19,16 @@ import {
 } from "@agboss/core/eval";
 import { usd } from "@agboss/core/units";
 import type { CommandContext } from "../../src/cli/context.js";
-import { budgetFailure, isCutShort, savedBaselineOf } from "../../src/eval/baseline-save.js";
+import { CliError } from "../../src/cli/errors.js";
+import { defaultBaselinePathOf } from "../../src/eval/baseline.js";
+import {
+  askedSaveOf,
+  budgetFailure,
+  isCutShort,
+  saveFailureOf,
+  writeSavedBaseline,
+} from "../../src/eval/baseline-save.js";
+import { baselineOf, caseOf as compactCase, sectionOf } from "./baseline-fixtures.js";
 
 const caseOf = (name: string, over: Partial<EvalCaseReport> = {}): EvalCaseReport => ({
   name,
@@ -82,70 +91,23 @@ const contextOf = (cwd: string, values: Record<string, string>): CommandContext 
   warn: () => undefined,
 });
 
-describe("#864: savedBaselineOf", () => {
-  it("writes the file given", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "agboss-save-"));
-
-    const saved = savedBaselineOf(
-      contextOf(cwd, { "save-baseline": "out/b.json" }),
-      "desk-eval-suite",
-      reportOf([caseOf("a")]),
-    );
-
-    expect(saved).toEqual({ file: "out/b.json" });
-    expect(JSON.parse(readFileSync(join(cwd, "out", "b.json"), "utf8"))).toMatchObject({
-      kind: "agboss.eval-baseline",
-      suite: "desk-eval-suite",
-    });
-  });
-
-  it("with no file: <baseline-dir>/<suite>.baseline.json, the profile in the name", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "agboss-save-"));
-
-    const plain = savedBaselineOf(
-      contextOf(cwd, { "save-baseline": "" }),
-      "desk-eval-suite",
-      reportOf([caseOf("a")]),
-    );
-    const profiled = savedBaselineOf(
-      contextOf(cwd, { "save-baseline": "", "baseline-dir": "b", profile: "economy,eu" }),
-      "desk-eval-suite",
-      reportOf([caseOf("a")]),
-    );
-
-    expect(plain.file).toBe("eval-suites/baselines/desk-eval-suite.baseline.json");
-    expect(profiled.file).toBe("b/desk-eval-suite.economy+eu.baseline.json");
-    expect(existsSync(join(cwd, "eval-suites/baselines/desk-eval-suite.baseline.json"))).toBe(true);
-  });
-
-  it("does nothing without --save-baseline", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "agboss-save-"));
-
-    expect(savedBaselineOf(contextOf(cwd, {}), "desk-eval-suite", reportOf([caseOf("a")]))).toEqual(
-      {},
-    );
-  });
-
-  it("refuses a run with a case that did not pass every run, an unknown one included, and writes nothing", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "agboss-save-"));
+describe("#864: the refusals of --save-baseline", () => {
+  it("a run with a case that did not pass every run, an unknown one included, is no baseline", () => {
     const run = reportOf([
       caseOf("fine"),
       caseOf("failed", { passHatK: false, passed: 0, failed: 2 }),
       caseOf("unknown", { passHatK: "unknown" }),
     ]);
 
-    const saved = savedBaselineOf(contextOf(cwd, { "save-baseline": "b.json" }), "s", run);
-
-    expect(saved.failure).toMatchObject({
+    expect(saveFailureOf(run)).toMatchObject({
       kind: "quality",
       code: "eval.baseline-broken",
       message: "no baseline was saved: 2 cases did not pass every run — failed, unknown",
     });
-    expect(existsSync(join(cwd, "b.json"))).toBe(false);
+    expect(saveFailureOf(reportOf([caseOf("a")]))).toBeUndefined();
   });
 
-  it("refuses a run a limit cut short: eval.budget-exceeded", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "agboss-save-"));
+  it("a run a limit cut short is no baseline: eval.budget-exceeded, exit 8", () => {
     const run = reportOf(
       [
         caseOf("a", {
@@ -168,14 +130,13 @@ describe("#864: savedBaselineOf", () => {
       },
     );
 
-    const saved = savedBaselineOf(contextOf(cwd, { "save-baseline": "b.json" }), "s", run);
+    const failure = saveFailureOf(run);
 
     expect(isCutShort(run)).toBe(true);
-    expect(saved.failure).toMatchObject({ kind: "blocked", code: "eval.budget-exceeded" });
-    expect(saved.failure?.message).toBe(
+    expect(failure).toMatchObject({ kind: "blocked", code: "eval.budget-exceeded" });
+    expect(failure?.message).toBe(
       "--max-spend $1 ($1.2000 spent) was reached: 0 of 2 runs ran, 2 were skipped: no baseline was saved",
     );
-    expect(existsSync(join(cwd, "b.json"))).toBe(false);
   });
 
   it("a limit reached by the very last run cuts nothing short", () => {
@@ -200,5 +161,47 @@ describe("#864: savedBaselineOf", () => {
     expect(budgetFailure(run, false).message).toBe(
       "--max-tokens 100 (120 spent) was reached: 1 of 4 runs ran, 3 were skipped",
     );
+  });
+});
+
+describe("#864: where a baseline goes", () => {
+  it("--save-baseline <file> is that file; with no file the suite's own, the profile in the name", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "agboss-save-"));
+
+    expect(askedSaveOf(contextOf(cwd, {}))).toBeUndefined();
+    expect(askedSaveOf(contextOf(cwd, { "save-baseline": "" }))).toBe("");
+    expect(defaultBaselinePathOf(contextOf(cwd, {}), "desk-eval-suite")).toBe(
+      "eval-suites/baselines/desk-eval-suite.baseline.json",
+    );
+    expect(
+      defaultBaselinePathOf(
+        contextOf(cwd, { "baseline-dir": "b", profile: "economy,eu" }),
+        "desk-eval-suite",
+      ),
+    ).toBe("b/desk-eval-suite.economy+eu.baseline.json");
+  });
+
+  it("writes a plan's baseline to its file, and nothing for a plan that failed", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "agboss-save-"));
+    const baseline = baselineOf({ core: sectionOf([compactCase("a")]) });
+
+    const written = writeSavedBaseline(contextOf(cwd, {}), {
+      file: "out/b.json",
+      baseline,
+      notes: [],
+    });
+    const failed = writeSavedBaseline(contextOf(cwd, {}), {
+      file: "out/none.json",
+      failure: new CliError("quality", "eval.baseline-broken", "x"),
+      notes: [],
+    });
+
+    expect(written).toBe("out/b.json");
+    expect(JSON.parse(readFileSync(join(cwd, "out", "b.json"), "utf8"))).toMatchObject({
+      kind: "agboss.eval-baseline",
+      suite: "desk-eval-suite",
+    });
+    expect(failed).toBeUndefined();
+    expect(existsSync(join(cwd, "out", "none.json"))).toBe(false);
   });
 });

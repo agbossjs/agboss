@@ -1,5 +1,5 @@
 import type { ChaosOptions, EvalRunOptions, FoundEvalSuite } from "@agboss/core/internal";
-import { EvalRunMode } from "@agboss/core/eval";
+import { EvalRunMode, EvalTier } from "@agboss/core/eval";
 import { usd, type Usd } from "@agboss/core/units";
 import { flagOption, textOption, type CommandContext } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
@@ -48,6 +48,21 @@ function metamorphicOf(context: CommandContext): boolean | undefined {
     );
   if (on) return true;
   return off ? false : undefined;
+}
+
+/** `--tier <core|full>`: every case (`full`) by default; `core` runs the core cases and writes the `core` section only. */
+export function tierOf(context: CommandContext): EvalTier {
+  const given = textOption(context.values, "tier");
+  if (given === undefined) return EvalTier.Full;
+  const tier = new Map<string, EvalTier>(
+    Object.values(EvalTier).map((known) => [known, known]),
+  ).get(given);
+  if (tier !== undefined) return tier;
+  throw usageError(
+    COMMAND,
+    "usage.option-value",
+    `option --tier needs ${Object.values(EvalTier).join(" or ")}, got "${given}"`,
+  );
 }
 
 /** `--max-spend <usd>`: a number from 0; none without it. */
@@ -130,6 +145,7 @@ export function runOptionsOf(
   const maxTokens = maxTokensOf(context);
   return {
     mode: modeOf(context),
+    tier: tierOf(context),
     ...(runs === undefined ? {} : { runs }),
     ...(profile === undefined ? {} : { profile }),
     ...(chaos === undefined ? {} : { chaos }),

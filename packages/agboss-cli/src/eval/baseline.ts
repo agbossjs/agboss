@@ -1,88 +1,23 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   CaseComparison,
-  EVAL_RUN_KIND,
-  EVAL_RUN_SCHEMA_VERSION,
   type EvalCasePasses,
-  type EvalCaseReport,
   type EvalModelUse,
+  type EvalParetoBreach,
   type EvalRunComparison,
   type EvalRunReport,
+  type EvalSliceComparison,
+  type EvalTier,
 } from "@agboss/core/eval";
 import { flagOption, textOption, type CommandContext } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
-import {
-  EVAL_BASELINE_KIND,
-  EVAL_BASELINE_SCHEMA_VERSION,
-  type CompactBaselineCase,
-  type CompactEvalBaseline,
-} from "./baseline-compact.js";
-import { readRunArtifact, runArtifactInvalid } from "./run-artifact.js";
-
-function readCompactBaseline(
-  file: string,
-  raw: Omit<CompactEvalBaseline, "schemaVersion"> & { readonly schemaVersion?: number },
-): EvalRunReport {
-  if (raw.schemaVersion !== EVAL_BASELINE_SCHEMA_VERSION)
-    throw runArtifactInvalid(file, `invalid ${EVAL_BASELINE_KIND}`);
-  const cases: EvalCaseReport[] = raw.cases.map((c: CompactBaselineCase) => ({
-    name: c.caseId,
-    caseHash: c.caseHash,
-    planned: c.planned,
-    executed: c.executed,
-    passed: c.passed,
-    failed: c.failed,
-    skipped: c.skipped,
-    ...(c.stopReason === undefined ? {} : { stopReason: c.stopReason }),
-    passAtK: c.passAtK,
-    passHatK: c.passHatK,
-    isUnstable: c.flaky,
-    runResults: [],
-  }));
-  // the file holds ISO 8601 text; the report holds `Date`s
-  const startedAt = new Date(String(raw.startedAt));
-  const endedAt = new Date(String(raw.endedAt));
-  if (Number.isNaN(startedAt.getTime()) || Number.isNaN(endedAt.getTime()))
-    throw runArtifactInvalid(file, `invalid ${EVAL_BASELINE_KIND}: startedAt or endedAt`);
-  return {
-    ...raw,
-    startedAt,
-    endedAt,
-    kind: EVAL_RUN_KIND,
-    schemaVersion: EVAL_RUN_SCHEMA_VERSION,
-    cases,
-  };
-}
-
-function readBaselineOrRun(context: CommandContext, path: string): EvalRunReport {
-  const full = resolve(context.io.cwd, path);
-  let text: string;
-  try {
-    text = readFileSync(full, "utf8");
-  } catch {
-    throw new CliError("usage", "eval.run-not-found", `no run artifact at ${path}`);
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw runArtifactInvalid(path, "not JSON");
-  }
-  if (
-    typeof parsed === "object" &&
-    parsed !== null &&
-    (parsed as { kind?: unknown }).kind === EVAL_BASELINE_KIND
-  ) {
-    return readCompactBaseline(path, parsed as CompactEvalBaseline);
-  }
-  return readRunArtifact(context, path);
-}
+import { readBaselineOrRun, type BaselineRead } from "./baseline-read.js";
+import { runArtifactInvalid } from "./run-artifact.js";
 
 /** The baseline `--baseline` names, read and checked; undefined without the option. */
-export interface Baseline {
+export interface Baseline extends BaselineRead {
   readonly file: string;
-  readonly report: EvalRunReport;
 }
 
 /** Where a suite's baselines are kept unless `--baseline-dir` says otherwise (#864). */
@@ -109,7 +44,11 @@ const existsInCwd = (context: CommandContext, path: string): boolean =>
  * suite's own at `<baseline-dir>/<suite>[.<profile>].baseline.json` when it exists. None otherwise: a
  * suite that has never saved one runs with its absolute gates only.
  */
-export function baselineOf(context: CommandContext, suite: string): Baseline | undefined {
+export function baselineOf(
+  context: CommandContext,
+  suite: string,
+  tier: EvalTier,
+): Baseline | undefined {
   const given = textOption(context.values, "baseline");
   if (flagOption(context.values, "no-baseline")) {
     if (given !== undefined)
@@ -122,10 +61,10 @@ export function baselineOf(context: CommandContext, suite: string): Baseline | u
   }
   const file = given ?? defaultBaselinePathOf(context, suite);
   if (given === undefined && !existsInCwd(context, file)) return undefined;
-  const report = readBaselineOrRun(context, file);
-  if (report.suite !== suite)
-    throw runArtifactInvalid(file, `a run of ${report.suite}, not of ${suite}`);
-  return { file, report };
+  const read = readBaselineOrRun(context, file, tier);
+  if (read.report.suite !== suite)
+    throw runArtifactInvalid(file, `a run of ${read.report.suite}, not of ${suite}`);
+  return { file, ...read };
 }
 
 const VERDICT_TEXT: Readonly<Record<CaseComparison, string>> = {
@@ -158,7 +97,29 @@ export function comparisonLines(comparison: EvalRunComparison): string[] {
   const table = [header, ...rows].map((row) =>
     row.map((cell, column) => (column === 3 ? cell : cell.padEnd(widths[column] ?? 0))).join("  "),
   );
-  return [...table, countsLine(comparison)];
+  return [...table, countsLine(comparison), ...gateLines(comparison)];
+}
+
+const rateText = (rate: number): string => rate.toFixed(2);
+
+/** One line per cohort that fell past its tolerance, and per Pareto budget the run is over. */
+export function gateLines(comparison: EvalRunComparison): string[] {
+  const slices = (comparison.slices ?? []).filter((one) => one.isRegressed);
+  const pareto = comparison.pareto ?? [];
+  return [
+    ...slices.map(
+      (one) =>
+        `slice ${one.cohort}: pass rate ${rateText(one.baselineRate)} → ${rateText(one.candidateRate)} over ${String(one.cases)} case${one.cases === 1 ? "" : "s"}, tolerance ${rateText(one.tolerance)} (regressed)`,
+    ),
+    ...pareto.map(paretoLine),
+  ];
+}
+
+function paretoLine(one: EvalParetoBreach): string {
+  if (one.baseline === undefined)
+    return `pareto ${one.metric}: ${rateText(one.candidate)} of the runs, budget ${rateText(one.limit)} (over)`;
+  const delta = ((one.candidate - one.baseline) / one.baseline) * 100;
+  return `pareto ${one.metric}: +${delta.toFixed(0)}% over the baseline, budget +${(one.limit * 100).toFixed(0)}% (over)`;
 }
 
 /** `1 regressed · 1 quarantined · 1 unchanged`, the verdicts that occur, in the enum's order. */
@@ -171,14 +132,39 @@ function countsLine(comparison: EvalRunComparison): string {
   return counts.join(" · ");
 }
 
-/** The quality failure (exit 5) when a case regressed against the baseline. */
+/** The quality failure (exit 5): a case, a cohort or a Pareto budget regressed against the baseline. */
 export function regressionFailure(comparison: EvalRunComparison): CliError | undefined {
   const { regressed } = comparison;
-  if (regressed.length === 0) return undefined;
-  const cases = `${String(regressed.length)} case${regressed.length === 1 ? "" : "s"}`;
-  const message = `${cases} regressed against ${comparison.file}: ${regressed.join(", ")}`;
-  return new CliError("quality", "eval.regressed", message);
+  const slices = (comparison.slices ?? []).filter((one) => one.isRegressed);
+  const pareto = comparison.pareto ?? [];
+  // the cases that regressed are the cause the cohorts and budgets show; the table lists them all
+  const parts =
+    regressed.length > 0
+      ? [
+          `${String(regressed.length)} case${regressed.length === 1 ? "" : "s"} regressed against ${comparison.file}: ${regressed.join(", ")}`,
+        ]
+      : [
+          ...(slices.length === 0 ? [] : [slicesText(slices, comparison.file)]),
+          ...(pareto.length === 0
+            ? []
+            : [
+                `over the Pareto budget against ${comparison.file}: ${pareto.map(paretoText).join(", ")}`,
+              ]),
+        ];
+  if (parts.length === 0) return undefined;
+  const code =
+    regressed.length > 0
+      ? "eval.regressed"
+      : slices.length > 0
+        ? "eval.slice-regressed"
+        : "eval.pareto-regressed";
+  return new CliError("quality", code, parts.join("; "));
 }
+
+const slicesText = (slices: readonly EvalSliceComparison[], file: string): string =>
+  `${String(slices.length)} cohort${slices.length === 1 ? "" : "s"} fell past ${slices.length === 1 ? "its" : "their"} tolerance against ${file}: ${slices.map((one) => one.cohort).join(", ")}`;
+
+const paretoText = (one: EvalParetoBreach): string => one.metric;
 
 /** `provider/model`, how a use is named in a warning. */
 const useText = (use: EvalModelUse | undefined): string =>

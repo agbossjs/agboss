@@ -83,6 +83,7 @@ export { checkEvalSuite, evalSuiteWarningsOf } from "./eval/suite/check-suite.js
 export { runSuiteOn, type EvalRunOptions } from "./eval/run/run-suite.js";
 export { SpendMeter } from "./eval/run/spend-meter.js";
 export { EvalWorkers } from "./eval/run/eval-workers.js";
+export { summaryOf } from "./eval/run/report.js";
 export { builtForEvalOf } from "./eval/run/attempt-isolation.js";
 export { runEvalSuiteWith } from "./eval/run/public-run.js";
 export * from "./eval/internal-eval.js";

@@ -1,0 +1,109 @@
+import { z } from "zod";
+import {
+  EvalCascade,
+  EvalRunMode,
+  EvalStopReason,
+  EvalTier,
+  type EvalModelUse,
+} from "@agboss/core/eval";
+import { usd } from "@agboss/core/units";
+import {
+  EVAL_BASELINE_KIND,
+  EVAL_BASELINE_SCHEMA_VERSION,
+  type CompactEvalBaseline,
+} from "./baseline-compact.js";
+
+/** The reader of a compact baseline (#864): every field, so a hand-edited or newer file fails closed, naming where. */
+
+const count = z.number().int().nonnegative();
+const outcome = z.union([z.boolean(), z.literal("unknown")]);
+const money = z
+  .number()
+  .nonnegative()
+  .transform((value) => usd(value));
+
+const metrics = z.looseObject({
+  usd: z.number(),
+  tokens: z.number(),
+  latencyMs: z.number().optional(),
+  retryRate: z.number(),
+});
+
+const caseSchema = z.looseObject({
+  caseId: z.string(),
+  caseHash: z.string(),
+  tier: z.enum(EvalTier),
+  cohorts: z.array(z.string()),
+  isInvariant: z.boolean().optional(),
+  planned: count,
+  executed: count,
+  passed: count,
+  failed: count,
+  skipped: count,
+  stopReason: z.enum(EvalStopReason).optional(),
+  passAtK: outcome,
+  passHatK: outcome,
+  flaky: z.boolean(),
+  avgSpendUsd: z.number(),
+  metrics: metrics.optional(),
+  verdictSummary: z.string(),
+});
+
+const component = z.looseObject({ name: z.string(), version: z.string() });
+
+const isText = (value: unknown, key: string): boolean =>
+  typeof value === "object" && value !== null && typeof Reflect.get(value, key) === "string";
+
+/** A model a section ran on: its component, kind, model and provider are texts. */
+const modelUse = z.custom<EvalModelUse>((value) =>
+  ["component", "kind", "model", "provider"].every((key) => isText(value, key)),
+);
+
+const summary = z.looseObject({
+  cases: count,
+  passAtK: count,
+  passAtKUnknown: count,
+  plannedRuns: count,
+  executedRuns: count,
+  skippedRuns: count,
+  passHatK: count,
+  passHatKUnknown: count,
+  unstable: count,
+  judgeCalls: count,
+  skippedByCascade: count,
+});
+
+const section = z.looseObject({
+  surfaces: z.record(z.string(), z.string()),
+  pendingRescore: z.literal(true).optional(),
+  workflow: component,
+  start: z.string(),
+  configHash: z.string(),
+  runs: z.number().int().positive(),
+  mode: z.enum(EvalRunMode),
+  cascade: z.enum(EvalCascade),
+  summary,
+  spend: z.looseObject({ executionUsd: money, judgeUsd: money, totalUsd: money }),
+  profile: z.string().optional(),
+  models: z.array(modelUse).optional(),
+  judges: z.array(modelUse).optional(),
+  anchor: z.record(z.string(), metrics),
+  waivers: z.array(z.looseObject({ recordId: z.string(), expiresAt: z.string() })).optional(),
+  cases: z.array(caseSchema),
+});
+
+/** The compact baseline in a parsed file; the first thing wrong with it otherwise. */
+export const compactBaselineSchema: z.ZodType<CompactEvalBaseline> = z.looseObject({
+  kind: z.literal(EVAL_BASELINE_KIND),
+  schemaVersion: z.literal(EVAL_BASELINE_SCHEMA_VERSION),
+  suite: z.string(),
+  application: z.string(),
+  target: z
+    .custom<NonNullable<CompactEvalBaseline["target"]>>(
+      (value) =>
+        isText(value, "name") &&
+        ["agent", "router"].includes(String(Reflect.get(Object(value), "kind"))),
+    )
+    .optional(),
+  sections: z.looseObject({ core: section.optional(), full: section.optional() }),
+});

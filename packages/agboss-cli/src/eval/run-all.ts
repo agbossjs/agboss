@@ -17,8 +17,15 @@ import {
 } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { baselineOf } from "./baseline.js";
-import { budgetFailure, isCutShort, saveFailureOf, writeBaseline } from "./baseline-save.js";
-import { COMMAND, concurrencyOf, runOptionsOf, runsOf } from "./run-options.js";
+import {
+  askedSaveOf,
+  budgetFailure,
+  isCutShort,
+  savePlanOf,
+  writeSavedBaseline,
+  type SavePlan,
+} from "./baseline-save.js";
+import { COMMAND, concurrencyOf, runOptionsOf, runsOf, tierOf } from "./run-options.js";
 import { settledOf, type Settled, type Targets } from "./run-settle.js";
 import { buildOf, isNodeSuite, meterOf, nodeRanOf, runningOf, type Shared } from "./run-shared.js";
 
@@ -92,16 +99,23 @@ function allFailureOf(
 }
 
 /** `--save-baseline` over several suites: every one is saved, or — when any is no baseline — none. */
-function savedAllOf(
+async function savedAllOf(
   context: CommandContext,
   settled: readonly Settled[],
-): { readonly failure?: CliError; readonly files: readonly string[] } {
-  if (textOption(context.values, "save-baseline") === undefined) return { files: [] };
-  const failure = settled.map((one) => saveFailureOf(one.report)).find((one) => one !== undefined);
-  if (failure !== undefined) return { failure, files: [] };
-  return {
-    files: settled.map((one) => writeBaseline(context, one.report.suite, one.report, "")),
-  };
+): Promise<{
+  readonly failure?: CliError;
+  readonly files: readonly string[];
+  readonly notes: readonly string[];
+}> {
+  if (askedSaveOf(context) === undefined) return { files: [], notes: [] };
+  const tier = tierOf(context);
+  const plans: SavePlan[] = [];
+  for (const one of settled)
+    plans.push(await savePlanOf(context, { report: one.report, tier, asked: "" }));
+  const notes = plans.flatMap((one) => one.notes);
+  const failure = plans.find((one) => one.failure !== undefined)?.failure;
+  if (failure !== undefined) return { failure, files: [], notes };
+  return { files: plans.flatMap((one) => writeSavedBaseline(context, one) ?? []), notes };
 }
 
 /** Every suite run: one after the other at `--concurrency 1` (the limits then stop the later ones first), at once otherwise, the workers pooled. */
@@ -127,7 +141,9 @@ async function settledAllOf(
     const found = suites[at];
     if (found === undefined) continue;
     if (at > 0) context.say("");
-    settled.push(await settledOf(context, found, report, allTargetsOf(context, found)));
+    settled.push(
+      await settledOf(context, found, report, allTargetsOf(context, found), tierOf(context)),
+    );
   }
   const spent = settled.reduce((sum, one) => sum + one.report.spend.totalUsd, 0);
   context.say(`\n${String(settled.length)} suites · spent $${spent.toFixed(4)}`);
@@ -143,7 +159,7 @@ export async function runAllOf(
   const options = runOptionsOf(context, runsOf(context), chaos);
   const concurrency = concurrencyOf(context, chaos);
   const suites = await allSuitesOf(context, loaded.application);
-  for (const found of suites) baselineOf(context, found.name);
+  for (const found of suites) baselineOf(context, found.name, tierOf(context));
   const shared: Shared = { meter: meterOf(options), workers: new EvalWorkers(concurrency) };
   const built: BuiltApplication | undefined = suites.every(isNodeSuite)
     ? undefined
@@ -155,13 +171,17 @@ export async function runAllOf(
         : runSuiteOn(built, found.suite, runningOf(options, shared));
     const ran = await ranAllOf(suites, ranOf, concurrency === 1);
     const settled = await settledAllOf(context, suites, ran);
-    const saved = savedAllOf(context, settled);
+    const saved = await savedAllOf(context, settled);
     const failure = allFailureOf(context, settled, saved.failure);
     const files = [...settled.flatMap((one) => one.files), ...saved.files];
     return {
       result: { suites: settled.map((one) => one.report) },
       ...(files.length === 0 ? {} : { created: files }),
-      warnings: [...(built?.app.warnings ?? []), ...settled.flatMap((one) => one.warnings)],
+      warnings: [
+        ...(built?.app.warnings ?? []),
+        ...settled.flatMap((one) => one.warnings),
+        ...saved.notes,
+      ],
       ...(failure === undefined ? {} : { failure }),
     };
   } finally {

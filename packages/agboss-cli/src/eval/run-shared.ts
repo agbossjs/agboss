@@ -70,9 +70,10 @@ export async function nodeRanOf(
   found: FoundEvalSuite,
   shared: Shared,
 ): Promise<EvalRunReport> {
-  const { mode, runs, metamorphic } = runOptionsOf(context, runsOf(context), undefined);
+  const { mode, runs, metamorphic, tier } = runOptionsOf(context, runsOf(context), undefined);
   return runNodeSuite(application, found.suite, {
     mode,
+    tier,
     ...(runs === undefined ? {} : { runs }),
     ...(metamorphic === undefined ? {} : { metamorphic }),
     workers: shared.workers,

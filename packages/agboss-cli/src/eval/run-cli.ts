@@ -17,7 +17,7 @@ import {
 import { baselineOf } from "./baseline.js";
 import { chaosOf } from "./chaos-options.js";
 import { checkAllOptions, runAllOf } from "./run-all.js";
-import { concurrencyOf, runOptionsOf, runsOf, suiteOf } from "./run-options.js";
+import { concurrencyOf, runOptionsOf, runsOf, suiteOf, tierOf } from "./run-options.js";
 import { finishedOf } from "./run-settle.js";
 import { buildOf, isNodeSuite, meterOf, nodeRanOf, notForNode, runningOf } from "./run-shared.js";
 
@@ -60,7 +60,7 @@ async function runOneOf(
       [],
     );
   }
-  baselineOf(context, found.name);
+  baselineOf(context, found.name, tierOf(context));
   const built = await buildOf(context, loaded.application, chaos);
   try {
     const ran = await runSuiteOn(built, found.suite, runningOf(options, shared));

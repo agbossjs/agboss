@@ -12,8 +12,11 @@ import { caseHashOf } from "./case-hash.js";
 import { caseExpectationOf } from "./expectation.js";
 import { ranOnOf, type EvalModelUse } from "./ran-on.js";
 import { judgeUseOf } from "./judge-check.js";
-import { budgetReportOf, meterOfRun, type SpendMeter } from "./spend-meter.js";
+import { budgetFieldOf, meterOfRun, type SpendMeter } from "./spend-meter.js";
 import { EvalWorkers, onWorkers, workersOf } from "./eval-workers.js";
+import { casesOfTier, labelsOf } from "./case-labels.js";
+import { runPolicyOf } from "../suite/policy.js";
+import type { EvalTier } from "../suite/tier.js";
 import type { SuiteRunParts } from "./case-run.js";
 import { runCaseOnce } from "./case-once.js";
 import {
@@ -43,6 +46,8 @@ export interface EvalRunOptions {
   readonly runs?: number;
   /** `FastGate` (default) stops a case at its first failure; `StabilityMeasurement` runs every planned run (#864). */
   readonly mode?: EvalRunMode;
+  /** `EvalTier.Core` runs the core cases only, `EvalTier.Full` (default) every case (#864). */
+  readonly tier?: EvalTier;
   /**
    * The chaos the application was built with (`builtApplicationOf`'s, the same object, #396 PR 6): what
    * it injected goes into the artifact's `chaos`.
@@ -162,7 +167,12 @@ async function caseReport(
   const mask = parts.deps.pii?.observability;
   const expectation = await caseExpectationOf(written, parts.suite, mask, isMetamorphic);
   const reported = caseReportOf(
-    { name: written.name, caseHash: hash, planned: run.planned },
+    {
+      name: written.name,
+      caseHash: hash,
+      planned: run.planned,
+      labels: labelsOf(parts.suite, written),
+    },
     results,
     stopReason,
   );
@@ -193,12 +203,6 @@ function judgesOf(parts: SuiteRunParts): readonly EvalModelUse[] {
   });
 }
 
-/** The artifact's `budget` field: there when the run has a limit or shares a meter. */
-function budgetFieldOf(options: EvalRunOptions, meter: SpendMeter): Pick<EvalRunReport, "budget"> {
-  const budget = budgetReportOf(options, meter);
-  return budget === undefined ? {} : { budget };
-}
-
 /** Runs a suite on an application instance already built: its artifact (the public `runEvalSuite` builds one). */
 export async function runSuiteOn(
   built: BuiltApplication,
@@ -218,7 +222,8 @@ export async function runSuiteOn(
   const { clock } = built.infrastructure;
   const startedAt = clock.now();
   const workers = workersOf(options);
-  const cases = await onWorkers(workers, parts.suite.cases, (written, workerId) =>
+  const covered = casesOfTier(parts.suite.cases, options.tier);
+  const cases = await onWorkers(workers, covered, (written, workerId) =>
     caseReport({ ...parts, workerId }, written, { planned, onRun: options.onRun }),
   );
   const { config } = parts.deps;
@@ -234,6 +239,8 @@ export async function runSuiteOn(
     runs: planned,
     mode,
     cascade: parts.suite.cascade,
+    ...(options.tier === undefined ? {} : { tier: options.tier }),
+    policy: runPolicyOf(parts.suite),
     startedAt,
     endedAt: clock.now(),
     cases,

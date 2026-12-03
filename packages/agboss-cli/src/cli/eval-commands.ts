@@ -26,7 +26,7 @@ export const EVAL_COMMAND: CommandSpec = {
       summary:
         "run an eval suite: every case up to --runs times (a fast gate stops a case at its first failure; --mode stability runs them all), its checks under the cascade, pass@k / pass^k",
       usage:
-        "agboss eval run [--suite <name> | --all] [--concurrency <n>] [--runs <k>] [--mode <fast-gate|stability>] [--report <run.json>] [--save-baseline [<file.json>]] [--html <file>] [--baseline <file.json> | --no-baseline] [--baseline-dir <dir>] [--max-spend <usd>] [--max-tokens <n>] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]] [--metamorphic | --no-metamorphic] [--profile <list>]",
+        "agboss eval run [--suite <name> | --all] [--concurrency <n>] [--tier <core|full>] [--runs <k>] [--mode <fast-gate|stability>] [--report <run.json>] [--save-baseline [<file.json>]] [--html <file>] [--baseline <file.json> | --no-baseline] [--baseline-dir <dir>] [--max-spend <usd>] [--max-tokens <n>] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]] [--metamorphic | --no-metamorphic] [--profile <list>]",
       options: [
         text(
           "suite",
@@ -36,6 +36,11 @@ export const EVAL_COMMAND: CommandSpec = {
         flag(
           "all",
           "every suite of the application, its app built once; each against its own baseline in --baseline-dir; --report and --html then name folders (one file per suite); --save-baseline saves every suite or none",
+        ),
+        text(
+          "tier",
+          "<core|full>",
+          "full (default) runs every case and writes both sections of the baseline; core runs the core cases and writes the core section only, leaving the full one as it is",
         ),
         text(
           "concurrency",
