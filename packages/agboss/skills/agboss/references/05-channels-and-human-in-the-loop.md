@@ -168,6 +168,7 @@ import { RefundRequestDto } from "../dto/refund-request.dto.js";
 @Tool({
   name: "refund-tool",
   description: "Refunds an order",
+  effect: "at-least-once", reason: "the payment service takes the call's idempotency key, so a repeat is one refund",
   input: RefundRequestDto,
   output: RefundDoneDto,
   approval: RefundToolApproval, // the target, never the channel

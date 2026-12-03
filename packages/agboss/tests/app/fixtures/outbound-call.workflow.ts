@@ -96,6 +96,7 @@ export class EmailPiiPolicy {}
 @Action({
   name: "charge-order-action",
   description: "Charges the order through the payment provider, as a call that leaves the system",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   output: ChargeReceiptDto,
   deps: [Idempotency, PaymentGateway],
@@ -135,6 +136,7 @@ export class ChargeOrderAction {
 @Action({
   name: "charge-and-notify-action",
   description: "Charges the order, then mails its receipt: two calls of one step",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   output: ChargeReceiptDto,
   deps: [Idempotency, PaymentGateway],

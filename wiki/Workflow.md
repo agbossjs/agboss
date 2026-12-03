@@ -184,13 +184,13 @@ export class DraftAgent {}
 export class ReviewerAgent {}
 @Agent({ name: "editor-agent", description: "Rewrites the draft by the review notes", prompt: inline("Rewrite the draft."), model: "moonshotai/kimi-k2.6", input: { draft: OfferDraftDto, changes: ChangesRequestedDto }, output: OfferDraftDto, executionLimits: { maxVisits: 2 } })
 export class EditorAgent {}
-@Action({ name: "notify-recruiter-action", description: "Tells the recruiter the offer failed", input: { draft: OfferDraftDto } })
+@Action({ name: "notify-recruiter-action", description: "Tells the recruiter the offer failed", effect: "at-least-once", reason: "a duplicate notice to the recruiter is acceptable", input: { draft: OfferDraftDto } })
 export class NotifyRecruiterAction implements ActionHandler<NotifyRecruiterAction> {
   async execute(input: InputOf<NotifyRecruiterAction>): Promise<void> {
     await Promise.resolve(input.draft.text);
   }
 }
-@Action({ name: "send-offer-action", description: "Sends the approved offer", input: { draft: OfferDraftDto }, output: OfferSentDto })
+@Action({ name: "send-offer-action", description: "Sends the approved offer", effect: "at-least-once", reason: "a repeated offer mail is a duplicate the candidate can ignore", input: { draft: OfferDraftDto }, output: OfferSentDto })
 export class SendOfferAction implements ActionHandler<SendOfferAction> {
   execute(input: InputOf<SendOfferAction>): Promise<OutputOf<SendOfferAction>> {
     return Promise.resolve({ delivered: input.draft.text.length > 0 });
@@ -277,7 +277,7 @@ export class AuditWorkflow {}
 -->
 
 ```ts
-@Action({ name: "audit-log-action", description: "Writes the draft to the audit log", input: { draft: OfferDraftDto } })
+@Action({ name: "audit-log-action", description: "Writes the draft to the audit log", effect: "at-least-once", reason: "a duplicate audit line is acceptable", input: { draft: OfferDraftDto } })
 export class AuditLogAction implements ActionHandler<AuditLogAction> {
   async execute(input: InputOf<AuditLogAction>): Promise<void> {
     await Promise.resolve(`${Metadata.createdBy(input.draft).name}: ${input.draft.text}`);

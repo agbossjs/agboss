@@ -20,7 +20,13 @@ class Topic {
   topic!: string;
 }
 
-@Tool({ name: "order_status", description: "The status", input: Topic, output: Topic })
+@Tool({
+  name: "order_status",
+  description: "The status",
+  effect: "read-only",
+  input: Topic,
+  output: Topic,
+})
 class OrderStatus {
   execute(input: Topic): Promise<Topic> {
     return Promise.resolve(input);
@@ -30,7 +36,7 @@ class OrderStatus {
 /** 65 characters, kebab-case, ending with -tool: one past what a model API accepts. */
 const LONG = `${"a".repeat(55)}-long-tool`;
 
-@Tool({ name: LONG, description: "Too long", input: Topic, output: Topic })
+@Tool({ name: LONG, description: "Too long", effect: "read-only", input: Topic, output: Topic })
 class LongTool {
   execute(input: Topic): Promise<Topic> {
     return Promise.resolve(input);

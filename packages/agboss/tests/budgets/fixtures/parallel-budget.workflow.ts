@@ -89,6 +89,7 @@ export class TaskDto {
 @Tool({
   name: "hold-for-waiter-tool",
   description: "Waits for the other branch",
+  effect: "read-only",
   input: HoldDto,
   output: HoldDto,
 })
@@ -104,6 +105,7 @@ export class HoldForWaiterTool {
 @Tool({
   name: "wait-for-abort-tool",
   description: "Waits until stopped",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: HoldDto,
   output: HoldDto,
   deps: [ExecutionContext, SpendRecorder],
@@ -162,6 +164,7 @@ export class ParallelBudgetWorkflowStart {}
 @Action({
   name: "notes-action",
   description: "Every branch's note",
+  effect: "read-only",
   input: { notes: listOf(NoteDto) },
   output: NoteDto,
 })
@@ -185,6 +188,7 @@ export class NotesWorkflowFinish {}
 @Action({
   name: "note-budget-stop-action",
   description: "Notes that the budget stopped the launch",
+  effect: "read-only",
   output: NoteDto,
 })
 export class NoteBudgetStopAction {
@@ -310,6 +314,7 @@ export class TasksBudgetWorkflow {}
 @Action({
   name: "task-action",
   description: "Does one task by code",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { task: TaskDto },
   output: NoteDto,
   deps: [ExecutionContext, SpendRecorder],

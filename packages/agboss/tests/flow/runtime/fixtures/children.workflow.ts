@@ -119,6 +119,7 @@ function waitOrAbort(ms: number, signal: AbortSignal): Promise<void> {
 @Action({
   name: "check-item-action",
   description: "Checks one item",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemResultDto,
   deps: [ShopExecutionContext, SpendRecorder],
@@ -212,6 +213,7 @@ export class CheckItemsWorkflowStart {}
 @Action({
   name: "checks-summary-action",
   description: "What was checked",
+  effect: "read-only",
   input: { results: listOf(ItemResultDto) },
   output: SummaryDto,
 })
@@ -238,6 +240,7 @@ export class ChecksSummaryWorkflowFinish {}
 @Action({
   name: "checks-failed-action",
   description: "The items were not all checked",
+  effect: "read-only",
   input: { items: listOf(ItemDto) },
   output: SummaryDto,
 })
@@ -288,6 +291,7 @@ export class OneCheckedWorkflowFinish {}
 @Action({
   name: "one-failed-action",
   description: "The item could not be checked",
+  effect: "read-only",
   input: { item: ItemDto },
   output: SummaryDto,
 })
@@ -393,6 +397,7 @@ export class DeepCheckItemsWorkflow {}
 @Action({
   name: "fallback-check-action",
   description: "Checks an item the slow way",
+  effect: "read-only",
   input: { item: ItemDto },
   output: ItemResultDto,
 })
@@ -467,6 +472,7 @@ export class ItemConfirmationDto {
 @Tool({
   name: "confirm-review-tool",
   description: "Confirms an item's review",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: ItemConfirmationDto,
   output: ItemConfirmationDto,
@@ -547,6 +553,7 @@ export class ReviewsWorkflowFinish {}
 @Action({
   name: "reviews-summary-action",
   description: "What was reviewed",
+  effect: "read-only",
   input: { results: listOf(ItemResultDto) },
   output: SummaryDto,
 })
@@ -596,6 +603,7 @@ export class ReviewOneWorkflowStart {}
 @Action({
   name: "review-stopped-action",
   description: "The review stopped on its steps",
+  effect: "read-only",
   input: { item: ItemDto },
   output: SummaryDto,
 })

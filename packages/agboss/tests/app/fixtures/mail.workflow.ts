@@ -74,6 +74,7 @@ export class Sent {
 @Tool({
   name: "send-email-tool",
   description: "Sends an email",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: Email,
   output: Sent,

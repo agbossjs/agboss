@@ -226,6 +226,8 @@ describe("#508 review 6: what a business key derives is keyed", () => {
 @Action({
   name: "badly-named-action",
   description: "Keys an effect by a name with a colon",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   deps: [ExecutionContext],
 })

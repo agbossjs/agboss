@@ -106,6 +106,7 @@ interface Receipt {
 @Action({
   name: "charge-order-action",
   description: "Charges the order once, through the fenced effect",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: ChargeReceiptDto,
   deps: [ExecutionContext, InMemoryFencedEffectRepository], // the store the application lists
@@ -150,6 +151,7 @@ export class ChargeOrderAction {
 @Action({
   name: "double-charge-action",
   description: "Charges the order from two places of one step at once",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: ChargeReceiptDto,
   deps: [ExecutionContext, FencedEffectRepository],

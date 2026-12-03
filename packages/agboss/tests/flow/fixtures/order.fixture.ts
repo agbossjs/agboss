@@ -23,6 +23,7 @@ export class OrderWorkflowStart {}
 @Action({
   name: "reserve-stock-action",
   description: "Reserves the stock",
+  effect: "read-only",
   input: {
     order: OrderRequestDto,
   },
@@ -37,6 +38,7 @@ export class ReserveStockAction implements ActionHandler<ReserveStockAction> {
 @Action({
   name: "ship-order-action",
   description: "Hands the order to the carrier",
+  effect: "read-only",
   input: {
     order: OrderRequestDto,
   },
@@ -51,6 +53,7 @@ export class ShipOrderAction implements ActionHandler<ShipOrderAction> {
 @Action({
   name: "refund-card-action",
   description: "Refunds the card",
+  effect: "read-only",
   input: {
     order: OrderRequestDto,
   },
@@ -64,6 +67,7 @@ export class RefundCardAction implements ActionHandler<RefundCardAction> {
 @Action({
   name: "notify-finance-team-action",
   description: "Tells finance a refund failed",
+  effect: "read-only",
   input: {
     order: OrderRequestDto,
   },
@@ -77,6 +81,7 @@ export class NotifyFinanceTeamAction implements ActionHandler<NotifyFinanceTeamA
 @Action({
   name: "release-stock-action",
   description: "Releases the reserved stock",
+  effect: "read-only",
   input: {
     reservation: StockReservationDto,
   },
@@ -97,6 +102,7 @@ export class OrderFailedWorkflowFinish {}
 @Action({
   name: "order-action",
   description: "The shipped order",
+  effect: "read-only",
   input: {
     shipped: OrderShippedDto,
   },

@@ -94,6 +94,8 @@ type TckAnswer = WorkflowFinishTextDto | TckDataDto | TckAskDto | WorkflowFinish
 @Action({
   name: "tck-scenario-action",
   description: "Answers as the TCK scenario of the message says",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: oneOf(WorkflowFinishTextDto, TckDataDto, TckAskDto, WorkflowFinishFileDto),
   deps: [TckExecutionContext, Files],
@@ -166,6 +168,7 @@ export class TckCallerChannel {
 @Action({
   name: "tck-answered-action",
   description: "Completes the task once its caller answered",
+  effect: "read-only",
   input: { reply: TckReplyDto },
   output: WorkflowFinishTextDto,
 })
@@ -243,6 +246,7 @@ export class TckAuthenticator {
 @Action({
   name: "tck-message-action",
   description: "Answers with the TCK's direct message",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
 })

@@ -66,7 +66,13 @@ class NeedsPolicy implements PiiPolicyHandler {
   }
 }
 
-@Action({ name: "needs-action", description: "Needs", deps: [MISSING] })
+@Action({
+  name: "needs-action",
+  description: "Needs",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
+  deps: [MISSING],
+})
 class NeedsAction {
   constructor(readonly value: string) {}
   execute(): Promise<void> {
@@ -99,6 +105,7 @@ class Approved {
 @Tool({
   name: "approved-tool",
   description: "d",
+  effect: "read-only",
   input: Approved,
   output: Approved,
   approval: NeedsToolApproval,
@@ -190,7 +197,13 @@ describe("#183: providers are decorated classes or provide() values", () => {
 
   it("@Action deps are checked against the constructor by the compiler", () => {
     // @ts-expect-error — the constructor takes a string; MISSING gives a string, Plain an instance
-    @Action({ name: "mismatch-action", description: "Mismatch", deps: [Plain] })
+    @Action({
+      name: "mismatch-action",
+      description: "Mismatch",
+      effect: "at-least-once",
+      reason: "a test double: a repeat of its step is harmless",
+      deps: [Plain],
+    })
     class Mismatch {
       constructor(readonly value: string) {}
       execute(): Promise<void> {

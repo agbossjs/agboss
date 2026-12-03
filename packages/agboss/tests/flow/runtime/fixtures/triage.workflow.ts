@@ -41,6 +41,7 @@ export class ReportDto {
 @Action({
   name: "classify-action",
   description: "Classifies the ticket",
+  effect: "read-only",
   input: { ticket: TicketDto },
   output: oneOf(BugDto, QuestionDto),
 })
@@ -60,6 +61,7 @@ export const reported: { producer: string; bug: boolean }[] = [];
 @Action({
   name: "report-action",
   description: "The report",
+  effect: "read-only",
   input: { bug: optional(BugDto), question: optional(QuestionDto) },
   output: ReportDto,
 })
@@ -81,6 +83,7 @@ export class ReportFinishAction {
 @Action({
   name: "take-bug-action",
   description: "Takes the bug",
+  effect: "read-only",
   input: { bug: BugDto },
 })
 export class TakeBugAction {
@@ -93,6 +96,7 @@ export class TakeBugAction {
 @Action({
   name: "take-question-action",
   description: "Takes the question",
+  effect: "read-only",
   input: { question: QuestionDto },
 })
 export class TakeQuestionAction {

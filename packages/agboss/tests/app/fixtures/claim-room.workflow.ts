@@ -65,6 +65,7 @@ function atItemGate(item: string, signal: AbortSignal): Promise<void> {
 @Action({
   name: "claim-room-hold-action",
   description: "Holds its step at the item's gate, then checks the item",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemResultDto,
   deps: [ExecutionContext],
@@ -123,6 +124,7 @@ export class ClaimRoomBatchWorkflowStart {}
 @Action({
   name: "claim-room-batch-action",
   description: "What was checked",
+  effect: "read-only",
   input: { results: listOf(ItemResultDto) },
   output: SummaryDto,
 })

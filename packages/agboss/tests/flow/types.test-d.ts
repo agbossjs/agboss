@@ -529,7 +529,7 @@ describe("#270 AC12 / AC23: handlers take InputOf<Self>", () => {
 
   it("an action implements execute", () => {
     // @ts-expect-error — an action's class implements ActionHandler: execute(input)
-    @Action({ name: "empty-action", description: "Bad" })
+    @Action({ name: "empty-action", description: "Bad", effect: "read-only" })
     class EmptyAction {}
     expectTypeOf(EmptyAction).toBeConstructibleWith();
   });
@@ -537,7 +537,13 @@ describe("#270 AC12 / AC23: handlers take InputOf<Self>", () => {
 
 describe("#280 AC6, AC9: the execution context through the constructor, no ctx anywhere", () => {
   it("deps checked against the constructor: [ExecutionContext] takes an ExecutionContext", () => {
-    @Action({ name: "audit-action", description: "Audits", deps: [ExecutionContext] })
+    @Action({
+      name: "audit-action",
+      description: "Audits",
+      effect: "at-least-once",
+      reason: "a test double: a repeat of its step is harmless",
+      deps: [ExecutionContext],
+    })
     class AuditAction {
       constructor(readonly executionContext: ExecutionContext) {}
 
@@ -546,7 +552,13 @@ describe("#280 AC6, AC9: the execution context through the constructor, no ctx a
       }
     }
     // @ts-expect-error — the constructor takes a string where deps give an ExecutionContext
-    @Action({ name: "wrong-audit-action", description: "Audits", deps: [ExecutionContext] })
+    @Action({
+      name: "wrong-audit-action",
+      description: "Audits",
+      effect: "at-least-once",
+      reason: "a test double: a repeat of its step is harmless",
+      deps: [ExecutionContext],
+    })
     class WrongAuditAction {
       constructor(readonly executionId: string) {}
 

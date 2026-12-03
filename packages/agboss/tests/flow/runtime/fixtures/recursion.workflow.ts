@@ -101,6 +101,7 @@ export class ResearcherAgent {}
 @Action({
   name: "subtopics-action",
   description: "Splits a topic that is too broad into subtopics",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { topic: TopicDto, tooBroad: TopicTooBroadDto },
   output: listOf(TopicDto),
   deps: [ExecutionContext],
@@ -137,6 +138,7 @@ export class MergeAgent {}
 @Action({
   name: "mark-topic-failed-action",
   description: "Records that a topic could not be researched",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { topic: TopicDto },
   output: TopicFailedDto,
   deps: [ExecutionContext],
@@ -214,6 +216,7 @@ export class CountdownWorkflowStart {}
 @Action({
   name: "countdown-action",
   description: "Goes one level deeper while the count lasts",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { count: CountDto },
   output: oneOf(CountDto, CountDoneDto),
   deps: [ExecutionContext],
@@ -232,6 +235,7 @@ export class CountdownAction {
 @Action({
   name: "depth-stopped-action",
   description: "Records where the count was stopped",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { count: CountDto },
   output: CountStoppedDto,
   deps: [ExecutionContext],
@@ -294,6 +298,7 @@ export class SplitWorkflowStart {}
 @Action({
   name: "split-action",
   description: "Splits a count in two while it lasts",
+  effect: "read-only",
   input: { count: CountDto },
   output: listOf(CountDto),
 })
@@ -307,6 +312,7 @@ export class SplitAction {
 @Action({
   name: "split-stopped-action",
   description: "Records where the split was stopped",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { count: CountDto },
   output: CountStoppedDto,
   deps: [ExecutionContext],
@@ -322,6 +328,7 @@ export class SplitStoppedAction {
 @Action({
   name: "sum-action",
   description: "Sums up the halves",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { halves: listOf(CountDoneDto, CountStoppedDto) },
   output: CountDoneDto,
   deps: [ExecutionContext],

@@ -121,21 +121,21 @@ describe("#261 AC17: maxSteps bounds", () => {
 
 class ReactionError extends Error {}
 
-@Action({ name: "extra-1-action", description: "A reaction" })
+@Action({ name: "extra-1-action", description: "A reaction", effect: "read-only" })
 class Extra1Action {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "extra-2-action", description: "A reaction to the reaction" })
+@Action({ name: "extra-2-action", description: "A reaction to the reaction", effect: "read-only" })
 class Extra2Action {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "extra-3-action", description: "A reaction to that" })
+@Action({ name: "extra-3-action", description: "A reaction to that", effect: "read-only" })
 class Extra3Action {
   async execute(): Promise<void> {
     await Promise.resolve();

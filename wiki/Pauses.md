@@ -294,6 +294,7 @@ export class ButtonExpenseApprovalChannel {
 @Tool({
   name: "return-deposit-tool",
   description: "Returns a deposit",
+  effect: "at-least-once", reason: "the payment service takes the call's idempotency key, so a repeat is one return",
   input: DepositReturnDto,
   output: DeskDoneDto,
   approval: DepositToolApproval,
@@ -307,6 +308,7 @@ export class ReturnDepositTool {
 @Tool({
   name: "book-expense-tool",
   description: "Books an expense",
+  effect: "at-least-once", reason: "the expense system takes the call's idempotency key, so a repeat is one expense",
   input: ExpenseDto,
   output: DeskDoneDto,
   approval: ExpenseToolApproval,
@@ -926,6 +928,7 @@ export class DeskWorkflowFinish {}
 @Action({
   name: "record-desk-action",
   description: "Records the manager's decision",
+  effect: "at-least-once", reason: "recording the same decision twice leaves one record",
   input: { order: DeskOrderDto, decision: DeskDecisionDto },
   output: DeskDoneDto,
 })
@@ -940,6 +943,7 @@ export class RecordDeskAction implements ActionHandler<RecordDeskAction> {
 @Action({
   name: "record-escalated-desk-action",
   description: "Records the director's decision",
+  effect: "at-least-once", reason: "recording the same decision twice leaves one record",
   input: { order: DeskOrderDto, decision: DeskDecisionDto },
   output: DeskDoneDto,
 })

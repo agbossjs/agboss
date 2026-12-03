@@ -109,6 +109,7 @@ export class ChildBatchWorkflowStart {}
 @Action({
   name: "child-batch-action",
   description: "What was refunded",
+  effect: "read-only",
   input: { refunds: listOf(RefundDoneDto) },
   output: BatchSummaryDto,
 })

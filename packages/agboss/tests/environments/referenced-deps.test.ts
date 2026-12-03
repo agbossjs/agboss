@@ -39,6 +39,8 @@ class DepsFinish {}
 @Action({
   name: "deps-action",
   description: "Reads the upstream's settings",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
   deps: [depsEnv],

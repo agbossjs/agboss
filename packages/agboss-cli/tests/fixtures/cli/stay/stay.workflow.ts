@@ -21,6 +21,7 @@ export class BookingDto {
 @Action({
   name: "confirm-action",
   description: "Confirms the stay",
+  effect: "read-only",
   input: { booking: HotelBookingDto },
   output: BookingDto,
 })

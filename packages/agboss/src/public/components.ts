@@ -16,8 +16,10 @@ export {
   type GuardrailTextOptions,
   type InjectableOptions,
   type ToolHandler,
+  type ToolBaseOptions,
   type ToolOptions,
 } from "../components/decorators.js";
+export type { StepEffectClass, StepEffectOptions } from "../components/step-effect.js";
 export {
   GuardrailVerdict,
   type GuardrailContent,

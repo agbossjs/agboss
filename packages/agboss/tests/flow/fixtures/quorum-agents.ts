@@ -259,6 +259,7 @@ export class FullReviewAgent {}
 @Action({
   name: "open-deal-room-action",
   description: "Opens the deal room",
+  effect: "read-only",
   input: { audit: AuditDto },
 })
 export class OpenDealRoomAction implements ActionHandler<OpenDealRoomAction> {
@@ -270,6 +271,7 @@ export class OpenDealRoomAction implements ActionHandler<OpenDealRoomAction> {
 @Action({
   name: "notify-reviewer-action",
   description: "Tells a reviewer",
+  effect: "read-only",
   input: { deal: DealDto },
 })
 export class NotifyReviewerAction implements ActionHandler<NotifyReviewerAction> {

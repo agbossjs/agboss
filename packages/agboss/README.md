@@ -1522,6 +1522,7 @@ export class ChargeReceiptDto {
 @Action({
   name: "charge-order-action",
   description: "Charges the order once per step",
+  effect: "at-least-once", reason: "the payment gateway deduplicates on the step's idempotency key, so a repeat is one charge",
   input: { order: OrderDto },
   output: ChargeReceiptDto,
   deps: [Idempotency, SqliteConnection], // the store is the application's: SQLite's here
@@ -1832,6 +1833,7 @@ import { usd } from "@agboss/core/units";
 @Tool({
   name: "web-search-tool",
   description: "Searches the web (a paid API)",
+  effect: "read-only",
   input: SearchQueryDto,
   output: SearchResultsDto,
   deps: [SpendRecorder],

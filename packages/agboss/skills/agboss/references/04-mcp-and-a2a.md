@@ -85,6 +85,7 @@ import { IssuesServer } from "./issues.server.js";
 @Tool({
   name: "search-issues-tool",
   description: "Searches the issue tracker",
+  effect: "at-least-once", reason: "it only reads; the MCP server is outside the run until it declares what it does",
   input: IssueSearchDto,
   output: IssueHitsDto,
   timeout: seconds(10),
@@ -187,6 +188,7 @@ import { OrderDeskA2AAgent } from "../a2a/order-desk.a2a-agent.js";
 @Tool({
   name: "ask-order-desk-tool",
   description: "Asks the order desk about an order",
+  effect: "idempotent",
   input: OrderQuestionDto,
   output: OrderDeskReplyDto,
   timeout: seconds(60), // also the envelope's remaining time
@@ -622,7 +624,7 @@ export class LookupA2AEndpoint {}
 
 - The workflow must be stateless, checked at assembly on every node: no pause (`[a2a.message-skill-pause]`),
   no `Idempotency` or `@A2AAgent` among its `deps` at any depth (`-effect`), only
-  `@Tool({ readOnly: true })` tools (`-tool`), no compensation (`-compensation`), no child workflow
+  `@Tool({ effect: "read-only" })` tools (`-tool`), no compensation (`-compensation`), no child workflow
   (`-child`); a `reply` set for a start the endpoint does not list, or a `defaultSkill` that is no
   export, is `[a2a.unknown-skill-option]`.
 - `returnImmediately` is ignored; `SendStreamingMessage` answers one frame, the message; `GetTask` or a

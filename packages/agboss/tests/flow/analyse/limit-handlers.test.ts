@@ -72,6 +72,7 @@ class ApologyAgent {}
 @Action({
   name: "log-failure-action",
   description: "Logs the failure",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
 })
 class LogFailureAction {

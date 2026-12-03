@@ -52,6 +52,8 @@ export class NotifyDone {
 @Tool({
   name: "notify-tool",
   description: "Notifies someone",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: NotifyRequest,
   output: NotifyDone,
   deps: [ExecutionContext],
@@ -130,6 +132,7 @@ export class ListSummaryAgent {}
 @Action({
   name: "refuse-action",
   description: "Refuses",
+  effect: "read-only",
   input: { answer: NoteDto },
 })
 export class RefuseAction {

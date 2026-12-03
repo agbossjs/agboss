@@ -69,6 +69,7 @@ export class FanStart {}
 @Action({
   name: "fan-action",
   description: "The answers",
+  effect: "read-only",
   input: { answers: listOf(WorkflowFinishTextDto) },
   output: WorkflowFinishTextDto,
 })

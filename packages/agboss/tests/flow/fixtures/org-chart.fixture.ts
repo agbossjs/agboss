@@ -72,6 +72,7 @@ export class OrgMapperAgent {}
 @Action({
   name: "split-unit-action",
   description: "Splits a unit into its sub-units",
+  effect: "read-only",
   input: { unit: OrgUnitDto, split: OrgSplitDto },
   output: listOf(OrgUnitDto),
 })
@@ -95,6 +96,7 @@ export class ChartMergerAgent {}
 @Action({
   name: "mark-unit-failed-action",
   description: "Records a unit that could not be charted",
+  effect: "read-only",
   input: { unit: OrgUnitDto },
   output: OrgChartFailedDto,
 })

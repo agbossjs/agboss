@@ -81,6 +81,7 @@ export function resetRemoteLog(): void {
 @Action({
   name: "remote-check-action",
   description: "Checks one item and says where",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemResultDto,
   deps: [ExecutionContext, ApplicationContext],
@@ -160,6 +161,7 @@ export class RemoteItemsWorkflowStart {}
 @Action({
   name: "remote-checks-action",
   description: "What was checked",
+  effect: "read-only",
   input: { results: listOf(ItemResultDto) },
   output: SummaryDto,
 })
@@ -184,6 +186,7 @@ export class RemoteChecksWorkflowFinish {}
 @Action({
   name: "remote-checks-failed-action",
   description: "The items were not all checked",
+  effect: "read-only",
   input: { items: listOf(ItemDto) },
   output: SummaryDto,
 })

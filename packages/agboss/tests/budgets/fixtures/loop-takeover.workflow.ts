@@ -48,6 +48,7 @@ export class HoldNoteDto {
 @Tool({
   name: "loop-hold-tool",
   description: "Holds the first time it runs",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: HoldNoteDto,
   output: HoldNoteDto,
   deps: [ApplicationContext, ExecutionContext],

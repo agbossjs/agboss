@@ -398,6 +398,7 @@ describe("what a workflow's analysis reads: the arbiters of its launches", () =>
     @Action({
       name: "o-ans-finish-action",
       description: "f",
+      effect: "read-only",
       input: { answers: listOf(AnswerDto) },
       output: WorkflowFinishTextDto,
     })

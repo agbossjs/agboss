@@ -103,7 +103,7 @@ export class JobQuery {
   @Text({ prompt: "what to look for" })
   query!: string;
 }
-@Tool({ name: "greenhouse-jobs-tool", description: "Finds jobs", input: JobQuery, output: JobQuery })
+@Tool({ name: "greenhouse-jobs-tool", description: "Finds jobs", effect: "read-only", input: JobQuery, output: JobQuery })
 export class GreenhouseJobs {
   execute(input: JobQuery): Promise<JobQuery> {
     return Promise.resolve(input);
@@ -1151,6 +1151,7 @@ export class OrderQuery {
 @Tool({
   name: "pay-order-tool",
   description: "Pays the order",
+  effect: "at-least-once", reason: "the payment keys on the step's idempotency key, so a repeat is one payment",
   input: OrderQuery,
   output: OrderQuery,
   deps: [ExecutionContext],
@@ -1631,6 +1632,7 @@ export class ChargeReceiptDto {
 @Action({
   name: "charge-order-action",
   description: "Charges the order once per step",
+  effect: "at-least-once", reason: "the payment gateway deduplicates on the step's idempotency key, so a repeat is one charge",
   input: { order: OrderDto },
   output: ChargeReceiptDto,
   deps: [Idempotency, SqliteConnection], // the store is the application's: SQLite's here
@@ -1956,6 +1958,7 @@ import { usd } from "@agboss/core/units";
 @Tool({
   name: "web-search-tool",
   description: "Searches the web (a paid API)",
+  effect: "read-only",
   input: SearchQueryDto,
   output: SearchResultsDto,
   deps: [SpendRecorder],

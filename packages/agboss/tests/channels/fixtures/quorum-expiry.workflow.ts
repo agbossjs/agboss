@@ -106,6 +106,7 @@ export class QuorumExpiryWorkflowStart {}
 @Action({
   name: "quorum-expiry-action",
   description: "The counted scores",
+  effect: "read-only",
   input: { scores: listOf(RefundScoreDto) },
   output: RefundDoneDto,
 })
@@ -125,6 +126,7 @@ export class QuorumExpiryWorkflowFinish {}
 @Action({
   name: "quorum-expiry-second-action",
   description: "The second group's scores",
+  effect: "read-only",
   input: { scores: listOf(RefundScoreDto) },
   output: RefundDoneDto,
 })
@@ -207,6 +209,7 @@ export class ShortDeskRefundApprovalChannel {
 @Tool({
   name: "short-refund-tool",
   description: "Refunds an order, the desk has 30 minutes",
+  effect: "read-only",
   approval: ShortRefundToolApproval,
   input: RefundRequestDto,
   output: RefundDoneDto,

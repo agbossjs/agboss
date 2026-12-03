@@ -69,6 +69,7 @@ export class TopicResearcherAgent {}
 @Action({
   name: "split-topic-action",
   description: "Splits a topic into subtopics",
+  effect: "read-only",
   input: { topic: ResearchTopicDto, tooBroad: ResearchTooBroadDto },
   output: listOf(ResearchTopicDto),
 })
@@ -92,6 +93,7 @@ export class ReportMergerAgent {}
 @Action({
   name: "fail-topic-action",
   description: "Records a topic that could not be researched",
+  effect: "read-only",
   input: { topic: ResearchTopicDto },
   output: ResearchFailedDto,
 })

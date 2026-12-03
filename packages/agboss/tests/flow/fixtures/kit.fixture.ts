@@ -86,6 +86,7 @@ export class PolishKitAgent {}
 @Action({
   name: "take-changes-kit-action",
   description: "Takes the changes the review asked for",
+  effect: "read-only",
   input: {
     changes: ChangesRequestedDto,
   },
@@ -100,6 +101,7 @@ export class TakeChangesKitAction {
 @Action({
   name: "take-approval-kit-action",
   description: "Takes the approval",
+  effect: "read-only",
   input: {
     approved: DraftApprovedDto,
   },
@@ -113,6 +115,7 @@ export class TakeApprovalKitAction {
 @Action({
   name: "send-kit-action",
   description: "Sends the offer",
+  effect: "read-only",
   input: {
     draft: OfferDraftDto,
   },
@@ -127,6 +130,7 @@ export class SendKitAction {
 @Action({
   name: "notify-kit-action",
   description: "Tells the recruiter",
+  effect: "read-only",
   input: {
     draft: OfferDraftDto,
   },

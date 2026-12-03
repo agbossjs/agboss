@@ -25,6 +25,7 @@ import { minutes, seconds, usd } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart, toAction } from "../../helpers/flow.js";
 import { CircuitBreakerPolicy } from "../../../src/models/circuit-breaker-policy.js";
+import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
 
 /**
  * #396 PR 6 — what chaos exercises: a reservation (undone by its release, #340), then an agent on a
@@ -50,8 +51,9 @@ export class ChaosDesk {
 @Action({
   name: "release-action",
   description: "Releases the reservation",
+  effect: "idempotent",
   input: { reservation: ReservationDto },
-  deps: [ChaosDesk],
+  deps: [ChaosDesk, FencedEffectRepository],
 })
 export class ReleaseAction {
   constructor(private readonly chaosDesk: ChaosDesk) {}
@@ -65,6 +67,7 @@ export class ReleaseAction {
 @Action({
   name: "reserve-action",
   description: "Reserves a seat",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   output: ReservationDto,
   compensateWith: ReleaseAction,
 })

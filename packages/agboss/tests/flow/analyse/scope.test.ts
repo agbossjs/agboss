@@ -190,6 +190,7 @@ class WideWorkflowStart {}
 @Action({
   name: "wide-action",
   description: "Reads them all",
+  effect: "read-only",
   input: Object.fromEntries(
     manyDtos.map((dto, index) => [`field${String(index + 1)}`, optional(dto)]),
   ),
@@ -231,6 +232,7 @@ class ScreenAgent {}
 @Action({
   name: "file-profiles-action",
   description: "Files the profiles found",
+  effect: "read-only",
   input: {
     results: listOf(ResumeMissingDto, ProfileDto),
   },
@@ -245,6 +247,7 @@ class FileProfilesAction {
 @Action({
   name: "file-only-profiles-action",
   description: "Files only the profiles",
+  effect: "read-only",
   input: {
     profiles: listOf(ProfileDto),
   },

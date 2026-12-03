@@ -6,6 +6,7 @@ import { TopicDto } from "../dto/topic.dto.js";
 @Action({
   name: "subtopics-action",
   description: "Splits a topic that is too broad into subtopics",
+  effect: "read-only",
   input: {
     topic: TopicDto,
     tooBroad: TopicTooBroadDto,

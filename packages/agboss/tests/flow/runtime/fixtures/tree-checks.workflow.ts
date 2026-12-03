@@ -23,6 +23,7 @@ export class TaskConfirmationDto {
 @Tool({
   name: "confirm-task-tool",
   description: "Confirms a task",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: TaskConfirmationDto,
   output: TaskConfirmationDto,

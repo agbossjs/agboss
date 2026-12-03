@@ -228,7 +228,7 @@ describe("[decorator.unknown-option]: components", () => {
     const found = messagesOf(OneTool, Service, Guard, Mem, Interceptor, Limit);
 
     expect(found).toEqual([
-      "OneTool: readonly is not an option of @Tool — did you mean readOnly?",
+      "OneTool: readonly is not an option of @Tool",
       "Service: dependencies is not an option of @Injectable",
       "Guard: treshold is not an option of @InputGuardrail — did you mean threshold?",
       "Mem: window is not an option of @Memory",

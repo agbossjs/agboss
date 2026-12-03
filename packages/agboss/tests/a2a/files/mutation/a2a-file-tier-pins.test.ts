@@ -225,6 +225,7 @@ describe("fileTierSizeOf", () => {
 @Action({
   name: "tier-mixed-action",
   description: "Answers with a report or a text",
+  effect: "read-only",
   input: { request: ReviewRequestDto },
   output: oneOf(ReviewResultDto, TextDto),
 })

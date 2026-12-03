@@ -117,6 +117,7 @@ export class RefundDeskChannel extends RefundChannelBase {}
 @Tool({
   name: "expiring-refund-tool",
   description: "Refunds an order once a manager approved it",
+  effect: "read-only",
   approval: RefundApprovalToolApproval,
   input: AgentRefundDto,
   output: AgentRefundDoneDto,
@@ -167,6 +168,7 @@ export class QuickRefundChannel extends RefundChannelBase {}
 @Tool({
   name: "urgent-refund-tool",
   description: "Refunds an order, the manager has 4 hours",
+  effect: "read-only",
   approval: UrgentRefundToolApproval,
   input: AgentRefundDto,
   output: AgentRefundDoneDto,
@@ -181,6 +183,7 @@ export class UrgentRefundTool {
 @Tool({
   name: "quick-refund-tool",
   description: "Refunds an order, the manager has 5 seconds",
+  effect: "read-only",
   approval: QuickRefundToolApproval,
   input: AgentRefundDto,
   output: AgentRefundDoneDto,
@@ -221,6 +224,7 @@ export class ExpiryRefundAgent {}
 @Action({
   name: "escalate-refund-action",
   description: "Hands the refund to a person",
+  effect: "read-only",
   input: { request: AgentRefundDto },
   output: AgentRefundDoneDto,
 })
@@ -296,6 +300,7 @@ export class AgentBatchSummaryDto {
 @Action({
   name: "agent-batch-action",
   description: "What was refunded",
+  effect: "read-only",
   input: { refunds: listOf(AgentRefundDoneDto) },
   output: AgentBatchSummaryDto,
 })
@@ -341,6 +346,7 @@ export class GateDto {
 @Tool({
   name: "gate-tool",
   description: "Waits for the gate",
+  effect: "read-only",
   input: GateDto,
   output: GateDto,
 })
@@ -372,6 +378,7 @@ export class AgentGatedWorkflowStart {}
 @Action({
   name: "agent-gated-action",
   description: "Both done",
+  effect: "read-only",
   input: { refund: AgentRefundDoneDto, hold: GateDto },
   output: AgentRefundDoneDto,
 })

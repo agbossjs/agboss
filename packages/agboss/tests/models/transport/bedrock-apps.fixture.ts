@@ -100,6 +100,7 @@ export function workflowsOn(model: string, prefix: string): BedrockDesk {
   @Tool({
     name: lookupToolOf(prefix),
     description: "Looks a thing up",
+    effect: "read-only",
     input: LookupRequest,
     output: LookupFound,
   })

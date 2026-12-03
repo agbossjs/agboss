@@ -47,6 +47,7 @@ class ClarificationAnswerDto {
 @Tool({
   name: "charge-tool",
   description: "Charges",
+  effect: "read-only",
   input: ChargeInputDto,
   output: RefundCardOutputDto,
   approval: RefundDeskToolApproval,

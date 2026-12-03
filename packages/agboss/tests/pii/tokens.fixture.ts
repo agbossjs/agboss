@@ -28,6 +28,8 @@ export const approvedRecipients: string[] = [];
 @Tool({
   name: "send-approved-email-tool",
   description: "Sends an email once approved",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: EmailSend,
   output: EmailSent,
   approval: ChatAppToolApproval,

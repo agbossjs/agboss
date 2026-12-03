@@ -26,10 +26,10 @@ interface Message {
 @Tool({
   name: "approved-read-tool",
   description: "Reads, once approved",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: WorkflowStartTextDto,
   output: WorkflowFinishTextDto,
-  readOnly: true,
 })
 export class ApprovedReadTool {
   execute(): Promise<WorkflowFinishTextDto> {
@@ -87,7 +87,14 @@ export class LoopService {}
 loopDeps.push(LoopService);
 
 const action = (name: string, deps: readonly unknown[]) => {
-  @Action({ name, description: name, input: { message: WorkflowStartTextDto }, deps: deps as [] })
+  @Action({
+    name,
+    description: name,
+    effect: "at-least-once",
+    reason: "a test double: a repeat of its step is harmless",
+    input: { message: WorkflowStartTextDto },
+    deps: deps as [],
+  })
   class Made {
     execute(_input: Message): Promise<void> {
       return Promise.resolve();
@@ -104,6 +111,7 @@ export const TokenAction = action("token-action", [REGION, LoopService]);
 @Action({
   name: "confirm-action",
   description: "Confirms",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
 })
 export class ConfirmAction {
@@ -115,6 +123,7 @@ export class ConfirmAction {
 @Action({
   name: "committed-action",
   description: "Committed, no undo",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   committedBy: ConfirmAction,
 })

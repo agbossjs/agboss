@@ -73,6 +73,8 @@ const reportOf = (bytes: Uint8Array, note: string): string =>
 @Action({
   name: "file-review-action",
   description: "Reads the document and answers with a report",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { request: ReviewRequestDto },
   output: oneOf(ReviewResultDto, ReviewAskDto),
   deps: [Files],
@@ -100,6 +102,8 @@ export class FileReviewAction {
 @Action({
   name: "file-answered-action",
   description: "Reads the document again once its caller answered, and gives it back",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { ask: ReviewAskDto, reply: ReviewReplyDto },
   output: WorkflowFinishFileDto,
   deps: [Files],
@@ -223,6 +227,8 @@ export class StoredFileReviewWorkflow {}
 @Action({
   name: "file-summary-action",
   description: "Reads the document and answers with a report",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { request: ReviewRequestDto },
   output: ReviewResultDto,
   deps: [Files],

@@ -88,6 +88,7 @@ export class OwnerApproval {}
 @Tool({
   name: "save-shortlist-tool",
   description: "Saves jobs",
+  effect: "at-least-once", reason: "the shortlist is saved under the call's idempotency key, so a repeat overwrites the same row",
   approval: OwnerApproval,
   input: ChosenJobs,
   output: SavedJobs,
@@ -109,14 +110,14 @@ export class SaveShortlist {
 export class OrderBook { statusOf(orderId: string): Promise<string> { return Promise.resolve(`order ${orderId} shipped`); } }
 export class OrderQuery { @Text() orderId!: string; }
 export class OrderInfo { @Text() status!: string; }
-@Tool({ name: "order-status-tool", description: "An order's status", input: OrderQuery, output: OrderInfo, deps: [OrderBook] })
+@Tool({ name: "order-status-tool", description: "An order's status", effect: "read-only", input: OrderQuery, output: OrderInfo, deps: [OrderBook] })
 export class OrderStatus {
   constructor(private readonly book: OrderBook) {}
   async execute({ orderId }: OrderQuery): Promise<OrderInfo> { return { status: await this.book.statusOf(orderId) }; }
 }
 export class JobQuery { @Text() query!: string; }
 export class JobList { @List(Text) jobs!: string[]; }
-@Tool({ name: "greenhouse-jobs-tool", description: "Finds jobs", input: JobQuery, output: JobList })
+@Tool({ name: "greenhouse-jobs-tool", description: "Finds jobs", effect: "read-only", input: JobQuery, output: JobList })
 export class GreenhouseJobs { execute(): Promise<JobList> { return Promise.resolve({ jobs: [] }); } }
 @Agent({ name: "scout-agent", description: "Finds jobs", prompt: inline("Find jobs."), model, tools: [GreenhouseJobs, OrderStatus] }) export class Scout {}
 @Agent({ name: "shortlist-agent", description: "Saves jobs", prompt: inline("Save jobs."), model, tools: [SaveShortlist] }) export class Shortlist {}

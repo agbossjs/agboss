@@ -76,6 +76,7 @@ const lookedUp = (input: LookupDto): LookedUpDto => ({ status: "found", author: 
 @Tool({
   name: "lookup-tool",
   description: "Looks the author up",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: LookupDto,
   output: LookedUpDto,
@@ -90,6 +91,8 @@ export class LookupTool {
 @Tool({
   name: "slow-lookup-tool",
   description: "Looks the author up, slowly",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: LookupDto,
   output: LookedUpDto,
   deps: [ExecutionContext],

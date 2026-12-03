@@ -107,6 +107,7 @@ export class BedsDto {
 @Tool({
   name: "free-beds-tool",
   description: "Free beds in the clinician's unit",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: BedQueryDto,
   output: BedsDto,
   deps: [ClinicExecutionContext, UnitDirectoryService],
@@ -135,6 +136,7 @@ export class FreeBedsTool {
 @Tool({
   name: "book-bed-tool",
   description: "Books a bed",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   approval: OwnerToolApproval,
   input: BedQueryDto,
   output: BedsDto,
@@ -172,6 +174,7 @@ export class BedAgent {}
 @Action({
   name: "audit-bed-action",
   description: "Audits the request",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   deps: [TenantContext, ApplicationContext, ExecutionContext],
 })
 export class AuditBedAction {

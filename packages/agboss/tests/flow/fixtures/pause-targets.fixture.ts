@@ -120,6 +120,7 @@ export class PtPayoutChannel {
 @Tool({
   name: "pt-payout-tool",
   description: "Pays out",
+  effect: "read-only",
   input: PtPayoutDto,
   output: PtPayoutDoneDto,
   approval: PtPayoutToolApproval,
@@ -157,6 +158,7 @@ export class PtLimitChannel {
 @Tool({
   name: "pt-note-tool",
   description: "Writes a note",
+  effect: "read-only",
   input: PtLimitAskDto,
   output: PtPayoutDoneDto,
   approval: PtAnyToolApproval,

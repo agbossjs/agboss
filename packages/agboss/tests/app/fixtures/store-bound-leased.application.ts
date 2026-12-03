@@ -55,6 +55,8 @@ export class SlotReceiptDto {
 @Action({
   name: "take-slot-action",
   description: "Takes one rate-limit slot",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: SlotReceiptDto,
   deps: [RateLimitRepository],

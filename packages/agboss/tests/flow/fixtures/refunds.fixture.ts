@@ -95,6 +95,7 @@ export class RuleRefundApprovalChannel {
 @Tool({
   name: "refund-card-tool",
   description: "Refunds a card payment",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: RefundCardInputDto,
   output: RefundCardOutputDto,
   approval: RefundDeskToolApproval,

@@ -59,6 +59,7 @@ export const FETCHABLE = new Map<string, FileDto>();
 @Tool({
   name: "fetch-tool",
   description: "Fetches a file",
+  effect: "read-only",
   input: FetchQueryDto,
   output: FetchedDto,
 })

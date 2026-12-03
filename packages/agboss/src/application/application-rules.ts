@@ -26,6 +26,7 @@ import { providersOf } from "./listed-providers.js";
 import { storeBackendViolations } from "./implementations.js";
 import { storeDescriptorViolations } from "./store-descriptor-rule.js";
 import { a2aMessageStoreViolations, a2aTaskStoreViolations } from "../a2a/a2a-task-store-rule.js";
+import { effectViolations } from "../components/effect-rules.js";
 import { messageSkillViolations } from "../a2a/a2a-message-skill-rule.js";
 import { nestedFileFieldViolations } from "../a2a/a2a-nested-file-rule.js";
 import { limitViolations, withNamedModelProvider } from "./limit-rules.js";
@@ -195,6 +196,8 @@ export function applicationRuleViolations(
     ...a2aTaskStoreViolations(options),
     // a direct-reply skill is stateless, its replies kept where its tasks' ids are (#860)
     ...messageSkillViolations(options),
+    // every tool and action says what a repeat of its step does, and what it reaches agrees (#1459)
+    ...effectViolations(options),
     ...a2aMessageStoreViolations(options),
     ...nestedFileFieldViolations(options),
     ...meshRuleViolations(options.name, options.mesh, options.endpoints),

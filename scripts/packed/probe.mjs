@@ -76,7 +76,7 @@ export class DocumentDto {
 @WorkflowStart({ name: "files-workflow-start", description: "A document", input: DocumentDto })
 export class FilesWorkflowStart {}
 
-@Action({ name: "files-action", description: "Gives the document back", input: { request: DocumentDto }, output: WorkflowFinishFileDto })
+@Action({ name: "files-action", description: "Gives the document back", effect: "read-only", input: { request: DocumentDto }, output: WorkflowFinishFileDto })
 export class FilesAction {
   execute(input: { readonly request: { readonly value: DocumentDto } }): WorkflowFinishFileDto {
     return { file: input.request.value.document };

@@ -72,6 +72,7 @@ export class FaultBatchWorkflowStart {}
 @Action({
   name: "fault-batch-action",
   description: "Every order, paid",
+  effect: "read-only",
   input: { payments: listOf(FaultPaymentDto) },
   output: FaultBatchDto,
 })

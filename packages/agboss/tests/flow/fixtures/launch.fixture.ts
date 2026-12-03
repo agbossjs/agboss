@@ -163,6 +163,7 @@ export class RankerAgent {}
 @Action({
   name: "notify-operator-action",
   description: "Tells the operator the screening stopped",
+  effect: "read-only",
   input: {
     companies: listOf(CompanyDto),
   },
@@ -220,6 +221,7 @@ export class CheckoutWorkflowStart {}
 @Action({
   name: "charge-payment-action",
   description: "Charges the order",
+  effect: "read-only",
   input: {
     message: WorkflowStartTextDto,
   },
@@ -234,6 +236,7 @@ export class ChargePaymentAction implements ActionHandler<ChargePaymentAction> {
 @Action({
   name: "send-receipt-action",
   description: "Sends the receipt",
+  effect: "read-only",
   input: {
     payment: PaymentDto,
   },
@@ -247,6 +250,7 @@ export class SendReceiptAction implements ActionHandler<SendReceiptAction> {
 @Action({
   name: "update-crm-action",
   description: "Records the payment in the CRM",
+  effect: "read-only",
   input: {
     payment: PaymentDto,
   },
@@ -260,6 +264,7 @@ export class UpdateCrmAction implements ActionHandler<UpdateCrmAction> {
 @Action({
   name: "reserve-goods-action",
   description: "Reserves the goods",
+  effect: "read-only",
   input: {
     payment: PaymentDto,
   },

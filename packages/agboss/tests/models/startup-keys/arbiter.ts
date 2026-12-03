@@ -48,6 +48,7 @@ export function arbiterWorkflow(model: string, modelProvider: Class): Class {
   @Action({
     name: "ans-finish-action",
     description: "f",
+    effect: "read-only",
     input: { answers: listOf(AnswerDto) },
     output: WorkflowFinishTextDto,
   })

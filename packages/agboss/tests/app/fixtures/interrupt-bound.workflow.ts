@@ -32,6 +32,7 @@ export class BoundNoteDto {
 @Tool({
   name: "hang-tool",
   description: "Waits for an abort",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: BoundNoteDto,
   output: BoundNoteDto,
   deps: [ExecutionContext],

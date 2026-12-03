@@ -71,6 +71,7 @@ const THROWN: Readonly<Record<string, (() => Error) | undefined>> = {
 @Action({
   name: "throwing-action",
   description: "Throws the error its input names",
+  effect: "read-only",
   input: { ask: AskDto },
   output: OutDto,
 })

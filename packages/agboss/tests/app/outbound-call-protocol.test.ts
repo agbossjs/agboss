@@ -183,6 +183,7 @@ describe("#505: the lease before the network", () => {
 @Action({
   name: "twice-at-once-action",
   description: "Sends one call from two places of one step at once",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   deps: [Idempotency, PaymentGateway],
 })

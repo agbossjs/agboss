@@ -146,6 +146,7 @@ export class JoinFailedPauseListener {
 @Tool({
   name: "approve-tool",
   description: "An approver approves",
+  effect: "read-only",
   approval: JoinApproverQuestionToolApproval,
   input: ApprovalRequestDto,
   output: ApprovalRequestDto,
@@ -177,6 +178,7 @@ export class JoinApproverThirtyDeskChannel extends JoinApproverChannelBase {}
 @Tool({
   name: "approve-in-30-tool",
   description: "An approver approves within 30 minutes",
+  effect: "read-only",
   approval: JoinApproverThirtyToolApproval,
   input: ApprovalRequestDto,
   output: ApprovalRequestDto,
@@ -261,6 +263,7 @@ const approvedOf = (decision: { readonly approved: boolean } | undefined) => dec
 @Action({
   name: "escalate-to-ceo-action",
   description: "Shows the CEO the answers already given",
+  effect: "read-only",
   input: {
     legal: optional(LegalDecisionDto),
     finance: optional(FinanceDecisionDto),

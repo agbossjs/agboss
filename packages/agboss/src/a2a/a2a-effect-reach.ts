@@ -115,3 +115,33 @@ function effectBehind(dep: Token, bound: readonly Class[], seen: Set<Token>): Cl
   }
   return effectOf(dep, bound, seen);
 }
+
+/**
+ * Every effect `token`'s `deps` reach (#1459), in the order met, each once — what `effectOf` stops
+ * at the first of. The effect check (`[effect.*]`) reads it: a `"read-only"` class reaches none, an
+ * `"idempotent"` one reaches a protecting one.
+ */
+export function effectsOf(token: Token, bound: readonly Class[]): readonly Class[] {
+  const found = new Set<Class>();
+  const seen = new Set<Token>();
+  const walk = (from: Token): void => {
+    for (const dep of depsOf(from)) {
+      if (seen.has(dep)) continue;
+      seen.add(dep);
+      visit(dep);
+    }
+  };
+  const visit = (dep: Token): void => {
+    if (isEffect(dep) || isUnresolvedPort(dep, bound)) {
+      found.add(dep);
+      return;
+    }
+    for (const impl of implementersOf(dep, bound)) {
+      if (isEffect(impl)) found.add(impl);
+      else walk(impl);
+    }
+    walk(dep);
+  };
+  walk(token);
+  return [...found];
+}

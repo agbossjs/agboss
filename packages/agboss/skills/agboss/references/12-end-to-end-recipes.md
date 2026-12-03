@@ -159,6 +159,7 @@ import { OfferMailerService } from "../services/offer-mailer.service.js";
 @Action({
   name: "mail-offer-action",
   description: "Mails the approved letter",
+  effect: "at-least-once", reason: "a repeated offer mail is a duplicate the candidate can ignore",
   input: { request: OfferRequestDto, letter: OfferLetterDto },
   output: OfferMailedDto,
   deps: [OfferMailerService, ExecutionContext],
@@ -543,7 +544,7 @@ import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { SupplierUncheckedDto } from "../dto/supplier-unchecked.dto.js";
 import { SupplierDto } from "../dto/supplier.dto.js";
 
-@Action({ name: "mark-supplier-unchecked-action", description: "Records a failed check", input: { supplier: SupplierDto }, output: SupplierUncheckedDto })
+@Action({ name: "mark-supplier-unchecked-action", description: "Records a failed check", effect: "read-only", input: { supplier: SupplierDto }, output: SupplierUncheckedDto })
 export class MarkSupplierUncheckedAction implements ActionHandler<MarkSupplierUncheckedAction> {
   execute(input: InputOf<MarkSupplierUncheckedAction>): Promise<OutputOf<MarkSupplierUncheckedAction>> {
     return Promise.resolve({ name: input.supplier.name });
@@ -763,6 +764,7 @@ import { PurchasePlacedDto } from "../dto/purchase-placed.dto.js";
 @Tool({
   name: "place-purchase-tool",
   description: "Places the purchase order — the buyer approves it first",
+  effect: "at-least-once", reason: "the call's idempotency key is the purchase reference, so a repeat is one purchase",
   input: PurchaseOrderDto,
   output: PurchasePlacedDto,
   approval: PurchaseToolApproval, // the target, never the channel
@@ -1079,6 +1081,7 @@ import { KbServer } from "./kb.server.js";
 @Tool({
   name: "search-kb-tool",
   description: "Searches the help center's articles",
+  effect: "at-least-once", reason: "it only reads; the MCP server is outside the run until it declares what it does",
   input: KbSearchDto,
   output: KbArticleDto,
   timeout: seconds(10),
@@ -1152,6 +1155,7 @@ import { BillingQuestionDto } from "../dto/billing-question.dto.js";
 @Tool({
   name: "ask-billing-tool",
   description: "Asks the billing desk about invoices and payments",
+  effect: "idempotent",
   input: BillingQuestionDto,
   output: BillingAnswerDto,
   timeout: seconds(60),
@@ -1716,6 +1720,7 @@ import { CreditBureauService } from "../services/credit-bureau.service.js";
 @Tool({
   name: "credit-score-tool",
   description: "The applicant's credit score from the bureau",
+  effect: "read-only",
   input: CreditScoreQuery,
   output: CreditScore,
   timeout: seconds(5),
@@ -1762,7 +1767,7 @@ import type { ActionHandler, InputOf } from "@agboss/core";
 import { FundsReservationDto } from "../dto/funds-reservation.dto.js";
 import { FundsLedgerService } from "../services/funds-ledger.service.js";
 
-@Action({ name: "release-funds-action", description: "Releases reserved funds", input: { reservation: FundsReservationDto }, deps: [FundsLedgerService, ExecutionContext] })
+@Action({ name: "release-funds-action", description: "Releases reserved funds", effect: "idempotent", input: { reservation: FundsReservationDto }, deps: [FundsLedgerService, ExecutionContext] })
 export class ReleaseFundsAction implements ActionHandler<ReleaseFundsAction> {
   constructor(
     private readonly fundsLedgerService: FundsLedgerService,
@@ -1786,6 +1791,7 @@ import { ReleaseFundsAction } from "./release-funds.action.js";
 @Action({
   name: "reserve-funds-action",
   description: "Reserves the loan's funds",
+  effect: "at-least-once", reason: "the funds ledger reserves by the step's idempotency key, so a repeat is one reservation",
   input: { application: LoanApplicationDto },
   output: FundsReservationDto,
   compensateWith: ReleaseFundsAction, // undone if the offer cannot be sent; committed by the finish
@@ -1815,6 +1821,7 @@ import { FundsLedgerService } from "../services/funds-ledger.service.js";
 @Action({
   name: "send-loan-offer-action",
   description: "Sends the offer to the applicant",
+  effect: "at-least-once", reason: "a repeated offer mail is a duplicate the applicant can ignore",
   input: { reservation: FundsReservationDto, decision: LoanDecisionDto },
   output: LoanOfferSentDto,
   deps: [FundsLedgerService, ExecutionContext],

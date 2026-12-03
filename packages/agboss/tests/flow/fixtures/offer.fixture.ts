@@ -83,6 +83,7 @@ export class BrokenAgent {}
 @Action({
   name: "notify-recruiter-action",
   description: "Tells the recruiter the offer failed",
+  effect: "read-only",
   input: {
     draft: OfferDraftDto,
   },
@@ -96,6 +97,7 @@ export class NotifyRecruiterAction implements ActionHandler<NotifyRecruiterActio
 @Action({
   name: "send-offer-action",
   description: "Sends the approved offer",
+  effect: "read-only",
   input: {
     draft: OfferDraftDto,
   },

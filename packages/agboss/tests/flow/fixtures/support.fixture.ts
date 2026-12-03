@@ -80,6 +80,7 @@ export class ExpertAnswerAgent {}
 @Action({
   name: "support-action",
   description: "The reply to the customer",
+  effect: "read-only",
   input: {
     fast: optional(FastDraftDto),
     expert: optional(ExpertDraftDto),

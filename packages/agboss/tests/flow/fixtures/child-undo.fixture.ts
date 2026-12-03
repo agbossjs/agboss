@@ -59,6 +59,7 @@ export class TripDesk {
 @Action({
   name: "reserve-car-action",
   description: "Reserves a car; nothing undoes it",
+  effect: "read-only",
   input: { request: TripRequestDto },
   output: CarDto,
 })
@@ -71,6 +72,7 @@ export class ReserveCarAction {
 @Action({
   name: "confirm-trip-action",
   description: "Names the trip by its seat and room; it commits nothing",
+  effect: "read-only",
   input: { seat: TripSeatDto, room: TripRoomDto },
   output: TripDto,
 })
@@ -86,6 +88,7 @@ export class ConfirmTripAction {
 @Action({
   name: "charge-trip-action",
   description: "Charges the card for the trip",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { trip: TripDto },
   output: TripSummaryDto,
   deps: [TripDesk],
@@ -102,6 +105,7 @@ export class ChargeTripAction {
 @Action({
   name: "review-trip-action",
   description: "Reads what the quorum counted",
+  effect: "read-only",
   input: { trip: optional(TripDto), car: optional(CarDto) },
   output: TripSummaryDto,
 })

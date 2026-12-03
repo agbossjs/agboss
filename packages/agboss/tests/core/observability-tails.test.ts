@@ -111,6 +111,7 @@ class SafeOutputGuardrail {}
 @Tool({
   name: "safe-tool",
   description: "Does things",
+  effect: "read-only",
   input: ToolInput,
   output: ToolInput,
 })
@@ -129,7 +130,7 @@ class SafeTool {
 })
 class SafeAgent {}
 
-@Action({ name: "format-action", description: "Formats" })
+@Action({ name: "format-action", description: "Formats", effect: "read-only" })
 class FormatAction {
   async execute(): Promise<void> {
     await Promise.resolve();

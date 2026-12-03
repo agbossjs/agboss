@@ -42,6 +42,7 @@ export class HoldQuery {
 @Tool({
   name: "mail-hold-tool",
   description: "Waits",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: HoldQuery,
   output: HoldQuery,
   deps: [ExecutionContext],

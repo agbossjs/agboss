@@ -51,7 +51,7 @@ export class LedgerDownError extends Error {}
 @WorkflowStart({ name: "ask-workflow-start", description: "What to answer", input: AskDto })
 export class AskWorkflowStart {}
 
-@Action({ name: "left-action", description: "Goes left", input: { ask: AskDto }, output: DoneDto })
+@Action({ name: "left-action", description: "Goes left", effect: "read-only", input: { ask: AskDto }, output: DoneDto })
 export class LeftAction {
   execute(): Promise<DoneDto> {
     return Promise.resolve({ text: "left" });
@@ -61,6 +61,7 @@ export class LeftAction {
 @Action({
   name: "right-action",
   description: "Goes right",
+  effect: "read-only",
   input: { ask: AskDto },
   output: DoneDto,
 })

@@ -52,6 +52,7 @@ export class OrderStatusDto {
 @Tool({
   name: "lookup-tool",
   description: "An order's status",
+  effect: "read-only",
   input: OrderLookupDto,
   output: OrderStatusDto,
 })

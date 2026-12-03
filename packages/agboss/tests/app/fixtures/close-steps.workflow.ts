@@ -95,6 +95,7 @@ export class ReceiptDto {
 @Action({
   name: "slow-action",
   description: "Works until the test lets it go, ignoring its signal",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: ReceiptDto,
   deps: [ExecutionContext, Teardown],
@@ -119,6 +120,7 @@ export class Query {
 @Tool({
   name: "slow-tool",
   description: "Works until the test lets it go, ignoring its signal",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Query,
   timeout: seconds(600),

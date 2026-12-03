@@ -55,6 +55,10 @@ flow
 inputs
   desk-agent ← question: desk-workflow-start
 routers
+effects
+  close-account-tool: at least once — "an interceptor blocks every call, so it never runs; closing a closed account again changes nothing"
+  order-status-tool: read-only
+  search-shipping-policy-tool: read-only
 limits
   maxSteps 3 (default: (agents + routers + actions + external tasks) × 3) · steps 1–1
   Worst case of one desk-workflow-start call

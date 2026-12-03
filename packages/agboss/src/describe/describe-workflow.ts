@@ -17,6 +17,7 @@ import {
   maxResultSizeLabel,
   routerModelSource,
 } from "./defaults.js";
+import { effectLines } from "./effects.js";
 import { configSnapshot, type ChildSnapshotSources } from "../run/versions.js";
 import { shortVersion, versionOf } from "../turns/index.js";
 import { isMcpFacade, type AnyTool } from "../tools/index.js";
@@ -78,6 +79,7 @@ function flowSection(bundle: AssembledWorkflow): string[] {
     "routers",
     ...routerLines(bundle),
     ...compensationLines(bundle),
+    ...effectLines(bundle.graph),
   ];
 }
 

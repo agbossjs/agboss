@@ -109,6 +109,7 @@ class GuardedFinish {}
 @Action({
   name: "record-guarded-action",
   description: "Records",
+  effect: "read-only",
   input: { order: ExpiryOrderDto, decision: ExpiryDecisionDto },
   output: ExpiryDoneDto,
 })

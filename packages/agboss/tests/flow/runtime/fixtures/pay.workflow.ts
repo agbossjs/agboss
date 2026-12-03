@@ -50,6 +50,7 @@ export class ApologyDto {
 @Action({
   name: "charge-action",
   description: "Charges the card",
+  effect: "read-only",
   input: { order: OrderDto },
   output: ReceiptDto,
 })
@@ -72,6 +73,7 @@ export class RefundQuery {
 @Tool({
   name: "refund-tool",
   description: "Refunds an order",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: RefundQuery,
   output: RefundQuery,

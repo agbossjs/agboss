@@ -42,6 +42,7 @@ class ExactListFinish {}
 @Action({
   name: "tier-exact-action",
   description: "Answers with files or a text",
+  effect: "read-only",
   input: { request: TextOnlyDto },
   output: oneOf(WithFileDto, TextOnlyDto),
 })

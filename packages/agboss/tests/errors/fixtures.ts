@@ -39,6 +39,7 @@ export class PurchaseDto {
 @Tool({
   name: "pay-tool",
   description: "Pays for an item",
+  effect: "read-only",
   input: Payment,
   output: Receipt,
   approval: OwnerToolApproval,

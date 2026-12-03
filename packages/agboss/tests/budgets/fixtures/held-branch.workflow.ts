@@ -61,6 +61,7 @@ export class HeldBranchWorkflow {}
 @Action({
   name: "split-order-action",
   description: "Splits the order into its parts through a paid service",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { order: OrderDto },
   output: listOf(OrderDto),
   deps: [SpendRecorder],

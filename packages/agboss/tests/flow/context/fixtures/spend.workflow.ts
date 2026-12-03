@@ -53,6 +53,7 @@ export class ResultDto {
 @Tool({
   name: "serp-search-tool",
   description: "Searches the web (paid)",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: SearchDto,
   output: SearchDto,
   deps: [SpendRecorder],
@@ -70,6 +71,7 @@ export class SerpSearchTool {
 @Tool({
   name: "slow-fetch-tool",
   description: "Fetches slowly",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: SearchDto,
   output: SearchDto,
   timeout: seconds(0.05),
@@ -96,6 +98,7 @@ export class SlowFetchTool {
 @Action({
   name: "ship-action",
   description: "Ships the result",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { result: ResultDto },
   output: ResultDto,
   deps: [SpendRecorder, ExecutionContext],

@@ -131,6 +131,7 @@ import { ShortlistStoreService } from "../services/shortlist-store.service.js";
 @Action({
   name: "save-shortlist-action",
   description: "Saves the shortlist",
+  effect: "at-least-once", reason: "the shortlist is saved under the step's idempotency key, so a repeat overwrites the same row",
   input: { shortlist: ShortlistDto },
   output: ShortlistSavedDto,
   deps: [ExecutionContext, ShortlistStoreService],
@@ -454,6 +455,7 @@ import { kilobytes, seconds } from "@agboss/core/units";
 @Tool({
   name: "read-document-tool",
   description: "Reads the text of an attached document by its link",
+  effect: "read-only",
   input: FileDto, // { mediaType, filename?, url } — the model passes the link, not the bytes
   output: DocumentTextDto,
   timeout: seconds(20),

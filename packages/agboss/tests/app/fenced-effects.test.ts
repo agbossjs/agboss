@@ -50,6 +50,7 @@ class RecordingFencedEffectRepository extends InMemoryFencedEffectRepository {
 @Action({
   name: "fenced-receipt-action",
   description: "Gives the order's receipt once, through the application's fenced effects",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   output: ChargeReceiptDto,
   deps: [Idempotency],

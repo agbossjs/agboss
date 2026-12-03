@@ -44,7 +44,7 @@ export class RefundAgent {}
 export class ChatAgent {}
 @Agent({ name: "triage-agent", description: "Summarises the message as a ticket", prompt: inline("Summarise the message."), model, input: { message: WorkflowStartTextDto }, output: TicketDto, executionLimits: { maxVisits: 2 } })
 export class TriageAgent {}
-@Action({ name: "open-ticket-action", description: "Opens a ticket", input: { ticket: TicketDto }, output: AnswerDto })
+@Action({ name: "open-ticket-action", description: "Opens a ticket", effect: "at-least-once", reason: "a duplicate ticket is acceptable: the desk merges tickets with one subject", input: { ticket: TicketDto }, output: AnswerDto })
 export class OpenTicketAction implements ActionHandler<OpenTicketAction> {
   execute(input: InputOf<OpenTicketAction>): Promise<AnswerDto> {
     return Promise.resolve({ text: `ticket opened: ${input.ticket.summary}` });
@@ -193,13 +193,13 @@ export class PriorityDto {
 }
 @Agent({ name: "priority-agent", description: "Reads how urgent the message is", prompt: inline("How urgent is it?"), model: "moonshotai/kimi-k2.6", input: { message: WorkflowStartTextDto }, output: PriorityDto })
 export class PriorityAgent {}
-@Action({ name: "page-on-call-action", description: "Pages the on-call engineer", input: { priority: PriorityDto }, output: AnswerDto })
+@Action({ name: "page-on-call-action", description: "Pages the on-call engineer", effect: "at-least-once", reason: "paging the on-call engineer twice is acceptable: a second page is a reminder", input: { priority: PriorityDto }, output: AnswerDto })
 export class PageOnCallAction implements ActionHandler<PageOnCallAction> {
   execute(): Promise<OutputOf<PageOnCallAction>> {
     return Promise.resolve({ text: "the on-call engineer is paged" });
   }
 }
-@Action({ name: "queue-ticket-action", description: "Queues the ticket", input: { priority: PriorityDto }, output: AnswerDto })
+@Action({ name: "queue-ticket-action", description: "Queues the ticket", effect: "at-least-once", reason: "the queue deduplicates tickets by subject, so a repeat is one ticket", input: { priority: PriorityDto }, output: AnswerDto })
 export class QueueTicketAction implements ActionHandler<QueueTicketAction> {
   execute(input: InputOf<QueueTicketAction>): Promise<OutputOf<QueueTicketAction>> {
     return Promise.resolve({ text: `queued (urgent: ${String(input.priority.isUrgent)})` });

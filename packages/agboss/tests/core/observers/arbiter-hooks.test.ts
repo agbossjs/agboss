@@ -69,6 +69,7 @@ class RotaStart {}
 @Action({
   name: "rota-owners-action",
   description: "The owners",
+  effect: "read-only",
   input: { answers: listOf(RotaAnswerDto) },
   output: RotaOwnersDto,
 })

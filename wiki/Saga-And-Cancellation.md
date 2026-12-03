@@ -101,6 +101,7 @@ export class RefundWorkflow {}
 @Action({
   name: "refund-payment-action",
   description: "Refunds the payment",
+  effect: "idempotent",
   input: { payment: PaymentDto },
   deps: [ExecutionContext],
 })

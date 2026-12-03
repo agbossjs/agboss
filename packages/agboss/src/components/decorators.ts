@@ -14,6 +14,7 @@ import type { Bytes, Milliseconds } from "../units/index.js";
 import type { Class, ResolvedAll, Token } from "./injection.js";
 import type { McpServerClient, ServerTools } from "./mcp-client.js";
 import { recordComponent } from "./metadata.js";
+import type { StepEffectOptions } from "./step-effect.js";
 import { recordInjectAs, type InjectAs, type PortInstances } from "./injection.js";
 
 /**
@@ -45,7 +46,8 @@ const withDeps = <O extends { readonly deps?: readonly Token[] }>(options: O) =>
   deps: options.deps ?? [],
 });
 
-export interface ToolOptions<
+/** The options of `@Tool` but its `effect` statement (#1459). */
+export interface ToolBaseOptions<
   In extends DtoClass,
   Out extends DtoClass,
   D extends readonly Token[],
@@ -54,12 +56,6 @@ export interface ToolOptions<
   readonly description: string;
   /** The `@ToolApproval` this tool's calls wait for (#1307); none: its calls run without a pause. */
   readonly approval?: Class;
-  /**
-   * Whether the tool only reads (#860): it changes nothing outside — no write, no payment, no
-   * message sent. An agent of a skill that answers with a direct A2A message (`A2AReply.Message`)
-   * may call only such tools (`[a2a.message-skill-tool]`). Unset: it may change things.
-   */
-  readonly readOnly?: boolean;
   /** How long one call may run, with units: `timeout: seconds(5)` (default 30 s), at most 24 hours (`[limits.timeout-invalid]`, #1141). */
   readonly timeout?: Milliseconds;
   /**
@@ -79,6 +75,18 @@ export interface ToolOptions<
   /** Constructor dependencies, in order; checked against the constructor by the compiler. */
   readonly deps?: D;
 }
+
+/**
+ * The options of `@Tool`. `effect` is required (#1459): `"read-only"` (it changes nothing outside;
+ * what an agent of a direct-reply A2A skill may call, `[a2a.message-skill-tool]`), `"idempotent"`
+ * (every write goes through `Idempotency`) or `"at-least-once"` with a `reason` (a repeat after a
+ * takeover or a timeout is accepted). `agboss check` verifies it against what the tool reaches.
+ */
+export type ToolOptions<
+  In extends DtoClass,
+  Out extends DtoClass,
+  D extends readonly Token[],
+> = ToolBaseOptions<In, Out, D> & StepEffectOptions;
 
 /** A tool: one class with an `execute` method, dependencies through the constructor. */
 export function Tool<

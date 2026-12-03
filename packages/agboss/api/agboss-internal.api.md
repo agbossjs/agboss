@@ -1842,6 +1842,7 @@ export interface WorkflowSnapshot {
     readonly configHash: string;
     // (undocumented)
     readonly edges: readonly EdgeSnapshot[];
+    readonly effects: readonly EffectSnapshot[];
     // (undocumented)
     readonly finishes: readonly string[];
     // (undocumented)

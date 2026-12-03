@@ -51,6 +51,7 @@ export class FirstDraftAgent {}
 @Action({
   name: "review-draft-action",
   description: "Reviews the latest draft against the two before it",
+  effect: "read-only",
   input: {
     draft: historyOf(OfferDraftDto, { maxPrevious: 2 }),
   },
@@ -86,6 +87,7 @@ export class DraftEditorAgent {}
 @Action({
   name: "draft-history-action",
   description: "The drafts the offer went through",
+  effect: "read-only",
   input: {
     drafts: historyOf(OfferDraftDto),
   },

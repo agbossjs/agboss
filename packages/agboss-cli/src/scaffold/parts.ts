@@ -36,6 +36,9 @@ export function mcpFiles(dir: string, mcp: Exclude<McpSpec, { kind: "none" }>): 
   const description = filesystem
     ? `Read a text file in ${mcp.dir} (absolute path).`
     : `${tool.title} (TODO: say what it does)`;
+  const reason = filesystem
+    ? "it only reads a file; a repeat reads it again — an MCP server counts as outside the run until it declares what it does"
+    : "a call of an MCP server may repeat after a takeover: say why that is acceptable, or key the call";
   const toolFile = render("mcp/tool.mcp.ts.tmpl", {
     ...vars(tool),
     ...(filesystem ? FILESYSTEM_TYPES : COMMAND_TYPES),
@@ -44,6 +47,7 @@ export function mcpFiles(dir: string, mcp: Exclude<McpSpec, { kind: "none" }>): 
     serverKebab: n.kebab,
     serverTool,
     description,
+    reason,
   });
   return {
     files: [

@@ -36,6 +36,7 @@ class SpinStart {}
 @Action({
   name: "spin-action",
   description: "Does one turn",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: SpinDto,
 })
@@ -58,6 +59,7 @@ class SpinRecoveredFinish {}
 @Action({
   name: "spin-recover-action",
   description: "Reacts to the steps limit",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: SpinDto,
 })

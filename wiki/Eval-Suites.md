@@ -50,6 +50,7 @@ export class RefundLedger {
 @Tool({
   name: "refund-tool",
   description: "Refunds an order",
+  effect: "at-least-once", reason: "the payment service takes the call's idempotency key, so a repeat is one refund",
   input: RefundRequestDto,
   output: RefundDoneDto,
   deps: [RefundLedger],
@@ -65,6 +66,7 @@ export class RefundTool implements ToolHandler<RefundRequestDto, RefundDoneDto> 
 @Tool({
   name: "delete-order-tool",
   description: "Deletes an order",
+  effect: "at-least-once", reason: "deleting a deleted order changes nothing",
   input: RefundRequestDto,
   output: RefundDoneDto,
 })

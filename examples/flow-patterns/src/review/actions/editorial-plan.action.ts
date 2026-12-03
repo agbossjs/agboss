@@ -9,6 +9,7 @@ import { SectionReviewDto } from "../dto/section-review.dto.js";
 @Action({
   name: "editorial-plan-action",
   description: "Turns the section reviews into the editorial plan",
+  effect: "read-only",
   input: {
     reviews: listOf(SectionReviewDto),
   },

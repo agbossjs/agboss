@@ -6,6 +6,7 @@ import { OrderDeskService } from "../services/order-desk.service.js";
 @Tool({
   name: "order-status-tool",
   description: "Where an order is",
+  effect: "read-only",
   input: OrderLookupDto,
   output: OrderStatusDto,
   deps: [OrderDeskService],

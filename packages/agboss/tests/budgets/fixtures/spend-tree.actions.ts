@@ -116,6 +116,8 @@ const pay = (spendRecorder: SpendRecorder, cents: number): void => {
 @Action({
   name: "pay-level-action",
   description: "Pays the level's own cost; its children here",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { node: SpendNodeDto },
   output: listOf(SpendItemDto),
   deps: [SpendRecorder],
@@ -136,6 +138,7 @@ export class PayLevelAction {
 @Action({
   name: "remote-items-action",
   description: "The level's children on any instance",
+  effect: "read-only",
   input: { node: SpendNodeDto, notes: listOf(SpendNoteDto) },
   output: listOf(SpendRemoteItemDto),
 })
@@ -152,6 +155,8 @@ export class RemoteItemsAction {
 @Action({
   name: "pay-after-action",
   description: "Pays what follows the children; the next level, else a note",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { node: SpendNodeDto, notes: listOf(SpendNoteDto) },
   output: oneOf(SpendNodeDto, SpendNoteDto),
   deps: [SpendRecorder],
@@ -172,6 +177,8 @@ export class PayAfterAction {
 @Action({
   name: "pay-close-action",
   description: "Pays the level's close once the next level returned",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { node: SpendNodeDto, note: SpendNoteDto },
   output: SpendNoteDto,
   deps: [SpendRecorder],
@@ -190,6 +197,8 @@ export class PayCloseAction {
 @Action({
   name: "pay-item-action",
   description: "Pays a child's cost",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { item: SpendItemDto },
   output: SpendNoteDto,
   deps: [SpendRecorder],
@@ -207,6 +216,8 @@ export class PayItemAction {
 @Action({
   name: "pay-remote-item-action",
   description: "Pays a remote child's cost; half of it in its own child here",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { item: SpendRemoteItemDto },
   output: SpendItemDto,
   deps: [SpendRecorder],
@@ -226,6 +237,8 @@ export class PayRemoteItemAction {
 @Action({
   name: "hold-item-action",
   description: "Holds a remote child after its payment, until the test lets it go",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { item: SpendItemDto },
   deps: [ApplicationContext],
 })

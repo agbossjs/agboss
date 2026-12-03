@@ -12,7 +12,7 @@ Which primitive to pick: `01-composition-and-architecture.md`; the flow: `02-flo
 | `@Workflow` (`workflows/<workflow-name>/<workflow-name>.workflow.ts`)                              | —                                                                                                                               | `name` (`-workflow`), `version`, `historyTtl` (required), `flow`, `providers` / `services`, `modelProvider`, `defaults`, `executionLimits` (`maxSteps`, `maxDepth`, `maxConcurrency`, `maxPathDepth`), `placement`, `budget`, `filePolicy`, `guardrails`, `toolInterceptors`, `piiPolicies`, `memory`, `promptVariables`                                                                                                                                                                                                                                                         |
 | `@WorkflowStart` / `@WorkflowFinish` (`workflows/<workflow-name>/*.workflow-{start,finish}.ts`)    | none: a finish is a pure boundary port (no `deps`, no `input`)                                                                  | `name`, `description`, `input` (start) / `output` (finish: a DTO or `listOf(…)`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `@Agent` (`agents/<name>/<name>.agent.ts` + `<name>.prompt.md`)                                    | none: the framework runs its loop                                                                                               | `model`, `modelProvider`, `prompt` (+ `promptVariables`), `input`, `output`, `tools`, `executionLimits` (`maxToolCalls`, `maxVisits`, `maxRetries`, `maxModelCalls`), `maxTokens`, `reasoning`, `temperature`, `cache`, `files`, `rag`, `judges`, `memory`, `guardrails`, `toolInterceptors`, `piiPolicies`                                                                                                                                                                                                                                                                      |
-| `@Tool` (`tools/<name>.tool.ts`, DTOs in `dto/<name>.dto.ts`)                                      | `execute(input)`: the output, or a promise of it                                                                                | `input`, `output`, `timeout: seconds(…)` (default 30 s), `maxResultSize: kilobytes(…)`, `approval` (a `@ToolApproval` target), `readOnly`, `toolInterceptors`, `deps`                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `@Tool` (`tools/<name>.tool.ts`, DTOs in `dto/<name>.dto.ts`)                                      | `execute(input)`: the output, or a promise of it                                                                                | `input`, `output`, `timeout: seconds(…)` (default 30 s), `maxResultSize: kilobytes(…)`, `approval` (a `@ToolApproval` target), `effect` (required: `"read-only"` / `"idempotent"` / `"at-least-once"` + `reason`), `toolInterceptors`, `deps`                                                                                                                                                                                                                                                                                                                                    |
 | `@Action` (`actions/<name>.action.ts`)                                                             | `ActionHandler<Self>`: `execute(input)`, sync or async                                                                          | `input` (fields from the scope), `output`, `timeout` (none by default), `compensateWith`, `committedBy`, `deps`                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `@Router` (`routers/<name>/<name>.router.ts` (+ `<name>.prompt.md`))                               | code: `RouterHandler<Self>`: `route(input)`                                                                                     | `decidedBy`, `input`, `routes`, `maxVisits`; model: `model`, `modelProvider`, `prompt`; code: `deps`                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `@Arbiter` (`arbiters/<name>/<name>.arbiter.ts` (+ `<name>.prompt.md`))                            | code: `@Arbitrate(…targets)` methods for the targets of the launch                                                              | model: `model`, `modelProvider`, `prompt`, `criteria`; code: `deps` (an `ArbiterModel` for the hard cases)                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -139,6 +139,7 @@ import { CrmClientService } from "../services/crm-client.service.js";
 @Tool({
   name: "customer-lookup-tool",
   description: "Looks a customer up in the CRM by email",
+  effect: "read-only",
   input: CustomerQueryDto,
   output: CustomerDto,
   timeout: seconds(5), // there is no timeoutMs
@@ -635,6 +636,7 @@ import { TriageDto } from "../dto/triage.dto.js";
 @Action({
   name: "triage-ticket-action",
   description: "Decides whether a ticket is urgent",
+  effect: "read-only",
   input: { ticket: TicketDto },
   output: TriageDto,
   deps: [DecisionModel],
@@ -974,15 +976,16 @@ export class AirlineService {
 
 ```ts file=src/booking/actions/release-seat.action.ts
 // the undo: reads only what the path holds right after the action it undoes
-import { Action, ExecutionContext, type ActionHandler, type InputOf } from "@agboss/core";
+import { Action, ExecutionContext, Idempotency, type ActionHandler, type InputOf } from "@agboss/core";
 import { SeatHoldDto } from "../dto/seat-hold.dto.js";
 import { AirlineService } from "../services/airline.service.js";
 
 @Action({
   name: "release-seat-action",
   description: "Releases a held seat",
+  effect: "idempotent",
   input: { hold: SeatHoldDto },
-  deps: [AirlineService, ExecutionContext],
+  deps: [AirlineService, ExecutionContext, Idempotency],
 })
 export class ReleaseSeatAction implements ActionHandler<ReleaseSeatAction> {
   constructor(
@@ -1003,7 +1006,7 @@ import { Action, type ActionHandler, type InputOf, type OutputOf } from "@agboss
 import { SeatHoldDto } from "../dto/seat-hold.dto.js";
 import { TicketIssuedDto } from "../dto/ticket-issued.dto.js";
 
-@Action({ name: "issue-ticket-action", description: "Issues the ticket", input: { hold: SeatHoldDto }, output: TicketIssuedDto })
+@Action({ name: "issue-ticket-action", description: "Issues the ticket", effect: "at-least-once", reason: "the airline issues a ticket by booking reference, so a repeat is one ticket", input: { hold: SeatHoldDto }, output: TicketIssuedDto })
 export class IssueTicketAction implements ActionHandler<IssueTicketAction> {
   execute(input: InputOf<IssueTicketAction>): Promise<OutputOf<IssueTicketAction>> {
     return Promise.resolve({ ticketNumber: `T-${input.hold.holdId}` });
@@ -1022,6 +1025,7 @@ import { ReleaseSeatAction } from "./release-seat.action.js";
 @Action({
   name: "hold-seat-action",
   description: "Holds a seat",
+  effect: "at-least-once", reason: "the airline holds a seat by the step's idempotency key, so a repeat is one hold",
   input: { request: SeatRequestDto },
   output: SeatHoldDto,
   compensateWith: ReleaseSeatAction, // an @Action: [action.compensator-not-an-action] otherwise

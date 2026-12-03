@@ -44,6 +44,7 @@ export class AuditService {
 @Tool({
   name: "echo-tool",
   description: "Echoes the text",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: EchoInput,
   output: EchoInput,
   deps: [AuditService],

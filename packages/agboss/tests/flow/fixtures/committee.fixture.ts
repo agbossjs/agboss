@@ -217,6 +217,7 @@ export class ContractGroupsWorkflowStart {}
 @Action({
   name: "draft-contract-action",
   description: "Drafts the contract",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: ContractDto,
 })
@@ -231,6 +232,7 @@ export class DraftContractAction {
 @Action({
   name: "sign-contract-action",
   description: "Signs the contract",
+  effect: "read-only",
   input: { signOffs: listOf(SignOffDto) },
   output: SignedDto,
 })
@@ -244,6 +246,7 @@ export class SignContractAction {
 @Action({
   name: "sign-as-finance-action",
   description: "Signs on the finance director's word alone",
+  effect: "read-only",
   input: { signOffs: listOf(SignOffDto) },
   output: SignedDto,
 })
@@ -257,6 +260,7 @@ export class SignAsFinanceAction {
 @Action({
   name: "sign-as-panel-action",
   description: "Signs on legal's and security's word together",
+  effect: "read-only",
   input: { signOffs: listOf(SignOffDto) },
   output: SignedDto,
 })
@@ -270,6 +274,7 @@ export class SignAsPanelAction {
 @Action({
   name: "review-notes-action",
   description: "Reads what the note and the checked contract gave",
+  effect: "read-only",
   input: { note: optional(WorkflowFinishTextDto), checked: optional(ContractDto) },
   output: SignedDto,
 })
@@ -320,6 +325,7 @@ export class ContractCommitteeWorkflow {}
 @Action({
   name: "load-budget-owners-action",
   description: "The owners whose approval is needed",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: listOf(OwnerAskDto),
 })

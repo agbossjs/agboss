@@ -45,6 +45,8 @@ const log = (entry: Record<string, unknown>): void => {
 @Action({
   name: "isolated-probe-action",
   description: "Logs where it ran, pays a service, and holds on request",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemResultDto,
   deps: [ExecutionContext, ApplicationContext, SpendRecorder],
@@ -111,6 +113,8 @@ export class IsolatedChannel {
 @Action({
   name: "isolated-record-action",
   description: "Records the decision",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { result: ItemResultDto, decision: IsolatedDecisionDto },
   output: ItemResultDto,
   deps: [ApplicationContext],

@@ -31,6 +31,7 @@ export class FileOutWorkflowStart {}
 @Action({
   name: "file-out-action",
   description: "Answers with a file",
+  effect: "read-only",
   input: { text: WorkflowStartTextDto },
   output: WorkflowFinishFileDto,
 })

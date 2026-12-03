@@ -55,6 +55,7 @@ export function resetRemoteRecoverySeen(): void {
 @Action({
   name: "remote-prep-item-action",
   description: "Prepares one item before the step that may hold",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemDto,
   deps: [ApplicationContext],

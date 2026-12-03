@@ -38,6 +38,7 @@ export function resetRecoveryRuns(): void {
 @Action({
   name: "recoverable-item-action",
   description: "Processes one item; the first hold waits until the execution stops",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemResultDto,
   deps: [ExecutionContext],

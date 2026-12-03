@@ -39,6 +39,7 @@ export const slowLookups = { started: (): void => undefined };
 @Tool({
   name: "slow-lookup-tool",
   description: "Looks up an order slowly",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: LookupQuery,
   output: LookupResult,
   deps: [ExecutionContext],
@@ -61,6 +62,7 @@ export class SlowLookup {
 @Tool({
   name: "quick-lookup-tool",
   description: "Looks up an order",
+  effect: "read-only",
   input: LookupQuery,
   output: LookupResult,
 })

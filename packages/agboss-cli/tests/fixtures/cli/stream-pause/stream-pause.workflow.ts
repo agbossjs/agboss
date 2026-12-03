@@ -72,6 +72,7 @@ export class PauseSilentRefundChannel {
 @Tool({
   name: "pause-refund-tool",
   description: "Refunds an order",
+  effect: "read-only",
   input: RefundRequest,
   output: RefundDone,
   approval: PauseRefundToolApproval,

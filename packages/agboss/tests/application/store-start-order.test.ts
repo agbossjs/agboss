@@ -95,6 +95,7 @@ class NoteWorkflowFinish {}
 @Action({
   name: "note-action",
   description: "Notes the text",
+  effect: "read-only",
   input: { text: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
 })

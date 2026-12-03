@@ -21,6 +21,7 @@ import { HandOverSite } from "../../../src/infrastructure/execution-audit-log.re
 import { VirtualClock } from "../../../src/testing/index.js";
 import { seconds, type Milliseconds } from "../../../src/units/index.js";
 import { entryOf } from "./fixtures/compensation-entries.js";
+import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
 
 /** What the undo action does, set by each test. */
 const behaviour = vi.hoisted(() => ({
@@ -28,7 +29,13 @@ const behaviour = vi.hoisted(() => ({
   signals: [] as AbortSignal[],
 }));
 
-@Action({ name: "cancel-booking-action", description: "Cancels the booking", input: {} })
+@Action({
+  name: "cancel-booking-action",
+  description: "Cancels the booking",
+  effect: "idempotent",
+  deps: [FencedEffectRepository],
+  input: {},
+})
 class CancelBookingAction {
   execute(): Promise<unknown> {
     return Promise.resolve();
@@ -38,6 +45,8 @@ class CancelBookingAction {
 @Action({
   name: "book-action",
   description: "Books",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: {},
   compensateWith: CancelBookingAction,
 })
@@ -47,7 +56,7 @@ class BookAction {
   }
 }
 
-@Action({ name: "plain-action", description: "Nothing to undo", input: {} })
+@Action({ name: "plain-action", description: "Nothing to undo", effect: "read-only", input: {} })
 class PlainAction {
   execute(): Promise<unknown> {
     return Promise.resolve();
@@ -57,6 +66,8 @@ class PlainAction {
 @Action({
   name: "odd-action",
   description: "Undone by a class that is no action",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: {},
   compensateWith: Object as never,
 })

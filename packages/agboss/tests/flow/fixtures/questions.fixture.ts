@@ -190,6 +190,7 @@ export class PurchaseUnaskedWorkflowFinish {}
 @Action({
   name: "draft-question-action",
   description: "Drafts the question",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: PurchaseQuestionDto,
 })
@@ -204,6 +205,7 @@ export class DraftQuestionAction implements ActionHandler<DraftQuestionAction> {
 @Action({
   name: "place-purchase-action",
   description: "Places the purchase",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { question: PurchaseQuestionDto, answer: SpendingLimitAnswerDto },
   output: PurchasePlacedDto,
   deps: [QuestionInbox],
@@ -227,6 +229,7 @@ export class PlacePurchaseAction implements ActionHandler<PlacePurchaseAction> {
 @Action({
   name: "check-limit-action",
   description: "Checks the limit against the price",
+  effect: "read-only",
   input: { question: PurchaseQuestionDto, answer: SpendingLimitAnswerDto },
   output: oneOf(PurchasePlacedDto, PurchaseQuestionDto),
 })

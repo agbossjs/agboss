@@ -59,6 +59,7 @@ export class ReceiptDto {
 @Action({
   name: "book-order-action",
   description: "Books the order once, in a fenced effect fingerprinted by its amount",
+  effect: "idempotent",
   input: { order: OrderDto },
   output: ReceiptDto,
   deps: [Idempotency, SqliteConnection],
@@ -92,6 +93,7 @@ export class BookOrderAction {
 @Action({
   name: "charge-order-action",
   description: "Charges the order once, through the provider, fingerprinted by its request",
+  effect: "idempotent",
   input: { order: OrderDto },
   output: ReceiptDto,
   deps: [Idempotency, PaymentGateway],

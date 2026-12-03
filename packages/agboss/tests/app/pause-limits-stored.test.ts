@@ -160,6 +160,7 @@ class StoredFinish {}
 @Action({
   name: "record-stored-action",
   description: "Records the decision",
+  effect: "read-only",
   input: { order: ExpiryOrderDto, decision: ExpiryDecisionDto },
   output: ExpiryDoneDto,
 })

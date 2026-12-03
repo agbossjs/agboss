@@ -87,6 +87,7 @@ function untilStopped(signal: AbortSignal): Promise<never> {
 @Action({
   name: "work-action",
   description: "Works on one task for its seconds",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { task: TaskDto },
   output: TaskDoneDto,
   deps: [Clock, ExecutionContext],

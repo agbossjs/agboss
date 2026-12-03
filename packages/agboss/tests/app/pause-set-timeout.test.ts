@@ -113,6 +113,7 @@ class GatedFinish {}
 @Action({
   name: "record-gated-action",
   description: "Records the decision",
+  effect: "read-only",
   input: { order: ExpiryOrderDto, decision: ExpiryDecisionDto },
   output: ExpiryDoneDto,
 })

@@ -161,6 +161,7 @@ import { OrderQuery, OrderStatus } from "./search-orders.dto.js";
 @Tool({
   name: "search-orders-tool",
   description: "Find an order's status by its id",
+  effect: "read-only",
   input: OrderQuery,
   output: OrderStatus,
   deps: [ExecutionContext, OrdersService],
@@ -316,6 +317,7 @@ Code without a model, a node of the flow (`.toAction(ChargeAction)`):
 @Action({
   name: "charge-action",
   description: "Charges the card",
+  effect: "at-least-once", reason: "the payment service takes the step's idempotency key, so a repeat is one charge",
   input: { order: OrderDto },
   output: ReceiptDto,
   deps: [ExecutionContext, PaymentsService],
@@ -488,6 +490,7 @@ export class SaveShortlistToolApproval {}
 @Tool({
   name: "save-shortlist-tool",
   description: "Save the jobs the user chose to their shortlist",
+  effect: "at-least-once", reason: "the shortlist is saved under the call's idempotency key, so a repeat overwrites the same row",
   approval: SaveShortlistToolApproval,
   input: ChosenJobs,
   output: SavedJobs,

@@ -307,6 +307,8 @@ const ranOn = (name: string, applicationContext: ApplicationContext): void => {
 @Action({
   name: "window-ask-action",
   description: "Asks for the order's approval",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { order: WindowOrderDto },
   output: WindowOrderDto,
   deps: [ApplicationContext],
@@ -323,6 +325,8 @@ export class WindowAskAction {
 @Action({
   name: "window-ask-again-action",
   description: "Asks for the order's second approval",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { approval: WindowApprovalDto, order: WindowOrderDto },
   output: WindowOrderDto,
   deps: [ApplicationContext],
@@ -342,6 +346,8 @@ export class WindowAskAgainAction {
 @Action({
   name: "window-approved-action",
   description: "Goes on with the approved order",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { approval: WindowApprovalDto, order: WindowOrderDto },
   output: WindowReceiptDto,
   deps: [ApplicationContext],
@@ -363,6 +369,8 @@ export class WindowApprovedAction {
 @Action({
   name: "window-charge-action",
   description: "Charges the order",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { receipt: WindowReceiptDto },
   output: WindowReceiptDto,
   deps: [ApplicationContext],

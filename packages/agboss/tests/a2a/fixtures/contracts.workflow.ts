@@ -62,6 +62,7 @@ export class OracleA2AAgent extends A2AClient {}
 @Tool({
   name: "ask-billing-tool",
   description: "Asks the billing desk",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: InvoiceQuestionDto,
   output: InvoiceAnswerDto,
   deps: [BillingDeskA2AAgent],
@@ -98,6 +99,7 @@ export class KbServer extends McpServerClient<typeof kbTools> {}
 @Tool({
   name: "search-kb-tool",
   description: "Searches the knowledge base",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: SearchQueryDto,
   output: SearchHitDto,
   deps: [KbServer],

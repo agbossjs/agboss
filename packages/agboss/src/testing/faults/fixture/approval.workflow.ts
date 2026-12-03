@@ -49,6 +49,7 @@ export class FaultApprovalDto {
 @Action({
   name: "fault-ask-action",
   description: "Asks for the reserved order's approval",
+  effect: "read-only",
   input: { reservation: FaultReservationDto },
   output: FaultApprovalAskDto,
 })
@@ -63,6 +64,7 @@ export class FaultAskAction {
 @Action({
   name: "fault-approved-action",
   description: "Goes on with an approved order; a refusal is a real failure",
+  effect: "read-only",
   input: { approval: FaultApprovalDto },
 })
 export class FaultApprovedAction {

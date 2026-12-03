@@ -140,6 +140,8 @@ export class PeerStarts {
 @Action({
   name: "peer-answer-action",
   description: "Answers the question with a paid service",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
   deps: [SpendRecorder],
@@ -165,6 +167,7 @@ export class PeerAnswerAction {
 @Action({
   name: "peer-sign-off-action",
   description: "Signs the answer off",
+  effect: "read-only",
   input: { answer: WorkflowFinishTextDto },
   output: WorkflowFinishTextDto,
 })

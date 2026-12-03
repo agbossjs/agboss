@@ -14,7 +14,7 @@ import { skillMapOf, startsOfEndpoint, type A2AEndpointMeta } from "./a2a-endpoi
  * assembly on its workflow's every node (fail closed: a node another start reaches counts too),
  * each problem once: no pause — a question step, a question role or a channel tool —
  * (`[a2a.message-skill-pause]`); no idempotent effect (`Idempotency`, `FencedEffectRepository`), outbound call or A2A call in any `deps` a node or a
- * tool reaches (`[a2a.message-skill-effect]`); only `@Tool({ readOnly: true })` tools
+ * tool reaches (`[a2a.message-skill-effect]`); only `@Tool({ effect: "read-only" })` tools
  * (`[a2a.message-skill-tool]`), none reaching an MCP server (`[a2a.message-skill-effect]`); no `compensateWith` / `committedBy` (`[a2a.message-skill-compensation]`);
  * no child workflow, no recursion (`[a2a.message-skill-child]`). Reading a `@Rag` and the message's
  * files (`Files`) is allowed. A `defaultSkill` that is no export is
@@ -30,7 +30,7 @@ export enum A2AReply {
   Task = "task",
   /**
    * A direct `Message`: the skill's workflow is stateless — no pause, no fenced effect, no outbound
-   * call, no undo, no child, only `readOnly` tools (`[a2a.message-skill-*]`) — and its reply is kept
+   * call, no undo, no child, only read-only tools (`[a2a.message-skill-*]`) — and its reply is kept
    * in the `A2ADirectMessageRepository` for a resend.
    */
   Message = "message",
@@ -54,10 +54,10 @@ function toolProblems(agent: string, tool: Class): SkillProblem[] {
   const found: SkillProblem[] = [];
   if (component.meta.approval !== undefined)
     found.push({ code: "a2a.message-skill-pause", text: `${tool.name} asks for approval` });
-  if (component.meta.readOnly !== true)
+  if (component.meta.effect !== "read-only")
     found.push({
       code: "a2a.message-skill-tool",
-      text: `${agent} calls ${tool.name}, which is not @Tool({ readOnly: true })`,
+      text: `${agent} calls ${tool.name}, which is not @Tool({ effect: "read-only" })`,
     });
   return found;
 }

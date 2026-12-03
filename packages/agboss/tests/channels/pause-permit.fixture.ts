@@ -95,6 +95,8 @@ export class PermitRefunds {
 @Tool({
   name: "gated-refund-tool",
   description: "Refunds an order",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: PermitRefundDto,
   output: PermitRefundDoneDto,
   approval: GatedRefundToolApproval,
@@ -122,6 +124,8 @@ export class OwnerRefundToolApproval {}
 @Tool({
   name: "owner-refund-tool",
   description: "Refunds an order the owner confirmed",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: PermitRefundDto,
   output: PermitRefundDoneDto,
   approval: OwnerRefundToolApproval,

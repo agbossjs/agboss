@@ -69,6 +69,7 @@ export class DraftDto {
 @Tool({
   name: "note-tool",
   description: "Takes a note",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: NoteDto,
   output: NoteDto,
   deps: [ExecutionContext],
@@ -145,6 +146,7 @@ export class OtherWorkflow {}
 @Action({
   name: "publish-action",
   description: "Publishes the draft",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { draft: DraftDto },
   output: DraftDto,
   deps: [ExecutionContext],

@@ -104,6 +104,7 @@ class CompaniesAgent {}
 @Action({
   name: "replan-action",
   description: "Writes a new plan",
+  effect: "read-only",
   input: { plan: PlanDto },
   output: PlanDto,
 })
@@ -116,6 +117,7 @@ class ReplanAction {
 @Action({
   name: "research-action",
   description: "Researches the plan",
+  effect: "read-only",
   input: { plan: PlanDto },
   output: ResearchDto,
 })

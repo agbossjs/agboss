@@ -156,6 +156,7 @@ export class DownApproverChannel {
 @Tool({
   name: "order-tool",
   description: "Places an order within a limit",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: OrderRequestDto,
   output: OrderPlacedDto,
   deps: [BuyerDesk],

@@ -98,6 +98,7 @@ const scoresOf = (input: RefundScoresInput): BatchSummaryDto => ({
 @Action({
   name: "refund-decided-action",
   description: "The counted scores",
+  effect: "read-only",
   input: { scores: listOf(RefundScoreDto) },
   output: BatchSummaryDto,
 })
@@ -117,6 +118,7 @@ export class RefundDecidedWorkflowFinish {}
 @Action({
   name: "refund-escalated-action",
   description: "The risk agent's scores",
+  effect: "read-only",
   input: { scores: listOf(RefundScoreDto) },
   output: BatchSummaryDto,
 })

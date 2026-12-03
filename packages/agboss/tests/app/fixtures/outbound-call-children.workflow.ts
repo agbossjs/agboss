@@ -44,6 +44,7 @@ export const unmasked = { pendingAfter: [] as number[] };
 @Action({
   name: "child-charge-action",
   description: "Charges the order from inside a child workflow",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   output: ChargedDto,
   deps: [Idempotency, PaymentGateway],
@@ -77,6 +78,7 @@ export class ChildChargeAction {
 @Action({
   name: "unmasked-charge-action",
   description: "Sends a call where the frame has no mask but the application requires one",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   deps: [ExecutionContext, FencedEffectRepository, OutboundCallRepository, PaymentGateway],
 })

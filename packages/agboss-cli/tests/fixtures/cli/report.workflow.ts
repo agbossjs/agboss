@@ -86,6 +86,7 @@ export class BatchReportWorkflowStart {}
 @Action({
   name: "pick-items-action",
   description: "The items to report on",
+  effect: "read-only",
   input: { items: listOf(ReportItemDto) },
   output: listOf(ReportItemDto),
 })

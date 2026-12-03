@@ -52,6 +52,7 @@ export class OrderFound {
 @Tool({
   name: "lookup-order-tool",
   description: "Looks an order up",
+  effect: "read-only",
   input: OrderLookup,
   output: OrderFound,
 })

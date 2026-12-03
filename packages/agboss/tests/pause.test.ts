@@ -25,6 +25,7 @@ class EmailSent {
 @Tool({
   name: "send-email-tool",
   description: "Send an email",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: Email,
   output: EmailSent,

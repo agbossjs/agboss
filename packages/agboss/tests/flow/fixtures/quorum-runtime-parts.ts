@@ -97,6 +97,7 @@ export class WaitDto {
 @Tool({
   name: "wait-tool",
   description: "Waits",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   timeout: hours(1), // an hour: longer than any wait of the tests
   input: WaitDto,
   output: WaitDto,
@@ -121,6 +122,7 @@ export class WaitTool {
 @Tool({
   name: "confirm-score-tool",
   description: "Confirms a score",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: ScoreDto,
   output: ScoreDto,

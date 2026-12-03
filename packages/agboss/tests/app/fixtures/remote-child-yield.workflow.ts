@@ -102,6 +102,7 @@ async function passGate(executionContext: ExecutionContext, name: string): Promi
 @Action({
   name: "gated-item-action",
   description: "Processes one item; a gate item waits until the test opens the gate",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemResultDto,
   deps: [ExecutionContext],
@@ -124,6 +125,7 @@ export class GatedItemAction {
 @Action({
   name: "gated-result-action",
   description: "Passes a reviewed item on; a gate item waits until the test opens the gate",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { result: ItemResultDto },
   output: ItemResultDto,
   deps: [ExecutionContext],
@@ -164,6 +166,7 @@ export class ItemConfirmDto {
 @Tool({
   name: "confirm-item-tool",
   description: "Confirms an item",
+  effect: "read-only",
   approval: RecordingToolApproval,
   input: ItemConfirmDto,
   output: ItemConfirmDto,

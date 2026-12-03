@@ -65,6 +65,7 @@ export class ApprovalAgent {}
 @Action({
   name: "charge-card-action",
   description: "Charges the customer's card for the order",
+  effect: "read-only",
   input: {
     order: CreditOrderDto,
     approval: optional(CreditApprovalDto), // present after ApprovalAgent

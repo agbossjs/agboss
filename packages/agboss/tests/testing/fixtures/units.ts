@@ -83,6 +83,8 @@ export class JobList {
 @Tool({
   name: "search-jobs-tool",
   description: "Searches the job board",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: JobSearch,
   output: JobList,
   timeout: seconds(5),
@@ -107,6 +109,7 @@ export class SearchJobsTool {
 @Tool({
   name: "broken-jobs-tool",
   description: "Answers garbage",
+  effect: "read-only",
   input: JobSearch,
   output: JobList,
 })
@@ -289,6 +292,8 @@ export class PlanReport {
 @Tool({
   name: "plan-report-tool",
   description: "Says the caller's plan",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: JobSearch,
   output: PlanReport,
   deps: [ShopTenantContext, ShopExecutionContext],

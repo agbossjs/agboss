@@ -24,6 +24,7 @@ const sendOptions = {
   ...sendOptions,
   name: "spread-send-action",
   description: "Sends the offer, with options spread from a const",
+  effect: "read-only",
 })
 class SpreadSendAction {
   async execute(): Promise<OfferSentDto> {

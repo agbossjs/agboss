@@ -118,6 +118,7 @@ export class RefundLedger {
 @Tool({
   name: "get-order-tool",
   description: "An order's status",
+  effect: "read-only",
   input: OrderQueryDto,
   output: OrderInfoDto,
 })
@@ -130,6 +131,7 @@ export class GetOrderTool {
 @Tool({
   name: "refund-tool",
   description: "Refunds an order",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: RefundRequestDto,
   output: RefundDoneDto,
   deps: [RefundLedger],
@@ -146,6 +148,7 @@ export class RefundTool {
 @Tool({
   name: "delete-order-tool",
   description: "Deletes an order",
+  effect: "read-only",
   input: OrderQueryDto,
   output: OrderInfoDto,
 })

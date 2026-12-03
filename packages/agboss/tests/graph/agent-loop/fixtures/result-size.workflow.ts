@@ -53,6 +53,7 @@ export class PageContent {
 @Tool({
   name: "fetch-page-tool",
   description: "Fetches a web page as text",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: PageQuery,
   output: PageContent,
   maxResultSize: kilobytes(256),
@@ -70,6 +71,7 @@ export class FetchPageTool {
 @Tool({
   name: "read-notes-tool",
   description: "Reads the notes of a page",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: PageQuery,
   output: PageContent,
   deps: [PageReader],
@@ -86,6 +88,7 @@ export class ReadNotesTool {
 @Tool({
   name: "broken-page-tool",
   description: "Fails",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: PageQuery,
   output: PageContent,
   deps: [PageReader],
@@ -214,6 +217,7 @@ export class BoundedPageApplication {}
 @Tool({
   name: "zero-bound-tool",
   description: "Bound to nothing",
+  effect: "read-only",
   input: PageQuery,
   output: PageContent,
   maxResultSize: kilobytes(0),

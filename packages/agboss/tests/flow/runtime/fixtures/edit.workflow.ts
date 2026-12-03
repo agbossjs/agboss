@@ -53,6 +53,7 @@ export class DoneFinish {}
 @Action({
   name: "gave-up-action",
   description: "The last draft, the editor's visits spent",
+  effect: "read-only",
   input: { draft: optional(DraftDto) },
   output: DraftDto,
 })

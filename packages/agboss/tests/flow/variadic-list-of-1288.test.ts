@@ -107,7 +107,12 @@ describe("#1288a: [dto.ambiguous-one-of]", () => {
   });
 
   const check = (output: unknown, name: string) => {
-    @Action({ name: `${name}-action`, description: "d", output: output as never })
+    @Action({
+      name: `${name}-action`,
+      description: "d",
+      effect: "read-only",
+      output: output as never,
+    })
     class Vendor {
       execute(): unknown {
         return undefined;

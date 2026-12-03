@@ -56,6 +56,7 @@ class SecondEditAgent {}
 @Action({
   name: "approved-send-action",
   description: "Sends the approved offer",
+  effect: "read-only",
   input: { approved: DraftApprovedDto, draft: OfferDraftDto },
   output: OfferSentDto,
 })
@@ -68,6 +69,7 @@ class ApprovedSendAction {
 @Action({
   name: "ping-kit-action",
   description: "Pings, reads nothing",
+  effect: "read-only",
 })
 class PingKitAction {
   async execute(): Promise<void> {
@@ -78,6 +80,7 @@ class PingKitAction {
 @Action({
   name: "both-kit-action",
   description: "Reads both variants",
+  effect: "read-only",
   input: { changes: optional(ChangesRequestedDto), approved: optional(DraftApprovedDto) },
 })
 class BothKitAction {

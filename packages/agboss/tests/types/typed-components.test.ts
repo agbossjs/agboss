@@ -30,7 +30,13 @@ class Query {
   @Text() q!: string;
 }
 
-@Tool({ name: "search-tool", description: "Searches", input: Query, output: Query })
+@Tool({
+  name: "search-tool",
+  description: "Searches",
+  effect: "read-only",
+  input: Query,
+  output: Query,
+})
 class Search {
   execute(input: Query): Promise<Query> {
     return Promise.resolve(input);

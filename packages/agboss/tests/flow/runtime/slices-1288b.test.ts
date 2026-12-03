@@ -38,6 +38,7 @@ class SlicesStart {}
 @Action({
   name: "check-slices-action",
   description: "Checks vendors",
+  effect: "read-only",
   input: { run: RunDto },
   output: listOf(PassedDto, RejectedDto),
 })
@@ -52,6 +53,7 @@ class CheckAction {
 @Action({
   name: "count-slices-action",
   description: "Counts the slices",
+  effect: "read-only",
   input: { passed: listOf(PassedDto), rejected: listOf(RejectedDto) },
   output: SummaryDto,
 })
@@ -109,6 +111,7 @@ describe("#1288b: typed slices of a polymorphic list", () => {
 @Action({
   name: "passed-only-action",
   description: "Reads one slice",
+  effect: "read-only",
   input: { passed: listOf(PassedDto) },
   output: SummaryDto,
 })
@@ -121,6 +124,7 @@ class PassedOnlyAction {
 @Action({
   name: "whole-list-action",
   description: "Reads the whole list",
+  effect: "read-only",
   input: { items: listOf(PassedDto, RejectedDto) },
   output: SummaryDto,
 })

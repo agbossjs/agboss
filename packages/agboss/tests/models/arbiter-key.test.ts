@@ -57,6 +57,7 @@ class AnsStart {}
 @Action({
   name: "ans-finish-action",
   description: "f",
+  effect: "read-only",
   input: { answers: listOf(AnsDto) },
   output: OutDto,
 })

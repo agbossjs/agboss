@@ -87,6 +87,7 @@ function waitOrAbort(ms: number, signal: AbortSignal): Promise<void> {
 @Action({
   name: "process-item-action",
   description: "Processes one item",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemResultDto,
   deps: [ExecutionContext, SpendRecorder],
@@ -134,6 +135,7 @@ export class ItemsWorkflowStart {}
 @Action({
   name: "summary-action",
   description: "What was done",
+  effect: "read-only",
   input: { results: listOf(ItemResultDto) },
   output: SummaryDto,
 })
@@ -157,6 +159,7 @@ export class SummaryWorkflowFinish {}
 @Action({
   name: "items-failed-action",
   description: "The items were not all processed",
+  effect: "read-only",
   input: { items: listOf(ItemDto) },
   output: SummaryDto,
 })
@@ -277,6 +280,7 @@ export class StampDto {
 @Action({
   name: "stamp-action",
   description: "Says which copy it is",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: StampDto,
   deps: [ExecutionContext],
@@ -296,6 +300,7 @@ export class OneItemWorkflowStart {}
 @Action({
   name: "stamps-action",
   description: "Which copies ran",
+  effect: "read-only",
   input: { stamps: listOf(StampDto) },
   output: SummaryDto,
 })

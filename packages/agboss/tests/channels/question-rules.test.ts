@@ -128,6 +128,7 @@ describe("#659 AC1: a question role's name and implementation", () => {
     @Tool({
       name: "limit-tool",
       description: "d",
+      effect: "read-only",
       input: PurchaseQuestionDto,
       output: PurchasePlacedDto,
       approval: SpendingLimitQuestionExternalTask,

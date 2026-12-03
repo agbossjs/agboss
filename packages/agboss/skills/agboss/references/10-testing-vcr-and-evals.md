@@ -137,6 +137,7 @@ import { CandidateArchiveService } from "../services/candidate-archive.service.j
 @Tool({
   name: "candidate-archive-tool",
   description: "How often the candidate applied before",
+  effect: "read-only",
   input: ArchiveQueryDto,
   output: ArchiveEntryDto,
   deps: [CandidateArchiveService],
@@ -287,6 +288,7 @@ import { HiringStoreService } from "../services/hiring-store.service.js";
 @Action({
   name: "save-hire-action",
   description: "Saves the hire",
+  effect: "at-least-once", reason: "the hire is saved under the step's idempotency key, so a repeat overwrites the same row",
   input: { verdict: VerdictDto },
   output: HireSavedDto,
   deps: [ExecutionContext, HiringStoreService],
@@ -917,7 +919,7 @@ import { Action, ExecutionContext, type ActionHandler, type InputOf } from "@agb
 import { CarReservationDto } from "../dto/car-reservation.dto.js";
 import { FleetService } from "../services/fleet.service.js";
 
-@Action({ name: "cancel-car-action", description: "Cancels the reservation", input: { reservation: CarReservationDto }, deps: [FleetService, ExecutionContext] })
+@Action({ name: "cancel-car-action", description: "Cancels the reservation", effect: "idempotent", input: { reservation: CarReservationDto }, deps: [FleetService, ExecutionContext] })
 export class CancelCarAction implements ActionHandler<CancelCarAction> {
   constructor(
     private readonly fleetService: FleetService,
@@ -940,6 +942,7 @@ import { CancelCarAction } from "./cancel-car.action.js";
 @Action({
   name: "reserve-car-action",
   description: "Reserves the car",
+  effect: "at-least-once", reason: "the fleet service reserves by the step's idempotency key, so a repeat is one reservation",
   input: { request: RentalRequestDto },
   output: CarReservationDto,
   compensateWith: CancelCarAction,
@@ -964,7 +967,7 @@ import { DepositDto } from "../dto/deposit.dto.js";
 import { RentalRequestDto } from "../dto/rental-request.dto.js";
 import { FleetService } from "../services/fleet.service.js";
 
-@Action({ name: "charge-deposit-action", description: "Charges the deposit", input: { request: RentalRequestDto }, output: DepositDto, deps: [FleetService] })
+@Action({ name: "charge-deposit-action", description: "Charges the deposit", effect: "at-least-once", reason: "the fleet service charges by the booking's reference, so a repeat is one deposit", input: { request: RentalRequestDto }, output: DepositDto, deps: [FleetService] })
 export class ChargeDepositAction implements ActionHandler<ChargeDepositAction> {
   constructor(private readonly fleetService: FleetService) {}
 
@@ -1418,7 +1421,7 @@ export class CityJobs {
   @Text({ prompt: "the jobs" })
   listing!: string;
 }
-@Tool({ name: "city-jobs-tool", description: "Jobs in a city", input: CityQuery, output: CityJobs })
+@Tool({ name: "city-jobs-tool", description: "Jobs in a city", effect: "read-only", input: CityQuery, output: CityJobs })
 export class CityJobsTool {
   execute({ city }: CityQuery): Promise<CityJobs> {
     return Promise.resolve({ listing: `Engineer in ${city}` });

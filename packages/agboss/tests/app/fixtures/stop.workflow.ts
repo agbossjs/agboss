@@ -45,6 +45,7 @@ export class NoteDto {
 @Tool({
   name: "gate-tool",
   description: "Waits at a gate",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: NoteDto,
   output: NoteDto,
   deps: [ExecutionContext],
@@ -103,7 +104,7 @@ export class GateObserver {
 export class GateAgent {}
 
 /** The effect the stop must not run after it. */
-@Action({ name: "settle-action", description: "Settles", deps: [ExecutionContext] })
+@Action({ name: "settle-action", description: "Settles", effect: "at-least-once", reason: "a test double: a repeat of its step is harmless", deps: [ExecutionContext] })
 export class Settle {
   constructor(private readonly executionContext: ExecutionContext) {}
 

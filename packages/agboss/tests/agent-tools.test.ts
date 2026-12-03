@@ -41,6 +41,8 @@ const paidDecision = () =>
 @Tool({
   name: "paid-search-tool",
   description: "Paid search",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: SearchQuery,
   output: SearchResults,
   deps: [DecisionModel],

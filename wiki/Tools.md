@@ -32,6 +32,7 @@ export class IssueList {
 @Tool({
   name: "search-issues-tool",
   description: "Search the team's issues",
+  effect: "read-only",
   input: IssueQuery,
   output: IssueList,
   timeout: seconds(10), // with units — there is no timeoutMs
@@ -71,6 +72,22 @@ the constructor: `deps: [ExecutionContext]` gives `executionId`, `threadId`, `ow
 `DecisionModel` is recorded as the tool's; what it pays a service that is not a model it records
 with `deps: [SpendRecorder]` — `this.spendRecorder.record({ service, cost: usd(…) })`, counted in
 the money limits ([FinOps](FinOps)).
+
+## Effect
+
+Every `@Tool` says what a repeat of its call does — the one required option `effect` (#1459):
+
+- `effect: "read-only"` — it changes nothing outside the run. Only such tools may be called by an agent
+  of a direct-reply A2A skill (`[a2a.message-skill-tool]`), and `agboss check` refuses it over a service
+  that writes (`[effect.read-only-reaches-write]`).
+- `effect: "idempotent"` — every write goes through `Idempotency` (`runOnce`, `sendOnce`) or a mesh
+  `@A2AAgent`, so a takeover or a timeout that runs the call again repeats nothing
+  (`[effect.idempotent-unprotected]` when it reaches none of them).
+- `effect: "at-least-once", reason: "a duplicate notice is acceptable"` — the call may repeat and its
+  author accepts it, in words `agboss describe` prints; a blank reason is `[effect.reason-required]`.
+
+A tool that says nothing is `[effect.undeclared]`, and `@Tool({ readOnly })` of 0.1.1 is gone. The
+same option, with the same three values, is on `@Action`.
 
 ## Names
 
@@ -124,6 +141,7 @@ import { kilobytes, seconds } from "@agboss/core/units";
 @Tool({
   name: "fetch-page-tool",
   description: "Fetches a web page as text",
+  effect: "read-only",
   input: PageQuery,
   output: PageContent,
   timeout: seconds(10),
@@ -525,6 +543,7 @@ export class SlackRefundApprovalChannel {
 @Tool({
   name: "refund-card-tool",
   description: "Refunds a card payment",
+  effect: "at-least-once", reason: "the payment service takes the call's idempotency key, so a repeat is one refund",
   input: RefundCardInputDto,
   output: RefundCardOutputDto,
   approval: RefundToolApproval,

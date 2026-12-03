@@ -108,6 +108,7 @@ class TwiceGradeWorkflowStart {}
 @Action({
   name: "fallback-grade-action",
   description: "A grade when grading failed",
+  effect: "read-only",
   input: { company: CompanyDto },
   output: CompanyGradeDto,
 })
@@ -181,6 +182,7 @@ class ScoreListAgent {}
 @Action({
   name: "log-request-action",
   description: "Logs the request",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
 })
 class LogRequestAction {

@@ -136,6 +136,7 @@ import { TriageDto } from "../dto/triage.dto.js";
 @Action({
   name: "file-ticket-action",
   description: "Files the ticket in its queue",
+  effect: "at-least-once", reason: "the tracker keys a ticket by the step's idempotency key, so a repeat is one ticket",
   input: { ticket: TicketDto, triage: TriageDto },
   output: TicketFiledDto,
   deps: [ExecutionContext],
@@ -304,6 +305,7 @@ import { CreditOrderDto } from "../dto/credit-order.dto.js";
 @Action({
   name: "charge-order-action",
   description: "Charges the order",
+  effect: "at-least-once", reason: "the payment gateway deduplicates on the step's idempotency key, so a repeat is one charge",
   input: { order: CreditOrderDto, approval: optional(CreditApprovalDto) }, // absent on the small-order path
   output: ChargeResultDto,
   deps: [ExecutionContext],
@@ -599,6 +601,7 @@ import { OfferSentDto } from "../dto/offer-sent.dto.js";
 @Action({
   name: "send-offer-action",
   description: "Sends the approved offer",
+  effect: "at-least-once", reason: "a repeated offer mail is a duplicate the candidate can ignore",
   input: { draft: OfferDraftDto },
   output: OfferSentDto,
   deps: [ExecutionContext],
@@ -621,6 +624,7 @@ import { CandidateShortlistDto } from "../dto/candidate-shortlist.dto.js";
 @Action({
   name: "notify-recruiter-action",
   description: "Tells the recruiter the offer needs a person",
+  effect: "at-least-once", reason: "a duplicate notice to the recruiter is acceptable",
   input: { shortlist: CandidateShortlistDto },
 })
 export class NotifyRecruiterAction implements ActionHandler<NotifyRecruiterAction> {
@@ -872,6 +876,7 @@ import { SectionReviewDto } from "../dto/section-review.dto.js";
 @Action({
   name: "section-notes-action",
   description: "Merges the section reviews",
+  effect: "read-only",
   input: { sections: listOf(SectionReviewDto) },
   output: SectionNotesDto,
 })
@@ -894,6 +899,7 @@ import { StyleNotesDto } from "../dto/style-notes.dto.js";
 @Action({
   name: "review-summary-action",
   description: "Merges every review into one plan",
+  effect: "read-only",
   input: { sections: SectionNotesDto, style: StyleNotesDto, facts: listOf(FactCheckDto) },
   output: ReviewSummaryDto,
 })
@@ -911,7 +917,7 @@ import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf } from "@agboss/core";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
 
-@Action({ name: "archive-article-action", description: "Archives the article", input: { article: WorkflowStartTextDto } })
+@Action({ name: "archive-article-action", description: "Archives the article", effect: "at-least-once", reason: "archiving the same article twice leaves one archived copy", input: { article: WorkflowStartTextDto } })
 export class ArchiveArticleAction implements ActionHandler<ArchiveArticleAction> {
   async execute(input: InputOf<ArchiveArticleAction>): Promise<void> {
     await Promise.resolve(input.article.text.length);
@@ -924,7 +930,7 @@ import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf } from "@agboss/core";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
 
-@Action({ name: "index-article-action", description: "Indexes the article for search", input: { article: WorkflowStartTextDto } })
+@Action({ name: "index-article-action", description: "Indexes the article for search", effect: "at-least-once", reason: "indexing the same article twice leaves one index entry", input: { article: WorkflowStartTextDto } })
 export class IndexArticleAction implements ActionHandler<IndexArticleAction> {
   async execute(input: InputOf<IndexArticleAction>): Promise<void> {
     await Promise.resolve(input.article.text.length);
@@ -1754,6 +1760,7 @@ import { VendorDto } from "../dto/vendor.dto.js";
 @Action({
   name: "mark-vendor-failed-action",
   description: "Records that the vendor could not be checked",
+  effect: "read-only",
   input: { vendor: VendorDto },
   output: VendorCheckFailedDto,
 })
@@ -2038,7 +2045,7 @@ import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { PaymentDoneDto } from "../dto/payment-done.dto.js";
 import { PaymentRequestDto } from "../dto/payment-request.dto.js";
 
-@Action({ name: "charge-card-action", description: "Charges the card", input: { payment: PaymentRequestDto }, output: PaymentDoneDto })
+@Action({ name: "charge-card-action", description: "Charges the card", effect: "at-least-once", reason: "the card processor deduplicates on the step's idempotency key, so a repeat is one charge", input: { payment: PaymentRequestDto }, output: PaymentDoneDto })
 export class ChargeCardAction implements ActionHandler<ChargeCardAction> {
   execute(input: InputOf<ChargeCardAction>): Promise<OutputOf<ChargeCardAction>> {
     return Promise.resolve({ receipt: `card:${input.payment.paymentId}` });
@@ -2052,7 +2059,7 @@ import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { PaymentDoneDto } from "../dto/payment-done.dto.js";
 import { PaymentRequestDto } from "../dto/payment-request.dto.js";
 
-@Action({ name: "send-invoice-action", description: "Sends an invoice instead", input: { payment: PaymentRequestDto }, output: PaymentDoneDto })
+@Action({ name: "send-invoice-action", description: "Sends an invoice instead", effect: "at-least-once", reason: "a repeated invoice mail is a duplicate the customer can ignore", input: { payment: PaymentRequestDto }, output: PaymentDoneDto })
 export class SendInvoiceAction implements ActionHandler<SendInvoiceAction> {
   execute(input: InputOf<SendInvoiceAction>): Promise<OutputOf<SendInvoiceAction>> {
     return Promise.resolve({ receipt: `invoice:${input.payment.paymentId}` });
@@ -2232,7 +2239,7 @@ import { Action, listOf } from "@agboss/core";
 import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { TopicDto } from "../dto/topic.dto.js";
 
-@Action({ name: "split-topic-action", description: "Splits a broad topic in three", input: { topic: TopicDto }, output: listOf(TopicDto) })
+@Action({ name: "split-topic-action", description: "Splits a broad topic in three", effect: "read-only", input: { topic: TopicDto }, output: listOf(TopicDto) })
 export class SplitTopicAction implements ActionHandler<SplitTopicAction> {
   execute(input: InputOf<SplitTopicAction>): Promise<OutputOf<SplitTopicAction>> {
     const { topic, level } = input.topic;
@@ -2264,7 +2271,7 @@ import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { TopicFailedDto } from "../dto/topic-failed.dto.js";
 import { TopicDto } from "../dto/topic.dto.js";
 
-@Action({ name: "mark-topic-failed-action", description: "Records a failed topic", input: { topic: TopicDto }, output: TopicFailedDto })
+@Action({ name: "mark-topic-failed-action", description: "Records a failed topic", effect: "read-only", input: { topic: TopicDto }, output: TopicFailedDto })
 export class MarkTopicFailedAction implements ActionHandler<MarkTopicFailedAction> {
   execute(input: InputOf<MarkTopicFailedAction>): Promise<OutputOf<MarkTopicFailedAction>> {
     return Promise.resolve({ topic: input.topic.topic });
@@ -2428,7 +2435,7 @@ import type { ActionHandler, InputOf } from "@agboss/core";
 import { StockReservationDto } from "../dto/stock-reservation.dto.js";
 
 // the undo actions: ordinary actions, safe to run twice (they get an idempotency key like any step)
-@Action({ name: "release-stock-action", description: "Releases the reserved stock", input: { reservation: StockReservationDto }, deps: [ExecutionContext] })
+@Action({ name: "release-stock-action", description: "Releases the reserved stock", effect: "idempotent", input: { reservation: StockReservationDto }, deps: [ExecutionContext] })
 export class ReleaseStockAction implements ActionHandler<ReleaseStockAction> {
   constructor(private readonly executionContext: ExecutionContext) {}
 
@@ -2443,7 +2450,7 @@ import { Action, ExecutionContext } from "@agboss/core";
 import type { ActionHandler, InputOf } from "@agboss/core";
 import { CardPaymentDto } from "../dto/card-payment.dto.js";
 
-@Action({ name: "refund-card-action", description: "Refunds the card", input: { payment: CardPaymentDto }, deps: [ExecutionContext] })
+@Action({ name: "refund-card-action", description: "Refunds the card", effect: "idempotent", input: { payment: CardPaymentDto }, deps: [ExecutionContext] })
 export class RefundCardAction implements ActionHandler<RefundCardAction> {
   constructor(private readonly executionContext: ExecutionContext) {}
 
@@ -2458,7 +2465,7 @@ import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf } from "@agboss/core";
 import { OrderShippedDto } from "../dto/order-shipped.dto.js";
 
-@Action({ name: "confirm-order-action", description: "Confirms the order: nothing is undone after it", input: { shipped: OrderShippedDto } })
+@Action({ name: "confirm-order-action", description: "Confirms the order: nothing is undone after it", effect: "at-least-once", reason: "confirming a confirmed order changes nothing", input: { shipped: OrderShippedDto } })
 export class ConfirmOrderAction implements ActionHandler<ConfirmOrderAction> {
   async execute(input: InputOf<ConfirmOrderAction>): Promise<void> {
     await Promise.resolve(input.shipped.trackingNumber);
@@ -2477,6 +2484,7 @@ import { ReleaseStockAction } from "./release-stock.action.js";
 @Action({
   name: "reserve-stock-action",
   description: "Reserves the stock",
+  effect: "at-least-once", reason: "the warehouse reserves by the step's idempotency key, so a repeat is one reservation",
   input: { order: OrderRequestDto },
   output: StockReservationDto,
   compensateWith: ReleaseStockAction, // reads the StockReservationDto this action returns
@@ -2499,6 +2507,7 @@ import { RefundCardAction } from "./refund-card.action.js";
 @Action({
   name: "charge-order-card-action",
   description: "Charges the card",
+  effect: "at-least-once", reason: "the card processor deduplicates on the step's idempotency key, so a repeat is one charge",
   input: { order: OrderRequestDto },
   output: CardPaymentDto,
   compensateWith: RefundCardAction,
@@ -2517,7 +2526,7 @@ import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { OrderRequestDto } from "../dto/order-request.dto.js";
 import { OrderShippedDto } from "../dto/order-shipped.dto.js";
 
-@Action({ name: "ship-order-action", description: "Hands the order to the carrier", input: { order: OrderRequestDto }, output: OrderShippedDto })
+@Action({ name: "ship-order-action", description: "Hands the order to the carrier", effect: "at-least-once", reason: "the carrier books by the step's idempotency key, so a repeat is one shipment", input: { order: OrderRequestDto }, output: OrderShippedDto })
 export class ShipOrderAction implements ActionHandler<ShipOrderAction> {
   execute(input: InputOf<ShipOrderAction>): Promise<OutputOf<ShipOrderAction>> {
     return Promise.resolve({ trackingNumber: `track-${input.order.orderId}` });
@@ -2530,7 +2539,7 @@ import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf } from "@agboss/core";
 import { OrderRequestDto } from "../dto/order-request.dto.js";
 
-@Action({ name: "notify-finance-action", description: "Tells finance a refund failed", input: { order: OrderRequestDto } })
+@Action({ name: "notify-finance-action", description: "Tells finance a refund failed", effect: "at-least-once", reason: "a duplicate notice to the finance team is acceptable", input: { order: OrderRequestDto } })
 export class NotifyFinanceAction implements ActionHandler<NotifyFinanceAction> {
   async execute(input: InputOf<NotifyFinanceAction>): Promise<void> {
     await Promise.resolve(input.order.orderId);
@@ -2660,7 +2669,7 @@ import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf } from "@agboss/core";
 import { FlightBookingDto } from "../dto/flight-booking.dto.js";
 
-@Action({ name: "cancel-flight-action", description: "Cancels the flight", input: { flight: FlightBookingDto } })
+@Action({ name: "cancel-flight-action", description: "Cancels the flight", effect: "idempotent", input: { flight: FlightBookingDto } })
 export class CancelFlightAction implements ActionHandler<CancelFlightAction> {
   async execute(input: InputOf<CancelFlightAction>): Promise<void> {
     await Promise.resolve(input.flight.bookingId);
@@ -2673,7 +2682,7 @@ import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf } from "@agboss/core";
 import { HotelBookingDto } from "../dto/hotel-booking.dto.js";
 
-@Action({ name: "cancel-hotel-action", description: "Cancels the hotel", input: { hotel: HotelBookingDto } })
+@Action({ name: "cancel-hotel-action", description: "Cancels the hotel", effect: "idempotent", input: { hotel: HotelBookingDto } })
 export class CancelHotelAction implements ActionHandler<CancelHotelAction> {
   async execute(input: InputOf<CancelHotelAction>): Promise<void> {
     await Promise.resolve(input.hotel.bookingId);
@@ -2688,7 +2697,7 @@ import { FlightBookingDto } from "../dto/flight-booking.dto.js";
 import { TripRequestDto } from "../dto/trip-request.dto.js";
 import { CancelFlightAction } from "./cancel-flight.action.js";
 
-@Action({ name: "book-flight-action", description: "Books the flight", input: { request: TripRequestDto }, output: FlightBookingDto, compensateWith: CancelFlightAction })
+@Action({ name: "book-flight-action", description: "Books the flight", effect: "at-least-once", reason: "the airline books by the step's idempotency key, so a repeat is one booking", input: { request: TripRequestDto }, output: FlightBookingDto, compensateWith: CancelFlightAction })
 export class BookFlightAction implements ActionHandler<BookFlightAction> {
   execute(input: InputOf<BookFlightAction>): Promise<OutputOf<BookFlightAction>> {
     return Promise.resolve({ bookingId: `flight-${input.request.destination}` });
@@ -2703,7 +2712,7 @@ import { HotelBookingDto } from "../dto/hotel-booking.dto.js";
 import { TripRequestDto } from "../dto/trip-request.dto.js";
 import { CancelHotelAction } from "./cancel-hotel.action.js";
 
-@Action({ name: "book-hotel-action", description: "Books the hotel", input: { request: TripRequestDto }, output: HotelBookingDto, compensateWith: CancelHotelAction })
+@Action({ name: "book-hotel-action", description: "Books the hotel", effect: "at-least-once", reason: "the hotel books by the step's idempotency key, so a repeat is one booking", input: { request: TripRequestDto }, output: HotelBookingDto, compensateWith: CancelHotelAction })
 export class BookHotelAction implements ActionHandler<BookHotelAction> {
   execute(input: InputOf<BookHotelAction>): Promise<OutputOf<BookHotelAction>> {
     return Promise.resolve({ bookingId: `hotel-${input.request.destination}` });
@@ -2741,6 +2750,7 @@ import { TripBookedDto } from "../dto/trip-booked.dto.js";
 @Action({
   name: "trip-booked-action",
   description: "Both bookings, as one answer",
+  effect: "read-only",
   input: { flight: FlightBookingDto, hotel: HotelBookingDto },
   output: TripBookedDto,
 })

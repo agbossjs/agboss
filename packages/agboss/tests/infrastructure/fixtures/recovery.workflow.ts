@@ -124,7 +124,7 @@ export class Query {
 }
 
 /** A step: counted, so a test sees whether it ran again. */
-@Tool({ name: "step-tool", description: "Takes a step", input: Query, output: Query })
+@Tool({ name: "step-tool", description: "Takes a step", effect: "read-only", input: Query, output: Query })
 export class Step {
   execute(input: Query): Promise<Query> {
     seen.steps.push(input.text);
@@ -136,6 +136,7 @@ export class Step {
 @Tool({
   name: "hold-tool",
   description: "Waits",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Query,
   deps: [ExecutionContext],
@@ -164,6 +165,7 @@ export class Hold {
 @Tool({
   name: "charge-tool",
   description: "Charges the card",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: Query,
   output: Query,

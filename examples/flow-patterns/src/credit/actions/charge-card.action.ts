@@ -27,6 +27,7 @@ import { PaymentLedgerRepository } from "../repositories/payment-ledger.reposito
 @Action({
   name: "charge-card-action",
   description: "Charges the customer's card for the order",
+  effect: "idempotent",
   input: {
     order: CreditOrderDto,
     approval: optional(CreditApprovalDto), // present after ApprovalAgent

@@ -87,6 +87,7 @@ export class JobQueryDto {
 @Tool({
   name: "search-jobs-tool",
   description: "Searches jobs",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: JobQueryDto,
   output: JobQueryDto,
   deps: [JobIndexService],
@@ -156,6 +157,7 @@ export class BrokenPoolProvider implements OnInit {
 @Tool({
   name: "broken-search-jobs-tool",
   description: "Searches jobs",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: JobQueryDto,
   output: JobQueryDto,
   deps: [BrokenPoolProvider],

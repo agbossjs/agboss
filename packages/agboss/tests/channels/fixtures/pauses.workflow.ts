@@ -327,6 +327,7 @@ export class CustomerOrderConfirmationChannel {
 @Tool({
   name: "refund-tool",
   description: "Refunds an order",
+  effect: "read-only",
   approval: RefundDeskToolApproval,
   input: RefundRequestDto,
   output: RefundDoneDto,
@@ -342,6 +343,7 @@ export class RefundTool {
 @Tool({
   name: "slow-refund-tool",
   description: "Refunds an order, its approval channel is slow",
+  effect: "read-only",
   approval: RefundDeskToolApproval,
   input: RefundRequestDto,
   output: RefundDoneDto,
@@ -357,6 +359,7 @@ export class SlowRefundTool {
 @Tool({
   name: "confirm-order-tool",
   description: "Confirms an order",
+  effect: "read-only",
   approval: OrderConfirmationToolApproval,
   input: OrderConfirmationDto,
   output: OrderConfirmationDto,
@@ -385,6 +388,7 @@ export const AutoRefundChannel = AutoApproveChannel.for(AutoRefundToolApproval);
 @Tool({
   name: "auto-refund-tool",
   description: "Refunds a small order",
+  effect: "read-only",
   approval: AutoRefundToolApproval,
   input: RefundRequestDto,
   output: RefundDoneDto,
@@ -552,6 +556,7 @@ export class BatchSummaryDto {
 @Action({
   name: "batch-action",
   description: "What was refunded",
+  effect: "read-only",
   input: { refunds: listOf(RefundDoneDto) },
   output: BatchSummaryDto,
 })
@@ -617,6 +622,7 @@ export class AuditCheckAgent {}
 @Action({
   name: "audit-action",
   description: "The audit",
+  effect: "read-only",
   input: { refund: RefundDoneDto, check: BatchSummaryDto },
   output: BatchSummaryDto,
 })

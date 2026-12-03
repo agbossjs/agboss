@@ -256,6 +256,7 @@ describe("#1324g: every decorated class is typed, a workflow reaches it or not",
     @Action({
       name: "charge-card-action",
       description: "A look-alike under the same name",
+      effect: "read-only",
       output: SupportIntentDto,
     })
     class LookAlikeAction {
@@ -279,6 +280,7 @@ describe("#1324g: every decorated class is typed, a workflow reaches it or not",
     @Action({
       name: "hidden-input-action",
       description: "Reads a DTO no module exports",
+      effect: "read-only",
       input: { order: HiddenDto },
     })
     class HiddenInputAction {

@@ -19,6 +19,8 @@ const CUT = "order:\u{1F9FE}42".slice(0, 7);
 @Action({
   name: "cut-key-action",
   description: "Keys an effect by a business key cut in the middle of a character",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: WorkflowStartTextDto,
   deps: [ExecutionContext],

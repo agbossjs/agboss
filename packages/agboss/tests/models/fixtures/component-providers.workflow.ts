@@ -199,6 +199,7 @@ export function arbiterApplication(modelProvider?: Class): Class {
   @Action({
     name: "arb-finish-action",
     description: "Counts",
+    effect: "read-only",
     input: { answers: listOf(AnswerDto) },
     output: WorkflowFinishTextDto,
   })

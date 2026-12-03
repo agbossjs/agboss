@@ -7,6 +7,7 @@ import { DeskCallDto, DeskReplyDto } from "../dto/desk-call.dto.js";
 @Tool({
   name: "ask-desk-tool",
   description: "Asks the help desk about a customer's order",
+  effect: "idempotent",
   input: DeskCallDto,
   output: DeskReplyDto,
   timeout: seconds(30),

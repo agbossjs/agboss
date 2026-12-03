@@ -128,7 +128,12 @@ describe("#1080: an input that holds itself", () => {
   it("an action's input DTO", () => {
     @WorkflowStart({ name: "keep-workflow-start", description: "d", input: SelfDto })
     class KeepStart {}
-    @Action({ name: "keep-action", description: "d", input: { tree: SelfDto } })
+    @Action({
+      name: "keep-action",
+      description: "d",
+      effect: "read-only",
+      input: { tree: SelfDto },
+    })
     class Keep {
       execute(): Promise<void> {
         return Promise.resolve();
@@ -162,7 +167,7 @@ describe("#1080: a tool's DTOs", () => {
   }
 
   const toolOf = (input: DtoClass, output: DtoClass) => {
-    @Tool({ name: "cyc-tool", description: "d", input, output })
+    @Tool({ name: "cyc-tool", description: "d", effect: "read-only", input, output })
     class CycTool {
       execute(): Promise<never> {
         return Promise.reject(new Error("unused"));

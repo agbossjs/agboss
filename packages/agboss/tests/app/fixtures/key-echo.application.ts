@@ -61,6 +61,7 @@ interface Message {
 @Action({
   name: "keyed-effect-action",
   description: "Writes one fenced effect keyed by the business key it is given",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
   deps: [Idempotency],
@@ -87,6 +88,7 @@ export class KeyedEffectAction {
 @Action({
   name: "hand-keyed-send-action",
   description: "Sends one call under the business key it is given",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
   deps: [Idempotency],

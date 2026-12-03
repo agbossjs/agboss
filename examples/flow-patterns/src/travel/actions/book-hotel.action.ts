@@ -13,6 +13,8 @@ import { CancelHotelAction } from "./cancel-hotel.action.js";
 @Action({
   name: "book-hotel-action",
   description: "Books the trip's hotel",
+  effect: "at-least-once",
+  reason: "the booking desk books by the step's idempotency key, so a repeat is one booking",
   input: { request: TripRequestDto },
   output: TripHotelDto,
   compensateWith: CancelHotelAction,

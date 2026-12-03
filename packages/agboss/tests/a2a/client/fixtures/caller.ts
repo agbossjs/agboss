@@ -88,6 +88,8 @@ export async function callerOf(spec: CallerSpec): Promise<CallerParts> {
   @Tool({
     name: `${name}-ask-tool`,
     description: "Asks the agent",
+    effect: "at-least-once",
+    reason: "a test double: a repeat of its step is harmless",
     input: AskDto,
     output: ReplyDto,
     deps: [PeerA2AAgent],

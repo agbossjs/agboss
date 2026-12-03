@@ -95,6 +95,7 @@ import { DeskTicketDto } from "../dto/desk-ticket.dto.js";
 @Action({
   name: "open-ticket-action",
   description: "Opens a ticket for the answer",
+  effect: "at-least-once", reason: "a duplicate ticket is acceptable: the desk merges tickets with one subject",
   input: { answer: DeskAnswerDto },
   output: DeskTicketDto,
   deps: [ExecutionContext],

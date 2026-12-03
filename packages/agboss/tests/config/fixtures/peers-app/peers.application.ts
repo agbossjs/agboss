@@ -64,6 +64,8 @@ class PeersFinish {}
 @Action({
   name: "peers-action",
   description: "Tells how its peers are set",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { question: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
   timeout: seconds(60),

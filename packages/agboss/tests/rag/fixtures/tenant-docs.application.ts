@@ -51,9 +51,9 @@ export class TenantDocsRag extends SqliteFtsRagSource {
 @Tool({
   name: "search-tenant-docs",
   description: "Searches the tenant's documents",
+  effect: "read-only",
   input: RagQueryDto,
   output: RagSearchResultsDto,
-  readOnly: true,
   deps: [TenantDocsRag],
 })
 export class SearchTenantDocsTool {

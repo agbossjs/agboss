@@ -153,6 +153,8 @@ export class ReviewerAgent {}
 @Action({
   name: "hold-report-action",
   description: "Holds the report",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { report: ReportDto },
   output: ReportDto,
   deps: [ExecutionContext],
@@ -234,6 +236,7 @@ export class DrafterAgent {}
 @Action({
   name: "merge-report-action",
   description: "Merges the draft and the check",
+  effect: "read-only",
   input: { report: ReportDto, check: CheckDto },
   output: ReportDto,
 })

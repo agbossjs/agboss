@@ -804,6 +804,7 @@ export class ChargeDto {
 @Action({
   name: "charge-order-action",
   description: "Charges an order once, whoever asks",
+  effect: "at-least-once", reason: "the payment gateway deduplicates on the step's idempotency key, so a repeat is one charge",
   input: { order: ChargeDto },
   output: ChargeDto,
   deps: [Idempotency],
@@ -1411,6 +1412,7 @@ import { ExecutionTreeRepository, Tool } from "@agboss/core";
 @Tool({
   name: "claim-subtopic-tool",
   description: "Claims a subtopic once per request",
+  effect: "at-least-once", reason: "the claim is a saveIfAbsent in the tree's store: a repeat finds the claim made",
   input: SubtopicDto,
   output: SubtopicClaimDto,
   deps: [ExecutionTreeRepository],

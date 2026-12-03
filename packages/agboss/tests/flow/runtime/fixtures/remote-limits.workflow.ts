@@ -66,6 +66,7 @@ export class RemoteSpenderAgent {}
 @Action({
   name: "remote-hold-action",
   description: "Waits at the gate, then sums up the item",
+  effect: "read-only",
   input: { result: ItemResultDto },
   output: SummaryDto,
 })

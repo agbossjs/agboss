@@ -62,6 +62,7 @@ export class EditorQuestion {
 @Tool({
   name: "ask-editor-tool",
   description: "Asks the editor about the draft",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: EditorQuestion,
   output: EditorQuestion,

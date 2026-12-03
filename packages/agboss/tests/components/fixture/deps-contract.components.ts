@@ -61,6 +61,8 @@ export class Revealed {
 @Tool({
   name: "reveal-tool",
   description: "Reveals",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Revealed,
   deps: [Vault],
@@ -98,7 +100,13 @@ export class MaskSecret implements PiiPolicyHandler {
   }
 }
 
-@Action({ name: "stamp-action", description: "Stamps", deps: [Vault] })
+@Action({
+  name: "stamp-action",
+  description: "Stamps",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
+  deps: [Vault],
+})
 export class StampAction {
   constructor(private readonly vault: Vault) {}
   execute(): Promise<void> {

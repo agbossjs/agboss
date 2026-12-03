@@ -297,6 +297,7 @@ import { OrderInfo, OrderQuery } from "./order-status.dto.js";
 @Tool({
   name: "order-status-tool",
   description: "The status of an order",
+  effect: "read-only",
   input: OrderQuery,
   output: OrderInfo,
   deps: [ExecutionContext, OrderBook],
@@ -920,11 +921,11 @@ export class DraftAgent {}
 export class ReviewerAgent {}
 @Agent({ name: "editor-agent", description: "Rewrites the draft", prompt: inline("Rewrite the draft."), model: "moonshotai/kimi-k2.6", input: { draft: OfferDraftDto, changes: ChangesRequestedDto }, output: OfferDraftDto, executionLimits: { maxVisits: 2 } })
 export class EditorAgent {}
-@Action({ name: "notify-recruiter-action", description: "Tells the recruiter", input: { draft: OfferDraftDto } })
+@Action({ name: "notify-recruiter-action", description: "Tells the recruiter", effect: "at-least-once", reason: "a duplicate notice to the recruiter is acceptable", input: { draft: OfferDraftDto } })
 export class NotifyRecruiterAction {
   async execute(): Promise<void> {}
 }
-@Action({ name: "send-offer-action", description: "Sends the offer", input: { draft: OfferDraftDto }, output: OfferSentDto })
+@Action({ name: "send-offer-action", description: "Sends the offer", effect: "at-least-once", reason: "a repeated offer mail is a duplicate the candidate can ignore", input: { draft: OfferDraftDto }, output: OfferSentDto })
 export class SendOfferAction {
   execute(): Promise<OfferSentDto> {
     return Promise.resolve({ delivered: true });
@@ -1086,7 +1087,7 @@ export class VendorRankingDto {
 export class VendorCheckWorkflowStart {}
 @Agent({ name: "vendor-checker-agent", description: "Checks a vendor", prompt: inline("Check it."), model: "moonshotai/kimi-k2.6", input: { vendor: VendorDto }, output: oneOf(VendorScoreDto, VendorRejectedDto) })
 export class VendorCheckerAgent {}
-@Action({ name: "mark-vendor-failed-action", description: "Records a failed check", input: { vendor: VendorDto }, output: VendorCheckFailedDto })
+@Action({ name: "mark-vendor-failed-action", description: "Records a failed check", effect: "read-only", input: { vendor: VendorDto }, output: VendorCheckFailedDto })
 export class MarkVendorFailedAction {
   execute(): Promise<VendorCheckFailedDto> {
     return Promise.resolve({ failed: true });
@@ -1601,7 +1602,10 @@ export class SeenJobsRepository {
   tools keep the server's names (`read_text_file`, in `@McpServer({ tools })`). Every name a model
   sees fits `[a-zA-Z0-9_-]`, at most 64 characters (`[tool.name-too-long]`, `[tool.name-invalid]`),
   and is unique over local, MCP, knowledge-base and answer tools (`answer-<dto>`) — else
-  `[tool.duplicate-name]`. A tool's `timeout` has units: `@Tool({ timeout: seconds(5) })` (default
+  `[tool.duplicate-name]`. A tool's `effect` is required (#1459): `"read-only"`, `"idempotent"` or `"at-least-once"` with a
+  `reason` — the same option on `@Action`; `agboss check` verifies it against what the class reaches
+  through `deps` (`[effect.undeclared]`, `[effect.read-only-reaches-write]`,
+  `[effect.idempotent-unprotected]`, `[effect.undo-not-idempotent]`, …) and `readOnly` is gone. A tool's `timeout` has units: `@Tool({ timeout: seconds(5) })` (default
   30 s; there is no `timeoutMs`). What a model reads of one result is bounded (#336):
   `maxResultSize: kilobytes(256)` on `@Tool`, else `defaults.tools.maxResultSize`
   (application → workflow), else 128 KB, in bytes of UTF-8 — a longer rendered result (an error's,
@@ -1986,7 +1990,7 @@ cardFileFields? })` (`a2a/*.a2a-expose.ts`; one typed `skills` list, no `exports
   ignored; `SendStreamingMessage` one frame, the message; `GetTask` / a follow-up naming it `-32001`; a
   message naming no skill runs `defaultSkill`) — a stateless workflow, checked on every node at assembly
   (`[a2a.message-skill-pause]`, `-effect` — an idempotent write, `Idempotency` or an `@A2AAgent` any `deps`
-  reach —, `-tool` — only `@Tool({ readOnly: true })` —, `-compensation`, `-child`;
+  reach —, `-tool` — only `@Tool({ effect: "read-only" })` —, `-compensation`, `-child`;
   `[a2a.unknown-skill-option]`); its reply kept in `A2ADirectMessageRepository` (in memory by default,
   `SqliteA2ADirectMessageRepository`, PostgreSQL / MongoDB ones; `a2aDirectMessageContract`) on its task
   store's backend (`[a2a.message-store-not-shared]`), its id claimed among the task store's messages in

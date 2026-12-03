@@ -284,6 +284,7 @@ export class ExpiryWorkflowFinish {}
 @Action({
   name: "record-expiry-action",
   description: "Records the decision",
+  effect: "read-only",
   input: { order: ExpiryOrderDto, decision: ExpiryDecisionDto },
   output: ExpiryDoneDto,
 })
@@ -299,6 +300,7 @@ export class RecordExpiryAction implements ActionHandler<RecordExpiryAction> {
 @Action({
   name: "record-escalated-action",
   description: "Records the director's decision",
+  effect: "read-only",
   input: { order: ExpiryOrderDto, decision: ExpiryDecisionDto },
   output: ExpiryDoneDto,
 })
@@ -358,6 +360,7 @@ export class ShortExpiryWorkflow {}
 @Action({
   name: "slow-escalation-action",
   description: "Escalates, slowly",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { order: ExpiryOrderDto },
   output: ExpiryDoneDto,
   deps: [Clock],

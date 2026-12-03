@@ -70,6 +70,7 @@ export function chargesIn(database: DatabaseSync): readonly string[] {
 @Action({
   name: "sqlite-charge-order-action",
   description: "Charges the order once, through the SQLite fenced effect",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   output: ChargeReceiptDto,
   // #890 AC2: the service, never the store — its transaction is the listed SQLite store's

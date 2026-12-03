@@ -55,6 +55,7 @@ export function resetRoutes(): void {
 @Action({
   name: "declinable-charge-action",
   description: "Charges the item; an item to fail is declined, a flaky one its first time only",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemResultDto,
   deps: [ExecutionContext],

@@ -32,6 +32,7 @@ function reconciliationOf(found: FlightLookup): Reconciliation<TripFlightDto> {
 @Action({
   name: "book-flight-action",
   description: "Books the trip's flight",
+  effect: "idempotent",
   input: { request: TripRequestDto },
   output: TripFlightDto,
   compensateWith: CancelFlightAction, // a failed join cancels it automatically

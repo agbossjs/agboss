@@ -47,6 +47,8 @@ export const AGENT_KEYS = optionKeys<AgentOptions>()(
 export const ACTION_KEYS = optionKeys<ActionOptions>()([
   "name",
   "description",
+  "effect",
+  "reason",
   "input",
   "output",
   "compensateWith",

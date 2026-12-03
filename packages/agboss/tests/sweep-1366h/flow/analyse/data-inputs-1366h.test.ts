@@ -194,6 +194,7 @@ describe("#1366: a join's list read by a single field", () => {
 @Action({
   name: "settled-required-1366h-action",
   description: "Reads the research as if it always came",
+  effect: "read-only",
   input: { research: ResearchDto },
   output: ScreeningFailedDto,
 })
@@ -286,6 +287,7 @@ describe("#1366: a node reached by too many scopes", () => {
   @Action({
     name: "wide-1366h-action",
     description: "Reads them all",
+    effect: "read-only",
     input: fields,
     output: ShortlistDto,
   })

@@ -41,6 +41,7 @@ export class ClauseQueryDto {
 @Tool({
   name: "clause-text-tool",
   description: "The text of a contract clause",
+  effect: "read-only",
   input: ClauseQueryDto,
   output: LegalReviewDto,
 })

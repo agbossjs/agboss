@@ -29,6 +29,7 @@ export class OtherDto {
 @Action({
   name: "sort-action",
   description: "Sorts the ticket",
+  effect: "read-only",
   input: { ticket: TicketDto },
   output: oneOf(BugDto, QuestionDto, OtherDto),
 })
@@ -47,6 +48,7 @@ export const ran: string[] = [];
 @Action({
   name: "bug-report-action",
   description: "Reports a bug",
+  effect: "read-only",
   input: { bug: BugDto },
   output: ReportDto,
 })
@@ -60,6 +62,7 @@ export class BugReportAction {
 @Action({
   name: "ping-one-of-action",
   description: "Notes the question, reads nothing",
+  effect: "read-only",
 })
 export class PingOneOfAction {
   async execute(): Promise<void> {
@@ -71,6 +74,7 @@ export class PingOneOfAction {
 @Action({
   name: "question-report-action",
   description: "Reports a question",
+  effect: "read-only",
   input: { question: QuestionDto },
   output: ReportDto,
 })
@@ -85,6 +89,7 @@ export class QuestionReportAction {
 @Action({
   name: "other-report-action",
   description: "Reports anything else",
+  effect: "read-only",
   input: { ticket: TicketDto },
   output: ReportDto,
 })

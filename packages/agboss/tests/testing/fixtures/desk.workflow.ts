@@ -68,6 +68,7 @@ export class OrderInfo {
 @Tool({
   name: "order-status-tool",
   description: "The status of an order",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: OrderQuery,
   output: OrderInfo,
   deps: [OrderBook],
@@ -142,6 +143,7 @@ const notePath = (title: string): string => join(NOTES_DIR, `${title}.md`);
 @Tool({
   name: "save-note-tool",
   description: "Saves a note",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   approval: OwnerToolApproval,
   input: Note,
   output: NoteRef,
@@ -159,6 +161,7 @@ export class SaveNote {
 @Tool({
   name: "read-note-tool",
   description: "Reads a note",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: NoteRef,
   output: NoteText,
   deps: [NotesServer],

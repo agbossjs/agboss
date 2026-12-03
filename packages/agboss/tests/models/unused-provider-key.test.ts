@@ -28,6 +28,7 @@ class NoteWorkflowStart {}
 @Action({
   name: "echo-note-action",
   description: "Echoes the note",
+  effect: "read-only",
   input: { note: NoteDto },
   output: WorkflowFinishTextDto,
 })

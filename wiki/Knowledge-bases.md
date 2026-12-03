@@ -102,9 +102,9 @@ export class OnboardingAgent {}
 @Tool({
   name: "search-company-docs",
   description: "Searches the company docs",
+  effect: "read-only",
   input: RagQueryDto, // { query }
-  output: RagSearchResultsDto, // { results } — no cost or tokens in the output
-  readOnly: true,
+  output: RagSearchResultsDto,
   deps: [CompanyDocs],
 })
 export class SearchCompanyDocsTool {

@@ -213,6 +213,7 @@ class LimitToolApproval {}
 @Tool({
   name: "reply-refund-tool",
   description: "d",
+  effect: "read-only",
   input: RefundCardInputDto,
   output: RefundCardOutputDto,
   approval: RefundReplyToolApproval,
@@ -226,6 +227,7 @@ class ReplyRefundTool {
 @Tool({
   name: "raise-limit-tool",
   description: "d",
+  effect: "read-only",
   input: LimitInputDto,
   output: RefundCardOutputDto,
   approval: LimitToolApproval,

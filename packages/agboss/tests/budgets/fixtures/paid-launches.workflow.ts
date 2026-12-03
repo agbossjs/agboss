@@ -76,6 +76,7 @@ export class PaidItemsWorkflowStart {}
 @Action({
   name: "paid-items-action",
   description: "Every order's note",
+  effect: "read-only",
   input: { notes: listOf(OrderNoteDto) },
   output: OrderNoteDto,
 })

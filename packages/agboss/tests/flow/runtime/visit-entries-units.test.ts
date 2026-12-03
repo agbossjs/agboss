@@ -19,6 +19,7 @@ import { slotOfDto } from "../../../src/flow/analyse/scope.js";
 import { entriesOfVisit } from "../../../src/flow/runtime/compensation/visit-entries.js";
 import { bareRecordOf, ComponentKind } from "../../../src/flow/runtime/records.js";
 import { entryOf } from "./fixtures/compensation-entries.js";
+import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
 
 class BookingDto {
   @Text({ prompt: "the booking" })
@@ -38,6 +39,8 @@ class GuestDto {
 @Action({
   name: "cancel-booking-action",
   description: "Cancels",
+  effect: "idempotent",
+  deps: [FencedEffectRepository],
   input: { booking: BookingDto, guest: GuestDto },
 })
 class CancelBookingAction {
@@ -46,7 +49,7 @@ class CancelBookingAction {
   }
 }
 
-@Action({ name: "confirm-booking-action", description: "Confirms", input: {} })
+@Action({ name: "confirm-booking-action", description: "Confirms", effect: "read-only", input: {} })
 class ConfirmBookingAction {
   execute(): Promise<void> {
     return Promise.resolve();
@@ -56,6 +59,8 @@ class ConfirmBookingAction {
 @Action({
   name: "book-action",
   description: "Books",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: {},
   output: BookingDto,
   compensateWith: CancelBookingAction,
@@ -67,7 +72,7 @@ class BookAction {
   }
 }
 
-@Action({ name: "plain-action", description: "Nothing to undo", input: {} })
+@Action({ name: "plain-action", description: "Nothing to undo", effect: "read-only", input: {} })
 class PlainAction {
   execute(): Promise<void> {
     return Promise.resolve();
@@ -182,6 +187,8 @@ describe("#633: an undoable action's visit opens an entry", () => {
     @Action({
       name: "hold-action",
       description: "Holds",
+      effect: "at-least-once",
+      reason: "a test double: a repeat of its step is harmless",
       input: {},
       output: BookingDto,
       compensateWith: CancelBookingAction,
@@ -221,6 +228,8 @@ describe("#633: a branch's entry reads the branch's own value", () => {
     @Action({
       name: "unwait-action",
       description: "Leaves the waitlist",
+      effect: "idempotent",
+      deps: [FencedEffectRepository],
       input: { place: WaitlistDto },
     })
     class UnwaitAction {
@@ -231,6 +240,8 @@ describe("#633: a branch's entry reads the branch's own value", () => {
     @Action({
       name: "wait-action",
       description: "Books or waitlists",
+      effect: "at-least-once",
+      reason: "a test double: a repeat of its step is harmless",
       input: {},
       output: BookingDto,
       compensateWith: UnwaitAction,

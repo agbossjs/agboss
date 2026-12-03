@@ -16,6 +16,7 @@ import type { AgentsConfigOf } from "../config/types.js";
 import { stripFunctions } from "./strip-functions.js";
 import { componentModels, withoutOperational } from "./operational-config.js";
 import type { AssembledToolInterceptors } from "../tool-interceptors/assembly.js";
+import { effectsOfGraph } from "../describe/effects.js";
 import { guardrailSnapshot, toolInterceptorSnapshot } from "./policy-snapshots.js";
 import { transportSnapshot } from "./transport-snapshot.js";
 import {
@@ -109,6 +110,8 @@ const ownSnapshot = <TName extends string>(
   routers: routerTexts(deps.routers),
   prompts: agentTexts(deps.prompts),
   elements: elementFingerprintsOf(deps),
+  // what a repeat of each tool and action does (#1459): a changed statement is a changed build
+  effects: effectsOfGraph(deps.graph),
   frame: framePrompts(deps.graph, deps.memories, modelGuardrailsOf(deps.guardrails)),
   // the compactions (#120 PR 3): only a workflow that has one, so the others keep their hash
   ...memorySnapshot(deps.memories),

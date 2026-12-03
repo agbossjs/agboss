@@ -259,7 +259,14 @@ describe("#1141: a tool's timeout", () => {
 
   it("@Tool: [limits.timeout-invalid] at assembly", () => {
     const toolWith = (timeout: Milliseconds): never => {
-      @Tool({ name: "slow-tool", description: "d", input: Query, output: Query, timeout })
+      @Tool({
+        name: "slow-tool",
+        description: "d",
+        effect: "read-only",
+        input: Query,
+        output: Query,
+        timeout,
+      })
       class SlowTool {
         execute(): Promise<Query> {
           return Promise.resolve(new Query());

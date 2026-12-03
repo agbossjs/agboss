@@ -6,6 +6,8 @@ import { RecruiterDeskService } from "../services/recruiter-desk.service.js";
 @Action({
   name: "alert-recruiter-action",
   description: "Tells the recruiter the offer could not be withdrawn",
+  effect: "at-least-once",
+  reason: "a duplicate alert is acceptable: the recruiter reads one more notice",
   input: { offer: RegisteredOfferDto },
   deps: [RecruiterDeskService],
 })

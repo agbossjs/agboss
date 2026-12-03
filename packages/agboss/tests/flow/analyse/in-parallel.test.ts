@@ -38,6 +38,7 @@ import { Ttl } from "../../../src/index.js";
 @Action({
   name: "needs-second-action",
   description: "Needs the second branch's value, whole",
+  effect: "read-only",
   input: { second: SecondDto },
   output: SummaryDto,
 })

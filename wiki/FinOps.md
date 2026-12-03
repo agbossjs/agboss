@@ -50,6 +50,7 @@ import { usd } from "@agboss/core/units";
 @Tool({
   name: "web-search-tool",
   description: "Searches the web (a paid API)",
+  effect: "read-only",
   input: WebQueryDto,
   output: WebResultsDto,
   deps: [SpendRecorder],
@@ -82,6 +83,7 @@ import { Decision, DecisionModel, Tool } from "@agboss/core";
 @Tool({
   name: "exchange-rate-tool",
   description: "Today's rate, checked by a cheap decision model",
+  effect: "read-only",
   input: RateQuery,
   output: Rate,
   deps: [DecisionModel],

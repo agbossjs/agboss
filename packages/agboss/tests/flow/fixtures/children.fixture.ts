@@ -90,6 +90,7 @@ export class GraderAgent {}
 @Action({
   name: "mark-review-failed-action",
   description: "Records that a promising company could not be reviewed",
+  effect: "read-only",
   input: { promising: PromisingCompanyDto },
   output: CompanyReviewFailedDto,
 })
@@ -173,6 +174,7 @@ export class CompanyFinderAgent {}
 @Action({
   name: "notify-review-stopped-action",
   description: "Tells the operator that the reviews stopped on a limit",
+  effect: "read-only",
   input: { companies: listOf(CompanyDto) },
 })
 export class NotifyReviewStoppedAction implements ActionHandler<NotifyReviewStoppedAction> {

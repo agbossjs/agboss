@@ -4,6 +4,7 @@ import { Agent } from "../../../src/flow/decorators/agent.js";
 import { WorkflowFinish } from "../../../src/flow/decorators/workflow-finish.js";
 import { WorkflowStart } from "../../../src/flow/decorators/workflow-start.js";
 import { inline } from "../../../src/index.js";
+import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
 
 /**
  * #339 — the parts of the compensation rules' workflows: a booking (undone by its cancel, committed
@@ -46,6 +47,8 @@ class SideEffect {
 @Action({
   name: "cancel-booking-action",
   description: "Cancels the booking",
+  effect: "idempotent",
+  deps: [FencedEffectRepository],
   input: { booking: BookingDto },
 })
 export class CancelBookingAction extends SideEffect {}
@@ -53,6 +56,8 @@ export class CancelBookingAction extends SideEffect {}
 @Action({
   name: "refund-action",
   description: "Refunds the payment",
+  effect: "idempotent",
+  deps: [FencedEffectRepository],
   input: { payment: PaymentDto },
 })
 export class RefundAction extends SideEffect {}
@@ -60,6 +65,7 @@ export class RefundAction extends SideEffect {}
 @Action({
   name: "confirm-trip-action",
   description: "Confirms the booking",
+  effect: "read-only",
   input: { booking: BookingDto },
   output: TripConfirmedDto,
 })
@@ -68,6 +74,7 @@ export class ConfirmTripAction extends SideEffect {}
 @Action({
   name: "book-trip-action",
   description: "Books the trip",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { request: TripRequestDto },
   output: BookingDto,
   compensateWith: CancelBookingAction,
@@ -78,6 +85,7 @@ export class BookTripAction extends SideEffect {}
 @Action({
   name: "charge-action",
   description: "Charges the traveller",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { booking: BookingDto },
   output: PaymentDto,
   compensateWith: RefundAction,
@@ -87,6 +95,8 @@ export class ChargeAction extends SideEffect {}
 @Action({
   name: "notify-agency-action",
   description: "Tells a person",
+  effect: "idempotent",
+  deps: [FencedEffectRepository],
   input: { request: TripRequestDto },
 })
 export class NotifyAgencyAction extends SideEffect {}

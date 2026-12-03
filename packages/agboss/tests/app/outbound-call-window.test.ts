@@ -70,6 +70,7 @@ const charge = (idempotency: Idempotency, gatewayOf: PaymentGateway) =>
 @Action({
   name: "charge-in-window-action",
   description: "Charges an order, and once more while the first charge is in its window",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   deps: [Idempotency, PaymentGateway],
 })
@@ -94,6 +95,7 @@ class ChargeInWindowAction {
 @Action({
   name: "charge-once-action",
   description: "Charges an order once",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   deps: [Idempotency, PaymentGateway],
 })

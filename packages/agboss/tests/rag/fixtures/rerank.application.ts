@@ -171,9 +171,9 @@ function workflowWith(
   @Tool({
     name: `search-${ragMeta(rag).name}-tool`,
     description: "Searches the docs",
+    effect: "read-only",
     input: RagQueryDto,
     output: RagSearchResultsDto,
-    readOnly: true,
     deps: [rag],
   })
   class SearchTool {

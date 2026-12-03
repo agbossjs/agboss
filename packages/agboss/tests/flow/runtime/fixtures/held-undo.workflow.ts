@@ -120,6 +120,7 @@ export class RefuseCarsArbiter {
 @Action({
   name: "list-cars-action",
   description: "The cars of the trip",
+  effect: "read-only",
   input: { trip: TripDto },
   output: listOf(CarDto),
 })
@@ -137,6 +138,7 @@ export class CheckedCarDto {
 @Action({
   name: "check-car-action",
   description: "Checks one car",
+  effect: "read-only",
   input: { car: CarDto },
   output: CheckedCarDto,
 })
@@ -150,6 +152,7 @@ export class CheckCarAction {
 @Action({
   name: "review-booking-action",
   description: "Reads what the quorum counted",
+  effect: "read-only",
   input: { seat: optional(TripSeatDto), room: optional(TripRoomDto) },
   output: TripSummaryDto,
 })
@@ -163,6 +166,7 @@ export class ReviewBookingAction {
 @Action({
   name: "review-charge-action",
   description: "Reads the charge and the car",
+  effect: "read-only",
   input: { summary: TripSummaryDto, car: CarDto },
   output: TripSummaryDto,
 })
@@ -176,6 +180,7 @@ export class ReviewChargeAction {
 @Action({
   name: "review-cars-action",
   description: "Reads the trip and its cars",
+  effect: "read-only",
   input: { trip: TripDto, cars: listOf(CarDto) },
   output: TripSummaryDto,
 })
@@ -189,6 +194,7 @@ export class ReviewCarsAction {
 @Action({
   name: "review-checked-cars-action",
   description: "Reads the checked cars",
+  effect: "read-only",
   input: { checked: listOf(CheckedCarDto) },
   output: TripSummaryDto,
 })

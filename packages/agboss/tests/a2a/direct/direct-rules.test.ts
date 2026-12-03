@@ -62,9 +62,11 @@ describe("#860 AC3: a direct-reply skill is stateless", () => {
     const text = violations.join("\n");
     expect(text).toContain("ChargeAction injects Idempotency");
     expect(text).toContain("PayAction injects Idempotency");
-    // two hops down a tool's services: the readOnly flag does not hide it
+    // two hops down a tool's services: the declared effect does not hide it
     expect(text).toContain("LedgerReadTool injects FencedEffectRepository");
-    expect(text).toContain("busy-agent calls PingTool, which is not @Tool({ readOnly: true })");
+    expect(text).toContain(
+      'busy-agent calls PingTool, which is not @Tool({ effect: "read-only" })',
+    );
     // an MCP server reached through a tool's deps is an effect, whatever the tool says
     expect(text).toContain("BoardLookupTool injects JobBoardServer");
     expect(text).toContain("reserve-action declares its undo");

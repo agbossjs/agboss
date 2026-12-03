@@ -106,6 +106,7 @@ export function meshAppOf(spec: MeshAppSpec): MeshAppParts {
   @Tool({
     name: `${name}-call-peer-tool`,
     description: "Asks the peer application",
+    effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
     input: PeerQuestion,
     output: PeerReply,
     deps: [PeerA2AAgent],

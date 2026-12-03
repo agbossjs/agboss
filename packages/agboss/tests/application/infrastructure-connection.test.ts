@@ -172,6 +172,8 @@ function workflowReading(dependency: object): object {
   @Action({
     name: "reading-action",
     description: "Reads what it is given",
+    effect: "at-least-once",
+    reason: "a test double: a repeat of its step is harmless",
     input: { message: WorkflowStartTextDto },
     deps: [dependency as typeof OrderLedger],
   })

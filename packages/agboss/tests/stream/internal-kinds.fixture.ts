@@ -102,6 +102,7 @@ export class OwnersStart {}
 @Action({
   name: "owners-action",
   description: "The owners",
+  effect: "read-only",
   input: { answers: listOf(OwnerDto) },
   output: OwnersDto,
 })

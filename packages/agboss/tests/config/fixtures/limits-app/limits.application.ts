@@ -38,6 +38,7 @@ export class LimitsSpinStart {}
 @Action({
   name: "limits-spin-action",
   description: "Does one turn",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: LimitsDto,
 })
@@ -91,6 +92,7 @@ export class LimitsKeptStart {}
 @Action({
   name: "limits-kept-action",
   description: "Writes the note",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: LimitsDto,
 })

@@ -22,8 +22,15 @@ import { orderKeyOf } from "../../../src/flow/runtime/compensation/durable-order
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
 import { bareRecordOf, ComponentKind } from "../../../src/flow/runtime/records.js";
+import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
 
-@Action({ name: "release-action", description: "Releases", input: {} })
+@Action({
+  name: "release-action",
+  description: "Releases",
+  effect: "idempotent",
+  deps: [FencedEffectRepository],
+  input: {},
+})
 class ReleaseAction {
   execute(): Promise<void> {
     return Promise.resolve();
@@ -33,6 +40,8 @@ class ReleaseAction {
 @Action({
   name: "reserve-action",
   description: "Reserves",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: {},
   compensateWith: ReleaseAction,
 })

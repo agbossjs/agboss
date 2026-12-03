@@ -255,7 +255,8 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
       "name",
       "description",
       "approval",
-      "readOnly",
+      "effect",
+      "reason",
       "timeout",
       "maxResultSize",
       "toolInterceptors",
@@ -271,6 +272,8 @@ const FLOW: Readonly<Record<string, Shape>> = {
     keys: [
       "name",
       "description",
+      "effect",
+      "reason",
       "input",
       "output",
       "compensateWith",

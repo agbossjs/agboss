@@ -44,6 +44,8 @@ export class Greeting {
 @Tool({
   name: "greet-tool",
   description: "Greets a person.",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: Person,
   output: Greeting,
   deps: [Greeter],
@@ -78,6 +80,8 @@ export class FilesServer extends McpServerClient<typeof filesTools> {}
 @Tool({
   name: "read-file-tool",
   description: "Read a file.",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: FileRead,
   output: FileContent,
   deps: [FilesServer],

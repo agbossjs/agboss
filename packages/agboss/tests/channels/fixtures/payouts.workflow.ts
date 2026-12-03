@@ -69,6 +69,7 @@ export class PayoutRefundAgent {}
 @Action({
   name: "payout-action",
   description: "The payout",
+  effect: "read-only",
   input: { confirmation: OrderConfirmationDto, refund: RefundDoneDto },
   output: BatchSummaryDto,
 })
@@ -91,6 +92,7 @@ export class PayoutWorkflowFinish {}
 @Action({
   name: "payout-declined-action",
   description: "The payout was declined",
+  effect: "read-only",
   input: { request: RefundRequestDto },
   output: BatchSummaryDto,
 })

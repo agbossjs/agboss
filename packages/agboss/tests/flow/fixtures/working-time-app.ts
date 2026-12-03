@@ -221,6 +221,7 @@ export function workingToolApp(
   @Tool({
     name: `${name}-refund-tool`,
     description: "d",
+    effect: "read-only",
     approval: SomeToolApproval,
     input: AgentRefundDto,
     output: AgentRefundDoneDto,

@@ -145,6 +145,7 @@ class NotAnInterceptor {
 @Tool({
   name: "excluding-tool",
   description: "Excludes what nothing lists",
+  effect: "read-only",
   input: JobQuery,
   output: JobList,
   excludeToolInterceptors: [StampToolInterceptor],

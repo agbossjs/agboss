@@ -137,6 +137,7 @@ export function everyKindWorkflows(
   @Tool({
     name: "file-note-tool",
     description: "Files a note",
+    effect: "read-only",
     input: NoteDto,
     output: AnswerDto,
     approval: NoteToolApproval,

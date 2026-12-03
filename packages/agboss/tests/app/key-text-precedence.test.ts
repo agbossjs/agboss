@@ -160,6 +160,8 @@ describe("#547 acceptance: the rule named is the precedence's first one the text
 @Action({
   name: "precedence-charge-action",
   description: "Keys a charge by the business key it is given",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: WorkflowStartTextDto,
   deps: [ExecutionContext],

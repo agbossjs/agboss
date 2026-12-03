@@ -99,6 +99,7 @@ async function chargedOnce(
 @Tool({
   name: "charge-order-tool",
   description: "Charges an order",
+  effect: "idempotent",
   input: ChargeRequestDto,
   output: ChargeResultDto,
   deps: [Idempotency],
@@ -114,6 +115,7 @@ export class ChargeOrderTool {
 @Action({
   name: "charge-order-action",
   description: "Charges the order through the fenced effect, under its business key",
+  effect: "idempotent",
   input: { request: ChargeRequestDto },
   output: ChargeResultDto,
   deps: [Idempotency],
@@ -170,6 +172,7 @@ async function sentOnce(site: OutboundSite, request: ChargeRequestDto): Promise<
 @Tool({
   name: "send-charge-tool",
   description: "Charges an order through the payment provider",
+  effect: "idempotent",
   input: ChargeRequestDto,
   output: ChargeResultDto,
   deps: [Idempotency, PaymentGateway],
@@ -189,6 +192,7 @@ export class SendChargeTool {
 @Action({
   name: "send-charge-action",
   description: "Charges the order through the payment provider, under its business key",
+  effect: "idempotent",
   input: { request: ChargeRequestDto },
   output: ChargeResultDto,
   deps: [Idempotency, PaymentGateway],
@@ -304,6 +308,7 @@ export class SendChargesStart {}
 @Action({
   name: "charges-sent-action",
   description: "The charges, in the join's order",
+  effect: "read-only",
   input: { results: listOf(ChargeResultDto) },
   output: ChargeSummaryDto,
 })

@@ -43,6 +43,7 @@ export class DigConfirmationDto {
 @Tool({
   name: "confirm-dig-tool",
   description: "Confirms digging one level deeper",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   approval: OwnerToolApproval,
   input: DigConfirmationDto,
   output: DigConfirmationDto,
@@ -107,6 +108,7 @@ export class HoldDepthWorkflowStart {}
 @Action({
   name: "hold-depth-action",
   description: "Goes deeper while the count lasts; the last level holds once",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { count: CountDto },
   output: oneOf(CountDto, CountDoneDto),
   deps: [ExecutionContext],

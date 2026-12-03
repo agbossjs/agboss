@@ -81,6 +81,7 @@ class EditorRouter {}
 @Action({
   name: "approve-story-action",
   description: "Takes the approval",
+  effect: "read-only",
   input: { approval: ApprovalDto },
 })
 class ApproveStoryAction {
@@ -93,6 +94,7 @@ class ApproveStoryAction {
 @Action({
   name: "revise-story-action",
   description: "Takes the requested changes",
+  effect: "read-only",
   input: { changes: DraftChangesDto },
 })
 class ReviseStoryAction {

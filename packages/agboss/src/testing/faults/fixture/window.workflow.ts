@@ -94,6 +94,7 @@ export class FaultSecondPauseChannel {
 @Action({
   name: "fault-ask-again-action",
   description: "Asks for the reserved order's second approval",
+  effect: "read-only",
   input: { reservation: FaultReservationDto },
   output: FaultApprovalAskDto,
 })
@@ -108,6 +109,7 @@ export class FaultAskAgainAction {
 @Action({
   name: "fault-approved-again-action",
   description: "Goes on with an order approved twice; a refusal is a real failure",
+  effect: "read-only",
   input: { approval: FaultApprovalDto },
 })
 export class FaultApprovedAgainAction {

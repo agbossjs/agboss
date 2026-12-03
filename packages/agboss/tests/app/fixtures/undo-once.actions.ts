@@ -99,8 +99,9 @@ async function reached(at: UndoPoint, key: string, instanceId: string): Promise<
 @Action({
   name: "refund-booking-action",
   description: "Refunds the booking, once per undo key",
+  effect: "idempotent",
   input: { booking: BookingDto },
-  deps: [ExecutionContext, FencedEffectRepository],
+  deps: [ExecutionContext, FencedEffectRepository, FencedEffectRepository],
 })
 export class RefundBookingAction {
   constructor(
@@ -127,6 +128,8 @@ export class RefundBookingAction {
 @Action({
   name: "paid-booking-action",
   description: "Books the item (paid; refunded by its undo)",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: BookingDto,
   compensateWith: RefundBookingAction,
@@ -146,6 +149,8 @@ export class PaidBookingAction {
 @Action({
   name: "overspend-action",
   description: "Calls a paid service that costs more than the budgets allow",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemResultDto,
   deps: [SpendRecorder],
@@ -163,6 +168,8 @@ export class OverspendAction {
 @Action({
   name: "level-item-action",
   description: "Goes one level deeper from the root, its booking made; fails on the level below",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto, booking: BookingDto },
   output: oneOf(ItemDto, ItemResultDto),
   deps: [ExecutionContext],

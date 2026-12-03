@@ -65,6 +65,8 @@ export class ActionStartGate {
 @Action({
   name: "charge-item-action",
   description: "Charges the checked item (an effect outside any fence)",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { result: ItemResultDto },
   output: ItemResultDto,
   deps: [ExecutionContext],

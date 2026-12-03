@@ -30,6 +30,7 @@ import { Ttl } from "../../../src/index.js";
 @Action({
   name: "flaky-check-action",
   description: "Fails the check",
+  effect: "read-only",
   input: { question: PurchaseQuestionDto },
   output: PurchasePlacedDto,
 })

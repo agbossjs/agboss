@@ -13,6 +13,7 @@ import { TEST_BUDGETS } from "./budgets.js";
 @Action({
   name: "shout-action",
   description: "Upper-cases the text",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
 })
@@ -26,6 +27,7 @@ export class ShoutAction {
 @Action({
   name: "sync-throw-action",
   description: "Throws before it returns",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
 })
@@ -39,6 +41,7 @@ export class SyncThrowAction {
 @Action({
   name: "hanging-action",
   description: "Hangs on a socket",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
   timeout: seconds(5),

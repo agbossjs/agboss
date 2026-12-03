@@ -334,7 +334,7 @@ export class QuotesA2AEndpoint {}
 - **Stateless, checked at assembly** on every node of the skill's workflow (fail closed: a node
   another start reaches counts): no pause (a question step, a question role, a tool with a
   channel — `[a2a.message-skill-pause]`), no `Idempotency` or `@A2AAgent` in any
-  `deps` a node or a tool reaches (`[a2a.message-skill-effect]`), only `@Tool({ readOnly: true })`
+  `deps` a node or a tool reaches (`[a2a.message-skill-effect]`), only `@Tool({ effect: "read-only" })`
   tools (`[a2a.message-skill-tool]`), no `compensateWith` / `committedBy`
   (`[a2a.message-skill-compensation]`), no child workflow or recursion
   (`[a2a.message-skill-child]`). Reading a `@Rag` and the message's files (`Files`) is fine. A
@@ -785,6 +785,7 @@ export class BillingDeskA2AAgent extends A2AClient<InvoiceQuestionDto, InvoiceAn
 @Tool({
   name: "ask-billing-tool",
   description: "Asks the billing desk",
+  effect: "idempotent",
   input: InvoiceQuestionDto,
   output: InvoiceAnswerDto,
   deps: [BillingDeskA2AAgent],

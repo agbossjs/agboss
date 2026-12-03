@@ -22,6 +22,7 @@ export class BatchWorkflowStart {}
 @Action({
   name: "batch-done-action",
   description: "Every task done",
+  effect: "read-only",
   input: { done: listOf(TaskDoneDto) },
   output: GroupDoneDto,
 })

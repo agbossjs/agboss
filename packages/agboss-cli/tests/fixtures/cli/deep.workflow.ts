@@ -19,35 +19,35 @@ export { OfferDraftDto };
 
 class DeliveryError extends Error {}
 
-@Action({ name: "deep-first-action", description: "Level 1" })
+@Action({ name: "deep-first-action", description: "Level 1", effect: "read-only" })
 export class DeepFirstAction {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-second-action", description: "Level 2" })
+@Action({ name: "deep-second-action", description: "Level 2", effect: "read-only" })
 export class DeepSecondAction {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-third-action", description: "Level 3" })
+@Action({ name: "deep-third-action", description: "Level 3", effect: "read-only" })
 export class DeepThirdAction {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-fourth-action", description: "Level 4" })
+@Action({ name: "deep-fourth-action", description: "Level 4", effect: "read-only" })
 export class DeepFourthAction {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-fifth-action", description: "Level 5" })
+@Action({ name: "deep-fifth-action", description: "Level 5", effect: "read-only" })
 export class DeepFifthAction {
   async execute(): Promise<void> {
     await Promise.resolve();

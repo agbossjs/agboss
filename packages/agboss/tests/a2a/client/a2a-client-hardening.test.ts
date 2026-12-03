@@ -393,6 +393,7 @@ describe("the mesh refused where it cannot ride", () => {
     @Tool({
       name: "sign-tool",
       description: "Signs a message",
+      effect: "read-only",
       input: WorkflowStartTextDto,
       output: AskDto,
     })

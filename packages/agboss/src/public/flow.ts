@@ -80,7 +80,7 @@ export {
   type ToStep,
 } from "../flow/ast.js";
 export { Agent, type AgentExecutionLimits, type AgentOptions } from "../flow/decorators/agent.js";
-export { Action, type ActionOptions } from "../flow/decorators/action.js";
+export { Action, type ActionBaseOptions, type ActionOptions } from "../flow/decorators/action.js";
 export {
   Arbiter,
   ArbiterModel,

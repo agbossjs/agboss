@@ -7,6 +7,7 @@ import { SignedContractDto } from "../dto/signed-contract.dto.js";
 @Action({
   name: "sign-contract-action",
   description: "Signs the contract on the committee's approvals",
+  effect: "read-only",
   input: { contract: ContractDto, signOffs: listOf(SignOffDto) },
   output: SignedContractDto,
 })

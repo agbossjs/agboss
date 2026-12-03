@@ -36,9 +36,9 @@ export class PriceDto {
 @Tool({
   name: "price-lookup-tool",
   description: "The price of a product",
+  effect: "read-only",
   input: SkuDto,
   output: PriceDto,
-  readOnly: true,
 })
 export class PriceLookupTool {
   execute(input: SkuDto): Promise<PriceDto> {
@@ -81,6 +81,8 @@ export class QuoteWorkflow {}
 @Action({
   name: "quote-file-action",
   description: "Writes the quote as a file",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishFileDto,
   deps: [Files],
@@ -130,6 +132,7 @@ export class QuoteFileWorkflow {}
 @Action({
   name: "ack-action",
   description: "Acknowledges the message",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
 })

@@ -135,6 +135,7 @@ export class PolishAgent {}
 @Action({
   name: "critique-action",
   description: "Lists what is wrong with the draft",
+  effect: "read-only",
   input: {
     draft: DraftDto,
   },

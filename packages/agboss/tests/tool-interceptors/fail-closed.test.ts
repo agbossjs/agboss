@@ -28,14 +28,14 @@ class Status {
   status!: string;
 }
 
-@Tool({ name: "order-status", description: "d", input: Query, output: Status })
+@Tool({ name: "order-status", description: "d", effect: "read-only", input: Query, output: Status })
 class OrderStatusTool {
   execute({ orderId }: Query): Status {
     return { status: orderId };
   }
 }
 
-@Tool({ name: "order-cancel", description: "d", input: Query, output: Status })
+@Tool({ name: "order-cancel", description: "d", effect: "read-only", input: Query, output: Status })
 class OrderCancelTool {
   execute({ orderId }: Query): Status {
     return { status: orderId };
@@ -99,14 +99,14 @@ describe("#1295a: an unresolvable tool is never unintercepted", () => {
 });
 
 describe("#1295a: one agent never has two tools of one name", () => {
-  @Tool({ name: "twin", description: "d", input: Query, output: Status })
+  @Tool({ name: "twin", description: "d", effect: "read-only", input: Query, output: Status })
   class TwinOne {
     execute(): Status {
       return { status: "1" };
     }
   }
 
-  @Tool({ name: "twin", description: "d", input: Query, output: Status })
+  @Tool({ name: "twin", description: "d", effect: "read-only", input: Query, output: Status })
   class TwinTwo {
     execute(): Status {
       return { status: "2" };
@@ -130,14 +130,14 @@ describe("#1295a: one agent never has two tools of one name", () => {
 });
 
 describe("#1295a: tool types are per agent", () => {
-  @Tool({ name: "same", description: "d", input: Query, output: Status })
+  @Tool({ name: "same", description: "d", effect: "read-only", input: Query, output: Status })
   class SameA {
     execute(): Status {
       return { status: "a" };
     }
   }
 
-  @Tool({ name: "same", description: "d", input: Query, output: Status })
+  @Tool({ name: "same", description: "d", effect: "read-only", input: Query, output: Status })
   class SameB {
     execute(): Status {
       return { status: "b" };

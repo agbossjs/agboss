@@ -65,6 +65,7 @@ export class LostAnswerLedger extends InMemoryCostLedgerRepository {
 @Action({
   name: "pay-thrice-action",
   description: "Pays a service $60, $25 and $1",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { order: OrderDto },
   output: OrderDto,
   deps: [SpendRecorder, Clock],
@@ -88,6 +89,7 @@ export class PayThriceAction {
 @Action({
   name: "work-action",
   description: "Works on until the test lets it go",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { order: OrderDto },
   output: OrderDto,
   deps: [ExecutionContext],
@@ -121,6 +123,7 @@ export class LostAnswerWorkflowStart {}
 @Action({
   name: "lost-answer-action",
   description: "Paid and worked",
+  effect: "read-only",
   input: { results: listOf(OrderDto) },
   output: OrderDto,
 })

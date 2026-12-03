@@ -75,6 +75,7 @@ export class NoteDto {
 @Tool({
   name: "send-note-tool",
   description: "Sends a note",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: NoteDto,
   output: NoteDto,

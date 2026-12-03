@@ -510,6 +510,17 @@ export interface EdgeValueSnapshot {
 }
 
 // @public
+export interface EffectSnapshot {
+    // (undocumented)
+    readonly effect?: StepEffectClass;
+    // (undocumented)
+    readonly kind: "tool" | "action";
+    // (undocumented)
+    readonly name: string;
+    readonly reason?: string;
+}
+
+// @public
 export interface ElementGuardrailsSnapshot {
     // (undocumented)
     readonly input: readonly string[];
@@ -712,6 +723,7 @@ export interface WorkflowSnapshot {
     readonly configHash: string;
     // (undocumented)
     readonly edges: readonly EdgeSnapshot[];
+    readonly effects: readonly EffectSnapshot[];
     // (undocumented)
     readonly finishes: readonly string[];
     // (undocumented)
@@ -834,6 +846,9 @@ export interface WorstCaseChild {
 // src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "steps".
 // src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "application".
 // src/describe/describe-data.ts - (ae-undocumented) Missing documentation for "workflows".
+// src/describe/effects.ts - (ae-undocumented) Missing documentation for "name".
+// src/describe/effects.ts - (ae-undocumented) Missing documentation for "kind".
+// src/describe/effects.ts - (ae-undocumented) Missing documentation for "effect".
 // src/describe/files.ts - (ae-undocumented) Missing documentation for "sources".
 // src/describe/files.ts - (ae-undocumented) Missing documentation for "views".
 // src/describe/files.ts - (ae-undocumented) Missing documentation for "maxFileSize".

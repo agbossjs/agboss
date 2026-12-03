@@ -10,6 +10,9 @@ import { PurchaseOrder, PurchasePlaced } from "../dto/place-purchase.dto.js";
 @Tool({
   name: "place-purchase-tool",
   description: "Places a purchase once the thread's owner approves it",
+  effect: "at-least-once",
+  reason:
+    "a repeat gets the same reference, the call's idempotency key, so a payment service that keys on it sees one purchase",
   input: PurchaseOrder,
   output: PurchasePlaced,
   approval: PurchaseToolApproval,

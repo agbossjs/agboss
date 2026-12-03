@@ -162,6 +162,7 @@ export class MoodyToolInterceptor {
 @Tool({
   name: "job-search-tool",
   description: "Finds jobs in a city",
+  effect: "read-only",
   input: JobQuery,
   output: JobList,
   toolInterceptors: [StampToolInterceptor],
@@ -176,6 +177,7 @@ export class JobSearchTool {
 @Tool({
   name: "company-tool",
   description: "What a company does",
+  effect: "read-only",
   input: CompanyQuery,
   output: CompanyInfo,
   toolInterceptors: [CompanyBlockToolInterceptor],
@@ -188,7 +190,14 @@ export class CompanyTool {
   }
 }
 
-@Tool({ name: "ping-tool", description: "Answers pong", input: PingQuery, output: PingReply })
+@Tool({
+  name: "ping-tool",
+  description: "Answers pong",
+  effect: "at-least-once",
+  reason: "a fixture tool that stands for one that may change things outside",
+  input: PingQuery,
+  output: PingReply,
+})
 export class PingTool {
   execute({ mode }: PingQuery): Promise<PingReply> {
     toolRuns.push(`ping-tool:${mode}`);
@@ -232,6 +241,8 @@ export class JobBoardServer extends McpServerClient<typeof boardTools> {}
 @Tool({
   name: "board-lookup-tool",
   description: "A company on the job board",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: CompanyQuery,
   output: CompanyInfo,
   toolInterceptors: [CompanyBlockToolInterceptor],

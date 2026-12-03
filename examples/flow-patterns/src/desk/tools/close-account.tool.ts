@@ -5,6 +5,9 @@ import { AccountClosedDto, AccountClosureDto } from "../dto/account-closure.dto.
 @Tool({
   name: "close-account-tool",
   description: "Closes a customer's account",
+  effect: "at-least-once",
+  reason:
+    "an interceptor blocks every call, so it never runs; closing a closed account again changes nothing",
   input: AccountClosureDto,
   output: AccountClosedDto,
 })

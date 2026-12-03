@@ -53,6 +53,8 @@ const DEPS = [ExecutionContext, InMemoryFencedEffectRepository] as const;
 @Action({
   name: "book-charge-action",
   description: "Books a charge of the order, fingerprinted by what it does",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { order: OrderDto },
   output: ReceiptDto,
   deps: [...DEPS],
@@ -76,6 +78,8 @@ export class BookChargeAction {
 @Action({
   name: "book-refund-action",
   description: "Books a refund of the order under the same business key: other work",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { order: OrderDto },
   output: ReceiptDto,
   deps: [...DEPS],
@@ -99,6 +103,8 @@ export class BookRefundAction {
 @Action({
   name: "book-event-action",
   description: "Applies the order's event once by its id: the same work by construction",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { order: OrderDto },
   output: ReceiptDto,
   deps: [...DEPS],
@@ -125,6 +131,8 @@ const unsaidKeyOf = (executionContext: ExecutionContext, orderId: string): Effec
 @Action({
   name: "book-unsaid-charge-action",
   description: "Books a charge under a business key that says nothing of what it does",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { order: OrderDto },
   output: ReceiptDto,
   deps: [...DEPS],
@@ -144,6 +152,8 @@ export class BookUnsaidChargeAction {
 @Action({
   name: "book-unsaid-refund-action",
   description: "Books a refund under the same business key, saying nothing of what it does",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { order: OrderDto },
   output: ReceiptDto,
   deps: [...DEPS],

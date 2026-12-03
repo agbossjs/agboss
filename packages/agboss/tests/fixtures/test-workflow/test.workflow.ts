@@ -37,6 +37,7 @@ class ClockTime {
 @Tool({
   name: "current-time-tool",
   description: "Current date and time in an IANA time zone (default UTC).",
+  effect: "read-only",
   input: ClockQuery,
   output: ClockTime,
 })

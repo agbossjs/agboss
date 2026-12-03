@@ -60,6 +60,7 @@ export class GuestInboxChannel {
 @Tool({
   name: "ask-guest-tool",
   description: "Asks the guest to approve",
+  effect: "read-only",
   input: UndoRequestDto,
   output: UndoRequestDto,
   approval: GuestToolApproval,
@@ -120,6 +121,7 @@ export class UnwindPausedWorkflowStart {}
 @Action({
   name: "seat-reserved-action",
   description: "The seat and the guest's room",
+  effect: "read-only",
   input: { seat: SeatDto, reserved: ReservedDto },
   output: ReservedDto,
 })

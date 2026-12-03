@@ -101,6 +101,7 @@ export class Query {
 @Tool({
   name: "stamp-tool",
   description: "The time",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Query,
   deps: [StampService],
@@ -119,6 +120,7 @@ export class Stamp {
 @Tool({
   name: "slow-lookup-tool",
   description: "Looks something up, slowly",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Query,
   timeout: seconds(5),

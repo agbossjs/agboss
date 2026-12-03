@@ -191,6 +191,7 @@ class TiersFinish {}
 @Action({
   name: "record-tier-action",
   description: "Records the tier's decision",
+  effect: "read-only",
   input: { order: ExpiryOrderDto, decision: ExpiryDecisionDto },
   output: ExpiryDoneDto,
 })

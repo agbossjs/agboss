@@ -218,6 +218,7 @@ import { seconds } from "@agboss/core/units";
 @Tool({
   name: "order-status-tool",
   description: "The status of an order",
+  effect: "read-only",
   input: OrderQueryDto,
   output: OrderStatusDto,
   timeout: seconds(10),

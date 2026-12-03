@@ -62,6 +62,8 @@ class AnswersA2AAgent extends A2AClient<WorkflowStartTextDto, AnswerDto> {
 @Action({
   name: "ask-peer-action",
   description: "Asks the peer",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { question: WorkflowStartTextDto },
   output: AnswerDto,
   deps: [AnswersA2AAgent],

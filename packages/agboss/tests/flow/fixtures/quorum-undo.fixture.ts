@@ -63,6 +63,7 @@ export class RefuseAllArbiter {
 @Action({
   name: "review-reservations-action",
   description: "Reads the counted reservations",
+  effect: "read-only",
   input: { seat: optional(TripSeatDto), room: optional(TripRoomDto) },
   output: TripSummaryDto,
 })

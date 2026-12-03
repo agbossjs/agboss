@@ -117,6 +117,7 @@ class DraftsAgent {}
 @Action({
   name: "collect-drafts-action",
   description: "Collects the drafts, when there are any",
+  effect: "read-only",
   input: {
     drafts: optional(listOf(OfferDraftDto)),
   },

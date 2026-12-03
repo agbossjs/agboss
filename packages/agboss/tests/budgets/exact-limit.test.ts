@@ -119,6 +119,8 @@ class DailyApplicationBudget implements BudgetHandler {
 @Action({
   name: "dimes-action",
   description: "Eight calls of $0.10",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemResultDto,
   deps: [SpendRecorder],

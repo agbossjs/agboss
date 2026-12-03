@@ -52,6 +52,7 @@ class PlainWorkflow {}
 @Action({
   name: "cutoff-action",
   description: "An action",
+  effect: "read-only",
   input: { text: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
 })

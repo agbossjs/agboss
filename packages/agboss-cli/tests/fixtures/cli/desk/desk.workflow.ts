@@ -53,6 +53,7 @@ export class CriteriaScreeningWorkflowStart {}
 @Action({
   name: "echo-action",
   description: "Answers the message with itself",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
 })
@@ -65,6 +66,7 @@ export class EchoAction {
 @Action({
   name: "screen-action",
   description: "Scores a company by its name",
+  effect: "read-only",
   input: { company: CompanyDto },
   output: CompanyScoreDto,
 })
@@ -77,6 +79,7 @@ export class ScreenAction {
 @Action({
   name: "rank-action",
   description: "Scores companies by their names",
+  effect: "read-only",
   input: { companies: listOf(CompanyDto) },
   output: CompanyScoreDto,
 })
@@ -90,6 +93,7 @@ export class RankAction {
 @Action({
   name: "criteria-action",
   description: "Scores a company against the criteria",
+  effect: "read-only",
   input: { company: CompanyDto, request: optional(SearchRequestDto) },
   output: CompanyScoreDto,
 })

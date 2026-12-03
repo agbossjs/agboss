@@ -7,6 +7,7 @@ import { {{pascal}}ResultDto } from "../dto/{{kebab}}-result.dto.js";
 @Tool({
   name: "{{kebab}}-tool",
   description: "{{title}} (TODO: say what it does)",
+  effect: "read-only", // TODO: the placeholder changes nothing; set what a repeat of the real tool does
   input: {{pascal}}QueryDto,
   output: {{pascal}}ResultDto,
 {{deps}}})

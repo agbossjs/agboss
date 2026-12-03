@@ -94,6 +94,7 @@ export class StrictVotingWorkflowStart {}
 @Action({
   name: "strict-voting-done-action",
   description: "Every item done",
+  effect: "read-only",
   input: { results: listOf(TaskDoneDto, VotedDto) },
   output: GroupDoneDto,
 })

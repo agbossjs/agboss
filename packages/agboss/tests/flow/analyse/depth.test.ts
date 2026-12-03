@@ -15,35 +15,35 @@ import { Ttl } from "../../../src/index.js";
 
 class DeliveryError extends Error {}
 
-@Action({ name: "deep-1-action", description: "Level 1" })
+@Action({ name: "deep-1-action", description: "Level 1", effect: "read-only" })
 class Deep1Action {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-2-action", description: "Level 2" })
+@Action({ name: "deep-2-action", description: "Level 2", effect: "read-only" })
 class Deep2Action {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-3-action", description: "Level 3" })
+@Action({ name: "deep-3-action", description: "Level 3", effect: "read-only" })
 class Deep3Action {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-4-action", description: "Level 4" })
+@Action({ name: "deep-4-action", description: "Level 4", effect: "read-only" })
 class Deep4Action {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-5-action", description: "Level 5" })
+@Action({ name: "deep-5-action", description: "Level 5", effect: "read-only" })
 class Deep5Action {
   async execute(): Promise<void> {
     await Promise.resolve();

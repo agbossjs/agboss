@@ -135,6 +135,7 @@ function paidStep(name: string, step: string, costOf: (item: string) => number, 
   @Action({
     name: `${name}-action`,
     description: "Pays a service for the item",
+    effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
     input: { item: ItemDto },
     output: ItemDto,
     deps: [SpendRecorder, ExecutionContext],
@@ -164,6 +165,7 @@ function doneOf(name: string) {
   @Action({
     name: `${name}-done-action`,
     description: "The item is done",
+    effect: "read-only",
     input: { item: ItemDto },
     output: ItemResultDto,
   })

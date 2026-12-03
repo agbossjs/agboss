@@ -69,6 +69,7 @@ export class LoopCriticAgent {}
 @Action({
   name: "critiques-action",
   description: "The last critiques",
+  effect: "read-only",
   input: { critiques: listOf(CritiqueDto) },
   output: SummaryDto,
 })
@@ -142,6 +143,7 @@ export class ItemConfirmation {
 @Tool({
   name: "confirm-item-tool",
   description: "Confirms an item",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: ItemConfirmation,
   output: ItemConfirmation,

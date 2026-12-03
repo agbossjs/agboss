@@ -63,6 +63,7 @@ export class KycStart {}
 @Action({
   name: "kyc-check-action",
   description: "Checks the customer",
+  effect: "read-only",
   input: { request: KycRequestDto },
   output: oneOf(KycOkDto, KycFraudDto, KycLapsedDto),
 })
@@ -78,6 +79,7 @@ export class KycCheckAction {
 @Action({
   name: "reject-fraud-action",
   description: "Turns a fraud away",
+  effect: "read-only",
   input: { fraud: KycFraudDto },
   output: RejectionDto,
 })
@@ -90,6 +92,7 @@ export class RejectFraudAction {
 @Action({
   name: "reject-lapsed-action",
   description: "Turns a lapsed check away",
+  effect: "read-only",
   input: { lapsed: KycLapsedDto },
   output: RejectionDto,
 })
@@ -136,6 +139,7 @@ export class OnboardStart {}
 @Action({
   name: "open-account-action",
   description: "Opens the account",
+  effect: "read-only",
   input: { ok: KycOkDto },
   output: OnboardedDto,
 })
@@ -149,6 +153,7 @@ export class OpenAccountAction {
 @Action({
   name: "block-user-action",
   description: "Blocks the customer",
+  effect: "read-only",
   input: { rejection: RejectionDto },
   output: TurnedAwayDto,
 })
@@ -162,6 +167,7 @@ export class BlockUserAction {
 @Action({
   name: "retry-later-action",
   description: "Asks the customer to come back",
+  effect: "read-only",
   input: { rejection: RejectionDto },
   output: TurnedAwayDto,
 })

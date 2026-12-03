@@ -40,6 +40,7 @@ export class StudioItemWorkflowStart {}
 @Action({
   name: "check-item-action",
   description: "Checks one item",
+  effect: "read-only",
   input: { item: StudioItemDto },
   output: StudioResultDto,
 })
@@ -79,6 +80,7 @@ export class StudioItemsWorkflowStart {}
 @Action({
   name: "summary-action",
   description: "Lists what was checked",
+  effect: "read-only",
   input: { results: listOf(StudioResultDto) },
   output: StudioSummaryDto,
 })

@@ -24,7 +24,15 @@ class Answer {
 const In = Query;
 const Out = Answer;
 
-@Tool({ name: "ok-tool", description: "d", input: In, output: Out, deps: [Judge, SEARCH] })
+@Tool({
+  name: "ok-tool",
+  description: "d",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
+  input: In,
+  output: Out,
+  deps: [Judge, SEARCH],
+})
 class Ok {
   constructor(
     readonly judge: Judge,
@@ -36,7 +44,15 @@ class Ok {
 }
 
 // @ts-expect-error — deps in the wrong order
-@Tool({ name: "swapped-tool", description: "d", input: In, output: Out, deps: [SEARCH, Judge] })
+@Tool({
+  name: "swapped-tool",
+  description: "d",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
+  input: In,
+  output: Out,
+  deps: [SEARCH, Judge],
+})
 class Swapped {
   constructor(
     readonly judge: Judge,
@@ -48,7 +64,15 @@ class Swapped {
 }
 
 // @ts-expect-error — a dependency missing from deps
-@Tool({ name: "missing-tool", description: "d", input: In, output: Out, deps: [Judge] })
+@Tool({
+  name: "missing-tool",
+  description: "d",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
+  input: In,
+  output: Out,
+  deps: [Judge],
+})
 class Missing {
   constructor(
     readonly judge: Judge,
@@ -60,7 +84,7 @@ class Missing {
 }
 
 // @ts-expect-error — execute returns what the output DTO does not allow
-@Tool({ name: "wrong-output-tool", description: "d", input: In, output: Out })
+@Tool({ name: "wrong-output-tool", description: "d", effect: "read-only", input: In, output: Out })
 class WrongOutput {
   execute(): Promise<number> {
     return Promise.resolve(1);

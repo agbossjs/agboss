@@ -13,6 +13,7 @@ import {
 } from "../fixtures/compensation-parts.js";
 import { onStart } from "../fixtures/paths.js";
 import { Ttl } from "../../../src/index.js";
+import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
 
 /**
  * #339 AC1 — `@Action({ compensateWith, committedBy })` name `@Action` classes; an action does not
@@ -32,6 +33,8 @@ const READS_REQUEST = { input: { request: TripRequestDto } } as const;
 @Action({
   name: "wrong-undo-action",
   description: "x",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   ...READS_REQUEST,
   compensateWith: UndecoratedUndo,
 })
@@ -40,6 +43,8 @@ class WrongUndoAction extends UndecoratedUndo {}
 @Action({
   name: "wrong-commit-action",
   description: "x",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   ...READS_REQUEST,
   compensateWith: NotifyAgencyAction,
   committedBy: UndecoratedUndo,
@@ -50,6 +55,7 @@ class SelfUndoAction extends UndecoratedUndo {}
 Action({
   name: "self-undo-action",
   description: "x",
+  effect: "idempotent",
   ...READS_REQUEST,
   compensateWith: SelfUndoAction,
 })(SelfUndoAction);
@@ -57,6 +63,8 @@ Action({
 @Action({
   name: "chained-undo-action",
   description: "x",
+  effect: "idempotent",
+  deps: [FencedEffectRepository],
   ...READS_REQUEST,
   compensateWith: NotifyAgencyAction,
 })
@@ -65,6 +73,8 @@ class ChainedUndoAction extends UndecoratedUndo {}
 @Action({
   name: "main-chain-action",
   description: "x",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   ...READS_REQUEST,
   compensateWith: ChainedUndoAction,
 })
@@ -73,6 +83,8 @@ class MainChainAction extends UndecoratedUndo {}
 @Action({
   name: "bad-input-action",
   description: "x",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   ...READS_REQUEST,
   output: BookingDto,
   compensateWith: RefundAction, // reads a PaymentDto: no path brings one
@@ -82,6 +94,7 @@ class BadInputAction extends UndecoratedUndo {}
 @Action({
   name: "commit-only-action",
   description: "x",
+  effect: "read-only",
   ...READS_REQUEST,
   committedBy: ConfirmTripAction, // nothing undoes it: committedBy has no effect
 })

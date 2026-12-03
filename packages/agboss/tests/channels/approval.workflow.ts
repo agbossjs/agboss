@@ -112,6 +112,7 @@ export class DeskRefundApprovalChannel {
 @Tool({
   name: "refund-tool",
   description: "Refunds an order",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: RefundRequest,
   output: RefundDone,
   approval: RefundDeskToolApproval,

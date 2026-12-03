@@ -77,6 +77,7 @@ class LimFinish {}
 @Action({
   name: "hunt-lim-action",
   description: "x",
+  effect: "read-only",
   input: { order: ExpiryOrderDto, decision: ExpiryDecisionDto },
   output: ExpiryDoneDto,
 })

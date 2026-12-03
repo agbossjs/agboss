@@ -7,6 +7,7 @@ import { VenueBookingDto } from "../dto/venue-booking.dto.js";
 @Action({
   name: "offsite-booking-action",
   description: "What was booked",
+  effect: "read-only",
   input: {
     venue: VenueBookingDto,
     flights: FlightBookingDto,

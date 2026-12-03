@@ -43,6 +43,8 @@ class HandledStart {}
 @Action({
   name: "plain-handled-action",
   description: "Runs first",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { job: JobDto },
   deps: [Reader],
   output: JobDto,
@@ -58,6 +60,8 @@ class PlainAction {
 @Action({
   name: "failing-handled-action",
   description: "Fails",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { job: JobDto },
   deps: [Reader],
   output: DoneDto,
@@ -73,6 +77,8 @@ class FailingAction {
 @Action({
   name: "recover-handled-action",
   description: "Recovers",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { job: JobDto },
   deps: [Reader],
   output: DoneDto,

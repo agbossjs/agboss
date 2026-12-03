@@ -50,6 +50,8 @@ class StudioLedgerStart {}
 @Action({
   name: "studio-ledger-action",
   description: "Reads the ledger",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
   deps: [StudioLedger],

@@ -96,6 +96,7 @@ async function sentAgain(
 @Action({
   name: "fault-pay-action",
   description: "Pays the order at the gateway, once per order",
+  effect: "idempotent",
   input: { charge: FaultChargeDto, order: FaultOrderDto },
   output: FaultPaymentDto,
   deps: [ApplicationContext, ExecutionContext, Idempotency, FaultPodLink],

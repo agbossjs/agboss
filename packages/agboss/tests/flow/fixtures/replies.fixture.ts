@@ -325,6 +325,7 @@ export class PayoutLimitToolInterceptor {
 @Tool({
   name: "pay-out-tool",
   description: "Pays a payee",
+  effect: "read-only",
   input: PayoutRequestDto,
   output: ReplyDeskDoneDto,
   approval: PayoutToolApproval,
@@ -340,6 +341,7 @@ export class PayOutTool {
 @Tool({
   name: "book-expense-tool",
   description: "Books an expense",
+  effect: "read-only",
   input: ExpenseRequestDto,
   output: ReplyDeskDoneDto,
   approval: ExpenseToolApproval,
@@ -354,6 +356,7 @@ export class BookExpenseTool {
 @Tool({
   name: "return-deposit-tool",
   description: "Returns a deposit",
+  effect: "read-only",
   input: DepositReturnDto,
   output: ReplyDeskDoneDto,
   approval: DepositToolApproval,
@@ -368,6 +371,7 @@ export class ReturnDepositTool {
 @Tool({
   name: "transfer-tool",
   description: "Transfers money",
+  effect: "read-only",
   input: TransferRequestDto,
   output: ReplyDeskDoneDto,
   approval: TransferToolApproval,
@@ -452,6 +456,7 @@ export class TreasuryBatchWorkflowStart {}
 @Action({
   name: "split-requests-action",
   description: "One request per line",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: listOf(WorkflowStartTextDto),
 })

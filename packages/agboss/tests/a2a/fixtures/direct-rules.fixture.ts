@@ -51,9 +51,9 @@ export class LedgerService {
 @Tool({
   name: "ledger-read-tool",
   description: "Reads the ledger",
+  effect: "read-only",
   input: WorkflowStartTextDto,
   output: WorkflowFinishTextDto,
-  readOnly: true,
   deps: [LedgerService],
 })
 export class LedgerReadTool {
@@ -76,6 +76,7 @@ export class BusyAgent {}
 @Action({
   name: "charge-action",
   description: "Charges through Idempotency.sendOnce",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   deps: [Idempotency],
 })
@@ -90,6 +91,7 @@ export class ChargeAction {
 @Action({
   name: "pay-action",
   description: "Pays once, through Idempotency.runOnce",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   deps: [Idempotency],
 })
@@ -101,7 +103,13 @@ export class PayAction {
   }
 }
 
-@Action({ name: "refund-action", description: "Refunds", input: { message: WorkflowStartTextDto } })
+@Action({
+  name: "refund-action",
+  description: "Refunds",
+  effect: "idempotent",
+  deps: [FencedEffectRepository],
+  input: { message: WorkflowStartTextDto },
+})
 export class RefundAction {
   execute(_input: Message): Promise<void> {
     return Promise.resolve();
@@ -111,6 +119,8 @@ export class RefundAction {
 @Action({
   name: "reserve-action",
   description: "Reserves, undone by a refund",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   compensateWith: RefundAction,
 })

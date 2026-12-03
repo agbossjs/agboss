@@ -61,6 +61,7 @@ export class InParallelWorkflowStart {}
 @Action({
   name: "first-action",
   description: "Answers",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: FirstDto,
 })
@@ -75,6 +76,7 @@ export const behaviour = { fails: true };
 @Action({
   name: "second-action",
   description: "Fails when told to",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: SecondDto,
 })
@@ -98,6 +100,7 @@ export class ThirdAgent {}
 @Action({
   name: "summarise-action",
   description: "Puts the join's values together",
+  effect: "read-only",
   input: { first: FirstDto, second: optional(SecondDto), third: ThirdDto },
   output: SummaryDto,
 })
@@ -189,6 +192,7 @@ export class ChosenBDto {
 @Action({
   name: "chosen-a-action",
   description: "A route of the router",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: ChosenADto,
 })
@@ -201,6 +205,7 @@ export class ChosenAAction {
 @Action({
   name: "chosen-b-action",
   description: "Another route of the router",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: ChosenBDto,
 })
@@ -231,6 +236,7 @@ export class ChooserRouter {
 @Action({
   name: "chosen-summary-action",
   description: "What the join gave",
+  effect: "read-only",
   input: { first: FirstDto, a: optional(ChosenADto), b: optional(ChosenBDto) },
   output: SummaryDto,
 })

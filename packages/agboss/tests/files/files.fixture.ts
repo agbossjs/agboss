@@ -48,6 +48,7 @@ export class ScanResultDto {
 @Tool({
   name: "scan-tool",
   description: "Returns a scanned file",
+  effect: "read-only",
   input: ScanQueryDto,
   output: ScanResultDto,
 })

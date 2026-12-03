@@ -661,6 +661,8 @@ describe("accept: which way a message goes", () => {
     @Tool({
       name: "unit-ask-tool",
       description: "Asks the agent",
+      effect: "at-least-once",
+      reason: "a test double: a repeat of its step is harmless",
       input: WorkflowStartTextDto,
       output: PlainReplyDto,
       deps: [UnitA2AAgent],

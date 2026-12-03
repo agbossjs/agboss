@@ -29,6 +29,7 @@ type Flow = WorkflowOptions["flow"];
 @Action({
   name: "settled-optional-action",
   description: "Reads the research if its branch answered",
+  effect: "read-only",
   input: { research: optional(ResearchDto), critiques: listOf(CritiqueDto) },
   output: ScreeningFailedDto,
 })
@@ -42,6 +43,7 @@ class SettledOptionalAction {
 @Action({
   name: "settled-required-action",
   description: "Reads the research as if it always came",
+  effect: "read-only",
   input: { research: ResearchDto },
   output: ScreeningFailedDto,
 })

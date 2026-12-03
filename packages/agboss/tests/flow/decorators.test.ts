@@ -175,6 +175,7 @@ describe("#270 AC3: input declares types only", () => {
     @Action({
       name: "summarize-action",
       description: "Summarizes the reviews",
+      effect: "read-only",
       input: {
         drafts: listOf(OfferDraftDto),
         approved: optional(DraftApprovedDto),
@@ -287,6 +288,8 @@ describe("@WorkflowFinish is a pure boundary port (#1271)", () => {
     @Action({
       name: "formatted-action",
       description: "Formats the draft",
+      effect: "at-least-once",
+      reason: "a test double: a repeat of its step is harmless",
       input: { draft: OfferDraftDto },
       output: OfferDraftDto,
       deps: [Formatter],

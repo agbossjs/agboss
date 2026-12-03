@@ -15,8 +15,15 @@ import {
 import { CompensationRegistry } from "../../../src/flow/runtime/compensation/registry.js";
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
 import { entryOf } from "./fixtures/compensation-entries.js";
+import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
 
-@Action({ name: "release-action", description: "Releases", input: {} })
+@Action({
+  name: "release-action",
+  description: "Releases",
+  effect: "idempotent",
+  deps: [FencedEffectRepository],
+  input: {},
+})
 class ReleaseAction {
   execute(): Promise<void> {
     return Promise.resolve();
@@ -26,6 +33,8 @@ class ReleaseAction {
 @Action({
   name: "reserve-action",
   description: "Reserves",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: {},
   compensateWith: ReleaseAction,
 })
@@ -35,7 +44,7 @@ class ReserveAction {
   }
 }
 
-@Action({ name: "plain-action", description: "Nothing to undo", input: {} })
+@Action({ name: "plain-action", description: "Nothing to undo", effect: "read-only", input: {} })
 class PlainAction {
   execute(): Promise<void> {
     return Promise.resolve();

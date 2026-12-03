@@ -236,6 +236,8 @@ describe("#263: an unlisted child goes through the application's rules", () => {
     @Tool({
       name: "rules-lookup-tool",
       description: "Looks up",
+      effect: "at-least-once",
+      reason: "a test double: a repeat of its step is harmless",
       input: LookupDto,
       output: LookupDto,
       deps: [UnprovidedLookupService],

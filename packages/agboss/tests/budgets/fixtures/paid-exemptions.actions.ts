@@ -35,6 +35,8 @@ export function resetExemptions(): void {
 @Action({
   name: "check-order-action",
   description: "Calls a paid check past the budgets; declines the order when the test says so",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { order: OrderDto },
   output: OrderDto,
   deps: [SpendRecorder],
@@ -53,6 +55,7 @@ export class CheckOrderAction {
 @Action({
   name: "audit-order-action",
   description: "Audits the order",
+  effect: "read-only",
   input: { order: OrderDto },
   output: OrderNoteDto,
 })
@@ -66,6 +69,7 @@ export class AuditOrderAction {
 @Action({
   name: "tell-order-action",
   description: "Tells the team the budget stopped the order",
+  effect: "read-only",
   input: { order: OrderDto },
 })
 export class TellOrderAction {
@@ -78,6 +82,7 @@ export class TellOrderAction {
 @Action({
   name: "reject-order-action",
   description: "Rejects the order at once, for free",
+  effect: "read-only",
   input: { order: OrderDto },
   output: OrderDto,
 })

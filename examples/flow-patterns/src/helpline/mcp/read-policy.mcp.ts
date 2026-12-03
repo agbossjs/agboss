@@ -8,6 +8,9 @@ import { POLICIES_DIR, PolicyFilesServer } from "./policy-files.server.js";
 @Tool({
   name: "read-policy-tool",
   description: "Reads the customer policy on returns or shipping",
+  effect: "at-least-once",
+  reason:
+    "it only reads a policy file; a repeat reads it again — an MCP server counts as outside the run until the server declares what it does",
   input: PolicyTopic,
   output: PolicyFileContent,
   timeout: seconds(10),

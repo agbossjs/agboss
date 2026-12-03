@@ -63,6 +63,8 @@ class CallEcho {
 @Tool({
   name: "echo-call-tool",
   description: "Echoes the call id",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: OrderQuery,
   output: CallEcho,
   deps: [ExecutionContext],
@@ -81,7 +83,13 @@ class Code {
 }
 
 /** Breaks its own output DTO: the adapter must reject the result. */
-@Tool({ name: "broken-tool", description: "Wrong output", input: OrderQuery, output: Code })
+@Tool({
+  name: "broken-tool",
+  description: "Wrong output",
+  effect: "read-only",
+  input: OrderQuery,
+  output: Code,
+})
 class Broken {
   execute(): Promise<Code> {
     return Promise.resolve({ code: "x" });

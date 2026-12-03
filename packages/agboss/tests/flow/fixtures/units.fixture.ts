@@ -57,6 +57,7 @@ export class QuoteWorkflowStart {}
 @Action({
   name: "price-quote-action",
   description: "Prices the request from the price list",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: {
     request: QuoteRequestDto,
   },

@@ -186,6 +186,7 @@ import { TaxRate } from "../dto/tax-rate.dto.js";
 @Tool({
   name: "tax-rate-tool",
   description: "The VAT rate of a country (a paid API)",
+  effect: "read-only",
   input: TaxQuery,
   output: TaxRate,
   timeout: seconds(5),

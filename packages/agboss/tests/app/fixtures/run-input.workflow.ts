@@ -57,6 +57,7 @@ export class Query {
 @Tool({
   name: "lookup-tool",
   description: "Looks jobs up",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Query,
   deps: [ExecutionContext],
@@ -74,6 +75,7 @@ export class Lookup {
 @Tool({
   name: "apply-tool",
   description: "Applies for a job",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   approval: OwnerToolApproval,
   input: Query,
   output: Query,
@@ -103,6 +105,7 @@ export class Searcher {}
 @Action({
   name: "shortlist-action",
   description: "Keeps the shortlist",
+  effect: "read-only",
   input: { search: SearchInDto },
 })
 export class Shortlist {

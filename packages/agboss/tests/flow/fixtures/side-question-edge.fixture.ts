@@ -79,6 +79,7 @@ export class EdgeCalls {
 @Action({
   name: "fail-first-place-action",
   description: "Fails its first call, places after",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { question: PurchaseQuestionDto, answer: SpendingLimitAnswerDto },
   output: PurchasePlacedDto,
   deps: [EdgeCalls],

@@ -48,6 +48,7 @@ export function thrownOf(what: ThrowDto["throws"]): Error {
 @Action({
   name: "remote-call-action",
   description: "Calls a remote agent",
+  effect: "read-only",
   input: { call: ThrowDto },
   output: DoneDto,
 })

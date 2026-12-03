@@ -157,6 +157,7 @@ export class ListWorkflowFinish {}
 @Action({
   name: "record-listed-action",
   description: "Records the decision",
+  effect: "read-only",
   input: { order: ListOrderDto, decision: ListDecisionDto },
   output: ListDoneDto,
 })

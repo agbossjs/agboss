@@ -69,6 +69,7 @@ function recordScope(executionContext: ExecutionContext, at: string): ReceiptDto
 @Action({
   name: "scope-root-action",
   description: "Records the root's fence",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: WorkflowStartTextDto,
   deps: [ExecutionContext],
@@ -87,6 +88,7 @@ export class ScopeRootAction {
 @Action({
   name: "scope-near-child-action",
   description: "Records a CurrentProcess child's fence",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: ReceiptDto,
   deps: [ExecutionContext],
@@ -102,6 +104,7 @@ export class ScopeNearChildAction {
 @Action({
   name: "scope-far-child-action",
   description: "Records an AnyWorker child's fence",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: ReceiptDto,
   deps: [ExecutionContext],

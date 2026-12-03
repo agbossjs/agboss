@@ -73,6 +73,7 @@ export class VoteWorkflowStart {}
 @Action({
   name: "voted-action",
   description: "The vote decided",
+  effect: "read-only",
   input: { task: TaskDto, votes: listOf(VoteDto) },
   output: VotedDto,
 })
@@ -93,6 +94,7 @@ export class VotedWorkflowFinish {}
 @Action({
   name: "not-voted-action",
   description: "The vote did not come in time",
+  effect: "read-only",
   input: { task: TaskDto },
   output: NotVotedDto,
 })
@@ -186,6 +188,7 @@ export class VotingWorkflowStart {}
 @Action({
   name: "voting-done-action",
   description: "Every item done",
+  effect: "read-only",
   input: { results: listOf(NotVotedDto, TaskDoneDto, VotedDto) },
   output: GroupDoneDto,
 })
