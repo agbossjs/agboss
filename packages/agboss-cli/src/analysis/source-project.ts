@@ -84,17 +84,132 @@ function isForeignSource(root: string, name: string): boolean {
   return isAbsolute(path) || path.startsWith("..") || path.split("/").includes("node_modules");
 }
 
+/** The compiler options a parsed and bound source file depends on (the compiler's own list, plus `strict`). */
+const FILE_AFFECTING: readonly (keyof ts.CompilerOptions)[] = [
+  "target",
+  "module",
+  "jsx",
+  "importHelpers",
+  "alwaysStrict",
+  "strict",
+  "noFallthroughCasesInSwitch",
+  "moduleResolution",
+  "jsxImportSource",
+  "allowUnusedLabels",
+  "allowUnreachableCode",
+  "moduleDetection",
+];
+
+/**
+ * Every source file a program of this process parsed, by its name and what its parse depends on,
+ * kept with the text it was parsed from — what a language service's document registry does. A file
+ * whose text is the same is not parsed (nor bound) again: the lib and `@types/node` are ~3 MB of
+ * declarations against a few kB of a project's own source, and a process that opens several
+ * programs (`agboss check` run in-process by the tests, the framework's own fixtures) would parse
+ * them on every check (#1460). A file whose text changed is parsed again and replaces its entry.
+ */
+const PARSED = new Map<string, { readonly text: string; readonly file: ts.SourceFile }>();
+
+function parsedKey(
+  name: string,
+  options: ts.CompilerOptions,
+  file: ts.ScriptTarget | ts.CreateSourceFileOptions,
+): string {
+  const settings = FILE_AFFECTING.map((key) => options[key]);
+  const parse =
+    typeof file === "number"
+      ? [file]
+      : [file.languageVersion, file.impliedNodeFormat, file.jsDocParsingMode];
+  return JSON.stringify([name, settings, parse]);
+}
+
+/** A compiler host that never parses a foreign source, and parses any other file once per text. */
+function hostOf(root: string, options: ts.CompilerOptions): ts.CompilerHost {
+  const host = ts.createCompilerHost(options, true);
+  host.getSourceFile = (name, file, onError) => {
+    // a source outside the project (a sibling package's, a dependency's) is never analysed: it is
+    // not parsed either, which keeps a project that imports a framework from its sources cheap
+    if (isForeignSource(root, name)) return undefined;
+    const text = host.readFile(name);
+    if (text === undefined) {
+      onError?.(`cannot read ${name}`);
+      return undefined;
+    }
+    const key = parsedKey(name, options, file);
+    const known = PARSED.get(key);
+    if (known?.text === text) return known.file;
+    const parsed = ts.createSourceFile(name, text, file, true);
+    PARSED.set(key, { text, file: parsed });
+    return parsed;
+  };
+  return host;
+}
+
+/** Whether a file is the project's own source, as `pathOf` tells it: inside `root`, not under `node_modules`, not a declaration file. */
+function isOwnSource(root: string, name: string): boolean {
+  const path = relative(root, name).split("\\").join("/");
+  return (
+    !/\.d\.[cm]?ts$/.test(name) &&
+    !isAbsolute(path) &&
+    !path.startsWith("..") &&
+    !path.split("/").includes("node_modules")
+  );
+}
+
+/** The specifiers each file was last read to write, with its text: a file read again unchanged is not scanned again. */
+const SCANNED = new Map<
+  string,
+  { readonly text: string; readonly specifiers: readonly string[] }
+>();
+
+function specifiersIn(file: string, text: string): readonly string[] {
+  const known = SCANNED.get(file);
+  if (known?.text === text) return known.specifiers;
+  const specifiers = ts.preProcessFile(text, true, true).importedFiles.map((one) => one.fileName);
+  SCANNED.set(file, { text, specifiers });
+  return specifiers;
+}
+
+/**
+ * Every module specifier written in the project's own sources the start files reach, read without
+ * parsing them (`ts.preProcessFile`) and resolved as the import graph resolves them — every import,
+ * re-export, `import type`, dynamic `import("…")` and `require("…")`, so what the source analysis
+ * reaches is in it. A check that needs only a project that imports something asks this first and
+ * opens no program for one that does not (#1460): parsing, binding and checking a project costs
+ * ten times more.
+ */
+export function reachedSpecifiers(options: SourceProjectOptions): ReadonlySet<string> {
+  const root = resolve(options.root);
+  const config = configOf(root, options.tsconfig);
+  const starts = options.files?.map((file) => resolve(root, file)) ?? config.fileNames;
+  const cache = ts.createModuleResolutionCache(root, (name) => name, config.options);
+  const found = new Set<string>();
+  const seen = new Set(starts);
+  for (const file of seen) {
+    const text = ts.sys.readFile(file);
+    if (text === undefined) continue;
+    for (const fileName of specifiersIn(file, text)) {
+      found.add(fileName);
+      const resolved = ts.resolveModuleName(
+        fileName,
+        file,
+        config.options,
+        ts.sys,
+        cache,
+      ).resolvedModule;
+      const next = resolved?.resolvedFileName;
+      if (next !== undefined && isOwnSource(root, next)) seen.add(next);
+    }
+  }
+  return found;
+}
+
 /** Opens the project at `root`. */
 export function openSourceProject(options: SourceProjectOptions): SourceProject {
   const root = resolve(options.root);
   const config = configOf(root, options.tsconfig);
   const roots = options.files?.map((file) => resolve(root, file)) ?? config.fileNames;
-  const host = ts.createCompilerHost(config.options, true);
-  // a source outside the project (a sibling package's, a dependency's) is never analysed: it is not
-  // parsed either, which keeps a project that imports a framework from its sources cheap
-  const read = host.getSourceFile.bind(host);
-  host.getSourceFile = (name, ...rest) =>
-    isForeignSource(root, name) ? undefined : read(name, ...rest);
+  const host = hostOf(root, config.options);
   const program = ts.createProgram({ rootNames: roots, options: config.options, host });
   const pathOf = (file: ts.SourceFile): string | undefined => {
     const path = relative(root, file.fileName).split("\\").join("/");
@@ -114,7 +229,10 @@ export function openSourceProject(options: SourceProjectOptions): SourceProject 
   return {
     root,
     program,
-    checker: program.getTypeChecker(),
+    // the checker binds and merges every file's declarations: made on the first look only
+    get checker(): ts.TypeChecker {
+      return program.getTypeChecker();
+    },
     options: config.options,
     host,
     files,
