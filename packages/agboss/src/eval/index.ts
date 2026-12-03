@@ -129,3 +129,29 @@ export {
 } from "./run/compare-suite.js";
 export type { ChaosOptions } from "./chaos/chaos-failure.js";
 export type { EvalRuleCode } from "./suite/eval-rule-codes.js";
+export {
+  isPassExpected,
+  JudgeFixtureKind,
+  readJudgeFixtures,
+  type JudgeFixture,
+  type JudgeFixturesRead,
+} from "./judge-gate/fixtures.js";
+export {
+  evaluateJudgeGate,
+  JUDGE_GATE_TOLERANCES,
+  JudgeGateOutcome,
+  JudgeGateProfile,
+  rateOf,
+  type JudgeGateProblem,
+  type JudgeGateRate,
+  type JudgeGateReport,
+  type JudgeGateTolerances,
+  type JudgeTrial,
+} from "./judge-gate/gate.js";
+export {
+  runJudgeGate,
+  type JudgeGateRun,
+  type JudgeOnce,
+  type JudgeOnceResult,
+  type RunJudgeGateOptions,
+} from "./judge-gate/run.js";

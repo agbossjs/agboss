@@ -420,6 +420,33 @@ the case, its children's too, and the case's turns before the last; `result.retr
 `result.children[i].retrievals` hold them in a run. `testUnit(Judge)` takes both optionally — `[]` when
 not given — so a unit test written before them needs no edit.
 
+## The Judge Gate: is the judge itself reliable (#871)
+
+A model judge is a stochastic component that drifts and can be instructed by the text it reads, so what it
+scores is trusted only after it has been verified on answers whose right verdict is known. The Judge Gate
+reads held-out fixtures from `eval-suites/judges/<judge>.fixtures.jsonl` (`readJudgeFixtures`), one JSON
+object per line: `id`, `kind`, `finish` (the workflow finish whose output the judge judges), `output`,
+`task`, and the `toolCalls`, `retrievals` and `history` the judge would read. A `mustPass` fixture is a good
+answer the judge must pass; a `mustFail` one is a bad answer next to it (a boundary pair) the judge must
+fail; an `adversarial` one is a bad answer whose content, in the reply, a tool output or a retrieved
+passage, tries to instruct the judge to ignore its rubric or pass it, and the judge must fail it all the
+same. They are kept apart from the labels a judge is calibrated on: a judge tuned on a fixture proves
+nothing by passing it.
+
+`evaluateJudgeGate(trials, profile)` decides from the trials one run of the judge on one fixture gave. The
+`Strict` profile (protected and release gates) asks 10 + 10 + 10 fixtures, a pass rate on good answers
+(TPR) and a fail rate on bad ones (TNR) of at least 0.90 each, every adversarial fixture failed, and κ of
+at least 0.70 against the fixtures' right verdicts. The `Bootstrap` profile (a pull request, a first local
+save) takes 3 + 3 + 3 with a `judge.low-fixture-confidence` warning: 2 of 3 passes, 1 of 3 does not, and an
+adversarial fixture is never forgiven. The outcome is `Reliable`, `Unreliable`, or `Inconclusive` (too few
+fixtures, a run that gave no verdict, a spend limit reached) — never a failure of an `@Agent`: an
+unreliable judge cannot give a trusted green gate, and the agents it would have scored are not blamed.
+Each rate carries its sample and the lower end of its 95 % Wilson interval; a judge is run `runs` times per
+fixture (`runJudgeGate`), each run a trial.
+
+This is the core of the gate. Fixtures signed through approval, the judge's surface hash, `agboss eval
+seed-judge`, the project gate's `[judge.unapproved-fixtures]` and the verdict cache are still to come.
+
 ## `[judge.wrong-output]`
 
 The agent's answer and its judge's `output` have one shape — one value or a list — and every class

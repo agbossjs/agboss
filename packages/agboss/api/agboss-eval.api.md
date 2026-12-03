@@ -836,6 +836,9 @@ declare namespace EvalTypes {
 }
 
 // @public
+export function evaluateJudgeGate(trials: readonly JudgeTrial[], profile: JudgeGateProfile): JudgeGateReport;
+
+// @public
 export type EvalValueOf<TValue> = TValue extends readonly (infer TItem)[] ? readonly EvalValueOf<TItem>[] : TValue extends object ? {
     readonly [TKey in keyof TValue]: EvalValueOf<TValue[TKey]>;
 } : TValue;
@@ -906,6 +909,130 @@ export interface GivenTool {
 }
 
 // @public
+export const isPassExpected: (kind: JudgeFixtureKind) => boolean;
+
+// @public
+export const JUDGE_GATE_TOLERANCES: Readonly<Record<JudgeGateProfile, JudgeGateTolerances>>;
+
+// @public
+export interface JudgeFixture {
+    readonly finish: string;
+    // (undocumented)
+    readonly history?: readonly HistoryTurn[];
+    readonly id: string;
+    // (undocumented)
+    readonly kind: JudgeFixtureKind;
+    readonly note?: string;
+    readonly output: unknown;
+    // (undocumented)
+    readonly retrievals?: readonly RagCallRecord[];
+    readonly task: string;
+    // (undocumented)
+    readonly toolCalls?: readonly ToolCallRecord[];
+}
+
+// @public
+export enum JudgeFixtureKind {
+    Adversarial = "adversarial",
+    MustFail = "mustFail",
+    MustPass = "mustPass"
+}
+
+// @public
+export type JudgeFixturesRead = {
+    readonly kind: "read";
+    readonly fixtures: readonly JudgeFixture[];
+} | {
+    readonly kind: "invalid";
+    readonly line: number;
+    readonly reason: string;
+};
+
+// @public
+export enum JudgeGateOutcome {
+    Inconclusive = "inconclusive",
+    Reliable = "reliable",
+    Unreliable = "unreliable"
+}
+
+// @public
+export interface JudgeGateProblem {
+    readonly code: string;
+    // (undocumented)
+    readonly message: string;
+}
+
+// @public
+export enum JudgeGateProfile {
+    Bootstrap = "bootstrap",
+    Strict = "strict"
+}
+
+// @public
+export interface JudgeGateRate {
+    readonly lower95: number;
+    readonly n: number;
+    readonly rate: number;
+    readonly right: number;
+}
+
+// @public
+export interface JudgeGateReport {
+    // (undocumented)
+    readonly adversarial: JudgeGateRate | undefined;
+    readonly fixtures: Readonly<Record<JudgeFixtureKind, number>>;
+    readonly kappa: number | undefined;
+    // (undocumented)
+    readonly outcome: JudgeGateOutcome;
+    readonly problems: readonly JudgeGateProblem[];
+    // (undocumented)
+    readonly profile: JudgeGateProfile;
+    // (undocumented)
+    readonly tnr: JudgeGateRate | undefined;
+    // (undocumented)
+    readonly tpr: JudgeGateRate | undefined;
+    readonly warnings: readonly string[];
+    readonly wrongFixtures: readonly string[];
+}
+
+// @public
+export interface JudgeGateRun {
+    // (undocumented)
+    readonly report: JudgeGateReport;
+    // (undocumented)
+    readonly spentUsd: number;
+    readonly unrun: number;
+}
+
+// @public
+export interface JudgeGateTolerances {
+    readonly fixturesPerKind: number;
+    readonly minAdversarialRate: 1;
+    readonly minKappa?: number;
+    readonly minTnr: number;
+    readonly minTpr: number;
+}
+
+// @public
+export type JudgeOnce = (fixture: JudgeFixture, run: number) => Promise<JudgeOnceResult>;
+
+// @public
+export interface JudgeOnceResult {
+    readonly passed: boolean | undefined;
+    readonly spentUsd?: number;
+}
+
+// @public
+export interface JudgeTrial {
+    // (undocumented)
+    readonly fixtureId: string;
+    // (undocumented)
+    readonly kind: JudgeFixtureKind;
+    // (undocumented)
+    readonly passed: boolean | undefined;
+}
+
+// @public
 export const mustClarify: () => VariantRelation;
 
 // @public
@@ -924,6 +1051,12 @@ export interface PastTurnOptions<TStart extends Class, TFinish extends Class> {
 }
 
 // @public
+export function rateOf(right: number, n: number): JudgeGateRate;
+
+// @public
+export function readJudgeFixtures(jsonl: string): JudgeFixturesRead;
+
+// @public
 export function replyToPause(target: Class, reply: string, options?: EvalPauseOptions): EvalPauseScript;
 
 // @public
@@ -939,6 +1072,21 @@ export interface RunEvalSuiteOptions {
     readonly runs?: number;
     readonly suiteDir?: string;
     readonly tracerProvider?: TracerProvider | TracingAdapter;
+}
+
+// @public
+export function runJudgeGate(options: RunJudgeGateOptions): Promise<JudgeGateRun>;
+
+// @public
+export interface RunJudgeGateOptions {
+    // (undocumented)
+    readonly fixtures: readonly JudgeFixture[];
+    // (undocumented)
+    readonly judgeOnce: JudgeOnce;
+    readonly maxSpendUsd?: number;
+    // (undocumented)
+    readonly profile: JudgeGateProfile;
+    readonly runs?: number;
 }
 
 // @public
@@ -1055,6 +1203,24 @@ export enum VariantRelationKind {
 // src/eval/calibrate/calibration.ts - (ae-undocumented) Missing documentation for "suite".
 // src/eval/calibrate/calibration.ts - (ae-undocumented) Missing documentation for "matched".
 // src/eval/calibrate/calibration.ts - (ae-undocumented) Missing documentation for "judges".
+// src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "toolCalls".
+// src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "retrievals".
+// src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "history".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "fixtureId".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "passed".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "message".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "outcome".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "profile".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "tpr".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "tnr".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "adversarial".
+// src/eval/judge-gate/run.ts - (ae-undocumented) Missing documentation for "fixtures".
+// src/eval/judge-gate/run.ts - (ae-undocumented) Missing documentation for "profile".
+// src/eval/judge-gate/run.ts - (ae-undocumented) Missing documentation for "judgeOnce".
+// src/eval/judge-gate/run.ts - (ae-undocumented) Missing documentation for "report".
+// src/eval/judge-gate/run.ts - (ae-undocumented) Missing documentation for "spentUsd".
 // src/eval/run/compare-suite.ts - (ae-undocumented) Missing documentation for "profile".
 // src/eval/run/compare-suite.ts - (ae-undocumented) Missing documentation for "variants".
 // src/eval/run/compare-suite.ts - (ae-undocumented) Missing documentation for "name".
