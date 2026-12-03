@@ -283,6 +283,8 @@ const REACHED_THROUGH_A_GATED_CLASS: Readonly<Record<string, string>> = {
     "synchronous start-up schema work, on the startup busy_timeout",
   "infrastructure/sqlite/sqlite-schema-version.ts":
     "synchronous start-up check, on the startup busy_timeout",
+  "testing/units/unit-rag-documents.ts":
+    "a test's own in-memory index (`:memory:`, #996): no file, no other connection, so no lock to wait on",
   "infrastructure/sqlite/sqlite-outcome.ts":
     "classifies the outcome of statements; runs none of its own",
 };
