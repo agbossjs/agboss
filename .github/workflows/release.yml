@@ -132,7 +132,7 @@ jobs:
               npm publish --provenance --access public -w "$workspace"
             fi
             # the registry serves what was packed, before the next car goes
-            for _ in $(seq 20); do
+            for _ in $(seq 60); do
               listed="$(npm view "$workspace@$version" dist.integrity 2>/dev/null || true)"
               [ "$listed" = "$packed" ] && break
               sleep 15
