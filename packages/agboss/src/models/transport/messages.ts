@@ -1,4 +1,5 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
+import { holdsUsage } from "./usage-shape.js";
 import {
   AIMessage,
   ToolMessage,
@@ -99,13 +100,8 @@ function checkResponse(
   provider: string,
 ): asserts response is ModelProviderResponse {
   const isObject = typeof response === "object" && response !== null;
-  const usage: unknown = isObject ? Reflect.get(response, "usage") : undefined;
-  const hasUsage =
-    typeof usage === "object" &&
-    usage !== null &&
-    typeof Reflect.get(usage, "inputTokens") === "number" &&
-    typeof Reflect.get(usage, "outputTokens") === "number";
-  if (isObject && typeof Reflect.get(response, "text") === "string" && hasUsage) return;
+  // whole, non-negative tokens and a good cost, as a stream's result is held to (#1298)
+  if (isObject && typeof Reflect.get(response, "text") === "string" && holdsUsage(response)) return;
   throw new ConfigError.ModelProvider({
     message: `${provider}: complete(request) must answer { text, toolCalls?, usage: { inputTokens, outputTokens }, cost?, finishReason? }`,
   });
