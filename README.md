@@ -15,16 +15,16 @@
 
 ## What does AGBoss give you?
 
-| You need                                         | AGBoss gives you                                                                                                                                     | Where it lives                                         |
-| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| A harness that cannot be wired wrong             | `agboss check` verifies the flow, the data each step reads (Path Scope), names, limits and budgets at compile time, before any model call            | `@agboss/cli`                                          |
-| Correct behaviour when a step or a process fails | Fenced execution leases, child work-stealing across instances, declared compensation (`compensateWith` / `committedBy`) with automatic LIFO rollback | `@agboss/core`                                         |
-| A hard cap on what a run may spend               | `@Budget` per execution, tenant and application, in dollars and tokens, checked before each call                                                     | `@agboss/core`                                         |
-| A person in the loop                             | Two-phase pauses: `@ToolApproval`, `@ExternalTask`, `@Channel` with free-text reply interpreters                                                     | `@agboss/core`                                         |
-| Sensitive data kept from models                  | `@PiiPolicy` masks and reveals values only at the model boundary                                                                                     | `@agboss/core`                                         |
-| Many instances on one database                   | SQLite WAL by default; PostgreSQL, MongoDB and Redis stores for production                                                                           | `@agboss/postgres`, `@agboss/mongodb`, `@agboss/redis` |
-| Agents that talk to other agents and tools       | MCP servers, A2A v1.0 endpoints and clients, signed Agent Mesh envelopes, knowledge bases (`@Rag`)                                                   | `@agboss/core`                                         |
-| Proof that it works                              | `testWith` for whole applications, `testUnit` for single components, `@EvalSuite` with pass@k and pass^k, a fault suite that kills processes on purpose                                 | `@agboss/core`, the store packages                     |
+| You need                                         | AGBoss gives you                                                                                                                                        | Where it lives                                         |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| A harness that cannot be wired wrong             | `agboss check` verifies the flow, the data each step reads (Path Scope), names, limits and budgets at compile time, before any model call               | `@agboss/cli`                                          |
+| Correct behaviour when a step or a process fails | Fenced execution leases, child work-stealing across instances, declared compensation (`compensateWith` / `committedBy`) with automatic LIFO rollback    | `@agboss/core`                                         |
+| A hard cap on what a run may spend               | `@Budget` per execution, tenant and application, in dollars and tokens, checked before each call                                                        | `@agboss/core`                                         |
+| A person in the loop                             | Two-phase pauses: `@ToolApproval`, `@ExternalTask`, `@Channel` with free-text reply interpreters                                                        | `@agboss/core`                                         |
+| Sensitive data kept from models                  | `@PiiPolicy` masks and reveals values only at the model boundary                                                                                        | `@agboss/core`                                         |
+| Many instances on one database                   | SQLite WAL by default; PostgreSQL, MongoDB and Redis stores for production                                                                              | `@agboss/postgres`, `@agboss/mongodb`, `@agboss/redis` |
+| Agents that talk to other agents and tools       | MCP servers, A2A v1.0 endpoints and clients, signed Agent Mesh envelopes, knowledge bases (`@Rag`)                                                      | `@agboss/core`                                         |
+| Proof that it works                              | `testWith` for whole applications, `testUnit` for single components, `@EvalSuite` with pass@k and pass^k, a fault suite that kills processes on purpose | `@agboss/core`, the store packages                     |
 
 ## Which packages are there?
 
