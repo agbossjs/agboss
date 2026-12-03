@@ -19,6 +19,7 @@ import { checkReportOf, type CheckReport } from "./cli/check-report.js";
 import { CliError } from "./cli/errors.js";
 import { writeCheckedTypes } from "./cli/flow-types.js";
 import { skillsField, syncCommandSkills } from "./cli/skills.js";
+import { stateProblems } from "./cli/check-state.js";
 import { checkProblemsOf } from "./cli/types-problems.js";
 
 /**
@@ -39,6 +40,8 @@ export interface CheckTarget {
   readonly context: CommandContext;
   /** The application's path as it was set: problems name it. */
   readonly file: string;
+  /** The application's module, absolute: where the source checks start reading. */
+  readonly applicationFile: string;
   readonly assembled: AssembledApplication;
   readonly env: NodeJS.ProcessEnv;
   /** `--models`: the checks connect, so the secrets of the `defineEnv` references must be set (#266). */
@@ -60,6 +63,8 @@ export interface ApplicationCheck {
 export const CHECKS: readonly ApplicationCheck[] = [
   { name: "environment", run: environmentProblems },
   { name: "application", run: applicationProblems },
+  // the language layer's check of the source: a component keeps no state (#1460)
+  { name: "statelessness", run: stateProblems },
   {
     // assembly reads and checks every prompt (#199): its problems are reported as prompt.* by
     // assemble(); an application that assembled has none left
@@ -106,7 +111,7 @@ interface CheckedApplication {
 
 /** The report printed first (#268 AC5), then every selected check run in order. */
 async function reportAndCheck(
-  target: Pick<CheckTarget, "context" | "file" | "assembled">,
+  target: Pick<CheckTarget, "context" | "file" | "applicationFile" | "assembled">,
   selected: readonly ApplicationCheck[],
 ): Promise<CheckedApplication> {
   const { context } = target;
@@ -122,6 +127,18 @@ async function reportAndCheck(
   );
   return { report, problems };
 }
+
+/** The names of the checks that ran, in order. */
+const checksRun = (
+  selected: readonly ApplicationCheck[],
+  suites: EvalSuitesCheck,
+  typed: { readonly types?: unknown },
+): string[] => [
+  "assembly",
+  ...selected.map((check) => check.name),
+  ...(suites.suites === 0 ? [] : ["eval-suites"]),
+  ...(typed.types === undefined ? [] : ["types"]),
+];
 
 /**
  * `agboss check [--models] [--cassettes] [--federation <snapshot…>] [--strict] [--profile <p>] [--json]` — every workflow of
@@ -142,10 +159,11 @@ export const handle: CommandHandler = async (context) => {
   );
   const profile = textOption(context.values, "profile");
   const assembly = await assemble(file, () => assembleApplication(context, loaded, profile));
+  const base = { context, file, applicationFile: loaded.path.file };
   const checked =
     assembly.kind === "failed"
       ? { problems: assembly.problems, report: undefined }
-      : await reportAndCheck({ context, file, assembled: assembly.assembled }, selected);
+      : await reportAndCheck({ ...base, assembled: assembly.assembled }, selected);
   // Loop 0 of the eval pipeline (#396 S5): the suites assembled on the application that assembled
   const suites =
     assembly.kind === "failed" ? NO_SUITES : await evalSuiteProblems(context, loaded.application);
@@ -158,12 +176,7 @@ export const handle: CommandHandler = async (context) => {
     ...(await profileCheckOf(loaded, assembly)),
   ]);
   const { report } = checked;
-  const checks = [
-    "assembly",
-    ...selected.map((check) => check.name),
-    ...(suites.suites === 0 ? [] : ["eval-suites"]),
-    ...(typed.types === undefined ? [] : ["types"]),
-  ];
+  const checks = checksRun(selected, suites, typed);
   problems.forEach((problem) => {
     context.say(problemBlock(problem));
   });
