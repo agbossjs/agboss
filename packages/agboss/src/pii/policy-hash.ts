@@ -23,11 +23,14 @@ const providerIdOf = (provider: Class | undefined): string | null =>
  * and file action. Hash the result with `hashableOf`.
  */
 export const hashedPoliciesOf = (policies: readonly RuntimePiiPolicy[]): readonly unknown[] =>
-  policies.map(({ meta }) => ({
+  policies.map(({ meta, detector }) => ({
     name: meta.name,
     masks: isCustomPolicy(meta) ? meta.action : meta.rules,
-    model: isCustomPolicy(meta) ? null : (meta.model ?? null),
-    modelProvider: isCustomPolicy(meta) ? null : providerIdOf(meta.modelProvider),
+    // the model and provider the cascade resolved, else (a unit, no cascade) the policy's own
+    model: isCustomPolicy(meta) ? null : (detector?.model ?? meta.model ?? null),
+    modelProvider: isCustomPolicy(meta)
+      ? null
+      : (detector?.modelProvider ?? providerIdOf(meta.modelProvider)),
     files: meta.files ?? null,
   }));
 

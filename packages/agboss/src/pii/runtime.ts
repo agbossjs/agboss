@@ -6,7 +6,12 @@ import { isCustomPolicy } from "./pii-policy.decorator.js";
 import { piiPolicyMetaOf } from "./policy-checks.js";
 import { policyKeysOf } from "./policy-keys.js";
 import { PiiPolicySet, type PreviousPiiKeys, type SensitiveValue } from "./policy-set.js";
-import { runtimePolicyOf, type ModelDetection, type RuntimePiiPolicy } from "./runtime-policy.js";
+import {
+  runtimePolicyOf,
+  type ModelDetection,
+  type ResolvedDetector,
+  type RuntimePiiPolicy,
+} from "./runtime-policy.js";
 import { sensitiveValuesOf } from "./sensitive-values.js";
 import { observabilityMaskOf, type ObservabilityMask } from "./observability-mask.js";
 
@@ -74,6 +79,14 @@ export interface PiiRuntimeParts {
   readonly isInstanceKey?: boolean;
 }
 
+/** What the cascade resolved a policy's detection model to, when it has one (`pii.detectors`). */
+function detectorOf(pii: AssembledPii, name: string): { readonly detector?: ResolvedDetector } {
+  const found = pii.detectors.find((detector) => detector.name === name);
+  return found === undefined
+    ? {}
+    : { detector: { model: found.model, modelProvider: found.modelProvider } };
+}
+
 function runtimePoliciesOf(
   pii: AssembledPii,
   parts: PiiRuntimeParts,
@@ -87,6 +100,7 @@ function runtimePoliciesOf(
         meta,
         instance: parts.resolve(cls),
         ...policyKeysOf(meta, parts),
+        ...detectorOf(pii, meta.name),
         ...(model === undefined ? {} : { detection: parts.detectionOf(meta.name, model) }),
       });
       return [[cls, policy] as const];

@@ -8,12 +8,19 @@ import { PiiKind, PiiPolicy } from "../../src/index.js";
 import { PiiKeyPurpose, purposeDigestOf } from "../../src/pii/key-hierarchy.js";
 import { piiPolicyMetaOf } from "../../src/pii/policy-checks.js";
 import { policyKeyIdsOf } from "../../src/pii/policy-hash.js";
+import { piiRuntimeOf } from "../../src/pii/runtime.js";
 import { PiiPolicySet } from "../../src/pii/policy-set.js";
 import { runtimePolicyOf } from "../../src/pii/runtime-policy.js";
 import { ProviderOne, ProviderTwo } from "./fingerprint-1346.fixture.js";
 import { OwnKeyPiiPolicy } from "./keyed.fixture.js";
 
 const ROOT = "application-root-key";
+
+const metaOf = (cls: new () => object): NonNullable<ReturnType<typeof piiPolicyMetaOf>> => {
+  const meta = piiPolicyMetaOf(cls);
+  if (meta === undefined) throw new Error("not a policy");
+  return meta;
+};
 
 const policyOf = (
   cls: new () => object,
@@ -153,6 +160,66 @@ describe("#1346: the file-cache digest holds no key", () => {
   it("another own secret leaves a redacted copy's digest as it was (a copy holds no token)", () => {
     expect(setOf(policyOf(OwnKeyPiiPolicy, "K1")).redactionDigestOf([])).toBe(
       setOf(policyOf(OwnKeyPiiPolicy, "K2")).redactionDigestOf([]),
+    );
+  });
+});
+
+describe("#1346: the cascade-resolved detection model and provider are part of the fingerprint", () => {
+  const resolved = (model: string, modelProvider?: string) =>
+    runtimePolicyOf({
+      meta: metaOf(ModelDefault),
+      instance: new ModelDefault(),
+      key: ROOT,
+      detector: { model, modelProvider },
+    });
+
+  it("another resolved model or provider (workflow, application or profile level) is another fingerprint and file-cache digest", () => {
+    const base = setOf(resolved("m/a", "p-one"));
+    const otherModel = setOf(resolved("m/b", "p-one"));
+    const otherProvider = setOf(resolved("m/a", "p-two"));
+    const noProvider = setOf(resolved("m/a"));
+
+    const sets = [base, otherModel, otherProvider, noProvider];
+    expect(new Set(sets.map((set) => set.fingerprint)).size).toBe(4);
+    expect(new Set(sets.map((set) => set.redactionDigestOf([]))).size).toBe(4);
+    expect(base.fingerprint).toBe(setOf(resolved("m/a", "p-one")).fingerprint);
+  });
+
+  it("a resolved detector that says what the policy says is the policy without a cascade; its own provider yields to the resolved one", () => {
+    expect(setOf(resolved("m/detector")).fingerprint).toBe(
+      setOf(policyOf(ModelDefault, ROOT)).fingerprint,
+    );
+    expect(setOf(policyOf(ModelOne, ROOT)).fingerprint).not.toBe(
+      setOf(policyOf(ModelTwo, ROOT)).fingerprint,
+    );
+  });
+
+  it("the runtime hands the assembly's resolved detector to its policies: another resolved provider is another set fingerprint", () => {
+    const runtimeWith = (modelProvider: string) =>
+      piiRuntimeOf(
+        {
+          byElement: new Map([["agent", [ModelDefault]]]),
+          observability: [ModelDefault],
+          model: [ModelDefault],
+          excludes: { workflow: [], byElement: new Map() },
+          chains: [],
+          classes: [ModelDefault],
+          detectors: [{ name: "model-pii-policy", model: "m/detector", modelProvider }],
+        },
+        {
+          resolve: (cls): unknown => new cls(),
+          processEnv: {},
+          detectionOf: () => () => Promise.resolve({ ranges: [], usage: [] }),
+          contexts: {} as never,
+          fieldKey: ROOT,
+        },
+      );
+
+    expect(runtimeWith("p-one").policiesOf("agent").fingerprint).not.toBe(
+      runtimeWith("p-two").policiesOf("agent").fingerprint,
+    );
+    expect(runtimeWith("p-one").policiesOf("agent").fingerprint).toBe(
+      runtimeWith("p-one").policiesOf("agent").fingerprint,
     );
   });
 });

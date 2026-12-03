@@ -62,6 +62,12 @@ export interface RuntimePiiPolicy {
   readonly key: string;
   /** The key `key` rotates from; none when not rotating. */
   readonly previousKey: string | undefined;
+  /**
+   * The model and provider its detection resolved to through the cascade (policy, workflow, application,
+   * profile: #1313) — what the set's hashes cover (#1346). None in a unit without a cascade: the policy's own
+   * `model` and `modelProvider` are then what is hashed.
+   */
+  readonly detector?: ResolvedDetector | undefined;
   /** Its action per kind (a declarative policy); empty for a project's detector. */
   readonly actions: ReadonlyMap<PiiKind, AnyPiiAction>;
   find(text: string, mode: DetectionMode): Promise<PolicySearch>;
@@ -69,6 +75,13 @@ export interface RuntimePiiPolicy {
   findNow(text: string): readonly PiiFinding[];
   /** The text a block rule sends: its own, or the class's `refusal(kind)`. */
   refusalOf(kind: PiiKind | undefined, action: BlockAction): Promise<string>;
+}
+
+/** A policy's detection model as the cascade resolved it. */
+export interface ResolvedDetector {
+  readonly model: string;
+  /** The `name` of the `@ModelProvider` serving it. */
+  readonly modelProvider?: string | undefined;
 }
 
 /** What a runtime policy is built from. */
@@ -80,6 +93,8 @@ export interface RuntimePolicyParts {
   /** The resolved `previousSecret` (or the application's previous key): none when unset. */
   readonly previousKey?: string | undefined;
   readonly detection?: ModelDetection;
+  /** What the cascade resolved the detection model to (`PiiDetectorUse`); none without a cascade. */
+  readonly detector?: ResolvedDetector | undefined;
 }
 
 /** A project detector's label: its name without `-pii-policy`. */
@@ -117,6 +132,7 @@ function customPolicy(parts: RuntimePolicyParts, action: AnyPiiAction): RuntimeP
     meta,
     key,
     previousKey,
+    detector: parts.detector,
     actions: new Map(),
     find: async (text) => ({
       findings: (await handler.findMatches(text)).map(findingOf),
@@ -177,6 +193,7 @@ function declarativePolicy(
     meta,
     key,
     previousKey,
+    detector: parts.detector,
     actions,
     findNow,
     find: async (text, mode) => {
