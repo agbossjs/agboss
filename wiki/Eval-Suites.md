@@ -811,9 +811,10 @@ form cannot say (`NaN`, a cycle) is an error, never a silent gap.
 
 ```bash
 agboss eval surfaces --suite desk-eval-suite      # every surface, its parts and its hash — nothing runs
-agboss eval review                                # what waits for a signature, each distinct change once with its count
+agboss eval review --list --json                  # the same, read-only, for a script or an agent: items, what changed, the command that signs each
 agboss eval approve --key ~/.ssh/id_ed25519_sk    # one touch of the key signs everything that waits
-agboss eval deprecate case:desk-eval-suite/old --reason "covered by refund-pro" --key …
+agboss eval approve --case refund-7,refund-9 --suite desk-eval-suite --key …   # or only the cases you name: never an "all"
+agboss eval deprecate --case old --suite desk-eval-suite --reason "covered by refund-pro" --key …
 ```
 
 | Item | Its parts |
@@ -829,6 +830,18 @@ An edit makes it `stale` by itself; an approved item removed with no retirement 
 branches that signed the same item leave a `forked` one, closed by one signature. A project whose
 `gates.yaml` requires a hardware key refuses `eval approve` in a shell nobody can touch the key in
 (`usage.human-touch-required`, exit 2) and prints the command a person runs.
+
+### The lifecycle of a case, from the ledger (#870)
+
+A case is in one of four states, and none is a field of the case: **draft** (no approval record: a machine
+made it with `agboss eval seed`, or a hand wrote it; it gates nothing), **approved** (a valid signed record
+over its current surface hash), **stale** (it was approved and its surface changed since; it waits to be
+signed again) and **retired** (`eval deprecate` wrote a retirement record; kept for history, skipped by
+gates). `eval seed` writes its drafts to `<suite>.eval-drafts.json` beside the suite — a file, never an edit
+of the suite — and `eval review --list --json` lists them with the ledger's items. A draft becomes a case
+when you copy it into the suite's `cases` with the expectation you mean (a draft expects nothing); the
+case is then a draft of the ledger until `agboss eval approve --case <name>` signs it. `agboss eval ui`
+shows the count of each state and what waits; it signs nothing.
 
 ## A case from a kept execution: `agboss generate eval-case`
 

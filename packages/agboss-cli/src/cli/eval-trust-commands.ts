@@ -22,14 +22,23 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
     summary:
       "what waits for a signature — items with no approval, items edited since, forks, removed items with no retirement — each distinct change once with its count, and since when; nothing is signed",
     usage:
-      "agboss eval review [--suite <name>] [--json] [--application <path>] | --judge <name> --list [--json]",
+      "agboss eval review --list [--suite <name>] [--limit <n>] [--cursor <id>] --json | agboss eval review [--suite <name>] [--application <path>] | agboss eval review --judge <name> --list [--json]",
     options: [
       text("judge", "<name>", "with --list: the judge's approved fixtures and the drafts waiting"),
-      flag("list", "with --judge: list the fixtures instead of the items that wait"),
       text(
         "suite",
         "<name>",
         "only this suite's policy and cases (judges and the project policy always)",
+      ),
+      flag(
+        "list",
+        "with --judge: list its fixtures instead of the items that wait. Alone: the read-only structured view for a script or an agent: the waiting items, one page, each with what changed and the command that signs it, and the drafts files beside the suites; without it the review is for a terminal, and a shell with none exits 2 usage.tty-required",
+      ),
+      text("limit", "<n>", "with --list: items per page (default 50)"),
+      text(
+        "cursor",
+        "<id>",
+        "with --list: continue after this item id (the `next` of the page before)",
       ),
       ...LEDGER_FILES,
       APPLICATION,
@@ -39,7 +48,7 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
     summary:
       "sign what waits: one batch, one touch of the key, appended to eval/approvals.jsonl after each distinct change is shown once with its count; refuses where nobody can touch a hardware key",
     usage:
-      "agboss eval approve --key <path> [--suite <name>] [--item <id,…>] [--kind structural|calibration] [--reason <text>] [--application <path>] | --judge <name> --fixture <id,…> --key <path>",
+      "agboss eval approve --key <path> [--suite <name>] [--item <id,…>] [--case <name,…>] [--kind structural|calibration] [--reason <text>] [--application <path>] | --judge <name> --fixture <id,…> --key <path>",
     options: [
       text("judge", "<name>", "with --fixture: approve drafts of this judge's fixtures"),
       text(
@@ -54,6 +63,7 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
         "only this suite's policy and cases (judges and the project policy always)",
       ),
       text("item", "<id,…>", "only these items (case:<suite>/<case>, judge:<name>, …)"),
+      text("case", "<name,…>", "only these cases: of --suite, or written <suite>/<case>"),
       text("kind", "<kind>", "structural (default) or calibration"),
       text("reason", "<text>", "why, kept in the record"),
       ...LEDGER_FILES,
@@ -63,11 +73,19 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
   deprecate: {
     summary:
       "retire items on purpose: a signed retirement record, so a removed case, suite or judge is not reported as orphaned",
-    usage: "agboss eval deprecate <item-id…> --reason <text> --key <path> [--application <path>]",
+    usage:
+      "agboss eval deprecate (<item-id…> | --case <name,…> | --judge <name,…>) --reason <text> [--superseded-by <text>] --key <path> [--application <path>]",
     positionals: "<item-id…>",
     options: [
       text("key", "<path>", "the approver's key file (its .pub beside it)", { required: true }),
       text("reason", "<text>", "why the item is retired, kept in the record", { required: true }),
+      text(
+        "superseded-by",
+        "<text>",
+        "what replaces it (a case, a tag, an intent change), kept with the reason",
+      ),
+      text("case", "<name,…>", "retire these cases: of --suite, or written <suite>/<case>"),
+      text("judge", "<name,…>", "retire these judges"),
       text("suite", "<name>", "read only this suite (default: every suite of the application)"),
       ...LEDGER_FILES,
       APPLICATION,

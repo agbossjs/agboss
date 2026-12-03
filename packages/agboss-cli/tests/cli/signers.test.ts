@@ -95,13 +95,55 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
     ]);
 
     // review: the suite's policy and its case wait; the project policy is already signed
-    const review = await agboss(["eval", "review", ...common, "--json"], dir);
+    // bare, with no terminal: refused at once (a person reviews in a terminal; --list is the read-only view)
+    const bare = await agboss(["eval", "review", ...common, "--json"], dir);
+    expect([bare.code, envelope(bare).error]).toEqual([
+      2,
+      expect.objectContaining({ code: "usage.tty-required" }),
+    ]);
+    const review = await agboss(["eval", "review", "--list", ...common, "--json"], dir);
     expect(review.code).toBe(0);
     expect(envelope(review).result).toMatchObject({
       waiting: 2,
       signingInitialized: true,
-      states: { draft: 2, approved: 1 },
+      states: { draft: 2, approved: 1, stale: 0, retired: 0 },
+      next: null,
+      items: [
+        {
+          itemId: "case:lookup-agent-eval-suite/looks-order-7-up",
+          state: "draft",
+          since: null,
+          changed: ["(new)"],
+        },
+        { itemId: "suite-policy:lookup-agent-eval-suite", state: "draft" },
+      ],
     });
+    // a page of one, then the cursor continues after it
+    const first = await agboss(
+      ["eval", "review", "--list", "--limit", "1", ...common, "--json"],
+      dir,
+    );
+    const cursor = (envelope(first).result as { next: string }).next;
+    expect(cursor).toBe("case:lookup-agent-eval-suite/looks-order-7-up");
+    const second = await agboss(
+      ["eval", "review", "--list", "--limit", "1", "--cursor", cursor, ...common, "--json"],
+      dir,
+    );
+    expect(envelope(second).result).toMatchObject({
+      items: [{ itemId: "suite-policy:lookup-agent-eval-suite" }],
+      next: null,
+    });
+
+    // a name no item has is refused, nothing signed (never a silent skip)
+    const nobody = await agboss(
+      ["eval", "approve", ...common, "--key", bob, "--case", "no-such-case"],
+      dir,
+    );
+    expect([nobody.code, nobody.stderr]).toEqual([
+      2,
+      expect.stringContaining("no such item: case:lookup-agent-eval-suite/no-such-case"),
+    ]);
+    expect(ledgerOf(dir)).toHaveLength(1);
 
     // approve with bob's key: one batch, two items
     const approve = await agboss(
@@ -112,8 +154,8 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
     expect(envelope(approve).result).toMatchObject({ signed: 2 });
     expect(ledgerOf(dir)).toHaveLength(2);
     expect(
-      envelope(await agboss(["eval", "review", ...common, "--json"], dir)).result,
-    ).toMatchObject({ waiting: 0 });
+      envelope(await agboss(["eval", "review", "--list", ...common, "--json"], dir)).result,
+    ).toMatchObject({ waiting: 0, items: [] });
 
     // a key the registry does not hold writes nothing
     const stranger = key("stranger");
@@ -133,12 +175,15 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
     expect([refused.code, refused.stderr]).toEqual([2, expect.stringContaining("does not verify")]);
     expect(ledgerOf(dir)).toHaveLength(2);
 
-    // retire the case on purpose
+    // retire the case on purpose, by its name in --suite
     const retire = await agboss(
       [
         "eval",
         "deprecate",
-        "case:lookup-agent-eval-suite/looks-order-7-up",
+        "--case",
+        "looks-order-7-up",
+        "--superseded-by",
+        "looks-order-8-up",
         "--reason",
         "covered elsewhere",
         "--key",
@@ -150,6 +195,13 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
     );
     expect(retire.code).toBe(0);
     expect(ledgerOf(dir)).toHaveLength(3);
+    expect(ledgerOf(dir)[2]).toContain("covered elsewhere (superseded by looks-order-8-up)");
+    // retired is a state of its own, and no longer waits
+    const retired = await agboss(["eval", "review", "--list", ...common, "--json"], dir);
+    expect(envelope(retired).result).toMatchObject({
+      waiting: 0,
+      states: { approved: 2, retired: 1 },
+    });
 
     // alice's key is compromised: bob revokes it, reaffirming nobody (alice added bob: bob stays)
     const bad = await agboss(["signers", "revoke", "--key", bob, "--id", "alice"], dir);
@@ -167,7 +219,7 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
       "bob:active",
     ]);
     // what alice signed and is still in force is stale: the project policy she signed at init and the retirement she signed
-    const stale = await agboss(["eval", "review", ...common, "--json"], dir);
+    const stale = await agboss(["eval", "review", "--list", ...common, "--json"], dir);
     expect(envelope(stale).result).toMatchObject({ states: { stale: 2 } });
   }, 180_000);
 });

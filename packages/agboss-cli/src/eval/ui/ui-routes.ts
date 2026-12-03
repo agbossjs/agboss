@@ -5,6 +5,7 @@ import { boundedPageOf } from "../html/bounded-page.js";
 import { sizeText } from "../html/format.js";
 import { calibrationSectionOf } from "./calibration-section.js";
 import { indexPageOf } from "./index-page.js";
+import type { ReviewSummary } from "./review-section.js";
 import { labelFormsOf } from "./label-forms.js";
 import { suiteLabelsOf, type SuiteLabels } from "./labels-file.js";
 import { runFilesOf } from "./run-folder.js";
@@ -47,6 +48,8 @@ export interface EvalUiSettings {
   readonly labeler: string;
   /** Where "save as golden case" reads executions and writes cases (#397 PR 5). */
   readonly golden: GoldenSource;
+  /** The lifecycle of the project's items from the approval ledger, as the server started (#870); none without a project. */
+  readonly review?: ReviewSummary;
 }
 
 /** A run of the folder by its file name, or the answer when there is none. */
@@ -145,7 +148,12 @@ function routeGet(settings: EvalUiSettings, url: URL): EvalUiResponse {
     return textResponse(403, "agboss eval ui needs the token it printed: open the URL it printed");
   if (url.pathname === "/")
     return htmlResponse(
-      indexPageOf(settings.folder, runFilesOf(settings.folder), runHrefOf(settings)),
+      indexPageOf(
+        settings.folder,
+        runFilesOf(settings.folder),
+        runHrefOf(settings),
+        settings.review,
+      ),
     );
   const run = /^\/runs\/([^/]+)$/u.exec(url.pathname);
   if (run?.[1] !== undefined)

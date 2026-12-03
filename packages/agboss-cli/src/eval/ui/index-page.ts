@@ -4,6 +4,7 @@ import { htmlDocumentOf } from "../html/document.js";
 import { shareText } from "../html/format.js";
 import { element, renderHtml, type HtmlElement } from "../html/html.js";
 import { factsOf, runAnchor, sectionOf } from "../html/sections.js";
+import { reviewSectionOf, type ReviewSummary } from "./review-section.js";
 import type { RunFile } from "./run-folder.js";
 
 /**
@@ -77,7 +78,12 @@ function runEntry(found: Extract<RunFile, { kind: "run" }>, runHref: RunHref): H
 }
 
 /** The page: the folder's runs and the files it could not read. */
-export function indexPageOf(folder: string, files: readonly RunFile[], runHref: RunHref): string {
+export function indexPageOf(
+  folder: string,
+  files: readonly RunFile[],
+  runHref: RunHref,
+  review?: ReviewSummary,
+): string {
   const runs = files.filter((found) => found.kind === "run");
   const invalid = files.filter((found) => found.kind === "invalid");
   const header = element("header", { class: "report-header" }, [
@@ -86,6 +92,7 @@ export function indexPageOf(folder: string, files: readonly RunFile[], runHref: 
     element("p", { class: "muted" }, [`${folder} · ${String(runs.length)} run artifact(s)`]),
   ]);
   const main = element("main", {}, [
+    review !== undefined && reviewSectionOf(review),
     sectionOf("runs", "Runs", [
       runs.length === 0
         ? element("p", { class: "muted" }, [

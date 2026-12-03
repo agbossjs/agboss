@@ -7,6 +7,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { ReviewSummary } from "../../src/eval/ui/review-section.js";
 import { respondTo, type EvalUiRequest } from "../../src/eval/ui/ui-routes.js";
 import { REFUNDS_ARTIFACT } from "../eval-html/artifacts.js";
 import { TRACED_ARTIFACT } from "../eval-html/traced-artifacts.js";
@@ -94,5 +95,45 @@ describe("#397 PR 3: a run's page", () => {
     expect((await get(`/runs/..%2F..%2Fetc%2Fpasswd?token=${TOKEN}`)).status).toBe(404);
     expect((await get(`/runs/notes.json?token=${TOKEN}`)).status).toBe(422);
     expect((await get(`/elsewhere?token=${TOKEN}`)).status).toBe(404);
+  });
+});
+
+describe("#870: eval ui shows the lifecycle of the approval ledger, read-only", () => {
+  const review: ReviewSummary = {
+    states: { draft: 2, approved: 5, stale: 1, retired: 3 },
+    since: "2026-01-02T00:00:00.000Z",
+    waiting: [
+      { itemId: "case:desk/refund-7", state: "stale" },
+      { itemId: "case:desk/refund-9", state: "draft" },
+    ],
+    signWith: "agboss eval approve --item <id> --key <your key>",
+  };
+  const settings = { ...SETTINGS, review };
+  const page = (value: Parameters<typeof respondTo>[1]) =>
+    respondTo({ method: "GET", url: `/?token=${TOKEN}`, host: "127.0.0.1:4317" }, value);
+
+  it("the four states and each item that waits, with the command a person signs it with — no form that signs", async () => {
+    const { body } = await page(settings);
+
+    expect(body).toContain("Approval");
+    for (const state of ["draft", "approved", "stale", "retired"]) expect(body).toContain(state);
+    expect(body).toContain("case:desk/refund-7");
+    expect(body).toContain("2 waiting for a signature");
+    expect(body).toContain("agboss eval approve --item");
+    expect(body).not.toContain("<form");
+  });
+
+  it("a ledger that could not be read is said with its reason, never shown as nothing waiting", async () => {
+    const { body } = await page({
+      ...settings,
+      review: { ...settings.review, waiting: [], problem: "no application found" },
+    });
+
+    expect(body).toContain("The approval ledger is not shown: no application found");
+    expect(body).not.toContain("Nothing waits");
+  });
+
+  it("no review for the page, no section", async () => {
+    expect((await page(SETTINGS)).body).not.toContain("waiting for a signature");
   });
 });
