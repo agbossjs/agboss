@@ -1245,9 +1245,8 @@ type CheckClaims<TClaims extends readonly unknown[], TVariants, TSeen = never, T
 // @public
 export class CheckpointUnsealError extends AGBossError {
     constructor(reason: UnsealReason);
-    // (undocumented)
     static readonly code: string;
-    // (undocumented)
+    readonly code: "checkpoint.unseal-failed";
     readonly reason: UnsealReason;
 }
 
@@ -9923,8 +9922,6 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/app/outbound-recovery.ts - (ae-undocumented) Missing documentation for "kind".
 // src/app/outbound-recovery.ts - (ae-undocumented) Missing documentation for "reconcile".
 // src/app/paused-runs.ts - (ae-undocumented) Missing documentation for "run".
-// src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "code".
-// src/app/sealed-checkpointer.ts - (ae-undocumented) Missing documentation for "reason".
 // src/app/tenant-args.ts - (ae-undocumented) Missing documentation for "[agbossTenantContext]".
 // src/app/tenant-args.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/types.ts - (ae-undocumented) Missing documentation for "Finished".

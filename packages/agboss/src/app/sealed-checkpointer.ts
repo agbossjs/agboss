@@ -32,7 +32,11 @@ export enum UnsealReason {
  * the corrupt-record refusal of a store (`store.unreadable-record`), which is a damaged row.
  */
 export class CheckpointUnsealError extends AGBossError {
+  /** The class's code (the literal is on the instance, so `switch (error.code)` narrows). */
   static override readonly code: string = "checkpoint.unseal-failed";
+  /** `"checkpoint.unseal-failed"`. */
+  declare readonly code: "checkpoint.unseal-failed";
+  /** Why: no key opens it, it was never sealed, or its envelope is not this version's. */
   readonly reason: UnsealReason;
 
   constructor(reason: UnsealReason) {
