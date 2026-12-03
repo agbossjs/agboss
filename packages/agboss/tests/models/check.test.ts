@@ -3,7 +3,7 @@ import { type AgentsConfigOf } from "../../src/config/types.js";
 import { TokenLimit } from "../../src/config/types.js";
 import { checkModelUses, resolutionProblems } from "../../src/models/check.js";
 import { secret } from "../../src/environments/secret.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, minutes } from "../../src/units/index.js";
 import {
   DecisionsDriver,
   ModelCost,
@@ -30,6 +30,7 @@ import { CLAUDE_ENTRY, GPT5_ENTRY, KIMI_ENTRY, providerStub } from "./stub.js";
     knownModels: ["typesafe/jev-1.13"],
   }),
   timeout: seconds(30),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
 })
 class ListingDecisionsProvider {}

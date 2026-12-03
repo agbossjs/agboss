@@ -265,6 +265,7 @@ export class EvalEmailPiiPolicy {}
     apiKey: secret("EVAL_DESK_API_KEY"),
   }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   reasoning: Reasoning.modelDecides(),
   promptCaching: PromptCaching.off(),

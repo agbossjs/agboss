@@ -49,6 +49,7 @@ function breakerClient(
     {
       provider: "openrouter",
       timeout: seconds(5),
+      maxStreamDuration: minutes(5),
       breaker,
       clock,
     },

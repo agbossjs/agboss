@@ -21,6 +21,7 @@ import { minutes, seconds } from "../units/index.js";
   name: "test-model-provider",
   description: "Serves the models of a test; the test's script answers every call",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   // a test may open it (`stores.rateLimits.pauseUntil(circuitOpenKeyOf("test-model-provider"), …)`)
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
@@ -51,6 +52,7 @@ export class TestModelProvider {
   description: "Serves the decision models of a test; the test's script answers every decision",
   driver: DecisionsDriver({ baseUrl: "http://decisions.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   model: "test/decisions",
 })

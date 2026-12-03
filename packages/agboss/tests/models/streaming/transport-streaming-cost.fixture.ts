@@ -17,6 +17,7 @@ import { CircuitBreakerPolicy } from "../../../src/models/circuit-breaker-policy
   name: "stream-1249-model-provider",
   description: "A transport that streams and reports its cost",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 2,

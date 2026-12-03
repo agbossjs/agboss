@@ -132,6 +132,7 @@ export interface DriverModelProviderOptions {
     readonly description?: string;
     readonly driver: ModelDriver;
     readonly fallback?: ModelFallback;
+    readonly maxStreamDuration: Milliseconds;
     readonly model?: string;
     readonly models?: Readonly<Record<string, string>>;
     readonly name?: string;
@@ -928,6 +929,7 @@ export interface TransportModelProviderOptions<D extends readonly Token[] = read
     readonly description?: string;
     readonly driver?: never;
     readonly fallback?: ModelFallback;
+    readonly maxStreamDuration: Milliseconds;
     readonly model?: string;
     readonly models?: Readonly<Record<string, string>>;
     readonly name?: string;

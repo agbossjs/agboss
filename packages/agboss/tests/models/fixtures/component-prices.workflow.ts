@@ -20,7 +20,7 @@ import {
   RerankFailurePolicy,
   type RagRetrieval,
 } from "../../../src/rag/index.js";
-import { seconds, usd } from "../../../src/units/index.js";
+import { seconds, usd, minutes } from "../../../src/units/index.js";
 import { TestApplicationDailyBudget, TestTenantDailyBudget } from "../../flow/fixtures/budgets.js";
 import { Budget, BudgetScope, type BudgetHandler } from "../../../src/budgets/budget.js";
 import type { Usd } from "../../../src/units/index.js";
@@ -47,6 +47,7 @@ export const PRICES = {
   description: "A local server with a price table",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://priced.test/v1" }),
   timeout: seconds(10),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "p/agent": {
       inputPerMillion: usd(PRICES.agent.input),
@@ -70,6 +71,7 @@ export class PricedLocalProvider {}
   description: "Another server with a price table",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://other.test/v1" }),
   timeout: seconds(10),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "p/router": { inputPerMillion: usd(1000), outputPerMillion: usd(2000) },
   }),
@@ -82,6 +84,7 @@ export class OtherPricedProvider {}
   description: "A local server that bills nothing",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://bare.test/v1" }),
   timeout: seconds(10),
+  maxStreamDuration: minutes(5),
 })
 export class BareLocalProvider {}
 
@@ -91,6 +94,7 @@ export class BareLocalProvider {}
   description: "A server that reports each call's cost",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://reporting.test/v1" }),
   timeout: seconds(10),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
 })
 export class ReportingProvider {}

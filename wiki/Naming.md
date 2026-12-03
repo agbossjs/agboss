@@ -89,7 +89,7 @@ public API.
 
 A limit reads as what it is — `usd(0.5)`, `seconds(30)`, `minutes(2)` (`@agboss/core/units`), never a bare
 number, no `Ms` / `Usd` in names. Every timeout is one: `@Tool({ timeout: seconds(5) })`,
-`@ModelProvider({ timeout: minutes(2) })`, `@HealthCheck({ timeout: seconds(2) })`; a join's waiting
+`@ModelProvider({ timeout: minutes(2), maxStreamDuration: minutes(5) })`, `@HealthCheck({ timeout: seconds(2) })`; a join's waiting
 limit is a different thing, its `deadline` (`.joinQuorum({ min, deadline: seconds(30) })`).
 
 ## Folders: one domain level, kind folders, a folder per workflow (#474)

@@ -15,7 +15,7 @@ import {
   type DriverModelProviderOptions,
   type ModelProblemCode,
 } from "../../src/models/index.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, type Milliseconds } from "../../src/units/index.js";
 
 /** #1313a: driver providers, the model cascade, and the one ModelKind. */
 describe("#1313a: drivers and the cascade", () => {
@@ -35,6 +35,13 @@ describe("#1313a: drivers and the cascade", () => {
     expectTypeOf<keyof DriverModelProviderOptions>().not.toEqualTypeOf<"serves">();
     // @ts-expect-error — a literal is no driver: only a driver function makes one
     ModelProvider({ driver: { kind: ModelKind.Chat } });
+  });
+
+  it("#1462: maxStreamDuration, the whole streamed answer's ceiling, is required beside timeout", () => {
+    const driver = OpenAiCompatibleDriver({ baseUrl: "http://x.test/v1" });
+    // @ts-expect-error — a provider without maxStreamDuration has no bound in time for a trickling stream
+    ModelProvider({ driver, timeout: seconds(5) });
+    expectTypeOf<DriverModelProviderOptions["maxStreamDuration"]>().toEqualTypeOf<Milliseconds>();
   });
 
   it("every level of the cascade takes a provider class; an agent's model is optional", () => {

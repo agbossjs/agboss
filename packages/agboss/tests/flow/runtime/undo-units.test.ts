@@ -15,6 +15,7 @@ import {
   CompensationReason,
   CompensationStatus,
 } from "../../../src/flow/compensation.js";
+import { racedWith } from "../../../src/flow/runtime/compensation/undo-timeout.js";
 import { undone, type UndoSite } from "../../../src/flow/runtime/compensation/undo.js";
 import { currentFrame } from "../../../src/flow/context/frame.js";
 import { HandOverSite } from "../../../src/infrastructure/execution-audit-log.repository.js";
@@ -42,6 +43,54 @@ class CancelBookingAction {
   compensateWith: CancelBookingAction,
 })
 class BookAction {
+  execute(): Promise<unknown> {
+    return Promise.resolve();
+  }
+}
+
+@Action({
+  name: "slow-cancel-action",
+  description: "Cancels, on its own bound",
+  input: {},
+  timeout: seconds(5),
+})
+class SlowCancelAction {
+  execute(): Promise<unknown> {
+    return Promise.resolve();
+  }
+}
+
+@Action({
+  name: "slow-book-action",
+  description: "Books",
+  input: {},
+  compensateWith: SlowCancelAction,
+})
+class SlowBookAction {
+  execute(): Promise<unknown> {
+    return Promise.resolve();
+  }
+}
+
+@Action({
+  name: "long-cancel-action",
+  description: "Cancels, on a bound past the application's",
+  input: {},
+  timeout: seconds(60),
+})
+class LongCancelAction {
+  execute(): Promise<unknown> {
+    return Promise.resolve();
+  }
+}
+
+@Action({
+  name: "long-book-action",
+  description: "Books",
+  input: {},
+  compensateWith: LongCancelAction,
+})
+class LongBookAction {
   execute(): Promise<unknown> {
     return Promise.resolve();
   }
@@ -96,6 +145,8 @@ interface SiteOptions {
 function siteOf(options: SiteOptions = {}): UndoSite {
   const nodes = new Map<string, { component: unknown }>([
     ["book-action", { component: BookAction }],
+    ["slow-book-action", { component: SlowBookAction }],
+    ["long-book-action", { component: LongBookAction }],
     ["plain-action", { component: PlainAction }],
     ["odd-action", { component: OddAction }],
     ["not-an-action", { component: Object }],
@@ -305,5 +356,80 @@ describe("#633: the undo's clean-up signal", () => {
 
     expect(clock.signals.every((signal) => signal?.aborted === true)).toBe(true);
     expect(behaviour.signals.map((signal) => signal.aborted)).toEqual([false]);
+  });
+});
+
+describe("#1462: an undo is bound by its own action's timeout", () => {
+  const slow = entryOf("root-1:slow-book-action:1", {
+    action: "slow-book-action",
+    compensator: "slow-cancel-action",
+  });
+  const long = entryOf("root-1:long-book-action:1", {
+    action: "long-book-action",
+    compensator: "long-cancel-action",
+  });
+
+  it("an undo that never returns ends at its own 5 s, not at the application's 15 s: failed, its outcome unknown", async () => {
+    const clock = new VirtualClock();
+    behaviour.run = () => new Promise<unknown>(() => undefined);
+
+    const outcome = undone(slow, siteOf({ clock }));
+    await clock.advance(seconds(4));
+    await clock.advance(seconds(1));
+    const { record } = await outcome;
+
+    expect(record.status).toBe(CompensationStatus.Failed);
+    expect(record.error?.name).toBe("StepError.ActionOutcomeUnknown");
+    expect(record.error?.message).toContain(
+      'Action "slow-cancel-action" ran past its timeout of 5000 ms',
+    );
+    expect(behaviour.signals.map((signal) => signal.aborted)).toEqual([true]);
+  });
+
+  it("an undo that returns inside its bound is compensated and its signal stays live", async () => {
+    const clock = new VirtualClock();
+    behaviour.run = async () => {
+      await clock.sleep(seconds(4));
+    };
+
+    const outcome = undone(slow, siteOf({ clock }));
+    await clock.advance(seconds(4));
+    const { record } = await outcome;
+
+    expect(record.status).toBe(CompensationStatus.Compensated);
+    expect(behaviour.signals.map((signal) => signal.aborted)).toEqual([false]);
+  });
+
+  it("an own timeout past compensationTimeout is cut at compensationTimeout: the application's ceiling holds", async () => {
+    const clock = new VirtualClock();
+    behaviour.run = () => new Promise<unknown>(() => undefined);
+
+    const outcome = undone(long, siteOf({ clock }));
+    await clock.advance(seconds(15));
+    const { record } = await outcome;
+
+    expect(record.status).toBe(CompensationStatus.Failed);
+    expect(record.error?.message).toContain("ran past its timeout of 15000 ms");
+  });
+});
+
+describe("#1462: racedWith — an undo against its own timeout", () => {
+  it("a timeout that already fired rejects with its reason, whatever the undo does", async () => {
+    const expired = new AbortController();
+    const reason = new Error("past its bound");
+    expired.abort(reason);
+
+    await expect(racedWith(new Promise<never>(() => undefined), expired.signal)).rejects.toBe(
+      reason,
+    );
+  });
+
+  it("an undo that settles first is its own outcome, and a late timeout changes nothing", async () => {
+    const expired = new AbortController();
+
+    const outcome = await racedWith(Promise.resolve("refunded"), expired.signal);
+    expired.abort(new Error("late"));
+
+    expect(outcome).toBe("refunded");
   });
 });

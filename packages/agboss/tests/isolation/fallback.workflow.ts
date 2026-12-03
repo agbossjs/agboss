@@ -24,7 +24,7 @@ const breaker = CircuitBreakerPolicy.fixed({
 });
 
 const common = {
-  timeout: seconds(5),
+  timeout: seconds(5), maxStreamDuration: minutes(5),
   reasoning: Reasoning.modelDecides(),
   promptCaching: PromptCaching.off(),
 };

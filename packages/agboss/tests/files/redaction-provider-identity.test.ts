@@ -13,10 +13,11 @@ import { ModelProvider, OpenAiCompatibleDriver } from "../../src/models/index.js
 import type { ModelProviderType } from "../../src/models/model-provider.decorator.js";
 import { ModelKind } from "../../src/models/model-kind.js";
 import { CircuitBreakerPolicy } from "../../src/models/circuit-breaker-policy.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, minutes } from "../../src/units/index.js";
 
 const common = {
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 5,
     failureWindow: seconds(60),

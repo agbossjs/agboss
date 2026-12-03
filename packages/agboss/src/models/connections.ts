@@ -37,6 +37,7 @@ export function resilienceOf(
   return {
     provider: options.name,
     timeout: options.timeout,
+    maxStreamDuration: options.maxStreamDuration,
     // no retryPolicy: no retry (#1313)
     retryPolicy: options.retryPolicy,
     ...(calls === undefined || breakerPolicy === undefined

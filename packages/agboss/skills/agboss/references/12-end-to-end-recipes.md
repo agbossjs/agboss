@@ -335,6 +335,7 @@ import { minutes } from "@agboss/core/units";
   description: "OpenRouter — every chat model of the application",
   driver: OpenRouterDriver({ apiKey: secret("OPENROUTER_API_KEY") }),
   timeout: minutes(2),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
 })
 export class OpenRouterModelProvider {}
@@ -937,6 +938,7 @@ import { minutes } from "@agboss/core/units";
   description: "OpenRouter — every chat model of the application",
   driver: OpenRouterDriver({ apiKey: secret("OPENROUTER_API_KEY") }),
   timeout: minutes(2),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
 })
 export class OpenRouterModelProvider {}
@@ -1313,6 +1315,7 @@ import { minutes } from "@agboss/core/units";
   description: "OpenRouter — every chat model of the application",
   driver: OpenRouterDriver({ apiKey: secret("OPENROUTER_API_KEY") }),
   timeout: minutes(2),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
 })
 export class OpenRouterModelProvider {}
@@ -1480,6 +1483,7 @@ import { minutes, seconds, usd } from "@agboss/core/units";
   }),
   models: { default: "inhouse/kimi" },
   timeout: minutes(1),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({ "inhouse/kimi": { inputPerMillion: usd(0.4), outputPerMillion: usd(1.6) } }),
   reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
@@ -1511,6 +1515,7 @@ import { LoansBackupModelProvider } from "./loans-backup.model-provider.js";
   description: "OpenRouter: the chat models",
   driver: OpenRouterDriver({ apiKey: secret("OPENROUTER_API_KEY") }),
   timeout: minutes(2),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   reasoning: Reasoning.modelDecides(),
   promptCaching: PromptCaching.off(),
@@ -1547,6 +1552,7 @@ import { seconds } from "@agboss/core/units";
   description: "Jev and the other decision models: the guardrail's",
   driver: DecisionsDriver({ baseUrl: "https://openrouter.ai/api/v1", apiKey: secret("OPENROUTER_API_KEY") }),
   timeout: seconds(30),
+  maxStreamDuration: seconds(300),
   cost: ModelCost.fromResponse(),
 })
 export class LoansDecisionsModelProvider {}

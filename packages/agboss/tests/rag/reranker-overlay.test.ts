@@ -11,7 +11,7 @@ import { ragMeta } from "../../src/components/rag.js";
 import type { ModelCascade } from "../../src/models/model-cascade.js";
 import { ModelCost, ModelProvider, OpenAiCompatibleDriver } from "../../src/models/index.js";
 import { Rag, RagReranker, RagScope, RagSource, type RagRetrieval } from "../../src/rag/index.js";
-import { seconds, usd } from "../../src/units/index.js";
+import { seconds, usd, minutes } from "../../src/units/index.js";
 
 @ModelProvider({
   name: "local-model-provider",
@@ -19,6 +19,7 @@ import { seconds, usd } from "../../src/units/index.js";
   model: "local/small",
   models: { fast: "local/fast" },
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "local/big": { inputPerMillion: usd(1), outputPerMillion: usd(2) },
   }),

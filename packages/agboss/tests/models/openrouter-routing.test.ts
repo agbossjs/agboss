@@ -53,6 +53,7 @@ import { CircuitBreakerPolicy } from "../../src/models/circuit-breaker-policy.js
     },
   }),
   timeout: minutes(2),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   reasoning: Reasoning.modelDecides(),
   promptCaching: PromptCaching.on({

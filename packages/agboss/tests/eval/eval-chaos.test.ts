@@ -14,7 +14,7 @@ import { failureOfError } from "../../src/models/model-failure.js";
 import { resilientFetch } from "../../src/models/resilient-fetch.js";
 import { ModelProviderFailureError } from "../../src/models/transport/failure-error.js";
 import type { ModelProviderResponse } from "../../src/models/transport/transport.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, minutes } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
 import { nameOf } from "../../src/components/name-of.js";
 import { CompensationReason } from "../../src/flow/compensation.js";
@@ -119,7 +119,11 @@ describe("#396 PR 6: at the provider's HTTP client", () => {
     expect(truncated.choices[0]?.message.tool_calls[0]?.function.arguments).toBe('{"id":"');
     expect(chaos.summary()).toMatchObject({
       calls: 3,
-      injected: { "rate-limited": 1, timeout: 1, "truncated-response": 1 },
+      injected: {
+        "rate-limited": 1,
+        timeout: 1,
+        "truncated-response": 1,
+      },
     });
   });
 
@@ -131,6 +135,7 @@ describe("#396 PR 6: at the provider's HTTP client", () => {
       {
         provider: "retrying-model-provider",
         timeout: seconds(5),
+        maxStreamDuration: minutes(5),
         retryPolicy: RetryPolicy.fixed({
           maxAttempts: 2,
           delay: seconds(1),

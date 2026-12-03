@@ -11,7 +11,7 @@ import type { ModelProviderRequest, ModelProviderStream } from "../../../src/mod
 import { Reasoning } from "../../../src/models/reasoning.js";
 import { PromptCaching } from "../../../src/models/prompt-caching.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
-import { seconds, usd } from "../../../src/units/index.js";
+import { seconds, usd, minutes } from "../../../src/units/index.js";
 
 /** #1011: the streamed carrier's end — what the breaker is told, and that a failed stream is stopped. */
 
@@ -55,11 +55,13 @@ async function opened(source: (signal: AbortSignal) => ModelProviderStream, brea
     },
     REQUEST,
     undefined,
-    { provider: "p", clock, timeout: seconds(5), breaker },
+    { provider: "p", clock, timeout: seconds(5), maxStreamDuration: minutes(5), breaker },
   );
   const attempt = await carrier.send(new AbortController().signal, {
     gate: undefined,
+    startedAt: 0,
     timeout: seconds(5),
+    maxStreamDuration: minutes(5),
     clock,
   });
   if (attempt.kind !== "answered") throw new Error("not answered", { cause: attempt });

@@ -27,6 +27,7 @@ import { CircuitBreakerPolicy } from "../../../src/models/circuit-breaker-policy
   description: "A provider with a plan of two concurrent calls",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://limited.test/v1" }),
   timeout: seconds(30),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "limited/model": { inputPerMillion: usd(1), outputPerMillion: usd(2) },
   }),

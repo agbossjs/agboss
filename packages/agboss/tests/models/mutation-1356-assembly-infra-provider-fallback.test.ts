@@ -38,6 +38,7 @@ const driven = (name: string): DriverModelProviderOptions => ({
   description: "A server",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://server.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   circuitBreakerPolicy: breaker,
   reasoning: Reasoning.off(),
@@ -54,6 +55,7 @@ const plain = (name: string) => ({
   name,
   description: "A transport",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   circuitBreakerPolicy: breaker,
 });
@@ -98,19 +100,40 @@ class SameTwo {}
 const chatDriver = OpenAiCompatibleDriver({ baseUrl: "http://x.test/v1" });
 const decidingDriver = DecisionsDriver({ baseUrl: "http://d.test" });
 
-@ModelProvider({ timeout: seconds(5), driver: decidingDriver, model: "d/one" })
+@ModelProvider({
+  timeout: seconds(5),
+  maxStreamDuration: minutes(5),
+  driver: decidingDriver,
+  model: "d/one",
+})
 class Decides {}
 
-@ModelProvider({ timeout: seconds(5), driver: chatDriver, model: "x/1", fallback: Decides })
+@ModelProvider({
+  timeout: seconds(5),
+  maxStreamDuration: minutes(5),
+  driver: chatDriver,
+  model: "x/1",
+  fallback: Decides,
+})
 class ChatToDecisions {}
 
-@ModelProvider({ timeout: seconds(5), driver: chatDriver, model: "x/2", fallback: SameOne })
+@ModelProvider({
+  timeout: seconds(5),
+  maxStreamDuration: minutes(5),
+  driver: chatDriver,
+  model: "x/2",
+  fallback: SameOne,
+})
 class ChatToChat {}
 
 @ModelProvider({ ...plain("transport-to-driven-model-provider"), fallback: SameOne })
 class TransportToDriven extends Handler {}
 
-@ModelProvider({ ...plain("slow-model-provider"), timeout: seconds(MAX_TIMEOUT / 1000 + 1) })
+@ModelProvider({
+  ...plain("slow-model-provider"),
+  timeout: seconds(MAX_TIMEOUT / 1000 + 1),
+  maxStreamDuration: minutes(5),
+})
 class Slow extends Handler {}
 
 @ModelProvider({

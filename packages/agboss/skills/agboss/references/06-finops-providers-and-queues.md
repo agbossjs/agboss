@@ -250,6 +250,7 @@ import { minutes, seconds, usd } from "@agboss/core/units";
   }),
   models: { default: "backup/kimi" },
   timeout: minutes(1),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "backup/kimi": { inputPerMillion: usd(0.4), outputPerMillion: usd(1.6) },
   }),
@@ -290,6 +291,7 @@ import { BackupModelProvider } from "./backup.model-provider.js";
     routing: { sort: ProviderSort.Price }, // OpenRouter's routing between upstreams
   }),
   timeout: minutes(2), // per attempt, from the moment the call has room
+  maxStreamDuration: minutes(5), // a streamed answer in total, whatever chunks keep coming
   cost: ModelCost.fromResponse(), // OpenRouter reports each call's cost: exact
   reasoning: Reasoning.modelDecides(), // components may override it (reasoning: Reasoning.on(…))
   promptCaching: PromptCaching.on({
@@ -333,6 +335,7 @@ import { seconds } from "@agboss/core/units";
     baseUrl: env("OPENROUTER_BASE_URL", { default: "https://openrouter.ai/api/v1" }),
   }),
   timeout: seconds(30),
+  maxStreamDuration: seconds(300),
   cost: ModelCost.fromResponse(),
 })
 export class DecisionsModelProvider {}
@@ -431,7 +434,8 @@ import { BedrockSdkClient } from "../services/bedrock-sdk-client.service.js";
   name: "bedrock-model-provider",
   description: "AWS Bedrock through its SDK",
   model: "bedrock/claude", // the default model of a component that names none
-  timeout: minutes(2), // per attempt: request.signal aborts at it
+  timeout: minutes(2),                                  // per attempt: request.signal aborts at it
+  maxStreamDuration: minutes(5),                      // the whole streamed answer, from the request, however many chunks come
   cost: ModelCost.fromPrices({
     "bedrock/claude": { inputPerMillion: usd(3), outputPerMillion: usd(15) },
   }),

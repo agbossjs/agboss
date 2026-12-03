@@ -28,6 +28,7 @@ const complete: TransportModelProviderOptions = {
   name: "unguarded-model-provider",
   description: "A transport whose options lost their breaker",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   circuitBreakerPolicy: BREAKER,
 };

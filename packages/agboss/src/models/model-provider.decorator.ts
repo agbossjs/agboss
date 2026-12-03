@@ -46,6 +46,12 @@ export interface TransportModelProviderOptions<D extends readonly Token[] = read
    * it may be quiet between two chunks after its first content (#1125).
    */
   readonly timeout: Milliseconds;
+  /**
+   * A streamed answer's TOTAL wall-clock ceiling per attempt (#1462), counted from the request and
+   * whatever data keeps coming: `timeout` bounds only the silence between two chunks, so a trickle
+   * would run on for hours. Required: the worst case of a call in time is built from it.
+   */
+  readonly maxStreamDuration: Milliseconds;
   /** Omit: the calls are unpriced (`CostSource.Unpriced`, 0 USD, tokens counted) — a subscription or a local model. */
   readonly cost?: ModelCost;
   /** Retries one call: attempts and backoff (the only place backoff is set). Omit: no retry. */
@@ -87,6 +93,12 @@ export interface DriverModelProviderOptions {
   readonly driver: ModelDriver;
   /** Per attempt: the response head and a plain answer's body; between two chunks of a streamed one (#1125). */
   readonly timeout: Milliseconds;
+  /**
+   * A streamed answer's TOTAL wall-clock ceiling per attempt (#1462), counted from the request and
+   * whatever data keeps coming: `timeout` bounds only the silence between two chunks, so a trickle
+   * would run on for hours. Required: the worst case of a call in time is built from it.
+   */
+  readonly maxStreamDuration: Milliseconds;
   /** Omit: the calls are unpriced (`CostSource.Unpriced`, 0 USD, tokens counted) — a subscription or a local model. */
   readonly cost?: ModelCost;
   /** Retries one call: attempts and backoff (the only place backoff is set). Omit: no retry. */

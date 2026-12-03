@@ -21,6 +21,7 @@ import { providerStub, type StubReply } from "./stub.js";
 
 const common = {
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 3,

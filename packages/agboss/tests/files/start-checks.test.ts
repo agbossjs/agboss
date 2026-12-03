@@ -153,6 +153,7 @@ describe("AC1: a model that cannot take a file's type stops the start (when the 
   description: "A backup that reads text only",
   driver: OpenRouterDriver({ baseUrl: "http://backup.test/v1", apiKey: secret("BACKUP_API_KEY") }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   reasoning: Reasoning.modelDecides(),
   promptCaching: PromptCaching.on({
@@ -175,6 +176,7 @@ class VisionlessBackup {}
     apiKey: secret("OPEN_ROUTER_API_KEY"),
   }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   reasoning: Reasoning.modelDecides(),
   promptCaching: PromptCaching.off(),

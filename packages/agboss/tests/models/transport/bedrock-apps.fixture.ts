@@ -187,6 +187,7 @@ export const BedrockApplication = bedrockApplicationOn({
 
 const http = {
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   reasoning: Reasoning.modelDecides(),
   promptCaching: PromptCaching.off(),
 };
@@ -237,6 +238,7 @@ export const HttpToTransportApplication = bedrockApplicationOn({
   name: "falling-bedrock-model-provider",
   description: "Bedrock with an HTTP backup",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "bedrock/claude": { inputPerMillion: usd(3), outputPerMillion: usd(15) },
   }),

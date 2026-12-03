@@ -35,6 +35,7 @@ import { CircuitBreakerPolicy } from "../../../src/models/circuit-breaker-policy
 const transport = {
   description: "A transport",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 1,

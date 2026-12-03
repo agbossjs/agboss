@@ -31,7 +31,7 @@ const breaker = CircuitBreakerPolicy.fixed({
   openDuration: seconds(30),
 });
 const common = {
-  timeout: seconds(5),
+  timeout: seconds(5), maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   circuitBreakerPolicy: breaker,
 };

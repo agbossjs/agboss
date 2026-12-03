@@ -20,9 +20,9 @@ import {
   OpenAiCompatibleDriver,
 } from "../../src/models/index.js";
 import { providerFallbackViolations } from "../../src/models/provider-mode-rules.js";
-import { seconds, usd } from "../../src/units/index.js";
+import { seconds, usd, minutes } from "../../src/units/index.js";
 
-const common = { timeout: seconds(5) };
+const common = { timeout: seconds(5), maxStreamDuration: minutes(5) };
 const driver = OpenAiCompatibleDriver({ baseUrl: "http://x.test/v1" });
 
 @ModelProvider({

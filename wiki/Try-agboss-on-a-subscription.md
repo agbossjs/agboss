@@ -112,6 +112,7 @@ import { minutes, seconds } from "@agboss/core/units";
   }),
   model: "gemini-2.5-flash", // a component that names no model of its own
   timeout: minutes(2),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   reasoning: Reasoning.modelDecides(),
   promptCaching: PromptCaching.off(),

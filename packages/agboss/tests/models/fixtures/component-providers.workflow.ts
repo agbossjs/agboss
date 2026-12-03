@@ -21,7 +21,7 @@ import { Text } from "../../../src/dto/index.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import { Application } from "../../../src/application/application.js";
 import { ModelCost, ModelProvider, OpenAiCompatibleDriver } from "../../../src/models/index.js";
-import { seconds, usd } from "../../../src/units/index.js";
+import { seconds, usd, minutes } from "../../../src/units/index.js";
 import { onStart, toAgent, toFinish } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 
@@ -34,6 +34,7 @@ export class AnswerDto {
 @ModelProvider({
   driver: OpenAiCompatibleDriver({ baseUrl: "http://alpha.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   models: { default: "alpha/mid", fast: "alpha/small", big: "alpha/large" },
 })
@@ -43,6 +44,7 @@ export class AlphaModels {}
 @ModelProvider({
   driver: OpenAiCompatibleDriver({ baseUrl: "http://beta.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   model: "beta/only",
 })
 export class BetaModels {}
@@ -51,6 +53,7 @@ export class BetaModels {}
 @ModelProvider({
   driver: OpenAiCompatibleDriver({ baseUrl: "http://bad.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   model: "bad/big",
   cost: {
     kind: "from-prices",

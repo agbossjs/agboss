@@ -10,7 +10,7 @@ import { ModelCost, ModelProvider } from "../../src/models/index.js";
 import type { TransportModelProviderOptions } from "../../src/models/model-provider.decorator.js";
 import { MAX_TIMEOUT } from "../../src/units/timer-limits.js";
 import type { Milliseconds } from "../../src/units/index.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, minutes } from "../../src/units/index.js";
 import { answer } from "../models/transport/bedrock-provider.fixture.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { OrdersWorkflow } from "./fixtures/desks.application.js";
@@ -26,6 +26,7 @@ const transport = (
   name,
   description: "A transport",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   ...rest,
 });

@@ -124,6 +124,7 @@ export class ReadingWorkflow {}
   description: "An OpenAI-compatible server, stubbed",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://wire.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "wire/model": { inputPerMillion: usd(1), outputPerMillion: usd(1) },
   }),

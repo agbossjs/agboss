@@ -35,6 +35,7 @@ const breaker = CircuitBreakerPolicy.fixed({
     apiKey: secret("BACKUP_KEY"),
   }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   reasoning: Reasoning.modelDecides(),
   promptCaching: PromptCaching.off(),
@@ -55,6 +56,7 @@ export class BackupModelProvider {}
     routing: { ignore: ["Inceptron"] },
   }),
   timeout: minutes(2),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   reasoning: Reasoning.modelDecides(),
   promptCaching: PromptCaching.on({
@@ -82,6 +84,7 @@ export class TestOpenRouterProvider {}
   description: "A local OpenAI-compatible server",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://local.test/v1" }),
   timeout: seconds(10),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "local/llama": {
       inputPerMillion: usd(1),
@@ -110,6 +113,7 @@ export class LocalModelProvider {}
   description: "A mirror of the local server",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://mirror.test/v1" }),
   timeout: seconds(10),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   reasoning: Reasoning.modelDecides(),
   promptCaching: PromptCaching.off(),
@@ -126,6 +130,7 @@ export class LocalMirrorModelProvider {}
     apiKey: secret("OPENROUTER_API_KEY"),
   }),
   timeout: seconds(30),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   reasoning: Reasoning.modelDecides(),
   promptCaching: PromptCaching.off(),

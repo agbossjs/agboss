@@ -85,6 +85,7 @@ describe("AC1: an HTTP provider's 4xx that names an unsupported input", () => {
       {
         provider: "openrouter",
         timeout: seconds(5),
+        maxStreamDuration: minutes(5),
         retryPolicy: RetryPolicy.fixed({ maxAttempts: 3, delay: seconds(1), retryOn }),
         breaker,
         clock,

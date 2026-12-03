@@ -11,7 +11,7 @@ import {
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import { Application } from "../../../src/application/application.js";
 import { ModelCost, ModelProvider, OpenAiCompatibleDriver } from "../../../src/models/index.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, minutes } from "../../../src/units/index.js";
 import { onStart } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 
@@ -20,6 +20,7 @@ import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
   driver: OpenAiCompatibleDriver({ baseUrl: "http://free.test/v1" }),
   model: "local/model",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
 })
 export class FreeModels {}
 
@@ -27,6 +28,7 @@ export class FreeModels {}
   driver: OpenAiCompatibleDriver({ baseUrl: "http://paid.test/v1" }),
   model: "paid/model",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
 })
 export class PricedModels {}

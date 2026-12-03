@@ -355,6 +355,7 @@ import { seconds } from "@agboss/core/units";
   description: "Jev and the other decision models, on OpenRouter's Decisions API",
   driver: DecisionsDriver({ baseUrl: "https://openrouter.ai/api/v1", apiKey: secret("OPENROUTER_API_KEY") }),
   timeout: seconds(30),
+  maxStreamDuration: seconds(300),
   cost: ModelCost.fromResponse(),
 })
 export class DecisionsModelProvider {}
