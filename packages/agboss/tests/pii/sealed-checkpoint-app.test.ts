@@ -53,7 +53,7 @@ describe("#1401: a checkpoint is sealed in a running application", () => {
   testWith(KeyedApplication)(
     "an application that declares piiSecret is sealed under testWith's fallback key when its variable is unset",
     async ({ app, mockModel }) => {
-      vi.stubEnv("PII_APP_KEY", undefined as unknown as string);
+      vi.stubEnv("PII_APP_KEY", undefined);
       const puts = vi.spyOn(SqliteCheckpointSaver.prototype, "put");
       const writes = vi.spyOn(SqliteCheckpointSaver.prototype, "putWrites");
       mockModel(KeyedAgent).thenReturnAlways(replyWith("ok"));
