@@ -1,4 +1,4 @@
-import { cancelFencedOf } from "../../src/app/cancel-fenced.js";
+import { cancelFencedOf, erasedFencedOf } from "../../src/app/cancel-fenced.js";
 import { fencedRefusalOf } from "../../src/app/lease-lost.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { fenceOf } from "../../src/flow/context/execution-fence.js";
@@ -233,5 +233,38 @@ describe("#1356: the invariants of a held lease", () => {
     expect(() => heldWhileYieldsRun(undefined)).toThrow(
       "unreachable: the yields' callback returns once #stopped aborts, which a release does before it clears the lease",
     );
+  });
+});
+
+describe("#1336: a write refused after its tree was erased", () => {
+  const key = {
+    scopeKey: "acme:lease-1",
+    tenantId: "acme",
+    leaseExecutionId: "lease-1",
+    rootExecutionId: "root-1",
+    token: 4,
+    name: "charge",
+  };
+
+  it("names the write's scope, tokens and effect, and the root whose erasure it is", () => {
+    const error = erasedFencedOf(key);
+
+    expect(error.name).toBe("ExecutionError.Erased");
+    expect(error.code).toBe("execution.erased");
+    expect(error.scopeKey).toBe("acme:lease-1");
+    expect(error.tenantId).toBe("acme");
+    expect(error.leaseExecutionId).toBe("lease-1");
+    expect(error.rootExecutionId).toBe("root-1");
+    expect(error.token).toBe(4);
+    expect(error.effect).toBe("charge");
+    expect(error.message).toBe(
+      '"charge" of execution root-1 was refused: its tree was erased — nothing was written or sent',
+    );
+  });
+
+  it("the root is the lease's execution when the key names none", () => {
+    const { rootExecutionId: _root, ...withoutRoot } = key;
+
+    expect(erasedFencedOf(withoutRoot).rootExecutionId).toBe("lease-1");
   });
 });

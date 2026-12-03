@@ -113,15 +113,24 @@ export async function endCancelled(
   return ended.output ?? ended.error;
 }
 
-/** A lease just taken (a resume, a recovery): a tree with a request is ended, the lease released. */
+/**
+ * A lease just taken (a resume, a recovery): a tree with a request is ended, the lease released.
+ * Fails closed (#1238): a mark that cannot be read rejects with the lease released, so the answer
+ * that brought the take is not recorded into a tree that may be ending or being erased.
+ */
 export async function endedAtTake(
   parts: CancelParts,
   state: TreeState,
   lease: HeldExecutionLease,
 ): Promise<ExecutionOutput | Error | undefined> {
   const tree = treeOf(state);
-  if (!(await isEndedAtTakeover(parts.trees, tree)) && !(await isMarkedAlive(parts, state)))
-    return undefined;
+  try {
+    if (!(await isEndedAtTakeover(parts.trees, tree)) && !(await isMarkedAlive(parts, state)))
+      return undefined;
+  } catch (error) {
+    await lease.release();
+    throw error;
+  }
   try {
     return await endCancelled(parts, state, lease);
   } finally {
@@ -195,8 +204,14 @@ export async function endIfCancelled(
   state: TreeState & SweptRoot,
 ): Promise<boolean> {
   const tree = treeOf(state);
-  if (!(await isEndedAtTakeover(parts.trees, tree)) && !(await isMarkedAlive(parts, state)))
-    return false;
+  if (!(await isEndedAtTakeover(parts.trees, tree))) {
+    // a sweep's look, asked again later: a mark or record that cannot be read ends nothing now
+    try {
+      if (!(await isMarkedAlive(parts, state))) return false;
+    } catch {
+      return false;
+    }
+  }
   await endHeld(parts, state, state);
   return true;
 }
