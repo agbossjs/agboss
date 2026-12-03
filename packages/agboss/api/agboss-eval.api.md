@@ -139,7 +139,7 @@ export interface EvalCase {
     readonly judges?: readonly Class<object>[];
     readonly name: string;
     readonly pauses?: readonly EvalPauseScript[];
-    readonly retrieval?: EvalRetrievalExpectations;
+    readonly retrieval?: RetrievalExpectation;
     readonly tenant?: unknown;
     readonly tools?: EvalToolExpectations;
     readonly turns?: readonly EvalTurn[];
@@ -534,19 +534,13 @@ export interface EvalRetrievalData {
     // (undocumented)
     readonly forbiddenDocIds: readonly string[];
     // (undocumented)
+    readonly k?: number;
+    // (undocumented)
     readonly minRecallAtK?: number;
     // (undocumented)
     readonly requiredDocIds: readonly string[];
     // (undocumented)
     readonly requiredSources: readonly string[];
-}
-
-// @public
-export interface EvalRetrievalExpectations {
-    readonly forbiddenDocIds?: readonly string[];
-    readonly minRecallAtK?: number;
-    readonly requiredDocIds?: readonly string[];
-    readonly requiredSources?: readonly string[];
 }
 
 // @public
@@ -1096,6 +1090,15 @@ export function readJudgeFixtures(jsonl: string): JudgeFixturesRead;
 export function replyToPause(target: Class, reply: string, options?: EvalPauseOptions): EvalPauseScript;
 
 // @public
+export interface RetrievalExpectation {
+    readonly forbiddenDocIds?: readonly string[];
+    readonly k?: number;
+    readonly minRecallAtK?: number;
+    readonly requiredDocIds?: readonly string[];
+    readonly requiredSources?: readonly string[];
+}
+
+// @public
 export const runEvalSuite: (application: Class, suite: Class, options?: RunEvalSuiteOptions) => Promise<EvalRunReport>;
 
 // @public
@@ -1415,6 +1418,7 @@ export enum VariantRelationKind {
 // src/eval/suite/retrieval-expectations.ts - (ae-undocumented) Missing documentation for "requiredSources".
 // src/eval/suite/retrieval-expectations.ts - (ae-undocumented) Missing documentation for "forbiddenDocIds".
 // src/eval/suite/retrieval-expectations.ts - (ae-undocumented) Missing documentation for "minRecallAtK".
+// src/eval/suite/retrieval-expectations.ts - (ae-undocumented) Missing documentation for "k".
 // src/eval/suite/tool-expectations.ts - (ae-undocumented) Missing documentation for "tool".
 // src/eval/suite/tool-expectations.ts - (ae-undocumented) Missing documentation for "tool".
 // src/eval/suite/variant-relation.ts - (ae-undocumented) Missing documentation for "SameRoute".

@@ -8,6 +8,7 @@ import { runSuiteOn } from "../../src/eval/run/run-suite.js";
 import { replyWith } from "../../src/testing/index.js";
 import { TestEnvironment } from "../../src/testing/environment.js";
 import { evalSuiteViolations } from "../../src/eval/suite/suite-rules.js";
+import { retrievalFailures } from "../../src/eval/suite/retrieval-expectations.js";
 import {
   EVAL_JUDGED,
   FinishGrounded,
@@ -77,7 +78,7 @@ describe("#887: retrieval expectations of an eval case", () => {
     expect(retrievalOf(found)).toMatchObject({ check: "retrieval", status: CheckStatus.Passed });
     expect(retrievalOf(missed)).toMatchObject({ check: "retrieval", status: CheckStatus.Failed });
     expect(retrievalOf(missed)?.reason).toBe(
-      "missing-1 not retrieved (required); refunds-2 retrieved (forbidden); recall 0/1 of the required passages, under 0.5",
+      "refunds-2 retrieved (forbidden); recall 0/1 of the required passages, under 0.5; not retrieved: missing-1",
     );
     expect(retrievalOf(missed)?.spentUsd).toBeUndefined();
     // the case that failed its retrieval check skipped its judge (the cascade): two judge calls, three checks of retrieval and none counted
@@ -126,5 +127,44 @@ describe("#887: the rule of a retrieval expectation", () => {
     expect(bad({ requiredDocIds: ["a"], forbiddenDocIds: ["a"] })).toHaveLength(1);
     expect(bad({ requiredDocIds: [""] })).toHaveLength(1);
     expect(bad({ requiredDocIds: ["a"], minRecallAtK: 1 })).toHaveLength(0);
+    expect(bad({ k: 0 })).toHaveLength(1);
+    expect(bad({ k: 1.5 })).toHaveLength(1);
+    expect(bad({ k: 3, requiredDocIds: ["a"] })).toHaveLength(0);
+  });
+});
+
+describe("#887: one contract with a test's retrieval expectation", () => {
+  const call = (...ids: readonly string[]) =>
+    ({
+      mode: "tool",
+      agent: "a",
+      turnIndex: 0,
+      query: "q",
+      results: ids.map((id) => ({ id, source: `${id}.md`, text: "t", score: 1 })),
+    }) as never;
+
+  it("k cuts each search to its own top K, the searches together", () => {
+    const calls = [call("a", "b"), call("c", "d")];
+    expect(retrievalFailures({ requiredDocIds: ["b"], k: 1 }, calls)).toEqual([
+      "b not retrieved (required)",
+    ]);
+    expect(retrievalFailures({ requiredDocIds: ["a", "c"], k: 1 }, calls)).toEqual([]);
+    expect(retrievalFailures({ forbiddenDocIds: ["d"], k: 1 }, calls)).toEqual([]);
+    expect(retrievalFailures({ forbiddenDocIds: ["d"] }, calls)).toEqual([
+      "d retrieved (forbidden)",
+    ]);
+  });
+
+  it("with minRecallAtK a share found is enough, as evaluateRetrieval judges it", () => {
+    const calls = [call("a", "b")];
+    expect(
+      retrievalFailures({ requiredDocIds: ["a", "b", "z"], minRecallAtK: 0.5 }, calls),
+    ).toEqual([]);
+    expect(retrievalFailures({ requiredDocIds: ["a", "b", "z"], minRecallAtK: 1 }, calls)).toEqual([
+      "recall 2/3 of the required passages, under 1; not retrieved: z",
+    ]);
+    expect(retrievalFailures({ requiredDocIds: ["a", "z"] }, calls)).toEqual([
+      "z not retrieved (required)",
+    ]);
   });
 });

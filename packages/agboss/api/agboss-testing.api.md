@@ -1678,6 +1678,9 @@ export interface WorkflowMatchers<R = unknown> {
 // src/models/model-failure.ts - (ae-undocumented) Missing documentation for "RateLimited".
 // src/models/model-failure.ts - (ae-undocumented) Missing documentation for "ServerError".
 // src/models/model-failure.ts - (ae-undocumented) Missing documentation for "NetworkError".
+// src/rag/retrieval-evaluation.ts - (ae-undocumented) Missing documentation for "pass".
+// src/rag/retrieval-evaluation.ts - (ae-undocumented) Missing documentation for "missingDocIds".
+// src/rag/retrieval-evaluation.ts - (ae-undocumented) Missing documentation for "missingSources".
 // src/testing/agent-types.ts - (ae-undocumented) Missing documentation for "input".
 // src/testing/agent-types.ts - (ae-undocumented) Missing documentation for "reply".
 // src/testing/agent-types.ts - (ae-undocumented) Missing documentation for "replyWith".
@@ -1785,9 +1788,6 @@ export interface WorkflowMatchers<R = unknown> {
 // src/testing/model-script.ts - (ae-undocumented) Missing documentation for "role".
 // src/testing/model-script.ts - (ae-undocumented) Missing documentation for "text".
 // src/testing/model-script.ts - (ae-undocumented) Missing documentation for "thenReturn".
-// src/testing/retrieval.ts - (ae-undocumented) Missing documentation for "pass".
-// src/testing/retrieval.ts - (ae-undocumented) Missing documentation for "missingDocIds".
-// src/testing/retrieval.ts - (ae-undocumented) Missing documentation for "missingSources".
 // src/testing/script.ts - (ae-undocumented) Missing documentation for "replyWith".
 // src/testing/script.ts - (ae-undocumented) Missing documentation for "replyWith".
 // src/testing/script.ts - (ae-undocumented) Missing documentation for "routeTo".
