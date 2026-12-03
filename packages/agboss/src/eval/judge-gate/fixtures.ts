@@ -50,13 +50,17 @@ export interface JudgeFixture {
 
 const text = z.string().min(1);
 
+/** An object, as `z.looseObject({})` takes it: a tool call is checked as far as a gate reads it. */
+const isObject = (value: unknown): boolean =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 const FixtureSchema = z.strictObject({
   id: text,
   kind: z.enum(JudgeFixtureKind),
   finish: text,
   output: z.unknown(),
   task: text,
-  toolCalls: z.array(z.looseObject({})).optional(),
+  toolCalls: z.array(z.custom<ToolCallRecord>(isObject)).optional(),
   retrievals: z
     .array(
       z.looseObject({
@@ -85,6 +89,16 @@ const invalidAt = (line: number, reason: string): JudgeFixturesRead => ({
   reason,
 });
 
+/** The schema holds the fixture's shape: the list items are checked as far as a gate reads them. */
+function fixtureOf(data: z.infer<typeof FixtureSchema>): JudgeFixture {
+  const { toolCalls, retrievals, ...rest } = data;
+  return {
+    ...rest,
+    ...(toolCalls === undefined ? {} : { toolCalls }),
+    ...(retrievals === undefined ? {} : { retrievals }),
+  };
+}
+
 /**
  * The fixtures of a JSONL file, in order. A blank line is skipped; a line that is no JSON, no fixture
  * of the shape above, or an `id` seen before refuses the whole file — a judge is never verified on a
@@ -107,8 +121,7 @@ export function readJudgeFixtures(jsonl: string): JudgeFixturesRead {
       const where = parsed.error.issues[0]?.path.join(".") ?? "";
       return invalidAt(number, `not a fixture (${where === "" ? "the line" : where})`);
     }
-    // the schema holds the fixture's shape: the list items are checked as far as a gate reads them
-    const fixture = parsed.data as unknown as JudgeFixture;
+    const fixture = fixtureOf(parsed.data);
     if (ids.has(fixture.id)) return invalidAt(number, "its id is used by an earlier line");
     ids.add(fixture.id);
     fixtures.push(fixture);

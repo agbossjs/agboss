@@ -168,6 +168,44 @@ function rateProblems(
   return found;
 }
 
+/** What the trials lack to be conclusive: fixtures of a kind, or verdicts of a run. */
+function lackingOf(
+  trials: readonly JudgeTrial[],
+  fixtures: Record<JudgeFixtureKind, number>,
+  fixturesPerKind: number,
+): JudgeGateProblem[] {
+  const lacking: JudgeGateProblem[] = KINDS.flatMap((kind) =>
+    fixtures[kind] < fixturesPerKind
+      ? [
+          {
+            code: "judge.too-few-fixtures",
+            message: `${String(fixtures[kind])} ${kind} fixtures were run, ${String(fixturesPerKind)} are needed`,
+          },
+        ]
+      : [],
+  );
+  const failedToRun = trials.filter((trial) => trial.passed === undefined).length;
+  if (failedToRun > 0)
+    lacking.push({
+      code: "judge.trial-failed",
+      message: `${String(failedToRun)} runs of the judge gave no verdict`,
+    });
+  return lacking;
+}
+
+/** The fixtures on which the judge gave the wrong verdict at least once. */
+function wrongFixturesOf(trials: readonly JudgeTrial[]): string[] {
+  return [
+    ...new Set(
+      trials
+        .filter(
+          (trial) => trial.passed !== undefined && trial.passed !== isPassExpected(trial.kind),
+        )
+        .map((trial) => trial.fixtureId),
+    ),
+  ];
+}
+
 /**
  * The gate's decision on a judge's trials. Too few fixtures of a kind, or a trial that gave no verdict,
  * make it `Inconclusive` unless a tolerance is already broken on the verdicts there are — a judge that
@@ -194,31 +232,8 @@ export function evaluateJudgeGate(
       code: "judge.low-kappa",
       message: `the judge agrees with the right verdicts at κ ${kappa.toFixed(2)} (at least ${tolerances.minKappa.toFixed(2)})`,
     });
-  const lacking: JudgeGateProblem[] = KINDS.flatMap((kind) =>
-    fixtures[kind] < tolerances.fixturesPerKind
-      ? [
-          {
-            code: "judge.too-few-fixtures",
-            message: `${String(fixtures[kind])} ${kind} fixtures were run, ${String(tolerances.fixturesPerKind)} are needed`,
-          },
-        ]
-      : [],
-  );
-  const failedToRun = trials.filter((trial) => trial.passed === undefined).length;
-  if (failedToRun > 0)
-    lacking.push({
-      code: "judge.trial-failed",
-      message: `${String(failedToRun)} runs of the judge gave no verdict`,
-    });
-  const wrongFixtures = [
-    ...new Set(
-      trials
-        .filter(
-          (trial) => trial.passed !== undefined && trial.passed !== isPassExpected(trial.kind),
-        )
-        .map((trial) => trial.fixtureId),
-    ),
-  ];
+  const lacking = lackingOf(trials, fixtures, tolerances.fixturesPerKind);
+  const wrongFixtures = wrongFixturesOf(trials);
   const warnings =
     profile === JudgeGateProfile.Bootstrap
       ? [

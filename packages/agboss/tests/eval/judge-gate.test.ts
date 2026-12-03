@@ -197,7 +197,7 @@ describe("readJudgeFixtures", () => {
 describe("runJudgeGate", () => {
   const fixtures = Array.from({ length: 9 }, (_, index) => ({
     id: `f${String(index)}`,
-    kind: [MustPass, MustFail, Adversarial][index % 3] as JudgeFixtureKind,
+    kind: index % 3 === 0 ? MustPass : index % 3 === 1 ? MustFail : Adversarial,
     finish: "f",
     output: {},
     task: "t",
