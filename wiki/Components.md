@@ -646,6 +646,12 @@ export class SeenJobsRepository {
 }
 ```
 
+`agboss check` reads the source for the same rule (#1460): `[state.instance-field]`,
+`[state.static-field]` and `[state.module-binding]`, the last one also for state a helper module the
+component reaches keeps. A deliberate in-process memo is marked with the narrow hatch
+`@AllowInProcessState({ reason })` — a reason that is never empty, printed by `agboss describe` and
+covered by `configHash`; the check then accepts that component's state and exempts nothing else.
+
 The lint rule `agboss/no-component-state` flags an assignment to `this.x` (`=`, `+=`, `++`) outside
 the constructor of any component the container creates — `@Injectable`, `@Tool`, `@Action`,
 `@Router`, `@WorkflowFinish`, `@Channel`, `@ChannelInterpreter`, `@InputGuardrail` /

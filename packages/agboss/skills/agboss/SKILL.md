@@ -76,6 +76,9 @@ remember (`thinking`, `timeoutMs`, `createApp(Workflow)`, `ctx`, zod schemas, `T
 6. **Components keep no state.** Another instance may continue an execution after a pause: read the
    execution from an injected `ExecutionContext`, time from `Clock`, ids from `IdGenerator`; data
    that outlive a step go through the path (a step's `output`) or your own service over external storage.
+   `agboss check` reports state a component keeps (`[state.instance-field]`, `[state.static-field]`,
+   `[state.module-binding]`); a deliberate in-process memo is marked `@AllowInProcessState({ reason })`
+   (never an empty reason; `agboss describe` prints it, it exempts nothing else).
 7. **Values carry units.** `seconds(30)`, `minutes(5)`, `hours(24)`, `usd(0.05)`, `kilobytes(256)`
    from `@agboss/core/units` — `timeout: seconds(5)`, never `timeoutMs: 5000`.
 8. **Infrastructure lives in the application only.** Where the rows go is `@Application({ storage })`

@@ -31,6 +31,7 @@ export type {
 export { Port } from "../components/port.js";
 export {
   AllowAmbientEffects,
+  AllowInProcessState,
   type Allowance,
   type AllowanceKind,
   type AllowanceOptions,

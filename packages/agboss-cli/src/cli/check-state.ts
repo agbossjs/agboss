@@ -4,7 +4,12 @@ import type { CheckTarget } from "../check.js";
 import { componentsOf } from "../analysis/components.js";
 import { reachableFiles } from "../analysis/module-graph.js";
 import { openSourceProject } from "../analysis/source-project.js";
-import { stateOf, type StateFinding, type StateKind } from "../analysis/state.js";
+import {
+  allowsInProcessState,
+  stateOf,
+  type StateFinding,
+  type StateKind,
+} from "../analysis/state.js";
 import type { CheckProblem } from "./check-problems.js";
 
 /**
@@ -13,7 +18,8 @@ import type { CheckProblem } from "./check-problems.js";
  * guarantees of resumability and recovery assume it. The source of every component the application
  * reaches is read (the source analysis of #997, so state moved into a helper module is still seen)
  * and each instance field, mutable static field or module-level binding a component writes is a
- * problem naming it. The ESLint rule `agboss/no-component-state` stays for the editor.
+ * problem naming it. A component marked `@AllowInProcessState({ reason })` is the one exception: its allowance
+ * stands for the problems (`describe` prints it). The ESLint rule `agboss/no-component-state` stays for the editor.
  */
 
 /** The code of each kind of state. */
@@ -63,7 +69,7 @@ export function stateProblems({ context, applicationFile }: CheckTarget): Promis
   const shown = (file: string): string => relative(context.io.cwd, resolve(root, file));
   return Promise.resolve(
     all
-      .filter((component) => reached.has(component.file))
+      .filter((component) => reached.has(component.file) && !allowsInProcessState(component))
       .flatMap((component) =>
         stateOf(project, component, (statement) => classes.has(statement as never)),
       )

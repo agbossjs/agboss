@@ -1564,7 +1564,13 @@ origin, callChain, … })` (`@agboss/core/testing`, the real client's `_meta["ag
 - **Components keep no state:** another instance may continue an execution after a pause, so a
   component reads the execution from `ExecutionContext`, data that outlive a step live in the graph
   state, caches and deduplication are your own service over external storage. Lint
-  (`agboss/no-component-state`) flags `this.x = …` outside the constructor of any component.
+  (`agboss/no-component-state`) flags `this.x = …` outside the constructor of any component, and `agboss check` reads the source
+  (`[state.instance-field]`, `[state.static-field]`, `[state.module-binding]`, #1460). The one
+  escape hatch is `@AllowInProcessState({ reason })` (#1460, decision 79): a class decorator in the
+  grammar of `@AllowAmbientEffects`, a non-empty reason, recorded in the `allowancesOf(cls)` list,
+  printed by `agboss describe`/`--json` and covered by `configHash`; the statelessness check
+  accepts the marked component (its fields, statics and the module-level state it or its helpers
+  write) and nothing else — another component writing the same helper state is still reported.
 
 <!-- snippet-context
 import { Injectable } from "@agboss/core";

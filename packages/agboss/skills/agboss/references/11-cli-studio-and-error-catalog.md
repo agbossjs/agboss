@@ -615,6 +615,8 @@ Printed as `warning: …` lines (exit 0); errors under `npx agboss check --stric
 | `[state.static-field]`               | a component has a static field that is not `readonly`, or changes a `readonly` one in place (#1460)                                                                                   | make it `readonly` and never change it, or move the data out of the component                                                                                                                                                 |
 | `[state.module-binding]`             | a component, or in-project code it reaches (a helper module), writes a module-level `let` or changes a module-level `Map`, `Set`, array or object in place (#1460)                    | keep the data in the graph state or in a service over external storage                                                                                                                                                        |
 
+A component marked `@AllowInProcessState({ reason })` (#1460) is accepted by all three `[state.*]` rules; the allowance is printed by `agboss describe` and part of `configHash`. It exempts no other rule.
+
 ## Runtime error codes
 
 Errors come in families (#1325): `LimitError`, `StepError`, `ExecutionError`, … Catch a family with `.onError(LimitError,

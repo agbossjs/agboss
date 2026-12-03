@@ -11,7 +11,9 @@ import type { Class } from "./injection.js";
  *   ambient global or a runtime import the effect check reports (`fetch`, `process.env`, a
  *   third-party package). It does not exempt a `@Tool`, `@Action` or `@Injectable` from declaring
  *   its `effect`.
- * - `@AllowInProcessState({ reason })` is #1460's: it records through the same list.
+ * - `@AllowInProcessState({ reason })` (#1460, decision 79) — the component keeps a deliberate
+ *   in-process state (a memo, a cache) the statelessness check would report: an instance field,
+ *   a static field, or module-level state it or a helper it reaches writes. It exempts nothing else.
  */
 
 /** What a class has allowed. */
@@ -50,6 +52,18 @@ export const allowancesOf = (cls: Class): readonly Allowance[] => allowances.get
 export function AllowAmbientEffects(options: AllowanceOptions) {
   return <C extends Class>(value: C): C => {
     recordAllowance(value, "ambient-effects", options);
+    return value;
+  };
+}
+
+/**
+ * The component keeps in-process state on purpose: `agboss check` reports the allowance (it is
+ * printed by `describe`) instead of `[state.instance-field]`, `[state.static-field]` and
+ * `[state.module-binding]`. Narrow by design: no other rule is lifted.
+ */
+export function AllowInProcessState(options: AllowanceOptions) {
+  return <C extends Class>(value: C): C => {
+    recordAllowance(value, "in-process-state", options);
     return value;
   };
 }

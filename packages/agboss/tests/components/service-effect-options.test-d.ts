@@ -8,7 +8,7 @@ import type {
   ServiceEffectClass,
   ServiceEffectOptions,
 } from "../../src/components/service-effect.js";
-import { AllowAmbientEffects } from "../../src/components/allowances.js";
+import { AllowAmbientEffects, AllowInProcessState } from "../../src/components/allowances.js";
 
 describe("#1459: the effect of a service", () => {
   it("is one of five classes; writes-idempotent needs a reason, no other takes one", () => {
@@ -50,5 +50,13 @@ describe("#1459: the effect of a service", () => {
     AllowAmbientEffects({ reason: "a health probe" });
     // @ts-expect-error — a reason is required
     AllowAmbientEffects({});
+  });
+
+  it("the in-process-state allowance takes a reason, the same grammar (#1460)", () => {
+    AllowInProcessState({ reason: "a per-instance memo of a pure lookup" });
+    // @ts-expect-error — a reason is required
+    AllowInProcessState({});
+    // @ts-expect-error — nothing but a reason
+    AllowInProcessState({ reason: "r", extra: true });
   });
 });

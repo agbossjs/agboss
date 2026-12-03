@@ -80,6 +80,9 @@ function servicesOf(steps: readonly Token[]): EffectSnapshot[] {
     if (seen.has(token)) return;
     seen.add(token);
     const stated = statementOf(token);
+    // a service with no statement that allowed something is listed too: an allowance is a reviewed fact
+    if (stated === undefined && typeof token === "function" && allowancesOf(token).length > 0)
+      found.set(`service:${tokenName(token)}`, entry(tokenName(token), "service", {}, token));
     if (stated !== undefined) {
       found.set(
         `${stated.kind}:${tokenName(token)}`,

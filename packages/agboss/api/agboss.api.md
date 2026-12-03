@@ -357,6 +357,9 @@ export interface AllowanceOptions {
 }
 
 // @public
+export function AllowInProcessState(options: AllowanceOptions): <C extends Class>(value: C) => C;
+
+// @public
 export enum AnswerFiles {
     Any = "any",
     SeenInVisit = "seen-in-visit"

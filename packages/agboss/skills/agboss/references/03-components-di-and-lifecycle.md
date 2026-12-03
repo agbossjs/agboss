@@ -567,6 +567,10 @@ export class DeskApplication {}
   error). Open pools and subscriptions in `onStart`, close them in `onDestroy`.
 - **No component state**: fields are `private readonly` constructor parameters; `this.cache = …`
   fails lint (`agboss/no-component-state`). A cache or a dedup set is a service over external storage.
+  `agboss check` reads the source too (`[state.instance-field]`, `[state.static-field]`,
+  `[state.module-binding]`, a helper module included). The deliberate exception is the class
+  decorator `@AllowInProcessState({ reason })` — a non-empty reason, printed by `agboss describe`
+  and part of `configHash`; it accepts that component's state and lifts no other rule.
 
 ## Your own errors
 
