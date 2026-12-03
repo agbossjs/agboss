@@ -1928,6 +1928,7 @@ export function nextRegistryPayload(last: RegistryRecord | undefined, genesisHas
 
 // @public
 export interface NodeRunOptions extends EvalRunOptions {
+    readonly componentDigest?: string;
     readonly seams?: NodeRunSeams;
     readonly suiteDir?: string;
 }

@@ -46,7 +46,7 @@ function projectRootOf(file: string, cwd: string): string {
  * The digest a context gives a class: the source closure of the component, by its class name — the
  * project opened from the application's file, and only when a surface asks for one.
  */
-function contextOf(root: string, application: string): SurfaceContext {
+export function contextOf(root: string, application: string): SurfaceContext {
   let digests: ReadonlyMap<string, { readonly digest: string }> | undefined;
   return {
     sourceDigestOf: (cls) => {
@@ -110,10 +110,10 @@ async function suiteSurfaces(
 }
 
 /** The project's root: `--project`, else the folder of the application's `package.json`. */
-function rootOf(context: CommandContext, loaded: CliApplication): string {
+export function rootOf(context: CommandContext, applicationFile: string): string {
   const given = textOption(context.values, "project");
   return given === undefined
-    ? projectRootOf(loaded.path.file, context.io.cwd)
+    ? projectRootOf(applicationFile, context.io.cwd)
     : resolve(context.io.cwd, given);
 }
 
@@ -123,7 +123,7 @@ export async function collectSurfaces(
   selection: Selection = {},
 ): Promise<{ readonly surfaces: ReadonlyMap<string, Surface>; readonly root: string }> {
   const loaded = await loadCliApplication(context);
-  const root = rootOf(context, loaded);
+  const root = rootOf(context, loaded.path.file);
   const known = contextOf(root, loaded.path.file);
   const list: Surface[] = [];
   try {

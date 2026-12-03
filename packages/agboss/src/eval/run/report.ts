@@ -224,8 +224,8 @@ export interface EvalRunReport {
   readonly start: string;
   /**
    * The node a suite of one node ran (#862): for such a suite `workflow` names it with the
-   * application's version, `start` is its name and `configHash` the hash of its kind and name
-   * (TODO #1466: the node's surface hash). Absent for a suite of a workflow.
+   * application's version, `start` is its name and `configHash` the digest of the node's source with its closure
+   * (#1466; the hash of its kind and name when the run was given no digest). Absent for a suite of a workflow.
    */
   readonly target?: {
     readonly kind: ComponentKind.Agent | ComponentKind.Router;

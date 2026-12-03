@@ -24,6 +24,7 @@ import {
 } from "../../src/eval/index.js";
 import { checkEvalSuite } from "../../src/eval/suite/check-suite.js";
 import { runEvalSuiteWith } from "../../src/eval/run/public-run.js";
+import { runNodeSuite } from "../../src/eval/run/node-run.js";
 import { callTool, replyWith, routeTo } from "../../src/testing/index.js";
 import {
   DeskAgent,
@@ -84,6 +85,21 @@ describe("#862: a suite of one agent", () => {
     expect(report.target).toEqual({ kind: "agent", name: "desk-agent" });
     expect(report.start).toBe("desk-agent");
     expect(report.cases[0]?.expectation?.checks).toEqual(["trajectory"]);
+  });
+
+  it("#1466: the report's configHash is the component digest the caller passes in; with none it is the kind-and-name hash", async () => {
+    const digest = "a".repeat(64);
+
+    const given = await runNodeSuite(EvalDeskApplication, DeskAgentEvalSuite, {
+      componentDigest: digest,
+      seams: { script: () => undefined },
+    });
+    const none = await runNodeSuite(EvalDeskApplication, DeskAgentEvalSuite, {
+      seams: { script: () => undefined },
+    });
+
+    expect(given.configHash).toBe(digest);
+    expect(none.configHash).toMatch(/^[0-9a-f]{16}$/);
   });
 
   it("a wrong answer fails the expected check, naming no value", async () => {

@@ -22,6 +22,12 @@ export interface NodeRunSeams {
 export interface NodeRunOptions extends EvalRunOptions {
   /** Where the suite's file is: the model and tool cassettes are read from beside it. */
   readonly suiteDir?: string;
+  /**
+   * The digest of the node's source with its closure (#1466, `componentDigestsOf` of the CLI's analyzer):
+   * the report's `configHash`. The core cannot read project sources, so the caller computes it; without
+   * one the hash only names the kind and the node (a programmatic run, no source digest).
+   */
+  readonly componentDigest?: string;
   /** The seams of the run: a test scripts the node's models. */
   readonly seams?: NodeRunSeams;
 }
@@ -32,6 +38,7 @@ export interface NodeContext {
   readonly meta: EvalSuiteMeta;
   readonly baseDir: string;
   readonly seams: NodeRunSeams | undefined;
+  readonly componentDigest: string | undefined;
   readonly meter?: SpendMeter;
   /** The worker the case runs on (`--concurrency`, #864); absent: the only one. */
   readonly workerId?: string;
