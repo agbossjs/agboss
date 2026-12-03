@@ -7,7 +7,7 @@ import { sqliteStatusLog, type NewStatusTransition } from "../../turns/index.js"
 
 /**
  * The stop mark on a SQLite file (#1341b): the columns `stop_requested_at` and `stop_mode` of the
- * tree's row of `execution_leases`, written by the lease store's `requestStop` and read by both
+ * tree's row of `agboss_tree_fences`, written by the lease store's `requestStop` and read by both
  * fencing stores inside their own `BEGIN IMMEDIATE` transactions (`checkSqliteCancel`). Never
  * cleared; the mode only escalates, `after-step` to `immediate`.
  */
@@ -20,15 +20,16 @@ export function stopModeOf(
   tree: { readonly tenantId: string; readonly rootExecutionId: string },
 ): InterruptMode | undefined {
   const row = database
-    .prepare("SELECT stop_mode FROM execution_leases WHERE tenant_id = ? AND root_execution_id = ?")
+    .prepare(
+      "SELECT stop_mode FROM agboss_tree_fences WHERE tenant_id = ? AND root_execution_id = ?",
+    )
     .get(tree.tenantId, tree.rootExecutionId);
   return row === undefined ? undefined : (StopRow.parse(row).stop_mode ?? undefined);
 }
 
 /**
- * Marks the tree's stop at `now` (ms) on its lease row, in the caller's transaction: once, escalated
- * from `after-step` to `immediate`, never lowered; a tree with no row gets a seed row (token 0,
- * released, never held). The history row is written only when this call set or escalated the mark.
+ * Marks the tree's stop at `now` (ms) on its fence row, in the caller's transaction: once, escalated
+ * from `after-step` to `immediate`, never lowered. The history row is written only when this call set or escalated the mark.
  */
 export function markedStopRequested(
   database: DatabaseSync,
@@ -44,10 +45,10 @@ export function markedStopRequested(
   if (before !== undefined && !isEscalated) return;
   database
     .prepare(
-      `INSERT INTO execution_leases (tenant_id, root_execution_id, holder_instance_id, lease_epoch,
-         expires_at, released, yielded, stop_requested_at, stop_mode) VALUES (?, ?, '', 0, 0, 1, 0, ?, ?)
+      `INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, stop_requested_at, stop_mode)
+       VALUES (?, ?, ?, ?)
        ON CONFLICT (tenant_id, root_execution_id) DO UPDATE SET
-         stop_requested_at = COALESCE(execution_leases.stop_requested_at, excluded.stop_requested_at),
+         stop_requested_at = COALESCE(agboss_tree_fences.stop_requested_at, excluded.stop_requested_at),
          stop_mode = excluded.stop_mode`,
     )
     .run(tree.tenantId, tree.rootExecutionId, stop.now, stop.mode);
@@ -60,14 +61,14 @@ const MarksRow = z.object({
   stop_mode: z.enum(InterruptMode).nullable(),
 });
 
-/** Both marks of the tree\'s lease row in one read: its cancel mark and its stop mark. */
+/** Both marks of the tree\'s fence row in one read: its cancel mark and its stop mark. */
 export function marksOf(
   database: DatabaseSync,
   tree: { readonly tenantId: string; readonly rootExecutionId: string },
 ): TreeMarks {
   const row = database
     .prepare(
-      `SELECT cancel_requested_at IS NOT NULL AS is_cancelled, stop_mode FROM execution_leases
+      `SELECT cancel_requested_at IS NOT NULL AS is_cancelled, stop_mode FROM agboss_tree_fences
        WHERE tenant_id = ? AND root_execution_id = ?`,
     )
     .get(tree.tenantId, tree.rootExecutionId);
@@ -77,7 +78,7 @@ export function marksOf(
 }
 
 /**
- * Whether a tree carries a stop or a cancel mark on its lease row of this file (#1341b): read by the
+ * Whether a tree carries a stop or a cancel mark on its fence row of this file (#1341b): read by the
  * SQLite records inside the finish's own `BEGIN IMMEDIATE`, which a mark's own one serializes with.
  */
 export const sqliteInterruptedOf =

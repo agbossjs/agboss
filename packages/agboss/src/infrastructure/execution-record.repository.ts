@@ -24,7 +24,7 @@ import {
   type VersionScore,
 } from "../turns/index.js";
 import { IN_MEMORY_DATABASE, InMemoryDatabase } from "./in-memory-database.js";
-import { inMemoryInterruptedOf } from "./in-memory-cancel-mark.js";
+import { inMemoryInterruptedOf } from "./in-memory-tree-fence.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
 import { Injectable } from "../components/decorators.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";

@@ -1,0 +1,97 @@
+import { InterruptMode } from "../app/interrupt-types.js";
+import type { ExecutionTree } from "./execution-tree.repository.js";
+import { memoryStatusLog, type NewStatusTransition } from "../turns/index.js";
+import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
+
+/**
+ * A tree's marks in memory (#909, #1117, #1336): the cancel mark, the stop and the pause on the
+ * tree's own fence row (`database.treeFences`, the in-memory `agboss_tree_fences`, ADR-0037) — set
+ * once and kept for good, written by no lease operation. A tree marked before its first acquire has
+ * this row and no lease row: its first acquire is token 1 and no takeover, as of a key with no row.
+ */
+
+/**
+ * A reclaim of the root lease at `token` (#1341c): while an `Immediate` pause is set the fence rises
+ * to it (`GREATEST`) in the same synchronous step as the lease's write, so the holder gets no token
+ * above the fence.
+ */
+export function raisedFenceOnReclaim(
+  database: InMemoryDatabase,
+  tree: ExecutionTree,
+  token: number,
+): void {
+  const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
+  const stored = database.treeFences.get(key);
+  if (stored?.externalPause?.mode !== InterruptMode.Immediate) return;
+  database.treeFences.set(key, {
+    ...stored,
+    fencedThroughToken: Math.max(stored.fencedThroughToken ?? 0, token),
+  });
+}
+
+/** Marks the tree's cancel at `now` (ms) on its fence row: once. */
+export function markedInMemoryCancel(
+  database: InMemoryDatabase,
+  tree: ExecutionTree,
+  now: number,
+  transition?: NewStatusTransition,
+): Promise<void> {
+  const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
+  const stored = database.treeFences.get(key);
+  if (stored?.cancelRequestedAt === undefined) {
+    database.treeFences.set(key, { ...stored, cancelRequestedAt: now });
+    // the mark and its history row land in one synchronous step (#1341d)
+    if (transition !== undefined)
+      memoryStatusLog(database.statusTransitions).appended(transition, new Date(now));
+  }
+  return Promise.resolve();
+}
+
+/** Whether the tree's fence row carries its cancel mark (#1152). */
+export const isInMemoryCancelMarked = (database: InMemoryDatabase, tree: ExecutionTree): boolean =>
+  database.treeFences.get(treeKeyOf(tree.tenantId, tree.rootExecutionId))?.cancelRequestedAt !==
+  undefined;
+
+/**
+ * Marks the tree's stop on its fence row (#1341b): the mode only
+ * escalates (`AfterStep` to `Immediate`), a repeat changes nothing. The history row, when given, is
+ * written in the same synchronous step, and only when this call set or escalated the mark.
+ */
+export function markedInMemoryStop(
+  database: InMemoryDatabase,
+  tree: ExecutionTree,
+  stop: {
+    readonly mode: InterruptMode;
+    readonly now: number;
+    readonly transition?: NewStatusTransition;
+  },
+): Promise<void> {
+  const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
+  const stored = database.treeFences.get(key);
+  const isNew = stored?.stopMode === undefined;
+  const isEscalated =
+    stored?.stopMode === InterruptMode.AfterStep && stop.mode === InterruptMode.Immediate;
+  if (!isNew && !isEscalated) return Promise.resolve();
+  database.treeFences.set(key, { ...stored, stopMode: stop.mode });
+  if (stop.transition !== undefined)
+    memoryStatusLog(database.statusTransitions).appended(stop.transition, new Date(stop.now));
+  return Promise.resolve();
+}
+
+/** The mode of the tree's stop mark, `undefined` for a tree never stopped. */
+export const inMemoryStopOf = (
+  database: InMemoryDatabase,
+  tree: ExecutionTree,
+): { readonly mode: InterruptMode } | undefined => {
+  const mode = database.treeFences.get(treeKeyOf(tree.tenantId, tree.rootExecutionId))?.stopMode;
+  return mode === undefined ? undefined : { mode };
+};
+
+/**
+ * Whether a tree carries a stop or a cancel mark on its in-memory fence row (#1341b): what the
+ * in-memory records read in the finish's own synchronous step, so a mark never lands in between.
+ */
+export const inMemoryInterruptedOf =
+  (database: InMemoryDatabase) =>
+  (tree: ExecutionTree): boolean =>
+    isInMemoryCancelMarked(database, tree) || inMemoryStopOf(database, tree) !== undefined;

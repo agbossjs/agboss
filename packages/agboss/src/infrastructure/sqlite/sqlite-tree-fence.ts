@@ -1,24 +1,28 @@
-import { cancelFencedOf, pauseFencedOf, stopFencedOf } from "../../app/cancel-fenced.js";
+import {
+  cancelFencedOf,
+  erasedFencedOf,
+  pauseFencedOf,
+  stopFencedOf,
+} from "../../app/cancel-fenced.js";
 import type { DatabaseSync } from "node:sqlite";
 import { sqliteStatusLog, type NewStatusTransition } from "../../turns/index.js";
 import { z } from "zod";
 import { InterruptMode } from "../../app/interrupt-types.js";
-import {} from "../../app/lease-lost.js";
 import type { EffectKey } from "../effect-key.js";
 import { cancelTreeOf } from "../issued-keys.js";
 
 /**
- * The cancel mark on a SQLite file (#909, #1117): the column `cancel_requested_at` of the tree's
- * row of `execution_leases` (`sqlite-lease-schema.ts`), written by the lease store's
+ * The cancel mark on a SQLite file (#909, #1117, #1336): the column `cancel_requested_at` of the
+ * tree's row of `agboss_tree_fences` (`sqlite-lease-schema.ts`), written by the lease store's
  * `requestCancel` and read by both fencing stores inside their own `BEGIN IMMEDIATE` transactions —
  * which the mark's write in a `BEGIN IMMEDIATE` of its own serializes with. Never cleared: no
- * retention, release, retire or take of the lease lifts it.
+ * retention, release, retire or take of the lease lifts it, for none of them writes this table.
  */
 
 /**
- * Marks the tree's cancel at `now` (ms) on its lease row: once, a repeat changes nothing. A tree
- * with no row yet (a cancel before its first acquire) gets a seed row — token 0, released, never
- * held — so that acquire is token 1 and no takeover.
+ * Marks the tree's cancel at `now` (ms) on its fence row: once, a repeat changes nothing. A tree
+ * with no lease yet (a cancel before its first acquire) has the fence row and no lease row, so its
+ * acquire is token 1 and no takeover.
  */
 export function markedCancelRequested(
   database: DatabaseSync,
@@ -29,16 +33,16 @@ export function markedCancelRequested(
   const wasMarked =
     database
       .prepare(
-        `SELECT 1 AS found FROM execution_leases WHERE tenant_id = ? AND root_execution_id = ?
+        `SELECT 1 AS found FROM agboss_tree_fences WHERE tenant_id = ? AND root_execution_id = ?
          AND cancel_requested_at IS NOT NULL`,
       )
       .get(tree.tenantId, tree.rootExecutionId) !== undefined;
   database
     .prepare(
-      `INSERT INTO execution_leases (tenant_id, root_execution_id, holder_instance_id, lease_epoch,
-         expires_at, released, yielded, cancel_requested_at) VALUES (?, ?, '', 0, 0, 1, 0, ?)
+      `INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, cancel_requested_at)
+       VALUES (?, ?, ?)
        ON CONFLICT (tenant_id, root_execution_id) DO UPDATE SET
-         cancel_requested_at = COALESCE(execution_leases.cancel_requested_at, excluded.cancel_requested_at)`,
+         cancel_requested_at = COALESCE(agboss_tree_fences.cancel_requested_at, excluded.cancel_requested_at)`,
     )
     .run(tree.tenantId, tree.rootExecutionId, now);
   // the mark and its history row are one transaction: the caller's `BEGIN IMMEDIATE` (#1341d)
@@ -48,7 +52,7 @@ export function markedCancelRequested(
 
 /**
  * The cancel check of the SQLite stores, inside the caller's transaction: the key's tree — its
- * root's lease row — carries the mark and the key is not an undo's → `ExecutionError.CancelFenced`,
+ * fence row — carries the mark and the key is not an undo's → `ExecutionError.CancelFenced`,
  * nothing written or sent. After the lease and mark checks and, for an effect, after the key's
  * lookup.
  */
@@ -57,8 +61,10 @@ export function checkSqliteCancel(database: DatabaseSync, key: EffectKey): void 
   const row = database
     .prepare(
       `SELECT cancel_requested_at IS NOT NULL AS is_cancelled, stop_mode, fenced_through_token,
-         lease_epoch
-       FROM execution_leases
+         COALESCE((SELECT lease_epoch FROM execution_leases AS lease
+           WHERE lease.tenant_id = fence.tenant_id AND lease.root_execution_id = fence.root_execution_id), 0)
+           AS lease_epoch
+       FROM agboss_tree_fences AS fence
        WHERE tenant_id = ? AND root_execution_id = ?`,
     )
     .get(tenantId, rootExecutionId);
@@ -89,3 +95,19 @@ const FenceRow = z.object({
   fenced_through_token: z.number().nullable(),
   lease_epoch: z.number(),
 });
+
+/**
+ * The erasure check of the SQLite stores (#1336, ADR-0037), inside the caller's transaction and for
+ * every fenced operation — an undo's and a call's ending too: the key's tree carries `erased_at`
+ * (irreversible) → `ExecutionError.Erased`, nothing written. Before every other check.
+ */
+export function checkSqliteErased(database: DatabaseSync, key: EffectKey): void {
+  const { tenantId, rootExecutionId } = cancelTreeOf(key);
+  const found = database
+    .prepare(
+      `SELECT 1 AS found FROM agboss_tree_fences
+       WHERE tenant_id = ? AND root_execution_id = ? AND erased_at IS NOT NULL`,
+    )
+    .get(tenantId, rootExecutionId);
+  if (found !== undefined) throw erasedFencedOf(key);
+}

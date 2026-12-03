@@ -1,4 +1,5 @@
 import { LimitError } from "../../core/error-families/limit-errors.js";
+import { ExecutionError } from "../../core/error-families/run-errors.js";
 import { isExecutionCancelled } from "../../core/execution-cancelled.js";
 import { isGraphInterrupt } from "@langchain/langgraph";
 
@@ -12,4 +13,7 @@ import { isGraphInterrupt } from "@langchain/langgraph";
  * passed on as it is, never wrapped in the step's error.
  */
 export const passesThrough = (error: unknown): boolean =>
-  isGraphInterrupt(error) || error instanceof LimitError || isExecutionCancelled(error);
+  isGraphInterrupt(error) ||
+  error instanceof LimitError ||
+  isExecutionCancelled(error) ||
+  error instanceof ExecutionError.Erased;

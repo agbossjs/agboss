@@ -1,6 +1,6 @@
 # ADR-0030 — A cancel is a fence
 
-- **Status:** Accepted (#909); amended (#1117): the mark is permanent and lives on the tree's lease row
+- **Status:** Accepted (#909); amended (#1117): the mark is permanent and lives on the tree's lease row; amended (#1336): it moved to the tree's own fence row, see [ADR-0037](ADR-0037-Erasure-is-a-two-phase-fence-on-the-tree-fence-row)
 - **Issue:** #909 (after #360, #500, #505, #901)
 
 ## Context
@@ -92,3 +92,12 @@ retention can reopen the fence; a port's sweep that lifts a mark, or an `acquire
 fails the contract (`sabotage-cancel.test.ts`). The lease store's contract has no new method or
 field: `requestCancel` keeps its signature, its rule is stricter. An older instance reads the old
 table: migrate first, then roll out (SQLite refuses an older build by its stamp).
+
+## Amendment (#1336): the mark lives on the tree's own fence row
+
+The mark, the stop, the external pause and the pause's fence moved off the lease row onto
+`agboss_tree_fences` (one row per tree; ADR-0037 lays its whole schema). No lease operation writes that row,
+so a root's renewal never waits for a child's fenced transaction on the mark, and a tree cancelled before
+its first acquire has the fence row and no seed lease row. The mark is as permanent as before. SQLite and
+the in-memory stores are done; PostgreSQL and MongoDB follow (their share lock or conflicting write is taken
+on the fence row), and a file or database of 0.1.1 is not migrated (0.1.2 starts clean).

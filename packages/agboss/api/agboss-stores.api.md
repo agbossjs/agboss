@@ -892,6 +892,9 @@ export interface EndedChildRecord {
 export type EndedTree = (tree: ExecutionTree) => Promise<boolean>;
 
 // @public
+export const erasedFencedOf: (key: CancelFencedKey) => ExecutionError.Erased;
+
+// @public
 export type ErrorDetails = Readonly<Record<string, unknown>>;
 
 // @public

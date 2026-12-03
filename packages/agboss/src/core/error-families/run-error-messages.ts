@@ -67,6 +67,14 @@ export const compensationFailedMessageOf = (
     : `An automatic undo failed — ${undone.join("; ")}; the others ran`;
 };
 
+/** What `ExecutionError.Erased` says: the write refused because its tree was erased — nothing written or sent. */
+export const erasedMessageOf = (
+  facts: Partial<{ readonly effect: string; readonly rootExecutionId: string }>,
+): string =>
+  facts.effect === undefined || facts.rootExecutionId === undefined
+    ? "the execution was erased and its writes are refused"
+    : `"${facts.effect}" of execution ${facts.rootExecutionId} was refused: its tree was erased — nothing was written or sent`;
+
 /** What `ExecutionError.CancelFenced` says: the write refused after its tree's cancel — nothing written or sent. */
 export const cancelFencedMessageOf = (
   facts: Partial<{ readonly effect: string; readonly rootExecutionId: string }>,

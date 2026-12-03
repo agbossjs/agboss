@@ -21,10 +21,10 @@ import { inMemoryPauseOf, pausedInMemory, unpausedInMemory } from "./in-memory-p
 import {
   inMemoryStopOf,
   isInMemoryCancelMarked,
+  raisedFenceOnReclaim,
   markedInMemoryCancel,
   markedInMemoryStop,
-  markOf,
-} from "./in-memory-cancel-mark.js";
+} from "./in-memory-tree-fence.js";
 import {
   IN_MEMORY_DATABASE,
   treeKeyOf,
@@ -102,7 +102,7 @@ export class InMemoryExecutionLeaseRepository extends InMemoryClusterMirror {
         stored?.released === false || stored?.isClosedByCheck === true,
       ),
     };
-    this.database.executionLeases.set(key, { lease: taken, released: false, ...markOf(stored) });
+    this.database.executionLeases.set(key, { lease: taken, released: false });
     return Promise.resolve(taken);
   }
 
@@ -136,7 +136,6 @@ export class InMemoryExecutionLeaseRepository extends InMemoryClusterMirror {
       lease: stored.lease,
       released: true,
       ...(retired ? { isRetired: true } : {}),
-      ...markOf(stored),
     });
   }
 
@@ -162,12 +161,9 @@ export class InMemoryExecutionLeaseRepository extends InMemoryClusterMirror {
       ...{ tenantId, rootExecutionId, holderInstanceId, token, expiresAt },
       remaining: duration,
     };
+    this.database.executionLeases.set(key, { lease: reclaimed, released: false });
     // under an `Immediate` pause the new token inherits the fence, in this same step (#1341c)
-    this.database.executionLeases.set(key, {
-      lease: reclaimed,
-      released: false,
-      ...markOf(stored, token),
-    });
+    raisedFenceOnReclaim(this.database, reclaimed, token);
     return Promise.resolve(reclaimed);
   }
 

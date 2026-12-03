@@ -1,5 +1,5 @@
 import type { ErrorRecord } from "../error-record.js";
-import { ApplicationStoppingError } from "../errors.js";
+import { ApplicationStoppingError, ExecutionCancelledError } from "../errors.js";
 import { ExecutionError, ExecutionErrorKind } from "./run-errors.js";
 
 /**
@@ -29,3 +29,14 @@ export const isHandOverError = (error: unknown): error is ExecutionError =>
 /** Whether a record's class line holds a hand-over code: no `.onError` takes it. */
 export const isHandOverRecord = (record: ErrorRecord): boolean =>
   record.lineage.some((code) => HAND_OVER_CODES.has(code));
+
+/** The codes whose record no `.onError` takes besides a hand-over: a cancel (or a fenced write after it) and an erased tree's refused write (#1413, #1336). */
+const NO_HANDLER_CODES: ReadonlySet<string> = new Set([
+  ExecutionCancelledError.code,
+  ExecutionError.CancelFenced.code,
+  ExecutionError.Erased.code,
+]);
+
+/** Whether a record is of a cancel or an erasure: no `.onError` takes it. */
+export const isNoHandlerRecord = (record: ErrorRecord): boolean =>
+  record.lineage.some((code) => NO_HANDLER_CODES.has(code));

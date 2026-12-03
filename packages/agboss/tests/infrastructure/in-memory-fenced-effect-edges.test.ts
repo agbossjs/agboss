@@ -246,11 +246,11 @@ describe("#533: the base class's entry checks", () => {
   });
 });
 
-describe("#909, #1117: a tree's cancel mark in memory", () => {
+describe("#909, #1117, #1336: a tree's cancel mark in memory", () => {
   const tree = { tenantId: "default", rootExecutionId: "execution-1" };
   const ROW = "default\u0000execution-1";
 
-  it("is stamped on the tree's lease row at the first request and kept when asked again", async () => {
+  it("is stamped on the tree's fence row at the first request and kept when asked again", async () => {
     const { clock, database, leases } = storesOn();
     await held(leases);
     await leases.requestCancel(tree);
@@ -258,7 +258,8 @@ describe("#909, #1117: a tree's cancel mark in memory", () => {
     await clock.advance(seconds(60));
     await leases.requestCancel(tree);
 
-    expect(database.executionLeases.get(ROW)?.cancelRequestedAt).toBe(stamped);
+    expect(database.treeFences.get(ROW)?.cancelRequestedAt).toBe(stamped);
+    expect(database.executionLeases.get(ROW)).not.toHaveProperty("cancelRequestedAt");
   });
 
   it("no sweep lifts it, the tree retired or not, at any cutoff: its write is still refused", async () => {
@@ -276,27 +277,26 @@ describe("#909, #1117: a tree's cancel mark in memory", () => {
     await effects.deleteExpired(new Date(clock.now().getTime() + seconds(60)));
 
     expect(database.executionLeases.get(ROW)).toMatchObject({ isRetired: true });
-    expect(database.executionLeases.get(ROW)?.cancelRequestedAt).toBeDefined();
+    expect(database.treeFences.get(ROW)?.cancelRequestedAt).toBeDefined();
   });
 
-  it("a cancel before the first acquire is a seed row — token 0, released, never held — that the acquire keeps the mark of", async () => {
+  it("a cancel before the first acquire is a fence row and no lease row, and the acquire is token 1 and keeps the mark", async () => {
     const { database, leases } = storesOn();
     await leases.requestCancel(tree);
 
-    expect(database.executionLeases.get(ROW)).toMatchObject({
-      released: true,
-      lease: { token: 0, holderInstanceId: "" },
-    });
+    expect(database.executionLeases.get(ROW)).toBeUndefined();
+    expect(database.treeFences.get(ROW)?.cancelRequestedAt).toBeDefined();
     const lease = await held(leases);
     expect(lease).toMatchObject({ token: 1 });
-    expect(database.executionLeases.get(ROW)?.cancelRequestedAt).toBeDefined();
+    expect(lease.takenOverFrom).toBeUndefined();
+    expect(database.treeFences.get(ROW)?.cancelRequestedAt).toBeDefined();
   });
 
-  it("every write of the row keeps the mark: renew, yield, reclaim, release, a takeover", async () => {
+  it("no write of the lease row touches the mark: renew, yield, reclaim, release, a takeover", async () => {
     const { clock, database, leases } = storesOn();
     const lease = await held(leases);
     await leases.requestCancel(tree);
-    const mark = database.executionLeases.get(ROW)?.cancelRequestedAt;
+    const mark = database.treeFences.get(ROW)?.cancelRequestedAt;
     await leases.renew(lease, seconds(30));
     await leases.yield(lease);
     const reclaimed = await leases.reclaim(lease, seconds(30));
@@ -306,7 +306,8 @@ describe("#909, #1117: a tree's cancel mark in memory", () => {
     await clock.advance(hours(2));
     await held(leases);
 
-    expect(database.executionLeases.get(ROW)?.cancelRequestedAt).toBe(mark);
+    expect(mark).toBeDefined();
+    expect(database.treeFences.get(ROW)?.cancelRequestedAt).toBe(mark);
   });
 });
 

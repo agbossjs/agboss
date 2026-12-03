@@ -399,7 +399,7 @@ Reconciliation…)` when the lookup reads the other system's own records, `Outbo
 
 ## Stop, pause, unpause and cancel an execution
 
-Four operator commands, each on a thread, each durable on the tree's lease row (the database is the
+Four operator commands, each on a thread, each durable on the tree's fence row (the database is the
 authority, whatever a coordination store says) and each idempotent — a repeat writes again, so a
 command that died half way is completed by the operator's retry. Precedence is `Cancel > Stop > Pause`.
 

@@ -2616,7 +2616,7 @@ export interface ExecutionEndEvent extends ExecutionEvent {
 }
 
 // @public
-export type ExecutionError = ExecutionError.CancelFenced | ExecutionError.Fenced | ExecutionError.ExternallyPaused | ExecutionError.AlreadyTerminal | ExecutionError.IncompatibleResume | ExecutionError.UnknownThread | ExecutionError.InvalidThreadId | ExecutionError.InvalidMintedId | ExecutionError.ThreadIdsExhausted | ExecutionError.ThreadOwnerMismatch | ExecutionError.DuplicateExecutionId | ExecutionError.ContextUnavailable | ExecutionError.SpendOutsideStep | ExecutionError.CompensationFailed | ExecutionError.OutputInvalid | ExecutionError.NothingToRecover | ExecutionError.RemoteChildLost;
+export type ExecutionError = ExecutionError.CancelFenced | ExecutionError.Erased | ExecutionError.Fenced | ExecutionError.ExternallyPaused | ExecutionError.AlreadyTerminal | ExecutionError.IncompatibleResume | ExecutionError.UnknownThread | ExecutionError.InvalidThreadId | ExecutionError.InvalidMintedId | ExecutionError.ThreadIdsExhausted | ExecutionError.ThreadOwnerMismatch | ExecutionError.DuplicateExecutionId | ExecutionError.ContextUnavailable | ExecutionError.SpendOutsideStep | ExecutionError.CompensationFailed | ExecutionError.OutputInvalid | ExecutionError.NothingToRecover | ExecutionError.RemoteChildLost;
 
 // @public
 export namespace ExecutionError {
@@ -2629,6 +2629,7 @@ export namespace ExecutionError {
     export type DuplicateExecutionId = ErrorVariant<ExecutionErrorKind.DuplicateExecutionId, "execution.duplicate-execution-id"> & {
         readonly generator: string;
     };
+    export type Erased = ErrorVariant<ExecutionErrorKind.Erased, "execution.erased"> & CancelFencedFacts;
     export type ExternallyPaused = ErrorVariant<ExecutionErrorKind.ExternallyPaused, "execution.externally-paused">;
     export type Fenced = ErrorVariant<ExecutionErrorKind.Fenced, "execution.lease-lost.fenced"> & {
         readonly scopeKey: string;
@@ -2666,6 +2667,7 @@ export namespace ExecutionError {
 // @public
 export const ExecutionError: FamilyConstructor<ExecutionError, {
     CancelFenced: ExecutionError.CancelFenced;
+    Erased: ExecutionError.Erased;
     Fenced: ExecutionError.Fenced;
     ExternallyPaused: ExecutionError.ExternallyPaused;
     AlreadyTerminal: ExecutionError.AlreadyTerminal;
@@ -2703,6 +2705,8 @@ export enum ExecutionErrorKind {
     ContextUnavailable = "context-unavailable",
     // (undocumented)
     DuplicateExecutionId = "duplicate-execution-id",
+    // (undocumented)
+    Erased = "erased",
     // (undocumented)
     ExternallyPaused = "externally-paused",
     // (undocumented)
@@ -10230,6 +10234,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/core/error-families/run-error-facts.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/core/error-families/run-error-facts.ts - (ae-undocumented) Missing documentation for "token".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "CancelFenced".
+// src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "Erased".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "Fenced".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "ExternallyPaused".
 // src/core/error-families/run-errors.ts - (ae-undocumented) Missing documentation for "AlreadyTerminal".

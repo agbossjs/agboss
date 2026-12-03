@@ -6,7 +6,8 @@ import { BASELINE_TABLES } from "./sqlite-baseline-schema.js";
 /**
  * The schema version of a SQLite file (#1104), kept in the table `agboss_schema` — not in
  * `PRAGMA user_version`, which the turn store already counts its own migrations in on this very file
- * (`src/turns/schema.ts`). `100` is the 0.1.1 baseline (#1321c): the whole schema in one place
+ * (`src/turns/schema.ts`). `101` is the 0.1.2 baseline (`100` was 0.1.1's, #1321c; #1336 moved the trees' marks onto their own
+ * table `agboss_tree_fences`): the whole schema in one place
  * (`sqlite-baseline-schema.ts`). It is above every number a 0.1.0 or development build ever wrote
  * (`1`, then `2` from #1117; `0` is "no stamp"), so no older stamp can pass for it. Only a file
  * with no table of the baseline is stamped; a 0.1.0 or development file (any older stamp, or
@@ -15,7 +16,7 @@ import { BASELINE_TABLES } from "./sqlite-baseline-schema.js";
  * refusal the PostgreSQL store makes with its own `PostgresSchemaTooNewError` (it takes this
  * variant when that store is ported to 0.1.1).
  */
-export const SQLITE_SCHEMA_VERSION = 100;
+export const SQLITE_SCHEMA_VERSION = 101;
 
 /**
  * The file was migrated by a newer build of `@agboss/core` than the one running: an application
@@ -48,11 +49,11 @@ export function stampOf(database: DatabaseSync): number {
   return row === undefined ? 0 : VersionRow.parse(row).version;
 }
 
-/** The refusal of a file that predates the 0.1.1 baseline: no stamp, or an older one, beside tables. Names no value of the file. */
+/** The refusal of a file that predates the 0.1.2 baseline: no stamp, or an older one, beside tables. Names no value of the file. */
 function predatesBaseline(): StoreError.SchemaMissing {
   return StoreError.of(StoreErrorKind.SchemaMissing, {
     message:
-      "the SQLite file predates the 0.1.1 schema (it is not stamped as the 0.1.1 baseline): it is not read or migrated — recreate the file",
+      "the SQLite file predates the 0.1.2 schema (it is not stamped as the 0.1.2 baseline): it is not read or migrated — recreate the file",
   });
 }
 

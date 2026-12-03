@@ -33,7 +33,7 @@ import {
 } from "../../../src/infrastructure/execution-record.repository.js";
 import type { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { createSqliteTurnStore, type Turn } from "../../../src/turns/index.js";
-import { inMemoryInterruptedOf } from "../../../src/infrastructure/in-memory-cancel-mark.js";
+import { inMemoryInterruptedOf } from "../../../src/infrastructure/in-memory-tree-fence.js";
 import { hours, seconds, type Milliseconds } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";

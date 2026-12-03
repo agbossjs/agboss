@@ -1,4 +1,4 @@
-/** The facts of `ExecutionError.CancelFenced`: the write its tree's cancel refused. */
+/** The facts of `ExecutionError.CancelFenced` and `ExecutionError.Erased`: the write its tree's cancel or erasure refused. */
 export interface CancelFencedFacts {
   /** `executionContext.fence.scopeKey` of the refused write. */
   readonly scopeKey?: string | undefined;

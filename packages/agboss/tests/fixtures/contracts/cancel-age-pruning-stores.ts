@@ -14,7 +14,6 @@ import type { ExecutionLease } from "../../../src/infrastructure/execution-lease
 import { InMemoryFencedEffectRepository } from "../../../src/infrastructure/in-memory-fenced-effect.repository.js";
 import {
   treeKeyOf,
-  type ExecutionLeaseRow,
   type InMemoryDatabase,
 } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryOutboundCallRepository } from "../../../src/infrastructure/in-memory-outbound-call.repository.js";
@@ -27,15 +26,28 @@ import type { InstanceSeam, StoreFactory } from "../../infrastructure/contracts/
 import { inMemoryFencedEffects } from "../../infrastructure/contracts/fenced-effect-stores.js";
 import { inMemoryOutboundCalls } from "../../infrastructure/contracts/outbound-call-stores.js";
 
-/** Which marks a broken retention lifts: of a row, before the cutoff (ms). */
-type Lifted = (row: ExecutionLeaseRow, before: number) => boolean;
+/** A tree's cancel mark with the root's lease state a broken retention reads beside it. */
+interface MarkedTree {
+  readonly cancelRequestedAt?: number;
+  readonly isRetired?: boolean;
+}
 
-/** The rows' marks `isLifted` says, removed — what the broken sweep does after its own rows. */
+/** Which marks a broken retention lifts: of a tree, before the cutoff (ms). */
+type Lifted = (row: MarkedTree, before: number) => boolean;
+
+/** The fence rows' marks `isLifted` says, removed — what the broken sweep does after its own rows. */
 function liftedMarks(database: InMemoryDatabase, before: number, isLifted: Lifted): void {
-  for (const [key, row] of database.executionLeases) {
+  for (const [key, fence] of database.treeFences) {
+    const isRetired = database.executionLeases.get(key)?.isRetired;
+    const row: MarkedTree = {
+      ...(fence.cancelRequestedAt === undefined
+        ? {}
+        : { cancelRequestedAt: fence.cancelRequestedAt }),
+      ...(isRetired === undefined ? {} : { isRetired }),
+    };
     if (row.cancelRequestedAt === undefined || !isLifted(row, before)) continue;
-    const { cancelRequestedAt: _lifted, ...kept } = row;
-    database.executionLeases.set(key, kept);
+    const { cancelRequestedAt: _lifted, ...kept } = fence;
+    database.treeFences.set(key, kept);
   }
 }
 
@@ -80,7 +92,7 @@ export const prunedByAge = liftingStores(
   (row, before) => (row.cancelRequestedAt ?? before) < before,
 );
 
-/** A lease store whose `acquire` writes the lease columns anew: the row's mark is gone. */
+/** A lease store whose `acquire` also drops the tree's cancel mark from its fence row. */
 export class MarkDroppingLeases extends InMemoryExecutionLeaseRepository {
   readonly #rows: InMemoryDatabase;
 
@@ -95,11 +107,12 @@ export class MarkDroppingLeases extends InMemoryExecutionLeaseRepository {
     duration: Milliseconds,
   ): Promise<ExecutionLease | undefined> {
     const taken = await super.acquire(tenantId, rootExecutionId, duration);
-    if (taken !== undefined)
-      this.#rows.executionLeases.set(treeKeyOf(tenantId, rootExecutionId), {
-        lease: taken,
-        released: false,
-      });
+    const key = treeKeyOf(tenantId, rootExecutionId);
+    const fence = this.#rows.treeFences.get(key);
+    if (taken !== undefined && fence !== undefined) {
+      const { cancelRequestedAt: _dropped, ...kept } = fence;
+      this.#rows.treeFences.set(key, kept);
+    }
     return taken;
   }
 }

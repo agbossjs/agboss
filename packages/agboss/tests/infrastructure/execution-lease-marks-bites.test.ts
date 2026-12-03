@@ -1,5 +1,5 @@
 /**
- * #1356 (mutation shard `fencing`): the marks on a tree's lease row — an operator's pause with its reason, mode and
+ * #1356 (mutation shard `fencing`): the marks on a tree's fence row (#1336) — an operator's pause with its reason, mode and
  * fence, the stop with its mode that only escalates, the cancel, what the row reports of them all in one read and the
  * history row each change writes (once, only when it changed something, at the store's time) — each rule asked of
  * the in-memory lease store and of the SQLite one alike, through their public methods.
@@ -9,8 +9,15 @@ import { InterruptMode } from "../../src/app/interrupt-types.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import type { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
-import { inMemoryInterruptedOf, markOf } from "../../src/infrastructure/in-memory-cancel-mark.js";
-import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import {
+  inMemoryInterruptedOf,
+  raisedFenceOnReclaim,
+} from "../../src/infrastructure/in-memory-tree-fence.js";
+import {
+  InMemoryDatabase,
+  treeKeyOf,
+  type TreeFenceRow,
+} from "../../src/infrastructure/in-memory-database.js";
 import { SqliteExecutionLeaseRepository } from "../../src/infrastructure/sqlite/sqlite-execution-lease.repository.js";
 import { sqliteInterruptedOf, stopModeOf } from "../../src/infrastructure/sqlite/sqlite-stop.js";
 import {
@@ -287,55 +294,51 @@ describe("#1341b: the stop's mode read straight from a SQLite row", () => {
   });
 });
 
-describe("#1341c: the marks a rewritten row keeps", () => {
-  const row = (changes: Record<string, unknown>) =>
-    ({ lease: { token: 3 }, released: false, ...changes }) as never;
+describe("#1341c, #1336: the fence a reclaim raises", () => {
+  const afterReclaim = (row: TreeFenceRow | undefined, token: number): TreeFenceRow | undefined => {
+    const database = new InMemoryDatabase();
+    if (row !== undefined) database.treeFences.set(treeKeyOf("default", "root-1"), row);
+    raisedFenceOnReclaim(database, TREE, token);
+    return database.treeFences.get(treeKeyOf("default", "root-1"));
+  };
 
-  it("a row with no mark keeps none, and a row that does not exist keeps none either", () => {
-    expect(markOf(undefined)).toStrictEqual({});
-    expect(markOf(undefined, 7)).toStrictEqual({});
-    expect(markOf(row({}), 7)).toStrictEqual({});
+  it("a tree with no fence row gets none, and a row with no pause keeps its fence as it was", () => {
+    expect(afterReclaim(undefined, 7)).toBeUndefined();
+    expect(afterReclaim({}, 7)).toStrictEqual({});
+    expect(afterReclaim({ fencedThroughToken: 4 }, 7)).toStrictEqual({ fencedThroughToken: 4 });
   });
 
-  it("the cancel, the stop mode, the pause and the fence are kept as they were", () => {
-    const pause = { mode: InterruptMode.AfterStep, reason: "hold" };
-
-    expect(
-      markOf(
-        row({
-          cancelRequestedAt: 0,
-          stopMode: InterruptMode.Immediate,
-          externalPause: pause,
-          fencedThroughToken: 2,
-        }),
-      ),
-    ).toStrictEqual({
-      cancelRequestedAt: 0,
-      stopMode: InterruptMode.Immediate,
-      externalPause: pause,
-      fencedThroughToken: 2,
-    });
-  });
-
-  it("a reclaim under an Immediate pause raises the fence to the reclaimed token, never lowers it; under any other, it is as it was", () => {
+  it("a reclaim under an Immediate pause raises the fence to the reclaimed token, never lowers it; under any other pause, it is as it was", () => {
     const immediate = { mode: InterruptMode.Immediate };
     const afterStep = { mode: InterruptMode.AfterStep };
 
-    expect(markOf(row({ externalPause: immediate }), 7)).toMatchObject({ fencedThroughToken: 7 });
-    expect(markOf(row({ externalPause: immediate, fencedThroughToken: 4 }), 7)).toMatchObject({
+    expect(afterReclaim({ externalPause: immediate }, 7)).toStrictEqual({
+      externalPause: immediate,
       fencedThroughToken: 7,
     });
-    expect(markOf(row({ externalPause: immediate, fencedThroughToken: 9 }), 7)).toMatchObject({
+    expect(afterReclaim({ externalPause: immediate, fencedThroughToken: 4 }, 7)).toMatchObject({
+      fencedThroughToken: 7,
+    });
+    expect(afterReclaim({ externalPause: immediate, fencedThroughToken: 9 }, 7)).toMatchObject({
       fencedThroughToken: 9,
     });
-    expect(markOf(row({ externalPause: immediate, fencedThroughToken: 4 }))).toMatchObject({
+    expect(afterReclaim({ externalPause: afterStep, fencedThroughToken: 4 }, 7)).toMatchObject({
       fencedThroughToken: 4,
     });
-    expect(markOf(row({ externalPause: afterStep, fencedThroughToken: 4 }), 7)).toMatchObject({
-      fencedThroughToken: 4,
-    });
-    expect(markOf(row({ externalPause: afterStep }), 7)).toStrictEqual({
+    expect(afterReclaim({ externalPause: afterStep }, 7)).toStrictEqual({
       externalPause: afterStep,
+    });
+  });
+
+  it("the row's other marks stay as they were", () => {
+    const row = { cancelRequestedAt: 0, stopMode: InterruptMode.Immediate, erasedAt: 3 };
+
+    expect(
+      afterReclaim({ ...row, externalPause: { mode: InterruptMode.Immediate } }, 2),
+    ).toStrictEqual({
+      ...row,
+      externalPause: { mode: InterruptMode.Immediate },
+      fencedThroughToken: 2,
     });
   });
 });

@@ -50,7 +50,7 @@ The rule is not relaxed for Redis.
 Redis keeps no fencing stores, so it keeps no cancel mark either (#909, #1117): its `requestCancel`
 and `isCancelRequested` go to the durable lease store the application gives under `EXECUTION_ID_STORE`
 (the store that also keeps the execution ids), and nothing is written to Redis. The mark is permanent
-and lives on that store's lease row, so it survives a flushed Redis. Both methods are part of the
+and lives on that store's tree-fence row, so it survives a flushed Redis. Both methods are part of the
 `ExecutionIdStore` type, so a store handed under that token that lacks one fails to compile. A layout
 with Redis leases has no fenced write of its own to refuse; its holder sees a cancel at its next
 renewal, as before.

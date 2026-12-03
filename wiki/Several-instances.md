@@ -1336,7 +1336,7 @@ with outcome `cancelled`, and the audit log), the holder aborts its own pass, th
 under its lease and the moving call resolves cancelled. The guarantee is P7 on
 [Guarantees](Guarantees): once `app.cancel` has resolved no effect runs for the tree but its undo's;
 a write already inside its transaction may finish first, and a send already claimed may still be
-answered and recorded. A mark is permanent (#1117): no retention lifts it, by age or otherwise, and it lives on the tree's lease row, kept as the lease rows and execution ids are (one per cancelled tree).
+answered and recorded. A mark is permanent (#1117): no retention lifts it, by age or otherwise, and it lives on the tree's own fence row (#1336), kept as the execution ids are (one per cancelled tree).
 
 **The request is durable.** An instance that takes a tree's lease reads it first: a waiting
 `resume` ends the tree as cancelled and resolves cancelled; recovery ends a

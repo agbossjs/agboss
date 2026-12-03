@@ -8,7 +8,7 @@ import {
 import { DIRECT_SCHEMA } from "./sqlite-a2a-direct-message-rows.js";
 import { SCHEMA as A2A_TASKS_SCHEMA } from "./sqlite-a2a-task-rows.js";
 import { STATUS_TRANSITIONS_SCHEMA } from "../../turns/index.js";
-import { EXECUTION_LEASES_SCHEMA } from "./sqlite-lease-schema.js";
+import { EXECUTION_LEASES_SCHEMA, TREE_FENCES_SCHEMA } from "./sqlite-lease-schema.js";
 import { OUTBOUND_CALLS_SCHEMA } from "./sqlite-outbound-call-schema.js";
 import { NOTICES_SCHEMA, PAUSED_RUNS_SCHEMA, PAUSES_SCHEMA } from "./sqlite-pause-schema.js";
 import {
@@ -25,15 +25,16 @@ import {
 } from "./sqlite-tables.js";
 
 /**
- * Every table and index of the 0.1.1 SQLite schema, in one place — the 0.1.1 baseline. Each
+ * Every table and index of the 0.1.2 SQLite schema, in one place — the 0.1.2 baseline. Each
  * statement is `CREATE … IF NOT EXISTS`, so it is idempotent and keyed by the file's shape (never
  * by the stamp of `agboss_schema`): a run again, a crash half way and two processes opening one
  * file all end in the same schema. A later release that changes a table adds a shape-keyed step
  * here (a `PRAGMA table_info` / `sqlite_master` check inside the same transaction), never a branch
- * in a repository. A file a 0.1.0 build wrote is not read or migrated.
+ * in a repository. A file a 0.1.0 or 0.1.1 build wrote is not read or migrated.
  */
 const BASELINE_DDL: readonly string[] = [
   EXECUTION_LEASES_SCHEMA,
+  TREE_FENCES_SCHEMA,
   STATUS_TRANSITIONS_SCHEMA,
   EXECUTION_IDS_SCHEMA,
   FENCED_EFFECTS_SCHEMA,
@@ -80,6 +81,7 @@ export const BASELINE_TABLES: readonly string[] = [
   "a2a_direct_messages",
   "a2a_messages",
   "a2a_tasks",
+  "agboss_tree_fences",
   "checkpoint_writes",
   "checkpoints",
   "child_execution_queue",

@@ -2,7 +2,7 @@
  * #1104 (core): a SQLite file carries the schema version of the build that migrated it
  * (`agboss_schema`). An older build opening a newer file fails closed at open, before it
  * writes a row — as `PostgresSchemaTooNewError` does; a build opening an older or unstamped file
- * stamps it. The stamp is the 0.1.1 baseline's (#1321c): no 0.1.0 file is migrated.
+ * stamps it. The stamp is the 0.1.2 baseline's (#1336, #1321c): no 0.1.0 or 0.1.1 file is migrated.
  */
 import { describe, expect, it } from "vitest";
 import { StoreError } from "../../../src/core/error-families/store-errors.js";
@@ -55,7 +55,7 @@ describe("#1104 AC1: the file carries the schema version", () => {
     const connection = connectionTo(path);
 
     expect(versionOf(path)).toBe(SQLITE_SCHEMA_VERSION);
-    expect(connection.columnsOf("execution_leases")).toContain("cancel_requested_at");
+    expect(connection.columnsOf("agboss_tree_fences")).toContain("cancel_requested_at");
     expect(connection.columnsOf("checkpoint_writes")).toContain("tenant_id");
   });
 
@@ -145,7 +145,7 @@ const tablesOf = (path: string): readonly string[] => {
   }
 };
 
-describe("#1321c: a file that predates the 0.1.1 baseline is refused, never stamped", () => {
+describe("#1321c: a file that predates the 0.1.2 baseline is refused, never stamped", () => {
   const refusal = {
     kind: "schema-missing",
     code: "store.schema-missing",
@@ -208,7 +208,7 @@ describe("#1321c: a file that predates the 0.1.1 baseline is refused, never stam
     }
   });
 
-  it("the message says the file predates 0.1.1 and must be recreated, and names no path or stored value", () => {
+  it("the message says the file predates 0.1.2 and must be recreated, and names no path or stored value", () => {
     const path = temporarySqlitePath();
     const old = openSqliteDatabase(path);
     old.exec("CREATE TABLE execution_leases (tenant_id TEXT, root_execution_id TEXT)");
@@ -219,7 +219,7 @@ describe("#1321c: a file that predates the 0.1.1 baseline is refused, never stam
 
     expect(caught).toBeInstanceOf(Error);
     const message = (caught as Error).message;
-    expect(message).toContain("predates the 0.1.1");
+    expect(message).toContain("predates the 0.1.2");
     expect(message).toContain("recreate");
     expect(message).not.toContain("secret");
     expect(message).not.toContain(path);

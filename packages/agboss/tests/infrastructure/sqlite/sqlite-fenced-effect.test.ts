@@ -145,14 +145,17 @@ describe("#500: SqliteFencedEffectRepository", () => {
 
       const marks = stores.connection.database
         .prepare(
-          `SELECT root_execution_id, lease_epoch, released FROM execution_leases
-           WHERE cancel_requested_at IS NOT NULL ORDER BY root_execution_id`,
+          `SELECT fence.root_execution_id, lease.lease_epoch, lease.released
+           FROM agboss_tree_fences AS fence LEFT JOIN execution_leases AS lease
+             ON lease.tenant_id = fence.tenant_id AND lease.root_execution_id = fence.root_execution_id
+           WHERE fence.cancel_requested_at IS NOT NULL ORDER BY fence.root_execution_id`,
         )
         .all();
       expect(marks).toEqual([
         { root_execution_id: "execution-1", lease_epoch: 1, released: 3 },
         { root_execution_id: "execution-3", lease_epoch: 1, released: 0 },
-        { root_execution_id: "execution-4", lease_epoch: 0, released: 1 },
+        // cancelled before its first acquire: a fence row and no lease row (#1336)
+        { root_execution_id: "execution-4", lease_epoch: null, released: null },
       ]);
     },
   );

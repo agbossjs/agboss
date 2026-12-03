@@ -26,6 +26,7 @@ import {
 } from "./fenced-effect-key.js";
 import {
   checkInMemoryCancel,
+  checkInMemoryErased,
   IN_MEMORY_DATABASE,
   laterExpiry,
   prunedFencedAt,
@@ -152,7 +153,7 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
 
 /**
  * The fencing checks of the in-memory stores (#500, #505): the key's name is valid (#508), its lease
- * is held, not expired and its epoch, and no newer token wrote the scope — else
+ * is held, not expired and its epoch, its tree is not erased (#1336) and no newer token wrote the scope — else
  * `ExecutionError.Fenced`, a hand-over.
  */
 export function checkInMemoryFence(
@@ -164,6 +165,8 @@ export function checkInMemoryFence(
   assertBusinessKey(key);
   // #825: in the transaction every store of the core runs, whatever its entry was overridden with
   assertFingerprintDecided(key);
+  // an erased tree writes nothing, an undo's included (#1336)
+  checkInMemoryErased(database, key);
   const { scopeKey, token } = key;
   const row = database.executionLeases.get(treeKeyOf(key.tenantId, key.leaseExecutionId));
   if (!isInMemoryLeaseHeld(database, clock, key))

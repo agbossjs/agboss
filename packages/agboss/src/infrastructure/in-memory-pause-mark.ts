@@ -2,13 +2,12 @@ import { InterruptMode as Mode } from "../app/interrupt-types.js";
 import { memoryStatusLog, type NewStatusTransition } from "../turns/index.js";
 import type { PauseMarks, PauseRequest } from "./execution-lease-contract.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
-import { seedRowOf } from "./in-memory-cancel-mark.js";
-import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
+import { treeKeyOf, type InMemoryDatabase, type TreeFenceRow } from "./in-memory-database.js";
 
 /**
- * A tree's external pause on its in-memory lease row (#1341c): `externalPause` while an operator's
- * `app.pause` holds it, and `fencedThroughToken`, which only ever rises (`GREATEST`) and which
- * `unpause` never lowers. A tree with no row gets a seed row (token 0, released, never held).
+ * A tree's external pause on its in-memory fence row (#1341c, #1336): `externalPause` while an
+ * operator's `app.pause` holds it, and `fencedThroughToken`, which only ever rises (`GREATEST`) and
+ * which `unpause` never lowers. A tree with no lease yet is fenced at token 0.
  */
 
 /** Marks the tree paused from outside; an `Immediate` pause fences the row's current token and below. */
@@ -22,28 +21,35 @@ export function pausedInMemory(
   },
 ): Promise<void> {
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
-  const stored = database.executionLeases.get(key) ?? seedRowOf(tree);
+  const stored = database.treeFences.get(key);
   const { request } = pause;
-  const wasPaused = stored.externalPause !== undefined;
-  // an `Immediate` pause fences the row's token and below; any other leaves the fence the row has (`stored` carries it)
-  const fence =
-    request.mode === Mode.Immediate
-      ? { fencedThroughToken: Math.max(stored.fencedThroughToken ?? 0, stored.lease.token) }
-      : {};
-  database.executionLeases.set(key, {
+  const wasPaused = stored?.externalPause !== undefined;
+  // an `Immediate` pause fences the root lease's token and below; any other leaves the fence the row has
+  const rootToken = database.executionLeases.get(key)?.lease.token ?? 0;
+  database.treeFences.set(key, {
     ...stored,
-    externalPause: {
-      ...(request.reason === undefined ? {} : { reason: request.reason }),
-      // the mode only escalates: a repeat that asks `AfterStep` of an `Immediate` pause changes nothing
-      mode: stored.externalPause?.mode === Mode.Immediate ? Mode.Immediate : request.mode,
-    },
-    ...fence,
+    externalPause: pausedAs(stored, request),
+    ...fenceOf(stored, request.mode, rootToken),
   });
   // the mark and its history row land in one synchronous step; a repeat writes none
   if (!wasPaused && pause.transition !== undefined)
     memoryStatusLog(database.statusTransitions).appended(pause.transition, new Date(pause.now));
   return Promise.resolve();
 }
+
+/** The pause as set: the mode only escalates — a repeat that asks `AfterStep` of an `Immediate` pause changes nothing. */
+function pausedAs(stored: TreeFenceRow | undefined, request: PauseRequest) {
+  return {
+    ...(request.reason === undefined ? {} : { reason: request.reason }),
+    mode: stored?.externalPause?.mode === Mode.Immediate ? Mode.Immediate : request.mode,
+  };
+}
+
+/** An `Immediate` pause fences the root lease's token; any other leaves the fence the row has. */
+const fenceOf = (stored: TreeFenceRow | undefined, mode: Mode, rootToken: number) =>
+  mode === Mode.Immediate
+    ? { fencedThroughToken: Math.max(stored?.fencedThroughToken ?? 0, rootToken) }
+    : {};
 
 /** Lifts the pause; the fence stays. */
 export function unpausedInMemory(
@@ -52,11 +58,11 @@ export function unpausedInMemory(
   lift: { readonly now: number; readonly transition?: NewStatusTransition },
 ): Promise<void> {
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
-  const stored = database.executionLeases.get(key);
+  const stored = database.treeFences.get(key);
   if (stored?.externalPause === undefined) return Promise.resolve();
   const lifted = { ...stored };
   Reflect.deleteProperty(lifted, "externalPause");
-  database.executionLeases.set(key, lifted);
+  database.treeFences.set(key, lifted);
   if (lift.transition !== undefined)
     memoryStatusLog(database.statusTransitions).appended(lift.transition, new Date(lift.now));
   return Promise.resolve();
@@ -64,7 +70,7 @@ export function unpausedInMemory(
 
 /** The tree's external pause and its fence. */
 export function inMemoryPauseOf(database: InMemoryDatabase, tree: ExecutionTree): PauseMarks {
-  const row = database.executionLeases.get(treeKeyOf(tree.tenantId, tree.rootExecutionId));
+  const row = database.treeFences.get(treeKeyOf(tree.tenantId, tree.rootExecutionId));
   return {
     ...(row?.externalPause === undefined ? {} : { pause: row.externalPause }),
     ...(row?.fencedThroughToken === undefined

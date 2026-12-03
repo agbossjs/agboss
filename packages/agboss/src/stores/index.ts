@@ -79,6 +79,7 @@ export {
 export { cancelFencedErrorOf } from "../app/handed-over.js";
 export {
   cancelFencedOf,
+  erasedFencedOf,
   pauseFencedOf,
   stopFencedOf,
   type CancelFencedKey,

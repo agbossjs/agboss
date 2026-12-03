@@ -22,6 +22,7 @@ import {
   type FencedEffectWork,
 } from "../fenced-effect.repository.js";
 import { checkSqliteCancel, SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
+import { checkSqliteErased } from "./sqlite-tree-fence.js";
 import { assertFingerprintDecided } from "../fenced-effect-fingerprint.js";
 
 const LeaseRow = z.object({
@@ -204,7 +205,7 @@ export class SqliteFencedEffectRepository extends FencedEffectRepository {
 
 /**
  * The fencing checks of the SQLite stores (#500, #505), inside the caller's transaction: the key's
- * name is valid (#508), its lease is held, live (`expires_at > now`, #534) and its epoch, and no newer token wrote the scope — else
+ * name is valid (#508), its lease is held, live (`expires_at > now`, #534) and its epoch, its tree is not erased (#1336) and no newer token wrote the scope — else
  * `ExecutionError.Fenced`, a hand-over.
  */
 export function checkSqliteFence(database: DatabaseSync, key: EffectKey, now: number): void {
@@ -212,6 +213,8 @@ export function checkSqliteFence(database: DatabaseSync, key: EffectKey, now: nu
   assertBusinessKey(key);
   // #825: in the transaction every store of the core runs, whatever its entry was overridden with
   assertFingerprintDecided(key);
+  // an erased tree writes nothing, an undo's included (#1336)
+  checkSqliteErased(database, key);
   const { scopeKey, token } = key;
   const lease = sqliteLeaseOf(database, key);
   const isHeld = lease?.released === 0 && lease.lease_epoch === token && lease.expires_at > now;

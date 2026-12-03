@@ -5,6 +5,7 @@ import {
   cancelFencedMessageOf,
   compensationFailedMessageOf,
   duplicateExecutionIdMessageOf,
+  erasedMessageOf,
   incompatibleResumeMessageOf,
   invalidMintedIdMessageOf,
   invalidThreadIdMessageOf,
@@ -16,6 +17,7 @@ import type { ResumeVersions } from "../../run/resume-guard.js";
 /** The kinds of `ExecutionError`: `switch (error.kind)` is exhaustive. */
 export enum ExecutionErrorKind {
   CancelFenced = "cancel-fenced",
+  Erased = "erased",
   Fenced = "fenced",
   ExternallyPaused = "externally-paused",
   AlreadyTerminal = "already-terminal",
@@ -37,6 +39,7 @@ export enum ExecutionErrorKind {
 /** An execution or a thread could not be started, continued or settled. `Fenced` is a hand-over (as are `ExecutionLeaseLostError` and `ApplicationStoppingError`, standalone classes); `CancelFenced` is a cancel: both reach no `.onError`. */
 export type ExecutionError =
   | ExecutionError.CancelFenced
+  | ExecutionError.Erased
   | ExecutionError.Fenced
   | ExecutionError.ExternallyPaused
   | ExecutionError.AlreadyTerminal
@@ -61,6 +64,9 @@ export declare namespace ExecutionError {
     ExecutionErrorKind.CancelFenced,
     "execution.cancelled.fenced"
   > &
+    CancelFencedFacts;
+  /** The execution's tree was erased (#1336, ADR-0037) and every write of it is refused for good: no hand-over (another instance cannot continue it) and no cancel (no undo runs), and no `.onError` takes it. */
+  export type Erased = ErrorVariant<ExecutionErrorKind.Erased, "execution.erased"> &
     CancelFencedFacts;
   /** An external system refused a write of this execution. */
   export type Fenced = ErrorVariant<ExecutionErrorKind.Fenced, "execution.lease-lost.fenced"> & {
@@ -166,6 +172,7 @@ export const ExecutionError: FamilyConstructor<
   ExecutionError,
   {
     CancelFenced: ExecutionError.CancelFenced;
+    Erased: ExecutionError.Erased;
     Fenced: ExecutionError.Fenced;
     ExternallyPaused: ExecutionError.ExternallyPaused;
     AlreadyTerminal: ExecutionError.AlreadyTerminal;
@@ -189,6 +196,7 @@ export const ExecutionError: FamilyConstructor<
   kinds: ExecutionErrorKind,
   variants: {
     CancelFenced: [cancelFencedMessageOf, "execution.cancelled.fenced"],
+    Erased: [erasedMessageOf, "execution.erased"],
     Fenced: ["an external system refused a write of this execution", "execution.lease-lost.fenced"],
     ExternallyPaused: ["the execution is paused from outside"],
     AlreadyTerminal: ["the execution already ended"],
