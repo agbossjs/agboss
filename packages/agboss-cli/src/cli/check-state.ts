@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import type { CheckTarget } from "../check.js";
-import { componentsOf } from "../analysis/components.js";
+import { componentsOf, isFramework } from "../analysis/components.js";
 import { reachableFiles } from "../analysis/module-graph.js";
-import { openSourceProject } from "../analysis/source-project.js";
+import { openSourceProject, reachedSpecifiers } from "../analysis/source-project.js";
 import { stateOf, type StateFinding, type StateKind } from "../analysis/state.js";
 import type { CheckProblem } from "./check-problems.js";
 
@@ -56,6 +56,11 @@ export function stateProblems({ context, applicationFile }: CheckTarget): Promis
   const root = projectRootOf(applicationFile);
   if (root === undefined) return Promise.resolve([]);
   const start = relative(root, applicationFile).split("\\").join("/");
+  // a component's decorator is imported from the framework: when no source the application reaches
+  // imports it there is no component, and no program is opened — the framework's own fixtures reach
+  // its every source, ~1,400 files a program would parse, bind and check on every `agboss check`
+  if (![...reachedSpecifiers({ root, files: [start] })].some(isFramework))
+    return Promise.resolve([]);
   const project = openSourceProject({ root, files: [start] });
   const reached = new Set(reachableFiles(project, start));
   const all = componentsOf(project);
