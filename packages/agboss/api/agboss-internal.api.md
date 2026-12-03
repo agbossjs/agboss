@@ -1392,6 +1392,7 @@ export interface GraphDeps<TName extends string> {
     readonly arbiters?: readonly ModelArbiterUse[];
     readonly branchErrors?: BranchErrors;
     readonly branchScheduler?: BranchScheduler;
+    readonly businessClock?: Clock | undefined;
     readonly channelNames?: readonly string[];
     readonly channelOf?: (channelName: string) => PauseChannel;
     readonly childDepsOf?: (workflow: Class) => GraphDeps<string> | undefined;

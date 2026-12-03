@@ -2553,6 +2553,9 @@ export interface ResumeVersions {
 }
 
 // @public
+export const RUNTIME_CLOCK: InjectionToken<Clock>;
+
+// @public
 export const sameInstant: (a: Date | undefined, b: Date | undefined) => boolean;
 
 // @public

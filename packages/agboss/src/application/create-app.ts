@@ -109,7 +109,7 @@ async function builtOn(
   const shared = applicationContainerOf(
     {
       ...sources,
-      ...{ database, instances, quiet, storeClock },
+      ...{ database, instances, quiet, storeClock, businessClock: seams.businessClock },
       ...{ outboundMasking: assembled.outboundMasking },
     },
     { ...options.container, onCreate },

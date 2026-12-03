@@ -121,6 +121,8 @@ export {
 } from "../infrastructure/in-memory-a2a-direct-message.repository.js";
 // the class a refusal of minted ids names (#613)
 export { idGeneratorNameOf } from "../infrastructure/clock.js";
+// the runtime's time (#884): what a rate limit or a child queue store injects in place of `Clock` (the business one)
+export { RUNTIME_CLOCK } from "../infrastructure/clock.js";
 // what a store reads of a pause, a log entry or a kept history record, given the parsed JSON it
 // holds (#934): every field they read is checked, only the 0.1.1 shape is read, and any other value
 // throws `StoreError.UnreadableRecord`, naming the record's id and the field

@@ -1,7 +1,7 @@
 import { ChildPlacement } from "../flow/child-placement.js";
 import { Injectable } from "../components/decorators.js";
 import { ApplicationContext } from "../flow/context/application-context.js";
-import { Clock } from "./clock.js";
+import { Clock, RUNTIME_CLOCK } from "./clock.js";
 import { ExecutionRecordStatus } from "./execution-record.repository.js";
 import { claimOrder, queueCountsOf } from "./child-queue-order.js";
 import { IN_MEMORY_DATABASE } from "./in-memory-database.js";
@@ -177,7 +177,7 @@ const canRequeue = (stored: QueuedChildExecution, next: QueuedChildExecution): b
  * The built-in default: the queue in this instance's memory — every operation is one synchronous
  * step, so it is atomic. The instances of one test share it (`testWith(App, { instances: 2 })`).
  */
-@Injectable({ deps: [Clock, ApplicationContext, IN_MEMORY_DATABASE] })
+@Injectable({ deps: [RUNTIME_CLOCK, ApplicationContext, IN_MEMORY_DATABASE] })
 export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRepository {
   constructor(
     private readonly clock: Clock,

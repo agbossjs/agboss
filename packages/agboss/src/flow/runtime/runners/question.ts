@@ -80,7 +80,7 @@ export function questionRunner(
       target: targetOf(task.name),
       frame,
       signal: config?.signal,
-      clock: deps.clock ?? systemClock,
+      clock: deps.businessClock ?? deps.clock ?? systemClock,
       validate: answered,
       onSend,
       notices: pause.notices,

@@ -11,6 +11,8 @@ import { DatabaseStorage } from "../../src/storage/storage-decorators.js";
 import { SqliteDriver } from "../../src/storage/drivers.js";
 import { isolatedAssembledOf } from "../../src/eval/run/attempt-isolation.js";
 import { hours } from "../../src/units/index.js";
+import { Clock } from "../../src/infrastructure/clock.js";
+import { VirtualClock } from "../../src/testing/clock.js";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   EvalBudgetLimit,
@@ -268,5 +270,31 @@ describe("#884: a durable storage is replaced by in-memory stores for the attemp
       processEnv: { EVAL_DESK_API_KEY: "k" },
     });
     expect(isolatedAssembledOf(plain)).toBe(plain);
+  });
+});
+
+describe("#884: BusinessClock and RuntimeClock", () => {
+  it("a component's Clock is the business clock; the framework's waits stay on the runtime's", async () => {
+    const { built } = await evalApp();
+    const business = new VirtualClock(new Date("2031-03-04T05:06:07.000Z"));
+    const pinned = await built.rebuild({ seams: { businessClock: business } });
+    try {
+      expect(pinned.infrastructure.businessClock).toBe(business);
+      expect(pinned.infrastructure.clock).not.toBe(business);
+      expect(pinned.app.resolve(Clock)).toBe(business);
+      // moving the business time moves no runtime time: a lease never expires because a pause was jumped
+      const before = pinned.infrastructure.clock.now().getTime();
+      await business.advance(hours(2));
+      expect(pinned.infrastructure.clock.now().getTime()).toBe(before);
+      expect(business.now().toISOString()).toBe("2031-03-04T07:06:07.000Z");
+    } finally {
+      await pinned.app.close();
+    }
+  });
+
+  it("without a business clock the two are one: production and testWith are unchanged", async () => {
+    const { built } = await evalApp();
+    expect(built.infrastructure.clock).toBe(built.app.resolve(Clock));
+    expect(built.infrastructure.businessClock).toBe(built.infrastructure.clock);
   });
 });

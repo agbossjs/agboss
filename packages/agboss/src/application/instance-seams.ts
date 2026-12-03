@@ -18,6 +18,11 @@ export interface InstanceSeams {
   readonly instanceId?: string;
   readonly database?: InMemoryDatabase;
   readonly clock?: Clock;
+  /**
+   * The business time (#884): pause deadlines, budgets' windows, memory TTLs, history's times, what a
+   * component injecting `Clock` reads. Absent = `clock`, the runtime's — production and `testWith`.
+   */
+  readonly businessClock?: Clock;
   /** The stores' time (#533, `testWith`: the test's clock, unskewed); absent = the database's. */
   readonly storeClock?: StoreClock;
   readonly idGenerator?: IdGenerator;

@@ -2,8 +2,8 @@ import type { Class } from "../components/injection.js";
 import { stopComponents } from "../components/container/lifecycle.js";
 import { ExecutionObserverManager } from "../core/observer-manager.js";
 import { executionIdsOf, type Clock } from "../infrastructure/clock.js";
-import type { Infrastructure } from "../infrastructure/contracts.js";
-import { frameworkLogOf, type FrameworkLog, type Logger } from "../infrastructure/logger.js";
+import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
+import { frameworkLogOf, type FrameworkLog } from "../infrastructure/logger.js";
 import {
   connectMcpServers,
   type McpConnections,
@@ -54,12 +54,25 @@ export function containerDepsOf(
  */
 export const observedBy = (
   observer: ExecutionObserverManager | undefined,
-  logger: Logger,
-  clock: Clock,
+  infrastructure: Pick<Infrastructure, "logger" | "clock" | "businessClock">,
   mask: ObservabilityMask,
 ): { readonly observer: ExecutionObserverManager; readonly log: FrameworkLog } => ({
   observer: (observer ?? new ExecutionObserverManager([])).masked((event) => mask.value(event)),
-  log: frameworkLogOf(logger, clock, (message) => mask.text(message)),
+  // stamped by the business time (#884)
+  log: frameworkLogOf(infrastructure.logger, businessClockOf(infrastructure), (message) =>
+    mask.text(message),
+  ),
+});
+
+/** The clocks a workflow's deps keep: the runtime's, and the business one when it is another (#884). */
+export const clockPartsOf = (
+  infrastructure: Pick<Infrastructure, "clock" | "businessClock">,
+): { readonly clock: Clock; readonly businessClock?: Clock } => ({
+  clock: infrastructure.clock,
+  ...(infrastructure.businessClock === undefined ||
+  infrastructure.businessClock === infrastructure.clock
+    ? {}
+    : { businessClock: infrastructure.businessClock }),
 });
 
 /** Closes what the app opened besides its components: MCP connections, tracing. */
@@ -196,6 +209,7 @@ export interface HistorySources {
   readonly infrastructure: {
     readonly auditLog?: AuditLogReader | undefined;
     readonly outboundCalls?: OutboundCallsReader | undefined;
+    readonly businessClock?: Clock | undefined;
   };
 }
 
@@ -209,7 +223,8 @@ export const historyKeeperOf = (
     : {
         executionHistory: {
           repository: sources.executionHistory,
-          clock: parts.clock,
+          // the history's times are the business time (#884)
+          clock: sources.infrastructure.businessClock ?? parts.clock,
           application: parts.contexts.application,
           mask: parts.pii.observability,
           answers: parts.answers,

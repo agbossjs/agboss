@@ -2,7 +2,7 @@ import { childOf, dateOf, DepthRow } from "./sqlite-child-queue-rows.js";
 import { isolatedClaimOf, queuedIsolatedOf } from "./sqlite-isolated-claim.js";
 import { Injectable } from "../../components/decorators.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
-import { Clock } from "../clock.js";
+import { Clock, RUNTIME_CLOCK } from "../clock.js";
 import {
   ChildExecutionQueueRepository,
   type ChildExecutionEnd,
@@ -21,7 +21,7 @@ import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
  * Times are the framework clock's milliseconds. Listed in `@Application({ providers })`; needs
  * the application's `SqliteDriver` storage.
  */
-@Injectable({ deps: [SqliteConnection, Clock, ApplicationContext] })
+@Injectable({ deps: [SqliteConnection, RUNTIME_CLOCK, ApplicationContext] })
 export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepository {
   constructor(
     private readonly connection: SqliteConnection,

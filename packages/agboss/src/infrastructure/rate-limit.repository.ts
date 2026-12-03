@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Injectable } from "../components/decorators.js";
 import type { Milliseconds } from "../units/index.js";
 import { ApplicationContext } from "../flow/context/application-context.js";
-import { Clock } from "./clock.js";
+import { Clock, RUNTIME_CLOCK } from "./clock.js";
 import { IN_MEMORY_DATABASE } from "./in-memory-database.js";
 import type { InMemoryDatabase, WindowEntry } from "./in-memory-database.js";
 
@@ -86,7 +86,7 @@ const totalOf = (entries: readonly WindowEntry[]): number =>
  * The built-in default: the slots in this instance's memory; every operation is one synchronous
  * step, so it is atomic. The instances of one test share it.
  */
-@Injectable({ deps: [Clock, ApplicationContext, IN_MEMORY_DATABASE] })
+@Injectable({ deps: [RUNTIME_CLOCK, ApplicationContext, IN_MEMORY_DATABASE] })
 export class InMemoryRateLimitRepository extends RateLimitRepository {
   constructor(
     private readonly clock: Clock,
