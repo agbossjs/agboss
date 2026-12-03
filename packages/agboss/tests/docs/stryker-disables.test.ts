@@ -73,6 +73,7 @@ describe("scripts/stryker-disables.mjs", () => {
 
   it.each([
     ["disable all", "// Stryker disable all: not a mutant is looked at"],
+    ["next-line all, over one mutant", "// Stryker disable next-line all: names no mutator"],
     ["a range", "// Stryker disable StringLiteral: the whole file below"],
     ["a restore", "// Stryker restore StringLiteral"],
     ["two mutators", "// Stryker disable next-line StringLiteral,BooleanLiteral: two at once"],
