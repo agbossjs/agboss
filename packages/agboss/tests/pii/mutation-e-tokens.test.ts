@@ -95,9 +95,11 @@ describe("the policy set's hash covers each setting", () => {
     expect(files.redactionDigestOf([])).not.toBe(plain.redactionDigestOf([]));
   });
 
-  it("a policy with no model detection and no file action is hashed with both as null", () => {
+  it("a policy with no model detection, provider and file action is hashed with each as null", () => {
     const rules = [PiiKind.CardNumber.mask()];
-    const hashed = [{ name: "cards-pii-policy", masks: rules, model: null, files: null }];
+    const hashed = [
+      { name: "cards-pii-policy", masks: rules, model: null, modelProvider: null, files: null },
+    ];
 
     expect(plain.redactionDigestOf(["b", "a"])).toBe(
       purposeDigestOf("root", PiiKeyPurpose.FileCache, JSON.stringify([hashed, ["a", "b"]])).slice(

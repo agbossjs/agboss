@@ -8,7 +8,7 @@ export function filesPiiShard() {
       "src/files/*.ts",
       "src/pii/{key-hierarchy,tokens}.ts",
       // the hashing, the masking and the spend of the policies' model detectors, taken up by a search and carried by a refusal
-      "src/pii/policy-set.ts",
+      "src/pii/{policy-set,policy-hash}.ts",
       // #1301: what a sensitive field of a stored output or start line shows — a token or a mask, never the value
       "src/pii/final-output-mask.ts",
       "src/app/history-finish.ts",

@@ -58,6 +58,10 @@ export interface RuntimePiiPolicy {
   readonly name: string;
   /** What `@PiiPolicy` declared (its rules or its action): what the fingerprint hashes (#120). */
   readonly meta: PiiPolicyMeta;
+  /** The key it makes tokens with: its own `secret`, else the application's (#1346: its id is in the set's fingerprint). */
+  readonly key: string;
+  /** The key `key` rotates from; none when not rotating. */
+  readonly previousKey: string | undefined;
   /** Its action per kind (a declarative policy); empty for a project's detector. */
   readonly actions: ReadonlyMap<PiiKind, AnyPiiAction>;
   find(text: string, mode: DetectionMode): Promise<PolicySearch>;
@@ -111,6 +115,8 @@ function customPolicy(parts: RuntimePolicyParts, action: AnyPiiAction): RuntimeP
   return {
     name: meta.name,
     meta,
+    key,
+    previousKey,
     actions: new Map(),
     find: async (text) => ({
       findings: (await handler.findMatches(text)).map(findingOf),
@@ -169,6 +175,8 @@ function declarativePolicy(
   return {
     name: meta.name,
     meta,
+    key,
+    previousKey,
     actions,
     findNow,
     find: async (text, mode) => {
