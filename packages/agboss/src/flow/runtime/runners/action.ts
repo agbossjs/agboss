@@ -10,6 +10,7 @@ import { passesThrough } from "../errors.js";
 import { readInput, type NodeValue } from "../scope.js";
 import { reportNodeEvent } from "../../observers/execution-event.js";
 import { currentFrame, runInFrame, type FrameSpec } from "../../context/frame.js";
+import { inComponent } from "../../../app/effect-guard.js";
 import { isHandedOver } from "../../../app/handed-over.js";
 import { IdempotencyError } from "../../../core/error-families/effect-errors.js";
 import { OutboundCallError } from "../../../core/error-families/outbound-call-errors.js";
@@ -192,7 +193,7 @@ export function actionRunner(node: RuntimeNode, deps: GraphDeps<string>): NodeRu
     // a holder past its lease runs nothing (a hand-over: the new holder runs it)
     currentFrame()?.execution.lease?.assertHeld();
     const result = await executed(
-      () => instance.execute(input.fields),
+      () => inComponent(name, declaration.options.effect, () => instance.execute(input.fields)),
       node.id,
       timeout,
       deps.clock,

@@ -4287,12 +4287,13 @@ Extract<TDeps[number], typeof JudgeChatModel | typeof JudgeDecisionModel>
 
 // @public
 export class Idempotency {
+    fenced<TResult>(name: string, fn: () => Promise<TResult> | TResult): Promise<TResult>;
     runOnce<TResult, TFingerprint = never>(options: IdempotencyRunOptions<TResult, TFingerprint>): Promise<IdempotencyRunOutcome<TResult>>;
     sendOnce<TRequest, TResult>(options: IdempotencySendOptions<TRequest, TResult>): Promise<OutboundCallOutcome<TResult>>;
 }
 
 // @public
-export type IdempotencyError = IdempotencyError.KeyConflict | IdempotencyError.InvalidKey | IdempotencyError.InvalidName | IdempotencyError.FingerprintRequired | IdempotencyError.FingerprintNotJson | IdempotencyError.SecretKeyMissing | IdempotencyError.ResultTooLarge | IdempotencyError.StoreMismatch | IdempotencyError.OutsideTransaction | IdempotencyError.NestedRunOnce | IdempotencyError.NestedTransaction | IdempotencyError.TransactionPoisoned | IdempotencyError.HoldTooLong | IdempotencyError.ExternalCallInTransaction;
+export type IdempotencyError = IdempotencyError.KeyConflict | IdempotencyError.InvalidKey | IdempotencyError.InvalidName | IdempotencyError.FingerprintRequired | IdempotencyError.FingerprintNotJson | IdempotencyError.SecretKeyMissing | IdempotencyError.ResultTooLarge | IdempotencyError.StoreMismatch | IdempotencyError.OutsideTransaction | IdempotencyError.NestedRunOnce | IdempotencyError.NestedTransaction | IdempotencyError.TransactionPoisoned | IdempotencyError.HoldTooLong | IdempotencyError.ExternalCallInTransaction | IdempotencyError.UnprotectedWrite | IdempotencyError.NestedEffect;
 
 // @public
 export namespace IdempotencyError {
@@ -4318,6 +4319,10 @@ export namespace IdempotencyError {
         readonly effect: string;
         readonly businessKeyHash?: string | undefined;
     };
+    // (undocumented)
+    export type NestedEffect = ErrorVariant<IdempotencyErrorKind.NestedEffect, "idempotency.nested-effect"> & {
+        readonly scope: string;
+    };
     export type NestedRunOnce = ErrorVariant<IdempotencyErrorKind.NestedRunOnce, "idempotency.nested-run-once">;
     export type NestedTransaction = ErrorVariant<IdempotencyErrorKind.NestedTransaction, "idempotency.nested-transaction">;
     export type OutsideTransaction = ErrorVariant<IdempotencyErrorKind.OutsideTransaction, "idempotency.outside-transaction">;
@@ -4335,6 +4340,8 @@ export namespace IdempotencyError {
         readonly expectedLeaseRepository: string;
     };
     export type TransactionPoisoned = ErrorVariant<IdempotencyErrorKind.TransactionPoisoned, "idempotency.transaction-poisoned">;
+    // (undocumented)
+    export type UnprotectedWrite = ErrorVariant<IdempotencyErrorKind.UnprotectedWrite, "idempotency.unprotected-write"> & UnprotectedWriteFacts;
 }
 
 // @public
@@ -4353,6 +4360,8 @@ export const IdempotencyError: FamilyConstructor<IdempotencyError, {
     TransactionPoisoned: IdempotencyError.TransactionPoisoned;
     HoldTooLong: IdempotencyError.HoldTooLong;
     ExternalCallInTransaction: IdempotencyError.ExternalCallInTransaction;
+    UnprotectedWrite: IdempotencyError.UnprotectedWrite;
+    NestedEffect: IdempotencyError.NestedEffect;
 }>;
 
 // @public
@@ -4372,6 +4381,8 @@ export enum IdempotencyErrorKind {
     // (undocumented)
     KeyConflict = "key-conflict",
     // (undocumented)
+    NestedEffect = "nested-effect",
+    // (undocumented)
     NestedRunOnce = "nested-run-once",
     // (undocumented)
     NestedTransaction = "nested-transaction",
@@ -4384,7 +4395,9 @@ export enum IdempotencyErrorKind {
     // (undocumented)
     StoreMismatch = "store-mismatch",
     // (undocumented)
-    TransactionPoisoned = "transaction-poisoned"
+    TransactionPoisoned = "transaction-poisoned",
+    // (undocumented)
+    UnprotectedWrite = "unprotected-write"
 }
 
 // @public
@@ -9550,6 +9563,15 @@ export interface UnpauseExecutionOptions extends CallOptions {
 }
 
 // @public
+export interface UnprotectedWriteFacts {
+    readonly component?: string | undefined;
+    readonly effect: string;
+    readonly port?: string | undefined;
+    readonly scope: string;
+    readonly service: string;
+}
+
+// @public
 export enum UnsealReason {
     KeyLost = "key-lost",
     Malformed = "malformed",
@@ -10314,6 +10336,10 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "TransactionPoisoned".
 // src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "HoldTooLong".
 // src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "ExternalCallInTransaction".
+// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "UnprotectedWrite".
+// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "NestedEffect".
+// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "UnprotectedWrite".
+// src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "NestedEffect".
 // src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "DtoInvalid".
 // src/core/error-families/effect-errors.ts - (ae-undocumented) Missing documentation for "TenantRequired".
 // src/core/error-families/family.ts - (ae-undocumented) Missing documentation for "usage".

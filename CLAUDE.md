@@ -1610,7 +1610,7 @@ export class SeenJobsRepository {
   with the same option (`"pure"`, `"reads"`, `"writes-idempotent"` + `reason`, `"writes-db"`,
   `"writes-external"`): the one statement `check` takes on trust; `[effect.service-undeclared]`,
   `[effect.ambient-io]`, `[effect.read-only-kind]` and `[effect.unprotected-write]` read the source,
-  and `@AllowAmbientEffects({ reason })` is the narrow hatch (it does not exempt a class from declaring `effect`). A tool's `timeout` has units: `@Tool({ timeout: seconds(5) })` (default
+  and `@AllowAmbientEffects({ reason })` is the narrow hatch (it does not exempt a class from declaring `effect`). A run-time guard (ADR-0041, an `AsyncLocalStorage` scope stack and a per-port proxy the container puts on a service that says what it does) refuses, before the service runs, a call an `idempotent` step makes outside the `Idempotency` callback of its kind (`IdempotencyError.UnprotectedWrite`); `Idempotency.fenced(name, fn)` fences a `writes-idempotent` write. A tool's `timeout` has units: `@Tool({ timeout: seconds(5) })` (default
   30 s; there is no `timeoutMs`). What a model reads of one result is bounded (#336):
   `maxResultSize: kilobytes(256)` on `@Tool`, else `defaults.tools.maxResultSize`
   (application → workflow), else 128 KB, in bytes of UTF-8 — a longer rendered result (an error's,

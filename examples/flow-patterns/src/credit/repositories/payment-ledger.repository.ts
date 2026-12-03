@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { Injectable } from "@agboss/core";
+import { Injectable, Port } from "@agboss/core";
 import { SqliteConnection } from "@agboss/core/stores";
 
 /** The DDL of the ledger's table, applied once per connection. */
@@ -33,6 +33,18 @@ function chargeRowOf(row: Record<string, unknown> | undefined): PaymentChargeRow
   return { chargeNumber, customerId, total };
 }
 
+/** What writes a charge: one row in the application's database, inside `Idempotency.runOnce`. */
+@Port({ effect: "writes-db" })
+export abstract class PaymentLedgerWrites {
+  abstract recordCharge(order: PaymentOrder): Charge;
+}
+
+/** What reads the ledger back: a lookup any step may make. */
+@Port({ effect: "reads" })
+export abstract class PaymentLedgerReads {
+  abstract chargesOf(customerId: string): readonly PaymentChargeRow[];
+}
+
 /**
  * The offline payment provider's ledger, in the application's SQLite file — a stand-in for a real
  * provider's books. `recordCharge` writes one row through its connection's `requireTransaction()`
@@ -41,7 +53,11 @@ function chargeRowOf(row: Record<string, unknown> | undefined): PaymentChargeRow
  * replays the receipt instead of charging twice. The ledger keeps no idempotency key and no
  * fencing table of its own.
  */
-@Injectable({ deps: [SqliteConnection], effect: "writes-db" })
+@Injectable({
+  deps: [SqliteConnection],
+  effect: "writes-db",
+  injectAs: [PaymentLedgerWrites, PaymentLedgerReads],
+})
 export class PaymentLedgerRepository {
   constructor(private readonly sqliteConnection: SqliteConnection) {
     sqliteConnection.ensureSchema("payment-charges", SCHEMA);

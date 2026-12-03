@@ -13,7 +13,8 @@ import {
 import { SqliteConnection } from "@agboss/core/stores";
 import type { Milliseconds } from "@agboss/core/units";
 import {
-  PaymentLedgerRepository,
+  PaymentLedgerReads,
+  PaymentLedgerWrites,
   type PaymentChargeRow,
 } from "../../../../../src/credit/repositories/payment-ledger.repository.js";
 import { ChargeCardAction } from "../../../../../src/credit/actions/charge-card.action.js";
@@ -111,16 +112,23 @@ const abortOf = (signal: AbortSignal): Promise<void> =>
 
 /** The real charge; its first one holds its step after the charge until the instance lost the lease. */
 @Injectable({
-  deps: [Idempotency, ExecutionContext, PaymentLedgerRepository, ApplicationContext],
+  deps: [
+    Idempotency,
+    ExecutionContext,
+    PaymentLedgerWrites,
+    PaymentLedgerReads,
+    ApplicationContext,
+  ],
 })
 export class CrashAfterChargeAction extends ChargeCardAction {
   constructor(
     idempotency: Idempotency,
     private readonly context: ExecutionContext,
-    private readonly ledger: PaymentLedgerRepository,
+    writes: PaymentLedgerWrites,
+    private readonly ledger: PaymentLedgerReads,
     private readonly applicationContext: ApplicationContext,
   ) {
-    super(idempotency, ledger);
+    super(idempotency, writes);
   }
 
   override async execute(input: InputOf<ChargeCardAction>): Promise<OutputOf<ChargeCardAction>> {

@@ -2,7 +2,9 @@ import { markBusinessKeyWriter } from "../components/container/fenced-reach.js";
 import { Injectable } from "../components/decorators.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { ttlProblemOf } from "../storage/ttl-problem.js";
+import { currentFrame } from "../flow/context/frame.js";
 import { liveExecutionContextOf } from "../flow/context/live-context.js";
+import { assertNoEffectScope, inEffectScope } from "./effect-guard.js";
 import {
   FencedEffectRepository,
   type IdempotencyRunOutcome,
@@ -114,14 +116,38 @@ export class Idempotency {
     if (timeout >= EXECUTION_LEASE) throw refused("runOnce", `timeout is not below the lease`);
     if (typeof execute !== "function") throw refused("runOnce", "execute is not a function");
     assertNotNested(name);
+    assertNoEffectScope(`Idempotency.runOnce "${name}"`);
     const context = liveExecutionContextOf(undefined, "Idempotency");
     const expiresAt = expiryOf(this.clock, ttl);
     const parts = { ...options, key, expiresAt, maxResultSize };
     const effectKey = callKeyIn(context, name, parts, "runOnce");
     const bounded = boundedWork(this.clock, { name, timeout }, execute);
     // `execute` runs in the scope of its runOnce, closed once it ended (a store may call it again)
-    const scoped: typeof bounded = () => inRunOnce(name, bounded);
+    const scoped: typeof bounded = () =>
+      inRunOnce(name, () => inEffectScope("run-once", name, bounded));
     return this.effects.runOnce(effectKey, scoped);
+  }
+
+  /**
+   * A write that is naturally idempotent — an SQL `UPSERT`, an HTTP `PUT`, a call with the client's own
+   * key (#1459, ADR-0041): `fn` runs behind a lightweight fence. It is refused inside another
+   * `Idempotency` callback, throws once the step is aborted, renews the lease first (`renewNow`,
+   * which reads the tree's cancel and erasure mark — no new store contract) and asserts it held
+   * before and after `fn`. Nothing is stored: a zombie's delayed write can still overwrite a newer
+   * value unless the target checks a version or an ETag. In `fn` only a `writes-idempotent` service
+   * may write (the effect guard).
+   */
+  async fenced<TResult>(name: string, fn: () => Promise<TResult> | TResult): Promise<TResult> {
+    assertNoEffectScope(`Idempotency.fenced "${name}"`);
+    if (typeof fn !== "function") throw refused("fenced", "fn is not a function");
+    const context = liveExecutionContextOf(undefined, "Idempotency");
+    context.signal.throwIfAborted();
+    const lease = currentFrame()?.execution.lease;
+    await lease?.renewNow();
+    lease?.assertHeld();
+    const result = await inEffectScope("fenced", name, fn);
+    lease?.assertHeld();
+    return result;
   }
 
   /**
@@ -138,6 +164,7 @@ export class Idempotency {
     // read once: a getter is never asked again
     const { name, key, target, request, timeout, ttl, send, recovery, isDefiniteFailure } = options;
     assertOutsideRunOnce(`Idempotency.sendOnce "${name}"`);
+    assertNoEffectScope(`Idempotency.sendOnce "${name}"`);
     const operation = options.operation ?? name;
     const maxPayloadSize = options.maxPayloadSize ?? DEFAULT_PAYLOAD_SIZE;
     const timeoutProblem = timeoutProblemOf(timeout);
@@ -161,9 +188,13 @@ export class Idempotency {
       timeout,
       ttl,
       maxPayloadSize,
-      send,
-      isDefiniteFailure,
-      reconcile: checked.reconcile,
+      // each callback runs in the scope the effect guard knows it by (#1459, ADR-0041)
+      send: (call) => inEffectScope("send", name, () => send(call)),
+      isDefiniteFailure:
+        isDefiniteFailure === undefined
+          ? undefined
+          : (error) => inEffectScope("is-definite-failure", name, () => isDefiniteFailure(error)),
+      reconcile: (lookup) => inEffectScope("reconcile", name, () => checked.reconcile(lookup)),
       notSent: checked.notSent,
     };
     const { sendOutboundCall } = await lazyLoad(import("./outbound-call-protocol.js"));
@@ -203,7 +234,16 @@ async function sendOnceOutsideApplication(): Promise<never> {
   );
 }
 
+async function fencedOutsideApplication(): Promise<never> {
+  return Promise.reject(
+    new TypeError(
+      "Idempotency.fenced: a fenced write runs in an application (createApp, testWith, a unit runner) — its lease is the application's infrastructure",
+    ),
+  );
+}
+
 export const IDEMPOTENCY_OUTSIDE_APPLICATION = Object.freeze({
   runOnce: runOnceOutsideApplication,
   sendOnce: sendOnceOutsideApplication,
+  fenced: fencedOutsideApplication,
 });

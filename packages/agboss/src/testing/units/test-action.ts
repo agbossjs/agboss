@@ -1,3 +1,4 @@
+import { inComponent } from "../../app/effect-guard.js";
 import { ComponentKind } from "../../flow/runtime/records.js";
 import type { ExecutionContext } from "../../flow/context/execution-context.js";
 import type { TenantContext } from "../../flow/context/tenant-context.js";
@@ -121,7 +122,7 @@ export function actionUnit<
   Untracked<ActionInputOf<InstanceType<TAction>>>,
   ActionOutputOf<InstanceType<TAction>>
 > {
-  const { name, output, input: shapes } = actionOptionsOf(action);
+  const { name, output, input: shapes, effect } = actionOptionsOf(action);
   const site = new UnitSite(options);
   const run = async (
     input: Untracked<ActionInputOf<InstanceType<TAction>>>,
@@ -131,7 +132,10 @@ export function actionUnit<
     // the container creates the class itself: an instance of the action, `execute` included
     const instance = site.instanceOf(action) as ExecutableAction;
     return site.run(frame, async () => {
-      const result = await instance.execute(hydratedInputOf(shapes, input, action));
+      // the effect guard holds the unit as it holds the application (#1459, ADR-0041)
+      const result = await inComponent(name, effect, () =>
+        instance.execute(hydratedInputOf(shapes, input, action)),
+      );
       if (output !== undefined) checkedActionValue(name, output, result);
       return result as ActionOutputOf<InstanceType<TAction>>;
     });

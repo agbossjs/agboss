@@ -30,6 +30,7 @@ import { buildRagRuntime } from "./rag-retrieval.js";
 import { externalTaskOf } from "../channels/discovery.js";
 import { targetNameOf, type ExternalTaskOptions } from "../channels/pause-targets.js";
 import type { ToolClasses } from "./assemble-checks.js";
+import { inComponent } from "../app/effect-guard.js";
 import { IDEMPOTENCY_OUTSIDE_APPLICATION, Idempotency } from "../app/idempotency.js";
 import { standaloneStorageEntriesOf } from "../storage/standalone-storage.js";
 
@@ -78,7 +79,9 @@ export const adapt = (handler: ToolHandler<any, any>, meta: ToolMeta): AnyTool =
     ...(meta.timeout === undefined ? {} : { timeout: meta.timeout }),
     ...(meta.maxResultSize === undefined ? {} : { maxResultSize: meta.maxResultSize }),
     run: async (input): Promise<unknown> => {
-      const output: unknown = await handler.execute(input);
+      const output: unknown = await inComponent(meta.name, meta.effect, (): unknown =>
+        handler.execute(input),
+      );
       return output;
     },
   });

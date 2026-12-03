@@ -1,3 +1,4 @@
+import { inComponent } from "../../app/effect-guard.js";
 import type { ExecutionContext } from "../../flow/context/execution-context.js";
 import type { TenantContext } from "../../flow/context/tenant-context.js";
 import type { Class } from "../../components/injection.js";
@@ -68,7 +69,7 @@ export function toolUnit<
     // the container creates the class itself: an instance of the tool, `execute` included
     const instance = site.instanceOf(tool) as RunnableTool;
     return site.run(frame, async () => {
-      const produced = await instance.execute(valid);
+      const produced = await inComponent(meta.name, meta.effect, () => instance.execute(valid));
       return validate(meta.output, produced) as ToolOutputOf<InstanceType<TTool>>;
     });
   };

@@ -1,3 +1,4 @@
+import { inComponent } from "../../../app/effect-guard.js";
 import { handedOverOf, handedOverReason, recordedHandOver } from "../../../app/handed-over.js";
 import { HandOverSite } from "../../../infrastructure/execution-audit-log.repository.js";
 import { errorRecordOf, type ErrorRecord } from "../../../core/error-record.js";
@@ -151,7 +152,9 @@ async function ranUndo(
   assertUndoing(site, frame);
   let error: ErrorRecord | undefined;
   try {
-    const update: unknown = await instance.execute(input);
+    const update: unknown = await inComponent(name, declaration.options.effect, () =>
+      instance.execute(input),
+    );
     await reportNodeEvent((base) => site.observer?.onActionEnd({ ...base, name, output: update }));
   } catch (thrown) {
     // a fenced write (#471) is a hand-over, never a failed undo: the instance that holds the lease

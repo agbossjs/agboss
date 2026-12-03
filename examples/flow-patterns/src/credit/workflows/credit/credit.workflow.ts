@@ -5,6 +5,7 @@ import { OrderIntakeAgent } from "../../agents/order-intake/order-intake.agent.j
 import { CreditLimitRouter } from "../../routers/credit-limit/credit-limit.router.js";
 import { DeskRouter } from "../../routers/desk/desk.router.js";
 import { CreditServiceUnavailableError } from "../../errors/credit-service-unavailable.error.js";
+import { PaymentLedgerRepository } from "../../repositories/payment-ledger.repository.js";
 import { CreditService } from "../../services/credit.service.js";
 import { CreditWorkflowFinish } from "./credit.workflow-finish.js";
 import { NoOrderWorkflowFinish } from "./no-order.workflow-finish.js";
@@ -42,6 +43,6 @@ import { CreditWorkflowStart } from "./credit.workflow-start.js";
       .toFinish(CreditWorkflowFinish),
   ],
   executionLimits: { maxSteps: 8 },
-  providers: [CreditService],
+  providers: [CreditService, PaymentLedgerRepository],
 })
 export class CreditWorkflow {}

@@ -183,6 +183,11 @@ export class FindMailTool {
   `writes-db` call inside `runOnce`, a `writes-external` call inside `sendOnce`'s `send`, a
   `writes-idempotent` call inside `fenced` or `runOnce`; anything else is
   `[effect.unprotected-write]`.
+- The same rule holds at run time ([ADR-0041](ADR-0041-A-write-is-checked-twice)): the container hands a
+  class a service that says what it does behind a guard, and a call an `idempotent` step makes outside the
+  callback of its kind — or a second external call in one `sendOnce` — throws
+  `IdempotencyError.UnprotectedWrite` before the service runs. `Idempotency.fenced(name, fn)` is the
+  lightweight fence for a `writes-idempotent` write; an `at-least-once` step is not wrapped.
 
 ## Names
 
