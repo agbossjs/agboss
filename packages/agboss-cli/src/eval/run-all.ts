@@ -1,0 +1,170 @@
+import {
+  EvalWorkers,
+  loadEvalSuites,
+  runSuiteOn,
+  type BuiltApplication,
+  type ChaosOptions,
+  type FoundEvalSuite,
+} from "@agboss/core/internal";
+import type { Class } from "@agboss/core";
+import type { EvalRunReport } from "@agboss/core/eval";
+import { join } from "node:path";
+import {
+  loadOptions,
+  textOption,
+  type CommandContext,
+  type CommandOutcome,
+} from "../cli/context.js";
+import { CliError, usageError } from "../cli/errors.js";
+import { baselineOf } from "./baseline.js";
+import { budgetFailure, isCutShort, saveFailureOf, writeBaseline } from "./baseline-save.js";
+import { COMMAND, concurrencyOf, runOptionsOf, runsOf } from "./run-options.js";
+import { settledOf, type Settled, type Targets } from "./run-settle.js";
+import { buildOf, isNodeSuite, meterOf, nodeRanOf, runningOf, type Shared } from "./run-shared.js";
+
+/** `agboss eval run --all` (#864): every suite of the application on one build of it, at most `--concurrency` cases at once. */
+
+/** The folder `--report` / `--html` name under `--all`: one file per suite in it. */
+function allTargetsOf(context: CommandContext, found: FoundEvalSuite): Targets {
+  const dir = (option: string, tail: string): string | undefined => {
+    const given = textOption(context.values, option);
+    return given === undefined ? undefined : join(given, `${found.name}${tail}`);
+  };
+  return { report: dir("report", ".run.json"), html: dir("html", ".html") };
+}
+
+/** What `--all` cannot be given with, and what it reads differently: a usage error before anything is loaded. */
+export function checkAllOptions(context: CommandContext): void {
+  const refuse = (option: string, why: string): never => {
+    throw usageError(COMMAND, "usage.option-value", `option --${option} ${why}`);
+  };
+  if (textOption(context.values, "suite") !== undefined)
+    refuse("all", "cannot be given with --suite: it runs every suite");
+  if (textOption(context.values, "baseline") !== undefined)
+    refuse(
+      "baseline",
+      "names one suite's file: with --all every suite is gated against its own baseline in --baseline-dir",
+    );
+  const save = textOption(context.values, "save-baseline");
+  if (save !== undefined && save !== "")
+    refuse(
+      "save-baseline",
+      "names one suite's file: with --all every suite is saved in --baseline-dir, so give the option no value",
+    );
+}
+
+/** The suites `--all` runs, by name; an application with none is an error (a gate that runs nothing is no gate). */
+async function allSuitesOf(
+  context: CommandContext,
+  application: Class,
+): Promise<readonly FoundEvalSuite[]> {
+  const found = [...(await loadEvalSuites(application, loadOptions(context)))].sort((a, b) =>
+    a.name < b.name ? -1 : 1,
+  );
+  if (found.length === 0)
+    throw new CliError(
+      "usage",
+      "eval.no-suites",
+      "the application has no eval suites (eval-suites/*.eval-suite.ts): --all runs every one",
+    );
+  return found;
+}
+
+/** The one failure of a run of several suites: a regression first (5), then a run a limit cut short (8), then a baseline that could not be saved. */
+function allFailureOf(
+  context: CommandContext,
+  settled: readonly Settled[],
+  saving: CliError | undefined,
+): CliError | undefined {
+  const regressions = settled.flatMap((one) =>
+    one.regression === undefined ? [] : [one.regression],
+  );
+  if (regressions.length > 0)
+    return new CliError(
+      "quality",
+      "eval.regressed",
+      regressions.map((one) => one.message).join("; "),
+    );
+  const cut = settled.find((one) => isCutShort(one.report));
+  if (cut !== undefined)
+    return budgetFailure(cut.report, textOption(context.values, "save-baseline") !== undefined);
+  return saving;
+}
+
+/** `--save-baseline` over several suites: every one is saved, or — when any is no baseline — none. */
+function savedAllOf(
+  context: CommandContext,
+  settled: readonly Settled[],
+): { readonly failure?: CliError; readonly files: readonly string[] } {
+  if (textOption(context.values, "save-baseline") === undefined) return { files: [] };
+  const failure = settled.map((one) => saveFailureOf(one.report)).find((one) => one !== undefined);
+  if (failure !== undefined) return { failure, files: [] };
+  return {
+    files: settled.map((one) => writeBaseline(context, one.report.suite, one.report, "")),
+  };
+}
+
+/** Every suite run: one after the other at `--concurrency 1` (the limits then stop the later ones first), at once otherwise, the workers pooled. */
+async function ranAllOf(
+  suites: readonly FoundEvalSuite[],
+  ranOf: (found: FoundEvalSuite) => Promise<EvalRunReport>,
+  isSerial: boolean,
+): Promise<readonly EvalRunReport[]> {
+  if (!isSerial) return Promise.all(suites.map(ranOf));
+  const ran: EvalRunReport[] = [];
+  for (const found of suites) ran.push(await ranOf(found));
+  return ran;
+}
+
+/** What is done with every suite's run: its table and baseline's verdicts, the files; one line of totals after them. */
+async function settledAllOf(
+  context: CommandContext,
+  suites: readonly FoundEvalSuite[],
+  ran: readonly EvalRunReport[],
+): Promise<readonly Settled[]> {
+  const settled: Settled[] = [];
+  for (const [at, report] of ran.entries()) {
+    const found = suites[at];
+    if (found === undefined) continue;
+    if (at > 0) context.say("");
+    settled.push(await settledOf(context, found, report, allTargetsOf(context, found)));
+  }
+  const spent = settled.reduce((sum, one) => sum + one.report.spend.totalUsd, 0);
+  context.say(`\n${String(settled.length)} suites · spent $${spent.toFixed(4)}`);
+  return settled;
+}
+
+/** `eval run --all`: every suite of the application, its app built once, at most `--concurrency` cases at once. */
+export async function runAllOf(
+  context: CommandContext,
+  loaded: { readonly application: Class },
+  chaos: ChaosOptions | undefined,
+): Promise<CommandOutcome> {
+  const options = runOptionsOf(context, runsOf(context), chaos);
+  const concurrency = concurrencyOf(context, chaos);
+  const suites = await allSuitesOf(context, loaded.application);
+  for (const found of suites) baselineOf(context, found.name);
+  const shared: Shared = { meter: meterOf(options), workers: new EvalWorkers(concurrency) };
+  const built: BuiltApplication | undefined = suites.every(isNodeSuite)
+    ? undefined
+    : await buildOf(context, loaded.application, chaos);
+  try {
+    const ranOf = (found: FoundEvalSuite): Promise<EvalRunReport> =>
+      built === undefined || isNodeSuite(found)
+        ? nodeRanOf(context, loaded.application, found, shared)
+        : runSuiteOn(built, found.suite, runningOf(options, shared));
+    const ran = await ranAllOf(suites, ranOf, concurrency === 1);
+    const settled = await settledAllOf(context, suites, ran);
+    const saved = savedAllOf(context, settled);
+    const failure = allFailureOf(context, settled, saved.failure);
+    const files = [...settled.flatMap((one) => one.files), ...saved.files];
+    return {
+      result: { suites: settled.map((one) => one.report) },
+      ...(files.length === 0 ? {} : { created: files }),
+      warnings: [...(built?.app.warnings ?? []), ...settled.flatMap((one) => one.warnings)],
+      ...(failure === undefined ? {} : { failure }),
+    };
+  } finally {
+    await built?.app.close();
+  }
+}

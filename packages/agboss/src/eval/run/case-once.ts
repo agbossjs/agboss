@@ -17,7 +17,11 @@ export async function runCaseOnce(
   written: EvalCase,
   run: number,
 ): Promise<EvalRunResult> {
-  const attempt = attemptOf(suiteParts.suite.name, { case: written.name, run });
+  const attempt = attemptOf(
+    suiteParts.suite.name,
+    { case: written.name, run },
+    suiteParts.workerId,
+  );
   const hooks = (phase: "beforeAttempt" | "afterAttempt") => hooksOf(suiteParts, written, phase);
   const notStarted = await runHooks(hooks("beforeAttempt"), attempt, "beforeAttempt");
   let ran: EvalRunResult;

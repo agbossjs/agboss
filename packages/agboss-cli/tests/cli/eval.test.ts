@@ -4,7 +4,14 @@
  * checks the application's eval suites (Loop 0). The fixture's models answer through a transport
  * provider: no key, no network.
  */
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -29,7 +36,7 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
 
     expect(call.code).toBe(2);
     expect(call.stdout).toContain("Subcommands:");
-    expect(call.stdout).toContain("agboss eval run [--suite <name>]");
+    expect(call.stdout).toContain("agboss eval run [--suite <name> | --all]");
     expect(call.stdout).toContain("agboss eval score [--start <name>]");
     expect(call.stderr).toContain("expected agboss eval run | score | show");
   });
@@ -385,7 +392,7 @@ const stableOnBaseline = (cases: BaselineCase[]): void => {
 };
 
 describe("#396 PR 3: agboss eval run --baseline", () => {
-  it("each case against the baseline; without --fail-on-regression a regression exits 0", async () => {
+  it("each case against the baseline; a regression exits 5 without any flag", async () => {
     const baseline = await baselineWith("stable.json", stableOnBaseline);
     const call = await agboss(
       [
@@ -402,7 +409,7 @@ describe("#396 PR 3: agboss eval run --baseline", () => {
       CWD,
     );
 
-    expect(call.code).toBe(0);
+    expect(call.code).toBe(5);
     expect(call.stdout).toContain(
       [
         "case              baseline  candidate  verdict",
@@ -413,83 +420,59 @@ describe("#396 PR 3: agboss eval run --baseline", () => {
     );
   });
 
-  it("--save-baseline writes a compact git-friendly baseline snapshot that --baseline compares against", async () => {
-    const baselinePath = join(CWD, "compact-baseline.json");
-    const saveCall = await agboss(
-      [
-        ...RUN,
-        "--suite",
-        "desk-eval-suite",
-        "--runs",
-        "2",
-        "--mode",
-        "stability",
-        "--save-baseline",
-        baselinePath,
-      ],
+  it("--save-baseline refuses a run with a failing case: exit 5, eval.baseline-broken, nothing written", async () => {
+    const baselinePath = join(CWD, "broken-baseline.json");
+    const call = await agboss(
+      [...RUN, "--suite", "desk-eval-suite", "--save-baseline", baselinePath, "--json"],
       CWD,
     );
-    expect(saveCall.code).toBe(0);
-    const snapshot = JSON.parse(readFileSync(baselinePath, "utf8")) as {
-      kind: string;
-      schemaVersion: number;
-      cases: {
-        caseId: string;
-        caseHash: string;
-        planned: number;
-        executed: number;
-        passed: number;
-        passAtK: boolean;
-        passHatK: boolean;
-        flaky: boolean;
-        avgSpendUsd: number;
-        verdictSummary: string;
-      }[];
-    };
-    expect(snapshot.kind).toBe("agboss.eval-baseline");
-    expect(snapshot.schemaVersion).toBe(3);
-    expect(snapshot.cases).toHaveLength(2);
-    expect(snapshot.cases[0]).toMatchObject({
-      caseId: "looks-order-7-up",
-      planned: 2,
-      executed: 2,
-      passed: 2,
-      passAtK: true,
-      passHatK: true,
-      flaky: false,
-    });
-    expect(snapshot.cases[0]?.verdictSummary).toContain("2/2 passed");
 
-    // Edit case 2 in the compact baseline to simulate a previously passing case and verify regression gate
-    Object.assign(snapshot.cases[1] ?? {}, {
-      passed: 2,
-      failed: 0,
-      passAtK: true,
-      passHatK: true,
-      flaky: false,
+    expect(call.code).toBe(5);
+    expect(envelope(call)).toMatchObject({
+      error: {
+        code: "eval.baseline-broken",
+        message: "no baseline was saved: 1 case did not pass every run — looks-order-8-up",
+      },
     });
-    writeFileSync(baselinePath, JSON.stringify(snapshot, null, 2));
-
-    const compareCall = await agboss(
-      [
-        ...RUN,
-        "--suite",
-        "desk-eval-suite",
-        "--runs",
-        "2",
-        "--mode",
-        "stability",
-        "--baseline",
-        baselinePath,
-        "--fail-on-regression",
-      ],
-      CWD,
-    );
-    expect(compareCall.code).toBe(5);
-    expect(compareCall.stdout).toContain("looks-order-8-up  2/2       0/2        regressed");
+    expect(existsSync(baselinePath)).toBe(false);
   });
 
-  it("--fail-on-regression: exit 5, eval.regressed naming the cases", async () => {
+  it("a suite's baseline is found at <baseline-dir>/<suite>.baseline.json and gates by default; --no-baseline turns it off", async () => {
+    const own = mkdtempSync(join(tmpdir(), "agboss-eval-dir-"));
+    const run = await baselineWith("stable-for-dir.json", stableOnBaseline);
+    mkdirSync(join(own, "eval-suites", "baselines"), { recursive: true });
+    copyFileSync(run, join(own, "eval-suites", "baselines", "desk-eval-suite.baseline.json"));
+    const args = [...RUN, "--suite", "desk-eval-suite", "--runs", "2", "--mode", "stability"];
+
+    const gated = await agboss([...args, "--json"], own);
+    const off = await agboss([...args, "--no-baseline"], own);
+    const both = await agboss([...args, "--no-baseline", "--baseline", run], own);
+
+    expect(gated.code).toBe(5);
+    expect(envelope(gated)).toMatchObject({ error: { code: "eval.regressed" } });
+    expect(off.code).toBe(0);
+    expect(both.code).toBe(2);
+    expect(both.stderr).toContain("--baseline and --no-baseline cannot be given together");
+  });
+
+  it("--baseline-dir names another folder; --profile names the file <suite>.<profile>.baseline.json", async () => {
+    const own = mkdtempSync(join(tmpdir(), "agboss-eval-dir-"));
+    const run = await baselineWith("stable-for-profile.json", stableOnBaseline);
+    mkdirSync(join(own, "elsewhere"), { recursive: true });
+    copyFileSync(run, join(own, "elsewhere", "desk-eval-suite.next.baseline.json"));
+    const args = [...RUN, "--suite", "desk-eval-suite", "--runs", "2", "--mode", "stability"];
+
+    const withProfile = await agboss(
+      [...args, "--profile", "next", "--baseline-dir", "elsewhere"],
+      own,
+    );
+    const withoutProfile = await agboss([...args, "--baseline-dir", "elsewhere"], own);
+
+    expect(withProfile.code).toBe(5);
+    expect(withoutProfile.code).toBe(0);
+  });
+
+  it("a regression: exit 5, eval.regressed naming the cases", async () => {
     const baseline = await baselineWith("gate.json", stableOnBaseline);
     const call = await agboss(
       [
@@ -502,7 +485,6 @@ describe("#396 PR 3: agboss eval run --baseline", () => {
         "stability",
         "--baseline",
         baseline,
-        "--fail-on-regression",
         "--json",
       ],
       CWD,
@@ -542,7 +524,6 @@ describe("#396 PR 3: agboss eval run --baseline", () => {
         "stability",
         "--baseline",
         baseline,
-        "--fail-on-regression",
       ],
       CWD,
     );
@@ -570,7 +551,6 @@ describe("#396 PR 3: agboss eval run --baseline", () => {
         "stability",
         "--baseline",
         baseline,
-        "--fail-on-regression",
       ],
       CWD,
     );
@@ -596,11 +576,11 @@ describe("#396 PR 3: agboss eval run --baseline", () => {
     });
   });
 
-  it("--fail-on-regression needs --baseline", async () => {
+  it("--fail-on-regression is gone: a baseline gates by default", async () => {
     const call = await agboss([...RUN, "--suite", "desk-eval-suite", "--fail-on-regression"], CWD);
 
     expect(call.code).toBe(2);
-    expect(call.stderr).toContain("--fail-on-regression needs --baseline");
+    expect(call.stderr).toContain("unknown option --fail-on-regression");
   });
 
   it("--profile runs the suite on a profile of the application (config/next.config.yaml next to it)", async () => {
@@ -730,5 +710,67 @@ describe("#396 PR 7: agboss eval run --metamorphic", () => {
 
     expect(call.code).toBe(0);
     expect(envelope(call).result).not.toHaveProperty("metamorphic");
+  });
+});
+
+describe("#864: agboss eval run --max-spend / --max-tokens", () => {
+  const SUITE = [...RUN, "--suite", "desk-eval-suite", "--runs", "2", "--mode", "stability"];
+
+  it("a limit that is reached ends the run: the runs left are skipped, exit 8, eval.budget-exceeded", async () => {
+    const call = await agboss([...SUITE, "--max-spend", "0", "--json"], CWD);
+
+    expect(call.code).toBe(8);
+    expect(envelope(call)).toMatchObject({
+      ok: false,
+      error: {
+        code: "eval.budget-exceeded",
+        message: expect.stringContaining("0 of 4 runs ran, 4 were skipped") as unknown,
+      },
+    });
+    const result = envelope(call).result as {
+      budget: { exceeded: string };
+      cases: { stopReason: string; passAtK: string; passHatK: string }[];
+    };
+    expect(result.budget.exceeded).toBe("spend");
+    expect(result.cases.map((one) => [one.stopReason, one.passAtK, one.passHatK])).toEqual([
+      ["budget-exceeded", "unknown", "unknown"],
+      ["budget-exceeded", "unknown", "unknown"],
+    ]);
+  });
+
+  it("--max-tokens is the same limit in tokens", async () => {
+    const call = await agboss([...SUITE, "--max-tokens", "0", "--json"], CWD);
+
+    expect(call.code).toBe(8);
+    expect(envelope(call)).toMatchObject({
+      error: {
+        code: "eval.budget-exceeded",
+        message: expect.stringContaining("--max-tokens 0") as unknown,
+      },
+    });
+  });
+
+  it("a run cut short saves no baseline, though its artifact is written", async () => {
+    const baseline = join(CWD, "cut-short-baseline.json");
+    const report = join(CWD, "cut-short-run.json");
+    const call = await agboss(
+      [...SUITE, "--max-spend", "0", "--save-baseline", baseline, "--report", report],
+      CWD,
+    );
+
+    expect(call.code).toBe(8);
+    expect(call.stderr).toContain("no baseline was saved");
+    expect(existsSync(baseline)).toBe(false);
+    expect(existsSync(report)).toBe(true);
+  });
+
+  it("a limit that is not a number is a usage error before anything runs", async () => {
+    const spend = await agboss([...SUITE, "--max-spend", "lots"], CWD);
+    const tokens = await agboss([...SUITE, "--max-tokens", "1.5"], CWD);
+
+    expect(spend.code).toBe(2);
+    expect(spend.stderr).toContain('option --max-spend needs an amount in USD from 0, got "lots"');
+    expect(tokens.code).toBe(2);
+    expect(tokens.stderr).toContain('option --max-tokens needs a whole number from 0, got "1.5"');
   });
 });

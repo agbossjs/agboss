@@ -1635,8 +1635,8 @@ snapshot among them checks that a changed export got a new version
 2. Loop 3: the same run on `main` gives the run artifact (`--report`), kept as the reference the
    next runs are read against. `npx agboss eval show <run.json> --html <report.html>` renders a saved
    artifact again — in CI, from the artifact a run already made, without a second model bill. A
-   branch runs `npx agboss eval run --suite <name> --runs <k> --mode stability --baseline <run.json>
---fail-on-regression` — each case against the same case on `main`, exit 5 (`eval.regressed`)
+   branch runs `npx agboss eval run --suite <name> --runs <k> --mode stability` — each case against the same case in the
+   suite's baseline (`eval-suites/baselines/<suite>.baseline.json`, written on `main` by `--save-baseline`), exit 5 (`eval.regressed`)
    only when a case stable there (pass^k) is not now. A case that flapped on `main` too is
    quarantined (`CaseComparison.FlakyOnBaseline`), never a failure: move it to deterministic code.
 3. Before trusting a model `@Judge` in the cascade, calibrate it: people label the runs of an
@@ -1826,17 +1826,21 @@ cascade) · spent $0.3120`). `--report <run.json>` writes the run artifact — `
   are kept `ExecutionRecordStatus.Written` — turns of their thread, never runs `npx agboss eval
 score` scores or `npx agboss golden add` saves.
 
-### Against a baseline: `--baseline <run.json> [--fail-on-regression]` and `--save-baseline <baseline.json>`
+### Against a baseline: the suite's own, `--baseline <file>`, `--no-baseline`, `--save-baseline [<file>]`, `--all`, the limits
 
 ```
-npx agboss eval run --suite screening-eval-suite --runs 3 --mode stability --baseline main.json --fail-on-regression
+npx agboss eval run --suite screening-eval-suite --runs 3 --mode stability --save-baseline   # on main
+npx agboss eval run --suite screening-eval-suite --runs 3 --mode stability                    # a branch: gated
+npx agboss eval run --all --concurrency 4 --max-spend 25 --max-tokens 5000000
 ```
 
-- `--save-baseline <baseline.json>` writes a compact, git-diff-friendly baseline snapshot (`kind: "agboss.eval-baseline"`, `schemaVersion: 1`, per-case `caseId`, `caseHash`, `runs`, `passed`, `passAtK`, `passHatK`, `flaky`, `avgSpendUsd`, `verdictSummary`) meant for `eval/baseline/main-baseline.json`, while full run artifacts (`--report`) stay in gitignored `.agboss/eval/`.
+- A suite's baseline is `eval-suites/baselines/<suite>[.<profile>].baseline.json` (`--baseline-dir <dir>` names another folder). When it exists, `eval run` compares with it and gates the run by default (a regression is exit 5); `--no-baseline` skips it. There is no `--fail-on-regression`.
+- `--save-baseline [<file.json>]` writes a compact, git-diff-friendly baseline snapshot (`kind: "agboss.eval-baseline"`, per-case `caseId`, `caseHash`, `planned`, `executed`, `passed`, `passAtK`, `passHatK`, `flaky`, `avgSpendUsd`, `verdictSummary`) to the file given, else the suite's own place; full run artifacts (`--report`) stay in gitignored `.agboss/eval/`. It refuses a run cut short by a limit (`eval.budget-exceeded`, exit 8) and a run with a case that did not pass every run (`eval.baseline-broken`, exit 5).
+- `--all` runs every suite on one build of the application (`--report <dir>` / `--html <dir>` then name folders; `--save-baseline` saves every suite or none), `--concurrency <n>` runs up to n cases at once on workers `worker-1` … (not with `--chaos`), `--max-spend <usd>` / `--max-tokens <n>` end the whole run when reached: the runs left are skipped, pass@k and pass^k `"unknown"`, exit 8 (`eval.budget-exceeded`), nothing saved.
 - The baseline passed to `--baseline` is either a compact baseline snapshot (`--save-baseline`) or a full run artifact (`--report` of a run of `main`; its type `EvalRunReport`, public in
   `@agboss/core/eval` with `EVAL_RUN_KIND` and `EVAL_RUN_SCHEMA_VERSION`), read before anything runs: another
   `kind`, another `schemaVersion`, a missing field (`eval.run-invalid`), no file
-  (`eval.run-not-found`) or a run of another suite (`eval.run-invalid`) — exit 2. `--fail-on-regression` needs `--baseline`.
+  (`eval.run-not-found`) or a run of another suite (`eval.run-invalid`) — exit 2.
 - Each case is compared by name — `CaseComparison`: `Regressed` (pass^k on the baseline, not now),
   `Improved` (every planned run failed there — never an `"unknown"` pass@k — and pass@k now), `Unchanged`, `FlakyOnBaseline` (pass@k without pass^k on
   the baseline: quarantined), `New`, `Removed`, `Changed` (another `caseHash`: the case, its tools'
@@ -1845,8 +1849,8 @@ npx agboss eval run --suite screening-eval-suite --runs 3 --mode stability --bas
 (quarantined)`, `changed (not compared)`) and the counts (`1 regressed · 1 quarantined · 1
 unchanged`); the artifact and `--json` gain `baseline` (`EvalRunComparison`: the file, its
   `configHash`, `startedAt`, `runs`, each case's verdict with both sides' passes, `regressed`).
-- With `--fail-on-regression` a regression is exit 5 (`quality`, `eval.regressed`: `1 case regressed
-against main.json: refund-within-policy`); without it the run exits 0 and shows the table.
+- A regression is exit 5 (`quality`, `eval.regressed`: `1 case regressed
+against eval-suites/baselines/screening-eval-suite.baseline.json: refund-within-policy`).
 
 ### Calibrating a judge: `npx agboss eval calibrate`
 

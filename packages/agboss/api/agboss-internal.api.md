@@ -964,15 +964,18 @@ export type EvalLabelsRead = {
 // @public
 export interface EvalRunOptions {
     readonly chaos?: ChaosOptions;
+    readonly concurrency?: number;
     readonly isolateAttempts?: boolean;
     readonly maxSpendUsd?: Usd;
     // (undocumented)
     readonly maxTokens?: number;
     readonly metamorphic?: boolean;
+    readonly meter?: SpendMeter;
     readonly mode?: EvalRunMode;
     readonly onRun?: (name: string, result: EvalRunResult) => void;
     readonly profile?: string;
     readonly runs?: number;
+    readonly workers?: EvalWorkers;
 }
 
 // @public
@@ -998,6 +1001,14 @@ export function evaluate(deps: EvalDeps, bundle: string, options: {
     readonly promptVersion?: string;
     readonly limit: number;
 }): Promise<ScoringReport>;
+
+// @public (undocumented)
+export class EvalWorkers {
+    constructor(size: number);
+    run<T>(task: (workerId: string) => Promise<T>): Promise<T>;
+    // (undocumented)
+    readonly size: number;
+}
 
 // @public
 export type EventMask = (event: unknown) => Promise<unknown>;
@@ -2193,6 +2204,18 @@ export type SnapshotReading = {
     readonly reason: string;
 };
 
+// @public (undocumented)
+export class SpendMeter {
+    constructor(budget?: EvalBudget);
+    charge(spend: {
+        readonly usd: number;
+        readonly tokens: number;
+    }): EvalBudgetLimit | undefined;
+    isExceeded(): boolean;
+    // (undocumented)
+    report(): EvalBudgetReport;
+}
+
 // @public
 export class SqliteCheckpointSaver extends BaseCheckpointSaver implements LatestByStepCheckpointSaver {
     constructor(connection: SqliteConnection);
@@ -2852,7 +2875,11 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/eval/golden.ts - (ae-undocumented) Missing documentation for "saveGolden".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "visitNumber".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "reason".
+// src/eval/run/eval-workers.ts - (ae-undocumented) Missing documentation for "EvalWorkers".
+// src/eval/run/eval-workers.ts - (ae-undocumented) Missing documentation for "size".
 // src/eval/run/run-suite.ts - (ae-undocumented) Missing documentation for "maxTokens".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "SpendMeter".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "report".
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "kind".
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "schemaVersion".
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "suite".

@@ -68,6 +68,8 @@ export interface SuiteRunParts {
   readonly isolation?: { readonly built: BuiltApplication };
   /** The suite's spend meter (#884). */
   readonly meter?: SpendMeter;
+  /** The worker the case runs on (`--concurrency`, #864); absent: the only one. */
+  readonly workerId?: string;
 }
 
 /** The name of a check in reports. */

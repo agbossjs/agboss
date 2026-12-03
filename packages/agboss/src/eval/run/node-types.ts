@@ -33,6 +33,8 @@ export interface NodeContext {
   readonly baseDir: string;
   readonly seams: NodeRunSeams | undefined;
   readonly meter?: SpendMeter;
+  /** The worker the case runs on (`--concurrency`, #864); absent: the only one. */
+  readonly workerId?: string;
 }
 
 /** What one run of a node gave, before its checks. */

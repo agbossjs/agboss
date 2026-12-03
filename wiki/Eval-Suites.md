@@ -325,8 +325,8 @@ pass@3 3/3 · pass^3 2/3 · unstable 1 · judge calls 8 (1 skipped by the cascad
 report → .artifacts/eval/main.json
 ```
 
-The exit code says whether the suite ran (0), never how well — unless it is compared with a
-baseline and `--fail-on-regression` is given ([below](#against-a-baseline-baseline-runjson)).
+The exit code says whether the suite ran (0), never how well — unless the suite has a baseline
+([below](#against-a-baseline-baselines-all-and-the-limits)), which gates it by default.
 `--profile <name>` runs the suite on `profiles/<workflow>/<name>.yaml`. The history a case writes is
 kept `ExecutionRecordStatus.Written` (#396 S6): turns of their thread, which its memory reads, never
 runs `agboss eval score` scores or `agboss golden add` saves.
@@ -510,21 +510,26 @@ cases without pass^k only)`); only a page above the bound without any timeline i
 `eval.report-too-large`. A version 1 artifact renders
 as before, each run saying it has no timeline. Not yet on the page: labels and failure tags (#397 PR 4).
 
-## Against a baseline: `--baseline <run.json>`
+## Against a baseline: baselines, `--all` and the limits
 
 ```bash
-agboss eval run --suite refunds-eval-suite --runs 3 --mode stability --baseline main.json --fail-on-regression
+agboss eval run --suite refunds-eval-suite --runs 3 --mode stability --save-baseline   # on main
+agboss eval run --suite refunds-eval-suite --runs 3 --mode stability                    # on a branch: gated
+agboss eval run --all --concurrency 4 --max-spend 25 --max-tokens 5000000               # every suite, one build
 ```
 
-A baseline is a run artifact — the `--report` of a run of `main` (S2 C1: there is no separate
-`--save-baseline`). It is read before anything runs, by the same reader as `eval show` (one reader, #397 S4): no
-such file is `eval.run-not-found`; another `kind`, another `schemaVersion`, a missing field or a run
-of another suite is `eval.run-invalid` (exit 2); `--fail-on-regression` without `--baseline` is a
-usage error. Each case is compared by name (`CaseComparison`, `@agboss/core/eval`):
+A suite's baseline lives at `eval-suites/baselines/<suite>[.<profile>].baseline.json` (`--baseline-dir`
+names another folder; a profile list `a,b` reads `a+b` in the name). When it exists, `eval run` compares
+each case with it and **gates the run by default**: a regression is exit 5. `--no-baseline` skips it;
+`--baseline <file.json>` names one file instead (a compact baseline or a run artifact — the `--report` of
+a run of `main`); there is no `--fail-on-regression`. The file is read before anything runs, by the same
+reader as `eval show`: no such file is `eval.run-not-found`; another `kind`, another `schemaVersion`, a
+missing field or a run of another suite is `eval.run-invalid` (exit 2). Each case is compared by name
+(`CaseComparison`, `@agboss/core/eval`):
 
 | Verdict | When |
 | --- | --- |
-| `Regressed` | pass^k `true` on the baseline, `false` now (never from or to `"unknown"`) — the only verdict `--fail-on-regression` fails on |
+| `Regressed` | pass^k `true` on the baseline, `false` now (never from or to `"unknown"`) — exit 5 |
 | `Improved` | no pass@k on the baseline (every planned run ran and failed — never an `"unknown"` one), pass@k now |
 | `Unchanged` | neither |
 | `FlakyOnBaseline` | pass@k without pass^k on the baseline: it flapped there too — quarantined, never a failure |
@@ -537,14 +542,40 @@ refund-within-policy             3/3       1/3        regressed
 prohibition-survives-compaction  2/3       1/3        flaky-on-baseline (quarantined)
 fresh-price-beats-memory         3/3       3/3        unchanged
 1 regressed · 1 unchanged · 1 quarantined
-error: 1 case regressed against main.json: refund-within-policy (eval.regressed, exit 5)
+error: 1 case regressed against eval-suites/baselines/refunds-eval-suite.baseline.json: refund-within-policy (eval.regressed, exit 5)
 ```
 
-With `--fail-on-regression` a regression exits **5** (`quality`, `eval.regressed`: "the agent got
-worse", told apart from 3 "the project does not load"); without it the run exits 0 and shows the
-table. The artifact (and `--json`'s `result`) gains `baseline` — `EvalRunComparison`: `file`, the
-baseline's `configHash`, `startedAt` and `runs`, `cases` (each `EvalCaseComparison`: `name`,
-`comparison`, `baseline` / `candidate` passes `{ passed, runs }`) and `regressed` (the names).
+The exit code is **5** (`quality`, `eval.regressed`: "the agent got worse", told apart from 3 "the project
+does not load"). The artifact (and `--json`'s `result`) gains `baseline` — `EvalRunComparison`: `file`, the
+baseline's `configHash`, `startedAt` and `runs`, `cases` (each `EvalCaseComparison`: `name`, `comparison`,
+`baseline` / `candidate` passes `{ passed, executed, planned }`) and `regressed` (the names).
+
+### `--save-baseline [<file.json>]`
+
+Writes what the run measured as the suite's baseline: the file given, else the suite's own place above. A
+baseline is only written from a run that was **not cut short** by a limit (`eval.budget-exceeded`, exit 8)
+and in which **every case passed every run** — a broken run never overwrites one (`eval.baseline-broken`,
+exit 5). The comparison with the old baseline happens first, so a regression is still reported.
+
+### `--all` and `--concurrency <n>`
+
+`--all` runs every suite of the application (by name; none is `eval.no-suites`) on **one** build of it —
+each attempt still on an instance of its own with in-memory stores (#884) — each suite against its own
+baseline in `--baseline-dir`. `--suite`, `--baseline <file>` and `--save-baseline <file>` name one suite, so
+they do not go with it; `--report <dir>` and `--html <dir>` name folders, one file per suite
+(`<suite>.run.json`, `<suite>.html`); `--save-baseline` saves every suite or, when any is no baseline, none.
+`--concurrency <n>` runs up to *n* cases at once, each on a worker of its own (`worker-1` … `worker-n`, the
+`workerId` of `beforeAttempt` / `afterAttempt`), across all the suites; the report is the one a single worker
+gives. It does not go with `--chaos`: a seed draws its failures call by call, and cases at once would draw them
+in an order of their own.
+
+### `--max-spend <usd>` and `--max-tokens <n>`
+
+One limit for the whole run — every suite, every worker — counted by one atomic meter (#884): once either is
+reached no attempt starts, the runs left are skipped (`stopReason: "budget-exceeded"`, their pass@k and pass^k
+`"unknown"`) and the run exits **8** (`eval.budget-exceeded`); attempts already running finish, so the
+overshoot is at most the attempts in flight. A regression found in what did run is still exit 5, and
+nothing is saved as a baseline. An unpriced provider never reaches a spend limit: give the tokens' twin.
 
 ## Under failures: `--chaos`
 

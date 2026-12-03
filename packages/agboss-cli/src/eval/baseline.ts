@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import {
   CaseComparison,
   EVAL_RUN_KIND,
@@ -85,14 +85,43 @@ export interface Baseline {
   readonly report: EvalRunReport;
 }
 
-/** The baseline of the run; `--fail-on-regression` without one is a usage error. */
+/** Where a suite's baselines are kept unless `--baseline-dir` says otherwise (#864). */
+export const DEFAULT_BASELINE_DIR = "eval-suites/baselines";
+
+/** `<suite>[.<profile>].baseline.json`: the file of a suite's baseline; a profile list `a,b` reads `a+b`. */
+export function baselineFileNameOf(suite: string, profile: string | undefined): string {
+  const tail = profile === undefined || profile === "" ? "" : `.${profile.replaceAll(",", "+")}`;
+  return `${suite}${tail}.baseline.json`;
+}
+
+/** The path a suite's baseline has by default: `<--baseline-dir>/<suite>[.<profile>].baseline.json`. */
+export function defaultBaselinePathOf(context: CommandContext, suite: string): string {
+  const dir = textOption(context.values, "baseline-dir") ?? DEFAULT_BASELINE_DIR;
+  return join(dir, baselineFileNameOf(suite, textOption(context.values, "profile")));
+}
+
+/** Whether a file is there, as the run reads it from the working directory. */
+const existsInCwd = (context: CommandContext, path: string): boolean =>
+  existsSync(resolve(context.io.cwd, path));
+
+/**
+ * The baseline of the run (#864): the file `--baseline` names, else — unless `--no-baseline` — the
+ * suite's own at `<baseline-dir>/<suite>[.<profile>].baseline.json` when it exists. None otherwise: a
+ * suite that has never saved one runs with its absolute gates only.
+ */
 export function baselineOf(context: CommandContext, suite: string): Baseline | undefined {
-  const file = textOption(context.values, "baseline");
-  if (file === undefined) {
-    if (flagOption(context.values, "fail-on-regression"))
-      throw usageError("eval run", "usage.missing-option", "--fail-on-regression needs --baseline");
+  const given = textOption(context.values, "baseline");
+  if (flagOption(context.values, "no-baseline")) {
+    if (given !== undefined)
+      throw usageError(
+        "eval run",
+        "usage.option-value",
+        "options --baseline and --no-baseline cannot be given together",
+      );
     return undefined;
   }
+  const file = given ?? defaultBaselinePathOf(context, suite);
+  if (given === undefined && !existsInCwd(context, file)) return undefined;
   const report = readBaselineOrRun(context, file);
   if (report.suite !== suite)
     throw runArtifactInvalid(file, `a run of ${report.suite}, not of ${suite}`);
@@ -142,13 +171,10 @@ function countsLine(comparison: EvalRunComparison): string {
   return counts.join(" · ");
 }
 
-/** With `--fail-on-regression`: the quality failure (exit 5) when a case regressed. */
-export function regressionFailure(
-  context: CommandContext,
-  comparison: EvalRunComparison,
-): CliError | undefined {
+/** The quality failure (exit 5) when a case regressed against the baseline. */
+export function regressionFailure(comparison: EvalRunComparison): CliError | undefined {
   const { regressed } = comparison;
-  if (!flagOption(context.values, "fail-on-regression") || regressed.length === 0) return undefined;
+  if (regressed.length === 0) return undefined;
   const cases = `${String(regressed.length)} case${regressed.length === 1 ? "" : "s"}`;
   const message = `${cases} regressed against ${comparison.file}: ${regressed.join(", ")}`;
   return new CliError("quality", "eval.regressed", message);

@@ -12,7 +12,8 @@ import { caseHashOf } from "./case-hash.js";
 import { caseExpectationOf } from "./expectation.js";
 import { ranOnOf, type EvalModelUse } from "./ran-on.js";
 import { judgeUseOf } from "./judge-check.js";
-import { SpendMeter, budgetOf, hasBudget } from "./spend-meter.js";
+import { budgetReportOf, meterOfRun, type SpendMeter } from "./spend-meter.js";
+import { EvalWorkers, onWorkers, workersOf } from "./eval-workers.js";
 import type { SuiteRunParts } from "./case-run.js";
 import { runCaseOnce } from "./case-once.js";
 import {
@@ -64,6 +65,19 @@ export interface EvalRunOptions {
    */
   readonly maxSpendUsd?: Usd;
   readonly maxTokens?: number;
+  /**
+   * The meter of a run of several suites (`--all`, #864): one for all of them, so the limits count
+   * what they spend together. Without it the run has a meter of its own, made from the limits above.
+   */
+  readonly meter?: SpendMeter;
+  /**
+   * How many cases run at once (`--concurrency`, #864), each on a worker of its own (`worker-1` …):
+   * its runs one after the other, every attempt on an instance of its own. Default 1; more needs
+   * `isolateAttempts` (two attempts on one instance's stores would meet).
+   */
+  readonly concurrency?: number;
+  /** The workers of a run of several suites (`--all`): one pool for all of them, so `--concurrency` counts the attempts at once. */
+  readonly workers?: EvalWorkers;
   /**
    * Whether every attempt (each run of a case, each variant) runs on an instance of its own with
    * in-memory stores (default) or all of them on the instance the suite was given (#884).
@@ -179,6 +193,12 @@ function judgesOf(parts: SuiteRunParts): readonly EvalModelUse[] {
   });
 }
 
+/** The artifact's `budget` field: there when the run has a limit or shares a meter. */
+function budgetFieldOf(options: EvalRunOptions, meter: SpendMeter): Pick<EvalRunReport, "budget"> {
+  const budget = budgetReportOf(options, meter);
+  return budget === undefined ? {} : { budget };
+}
+
 /** Runs a suite on an application instance already built: its artifact (the public `runEvalSuite` builds one). */
 export async function runSuiteOn(
   built: BuiltApplication,
@@ -187,7 +207,7 @@ export async function runSuiteOn(
 ): Promise<EvalRunReport> {
   const mode = options.mode ?? EvalRunMode.FastGate;
   const isMetamorphic = options.metamorphic ?? mode === EvalRunMode.StabilityMeasurement;
-  const meter = new SpendMeter(budgetOf(options));
+  const meter = meterOfRun(options);
   const parts = partsOf(built, suite, {
     isMetamorphic,
     mode,
@@ -197,9 +217,10 @@ export async function runSuiteOn(
   const planned = plannedRunsOf(options, parts.suite);
   const { clock } = built.infrastructure;
   const startedAt = clock.now();
-  const cases: EvalCaseReport[] = [];
-  for (const written of parts.suite.cases)
-    cases.push(await caseReport(parts, written, { planned, onRun: options.onRun }));
+  const workers = workersOf(options);
+  const cases = await onWorkers(workers, parts.suite.cases, (written, workerId) =>
+    caseReport({ ...parts, workerId }, written, { planned, onRun: options.onRun }),
+  );
   const { config } = parts.deps;
   const spend = spendOfCases(cases);
   return {
@@ -222,6 +243,6 @@ export async function runSuiteOn(
     judges: judgesOf(parts),
     ...(options.chaos === undefined ? {} : { chaos: modelChaosOf(options.chaos).summary() }),
     ...(isMetamorphic ? { metamorphic: true } : {}),
-    ...(hasBudget(options) ? { budget: meter.report() } : {}),
+    ...budgetFieldOf(options, meter),
   };
 }

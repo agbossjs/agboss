@@ -102,6 +102,10 @@ export function runNodeCaseOnce(
     threadId: `node-${written.name}-${String(plan.number)}`,
     tenantId: "default",
   };
-  const attempt = attemptIdsOf(ctx.meta.name, { case: written.name, run: plan.number });
+  const attempt = attemptIdsOf(
+    ctx.meta.name,
+    { case: written.name, run: plan.number },
+    ctx.workerId,
+  );
   return hookOutcomeOf(ctx.meta, written, attempt, () => attemptOf(ctx, written, { ids, plan }));
 }

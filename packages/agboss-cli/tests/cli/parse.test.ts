@@ -46,3 +46,18 @@ describe('#268: agboss run --start <name> "task" | --input <json>', () => {
     );
   });
 });
+
+describe("#864: an option with an optional value (--save-baseline [<file.json>])", () => {
+  const EVAL = COMMANDS.eval?.subcommands?.run ?? { summary: "", usage: "", options: [] };
+
+  it("holds the file when one follows, the empty text when none does", () => {
+    expect(
+      parseCommand("eval run", EVAL, ["--save-baseline", "b.json"]).values["save-baseline"],
+    ).toBe("b.json");
+    expect(parseCommand("eval run", EVAL, ["--save-baseline"]).values["save-baseline"]).toBe("");
+    const before = parseCommand("eval run", EVAL, ["--save-baseline", "--no-baseline"]).values;
+    expect(before["save-baseline"]).toBe("");
+    expect(before["no-baseline"]).toBe(true);
+    expect(parseCommand("eval run", EVAL, []).values["save-baseline"]).toBeUndefined();
+  });
+});

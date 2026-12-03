@@ -26,12 +26,21 @@ export const EVAL_COMMAND: CommandSpec = {
       summary:
         "run an eval suite: every case up to --runs times (a fast gate stops a case at its first failure; --mode stability runs them all), its checks under the cascade, pass@k / pass^k",
       usage:
-        "agboss eval run [--suite <name>] [--runs <k>] [--mode <fast-gate|stability>] [--report <run.json>] [--save-baseline <file.json>] [--html <file>] [--baseline <run.json> [--fail-on-regression]] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]] [--metamorphic | --no-metamorphic] [--profile <list>]",
+        "agboss eval run [--suite <name> | --all] [--concurrency <n>] [--runs <k>] [--mode <fast-gate|stability>] [--report <run.json>] [--save-baseline [<file.json>]] [--html <file>] [--baseline <file.json> | --no-baseline] [--baseline-dir <dir>] [--max-spend <usd>] [--max-tokens <n>] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]] [--metamorphic | --no-metamorphic] [--profile <list>]",
       options: [
         text(
           "suite",
           "<name>",
           "the @EvalSuite, by its full name (refunds-eval-suite); optional with one suite",
+        ),
+        flag(
+          "all",
+          "every suite of the application, its app built once; each against its own baseline in --baseline-dir; --report and --html then name folders (one file per suite); --save-baseline saves every suite or none",
+        ),
+        text(
+          "concurrency",
+          "<n>",
+          "how many cases run at once, each on a worker of its own (default 1); not with --chaos",
         ),
         text(
           "runs",
@@ -46,14 +55,34 @@ export const EVAL_COMMAND: CommandSpec = {
         text("report", "<run.json>", "write the run artifact (agboss.eval-run) to this file"),
         text(
           "save-baseline",
-          "<file.json>",
-          "write a compact, git-diff-friendly per-case baseline snapshot to this file",
+          "[<file.json>]",
+          "write what the run measured as the suite's baseline — the file given, else <baseline-dir>/<suite>[.<profile>].baseline.json; refused for a run that was cut short by a limit or has a failing case",
+          { optionalValue: true },
         ),
         HTML,
         text(
           "baseline",
-          "<run.json>",
-          "compare each case with this baseline snapshot or run artifact",
+          "<file.json>",
+          "compare each case with this baseline or run artifact instead of the suite's own; exit 5 when a case regressed",
+        ),
+        flag(
+          "no-baseline",
+          "do not compare with the suite's baseline (by default a suite that has one is gated against it)",
+        ),
+        text(
+          "baseline-dir",
+          "<dir>",
+          "where the suites' baselines are (default eval-suites/baselines)",
+        ),
+        text(
+          "max-spend",
+          "<usd>",
+          "stop starting runs once the run has spent this much, in USD; the runs left are skipped (exit 8, eval.budget-exceeded; nothing is saved as a baseline)",
+        ),
+        text(
+          "max-tokens",
+          "<n>",
+          "the same limit in tokens — an unpriced provider never reaches a spend limit (exit 8, eval.budget-exceeded)",
         ),
         text(
           "chaos",
@@ -75,10 +104,6 @@ export const EVAL_COMMAND: CommandSpec = {
           "run each case's variants too, each against the relation it declares (check metamorphic); on by default with --mode stability",
         ),
         flag("no-metamorphic", "with --mode stability: do not run the variants"),
-        flag(
-          "fail-on-regression",
-          "with --baseline: exit 5 (eval.regressed) when a case stable on the baseline regressed",
-        ),
         APPLICATION,
         PROFILE,
       ],

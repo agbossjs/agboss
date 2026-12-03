@@ -101,8 +101,9 @@ without pass^k — and writes the run artifact (`kind: "agboss.eval-run"`, `sche
 `EvalRunReport` & co. public in `@agboss/core/eval`); `--baseline <run.json>` compares each case with the
 same case of an earlier artifact (`CaseComparison`: `Regressed` = pass^k there and not now,
 `FlakyOnBaseline` quarantined, `Changed` = another `caseHash`, not compared; `New`, `Removed`,
-`Improved`, `Unchanged`), and with `--fail-on-regression` a regression is exit 5 (`quality`,
-`eval.regressed`); `--profile <name>` runs it on the application's profiles (`src/config/`); the case's history turns are kept
+`Improved`, `Unchanged`), and a suite that has a baseline (`eval-suites/baselines/<suite>.baseline.json`) is
+gated by it: a regression is exit 5 (`quality`, `eval.regressed`); `--all` runs every suite on one build,
+`--concurrency` cases at once, `--max-spend` / `--max-tokens` end the run (exit 8, `eval.budget-exceeded`); `--profile <name>` runs it on the application's profiles (`src/config/`); the case's history turns are kept
 `ExecutionRecordStatus.Written`, never scored by `eval score` nor saved by `golden add`; `agboss eval
 score` is the Jev scoring of recorded runs (the bare `agboss eval` before, which now lists both and
 exits 2); `agboss eval run … --html <file>` and `agboss eval show <run.json> [--html <file>]` (#397 PR 1)
@@ -213,7 +214,7 @@ cassette `tests/desk/workflows/desk/__snapshots__/desk-lookup.cassette.json` (re
 application's workflows `--federation` against the desk's fresh `describe --json`, then
 `--models`, then `eslint .` with `@agboss/core/eslint`, then `npm run eval:check` — the desk's
 eval suite run offline against its baseline `eval/runs/desk-eval-suite.json`
-with `--fail-on-regression`, `eval show --html` and `eval calibrate` on `eval/labels/`, then `npm
+(a regression is exit 5), `eval show --html` and `eval calibrate` on `eval/labels/`, then `npm
 run records:check` — the desk keeps its executions (`retention.executionRecords`, #401, in
 `.agboss/desk-offline.sqlite`): one run, `agboss executions export`, `agboss generate
 eval-case --from-execution --dry-run` (#396 PR 8, what `eval ui`'s "Save as golden case" writes,

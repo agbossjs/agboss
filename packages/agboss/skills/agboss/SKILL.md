@@ -143,7 +143,7 @@ npm test                                                           # scripted mo
   pass^k per case, the compact baseline snapshot (`--save-baseline eval/baseline/main-baseline.json`) kept in git from `main` as the reference while full run artifacts go into gitignored `.agboss/eval/` (`--html <file>` writes it as
   one self-contained page — each run's timeline, the baseline diff, and for an unstable case the
   node where its attempts part ways; `npx agboss eval show <run.json> --html <file>` renders a saved one,
-  running nothing); on a branch `--baseline <baseline.json> --fail-on-regression` exits 5 when a case
+  running nothing); on a branch the suite's baseline (`eval-suites/baselines/<suite>.baseline.json`, or `--baseline <baseline.json>`) exits 5 when a case
   stable on `main` regressed (one that flapped there is quarantined,
   `CaseComparison.FlakyOnBaseline`); a model judge is trusted only once calibrated against people's
   labels — `npx agboss eval calibrate --report <run.json>` (Cohen's κ per labeler, the disagreements

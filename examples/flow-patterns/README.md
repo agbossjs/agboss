@@ -33,7 +33,7 @@ npm run check                         # agboss check --strict on both applicatio
                                       # (--federation, no network); --models on `test` (no key), then
                                       # eslint with agboss/eslint (eslint.config.js), then eval:check
 npm run eval:check                    # the desk's eval suite offline against its baseline
-                                      # (eval/runs/, --fail-on-regression), eval show --html, and
+                                      # (eval/runs/; a regression is exit 5), eval show --html, and
                                       # eval calibrate on the checked-in labels (eval/labels/)
 npm run eval                          # rewrites the baseline (then relabel eval/labels/)
 npm run records:check                 # one kept run, executions export, an eval case drafted from it
