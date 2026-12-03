@@ -23,10 +23,10 @@ framework's own guide for the installed `agboss` version and routes each task to
 
 The loop after every change: `npx agboss generate …` → `npx agboss check` → `npx agboss describe` → `npm test`.
 
-`.agents/skills/agboss/` is managed by `agboss check` and replaced on every `agboss` upgrade —
+`.agents/skills/agboss/` is managed by `agboss check --sync-only` (`npm install` runs it) and replaced on every `agboss` upgrade —
 put this project's own rules below, never there. Agents that support Agent Skills discover
 `.agents/skills/agboss/` on their own; Claude Code reads it through the `.claude/skills/agboss` link
-(`agboss check` makes it on each machine).
+(`agboss check --sync-only` makes it on each machine).
 
 ## Code graph (graphify, optional)
 

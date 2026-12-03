@@ -90,7 +90,7 @@ export abstract class OpenRouterProvider<
     return servedByFetch(send);
   }
 
-  /** The pinned hosts and quantizations no endpoint of `model` serves (`agboss check --models`). */
+  /** The pinned hosts and quantizations no endpoint of `model` serves (`agboss gate check --models`). */
   async routingProblems(
     model: string,
     connection: ProviderConnection,

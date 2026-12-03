@@ -99,7 +99,7 @@ export enum LeaseCheck {
    * The explicit opt-out: the lease is read outside the write's transaction, maybe on another
    * backend — so a holder whose lease was just taken over can still write. **No protection against
    * a double charge or a second owner's write.** Not checked at assembly; the start warns
-   * `[application.lease-check-not-atomic]` (an error under `agboss check --strict`).
+   * `[application.lease-check-not-atomic]` (an error under `language: { warnings: error }`).
    */
   WithoutDoubleChargeProtection = "without-double-charge-protection",
 }

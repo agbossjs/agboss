@@ -1,7 +1,7 @@
 /**
- * #398 PR 4: `agboss check --federation <snapshot…>` — the application's declared contracts
- * against its neighbours' `describe --json` snapshots, read from disk: an incompatible schema or a
- * missing target with its blast radius (exit 3), a compatible neighbour passes, a file that is not a
+ * #398 PR 4, #1464: `agboss check --against <snapshot…>` — the compatibility layer: the application's
+ * declared contracts against the `describe --json` snapshots of other builds, read from disk: an
+ * incompatible schema or a missing target with its blast radius (exit 6), a compatible neighbour passes, a file that is not a
  * snapshot is `federation.snapshot-schema`.
  */
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -34,18 +34,18 @@ async function snapshotsDir(): Promise<string> {
   return cwd;
 }
 
-describe("agboss check --federation", () => {
-  it("a contract changed under its consumer: each incompatibility with its blast radius, exit 3", async () => {
+describe("agboss check --against (layer 2: compatibility)", () => {
+  it("a contract changed under its consumer: each incompatibility with its blast radius, exit 6", async () => {
     const cwd = await snapshotsDir();
 
     const call = await agboss(
-      ["check", "--federation", "snapshots", "--application", CHANGED, "--json"],
+      ["check", "--against", "snapshots", "--application", CHANGED, "--json"],
       cwd,
     );
 
-    expect(call.code).toBe(3);
+    expect(call.code).toBe(6);
     const result = envelope(call).result as CheckResult;
-    expect(result.checks).toContain("federation");
+    expect(result.checks).toContain("compatibility");
     expect(result.problems).toEqual([
       {
         file: join("snapshots", "shop.json"),
@@ -67,7 +67,7 @@ describe("agboss check --federation", () => {
     ]);
   });
 
-  it("#812 AC2: describe --json lists a foreign @A2AAgent as foreign; --federation skips it", async () => {
+  it("#812 AC2: describe --json lists a foreign @A2AAgent as foreign; --against skips it", async () => {
     const cwd = await snapshotsDir();
     const described = await agboss(["describe", "--application", SHOP, "--json"], cwd);
     const { imports } = (
@@ -77,7 +77,7 @@ describe("agboss check --federation", () => {
     ).application.contracts;
 
     const passed = await agboss(
-      ["check", "--federation", "snapshots", "--application", COMPATIBLE, "--json"],
+      ["check", "--against", "snapshots", "--application", COMPATIBLE, "--json"],
       cwd,
     );
 
@@ -94,17 +94,17 @@ describe("agboss check --federation", () => {
     writeFileSync(join(cwd, "notes.json"), JSON.stringify({ schema: 1, command: "check" }));
 
     const passed = await agboss(
-      ["check", "--federation", "snapshots", "--application", COMPATIBLE],
+      ["check", "--against", "snapshots", "--application", COMPATIBLE],
       cwd,
     );
     const invalid = await agboss(
-      ["check", "--federation", "notes.json", "missing", "--application", COMPATIBLE, "--json"],
+      ["check", "--against", "notes.json", "missing", "--application", COMPATIBLE, "--json"],
       cwd,
     );
 
     expect(passed.code).toBe(0);
-    expect(passed.stdout).toContain("federation: 2 applications, 1 consumed contract compared");
-    expect(invalid.code).toBe(3);
+    expect(passed.stdout).toContain("compatibility: 2 applications, 1 consumed contract compared");
+    expect(invalid.code).toBe(6);
     expect((envelope(invalid).result as CheckResult).problems).toEqual([
       expect.objectContaining({ file: "notes.json", code: "federation.snapshot-schema" }),
       { file: "missing", code: "federation.snapshot-schema", message: "no such file or folder" },
@@ -115,11 +115,11 @@ describe("agboss check --federation", () => {
     const cwd = await snapshotsDir();
 
     const stray = await agboss(["check", "snapshots", "--application", COMPATIBLE], cwd);
-    const bare = await agboss(["check", "--federation", "--application", COMPATIBLE], cwd);
+    const bare = await agboss(["check", "--against", "--application", COMPATIBLE], cwd);
 
     expect(stray.code).toBe(2);
-    expect(stray.stderr).toContain("snapshots go with --federation");
+    expect(stray.stderr).toContain("snapshots go with --against");
     expect(bare.code).toBe(2);
-    expect(bare.stderr).toContain("needs the neighbours' snapshots");
+    expect(bare.stderr).toContain("needs the snapshots to compare with");
   });
 });

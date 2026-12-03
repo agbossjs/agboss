@@ -116,7 +116,7 @@ of values are enums (`Reasoning`, …), never strings.
 Timeouts, retries, circuit breakers, request fields (e.g. OpenRouter's `provider: { ignore: [...] }`)
 and costs belong to the **model provider** — see [Model providers](Model-providers); an agent has
 no price of its own. Every setting is checked against its
-model at startup and by `agboss check --models`.
+model at startup and by `agboss gate check --models`.
 
 ## `defaults.tools`
 

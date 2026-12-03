@@ -418,7 +418,7 @@ assembly with the other rules — before any model call, also by `agboss check`:
 A model judges answers of its own family too kindly (self-preference), so a model judge whose model
 has the judged agent's vendor prefix — the slug's first part, `openai` of `openai/gpt-6` — is the
 warning `[judge.same-model-family]` (#396 PR 5, S2 Q9), printed by `agboss check` and an error under
-`agboss check --strict`:
+`language: { warnings: error }` in `gates.yaml`:
 
 ```
 judge-family-workflow: open-ai-judge (openai/gpt-6) judges writer-agent, whose model openai/gpt-6-mini is of the same family (openai) — a judge grades its own family's answers too kindly: give the judge a model of another vendor
@@ -435,7 +435,7 @@ as `fast` is resolved through the judge's or the agent's own `modelProvider`; on
 ## `[judge.zero-retries]`
 
 An agent with `judges` and `executionLimits.maxRetries` unset or `0` fails the run at its first rejection: the judge's
-reason never reaches the model. That is the warning `[judge.zero-retries]` (an error under `--strict`) —
+reason never reaches the model. That is the warning `[judge.zero-retries]` (an error under `language: { warnings: error }`) —
 set `executionLimits.maxRetries` so a rejected answer gets another try.
 
 ## Adding judges to an agent

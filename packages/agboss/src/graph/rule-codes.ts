@@ -206,9 +206,9 @@ export type RuleCode =
   | "di.ambiguous-implementation"
   // typed judges (#262 PR 4, S115): every class an agent answers with is one its judges judge
   | "judge.wrong-output"
-  // a judge of its own model family (#396 PR 5): a warning, an error under --strict
+  // a judge of its own model family (#396 PR 5): a warning, an error under `language: { warnings: error }`
   | "judge.same-model-family"
-  // an agent with judges and no retries (#1290): a warning, an error under --strict
+  // an agent with judges and no retries (#1290): a warning, an error under `language: { warnings: error }`
   | "judge.zero-retries"
   // eval suites (#396 PR 1), reported when a suite is assembled on its application
   | "eval.unknown-start"

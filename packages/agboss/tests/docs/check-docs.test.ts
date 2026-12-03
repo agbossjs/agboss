@@ -97,7 +97,7 @@ describe("#196 AC1: docs that compile", { timeout: 60_000 }, () => {
         "npx agboss g widget refund --workflow src/w.ts",
         "npx agboss chat --start chat-workflow-start",
       ),
-      "Existing ones pass: `scripts/check-root.mjs`, `npm run check:docs`, `agboss check --models`, `make check`.",
+      "Existing ones pass: `scripts/check-root.mjs`, `npm run check:docs`, `agboss gate check --models`, `make check`.",
       "",
     ].join("\n");
     const result = await check({ "guide.md": markdown });

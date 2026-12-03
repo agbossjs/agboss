@@ -17,7 +17,7 @@ store packages (`@agboss/postgres`, `@agboss/mongodb`, `@agboss/redis`). The sto
 — a store class listed in `providers` beside `storage` is `[storage.providers-conflict]`, a workflow's
 `providers` is `[di.infrastructure-in-workflow]`. With no `storage` the built-in in-memory stores run
 (`InMemoryDatabaseStorage`): nothing shared between instances, nothing survives a restart, and the
-`[application.in-memory-…]` warnings say so (an error under `--strict`).
+`[application.in-memory-…]` warnings say so (an error under `language: { warnings: error }`).
 
 | What the database holds              | Used by                                                                        |
 | ------------------------------------ | ------------------------------------------------------------------------------ |
@@ -569,7 +569,7 @@ npx agboss hub show hub/ --html .artifacts/mesh.html
 - **Blast radius & federation**: every contract a snapshot declares (`application.contracts`, an
   `@A2AAgent` or an `@McpServer` tool with a target) is a **declared edge**, consumer → producer —
   dashed in the graph when no record shows a call, a producer no snapshot describes a dashed box
-  ("producer not among the inputs"). The problems are `agboss check --federation`'s own: the hub
+  ("producer not among the inputs"). The problems are `agboss check --against`'s own: the hub
   calls the same `checkFederation` over the newest snapshot of every application, so it lists the
   same `[federation.incompatible-schema]` / `[federation.missing-target]` with the same blast radius
   (the consumer's workflows and tools), and draws a broken contract red. Beside them, each

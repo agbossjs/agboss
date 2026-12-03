@@ -109,8 +109,9 @@ npm test                                                           # scripted mo
   `arbiter` (`ar`), `tool` (`t`), `mcp` (`m`), `rag`, `openapi` (`oa`), `eval-case` (`ec`). A name
   without its kind suffix is rejected, never completed.
 - `npx agboss check` must print `ok:`; it reports **all** problems at once as `[rule.code]` lines —
-  fix every one, then run it again. `npx agboss check --strict` makes the analyser's warnings
-  errors; `npx agboss check --models` also checks the models against their providers.
+  fix every one, then run it again. A warning never fails it: `language: { warnings: error }` in
+  `gates.yaml` makes `npx agboss gate run <trigger>` fail on one. `npx agboss gate check <trigger>`
+  reads the process (variables, cassettes; `--models` also checks the models against their providers).
 - `npx agboss describe` is how you see the flow, each node's inputs and producers, each model and
   where its setting came from — read it instead of guessing what the decorators resolved to.
 - The CLI finds the application through `"agboss": { "application": "src/<app>.application.ts" }`
@@ -126,7 +127,7 @@ npm test                                                           # scripted mo
   (`{ includeRecord: true }`) has each visit's judge verdicts, guardrail decisions, spend and `inputHash`;
   a judge reads the visit's calls as `input.toolCalls`.
 - **A stale cassette** (`StaleCassetteError`, `[vcr.stale-cassette]` — a component's prompt or
-  schema changed since it was recorded; `npx agboss check --cassettes` finds it without a test):
+  schema changed since it was recorded; `npx agboss gate check` finds it without a test):
   never edit the cassette by hand — re-record its stale interactions with
   `AGBOSS_VCR_MODE=record-stale npm test`, then run the evals.
 - **Evals on a live model** are declared as an `@EvalSuite` (`@agboss/core/eval`,

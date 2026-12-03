@@ -1400,9 +1400,9 @@ against the application before it answers a component:
   components' calls (a model key needed for those only), keeps every other recording as it is, and
   writes the cassette again — review the new answers in its diff, then run the evals: they are new
   model behaviour;
-- `agboss check --cassettes` finds the same without running a test — every `*.cassette.json` under
-  the working directory (`node_modules`, `dist`, `.agboss` skipped), `[vcr.stale-cassette]` per
-  stale component, exit 3 ([CLI](CLI#run-inspect-evaluate)).
+- `agboss gate check` finds the same without running a test, where `gates.yaml` declares
+  `cassettes: {}` — every `*.cassette.json` under the working directory (`node_modules`, `dist`,
+  `.agboss` skipped), `[vcr.stale-cassette]` per stale component, exit 7 ([CLI](CLI#run-inspect-evaluate)).
 
 Every component that calls a model has its join keys (#395 PR 5b; `modelComponents` of `agboss
 describe --json`), so each is checked the same way: a model judge by the `reply` it judges (its

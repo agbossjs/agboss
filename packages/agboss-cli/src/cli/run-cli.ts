@@ -13,6 +13,7 @@ const HANDLERS: Readonly<Record<string, () => Promise<CommandHandler>>> = {
   run: async () => (await import("../cli.js")).handle,
   describe: async () => (await import("../describe.js")).handle,
   check: async () => (await import("../check.js")).handle,
+  gate: async () => (await import("../gate.js")).handle,
   explain: async () => (await import("../explain.js")).handle,
   rag: async () => (await import("../rag-index.js")).handle,
   executions: async () => (await import("../executions.js")).handle,
@@ -168,7 +169,7 @@ async function dispatch(call: Call, rest: readonly string[]): Promise<number> {
 
 /**
  * The `agboss` command line (#198): `argv` after `agboss` → an exit code. 0 ok · 1 internal · 2 usage ·
- * 3 invalid project · 4 conflict · 5 quality. Errors are one line on stderr (a stack only with `--debug`); with
+ * 3 language · 4 conflict · 5 quality · 6 compatibility · 7 project gate · 8 eval blocked. Errors are one line on stderr (a stack only with `--debug`); with
  * `--json`, stdout carries one envelope and nothing else.
  */
 export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {

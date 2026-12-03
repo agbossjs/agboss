@@ -34,7 +34,7 @@ async function historyOf(context: CommandContext) {
     });
   } catch (error) {
     if (error instanceof ConfigError.ApplicationLoad)
-      return new CliError("project", "application.load", error.message);
+      return new CliError("language", "application.load", error.message);
     if (error instanceof CliError) return error;
     throw error;
   }

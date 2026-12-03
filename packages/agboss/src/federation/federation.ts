@@ -19,7 +19,7 @@ import { incompatibilitiesOf } from "./schema-compat.js";
 export * from "./federation-types.js";
 
 /**
- * `agboss check --federation` (#398 PR 4): the declared contracts of several applications — their
+ * `agboss check --against` (#398 PR 4): the declared contracts of several applications — their
  * `describe --json` snapshots and the current project — compared without running anything. Every
  * consumed contract whose target is among them is checked against its export: the export must
  * exist (`[federation.missing-target]`), its input must accept every value the consumer sends and

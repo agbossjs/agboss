@@ -6,22 +6,23 @@ import {
   loadEvalSuites,
   type FoundEvalSuite,
 } from "@agboss/core/internal";
-import { problemText, type CheckProblem } from "./check-problems.js";
-import { flagOption, loadOptions, type CommandContext } from "./context.js";
+import type { CheckProblem } from "./check-problems.js";
+import { loadOptions, type CommandContext } from "./context.js";
 
 /**
  * Loop 0 of the eval pipeline (#396 PR 2, S5): `agboss check` finds the application's
  * `eval-suites/*.eval-suite.ts` and assembles each on it, as `agboss eval run` would before running
  * anything — its rules (`[eval.unknown-start]`, `[eval.duplicate-case]`, `[eval.judge-wrong-output]`,
  * a judge's own) and its cases' values (`eval.case-invalid`), each a problem of the suite's file.
- * A suite that assembles may warn (`[judge.same-model-family]`, #396 PR 5): printed, and problems
- * under `--strict`.
+ * A suite that assembles may warn (`[judge.same-model-family]`, #396 PR 5): a warning of the
+ * language, an error only where the project's policy says so (#1464).
  */
 
 /** What the check found: whether the application has suites, and their problems. */
 export interface EvalSuitesCheck {
   readonly suites: number;
   readonly problems: readonly CheckProblem[];
+  readonly warnings: readonly CheckProblem[];
 }
 
 const RULE_CODE = /^\[([\w.-]+)\]\s*/;
@@ -50,25 +51,31 @@ export function problemsOf(file: string, error: unknown): CheckProblem[] {
   throw error;
 }
 
-function problemsOfSuite(context: CommandContext, application: Class, found: FoundEvalSuite) {
+/** One suite's findings: its problems, or — when it assembles — its warnings. */
+interface SuiteFindings {
+  readonly problems: readonly CheckProblem[];
+  readonly warnings: readonly CheckProblem[];
+}
+
+function findingsOfSuite(
+  context: CommandContext,
+  application: Class,
+  found: FoundEvalSuite,
+): SuiteFindings {
   // from the working directory when the suite is under it, else its absolute path
   const shown = relative(context.io.cwd, found.file);
   const file = shown.startsWith("..") ? found.file : shown;
   try {
     checkEvalSuite(application, found.suite);
   } catch (error) {
-    return problemsOf(file, error);
+    return { problems: problemsOf(file, error), warnings: [] };
   }
   const warnings = evalSuiteWarningsOf(application, found.suite).map((warning) => ({
     file,
     code: warning.code,
     message: warning.message,
   }));
-  if (flagOption(context.values, "strict")) return warnings;
-  warnings.forEach((warning) => {
-    context.say(`warning: ${problemText(warning)}`);
-  });
-  return [];
+  return { problems: [], warnings };
 }
 
 /** Every suite of the application, checked. */
@@ -77,6 +84,10 @@ export async function evalSuiteProblems(
   application: Class,
 ): Promise<EvalSuitesCheck> {
   const suites = await loadEvalSuites(application, loadOptions(context));
-  const problems = suites.flatMap((found) => problemsOfSuite(context, application, found));
-  return { suites: suites.length, problems };
+  const findings = suites.map((found) => findingsOfSuite(context, application, found));
+  return {
+    suites: suites.length,
+    problems: findings.flatMap((found) => found.problems),
+    warnings: findings.flatMap((found) => found.warnings),
+  };
 }

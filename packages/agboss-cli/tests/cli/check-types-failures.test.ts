@@ -49,7 +49,7 @@ describe("#371 AC1: two DTO classes of one name in two workflows of one applicat
     expect(json).toMatchObject({
       ok: false,
       result: {
-        checks: ["assembly", "environment", "application", "statelessness", "prompts"],
+        checks: ["assembly", "components", "application", "statelessness", "prompts"],
         problems: [
           { file: FLIGHTS, code: "dto.duplicate-name", message: expect.stringMatching(CLASH) },
         ],
@@ -79,7 +79,7 @@ describe("#371 AC2: any other failure to write the types file is reported", () =
     const own: CheckProblem = { file: "a.ts", code: "types.unexported-class", message: "X" };
     const clash: CheckProblem = { file: "a.ts", code: "dto.duplicate-name", message: "Y" };
     const node: CheckProblem = { file: "a.ts", code: "graph.duplicate-node-name", message: "Z" };
-    const outcome = { problems: [own], unwritten: [clash, node], warnings: [] };
+    const outcome = { problems: [own], unwritten: [clash, node], warnings: [], notes: [] };
 
     const problems = typesProblemsBeside(outcome, [{ ...node, message: "Z, by the assembly" }]);
 

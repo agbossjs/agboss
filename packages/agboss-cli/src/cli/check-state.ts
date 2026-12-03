@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import type { CheckTarget } from "../check.js";
+import type { CommandContext } from "./context.js";
 import { componentsOf } from "../analysis/components.js";
 import { reachableFiles } from "../analysis/module-graph.js";
 import { openSourceProject } from "../analysis/source-project.js";
@@ -52,7 +52,13 @@ function problemOf(shown: (file: string) => string, found: StateFinding): CheckP
 }
 
 /** The state the application's components keep. */
-export function stateProblems({ context, applicationFile }: CheckTarget): Promise<CheckProblem[]> {
+export function stateProblems({
+  context,
+  applicationFile,
+}: {
+  readonly context: CommandContext;
+  readonly applicationFile: string;
+}): Promise<CheckProblem[]> {
   const root = projectRootOf(applicationFile);
   if (root === undefined) return Promise.resolve([]);
   const start = relative(root, applicationFile).split("\\").join("/");

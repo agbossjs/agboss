@@ -437,7 +437,7 @@ undo (`[flow.uncommitted-action]`); `committedBy` without `compensateWith` has n
 (`[action.committer-without-compensator]`). A path nested more
 than 4 levels deep is a warning (`[flow.path-too-deep]`), as is a per-item child that cannot fail
 softly (`[graph.child-without-failure-finish]`) and a committer no path from its action reaches
-(`[flow.committer-unreachable]`) — errors under `--strict`.
+(`[flow.committer-unreachable]`) — errors under `language: { warnings: error }`.
 
 ## Testing
 

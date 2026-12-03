@@ -6,7 +6,7 @@ import { DeskCallDto, DeskReplyDto } from "../dto/desk-call.dto.js";
 /**
  * The help desk of `desk-application`, a declared contract (#398 PR 3, #809): its skill, what it is sent
  * and gives back, its price. `agboss describe --json` lists it under `contracts.imports`, and
- * `check --federation` checks it against the desk's own snapshot — no network.
+ * `check --against` checks it against the desk's own snapshot — no network.
  */
 @A2AAgent({
   name: "desk-a2a-agent",

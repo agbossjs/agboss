@@ -111,7 +111,7 @@ export function providerKindsOf(classes: readonly ModelProviderType[]): Provider
 
 /**
  * Every model use of a workflow's models: the one place they are listed from, for the graph rules,
- * `check --models` and the providers connected at start (#716) alike.
+ * `gate check --models` and the providers connected at start (#716) alike.
  */
 export function workflowModelUsesOf(
   workflow: Omit<WorkflowModels, "modelProviders"> & {
@@ -209,7 +209,7 @@ export function resolvedModelProvidersOf(
 }
 
 /**
- * Every model use of an application's workflows (`agboss check --models`, #266): each key prefixed
+ * Every model use of an application's workflows (`agboss gate check --models`, #266): each key prefixed
  * with its workflow's name when the application has several.
  */
 export function applicationModelUsesOf(workflows: readonly WorkflowModels[]): readonly ModelUse[] {

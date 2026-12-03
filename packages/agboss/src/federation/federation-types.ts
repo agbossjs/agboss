@@ -1,6 +1,6 @@
 import type { ApplicationContracts } from "../describe/contracts-types.js";
 
-/** The shapes of `agboss check --federation` (#398 PR 4; `federation.ts`). */
+/** The shapes of `agboss check --against` (#398 PR 4; `federation.ts`). */
 
 /** One application of the federation: its name, version, contracts and where they came from. */
 export interface FederationMember {
@@ -38,7 +38,7 @@ export interface FederationProblem {
   /** The file it is reported on. */
   readonly file: string;
   readonly blastRadius: readonly BlastRadiusEntry[];
-  /** A warning (an error under `--strict`). */
+  /** A warning (an error under `language: { warnings: error }`). */
   readonly isWarning: boolean;
 }
 

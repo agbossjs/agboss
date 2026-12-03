@@ -152,7 +152,7 @@ export class OrderWorkflow {}
   path after it owes nothing for it. Every path from the action then runs the committer or the undo
   before a finish (`[flow.uncommitted-action]`, an error — leave `committedBy` out and a finish
   commits it); a committer no path from the action reaches is a warning
-  (`[flow.committer-unreachable]`, an error under `--strict`). `committedBy` without
+  (`[flow.committer-unreachable]`, an error under `language: { warnings: error }`). `committedBy` without
   `compensateWith` has no effect — nothing undoes the action, so nothing commits it — and is an
   error (`[action.committer-without-compensator]`): add `compensateWith`, or remove `committedBy`.
 

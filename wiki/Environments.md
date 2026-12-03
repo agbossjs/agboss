@@ -167,8 +167,9 @@ export default defineConfig({
 - **`agboss check` needs no secret and no variable**: it builds the application on placeholders (an
   unset required value is an empty text, `0`, `false`; a secret stays unresolved and fails at
   `reveal()`), so writing types and checking the assembly work on a fresh `npm install`
-  (`postinstall`), and an unset variable is only reported as `not set`. `--strict` makes a required
-  variable the process and the profile do not set fail; a secret only together with `--models`
+  (`postinstall`), and it never reads the process: its verdict is the same on every machine. The
+  project gate, `agboss gate check`, makes a required variable the process and the profile do not
+  set fail; a secret only together with `--models`
   (`[environment.missing-variable] OPENROUTER_API_KEY is not set (apiKey)`); a variable set to a value
   its reference cannot read is `[environment.invalid-value]`.
 
@@ -205,7 +206,8 @@ Each loads the application of `package.json` (`"agboss": { "application" }`, or 
 
 | Command                      | What it does with the variables                                                                       |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `agboss check`               | creates what every workflow's start creates, on placeholders, and lists the process variables the application needs: names only, `value` / `secret`, `not set` where the process lacks one, never a value; `--strict` fails on a required one that is unset |
+| `agboss check`               | creates what every workflow's start creates, on placeholders, and lists the process variables the application needs: names only, `value` / `secret`, never a value and never whether the process sets it (it reads no process variable) |
+| `agboss gate check <trigger>` | creates the same components on the process's variables and fails (exit 7) on a required one that is unset, naming it, never a value (a secret's only with `--models`) |
 | `agboss describe`            | shows the application; a secret is masked as `***`, no keys                                           |
 
 ```

@@ -1,100 +1,21 @@
-import { profileCheckOf } from "./cli/check-profiles.js";
-import { applicationWarningsOf, type AssembledApplication } from "@agboss/core/internal";
-import { assembleApplication, loadCliApplication } from "./cli/cli-application.js";
-import { flagOption, textOption, type CommandContext, type CommandHandler } from "./cli/context.js";
-import { environmentProblems } from "./cli/check-environment.js";
-import { evalSuiteProblems, type EvalSuitesCheck } from "./cli/check-eval-suites.js";
-import { modelProblemsOf } from "./cli/check-models.js";
-import { cassetteProblems } from "./cli/check-cassettes.js";
-import { federationProblems, requireFederationFlag } from "./cli/check-federation.js";
 import {
-  assemble,
-  jsonProblem,
-  modelProblem,
-  problemBlock,
-  problemText,
-  type CheckProblem,
-} from "./cli/check-problems.js";
-import { checkReportOf, type CheckReport } from "./cli/check-report.js";
+  compatibilityFindings,
+  requireAgainstFlag,
+  type CompatibilityFindings,
+} from "./cli/check-compatibility.js";
+import { languageCheck, type LanguageCheck } from "./cli/check-language.js";
+import { jsonProblem, problemBlock, warningText, type CheckProblem } from "./cli/check-problems.js";
+import type { CheckReport } from "./cli/check-report.js";
+import {
+  flagOption,
+  type CommandContext,
+  type CommandHandler,
+  type CommandOutcome,
+} from "./cli/context.js";
 import { CliError } from "./cli/errors.js";
-import { writeCheckedTypes } from "./cli/flow-types.js";
 import { skillsField, syncCommandSkills } from "./cli/skills.js";
-import { stateProblems } from "./cli/check-state.js";
-import { checkProblemsOf } from "./cli/types-problems.js";
-
-/**
- * The application's assembly warnings (#261): its budgets on an in-memory cost ledger, its pauses
- * in memory — printed, and errors under `--strict`.
- */
-function applicationProblems({ context, file, assembled }: CheckTarget): Promise<CheckProblem[]> {
-  const found = applicationWarningsOf(assembled).map((warning) => ({ file, ...warning }));
-  if (flagOption(context.values, "strict")) return Promise.resolve(found);
-  found.forEach((problem) => {
-    context.say(`warning: ${problemText(problem)}`);
-  });
-  return Promise.resolve([]);
-}
-
-/** What a check gets: the assembled application and where it came from. */
-export interface CheckTarget {
-  readonly context: CommandContext;
-  /** The application's path as it was set: problems name it. */
-  readonly file: string;
-  /** The application's module, absolute: where the source checks start reading. */
-  readonly applicationFile: string;
-  readonly assembled: AssembledApplication;
-  readonly env: NodeJS.ProcessEnv;
-  /** `--models`: the checks connect, so the secrets of the `defineEnv` references must be set (#266). */
-  readonly needsSecrets: boolean;
-}
-
-/** A named check of `agboss check`; none needs an API key. */
-export interface ApplicationCheck {
-  readonly name: string;
-  /** Set = runs only with this flag (it needs the network); unset = runs on every `agboss check`. */
-  readonly flag?: string;
-  readonly run: (target: CheckTarget) => Promise<readonly CheckProblem[]>;
-}
-
-/**
- * Every check after assembly (assembly itself — loading, graph rules, DI, config — always runs first).
- * Adding a check is one line here.
- */
-export const CHECKS: readonly ApplicationCheck[] = [
-  { name: "environment", run: environmentProblems },
-  { name: "application", run: applicationProblems },
-  // the language layer's check of the source: a component keeps no state (#1460)
-  { name: "statelessness", run: stateProblems },
-  {
-    // assembly reads and checks every prompt (#199): its problems are reported as prompt.* by
-    // assemble(); an application that assembled has none left
-    name: "prompts",
-    run: () => Promise.resolve([]),
-  },
-  {
-    name: "models",
-    flag: "models",
-    run: async ({ file, assembled, env }) =>
-      (await modelProblemsOf(assembled, env)).map((problem) => modelProblem(file, problem)),
-  },
-  // the VCR cassettes against the components (#395 PR 4): no test is run, no key needed
-  { name: "cassettes", flag: "cassettes", run: cassetteProblems },
-  // the declared contracts against the neighbours' describe --json snapshots (#398 PR 4): no network
-  { name: "federation", flag: "federation", run: federationProblems },
-];
-
-/** An application whose assembly failed: its suites are not checked. */
-const NO_SUITES: EvalSuitesCheck = { suites: 0, problems: [] };
-
-/** The checks after a successful assembly, in order. */
-async function problemsAfterAssembly(
-  target: CheckTarget,
-  selected: readonly ApplicationCheck[],
-): Promise<CheckProblem[]> {
-  const problems: CheckProblem[] = [];
-  for (const check of selected) problems.push(...(await check.run(target)));
-  return problems;
-}
+import { loadCliApplication } from "./cli/cli-application.js";
+import { writeCheckedTypes } from "./cli/flow-types.js";
 
 /** The report as `--json` carries it: everything but the printed lines. */
 const reportData = ({ title, starts, environment }: CheckReport): Record<string, unknown> => ({
@@ -103,98 +24,105 @@ const reportData = ({ title, starts, environment }: CheckReport): Record<string,
   ...(environment === undefined ? {} : { environment }),
 });
 
-/** What an assembled application gives: its report, then its checks' problems. */
-interface CheckedApplication {
-  readonly report: CheckReport;
-  readonly problems: readonly CheckProblem[];
-}
-
-/** The report printed first (#268 AC5), then every selected check run in order. */
-async function reportAndCheck(
-  target: Pick<CheckTarget, "context" | "file" | "applicationFile" | "assembled">,
-  selected: readonly ApplicationCheck[],
-): Promise<CheckedApplication> {
-  const { context } = target;
-  const report = checkReportOf(target.assembled, context.io.env);
-  [...report.lines, ""].forEach(context.say);
-  const problems = await problemsAfterAssembly(
-    {
-      ...target,
-      env: context.io.env,
-      needsSecrets: flagOption(context.values, "models"),
-    },
-    selected,
-  );
-  return { report, problems };
-}
-
-/** The names of the checks that ran, in order. */
-const checksRun = (
-  selected: readonly ApplicationCheck[],
-  suites: EvalSuitesCheck,
-  typed: { readonly types?: unknown },
-): string[] => [
-  "assembly",
-  ...selected.map((check) => check.name),
-  ...(suites.suites === 0 ? [] : ["eval-suites"]),
-  ...(typed.types === undefined ? [] : ["types"]),
-];
+/** The layer-1 failure: the language found an error. */
+const languageFailure = (file: string, count: number): CliError =>
+  new CliError("language", "check.failed", `${String(count)} problem(s) in ${file}`);
 
 /**
- * `agboss check [--models] [--cassettes] [--federation <snapshot…>] [--strict] [--profile <p>] [--json]` — every workflow of
- * the application; no API key needed. After the assembly it prints the report (#268 AC5): the
- * worst case of one call of each start and the process variables its `defineEnv` references need.
+ * `agboss check --sync-only` (#1464, decision 43): the one place the project's files are written
+ * apart from the checks — the project skills synced (#305) and the types written, as best it can:
+ * an application that does not load is no failure here. Nothing is checked.
  */
-export const handle: CommandHandler = async (context) => {
-  // the project skills (#305) first: an application that does not assemble is when they help most
+async function syncOnly(context: CommandContext): Promise<CommandOutcome> {
   const skills = syncCommandSkills(context);
-  requireFederationFlag(context);
-  const loaded = await loadCliApplication(context);
-  const file = loaded.path.shown;
-  // the flow's types (#272): .agboss/types.d.ts written before the checks report; --strict makes
-  // the analyser's warnings errors
-  const typed = await writeCheckedTypes(context, loaded.path, flagOption(context.values, "strict"));
-  const selected = CHECKS.filter(
-    (check) => check.flag === undefined || flagOption(context.values, check.flag),
-  );
-  const profile = textOption(context.values, "profile");
-  const assembly = await assemble(file, () => assembleApplication(context, loaded, profile));
-  const base = { context, file, applicationFile: loaded.path.file };
-  const checked =
-    assembly.kind === "failed"
-      ? { problems: assembly.problems, report: undefined }
-      : await reportAndCheck({ ...base, assembled: assembly.assembled }, selected);
-  // Loop 0 of the eval pipeline (#396 S5): the suites assembled on the application that assembled
-  const suites =
-    assembly.kind === "failed" ? NO_SUITES : await evalSuiteProblems(context, loaded.application);
-  // every profile of src/config/, the inactive ones too, schema-only; the editor's schema of them
-  // a types file not written is never `ok` (#371, #376): generation's errors the assembly did not
-  // report, and the assembly's own named by generation's files where it knew none
-  const problems: readonly CheckProblem[] = checkProblemsOf(typed, [
-    ...checked.problems,
-    ...suites.problems,
-    ...(await profileCheckOf(loaded, assembly)),
-  ]);
-  const { report } = checked;
-  const checks = checksRun(selected, suites, typed);
+  const warnings = [...skills.warnings];
+  let types: string | undefined;
+  try {
+    const loaded = await loadCliApplication(context, { projectEnv: false });
+    types = (await writeCheckedTypes(context, loaded.path)).types;
+  } catch (error) {
+    // a project that does not load yet is when the skills help most: say why, never fail
+    const reason = error instanceof Error ? (error.message.split("\n")[0] ?? "") : String(error);
+    warnings.push(`types not written: ${reason}`);
+  }
+  return {
+    result: { ...skillsField(skills), ...(types === undefined ? {} : { types }) },
+    warnings,
+  };
+}
+
+/** What `--json` carries of a language verdict. */
+const resultOf = (checked: LanguageCheck, extra: Record<string, unknown> = {}) => ({
+  application: checked.file,
+  checks: checked.checks,
+  problems: checked.problems.map(jsonProblem),
+  warnings: checked.warnings.map(jsonProblem),
+  ...(checked.types === undefined ? {} : { types: checked.types }),
+  ...(checked.report === undefined ? {} : { report: reportData(checked.report) }),
+  ...extra,
+});
+
+/** The compatibility layer's findings, printed after the language's own. */
+function printFindings(
+  context: CommandContext,
+  problems: readonly CheckProblem[],
+  warnings: readonly CheckProblem[],
+): void {
   problems.forEach((problem) => {
     context.say(problemBlock(problem));
   });
-  if (problems.length === 0) context.say(`ok: ${file} — ${checks.join(", ")}`);
-  const result = {
-    application: file,
-    checks,
-    problems: problems.map(jsonProblem),
-    ...(typed.types === undefined ? {} : { types: typed.types }),
-    ...(report === undefined ? {} : { report: reportData(report) }),
-    ...skillsField(skills),
+  warnings.forEach((warning) => {
+    context.say(warningText(warning));
+  });
+}
+
+/** The language's verdict with the compatibility layer's added, when `--against` is given. */
+function withCompatibility(context: CommandContext, checked: LanguageCheck) {
+  const { assembly } = checked;
+  const ran = flagOption(context.values, "against") && assembly.kind === "ok";
+  const found: CompatibilityFindings = ran
+    ? compatibilityFindings(context, checked.file, assembly.assembled)
+    : { problems: [], warnings: [] };
+  return {
+    found,
+    checked: {
+      ...checked,
+      problems: [...checked.problems, ...found.problems],
+      warnings: [...checked.warnings, ...found.warnings],
+      checks: ran ? [...checked.checks, "compatibility"] : checked.checks,
+    },
   };
-  const warnings = [...typed.warnings, ...skills.warnings];
-  if (problems.length === 0) return { result, warnings };
-  const failure = new CliError(
-    "project",
-    "check.failed",
-    `${String(problems.length)} problem(s) in ${file}`,
+}
+
+/** The failure of a check that found problems: the language's first, else compatibility's. */
+function failureOf(checked: LanguageCheck, incompatible: number): CliError {
+  if (checked.problems.length > 0)
+    return languageFailure(checked.file, checked.problems.length + incompatible);
+  return new CliError(
+    "compatibility",
+    "check.incompatible",
+    `${String(incompatible)} compatibility problem(s) in ${checked.file}`,
   );
-  return { result, failure, warnings };
+}
+
+/**
+ * `agboss check [--against <snapshot…>] [--sync-only] [--profile <p>] [--json]` — the language
+ * (#1464): every workflow of the application, a pure function of the source, no API key. After the
+ * assembly it prints the report (#268 AC5): the worst case of one call of each start and the process
+ * variables its `defineEnv` references name. Exit 3 on an error, never on a warning. With
+ * `--against`, the compatibility layer follows: the source against the snapshots of other builds
+ * (exit 6).
+ */
+export const handle: CommandHandler = async (context) => {
+  if (flagOption(context.values, "sync-only")) return syncOnly(context);
+  requireAgainstFlag(context);
+  const language = await languageCheck(context);
+  const { found, checked } = withCompatibility(context, language);
+  printFindings(context, checked.problems, found.warnings);
+  if (checked.problems.length === 0)
+    context.say(`ok: ${checked.file} — ${checked.checks.join(", ")}`);
+  const result = resultOf(checked);
+  return checked.problems.length === 0
+    ? { result, warnings: checked.notes }
+    : { result, failure: failureOf(language, found.problems.length), warnings: checked.notes };
 };

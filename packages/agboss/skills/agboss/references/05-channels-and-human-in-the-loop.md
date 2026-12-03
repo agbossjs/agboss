@@ -643,7 +643,7 @@ priceUsd })` (typed by the task's input); `agboss describe` prints `asked at <ag
   compare-and-set; no lease, nothing of the run moves). The reminder time is fixed when the pause is
   made: `expiresAt − remindBefore`, none when that is not after the ask; a `remindBefore` shorter than
   the pause timers' 5 s tick can be skipped by a tick that falls on none of its window
-  (`[pause.remind-before-below-tick]`, a warning, an error under `--strict`); a pause bound by its run's
+  (`[pause.remind-before-below-tick]`, a warning, an error under `language: { warnings: error }`); a pause bound by its run's
   deadline is reminded before that deadline; one with no deadline never. `await app.setPauseTimeout({ pauseId,
 timeout: hours(24), reason }, { actor })` (the `ownerId` for an owner's pause — who may answer may change the
   deadline, and the target's `permitTimeoutChange(ctx)` — `actor`, `timeout`, `currentExpiresAt`, `reason`,
@@ -790,7 +790,7 @@ test("a large refund waits for the manager, then runs", async ({ app, mockModel,
 | `PauseError.WorkingCalendar`                                                                                 | a pause's calendar failed (`pause.working-calendar`, `calendar-failed` \| `calendar-timeout` \| `not-a-date` \| `not-after-start`) → the step's `cause`; nobody was asked |
 | `[di.ambiguous-implementation]`                                                                              | two implementations of one service → keep one (one per application)                                                                                                       |
 | `[di.infrastructure-in-workflow]`                                                                            | a channel or a provider in `@Workflow({ providers })` → `@Application({ channels })` / `({ providers })`                                                                  |
-| `[application.in-memory-pauses]`                                                                             | pauses possible on the in-memory stores (a warning; an error under `--strict`) → a durable `@DatabaseStorage`                                                             |
+| `[application.in-memory-pauses]`                                                                             | pauses possible on the in-memory stores (a warning; an error under `language: { warnings: error }`) → a durable `@DatabaseStorage`                                        |
 | `PauseError.PermissionDenied`                                                                                | `ownerId` for a Delegate target or `actor` for an Owner target → the other credential                                                                                     |
 | `ExecutionError.IncompatibleResume`                                                                          | resumed on an app with another config hash → `WorkflowSettings.builder().onIncompatibleResume(…)`                                                                         |
 

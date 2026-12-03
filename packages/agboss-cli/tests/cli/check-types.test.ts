@@ -58,7 +58,7 @@ describe("#270 AC13: agboss check writes .agboss/types.d.ts", () => {
     expect(envelope(call)).toMatchObject({
       ok: true,
       result: {
-        checks: ["assembly", "environment", "application", "statelessness", "prompts", "types"],
+        checks: ["assembly", "components", "application", "statelessness", "prompts", "types"],
         problems: [],
         types: ".agboss/types.d.ts",
       },
@@ -133,53 +133,55 @@ describe("S7: agboss generate regenerates the types at its end", () => {
   });
 });
 
-describe("#263 AC11: agboss check --strict — the analyser's warnings are errors", () => {
+/** `agboss check`'s warnings of a project: printed as `warning:` lines, in `result.warnings`, never a failure (#1464). */
+async function warningsOf(application: string): Promise<{
+  readonly call: Awaited<ReturnType<typeof agboss>>;
+  readonly warnings: readonly { readonly code: string; readonly message: string }[];
+}> {
+  const call = await agboss(["check", "--application", application, "--json"], project());
+  const result = envelope(call).result as {
+    readonly warnings: readonly { readonly code: string; readonly message: string }[];
+  };
+  return { call, warnings: result.warnings };
+}
+
+describe("#263 AC11 / #1464: the analyser's warnings are the language's warnings", () => {
   const DEEP = fixture("cli/deep.workflow.ts");
 
-  it("without --strict a warning is printed and the check passes; with it the check fails", async () => {
-    const warned = await agboss(["check", "--application", DEEP], project());
-    const strict = await agboss(["check", "--strict", "--application", DEEP], project());
+  it("a warning is printed and the check passes: there is no --strict to fail it", async () => {
+    const { call, warnings } = await warningsOf(DEEP);
 
-    expect(warned.code).toBe(0);
-    expect(warned.stdout).toContain(`${DEEP} flow.path-too-deep deep-workflow: the path`);
-    expect(strict.code).toBe(3);
-    expect(strict.stdout).toContain(`${DEEP} flow.path-too-deep deep-workflow: the path`);
-    expect(strict.stdout).not.toContain("ok: ");
+    expect(call.code).toBe(0);
+    expect(call.stderr).toContain(`warning: ${DEEP} flow.path-too-deep deep-workflow: the path`);
+    expect(warnings.map((warning) => warning.code)).toContain("flow.path-too-deep");
+    expect((await agboss(["check", "--strict", "--application", DEEP], project())).code).toBe(2);
   });
 });
 
-describe("#769: every analyser warning is an error under --strict, none dropped", () => {
+describe("#769: every analyser warning is reported, none dropped", () => {
   const BELOW = fixture("cli/steps-below.workflow.ts");
 
-  it("[limits.max-steps-below-worst-case] (#643): printed and the check passes; with --strict it fails", async () => {
-    const warned = await agboss(["check", "--application", BELOW], project());
-    const strict = await agboss(["check", "--strict", "--application", BELOW], project());
+  it("[limits.max-steps-below-worst-case] (#643): printed, in result.warnings, exit 0", async () => {
+    const { call, warnings } = await warningsOf(BELOW);
 
-    expect(warned.code).toBe(0);
-    expect(warned.stdout).toContain(
-      `${BELOW} limits.max-steps-below-worst-case steps-below-workflow: the worst case from second-kit-workflow-start takes 5 steps`,
+    expect(call.code).toBe(0);
+    expect(call.stderr).toContain(
+      `warning: ${BELOW} limits.max-steps-below-worst-case steps-below-workflow: the worst case from second-kit-workflow-start takes 5 steps`,
     );
-    expect(strict.code).toBe(3);
-    expect(strict.stdout).toContain(
-      `${BELOW} limits.max-steps-below-worst-case steps-below-workflow: the worst case from second-kit-workflow-start takes 5 steps`,
-    );
-    expect(strict.stdout).not.toContain("ok: ");
+    expect(warnings.map((warning) => warning.code)).toContain("limits.max-steps-below-worst-case");
   });
 });
 
-describe("#396 PR 5: [judge.same-model-family] — a warning, an error under --strict", () => {
+describe("#396 PR 5: [judge.same-model-family] — a warning of the language", () => {
   const FAMILY = fixture("cli/judge-family.workflow.ts");
 
-  it("printed and the check passes; with --strict the check fails", async () => {
-    const warned = await agboss(["check", "--application", FAMILY], project());
-    const strict = await agboss(["check", "--strict", "--application", FAMILY], project());
+  it("printed, in result.warnings, exit 0", async () => {
+    const { call, warnings } = await warningsOf(FAMILY);
 
-    expect(warned.code).toBe(0);
-    expect(warned.stdout).toContain(
-      `${FAMILY} judge.same-model-family judge-family-workflow: open-ai-judge (openai/gpt-6) judges writer-agent`,
+    expect(call.code).toBe(0);
+    expect(call.stderr).toContain(
+      `warning: ${FAMILY} judge.same-model-family judge-family-workflow: open-ai-judge (openai/gpt-6) judges writer-agent`,
     );
-    expect(strict.code).toBe(3);
-    expect(strict.stdout).toContain("judge.same-model-family");
-    expect(strict.stdout).not.toContain("ok: ");
+    expect(warnings.map((warning) => warning.code)).toContain("judge.same-model-family");
   });
 });

@@ -102,7 +102,7 @@ function executionBudgetOf(
 }
 
 /**
- * The assembly warnings of an application (`agboss check`, errors under `--strict`): its budgets on
+ * The assembly warnings of an application (`agboss check`, errors under `language: { warnings: error }`): its budgets on
  * an in-memory ledger, its pauses in memory.
  */
 export const applicationWarningsOf = (

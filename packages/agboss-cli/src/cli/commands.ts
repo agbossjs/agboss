@@ -17,6 +17,7 @@ import {
 
 import { CHECK_COMMAND } from "./check-command.js";
 import { EXPLAIN_COMMAND } from "./explain-command.js";
+import { GATE_COMMAND } from "./gate-command.js";
 import { MIGRATE_COMMAND } from "./migrate-command.js";
 
 export { COMMON_OPTIONS, optionsOf, type CommandSpec, type OptionSpec } from "./options.js";
@@ -92,14 +93,11 @@ const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     options: [APPLICATION, PROFILE],
   },
   check: CHECK_COMMAND,
+  gate: GATE_COMMAND,
   dev: {
     summary: "watch mode: the types regenerated and the problems printed on every change",
-    usage: "agboss dev [--strict] [--profile <list>] [--application <path>]",
-    options: [
-      APPLICATION,
-      flag("strict", "the analyser's warnings are errors, as in agboss check --strict"),
-      ...PROFILE_OPTIONS,
-    ],
+    usage: "agboss dev [--profile <list>] [--application <path>]",
+    options: [APPLICATION, ...PROFILE_OPTIONS],
   },
   studio: {
     summary: "LangGraph Studio on every workflow of the application, children inside their parent",

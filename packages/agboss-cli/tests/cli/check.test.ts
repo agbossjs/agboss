@@ -2,7 +2,6 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CHECKS } from "../../src/check.js";
 import {
   CHECKS_RUN,
   envelope,
@@ -63,7 +62,7 @@ describe("#198 AC3: agboss check runs every key-free validation", () => {
     const result = parsed.result as CheckResult;
     expect(result.checks).toEqual([
       "assembly",
-      "environment",
+      "components",
       "application",
       "statelessness",
       "prompts",
@@ -88,16 +87,13 @@ describe("#198 AC3: agboss check runs every key-free validation", () => {
     );
   });
 
-  it("checks needing the network run only with their flag (--models)", () => {
-    expect(CHECKS.map((check) => [check.name, check.flag])).toEqual([
-      ["environment", undefined],
-      ["application", undefined],
-      ["statelessness", undefined],
-      ["prompts", undefined],
-      ["models", "models"],
-      ["cassettes", "cassettes"],
-      ["federation", "federation"],
-    ]);
+  it("the language has no flag that changes its verdict: --strict, --models, --cassettes, --federation and --prompts are gone (#1464)", async () => {
+    for (const gone of ["--strict", "--models", "--cassettes", "--federation", "--prompts"]) {
+      const call = await agboss(["check", gone, "--application", WORKFLOW], CWD);
+
+      expect(call).toMatchObject({ code: 2, stdout: "" });
+      expect(call.stderr).toContain(`unknown option ${gone} — see agboss help check`);
+    }
   });
 });
 
@@ -115,8 +111,8 @@ describe("#199 + #198: the prompts check runs on every agboss check", () => {
     expect(call.stderr).toMatch(/^agboss check: 3 problem\(s\) in /);
   });
 
-  it("--prompts is still accepted (prompts are always checked); --json carries the line", async () => {
-    const call = await agboss(["check", "--prompts", "--application", BAD_PROMPTS, "--json"], CWD);
+  it("--json carries the line", async () => {
+    const call = await agboss(["check", "--application", BAD_PROMPTS, "--json"], CWD);
 
     expect(call.code).toBe(3);
     const result = envelope(call).result as CheckResult & {
@@ -124,7 +120,7 @@ describe("#199 + #198: the prompts check runs on every agboss check", () => {
     };
     expect(result.checks).toEqual([
       "assembly",
-      "environment",
+      "components",
       "application",
       "statelessness",
       "prompts",
@@ -138,8 +134,8 @@ describe("#199 + #198: the prompts check runs on every agboss check", () => {
     });
   });
 
-  it("a workflow whose prompts render passes with --prompts: exit 0", async () => {
-    const call = await agboss(["check", "--prompts", "--application", WORKFLOW], CWD);
+  it("a workflow whose prompts render passes: exit 0", async () => {
+    const call = await agboss(["check", "--application", WORKFLOW], CWD);
 
     expect(call).toMatchObject({
       code: 0,
@@ -149,16 +145,16 @@ describe("#199 + #198: the prompts check runs on every agboss check", () => {
 });
 
 describe("#261 AC14: the application's assembly warnings in agboss check", () => {
-  it("printed without --strict (exit 0); errors under --strict (exit 3)", async () => {
-    const warned = await agboss(["check", "--application", WORKFLOW], CWD);
-    const strict = await agboss(["check", "--strict", "--application", WORKFLOW, "--json"], CWD);
+  it("a warning is printed and in result.warnings, never a failure: exit 0 (#1464: no --strict)", async () => {
+    const warned = await agboss(["check", "--application", WORKFLOW, "--json"], CWD);
 
     expect(warned.code).toBe(0);
-    expect(warned.stdout).toContain(ledgerWarning(WORKFLOW));
+    expect(warned.stderr).toContain(ledgerWarning(WORKFLOW));
     // #1301b: the per-execution PII key warning is gone with the removed piiKeyField
-    expect(warned.stdout).not.toContain("pii-instance-key");
-    expect(strict.code).toBe(3);
-    expect((envelope(strict).result as CheckResult).problems).toContainEqual({
+    expect(warned.stderr).not.toContain("pii-instance-key");
+    const result = envelope(warned).result as CheckResult & { readonly warnings: unknown };
+    expect(result.problems).toEqual([]);
+    expect(result.warnings).toContainEqual({
       file: WORKFLOW,
       code: "application.in-memory-cost-ledger",
       message:

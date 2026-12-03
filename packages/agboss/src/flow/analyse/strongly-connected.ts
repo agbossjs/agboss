@@ -60,7 +60,7 @@ export const isCycle = <TVertex extends string>(
  * visits allow: its bounded nodes `maxVisits` times each, and between two of their visits (every
  * cycle passes one) at most the longest path through its other nodes. A component with a launch
  * inside, or a cycle no `maxVisits` stops, has no bound: `maxSteps` is its only one, as before.
- * `[limits.max-steps-below-worst-case]` is a warning (an error under `--strict`); a flow that takes
+ * `[limits.max-steps-below-worst-case]` is a warning (an error under `language: { warnings: error }`); a flow that takes
  * the steps limit itself (`.onError(LimitError.Steps, …)`) is not checked.
  */
 

@@ -1,0 +1,125 @@
+import { applicationWarningsOf, type AssembledApplication } from "@agboss/core/internal";
+import { profileCheckOf } from "./check-profiles.js";
+import { assembleApplication, loadCliApplication, type CliApplication } from "./cli-application.js";
+import { componentProblems } from "./check-environment.js";
+import { stateProblems } from "./check-state.js";
+import { evalSuiteProblems } from "./check-eval-suites.js";
+import { assemble, warningText, type Assembly, type CheckProblem } from "./check-problems.js";
+import { checkReportOf, type CheckReport } from "./check-report.js";
+import { textOption, type CommandContext } from "./context.js";
+import { writeCheckedTypes } from "./flow-types.js";
+import { checkProblemsOf } from "./types-problems.js";
+
+/**
+ * The language, layer 1 of the three (#1464): `agboss check` is a pure function of the source — the
+ * same verdict on every machine, with no git, no network, no `process.env`, no other build. The
+ * variables of the process, the repository's tests and cassettes and the neighbours' snapshots are
+ * read by the other two layers (`gate check`, `check --against`). It reports errors and warnings;
+ * only an error fails it (exit 3). Whether a warning fails the project is a line of the project
+ * gate's policy (`language: { warnings: error }`), never a flag of this command.
+ */
+
+/** What the language found in one application. */
+export interface LanguageCheck {
+  readonly loaded: CliApplication;
+  /** The application's path as it was set: problems name it. */
+  readonly file: string;
+  readonly assembly: Assembly;
+  /** The worst-case report; undefined when the application did not assemble. */
+  readonly report?: CheckReport;
+  readonly problems: readonly CheckProblem[];
+  readonly warnings: readonly CheckProblem[];
+  /** What ran, in order, for `--json`. */
+  readonly checks: readonly string[];
+  /** The generated types file, relative to the project; undefined when not written. */
+  readonly types?: string;
+  /** What type generation says besides (`InputOf is flat …`): the envelope's warnings, never a finding. */
+  readonly notes: readonly string[];
+}
+
+/** The context the language runs in: no variable of the process is visible to it. */
+export const sourceOnly = (context: CommandContext): CommandContext => ({
+  ...context,
+  io: { ...context.io, env: {} },
+});
+
+/** Every language check after a successful assembly (assembly itself always runs first). */
+async function assembledFindings(
+  context: CommandContext,
+  loaded: CliApplication,
+  assembled: AssembledApplication,
+): Promise<{
+  readonly problems: readonly CheckProblem[];
+  readonly warnings: readonly CheckProblem[];
+}> {
+  const file = loaded.path.shown;
+  return {
+    problems: [
+      // every component of every start gets its dependencies: a missing provider is the source's problem
+      ...componentProblems({ file, assembled, needsSecrets: false }),
+      // a component keeps no state (#1460): the source of every component the application reaches
+      ...(await stateProblems({ context, applicationFile: loaded.path.file })),
+    ],
+    // the assembly's own warnings (#261): its budgets on an in-memory cost ledger, its pauses in memory
+    warnings: applicationWarningsOf(assembled).map((warning) => ({ file, ...warning })),
+  };
+}
+
+/**
+ * Loads the application and checks it against the language: types written, the application assembled
+ * (every rule at once), its report printed (#268 AC5), its components, eval suites and profiles
+ * checked; the warnings printed as `warning:` lines. Nothing is read from the process.
+ */
+export async function languageCheck(context: CommandContext): Promise<LanguageCheck> {
+  const pure = sourceOnly(context);
+  const loaded = await loadCliApplication(pure, { projectEnv: false });
+  const file = loaded.path.shown;
+  // the flow's types (#272): .agboss/types.d.ts written before the checks report
+  const typed = await writeCheckedTypes(context, loaded.path);
+  const profile = textOption(context.values, "profile");
+  const assembly = await assemble(file, () => assembleApplication(pure, loaded, profile));
+  const after =
+    assembly.kind === "failed"
+      ? { problems: assembly.problems, warnings: [] }
+      : await assembledFindings(context, loaded, assembly.assembled);
+  const report = assembly.kind === "failed" ? undefined : checkReportOf(assembly.assembled);
+  if (report !== undefined) [...report.lines, ""].forEach(context.say);
+  // Loop 0 of the eval pipeline (#396 S5): the suites assembled on the application that assembled
+  const suites =
+    assembly.kind === "failed"
+      ? { suites: 0, problems: [], warnings: [] }
+      : await evalSuiteProblems(context, loaded.application);
+  // every profile of src/config/, the inactive ones too, schema-only; the editor's schema of them
+  // a types file not written is never `ok` (#371, #376): generation's errors the assembly did not
+  // report, and the assembly's own named by generation's files where it knew none
+  const problems = checkProblemsOf(typed, [
+    ...after.problems,
+    ...suites.problems,
+    ...(await profileCheckOf(loaded, assembly)),
+  ]);
+  const warnings = [...after.warnings, ...typed.warnings, ...suites.warnings];
+  warnings.forEach((warning) => {
+    context.say(warningText(warning));
+  });
+  return {
+    loaded,
+    file,
+    assembly,
+    ...(report === undefined ? {} : { report }),
+    problems,
+    warnings,
+    checks: [
+      "assembly",
+      "components",
+      "application",
+      "statelessness",
+      // assembly reads and checks every prompt (#199): its problems are reported as prompt.* by
+      // assemble(); an application that assembled has none left
+      "prompts",
+      ...(suites.suites === 0 ? [] : ["eval-suites"]),
+      ...(typed.types === undefined ? [] : ["types"]),
+    ],
+    ...(typed.types === undefined ? {} : { types: typed.types }),
+    notes: typed.notes,
+  };
+}

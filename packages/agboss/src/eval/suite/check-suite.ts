@@ -36,7 +36,7 @@ export function checkEvalSuite(application: Class, suite: Class): EvalSuiteMeta 
 /**
  * The warnings of a suite that assembles (#396 PR 5): its model judges of the same model family as
  * an agent of the workflow they judge (`[judge.same-model-family]`) — printed by `agboss check`,
- * errors under `--strict`.
+ * errors under `language: { warnings: error }`.
  */
 export function evalSuiteWarningsOf(application: Class, suite: Class): readonly RuleViolation[] {
   const meta = evalSuiteOf(suite);

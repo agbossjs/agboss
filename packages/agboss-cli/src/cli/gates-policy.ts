@@ -1,0 +1,115 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parse as parseYaml } from "yaml";
+import { z } from "zod";
+import { CliError } from "./errors.js";
+
+/**
+ * The project gate's policy (#1464, #726): `gates.yaml` at the project's root — one file of gates by
+ * trigger, plus the project-wide lines every gate shares. It is the form later waves fill: a check
+ * the gate learns reads its line here (`tests`, `eval`, `models`, `supplyChain`, …) and a line no
+ * wave reads yet is still parsed, so the file written today stays valid. Unknown keys fail closed
+ * (`gates.invalid`): a misspelt line is never a line that quietly does nothing.
+ */
+
+/** The file the policy lives in, at the project's root. */
+export const GATES_FILE = "gates.yaml";
+
+/** The triggers a gate can be asked for, in the order a change meets them. */
+export const TRIGGERS = ["pull-request", "protected", "release", "schedule"] as const;
+export type Trigger = (typeof TRIGGERS)[number];
+
+/** `24h`, `7d`, `30m`, `0` — a limit in time; `0` is "always live". */
+const duration = z.union([z.literal(0), z.string().regex(/^\d+(ms|s|m|h|d)$/u)]);
+
+/** `2 USD` — a limit in spend, always beside a limit in tokens. */
+const spend = z.string().regex(/^\d+(\.\d+)? USD$/u);
+
+/** What an eval run may cost and how it runs (#862, #863, #867, #1468). */
+const evalLines = z.strictObject({
+  mode: z.enum(["fast-gate", "stability"]).optional(),
+  suites: z.union([z.literal("affected"), z.array(z.string())]).optional(),
+  maxSpend: spend.optional(),
+  maxTokens: z.number().int().positive().optional(),
+  holdout: z.boolean().optional(),
+  holdoutMaxAge: duration.optional(),
+  judgeGateTtl: duration.optional(),
+  replayCacheTtl: duration.optional(),
+  replayCache: z.boolean().optional(),
+  every: duration.optional(),
+});
+
+/** One gate: what must hold when the project is asked for this trigger. */
+const gate = z.strictObject({
+  tests: z.literal("required").optional(),
+  eval: evalLines.optional(),
+  attest: z.array(z.string()).optional(),
+});
+
+const warnings = z.strictObject({ warnings: z.enum(["warn", "error"]).optional() });
+
+/** A signed exception to a rule of the gate, with the reason it was granted. */
+const exemptions = (key: string) =>
+  z.array(z.strictObject({ [key]: z.string(), reason: z.string() }));
+
+const policy = z.strictObject({
+  language: warnings.optional(),
+  compatibility: warnings.optional(),
+  tests: z
+    .strictObject({ required: z.boolean().optional(), command: z.string().min(1).optional() })
+    .optional(),
+  build: z
+    .strictObject({ command: z.string().min(1), outputDirectory: z.string().min(1) })
+    .optional(),
+  eval: evalLines.pick({ judgeGateTtl: true, replayCacheTtl: true }).optional(),
+  cassettes: z.strictObject({ maxAge: duration.optional() }).optional(),
+  skills: z.enum(["warn", "error", "off"]).optional(),
+  signing: z.strictObject({ mode: z.enum(["hardware"]) }).optional(),
+  models: z.strictObject({ allowUnpinnedAliases: exemptions("model").optional() }).optional(),
+  supplyChain: z
+    .strictObject({ allowUnverifiedPackages: exemptions("package").optional() })
+    .optional(),
+  gates: z
+    .strictObject({
+      "pull-request": gate.optional(),
+      protected: gate.optional(),
+      release: gate.optional(),
+      schedule: gate.optional(),
+    })
+    .optional(),
+});
+
+/** The policy of a project, as read. */
+export type GatesPolicy = z.infer<typeof policy>;
+export type TriggerGate = z.infer<typeof gate>;
+
+const invalid = (message: string): CliError => new CliError("gate", "gates.invalid", message);
+
+/** `gates.pull-request.eval.maxSpend`: where in the file an issue is; never the value. */
+const pathOf = (path: readonly PropertyKey[]): string =>
+  path.length === 0 ? "the file" : path.map(String).join(".");
+
+/** The policy the project's root holds; undefined when it has no `gates.yaml` (ungated). */
+export function readGatesPolicy(root: string): GatesPolicy | undefined {
+  const file = join(root, GATES_FILE);
+  if (!existsSync(file)) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = parseYaml(readFileSync(file, "utf8"));
+  } catch {
+    throw invalid(`${GATES_FILE} is not valid YAML`);
+  }
+  // an empty file is an empty policy; anything but a map is not a policy
+  const checked = policy.safeParse(parsed ?? {});
+  if (checked.success) return checked.data;
+  const issues = checked.error.issues.map((issue) =>
+    issue.code === "unrecognized_keys"
+      ? `${pathOf(issue.path)}: unknown ${issue.keys.length === 1 ? "line" : "lines"} ${issue.keys.join(", ")}`
+      : `${pathOf(issue.path)}: ${issue.message}`,
+  );
+  throw invalid(`${GATES_FILE} is not a gate policy — ${issues.join("; ")}`);
+}
+
+/** Whether `given` names a trigger. */
+export const isTrigger = (given: string): given is Trigger =>
+  (TRIGGERS as readonly string[]).includes(given);

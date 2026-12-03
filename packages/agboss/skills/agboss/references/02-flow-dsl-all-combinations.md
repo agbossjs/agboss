@@ -2787,18 +2787,18 @@ export class TripWorkflow {}
 
 What the check proves, and the codes:
 
-| Code                                     | When                                                                                        |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `[action.compensator-not-an-action]`     | `compensateWith` names something that is not an `@Action`                                   |
-| `[action.committer-not-an-action]`       | `committedBy` names something that is not an `@Action`                                      |
-| `[action.self-compensation]`             | an action undoes itself                                                                     |
-| `[action.compensator-compensates]`       | an undo action declares its own `compensateWith` (no chains)                                |
-| `[action.invalid-compensator-input]`     | the undo reads a field not on the path right after its action                               |
-| `[action.committer-without-compensator]` | `committedBy` without `compensateWith` — it has no effect                                   |
-| `[flow.uncompensated-action]`            | a side path after an undoable action reaches a finish without its undo                      |
-| `[flow.compensation-out-of-order]`       | a side path undoes an older action before a newer one                                       |
-| `[flow.uncommitted-action]`              | with `committedBy`, a path from the action reaches a finish with neither committer nor undo |
-| `[flow.committer-unreachable]`           | no path from the action reaches its committer (a warning; an error under `--strict`)        |
+| Code                                     | When                                                                                                      |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `[action.compensator-not-an-action]`     | `compensateWith` names something that is not an `@Action`                                                 |
+| `[action.committer-not-an-action]`       | `committedBy` names something that is not an `@Action`                                                    |
+| `[action.self-compensation]`             | an action undoes itself                                                                                   |
+| `[action.compensator-compensates]`       | an undo action declares its own `compensateWith` (no chains)                                              |
+| `[action.invalid-compensator-input]`     | the undo reads a field not on the path right after its action                                             |
+| `[action.committer-without-compensator]` | `committedBy` without `compensateWith` — it has no effect                                                 |
+| `[flow.uncompensated-action]`            | a side path after an undoable action reaches a finish without its undo                                    |
+| `[flow.compensation-out-of-order]`       | a side path undoes an older action before a newer one                                                     |
+| `[flow.uncommitted-action]`              | with `committedBy`, a path from the action reaches a finish with neither committer nor undo               |
+| `[flow.committer-unreachable]`           | no path from the action reaches its committer (a warning; an error under `language: { warnings: error }`) |
 
 At run time `result.compensations` lists every undo that ran — `CompensationRecord { compensated,
 compensator, reason, status, error?, startedAt, endedAt }` with `CompensationReason` (`SidePath`,

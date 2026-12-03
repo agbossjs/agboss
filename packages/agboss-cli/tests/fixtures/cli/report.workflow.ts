@@ -69,9 +69,7 @@ export class ItemReportWorkflowFinish {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   flow: [
-    onStart(ItemReportWorkflowStart)
-      .toAgent(ItemReporterAgent)
-      .toFinish(ItemReportWorkflowFinish),
+    onStart(ItemReportWorkflowStart).toAgent(ItemReporterAgent).toFinish(ItemReportWorkflowFinish),
   ],
 })
 export class ItemReportWorkflow {}

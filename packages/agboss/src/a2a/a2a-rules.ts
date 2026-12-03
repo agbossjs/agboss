@@ -117,7 +117,7 @@ function providersOf(options: ApplicationOptions): ReadonlySet<Class> {
  * — a list on an untyped agent (no output takes a finish), an empty list, a name that is no
  * `@WorkflowFinish` name (`…-workflow-finish`), a name twice; a well-formed name the skill does not
  * have is refused by the card check before anything is sent (`A2AContractRule.UnknownFinish`) and
- * by `agboss check --federation` against the receiver's snapshot.
+ * by `agboss check --against` against the receiver's snapshot.
  */
 
 const CODE = "a2a.unknown-finish";

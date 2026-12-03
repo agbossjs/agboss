@@ -42,7 +42,7 @@
         "tests/flow/fixtures/*.fixture.ts",
         // loaded by path: the eval suites `agboss eval run` and `agboss check` find (#396)
         "tests/**/eval-suites/*.eval-suite.ts",
-        // loaded by path: the applications `agboss check --federation` is tested on (#398 PR 4)
+        // loaded by path: the applications `agboss check --against` is tested on (#398 PR 4)
         "tests/federation/fixtures/*.application.ts",
         // loaded by path: the contract fixtures a nested vitest runs (#481)
         "tests/fixtures/contracts/*.contract-fixture.ts",

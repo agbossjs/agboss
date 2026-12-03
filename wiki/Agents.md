@@ -70,7 +70,7 @@ fails assembly (`[prompt.input-in-instructions]`) — it would change the static
 is a text or a `defineEnv` reference (`appEnv.companyName`), read once when the application is assembled.
 A `secret(…)` is never a value: it fails assembly with `[prompt.secret-in-instructions]`, so a secret
 cannot reach a prompt or a model. A key of a component no `{{key}}` of its prompt uses is
-`[prompt.unused-variable]` (also in `agboss check --prompts`).
+`[prompt.unused-variable]` (reported by `agboss check`).
 
 ## Answers
 

@@ -11,7 +11,7 @@ import type { ObservedEdge } from "./observed-calls.js";
 /**
  * Declared edges and the Blast Radius & Federation view (#401 PR 7, on #398 PR 3–4): the contracts
  * each snapshot declares (`application.contracts`) drawn as edges from consumer to producer, and
- * the problems `agboss check --federation` reports — the same function, `checkFederation`, over the
+ * the problems `agboss check --against` reports — the same function, `checkFederation`, over the
  * newest snapshot of every application — each with the consumers' workflows and tools it touches.
  * Beside them, who an application with a failing pass^k reaches: its declared and observed callers.
  */
@@ -21,7 +21,7 @@ export interface DeclaredEdge {
   readonly from: string;
   readonly to: string;
   readonly kind: "a2a" | "mcp";
-  /** The consumer's client (`desk-a2a-agent`) or MCP server and tool (`tickets-server.search`), as `check --federation` names it. */
+  /** The consumer's client (`desk-a2a-agent`) or MCP server and tool (`tickets-server.search`), as `check --against` names it. */
   readonly contract: string;
   /** What it calls on the producer: a start, or an exposed MCP tool set. */
   readonly target: string;
@@ -131,7 +131,7 @@ export function unstableReachOf(
   });
 }
 
-/** What the snapshots declare and what `check --federation` finds between them. */
+/** What the snapshots declare and what `check --against` finds between them. */
 export type DeclaredFederation = Omit<FederationView, "unstableReach">;
 
 /** The declared side of the newest snapshot of every application. */
@@ -147,7 +147,7 @@ export function declaredFederationOf(
   }
   const described = new Set(snapshots.map((snapshot) => snapshot.name));
   const [first, ...rest] = members;
-  // one call compares every consumer with every producer among them — `check --federation`'s own
+  // one call compares every consumer with every producer among them — `check --against`'s own
   const problems = first === undefined ? [] : checkFederation(first, rest).problems;
   const declaredEdges = members.flatMap((member) => edgesOf(member, described, problems));
   return { declaredEdges, problems, undeclared };

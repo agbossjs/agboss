@@ -446,7 +446,7 @@ export class SupportApplication {}
 - `agboss describe --json` lists every `@A2AAgent` under `application.contracts.imports` (target,
   `usedBy`, input and output with their `schemaHash`, price) and every listed `@A2AEndpoint` /
   `@McpEndpoint` under `exports` (an A2A export by its `skill` — the start's name). Save each
-  neighbour's as a file and run `npx agboss check --federation snapshots/`: no network, every
+  neighbour's as a file and run `npx agboss check --against snapshots/`: no network, every
   consumed contract whose target is among the snapshots compared field by field — an `@A2AAgent`
   is paired by `(target.application, target.skill)` with the export `skill` of that application,
   an MCP server's `target: { application, endpoint }` the same way —
@@ -719,7 +719,7 @@ assemble: `[a2a.task-store-not-shared]`, `[a2a.message-store-not-shared]`,
 | `[a2a.message-skill-*]`, `[a2a.message-store-not-shared]`, `[a2a.unknown-skill-option]`                  | a direct reply (above)                                                                          |
 | `[a2a.unknown-finish]`, `[a2a.nested-file-field]`, `[file-policy.invalid]`                               | `target.finishes`; a file below the top level of a DTO; a size or media type of a `@FilePolicy` |
 
-A warning is an error under `agboss check --strict`; every code is in reference 11.
+A warning is an error under `language: { warnings: error }`; every code is in reference 11.
 
 ### A resend whose reply was lost (#939)
 

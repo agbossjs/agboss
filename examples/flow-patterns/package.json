@@ -4,7 +4,7 @@
   "version": "0.1.1",
   "private": true,
   "type": "module",
-  "description": "AGBoss example: the zero-cost harness of the public surface — flow patterns (a review loop, a code router, parallel launches, a quorum, child workflows, recursion, two approvals at once, undo), the extension points on an offline transport model provider, two applications over A2A checked by check --federation, an offline eval suite, a VCR cassette recorded offline; scripted tests, real runs with OPENROUTER_API_KEY",
+  "description": "AGBoss example: the zero-cost harness of the public surface — flow patterns (a review loop, a code router, parallel launches, a quorum, child workflows, recursion, two approvals at once, undo), the extension points on an offline transport model provider, two applications over A2A checked by check --against, an offline eval suite, a VCR cassette recorded offline; scripted tests, real runs with OPENROUTER_API_KEY",
   "agboss": {
     "application": "src/flow-patterns.application.ts"
   },
@@ -13,9 +13,9 @@
     "dev": "agboss dev",
     "studio": "agboss studio",
     "types": "agboss check",
-    "check:models": "agboss check --models",
+    "check:models": "PII_PSEUDONYM_KEY=offline-only AGBOSS_IDEMPOTENCY_SECRET=offline-only OPENROUTER_API_KEY=offline-only agboss gate check pull-request --models",
     "answer": "tsx src/scripts/answer-pauses.ts",
-    "check": "agboss check --strict --cassettes --application src/desk.application.ts --federation snapshots/ && agboss describe --json --application src/desk.application.ts > .agboss/desk-application.json && agboss check --strict --federation .agboss/desk-application.json && agboss check --models && eslint . && npm run -s eval:check && npm run -s records:check",
+    "check": "agboss gate run pull-request --application src/desk.application.ts && agboss check --application src/desk.application.ts --against snapshots/ && agboss describe --json --application src/desk.application.ts > .agboss/desk-application.json && agboss check --against .agboss/desk-application.json && agboss gate run pull-request && npm run -s check:models && eslint . && npm run -s eval:check && npm run -s records:check",
     "typecheck": "npm run types && tsc --noEmit -p .",
     "test": "vitest run",
     "coverage": "vitest run --coverage",

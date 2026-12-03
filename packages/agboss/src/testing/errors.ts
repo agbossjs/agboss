@@ -85,7 +85,7 @@ export interface StaleCassetteErrorOptions {
 /**
  * A VCR replay met a component that changed since its interactions were recorded (#395 PR 4): its
  * prompt or schema hash is not the one the cassette holds, or the application no longer has it —
- * the recording answers a request that no longer happens. `agboss check --cassettes` reports the
+ * the recording answers a request that no longer happens. `agboss gate check` reports the
  * same without running the tests.
  */
 export class StaleCassetteError extends TestFailure {

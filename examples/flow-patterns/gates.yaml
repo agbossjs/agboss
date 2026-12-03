@@ -1,0 +1,11 @@
+# The project gate of this example (#1464): the policy `agboss gate` reads — what a pull request, a
+# protected ref, a release and a schedule each must hold. A warning of the language fails the project
+# (`agboss check` itself never does), so an agent that edits a script cannot make a warning pass.
+language: { warnings: error }
+# every VCR cassette under the project against the components, no test run (#395)
+cassettes: {}
+gates:
+  pull-request: {}
+  protected: {}
+  release: {}
+  schedule: {}

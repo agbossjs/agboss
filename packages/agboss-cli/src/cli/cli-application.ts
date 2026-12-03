@@ -24,9 +24,13 @@ export interface CliApplication {
 }
 
 /** The `@Application` of `--application` / `package.json`, and its starts. */
-export async function loadCliApplication(context: CommandContext): Promise<CliApplication> {
+export async function loadCliApplication(
+  context: CommandContext,
+  { projectEnv = true }: { readonly projectEnv?: boolean } = {},
+): Promise<CliApplication> {
   const path = applicationPathOf(context);
-  loadProjectEnv(context.io.env, path.file);
+  // the language layer reads the source alone: no `.env` of the machine (#1464)
+  if (projectEnv) loadProjectEnv(context.io.env, path.file);
   const application = await loadApplicationClass(path.file, loadOptions(context));
   return {
     path,
