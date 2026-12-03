@@ -582,6 +582,9 @@ export function createAppWith(application: Class, options?: BuildApplicationOpti
 // @public
 export function createStartComponents(bundle: AssembledWorkflow, services: WorkflowServices): void;
 
+// @public
+export function createSurrogates(options: SurrogateOptions): Surrogates;
+
 // @public (undocumented)
 export function createWorkflowDeps(bundle: AssembledWorkflow, options: BuildOptions, parts: WorkflowDepsParts): Promise<AppDeps>;
 
@@ -1302,6 +1305,13 @@ export interface FederationReport {
     // (undocumented)
     readonly problems: readonly FederationProblem[];
 }
+
+// @public
+export type FieldSurrogateGenerator = (facts: {
+    readonly dto: string;
+    readonly field: string;
+    readonly stream: SurrogateStream;
+}) => unknown;
 
 // @public
 export function findingsOfStatuses(statuses: readonly ItemStatus[], options: {
@@ -2330,6 +2340,77 @@ export function surfaceOf(kind: SurfaceKind, itemId: string, parts: Readonly<Rec
 export function surfacesOfSuite(meta: EvalSuiteMeta, context?: SurfaceContext, files?: SuiteFiles): readonly Surface[];
 
 // @public
+export interface Surrogated<T> {
+    // (undocumented)
+    readonly draft: T;
+    readonly synthesizedPiiKinds: readonly string[];
+}
+
+// @public
+export function surrogatedCaseDraft(draft: EvalCaseDraft, surrogates: Surrogates, shapes?: SurrogateShapes): Surrogated<EvalCaseDraft>;
+
+// @public
+export function surrogatedSeedDraft(draft: EvalDraft, surrogates: Surrogates, shapes?: {
+    readonly input?: DtoClass;
+    readonly answer?: DtoClass;
+    readonly tools?: SurrogateShapes["tools"];
+}): Surrogated<EvalDraft>;
+
+// @public
+export interface SurrogateOptions {
+    readonly generators?: Readonly<Record<string, FieldSurrogateGenerator>> | undefined;
+    readonly labels?: readonly string[] | undefined;
+    readonly salt: string;
+    // (undocumented)
+    readonly tenantId: string;
+    readonly traceId?: string | undefined;
+}
+
+// @public
+export interface Surrogates {
+    readonly synthesizedPiiKinds: () => readonly string[];
+    readonly text: (text: string) => string;
+    readonly value: (value: unknown, dto?: DtoClass) => unknown;
+}
+
+// @public
+export const surrogateSaltFingerprint: (salt: string) => string;
+
+// @public
+export function surrogateSaltOf(applicationName: string, override?: string): string;
+
+// @public
+export interface SurrogateShapes {
+    readonly decisions?: Readonly<Record<string, DtoClass>>;
+    // (undocumented)
+    readonly execution?: DtoClass | undefined;
+    readonly finishes?: Readonly<Record<string, DtoClass>>;
+    readonly starts?: Readonly<Record<string, DtoClass>>;
+    // (undocumented)
+    readonly tenant?: DtoClass | undefined;
+    readonly tools?: Readonly<Record<string, DtoClass>>;
+}
+
+// @public
+export interface SurrogateStream {
+    // (undocumented)
+    readonly alphanumeric: (count: number) => string;
+    readonly attempt: (index: number) => SurrogateStream;
+    readonly below: (bound: number) => number;
+    readonly between: (low: number, high: number) => number;
+    // (undocumented)
+    readonly digit: () => number;
+    // (undocumented)
+    readonly digits: (count: number) => string;
+    // (undocumented)
+    readonly hex: (count: number) => string;
+    // (undocumented)
+    readonly letters: (count: number) => string;
+    // (undocumented)
+    readonly pick: <T>(list: readonly T[]) => T;
+}
+
+// @public
 export function textRequestOf(graph: RuntimeGraph, text: string): StartRequest;
 
 // @public
@@ -2759,6 +2840,9 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/eval/case-from-execution.ts - (ae-undocumented) Missing documentation for "history".
 // src/eval/case-from-execution.ts - (ae-undocumented) Missing documentation for "turns".
 // src/eval/case-from-execution.ts - (ae-undocumented) Missing documentation for "required".
+// src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "tenant".
+// src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "execution".
+// src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "draft".
 // src/eval/golden.ts - (ae-undocumented) Missing documentation for "goldenFile".
 // src/eval/golden.ts - (ae-undocumented) Missing documentation for "loadGolden".
 // src/eval/golden.ts - (ae-undocumented) Missing documentation for "saveGolden".
@@ -2836,6 +2920,13 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/models/uses.ts - (ae-undocumented) Missing documentation for "model".
 // src/models/uses.ts - (ae-undocumented) Missing documentation for "purpose".
 // src/models/uses.ts - (ae-undocumented) Missing documentation for "isNeedStrict".
+// src/pii/surrogate/engine.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/pii/surrogate/stream.ts - (ae-undocumented) Missing documentation for "digit".
+// src/pii/surrogate/stream.ts - (ae-undocumented) Missing documentation for "digits".
+// src/pii/surrogate/stream.ts - (ae-undocumented) Missing documentation for "hex".
+// src/pii/surrogate/stream.ts - (ae-undocumented) Missing documentation for "alphanumeric".
+// src/pii/surrogate/stream.ts - (ae-undocumented) Missing documentation for "letters".
+// src/pii/surrogate/stream.ts - (ae-undocumented) Missing documentation for "pick".
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "name".
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "topK".
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "retrieve".
