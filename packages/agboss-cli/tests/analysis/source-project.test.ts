@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { openSourceProject } from "../../src/analysis/source-project.js";
+import { openSourceProject, reachedSpecifiers } from "../../src/analysis/source-project.js";
 import { projectOf } from "./project.js";
 
 describe("#997: a project's sources are opened once, as the project's own", () => {
@@ -63,5 +63,57 @@ describe("#997: a project's sources are opened once, as the project's own", () =
     );
 
     expect(openSourceProject({ root, tsconfig: "tsconfig.app.json" }).options.target).toBe(8);
+  });
+});
+
+describe("#1460: a project is parsed once per text, and what it imports is read without parsing", () => {
+  const folder = (files: Readonly<Record<string, string>>): string => {
+    const root = mkdtempSync(join(tmpdir(), "agboss-1460-"));
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(join(root, path, ".."), { recursive: true });
+      writeFileSync(join(root, path), text);
+    }
+    return root;
+  };
+
+  it("opened again, an unchanged file is the same parsed file and a changed one is read anew", () => {
+    const root = folder({
+      "a.ts": "import './b.js'; export const a = 1;",
+      "b.ts": "export let b = 1;",
+    });
+    const first = openSourceProject({ root, files: ["a.ts"] });
+    writeFileSync(join(root, "b.ts"), "export let b = 2;");
+
+    const second = openSourceProject({ root, files: ["a.ts"] });
+
+    expect(second.sourceFile("a.ts")).toBe(first.sourceFile("a.ts"));
+    expect(second.sourceFile("b.ts")?.text).toBe("export let b = 2;");
+    expect(first.sourceFile("b.ts")?.text).toBe("export let b = 1;");
+  });
+
+  it("every specifier the reached sources write, through every form of import; nothing of a file not reached", () => {
+    const root = folder({
+      "a.ts": "import { x } from 'node:fs'; export * from './b.js'; export const a = x;",
+      "b.ts":
+        "import type { C } from './c.js'; export const b = import('./dyn.js'); export type B = C;",
+      "c.ts": "import { Tool } from '@agboss/core'; export class C {}",
+      "dyn.ts": "const e = require('./e.js'); export const d = e;",
+      "e.ts": "export const e = 1;",
+      "unreached.ts": "import 'never-seen';",
+      "node_modules/dep/index.ts": "import 'inside-a-dependency';",
+    });
+
+    expect([...reachedSpecifiers({ root, files: ["a.ts"] })].sort()).toEqual(
+      ["./b.js", "./c.js", "./dyn.js", "./e.js", "@agboss/core", "node:fs"].sort(),
+    );
+  });
+
+  it("a file read again unchanged gives what it gave; changed, what it says now", () => {
+    const root = folder({ "a.ts": "import 'first';" });
+    expect([...reachedSpecifiers({ root, files: ["a.ts"] })]).toEqual(["first"]);
+    writeFileSync(join(root, "a.ts"), "import 'second';");
+
+    expect([...reachedSpecifiers({ root, files: ["a.ts"] })]).toEqual(["second"]);
+    expect([...reachedSpecifiers({ root, files: ["missing.ts"] })]).toEqual([]);
   });
 });

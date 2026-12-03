@@ -1,6 +1,6 @@
 # ADR-0030 — A cancel is a fence
 
-- **Status:** Accepted (#909); amended (#1117): the mark is permanent and lives on the tree's lease row; amended (#1336): it moved to the tree's own fence row, see [ADR-0037](ADR-0037-Erasure-is-a-two-phase-fence-on-the-tree-fence-row)
+- **Status:** Accepted (#909); amended (#1117): the mark is permanent and lives on the tree's lease row; the placement of the mark is superseded by [ADR-0037](ADR-0037-Erasure-is-a-two-phase-fence-on-the-tree-fence-row) (the tree-fence row, #1336)
 - **Issue:** #909 (after #360, #500, #505, #901)
 
 ## Context
