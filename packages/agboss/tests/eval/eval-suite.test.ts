@@ -187,12 +187,12 @@ describe("#396: cases are typed by the suite's start, each tool's input and the 
       start: RefundWorkflowStart,
       cases: [],
     });
+    // @ts-expect-error -- the start takes { text }, not { message }
     EvalSuite({
       name: "b-eval-suite",
       description: "b",
       start: RefundWorkflowStart,
       cascade: EvalCascade.RunAll,
-      // @ts-expect-error -- the start takes { text }, not { message }
       cases: [evalCase({ name: "b", turns: [turn({ message: "hi" })] })],
     });
 
@@ -203,12 +203,12 @@ describe("#396: cases are typed by the suite's start, each tool's input and the 
   });
 
   it("a suite of an application with its own contexts requires them, as app.execute does", () => {
+    // @ts-expect-error -- the clinic declares its tenant and execution contexts
     EvalSuite({
       name: "c-eval-suite",
       description: "c",
       start: BedRequestWorkflowStart,
       cascade: EvalCascade.RunAll,
-      // @ts-expect-error -- the clinic declares its tenant and execution contexts
       cases: [evalCase({ name: "c", turns: [turn({ text: "a bed" })] })],
     });
 
@@ -374,6 +374,7 @@ describe("#396: the suite's assembly rules, every violation at once", () => {
 
 describe("#396: config.eval-case — the cases' values, every issue at once, no value printed", () => {
   it("tenant and execution against the application's contexts, turns against the start, history against its start and finish", () => {
+    // @ts-expect-error -- units are a list of units, the clinician is required, the start takes { text: string }
     @EvalSuite({
       name: "clinic-eval-suite",
       description: "a bed for the clinician",
@@ -387,7 +388,6 @@ describe("#396: config.eval-case — the cases' values, every issue at once, no 
           turns: [turn({ text: "a bed in ward 3" })],
           tools: { required: [toolCall(FreeBedsTool, { ward: "3" })] },
         }),
-        // @ts-expect-error -- units are a list of units, the clinician is required, the start takes { text: string }
         evalCase({
           name: "broken",
           tenant: { tenantId: "eval-clinic", units: "u1" },

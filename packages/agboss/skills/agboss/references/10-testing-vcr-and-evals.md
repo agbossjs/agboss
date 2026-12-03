@@ -1915,6 +1915,9 @@ npx agboss eval run --suite screening-eval-suite --runs 3 --metamorphic
   `Cassette` with `toolCassette`, `Sandbox` with `sandbox` services, `Live` — repeats only of
   read-only tools), `expected: { route | output }`, `modelCassette` for its model, suite-level
   `tenant` / `execution` defaults; no judges yet; `eval-suites/` at the project root is found too.
+  `agboss eval seed` (#870) writes `<suite>.eval-drafts.json` beside such a suite at $0: drafts of what
+  a VCR cassette observed (no expectation, no input) and DTO-bound structural inputs — never cases;
+  a route no run reaches is `unresolved`, with no draft.
 - The artifact (and `--json`) says `metamorphic: true`; the case's `caseHash` covers its variants
   only then, so a run with the flag is `Changed` against a baseline without it — never `Regressed`.
   The check is no judge: calibration and the judge counts leave it out.

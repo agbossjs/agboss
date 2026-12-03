@@ -67,6 +67,7 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
       "eval show",
       "eval calibrate",
       "eval ui",
+      "eval seed",
     ]);
   });
 
@@ -220,6 +221,52 @@ describe("#862: agboss eval run on a suite of one node", () => {
     expect(chaos.stderr).toContain("option --chaos does not apply to lookup-agent-eval-suite");
     expect(profile.code).toBe(2);
     expect(profile.stderr).toContain("option --profile does not apply to lookup-agent-eval-suite");
+  });
+});
+
+describe("#870: agboss eval seed", () => {
+  it("writes the drafts of a suite of one node at $0 and lists what no source reaches", async () => {
+    const out = join(CWD, "drafts", "lookup.eval-drafts.json");
+    const call = await agboss(
+      [
+        "eval",
+        "seed",
+        "--application",
+        APPLICATION,
+        "--suite",
+        "lookup-agent-eval-suite",
+        "--out",
+        out,
+        "--json",
+      ],
+      CWD,
+    );
+
+    expect(call.code).toBe(0);
+    const written = JSON.parse(readFileSync(out, "utf8")) as {
+      kind: string;
+      suite: string;
+      drafts: { source: string; input: unknown }[];
+    };
+    expect(written).toMatchObject({ kind: "agboss.eval-drafts", suite: "lookup-agent-eval-suite" });
+    expect(written.drafts.every((draft) => draft.source === "structural")).toBe(true);
+  });
+
+  it("a suite of a workflow's start is a usage error", async () => {
+    const seed = await agboss(
+      ["eval", "seed", "--application", APPLICATION, "--suite", "desk-eval-suite"],
+      CWD,
+    );
+
+    expect(seed.code).toBe(2);
+    expect(seed.stderr).toContain("eval seed seeds a suite of one node");
+  });
+
+  it("--count needs a whole number from 1", async () => {
+    const call = await agboss(["eval", "seed", "--application", APPLICATION, "--count", "0"], CWD);
+
+    expect(call.code).toBe(2);
+    expect(call.stderr).toContain('option --count needs a whole number from 1, got "0"');
   });
 });
 

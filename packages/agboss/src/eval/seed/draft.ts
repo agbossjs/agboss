@@ -1,0 +1,67 @@
+/**
+ * The drafts `agboss eval seed` writes (#870): plain JSON beside the suite, never cases — a draft
+ * gates nothing. What a cassette or a trace showed is `observed`, history that proposes no
+ * expectation; the author (or, once #1467 lands, a signed approval) turns a draft into a case. DTO
+ * validation proves a draft's shape, not its meaning; a branch nothing reaches is `unresolved`, and no
+ * case is written for it.
+ */
+
+/** What every drafts file says it is. */
+export const EVAL_DRAFTS_KIND = "agboss.eval-drafts";
+
+/** The version of the drafts file's shape. */
+export const EVAL_DRAFTS_SCHEMA_VERSION = 1;
+
+/** What a draft was made from. */
+export enum EvalDraftSource {
+  /** A recorded model call of the VCR cassette: its answer is what was observed. */
+  Cassette = "cassette",
+  /** A DTO's constraints: valid inputs at their bounds, nothing observed. */
+  Structural = "structural",
+}
+
+/** One tool call the node made, as a cassette recorded it. */
+export interface ObservedToolCall {
+  readonly tool: string;
+  readonly input: unknown;
+}
+
+/** What a source showed of the node: history, never an expectation. */
+export interface EvalDraftObserved {
+  /** An agent's text reply, or the arguments of its answer tool. */
+  readonly answer?: unknown;
+  /** The tool calls an agent made before it answered, in order. */
+  readonly toolCalls?: readonly ObservedToolCall[];
+  /** A router's choice, by component name. */
+  readonly route?: string;
+}
+
+/** One draft: the node's input when the source has it, what was observed, and nothing it should expect. */
+export interface EvalDraft {
+  readonly name: string;
+  readonly source: EvalDraftSource;
+  /**
+   * What the node was given. A VCR cassette keeps a hash of the request, not the request: a draft
+   * from one has no `input` and says so in `needs`.
+   */
+  readonly input?: unknown;
+  readonly observed?: EvalDraftObserved;
+  /** What the draft still needs before it can be a case: `input`. */
+  readonly needs: readonly "input"[];
+}
+
+/** A branch no source reaches, or a value no DTO accepts: listed, never given a case. */
+export interface EvalDraftUnresolved {
+  readonly what: string;
+  readonly reason: string;
+}
+
+/** The drafts file of one suite. */
+export interface EvalDraftsFile {
+  readonly kind: typeof EVAL_DRAFTS_KIND;
+  readonly schemaVersion: typeof EVAL_DRAFTS_SCHEMA_VERSION;
+  readonly suite: string;
+  readonly target: string;
+  readonly drafts: readonly EvalDraft[];
+  readonly unresolved: readonly EvalDraftUnresolved[];
+}

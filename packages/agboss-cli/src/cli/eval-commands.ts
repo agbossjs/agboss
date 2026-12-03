@@ -14,9 +14,9 @@ const HTML = text("html", "<file>", "write the run as one self-contained HTML re
 
 export const EVAL_COMMAND: CommandSpec = {
   summary:
-    "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), recorded runs scored with Jev (score)",
-  usage: "agboss eval <run|score|show|calibrate|ui> [options]",
-  positionals: "run | score | show | calibrate | ui",
+    "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), recorded runs scored with Jev (score), draft cases of a node suite seeded at $0 (seed)",
+  usage: "agboss eval <run|score|show|calibrate|ui|seed> [options]",
+  positionals: "run | score | show | calibrate | ui | seed",
   options: [],
   subcommands: {
     run: {
@@ -69,7 +69,7 @@ export const EVAL_COMMAND: CommandSpec = {
         ),
         flag(
           "metamorphic",
-          "run each case's variants too: the same tools, the same required calls (check metamorphic); on by default with --mode stability",
+          "run each case's variants too, each against the relation it declares (check metamorphic); on by default with --mode stability",
         ),
         flag("no-metamorphic", "with --mode stability: do not run the variants"),
         flag(
@@ -129,6 +129,31 @@ export const EVAL_COMMAND: CommandSpec = {
           default: "eval/failure-taxonomy.yaml",
         }),
         text("labeler", "<name>", "who labels, as the forms start (default: the system user)"),
+        APPLICATION,
+      ],
+    },
+    seed: {
+      summary:
+        "draft cases of a suite of one node at $0, written beside the suite (<suite>.eval-drafts.json): what a VCR cassette observed (no expectation, no input — a cassette keeps request hashes) and inputs a DTO accepts at its bounds; a route no run reaches is listed as unresolved",
+      usage:
+        "agboss eval seed [--suite <name>] [--from-cassette <path>] [--count <n>] [--out <file>] [--json]",
+      options: [
+        text(
+          "suite",
+          "<name>",
+          "the @EvalSuite of one node, by its full name; optional with one suite",
+        ),
+        text(
+          "from-cassette",
+          "<path>",
+          "a VCR cassette (*.cassette.json): its recorded runs of the node become drafts of what was observed",
+        ),
+        text("count", "<n>", "at most this many structural inputs (default 5)"),
+        text(
+          "out",
+          "<file>",
+          "write the drafts here (default <suite>.eval-drafts.json beside the suite)",
+        ),
         APPLICATION,
       ],
     },

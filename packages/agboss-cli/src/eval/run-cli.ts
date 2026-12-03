@@ -87,7 +87,10 @@ function metamorphicOf(context: CommandContext): boolean | undefined {
 }
 
 /** The suite `--suite` names — optional when the application has one. */
-function suiteOf(context: CommandContext, suites: readonly FoundEvalSuite[]): FoundEvalSuite {
+export function suiteOf(
+  context: CommandContext,
+  suites: readonly FoundEvalSuite[],
+): FoundEvalSuite {
   const given = textOption(context.values, "suite");
   const names = suites.map((found) => found.name).join(", ") || "none";
   if (given === undefined && suites.length === 1 && suites[0] !== undefined) return suites[0];

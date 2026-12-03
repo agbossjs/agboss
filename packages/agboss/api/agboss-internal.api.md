@@ -814,6 +814,22 @@ export interface EvalCaseDraft {
 export function evalCaseDraftOf(name: string, observed: ObservedExecution): EvalCaseDraft;
 
 // @public
+export interface EvalDraftsFile {
+    // (undocumented)
+    readonly drafts: readonly EvalDraft[];
+    // (undocumented)
+    readonly kind: typeof EVAL_DRAFTS_KIND;
+    // (undocumented)
+    readonly schemaVersion: typeof EVAL_DRAFTS_SCHEMA_VERSION;
+    // (undocumented)
+    readonly suite: string;
+    // (undocumented)
+    readonly target: string;
+    // (undocumented)
+    readonly unresolved: readonly EvalDraftUnresolved[];
+}
+
+// @public
 export interface EvalFailureTag {
     // (undocumented)
     readonly description: string;
@@ -1676,6 +1692,9 @@ export interface RuntimeContexts {
 export function saveGolden(file: string, set: GoldenSet): Promise<void>;
 
 // @public
+export function seedSuite(meta: EvalSuiteMeta, options?: SeedOptions): EvalDraftsFile;
+
+// @public
 export const shortVersion: (version: string) => string;
 
 // @public
@@ -2142,6 +2161,12 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/eval/golden.ts - (ae-undocumented) Missing documentation for "saveGolden".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "visitNumber".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "reason".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "schemaVersion".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "target".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "drafts".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "unresolved".
 // src/federation/federation-types.ts - (ae-undocumented) Missing documentation for "name".
 // src/federation/federation-types.ts - (ae-undocumented) Missing documentation for "version".
 // src/federation/federation-types.ts - (ae-undocumented) Missing documentation for "file".

@@ -670,6 +670,28 @@ export class DeskAgentEvalSuite {}
   `--profile` do not apply to it; the report names it under `target`.
 - Suites are found in `eval-suites/` under the application's folder **and** at the project's root.
 
+### Seeding drafts at $0: `agboss eval seed`
+
+```bash
+agboss eval seed --suite desk-agent-eval-suite --from-cassette __cassettes__/desk-agent.cassette.json
+```
+
+writes `desk-agent-eval-suite.eval-drafts.json` beside the suite (`--out` elsewhere): **drafts, never
+cases** — a draft gates nothing. Two sources, both free and model-free:
+
+- **`--from-cassette`** — each recorded visit of the node (an agent's tool calls and its answer, a
+  router's choice) becomes a draft with what was `observed` and **no expectation**: a cassette is
+  history, and a run that answered wrongly is a draft that shows the wrong answer and expects nothing
+  from it. A cassette keeps a hash of each request, not the request, so such a draft has no `input`
+  (`needs: ["input"]`).
+- **Structural** — for an agent whose input is one DTO field, the lowest valid input and one input per
+  bounded field at its upper bound (`--count` caps them), each checked by the DTO. DTO validation
+  proves a shape, not a meaning.
+
+A route of a router no recorded run reaches is listed under `unresolved` and gets no draft: nothing
+is invented for a branch nothing specifies.
+
+
 ## A case from a kept execution: `agboss generate eval-case`
 
 ```bash

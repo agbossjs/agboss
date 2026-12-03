@@ -112,13 +112,13 @@ class RunAllEvalSuite {}
 })
 class FlakyEvalSuite {}
 
+// @ts-expect-error — "gold" is not a plan of DeskTenantContext
 @EvalSuite({
   name: "invalid-eval-suite",
   description: "A tenant the application refuses",
   start: DeskWorkflowStart,
   cascade: EvalCascade.RunAll,
   cases: [
-    // @ts-expect-error — "gold" is not a plan of DeskTenantContext
     evalCase({
       name: "wrong-plan",
       tenant: { tenantId: "eval-acme", plan: "gold" },
