@@ -29,9 +29,13 @@ export { OfferDraftDto };
   historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 4 },
   flow: [
-    onStart(SecondKitWorkflowStart).toRouter(KitRouter),
+    onStart(SecondKitWorkflowStart)
+      .toRouter(KitRouter),
     onRouter(KitRouter)
-      .onRoute(toAgent(EditKitAgent).toRouter(KitRouter))
+      .onRoute(
+        toAgent(EditKitAgent)
+          .toRouter(KitRouter),
+      )
       .onRoute(toFinish(DraftKitWorkflowFinish)),
   ],
 })
