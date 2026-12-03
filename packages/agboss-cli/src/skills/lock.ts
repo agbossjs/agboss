@@ -1,4 +1,12 @@
-import { lstatSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  lutimesSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -13,6 +21,7 @@ import {
   newOwner,
   OWNER_PREFIX,
   readHolder,
+  SKEW_MS,
   sweepStray,
   type Holder,
   type LockOwner,
@@ -109,13 +118,20 @@ function withObserved(lock: string, holder: Holder, clock: LockClock): Holder {
   return { ...holder, ageMs: Math.max(holder.ageMs, observedMs(lock, holder.token, clock)) };
 }
 
-/** The `-new-` folders of a crash between the lock's `mkdir` and its rename, once they are stale. */
+/**
+ * The `-new-` folders of a crash between the lock's `mkdir` and its rename, once they are stale. One
+ * dated more than a clock skew ahead (a holder killed while its clock ran ahead, #1258) is not aged
+ * by that date, as a lock is not (#1105): it is dated now, on first sight, and then ages out like any
+ * other, `staleMs` of this clock later.
+ */
 function sweepCrashed(agents: string, staleMs: number, now: number): void {
   for (const name of readdirSync(agents)) {
     if (!name.startsWith(`${LOCK_NAME}-new-`)) continue;
     const path = join(agents, name);
     try {
-      if (now - lstatSync(path).mtimeMs > staleMs) rmSync(path, { recursive: true, force: true });
+      const age = now - lstatSync(path).mtimeMs;
+      if (age < -SKEW_MS) lutimesSync(path, new Date(now), new Date(now));
+      else if (age > staleMs) rmSync(path, { recursive: true, force: true });
     } catch {
       // gone meanwhile: nothing to sweep
     }
@@ -126,7 +142,7 @@ function sweepCrashed(agents: string, staleMs: number, now: number): void {
 function refuseLinkedLock(lock: string): void {
   if (lstatSync(lock, { throwIfNoEntry: false })?.isSymbolicLink() === true)
     throw new Error(
-      `${lock} is a link — the skills sync lock is not taken through it; remove it and run npx agboss check`,
+      `${lock} is a link — the skills sync lock is not taken through it; remove it and run npx agboss skills sync`,
     );
 }
 

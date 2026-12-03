@@ -36,7 +36,7 @@ describe("#983 AC1: the link", () => {
   it("AC1: absent → a relative symlink to the copy; no skill file exists twice (one realpath)", () => {
     const at = project();
 
-    const done = linkClaudeSkills(at);
+    const done = linkClaudeSkills(at, "agboss");
 
     expect(done).toEqual({ status: LinkStatus.Linked, warnings: [] });
     expect(lstatSync(linkOf(at)).isSymbolicLink()).toBe(true);
@@ -48,7 +48,7 @@ describe("#983 AC1: the link", () => {
 
   it("AC1: a link that already resolves to the copy is current: nothing is done", () => {
     const at = project();
-    linkClaudeSkills(at);
+    linkClaudeSkills(at, "agboss");
     const calls: string[] = [];
     const ops: LinkOps = {
       ...REAL_LINK_OPS,
@@ -56,7 +56,10 @@ describe("#983 AC1: the link", () => {
       unlink: (path) => calls.push(`unlink ${path}`),
     };
 
-    expect(linkClaudeSkills(at, ops)).toEqual({ status: LinkStatus.Current, warnings: [] });
+    expect(linkClaudeSkills(at, "agboss", ops)).toEqual({
+      status: LinkStatus.Current,
+      warnings: [],
+    });
     expect(calls).toEqual([]);
   });
 
@@ -66,7 +69,7 @@ describe("#983 AC1: the link", () => {
     mkdirSync(join(at, "tools/skills"), { recursive: true });
     symlinkSync(join(at, "tools/skills"), join(at, ".claude/skills"), "dir");
 
-    expect(linkClaudeSkills(at).status).toBe(LinkStatus.Linked);
+    expect(linkClaudeSkills(at, "agboss").status).toBe(LinkStatus.Linked);
     expect(readFileSync(join(linkOf(at), "SKILL.md"), "utf8")).toBe("skill");
   });
 
@@ -82,7 +85,7 @@ describe("#983 AC1: the link", () => {
       },
     };
 
-    expect(linkClaudeSkills(at, ops).status).toBe(LinkStatus.Linked);
+    expect(linkClaudeSkills(at, "agboss", ops).status).toBe(LinkStatus.Linked);
     expect(made).toEqual([{ target: copyOf(at), type: "junction" }]);
   });
 
@@ -111,7 +114,7 @@ describe("#983 AC1: the link", () => {
       mkdir: () => undefined,
     };
 
-    expect(linkClaudeSkills(at, ops).status).toBe(LinkStatus.Current);
+    expect(linkClaudeSkills(at, "agboss", ops).status).toBe(LinkStatus.Current);
   });
 });
 
@@ -121,14 +124,14 @@ describe("#983 AC6: what is in the way, and a link that cannot be made", () => {
     mkdirSync(linkOf(at), { recursive: true });
     writeFileSync(join(linkOf(at), "SKILL.md"), "mine");
 
-    const done = linkClaudeSkills(at);
+    const done = linkClaudeSkills(at, "agboss");
 
     expect(done.status).toBe(LinkStatus.Blocked);
     expect(done.warnings).toEqual([
       {
         code: SkillsWarningCode.LinkBlocked,
         message:
-          ".claude/skills/agboss/ is not managed by agboss — Claude Code and Cline will not see the agboss skill; move your files out and run npx agboss check",
+          ".claude/skills/agboss/ is not managed by agboss — Claude Code and Cline will not see the agboss skill; move your files out and run npx agboss skills sync",
       },
     ]);
     expect(readFileSync(join(linkOf(at), "SKILL.md"), "utf8")).toBe("mine");
@@ -149,13 +152,13 @@ describe("#983 AC6: what is in the way, and a link that cannot be made", () => {
     mkdirSync(join(managed, ".claude/skills"), { recursive: true });
     symlinkSync(old, linkOf(managed), "dir");
 
-    const kept = linkClaudeSkills(foreign);
+    const kept = linkClaudeSkills(foreign, "agboss");
 
     expect(kept.status).toBe(LinkStatus.Blocked);
     expect(kept.warnings[0]?.code).toBe(SkillsWarningCode.LinkBlocked);
     expect(realpathSync(linkOf(foreign))).toBe(realpathSync(user));
     for (const at of [dangling, managed]) {
-      expect(linkClaudeSkills(at).status).toBe(LinkStatus.Linked);
+      expect(linkClaudeSkills(at, "agboss").status).toBe(LinkStatus.Linked);
       expect(realpathSync(linkOf(at))).toBe(realpathSync(copyOf(at)));
     }
   });
@@ -169,7 +172,7 @@ describe("#983 AC6: what is in the way, and a link that cannot be made", () => {
       },
     };
 
-    const done = linkClaudeSkills(at, ops);
+    const done = linkClaudeSkills(at, "agboss", ops);
 
     expect(done.status).toBe(LinkStatus.Failed);
     expect(done.warnings).toEqual([
@@ -192,7 +195,7 @@ describe("#983 AC6: what is in the way, and a link that cannot be made", () => {
       },
     };
 
-    expect(linkClaudeSkills(at, ops).warnings[0]?.message).toContain(
+    expect(linkClaudeSkills(at, "agboss", ops).warnings[0]?.message).toContain(
       "run: mklink /J .claude\\skills\\agboss .agents\\skills\\agboss",
     );
   });
@@ -201,7 +204,7 @@ describe("#983 AC6: what is in the way, and a link that cannot be made", () => {
     const at = project();
     writeFileSync(join(at, ".claude"), "a file");
 
-    const done = linkClaudeSkills(at);
+    const done = linkClaudeSkills(at, "agboss");
 
     expect(done.status).toBe(LinkStatus.Failed);
     expect(done.warnings[0]?.code).toBe(SkillsWarningCode.LinkFailed);
@@ -218,7 +221,7 @@ describe("#983 AC6: what is in the way, and a link that cannot be made", () => {
       },
     };
 
-    const done = linkClaudeSkills(at, ops);
+    const done = linkClaudeSkills(at, "agboss", ops);
 
     expect(done.status).toBe(LinkStatus.Failed);
     expect(done.warnings[0]?.message).toContain("EBUSY");

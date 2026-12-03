@@ -3,9 +3,11 @@ node_modules
 dist
 coverage
 .agboss
-# the AGBoss skills (.agents/skills/agboss/) are committed; this link to them is made on each machine by
-# agboss check (npm install runs it) — no trailing slash: git does not take a link for a folder
+# the AGBoss skills (.agents/skills/agboss*/) are committed; these links to them are made on each machine by
+# agboss skills sync (npm install runs it) — no trailing slash: git does not take a link for a folder
 .claude/skills/agboss
+.claude/skills/agboss-pipeline
+.claude/skills/agboss-evolve
 # what an interrupted skills sync leaves
 .agents/.agboss-skills-*
 # the code graph for coding agents: built by `graphify update .` (AGENTS.md)

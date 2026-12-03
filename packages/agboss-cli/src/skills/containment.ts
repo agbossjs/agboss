@@ -1,7 +1,7 @@
 import { lstatSync } from "node:fs";
 import { join, sep } from "node:path";
 import type { LinkOps } from "./link.js";
-import { SkillsWarningCode, type SkillsWarning } from "./status.js";
+import { skillFolderOf, SkillsWarningCode, type SkillsWarning } from "./status.js";
 
 /**
  * The guard of every write the skills sync makes (#983): the folders it writes in or removes from
@@ -11,8 +11,8 @@ import { SkillsWarningCode, type SkillsWarning } from "./status.js";
  * the project is fine; one that leaves it is refused with a warning and nothing is touched.
  */
 
-/** The folders a sync writes in or reads from, below the root; the ones that exist are checked. */
-const GUARDED = [".claude", ".claude/skills", ".agents", ".agents/skills", ".agents/skills/agboss"];
+/** The folders a sync writes in or reads from, below the root, and each skill's own; the ones that exist are checked. */
+const GUARDED = [".claude", ".claude/skills", ".agents", ".agents/skills"];
 
 /** A path as it is compared: on Windows case and separators do not matter. */
 const comparable = (path: string, platform: NodeJS.Platform): string => {
@@ -24,30 +24,32 @@ const comparable = (path: string, platform: NodeJS.Platform): string => {
 export function outsideProject(
   root: string,
   ops: Pick<LinkOps, "realpath" | "lstat" | "platform">,
+  skills: readonly string[] = [],
 ): string | undefined {
   const { platform } = ops;
   const base = comparable(ops.realpath(root) ?? root, platform);
-  for (const relative of GUARDED) {
+  for (const relative of [...GUARDED, ...skills.map(skillFolderOf)]) {
     const real = ops.realpath(join(root, relative));
     // a dangling link would let `mkdir -p` create its target, wherever that is
     if (real === undefined) {
       if (ops.lstat(join(root, relative))?.isSymbolicLink() === true) return relative;
       continue;
     }
-    const at = comparable(real, platform);
-    if (
-      at !== base &&
-      !at.startsWith(base.endsWith(sep) ? base : base + (platform === "win32" ? "\\" : sep))
-    )
-      return relative;
+    if (isElsewhere(comparable(real, platform), base, platform)) return relative;
   }
   return undefined;
+}
+
+/** True when the real place `at` is neither the project's root `base` nor below it. */
+function isElsewhere(at: string, base: string, platform: NodeJS.Platform): boolean {
+  const below = base.endsWith(sep) ? base : base + (platform === "win32" ? "\\" : sep);
+  return at !== base && !at.startsWith(below);
 }
 
 /** The warning for a folder that leaves the project. */
 export const outsideWarning = (relative: string): SkillsWarning => ({
   code: SkillsWarningCode.OutsideProject,
-  message: `${relative} is a link that leaves the project — skills not synced and nothing touched; remove the link (or point it inside the project) and run npx agboss check`,
+  message: `${relative} is a link that leaves the project — skills not synced and nothing touched; remove the link (or point it inside the project) and run npx agboss skills sync`,
 });
 
 /** A write that would go through a link inside a managed folder: refused, nothing written. */
@@ -78,5 +80,5 @@ export function linkedBelow(base: string, path: string): string | undefined {
 /** The warning for a write refused because a folder inside the skills folder is a link. */
 export const linkedWarning = (relative: string): SkillsWarning => ({
   code: SkillsWarningCode.OutsideProject,
-  message: `${relative} is a link inside the skills folder — skills not synced and nothing touched; remove the link and run npx agboss check`,
+  message: `${relative} is a link inside the skills folder — skills not synced and nothing touched; remove the link and run npx agboss skills sync`,
 });

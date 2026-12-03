@@ -38,4 +38,9 @@ const done = syncSkills({ root, isEnabled: true }, "check", {
   ...(mode === "kill" ? { replace: killing } : {}),
   ...(mode === "pause" ? { replace: pausing } : {}),
 });
-process.stdout.write(JSON.stringify({ lines: skillsLines(done), status: done.result.status }));
+process.stdout.write(
+  JSON.stringify({
+    lines: skillsLines(done),
+    status: done.result.skills[0]?.status ?? done.result.status,
+  }),
+);

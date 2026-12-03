@@ -24,7 +24,7 @@ import { MANIFEST_FILE, readManifest } from "../../src/skills/manifest.js";
 import { REAL_REPLACE_OPS, type ReplaceOps } from "../../src/skills/replace.js";
 import { cliSkillsSource } from "../../src/skills/source.js";
 import { SkillsSyncStatus, SkillsWarningCode } from "../../src/skills/status.js";
-import { syncSkills } from "../../src/skills/sync.js";
+import { syncAgboss as syncSkills } from "./agboss-skill.js";
 
 const noHome = { home: () => undefined };
 const sync = (root: string, replace?: ReplaceOps) =>
@@ -116,8 +116,8 @@ describe("#983 D1: a crash between the swap's two renames", () => {
 
   it("#983 D1: with two valid leftovers and no folder, the newest is restored", () => {
     const root = projectWithOwnFile();
-    const older = join(root, ".agents/.agboss-skills-1111-old");
-    const newer = join(root, ".agents/.agboss-skills-2222");
+    const older = join(root, ".agents/.agboss-skills-agboss-11111111-old");
+    const newer = join(root, ".agents/.agboss-skills-agboss-22222222");
     cpSync(copyOf(root), older, { recursive: true });
     cpSync(copyOf(root), newer, { recursive: true });
     writeFileSync(join(newer, "team/mine.md"), "newer rules");

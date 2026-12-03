@@ -6,6 +6,7 @@ import { envelopeOf, envelopeText, failedEnvelope, oneLine } from "./envelope.js
 import { CliError, cliErrorOf, EXIT_CODES, usageError } from "./errors.js";
 import { asksForHelp, parseCommand } from "./parse.js";
 import { describeCommand, describeCommands, helpFor, usage } from "./usage.js";
+import { printVersion, versionsAt } from "./version.js";
 
 /** Commands → their handlers, loaded only when called (help stays fast). */
 const HANDLERS: Readonly<Record<string, () => Promise<CommandHandler>>> = {
@@ -14,6 +15,7 @@ const HANDLERS: Readonly<Record<string, () => Promise<CommandHandler>>> = {
   describe: async () => (await import("../describe.js")).handle,
   check: async () => (await import("../check.js")).handle,
   explain: async () => (await import("../explain.js")).handle,
+  skills: async () => (await import("../skills/cli.js")).handle,
   rag: async () => (await import("../rag-index.js")).handle,
   executions: async () => (await import("../executions.js")).handle,
   hub: async () => (await import("../hub/hub-cli.js")).handle,
@@ -42,7 +44,13 @@ const unknownCommand = (given: string): CliError =>
 function help(call: Call, topic: string | undefined, subtopic?: string): number {
   if (topic === undefined) {
     call.io.stdout.write(
-      call.json ? envelopeText(envelopeOf("help", { result: describeCommands() })) : usage(),
+      call.json
+        ? envelopeText(
+            envelopeOf("help", {
+              result: { versions: versionsAt(call.io.cwd), commands: describeCommands() },
+            }),
+          )
+        : usage(),
     );
     return 0;
   }
@@ -173,6 +181,7 @@ async function dispatch(call: Call, rest: readonly string[]): Promise<number> {
  */
 export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
   const [given, ...rest] = argv;
+  if (given === "--version" || given === "-v") return printVersion(io, argv.includes("--json"));
   const isHelp = given === undefined || given === "--help" || given === "-h";
   const call: Call = {
     command: isHelp ? "help" : commandName(given),

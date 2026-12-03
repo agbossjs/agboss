@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { shadowWarning } from "../../src/skills/shadow.js";
 import { SkillsWarningCode } from "../../src/skills/status.js";
-import { syncSkills } from "../../src/skills/sync.js";
+import { syncAgboss as syncSkills } from "./agboss-skill.js";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -30,7 +30,7 @@ describe("#983 AC5: the shadow check", () => {
   it("AC5: stale ~/.claude/skills/agboss warns, with its version, the project's, and the remedy", () => {
     const home = homeWith(headerOf("0.0.9"));
 
-    expect(shadowWarning("0.1.2", () => home)).toEqual({
+    expect(shadowWarning("agboss", "0.1.2", () => home)).toEqual({
       code: SkillsWarningCode.Shadowed,
       message:
         "~/.claude/skills/agboss is agboss 0.0.9 — Claude Code uses a personal skill over the project's (0.1.2); remove it: rm -rf ~/.claude/skills/agboss",
@@ -38,10 +38,12 @@ describe("#983 AC5: the shadow check", () => {
   });
 
   it("AC5: the same version gives no warning; the version is also read from metadata.agboss-version", () => {
-    expect(shadowWarning("0.1.2", () => homeWith(headerOf("0.1.2")))).toBeUndefined();
+    expect(shadowWarning("agboss", "0.1.2", () => homeWith(headerOf("0.1.2")))).toBeUndefined();
     const framed = '---\nname: agboss\nmetadata:\n  agboss-version: "0.1.2"\n---\n';
-    expect(shadowWarning("0.1.2", () => homeWith(framed))).toBeUndefined();
-    expect(shadowWarning("0.1.3", () => homeWith(framed))?.message).toContain("agboss 0.1.2 —");
+    expect(shadowWarning("agboss", "0.1.2", () => homeWith(framed))).toBeUndefined();
+    expect(shadowWarning("agboss", "0.1.3", () => homeWith(framed))?.message).toContain(
+      "agboss 0.1.2 —",
+    );
   });
 
   it("AC5: no personal skill, no home, an unreadable SKILL.md or a throwing home: silent", () => {
@@ -49,11 +51,11 @@ describe("#983 AC5: the shadow check", () => {
     const unreadable = mkdtempSync(join(tmpdir(), "agboss-home-"));
     mkdirSync(join(unreadable, ".claude/skills/agboss/SKILL.md"), { recursive: true });
 
-    expect(shadowWarning("0.1.2", () => empty)).toBeUndefined();
-    expect(shadowWarning("0.1.2", () => undefined)).toBeUndefined();
-    expect(shadowWarning("0.1.2", () => unreadable)).toBeUndefined();
+    expect(shadowWarning("agboss", "0.1.2", () => empty)).toBeUndefined();
+    expect(shadowWarning("agboss", "0.1.2", () => undefined)).toBeUndefined();
+    expect(shadowWarning("agboss", "0.1.2", () => unreadable)).toBeUndefined();
     expect(
-      shadowWarning("0.1.2", () => {
+      shadowWarning("agboss", "0.1.2", () => {
         throw new Error("no home");
       }),
     ).toBeUndefined();
@@ -63,7 +65,7 @@ describe("#983 AC5: the shadow check", () => {
     vi.stubEnv("HOME", homeWith(headerOf("0.0.9")));
     vi.stubEnv("USERPROFILE", homeWith(headerOf("0.0.9")));
 
-    expect(shadowWarning("0.1.2")?.code).toBe(SkillsWarningCode.Shadowed);
+    expect(shadowWarning("agboss", "0.1.2")?.code).toBe(SkillsWarningCode.Shadowed);
   });
 
   it("AC5: agboss check's sync carries it — and an unset home stays quiet", () => {

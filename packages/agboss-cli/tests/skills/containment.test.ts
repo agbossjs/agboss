@@ -21,7 +21,7 @@ import { describe, expect, it } from "vitest";
 import { linkClaudeSkills } from "../../src/skills/link.js";
 import { MANIFEST_FILE } from "../../src/skills/manifest.js";
 import { LinkStatus, SkillsSyncStatus, SkillsWarningCode } from "../../src/skills/status.js";
-import { syncSkills } from "../../src/skills/sync.js";
+import { syncAgboss as syncSkills } from "./agboss-skill.js";
 
 /** Every file under `dir` with its bytes: what must not change. */
 function snapshot(dir: string): Record<string, string> {
@@ -95,7 +95,7 @@ describe("#983: a symlinked parent that leaves the project is refused", () => {
       mkdirSync(join(root, parent, ".."), { recursive: true });
       symlinkSync(outside, join(root, parent), "dir");
 
-      const done = linkClaudeSkills(root);
+      const done = linkClaudeSkills(root, "agboss");
 
       expect(done.status).toBe(LinkStatus.Blocked);
       expect(done.warnings.map((warning) => warning.code)).toEqual([
@@ -133,7 +133,7 @@ describe("#983: a symlinked parent that leaves the project is refused", () => {
       SkillsWarningCode.OutsideProject,
     ]);
     expect(existsSync(outside)).toBe(false);
-    expect(linkClaudeSkills(root).status).toBe(LinkStatus.Blocked);
+    expect(linkClaudeSkills(root, "agboss").status).toBe(LinkStatus.Blocked);
     expect(existsSync(outside)).toBe(false);
   });
 

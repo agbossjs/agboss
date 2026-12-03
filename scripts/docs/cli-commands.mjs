@@ -63,7 +63,7 @@ export function cliCommands(repo) {
     env: { ...process.env, AGBOSS_NO_STAR: "1" },
   });
   const commands = new Map();
-  for (const entry of JSON.parse(out).result) {
+  for (const entry of JSON.parse(out).result.commands) {
     const command = commandOf(entry);
     commands.set(entry.name, command);
     const alias = /\(alias (\w+)\)/.exec(entry.summary)?.[1];

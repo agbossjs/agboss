@@ -221,26 +221,54 @@ warning: [skills.moved] .claude/skills/agboss/ moved to .agents/skills/agboss/ (
 skills: .agents/skills/agboss updated 0.1.0 → 0.2.0 (14 files) · linked .claude/skills/agboss
 ```
 
-- The version is compared as a plain string: any difference, upgrade or downgrade, replaces every
-  file; at the same version a missing file or a sha256 mismatch repairs that file. Files of the old
-  manifest the new version lacks are removed; files no manifest ever listed are the project's,
-  kept with `[skills.unmanaged-file]`.
+- **Every skill of the bundle (#999).** `skills/` of `@agboss/core` holds one folder per skill
+  (`agboss`, `agboss-pipeline`, `agboss-evolve`, each with a `SKILL.md`); each is synced on its own to
+  `.agents/skills/<name>/` with its own manifest, swap and `.claude/skills/<name>` link, under one
+  lock. A folder of `.agents/skills/` that is not one of the bundle's — a third-party skill — is never
+  read, changed or linked.
+- **Versions and revisions.** The manifest holds the `agboss` version, its API line (`0.1`), the skills
+  revision (`0` for what the package ships; an out-of-band update raises it, `0.1.2+r3`) and a sha256
+  per file. Versions are compared as versions, not strings: a folder for an older `agboss`, another
+  API line, an older revision, or a manifest that is not a 0.1.2 manifest, is replaced from the bundle
+  (files of the old manifest the new version lacks are removed; files no manifest ever listed are the
+  project's, kept with `[skills.unmanaged-file]`); at the same version and revision a missing file or a
+  sha256 mismatch repairs that file (`[skills.local-edit]`). A newer revision of the same version is
+  kept as it is: quietly when every file matches its hash, with `[skills.unverified]` when it is a
+  complete install that carries no hashes (one that lacks a file is replaced), with
+  `[skills.corrupt-revision]` — the files named, and what to run (remove the folder, then
+  `agboss skills sync`) — when a file no longer matches its hash; it is never overwritten on a guess. A
+  folder for a newer `agboss` than the project's `@agboss/core` is kept with `[skills.newer-than-core]`,
+  never an error; upgrading `@agboss/core` upgrades the skills to `0.1.3+r0`.
+- **Read-only and versions.** `agboss skills status` reads the same and writes nothing (per skill:
+  current, missing, out of date, damaged, kept at a revision), and `agboss --version` (`-v`, `--json`)
+  prints `{ cliVersion, coreVersion, skills }`: the CLI, the `@agboss/core` the project resolves, and
+  each managed skill with its revision. `agboss help --json` and `agboss skills status --json` carry the
+  same `versions`. `[skills.cli-version-mismatch]` says that `@agboss/cli` and `@agboss/core` are not
+  one release (a globally cached CLI lagging behind the project). `agboss skills sync` is the sync
+  alone.
 - The folder is written to `.agents/.agboss-skills-<random>/` — beside `skills/`, never in it, since
   agents scan every child of `skills/` — and renamed into place (a rename held by an antivirus or
   indexer, `EPERM` / `EBUSY`, is retried a few times). A crash can leave `.agents/.agboss-skills-<random>`
-  (and `-old`). When `.agents/skills/agboss` is then missing, the next run first puts back the newest
-  complete leftover (one with a valid manifest), so the project's own files come back with it. A
-  leftover idle for 5 minutes is removed only when every file of the project's own in it is
+  (and `-old`), named by the skill: `.agents/.agboss-skills-<skill>-<random>`. When `.agents/skills/<skill>` is then missing, the next run first puts back the newest
+  complete leftover of that skill (one with a valid manifest), so the project's own files come back with it. A
+  leftover idle for 5 minutes — or dated more than a minute ahead of the clock (a check killed while
+  its clock ran ahead; the sync holds the lock, so none is mid-write) — is removed only when every file of the project's own in it is
   byte-identical in the live folder; otherwise it is kept, with `[skills.unmanaged-file] .agents/.agboss-skills-… holds your own files (…) — kept; copy them back or remove the folder`.
 - **The lock.** The sync of one project runs one at a time (`npm install`'s postinstall beside a `dev`
   pass): `.agents/.agboss-skills-lock/` holds the owner's pid, host and start time. A lock whose
   owner is dead on this host is taken over at once; a live owner is waited for up to about 12 s,
   and then the check only reads: `current` prints nothing, anything else prints one
-  `[skills.sync-failed] … another agboss check holds …` — run `npx agboss check` again. A lock of
+  `[skills.sync-failed] … another agboss sync holds …` — run `npx agboss skills sync` again. A lock of
   another host, or with an unreadable owner, is taken over after 10 minutes; one dated more than a
   minute in the future (a clock set back, a folder from a host that runs ahead) is taken over 10 minutes
-  after a check first saw it, not when its date comes; a live owner on this host is never taken because
-  of a date, and a dead owner's lock is cleared whole, stray files in it included. Ctrl-C releases it.
+  after a check first saw it, not when its date comes. A live owner on this host whose recorded start
+  fits is never taken because of a date. One whose start does not fit — the clock was stepped under the
+  holder, or its pid was reused — is not known to be gone: it is taken after 10 minutes of watching it
+  with no renewal (a holder that renews restarts the watch; the one that lost its lock ends with
+  `[skills.sync-failed]` and the end state is correct). A dead owner's lock is cleared whole, stray
+  files in it included. A `.agboss-skills-lock-new-…` folder left by a holder killed before its lock
+  rename and dated more than a minute ahead is dated now when first seen and removed 10 minutes later.
+  Ctrl-C releases it.
 - **The project's links.** A symlink of the project's inside `.agents/skills/agboss/` is never
   followed: one that stays inside the project is kept as it is, one that leaves it is dropped, and
   `[skills.unmanaged-file]` names each. An interrupted move that finds the same own file with other
@@ -259,7 +287,7 @@ skills: .agents/skills/agboss updated 0.1.0 → 0.2.0 (14 files) · linked .clau
   commit `.agents/skills/agboss/`, and in `.gitignore` replace `.claude/skills/agboss/` with
   `.claude/skills/agboss`. The CLI never edits `.gitignore`.
 - **Containment.** Before anything is written, moved, removed or linked, `.claude`, `.claude/skills`,
-  `.agents`, `.agents/skills` and `.agents/skills/agboss` must really be inside the project
+  `.agents`, `.agents/skills` and each `.agents/skills/<name>` must really be inside the project
   (`realpath`): one that is a link leaving it — a cloned repository may ship `.claude -> ~` — is
   `[skills.outside-project]`, nothing is touched, exit code unchanged. A link that stays inside is fine,
   with one exception: a 0.1.x `.claude/skills/agboss/` behind a linked `.claude` or `.claude/skills` is not
@@ -273,13 +301,16 @@ skills: .agents/skills/agboss updated 0.1.0 → 0.2.0 (14 files) · linked .clau
   local edit.
 - Never an error: `[skills.sync-failed]` (the folder could not be written), `[skills.no-framework]`
   (no `agboss` in `node_modules`, or one that ships no skills), `[skills.moved]`,
-  `[skills.link-blocked]`, `[skills.link-failed]`, `[skills.outside-project]` and `[skills.shadowed]` are warnings, the exit code is the
+  `[skills.link-blocked]`, `[skills.link-failed]`, `[skills.outside-project]`, `[skills.shadowed]`,
+  `[skills.unverified]`, `[skills.corrupt-revision]`, `[skills.newer-than-core]` and
+  `[skills.cli-version-mismatch]` are warnings, the exit code is the
   check's.
-- `--json`: `result.skills` = `{ status, version, previous, folder, written, removed, link?, moved? }`
-  (`folder` `.agents/skills/agboss`, `link` `{ path, status }` with `status` `linked`, `current`,
-  `blocked` or `failed`, `moved` `{ from }` on the run that moved a 0.1.x folder), `status`
-  one of `current`, `installed`, `updated`, `repaired`, `off`, `failed`; the warnings in the
-  envelope's `warnings`.
+- `--json`: `result.skills` = `{ status, folder, skills }` — `status` `synced`, `off` or `failed`,
+  `folder` `.agents/skills`, `skills` one entry per skill of the bundle: `{ name, status, version,
+  revision, previous, folder, written, removed, link?, moved? }` (`folder` `.agents/skills/<name>`,
+  `link` `{ path, status }` with `status` `linked`, `current`, `blocked` or `failed`, `moved` `{ from }`
+  on the run that moved a 0.1.x folder), `status` one of `current`, `installed`, `updated`,
+  `repaired`, `preserved` (a newer revision kept); the warnings in the envelope's `warnings`.
 - `"agboss": { "application": "src/support-desk.application.ts", "skills": false }` turns the sync
   off: nothing read, written or printed. The sync runs only in an AGBoss project — the nearest
   `package.json` has the `"agboss"` field.

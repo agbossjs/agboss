@@ -58,7 +58,8 @@ describe("#305 AC4: agboss generate syncs the project skills", () => {
     expect(dry.stdout).not.toContain("skills:");
     expect(isSyncedByDryRun).toBe(false);
     expect((envelope(call).result as { skills: unknown }).skills).toMatchObject({
-      status: "installed",
+      status: "synced",
+      skills: [{ name: "agboss", status: "installed" }],
     });
   });
 });

@@ -21,7 +21,7 @@ import { describe, expect, it } from "vitest";
 import { MANIFEST_FILE, readManifest } from "../../src/skills/manifest.js";
 import { REAL_REPLACE_OPS, type ReplaceOps } from "../../src/skills/replace.js";
 import { SkillsWarningCode } from "../../src/skills/status.js";
-import { syncSkills } from "../../src/skills/sync.js";
+import { syncAgboss as syncSkills } from "./agboss-skill.js";
 import { noHome } from "./lock-helpers.js";
 
 const sync = (root: string, replace?: ReplaceOps) =>

@@ -22,20 +22,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MANIFEST_FILE, readManifest } from "../../src/skills/manifest.js";
-import { cliSkillsSource, skillFilesOf } from "../../src/skills/source.js";
+import { cliSkillsSource } from "../../src/skills/source.js";
 import { REAL_REPLACE_OPS, type ReplaceOps } from "../../src/skills/replace.js";
-import {
-  LinkStatus,
-  SKILLS_FOLDER,
-  SkillsSyncStatus,
-  SkillsWarningCode,
-} from "../../src/skills/status.js";
-import { skillsLines, syncSkills } from "../../src/skills/sync.js";
+import { LinkStatus, SkillsSyncStatus, SkillsWarningCode } from "../../src/skills/status.js";
+import { skillsLines } from "../../src/skills/sync.js";
+import { agbossFiles, SKILLS_FOLDER, syncAgboss as syncSkills } from "./agboss-skill.js";
 
 const REFERENCE = "references/02-flow-dsl-all-combinations.md";
 const source = cliSkillsSource();
 const version = source?.version ?? "";
-const fileCount = source === undefined ? 0 : skillFilesOf(source).length;
+const fileCount = agbossFiles().length;
 
 const projectRoot = (): string => mkdtempSync(join(tmpdir(), "agboss-skills-"));
 // no personal ~/.claude/skills/agboss of the machine the tests run on
@@ -168,7 +164,7 @@ describe("#305 AC4: the skills sync", () => {
     expect(done.result.status).toBe(SkillsSyncStatus.Failed);
     expect(skillsLines(done)).toEqual([
       expect.stringMatching(
-        /^warning: \[skills\.sync-failed\] \.agents\/skills\/agboss not written: .+ — the check went on$/,
+        /^warning: \[skills\.sync-failed\] \.agents\/skills not written: .+ — the check went on$/,
       ),
     ]);
   });
@@ -270,12 +266,7 @@ describe("#983: one committed copy and a local link", () => {
 
     const done = syncSkills({ root, isEnabled: false }, "check", noHome);
 
-    expect(done.result).toEqual({
-      status: SkillsSyncStatus.Off,
-      folder: ".agents/skills/agboss",
-      written: [],
-      removed: [],
-    });
+    expect(done.result).toMatchObject({ status: SkillsSyncStatus.Off, skills: [] });
     expect(existsSync(join(root, ".agents"))).toBe(false);
     expect(lstatSync(linkOf(root)).isDirectory()).toBe(true);
     expect(readdirSync(linkOf(root))).toEqual([MANIFEST_FILE]);

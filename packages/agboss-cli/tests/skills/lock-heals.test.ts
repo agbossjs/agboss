@@ -17,7 +17,7 @@ import {
   readHolder,
 } from "../../src/skills/lock-owner.js";
 import { SkillsSyncStatus, SkillsWarningCode } from "../../src/skills/status.js";
-import { syncSkills } from "../../src/skills/sync.js";
+import { syncAgboss as syncSkills } from "./agboss-skill.js";
 import { lockOf, noHome, oldProject, writeLock } from "./lock-helpers.js";
 
 const THIRTY_MIN = 30 * 60_000;
