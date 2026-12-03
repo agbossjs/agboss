@@ -92,6 +92,7 @@ function checkSigner(record: RegistryRecord, at: number, subject: SshPublicKey, 
 }
 
 function verifyRecord(record: RegistryRecord, at: number, chain: Chain): void {
+  const before = chain.findings.length;
   checkLinks(record, at, chain);
   const subject = publicKeyOfLine(record.signer.publicKey);
   if (subject === undefined) {
@@ -104,6 +105,8 @@ function verifyRecord(record: RegistryRecord, at: number, chain: Chain): void {
     return;
   }
   checkSigner(record, at, subject, chain);
+  // a record whose link, signer or signature failed changes nobody's standing
+  if (chain.findings.slice(before).some((one) => one.severity === "error")) return;
   if (record.op === "genesis" || record.op === "add") addSigner(record, at, subject, chain);
   else leaveSigner(record, at, subject, chain);
 }

@@ -79,6 +79,9 @@ function encodeScalar(value: unknown, path: string): unknown {
 function encode(value: unknown, path: string, walk: Walk): unknown {
   if (typeof value === "function") {
     const fn = value as (...args: never[]) => unknown;
+    // a native or bound function prints as `[native code]`: its behaviour is not in its text
+    if (String(fn).includes("[native code]"))
+      throw new SurfaceError(path, "a native or bound function has no source to digest");
     return isClass(fn)
       ? { $class: walk.options.classId(fn as never) }
       : { $fn: walk.options.functionDigest(fn) };
@@ -120,7 +123,8 @@ function encodeCollection(
   };
 }
 
-function encodeObject(object: object, path: string, walk: Walk): unknown {
+/** The data types the form has an encoding of its own for; undefined for any other object. */
+function encodeSpecial(object: object, path: string, walk: Walk): unknown {
   if (object instanceof Date) {
     if (Number.isNaN(object.getTime())) throw new SurfaceError(path, "an invalid date");
     return { $date: object.toISOString() };
@@ -129,10 +133,23 @@ function encodeObject(object: object, path: string, walk: Walk): unknown {
   if (Array.isArray(object))
     return object.map((one, at) => encode(one, `${path}[${String(at)}]`, walk) ?? null);
   if (object instanceof Set || object instanceof Map) return encodeCollection(object, path, walk);
+  return undefined;
+}
+
+function encodeObject(object: object, path: string, walk: Walk): unknown {
+  const special = encodeSpecial(object, path, walk);
+  if (special !== undefined) return special;
+  const proto: unknown = Object.getPrototypeOf(object);
+  if (proto !== Object.prototype && proto !== null)
+    throw new SurfaceError(
+      path,
+      "an object with a prototype of its own (a class instance) is not plain data",
+    );
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(object).sort(byText)) {
     const one = encode((object as Record<string, unknown>)[key], `${path}.${key}`, walk);
-    if (one !== undefined) out[textOf(key)] = one;
+    // a user key starting with `$` is escaped, so it never reads as one of the tagged encodings
+    if (one !== undefined) out[key.startsWith("$") ? `$${textOf(key)}` : textOf(key)] = one;
   }
   return out;
 }

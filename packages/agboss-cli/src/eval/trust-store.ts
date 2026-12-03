@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
+  canonicalDigest,
+  headsOf,
   policyOfYaml,
   verifyLedger,
   verifyRegistry,
@@ -13,6 +15,7 @@ import {
   type VerifiedRegistry,
 } from "@agboss/core/internal";
 import { textOption, type CommandContext } from "../cli/context.js";
+import { CliError } from "../cli/errors.js";
 
 /**
  * Where the trust files are and what is pinned (#1467, ADR-0038): `eval/approvals.jsonl` (the ledger),
@@ -98,14 +101,41 @@ export function saveLocalPin(
 ): string {
   const file = pinFileOf(root, env);
   const before = existsSync(file)
-    ? (JSON.parse(readFileSync(file, "utf8")) as { minimumSequence?: number })
+    ? (JSON.parse(readFileSync(file, "utf8")) as {
+        minimumSequence?: number;
+        registryGenesisHash?: string;
+      })
     : {};
+  if (before.registryGenesisHash !== undefined && before.registryGenesisHash !== genesisHash)
+    throw new CliError(
+      "conflict",
+      "signers.pin-conflict",
+      `the local pin (${file}) holds another root: a trust anchor is never overwritten by a command — a person deletes the pin file to reset it`,
+    );
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(
     file,
     `${JSON.stringify({ canonicalKey: repoIdOf(root).canonicalKey, registryGenesisHash: genesisHash, minimumSequence: Math.max(before.minimumSequence ?? 0, sequence), pinnedAt: new Date().toISOString() }, null, 2)}\n`,
   );
   return file;
+}
+
+const STRICTNESS: readonly SigningMode[] = ["none", "ssh-key", "hardware"];
+
+/** The stricter of two signature levels. */
+const stricter = (a: SigningMode, b: SigningMode): SigningMode =>
+  STRICTNESS.indexOf(a) >= STRICTNESS.indexOf(b) ? a : b;
+
+/**
+ * The signature level the last approved project policy required, read from the part digest the ledger
+ * recorded; none when the policy was never approved. An unapproved edit of `gates.yaml` can raise the
+ * level but never lower it (#1466 decision 11: the policy is protected).
+ */
+function approvedModeOf(ledgerText: string, registry: VerifiedRegistry): SigningMode | undefined {
+  const lenient = verifyLedger(ledgerText, registry, "none");
+  const head = headsOf(lenient.records).get("project-policy")?.[0];
+  const recorded = head?.entry.parts?.signature;
+  return STRICTNESS.find((level) => canonicalDigest(level) === recorded);
 }
 
 /** Everything read from the trust files. */
@@ -124,9 +154,11 @@ export function readTrust(context: CommandContext, root: string): TrustState {
   const paths = trustPathsOf(context, root);
   const registryText = existsSync(paths.signers) ? readFileSync(paths.signers, "utf8") : undefined;
   const ledgerText = existsSync(paths.ledger) ? readFileSync(paths.ledger, "utf8") : "";
-  const mode = signingModeOf(root);
   const pin = pinOf(root, context.io.env);
   const registry = registryText === undefined ? undefined : verifyRegistry(registryText, pin);
+  const approved = registry === undefined ? undefined : approvedModeOf(ledgerText, registry);
+  const declared = signingModeOf(root);
+  const mode = approved === undefined ? declared : stricter(declared, approved);
   const ledger = registry === undefined ? undefined : verifyLedger(ledgerText, registry, mode);
   return { paths, registryText, ledgerText, registry, ledger, mode, pin };
 }

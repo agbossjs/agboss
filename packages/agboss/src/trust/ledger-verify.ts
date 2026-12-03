@@ -85,7 +85,21 @@ function checkCutoffs(
 ): ReadonlySet<string> {
   const refused = new Set<string>();
   for (const signer of registry.signers.values()) {
-    if (signer.status !== "retired" || signer.ledgerCutoffDigest === undefined) continue;
+    if (signer.status !== "retired") continue;
+    // no cutoff recorded: nothing says which batches were there first, so none of the key's counts
+    if (signer.ledgerCutoffDigest === undefined) {
+      for (const batch of batches.filter((one) => one.signer === signer.key.fingerprint)) {
+        refused.add(batch.batchId);
+        findings.push(
+          ledgerFinding(
+            LedgerCode.Retired,
+            `batch ${batch.batchId}: ${signer.id}'s key was retired with no ledgerCutoffDigest`,
+            { batchId: batch.batchId },
+          ),
+        );
+      }
+      continue;
+    }
     // in file order: a line added later stands later, whatever its timestamp says
     const signed = batches.filter((batch) => batch.signer === signer.key.fingerprint);
     // the digest does not say which batch is new, so the batches past the longest file-order prefix
@@ -136,6 +150,19 @@ export function verifyLedger(
 ): VerifiedLedger {
   const parsed = parseLedger(text);
   const findings = [...parsed.findings];
+  const broken = registry.findings.find((one) => one.severity === "error");
+  if (broken !== undefined)
+    return {
+      batches: [],
+      records: new Map(),
+      findings: [
+        ...findings,
+        ledgerFinding(
+          LedgerCode.WrongRegistry,
+          `the signers' registry does not verify, so no approval counts: ${broken.message}`,
+        ),
+      ],
+    };
   const byFingerprint = new Map<string, RegisteredSigner>(
     [...registry.signers.values()].map((signer) => [signer.key.fingerprint, signer]),
   );

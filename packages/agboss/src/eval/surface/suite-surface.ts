@@ -1,7 +1,7 @@
 import { surfaceOf, SurfaceKind, itemIdOf, type Surface } from "../../trust/surface.js";
 import { tokenName, type ServiceEntry } from "../../components/injection.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
-import { canonicalOptionsOf, classPartOf, type SurfaceContext } from "./context.js";
+import { canonicalOptionsOf, runnableClassOf, type SurfaceContext } from "./context.js";
 
 /**
  * The protected surface of a suite's policy (#1466): the verdict rules every case of it runs under.
@@ -69,6 +69,6 @@ export function suitePolicySurfaceOf(
 
 /** A sandbox entry: a class with its source digest, or a value bound to its token. */
 function sandboxPartOf(entry: ServiceEntry, context: SurfaceContext): unknown {
-  if (typeof entry === "function") return classPartOf(entry, context);
+  if (typeof entry === "function") return runnableClassOf(entry, context);
   return { provide: tokenName(entry.provide), useValue: entry.useValue };
 }

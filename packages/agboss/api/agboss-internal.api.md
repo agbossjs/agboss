@@ -378,6 +378,7 @@ export interface CanonicalOptions {
 // @public
 export interface CaseEvidence {
     readonly attachments?: Readonly<Record<string, string>>;
+    readonly modelCassette?: string;
     readonly toolCassette?: string;
 }
 
@@ -2274,6 +2275,13 @@ export interface StudioOptions {
 export const suiteDirOf: (file: string) => string;
 
 // @public
+export interface SuiteFiles {
+    readonly dir?: string;
+    // (undocumented)
+    readonly read?: (path: string) => string;
+}
+
+// @public
 export function suitePolicySurfaceOf(meta: Pick<EvalSuiteMeta, "name" | "start" | "target" | "toolEvalMode" | "sandbox" | "modelProvider" | "beforeAttempt" | "afterAttempt" | "judges" | "tools" | "runs" | "cascade">, context?: SurfaceContext): Surface;
 
 // @public
@@ -2319,7 +2327,7 @@ export enum SurfaceKind {
 export function surfaceOf(kind: SurfaceKind, itemId: string, parts: Readonly<Record<string, unknown>>, options?: CanonicalOptions): Surface;
 
 // @public
-export function surfacesOfSuite(meta: EvalSuiteMeta, context?: SurfaceContext, read?: (path: string) => string): readonly Surface[];
+export function surfacesOfSuite(meta: EvalSuiteMeta, context?: SurfaceContext, files?: SuiteFiles): readonly Surface[];
 
 // @public
 export function textRequestOf(graph: RuntimeGraph, text: string): StartRequest;
@@ -2764,6 +2772,7 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "drafts".
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "unresolved".
 // src/eval/surface/judge-surface.ts - (ae-undocumented) Missing documentation for "tolerances".
+// src/eval/surface/suite-surfaces.ts - (ae-undocumented) Missing documentation for "read".
 // src/federation/federation-types.ts - (ae-undocumented) Missing documentation for "name".
 // src/federation/federation-types.ts - (ae-undocumented) Missing documentation for "version".
 // src/federation/federation-types.ts - (ae-undocumented) Missing documentation for "file".

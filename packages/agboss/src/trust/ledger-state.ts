@@ -70,8 +70,8 @@ function statusOf(itemId: string, hash: string, heads: readonly VerifiedRecord[]
   });
   if (head === undefined) return status(ItemState.Draft);
   if (heads.length > 1) return status(ItemState.Forked);
-  if (head.entry.changeKind === ChangeKind.Retire) return status(ItemState.Retired);
   if (head.signer.status === "revoked") return status(ItemState.Stale, "signer-revoked");
+  if (head.entry.changeKind === ChangeKind.Retire) return status(ItemState.Retired);
   return head.entry.surfaceHash === hash
     ? status(ItemState.Approved)
     : status(ItemState.Stale, "surface-changed");

@@ -501,3 +501,48 @@ describe("one touch signs a batch of hundreds, read as a few things (AC13)", () 
     expect(groupChanges(waiting)[0]?.parts).toEqual(["turns"]);
   });
 });
+
+describe("review round: no fail-open (#1467)", () => {
+  it("a revoked signer's retirement at the head is stale, not retired", () => {
+    const { alice, bob, registry, ledger } = project();
+    ledger.sign(alice, [itemOf(CASE, hashOf("a"))]);
+    const first = [...verifyLedger(ledger.text, open(registry)).records.values()];
+    ledger.sign(alice, [itemOf(CASE, hashOf("a"), first, { changeKind: ChangeKind.Retire })]);
+    registry.append(bob, {
+      op: "revoke",
+      signer: { id: "alice", publicKey: alice.line, role: SignerRole.Approver, kind: "ssh-key" },
+      reaffirm: ["bob"],
+      timestamp: "2026-03-01T00:00:00Z",
+    });
+    const states = deriveStates(verifyLedger(ledger.text, open(registry)), [
+      { itemId: CASE, hash: hashOf("a") },
+    ]);
+    expect(states[0]?.state).toBe(ItemState.Stale);
+  });
+
+  it("a retired signer with no cutoff digest has none of its batches counted", () => {
+    const { alice, bob, registry, ledger } = project();
+    ledger.sign(alice, [itemOf(CASE, hashOf("a"))]);
+    registry.append(bob, {
+      op: "retire",
+      signer: { id: "alice", publicKey: alice.line, role: SignerRole.Approver, kind: "ssh-key" },
+      timestamp: "2026-03-01T00:00:00Z",
+    });
+    const verified = verifyLedger(
+      ledger.text,
+      verifyRegistry(registry.text, { genesisHash: registry.genesisHash }),
+    );
+    expect(verified.records.size).toBe(0);
+  });
+
+  it("a record whose signer is no approver changes nobody's standing, and a registry with errors approves nothing", () => {
+    const { alice, registry } = project();
+    const agent = softwareSigner("agent");
+    registry.add(agent, agent);
+    const verified = open(registry);
+    expect(verified.signers.has("agent")).toBe(false);
+    const ledger = new TestLedger(registry);
+    ledger.sign(alice, [itemOf(CASE, hashOf("a"))]);
+    expect(verifyLedger(ledger.text, verified).records.size).toBe(0);
+  });
+});

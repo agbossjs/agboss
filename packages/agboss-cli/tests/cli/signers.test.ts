@@ -166,8 +166,8 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
       "alice:revoked",
       "bob:active",
     ]);
-    // what alice signed and is still in force is stale: the project policy she signed at init
+    // what alice signed and is still in force is stale: the project policy she signed at init and the retirement she signed
     const stale = await agboss(["eval", "review", ...common, "--json"], dir);
-    expect(envelope(stale).result).toMatchObject({ states: { stale: 1 } });
+    expect(envelope(stale).result).toMatchObject({ states: { stale: 2 } });
   }, 180_000);
 });

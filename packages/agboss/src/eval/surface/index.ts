@@ -8,4 +8,4 @@ export {
 } from "./project-surface.js";
 export { classIdOf, type SurfaceContext } from "./context.js";
 export { judgeEvidenceOf } from "./judge-evidence.js";
-export { surfacesOfSuite } from "./suite-surfaces.js";
+export { surfacesOfSuite, type SuiteFiles } from "./suite-surfaces.js";

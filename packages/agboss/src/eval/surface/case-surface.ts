@@ -3,7 +3,7 @@ import { surfaceOf, SurfaceKind, itemIdOf, type Surface } from "../../trust/surf
 import { turnsOfCase, type EvalCase } from "../suite/cases.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import { hasRetrievalExpectations, retrievalDataOf } from "../suite/retrieval-expectations.js";
-import { canonicalOptionsOf, classPartOf, type SurfaceContext } from "./context.js";
+import { canonicalOptionsOf, type SurfaceContext } from "./context.js";
 
 /**
  * The protected surface of a case (#1466): everything of it that can change the gate's verdict, as
@@ -18,15 +18,23 @@ const OPTIONAL_PROTECTED = ["tier", "tags", "cohorts", "isInvariant", "security"
 export interface CaseEvidence {
   /** The content digest of the tool cassette of a node suite in `Cassette` mode. */
   readonly toolCassette?: string;
+  /** The content digest of the suite's model cassette (VCR), or `absent` when it is not recorded yet. */
+  readonly modelCassette?: string;
   /** The content SHA-256 of every `fileFrom` attachment, by the attachment's logical key (#888). */
   readonly attachments?: Readonly<Record<string, string>>;
 }
 
 /** The files a case's world reads, as digests; none when it reads none. */
 const worldFilesOf = (evidence: CaseEvidence): unknown =>
-  evidence.toolCassette === undefined && evidence.attachments === undefined
+  evidence.toolCassette === undefined &&
+  evidence.modelCassette === undefined &&
+  evidence.attachments === undefined
     ? undefined
-    : { toolCassette: evidence.toolCassette, attachments: evidence.attachments };
+    : {
+        toolCassette: evidence.toolCassette,
+        modelCassette: evidence.modelCassette,
+        attachments: evidence.attachments,
+      };
 
 /** The hooks around a run; none when the case has none. */
 const hooksOf = (written: EvalCase): unknown =>
@@ -70,7 +78,7 @@ export function caseSurfaceOf(
       // what it expects
       expected: written.expected,
       expectedStatus: written.expectedStatus ?? ExecutionStatus.Finished,
-      tools: written.tools === undefined ? undefined : toolsOf(written, context),
+      tools: written.tools === undefined ? undefined : toolsOf(written),
       retrieval: retrievalOf(written),
       judges: written.judges,
       hooks: hooksOf(written),
@@ -81,14 +89,14 @@ export function caseSurfaceOf(
 }
 
 /** The tool expectations with each tool's source digest where the context knows one. */
-function toolsOf(written: EvalCase, context: SurfaceContext): unknown {
+function toolsOf(written: EvalCase): unknown {
   const tools = written.tools;
   if (tools === undefined) return undefined;
   return {
     required: tools.required,
     forbidden: tools.forbidden,
     invariants: tools.invariants?.map((one) => ({
-      tool: classPartOf(one.tool, context),
+      tool: one.tool,
       holds: one.holds,
     })),
   };

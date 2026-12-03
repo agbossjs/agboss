@@ -43,6 +43,7 @@ export {
   type CaseEvidence,
   type JudgeEvidence,
   type ProjectPolicyEvidence,
+  type SuiteFiles,
   type SurfaceContext,
 } from "./eval/surface/index.js";
 export { policyOfYaml } from "./trust/policy-file.js";

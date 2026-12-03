@@ -79,7 +79,11 @@ async function suiteSurfaces(
     throw usageError(COMMAND, "usage.option-value", `no eval suite named "${suite}"`);
   return found
     .filter((one) => suite === undefined || one.name === suite)
-    .flatMap((one) => surfacesOfSuite(checkEvalSuite(loaded.application, one.suite), known));
+    .flatMap((one) =>
+      surfacesOfSuite(checkEvalSuite(loaded.application, one.suite), known, {
+        dir: dirname(one.file),
+      }),
+    );
 }
 
 /** The project's root: `--project`, else the folder of the application's `package.json`. */
