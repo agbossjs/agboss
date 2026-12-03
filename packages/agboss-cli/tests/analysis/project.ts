@@ -1,0 +1,14 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { openSourceProject, type SourceProject } from "../../src/analysis/source-project.js";
+
+/** A project of the given files (path → text) in a temporary folder, opened with no `tsconfig`. */
+export function projectOf(files: Readonly<Record<string, string>>): SourceProject {
+  const root = mkdtempSync(join(tmpdir(), "agboss-997-"));
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  return openSourceProject({ root });
+}
