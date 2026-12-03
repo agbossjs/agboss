@@ -166,13 +166,30 @@ const editPaths = [
     .onRoute(toFinish(DoneFinish)),
 ];
 
-/** The loop with 3 steps per execution (`@Workflow({ executionLimits: { maxSteps } })`). */
+/**
+ * The loop with 3 steps per execution (`@Workflow({ executionLimits: { maxSteps } })`). A `maxSteps`
+ * below the worst case is an error unless the flow takes the steps limit (#1455, S5): the editor's
+ * own step does, and the refused visit is the router's, which no handler takes — the run is
+ * stopped with `LimitError.Steps`.
+ */
 @Workflow({
   name: "short-edit-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 3 },
-  flow: editPaths,
+  flow: [
+    onStart(EditStart)
+      .toAgent(EditorAgent),
+    onAgent(EditorAgent)
+      .onError(
+        LimitError.Steps,
+        toAction(GaveUpAction)
+          .toFinish(GaveUpFinish),
+      )
+      .toRouter(GateRouter)
+      .onRoute(toAgent(EditorAgent))
+      .onRoute(toFinish(DoneFinish)),
+  ],
 })
 export class ShortEditWorkflow {}
 

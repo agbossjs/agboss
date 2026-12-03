@@ -49,7 +49,7 @@ const reviewer = (request: ModelRequest) => {
 beforeEach(resetChildLog);
 
 describe("S25: a child's own limit is the child's failure", () => {
-  test("child maxSteps → StepError.Child with cause; the handler may be an agent", async ({
+  test("a child's own limit (its agent's maxVisits) → StepError.Child with cause; the handler may be an agent", async ({
     app,
     mockModel,
   }) => {
@@ -61,7 +61,7 @@ describe("S25: a child's own limit is the child's failure", () => {
     expect(result).toFinishWith(ReviewsWorkflowFinish, { text: "skip loop" });
     expect(result.handledErrors).toMatchObject([
       {
-        error: { code: "step.child", cause: { code: "limit.steps" } },
+        error: { code: "step.child", cause: { code: "limit.visits" } },
         at: { name: "item-review-workflow" },
         by: { name: "review-rescue-agent" },
       },

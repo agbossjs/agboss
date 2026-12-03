@@ -26,6 +26,7 @@ import {
   Ttl,
 } from "../../../src/index.js";
 import { ScriptBook } from "../../../src/testing/script-book.js";
+import { usd } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { execute, onStart, toFinish } from "../../helpers/flow.js";
 import { offline } from "../fixtures/remote.workflow.js";
@@ -52,6 +53,7 @@ const agent = agentEndingAt("hand-over-workflow-finish");
   target: { finishes: ["answer-workflow-finish"] },
   input: WorkflowStartTextDto,
   output: AnswerDto,
+  costPerCall: usd(0),
 })
 class AnswersA2AAgent extends A2AClient<WorkflowStartTextDto, AnswerDto> {
   constructor() {

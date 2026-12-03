@@ -13,7 +13,7 @@ import {
   boundedStepsFrom,
   isCycle,
   stronglyConnected,
-  worstCaseStepsWarnings,
+  worstCaseStepsErrors,
 } from "../../../src/flow/analyse/strongly-connected.js";
 import { branch, named, contextOf, edge, graphOf, join, node } from "./graph-fixture.js";
 
@@ -64,7 +64,7 @@ const loop = (maxVisits: unknown, kind: FlowNodeKind = ComponentKind.Agent) =>
   );
 
 const warned = (graph: ReturnType<typeof graphOf>, maxSteps?: unknown) =>
-  worstCaseStepsWarnings(contextOf(graph, maxSteps)).map(({ code, message, nodes }) => ({
+  worstCaseStepsErrors(contextOf(graph, maxSteps)).map(({ code, message, nodes }) => ({
     code,
     message,
     nodes,
@@ -222,16 +222,14 @@ describe("#1366: [limits.max-steps-below-worst-case]", () => {
     ]);
   });
 
-  it("leaves out the loops when the way has none", () => {
+  it("says nothing of a bound that [limits.max-steps-too-low] already refuses: one error for one bound", () => {
     const chain = graphOf(
       [start("S"), agent("A"), agent("B"), finish("F")],
       [edge("S", "A"), edge("A", "B"), edge("B", "F")],
       ["S"],
     );
 
-    expect(warned(chain, 1).map((one) => one.message)).toEqual([
-      "the worst case from S takes 2 steps, but maxSteps is 1: a run that long fails with LimitError.Steps before its maxVisits ends it — set maxSteps: 2",
-    ]);
+    expect(warned(chain, 1)).toEqual([]);
   });
 
   it("says nothing at the worst case, above it, or without a count, or when the flow takes the limit itself", () => {

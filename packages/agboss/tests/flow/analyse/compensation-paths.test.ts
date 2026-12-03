@@ -178,9 +178,14 @@ describe("#1284: a group of .joinQuorumGroups opens only its own targets' undoab
   it("the booking is owed (uncommitted) on the path of the group that counted it, not on the other", () => {
     const { errors } = checked(grouped());
 
-    expect(errors.map(({ code }) => code)).toEqual(["flow.uncommitted-action"]);
-    expect(errors[0]?.message).toContain("trip-booked-workflow-finish");
-    expect(errors[0]?.message).not.toContain("trip-not-booked-workflow-finish");
+    // the committer is on no path at all, so it is also unreachable (an error since #1455)
+    expect(errors.map(({ code }) => code)).toEqual([
+      "flow.committer-unreachable",
+      "flow.uncommitted-action",
+    ]);
+    const owed = errors.find(({ code }) => code === "flow.uncommitted-action");
+    expect(owed?.message).toContain("trip-booked-workflow-finish");
+    expect(owed?.message).not.toContain("trip-not-booked-workflow-finish");
   });
 });
 
@@ -193,7 +198,7 @@ describe("#339: committedBy — the committer or the undo on every path", () => 
         .toFinish(TripNotBookedWorkflowFinish),
     ];
 
-    expect(checked(flow).errors).toEqual([
+    expect(checked(flow).errors.filter(({ code }) => code === "flow.uncommitted-action")).toEqual([
       {
         code: "flow.uncommitted-action",
         message:
@@ -202,7 +207,7 @@ describe("#339: committedBy — the committer or the undo on every path", () => 
     ]);
   });
 
-  it("a committer no path reaches is a warning", () => {
+  it("a committer no path reaches is an error: S6 rests on it (#1455)", () => {
     const flow: Flow = [
       onStart(TripWorkflowStart)
         .toAction(BookTripAction)
@@ -212,8 +217,8 @@ describe("#339: committedBy — the committer or the undo on every path", () => 
 
     const found = checked(flow);
 
-    expect(found.errors).toEqual([]);
-    expect(found.warnings).toEqual([
+    expect(found.warnings).toEqual([]);
+    expect(found.errors).toEqual([
       {
         code: "flow.committer-unreachable",
         message:

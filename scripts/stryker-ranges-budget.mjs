@@ -100,7 +100,7 @@ export function assemblyRulesShard() {
 
 /**
  * The `assembly-flow` shard (#1356): a flow's step and concurrency limits at build time — the steps a run takes and
- * their default, the recursion and limit-handler rules, the history's ttl and the strongly connected parts the
+ * their default, the recursion and limit-handler rules (a side path's actions and what their `deps` spend, #1455 S7), the history's ttl and the strongly connected parts the
  * limits are held against.
  */
 export function assemblyFlowShard() {
@@ -108,6 +108,7 @@ export function assemblyFlowShard() {
     configFile: "vitest.mutation-assembly-flow.config.ts",
     mutate: [
       "src/flow/analyse/rules/limit-handlers.ts",
+      "src/flow/analyse/rules/limit-handler-spend.ts",
       "src/flow/analyse/rules/recursion.ts",
       "src/flow/analyse/steps.ts",
       "src/flow/analyse/steps-default.ts",

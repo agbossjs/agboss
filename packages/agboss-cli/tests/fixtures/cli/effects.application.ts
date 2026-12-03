@@ -5,9 +5,9 @@ import { Application, Injectable } from "@agboss/core";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
 import { TEST_BUDGETS } from "../../../../agboss/tests/flow/fixtures/budgets.js";
 import { post } from "./effects-helper.js";
-import { StepsBelowWorkflow } from "./steps-below.workflow.js";
+import { StepsFitWorkflow } from "./steps-fit.workflow.js";
 
-export { StepsBelowWorkflow };
+export { StepsFitWorkflow };
 
 /** A service that posts through a helper and says nothing of what it does. */
 @Injectable()
@@ -21,7 +21,7 @@ export class Notifier {
   modelProvider: TestModelProvider,
   name: "effects-application",
   version: "1.0.0",
-  workflows: [StepsBelowWorkflow],
+  workflows: [StepsFitWorkflow],
   services: [Notifier],
   budgets: TEST_BUDGETS,
 })

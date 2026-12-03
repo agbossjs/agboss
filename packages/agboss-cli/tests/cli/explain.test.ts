@@ -14,10 +14,45 @@ describe("agboss explain", () => {
       "",
       "a path, case, group or side path stops before a finish",
       "",
+      "Serves: S1 — A flow is well formed (Wiki → Guarantees).",
+      "Grade: error.",
+      "Since: 0.1.0.",
+      "",
       "Before → after:",
       "  `.toAgent(X)` as the last call → `.toAgent(X)` `.toFinish(F)`",
       "",
     ]);
+  });
+
+  it("#1455 AC2: a rule says the guarantee it serves, its grade and the release it appeared in", async () => {
+    const call = await agboss(["explain", "input.missing-on-path"]);
+
+    expect(call.code).toBe(0);
+    expect(call.stdout).toContain("Serves: S2 — Inputs are there (Wiki → Guarantees).");
+    expect(call.stdout).toContain("Grade: error.");
+    expect(call.stdout).toContain("Since: 0.1.0.");
+  });
+
+  it("#1455: a promoted warning, a shape rule, advice and a rule new in 0.1.2 each say so", async () => {
+    const said = async (code: string) => (await agboss(["explain", code])).stdout;
+
+    expect(await said("flow.committer-unreachable")).toContain(
+      "Grade: error (a warning before 0.1.2: a guarantee rests on it).",
+    );
+    expect(await said("graph.not-a-node")).toContain("Serves: a rule of shape");
+    expect(await said("flow.path-too-deep")).toContain("Serves: advice from the source");
+    expect(await said("flow.path-too-deep")).toContain("Grade: warning.");
+    expect(await said("effect.undeclared")).toContain("Since: 0.1.2.");
+  });
+
+  it("#1455: --json carries the statement; an error code has none", async () => {
+    const rule = envelope(await agboss(["explain", "graph.limit-handler-uses-model", "--json"]));
+    const error = envelope(await agboss(["explain", "limit.budget", "--json"]));
+
+    expect(rule.result).toMatchObject({
+      statement: { serves: "S7", severity: "error", since: "0.1.0" },
+    });
+    expect(error.result).not.toHaveProperty("statement");
   });
 
   it("takes the code as `check` prints it, in brackets", async () => {

@@ -176,6 +176,18 @@ function costPerCallViolations(meta: A2AAgentMeta, where: string): RuleViolation
     : [violation("a2a.cost-per-call-invalid", `${meta.name}'s ${problem}`, [where])];
 }
 
+/**
+ * `[a2a.unpriced-foreign-peer]` (#1455, an error: a budget guarantee rests on it): an `@A2AAgent` without
+ * `target.application` (a peer that is not an AGBoss application) and without a `costPerCall`. A foreign
+ * peer sends no run report, so its spend is invisible to the application's budgets unless the contract's
+ * price is charged; `costPerCall: usd(0)` says the peer is free.
+ */
+function unpricedForeignViolations(meta: A2AAgentMeta, where: string): RuleViolation[] {
+  if (meta.target?.application !== undefined || meta.costPerCall !== undefined) return [];
+  const message = `${meta.name} calls a peer that is not an AGBoss application and has no costPerCall — its spend is invisible to the application's budgets; set @A2AAgent({ costPerCall: usd(…) })`;
+  return [violation("a2a.unpriced-foreign-peer", message, [where])];
+}
+
 function a2aAgentViolations(
   options: ApplicationOptions,
   carrier: ComponentOptions,
@@ -190,6 +202,7 @@ function a2aAgentViolations(
       ...contractNameViolations(name, "@A2AAgent", where),
       ...targetFinishesViolations(meta, where),
       ...costPerCallViolations(meta, where),
+      ...unpricedForeignViolations(meta, where),
     ];
   });
 }

@@ -715,7 +715,7 @@ assemble: `[a2a.task-store-not-shared]`, `[a2a.message-store-not-shared]`,
 | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `[a2a.endpoint-description-required]`                                                                    | an `@A2AEndpoint` with a blank `description` (the card's)                                       |
 | `[a2a.skill-tags]` (warning)                                                                             | an exported skill with no `tags` (the card falls back to the application's name)                |
-| `[a2a.unpriced-foreign-peer]` (warning)                                                                  | an `@A2AAgent` without `target.application` and without `costPerCall`: its spend is invisible   |
+| `[a2a.unpriced-foreign-peer]`                                                                            | an `@A2AAgent` without `target.application` and without `costPerCall`: its spend is invisible   |
 | `[a2a.task-store-not-shared]`                                                                            | shared leases, a task store that is not (above)                                                 |
 | `[a2a.file-store-required]`, `[a2a.file-store-not-shared]`, `[a2a.inline-files-without-store]` (warning) | where files may live (above)                                                                    |
 | `[a2a.message-skill-*]`, `[a2a.message-store-not-shared]`, `[a2a.unknown-skill-option]`                  | a direct reply (above)                                                                          |

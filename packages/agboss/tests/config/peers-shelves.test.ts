@@ -7,7 +7,6 @@
 import { describe, expect, it } from "vitest";
 import { a2aExpiriesOf } from "../../src/application/a2a-expiries.js";
 import { applicationOf, type AssembledApplication } from "../../src/application/assemble.js";
-import { assemblyWarningsOf } from "../../src/application/start-log.js";
 import { endpointOf } from "../../src/a2a/a2a-exports.js";
 import { componentOf } from "../../src/components/metadata.js";
 import { ProfileError, ProfileErrorReason } from "../../src/config/profile-error.js";
@@ -140,14 +139,12 @@ describe("the a2aAgents shelf: one price and address on every path", () => {
     expect(describedApplicationOf(app)).toBeDefined();
   });
 
-  it("the unpriced-foreign warning reads the profile: a price from the profile silences it", async () => {
-    const codes = (app: AssembledApplication) =>
-      assemblyWarningsOf(app)
-        .filter((one) => one.code === "a2a.unpriced-foreign-peer")
-        .map((one) => one.message);
+  it("a foreign agent says what it costs: the declared peer-free is priced at nothing, and a profile may change it (#1455)", async () => {
+    const declared = (await peers()).componentOptions.a2aAgentMetaOf(PeerFreeAgent);
+    const priced = (await peers("slow")).componentOptions.a2aAgentMetaOf(PeerFreeAgent);
 
-    expect(await peers().then(codes)).toEqual([expect.stringContaining("peer-free")]);
-    expect(await peers("slow").then(codes)).toEqual([]);
+    expect(declared?.costPerCall).toBe(usd(0));
+    expect(priced?.costPerCall).toBe(usd(0.01));
   });
 
   const slow = testWith(PeersApplication, { profile: "slow" });
@@ -170,7 +167,7 @@ describe("the a2aAgents shelf: one price and address on every path", () => {
     const meta = componentOf(PeerFreeAgent);
     const error = await failure(peers("ghost-agent"));
 
-    expect(meta?.kind === "a2a-agent" ? meta.meta.costPerCall : "x").toBeUndefined();
+    expect(meta?.kind === "a2a-agent" ? meta.meta.costPerCall : "x").toBe(usd(0));
     expect(error.reason).toBe(ProfileErrorReason.Unknown);
     expect(error.message).toContain("a2aAgents.ghost-agent");
   });

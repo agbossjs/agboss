@@ -163,7 +163,7 @@ export class PeerA2AAgent extends A2AClient<WorkflowStartTextDto, WorkflowFinish
 }
 
 /** An agent of no target application: called with the mesh only if it has it (`IfSupported`). */
-@A2AAgent({ name: "any-a2a-agent", url: PEER_URL })
+@A2AAgent({ name: "any-a2a-agent", url: PEER_URL, costPerCall: usd(0) })
 export class AnyA2AAgent extends A2AClient {
   constructor() {
     super({ fetcher: routed });

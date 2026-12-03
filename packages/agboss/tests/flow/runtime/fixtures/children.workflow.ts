@@ -43,7 +43,7 @@ import { TestModelProvider } from "../../../../src/testing/test-model-provider.j
  * #263 PR 2 — child workflows at run time. A code child (`item-check-workflow`: one action that
  * logs what its `ExecutionContext` says, pays a service, waits `delay` ms or until aborted, and
  * fails on `outcome: "fail"`) and a model child (`item-review-workflow`: an agent that answers
- * `ItemResultDto`, or `ItemNoteDto` to go round again — `maxSteps: 2` — and may ask for a
+ * `ItemResultDto`, or `ItemNoteDto` to go round again — `maxVisits: 2` — and may ask for a
  * confirmation); parents that launch them per item, once, from an `.onError` side path (S85).
  */
 
@@ -488,7 +488,7 @@ export class ConfirmReviewTool {
   description: "Reviews one item",
   prompt: inline("Review the item."),
   model: "moonshotai/kimi-k2.6",
-  executionLimits: { maxVisits: 5 },
+  executionLimits: { maxVisits: 2 },
   tools: [ConfirmReviewTool],
   input: { item: ItemDto },
   output: oneOf(ItemResultDto, ItemNoteDto),
@@ -620,7 +620,11 @@ export class ReviewStoppedAction {
 })
 export class ReviewStoppedWorkflowFinish {}
 
-/** A handler naming the limit catches the child's limit through the cause chain. */
+/**
+ * A handler naming the limit catches the child's limit through the cause chain. The child's own limit
+ * is its agent's `maxVisits: 2`: a `maxSteps` below the worst case is an error (#1455, S5), so the
+ * agent's visits are what stops a loop first.
+ */
 @Workflow({
   name: "review-one-workflow",
   version: "1.0.0",
@@ -629,7 +633,7 @@ export class ReviewStoppedWorkflowFinish {}
     onStart(ReviewOneWorkflowStart)
       .toWorkflow(ItemReviewWorkflow)
       .onError(
-        LimitError.Steps,
+        LimitError.Visits,
         toAction(ReviewStoppedAction)
           .toFinish(ReviewStoppedWorkflowFinish),
       )

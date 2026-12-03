@@ -1,0 +1,119 @@
+/**
+ * The rule codes of the language by what each serves (#1455): one block per class, codes separated by
+ * spaces. `rule-statements.ts` reads it; a test holds it against the catalog and the `RuleCode` type.
+ * Classes: `S1`-`S9` a guarantee of Wiki → Guarantees; `assumption` components keep no state; `shape` a
+ * declaration that is well formed; `naming` a name; `advice` a warning no guarantee rests on;
+ * `other-layer` a code the compatibility layer, the project gate or a CLI step reports.
+ */
+export const SERVES_TEXT = `
+S1:
+  flow.continuation-twice flow.duplicate-error-handler flow.quorum-impossible
+  flow.shared-node-inline flow.single-entry-own-path graph.choose-from-non-router
+  graph.cycle-without-max-visits graph.dead-end graph.mutual-recursion
+  graph.next-after-workflow-finish graph.no-workflow-start graph.recursion-without-depth
+  graph.recursion-without-exit graph.unreachable-node launch.join-required
+S2:
+  arbiter.branch-has-no-output flow.ambiguous-field flow.analysis-too-large graph.ambiguous-start
+  graph.no-matching-start input.missing-on-path input.never-produced input.several-on-path
+  launch.for-each-item-no-list launch.item-not-read launch.skip-differs launch.unjoinable-output
+S3:
+  input.outdated-on-path launch.branch-outdates-sibling
+S4:
+  arbiter.duplicate-target arbiter.unhandled-target arbiter.unknown-target dto.ambiguous-one-of
+  flow.one-of-ambiguous flow.one-of-not-exhaustive router.duplicate-route router.routes-mismatch
+S5:
+  launch.max-items-handler-required limits.branch-exceeds-max-steps limits.count-invalid
+  limits.max-concurrent-executions-invalid limits.max-concurrent-steps-invalid
+  limits.max-mesh-hops-invalid limits.max-steps-below-worst-case limits.max-steps-too-low
+  limits.timeout-invalid
+S6:
+  action.committer-not-an-action action.committer-without-compensator
+  action.compensator-compensates action.compensator-not-an-action action.invalid-compensator-input
+  action.self-compensation flow.committer-unreachable flow.compensation-out-of-order
+  flow.uncommitted-action flow.uncompensated-action
+S7:
+  graph.limit-handler-uses-model
+S8:
+  a2a.file-store-not-shared a2a.file-store-required a2a.message-skill-pause
+  a2a.message-store-not-shared a2a.task-store-not-shared a2a.unpriced-foreign-peer
+  application.ambiguous-start application.endpoint-unknown-start
+  application.idempotency-key-required application.isolated-worker-invalid application.no-workflows
+  application.not-a-workflow application.not-an-endpoint application.store-backend-mismatch
+  application.store-backend-undeclared application.store-descriptor-invalid
+  arbiter.both-model-kinds arbiter.model-without-arbiter-model arbiter.not-an-arbiter
+  budget.application-budget-required budget.execution-budget-required budget.not-a-budget
+  budget.tenant-budget-required calendar.required-for-working-duration
+  channel-interpreter.not-an-interpreter channel-selector.target-invalid
+  channel.ambiguous-for-target channel.missing-for-target channel.shared-interpreter
+  channel.target-invalid channel.wrong-tool context.not-declared di.ambiguous-implementation
+  di.conflicting-values di.infrastructure-in-workflow di.instance-provider di.undecorated-provider
+  eval.unknown-start file-policy.not-a-file-policy files.answer-file-unseen
+  files.history-needs-store files.no-redactor files.redacted-needs-store
+  files.redactor-values-withheld guardrail.not-a-guardrail health.not-a-health-check
+  judge.both-model-kinds judge.model-on-code-judge judge.no-model memory.not-a-memory
+  mesh.unknown-endpoint model-provider.both-modes model-provider.fallback-cycle
+  model.incompatible-fallback-provider model.incompatible-provider model.missing
+  model.missing-provider model.price-invalid pause.incompatible-escalation-target pii.not-a-policy
+  pii.secret-required rag.not-a-reranker storage.cluster-needs-durable-lease-store
+  storage.database-required storage.driver-invalid storage.not-a-storage storage.providers-conflict
+  storage.retention-conflict storage.secret-shared tool-interceptor.not-an-interceptor
+  tool-interceptor.target-not-a-tool tool-interceptor.unresolved-tool workflow.file-policy-required
+S9:
+  a2a.message-skill-compensation a2a.message-skill-effect a2a.message-skill-tool effect.ambient-io
+  effect.idempotent-unprotected effect.invalid effect.port-incompatible effect.read-only-kind
+  effect.read-only-reaches-write effect.read-only-with-undo effect.reason-required
+  effect.service-undeclared effect.undeclared effect.undo-not-idempotent effect.unprotected-write
+assumption:
+  state.instance-field state.module-binding state.static-field
+shape:
+  a2a.cost-per-call-invalid a2a.endpoint-description-required a2a.file-options-invalid
+  a2a.message-skill-child a2a.nested-file-field a2a.skill-file-policy-exceeds-workflow
+  a2a.ttl-invalid a2a.unknown-finish a2a.unknown-skill-option agent.dynamic-options
+  application.retention-invalid budget.conflicting-limit budget.missing-limit
+  channel-interpreter.decision-model channel-interpreter.no-interpret-method
+  channel-listener.missing-handler channel-listener.unknown-hook channel-selector.no-select-method
+  channel.ttl-invalid context.prompt-unused context.reserved-field decorator.unknown-option
+  dto.cyclic eval.judge-wrong-output file-policy.invalid file-policy.ttl-required-on-workflow
+  files.invalid-setting flow.text-agent-target flow.unused-output graph.not-a-node graph.wrong-kind
+  guardrail.exclude-not-inherited guardrail.missing-handler guardrail.missing-refusal
+  guardrail.no-model-call guardrail.no-prompt guardrail.output-on-router guardrail.refusal-twice
+  guardrail.threshold-invalid input.history-max-previous judge.bad-prompt judge.bad-threshold
+  judge.declarative-with-deps judge.declarative-with-judge judge.threshold-without-prompt
+  judge.wrong-output launch.branch-continued limits.history-ttl-invalid limits.history-ttl-required
+  limits.max-steps-unused memory.conflicting-compaction memory.invalid-setting
+  memory.uncompacted-turns-invalid mesh.invalid-key mesh.limit-invalid mesh.not-a-mesh
+  mesh.peer-without-keys model.no-tool-calling observer.no-hooks observer.not-an-observer
+  observer.unknown-hook pause.remind-before-invalid
+  pause.remind-before-working-without-working-timeout pii.conflicting-rules pii.duplicate-target
+  pii.exclude-not-inherited pii.kind-needs-model pii.missing-refusal pii.original-file
+  pii.redacted-needs-kinds pii.unused-refusal prompt.input-in-instructions prompt.invalid-variable
+  prompt.secret-in-instructions prompt.unknown-variable prompt.unused-variable
+  rag.custom-scope-missing-resolver rag.rerank-invalid rag.scope-required router.empty-input
+  router.no-prompt storage.ttl-invalid tool-interceptor.duplicate-hook
+  tool-interceptor.duplicate-tool-name tool-interceptor.exclude-not-inherited
+  tool-interceptor.missing-handler tool-interceptor.override-drops-target
+  tool-interceptor.unknown-hook tools.max-result-size-invalid types.unexported-class
+  working-calendar.invalid
+naming:
+  a2a.duplicate-skill agent.duplicate-rag application.duplicate-endpoint
+  application.duplicate-workflow budget.duplicate-default-execution-budget
+  budget.duplicate-execution-budget channel-listener.duplicate-name dto.duplicate-name dto.name
+  eval.duplicate-case graph.duplicate-node-name health.duplicate-name mesh.duplicate-peer
+  model.duplicate-provider-name name.kind-suffix name.not-kebab-case observer.duplicate-name
+  tool.duplicate-name tool.name-invalid tool.name-too-long working-calendar.duplicate-name
+advice:
+  a2a.inline-files-without-store a2a.skill-tags application.in-memory-child-queue
+  application.in-memory-cost-ledger application.in-memory-execution-history
+  application.in-memory-pauses application.lease-check-not-atomic flow.path-too-deep
+  graph.child-without-failure-finish judge.same-model-family judge.zero-retries
+  limits.child-concurrency-above-parent limits.max-steps-above-0.1.0-default
+  pause.remind-before-below-tick
+other-layer:
+  a2a.no-contract a2a.no-url application.endpoint-unlisted environment.invalid-value
+  environment.missing-variable federation.duplicate-application federation.incompatible-schema
+  federation.missing-target federation.snapshot-schema federation.version-not-bumped
+  http.not-an-authenticator model.no-matching-endpoint skills.link-blocked skills.link-failed
+  skills.local-edit skills.moved skills.no-framework skills.outside-project skills.setting-invalid
+  skills.shadowed skills.sync-failed skills.unmanaged-file spend.outside-step types.no-flow
+  types.not-written vcr.record-in-ci vcr.stale-cassette
+`;

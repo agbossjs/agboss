@@ -16,6 +16,7 @@ import { A2AError } from "@agboss/core/a2a";
 import { explainedRuleCodes, ruleExplanationOf } from "@agboss/core/internal";
 import { McpError } from "@agboss/core/mcp";
 import { StoreError } from "@agboss/core/stores";
+import { statementLines, withStatement } from "./explain-statement.js";
 
 /**
  * What `agboss explain <code>` knows (#1325c): every assembly rule and check code of the skills'
@@ -33,6 +34,8 @@ export interface Explanation {
   readonly fix?: string;
   /** The error class that carries the code: `LimitError.Budget`. */
   readonly thrownAs?: string;
+  /** The guarantee a rule serves, its grade and the release it appeared in (#1455); absent for an error code. */
+  readonly statement?: import("@agboss/core/internal").RuleStatement;
 }
 
 /** The error families, by name; each carries a constructor per variant, each with its `code`. */
@@ -98,12 +101,12 @@ export function explanationsOf(): ReadonlyMap<string, Explanation> {
       row === undefined ? variant : { ...row, kind: "error", thrownAs: variant.thrownAs },
     );
   }
-  return known;
+  return new Map([...known].map(([code, explanation]) => [code, withStatement(explanation)]));
 }
 
 /** The lines `agboss explain <code>` prints. */
 export function explanationLines(explanation: Explanation): readonly string[] {
-  const { code, kind, means, fix, thrownAs } = explanation;
+  const { code, kind, means, fix, thrownAs, statement } = explanation;
   const where =
     kind === "rule"
       ? "an assembly rule: `agboss check`, `createApp` and `testWith` report it before any model call"
@@ -112,6 +115,7 @@ export function explanationLines(explanation: Explanation): readonly string[] {
     `${code} — ${where}`,
     "",
     means,
+    ...statementLines(statement),
     ...(thrownAs === undefined
       ? []
       : [

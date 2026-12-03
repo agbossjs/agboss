@@ -85,18 +85,18 @@ function offerWith(maxSteps: number) {
 }
 
 const warningsOf = (workflow: abstract new () => unknown) =>
-  checkWorkflow(workflow).warnings.filter(
+  checkWorkflow(workflow).errors.filter(
     (found) => found.code === "limits.max-steps-below-worst-case",
   );
 
-describe("#643 AC1: a maxSteps below the bounded worst case of a loop warns", () => {
+describe("#643 AC1: a maxSteps below the bounded worst case of a loop is an error (S5, #1455)", () => {
   it("AC1: officer 4 + rewriter 3 + draft 1 + send 1 = 9 steps; maxSteps 7 names the loop", () => {
     expect(warningsOf(reviewWith(7)).map((found) => found.message)).toEqual([
       "review-steps-workflow: the worst case from offer-workflow-start takes 9 steps — through " +
         "officer-agent (maxVisits 4), rewriter-agent (maxVisits 3), but maxSteps is 7: a run that long " +
         "fails with LimitError.Steps before its maxVisits ends it — set maxSteps: 9",
     ]);
-    expect(checkWorkflow(reviewWith(7)).errors).toEqual([]);
+    expect(checkWorkflow(reviewWith(7)).warnings).toEqual([]);
   });
 
   it("AC1: an unbounded node between the bounded visits counts once per bounded visit and once more", () => {

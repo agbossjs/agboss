@@ -6,7 +6,7 @@ import { violation, type RuleViolation } from "../../graph/rule-error.js";
 import type { ComponentName } from "../registry.js";
 import { EdgeKind, type FlowEdge, type FlowGraph, type FlowNode } from "./flow-graph.js";
 import type { AnalysisContext } from "./rules/context.js";
-import { mostRunning, weightOf } from "./steps.js";
+import { mostRunning, stepsRules, weightOf } from "./steps.js";
 
 /**
  * Tarjan's strongly connected components of a directed graph, given by its vertices and each
@@ -60,7 +60,7 @@ export const isCycle = <TVertex extends string>(
  * visits allow: its bounded nodes `maxVisits` times each, and between two of their visits (every
  * cycle passes one) at most the longest path through its other nodes. A component with a launch
  * inside, or a cycle no `maxVisits` stops, has no bound: `maxSteps` is its only one, as before.
- * `[limits.max-steps-below-worst-case]` is a warning (an error under `--strict`); a flow that takes
+ * `[limits.max-steps-below-worst-case]` is an error (#1455: S5 rests on it); a flow that takes
  * the steps limit itself (`.onError(LimitError.Steps, …)`) is not checked.
  */
 
@@ -217,12 +217,14 @@ const takesStepsLimit = (graph: FlowGraph): boolean =>
       (error === LimitError.Steps || LimitError.Steps.prototype instanceof error),
   );
 
-/** `[limits.max-steps-below-worst-case]` for each start whose bounded worst case `maxSteps` cuts. */
-export function worstCaseStepsWarnings(context: AnalysisContext): readonly RuleViolation[] {
+/** `[limits.max-steps-below-worst-case]` (S5, an error since #1455) for each start whose bounded worst case `maxSteps` cuts. */
+export function worstCaseStepsErrors(context: AnalysisContext): readonly RuleViolation[] {
   const maxSteps = context.workflow.executionLimits?.maxSteps;
   const { graph } = context;
   // a `maxSteps` that is no count is refused by `stepsRules`
   if (!isCountLimit(maxSteps) || takesStepsLimit(graph)) return [];
+  // a bound already refused as too low for a path or a node says it: the worst case is not a second error
+  if (stepsRules(context).length > 0) return [];
   return graph.starts.flatMap((start) => {
     const worst = boundedStepsFrom(graph, start);
     if (worst === undefined || worst.most <= maxSteps) return [];

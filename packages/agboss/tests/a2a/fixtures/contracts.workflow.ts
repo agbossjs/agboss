@@ -53,10 +53,11 @@ export class BillingDeskA2AAgent extends A2AClient<InvoiceQuestionDto, InvoiceAn
   url: "http://weather.invalid",
   input: InvoiceQuestionDto,
   output: InvoiceAnswerDto,
+  costPerCall: usd(0),
 })
 export class WeatherA2AAgent extends A2AClient<InvoiceQuestionDto, InvoiceAnswerDto> {}
 
-@A2AAgent({ name: "oracle-a2a-agent", url: "http://oracle.invalid" })
+@A2AAgent({ name: "oracle-a2a-agent", url: "http://oracle.invalid", costPerCall: usd(0) })
 export class OracleA2AAgent extends A2AClient {}
 
 @Tool({

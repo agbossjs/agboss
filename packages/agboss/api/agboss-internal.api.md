@@ -1471,6 +1471,9 @@ export interface GraphDeps<TName extends string> {
 export function groupChanges(waiting: readonly Waiting[]): readonly ChangeGroup[];
 
 // @public
+export const GUARANTEE_TITLES: Readonly<Record<StaticGuarantee, string>>;
+
+// @public
 export const hasLatestByStep: (saver: BaseCheckpointSaver) => saver is LatestByStepCheckpointSaver;
 
 // @public
@@ -2292,6 +2295,18 @@ export interface RuleExplanation {
 export const ruleExplanationOf: (code: string) => RuleExplanation | undefined;
 
 // @public
+export interface RuleStatement {
+    readonly promotedIn?: "0.1.2";
+    // (undocumented)
+    readonly serves: RuleClass;
+    readonly severity?: "error" | "warning";
+    readonly since: "0.1.0" | "0.1.1" | "0.1.2";
+}
+
+// @public
+export const ruleStatementOf: (code: string) => RuleStatement | undefined;
+
+// @public
 export function runEvalSuiteWith(application: Class, suite: Class, options?: RunEvalSuiteOptions & {
     readonly seams?: Pick<BuildApplicationOptions, "gateway"> & NodeRunSeams;
 }): Promise<EvalRunReport>;
@@ -2931,6 +2946,7 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/core/diagnostics/render-diagnostic.ts - (ae-undocumented) Missing documentation for "notes".
 // src/core/diagnostics/render-diagnostic.ts - (ae-undocumented) Missing documentation for "help".
 // src/core/diagnostics/render-diagnostic.ts - (ae-undocumented) Missing documentation for "RenderOptions".
+// src/core/diagnostics/rule-statements.ts - (ae-undocumented) Missing documentation for "serves".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "cause".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "details".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "message".

@@ -109,6 +109,8 @@ export type RuleCode =
   | "a2a.unknown-finish"
   // an @A2AAgent costPerCall that is no finite number of dollars from 0 (#1382)
   | "a2a.cost-per-call-invalid"
+  // a foreign peer with no price (#1455: an error, its spend is invisible to the budgets)
+  | "a2a.unpriced-foreign-peer"
   // every retention of @Application({ retention }) (#834)
   | "application.retention-invalid"
   | "mesh.not-a-mesh"

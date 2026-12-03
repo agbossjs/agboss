@@ -344,8 +344,13 @@ describe("#273: steps and the worst case count the launch", () => {
   });
 
   it("OnDemand and Skip branches and per-item runs count 0 for the fewest steps", () => {
-    expect(codesOf(flowOf(HelpDeskWorkflow), { executionLimits: { maxSteps: 3 } })).toEqual([]);
-    expect(codesOf(flowOf(ScreeningWorkflow), { executionLimits: { maxSteps: 2 } })).toEqual([]);
+    // no `limits.max-steps-too-low`: the fewest steps fit; the worst case does not (an error since #1455)
+    expect(codesOf(flowOf(HelpDeskWorkflow), { executionLimits: { maxSteps: 3 } })).not.toContain(
+      "limits.max-steps-too-low",
+    );
+    expect(codesOf(flowOf(ScreeningWorkflow), { executionLimits: { maxSteps: 2 } })).not.toContain(
+      "limits.max-steps-too-low",
+    );
   });
 
   it("the worst case of one call: a per-item launch at maxItems, capped by maxSteps", () => {

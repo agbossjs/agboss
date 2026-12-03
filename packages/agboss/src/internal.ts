@@ -27,6 +27,11 @@ export {
   ruleExplanationOf,
   type RuleExplanation,
 } from "./core/diagnostics/rule-catalog.js";
+export {
+  GUARANTEE_TITLES,
+  ruleStatementOf,
+  type RuleStatement,
+} from "./core/diagnostics/rule-statements.js";
 export { diagnosticOfViolation } from "./graph/rule-diagnostic.js";
 export { describeServices } from "./describe/describe-workflow.js";
 export { workflowSnapshotOf, type WorkflowSnapshot } from "./describe/snapshot.js";

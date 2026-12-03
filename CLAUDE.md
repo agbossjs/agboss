@@ -2050,7 +2050,7 @@ target.skill)` with the export whose `skill` — the exported start's name — i
   compared — `check --federation` skips it and `[federation.missing-target]` does not apply to it.
   The assembly rules of an A2A side: `[a2a.endpoint-description-required]` (a blank `description`),
   `[a2a.skill-tags]` (a warning: a skill with no `tags`, its card says the application's name),
-  `[a2a.unpriced-foreign-peer]` (a warning: a foreign `@A2AAgent` without `costPerCall`), with the store,
+  `[a2a.unpriced-foreign-peer]` (an error since #1455: a foreign `@A2AAgent` without `costPerCall`), with the store,
   file and direct-reply rules above; a resend of a follow-up whose reply was lost is told apart by
   its kept message and gets its task, not `a2a.task-over` (#939). The wire is A2A v1: `target.skill` names the
   callee's skill, `cancel(taskId)` cancels a task, `A2AOperation` names the call (`SendMessage` with a `taskId` is a
@@ -2817,7 +2817,7 @@ const readiness: HealthReport = await app.checkReadiness();
   hand-set `maxSteps`, or the default cannot hold the worst case of a per-item launch — set
   `maxSteps`), `[limits.branch-exceeds-max-steps]`, `[limits.max-steps-unused]`, and the warning
   `[limits.max-steps-above-0.1.0-default]` (#1278: a flow without `maxSteps` whose worst case takes
-  more steps than 0.1.0's default — (agents + routers) × 3 — allowed), `[limits.max-steps-below-worst-case]` (#643: a hand-set `maxSteps` below the worst case of a flow
+  more steps than 0.1.0's default — (agents + routers) × 3 — allowed), `[limits.max-steps-below-worst-case]` (#643, an error since #1455: a hand-set `maxSteps` below the worst case of a flow
   whose every loop `maxVisits` bounds — each component of a loop counted at its nodes' `maxVisits`
   and its other nodes between them —, which would end a run with `LimitError.Steps` before
   the loop's `.onError(LimitError.Visits, …)` does; not when a side path takes the steps

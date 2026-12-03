@@ -7,7 +7,8 @@ are on [Several-instances](Several-instances), the store contracts on
 [Your-own-store](Your-own-store), the provider's side on [Payment-gateways](Payment-gateways), the payment races on
 [Payment-scenarios](Payment-scenarios), the fault scenarios on [Guarantees-across-processes](Guarantees-across-processes), and what the
 platform must provide for them to hold (grace, probes, clocks, one database) on
-[Deploying-on-Kubernetes](Deploying-on-Kubernetes).
+[Deploying-on-Kubernetes](Deploying-on-Kubernetes). What `agboss check` promises before a program runs — S1–S9, with the
+rules that establish each — is [The static guarantees](#the-static-guarantees) below; S9 is also the last row of this table.
 
 ## The guarantees
 
@@ -72,6 +73,184 @@ Each guarantee holds while every assumption it lists holds.
 - **Any order of the store operations** of two instances, up to the explorer's depth (8 by
   default; 4 on PostgreSQL), and seeded walks of three; both orders of each two-outcome race the
   explorer lists (`races.ts`, `store-races.ts`). Deeper schedules are sampled, not explored.
+
+## The static guarantees
+
+P1–P8 are what the runtime promises while instances move trees. S1–S9 are what **`agboss check`** promises
+about a program before it runs (#1455, the core of the specification of the language): each holds for
+every program the check passes, given the assumptions below. The three kinds of guarantee are kept apart.
+
+| Kind | Says | Read from | Fails with |
+| --- | --- | --- | --- |
+| **Static**, S1–S9 (this section) | what holds of every program that passes the check | the source and the declarations, nothing else | `agboss check` and `createApp` / `testWith`: exit 3 |
+| **Runtime**, P1–P8 (above) | what holds while the program runs, on any schedule of the stores | the stores and the leases | a test of the stores, the explorer, the fault suite |
+| **The project gate** (ADR-0039, #1464) | a statistic: a quality line the project set for itself — evals, cassettes, tests | the repository and the process | `agboss gate`: exit 7 (5 and 8 for evals) |
+
+No static guarantee rests on a warning. A rule a guarantee needs is an error and a project cannot switch it
+off; a warning is advice from the source and `agboss explain <code>` says so (`Grade: warning`, `Serves: advice`).
+Three warnings of 0.1.1 were promoted for this reason in 0.1.2: [flow.committer-unreachable] (S6),
+[limits.max-steps-below-worst-case] (S5) and [a2a.unpriced-foreign-peer] (S8; `costPerCall: usd(0)` says a peer is free).
+**Not yet promoted: [application.lease-check-not-atomic]**, which is a warning today — the ticket promotes it "unless explicitly
+opted out with a marked reason", and no such mark exists yet (see "What is not guaranteed yet" below).
+
+### What the guarantees assume
+
+The checker's own assumptions, kept apart from A1–A20 (which belong to the runtime guarantees):
+
+| # | Assumption | Held how, today |
+| --- | --- | --- |
+| **C1** | **The program that runs is the one that was checked.** | `createApp` and `testWith` run the graph, assembly and declaration rules again on the loaded classes, so those rules hold for the running program. The rules that read source — [effect.ambient-io], [effect.read-only-kind], [effect.service-undeclared], [effect.unprotected-write] and [state.instance-field], [state.static-field], [state.module-binding] — run in `agboss check` only: they hold for the running program exactly when the check ran on that source. Binding the two (a signed build manifest) is #1461, wave 3; until then it is the project's CI that holds C1. |
+| **C2** | **Components keep no state.** A value reaches a node only through the graph. | [state.instance-field], [state.static-field] and [state.module-binding] read the component's source and the in-project code it reaches; a component marked `@AllowInProcessState({ reason })` is accepted and the mark is printed by `agboss describe` and part of `configHash`. State kept in a dependency outside the project, or in a service over external storage, is not seen: that is what the service says it does (C4). S2 and S3 rest on C2. |
+| **C3** | **A value enters the scope only through validation.** | An agent's answer is checked against its output DTO (a failed check is a `ValidationError`, not a value in the scope); an action's return value against its declared output (`ExecutionError.OutputInvalid`). The analysis reasons about the DTO classes, so S2 and S3 rest on this check. |
+| **C4** | **What a service says it does is true** — [A20](Guarantees#the-assumptions). | The statement on a service, port, token, MCP server or A2A agent is taken on trust; S7 and S9 rest on it. The run-time guard of ADR-0041 refuses a write that goes around `Idempotency` (S9's second half). |
+| **C5** | **The analysis is complete for what it reads.** | A flow so large that its path scopes exceed the analyser's limit is refused ([flow.analysis-too-large]), never passed; a path nested deeper than four branches warns ([flow.path-too-deep]). |
+
+### S1 — A flow is well formed
+
+**Holds:** statically, every node is reachable from a start, and every reachable node continues to a finish, a declared
+failure (an `.onError` side path that ends at a finish) or a bounded cycle; no cycle, recursion or launch is left open.
+Dynamically, every run ends at a finish, a declared failure, a limit or a cancel, while a pause suspends the run and resumes it.
+
+**Rules:** [flow.continuation-twice], [flow.duplicate-error-handler], [flow.quorum-impossible], [flow.shared-node-inline], [flow.single-entry-own-path], [graph.choose-from-non-router], [graph.cycle-without-max-visits], [graph.dead-end], [graph.mutual-recursion], [graph.next-after-workflow-finish], [graph.no-workflow-start], [graph.recursion-without-depth], [graph.recursion-without-exit], [graph.unreachable-node], [launch.join-required].
+
+**Assumes:** C1 for the dynamic half; the limits of S5 are what stop a run that the graph alone could not.
+
+**Proof:** the analyser's tests, one per rule ([`graph.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/graph.test.ts), [`recursion.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/recursion.test.ts), [`quorum.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/quorum.test.ts), [`starts.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/starts.test.ts)). The dynamic half has no checker of its own yet: pending: the reference interpreter and generated programs (#1456) and a mutation and sabotage run of every rule above (#1457) complete this cell in wave 3.
+
+**Not reached:** that a run ends *soon*: a bounded cycle can still be long (S5 bounds it in steps; the time and tokens it may take are bounded only where S5 says); that a pause is ever answered (a pause has its own timeout and escalation, see [Pauses](Pauses)).
+
+### S2 — Inputs are there
+
+**Holds:** on every execution path that reaches a node, every required input of that node is produced by exactly one producer along that path.
+A sequential diamond (two branches that merge, each producing the field) passes; a parallel join of branches that share one DTO class
+requires `listOf`, because the join holds several values of it.
+
+**Rules:** [arbiter.branch-has-no-output], [flow.ambiguous-field], [flow.analysis-too-large], [graph.ambiguous-start], [graph.no-matching-start], [input.missing-on-path], [input.never-produced], [input.several-on-path], [launch.for-each-item-no-list], [launch.item-not-read], [launch.skip-differs], [launch.unjoinable-output].
+
+**Assumes:** C2 (no hidden state carries a value around the graph) and C3 (what enters the scope is the declared DTO).
+
+**Proof:** [`data-inputs-1366h.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/sweep-1366h/flow/analyse/data-inputs-1366h.test.ts), [`scope.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/scope.test.ts), [`in-parallel.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/in-parallel.test.ts); the type-level tests of generated inputs ([`inputs.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/types/inputs.test.ts)); pending: the reference interpreter and generated programs (#1456) and a mutation and sabotage run of every rule above (#1457) complete this cell in wave 3.
+
+**Not reached:** that a value is *right* — only that it is there and of its declared type; what an `optional` field holds when no path produced it (the node reads it as absent).
+
+### S3 — Inputs are current
+
+**Holds:** no node reads a value built from a source that was renewed since — when a path renews a value (an agent runs again), every field derived from the old one is outdated on that path, and a node that reads it is refused.
+
+**Rules:** [input.outdated-on-path], [launch.branch-outdates-sibling].
+
+**Assumes:** C2 and C3.
+
+**Proof:** [`outdating.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/outdating.test.ts), [`outdating.property.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/outdating.property.test.ts) (a property test of the data-flow engine), [`parallel-outdating.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/parallel-outdating.test.ts); pending: the reference interpreter and generated programs (#1456) and a mutation and sabotage run of every rule above (#1457) complete this cell in wave 3.
+
+**Not reached:** whether an outdated value is *wrong* for the node — the rule is conservative: a node that may read it is refused, so a developer renews it or reads it earlier.
+
+### S4 — Branches are exhaustive
+
+**Holds:** every route of a router, every variant of a `oneOf` output and every target of an arbiter has its continuation; a transition cannot follow a `oneOf`, and a branch that reads two variants or none is refused.
+
+**Rules:** [arbiter.duplicate-target], [arbiter.unhandled-target], [arbiter.unknown-target], [dto.ambiguous-one-of], [flow.one-of-ambiguous], [flow.one-of-not-exhaustive], [router.duplicate-route], [router.routes-mismatch].
+
+**Assumes:** C3 (a `oneOf` value is one of its declared variants).
+
+**Proof:** [`one-of.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/one-of.test.ts), [`routers.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/routers.test.ts), [`quorum.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/quorum.test.ts); pending: the reference interpreter and generated programs (#1456) and a mutation and sabotage run of every rule above (#1457) complete this cell in wave 3 (#1457 extends its mutation and sabotage run to S4, decision 32).
+
+**Not reached:** which route a model picks, or which variant an agent answers — only that each one has somewhere to go.
+
+### S5 — Executions are bounded
+
+**Holds:** (today) every cycle has a `maxVisits`, every recursion a `maxDepth` and an exit, every launch a bound ([launch.max-items-handler-required] for a per-item launch), `maxSteps` is a whole number and not below the worst case of a flow whose cycles are bounded ([limits.max-steps-below-worst-case], an error since 0.1.2); the worst case of one call — in steps, executions and depth — is computed from the declarations (`agboss describe`, the start log).
+The time a step waits in a queue is not part of it.
+
+**Not held yet (#1462, decisions 30 and 42 — not on the train as of this page):** a timeout on every action and code step (an `@Action` has none by default; a `@Tool`'s is 30 s), `maxStreamDuration` on a streaming `@ModelProvider`, an integer `maxTokens` for every one of the 13 model-bearing kinds (`TokenLimit.ModelMax` still exists), the worst case in time and in output and reasoning tokens, and `compensationTimeout >= worstCaseRollbackTime`. Until they land, S5 bounds the *number* of steps, executions and levels of one call, not the seconds or tokens they may take.
+
+**Rules:** [launch.max-items-handler-required], [limits.branch-exceeds-max-steps], [limits.count-invalid], [limits.max-concurrent-executions-invalid], [limits.max-concurrent-steps-invalid], [limits.max-mesh-hops-invalid], [limits.max-steps-below-worst-case], [limits.max-steps-too-low], [limits.timeout-invalid].
+
+**Assumes:** C1; that a step's own code ends — the framework cuts it only where a timeout is declared.
+
+**Proof:** [`steps.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/steps.test.ts), [`bounded-steps.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/bounded-steps.test.ts), [`worst-case-direct.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/worst-case-direct.test.ts), [`count-limits.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/count-limits.test.ts), [`recursion.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/recursion.test.ts); pending: the reference interpreter and generated programs (#1456) and a mutation and sabotage run of every rule above (#1457) complete this cell in wave 3 (#1457 adds the time and token bounds, decision 32).
+
+**Not reached:** how long a call to a model or a service takes in fact; a loop whose `maxVisits` is bounded by a number the developer set high.
+
+### S6 — Undo is complete
+
+**Holds:** after an undoable action (`compensateWith`), every path reaches a finish having either committed the action (`committedBy`) or undone it, and a path that undoes several actions undoes the newest first. A committer no path reaches is an error since 0.1.2.
+
+**Not held yet:** `compensationTimeout >= worstCaseRollbackTime`, and a *hold* (#1458) in place of abandoning an open undo when a rollback overruns — both are open (#1462 and #1458).
+
+**Rules:** [action.committer-not-an-action], [action.committer-without-compensator], [action.compensator-compensates], [action.compensator-not-an-action], [action.invalid-compensator-input], [action.self-compensation], [flow.committer-unreachable], [flow.compensation-out-of-order], [flow.uncommitted-action], [flow.uncompensated-action].
+
+**Assumes:** C4 for the undo itself: an undo is an action that says `effect: "idempotent"` ([effect.undo-not-idempotent], S9), and runs again under its own key when a lease is handed over (P5).
+
+**Proof:** [`compensation-paths.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/compensation-paths.test.ts), [`compensation-rules.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/compensation-rules.test.ts); the runtime half is P5 above; pending: the reference interpreter and generated programs (#1456) and a mutation and sabotage run of every rule above (#1457) complete this cell in wave 3.
+
+**Not reached:** that an undo *succeeds* — an undo that fails is an open entry, retried and reported, not a rule of the graph.
+
+### S7 — A limit's handler cannot spend
+
+**Holds:** on any `.onError` side path that can catch a `LimitError` (the class, a subclass or a parent), every node is an action or a finish, and no action reaches — through its `deps` and the `deps` of those, to any depth — a spending dependency: an `@Agent`, a model `@Router`, `@Judge` or `@Arbiter`, an `@A2AAgent`, an `@McpServer` with a price, a `@Rag` whose reranker is a model, `DecisionModel`, a judge or arbiter model, `SpendRecorder`, or a service that injects any of those ([graph.limit-handler-uses-model], extended in 0.1.2: before, an action's own dependencies were not walked, so S7 was false for a spending action).
+A `@WorkflowFinish` is a pure port with no `deps`, so it has nothing to walk.
+
+**Rules:** [graph.limit-handler-uses-model].
+
+**Assumes:** C1, and C4 for a service: the walk follows what a service *declares* in `deps`. An abstract port with no implementation in sight is not walked; the assembly refuses a port nothing binds ([effect.read-only-reaches-write], [effect.port-incompatible]).
+
+**Proof:** [`limit-handlers.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/limit-handlers.test.ts), [`limit-handler-spend.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/limit-handler-spend.test.ts) (a sabotage for every kind of spending dependency, direct and through a service, and a clean action that passes); pending: the reference interpreter and generated programs (#1456) and a mutation and sabotage run of every rule above (#1457) complete this cell in wave 3 (the spending-action sabotage of decision 43 is this test; #1457 adds the mutation run).
+
+**Not reached:** a spend that goes around the container — an action that builds its own client and calls a model with it ([effect.ambient-io] refuses I/O outside an injected service, so that is a source rule in `agboss check`, C1); the action's own *writes*, which are allowed after a limit (that is the reaction to the limit) and counted.
+
+### S8 — Everything is wired
+
+**Holds:** every dependency, model, provider, channel, budget and store a component needs resolves at assembly, before any model call: the application lists its workflows, each workflow has an execution budget, a model names a `@ModelProvider` in its cascade, a pause target has a channel, a store a component needs is listed and on one backend, a file view has a redactor and a store, an exposed skill has what it needs to run.
+
+**Rules:** the largest group — 73 codes (`agboss explain --list` names every code, and `agboss explain <code>` prints `Serves: S8` for each of them). The page does not copy them: the table is `rule-statements.ts`, held against the catalog by a test.
+
+**Assumes:** C1 (the assembly runs again in `createApp`), and that a provider's own configuration is the provider's (an API key that is set is the project gate's: [environment.missing-variable]).
+
+**Proof:** the assembly tests by area ([`budget-rules-units.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/budgets/budget-rules-units.test.ts), [`provider-gateway.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/llm/provider-gateway.test.ts), [`create-app.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/app/create-app.test.ts)); pending: the reference interpreter and generated programs (#1456) and a mutation and sabotage run of every rule above (#1457) complete this cell in wave 3.
+
+**Not reached:** that a wired thing *works* — a provider that is reachable, a key that is valid, a channel that delivers (the project gate and the runtime's own checks).
+
+### S9 — Effects are accounted for
+
+**Holds:** as the row S9 above says (#1459): every tool and action states what a repeat of its step does — `read-only`, `idempotent` (`writes-db` inside `runOnce` and `requireTransaction()`, `writes-external` inside `sendOnce` with one call, `writes-idempotent` inside `fenced`, or a static `mesh: A2AMesh.Required` peer) or `at-least-once` with a reason — and the statement agrees with what the services, ports, tokens, MCP servers, A2A agents, tool interceptors and handler finishes it reaches say they do.
+
+**Rules:** [a2a.message-skill-compensation], [a2a.message-skill-effect], [a2a.message-skill-tool], [effect.ambient-io], [effect.idempotent-unprotected], [effect.invalid], [effect.port-incompatible], [effect.read-only-kind], [effect.read-only-reaches-write], [effect.read-only-with-undo], [effect.reason-required], [effect.service-undeclared], [effect.undeclared], [effect.undo-not-idempotent], [effect.unprotected-write].
+
+**Assumes:** C1 for the source rules, C4 ([A20](Guarantees#the-assumptions)): a service's statement is taken on trust; and for `writes-idempotent` the documented zombie-ordering boundary of ADR-0041.
+
+**Proof:** [`effect-rules.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/components/effect-rules.test.ts), [`service-effects.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/components/service-effects.test.ts), the source rules in `agboss-cli` `tests/analysis/effects.test.ts`, and the run-time guard in [`effect-guard.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/app/effect-guard.test.ts) (the row "The effect guard" in the proofs below); pending: the reference interpreter and generated programs (#1456) and a mutation and sabotage run of every rule above (#1457) complete this cell in wave 3.
+
+**Not reached:** a write that goes around `Idempotency` in code the analysis cannot read; that a service's statement is true (A20). Its run-time half is stated with P2 and P3, not here.
+
+### What is not guaranteed statically
+
+- **What a model answers.** The checker reads declarations, never a reply: that an answer is *right*, safe or on topic is a guardrail's and a judge's job ([Judges-And-Quality-Gates](Judges-And-Quality-Gates)), and what a project holds of them is the gate's.
+- **What a component's code does beyond what `agboss check` reads.** The source rules read a component and the in-project modules it reaches; a dependency from `node_modules`, a dynamic `import`, a call through `any` are not read. A component can be wrong in the body of `execute`.
+- **What a service does behind its own statement about its client** (A20, C4): a service that says `reads` and writes is a lie the guard may catch at run time (ADR-0041), never the check.
+- **Time and tokens, until #1462 lands** (S5), **the rollback bound** (S6) **and the hold on an overrun** (#1458).
+- **That the running program is the checked one** (C1), until the build manifest (#1461).
+- **What the project gate decides**: whether tests exist, whether evals are green, whether a build is signed — a statistic of the project, not a property of the language.
+
+### What is not guaranteed yet: the open points of this page
+
+These are statements the ticket makes that the code on the train does not hold; they are named here so the page is not read as stronger than it is.
+
+| Point | State |
+| --- | --- |
+| Time, tokens, streaming, 13 model kinds, rollback bound (S5, S6) | #1462, not on the train; the page states S5 and S6 as they hold today. |
+| Hold on a rollback overrun (S6) | #1458, in progress. |
+| `[application.lease-check-not-atomic]` an error "unless opted out with a marked reason" | Still a warning. The opt-out is the store's `LeaseCheck.WithoutDoubleChargeProtection`; no *reason* field exists, so the rule cannot tell a marked opt-out from an unmarked one. Open question to the specification: add `leaseCheckReason`, or promote the warning for every store that is not atomic. |
+| Every code of the language layer says what it serves, in CI | Done for the catalog and the `RuleCode` type (`tests/core/diagnostics/rule-statements.test.ts`). The *layer* of a code is #1464's (ADR-0039): `agboss explain` prints it once that lands; today `other-layer` marks a code that is not a rule of the language. |
+| The "proof" cells of S1–S9 | The tests above are what exists today. The generated-program and mutation proof is #1456 and #1457 (wave 3). |
+
+### A policy for the rule set
+
+- **A rule that rejects programs the last release passed is a breaking change.** It is added only in a minor release, with a changelog fragment under *Breaking* that names the code, the guarantee it serves and the line to write instead; `agboss explain` prints the release it appeared in (`Since:`).
+- **Tightening a rule** (a warning to an error, a wider check) is the same. A warning promoted to an error says so in `explain` (`Grade: error (a warning before 0.1.2)`) and in the changelog.
+- **A rule is never relaxed or removed while a guarantee rests on it.** A rule can leave only with the guarantee's statement: the page and the table `rule-statements.ts` change in the same commit, with a decision recorded (an ADR), and a changelog fragment under *Changed*. The test of AC3 fails for a code with no statement and for a warning a guarantee names.
+- **A new code is added with its statement**: the guarantee it serves, or an honest "shape", "naming" or "advice"; a code without one fails the test, so a rule cannot appear without saying what it is for.
+- **A project cannot switch a rule off, or relax one** (ADR-0039). A project that wants a warning to fail the build says so in `gates.yaml`, a line of the gate's policy.
 
 ## The proofs
 

@@ -42,8 +42,8 @@ export class PeerRunnerServer extends McpServerClient<Record<string, never>> {}
 })
 export class PeerBillingAgent extends A2AClient {}
 
-/** A foreign A2A agent with no price. */
-@A2AAgent({ name: "peer-free", url: "https://free.example" })
+/** A foreign A2A agent that costs nothing (`usd(0)`: a foreign peer must say what it costs, #1455). */
+@A2AAgent({ name: "peer-free", url: "https://free.example", costPerCall: usd(0) })
 export class PeerFreeAgent extends A2AClient {}
 
 @WorkflowStart({

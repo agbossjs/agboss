@@ -22,7 +22,7 @@ import { ExecutionHistoryRepository, Workflow } from "../../src/index.js";
 import { ChildExecutionStatus } from "../../src/flow/runtime/child-records.js";
 import { TestConcurrency, testWith } from "../../src/testing/index.js";
 import { days, Ttl, seconds } from "../../src/units/index.js";
-import { execute, onStart } from "../helpers/flow.js";
+import { execute, onAction, onStart, toAction, toFinish } from "../helpers/flow.js";
 import {
   CountdownWorkflowStart,
   CountStoppedWorkflowFinish,
@@ -38,6 +38,9 @@ import {
   LimitsKeptFinish,
   LimitsKeptStart,
   LimitsKeptWorkflow,
+  LimitsSpinAction,
+  LimitsSpinFinish,
+  LimitsSpinRouter,
   LimitsSpinStart,
   LimitsSpinWorkflow,
 } from "./fixtures/limits-app/limits.application.js";
@@ -66,6 +69,22 @@ const bundleOf = (app: AssembledApplication, workflow: abstract new () => unknow
   if (found === undefined) throw new Error("the application has no such workflow");
   return found;
 };
+
+/** The spin loop with no handler of the steps limit: a `maxSteps` below its worst case is an error (#1455, S5). */
+@Workflow({
+  name: "limits-spin-workflow",
+  version: "1.0.0",
+  historyTtl: Ttl.Forever,
+  executionLimits: { maxSteps: 40 },
+  flow: [
+    onStart(LimitsSpinStart).toAction(LimitsSpinAction),
+    onAction(LimitsSpinAction)
+      .toRouter(LimitsSpinRouter)
+      .onRoute(toAction(LimitsSpinAction))
+      .onRoute(toFinish(LimitsSpinFinish)),
+  ],
+})
+class UnhandledSpinWorkflow {}
 
 const spinTest = testWith(LimitsApplication);
 const spinTight = testWith(LimitsApplication, { profile: "tight" });
@@ -143,7 +162,7 @@ describe("maxSteps: one bound on every path (actions count, #1278b)", () => {
 
     expect(error).toBeInstanceOf(ConfigError.GraphRules);
     expect((error as ConfigError.GraphRules).violations.map((one) => one.code)).toContain(
-      "limits.max-steps-too-low",
+      "limits.branch-exceeds-max-steps",
     );
   });
 
@@ -153,17 +172,19 @@ describe("maxSteps: one bound on every path (actions count, #1278b)", () => {
 
     const underProfile = checkWorkflow(LimitsSpinWorkflow, { limits: limitsOf });
     const declared = checkWorkflow(LimitsSpinWorkflow);
+    // the unhandled copy stands for the spin workflow: the profile names it, not the copy's class
+    const unhandled = checkWorkflow(UnhandledSpinWorkflow, {
+      limits: (workflow) =>
+        limitsOf(workflow === UnhandledSpinWorkflow ? LimitsSpinWorkflow : workflow),
+    });
 
     expect(underProfile.errors).toEqual([]);
     expect(underProfile.analysis?.worstCases[0]?.steps).toBe(5);
     expect(declared.analysis?.worstCases[0]?.steps).toBe(40);
-    // 5 is below the longest way the loop can take, 40 as well: both warn, naming their own bound
-    expect(underProfile.warnings.map((one) => one.code)).toContain(
-      "limits.max-steps-below-worst-case",
-    );
+    // 5 is below the longest way the loop can take: an error (S5, #1455) naming its own bound, unless the flow takes the limit
+    expect(unhandled.errors.map((one) => one.code)).toContain("limits.max-steps-below-worst-case");
     expect(
-      underProfile.warnings.find((one) => one.code === "limits.max-steps-below-worst-case")
-        ?.message,
+      unhandled.errors.find((one) => one.code === "limits.max-steps-below-worst-case")?.message,
     ).toContain("maxSteps is 5");
   });
 

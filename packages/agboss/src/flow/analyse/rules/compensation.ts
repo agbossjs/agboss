@@ -34,7 +34,7 @@ import type { AnalysisContext } from "./context.js";
  * finish with neither the committer nor the undo (`[flow.uncommitted-action]`, an error: leaving
  * `committedBy` out says "the finish commits"); undo actions on one path not newest first
  * (`[flow.compensation-out-of-order]`); a committer no path from the action reaches
- * (`[flow.committer-unreachable]`, a warning).
+ * (`[flow.committer-unreachable]`, an error since #1455: S6 rests on it).
  */
 
 /** `[action.compensator-not-an-action]` / `[action.committer-not-an-action]`. */
@@ -203,8 +203,8 @@ function compensationPathRules(
   return [...found.values()];
 }
 
-/** `[flow.committer-unreachable]`: no path from the action reaches its committing action. */
-function compensationPathWarnings(
+/** `[flow.committer-unreachable]` (S6, an error since #1455): no path from the action reaches its committing action. */
+function committerReachableRules(
   context: AnalysisContext,
   undoables: Undoables,
 ): readonly RuleViolation[] {
@@ -228,9 +228,6 @@ export function compensationRules(context: AnalysisContext): readonly RuleViolat
       ...(undoables.has(node.name) ? inputRules(context, node) : []),
     ]),
     ...compensationPathRules(context, undoables),
+    ...committerReachableRules(context, undoables),
   ];
-}
-
-export function compensationWarnings(context: AnalysisContext): readonly RuleViolation[] {
-  return compensationPathWarnings(context, undoableActionsOf(context.graph));
 }

@@ -6,6 +6,7 @@ import type { ComponentName } from "../../registry.js";
 import { EdgeKind, reachableFrom, type FlowEdge } from "../flow-graph.js";
 import { launchLabel } from "../join-groups.js";
 import type { AnalysisContext } from "./context.js";
+import { spendingBehind, tokenLabel } from "./limit-handler-spend.js";
 
 /**
  * No model call after a limit (#263, #272): an `.onError` side path that can catch
@@ -15,6 +16,12 @@ import type { AnalysisContext } from "./context.js";
  * counts); one that reaches an agent, a router or a child workflow →
  * `[graph.limit-handler-uses-model]`. A child's own limit reaches its parent as
  * `StepError.Child` (S25), so a handler of that class may lead to an agent.
+ *
+ * Nor may those actions spend through their `deps` (#1455, S7, decision 43): an `@Action` on the
+ * side path that reaches, to any depth, an agent, a model router, judge or arbiter, an `@A2AAgent`,
+ * a priced `@McpServer`, a model-reranked `@Rag`, `DecisionModel` or `SpendRecorder` is the same
+ * `[graph.limit-handler-uses-model]` (the code is kept: it is the one rule of S7). A
+ * `@WorkflowFinish` is a pure port with no `deps`, so it has nothing to walk.
  */
 
 /** Whether `first` is `second` or one of its subclasses. */
@@ -44,18 +51,54 @@ interface LimitHandler {
   readonly entered: readonly ComponentName[];
 }
 
+/** An action of a side path and the spending dependency it reaches. */
+interface SpendingAction {
+  readonly name: ComponentName;
+  readonly through: string;
+}
+
+/** The actions among `reached` that spend through their `deps`, by name. */
+function spendingActionsOf(
+  context: AnalysisContext,
+  reached: readonly ComponentName[],
+): readonly SpendingAction[] {
+  return reached
+    .flatMap((name): SpendingAction[] => {
+      const node = context.graph.nodes.get(name);
+      if (node?.kind !== ComponentKind.Action) return [];
+      const spending = spendingBehind(node.component);
+      return spending === undefined ? [] : [{ name, through: tokenLabel(spending) }];
+    })
+    .sort((first, second) => first.name.localeCompare(second.name));
+}
+
 function handlerViolation(context: AnalysisContext, handler: LimitHandler): RuleViolation[] {
   const { graph } = context;
-  const reached = [...reachableFrom(handler.entered, graph.edges)].filter((name) => {
+  const everything = [...reachableFrom(handler.entered, graph.edges)];
+  const reached = everything.filter((name) => {
     const kind = graph.nodes.get(name)?.kind;
     return kind !== undefined && !SPENDS_NOTHING.has(kind);
   });
-  if (reached.length === 0) return [];
+  const spending = spendingActionsOf(context, everything);
+  if (reached.length === 0 && spending.length === 0) return [];
+  const where = `${handler.site}: .${handler.call}(${handler.error.name}, …) can catch a limit and reaches `;
+  const advice =
+    "after a limit a side path leads only to actions and finishes (no model call past a limit); catch a narrower class, or end the side path with toAction(…) / toFinish(…)";
+  const spends = spending.map(
+    ({ name, through }) =>
+      `${name} spends through its deps (${through}) — an action after a limit spends nothing`,
+  );
   const message =
-    `${handler.site}: .${handler.call}(${handler.error.name}, …) can catch a limit and reaches ` +
-    `${reached.sort().join(", ")} — after a limit a side path leads only to actions and finishes ` +
-    "(no model call past a limit); catch a narrower class, or end the side path with toAction(…) / toFinish(…)";
-  return [violation("graph.limit-handler-uses-model", message, [handler.node, ...reached])];
+    reached.length === 0
+      ? `${where}${spends.join("; ")}; catch a narrower class, or give the action no dependency that spends`
+      : `${where}${reached.sort().join(", ")} — ${advice}${spends.length === 0 ? "" : `; also ${spends.join("; ")}`}`;
+  return [
+    violation("graph.limit-handler-uses-model", message, [
+      handler.node,
+      ...reached,
+      ...spending.map(({ name }) => name),
+    ]),
+  ];
 }
 
 const targetsOf = (edges: readonly FlowEdge[], match: (edge: FlowEdge) => boolean) =>

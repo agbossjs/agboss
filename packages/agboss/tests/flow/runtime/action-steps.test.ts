@@ -96,12 +96,23 @@ const loop = [
 @Workflow({ name: "spin-default-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: loop })
 class SpinDefaultWorkflow {}
 
+/**
+ * A `maxSteps` below the worst case is an error unless the flow takes the steps limit (#1455, S5):
+ * the action's own step does, and the refused visit is the router's, which no handler takes.
+ */
 @Workflow({
   name: "spin-short-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 5 },
-  flow: loop,
+  flow: [
+    onStart(SpinStart).toAction(SpinAction),
+    onAction(SpinAction)
+      .onError(LimitError.Steps, toAction(SpinRecoverAction).toFinish(SpinRecoveredFinish))
+      .toRouter(SpinRouter)
+      .onRoute(toAction(SpinAction))
+      .onRoute(toFinish(SpinFinish)),
+  ],
 })
 class SpinShortWorkflow {}
 

@@ -1,6 +1,6 @@
-// `agboss check --strict` fixture (#769): a loop every node of which maxVisits bounds — kit-router
+// `agboss check` fixture (#769, #1455): a loop every node of which maxVisits bounds — kit-router
 // (maxVisits 3) ↔ edit-kit-agent (maxVisits 2), worst case 5 steps — with a hand-set maxSteps of 4:
-// [limits.max-steps-below-worst-case] (#643), a warning, an error under --strict
+// [limits.max-steps-below-worst-case] (#643), an error since #1455 (S5 rests on it)
 // the untyped builder: this package has no generated types for the framework's fixtures
 import { Application, Ttl } from "../../../../agboss/src/index.js";
 import { TEST_BUDGETS } from "../../../../agboss/tests/flow/fixtures/budgets.js";

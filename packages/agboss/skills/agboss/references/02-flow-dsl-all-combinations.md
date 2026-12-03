@@ -2808,7 +2808,7 @@ What the check proves, and the codes:
 | `[flow.uncompensated-action]`            | a side path after an undoable action reaches a finish without its undo                      |
 | `[flow.compensation-out-of-order]`       | a side path undoes an older action before a newer one                                       |
 | `[flow.uncommitted-action]`              | with `committedBy`, a path from the action reaches a finish with neither committer nor undo |
-| `[flow.committer-unreachable]`           | no path from the action reaches its committer (a warning; an error under `--strict`)        |
+| `[flow.committer-unreachable]`           | no path from the action reaches its committer                                               |
 
 At run time `result.compensations` lists every undo that ran — `CompensationRecord { compensated,
 compensator, reason, status, error?, startedAt, endedAt }` with `CompensationReason` (`SidePath`,

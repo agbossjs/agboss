@@ -156,22 +156,17 @@ describe("#263 AC11: agboss check --strict — the analyser's warnings are error
   });
 });
 
-describe("#769: every analyser warning is an error under --strict, none dropped", () => {
+describe("#769, #1455: [limits.max-steps-below-worst-case] is an error: S5 rests on it", () => {
   const BELOW = fixture("cli/steps-below.workflow.ts");
 
-  it("[limits.max-steps-below-worst-case] (#643): printed and the check passes; with --strict it fails", async () => {
-    const warned = await agboss(["check", "--application", BELOW], project());
-    const strict = await agboss(["check", "--strict", "--application", BELOW], project());
+  it("[limits.max-steps-below-worst-case] (#643): printed as an error, the check fails and is never ok", async () => {
+    const checked = await agboss(["check", "--application", BELOW], project());
 
-    expect(warned.code).toBe(0);
-    expect(warned.stdout).toContain(
-      `${BELOW} limits.max-steps-below-worst-case steps-below-workflow: the worst case from second-kit-workflow-start takes 5 steps`,
+    expect(checked.code).toBe(3);
+    expect(checked.stdout).toContain(
+      "error[limits.max-steps-below-worst-case]: steps-below-workflow: the worst case from second-kit-workflow-start takes 5 steps",
     );
-    expect(strict.code).toBe(3);
-    expect(strict.stdout).toContain(
-      `${BELOW} limits.max-steps-below-worst-case steps-below-workflow: the worst case from second-kit-workflow-start takes 5 steps`,
-    );
-    expect(strict.stdout).not.toContain("ok: ");
+    expect(checked.stdout).not.toContain("ok: ");
   });
 });
 

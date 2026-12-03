@@ -23,7 +23,7 @@ import { childFailureWarnings } from "./rules/child-failure.js";
 import { remindBeforeWarnings } from "./remind-before.js";
 import { judgeFamilyWarnings, judgeRetryWarnings } from "./rules/judge-family.js";
 import { childRules } from "./rules/children.js";
-import { compensationRules, compensationWarnings } from "./rules/compensation.js";
+import { compensationRules } from "./rules/compensation.js";
 import type { AnalyseOptions, AnalysisContext, FlowRule } from "./rules/context.js";
 import { cycleRules } from "./rules/cycles.js";
 import { dataInputRules } from "./rules/data-inputs.js";
@@ -48,7 +48,7 @@ import { oneOfRules } from "./rules/one-of.js";
 import { judgeOutputRules, textAgentRules } from "./rules/text-agents.js";
 import { stepsRules } from "./steps.js";
 import { stepsAboveOldDefaultWarnings } from "./steps-default.js";
-import { worstCaseStepsWarnings } from "./strongly-connected.js";
+import { worstCaseStepsErrors } from "./strongly-connected.js";
 import { walkFlow } from "./walk.js";
 import { graphClassesOf, unknownOptionViolations } from "../../application/unknown-option-rules.js";
 import { worstCasesOf, type WorstCase } from "./worst-case.js";
@@ -57,8 +57,7 @@ import { worstCasesOf, type WorstCase } from "./worst-case.js";
  * The static analyser of a v2 workflow (#272 PR 2, #270, #271): walks the flow's paths into a graph,
  * runs the data-flow engine (with outdating) to a fixed point, and checks every rule — all violations at once, before any
  * model call, in one `ConfigError.GraphRules`. Warnings (`[flow.path-too-deep]`,
- * `[graph.child-without-failure-finish]`, `[flow.committer-unreachable]`, `[judge.same-model-family]`,
- * `[limits.max-steps-below-worst-case]`, `[limits.max-steps-above-0.1.0-default]`) are errors
+ * `[graph.child-without-failure-finish]`, `[judge.same-model-family]`, `[limits.max-steps-above-0.1.0-default]`) are errors
  * under `strict`.
  * Its result is what type generation (PR 3) and the runtime (PR 4) read.
  */
@@ -132,10 +131,8 @@ const warningsOf = (context: AnalysisContext): readonly RuleViolation[] => [
   ...depthRules(context),
   ...childFailureWarnings(context),
   ...concurrencyWarnings(context),
-  ...compensationWarnings(context),
   ...judgeFamilyWarnings(context),
   ...judgeRetryWarnings(context),
-  ...worstCaseStepsWarnings(context),
   ...stepsAboveOldDefaultWarnings(context),
   ...remindBeforeWarnings(context),
 ];
@@ -183,6 +180,7 @@ export function checkWorkflow(workflow: Class, options: AnalyseOptions = {}): Fl
     ...RULES.flatMap((rule) => rule(context)),
     ...recursionRules(context, workflow, recursion),
     ...concurrencyErrors(context),
+    ...worstCaseStepsErrors(context),
   ].map(named);
   const warnings = warningsOf(context).map(named);
   const analysis: FlowAnalysis = {
