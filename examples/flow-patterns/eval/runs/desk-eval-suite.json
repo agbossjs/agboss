@@ -687,6 +687,7 @@
     "executedRuns": 4,
     "skippedRuns": 0,
     "passHatK": 2,
+    "passHatKUnknown": 0,
     "unstable": 0,
     "judgeCalls": 4,
     "skippedByCascade": 0

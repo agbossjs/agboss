@@ -1,7 +1,7 @@
 import {
   CheckStatus,
   type EvalCaseReport,
-  type EvalPassAtK,
+  type EvalPassOutcome,
   type EvalRunReport,
   type EvalStopReason,
 } from "@agboss/core/eval";
@@ -25,8 +25,8 @@ export interface CompactBaselineCase {
   readonly failed: number;
   readonly skipped: number;
   readonly stopReason?: EvalStopReason;
-  readonly passAtK: EvalPassAtK;
-  readonly passHatK: boolean;
+  readonly passAtK: EvalPassOutcome;
+  readonly passHatK: EvalPassOutcome;
   readonly flaky: boolean;
   readonly avgSpendUsd: number;
   readonly verdictSummary: string;

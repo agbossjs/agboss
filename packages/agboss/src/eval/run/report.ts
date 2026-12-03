@@ -47,10 +47,15 @@ export enum EvalRunMode {
 export enum EvalStopReason {
   /** A run failed: pass^k is decided (false); the runs left were not run. */
   FastGateFailed = "fast-gate-failed",
+  /** The suite's `--max-spend` / `--max-tokens` was reached: the runs left were not run (`eval.budget-exceeded`). */
+  BudgetExceeded = "budget-exceeded",
 }
 
-/** What a pass@k is: known, or `"unknown"` when the runs not run could still have passed. */
-export type EvalPassAtK = boolean | "unknown";
+/**
+ * What a pass@k or a pass^k is (#864): known, or `"unknown"` when the runs that did not run could
+ * still have decided it. One type for both: a skipped run is never counted as a pass or a failure.
+ */
+export type EvalPassOutcome = boolean | "unknown";
 
 /** What decided one check: the tools expectations, a judge, or the metamorphic variants. */
 export enum EvalCheckKind {
@@ -145,9 +150,12 @@ export interface EvalCaseReport {
    * At least one run passed; `false` only when every planned run ran and failed; `"unknown"` when
    * no run passed and some were skipped.
    */
-  readonly passAtK: EvalPassAtK;
-  /** Every planned run ran and passed. */
-  readonly passHatK: boolean;
+  readonly passAtK: EvalPassOutcome;
+  /**
+   * Every planned run ran and passed; `false` once a run failed (decided: the fast gate stops
+   * there); `"unknown"` when none failed but some were skipped (the budget ended the case).
+   */
+  readonly passHatK: EvalPassOutcome;
   /** Some executed runs passed and some failed: a candidate for deterministic code, not a longer prompt. */
   readonly isUnstable: boolean;
   readonly runResults: readonly EvalRunResult[];
@@ -168,6 +176,8 @@ export interface EvalRunSummary {
   readonly skippedRuns: number;
   /** Cases with pass^k. */
   readonly passHatK: number;
+  /** Cases whose pass^k is `"unknown"`: counted in neither this nor the failing ones. */
+  readonly passHatKUnknown: number;
   readonly unstable: number;
   /** Judge checks that ran, and those the cascade skipped. */
   readonly judgeCalls: number;
@@ -237,15 +247,26 @@ export interface EvalRunReport {
 }
 
 /** The pass@k of `executed` runs of `planned`: `"unknown"` while a run not run could still pass. */
-function passAtKOf(passed: number, planned: number, executed: number): EvalPassAtK {
+function passAtKOf(passed: number, planned: number, executed: number): EvalPassOutcome {
   if (passed > 0) return true;
   return executed >= planned ? false : "unknown";
 }
 
 /**
+ * The pass^k of a case (#864): a failed run decides it (`false`), whatever was skipped after;
+ * with no failure it is `true` once every planned run ran, `"unknown"` while some were skipped
+ * (a budget that ended the case early: neither a false `true` nor a false `false`).
+ */
+function passHatKOf(failed: number, planned: number, executed: number): EvalPassOutcome {
+  if (failed > 0) return false;
+  if (executed === 0 && planned === 0) return false;
+  return executed >= planned ? true : "unknown";
+}
+
+/**
  * A case's report from its runs (#864): pass@k = a run passed (`"unknown"` when none did and some
- * were skipped), pass^k = every planned run ran and passed (a skipped run follows a failed one in
- * `FastGate`, so a case with skips is never pass^k).
+ * were skipped), pass^k = `false` at the first failed run, `true` when every planned run ran and passed,
+ * `"unknown"` when none failed and some were skipped.
  */
 export function caseReportOf(
   found: { readonly name: string; readonly caseHash: string; readonly planned: number },
@@ -267,7 +288,7 @@ export function caseReportOf(
     skipped,
     ...(skipped === 0 || stopReason === undefined ? {} : { stopReason }),
     passAtK: passAtKOf(passed, planned, executed),
-    passHatK: failed === 0 && skipped === 0 && executed > 0,
+    passHatK: passHatKOf(failed, planned, executed),
     isUnstable: passed > 0 && failed > 0,
     runResults,
   };
@@ -286,7 +307,8 @@ export function summaryOf(cases: readonly EvalCaseReport[]): EvalRunSummary {
     plannedRuns: sumOf((found) => found.planned),
     executedRuns: sumOf((found) => found.executed),
     skippedRuns: sumOf((found) => found.skipped),
-    passHatK: cases.filter((found) => found.passHatK).length,
+    passHatK: cases.filter((found) => found.passHatK === true).length,
+    passHatKUnknown: cases.filter((found) => found.passHatK === "unknown").length,
     unstable: cases.filter((found) => found.isUnstable).length,
     judgeCalls: judges.filter((check) => check.status !== CheckStatus.Skipped).length,
     skippedByCascade: checks.filter((check) => check.skippedBy !== undefined).length,

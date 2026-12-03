@@ -25,8 +25,9 @@ const passesOf = (found: EvalCaseReport): EvalCasePasses => ({
 function verdictOf(baseline: EvalCaseReport, candidate: EvalCaseReport): CaseComparison {
   if (baseline.caseHash !== candidate.caseHash) return CaseComparison.Changed;
   if (baseline.isUnstable) return CaseComparison.FlakyOnBaseline;
-  if (baseline.passHatK && !candidate.passHatK) return CaseComparison.Regressed;
-  // an unknown pass@k (runs skipped after a failure) is neither a failure to improve on nor an improvement
+  // an "unknown" pass^k or pass@k (runs skipped: a failure, or the budget) is neither a pass, a
+  // regression nor an improvement: only a known `true` falling to a known `false` regresses
+  if (baseline.passHatK === true && candidate.passHatK === false) return CaseComparison.Regressed;
   if (baseline.passAtK === false && candidate.passAtK === true) return CaseComparison.Improved;
   return CaseComparison.Unchanged;
 }

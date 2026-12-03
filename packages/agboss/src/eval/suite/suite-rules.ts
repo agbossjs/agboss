@@ -28,7 +28,7 @@ import { retrievalProblemOf } from "./retrieval-expectations.js";
  * The assembly rules of an `@EvalSuite` (#396), against the application it runs on: its `name`
  * ends with `-eval-suite` and its class with `EvalSuite` (`[name.kind-suffix]`), its start is a
  * start of the application (`[eval.unknown-start]`), every case name is unique
- * (`[eval.duplicate-case]`), every judge is a `@Judge` (`[judge.not-a-judge]`, its model rules) and
+ * (`[eval.duplicate-case]`), `runs` is a whole number from 1 (`[eval.runs-invalid]`), every judge is a `@Judge` (`[judge.not-a-judge]`, its model rules) and
  * judges the output of a finish the start reaches (`[eval.judge-wrong-output]`) — one value, never a
  * list; a run that ends at a finish its judge does not judge fails that check. A model judge has a
  * provider pinned for it (`[eval.judge-missing-provider]`).
@@ -67,6 +67,19 @@ function duplicateCases(meta: EvalSuiteMeta): RuleViolation[] {
       [meta.name],
     ),
   );
+}
+
+/** `runs` is a whole number from 1 (#864): a suite with another one never runs (the CLI's `--runs` and `runEvalSuite` check theirs at run time). */
+function runsViolations(meta: EvalSuiteMeta): RuleViolation[] {
+  const { runs } = meta;
+  if (runs === undefined || (Number.isInteger(runs) && runs >= 1)) return [];
+  return [
+    violation(
+      "eval.runs-invalid",
+      `${meta.name}: runs is a whole number from 1, got ${String(runs)}`,
+      [meta.name],
+    ),
+  ];
 }
 
 /** The workflow the start opens, walked: its graph and the start's node; undefined for none. */
@@ -198,7 +211,12 @@ export function evalSuiteViolations(
   suite: Class,
   meta: EvalSuiteMeta,
 ): RuleViolation[] {
-  const found = [...nameViolations(suite, meta), ...duplicateCases(meta), ...badRetrievals(meta)];
+  const found = [
+    ...nameViolations(suite, meta),
+    ...duplicateCases(meta),
+    ...badRetrievals(meta),
+    ...runsViolations(meta),
+  ];
   const { options } = requireApplication(application, "checkEvalSuite");
   const { start } = meta;
   if (start === undefined) return [...found, ...nodeSuiteViolations(meta)];

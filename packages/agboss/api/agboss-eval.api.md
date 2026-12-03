@@ -160,9 +160,9 @@ export interface EvalCaseReport {
     readonly isUnstable: boolean;
     // (undocumented)
     readonly name: string;
-    readonly passAtK: EvalPassAtK;
+    readonly passAtK: EvalPassOutcome;
     readonly passed: number;
-    readonly passHatK: boolean;
+    readonly passHatK: EvalPassOutcome;
     readonly planned: number;
     // (undocumented)
     readonly runResults: readonly EvalRunResult[];
@@ -445,7 +445,7 @@ export interface EvalObserved {
 }
 
 // @public
-export type EvalPassAtK = boolean | "unknown";
+export type EvalPassOutcome = boolean | "unknown";
 
 // @public
 export interface EvalPastTurn {
@@ -518,7 +518,7 @@ export interface EvalRetrievalExpectations {
 }
 
 // @public
-export type EvalRuleCode = "eval.judge-missing-provider" | "eval.start-or-target" | "eval.unknown-target" | "eval.target-judges-unsupported" | "eval.node-only-field" | "eval.tool-eval-mode-options" | "eval.live-repeats-effect" | "eval.relation-not-applicable" | "eval.expected-not-applicable" | "eval.bad-retrieval";
+export type EvalRuleCode = "eval.judge-missing-provider" | "eval.runs-invalid" | "eval.start-or-target" | "eval.unknown-target" | "eval.target-judges-unsupported" | "eval.node-only-field" | "eval.tool-eval-mode-options" | "eval.live-repeats-effect" | "eval.relation-not-applicable" | "eval.expected-not-applicable" | "eval.bad-retrieval";
 
 // @public
 export interface EvalRunChaos {
@@ -649,6 +649,7 @@ export interface EvalRunSummary {
     readonly passAtK: number;
     readonly passAtKUnknown: number;
     readonly passHatK: number;
+    readonly passHatKUnknown: number;
     readonly plannedRuns: number;
     // (undocumented)
     readonly skippedByCascade: number;
@@ -700,6 +701,7 @@ export interface EvalStepTrace {
 
 // @public
 export enum EvalStopReason {
+    BudgetExceeded = "budget-exceeded",
     FastGateFailed = "fast-gate-failed"
 }
 

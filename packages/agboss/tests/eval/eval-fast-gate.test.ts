@@ -257,6 +257,69 @@ describe("#864: an unknown pass@k is neither passed, failed, improved nor unstab
     });
   });
 
+  it("pass^k: a failure decides it, a budget stop with no failure leaves it unknown", () => {
+    const stopped = (planned: number, passes: readonly boolean[], reason: EvalStopReason) =>
+      caseReportOf(
+        { name: "x", caseHash: "x", planned },
+        passes.map((passed, index) => runOf(index + 1, passed)),
+        reason,
+      );
+    // FastGate: the failure decides pass^k, pass@k stays unknown
+    expect(stopped(5, [false], EvalStopReason.FastGateFailed)).toMatchObject({
+      passAtK: "unknown",
+      passHatK: false,
+    });
+    // the budget ended the case with every executed run passed: no false true, no false false
+    expect(stopped(5, [true, true], EvalStopReason.BudgetExceeded)).toMatchObject({
+      passAtK: true,
+      passHatK: "unknown",
+    });
+    // the budget ended it before any run
+    expect(stopped(5, [], EvalStopReason.BudgetExceeded)).toMatchObject({
+      passAtK: "unknown",
+      passHatK: "unknown",
+      skipped: 5,
+    });
+    // StabilityMeasurement: every run executed, both known
+    expect(
+      caseReportOf({ name: "s", caseHash: "s", planned: 2 }, [runOf(1, true), runOf(2, false)]),
+    ).toMatchObject({
+      passAtK: true,
+      passHatK: false,
+    });
+    expect(summaryOf([stopped(5, [true, true], EvalStopReason.BudgetExceeded)])).toMatchObject({
+      passHatK: 0,
+      passHatKUnknown: 1,
+      passAtK: 1,
+    });
+  });
+
+  it("a comparison never reads an unknown pass^k as a regression or a pass", () => {
+    const base = caseReportOf({ name: "a", caseHash: "h", planned: 2 }, [
+      runOf(1, true),
+      runOf(2, true),
+    ]);
+    const truncated = caseReportOf(
+      { name: "a", caseHash: "h", planned: 2 },
+      [runOf(1, true)],
+      EvalStopReason.BudgetExceeded,
+    );
+    const reportOf = (found: typeof base) =>
+      ({ runs: 2, configHash: "c", startedAt: new Date(0), cases: [found] }) as never;
+    // a truncated candidate: pass^k unknown, not a regression of a baseline pass^k
+    expect(
+      compareEvalRuns(reportOf(base), reportOf(truncated), "b.json").cases[0]?.comparison,
+    ).toBe(CaseComparison.Unchanged);
+    // an unknown baseline never makes a candidate's failure a regression
+    const failing = caseReportOf({ name: "a", caseHash: "h", planned: 2 }, [
+      runOf(1, false),
+      runOf(2, false),
+    ]);
+    expect(
+      compareEvalRuns(reportOf(truncated), reportOf(failing), "b.json").cases[0]?.comparison,
+    ).toBe(CaseComparison.Unchanged);
+  });
+
   it("a comparison never reads an unknown pass@k as an improvement", () => {
     const stopped = caseReportOf(
       { name: "a", caseHash: "h", planned: 3 },

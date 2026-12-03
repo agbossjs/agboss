@@ -242,6 +242,7 @@ A suite is assembled on its application before anything runs — every rule viol
 | `[name.kind-suffix]`       | the `name` does not end with `-eval-suite`, or the class with `EvalSuite`          |
 | `[eval.unknown-start]`     | `start` is not a start of the application (its starts listed)                      |
 | `[eval.duplicate-case]`    | two cases share a `name`                                                           |
+| `[eval.runs-invalid]`      | `runs` is not a whole number from 1                                                |
 | `[eval.judge-wrong-reply]` | a judge judges no finish output the start reaches, or judges a list               |
 
 An eval judge judges the output of the finish the run ended at, so its `reply` is a finish's
@@ -303,7 +304,11 @@ agboss eval run --suite refunds-eval-suite --runs 3 --mode stability --report .a
   `planned`, `executed`, `passed`, `failed` and `skipped` apart, with the `stopReason` of the skips; a
   skipped run is never a pass or a failure and has no entry in `runResults`. With no run passed and
   some skipped, **pass@k is `"unknown"`**: it is neither passed nor failed, never counted as improved
-  or unstable, and printed as `unknown` (a neutral badge in the HTML report).
+  or unstable, and printed as `unknown` (a neutral badge in the HTML report). Both pass@k and pass^k
+  are an `EvalPassOutcome` (`boolean | "unknown"`): after a failed run pass^k is `false` (decided);
+  when no run failed and the budget ended the case early (`--max-spend`, `--max-tokens`:
+  `eval.budget-exceeded`) pass^k is `"unknown"` and pass@k is `true` if a run passed, else `"unknown"`.
+  `compareEvalRuns` never gives `Regressed` or `Improved` on an `"unknown"`.
 
 What it prints:
 
@@ -340,10 +345,10 @@ against, so it says what it is and the version of its shape (#396 S3):
 | `configHash` | the workflow's fingerprint (`agboss describe --json`): what the runs ran on |
 | `profile` | the workflow profile the run was made on (`--profile`), when there was one |
 | `startedAt`, `endedAt` | ISO 8601, on the application's `Clock` |
-| `cases[]` | `name`, `caseHash` (the case as written, its tools' expectations, judges, the suite's checks and cascade — a changed case is not compared), `planned`, `executed`, `passed`, `failed`, `skipped`, `stopReason?` (`fast-gate-failed`), `passAtK` (`true`, `false` or `"unknown"`), `passHatK`, `isUnstable`, `runResults[]` (the runs that ran), `expectation?` (version 2: `EvalCaseExpectation` — `requiredTools` by name with their partial arguments, masked, `forbiddenTools`, `invariantTools`, `checks` in order) |
+| `cases[]` | `name`, `caseHash` (the case as written, its tools' expectations, judges, the suite's checks and cascade — a changed case is not compared), `planned`, `executed`, `passed`, `failed`, `skipped`, `stopReason?` (`fast-gate-failed`), `passAtK` and `passHatK` (`true`, `false` or `"unknown"`; `EvalPassOutcome`), `isUnstable`, `runResults[]` (the runs that ran), `expectation?` (version 2: `EvalCaseExpectation` — `requiredTools` by name with their partial arguments, masked, `forbiddenTools`, `invariantTools`, `checks` in order) |
 | `cases[].runResults[]` | `run` (1…k), `threadId`, `tenantId` (version 4: the tenant its turns ran for — the case's, else the default one), `executionId` and `finish` of the last turn, `passed`, `checks[]`, `error?`, `spentUsd`, `trace?` (version 2, [below](#a-runs-trace-schemaversion-2-397)) |
 | `…checks[]` | `check` (`trajectory`, the judge's name or `metamorphic`), `status` (`CheckStatus`: `passed`, `failed`, `skipped`), `reason?`, `skippedBy?` (the failed check that skipped it), `metrics?` (a judge's), `spentUsd?` (a model judge's) |
-| `summary` | `cases`, `passAtK`, `passAtKUnknown`, `passHatK`, `unstable` (counts of cases), `plannedRuns`, `executedRuns`, `skippedRuns`, `judgeCalls` (judge checks that ran), `skippedByCascade` |
+| `summary` | `cases`, `passAtK`, `passAtKUnknown`, `passHatK`, `passHatKUnknown`, `unstable` (counts of cases), `plannedRuns`, `executedRuns`, `skippedRuns`, `judgeCalls` (judge checks that ran), `skippedByCascade` |
 | `spend` | `{ totalUsd }`: every turn's execution and every judge's model calls |
 | `chaos?` | what `--chaos` injected (`EvalRunChaos`, below) |
 | `metamorphic?` | `true` when run with `--metamorphic` ([below](#under-rewordings---metamorphic)) |
@@ -518,7 +523,7 @@ usage error. Each case is compared by name (`CaseComparison`, `@agboss/core/eval
 
 | Verdict | When |
 | --- | --- |
-| `Regressed` | pass^k on the baseline, not now — the only verdict `--fail-on-regression` fails on |
+| `Regressed` | pass^k `true` on the baseline, `false` now (never from or to `"unknown"`) — the only verdict `--fail-on-regression` fails on |
 | `Improved` | no pass@k on the baseline (every planned run ran and failed — never an `"unknown"` one), pass@k now |
 | `Unchanged` | neither |
 | `FlakyOnBaseline` | pass@k without pass^k on the baseline: it flapped there too — quarantined, never a failure |

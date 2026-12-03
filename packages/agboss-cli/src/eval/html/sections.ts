@@ -38,7 +38,8 @@ export enum TimelineDetail {
 
 /** Whether the page shows the timelines of this case's runs. */
 export const isTimelineShown = (found: EvalCaseReport, timelines: TimelineDetail): boolean =>
-  timelines === TimelineDetail.All || (timelines === TimelineDetail.Failing && !found.passHatK);
+  timelines === TimelineDetail.All ||
+  (timelines === TimelineDetail.Failing && found.passHatK !== true);
 
 /** `<section>` with its heading, labelled by it. */
 export function sectionOf(id: string, title: string, children: readonly HtmlChild[]): HtmlElement {

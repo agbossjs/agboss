@@ -1771,7 +1771,10 @@ npx agboss eval run --suite screening-eval-suite --runs 3 --mode stability --rep
   are **skipped** (never a pass or a failure), so are the variants of a failed case, and pass@k is
   `"unknown"` when none passed; `--mode stability` runs every planned run and variant (k defaults to
   3, variants on unless `--no-metamorphic`). A case reports `planned`, `executed`, `passed`,
-  `failed`, `skipped` and `stopReason` apart.
+  `failed`, `skipped` and `stopReason` apart. pass@k and pass^k are both `EvalPassOutcome`
+  (`boolean | "unknown"`): after a failure pass^k is `false`; a budget stop (`--max-spend`) with no failure
+  leaves pass^k `"unknown"` and pass@k `true` (a run passed) or `"unknown"`; a comparison never reads
+  `Regressed` or `Improved` from an `"unknown"`. `@EvalSuite({ runs })` is a whole number from 1 (`[eval.runs-invalid]`).
 - It prints one row per case — `pass@3 pass^3 runs first failure` (`✓✗✓`, `run 2: trajectory: …`)
   — and the totals (`pass@3 3/3 · pass^3 2/3 · unstable 1 · judge calls 8 (1 skipped by the
 cascade) · spent $0.3120`). `--report <run.json>` writes the run artifact — `kind:

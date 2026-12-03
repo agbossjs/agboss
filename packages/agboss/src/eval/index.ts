@@ -61,7 +61,7 @@ export {
   EvalStopReason,
   type EvalCaseReport,
   type EvalCheckResult,
-  type EvalPassAtK,
+  type EvalPassOutcome,
   type EvalRunComponent,
   type EvalRunError,
   type EvalRunReport,

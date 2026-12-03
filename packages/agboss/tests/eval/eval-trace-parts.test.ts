@@ -401,6 +401,7 @@ describe("#397 PR 2: the one reader on both versions", () => {
       executedRuns: 1,
       skippedRuns: 0,
       passHatK: 1,
+      passHatKUnknown: 0,
       unstable: 0,
       judgeCalls: 0,
       skippedByCascade: 0,

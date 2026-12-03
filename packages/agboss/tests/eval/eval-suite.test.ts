@@ -251,6 +251,27 @@ describe("#396: the suite's assembly rules, every violation at once", () => {
     );
   });
 
+  it("[eval.runs-invalid]: runs is a whole number from 1", () => {
+    const suiteWith = (runs: number) => {
+      @EvalSuite({
+        name: "runs-eval-suite",
+        description: "a suite with its own runs",
+        start: RefundWorkflowStart,
+        runs,
+        cascade: EvalCascade.RunAll,
+        cases: [],
+      })
+      class RunsEvalSuite {}
+      return RunsEvalSuite;
+    };
+    for (const runs of [0, -1, 1.5, Number.NaN])
+      expect(codesOf(SlackRefundsApplication, suiteWith(runs))).toEqual(["eval.runs-invalid"]);
+    expect(codesOf(SlackRefundsApplication, suiteWith(3))).toEqual([]);
+    expect(() => checkEvalSuite(SlackRefundsApplication, suiteWith(0))).toThrow(
+      /\[eval\.runs-invalid\] runs-eval-suite: runs is a whole number from 1, got 0/u,
+    );
+  });
+
   it("[eval.unknown-start]: the start belongs to another application", () => {
     @EvalSuite({
       name: "beds-eval-suite",

@@ -1,7 +1,7 @@
 import { describe, expectTypeOf, it } from "vitest";
 import type {
   EvalCaseReport,
-  EvalPassAtK,
+  EvalPassOutcome,
   EvalRunMode,
   EvalRunReport,
   EvalRunSummary,
@@ -14,10 +14,10 @@ import type { RunEvalSuiteOptions } from "../../src/eval/run/public-run.js";
 
 /** #864: type pins of the fast gate, the stability measurement and the unknown pass@k. */
 describe("#864: type pins", () => {
-  it("pass@k is known or unknown; pass^k is always known", () => {
-    expectTypeOf<EvalPassAtK>().toEqualTypeOf<boolean | "unknown">();
-    expectTypeOf<EvalCaseReport["passAtK"]>().toEqualTypeOf<EvalPassAtK>();
-    expectTypeOf<EvalCaseReport["passHatK"]>().toEqualTypeOf<boolean>();
+  it("pass@k and pass^k are one type, known or unknown", () => {
+    expectTypeOf<EvalPassOutcome>().toEqualTypeOf<boolean | "unknown">();
+    expectTypeOf<EvalCaseReport["passAtK"]>().toEqualTypeOf<EvalPassOutcome>();
+    expectTypeOf<EvalCaseReport["passHatK"]>().toEqualTypeOf<EvalPassOutcome>();
   });
 
   it("a case keeps planned, executed, failed and skipped runs apart", () => {

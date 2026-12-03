@@ -379,6 +379,7 @@ describe("#396 PR 2: pass@k and pass^k over k runs", () => {
       executedRuns: 3,
       skippedRuns: 0,
       passHatK: 0,
+      passHatKUnknown: 0,
       unstable: 1,
       judgeCalls: 2,
       skippedByCascade: 1,

@@ -25,7 +25,10 @@ function tilesOf(report: EvalRunReport): readonly SummaryTile[] {
     {
       label: `pass^${k}`,
       value: shareText(summary.passHatK, summary.cases),
-      note: "cases that passed every run",
+      note:
+        summary.passHatKUnknown === 0
+          ? "cases that passed every run"
+          : `cases that passed every run; ${String(summary.passHatKUnknown)} unknown (runs skipped by the budget)`,
     },
     { label: "Cases", value: String(summary.cases), note: `each planned ${k} times` },
     {

@@ -1,6 +1,7 @@
 import {
   CheckStatus,
   type EvalCaseReport,
+  type EvalPassOutcome,
   type EvalRunReport,
   type EvalRunResult,
 } from "@agboss/core/eval";
@@ -12,8 +13,8 @@ import type { CommandContext } from "../cli/context.js";
  * pass^k — and the totals.
  */
 
-/** `yes`, `no`, or `unknown` for a pass@k whose skipped runs could still have passed (#864). */
-const yes = (value: boolean | "unknown"): string =>
+/** `yes`, `no`, or `unknown` for a pass@k or pass^k the skipped runs could still decide (#864). */
+const yes = (value: EvalPassOutcome): string =>
   value === "unknown" ? "unknown" : value ? "yes" : "no";
 
 /** The first reason a run failed: its turn's error, or its first failed check. */
@@ -72,7 +73,7 @@ export function summaryLine(report: EvalRunReport): string {
   const of = `/${String(summary.cases)}`;
   return [
     `pass@${k} ${String(summary.passAtK)}${of}${summary.passAtKUnknown === 0 ? "" : ` (${String(summary.passAtKUnknown)} unknown)`}`,
-    `pass^${k} ${String(summary.passHatK)}${of}`,
+    `pass^${k} ${String(summary.passHatK)}${of}${summary.passHatKUnknown === 0 ? "" : ` (${String(summary.passHatKUnknown)} unknown)`}`,
     `unstable ${String(summary.unstable)}`,
     ...(summary.skippedRuns === 0
       ? []
