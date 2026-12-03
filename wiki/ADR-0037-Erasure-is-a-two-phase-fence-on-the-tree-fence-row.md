@@ -1,6 +1,6 @@
 # ADR-0037: Erasure is a two-phase fence on the tree-fence row
 
-Status: accepted (#1469, #1471, #1336; #1453 decisions 25 and 46). Builds on ADR-0030-A (cancel is a fence).
+Status: accepted (#1469, #1471, #1336; #1453 decisions 25 and 46). Builds on [ADR-0030](ADR-0030-A-cancel-is-a-fence) (a cancel is a fence) and supersedes its amendment of #1117, "the mark lives on the tree's lease row".
 
 ## Context
 
@@ -52,3 +52,35 @@ it from the start, and the schema is not reshaped twice.
 - The store contracts change once (#1043); the PostgreSQL, MongoDB and Redis stores follow. 0.1.2 does not
   promise a rolling deployment from 0.1.1 (decisions 21 and 23).
 - Deleting an `agboss_threads` owner tombstone intentionally lets the `threadId` be reused.
+
+## Amendment: what erasure does to the stores around the fence (#1469, #1471; #1453 decisions 25 and 46)
+
+8. **Payload tombstoning keeps the double-charge guarantee.** `FencedEffectRepository` and
+   `OutboundCallRepository` keep their idempotency keys and marks and null every payload (`result`, `request`,
+   `origin`, `record`, `failure.message`), setting `erased = true`. `EffectKey` carries `ownerId`, `threadId`
+   and `rootExecutionId`, so a store selects by them. A replay against a tombstoned key returns a typed
+   `EffectErasedError` **before** the fingerprint-conflict check — a conflict check would read the payload.
+9. **`erasure_blocks` is checked atomically where a new thing starts.** `claimExecutionId` checks it in the
+   transaction that inserts the initial `agboss_tree_fences` row, for a root and for a child alike (a child
+   is claimed under its root's tenant, owner and thread). `MeshRequestRepository.saveIfAbsent` and
+   `A2ADirectMessageRepository.saveIfAbsent` check it in their own transaction, and
+   `A2ADirectMessageRepository.markCompleted` also requires `erased_at IS NULL`. A start refused here leaves no row.
+10. **A child's fenced write finds its root's fence row** by the key's `rootExecutionId` (`cancelTreeOf`), never
+    by its own lease execution: the fence row is one per tree, keyed `(tenantId, rootExecutionId)`, so a
+    child's `erased_at`, cancel and fence checks read the same row its root's do.
+11. **Phase 2 clears the free-text pause reason in the database too.** `external_pause_reason` is cleared on
+    the stored row (DB), then `r` in Redis `lease-marks` (`HDEL`); lease and fence rows keep opaque ids, tokens
+    and marks only.
+12. **The Redis `e` flag needs a durable, no-eviction Redis.** Under `RedisDurabilityOptOut` it is not a
+    guarantee unless the store verifies `erased_at` against the database (#1472, redis#32).
+13. **SQLite and in-memory stores.** One table `agboss_tree_fences` with the columns of decision 1 beside
+    `execution_leases`; no lock order is needed there: SQLite writes in `BEGIN IMMEDIATE` (one writer on the
+    file), the in-memory stores in one synchronous step, so no two rows are locked across a wait. The lock
+    order of decision 6 is for PostgreSQL only; MongoDB uses short transactions with bounded retries.
+
+### Open at the spec owner
+
+Not decided here, to be added before the schema lands: whether the `Immediate` stop's fence (#1341b,
+`stop_mode`) is read by `checkTreeFence` from the fence row; whether the operator pause's
+`fencedThroughToken` (#1341c) moves to the fence row or two tokens coexist; and whether the PostgreSQL
+checkpoint saver has two or three tables.
