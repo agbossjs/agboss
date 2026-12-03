@@ -1,0 +1,100 @@
+import { COMPONENT_DECORATORS, type ComponentDecoratorName } from "@agboss/core/internal";
+import ts from "typescript";
+import type { SourceProject } from "./source-project.js";
+
+/**
+ * The component classes of a project, found in its source (#997, wave 1a): a class decorated with a
+ * framework component decorator, told by where the decorator is imported from — `@agboss/core` or one
+ * of its entries — not by its spelling, so `import { Tool as T }` and `import * as agboss` count and
+ * a project's own `@Tool` does not.
+ */
+
+const NAMES: ReadonlySet<string> = new Set(COMPONENT_DECORATORS);
+
+/** One component class of the project. */
+export interface SourceComponent {
+  /** The file, POSIX relative to the project root. */
+  readonly file: string;
+  /** The class name; `default` for an anonymous default export. */
+  readonly className: string;
+  /** The framework decorator that makes it a component. */
+  readonly decorator: ComponentDecoratorName;
+  readonly declaration: ts.ClassDeclaration;
+  /** The decorator as written. */
+  readonly decoratorNode: ts.Decorator;
+}
+
+const isFramework = (specifier: string): boolean =>
+  specifier === "@agboss/core" || specifier.startsWith("@agboss/core/");
+
+/** What a file imports from the framework: local name → the name exported, and the namespace locals. */
+interface FrameworkImports {
+  readonly named: ReadonlyMap<string, string>;
+  readonly namespaces: ReadonlySet<string>;
+}
+
+/** Records what one import declaration of the framework binds. */
+function bind(
+  bindings: ts.NamedImportBindings | undefined,
+  into: FrameworkImports & { named: Map<string, string>; namespaces: Set<string> },
+): void {
+  if (bindings !== undefined && ts.isNamespaceImport(bindings))
+    into.namespaces.add(bindings.name.text);
+  if (bindings !== undefined && ts.isNamedImports(bindings))
+    for (const one of bindings.elements)
+      into.named.set(one.name.text, (one.propertyName ?? one.name).text);
+}
+
+const isFrameworkImport = (statement: ts.Statement): statement is ts.ImportDeclaration =>
+  ts.isImportDeclaration(statement) &&
+  ts.isStringLiteral(statement.moduleSpecifier) &&
+  isFramework(statement.moduleSpecifier.text);
+
+function frameworkImportsOf(file: ts.SourceFile): FrameworkImports {
+  const found = { named: new Map<string, string>(), namespaces: new Set<string>() };
+  for (const statement of file.statements.filter(isFrameworkImport))
+    bind(statement.importClause?.namedBindings, found);
+  return found;
+}
+
+/** The framework decorator a decorator expression names, if it is one. */
+function decoratorNameOf(
+  expression: ts.Expression,
+  imports: FrameworkImports,
+): ComponentDecoratorName | undefined {
+  const callee = ts.isCallExpression(expression) ? expression.expression : expression;
+  let name: string | undefined;
+  if (ts.isIdentifier(callee)) name = imports.named.get(callee.text);
+  else if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression))
+    name = imports.namespaces.has(callee.expression.text) ? callee.name.text : undefined;
+  return name !== undefined && NAMES.has(name) ? (name as ComponentDecoratorName) : undefined;
+}
+
+/** The component classes of one source file: top-level classes, in the order written. */
+function componentsOfFile(path: string, file: ts.SourceFile): SourceComponent[] {
+  const imports = frameworkImportsOf(file);
+  return file.statements.filter(ts.isClassDeclaration).flatMap((declaration) =>
+    (ts.getDecorators(declaration) ?? []).flatMap((decoratorNode) => {
+      const decorator = decoratorNameOf(decoratorNode.expression, imports);
+      return decorator === undefined
+        ? []
+        : [
+            {
+              file: path,
+              className: declaration.name?.text ?? "default",
+              decorator,
+              declaration,
+              decoratorNode,
+            },
+          ];
+    }),
+  );
+}
+
+/** Every component class of the project, by file then by position. */
+export function componentsOf(project: SourceProject): readonly SourceComponent[] {
+  return project.files.flatMap((path) => {
+    const file = project.sourceFile(path);
+    return file === undefined ? [] : componentsOfFile(path, file);
+  });
+}
