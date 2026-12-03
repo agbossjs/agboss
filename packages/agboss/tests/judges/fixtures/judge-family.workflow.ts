@@ -3,6 +3,7 @@ import {
   DecidedBy,
   Judge,
   JudgeChatModel,
+  JudgeDecisionModel,
   JudgeVerdict,
   Workflow,
   WorkflowFinish,
@@ -38,7 +39,7 @@ export class OpenAiJudge implements JudgeHandler<PlainTextDto> {
   model: "typesafe/jev-1.13",
   modelProvider: TestDecisionsModelProvider,
   output: PlainTextDto,
-  deps: [JudgeChatModel],
+  deps: [JudgeDecisionModel],
 })
 export class JevJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;
