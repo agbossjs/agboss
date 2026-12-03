@@ -255,6 +255,7 @@ export enum StoreHoldPoint {
     // (undocumented)
     ChildComplete = "childQueue.complete",
     FencedEffectWrite = "fencedEffect.write",
+    HistoryAppendFeedback = "executionHistory.appendFeedback",
     HistorySave = "executionHistory.save",
     // (undocumented)
     LeaseAcquire = "lease.acquire",

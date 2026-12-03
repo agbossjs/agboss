@@ -41,11 +41,24 @@ export const MESH_REQUESTS_SCHEMA = `CREATE TABLE IF NOT EXISTS mesh_requests (
   PRIMARY KEY (tenant_id, peer, idempotency_key));
 CREATE INDEX IF NOT EXISTS mesh_requests_expires ON mesh_requests (expires_at);`;
 
+/**
+ * One row per root execution: its record as JSON beside the columns its queries filter and page by
+ * (#1030) — the start in UTC milliseconds (the keyset position with the tenant and the execution
+ * id), the workflow, the route's signature, the status, and how many pieces of feedback and anomaly
+ * marks it has.
+ */
 export const EXECUTION_HISTORY_SCHEMA = `CREATE TABLE IF NOT EXISTS execution_history (
   tenant_id TEXT NOT NULL, execution_id TEXT NOT NULL, thread_id TEXT NOT NULL,
-  started_at TEXT NOT NULL, ended_at TEXT, record TEXT NOT NULL,
+  started_at TEXT NOT NULL, started_ms INTEGER NOT NULL, ended_at TEXT,
+  workflow TEXT NOT NULL, route TEXT NOT NULL, status TEXT NOT NULL,
+  feedback_count INTEGER NOT NULL, anomaly_count INTEGER NOT NULL, record TEXT NOT NULL,
   PRIMARY KEY (tenant_id, execution_id));
-CREATE INDEX IF NOT EXISTS execution_history_started ON execution_history (started_at, execution_id);
+CREATE INDEX IF NOT EXISTS execution_history_keyset ON execution_history (started_ms, tenant_id, execution_id);
+CREATE INDEX IF NOT EXISTS execution_history_tenant_keyset ON execution_history (tenant_id, started_ms, execution_id);
+CREATE INDEX IF NOT EXISTS execution_history_workflow_keyset ON execution_history (workflow, started_ms, tenant_id, execution_id);
+CREATE INDEX IF NOT EXISTS execution_history_route_keyset ON execution_history (route, started_ms, tenant_id, execution_id);
+CREATE INDEX IF NOT EXISTS execution_history_feedback ON execution_history (started_ms, tenant_id, execution_id) WHERE feedback_count > 0;
+CREATE INDEX IF NOT EXISTS execution_history_anomaly ON execution_history (started_ms, tenant_id, execution_id) WHERE anomaly_count > 0;
 CREATE INDEX IF NOT EXISTS execution_history_thread ON execution_history (tenant_id, thread_id);
 CREATE INDEX IF NOT EXISTS execution_history_ended ON execution_history (ended_at);`;
 

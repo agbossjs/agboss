@@ -423,6 +423,7 @@ export interface App<TApp = unknown> {
     pause(threadId: string, ...options: TenantPointArgs<TApp, PauseExecutionOptions>): Promise<PauseOutput>;
     pendingOutboundCallsOf(query: PendingOutboundCallsQuery): Promise<OutboundCallPage>;
     reassignPause(request: ReassignPauseRequest, ...options: TenantPointArgs<TApp, PauseCallerOptions>): Promise<PauseReassignment>;
+    recordFeedback(...request: TenantRequestArgs<TApp, ExecutionFeedbackRequest>): Promise<boolean>;
     resolve<T>(token: Class<T>): T;
     resume(request: ResumeRequest, ...options: TenantPointArgs<TApp, ResumeOptions>): Promise<ExecutionOutput>;
     setPauseTimeout(request: SetPauseTimeoutRequest, ...options: TenantPointArgs<TApp, PauseCallerOptions>): Promise<PauseTimeoutChangeResult>;
@@ -2530,6 +2531,12 @@ interface ExecuteMethod {
 export const EXECUTION_ID_STORE: InjectionToken<ExecutionIdStore>;
 
 // @public
+export interface ExecutionAnomalyMark {
+    readonly code: string;
+    readonly markedAt: string;
+}
+
+// @public
 export interface ExecutionAuditEventBase {
     readonly executionId: string;
     readonly holderInstanceId: string;
@@ -2800,15 +2807,29 @@ export interface ExecutionEvent {
 }
 
 // @public
-export interface ExecutionHistoryQuery extends PageQuery {
-    // (undocumented)
-    readonly from: Date;
-    // (undocumented)
-    readonly to: Date;
+export interface ExecutionFeedbackEntry {
+    readonly comment?: string;
+    readonly kind: string;
+    readonly outcome?: string;
+    readonly recordedAt: string;
+    readonly score: number;
+    readonly tags: readonly string[];
+}
+
+// @public
+export interface ExecutionFeedbackRequest {
+    readonly comment?: string;
+    readonly executionId: string;
+    readonly kind: string;
+    readonly outcome?: string;
+    readonly score: number;
+    readonly tags?: readonly string[];
+    readonly tenantId?: string;
 }
 
 // @public
 export interface ExecutionHistoryRecord extends ExecutionRecord {
+    readonly anomalies: readonly ExecutionAnomalyMark[];
     // (undocumented)
     readonly application: ApplicationRecord;
     readonly auditLog?: readonly ExecutionAuditEventRecord[];
@@ -2819,6 +2840,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     readonly error?: ErrorRecord;
     // (undocumented)
     readonly executionId: string;
+    readonly feedback: readonly ExecutionFeedbackEntry[];
     readonly finish?: ComponentRecord;
     // (undocumented)
     readonly input: unknown;
@@ -2841,14 +2863,27 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
 
 // @public (undocumented)
 export abstract class ExecutionHistoryRepository {
+    abstract appendFeedback(tenantId: string, executionId: string, entry: ExecutionFeedbackEntry): Promise<boolean>;
     abstract deleteExpired(cutoff: Date): Promise<number>;
+    abstract deleteRunning(tenantId: string, executionId: string): Promise<boolean>;
     abstract findAllByExecutionId(executionId: string): Promise<ExecutionHistoryRecord[]>;
-    abstract findAllByStartedAtBetween(query: ExecutionHistoryQuery): Promise<Page<ExecutionHistoryRecord>>;
-    abstract findAllByTenantIdAndStartedAtBetween(query: TenantExecutionHistoryQuery): Promise<Page<ExecutionHistoryRecord>>;
     abstract findAllByTenantIdAndThreadId(tenantId: string, threadId: string): Promise<ExecutionHistoryRecord[]>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<ExecutionHistoryRecord | undefined>;
     abstract ping(): Promise<void>;
+    abstract query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>>;
     abstract save(record: ExecutionHistoryRecord): Promise<void>;
+}
+
+// @public
+export interface ExecutionHistorySearch extends PageQuery {
+    readonly from: Date;
+    readonly hasAnomaly?: boolean | undefined;
+    readonly hasFeedback?: boolean | undefined;
+    readonly routeSignature?: string | undefined;
+    readonly status?: readonly ExecutionHistoryStatus[] | undefined;
+    readonly tenantId?: string | undefined;
+    readonly to: Date;
+    readonly workflow?: string | undefined;
 }
 
 // @public
@@ -2861,6 +2896,7 @@ export enum ExecutionHistoryStatus {
     Finished = "finished",
     // (undocumented)
     Paused = "paused",
+    Running = "running",
     // (undocumented)
     Stopped = "stopped"
 }
@@ -4193,6 +4229,25 @@ export interface HeldTreeQuery {
 
 // @public
 export type HeldVariant = ErrorVariant<ExecutionErrorKind.Held, "execution.held">;
+
+// @public
+export type HistoryError = HistoryError.NotConfigured;
+
+// @public
+export namespace HistoryError {
+    export type NotConfigured = ErrorVariant<HistoryErrorKind.NotConfigured, "history.not-configured">;
+}
+
+// @public
+export const HistoryError: FamilyConstructor<HistoryError, {
+    NotConfigured: HistoryError.NotConfigured;
+}>;
+
+// @public
+export enum HistoryErrorKind {
+    // (undocumented)
+    NotConfigured = "not-configured"
+}
 
 // @public
 export interface HistoryOf<TValue> {
@@ -7975,6 +8030,9 @@ export interface RouterVisit {
 }
 
 // @public
+export const routeSignatureOf: (path: readonly string[]) => string;
+
+// @public
 export type RoutesOf<TInstance> = [Route<TInstance>] extends [Class] ? Route<TInstance> : never;
 
 // @public
@@ -8276,19 +8334,21 @@ export class SqliteExecutionAuditLogRepository extends ExecutionAuditLogReposito
 export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository {
     constructor(connection: SqliteConnection);
     // (undocumented)
+    appendFeedback(tenantId: string, executionId: string, entry: ExecutionFeedbackEntry): Promise<boolean>;
+    // (undocumented)
     deleteExpired(cutoff: Date): Promise<number>;
     // (undocumented)
+    deleteRunning(tenantId: string, executionId: string): Promise<boolean>;
+    // (undocumented)
     findAllByExecutionId(executionId: string): Promise<ExecutionHistoryRecord[]>;
-    // (undocumented)
-    findAllByStartedAtBetween(query: ExecutionHistoryQuery): Promise<Page<ExecutionHistoryRecord>>;
-    // (undocumented)
-    findAllByTenantIdAndStartedAtBetween(query: TenantExecutionHistoryQuery): Promise<Page<ExecutionHistoryRecord>>;
     // (undocumented)
     findAllByTenantIdAndThreadId(tenantId: string, threadId: string): Promise<ExecutionHistoryRecord[]>;
     // (undocumented)
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<ExecutionHistoryRecord | undefined>;
     // (undocumented)
     ping(): Promise<void>;
+    // (undocumented)
+    query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>>;
     // (undocumented)
     save(record: ExecutionHistoryRecord): Promise<void>;
 }
@@ -9094,12 +9154,6 @@ export interface TenantContextBranded<THas extends boolean> {
 export type TenantContextClass<T extends TenantContext = TenantContext> = abstract new () => T;
 
 // @public
-export interface TenantExecutionHistoryQuery extends ExecutionHistoryQuery {
-    // (undocumented)
-    readonly tenantId: string;
-}
-
-// @public
 export interface TenantIdOption {
     // (undocumented)
     readonly tenantId: string;
@@ -9130,6 +9184,11 @@ type TenantOptionOf<TInstance> = [StartTenantOf<TInstance>] extends [never] ? {
 export type TenantPointArgs<TApp, TOptions extends object = object> = HasTenantContext<TApp> extends false ? [options?: TOptions & {
     readonly tenantId?: string;
 }] : [options: TOptions & TenantIdOption];
+
+// @public
+export type TenantRequestArgs<TApp, TRequest extends object> = HasTenantContext<TApp> extends false ? [request: TRequest & {
+    readonly tenantId?: string;
+}] : [request: TRequest & TenantIdOption];
 
 // @public
 export interface TenantValues {
@@ -10452,6 +10511,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/core/error-families/guardrail-errors.ts - (ae-undocumented) Missing documentation for "Blocked".
 // src/core/error-families/guardrail-errors.ts - (ae-undocumented) Missing documentation for "Refused".
 // src/core/error-families/guardrail-errors.ts - (ae-undocumented) Missing documentation for "DetectionFailed".
+// src/core/error-families/history-errors.ts - (ae-undocumented) Missing documentation for "NotConfigured".
 // src/core/error-families/limit-errors.ts - (ae-undocumented) Missing documentation for "Budget".
 // src/core/error-families/limit-errors.ts - (ae-undocumented) Missing documentation for "Deadline".
 // src/core/error-families/limit-errors.ts - (ae-undocumented) Missing documentation for "Items".
@@ -11069,9 +11129,6 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "endedAt".
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "input".
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "output".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "from".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "to".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "ExecutionHistoryRepository".
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "reason".
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "reason".
@@ -11171,11 +11228,12 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/sqlite/sqlite-execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "deleteExpired".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "save".
+// src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "appendFeedback".
+// src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "deleteRunning".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "findAllByExecutionId".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "findAllByTenantIdAndThreadId".
-// src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "findAllByTenantIdAndStartedAtBetween".
-// src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "findAllByStartedAtBetween".
+// src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "query".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "deleteExpired".
 // src/infrastructure/sqlite/sqlite-execution-lease.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/sqlite/sqlite-execution-lease.repository.ts - (ae-undocumented) Missing documentation for "clock".

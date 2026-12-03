@@ -67,6 +67,10 @@ const pointCallsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => (
     need(TenantOperation.GetStatusHistory, tenantIdOf(options));
     return app.getStatusHistory(threadId, options);
   },
+  recordFeedback: async (request) => {
+    need(TenantOperation.RecordFeedback, tenantIdOf(request));
+    return app.recordFeedback(request);
+  },
 });
 
 /** The reads of `app` over a tenant's data, gated. */

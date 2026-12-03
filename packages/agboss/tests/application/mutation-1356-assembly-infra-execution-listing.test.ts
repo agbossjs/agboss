@@ -1,6 +1,7 @@
 /**
  * #1356 (shard `assembly-infra`): the listing of an application's execution history (`execution-listing.ts`) over a recording
- * store: what a query is refused for, what the store is asked (window, cursor, limit, tenant) and the cursor a page seals.
+ * store: what a query is refused for, what the store is asked (window, cursor, limit, tenant, workflow, statuses — the store
+ * filters, #1030) and the cursor a page seals.
  */
 import { describe, expect, it } from "vitest";
 import { ValidationError } from "../../src/core/error-families/effect-errors.js";
@@ -34,8 +35,7 @@ function historyOf(
     return page;
   };
   const history: ExecutionHistoryRepository = {
-    findAllByTenantIdAndStartedAtBetween: (query: unknown) => answer("tenant", query),
-    findAllByStartedAtBetween: (query: unknown) => answer("all", query),
+    query: (query: unknown) => answer("query", query),
     findByTenantIdAndExecutionId: (tenantId: string, executionId: string) =>
       answer("get", { tenantId, executionId }),
   } as never;
@@ -123,7 +123,7 @@ describe("#1356: what the store is asked", () => {
     await list(history, { tenantId: "acme" });
 
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.method).toBe("tenant");
+    expect(calls[0]?.method).toBe("query");
     expect(calls[0]?.query).toStrictEqual({
       from: new Date(0),
       to: new Date("9999-12-31T23:59:59.999Z"),
@@ -137,7 +137,6 @@ describe("#1356: what the store is asked", () => {
     await list(history, {});
 
     expect(calls[0]?.query.tenantId).toBe("default");
-    expect(calls[0]?.method).toBe("tenant");
   });
 
   it("allTenants reads across tenants, and no tenant is named to the store", async () => {
@@ -145,7 +144,7 @@ describe("#1356: what the store is asked", () => {
 
     await list(history, { allTenants: true, tenantId: "acme" });
 
-    expect(calls[0]?.method).toBe("all");
+    expect(calls[0]?.method).toBe("query");
     expect(calls[0]?.query).toStrictEqual({
       from: new Date(0),
       to: new Date("9999-12-31T23:59:59.999Z"),
@@ -157,7 +156,7 @@ describe("#1356: what the store is asked", () => {
 
     await list(history, { allTenants: false, tenantId: "acme" });
 
-    expect(calls[0]?.method).toBe("tenant");
+    expect(calls[0]?.query.tenantId).toBe("acme");
   });
 
   it("the window, the cursor and the limit as given", async () => {
@@ -282,18 +281,24 @@ describe("#1356: the cursor a page seals", () => {
   });
 });
 
-describe("#1356: the filters after the store's page, and a single execution", () => {
-  it("keeps the records of the workflow and of the statuses asked", async () => {
+describe("#1356: the filters the store applies, and a single execution", () => {
+  it("passes the workflow and the statuses asked to the store, and keeps what it gives", async () => {
     const items = [rec("a", "failed"), rec("a", "completed"), rec("b", "failed")];
-    const read = async (query: unknown) =>
-      (await list(historyOf({ items }).history, query as ExecutionsQuery)).items;
+    const asked = async (query: unknown) => {
+      const { history, calls } = historyOf({ items });
+      const page = await list(history, query as Query);
+      expect(page.items).toEqual(items);
+      return calls[0]?.query;
+    };
 
-    expect(await read({ tenantId: "t", workflow: "a" })).toEqual([items[0], items[1]]);
-    expect(await read({ tenantId: "t", status: "failed" })).toEqual([items[0], items[2]]);
-    expect(await read({ tenantId: "t", workflow: "a", status: ["failed", "cancelled"] })).toEqual([
-      items[0],
-    ]);
-    expect(await read({ tenantId: "t" })).toEqual(items);
+    expect(await asked({ tenantId: "t", workflow: "a" })).toMatchObject({ workflow: "a" });
+    expect(await asked({ tenantId: "t", status: "failed" })).toMatchObject({ status: ["failed"] });
+    expect(
+      await asked({ tenantId: "t", workflow: "a", status: ["failed", "cancelled"] }),
+    ).toMatchObject({ workflow: "a", status: ["failed", "cancelled"] });
+    const bare = await asked({ tenantId: "t" });
+    expect(bare).not.toHaveProperty("workflow");
+    expect(bare).not.toHaveProperty("status");
   });
 
   it("getExecution reads a tenant's record, `default` when none is named", async () => {

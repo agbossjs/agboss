@@ -22,11 +22,15 @@ import type { ExecutionOutput } from "./execution-output.js";
 import type { SetPauseTimeoutRequest, PauseTimeoutChangeResult } from "./timeout-types.js";
 import type { PauseReassignment, ReassignPauseRequest } from "./reassign-types.js";
 import type { Page, PageQuery } from "./page.js";
-import type { TenantContextBranded, TenantListArgs, TenantPointArgs } from "./tenant-args.js";
+import type { ExecutionFeedbackRequest } from "./feedback-request.js";
+import type { ExecutionsQuery } from "./executions-query.js";
 import type {
-  ExecutionHistoryRecord,
-  ExecutionHistoryStatus,
-} from "../infrastructure/execution-history.repository.js";
+  TenantContextBranded,
+  TenantListArgs,
+  TenantPointArgs,
+  TenantRequestArgs,
+} from "./tenant-args.js";
+import type { ExecutionHistoryRecord } from "../infrastructure/execution-history.repository.js";
 
 export type * from "./execution-output.js";
 export type * from "./reassign-types.js";
@@ -410,30 +414,30 @@ export interface App<TApp = unknown> {
   ): Promise<readonly ThreadStatusTransition[]>;
   /**
    * A page of the kept root executions, oldest start first (#1324e): by `startedAfter` (inclusive) /
-   * `startedBefore` (exclusive), `workflow` and `status`, from the cursor of the page before. A
-   * page holds at most `limit` records and may hold fewer while a filter drops some: go on while
-   * `nextCursor` is there. An application that declares a `tenantContext` needs `{ tenantId }` or
+   * `startedBefore` (exclusive), `workflow` and `status`, from the cursor of the page before. The
+   * store applies the filters and pages by a keyset (#1030): a page holds `limit` records unless it
+   * is the last — go on while `nextCursor` is there. An application that declares a `tenantContext` needs `{ tenantId }` or
    * `{ allTenants: true }`, else it rejects with `ValidationError.TenantRequired`.
    */
   listExecutions(
     ...query: TenantListArgs<TApp, ExecutionsQuery>
   ): Promise<Page<ExecutionHistoryRecord>>;
+  /**
+   * Feedback on a kept execution (#1030): appended to its history row in one atomic step — while
+   * the execution runs, rests paused or has ended — so the save that finishes it never wipes it.
+   * Its `comment` and `tags` are masked by the PII policies of its workflow before they are kept.
+   * `true` when appended; `false` when the history holds no execution of that tenant and id.
+   * Rejects with `HistoryError.NotConfigured` (`history.not-configured`) when no workflow keeps a
+   * history (`retention.executionRecords` left out, or every `historyTtl` is `Ttl.None`), and with
+   * `ValidationError.DtoInvalid` (`ExecutionFeedbackRequest`) for a request that is not valid. An
+   * application that declares a `tenantContext` needs `{ tenantId }`, else it rejects with
+   * `ValidationError.TenantRequired` before any store is read.
+   */
+  recordFeedback(...request: TenantRequestArgs<TApp, ExecutionFeedbackRequest>): Promise<boolean>;
   /** Resolves a service or component from the app's internal container. */
   resolve<T>(token: Class<T>): T;
   /** Whether the workflow uses a tool of this name (local, MCP or knowledge-base search). */
   hasTool(name: string): boolean;
-}
-
-/** Which executions `app.listExecutions` reads (#1324e); the tenant is its scope, named per its application. */
-export interface ExecutionsQuery extends PageQuery {
-  /** Only those started at or after it (`Date`, or an ISO 8601 text with its zone). */
-  readonly startedAfter?: Date | string;
-  /** Only those started before it (`Date`, or an ISO 8601 text with its zone). */
-  readonly startedBefore?: Date | string;
-  /** Only the executions of the workflow of this name. */
-  readonly workflow?: string;
-  /** Only those with this status (several: any of them). */
-  readonly status?: ExecutionHistoryStatus | readonly ExecutionHistoryStatus[];
 }
 
 /** Which pending calls `app.pendingOutboundCallsOf` reads (#825): a tenant's, a page of them. */
@@ -510,6 +514,7 @@ export type WorkflowApp = Omit<
   | "getExecution"
   | "getStatusHistory"
   | "listExecutions"
+  | "recordFeedback"
   | "checkLiveness"
   | "checkReadiness"
   | "auditLogOf"
@@ -517,3 +522,6 @@ export type WorkflowApp = Omit<
   | "pendingOutboundCallsOf"
   | "listPauses"
 >;
+
+export type * from "./feedback-request.js";
+export type * from "./executions-query.js";

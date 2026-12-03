@@ -806,6 +806,15 @@ export function diffParts(before: Readonly<Record<string, string>>, after: Reado
 export const directoryOf: (providers: readonly ModelProviderType[]) => ModelProviderDirectory;
 
 // @public
+export const DISAGREEMENT_KIND = "agboss.judge-human-disagreement";
+
+// @public
+export function disagreementLineOf(record: ExecutionHistoryRecord, signal: Signal): string;
+
+// @public
+export const DRAFTED_BUCKETS: ReadonlySet<MiningBucket>;
+
+// @public
 export interface DraftPause {
     readonly actor?: {
         readonly id: string;
@@ -815,6 +824,9 @@ export interface DraftPause {
     // (undocumented)
     readonly target: string;
 }
+
+// @public
+export function draftsOf(samples: readonly ClusterSample[], options: DraftOptions): EvalDraftsFile;
 
 // @public
 export interface DraftToolCall {
@@ -1468,9 +1480,11 @@ export function headsOf(records: ReadonlyMap<string, VerifiedRecord>): ReadonlyM
 export interface HistoryExportQuery {
     // (undocumented)
     readonly from: Date;
+    readonly includeRunning?: boolean;
     readonly tenantId: string | undefined;
     // (undocumented)
     readonly to: Date;
+    readonly workflow?: string;
 }
 
 // @public
@@ -1806,6 +1820,40 @@ export interface MessageErrorOptions extends AGBossErrorOptions {
 export function migratedDatabaseOf(storage: AssembledStorage | undefined, processEnv: NodeJS.ProcessEnv, options: StorageMigrationOptions): Promise<DatabaseMigrationRun | undefined>;
 
 // @public
+export class Miner {
+    constructor(options: MiningOptions);
+    add(record: ExecutionHistoryRecord, onDisagreement?: (record: ExecutionHistoryRecord, signal: Signal) => void): void;
+    report(): MiningReport;
+    samples(buckets: ReadonlySet<MiningBucket>): readonly ClusterSample[];
+}
+
+// @public
+export enum MiningBucket {
+    Abandonment = "abandonment",
+    Incident = "incident",
+    JudgeHumanDisagreement = "judge-human-disagreement",
+    NegativeFeedback = "negative-feedback",
+    ToolApprovalCorrection = "tool-approval-correction"
+}
+
+// @public
+export interface MiningReport {
+    // (undocumented)
+    readonly buckets: Readonly<Record<MiningBucket, {
+        readonly executions: number;
+        readonly clusters: readonly MinedCluster[];
+    }>>;
+    // (undocumented)
+    readonly intentChangeProposals: readonly IntentChangeProposal[];
+    // (undocumented)
+    readonly kind: typeof MINE_REPORT_KIND;
+    // (undocumented)
+    readonly records: number;
+    // (undocumented)
+    readonly schemaVersion: typeof MINE_REPORT_SCHEMA_VERSION;
+}
+
+// @public
 export interface ModelHop {
     // (undocumented)
     readonly dialect?: string;
@@ -1938,7 +1986,9 @@ export interface OpenedExecutionHistory {
 }
 
 // @public
-export function openExecutionHistory(application: Class, options?: Pick<BuildApplicationOptions, "profile" | "processEnv">): Promise<OpenedExecutionHistory>;
+export function openExecutionHistory(application: Class, options?: Pick<BuildApplicationOptions, "profile" | "processEnv"> & {
+    readonly command?: string;
+}): Promise<OpenedExecutionHistory>;
 
 // @public
 export function parseLedger(text: string): {
@@ -1964,6 +2014,9 @@ export interface PartsDiff {
 
 // @public
 export function pausedStatusOf(pending: readonly PendingPause[]): A2ATaskStatus;
+
+// @public
+export const perBucket: <T>(make: (bucket: MiningBucket) => T) => Readonly<Record<MiningBucket, T>>;
 
 // @public
 export const policyOfYaml: (text: string) => unknown;
@@ -2272,6 +2325,15 @@ export const sha256Hex: (text: string | Uint8Array) => string;
 
 // @public
 export const shortVersion: (version: string) => string;
+
+// @public
+export interface Signal {
+    // (undocumented)
+    readonly bucket: MiningBucket;
+    readonly humans?: readonly string[];
+    // (undocumented)
+    readonly signal: string;
+}
 
 // @public
 export enum SignerRole {
@@ -3014,6 +3076,13 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "report".
 // src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "source".
 // src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "spentUsd".
+// src/eval/mine/mine-signals.ts - (ae-undocumented) Missing documentation for "bucket".
+// src/eval/mine/mine-signals.ts - (ae-undocumented) Missing documentation for "signal".
+// src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "schemaVersion".
+// src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "records".
+// src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "buckets".
+// src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "intentChangeProposals".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "visitNumber".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "reason".
 // src/eval/run/eval-workers.ts - (ae-undocumented) Missing documentation for "EvalWorkers".

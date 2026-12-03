@@ -124,7 +124,7 @@ describe("#401 PR 1: the history of root executions", () => {
       await expect(execute(app, DeskWorkflowStart, { text: REFUND }, contexts)).rejects.toThrow();
       const {
         items: [kept],
-      } = await historyOf(app).findAllByStartedAtBetween({
+      } = await historyOf(app).query({
         from: new Date(0),
         to: new Date("2100-01-01T00:00:00.000Z"),
         limit: 10,
@@ -248,7 +248,15 @@ testWith(EndOrderDeskApplication)(
     mockModel(DeskAgent).thenReturn(failWith(ModelFailure.ServerError));
     await execute(app, DeskWorkflowStart, { text: REFUND }, contexts).catch(() => undefined);
 
-    expect(endOrder).toEqual(["history finished", "forgotten", "history failed", "forgotten"]);
+    // each tree's header row (#1030) is written before its first step, its end record before it is forgotten
+    expect(endOrder).toEqual([
+      "history running",
+      "history finished",
+      "forgotten",
+      "history running",
+      "history failed",
+      "forgotten",
+    ]);
   },
 );
 

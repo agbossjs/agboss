@@ -127,6 +127,15 @@ export { RUNTIME_CLOCK } from "../infrastructure/clock.js";
 // holds (#934): every field they read is checked, only the 0.1.1 shape is read, and any other value
 // throws `StoreError.UnreadableRecord`, naming the record's id and the field
 export { executionHistoryRecordOfJson } from "../infrastructure/stored-history.js";
+// the keyset of the history's `query` (#1030): the one position, cursor and route signature every store writes
+export {
+  historyCursorOf,
+  historyLimitOf,
+  historyPositionOf,
+  routeSignatureOf,
+  startedMillisecondsOf,
+  type HistoryPosition,
+} from "../infrastructure/execution-history-search.js";
 export { pauseAnswerRecordOfValue } from "../infrastructure/stored-step.js";
 export { pauseRecordOfJson } from "../infrastructure/stored-pause.js";
 export { pausedRunOfValue } from "../infrastructure/stored-run.js";

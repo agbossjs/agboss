@@ -104,18 +104,14 @@ describe("#1324e: an application with a tenantContext refuses a call that names 
         vi.spyOn(pauses, "findPageByTenantId"),
         vi.spyOn(pauses, "findPageOfAllTenants"),
       ];
-      const reads = [
-        vi.spyOn(history, "findByTenantIdAndExecutionId"),
-        vi.spyOn(history, "findAllByTenantIdAndStartedAtBetween"),
-        vi.spyOn(history, "findAllByStartedAtBetween"),
-      ];
+      const reads = [vi.spyOn(history, "findByTenantIdAndExecutionId"), vi.spyOn(history, "query")];
 
       await rejection(app.getExecution("e-default"));
       await rejection(app.listExecutions());
       await rejection(app.listExecutions({ tenantId: undefined, allTenants: undefined } as never));
       await rejection(app.listPauses({ tenantId: undefined, allTenants: undefined } as never));
 
-      expect(reads.map((read) => read.mock.calls.length)).toEqual([0, 0, 0]);
+      expect(reads.map((read) => read.mock.calls.length)).toEqual([0, 0]);
       expect(pauseReads.map((read) => read.mock.calls.length)).toEqual([0, 0]);
     } finally {
       await app.close();

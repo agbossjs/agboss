@@ -79,6 +79,7 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
       "eval approve",
       "eval deprecate",
       "eval surfaces",
+      "eval mine-traces",
     ]);
   });
 

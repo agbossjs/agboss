@@ -1,5 +1,6 @@
 /** `agboss eval run | score | show | calibrate | ui` (#396 S4, #397): one command of subcommands, each its own schema. */
 import { JUDGE_GATE_OPTIONS } from "./eval-judge-gate-options.js";
+import { EVAL_MINE_SUBCOMMANDS } from "./eval-mine-command.js";
 import { EVAL_TRUST_SUBCOMMANDS } from "./eval-trust-commands.js";
 import {
   APPLICATION,
@@ -16,11 +17,11 @@ const HTML = text("html", "<file>", "write the run as one self-contained HTML re
 
 export const EVAL_COMMAND: CommandSpec = {
   summary:
-    "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), recorded runs scored with Jev (score), draft cases of a node suite seeded at $0 (seed)",
+    "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), recorded runs scored with Jev (score), draft cases of a node suite seeded at $0 (seed), kept executions mined at $0 (mine-traces)",
   usage:
-    "agboss eval <run|score|show|calibrate|ui|seed|surfaces|review|approve|deprecate> [options]",
+    "agboss eval <run|score|show|calibrate|ui|seed|mine-traces|surfaces|review|approve|deprecate> [options]",
   positionals:
-    "run | score | show | calibrate | ui | seed | surfaces | review | approve | deprecate",
+    "run | score | show | calibrate | ui | seed | mine-traces | surfaces | review | approve | deprecate",
   options: [],
   subcommands: {
     run: {
@@ -193,6 +194,7 @@ export const EVAL_COMMAND: CommandSpec = {
       ],
     },
     ...EVAL_TRUST_SUBCOMMANDS,
+    ...EVAL_MINE_SUBCOMMANDS,
   },
 };
 

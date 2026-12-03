@@ -20,6 +20,7 @@ export enum TenantOperation {
   GetExecution = "getExecution",
   GetStatusHistory = "getStatusHistory",
   ListExecutions = "listExecutions",
+  RecordFeedback = "recordFeedback",
   ListPauses = "listPauses",
   AuditLogOf = "auditLogOf",
   OutboundCallsOf = "outboundCallsOf",

@@ -121,7 +121,7 @@ const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   executions: {
     summary: "export the application's kept execution records as JSON Lines (masked)",
     usage:
-      "agboss executions export (--tenant <id> | --all-tenants) --out <file.jsonl> [--since <date>] [--until <date>] [--profile <list>] [--application <path>]",
+      "agboss executions export (--tenant <id> | --all-tenants) --out <file.jsonl> [--since <date>] [--until <date>] [--include-running] [--profile <list>] [--application <path>]",
     positionals: "export",
     options: [
       APPLICATION,
@@ -130,6 +130,10 @@ const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       text("out", "<file.jsonl>", "where to write them, one record per line", { required: true }),
       text("since", "<date>", "records started at or after this ISO 8601 date or time"),
       text("until", "<date>", "records started before this ISO 8601 date or time"),
+      flag(
+        "include-running",
+        "also the header rows of executions still running (left out by default)",
+      ),
       ...PROFILE_OPTIONS,
     ],
   },

@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { ChildExecutionRecord } from "../flow/runtime/child-records.js";
 import {
   ExecutionHistoryStatus,
+  type ExecutionAnomalyMark,
+  type ExecutionFeedbackEntry,
   type ExecutionHistoryRecord,
 } from "./execution-history.repository.js";
 import {
@@ -146,6 +148,19 @@ const StoredOutboundCall: z.ZodType<OutboundCallRecord> = z.object({
   readAt: text.optional(),
 });
 
+/** One piece of feedback as the history keeps it (#1030). */
+const StoredFeedback: z.ZodType<ExecutionFeedbackEntry> = z.object({
+  recordedAt: text,
+  score: count,
+  kind: text,
+  tags: z.array(text),
+  comment: text.optional(),
+  outcome: text.optional(),
+});
+
+/** One anomaly mark as the history keeps it (#1030). */
+const StoredAnomaly: z.ZodType<ExecutionAnomalyMark> = z.object({ code: text, markedAt: text });
+
 const StoredHistoryRecord: z.ZodType<ExecutionHistoryRecord> = z.object({
   ...executed,
   executionId: text,
@@ -170,6 +185,8 @@ const StoredHistoryRecord: z.ZodType<ExecutionHistoryRecord> = z.object({
   checkpointUnreadable: z.literal(true).optional(),
   auditLog: z.array(StoredAuditEvent).optional(),
   outboundCalls: z.array(StoredOutboundCall).optional(),
+  feedback: z.array(StoredFeedback),
+  anomalies: z.array(StoredAnomaly),
   children: z.array(Child),
 });
 

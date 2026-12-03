@@ -920,6 +920,12 @@ export interface ErrorRecord {
 }
 
 // @public
+export interface ExecutionAnomalyMark {
+    readonly code: string;
+    readonly markedAt: string;
+}
+
+// @public
 export interface ExecutionAuditEventBase {
     readonly executionId: string;
     readonly holderInstanceId: string;
@@ -979,6 +985,16 @@ export interface ExecutionData {
 }
 
 // @public
+export interface ExecutionFeedbackEntry {
+    readonly comment?: string;
+    readonly kind: string;
+    readonly outcome?: string;
+    readonly recordedAt: string;
+    readonly score: number;
+    readonly tags: readonly string[];
+}
+
+// @public
 export interface ExecutionFence {
     assertHeld(): void;
     fencedError(observedToken?: number): ExecutionError.Fenced;
@@ -992,15 +1008,8 @@ export interface ExecutionFence {
 }
 
 // @public
-export interface ExecutionHistoryQuery extends PageQuery {
-    // (undocumented)
-    readonly from: Date;
-    // (undocumented)
-    readonly to: Date;
-}
-
-// @public
 export interface ExecutionHistoryRecord extends ExecutionRecord {
+    readonly anomalies: readonly ExecutionAnomalyMark[];
     // (undocumented)
     readonly application: ApplicationRecord;
     readonly auditLog?: readonly ExecutionAuditEventRecord[];
@@ -1011,6 +1020,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     readonly error?: ErrorRecord;
     // (undocumented)
     readonly executionId: string;
+    readonly feedback: readonly ExecutionFeedbackEntry[];
     readonly finish?: ComponentRecord;
     // (undocumented)
     readonly input: unknown;
@@ -1036,14 +1046,27 @@ export const executionHistoryRecordOfJson: (value: unknown) => ExecutionHistoryR
 
 // @public (undocumented)
 export abstract class ExecutionHistoryRepository {
+    abstract appendFeedback(tenantId: string, executionId: string, entry: ExecutionFeedbackEntry): Promise<boolean>;
     abstract deleteExpired(cutoff: Date): Promise<number>;
+    abstract deleteRunning(tenantId: string, executionId: string): Promise<boolean>;
     abstract findAllByExecutionId(executionId: string): Promise<ExecutionHistoryRecord[]>;
-    abstract findAllByStartedAtBetween(query: ExecutionHistoryQuery): Promise<Page<ExecutionHistoryRecord>>;
-    abstract findAllByTenantIdAndStartedAtBetween(query: TenantExecutionHistoryQuery): Promise<Page<ExecutionHistoryRecord>>;
     abstract findAllByTenantIdAndThreadId(tenantId: string, threadId: string): Promise<ExecutionHistoryRecord[]>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<ExecutionHistoryRecord | undefined>;
     abstract ping(): Promise<void>;
+    abstract query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>>;
     abstract save(record: ExecutionHistoryRecord): Promise<void>;
+}
+
+// @public
+export interface ExecutionHistorySearch extends PageQuery {
+    readonly from: Date;
+    readonly hasAnomaly?: boolean | undefined;
+    readonly hasFeedback?: boolean | undefined;
+    readonly routeSignature?: string | undefined;
+    readonly status?: readonly ExecutionHistoryStatus[] | undefined;
+    readonly tenantId?: string | undefined;
+    readonly to: Date;
+    readonly workflow?: string | undefined;
 }
 
 // @public
@@ -1056,6 +1079,7 @@ export enum ExecutionHistoryStatus {
     Finished = "finished",
     // (undocumented)
     Paused = "paused",
+    Running = "running",
     // (undocumented)
     Stopped = "stopped"
 }
@@ -1342,6 +1366,25 @@ export enum HandOverSite {
     Tool = "tool",
     ToolInterceptor = "tool-interceptor"
 }
+
+// @public
+export const historyCursorOf: (position: HistoryPosition) => string;
+
+// @public
+export function historyLimitOf(search: PageQuery): number;
+
+// @public
+export interface HistoryPosition {
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly startedMilliseconds: number;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
+export function historyPositionOf(cursor: string): HistoryPosition;
 
 // @public
 export enum IdempotencyRunEventOutcome {
@@ -2553,6 +2596,9 @@ export interface ResumeVersions {
 }
 
 // @public
+export const routeSignatureOf: (path: readonly string[]) => string;
+
+// @public
 export const RUNTIME_CLOCK: InjectionToken<Clock>;
 
 // @public
@@ -2722,6 +2768,9 @@ export interface SqliteTransactionStatement {
     // (undocumented)
     run(...parameters: SqliteTransactionParameters): SqliteTransactionRun;
 }
+
+// @public
+export const startedMillisecondsOf: (startedAt: string) => number;
 
 // @public
 export type StatusContext = Partial<Pick<NewStatusTransition, "toStatus" | "trigger" | "reason" | "actor" | "leaseToken">>;
@@ -2988,12 +3037,6 @@ export interface Summary {
     readonly turns: number;
     // (undocumented)
     readonly workflow: string;
-}
-
-// @public
-export interface TenantExecutionHistoryQuery extends ExecutionHistoryQuery {
-    // (undocumented)
-    readonly tenantId: string;
 }
 
 // @public
@@ -3373,6 +3416,9 @@ export interface WrittenLedgerMark {
 // src/infrastructure/execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "leaseExecutionId".
 // src/infrastructure/execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "token".
 // src/infrastructure/execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "ExecutionAuditLogRepository".
+// src/infrastructure/execution-history-search.ts - (ae-undocumented) Missing documentation for "startedMilliseconds".
+// src/infrastructure/execution-history-search.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/execution-history-search.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "Paused".
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "Finished".
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "Failed".
@@ -3392,9 +3438,6 @@ export interface WrittenLedgerMark {
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "endedAt".
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "input".
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "output".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "from".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "to".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "ExecutionHistoryRepository".
 // src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "holderInstanceId".
 // src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "token".
