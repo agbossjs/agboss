@@ -19,6 +19,7 @@ export default defineConfig({
       "tests/app/{sealed-checkpointer,framework-hold}.test.ts",
       "tests/pii/held-checkpoint.test.ts",
       "tests/graph/agent-loop/approval-sealed.test.ts",
+      "tests/flow/runtime/{required-input-hold,restored-values}.test.ts",
     ],
   },
 });

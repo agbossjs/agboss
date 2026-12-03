@@ -33,8 +33,9 @@ export function fenceCheckpointShard() {
       // #1401: the checkpoint sealed under the application's PII secret, and the saver wrapped only when it is named
       "src/app/sealed-checkpointer.ts",
       "src/application/sealed-infrastructure.ts",
-      // #1458: the framework's hold of a tree that cannot be continued
-      "src/app/{framework-hold,checkpoint-readable}.ts",
+      // #1458: the framework's hold of a tree that cannot be continued, and what raises it (a step that must not run)
+      "src/app/{framework-hold,restored-check,checkpoint-readable}.ts",
+      "src/flow/runtime/{hold-errors,restored-values}.ts",
     ],
   };
 }

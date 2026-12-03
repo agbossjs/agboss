@@ -16,6 +16,7 @@ import { parkedAtRest } from "./parked-output.js";
 import { markedInterruptOf } from "./interrupt-requests.js";
 import { treeOf } from "./tree-ends.js";
 import { executionEventAt } from "./run-events.js";
+import { assertRestoredValuesFitOf } from "./restored-check.js";
 import { heldOutputOf, holdReasonOf, raisedHold } from "./framework-hold.js";
 import type { HoldReason } from "../infrastructure/execution-hold.js";
 
@@ -110,6 +111,8 @@ async function passesLoop(
   let planned: PlannedPass | undefined = run.first;
   let result: ExecutionOutput;
   const track = { passed: new Set<string>(), tried: new Set<string>() };
+  // a tree continued under another configuration than its checkpoint's: its values are checked once (#1458)
+  await assertRestoredValuesFitOf(parts.deps, state);
   do {
     result = await observedPass(parts, state, call, run.held, planned.pass);
     // a pass a stop or a cancel ended took no answer: its pauses are closed with the tree's end

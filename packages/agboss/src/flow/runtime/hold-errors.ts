@@ -1,0 +1,67 @@
+import { AGBossError } from "../../core/errors.js";
+import { HoldReason } from "../../infrastructure/execution-hold.js";
+
+/**
+ * What the runtime throws when it must not run a step (#1458, ADR-0040): a broken invariant of the
+ * program or the deployment, not a failure of a step. It names the node, the field and the producer the
+ * analysis expected — ids and names, never a value. It passes through a step as it is (`passesThrough`),
+ * is not retried, no `.onError` takes it (`execution.hold` is a no-handler code) and no model reads it:
+ * the pass that meets it ends with the execution held.
+ */
+export class HeldStepError extends AGBossError {
+  static override readonly code: string = "execution.hold";
+  readonly reason: HoldReason;
+
+  constructor(reason: HoldReason, message: string) {
+    super(message);
+    this.reason = reason;
+  }
+}
+
+/** A required field of a node about to run has no value in the path scope. */
+export class RequiredInputMissingError extends HeldStepError {
+  static override readonly code: string = "execution.hold.required-input-missing";
+  readonly node: string;
+  readonly field: string;
+  /** The nodes the analysis expected to write the field's slot (none when the analysis names none). */
+  readonly producers: readonly string[];
+
+  constructor(site: {
+    readonly node: string;
+    readonly field: string;
+    readonly producers: readonly string[];
+  }) {
+    const expected =
+      site.producers.length === 0 ? "no producer" : `expected from ${site.producers.join(", ")}`;
+    super(
+      HoldReason.RequiredInputMissing,
+      `node ${site.node} is held: its required input field ${site.field} has no value (${expected}) — the step did not run`,
+    );
+    this.node = site.node;
+    this.field = site.field;
+    this.producers = site.producers;
+  }
+}
+
+/** A value restored from a checkpoint written under another configuration fails its DTO. */
+export class RestoredValueInvalidError extends HeldStepError {
+  static override readonly code: string = "execution.hold.restored-value-invalid";
+  readonly dto: string;
+  /** The fields that fail, by path; never a value or the reason a validator gave. */
+  readonly fields: readonly string[];
+  readonly slot: string;
+
+  constructor(site: {
+    readonly dto: string;
+    readonly slot: string;
+    readonly fields: readonly string[];
+  }) {
+    super(
+      HoldReason.RestoredValueInvalid,
+      `the value of slot ${site.slot} restored from the checkpoint no longer fits ${site.dto} (${site.fields.join(", ") || "its shape"}) — the execution is held`,
+    );
+    this.dto = site.dto;
+    this.slot = site.slot;
+    this.fields = site.fields;
+  }
+}

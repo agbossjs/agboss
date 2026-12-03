@@ -27,7 +27,8 @@ import { itemBoundOf, type FlowEdge } from "../analyse/flow-graph.js";
 import { launchEdgeOf, launchFor, nextOfLaunch, type DeadlineSite } from "./launch/launch-exit.js";
 import { launchAttemptOf, type Launched } from "./launch/launch-attempt.js";
 import { reportTruncation } from "./launch/launch-report.js";
-import { readInput } from "./scope.js";
+import { assertInputPresent, readInput } from "./scope.js";
+import { HeldStepError } from "./hold-errors.js";
 import type { TreeSlotRegistry } from "./launch/launch-registry.js";
 import { recordLostPasses } from "./lost-pass-records.js";
 
@@ -171,6 +172,8 @@ export function visitNode(node: RuntimeNode, runner: NodeRunner, deps: VisitDeps
       const outcome = await inTreeSlot(slot, async () => {
         ranAsStep = await checkVisit(state, node, deps.limits, deps.workflow, frame.step.component);
         limitsChecked.isDone = true;
+        // a required field without a value: the step does not run, no model is called (#1458)
+        assertInputPresent(deps.graph, node, state);
         return runInFrame(frame, () => runner(state, config));
       });
       const spent = { ...outcome, usage: [...(outcome.usage ?? []), ...reported.usage] };
@@ -193,6 +196,8 @@ export function visitNode(node: RuntimeNode, runner: NodeRunner, deps: VisitDeps
       if (done.stopped === undefined) return visited;
       return await stoppedAtDispatch(visited, { state, frame, deps, clock, cause: done.stopped });
     } catch (error) {
+      // the runtime did not run the step (#1458): no `.onError`, no retry, no failure record — the pass ends held
+      if (error instanceof HeldStepError) throw error;
       const visit = { frame, node, state, startedAt, endedAt: clock.now() };
       const handled = caught(deps, visit, error, { ranAsStep, reported }, config?.signal);
       // #675: a limit thrown before the node ran held the visit back — it ran nothing

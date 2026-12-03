@@ -1,6 +1,7 @@
 import { CostReport } from "../finops/usage.js";
 import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
 import { HoldReason, type FrameworkHold } from "../infrastructure/execution-hold.js";
+import { HeldStepError } from "../flow/runtime/hold-errors.js";
 import { executionVersions } from "../run/versions.js";
 import { withChildPauses } from "../flow/runtime/child-records.js";
 import { compensationRecordsOf } from "../flow/compensation.js";
@@ -33,6 +34,8 @@ export function unsealErrorOf(error: unknown): CheckpointUnsealError | undefined
 
 /** The hold `cause` calls for: `undefined` when it is no reason to hold. */
 export function holdReasonOf(cause: unknown): HoldReason | undefined {
+  for (let current: unknown = cause; current instanceof Error; current = current.cause)
+    if (current instanceof HeldStepError) return current.reason;
   return unsealErrorOf(cause) === undefined ? undefined : HoldReason.CheckpointUnreadable;
 }
 
