@@ -6,6 +6,10 @@
 import type { RunnableConfig } from "@langchain/core/runnables";
 import { emptyCheckpoint, MemorySaver, type BaseCheckpointSaver } from "@langchain/langgraph";
 import { describe, expect, it } from "vitest";
+import { OrderedCheckpointSaver } from "../../src/app/leased-checkpointer.js";
+import { LedgerState } from "../../src/finops/ledger-mark.js";
+import { serviceUsageOf } from "../../src/components/spend-recorder.js";
+import { usd } from "../../src/units/index.js";
 import {
   CheckpointUnsealError,
   SealingCheckpointSaver,
@@ -135,5 +139,26 @@ describe("#1401: sealed checkpoints", () => {
     expect(saver.getNextVersion(1)).toBe(inner.getNextVersion(1));
     await saver.deleteThread("thread-1");
     expect(await saver.getTuple(config())).toBeUndefined();
+  });
+
+  it("the usage a state keeps is read as this version keeps it after a sealed round trip: the ledger mark's date is a Date, as without sealing", async () => {
+    const madeAt = new Date("2026-11-04T12:00:00.000Z");
+    const paid = serviceUsageOf({ service: "serp-api", cost: usd(1) });
+    const stored = {
+      ...paid,
+      ledger: { state: LedgerState.Written, ledgerId: "p:1", madeAt: madeAt.toISOString() },
+    };
+    const ordered = new OrderedCheckpointSaver(new MemorySaver());
+    const saver = sealing(ordered, "key-a");
+    const put = await saver.put(config(), checkpoint("c-1", { usage: [stored] }), META, {
+      usage: 1,
+    });
+    await saver.putWrites(put, [["usage", [stored]]], "task-1");
+
+    const tuple = await saver.getTuple(config());
+
+    const expected = { ...paid, ledger: { state: LedgerState.Written, ledgerId: "p:1", madeAt } };
+    expect(tuple?.checkpoint.channel_values.usage).toEqual([expected]);
+    expect(tuple?.pendingWrites?.[0]?.[2]).toEqual([expected]);
   });
 });

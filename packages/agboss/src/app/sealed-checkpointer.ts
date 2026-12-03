@@ -7,6 +7,7 @@ import {
   type CheckpointTuple,
 } from "@langchain/langgraph";
 import { AGBossError } from "../core/errors.js";
+import { withUsageRead } from "./restored-usage.js";
 import { PiiKeyPurpose, purposeKeyOf } from "../pii/key-hierarchy.js";
 
 /** What LangGraph's checkpointer contract takes (its types are not all re-exported). */
@@ -207,11 +208,12 @@ export class SealingCheckpointSaver extends BaseCheckpointSaver {
                 ] as (typeof pending)[number],
             ),
           );
-    return {
+    // the ordering layer reads usage on sealed bytes (a no-op): read it again, on what was unsealed (#817)
+    return withUsageRead({
       ...tuple,
       checkpoint: { ...tuple.checkpoint, channel_values: values },
       ...(metadata === undefined ? {} : { metadata }),
       ...(pendingWrites === undefined ? {} : { pendingWrites }),
-    };
+    });
   }
 }
