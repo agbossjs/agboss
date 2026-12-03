@@ -81,3 +81,63 @@ describe("#1008 AC4: LocalRuns' fan-out", () => {
     }
   });
 });
+
+describe("#1251: events a run emits before its first listener attaches", () => {
+  const textOf = (events: ExecutionStreamEvent[]): string[] =>
+    events.map((event) => (event.kind === StreamEventKind.TextDelta ? event.delta : ""));
+
+  function started() {
+    const runs = new LocalRuns();
+    let emit: (event: ExecutionStreamEvent) => void = () => undefined;
+    let finish = (): void => undefined;
+    const settled = runs.start(KEY, (onStream) => {
+      emit = onStream;
+      return new Promise<void>((resolve) => (finish = resolve));
+    });
+    return { runs, emit: (event: ExecutionStreamEvent) => emit(event), finish, settled };
+  }
+  const delta = (text: string): ExecutionStreamEvent => ({
+    kind: StreamEventKind.TextDelta,
+    delta: text,
+    step: STEP,
+  });
+
+  it("the first listener hears them in order, then the live ones; a second gets only the live ones", async () => {
+    const { runs, emit, finish, settled } = started();
+    emit(delta("early"));
+    const first: ExecutionStreamEvent[] = [];
+    const second: ExecutionStreamEvent[] = [];
+    runs.listen(KEY, (event) => first.push(event));
+    runs.listen(KEY, (event) => second.push(event));
+    emit(delta("live"));
+    finish();
+    await settled;
+
+    expect(textOf(first)).toEqual(["early", "live"]);
+    expect(textOf(second)).toEqual(["live"]);
+  });
+
+  it("a listener that detaches and listens again is not replayed", async () => {
+    const { runs, emit, finish, settled } = started();
+    emit(delta("early"));
+    const heard: ExecutionStreamEvent[] = [];
+    const listener = (event: ExecutionStreamEvent): void => void heard.push(event);
+    runs.listen(KEY, listener)();
+    runs.listen(KEY, listener);
+    finish();
+    await settled;
+
+    expect(textOf(heard)).toEqual(["early"]);
+  });
+
+  it("what piles up before any listener is bounded: past the bound nothing is replayed", async () => {
+    const { runs, emit, finish, settled } = started();
+    for (let index = 0; index < 5; index += 1) emit(delta("x".repeat(512 * 1024)));
+    const heard: ExecutionStreamEvent[] = [];
+    runs.listen(KEY, (event) => heard.push(event));
+    finish();
+    await settled;
+
+    expect(heard).toEqual([]);
+  });
+});

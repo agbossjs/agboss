@@ -5,6 +5,7 @@ import { callListener } from "../../run/stream/run-stream.js";
 import type { ExecutionStreamEvent } from "../../run/types.js";
 import { seconds } from "../../units/index.js";
 import { onTaskChange } from "../tasks/task-changes.js";
+import { SubscriberQueue } from "./a2a-subscriber-queue.js";
 
 /**
  * The task runs a listener started in this process (#808): a start or a resume, detached from the
@@ -18,8 +19,11 @@ export const TASK_POLL = seconds(1);
 
 /** One run of a task in this process. */
 interface LocalRun {
-  readonly settled: Promise<void>;
+  settled: Promise<void>;
   readonly listeners: Set<(event: ExecutionStreamEvent) => void>;
+  /** What the run emitted before any listener attached (#1251); bounded, replayed to the first one. */
+  readonly early: SubscriberQueue;
+  isAttached: boolean;
 }
 
 const keyOf = (key: A2ATaskKey): string => `${key.tenantId}\u0000${key.taskId}`;
@@ -41,7 +45,10 @@ export class LocalRuns {
   ): Promise<void> {
     const listeners = new Set<(event: ExecutionStreamEvent) => void>();
     let reported = false;
+    const early = new SubscriberQueue();
+    const entry: LocalRun = { settled: Promise.resolve(), listeners, early, isAttached: false };
     const onStream = (event: ExecutionStreamEvent): void => {
+      if (!entry.isAttached) early.push(event);
       for (const listener of listeners) {
         callListener(listener, event, (error) => {
           if (!reported) this.#report(key, error);
@@ -55,7 +62,7 @@ export class LocalRuns {
       () => undefined,
       () => undefined,
     );
-    const entry = { settled, listeners };
+    entry.settled = settled;
     this.#runs.set(text, entry);
     void settled.then(() => {
       if (this.#runs.get(text) === entry) this.#runs.delete(text);
@@ -78,9 +85,22 @@ export class LocalRuns {
     return this.#runs.get(keyOf(key))?.settled;
   }
 
-  /** Hears the stream events of the task's run here (a run started later is not heard). */
+  /**
+   * Hears the stream events of the task's run here (a run started later is not heard). The first
+   * listener of a run is first given what the run emitted before it attached (#1251), in order.
+   */
   listen(key: A2ATaskKey, listener: (event: ExecutionStreamEvent) => void): () => void {
     const run = this.#runs.get(keyOf(key));
+    if (run !== undefined && !run.isAttached) {
+      run.isAttached = true;
+      let reported = false;
+      for (const event of run.early.take()) {
+        callListener(listener, event, (error) => {
+          if (!reported) this.#report(key, error);
+          reported = true;
+        });
+      }
+    }
     run?.listeners.add(listener);
     return () => run?.listeners.delete(listener);
   }
