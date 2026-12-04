@@ -52,13 +52,13 @@ function storedReport(state: string): EraseReport | undefined {
 function isStoredReport(value: unknown): value is EraseReport {
   return (
     isRecord(value) &&
-    typeof value["jobId"] === "string" &&
-    typeof value["status"] === "string" &&
-    isRecord(value["selector"]) &&
-    isRecord(value["trees"]) &&
-    isRecord(value["stores"]) &&
-    Array.isArray(value["kept"]) &&
-    Array.isArray(value["unfinishedUndo"])
+    typeof value.jobId === "string" &&
+    typeof value.status === "string" &&
+    isRecord(value.selector) &&
+    isRecord(value.trees) &&
+    isRecord(value.stores) &&
+    Array.isArray(value.kept) &&
+    Array.isArray(value.unfinishedUndo)
   );
 }
 

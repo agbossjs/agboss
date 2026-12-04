@@ -29,9 +29,9 @@ export function progressOf(state: string): Progress {
 function isProgress(value: unknown): value is Progress {
   return (
     isRecord(value) &&
-    typeof value["cancelled"] === "number" &&
-    isRecord(value["stores"]) &&
-    Array.isArray(value["unfinishedUndo"])
+    typeof value.cancelled === "number" &&
+    isRecord(value.stores) &&
+    Array.isArray(value.unfinishedUndo)
   );
 }
 

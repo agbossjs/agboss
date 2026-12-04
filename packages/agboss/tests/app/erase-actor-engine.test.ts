@@ -268,7 +268,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       }
       const noticesText = async () => JSON.stringify(await peeker(backend.pauses)([...ALL_KEYS]));
       const before = await noticesText();
-      expect(before.split(ACTOR).length - 1).toBeGreaterThanOrEqual(2);
+      expect(before.split(ACTOR).length).toBeGreaterThan(2);
       const report = await eraseActor(backend, { tenantId: "default", actorId: ACTOR }, undefined, {
         stores: { pausedExecutions: backend.pauses },
       });
