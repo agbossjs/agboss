@@ -144,21 +144,26 @@ export const applicationOf = (key: SshPublicKey): Buffer => fieldsOf(key).at(-1)
 /** The wire blob of an Ed25519 or ECDSA P-256 public key held as a `KeyObject`. */
 export function publicKeyOfNode(key: KeyObject): SshPublicKey {
   const jwk = key.export({ format: "jwk" });
-  const wire =
-    jwk.kty === "OKP"
-      ? Buffer.concat([wireString(ED25519), wireString(Buffer.from(jwk.x ?? "", "base64url"))])
-      : Buffer.concat([
-          wireString(ECDSA),
-          wireString("nistp256"),
-          wireString(
-            Buffer.concat([
-              Buffer.from([4]),
-              Buffer.from(jwk.x ?? "", "base64url"),
-              Buffer.from(jwk.y ?? "", "base64url"),
-            ]),
-          ),
-        ]);
-  const parsed = publicKeyOfBlob(wire);
-  if (parsed === undefined) throw new TypeError("publicKeyOfNode: an Ed25519 or ECDSA P-256 key");
-  return parsed;
+  const isEd = jwk.kty === "OKP" && jwk.crv === "Ed25519";
+  if (!isEd && !(jwk.kty === "EC" && jwk.crv === "P-256"))
+    throw new TypeError("publicKeyOfNode: an Ed25519 or ECDSA P-256 key");
+  const wire = isEd
+    ? Buffer.concat([wireString(ED25519), wireString(Buffer.from(String(jwk.x), "base64url"))])
+    : Buffer.concat([
+        wireString(ECDSA),
+        wireString("nistp256"),
+        wireString(
+          Buffer.concat([
+            Buffer.from([4]),
+            Buffer.from(String(jwk.x), "base64url"),
+            Buffer.from(String(jwk.y), "base64url"),
+          ]),
+        ),
+      ]);
+  return {
+    type: isEd ? ED25519 : ECDSA,
+    blob: wire,
+    fingerprint: fingerprintOf(wire),
+    hardware: false,
+  };
 }
