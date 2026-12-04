@@ -13,7 +13,7 @@ import {
   retentionOf,
   retentionViolations,
 } from "../../src/application/retention.js";
-import { hours, minutes, seconds } from "../../src/units/index.js";
+import { hours, minutes, seconds, Ttl } from "../../src/units/index.js";
 
 const CODE = "application.retention-invalid";
 const DEFAULT_HINT =
@@ -40,6 +40,22 @@ describe("#1366: the retentions with their defaults", () => {
     };
 
     expect(retentionOf(given)).toEqual(given);
+  });
+
+  it("idleThreadTtl (#1030) is kept only as a duration: Ttl.Forever, its default, leaves it unset", () => {
+    expect(retentionOf({ idleThreadTtl: hours(5) }).idleThreadTtl).toBe(hours(5));
+    expect(Object.keys(retentionOf({ idleThreadTtl: Ttl.Forever }))).not.toContain("idleThreadTtl");
+    expect(assembledRetentionsOf(retentionOf({ idleThreadTtl: hours(5) })).idleThreadTtl).toBe(
+      hours(5),
+    );
+    expect(Object.keys(assembledRetentionsOf(retentionOf(undefined)))).not.toContain(
+      "idleThreadTtl",
+    );
+    expect(retentionViolations("app", { idleThreadTtl: Ttl.Forever })).toEqual([]);
+    expect(messagesOf("app", { idleThreadTtl: 0 })).toEqual([
+      `its retention.idleThreadTtl is 0, not a positive duration — ${hint("idleThreadTtl")}`,
+    ]);
+    expect(messagesOf("app", { idleThreadTtl: "forever-ish" })).toHaveLength(1);
   });
 
   it("is read by the sweep under its own names, execution records only when kept", () => {
@@ -132,7 +148,7 @@ describe("#1366: what a retention may not be", () => {
         pauseRecords: -1,
       }),
     ).toEqual([
-      `its retention.auditlog is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries) — ${DEFAULT_HINT}`,
+      `its retention.auditlog is not a retention (pauseRecords, executionRecords, auditLog, costLedgerEntries, idleThreadTtl) — ${DEFAULT_HINT}`,
       `its retention.leaseEvents is renamed: the audit log's rows are kept for retention.auditLog — ${DEFAULT_HINT}`,
       `its retention.meshAnswers is renamed: how long a trusted request's answer is kept is @Mesh({ deduplicationTtl }) — ${DEFAULT_HINT}`,
       `its retention.pauseRecords is -1, not a positive duration — ${hint("pauseRecords")}`,

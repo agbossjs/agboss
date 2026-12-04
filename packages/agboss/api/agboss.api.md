@@ -8108,6 +8108,7 @@ export interface RetentionOptions {
     readonly auditLog?: Milliseconds;
     readonly costLedgerEntries?: Milliseconds;
     readonly executionRecords?: Milliseconds;
+    readonly idleThreadTtl?: Milliseconds | Ttl.Forever;
     readonly pauseRecords?: Milliseconds;
 }
 

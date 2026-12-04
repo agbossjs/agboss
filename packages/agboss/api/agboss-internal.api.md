@@ -214,6 +214,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields {
     readonly executionRecordRetention?: Milliseconds;
     readonly hasTenantContext: boolean;
     readonly healthChecks: readonly Class[];
+    readonly idleThreadTtl?: Milliseconds | undefined;
     readonly isolatedWorker?: IsolatedWorkerOptions;
     readonly ledgerEntryRetention?: Milliseconds | undefined;
     readonly maxConcurrentSteps?: number;

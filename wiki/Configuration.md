@@ -319,12 +319,14 @@ export class ClaimsWorkflow {} // a @Workflow of its own
     executionRecords: hours(24 * 30), // each root execution's history (unset: nothing kept)
     auditLog: hours(24), // the audit log (default hours(24))
     costLedgerEntries: hours(24), // the cost ledger's entries (default hours(24))
+    idleThreadTtl: hours(24 * 90), // a memory thread idle this long, where its workflow has no @Memory of its own (default Ttl.Forever)
   },
 })
 export class ClaimsApplication {}
 ```
 
-Each is a positive, finite duration; `fencedEffects`, `outboundCalls` and `costLedgerEntries` are
+Each is a positive, finite duration (`idleThreadTtl` may also be `Ttl.Forever`, its default: a workflow's own
+`@Memory({ ttl })` wins over it); `fencedEffects`, `outboundCalls` and `costLedgerEntries` are
 above the lease's 30 s (a mark, an intent or an entry removed sooner would let a zombie's late or
 retried write through); none is above a century; a key it does not know is a typo, never a
 default, and a retention set where it was before 0.1.1 (`executionRecordRetention`,
