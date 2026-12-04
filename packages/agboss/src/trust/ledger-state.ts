@@ -149,9 +149,8 @@ function findingOf(status: ItemStatus, hasBaseline: boolean): LedgerFinding | un
       return forkedFinding(status);
     case ItemState.Draft:
       return draftFinding(status, hasBaseline);
-    default:
-      return undefined;
   }
+  return undefined;
 }
 
 /** The findings of a set of statuses, the way the gate reports them: stale, orphaned, forked and — when the project has a baseline — unsigned. */

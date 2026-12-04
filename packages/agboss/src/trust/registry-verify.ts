@@ -52,18 +52,6 @@ function checkLinks(record: RegistryRecord, at: number, chain: Chain): void {
     );
 }
 
-/** Why a record's signing key may not sign it; none when it may. */
-function approverProblem(record: RegistryRecord, at: number, chain: Chain, key: SshPublicKey) {
-  if (at === 0)
-    return record.signer.role === SignerRole.Approver
-      ? undefined
-      : "the first record names an approver";
-  const holder = holderOf(chain, key.fingerprint);
-  return holder?.role === SignerRole.Approver && holder.status === "active"
-    ? undefined
-    : `record ${String(at)} is signed by a key that is not an active approver`;
-}
-
 /** Under a hardware policy a registry record needs a hardware key too. */
 function checkLevel(at: number, key: SshPublicKey, chain: Chain, mode: SigningMode): void {
   if (mode === "hardware" && !key.hardware)
@@ -102,6 +90,20 @@ function checkSignature(
   );
 }
 
+/** The checks that hold of a signing key once it is found: its level and its signature. */
+function checkKey(
+  record: RegistryRecord,
+  at: number,
+  key: SshPublicKey,
+  problem: string | undefined,
+  chain: Chain,
+  mode: SigningMode,
+): void {
+  if (problem !== undefined) report(chain, RegistryCode.NotApprover, problem, at);
+  checkLevel(at, key, chain, mode);
+  checkSignature(record, at, key, chain, mode);
+}
+
 /** Who signed a record, whether they may, and whether the signature is theirs. */
 function checkSigner(
   record: RegistryRecord,
@@ -110,16 +112,24 @@ function checkSigner(
   chain: Chain,
   mode: SigningMode,
 ) {
-  const signingKey = at === 0 ? subject : holderOf(chain, record.signedBy)?.key;
-  if (signingKey === undefined) {
+  if (at === 0) {
+    // the first record signs itself: its signer must be an approver
+    const problem =
+      record.signer.role === SignerRole.Approver ? undefined : "the first record names an approver";
+    checkKey(record, at, subject, problem, chain, mode);
+    return;
+  }
+  const holder = holderOf(chain, record.signedBy);
+  if (holder === undefined) {
     const who = `record ${String(at)} is signed by a key no registered approver holds`;
     report(chain, RegistryCode.NotApprover, who, at);
     return;
   }
-  const problem = approverProblem(record, at, chain, signingKey);
-  if (problem !== undefined) report(chain, RegistryCode.NotApprover, problem, at);
-  checkLevel(at, signingKey, chain, mode);
-  checkSignature(record, at, signingKey, chain, mode);
+  const problem =
+    holder.role === SignerRole.Approver && holder.status === "active"
+      ? undefined
+      : `record ${String(at)} is signed by a key that is not an active approver`;
+  checkKey(record, at, holder.key, problem, chain, mode);
 }
 
 function verifyRecord(record: RegistryRecord, at: number, chain: Chain, mode: SigningMode): void {
@@ -137,7 +147,7 @@ function verifyRecord(record: RegistryRecord, at: number, chain: Chain, mode: Si
   }
   checkSigner(record, at, subject, chain, mode);
   // a record whose link, signer or signature failed changes nobody's standing
-  if (chain.findings.slice(before).some((one) => one.severity === "error")) return;
+  if (chain.findings.length > before) return;
   if (record.op === "genesis" || record.op === "add") addSigner(record, at, subject, chain);
   else leaveSigner(record, at, subject, chain);
 }

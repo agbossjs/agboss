@@ -116,11 +116,13 @@ function describe(one: Waiting): {
   key: Record<string, unknown>;
 } {
   if (one.state === ItemState.Draft)
+    // Stryker disable next-line BooleanLiteral: equivalent: every new item carries the same value, and only a key that differs between kinds of change separates groups
     return { kind: "new: no approval yet", parts: ["(new)"], key: { new: true } };
   if (one.state === ItemState.Orphaned)
     return {
       kind: "removed with no retirement record",
       parts: ["(removed)"],
+      // Stryker disable next-line BooleanLiteral: equivalent: every removed item carries the same value, and only a key that differs between kinds of change separates groups
       key: { removed: true },
     };
   const { before, parts } = one;

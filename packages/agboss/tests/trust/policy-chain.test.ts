@@ -40,6 +40,12 @@ describe("the level the policy starts from", () => {
     expect(approvedSigningLevelOf(p.ledger.text, p.verified(), "hardware")).toBe("hardware");
   });
 
+  it("a start that is no level is the strictest one: nothing is lowered by it", () => {
+    const p = project();
+    p.ledger.sign(p.soft, [itemOf(POLICY, hashOf("a"), [], { parts: part("none") })]);
+    expect(approvedSigningLevelOf(p.ledger.text, p.verified(), "" as SigningMode)).toBe("hardware");
+  });
+
   it("a declared lower start lets a first approval of that level count", () => {
     const p = project();
     p.ledger.sign(p.soft, [itemOf(POLICY, hashOf("a"), [], { parts: part("none") })]);

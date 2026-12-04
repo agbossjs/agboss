@@ -9,7 +9,6 @@ import {
   ECDSA,
   ED25519,
   Reader,
-  SK_ECDSA,
   SK_ED25519,
   applicationOf,
   fieldsOf,
@@ -91,11 +90,12 @@ const point = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 3)]);
 
 describe("reading a public key", () => {
   it("accepts the four key types with the fields each has, and only the sk- types are hardware", () => {
+    const SK_ECDSA_NAME = "sk-ecdsa-sha2-nistp256@openssh.com";
     const forms: readonly [string, Buffer, boolean][] = [
       [ED25519, blobOf(ED25519, raw(32)), false],
       [ECDSA, blobOf(ECDSA, "nistp256", point), false],
       [SK_ED25519, blobOf(SK_ED25519, raw(32), "ssh:"), true],
-      [SK_ECDSA, blobOf(SK_ECDSA, "nistp256", point, "ssh:"), true],
+      [SK_ECDSA_NAME, blobOf(SK_ECDSA_NAME, "nistp256", point, "ssh:"), true],
     ];
     for (const [type, blob, hardware] of forms) {
       const key = must(publicKeyOfBlob(blob));
@@ -110,7 +110,9 @@ describe("reading a public key", () => {
     expect(
       publicKeyOfBlob(Buffer.concat([blobOf(ED25519, raw(32)), Buffer.from([0])])),
     ).toBeUndefined();
-    expect(publicKeyOfBlob(blobOf(SK_ECDSA, "nistp256", point))).toBeUndefined();
+    expect(
+      publicKeyOfBlob(blobOf("sk-ecdsa-sha2-nistp256@openssh.com", "nistp256", point)),
+    ).toBeUndefined();
     expect(publicKeyOfBlob(blobOf("constructor", raw(32)))).toBeUndefined();
   });
 
@@ -118,7 +120,11 @@ describe("reading a public key", () => {
     const ed = must(publicKeyOfBlob(blobOf(ED25519, raw(32))));
     expect(fieldsOf(ed)).toEqual([raw(32)]);
     expect(applicationOf(ed)).toEqual(raw(32));
-    const sk = must(publicKeyOfBlob(blobOf(SK_ECDSA, "nistp256", point, "ssh:custom")));
+    const sk = must(
+      publicKeyOfBlob(
+        blobOf("sk-ecdsa-sha2-nistp256@openssh.com", "nistp256", point, "ssh:custom"),
+      ),
+    );
     expect(fieldsOf(sk).map((one) => one.toString("latin1")).length).toBe(3);
     expect(applicationOf(sk).toString()).toBe("ssh:custom");
     expect(applicationOf(must(publicKeyOfBlob(blobOf(SK_ED25519, raw(32), "ssh:"))))).toEqual(

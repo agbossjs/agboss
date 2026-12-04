@@ -153,7 +153,7 @@ export function parseLedger(text: string): { batches: LedgerBatch[]; findings: L
       try {
         value = JSON.parse(line);
       } catch {
-        value = undefined;
+        // not JSON: `value` stays undefined, and the line is reported below as no batch
       }
       if (isBatch(value)) batches.push(value);
       else

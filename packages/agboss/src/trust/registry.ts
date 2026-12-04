@@ -175,7 +175,7 @@ export function parseRegistry(text: string): {
       try {
         value = JSON.parse(line);
       } catch {
-        value = undefined;
+        // not JSON: `value` stays undefined, and the line is reported below as no record
       }
       if (isRecord(value)) records.push(value);
       else

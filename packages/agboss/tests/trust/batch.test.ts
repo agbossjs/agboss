@@ -210,11 +210,11 @@ describe("groupChanges", () => {
 
   it("moves are the changed, added and removed parts together, sorted, named in the kind", () => {
     const [group] = groupChanges([
-      changed("case:a", { gone: "1", same: "1", edit: "1" }, { same: "1", edit: "2", fresh: "1" }),
+      changed("case:a", { alpha: "1", same: "1", zeta: "1" }, { same: "1", zeta: "2", beta: "1" }),
     ]);
     expect(group).toMatchObject({
-      kind: "changed: edit, fresh, gone",
-      parts: ["edit", "fresh", "gone"],
+      kind: "changed: alpha, beta, zeta",
+      parts: ["alpha", "beta", "zeta"],
     });
   });
 
@@ -270,6 +270,19 @@ describe("groupChanges", () => {
         count: 1,
         itemIds: ["case:z"],
       },
+    ]);
+  });
+
+  it("new, removed and unknown are three groups, whatever they share", () => {
+    const groups = groupChanges([
+      { itemId: "case:a", itemKind: "case", state: ItemState.Draft },
+      { itemId: "case:b", itemKind: "case", state: ItemState.Orphaned },
+      { itemId: "case:c", itemKind: "case", state: ItemState.Stale },
+    ]);
+    expect(groups.map((one) => one.parts).sort()).toEqual([
+      ["(new)"],
+      ["(removed)"],
+      ["(unknown)"],
     ]);
   });
 

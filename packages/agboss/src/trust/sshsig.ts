@@ -43,7 +43,7 @@ const PEM = /-----BEGIN SSH SIGNATURE-----([\s\S]*?)-----END SSH SIGNATURE-----/
 /** The blob of an armored signature; undefined when it is not one. */
 export function blobOfArmor(armored: string): Buffer | undefined {
   const body = PEM.exec(armored)?.[1];
-  return body === undefined ? undefined : Buffer.from(body.replace(/\s+/g, ""), "base64");
+  return body === undefined ? undefined : Buffer.from(body.replace(/\s/g, ""), "base64");
 }
 
 /** An armored signature of a blob, the way `ssh-keygen -Y sign` writes it. */
@@ -55,7 +55,11 @@ export function armorOfBlob(blob: Buffer): string {
 type HashName = "sha256" | "sha512";
 
 /** The data an SSHSIG signs: the magic, the namespace and the hash of the message. */
-export function signedDataOf(namespace: string, hashName: HashName, message: Buffer): Buffer {
+export function signedDataOf(
+  namespace: string,
+  hashName: HashName,
+  message: Buffer | string,
+): Buffer {
   return Buffer.concat([
     Buffer.from(MAGIC),
     wireString(namespace),
@@ -67,9 +71,13 @@ export function signedDataOf(namespace: string, hashName: HashName, message: Buf
 
 /** An mpint of the SSH wire format back to a fixed-width unsigned integer. */
 const unsigned32 = (mpint: Buffer): Buffer => {
-  let bytes = mpint;
-  while (bytes.length > 32 && bytes[0] === 0) bytes = bytes.subarray(1);
-  if (bytes.length > 32) throw new RangeError("mpint");
+  // the leading zero bytes are dropped; a number still over 32 bytes makes the padding below a negative length, which throws
+  const bytes = mpint.subarray(
+    Math.max(
+      mpint.findIndex((byte) => byte !== 0),
+      0,
+    ),
+  );
   return Buffer.concat([Buffer.alloc(32 - bytes.length), bytes]);
 };
 
@@ -78,7 +86,7 @@ function ecdsaOf(body: Buffer): Buffer {
   const reader = new Reader(body);
   const r = unsigned32(reader.string());
   const s = unsigned32(reader.string());
-  if (!reader.done) throw new RangeError("ecdsa");
+  if (!reader.done) throw new RangeError();
   return Buffer.concat([r, s]);
 }
 
@@ -98,15 +106,17 @@ interface Parsed {
   readonly signature: Buffer;
 }
 
-function parseBlob(blob: Buffer): Parsed | undefined {
+/** Takes an SSHSIG blob apart; throws when it is not one. */
+function parseBlob(blob: Buffer): Parsed {
   const reader = new Reader(blob);
-  if (reader.take(6).toString() !== MAGIC || reader.uint32() !== 1) return undefined;
+  if (reader.take(6).toString() !== MAGIC || reader.uint32() !== 1) throw new RangeError();
   const key = publicKeyOfBlob(reader.string());
   const namespace = reader.string().toString("utf8");
   reader.string();
   const hashName = reader.string().toString("utf8");
   const signature = reader.string();
-  return reader.done ? { key, namespace, hashName, signature } : undefined;
+  if (!reader.done) throw new RangeError();
+  return { key, namespace, hashName, signature };
 }
 
 const isHash = (name: string): name is HashName => name === "sha256" || name === "sha512";
@@ -119,14 +129,11 @@ export function verifySshsig(
   options: VerifyOptions,
 ): SshsigResult {
   try {
-    const blob = blobOfArmor(armored);
-    const parsed = blob === undefined ? undefined : parseBlob(blob);
-    if (parsed === undefined) return fail(SshsigFailure.Malformed);
+    const parsed = parseBlob(blobOfArmor(armored) ?? Buffer.alloc(0));
     if (parsed.key === undefined) return fail(SshsigFailure.Key);
     if (parsed.namespace !== options.namespace) return fail(SshsigFailure.Namespace);
     if (!isHash(parsed.hashName)) return fail(SshsigFailure.Hash);
-    const bytes = typeof message === "string" ? Buffer.from(message, "utf8") : message;
-    const data = signedDataOf(parsed.namespace, parsed.hashName, bytes);
+    const data = signedDataOf(parsed.namespace, parsed.hashName, message);
     return checkSignature(parsed.key, parsed.signature, data, options.requireUserPresence === true);
   } catch {
     return fail(SshsigFailure.Malformed);
@@ -176,13 +183,15 @@ function checkSignature(
 
 function ecdsaWire(raw: Buffer): Buffer {
   const mpint = (half: Buffer): Buffer => {
-    let bytes = half;
-    while (bytes.length > 1 && bytes[0] === 0) bytes = bytes.subarray(1);
+    // minimal: no zero byte in front, but one when the high bit would read as a sign
+    const bytes = half.subarray(
+      Math.max(
+        half.findIndex((byte) => byte !== 0),
+        0,
+      ),
+    );
     return wireString(
-      Buffer.concat([
-        bytes[0] !== undefined && bytes[0] >= 0x80 ? Buffer.from([0]) : Buffer.alloc(0),
-        bytes,
-      ]),
+      Buffer.concat([(bytes[0] ?? 0) >= 0x80 ? Buffer.from([0]) : Buffer.alloc(0), bytes]),
     );
   };
   return Buffer.concat([mpint(raw.subarray(0, 32)), mpint(raw.subarray(32))]);
@@ -200,8 +209,7 @@ export function signSshsig(
 ): string {
   if (publicKey.hardware)
     throw new TypeError("signSshsig: a hardware key signs through ssh-keygen");
-  const bytes = typeof message === "string" ? Buffer.from(message, "utf8") : message;
-  const data = signedDataOf(namespace, "sha512", bytes);
+  const data = signedDataOf(namespace, "sha512", message);
   const isEd = publicKey.type === ED25519;
   const wire = isEd
     ? nodeSign(null, data, privateKey)
