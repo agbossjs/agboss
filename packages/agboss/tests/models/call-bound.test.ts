@@ -82,6 +82,7 @@ describe("#1462: the bound of one model call", () => {
     const own = callBoundOf(
       chat("backup-model-provider", {
         model: "m",
+        temperature: 0,
         maxTokens: 1000,
         reasoning: Reasoning.on({ budget: { tokens: 500 } }),
       }),

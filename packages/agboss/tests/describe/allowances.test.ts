@@ -5,16 +5,8 @@ import { applicationDataOf } from "../../src/describe/describe-data.js";
 import { describeAssembledApplication } from "../../src/describe/describe-application.js";
 import { runtimeConfigHashOf } from "../../src/manifest/manifest-profile.js";
 import { AllowAmbientEffects, AllowInProcessState } from "../../src/components/allowances.js";
-import {
-  Budget,
-  BudgetPeriod,
-  BudgetScope,
-  Observer,
-  Workflow,
-  usd,
-  type Usd,
-} from "../../src/index.js";
-import { Ttl } from "../../src/units/index.js";
+import { Budget, BudgetPeriod, BudgetScope, Observer, Workflow } from "../../src/index.js";
+import { Ttl, usd, type Usd } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import {
   BookTripAction,

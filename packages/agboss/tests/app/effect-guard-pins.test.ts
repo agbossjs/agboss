@@ -301,7 +301,10 @@ describe("a scope is open for its callback and closed after it", () => {
   async function lateCall(work: (later: () => void) => unknown): Promise<unknown> {
     let outcome: unknown = "never ran";
     await inComponent("step", "idempotent", async () => {
-      const done = Promise.withResolvers<undefined>();
+      let resolve: (value: undefined) => void = () => undefined;
+      const done = new Promise<undefined>((settle) => {
+        resolve = settle;
+      });
       const later = (): void => {
         setImmediate(() => {
           try {
@@ -310,7 +313,7 @@ describe("a scope is open for its callback and closed after it", () => {
           } catch (error) {
             outcome = error;
           }
-          done.resolve(undefined);
+          resolve(undefined);
         });
       };
       try {
@@ -318,7 +321,7 @@ describe("a scope is open for its callback and closed after it", () => {
       } catch {
         // the callback's own throw is part of the case
       }
-      await done.promise;
+      await done;
     });
     return outcome;
   }

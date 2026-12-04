@@ -15,7 +15,7 @@ import {
   ToolApproval,
 } from "../../src/index.js";
 import { PlainTextDto } from "../../src/dto/index.js";
-import { days, hours, seconds } from "../../src/units/index.js";
+import { days, hours, seconds, type Milliseconds } from "../../src/units/index.js";
 import { PurchaseQuestionDto, SpendingLimitAnswerDto } from "../flow/fixtures/questions.fixture.js";
 import {
   CardNumberGuardrail,
@@ -136,7 +136,7 @@ describe("#1462: codeTimeoutViolations", () => {
         throw new Error("unused");
       }
     }
-    @Judge({ name: "bad-judge", output: PlainTextDto, timeout: 0 })
+    @Judge({ name: "bad-judge", output: PlainTextDto, timeout: 0 as Milliseconds })
     class BadJudge {
       judge(): never {
         throw new Error("unused");

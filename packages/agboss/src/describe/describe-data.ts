@@ -1,4 +1,5 @@
 import type { AssembledApplication } from "../application/assemble.js";
+import type { DescribedAllowance } from "./allowances.js";
 import type { ImplementationReason } from "../application/implementations.js";
 import type { ResolvedModelUse } from "../models/resolution.js";
 import { resolvedModelUsesOf } from "../models/resolution.js";
@@ -53,6 +54,8 @@ export interface DescribedApplication {
   readonly budgets: readonly DescribedBudget[];
   readonly executionBudgets: readonly DescribedExecutionBudget[];
   readonly observers: readonly string[];
+  /** What each component allows (`@AllowInProcessState`, `@AllowAmbientEffects`), sorted by component (#1460). */
+  readonly allowances: readonly DescribedAllowance[];
   readonly pauseListeners: readonly DescribedPauseListener[];
   readonly warnings: readonly string[];
   /** The name of its default calendar for working time; absent = none. */

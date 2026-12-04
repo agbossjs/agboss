@@ -48,14 +48,17 @@ describe("config schemas", () => {
     refuses(MaxTokensSchema, 0, -5, 1.5, "all", "", "max");
   });
 
-  it("reasoning value: on with a budget (effort optional), off — no model-decides (#1462)", () => {
+  it("reasoning value: on with a budget or an effort, off — no model-decides (#1462)", () => {
     admits(ReasoningValueSchema, { kind: "off" }, { kind: "on", budget: { tokens: 10 } });
-    admits(ReasoningValueSchema, { kind: "on", effort: "high", budget: { tokens: 10 } });
+    admits(
+      ReasoningValueSchema,
+      { kind: "on", effort: "high", budget: { tokens: 10 } },
+      { kind: "on", effort: "high" },
+    );
     refuses(
       ReasoningValueSchema,
       { kind: "model-decides" },
       { kind: "on" },
-      { kind: "on", effort: "high" },
       { kind: "other" },
       { kind: "on", effort: "huge", budget: { tokens: 10 } },
     );

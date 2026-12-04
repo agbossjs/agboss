@@ -32,7 +32,7 @@ const Task = untypedTask({
       return hung();
     }
   },
-);
+) as new () => object;
 
 class Channel {
   readonly mark = "channel";

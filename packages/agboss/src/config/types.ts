@@ -23,12 +23,16 @@ export const MaxTokensSchema = z.number().int().positive();
 
 /** A `Reasoning` value (`@agboss/core/models`): `Reasoning.on({ budget, effort? })` with a bound, or `off()` (#1462). */
 export const ReasoningValueSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("on"),
-    effort: z.enum(ReasoningEffort).optional(),
-    // an effort alone is a model whose `maxTokens` already bounds completion and thinking together (#1462)
-    budget: z.object({ tokens: z.number().int().positive() }).optional(),
-  }),
+  z
+    .object({
+      kind: z.literal("on"),
+      effort: z.enum(ReasoningEffort).optional(),
+      // an effort alone is a model whose `maxTokens` already bounds completion and thinking together (#1462)
+      budget: z.object({ tokens: z.number().int().positive() }).optional(),
+    })
+    .refine((on) => on.effort !== undefined || on.budget !== undefined, {
+      message: "thinking that is on has a bound: a budget or an effort",
+    }),
   z.object({ kind: z.literal("off") }),
 ]);
 
