@@ -46,6 +46,7 @@ export abstract class Clock {
  * memory TTLs, history's times, `given.now` of an eval); in production and under `testWith` the
  * two are one clock, an eval attempt pins the business one and leaves the runtime on real time.
  */
+// Stryker disable next-line StringLiteral: the token is told by its identity; the text only names it in a message
 export const RUNTIME_CLOCK = new InjectionToken<Clock>("RuntimeClock");
 
 /** The container's clock tokens: `Clock` (the business time), the runtime's, and the stores'. */
