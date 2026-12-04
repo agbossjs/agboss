@@ -411,6 +411,7 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
       "previousIdempotencySecret",
       "piiSecret",
       "previousPiiSecret",
+      "anonymisationSecret",
     ],
   },
   DECISIONS_DRIVER_KEYS: {
@@ -440,6 +441,7 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
       "pareto",
       "ratchetNoiseFloor",
       "cases",
+      "casesFrom",
     ],
   },
   HTTP_AUTHENTICATOR_KEYS: {

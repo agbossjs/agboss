@@ -127,8 +127,10 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * own under the line limits (the engine loads when a call is made).
  * 1,830 at the 0.1.2 train, round 2 (the root loaded 1,811): the build manifest and its inventory (#1461), the trust
  * surface (#1466, #1467) and the erasure engine's parts (#1471), each a module of its own under the line limits.
+ * 1,850 at the 0.1.2 train, round 3 (the root loaded 1,831): the anonymisation of an actor (#1471) and the
+ * casesFrom reader (#888), each a module of its own under the line limits.
  */
-const MODULE_BUDGET = 1_830;
+const MODULE_BUDGET = 1_850;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");
