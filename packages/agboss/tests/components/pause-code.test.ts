@@ -68,6 +68,9 @@ describe("#1462: hookOf", () => {
       undefined as never,
     );
 
+    // the rejection is handled when the clock has moved: mark it handled meanwhile
+    void pending?.catch(() => undefined);
+
     await clock.advance(seconds(6));
 
     await expect(pending).rejects.toBeInstanceOf(StepError.CodeTimeout);
@@ -95,6 +98,9 @@ describe("#1462: selectOf", () => {
       (cls) => new (cls as new () => object)(),
       bound,
     )(undefined as never);
+
+    // the rejection is handled when the clock has moved: mark it handled meanwhile
+    void Promise.allSettled([quick, slow]);
 
     await clock.advance(seconds(3));
     await expect(quick).rejects.toMatchObject({

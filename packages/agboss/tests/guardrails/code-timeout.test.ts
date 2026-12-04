@@ -33,6 +33,9 @@ describe("#1462: a code guardrail past its timeout", () => {
       clock,
     })(checked, []);
 
+    // the rejection is handled when the clock has moved: mark it handled meanwhile
+    void pending.catch(() => undefined);
+
     await clock.advance(seconds(6));
 
     await expect(pending).rejects.toBeInstanceOf(StepError.CodeTimeout);
@@ -49,6 +52,9 @@ describe("#1462: a code guardrail past its timeout", () => {
       timeout: seconds(30),
       clock,
     })(checked, []);
+
+    // the rejection is handled when the clock has moved: mark it handled meanwhile
+    void pending.catch(() => undefined);
 
     await clock.advance(seconds(2));
 

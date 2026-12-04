@@ -20,6 +20,9 @@ describe("#1462: a code judge past its timeout", () => {
     const judge = { name: "slow-judge", handler: hung, codeTimeout: seconds(5) } as never;
     const pending = verdictOfJudge(judge, input, model, clock);
 
+    // the rejection is handled when the clock has moved: mark it handled meanwhile
+    void pending.catch(() => undefined);
+
     await clock.advance(seconds(6));
 
     await expect(pending).rejects.toBeInstanceOf(StepError.CodeTimeout);
