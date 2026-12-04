@@ -1,1 +1,4 @@
-{ "name": "eval-all-fixture", "private": true }
+{
+  "name": "eval-all-fixture",
+  "private": true
+}

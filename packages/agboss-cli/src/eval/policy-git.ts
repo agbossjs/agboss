@@ -40,15 +40,12 @@ function trustedGitOf(): { readonly file: string; readonly env: NodeJS.ProcessEn
   return { file, env };
 }
 
-/** The files git lists in `root`: tracked and not ignored untracked ones; none (not a work tree) when `root` is outside git. */
-export function gitListOf(
+/** Runs git in `root` with the hardened options: no fsmonitor, no hooks, no quoting of paths. */
+function gitRunnerOf(
   root: string,
-):
-  | { all: string[]; tracked: Set<string>; ancestors: string[]; trackedAncestors: Set<string> }
-  | undefined {
-  const git = trustedGitOf();
-  if (git === undefined) return undefined;
-  const run = (args: readonly string[]): string =>
+  git: { readonly file: string; readonly env: NodeJS.ProcessEnv },
+): (args: readonly string[]) => string {
+  return (args) =>
     execFileSync(
       git.file,
       [
@@ -68,6 +65,17 @@ export function gitListOf(
         maxBuffer: 1 << 28,
       },
     );
+}
+
+/** The files git lists in `root`: tracked and not ignored untracked ones; none (not a work tree) when `root` is outside git. */
+export function gitListOf(
+  root: string,
+):
+  | { all: string[]; tracked: Set<string>; ancestors: string[]; trackedAncestors: Set<string> }
+  | undefined {
+  const git = trustedGitOf();
+  if (git === undefined) return undefined;
+  const run = gitRunnerOf(root, git);
   try {
     if (run(["rev-parse", "--is-inside-work-tree"]).trim() !== "true") return undefined;
   } catch {

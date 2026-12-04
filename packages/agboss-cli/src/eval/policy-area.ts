@@ -121,6 +121,15 @@ function insideOf(root: string, name: string, where: string): string {
   return path;
 }
 
+/** `build.outputDirectory` as a folder inside the project, else the default one. */
+function outputDirectoryOf(root: string, out: unknown): string {
+  if (out !== undefined && typeof out !== "string")
+    throw fail("build.outputDirectory", "a directory that is not text");
+  return out === undefined
+    ? DEFAULT_OUTPUT_DIRECTORY
+    : insideOf(root, out, "build.outputDirectory");
+}
+
 /** The decision of one path: whether it is in the policy area. */
 export function areaOf(
   root: string,
@@ -135,11 +144,7 @@ export function areaOf(
   readonly isSecret: (path: string) => boolean;
 } {
   const settings = areaSettingsOf(gates);
-  const out = settings.outputDirectory;
-  if (out !== undefined && typeof out !== "string")
-    throw fail("build.outputDirectory", "a directory that is not text");
-  const outputDirectory =
-    out === undefined ? DEFAULT_OUTPUT_DIRECTORY : insideOf(root, out, "build.outputDirectory");
+  const outputDirectory = outputDirectoryOf(root, settings.outputDirectory);
   const isOutputPath = (path: string): boolean =>
     path.split("/").includes("node_modules") ||
     [".agboss", "coverage", outputDirectory].some(

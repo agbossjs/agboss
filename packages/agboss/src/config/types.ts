@@ -31,7 +31,7 @@ export const ReasoningValueSchema = z.discriminatedUnion("kind", [
       budget: z.object({ tokens: z.number().int().positive() }).optional(),
     })
     .refine((on) => on.effort !== undefined || on.budget !== undefined, {
-      message: "thinking that is on has a bound: a budget or an effort",
+      error: "thinking that is on has a bound: a budget or an effort",
     }),
   z.object({ kind: z.literal("off") }),
 ]);

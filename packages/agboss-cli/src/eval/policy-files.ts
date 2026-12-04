@@ -51,6 +51,22 @@ export function policyFilesOf(root: string, gates: unknown): Record<string, stri
   const git = gitListOf(root);
   const listed = git?.all ?? walkOf(root, (folder) => area.hasInclude || !area.isOutput(folder));
   const digests: Record<string, string> = {};
+  addAreaDigests(digests, root, area, git, listed);
+  addAncestorDigests(digests, root, area, git);
+  return digests;
+}
+
+type Area = ReturnType<typeof areaOf>;
+type GitList = ReturnType<typeof gitListOf>;
+
+/** The digest of each listed path that is in the area (a tracked output or secret there is refused). */
+function addAreaDigests(
+  digests: Record<string, string>,
+  root: string,
+  area: Area,
+  git: GitList,
+  listed: readonly string[],
+): void {
   for (const path of listed.map((one) => one.split(sep).join("/")).sort()) {
     // an untracked file there is output; a tracked one is code of the project that a run could load: never silently left out
     if (git?.tracked.has(path) === true) {
@@ -61,7 +77,15 @@ export function policyFilesOf(root: string, gates: unknown): Record<string, stri
     const digest = fileDigestOf(root, path);
     if (digest !== undefined) digests[path] = digest;
   }
-  // monorepo: what a config of the project can reach above it, not parsed — the files directly in each ancestor folder
+}
+
+/** Monorepo: what a config of the project can reach above it, not parsed — the files directly in each ancestor folder. */
+function addAncestorDigests(
+  digests: Record<string, string>,
+  root: string,
+  area: Area,
+  git: GitList,
+): void {
   for (const path of (git?.ancestors ?? []).sort()) {
     const name = path.slice(path.lastIndexOf("/") + 1);
     if (area.isSecret(name)) {
@@ -71,5 +95,4 @@ export function policyFilesOf(root: string, gates: unknown): Record<string, stri
     const digest = fileDigestOf(root, path);
     if (digest !== undefined) digests[path] = digest;
   }
-  return digests;
 }
