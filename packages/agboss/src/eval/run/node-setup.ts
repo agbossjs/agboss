@@ -11,7 +11,7 @@ import { ComponentKind } from "../../flow/runtime/records.js";
 import type { EvalCase } from "../suite/cases.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import { ToolEvalMode, type EvalGiven } from "../suite/node-case.js";
-import type { VcrMode } from "../../testing/vcr.js";
+import { VcrMode } from "../../testing/vcr.js";
 import { givenFromCassette, readToolCassette, toolClassesOf } from "./node-boundaries.js";
 
 /** What a node's module is set up from: its workflow, the application's options it keeps, its model cassette, its `given`. */
@@ -70,6 +70,8 @@ export function givenOf(
   };
 }
 
+const MODE_BY_TEXT = new Map<string, VcrMode>(Object.values(VcrMode).map((one) => [one, one]));
+
 /** The model cassette (VCR) of the suite, when it names one. */
 export function vcrOf(
   meta: EvalSuiteMeta,
@@ -77,11 +79,12 @@ export function vcrOf(
 ): { readonly vcr?: { cassetteName: string; dir: string; mode?: VcrMode } } {
   const cassette = meta.modelCassette;
   if (cassette === undefined) return {};
+  const mode = cassette.mode === undefined ? undefined : MODE_BY_TEXT.get(cassette.mode);
   return {
     vcr: {
       cassetteName: cassette.name ?? meta.name,
       dir: resolve(baseDir, cassette.dir ?? "__cassettes__"),
-      ...(cassette.mode === undefined ? {} : { mode: cassette.mode as VcrMode }),
+      ...(mode === undefined ? {} : { mode }),
     },
   };
 }

@@ -20,8 +20,7 @@ describe("the Judge Gate", () => {
   });
 
   it("has no outcome that blames an agent", () => {
-    // @ts-expect-error -- the gate judges a judge: there is no agent-failed outcome
-    const outcome: JudgeGateOutcome = "agent-failed";
-    expectTypeOf(outcome).not.toBeNever();
+    // the gate judges a judge: there is no agent-failed outcome
+    expectTypeOf<"agent-failed">().not.toExtend<JudgeGateOutcome>();
   });
 });

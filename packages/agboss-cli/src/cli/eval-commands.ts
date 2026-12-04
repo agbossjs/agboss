@@ -6,7 +6,7 @@ import { EVAL_SEED_JUDGE_SUBCOMMAND } from "./eval-seed-judge-command.js";
 import { EVAL_TRUST_SUBCOMMANDS } from "./eval-trust-commands.js";
 import type { CommandSpec } from "./command-spec.js";
 import { EVAL_DOCS, EVAL_GROUP_DESCRIPTION } from "./eval-docs.js";
-import { APPLICATION, flag, PROFILE, START, text } from "./options.js";
+import { APPLICATION, flag, PROFILE, text } from "./options.js";
 
 const HTML = text("html", "<file>", "write the run as one self-contained HTML report to this file");
 

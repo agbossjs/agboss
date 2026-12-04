@@ -44,6 +44,8 @@ import {
   GetOrderTool,
   RefundTool,
 } from "../flow/fixtures/eval-desk.fixture.js";
+import { EvalTier } from "../../src/eval/suite/tier.js";
+import { VariantRelationKind } from "../../src/eval/suite/variant-relation.js";
 
 const suite = { name: "desk-eval-suite" } as const;
 const options = canonicalOptionsOf({});
@@ -87,12 +89,12 @@ describe("a case's surface, part by part", () => {
         judges: [DeskAgent],
         beforeAttempt: hook,
         afterAttempt: later,
-        tier: "full",
+        tier: EvalTier.Full,
         tags: ["plan:free"],
         cohorts: ["c"],
         isInvariant: true,
         security: true,
-        variants: [{ input: "x", relation: { kind: "same-route" } }],
+        variants: [{ input: "x", relation: { kind: VariantRelationKind.SameRoute } }],
       }),
     );
     const parts = caseSurfaceOf(suite, written, {}, { toolCassette: "t" }).parts;

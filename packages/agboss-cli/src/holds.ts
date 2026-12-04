@@ -24,6 +24,9 @@ import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
 const COMMAND = "holds";
 
 const REASONS: readonly string[] = Object.values(HoldReason);
+const REASON_BY_TEXT = new Map<string, HoldReason>(
+  Object.values(HoldReason).map((one) => [one, one]),
+);
 
 /** `--limit`: 1 to 1000. */
 function limitOf(context: CommandContext): number {
@@ -35,6 +38,20 @@ function limitOf(context: CommandContext): number {
     "usage.option-value",
     `option --limit needs a whole number from 1 to 1000, got "${given}"`,
   );
+}
+
+/** `--reason`: one of the hold reasons, else a usage error. */
+function reasonOf(context: CommandContext): HoldReason | undefined {
+  const given = textOption(context.values, "reason");
+  if (given === undefined) return undefined;
+  const reason = REASON_BY_TEXT.get(given);
+  if (reason === undefined)
+    throw usageError(
+      COMMAND,
+      "usage.option-value",
+      `option --reason is one of ${REASONS.join(", ")}, got "${given}"`,
+    );
+  return reason;
 }
 
 /** The selection the options say: tenant or all tenants, execution, thread, reason, build. */
@@ -53,13 +70,7 @@ function selectionOf(context: CommandContext) {
       "usage.option-value",
       "name --thread within one tenant (--tenant <id>), not with --all-tenants",
     );
-  const reason = textOption(context.values, "reason");
-  if (reason !== undefined && !REASONS.includes(reason))
-    throw usageError(
-      COMMAND,
-      "usage.option-value",
-      `option --reason is one of ${REASONS.join(", ")}, got "${reason}"`,
-    );
+  const reason = reasonOf(context);
   const text = (name: string): Readonly<Record<string, string>> => {
     const value = textOption(context.values, name);
     return value === undefined ? {} : { [name]: value };
@@ -70,7 +81,7 @@ function selectionOf(context: CommandContext) {
       ? {}
       : { executionId: textOption(context.values, "execution") }),
     ...text("thread"),
-    ...(reason === undefined ? {} : { reason: reason as HoldReason }),
+    ...(reason === undefined ? {} : { reason }),
     ...(textOption(context.values, "build") === undefined
       ? {}
       : { heldByBuildId: textOption(context.values, "build") }),

@@ -27,6 +27,7 @@ import {
 import { EvalCascade } from "../../src/eval/suite/checks.js";
 import { passTime, reassignPause } from "../../src/eval/suite/pause-steps.js";
 import { evalCase, type EvalCase } from "../../src/eval/suite/cases.js";
+import { EvalTier } from "../../src/eval/suite/tier.js";
 import { ToolEvalMode } from "../../src/eval/suite/node-case.js";
 import { DeskAgent, GetOrderTool, RefundTool } from "../flow/fixtures/eval-desk.fixture.js";
 
@@ -181,7 +182,7 @@ describe("a case's surface (AC1: no way round the gate leaves it unchanged)", ()
     ["a retrieval assertion", { ...base(), retrieval: { requiredDocIds: ["doc-1"] } }],
     ["a hook", { ...base(), beforeAttempt: () => undefined }],
     ["its tenant", { ...base(), tenant: { plan: "free" } }],
-    ["its tier", { ...base(), tier: "full" } as EvalCase],
+    ["its tier", { ...base(), tier: EvalTier.Full }],
     ["a cohort tag", { ...base(), tags: ["plan:free"] }],
     ["the invariant flag", { ...base(), isInvariant: true }],
     [

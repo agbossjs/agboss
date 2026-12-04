@@ -28,7 +28,11 @@ describe("#864: policy rules", () => {
       codes({ cases: [evalCase({ name: "a", turns: [turn({})], tier: EvalTier.Full })] }),
     ).toEqual([]);
     expect(
-      codes({ cases: [evalCase({ name: "a", turns: [turn({})], tier: "nightly" as EvalTier })] }),
+      codes({
+        cases: [
+          evalCase({ name: "a", turns: [turn({})], tier: JSON.parse('"nightly"') as EvalTier }),
+        ],
+      }),
     ).toEqual(["eval.tier-invalid"]);
   });
 
