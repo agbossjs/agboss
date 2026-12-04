@@ -26,6 +26,7 @@ import { modelIdentityDigest } from "../../src/trust/digests.js";
 import { minutes, seconds } from "../../src/units/index.js";
 import type { AssembledWorkflow } from "../../src/workflow.js";
 import { assembledHelp } from "./fixture.js";
+import { asFixture } from "../helpers/as-fixture.js";
 
 describe("the keys of a profile selection", () => {
   it("joins the names with a comma, whichever way the selection joins them", () => {
@@ -87,7 +88,7 @@ describe("a model's identity", () => {
 
 /** A workflow as far as the slots read it. */
 const fakeWorkflow = (extra: object = {}): AssembledWorkflow =>
-  ({
+  asFixture<AssembledWorkflow>({
     config: {
       name: "w",
       defaults: { models: { temperature: 0.2, maxTokens: 100 }, tools: { maxToolCalls: 3 } },
@@ -97,11 +98,11 @@ const fakeWorkflow = (extra: object = {}): AssembledWorkflow =>
     routers: [],
     prompts: {},
     ...{},
-  }) as unknown as AssembledWorkflow;
+  });
 
 describe("the model slots of a workflow", () => {
   it("lists agents, judges, memories that name a model, routers, arbiters and rerankers, each under its key", () => {
-    const workflow = {
+    const workflow = asFixture<AssembledWorkflow>({
       ...fakeWorkflow({
         agents: {
           a: {
@@ -119,7 +120,7 @@ describe("the model slots of a workflow", () => {
       routers: [{ name: "r", model: "rm", modelProvider: "rp" }],
       arbiters: [{ name: "ar", model: "am" }],
       rerankers: [{ name: "rr", model: "rrm", modelProvider: "rrp" }],
-    } as unknown as AssembledWorkflow;
+    });
     const slots = modelSlotsOf(workflow);
     expect(slots.map(([key]) => key)).toEqual([
       "w/agent:a",
@@ -153,26 +154,31 @@ describe("the model slots of a workflow", () => {
   });
 
   it("leaves the model's own account out of the generation parameters, and keeps the rest", () => {
-    const [[, use]] = modelSlotsOf(
-      fakeWorkflow({
-        agents: { a: { model: "m", modelProvider: "p", price: { in: 1 }, unpriced: true } },
-      }),
-    ) as unknown as [[string, { parameters: object }]];
+    const [[, use]] = asFixture<[[string, { parameters: object }]]>(
+      modelSlotsOf(
+        fakeWorkflow({
+          agents: { a: { model: "m", modelProvider: "p", price: { in: 1 }, unpriced: true } },
+        }),
+      ),
+    );
     expect(use.parameters).toStrictEqual({ temperature: 0.2, maxTokens: 100 });
   });
 });
 
 describe("the prompt slots of a workflow", () => {
   it("digests the text of each agent's prompt, and the empty text for one that is not text", () => {
-    const workflow = { ...fakeWorkflow(), prompts: { a: "Help.", b: { not: "text" } } };
-    expect(promptSlotsOf(workflow as unknown as AssembledWorkflow)).toStrictEqual([
+    const workflow = asFixture<AssembledWorkflow>({
+      ...fakeWorkflow(),
+      prompts: { a: "Help.", b: { not: "text" } },
+    });
+    expect(promptSlotsOf(workflow)).toStrictEqual([
       ["w/agent:a", { renderedPromptDigest: sha256Hex("Help.") }],
       ["w/agent:b", { renderedPromptDigest: sha256Hex("") }],
     ]);
   });
 
   it("digests a router's instructions with each route's option and condition, and an arbiter's prompt", () => {
-    const workflow = {
+    const workflow = asFixture<AssembledWorkflow>({
       ...fakeWorkflow(),
       routers: [
         {
@@ -185,7 +191,7 @@ describe("the prompt slots of a workflow", () => {
         },
       ],
       arbiters: [{ name: "ar", prompt: "Count it." }],
-    } as unknown as AssembledWorkflow;
+    });
     expect(promptSlotsOf(workflow)).toStrictEqual([
       [
         "w/router:r",
@@ -228,14 +234,14 @@ describe("what configHash leaves out, as data", () => {
       "support-agent": { maxToolCalls: null, maxRetries: null },
     });
 
-    const tuned = {
+    const tuned = asFixture<AssembledWorkflow>({
       ...workflow,
       config: {
         ...workflow?.config,
         defaults: { ...workflow?.config.defaults, tools: { maxToolCalls: 3 } },
         agents: { a: { maxToolCalls: 2, maxRetries: 1 }, b: { maxToolCalls: 0, maxRetries: 0 } },
       },
-    } as unknown as AssembledWorkflow;
+    });
     const own = operationalOf(tuned) as { tools: unknown; agents: unknown };
     expect(own.tools).toStrictEqual({ maxToolCalls: 3 });
     expect(own.agents).toStrictEqual({
@@ -262,10 +268,10 @@ class NotAProvider {}
 
 describe("the runtime configuration", () => {
   it("lists each model provider once, those the application lists and those its workflows name, by name", () => {
-    const assembled = {
+    const assembled = asFixture<AssembledApplication>({
       providers: [TestModelProvider, NotAProvider],
       workflows: [{ modelProviders: [TestModelProvider, SecondProvider] }],
-    } as unknown as AssembledApplication;
+    });
     const result = providersOf(assembled);
     expect(Object.keys(result)).toEqual(["test-model-provider", "second-provider"]);
     expect(result["second-provider"]).toStrictEqual(plainDataOf(modelProviderOf(SecondProvider)));

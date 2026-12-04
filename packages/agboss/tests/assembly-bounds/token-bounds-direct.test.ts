@@ -22,6 +22,7 @@ import {
   providerReasoningViolations,
 } from "../../src/models/token-bound-rules.js";
 import { minutes, seconds } from "../../src/units/index.js";
+import { asFixture } from "../helpers/as-fixture.js";
 
 const UNBOUNDED = (where: string, problem: string): string =>
   `${where}: its reasoning ${problem} — Reasoning.off() or Reasoning.on({ budget: { tokens: 2048 } }) or Reasoning.on({ effort }): thinking is paid in tokens and has a bound`;
@@ -32,13 +33,13 @@ const configOf = (parts: {
   memories?: object;
   judges?: object;
 }): AgentsConfigOf<string> =>
-  ({
+  asFixture<AgentsConfigOf<string>>({
     name: "w-workflow",
     defaults: { models: {}, ...parts.defaults },
     agents: parts.agents ?? {},
     ...(parts.memories === undefined ? {} : { memories: parts.memories }),
     ...(parts.judges === undefined ? {} : { judges: parts.judges }),
-  }) as unknown as AgentsConfigOf<string>;
+  });
 
 const found = (config: AgentsConfigOf<string>) =>
   configBoundViolations(config).map(({ code, message, nodes }) => ({ code, message, nodes }));
@@ -200,7 +201,7 @@ class Bounded {}
 
 describe("the reasoning of a provider", () => {
   it("is named by the provider where it is unbounded, and passes where it is bounded", () => {
-    const providers = [Bounded, FreeThinker] as unknown as readonly ModelProviderType[];
+    const providers = asFixture<readonly ModelProviderType[]>([Bounded, FreeThinker]);
     expect(
       providerReasoningViolations(providers).map(({ code, message, nodes }) => ({
         code,

@@ -16,6 +16,7 @@ import type { AnalysisContext } from "../../src/flow/analyse/rules/context.js";
 import { Arbiter } from "../../src/flow/decorators/arbiter.js";
 import { ComponentKind } from "../../src/flow/runtime/records.js";
 import { seconds } from "../../src/units/index.js";
+import { asFixture } from "../helpers/as-fixture.js";
 
 describe("a timeout's problem", () => {
   it("is none for a duration above 0 up to a day", () => {
@@ -74,10 +75,10 @@ const contextOf = (
   edges: readonly object[],
   defaults?: object,
 ): AnalysisContext =>
-  ({
+  asFixture<AnalysisContext>({
     workflow: { name: "w-workflow", ...(defaults === undefined ? {} : { defaults }) },
     graph: { nodes: new Map(nodes as [string, unknown][]), edges },
-  }) as unknown as AnalysisContext;
+  });
 const launching = (arbitratedBy: Class | undefined) => ({ launch: { arbitratedBy } });
 
 describe("the bounded code of a flow", () => {

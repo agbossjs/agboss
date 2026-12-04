@@ -28,6 +28,7 @@ import { durationLabel } from "../../src/units/duration-label.js";
 import { hours, minutes, seconds } from "../../src/units/index.js";
 import type { AssembledWorkflow } from "../../src/workflow.js";
 import { branch, edge, graphOf, join, named, node } from "../flow/analyse/graph-fixture.js";
+import { asFixture } from "../helpers/as-fixture.js";
 
 const uses = vi.hoisted(() => ({ list: [] as unknown[] }));
 vi.mock("../../src/models/resolution.js", async (importOriginal) => ({
@@ -48,13 +49,13 @@ vi.mock("../../src/models/resolution.js", async (importOriginal) => ({
 class Solo {}
 
 const useOf = (key: string, provider: string): ModelUse =>
-  ({
+  asFixture<ModelUse>({
     key,
     model: "m",
     purpose: ModelKind.Chat,
     modelProvider: provider,
     settings: { model: "m", maxTokens: 100 },
-  }) as unknown as ModelUse;
+  });
 
 @Action({
   name: "slow-undo-action",
@@ -89,7 +90,7 @@ const bundleOf = (parts: {
   actions?: object;
   nodes?: readonly unknown[];
 }): AssembledWorkflow =>
-  ({
+  asFixture<AssembledWorkflow>({
     modelProviders: [Solo],
     config: {
       name: "w-workflow",
@@ -101,10 +102,10 @@ const bundleOf = (parts: {
         graph: { nodes: new Map((parts.nodes ?? []).map((one) => [(one as FlowNode).name, one])) },
       },
     },
-  }) as unknown as AssembledWorkflow;
+  });
 
 const declared = (name: string, kind: ComponentKind, options: object): FlowNode =>
-  ({ name, kind, declaration: { kind, options } }) as unknown as FlowNode;
+  asFixture<FlowNode>({ name, kind, declaration: { kind, options } });
 
 describe("what one visit of a node can take", () => {
   const call = callBoundOf(

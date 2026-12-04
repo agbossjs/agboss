@@ -31,6 +31,7 @@ import { SignerRole, type VerifiedRegistry } from "../../src/trust/registry.js";
 import { publicKeyOfNode } from "../../src/trust/ssh-key.js";
 import { servedModelOf, snapshotGuardOf } from "../../src/run/snapshot-guard.js";
 import { assembledHelp, builtDirectory } from "./fixture.js";
+import { asFixture } from "../helpers/as-fixture.js";
 
 describe("the names the manifest is written under", () => {
   it("are the ones its tools and operators know", () => {
@@ -81,7 +82,7 @@ function world(
 ) {
   const pair = generateKeyPairSync("ed25519");
   const key = publicKeyOfNode(pair.publicKey);
-  const verified = {
+  const verified = asFixture<VerifiedRegistry>({
     genesisHash: GENESIS,
     findings: [],
     records: [
@@ -101,12 +102,12 @@ function world(
       ],
     ]),
     ...registry,
-  } as unknown as VerifiedRegistry;
-  const manifest = {
+  });
+  const manifest = asFixture<BuildManifest>({
     formatVersion: 1,
     lockfileDigest: "lock",
     files: {},
-  } as unknown as BuildManifest;
+  });
   const attested = (sequence: number, genesisHash = GENESIS): BuildManifest => ({
     ...manifest,
     attestation: attestationOf(

@@ -10,6 +10,7 @@ import { BuildCode } from "../../src/manifest/build-error.js";
 import { problemsOf, profileProblemsOf } from "../../src/manifest/build-problems.js";
 import type { ProfileManifest } from "../../src/manifest/manifest-types.js";
 import { assembledHelp, builtDirectory } from "./fixture.js";
+import { asFixture } from "../helpers/as-fixture.js";
 
 const core = vi.hoisted(() => ({ version: undefined as string | undefined, fake: false }));
 vi.mock("../../src/package-json.js", async (importOriginal) => {
@@ -30,7 +31,7 @@ const profile = (parts: Partial<ProfileManifest> = {}): ProfileManifest => ({
 });
 const prompt = (renderedPromptDigest: string) => ({ renderedPromptDigest });
 const model = (modelIdentityDigest: string, extra = "") =>
-  ({ modelIdentityDigest, provider: extra }) as unknown as ProfileManifest["models"][string];
+  asFixture<ProfileManifest["models"][string]>({ modelIdentityDigest, provider: extra });
 const messages = (sealed: ProfileManifest | undefined, live: ProfileManifest) =>
   profileProblemsOf(sealed, live, "prod").map((one) => one.message);
 

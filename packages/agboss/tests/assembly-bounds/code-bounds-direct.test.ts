@@ -16,10 +16,10 @@ import { boundedCode, codeSite } from "../../src/infrastructure/code-timeout.js"
 import { PauseRespondent } from "../../src/pause/respondent.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { hours, ms, seconds } from "../../src/units/index.js";
+import { asFixture } from "../helpers/as-fixture.js";
 
-const untypedSelector = ChannelSelector as unknown as (
-  options: object,
-) => <TClass extends Class>(cls: TClass) => TClass;
+const untypedSelector =
+  asFixture<(options: object) => <TClass extends Class>(cls: TClass) => TClass>(ChannelSelector);
 
 /** A clock that keeps the signal each sleep was given. */
 class WatchedClock extends VirtualClock {
@@ -245,6 +245,6 @@ describe("what a judge's failure fails its agent's step with", () => {
     expect(failure).toBeInstanceOf(StepError.Agent);
     expect(failure.cause).toBe(cause);
     expect(failure).toMatchObject({ agent: "a-agent", usage: [{ costUsd: 1 }] });
-    expect((failure as unknown as { usage: unknown[] }).usage).not.toBe(usage);
+    expect(asFixture<{ usage: unknown[] }>(failure).usage).not.toBe(usage);
   });
 });
