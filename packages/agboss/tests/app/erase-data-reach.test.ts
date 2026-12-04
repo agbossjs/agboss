@@ -240,4 +240,36 @@ describe.each(applications)("#1471 review: what a selector reaches, %s", (_name,
       }),
     ).resolves.toBe("t-swept");
   });
+
+  test("a thread of B that A's claim names is not B's data to A's erasure, and the claim is refused on SQLite", async ({
+    app,
+  }) => {
+    await app.ready();
+    const records = app.resolve(ExecutionRecordRepository);
+    const leases = app.resolve(ExecutionLeaseRepository);
+    for (const [threadId, ownerId] of [
+      ["t-a", "u-a"],
+      ["t-b", "u-b"],
+    ] as const) {
+      await records.createThread({ workflow: WORKFLOW, tenantId: "default", threadId, ownerId });
+      await records.append(turn(threadId, `run-${threadId}`));
+    }
+    // A's tree names B's thread on its fence row (refused where the records share the file)
+    const claimed = await leases
+      .claimExecutionId({
+        executionId: "run-x",
+        tenantId: "default",
+        ownerId: "u-a",
+        threadId: "t-b",
+      })
+      .catch((error: unknown) => error);
+    if (claimed instanceof Error)
+      expect(claimed).toMatchObject({ name: expect.stringContaining("ThreadOwnerMismatch") });
+
+    await app.eraseData({ ownerId: "u-a" }, ABANDON);
+
+    expect(await records.hasThread(WORKFLOW, "default", "t-a")).toBe(false);
+    expect(await records.hasThread(WORKFLOW, "default", "t-b")).toBe(true);
+    expect((await records.lastTurns("default", "t-b", 5)).length).toBe(1);
+  });
 });

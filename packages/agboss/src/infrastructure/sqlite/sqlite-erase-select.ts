@@ -87,7 +87,7 @@ export function selectionOf(
     return {
       scope,
       roots: jsonList(lists.roots),
-      threads: jsonList([...lists.threads, ...owned]),
+      threads: jsonList(scope.kind === ErasureKind.Owner ? owned : [...lists.threads]),
       executions: jsonList(lists.executions),
     };
   const roots: IdSet = {
@@ -98,10 +98,14 @@ export function selectionOf(
   return {
     scope,
     roots,
-    threads: {
-      sql: `SELECT thread_id FROM agboss_tree_fences WHERE tenant_id = ? AND ${column} = ? AND thread_id IS NOT NULL UNION ${known.sql}`,
-      values: [scope.tenantId, key, ...known.values],
-    },
+    // an owner's threads are the ones the records say it owns: a thread id a claim wrote on a fence row proves nothing
+    threads:
+      scope.kind === ErasureKind.Owner
+        ? known
+        : {
+            sql: `SELECT thread_id FROM agboss_tree_fences WHERE tenant_id = ? AND ${column} = ? AND thread_id IS NOT NULL`,
+            values: [scope.tenantId, key],
+          },
     executions: {
       sql: `SELECT execution_id FROM execution_ids WHERE tenant_id = ? AND root_execution_id IN (${roots.sql})`,
       values: [scope.tenantId, ...roots.values],
@@ -132,7 +136,9 @@ function belowTenant(
   const direct = keys[own];
   if (direct !== undefined) alternatives.push({ sql: `${direct} = ?`, values: [key] });
   const thread = keys[DataKey.Thread];
-  if (thread !== undefined && own !== DataKey.Thread) within(thread, selection.threads);
+  // a collection that carries the owner is selected by it (and by root and execution), never by a thread id another claim named
+  const byThread = !(scope.kind === ErasureKind.Owner && keys[DataKey.Owner] !== undefined);
+  if (thread !== undefined && own !== DataKey.Thread && byThread) within(thread, selection.threads);
   if (alternatives.length === 0) return undefined;
   return [
     {

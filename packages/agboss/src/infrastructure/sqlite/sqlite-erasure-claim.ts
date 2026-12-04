@@ -1,4 +1,5 @@
 import { erasedFencedOf } from "../../app/cancel-fenced.js";
+import { ExecutionError } from "../../core/error-families/run-errors.js";
 import { ErasureInProgressError } from "../../core/erasure-errors.js";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
@@ -41,6 +42,29 @@ function fenceOf(database: DatabaseSync, tenantId: string, root: string) {
   return row === undefined ? undefined : FenceRow.parse(row);
 }
 
+/** Whether the records on this file say the thread belongs to another owner (no records here, or no such thread: no). */
+function isOthersThread(database: DatabaseSync, identity: ExecutionIdentity): boolean {
+  const table = database
+    .prepare("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'thread_owners'")
+    .get();
+  if (table === undefined) return false;
+  const row = database
+    .prepare("SELECT owner FROM thread_owners WHERE tenant_id = ? AND thread_id = ?")
+    .get(identity.tenantId, identity.threadId ?? "");
+  return row !== undefined && row.owner !== identity.ownerId;
+}
+
+/** Refuses a claim that names another owner's thread. */
+function assertOwnThread(database: DatabaseSync, identity: ExecutionIdentity): void {
+  const { ownerId, threadId } = identity;
+  if (ownerId === undefined || threadId === undefined || !isOthersThread(database, identity))
+    return;
+  throw new ExecutionError.ThreadOwnerMismatch({
+    message: `Thread "${threadId}" belongs to another owner`,
+    details: { thread: threadId },
+  });
+}
+
 /** Refuses a claim for an erased tree (`ExecutionError.Erased`) or for keys an erasure blocks (`ErasureInProgressError`): the given ones and the root's. */
 function assertClaimable(
   database: DatabaseSync,
@@ -49,6 +73,7 @@ function assertClaimable(
   fence: ReturnType<typeof fenceOf>,
 ): void {
   const { tenantId, ownerId, threadId } = identity;
+  assertOwnThread(database, identity);
   if (fence?.is_erased === 1)
     throw erasedFencedOf({
       scopeKey: "claim",
