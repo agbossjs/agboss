@@ -144,6 +144,7 @@ async function attestationProblemsOf(
       ...(isSet(env.AGBOSS_SIGNERS_ROOT) ? { genesisHash: env.AGBOSS_SIGNERS_ROOT } : {}),
       // a malformed minimum stays malformed: the registry's own check refuses it (#1467), never "absent"
       ...(isSet(minimum) ? { minimumSequence: Number(minimum) } : {}),
+      ...(isSet(env.AGBOSS_SIGNERS_HEAD) ? { minimumHead: env.AGBOSS_SIGNERS_HEAD } : {}),
       requirePin: isSet(env.AGBOSS_SIGNERS_ROOT),
     },
     "ssh-key",

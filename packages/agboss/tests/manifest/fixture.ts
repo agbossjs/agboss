@@ -22,7 +22,7 @@ import {
 } from "../../src/manifest/manifest-types.js";
 import { generateKeyPairSync } from "node:crypto";
 import { lineOfPublicKey, publicKeyOfNode } from "../../src/trust/ssh-key.js";
-import { SignerRole, cutoffDigestOf } from "../../src/trust/registry.js";
+import { SignerRole, cutoffDigestOf, registryRecordHash } from "../../src/trust/registry.js";
 import { TestRegistry, softwareSigner } from "../trust/support.js";
 
 @Agent({
@@ -176,6 +176,7 @@ export async function builtDirectory(
       AGBOSS_SIGNERS_ROOT: registry.genesisHash,
       AGBOSS_SIGNERS_PATH: path.join(directory, "signers.jsonl"),
       AGBOSS_SIGNERS_MINIMUM_SEQUENCE: String(registry.records.length - 1),
+      AGBOSS_SIGNERS_HEAD: registryRecordHash(registry.records[registry.records.length - 1]!),
     },
   };
 }

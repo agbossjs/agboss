@@ -1,5 +1,11 @@
 import { report, type Chain } from "./registry-chain.js";
-import { registryFinding, RegistryCode, type RegistryPin } from "./registry.js";
+import {
+  registryFinding,
+  registryRecordHash,
+  RegistryCode,
+  type RegistryFinding,
+  type RegistryPin,
+} from "./registry.js";
 
 /** The pin of a registry (#1467): the first record is the pinned root, and the chain reaches the pinned sequence. */
 
@@ -28,29 +34,66 @@ function checkRoot(chain: Chain, pin: RegistryPin): void {
   );
 }
 
-/** The rollback check: the chain reaches the pinned sequence, and the pinned sequence is a whole number. */
-function checkMinimum(chain: Chain, minimum: number | undefined): void {
-  if (minimum === undefined) return;
+const rollback = (chain: Chain, message: string, at?: number): void => {
+  chain.findings.push(registryFinding(RegistryCode.Rollback, message, at));
+};
+
+/**
+ * The rollback check: the chain reaches the pinned sequence, the pinned sequence is a whole number, and the record
+ * at it is the pinned one (`minimumHead`) — a fork from an earlier record, extended to the same length, is another chain.
+ * A run that requires the pin (CI, `start`) wants the sequence and its head both.
+ */
+function checkMinimum(chain: Chain, pin: RegistryPin): void {
+  const { minimumSequence: minimum, minimumHead: head } = pin;
+  if (minimum === undefined) {
+    if (head !== undefined)
+      rollback(chain, "a pinned head (AGBOSS_SIGNERS_HEAD) names no minimum sequence: the rollback check cannot run, so no approval counts");
+    else if (pin.requirePin === true && pin.genesisHash !== undefined)
+      rollback(chain, "the root is pinned without a minimum sequence (AGBOSS_SIGNERS_MINIMUM_SEQUENCE) and this run requires one: a rolled-back registry cannot be told, so no approval counts");
+    return;
+  }
   const last = chain.records.at(-1)?.seq;
   if (!Number.isSafeInteger(minimum) || minimum < 0)
-    chain.findings.push(
-      registryFinding(
-        RegistryCode.Rollback,
-        "the pinned minimum sequence is not a whole number (AGBOSS_SIGNERS_MINIMUM_SEQUENCE): the rollback check cannot run, so no approval counts",
-      ),
-    );
+    rollback(chain, "the pinned minimum sequence is not a whole number (AGBOSS_SIGNERS_MINIMUM_SEQUENCE): the rollback check cannot run, so no approval counts");
   else if ((last ?? -1) < minimum)
-    chain.findings.push(
-      registryFinding(
-        RegistryCode.Rollback,
-        `the registry ends at sequence ${String(last ?? -1)}, below the pinned minimum ${String(minimum)}`,
-        last,
-      ),
-    );
+    rollback(chain, `the registry ends at sequence ${String(last ?? -1)}, below the pinned minimum ${String(minimum)}`, last);
+  else if (head === undefined) {
+    if (pin.requirePin === true)
+      rollback(chain, "the minimum sequence is pinned without the hash of its record (AGBOSS_SIGNERS_HEAD) and this run requires one: a forked registry cannot be told, so no approval counts");
+  } else if (chain.records[minimum] === undefined || registryRecordHash(chain.records[minimum]) !== head)
+    rollback(chain, `the record at the pinned sequence ${String(minimum)} is not the pinned head (AGBOSS_SIGNERS_HEAD): the registry is a fork of the pinned one`, minimum);
 }
 
 /** Checks a chain against its pin. */
 export function checkPin(chain: Chain, pin: RegistryPin): void {
   checkRoot(chain, pin);
-  checkMinimum(chain, pin.minimumSequence);
+  checkMinimum(chain, pin);
+}
+
+const linesOf = (text: string): string[] =>
+  text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+
+/**
+ * The base branch's registry against this branch's (#1467): a registry is a chain a branch only extends, so the
+ * base's lines are the first lines of the current one, in order. A key the base retired cannot fork the chain
+ * from an earlier record and so erase its retirement.
+ */
+export function registryNotExtendedFindings(
+  baseText: string,
+  currentText: string,
+): readonly RegistryFinding[] {
+  const current = linesOf(currentText);
+  const at = linesOf(baseText).findIndex((line, index) => current[index] !== line);
+  return at < 0
+    ? []
+    : [
+        registryFinding(
+          RegistryCode.NotAppended,
+          `the registry of the base branch is not a prefix of this branch's: its record ${String(at)} is missing or changed, a branch only appends`,
+          at,
+        ),
+      ];
 }

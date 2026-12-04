@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { relative } from "node:path";
-import { notAppendedFindings } from "@agboss/core/internal";
+import { notAppendedFindings, registryNotExtendedFindings } from "@agboss/core/internal";
 import { analyse, NEEDS_SIGNING } from "../eval/approve-analysis.js";
 import { baseRefOf, hasBaselineOf, textAtRef } from "../eval/baseline-presence.js";
 import { rootOf } from "../eval/surfaces-cli.js";
@@ -58,13 +58,21 @@ export async function approvalProblems(target: GateCheckTarget): Promise<readonl
       { file: shown(paths.signers), code: "eval.signing-not-initialized", message: NEEDS_SIGNING },
     ];
   const baseText = ref === undefined ? undefined : textAtRef(context.io.cwd, ref, paths.ledger);
+  // the registry is a chain a branch only extends: a retired key forking it from an earlier record is refused
+  const baseRegistry = ref === undefined ? undefined : textAtRef(context.io.cwd, ref, paths.signers);
+  const registryFindings = [
+    ...trust.registry.findings,
+    ...(baseRegistry === undefined || trust.registryText === undefined
+      ? []
+      : registryNotExtendedFindings(baseRegistry, trust.registryText)),
+  ];
   const ledgerFindings = [
     ...(trust.ledger?.findings ?? []),
     ...found.findings,
     ...(baseText === undefined ? [] : notAppendedFindings(baseText, trust.ledgerText)),
   ];
   return [
-    ...trust.registry.findings
+    ...registryFindings
       .filter((one) => one.severity === "error")
       .map((one) => ({
         file: shown(paths.signers),

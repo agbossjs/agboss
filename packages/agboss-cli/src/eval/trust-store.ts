@@ -19,7 +19,7 @@ import { CliError } from "../cli/errors.js";
 /**
  * Where the trust files are and what is pinned (#1467, ADR-0038): `eval/approvals.jsonl` (the ledger),
  * `signers.jsonl` (the registry), the pin outside the repository — `AGBOSS_SIGNERS_ROOT` and
- * `AGBOSS_SIGNERS_MINIMUM_SEQUENCE` in CI, else a file in the operating system's config directory keyed by
+ * `AGBOSS_SIGNERS_MINIMUM_SEQUENCE` and `AGBOSS_SIGNERS_HEAD` (the hash of that record) in CI, else a file in the operating system's config directory keyed by
  * the repository's git common directory, which every worktree shares.
  */
 
@@ -72,6 +72,7 @@ export function pinOf(
 ): RegistryPin & { readonly source: "env" | "local" | "none" } {
   const genesis = env.AGBOSS_SIGNERS_ROOT;
   const minimum = env.AGBOSS_SIGNERS_MINIMUM_SEQUENCE;
+  const head = env.AGBOSS_SIGNERS_HEAD;
   if (genesis !== undefined && genesis !== "")
     return {
       genesisHash: genesis,
@@ -79,6 +80,8 @@ export function pinOf(
       ...(minimum === undefined
         ? {}
         : { minimumSequence: /^\d{1,15}$/.test(minimum) ? Number(minimum) : Number.NaN }),
+      // a head that is no hash matches no record: the registry fails closed
+      ...(head === undefined ? {} : { minimumHead: /^[0-9a-f]{64}$/.test(head) ? head : "malformed" }),
       source: "env",
     };
   const file = pinFileOf(root, env);
@@ -86,25 +89,29 @@ export function pinOf(
   const local = JSON.parse(readFileSync(file, "utf8")) as {
     registryGenesisHash: string;
     minimumSequence: number;
+    minimumHead?: string;
   };
   return {
     genesisHash: local.registryGenesisHash,
     minimumSequence: local.minimumSequence,
+    ...(local.minimumHead === undefined ? {} : { minimumHead: local.minimumHead }),
     source: "local",
   };
 }
 
-/** Writes the local pin; the minimum sequence only ever advances. */
+/** Writes the local pin: the sequence and the hash of its record only ever advance together. */
 export function saveLocalPin(
   root: string,
   env: NodeJS.ProcessEnv,
   genesisHash: string,
   sequence: number,
+  head: string,
 ): string {
   const file = pinFileOf(root, env);
   const before = existsSync(file)
     ? (JSON.parse(readFileSync(file, "utf8")) as {
         minimumSequence?: number;
+        minimumHead?: string;
         registryGenesisHash?: string;
       })
     : {};
@@ -114,10 +121,11 @@ export function saveLocalPin(
       "signers.pin-conflict",
       `the local pin (${file}) holds another root: a trust anchor is never overwritten by a command — a person deletes the pin file to reset it`,
     );
+  const advances = before.minimumSequence === undefined || sequence > before.minimumSequence;
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(
     file,
-    `${JSON.stringify({ canonicalKey: repoIdOf(root).canonicalKey, registryGenesisHash: genesisHash, minimumSequence: Math.max(before.minimumSequence ?? 0, sequence), pinnedAt: new Date().toISOString() }, null, 2)}\n`,
+    `${JSON.stringify({ canonicalKey: repoIdOf(root).canonicalKey, registryGenesisHash: genesisHash, minimumSequence: advances ? sequence : before.minimumSequence, minimumHead: advances ? head : before.minimumHead, pinnedAt: new Date().toISOString() }, null, 2)}\n`,
   );
   return file;
 }
@@ -139,10 +147,10 @@ export interface TrustState {
   readonly pin: ReturnType<typeof pinOf>;
 }
 
-/** CI has no local pin to fall back on: a registry whose root is pinned nowhere does not count there. */
+/** CI has no local pin to fall back on: a registry whose root, minimum sequence and head are not all pinned does not count there. */
 function pinFor(env: NodeJS.ProcessEnv, pin: ReturnType<typeof pinOf>): RegistryPin {
   const inCi = env.CI !== undefined && !["", "false", "0"].includes(env.CI);
-  return inCi && pin.genesisHash === undefined ? { ...pin, requirePin: true } : pin;
+  return inCi ? { ...pin, requirePin: true } : pin;
 }
 
 /**

@@ -97,6 +97,7 @@ export enum RegistryCode {
   Unpinned = "signers.root-unpinned",
   RootMismatch = "signers.root-mismatch",
   Rollback = "signers.rollback",
+  NotAppended = "signers.registry-not-appended",
   Duplicate = "signers.duplicate-signer",
   UnknownSigner = "signers.unknown-signer",
   CoRevoke = "signers.revoke-incomplete",
@@ -164,6 +165,11 @@ export interface RegistryPin {
   readonly requirePin?: boolean;
   /** `AGBOSS_SIGNERS_MINIMUM_SEQUENCE`: the registry must reach at least this sequence number. */
   readonly minimumSequence?: number;
+  /**
+   * `AGBOSS_SIGNERS_HEAD`: the hash of the record at the minimum sequence (`registryRecordHash`). The sequence
+   * alone is no pin: a retired key can fork the chain and extend it to the same length.
+   */
+  readonly minimumHead?: string;
 }
 
 const isRecord = (value: unknown): value is RegistryRecord => {

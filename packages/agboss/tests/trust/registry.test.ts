@@ -836,10 +836,20 @@ describe("the pin", () => {
     ]);
   });
 
-  it("a requirement of a pin is no matter when the root is pinned and right", () => {
-    expect(verifyRegistry(registry.text, { genesisHash: root, requirePin: true }).findings).toEqual(
-      [],
-    );
+  it("a requirement of a pin is met by the root, the minimum sequence and its head, and by nothing less", () => {
+    const head = registryRecordHash(registry.records[0]!);
+    const full = { genesisHash: root, minimumSequence: 0, minimumHead: head, requirePin: true };
+    expect(verifyRegistry(registry.text, full).findings).toEqual([]);
+    const codes = (pin: object) =>
+      verifyRegistry(registry.text, pin).findings.map((one) => one.code);
+    expect(codes({ genesisHash: root, requirePin: true })).toEqual([RegistryCode.Rollback]);
+    const { minimumHead: _head, ...noHead } = full;
+    expect(codes(noHead)).toEqual([RegistryCode.Rollback]);
+    expect(codes({ ...full, minimumHead: "0".repeat(64) })).toEqual([RegistryCode.Rollback]);
+    // a head with no sequence cannot be checked
+    expect(codes({ genesisHash: root, minimumHead: head })).toEqual([RegistryCode.Rollback]);
+    // outside a run that requires the pin, the sequence alone is enough
+    expect(codes({ genesisHash: root, minimumSequence: 0 })).toEqual([]);
   });
 
   it("a registry that reaches the minimum, or goes past it, is not rolled back; below it, it is, and says where it ends", () => {

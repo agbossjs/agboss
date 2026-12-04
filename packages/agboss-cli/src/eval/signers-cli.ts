@@ -2,6 +2,7 @@ import {
   batchFingerprintOf,
   cutoffDigestOf,
   publicKeyOfLine,
+  registryRecordHash,
   SignerRole,
   type RegistrySigner,
 } from "@agboss/core/internal";
@@ -217,12 +218,17 @@ export async function signersPinCommand(context: CommandContext): Promise<Comman
       "eval.registry-invalid",
       `agboss signers pin: the registry does not verify, so it is not pinned: ${broken.message}`,
     );
-  const last = registry.records.at(-1)?.seq ?? 0;
+  const lastRecord = registry.records.at(-1);
+  const last = lastRecord?.seq ?? 0;
+  const head = lastRecord === undefined ? "" : registryRecordHash(lastRecord);
   context.say(`AGBOSS_SIGNERS_ROOT=${registry.genesisHash}`);
   context.say(`AGBOSS_SIGNERS_MINIMUM_SEQUENCE=${String(last)}`);
+  context.say(`AGBOSS_SIGNERS_HEAD=${head}`);
   if (context.values["save-local"] === true)
     context.say(
-      `pinned locally → ${saveLocalPin(root, trustedEnvOf(context.io), registry.genesisHash, last)}`,
+      `pinned locally → ${saveLocalPin(root, trustedEnvOf(context.io), registry.genesisHash, last, head)}`,
     );
-  return { result: { registryGenesisHash: registry.genesisHash, minimumSequence: last } };
+  return {
+    result: { registryGenesisHash: registry.genesisHash, minimumSequence: last, minimumHead: head },
+  };
 }
