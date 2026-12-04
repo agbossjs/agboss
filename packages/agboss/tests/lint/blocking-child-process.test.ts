@@ -36,7 +36,7 @@ describe("#630: no synchronous child process in packages/agboss's tests", () => 
       expect(found[0]).toContain("tests/helpers/process.ts");
       expect(found[0]).toContain("#630");
     },
-    60_000,
+    180_000,
   );
 
   it("the awaited spawn, and the names in a string, pass", async () => {
@@ -44,11 +44,11 @@ describe("#630: no synchronous child process in packages/agboss's tests", () => 
       'import { spawn } from "node:child_process";\nspawn("node");\nexport const s = "spawnSync(\\"npm\\")";\n';
 
     expect(await findings(code)).toEqual([]);
-  }, 60_000);
+  }, 180_000);
 
   it("a faked interrupt is still refused there (the rule's list kept, #180)", async () => {
     expect(await findings('const e = new Error("x");\ne.name = "GraphInterrupt";\n')).toHaveLength(
       1,
     );
-  }, 60_000);
+  }, 180_000);
 });

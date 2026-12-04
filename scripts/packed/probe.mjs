@@ -66,7 +66,7 @@ export const FILES_APPLICATION = `import {
   onStart,
 } from "@agboss/core";
 import { File, FileDto, WorkflowFinishFileDto } from "@agboss/core/dto";
-import { hours, usd } from "@agboss/core/units";
+import { hours, seconds, usd } from "@agboss/core/units";
 
 export class DocumentDto {
   @File({ prompt: "the document" })
@@ -95,6 +95,7 @@ export class FilesWorkflowPolicy {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   filePolicy: FilesWorkflowPolicy,
+  defaults: { actions: { timeout: seconds(30) } },
   flow: [
     onStart(FilesWorkflowStart)
       .toAction(FilesAction)
