@@ -179,8 +179,16 @@ function encodeObject(object: object, path: string, walk: Walk): unknown {
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(object).sort(byText)) {
     const one = encode((object as Record<string, unknown>)[key], `${path}.${key}`, walk);
+    if (one === undefined) continue;
     // a user key starting with `$` is escaped, so it never reads as one of the tagged encodings
-    if (one !== undefined) out[key.startsWith("$") ? `$${textOf(key)}` : textOf(key)] = one;
+    const name = key.startsWith("$") ? `$${textOf(key)}` : textOf(key);
+    // two keys that are one text once normalised would leave one of them out of the surface
+    if (Object.hasOwn(out, name))
+      throw new SurfaceError({
+        path: `${path}.${key}`,
+        reason: "two keys that are the same text once normalised",
+      });
+    out[name] = one;
   }
   return out;
 }
