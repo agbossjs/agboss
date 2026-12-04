@@ -35,14 +35,20 @@ const JobRow = z.object({
   lease_until: z.number(),
 });
 
+/** The key a job's kind names its selector by: a job row without it is corrupt, never a selector of an empty key. */
+function keyOfRow(value: string | null): string {
+  if (value === null) throw new Error("an erasure job row lacks the key its kind names");
+  return value;
+}
+
 function selectorOf(row: z.infer<typeof JobRow>): ErasureSelector {
   const tenantId = row.tenant_id;
   if (row.kind === ErasureKind.Owner)
-    return { kind: row.kind, tenantId, ownerId: row.owner_id ?? "" };
+    return { kind: row.kind, tenantId, ownerId: keyOfRow(row.owner_id) };
   if (row.kind === ErasureKind.Thread)
-    return { kind: row.kind, tenantId, threadId: row.thread_id ?? "" };
+    return { kind: row.kind, tenantId, threadId: keyOfRow(row.thread_id) };
   if (row.kind === ErasureKind.Actor)
-    return { kind: row.kind, tenantId, lookupHash: row.actor_hash ?? "" };
+    return { kind: row.kind, tenantId, lookupHash: keyOfRow(row.actor_hash) };
   return { kind: ErasureKind.Tenant, tenantId };
 }
 

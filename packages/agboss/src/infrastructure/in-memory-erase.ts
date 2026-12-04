@@ -5,7 +5,7 @@ import {
   type StoreErasure,
 } from "./execution-erasure.js";
 import type { OutboundCallRecord } from "./outbound-call-record.js";
-import type { InMemoryDatabase } from "./in-memory-database.js";
+import { treeOfKey, type InMemoryDatabase } from "./in-memory-database.js";
 
 /**
  * The erasure of the in-memory stores that keep their rows in the instance's `InMemoryDatabase` (#1471,
@@ -24,13 +24,16 @@ export interface RowKeys {
 /** A way to ask whether a row is in the scope, by the finest key the row has. */
 export type InScope = (row: RowKeys) => boolean;
 
+/** Orders two texts by their code units, as a SQL `ORDER BY` does: the order the stores page by. */
+export const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 /** The roots and threads of the scope's trees. */
 function reachedBy(database: InMemoryDatabase, scope: ErasureScope) {
   const roots = new Set<string>();
   const threads = new Set<string>();
   if (scope.kind === ErasureKind.Tenant) return { roots, threads };
   for (const [key, fence] of database.treeFences) {
-    const [tenantId = "", root = ""] = key.split("\u0000");
+    const { tenantId, rootExecutionId: root } = treeOfKey(key);
     const isIn =
       tenantId === scope.tenantId &&
       (scope.kind === ErasureKind.Owner
@@ -63,12 +66,12 @@ export function inScopeOf(database: InMemoryDatabase, scope: ErasureScope): InSc
   return (row) => {
     if (row.tenantId !== scope.tenantId) return false;
     if (scope.kind === ErasureKind.Tenant) return true;
-    const isTreeOf = row.rootExecutionId !== undefined && roots.has(row.rootExecutionId);
+    const isTreeOf = [...roots].some((root) => root === row.rootExecutionId);
     if (scope.kind === ErasureKind.Owner)
       return (
         row.ownerId === scope.ownerId ||
         isTreeOf ||
-        (row.threadId !== undefined && threads.has(row.threadId))
+        [...threads].some((one) => one === row.threadId)
       );
     return row.threadId === scope.threadId || isTreeOf;
   };
@@ -93,14 +96,7 @@ export function erasedExecutionTrees(
   scope: ErasureScope,
 ): StoreErasure {
   const isIn = inScopeOf(database, scope);
-  const erased = deleted(
-    database.executionTrees,
-    (key) => {
-      const [tenantId = "", rootExecutionId = ""] = key.split("\u0000");
-      return { tenantId, rootExecutionId };
-    },
-    isIn,
-  );
+  const erased = deleted(database.executionTrees, (key) => treeOfKey(key), isIn);
   return { ...none(), erased: { execution_tree_keys: erased } };
 }
 

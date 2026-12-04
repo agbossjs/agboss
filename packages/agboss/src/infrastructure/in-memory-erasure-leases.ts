@@ -1,4 +1,5 @@
 import type { Milliseconds } from "../units/index.js";
+import { compareText } from "./in-memory-erase.js";
 import { ErasureStatus, isUnfinishedErasure } from "./execution-erasure.js";
 import type {
   ActorRewriteRecord,
@@ -44,7 +45,7 @@ export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
       [...this.database.erasureJobs.values()]
         .map((row) => row.job)
         .filter((job) => isUnfinishedErasure(job.status))
-        .sort((a, b) => a.createdAt - b.createdAt || (a.jobId < b.jobId ? -1 : 1))
+        .sort((a, b) => a.createdAt - b.createdAt || compareText(a.jobId, b.jobId))
         .slice(0, limit),
     );
   }

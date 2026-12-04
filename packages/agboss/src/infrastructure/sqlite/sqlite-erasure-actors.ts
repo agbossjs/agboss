@@ -11,13 +11,15 @@ export function actorRewriteById(
   tenantId: string,
   lookupHashes: readonly string[],
 ): ActorRewriteRecord | undefined {
-  const row = database
+  const rows = database
     .prepare(
       `SELECT lookup_hash, pseudonym, anonymise_org_id, key_checks FROM ${ACTOR_REWRITES_TABLE}
-       WHERE tenant_id = ? AND lookup_hash IN (${lookupHashes.map(() => "?").join(", ")})
-       ORDER BY lookup_hash = ? DESC LIMIT 1`,
+       WHERE tenant_id = ? AND lookup_hash IN (${lookupHashes.map(() => "?").join(", ")})`,
     )
-    .get(tenantId, ...lookupHashes, lookupHashes[0] ?? "");
+    .all(tenantId, ...lookupHashes);
+  const row = lookupHashes
+    .map((hash) => rows.find((one) => one.lookup_hash === hash))
+    .find((one) => one !== undefined);
   return row === undefined
     ? undefined
     : {

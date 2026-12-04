@@ -42,20 +42,20 @@ export class ActorKeyring {
     this.#roots = roots;
   }
 
+  /** The roots held: the current one first, then the previous one when the application rotates. */
+  #held(): readonly [string, ...string[]] {
+    const { key, previousKey } = this.#roots;
+    return [key, ...(previousKey === undefined ? [] : [previousKey])];
+  }
+
   /** `lookupHash` of the tenant's actor under the current root first, then the previous one when the application rotates. */
   lookupHashesOf(tenantId: string, actorId: string): readonly string[] {
-    const { key, previousKey } = this.#roots;
-    return [key, ...(previousKey === undefined ? [] : [previousKey])].map((root) =>
-      digestOf(root, Domain.Lookup, tenantId, actorId),
-    );
+    return this.#held().map((root) => digestOf(root, Domain.Lookup, tenantId, actorId));
   }
 
   /** The key check of each root held (the current one's first): a value that says a root is the one a rewrite was written under. */
   keyChecks(): readonly string[] {
-    const { key, previousKey } = this.#roots;
-    return [key, ...(previousKey === undefined ? [] : [previousKey])].map((root) =>
-      digestOf(root, Domain.KeyCheck, "", ""),
-    );
+    return this.#held().map((root) => digestOf(root, Domain.KeyCheck, "", ""));
   }
 
   /** The rewrite of an actor under every root held: the same pseudonym and flag, each under its own lookup hash. */
@@ -64,14 +64,14 @@ export class ActorKeyring {
     actorId: string,
     given: Pick<ActorRewriteRecord, "pseudonym" | "anonymiseOrgId">,
   ): readonly [ActorRewriteRecord, ...ActorRewriteRecord[]] {
-    const { key, previousKey } = this.#roots;
     const keyChecks = this.keyChecks();
     const record = (root: string): ActorRewriteRecord => ({
       lookupHash: digestOf(root, Domain.Lookup, tenantId, actorId),
       ...given,
       keyChecks,
     });
-    return [record(key), ...(previousKey === undefined ? [] : [record(previousKey)])];
+    const [current, ...previous] = this.#held();
+    return [record(current), ...previous.map(record)];
   }
 
   /** The pseudonym a new request gives an actor of a tenant: a prefix no application's id is likely to carry and a hash's head. */
@@ -100,9 +100,7 @@ export class ActorKeyring {
   /** The id a job sealed, or `undefined` when neither the current nor the previous root opens it. */
   unseal(sealed: string, jobId: string): string | undefined {
     const raw = Buffer.from(sealed, "base64");
-    if (raw.length < IV_BYTES + TAG_BYTES) return undefined;
-    const { key, previousKey } = this.#roots;
-    for (const root of previousKey === undefined ? [key] : [key, previousKey]) {
+    for (const root of this.#held()) {
       try {
         const decipher = createDecipheriv(
           "aes-256-gcm",
@@ -116,7 +114,7 @@ export class ActorKeyring {
           decipher.final(),
         ]).toString("utf8");
       } catch {
-        // this root does not open it: the next one may
+        // this root does not open it (or it is no seal): the next one tries
       }
     }
     return undefined;

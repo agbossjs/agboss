@@ -58,6 +58,14 @@ describe("#1471: ActorKeyring", () => {
     expect(ring.unseal(old, "job-3")).toBe("emp-9");
     expect(new ActorKeyring({ key: "k3" }).unseal(sealed, "job-1")).toBeUndefined();
     expect(ring.unseal("short", "job-1")).toBeUndefined();
+    expect(ring.unseal(Buffer.alloc(27).toString("base64"), "job-1")).toBeUndefined();
+    expect(ring.unseal("", "job-1")).toBeUndefined();
+    const tampered = Buffer.from(ring.seal("emp-7", "job-1"), "base64");
+    tampered[13] = (tampered[13] ?? 0) ^ 1;
+    expect(ring.unseal(tampered.toString("base64"), "job-1")).toBeUndefined();
+    // an id of no characters and one of no ASCII are sealed and opened whole
+    expect(ring.unseal(ring.seal("", "job-1"), "job-1")).toBe("");
+    expect(ring.unseal(ring.seal("сотрудник-7", "job-1"), "job-1")).toBe("сотрудник-7");
     expect(ring.seal("emp-7", "job-1")).not.toBe(sealed);
   });
 

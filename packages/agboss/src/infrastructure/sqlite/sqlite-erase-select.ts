@@ -56,22 +56,21 @@ export interface Selection {
 function ownedThreads(
   database: DatabaseSync,
   map: DataMap,
-  scope: Exclude<ErasureScope, { kind: ErasureKind.Tenant }>,
+  tenantId: string,
+  ownerId: string,
 ): readonly string[] {
-  if (scope.kind !== ErasureKind.Owner) return [];
-  const found: string[] = [];
-  for (const [name, collection] of Object.entries(map.collections)) {
-    const { keys } = collection;
+  return Object.entries(map.collections).flatMap(([name, { keys }]) => {
     const tenant = keys[DataKey.Tenant];
     const owner = keys[DataKey.Owner];
     const thread = keys[DataKey.Thread];
-    if (tenant === undefined || owner === undefined || thread === undefined) continue;
-    for (const row of database
-      .prepare(`SELECT ${thread} AS thread FROM ${name} WHERE ${tenant} = ? AND ${owner} = ?`)
-      .all(scope.tenantId, scope.ownerId))
-      if (typeof row.thread === "string") found.push(row.thread);
-  }
-  return found;
+    if (tenant === undefined || owner === undefined || thread === undefined) return [];
+    return database
+      .prepare(
+        `SELECT ${thread} AS thread FROM ${name} WHERE ${tenant} = ? AND ${owner} = ? AND ${thread} IS NOT NULL`,
+      )
+      .all(tenantId, ownerId)
+      .map((row) => String(row.thread));
+  });
 }
 
 /** The sets a selection reads: from the fence rows of the same file, or from the lists the caller gives. */
@@ -82,30 +81,27 @@ export function selectionOf(
   lists?: ScopeKeys,
 ): Selection {
   const { key, column } = scopeKeyOf(scope);
-  const owned = ownedThreads(database, map, scope);
+  // the threads an owner holds are the ones the records say it owns: a thread id a claim wrote on a fence row proves nothing
+  const owned = jsonList(
+    scope.kind === ErasureKind.Owner
+      ? ownedThreads(database, map, scope.tenantId, scope.ownerId)
+      : [],
+  );
   if (lists !== undefined)
     return {
       scope,
       roots: jsonList(lists.roots),
-      threads: jsonList(scope.kind === ErasureKind.Owner ? owned : [...lists.threads]),
+      threads: owned,
       executions: jsonList(lists.executions),
     };
   const roots: IdSet = {
     sql: `SELECT root_execution_id FROM agboss_tree_fences WHERE tenant_id = ? AND ${column} = ?`,
     values: [scope.tenantId, key],
   };
-  const known = jsonList(owned);
   return {
     scope,
     roots,
-    // an owner's threads are the ones the records say it owns: a thread id a claim wrote on a fence row proves nothing
-    threads:
-      scope.kind === ErasureKind.Owner
-        ? known
-        : {
-            sql: `SELECT thread_id FROM agboss_tree_fences WHERE tenant_id = ? AND ${column} = ? AND thread_id IS NOT NULL`,
-            values: [scope.tenantId, key],
-          },
+    threads: owned,
     executions: {
       sql: `SELECT execution_id FROM execution_ids WHERE tenant_id = ? AND root_execution_id IN (${roots.sql})`,
       values: [scope.tenantId, ...roots.values],
@@ -136,9 +132,9 @@ function belowTenant(
   const direct = keys[own];
   if (direct !== undefined) alternatives.push({ sql: `${direct} = ?`, values: [key] });
   const thread = keys[DataKey.Thread];
-  // a collection that carries the owner is selected by it (and by root and execution), never by a thread id another claim named
-  const byThread = !(scope.kind === ErasureKind.Owner && keys[DataKey.Owner] !== undefined);
-  if (thread !== undefined && own !== DataKey.Thread && byThread) within(thread, selection.threads);
+  // a collection that carries the owner is selected by it (and by root and execution), never by a thread id another claim named;
+  // a thread's scope reaches its own rows through `direct` already, so its set of threads is empty
+  if (thread !== undefined && keys[DataKey.Owner] === undefined) within(thread, selection.threads);
   if (alternatives.length === 0) return undefined;
   return [
     {
@@ -156,8 +152,7 @@ export function whereOf(
 ): readonly Where[] | undefined {
   const tenant = collection.keys[DataKey.Tenant];
   if (tenant === undefined) return undefined;
-  if (scope.kind === ErasureKind.Tenant || selection === undefined)
-    return [{ sql: `${tenant} = ?`, values: [scope.tenantId] }];
+  if (selection === undefined) return [{ sql: `${tenant} = ?`, values: [scope.tenantId] }];
   return belowTenant(collection, selection, tenant);
 }
 
@@ -175,12 +170,12 @@ export function childWhereOf(
   selection: Selection | undefined,
 ): readonly Where[] | undefined {
   const link = CHILDREN[name];
-  const parent = link === undefined ? undefined : map.collections[link[1]];
-  const wheres = parent === undefined ? undefined : whereOf(parent, scope, selection);
-  return link === undefined
-    ? undefined
-    : wheres?.map((where) => ({
-        sql: `${link[0]} IN (SELECT ${link[2]} FROM ${link[1]} WHERE ${where.sql})`,
-        values: where.values,
-      }));
+  if (link === undefined) return undefined;
+  const [column, parentName, parentColumn] = link;
+  const parent = map.collections[parentName];
+  if (parent === undefined) return undefined;
+  return whereOf(parent, scope, selection)?.map((where) => ({
+    sql: `${column} IN (SELECT ${parentColumn} FROM ${parentName} WHERE ${where.sql})`,
+    values: where.values,
+  }));
 }

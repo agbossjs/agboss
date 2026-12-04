@@ -114,6 +114,7 @@ export function actorIdsOf(shape: ActorShape, value: unknown): readonly string[]
       found.add(id);
       return id;
     },
+    // Stryker disable next-line ArrowFunction: equivalent: the walk's rewritten value is dropped, only the ids it meets are kept
     org: (org) => org,
   });
   return [...found];

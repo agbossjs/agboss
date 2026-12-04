@@ -43,21 +43,30 @@ function fenceOf(database: DatabaseSync, tenantId: string, root: string) {
 }
 
 /** Whether the records on this file say the thread belongs to another owner (no records here, or no such thread: no). */
-function isOthersThread(database: DatabaseSync, identity: ExecutionIdentity): boolean {
+function isOthersThread(
+  database: DatabaseSync,
+  tenantId: string,
+  threadId: string,
+  ownerId: string,
+): boolean {
   const table = database
     .prepare("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'thread_owners'")
     .get();
   if (table === undefined) return false;
   const row = database
     .prepare("SELECT owner FROM thread_owners WHERE tenant_id = ? AND thread_id = ?")
-    .get(identity.tenantId, identity.threadId ?? "");
-  return row !== undefined && row.owner !== identity.ownerId;
+    .get(tenantId, threadId);
+  return row !== undefined && row.owner !== ownerId;
 }
 
 /** Refuses a claim that names another owner's thread. */
 function assertOwnThread(database: DatabaseSync, identity: ExecutionIdentity): void {
   const { ownerId, threadId } = identity;
-  if (ownerId === undefined || threadId === undefined || !isOthersThread(database, identity))
+  if (
+    ownerId === undefined ||
+    threadId === undefined ||
+    !isOthersThread(database, identity.tenantId, threadId, ownerId)
+  )
     return;
   throw new ExecutionError.ThreadOwnerMismatch({
     message: `Thread "${threadId}" belongs to another owner`,

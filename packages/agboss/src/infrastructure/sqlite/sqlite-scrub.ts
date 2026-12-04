@@ -1,5 +1,8 @@
+import { z } from "zod";
 import type { ScrubbableStore } from "../execution-erasure.js";
 import type { SqliteConnection } from "./sqlite-connection.js";
+
+const Checkpoint = z.object({ busy: z.union([z.number(), z.bigint()]) });
 
 /**
  * `scrubStorage` of a SQLite store (#1471 AC7, Decision 118): `PRAGMA wal_checkpoint(TRUNCATE)` on its file, so that
@@ -15,5 +18,5 @@ export const scrubbingOn =
     const row = await connection().serve(() =>
       connection().database.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get(),
     );
-    return { file: path, isClean: Number(row?.busy ?? 1) === 0 };
+    return { file: path, isClean: Number(Checkpoint.parse(row).busy) === 0 };
   };

@@ -14,7 +14,8 @@ import {
   type StartKeys,
 } from "./execution-erasure.js";
 import type { ExecutionIdentity } from "./execution-lease-contract.js";
-import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
+import { compareText } from "./in-memory-erase.js";
+import { treeKeyOf, treeOfKey, type InMemoryDatabase } from "./in-memory-database.js";
 import {
   abandonedInMemoryActorJobsOf,
   refusedIfUnreadable,
@@ -173,13 +174,9 @@ export function scopedInMemoryTrees(
 ): ScopedTreePage {
   const found = [...database.treeFences.entries()]
     .flatMap(([key, row]) => {
-      const [tenantId = "", rootExecutionId = ""] = key.split("\u0000");
+      const { tenantId, rootExecutionId } = treeOfKey(key);
       const keys = { tenantId, ownerId: row.ownerId, threadId: row.threadId };
-      const isIn =
-        scope.kind === ErasureKind.Tenant
-          ? tenantId === scope.tenantId
-          : tenantId === scope.tenantId && blocksStart(scope, keys);
-      return isIn && rootExecutionId > (page.after ?? "")
+      return blocksStart(scope, keys) && rootExecutionId > (page.after ?? "")
         ? [
             {
               tenantId,
@@ -195,7 +192,7 @@ export function scopedInMemoryTrees(
     .concat(
       scope.kind === ErasureKind.Tenant ? unkeyedTrees(database, scope.tenantId, page.after) : [],
     )
-    .sort((a, b) => (a.rootExecutionId < b.rootExecutionId ? -1 : 1));
+    .sort((a, b) => compareText(a.rootExecutionId, b.rootExecutionId));
   const items = found.slice(0, page.limit);
   const last = items.at(-1);
   return found.length > page.limit && last !== undefined

@@ -301,6 +301,12 @@ export interface TreeFenceRow {
 export const treeKeyOf = (tenantId: string, rootExecutionId: string): string =>
   `${tenantId}\u0000${rootExecutionId}`;
 
+/** The tenant and the root execution a tree's row key names (the inverse of `treeKeyOf`). */
+export const treeOfKey = (key: string): { tenantId: string; rootExecutionId: string } => {
+  const at = key.indexOf("\u0000");
+  return { tenantId: key.slice(0, at), rootExecutionId: key.slice(at + 1) };
+};
+
 /**
  * A thread as the key of an in-memory `Map` (internal, #261 S72): its tenant and its id — the
  * same id in two tenants is two threads. The one form every in-memory store of the framework uses;
