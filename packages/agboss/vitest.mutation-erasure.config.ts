@@ -15,6 +15,7 @@ export default defineConfig({
       "tests/app/erase-*.test.ts",
       "tests/rag/erase-rag*.test.ts",
       "tests/pii/key-hierarchy.test.ts",
+      "tests/resume/build-commands.test.ts",
       "tests/infrastructure/data-map.test.ts",
       "tests/infrastructure/actor-*.test.ts",
       "tests/infrastructure/erase*.test.ts",

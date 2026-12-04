@@ -23,7 +23,7 @@ export function actorKeyringOf(
   if (named !== undefined) {
     const variable = variableOfSecretRef(named);
     const value = env[variable];
-    if (value === undefined || value === "")
+    if (!value)
       throw missingVariableError(
         `${assembled.name}: @DatabaseStorage({ anonymisationSecret }) has no value — ${variable} is not set`,
       );
