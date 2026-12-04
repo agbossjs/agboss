@@ -1,4 +1,5 @@
 import { definedOf, type Clock } from "../infrastructure/clock.js";
+import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { ExecutionRecordRepository } from "../infrastructure/execution-record.repository.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
@@ -42,6 +43,8 @@ export interface ReminderSources {
   readonly delivered: () => void;
   readonly clock: Clock;
   readonly log: FrameworkLog;
+  /** The tree's marks: a tree the framework holds is not reminded (#1458); its reminder moves at the lift. */
+  readonly leases?: Pick<ExecutionLeaseRepository, "pauseOf"> | undefined;
   /** Aborted by the instance's stop: the look ends between two pauses. */
   readonly signal: AbortSignal;
 }
@@ -126,6 +129,12 @@ export class ReminderLook {
     const { pauses, records, bundles, recipientsOf, delivered } = this.sources;
     const record = await records.findByTenantIdAndRunId(pause.tenantId, pause.rootExecutionId);
     if (record === undefined || !bundles.has(record.workflow)) return;
+    // a held tree is nobody's to remind (#1458): the reminder stays due and moves with the deadline at the lift
+    const marks = await this.sources.leases?.pauseOf({
+      tenantId: pause.tenantId,
+      rootExecutionId: pause.rootExecutionId,
+    });
+    if (marks?.hold !== undefined) return;
     onWriting();
     const done = await pauses.remindByTenantIdAndPauseId(
       pause.tenantId,
@@ -139,7 +148,7 @@ export class ReminderLook {
 
 /** The reminder look as a look of the pause timers (`pause-timers.ts`): its name, and one look. */
 export const reminderLookOf = (
-  infrastructure: Pick<Infrastructure, "pausedExecutions" | "records" | "clock">,
+  infrastructure: Pick<Infrastructure, "pausedExecutions" | "records" | "clock" | "executionLeases">,
   log: FrameworkLog,
   notices: Pick<ReminderSources, "bundles" | "recipientsOf" | "delivered">,
   signal: AbortSignal,
@@ -148,6 +157,7 @@ export const reminderLookOf = (
     pauses: infrastructure.pausedExecutions,
     records: infrastructure.records,
     clock: infrastructure.clock,
+    leases: infrastructure.executionLeases,
     ...notices,
     log,
     signal,

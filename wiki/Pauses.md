@@ -1464,6 +1464,37 @@ try {
 - **After the retention** (`retention.pauseRecords`, 24 h) the record is gone and the id is unknown:
   `PauseError.UnknownPause`. Over [A2A](A2A) a late follow-up is `-32004` with `a2a.pause-closed`.
 
+## When the framework holds the execution (#1458)
+
+A pause waits for a person; a **hold** waits for an operator. When the framework cannot continue a tree safely — a
+checkpoint value no key opens (a lost or rotated-out `piiSecret`, #1401), a node whose required input has no value, a
+value restored under another configuration that no longer fits its DTO — it freezes the tree in its own
+`frameworkHold` slot instead of failing it or running the step on wrong data
+([ADR-0040](ADR-0040-A-tree-that-cannot-be-continued-is-held-not-failed)). The call that met it resolves
+`ExecutionStatus.Paused` with `isHeld` and a `holdReason` (`checkpoint-unreadable`, `required-input-missing`,
+`restored-value-invalid`); the thread's status is `held`; nothing is undone and the checkpoint is as it was.
+
+While a tree is held nothing moves it: `app.resume` of an answer is refused (`ExecutionError.Held`), an expiry, a
+reminder, `app.setPauseTimeout` and `app.reassignPause` wait. The hold is a slot beside an operator's `app.pause`:
+`app.unpause` clears the pause only, `app.liftHold` the hold only — with both set the tree stays frozen until both are
+cleared.
+
+- **See them.** `app.listHeld({ reason?, heldByBuildId?, limit?, cursor? })` pages the held executions (id, thread,
+  reason, build, when held, whether a lift began); the `held-executions` readiness component is `Degraded` while any is
+  held, `agboss.cluster.executions.held` counts them and `agboss.instance.executions.held` is expected to stay at zero.
+  On the command line: `agboss holds list`.
+- **Lift them** once the cause is fixed — a rollback, the restored `previousPiiSecret`, a build that fits —
+  `app.liftHold({ heldByBuildId })`, or `agboss holds lift --build <id> --yes` (`--dry-run` shows which). Each tree
+  continues from the step it was held at, once. **The time held does not count**: every open pause's deadline, reminder and
+  total wait moves later by the time the tree was held, clamped to the run's and a quorum's deadline (a pause that had
+  expired before the hold is not revived), so a deployment's fault sets off no batch of `onExpired`. The lift is
+  crash-safe: it latches `lift_at` first and shifts each pause once per hold epoch (`shifted_hold_epoch`), so a lift that
+  died half way is finished by calling it again — nothing is shifted twice and the downtime between is nobody's.
+- **End them.** `app.cancelHeld(…)` / `agboss holds cancel` runs each tree's undo now; one whose undo is blocked (its
+  checkpoint cannot be unsealed, or an undo step does not fit the running build) fails closed with
+  `ExecutionError.HoldUndoBlocked` — its hold and checkpoint untouched, `forgetTree` never called. When a key is lost for good,
+  `app.stop` overrides the hold, undoes nothing and keeps a header-only `Stopped` record flagged `checkpointUnreadable`.
+
 ## Concurrent answers
 
 A resume has two phases (Q58): **1. record the decision** — after the credential check and the

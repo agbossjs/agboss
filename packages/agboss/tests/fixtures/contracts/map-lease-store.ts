@@ -132,6 +132,15 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
     return Promise.resolve(hold);
   }
 
+  latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
+    const key = keyOf(tree.tenantId, tree.rootExecutionId);
+    const known = this.table.holds.get(key);
+    if (known === undefined) return Promise.resolve(undefined);
+    const latched = { ...known, liftAt: known.liftAt ?? this.clock.now().getTime() };
+    this.table.holds.set(key, latched);
+    return Promise.resolve(latched);
+  }
+
   clearFrameworkHold(tree: ExecutionTree): Promise<void> {
     this.table.holds.delete(keyOf(tree.tenantId, tree.rootExecutionId));
     return Promise.resolve();

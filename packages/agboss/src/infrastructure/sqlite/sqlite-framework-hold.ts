@@ -86,6 +86,24 @@ export function raisedHoldOn(
   return connection.transaction(() => raisedHold(connection.database, tree, raise));
 }
 
+/** Latches the lift's start in a `BEGIN IMMEDIATE` of its own: `lift_at = COALESCE(lift_at, now)`, once. */
+export function latchedHoldLiftOn(
+  connection: SqliteConnection,
+  tree: Tree,
+  now: number,
+): FrameworkHold | undefined {
+  return connection.transaction(() => {
+    const { database } = connection;
+    database
+      .prepare(
+        `UPDATE agboss_tree_fences SET lift_at = COALESCE(lift_at, ?)
+         WHERE tenant_id = ? AND root_execution_id = ? AND hold_reason IS NOT NULL`,
+      )
+      .run(now, tree.tenantId, tree.rootExecutionId);
+    return pauseMarksOf(database, tree).hold;
+  });
+}
+
 /** `clearedHold` in a `BEGIN IMMEDIATE` of its own: the hold removed, its history row written once. */
 export function clearedHoldOn(
   connection: SqliteConnection,

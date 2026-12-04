@@ -1,4 +1,5 @@
 import type { PausedExecution } from "../app/paused-runs.js";
+import type { HoldShift } from "./pause-hold-shift.js";
 import type {
   PauseFilter,
   PauseNoticeClaim,
@@ -214,6 +215,23 @@ export abstract class PausedExecutionRepository {
     change: PauseTimeoutChange,
     at: Date,
     recipients: PauseRecipients,
+  ): Promise<PauseRecord | undefined>;
+
+  /**
+   * Atomic: shifts an open pause's deadlines at the lift of its tree's framework hold (#1458, `app.liftHold`):
+   * `expiresAt`, `remindAt` and `maxExpiresAt` move later by `shift.delta` — the time the tree was held — once per
+   * hold epoch: a pause with `shiftedHoldEpoch >= shift.holdEpoch` is left as it is (a lift retried after a crash
+   * never shifts twice), and the pause records `shiftedHoldEpoch = shift.holdEpoch` in the same write. A pause
+   * whose deadline was at or before `shift.heldAt` expired before the hold: only marked, never revived. A shifted
+   * `expiresAt` is clamped to the immovable `boundAt` (the run's or a quorum's deadline), and a shifted `remindAt`
+   * at or after the clamped deadline is cleared. Only while `Pending`. Returns the shifted pause, `undefined` when
+   * it did not apply (not open, or already shifted for this epoch). No notice, no chain-of-custody entry: it is the
+   * framework's, not a person's.
+   */
+  abstract shiftForHoldByTenantIdAndPauseId(
+    tenantId: string,
+    pauseId: string,
+    shift: HoldShift,
   ): Promise<PauseRecord | undefined>;
 
   /**

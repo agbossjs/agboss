@@ -66,6 +66,9 @@ class ElsewhereExecutionLeaseRepository extends ExecutionLeaseRepository {
   raiseFrameworkHold(): Promise<never> {
     return Promise.reject(new Error("no hold here"));
   }
+  latchHoldLift(): Promise<undefined> {
+    return Promise.resolve(undefined);
+  }
   clearFrameworkHold(): Promise<void> {
     return Promise.resolve();
   }

@@ -274,6 +274,11 @@ export interface PauseRecord extends PauseSite {
   readonly closedFirst?: PauseFirstClose;
   /** The smaller of the run's and a quorum's deadline at creation: an extension never passes it (#942). */
   readonly boundAt?: Date;
+  /**
+   * The hold epoch (#1458) this pause's deadlines were last shifted for at an `app.liftHold`: a pause shifted
+   * for an epoch is not shifted for it again (a lift retried after a crash shifts each pause once). Absent: never.
+   */
+  readonly shiftedHoldEpoch?: number;
   /** The pause that replaced this one (#946), once `Cancelled / Reassigned`. */
   readonly reassignedTo?: string;
   /** The pause this one replaces (#946): made unsent, its channel asked again. */

@@ -12,3 +12,14 @@ export {
 } from "../app/interrupt-types.js";
 export type { InterruptCleanup } from "../flow/context/interrupt-cleanup.js";
 export type { CancelledErrorCode } from "../core/cancelled-error-code.js";
+// the executions the framework holds (#1458)
+export {
+  HeldChangeOutcome,
+  type HeldChange,
+  type HeldChangeOutput,
+  type HeldCommand,
+  type HeldExecution,
+  type HeldSelection,
+  type HoldCommands,
+  type ListHeldQuery,
+} from "../app/hold-types.js";

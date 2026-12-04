@@ -22,6 +22,8 @@ export const keptAlive = (tenanted: boolean, app: AnyTenantApp): AnyTenantApp =>
       keepingAlive(() => app.setPauseTimeout(request, options)),
     reassignPause: (request, options) => keepingAlive(() => app.reassignPause(request, options)),
     recordFeedback: (request) => keepingAlive(() => app.recordFeedback(request)),
+    liftHold: (command) => keepingAlive(() => app.liftHold(command)),
+    cancelHeld: (command) => keepingAlive(() => app.cancelHeld(command)),
     close: (options) => keepingAlive(() => app.close(options)),
     checkReadiness: () => keepingAlive(() => app.checkReadiness()),
   });

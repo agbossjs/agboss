@@ -33,7 +33,8 @@ import {
 } from "../flow/context/runtime-contexts.js";
 import { admitRequest, executionEventAt, type ExecutionRequest } from "./run-events.js";
 import { checkedStart, textStartOf } from "./starts.js";
-import type { ExecutionOptions, ExecutionOutput, WorkflowApp } from "./types.js";
+import type { ExecutionOptions, ExecutionOutput } from "./types.js";
+import type { WorkflowApp } from "./workflow-app.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { ApplicationStoppingError } from "../core/errors.js";
 import { orphanEndsOf, type OrphanEnds } from "./orphan-tree.js";
@@ -195,8 +196,8 @@ export async function buildApp(
     },
     ...interruptControlsOf(cancelParts, moves),
     resume: resumeOf(resuming),
-    setPauseTimeout: setPauseTimeoutOf({ pauses, owned, clock: business, accepting, deps }),
-    reassignPause: reassignPauseOf({ ...resends, owned, accepting }),
+    setPauseTimeout: setPauseTimeoutOf({ pauses, owned, clock: business, accepting, deps, leases }),
+    reassignPause: reassignPauseOf({ ...resends, owned, accepting, leases }),
     close: async () => {
       closed = true;
       if (released) return;

@@ -9,7 +9,12 @@ import type {
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import { SqliteClusterMirror } from "./sqlite-cluster-mirror.js";
 import { sqliteImplementation } from "./sqlite-connection.js";
-import { clearedHoldOn, heldTreesOf, raisedHoldOn } from "./sqlite-framework-hold.js";
+import {
+  clearedHoldOn,
+  heldTreesOf,
+  latchedHoldLiftOn,
+  raisedHoldOn,
+} from "./sqlite-framework-hold.js";
 
 /**
  * The framework's hold of a tree on the SQLite lease store (#1458, ADR-0040): `raiseFrameworkHold`,
@@ -27,6 +32,10 @@ export abstract class SqliteHoldLeases extends SqliteClusterMirror {
     return Promise.resolve(
       raisedHoldOn(this.connection, tree, { request, now: this.clock.now().getTime(), transition }),
     );
+  }
+
+  latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
+    return Promise.resolve(latchedHoldLiftOn(this.connection, tree, this.clock.now().getTime()));
   }
 
   clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {

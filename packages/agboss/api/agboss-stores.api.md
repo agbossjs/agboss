@@ -481,6 +481,8 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
     // (undocumented)
     isCancelRequested(tree: ExecutionTree): Promise<boolean>;
     // (undocumented)
+    latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
+    // (undocumented)
     listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     // (undocumented)
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
@@ -1107,6 +1109,7 @@ export abstract class ExecutionLeaseRepository {
     abstract claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
+    abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
     abstract pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
@@ -2098,6 +2101,7 @@ export abstract class PausedExecutionRepository {
     abstract save(paused: PausedExecution): Promise<void>;
     abstract setAsideNotices(claim: PauseNoticeClaim, at: Date, problem: string): Promise<boolean>;
     abstract setAsideStaleNoticesBefore(writtenBefore: Date, at: Date, problem: string, limit: number): Promise<readonly SetAsideMailbox[]>;
+    abstract shiftForHoldByTenantIdAndPauseId(tenantId: string, pauseId: string, shift: HoldShift): Promise<PauseRecord | undefined>;
 }
 
 // @public
@@ -2291,6 +2295,7 @@ export interface PauseRecord extends PauseSite {
     readonly resolution?: PauseResolution;
     readonly resolvedAt?: Date;
     readonly respondent: PauseRespondent;
+    readonly shiftedHoldEpoch?: number;
     // (undocumented)
     readonly status: PauseStatus;
     readonly step: string;
@@ -2734,6 +2739,8 @@ export abstract class SqliteHoldLeases extends SqliteClusterMirror {
     clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     // (undocumented)
     protected abstract readonly clock: Pick<StoreClock, "now">;
+    // (undocumented)
+    latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     // (undocumented)
     listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     // (undocumented)
@@ -3383,6 +3390,7 @@ export interface WrittenLedgerMark {
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "unpause".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "pauseOf".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "raiseFrameworkHold".
+// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "latchHoldLift".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "clearFrameworkHold".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "listFrameworkHolds".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "markedOf".
@@ -3573,6 +3581,7 @@ export interface WrittenLedgerMark {
 // src/infrastructure/sqlite/sqlite-cluster-mirror.ts - (ae-undocumented) Missing documentation for "mirroredLeaseOf".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "clock".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "raiseFrameworkHold".
+// src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "latchHoldLift".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "clearFrameworkHold".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "listFrameworkHolds".
 // src/infrastructure/sqlite/sqlite-transaction.ts - (ae-undocumented) Missing documentation for "changes".

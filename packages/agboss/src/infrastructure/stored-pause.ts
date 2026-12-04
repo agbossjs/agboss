@@ -114,6 +114,7 @@ export const StoredPause = z
     remindAt: StoredInstant.optional(),
     expiryBound: z.enum(PauseExpiryBound).optional(),
     boundAt: StoredInstant.optional(),
+    shiftedHoldEpoch: z.number().int().nonnegative().optional(),
     expiryProblem: z.enum(ExpiryProblem).optional(),
     // #935: how and when the answer first closed the pause, kept past an untaken close
     closedFirst: z

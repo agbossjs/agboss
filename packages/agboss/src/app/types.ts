@@ -24,6 +24,7 @@ import type { PauseReassignment, ReassignPauseRequest } from "./reassign-types.j
 import type { Page, PageQuery } from "./page.js";
 import type { ExecutionFeedbackRequest } from "./feedback-request.js";
 import type { ExecutionsQuery } from "./executions-query.js";
+import type { HoldCommands } from "./hold-types.js";
 import type {
   TenantContextBranded,
   TenantListArgs,
@@ -216,7 +217,7 @@ export interface CancelOutput {
  * `onStart` hooks. `execute` starts at a workflow start, `resume` continues a paused thread,
  * `close` runs `onStop` hooks and closes MCP connections.
  */
-export interface App<TApp = unknown> {
+export interface App<TApp = unknown> extends HoldCommands<TApp> {
   readonly name: string;
   readonly version: string;
   /** Startup warnings, e.g. a config changed without a version bump. */
@@ -504,24 +505,6 @@ export interface ExecutionTreeQuery {
  * `App<InstanceType<TApplication>>`.
  */
 export type AnyTenantApp = App<TenantContextBranded<false>>;
-
-/**
- * One workflow of an application at run time (internal): the app without the instance's probes and
- * audit log.
- */
-export type WorkflowApp = Omit<
-  AnyTenantApp,
-  | "getExecution"
-  | "getStatusHistory"
-  | "listExecutions"
-  | "recordFeedback"
-  | "checkLiveness"
-  | "checkReadiness"
-  | "auditLogOf"
-  | "outboundCallsOf"
-  | "pendingOutboundCallsOf"
-  | "listPauses"
->;
 
 export type * from "./feedback-request.js";
 export type * from "./executions-query.js";

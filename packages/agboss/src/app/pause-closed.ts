@@ -1,8 +1,14 @@
 import { PauseError } from "../core/error-families/pause-errors.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import { closedAtOf, pauseClosedReasonOf } from "../infrastructure/pause-closing.js";
-import { copyOfOptional } from "../infrastructure/instants.js";
-import { PauseClosedReason, pauseKeyOf, type PauseRecord } from "../infrastructure/pause-record.js";
+import { copyOfOptional, isDeadlineDue } from "../infrastructure/instants.js";
+import type { Clock } from "../infrastructure/clock.js";
+import {
+  PauseClosedReason,
+  pauseKeyOf,
+  PauseStatus,
+  type PauseRecord,
+} from "../infrastructure/pause-record.js";
 
 /**
  * The refusal of an answer to a pause that is not waiting (#939): the record read now says why it
@@ -33,4 +39,14 @@ export async function pauseClosed(
   }
   const closedAt = copyOfOptional(closedAtOf(record) ?? record.expiresAt) ?? at;
   return new PauseError.Closed({ pauseId, tenantId, reason, closedAt });
+}
+
+/** The pause open and not yet past its deadline, or why it is not. */
+export async function assertPauseOpen(
+  parts: { readonly pauses: PausedExecutionRepository; readonly clock: Clock },
+  pause: PauseRecord,
+): Promise<void> {
+  const isDue = isDeadlineDue(pause.expiresAt, parts.clock.now());
+  if (pause.status !== PauseStatus.Pending || isDue)
+    throw await pauseClosed(parts.pauses, pause, parts.clock.now());
 }

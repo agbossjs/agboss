@@ -148,11 +148,18 @@ export const probesOf = (
   | "outboundCallsOf"
   | "pendingOutboundCallsOf"
   | "listPauses"
+  | "listHeld"
+  | "liftHold"
+  | "cancelHeld"
   | "getStatusHistory"
   | "recordFeedback"
 > => ({
   recordFeedback: (request) =>
     checked(environment, async () => (await probed()).app.recordFeedback(request)),
+  listHeld: (query) => checked(environment, async () => (await probed()).app.listHeld(query)),
+  liftHold: (command) => checked(environment, async () => (await probed()).app.liftHold(command)),
+  cancelHeld: (command) =>
+    checked(environment, async () => (await probed()).app.cancelHeld(command)),
   getStatusHistory: (threadId, options) =>
     checked(environment, async () => (await probed()).app.getStatusHistory(threadId, options)),
   checkLiveness: () => checked(environment, async () => (await probed()).app.checkLiveness()),

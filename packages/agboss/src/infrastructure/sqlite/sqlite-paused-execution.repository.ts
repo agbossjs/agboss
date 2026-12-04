@@ -109,6 +109,12 @@ export class SqlitePausedExecutionRepository extends PausedExecutionRepository {
     return this.#store.changeTimeoutByTenantIdAndPauseId(...args);
   }
 
+  shiftForHoldByTenantIdAndPauseId(
+    ...args: Parameters<PausedExecutionRepository["shiftForHoldByTenantIdAndPauseId"]>
+  ): Promise<PauseRecord | undefined> {
+    return this.#store.shiftForHoldByTenantIdAndPauseId(...args);
+  }
+
   reassignByTenantIdAndPauseId(
     ...args: Parameters<PausedExecutionRepository["reassignByTenantIdAndPauseId"]>
   ): Promise<PauseRecord | undefined> {

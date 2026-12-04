@@ -1,4 +1,6 @@
-import { copyOfOptional, isDeadlineDue } from "../infrastructure/instants.js";
+import { copyOfOptional } from "../infrastructure/instants.js";
+import { assertNotHeld } from "./external-pause.js";
+import type { ExecutionLeases } from "./execution-leases.js";
 import { isChannelOutcome, ChannelOutcomeKind } from "../channels/channel-outcome.js";
 import { definedFields } from "../core/defined-fields.js";
 import { checked } from "./reassign-request.js";
@@ -17,7 +19,7 @@ import { askOfPause } from "../flow/runtime/pause-chain.js";
 import type { ResendReassigned } from "../application/pause-resend-look.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
-import { pauseKeyOf, PauseStatus, type PauseRecord } from "../infrastructure/pause-record.js";
+import { pauseKeyOf, type PauseRecord } from "../infrastructure/pause-record.js";
 import { noticesWritten, recipientsIn } from "../pause/index.js";
 import { pauseTallyOf } from "../pause/pause-tally.js";
 import { reassignedPause } from "../infrastructure/pause-replacement.js";
@@ -29,7 +31,7 @@ import { ownDepsOf } from "./own-deps.js";
 import { toldReassigned } from "./pause-change-events.js";
 import { callInFrame } from "./pause-notice-call.js";
 import { pauseFrameOf, pauseTreeOf, treeStateOf } from "./pause-frame.js";
-import { pauseClosed } from "./pause-closed.js";
+import { assertPauseOpen } from "./pause-closed.js";
 import type { AnswerParts } from "./resume.js";
 import { actorOf, pauseOf } from "./resume.js";
 import { assertReassignPermitted } from "./answer-permit.js";
@@ -64,6 +66,8 @@ export interface ReassignParts extends Pick<AnswerParts, "owned"> {
   /** The workflow's deps: its channels and who hears of the pause's changes (#940). */
   readonly deps: AppDeps;
   readonly decide: ChannelDecision;
+  /** The tree's marks: a pause of a tree the framework holds is not moved (#1458). */
+  readonly leases?: Pick<ExecutionLeases, "pauseOf"> | undefined;
 }
 
 /** What asking a replacement's channel needs: the app's deps, store and clock, and a stop. */
@@ -157,13 +161,6 @@ export const resendOf =
   (pause, interruption) =>
     sendReplacement({ ...parts, interruption }, pause);
 
-/** The pause open and not yet past its deadline, or why it is not. */
-async function assertOpen(parts: ReassignParts, pause: PauseRecord): Promise<void> {
-  const isDue = isDeadlineDue(pause.expiresAt, parts.clock.now());
-  if (pause.status !== PauseStatus.Pending || isDue)
-    throw await pauseClosed(parts.pauses, pause, parts.clock.now());
-}
-
 /**
  * `app.reassignPause` of one workflow's app. The store's one transaction decides: it applies only
  * while the pause is `Pending`, its deadline is after the instant of the write and its chain holds
@@ -179,8 +176,9 @@ export const reassignPauseOf =
     checkedCallers("PauseCallerOptions", { ...call, tenantId });
     const request = checked(given);
     const pause = await pauseOf(parts.pauses, request, tenantId);
+    await assertNotHeld(parts.leases, { tenantId, rootExecutionId: pause.rootExecutionId });
     const actor = await actorOf(parts, pause, call);
-    await assertOpen(parts, pause);
+    await assertPauseOpen(parts, pause);
     const from = ownTargetOf(parts.deps, pause);
     assertNotInFirstSend(pause, from);
     const plan = await permittedPlan(parts, { pause, request, actor }, from);

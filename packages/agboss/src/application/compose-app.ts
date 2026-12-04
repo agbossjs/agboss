@@ -1,4 +1,5 @@
 import { ComponentKind } from "../flow/runtime/records.js";
+import { heldCallsOf } from "./held-calls.js";
 import { keptAlive, pauseCallsOf } from "./kept-alive-app.js";
 import { assemblyWarningsOf, logStart, warningText } from "./start-log.js";
 import { stopOf, type InstanceParts } from "./graceful-stop.js";
@@ -53,7 +54,7 @@ function startsOf(workflows: readonly BuiltApp[]): ReadonlyMap<Class, BuiltApp> 
 /** What an instance adds to its workflows' apps: its graceful stop, warnings and probes. */
 export interface InstanceSurface extends Pick<
   Infrastructure,
-  "pausedExecutions" | "executionHistory" | "records"
+  "pausedExecutions" | "executionHistory" | "records" | "executionLeases" | "clock"
 > {
   readonly stop: GracefulStop;
   /** `app.checkLiveness()` / `app.checkReadiness()` (#300). */
@@ -105,8 +106,7 @@ export function composeApp(
     // a pause inside a child workflow (#263) is resumed by its root's workflow: the thread's
     if (pause !== undefined && pause.executionId !== pause.rootExecutionId)
       return ofThread(pause.threadId, tenantId);
-    const named = workflows.find((workflow) => workflow.deps.config.name === pause?.workflow);
-    return named ?? first;
+    return workflows.find((workflow) => workflow.deps.config.name === pause?.workflow) ?? first;
   };
   const app: AnyTenantApp = keptAlive(assembled.hasTenantContext, {
     name: assembled.name,
@@ -126,6 +126,7 @@ export function composeApp(
     ...instanceReadsOf(surface),
     listPauses: async (query) => listPausesOf(workflows, ofThread, surface.pausedExecutions)(query),
     ...feedbackCallOf({ history: surface.executionHistory, workflows }),
+    ...heldCallsOf(surface, ofThread),
     resolve: (token) => first.app.resolve(token),
     hasTool: (name) => workflows.some((workflow) => workflow.app.hasTool(name)),
   });

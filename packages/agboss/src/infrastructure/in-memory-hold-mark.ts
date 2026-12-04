@@ -64,6 +64,20 @@ export function raisedInMemoryHold(
   return { ...hold, holdEpoch };
 }
 
+/** Latches the lift's start once: the first instant stays; `undefined` for a tree not held. */
+export function latchedInMemoryHoldLift(
+  database: InMemoryDatabase,
+  tree: ExecutionTree,
+  now: number,
+): FrameworkHold | undefined {
+  const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
+  const stored = database.treeFences.get(key);
+  if (stored?.hold === undefined) return undefined;
+  const hold = { ...stored.hold, liftAt: stored.hold.liftAt ?? now };
+  database.treeFences.set(key, { ...stored, hold });
+  return { ...hold, holdEpoch: stored.holdEpoch ?? 1 };
+}
+
 /** Clears the hold; the epoch and the fence stay. A tree not held is a no-op. */
 export function clearedInMemoryHold(
   database: InMemoryDatabase,

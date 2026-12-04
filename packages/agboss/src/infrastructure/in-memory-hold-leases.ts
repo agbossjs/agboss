@@ -7,7 +7,12 @@ import type {
 } from "./execution-hold.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import { InMemoryClusterMirror } from "./in-memory-cluster-mirror.js";
-import { clearedInMemoryHold, heldInMemory, raisedInMemoryHold } from "./in-memory-hold-mark.js";
+import {
+  clearedInMemoryHold,
+  heldInMemory,
+  latchedInMemoryHoldLift,
+  raisedInMemoryHold,
+} from "./in-memory-hold-mark.js";
 import type { StoreClock } from "./clock.js";
 
 /**
@@ -30,6 +35,12 @@ export abstract class InMemoryHoldLeases extends InMemoryClusterMirror {
         now,
         ...(transition ? { transition } : {}),
       }),
+    );
+  }
+
+  latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
+    return Promise.resolve(
+      latchedInMemoryHoldLift(this.database, tree, this.clock.now().getTime()),
     );
   }
 

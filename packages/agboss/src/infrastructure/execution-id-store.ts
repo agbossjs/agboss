@@ -23,6 +23,7 @@ export type ExecutionIdStore = Pick<
   | "unpause"
   | "pauseOf"
   | "raiseFrameworkHold"
+  | "latchHoldLift"
   | "clearFrameworkHold"
   | "listFrameworkHolds"
   | "markedOf"

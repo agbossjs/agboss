@@ -20,6 +20,7 @@ export default defineConfig({
       "tests/pii/held-checkpoint.test.ts",
       "tests/graph/agent-loop/approval-sealed.test.ts",
       "tests/flow/runtime/{required-input-hold,restored-values}.test.ts",
+      "tests/app/lift-hold.test.ts",
     ],
   },
 });

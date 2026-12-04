@@ -140,6 +140,31 @@ export const LEASE_HOLD_CASES: readonly ContractCase<ExecutionLeaseRepository>[]
     },
   },
   {
+    name: "#1458: latchHoldLift latches the lift's start once — none for a tree not held; the first instant stays for every retry, from either instance, and the hold stays set until it is cleared; a hold raised again latches anew",
+    run: async ({ clock, first, second }: Instances): Promise<void> => {
+      expect(await first.latchHoldLift(TREE)).toBeUndefined();
+      const raised = await first.raiseFrameworkHold(TREE, {
+        reason: HoldReason.CheckpointUnreadable,
+      });
+
+      await clock.advance(seconds(10));
+      const latched = await second.latchHoldLift(TREE);
+      await clock.advance(seconds(10));
+      const retried = await first.latchHoldLift(TREE);
+
+      expect(latched).toMatchObject({ holdEpoch: 1, heldAt: raised.heldAt });
+      expect(latched?.liftAt).toBe(raised.heldAt + 10_000);
+      expect(retried).toEqual(latched);
+      expect((await first.pauseOf(TREE)).hold).toEqual(latched);
+      await second.clearFrameworkHold(TREE);
+      expect(await first.latchHoldLift(TREE)).toBeUndefined();
+      await first.raiseFrameworkHold(TREE, { reason: HoldReason.RequiredInputMissing });
+      await clock.advance(seconds(3));
+      expect((await second.latchHoldLift(TREE))?.holdEpoch).toBe(2);
+      expect((await first.pauseOf(TREE)).hold?.liftAt).toBe(raised.heldAt + 23_000);
+    },
+  },
+  {
     name: "#1458: listFrameworkHolds pages the held trees in (tenantId, rootExecutionId) order with a cursor, filters by tenant, reason and build, and lists nothing for trees never held",
     run: async ({ first, second }: Instances): Promise<void> => {
       expect(await first.listFrameworkHolds({ limit: 10 })).toEqual({ items: [] });

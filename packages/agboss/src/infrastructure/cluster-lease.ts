@@ -174,6 +174,10 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
     return hold;
   }
 
+  latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
+    return this.database.latchHoldLift(tree);
+  }
+
   async clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
     await this.database.clearFrameworkHold(tree, transition);
     await this.#pushed(tree);

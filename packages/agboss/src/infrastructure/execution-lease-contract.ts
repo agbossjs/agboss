@@ -312,6 +312,15 @@ export abstract class ExecutionLeaseRepository {
   ): Promise<FrameworkHold>;
 
   /**
+   * Latches the start of a lift of the tree's framework hold (#1458, `app.liftHold`): `lift_at =
+   * COALESCE(lift_at, now)` on the hold row, durable once this resolves — a lift that died half way and is
+   * retried reads the very same `liftAt`, so the time a hold took (`liftAt - heldAt`) is never counted twice
+   * nor longer. Returns the hold with its `liftAt`; `undefined` for a tree that is not held. The hold stays
+   * set (and the tree frozen) until `clearFrameworkHold`.
+   */
+  abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
+
+  /**
    * Clears the tree's framework hold (#1458): the hold's reason, build, `heldAt` and `liftAt` are removed in
    * one step with the thread's history row, once; `holdEpoch` stays (it only rises) and so does the fence
    * (`fencedThroughToken` is lifted only by a lease at a higher token). A tree not held is a no-op, no

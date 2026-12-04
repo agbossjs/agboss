@@ -1852,4 +1852,16 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/pii/surrogate/trace.ts",
     ],
   ),
+  ...reviewed(
+    "the shapes of the held executions' commands (#1458): interfaces and one enum of outcomes, no logic; the commands that use them are sharded (fence-checkpoint); covered by tests/app/lift-hold.test.ts",
+    ["src/app/hold-types.ts"],
+  ),
+  ...reviewed(
+    "the wiring of `app.listHeld`, `app.liftHold` and `app.cancelHeld` to the instance's stores (#1458): one call each to the sharded commands (src/app/hold-commands.ts, hold-changes.ts), routing a cancel to the thread's workflow; covered by tests/app/lift-hold.test.ts",
+    ["src/application/held-calls.ts"],
+  ),
+  ...reviewed(
+    "the type of one workflow's app (internal), moved out of `types.ts` as it was (#1458) to keep it under the line limit: a type alias, no logic; the compiler checks it",
+    ["src/app/workflow-app.ts"],
+  ),
 ]);

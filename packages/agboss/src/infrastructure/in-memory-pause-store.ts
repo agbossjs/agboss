@@ -1,7 +1,9 @@
 import { InMemoryPauseBook } from "./in-memory-pause-book.js";
 import { stepOf } from "./in-memory-step.js";
 import { copiedPause } from "./pause-copies.js";
+import { pauseAtStepKey, stepKeysOfTree } from "./in-memory-pause-lookup.js";
 import { timeoutChange } from "./pause-timeout-change.js";
+import { holdShiftChange, takenChange, type HoldShift } from "./pause-hold-shift.js";
 import { InMemoryPauseQueryRepository } from "./in-memory-pause-queries.js";
 import {
   isInPlace,
@@ -39,7 +41,12 @@ export class InMemoryPauseStore extends InMemoryPauseQueryRepository {
 
   findOrCreateByStepKey(pause: PauseRecord): Promise<PauseRecord> {
     return stepOf(() => {
-      const found = this.#find(pause.tenantId, pause.rootExecutionId, pause.stepKey);
+      const found = pauseAtStepKey(
+        this.pauses(),
+        pause.tenantId,
+        pause.rootExecutionId,
+        pause.stepKey,
+      );
       if (found !== undefined) return copiedPause(found);
       this.book.insert(pause);
       return copiedPause(pause);
@@ -51,7 +58,7 @@ export class InMemoryPauseStore extends InMemoryPauseQueryRepository {
     rootExecutionId: string,
     stepKey: string,
   ): Promise<PauseRecord | undefined> {
-    const found = this.#find(tenantId, rootExecutionId, stepKey);
+    const found = pauseAtStepKey(this.pauses(), tenantId, rootExecutionId, stepKey);
     return Promise.resolve(found === undefined ? undefined : copiedPause(found));
   }
 
@@ -163,6 +170,16 @@ export class InMemoryPauseStore extends InMemoryPauseQueryRepository {
     );
   }
 
+  shiftForHoldByTenantIdAndPauseId(
+    tenantId: string,
+    pauseId: string,
+    shift: HoldShift,
+  ): Promise<PauseRecord | undefined> {
+    return stepOf(() =>
+      this.book.change(tenantId, pauseId, (pause) => holdShiftChange(pause, shift)),
+    );
+  }
+
   reassignByTenantIdAndPauseId(
     tenantId: string,
     pauseId: string,
@@ -172,7 +189,7 @@ export class InMemoryPauseStore extends InMemoryPauseQueryRepository {
   ): Promise<PauseRecord | undefined> {
     return stepOf(() => {
       const reassigned = this.book.change(tenantId, pauseId, (pause) =>
-        reassignChange(pause, replacement, this.#stepKeysOf(pause), at, recipients),
+        reassignChange(pause, replacement, stepKeysOfTree(this.pauses(), pause), at, recipients),
       );
       if (reassigned === undefined) return undefined;
       // in place: the pause itself; otherwise its replacement
@@ -194,29 +211,7 @@ export class InMemoryPauseStore extends InMemoryPauseQueryRepository {
   }
 
   markTakenByTenantIdAndPauseId(tenantId: string, pauseId: string): Promise<void> {
-    this.book.change(tenantId, pauseId, (pause) =>
-      pause.status === PauseStatus.Resolved
-        ? { pause: { ...pause, status: PauseStatus.Taken }, notices: [] }
-        : undefined,
-    );
+    this.book.change(tenantId, pauseId, takenChange);
     return Promise.resolve();
-  }
-
-  /** The step keys of the pause's tree. */
-  #stepKeysOf({ tenantId, rootExecutionId }: PauseRecord): ReadonlySet<string> {
-    return new Set(
-      this.pauses()
-        .filter((pause) => pause.tenantId === tenantId && pause.rootExecutionId === rootExecutionId)
-        .map((pause) => pause.stepKey),
-    );
-  }
-
-  #find(tenantId: string, rootExecutionId: string, stepKey: string): PauseRecord | undefined {
-    return this.pauses().find(
-      (pause) =>
-        pause.tenantId === tenantId &&
-        pause.rootExecutionId === rootExecutionId &&
-        pause.stepKey === stepKey,
-    );
   }
 }

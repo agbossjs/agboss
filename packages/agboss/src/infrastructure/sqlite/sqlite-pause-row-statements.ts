@@ -104,6 +104,7 @@ const storedOf = (pause: PauseRecord): string => {
     externalRef: pause.externalRef,
     expiryBound: pause.expiryBound,
     boundAt: pause.boundAt,
+    shiftedHoldEpoch: pause.shiftedHoldEpoch,
     expiryProblem: pause.expiryProblem,
     closedFirst: pause.closedFirst,
     assignees: pause.assignees,

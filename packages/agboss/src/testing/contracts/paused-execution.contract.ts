@@ -17,6 +17,7 @@ import { DELIVERY_CASES } from "./paused-execution-delivery.cases.js";
 import { EXTEND_CASES } from "./paused-execution-extend.cases.js";
 import { EXTEND_RACE_CASES } from "./paused-execution-extend-race.cases.js";
 import { TIMEOUT_CHANGE_CASES } from "./paused-execution-timeout.cases.js";
+import { HOLD_SHIFT_CASES } from "./paused-execution-hold-shift.cases.js";
 import { REASSIGN_CASES } from "./paused-execution-reassign.cases.js";
 import { REASSIGN_TRAIL_CASES } from "./paused-execution-reassign-trail.cases.js";
 import { REASSIGN_KEY_CASES } from "./paused-execution-reassign-key.cases.js";
@@ -191,6 +192,7 @@ export function pausedExecutionContract(target: ContractTarget<PausedExecutionRe
         title: "a timeout change shortens, sets, takes away and counts (#1307)",
         cases: TIMEOUT_CHANGE_CASES,
       },
+      { title: "a hold's lift shifts deadlines once (#1458)", cases: HOLD_SHIFT_CASES },
       {
         title: "a reassignment moves a pause to a replacement (#946)",
         cases: [

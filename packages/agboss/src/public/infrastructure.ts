@@ -44,6 +44,7 @@ export {
   type HeldTreePage,
   type HeldTreeQuery,
 } from "../infrastructure/execution-hold.js";
+export type { HoldShift } from "../infrastructure/pause-hold-shift.js";
 export type {
   PauseMarks,
   PauseRequest,

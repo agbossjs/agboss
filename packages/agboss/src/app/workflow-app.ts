@@ -1,0 +1,21 @@
+import type { HoldCommands } from "./hold-types.js";
+import type { AnyTenantApp } from "./types.js";
+
+/**
+ * One workflow of an application at run time (internal): the app without the instance's probes and
+ * audit log.
+ */
+export type WorkflowApp = Omit<
+  AnyTenantApp,
+  | "getExecution"
+  | "getStatusHistory"
+  | "listExecutions"
+  | "recordFeedback"
+  | "checkLiveness"
+  | "checkReadiness"
+  | "auditLogOf"
+  | "outboundCallsOf"
+  | "pendingOutboundCallsOf"
+  | "listPauses"
+  | keyof HoldCommands<unknown>
+>;

@@ -85,6 +85,21 @@ const readsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => ({
     if (allTenants !== true) need(TenantOperation.ListPauses, tenantIdOf(query));
     return app.listPauses(query);
   },
+  listHeld: async (query) => {
+    const { allTenants } = (query ?? {}) as { readonly allTenants?: unknown };
+    if (allTenants !== true) need(TenantOperation.ListHeld, tenantIdOf(query));
+    return app.listHeld(query);
+  },
+  liftHold: async (command) => {
+    const { allTenants } = (command ?? {}) as { readonly allTenants?: unknown };
+    if (allTenants !== true) need(TenantOperation.LiftHold, tenantIdOf(command));
+    return app.liftHold(command);
+  },
+  cancelHeld: async (command) => {
+    const { allTenants } = (command ?? {}) as { readonly allTenants?: unknown };
+    if (allTenants !== true) need(TenantOperation.CancelHeld, tenantIdOf(command));
+    return app.cancelHeld(command);
+  },
   auditLogOf: async (tree) => {
     need(TenantOperation.AuditLogOf, tenantIdOf(tree));
     return app.auditLogOf(tree);

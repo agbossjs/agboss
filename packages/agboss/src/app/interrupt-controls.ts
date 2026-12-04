@@ -1,7 +1,7 @@
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { CancelThreadParts } from "./cancel-thread.js";
 import type { TreeMoves } from "./tree-move-types.js";
-import type { WorkflowApp } from "./types.js";
+import type { WorkflowApp } from "./workflow-app.js";
 
 /**
  * The controls of an execution from outside — cancel, stop, pause, unpause —, each loaded on its

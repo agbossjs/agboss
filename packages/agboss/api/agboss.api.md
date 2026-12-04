@@ -412,7 +412,7 @@ export type AnyPiiAction = MaskingPiiAction | BlockAction;
 export type AnyTenantApp = App<TenantContextBranded<false>>;
 
 // @public
-export interface App<TApp = unknown> {
+export interface App<TApp = unknown> extends HoldCommands<TApp> {
     auditLogOf(tree: ExecutionTreeQuery): Promise<readonly ExecutionAuditEventRecord[]>;
     cancel(threadId: string, ...options: TenantPointArgs<TApp, CancelOptions>): Promise<CancelOutput>;
     checkLiveness(): Promise<HealthReport>;
@@ -2926,7 +2926,7 @@ export interface ExecutionIds {
 }
 
 // @public
-export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "clearFrameworkHold" | "listFrameworkHolds" | "markedOf"> & ClusterLeaseMirror;
+export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "markedOf"> & ClusterLeaseMirror;
 
 // @public
 export type ExecutionInputOf<TInstance> = WorkflowStartEntry<TInstance> extends {
@@ -2968,6 +2968,7 @@ export abstract class ExecutionLeaseRepository {
     abstract claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
+    abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
     abstract pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
@@ -4197,6 +4198,47 @@ export interface HealthyCheckResult {
 }
 
 // @public
+export interface HeldChange {
+    readonly code?: string | undefined;
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly outcome: HeldChangeOutcome;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly threadId?: string | undefined;
+}
+
+// @public
+export enum HeldChangeOutcome {
+    Cancelled = "cancelled",
+    Failed = "failed",
+    Gone = "gone",
+    Lifted = "lifted",
+    Would = "would"
+}
+
+// @public
+export interface HeldChangeOutput {
+    readonly changed: number;
+    // (undocumented)
+    readonly dryRun: boolean;
+    readonly hasMore: boolean;
+    // (undocumented)
+    readonly items: readonly HeldChange[];
+    readonly matched: number;
+}
+
+// @public
+export interface HeldCommand extends HeldSelection {
+    readonly dryRun?: boolean | undefined;
+    readonly limit?: number | undefined;
+    readonly operatorReason?: string | undefined;
+    readonly ownerId?: string | undefined;
+}
+
+// @public
 export const heldCursorOf: (tree: Pick<HeldTree, "tenantId" | "rootExecutionId">) => string;
 
 // @public
@@ -4204,6 +4246,30 @@ export function heldCursorParsed(cursor: string | undefined): {
     readonly tenantId: string;
     readonly rootExecutionId: string;
 } | undefined;
+
+// @public
+export interface HeldExecution {
+    // (undocumented)
+    readonly executionId: string;
+    readonly heldAt: Date;
+    // (undocumented)
+    readonly heldByBuildId?: string | undefined;
+    readonly holdEpoch: number;
+    readonly liftAt?: Date | undefined;
+    // (undocumented)
+    readonly reason: HoldReason;
+    // (undocumented)
+    readonly tenantId: string;
+    readonly threadId?: string | undefined;
+}
+
+// @public
+export interface HeldSelection {
+    readonly executionId?: string | undefined;
+    readonly heldByBuildId?: string | undefined;
+    readonly reason?: HoldReason | undefined;
+    readonly threadId?: string | undefined;
+}
 
 // @public
 export interface HeldTree {
@@ -4293,10 +4359,24 @@ export interface HistoryWrapper<TDto extends DtoClass = DtoClass> {
 }
 
 // @public
+export interface HoldCommands<TApp> {
+    cancelHeld(...command: TenantListArgs<TApp, HeldCommand>): Promise<HeldChangeOutput>;
+    liftHold(...command: TenantListArgs<TApp, HeldCommand>): Promise<HeldChangeOutput>;
+    listHeld(...query: TenantListArgs<TApp, ListHeldQuery>): Promise<Page<HeldExecution>>;
+}
+
+// @public
 export enum HoldReason {
     CheckpointUnreadable = "checkpoint-unreadable",
     RequiredInputMissing = "required-input-missing",
     RestoredValueInvalid = "restored-value-invalid"
+}
+
+// @public
+export interface HoldShift {
+    readonly delta: number;
+    readonly heldAt: Date;
+    readonly holdEpoch: number;
 }
 
 // @public
@@ -5323,6 +5403,10 @@ export type ListElementOf<TVariants extends readonly [DtoClass, ...DtoClass[]]> 
 
 // @public
 export type ListElementShape = DtoClass | OneOfWrapper;
+
+// @public
+export interface ListHeldQuery extends HeldSelection, PageQuery {
+}
 
 // @public
 export function listOf<const TVariants extends readonly [DtoClass, ...DtoClass[]]>(...variants: TVariants): ListWrapper<ListElementOf<TVariants>>;
@@ -6780,6 +6864,7 @@ export abstract class PausedExecutionRepository {
     abstract save(paused: PausedExecution): Promise<void>;
     abstract setAsideNotices(claim: PauseNoticeClaim, at: Date, problem: string): Promise<boolean>;
     abstract setAsideStaleNoticesBefore(writtenBefore: Date, at: Date, problem: string, limit: number): Promise<readonly SetAsideMailbox[]>;
+    abstract shiftForHoldByTenantIdAndPauseId(tenantId: string, pauseId: string, shift: HoldShift): Promise<PauseRecord | undefined>;
 }
 
 // @public
@@ -7008,6 +7093,7 @@ export interface PauseRecord extends PauseSite {
     readonly resolution?: PauseResolution;
     readonly resolvedAt?: Date;
     readonly respondent: PauseRespondent;
+    readonly shiftedHoldEpoch?: number;
     // (undocumented)
     readonly status: PauseStatus;
     readonly step: string;
@@ -8646,6 +8732,8 @@ export class SqlitePausedExecutionRepository extends PausedExecutionRepository {
     setAsideNotices(claim: PauseNoticeClaim, at: Date, problem: string): Promise<boolean>;
     // (undocumented)
     setAsideStaleNoticesBefore(...args: Parameters<PausedExecutionRepository["setAsideStaleNoticesBefore"]>): Promise<readonly SetAsideMailbox[]>;
+    // (undocumented)
+    shiftForHoldByTenantIdAndPauseId(...args: Parameters<PausedExecutionRepository["shiftForHoldByTenantIdAndPauseId"]>): Promise<PauseRecord | undefined>;
 }
 
 // @public
@@ -10220,6 +10308,16 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "reason".
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "finish".
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "output".
+// src/app/hold-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/app/hold-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/app/hold-types.ts - (ae-undocumented) Missing documentation for "reason".
+// src/app/hold-types.ts - (ae-undocumented) Missing documentation for "heldByBuildId".
+// src/app/hold-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/app/hold-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/app/hold-types.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/app/hold-types.ts - (ae-undocumented) Missing documentation for "outcome".
+// src/app/hold-types.ts - (ae-undocumented) Missing documentation for "dryRun".
+// src/app/hold-types.ts - (ae-undocumented) Missing documentation for "items".
 // src/app/interrupt-types.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/app/interrupt-types.ts - (ae-undocumented) Missing documentation for "state".
 // src/app/interrupt-types.ts - (ae-undocumented) Missing documentation for "tenantId".
@@ -11362,6 +11460,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/sqlite/sqlite-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "expireByTenantIdAndPauseId".
 // src/infrastructure/sqlite/sqlite-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "closeUntakenByTenantIdAndPauseId".
 // src/infrastructure/sqlite/sqlite-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "changeTimeoutByTenantIdAndPauseId".
+// src/infrastructure/sqlite/sqlite-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "shiftForHoldByTenantIdAndPauseId".
 // src/infrastructure/sqlite/sqlite-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "reassignByTenantIdAndPauseId".
 // src/infrastructure/sqlite/sqlite-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "findPendingUnsentReassignedBefore".
 // src/infrastructure/sqlite/sqlite-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "remindByTenantIdAndPauseId".

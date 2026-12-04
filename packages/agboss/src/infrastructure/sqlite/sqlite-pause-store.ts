@@ -7,6 +7,7 @@ import type {
   PauseSeen,
 } from "../pause-notices.js";
 import { timeoutChange } from "../pause-timeout-change.js";
+import { holdShiftChange, takenChange, type HoldShift } from "../pause-hold-shift.js";
 import {
   PauseStatus,
   type PauseAnswer,
@@ -21,13 +22,13 @@ import {
   closeUntakenChange,
   expireChange,
   markSentChange,
-  onceNotices,
   remindChange,
   resolveChange,
   type PauseTransition,
 } from "../pause-transitions.js";
 import { oneRowChanged } from "./sqlite-connection.js";
 import { reassignedIn } from "./sqlite-pause-reassign.js";
+import { noticedOnceIn } from "./sqlite-pause-notice-once.js";
 import { SqlitePauseQueryRepository } from "./sqlite-pause-queries.repository.js";
 
 /**
@@ -155,6 +156,16 @@ export class SqlitePauseStore extends SqlitePauseQueryRepository {
     );
   }
 
+  async shiftForHoldByTenantIdAndPauseId(
+    tenantId: string,
+    pauseId: string,
+    shift: HoldShift,
+  ): Promise<PauseRecord | undefined> {
+    return Promise.resolve(
+      this.#change(tenantId, pauseId, (pause) => holdShiftChange(pause, shift)),
+    );
+  }
+
   async reassignByTenantIdAndPauseId(
     tenantId: string,
     pauseId: string,
@@ -186,24 +197,13 @@ export class SqlitePauseStore extends SqlitePauseQueryRepository {
     at: Date,
     recipients: PauseRecipients,
   ): Promise<boolean> {
-    const wrote = this.connection.transaction(() => {
-      const pause = this.pauses.findById(tenantId, pauseId);
-      if (pause === undefined) return false;
-      // planned even when it is not written: an Invalid Date is refused either way
-      const notices = onceNotices(pause, kind, facts, at, recipients);
-      if (this.notices.hasNoticeOf(tenantId, pauseId, kind)) return false;
-      this.notices.append(pause, notices);
-      return notices.length > 0;
-    });
-    return Promise.resolve(wrote);
+    const rows = { connection: this.connection, pauses: this.pauses, notices: this.notices };
+    const once = { kind, facts, at, recipients };
+    return Promise.resolve(noticedOnceIn(rows, { tenantId, pauseId }, once));
   }
 
   async markTakenByTenantIdAndPauseId(tenantId: string, pauseId: string): Promise<void> {
-    this.#change(tenantId, pauseId, (pause) =>
-      pause.status === PauseStatus.Resolved
-        ? { pause: { ...pause, status: PauseStatus.Taken }, notices: [] }
-        : undefined,
-    );
+    this.#change(tenantId, pauseId, takenChange);
     return Promise.resolve();
   }
 

@@ -31,6 +31,22 @@ export async function isExternallyPaused(
 }
 
 /**
+ * A change to a pause of a tree the framework holds (#1458) is refused: `app.setPauseTimeout` and
+ * `app.reassignPause` move nothing while the tree is held — the lift moves every deadline by the time held, and a
+ * change made meanwhile would be shifted too (`ExecutionError.Held`).
+ */
+export async function assertNotHeld(
+  leases: Pick<ExecutionLeases, "pauseOf"> | undefined,
+  tree: ExecutionTree,
+): Promise<void> {
+  if (leases === undefined || (await leases.pauseOf(tree)).hold === undefined) return;
+  throw new ExecutionError.Held({
+    message:
+      "the execution is held by the framework: its pauses change after an operator lifts the hold (app.liftHold)",
+  });
+}
+
+/**
  * `app.resume` of an answer on a tree frozen from outside is refused before it is recorded
  * (`ExecutionError.ExternallyPaused`): stage 1 of the resume, so the pause stays open and the answer
  * can be given again once the operator unpauses.

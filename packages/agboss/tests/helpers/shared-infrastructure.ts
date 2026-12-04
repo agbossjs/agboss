@@ -112,6 +112,12 @@ export class SharedPausedExecutionRepository extends PausedExecutionRepository {
     return database.pauses.findAllByTenantIdAndRootExecutionId(...args);
   }
 
+  shiftForHoldByTenantIdAndPauseId(
+    ...args: Args<"shiftForHoldByTenantIdAndPauseId">
+  ): ReturnType<PausedExecutionRepository["shiftForHoldByTenantIdAndPauseId"]> {
+    return database.pauses.shiftForHoldByTenantIdAndPauseId(...args);
+  }
+
   reassignByTenantIdAndPauseId(
     ...args: Args<"reassignByTenantIdAndPauseId">
   ): ReturnType<PausedExecutionRepository["reassignByTenantIdAndPauseId"]> {
