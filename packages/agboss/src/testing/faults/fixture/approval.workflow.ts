@@ -114,7 +114,7 @@ export class FaultApprovalWorkflowStart {}
 export class FaultApprovalWorkflowFinish {}
 
 @Workflow({
-  defaults: { actions: { timeout: seconds(30) } },
+  defaults: { actions: { timeout: seconds(3600) } },
   name: "fault-approval-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

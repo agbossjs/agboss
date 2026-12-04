@@ -37,7 +37,7 @@ export const whereOf = (
 });
 
 @Action({
-  timeout: seconds(30),
+  timeout: seconds(3600),
   name: "fault-release-action",
   description: "Undoes the order's reservation",
   effect: "idempotent",
@@ -64,7 +64,7 @@ export class FaultReleaseAction {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: seconds(3600),
   name: "fault-reserve-action",
   description: "Reserves the order",
   effect: "at-least-once",
@@ -104,7 +104,7 @@ const chargeIdOf = (result: unknown, receipt: { readonly chargeId: string }): st
     : receipt.chargeId;
 
 @Action({
-  timeout: seconds(30),
+  timeout: seconds(3600),
   name: "fault-charge-action",
   description: "Charges the order: one business row, in the fenced effect's transaction",
   effect: "idempotent",

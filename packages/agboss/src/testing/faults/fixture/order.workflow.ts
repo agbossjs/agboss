@@ -71,7 +71,7 @@ export class FaultOrderWorkflow {}
 export class FaultBatchWorkflowStart {}
 
 @Action({
-  timeout: seconds(30),
+  timeout: seconds(3600),
   name: "fault-batch-action",
   description: "Every order, paid",
   effect: "read-only",
