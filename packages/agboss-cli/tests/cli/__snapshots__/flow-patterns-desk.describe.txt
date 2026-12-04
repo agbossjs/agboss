@@ -79,6 +79,8 @@ data map
     execution_lease_events: holds none; erasure keep; keys tenant=tenant_id, execution=root_execution_id
   OutboundCallRepository → SqliteOutboundCallRepository
     outbound_calls: holds payload; erasure payload-tombstone; keys tenant=tenant_id, execution=root_execution_id
+  RagSource → ShippingPolicyRag
+    shipping-policy-rag: holds none; erasure keep; keys none
 model providers
   harness-model-provider → HarnessModelProvider (listed in @Application providers) · transport: HarnessModelProvider.complete()
 budgets
