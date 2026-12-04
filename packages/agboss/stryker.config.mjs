@@ -3,6 +3,7 @@ import { timeoutOf } from "../../scripts/stryker-timeouts-ms.mjs";
 import * as ranges from "../../scripts/stryker-ranges.mjs";
 import * as core from "../../scripts/stryker-ranges-core.mjs";
 import * as a2a from "../../scripts/stryker-ranges-a2a.mjs";
+import * as language from "../../scripts/stryker-ranges-language.mjs";
 
 /**
  * Mutation testing of the payment-relevant modules (#533 item 3, AC3; #626): every mutant is killed
@@ -101,6 +102,8 @@ export const SHARDS = {
   "assembly-infra": ranges.assemblyInfraShard(),
   "assembly-options": ranges.assemblyOptionsShard(),
   "assembly-option-lists": ranges.assemblyOptionListsShard(),
+  // #1457: the analyser's claims S6: the compensation analysis
+  "flow-compensation": language.flowCompensationShard(),
   // the bounds of time and tokens (#1462): the timeouts, `maxTokens`, `maxModelCalls`, what a call and a start can take at most
   "assembly-bounds": ranges.assemblyBoundsShard(),
   // erasure by key (#1471, ADR-0037): the job and block state, the claim that refuses a blocked start, the data maps' executors and the tombstones

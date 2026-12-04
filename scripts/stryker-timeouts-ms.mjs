@@ -50,6 +50,7 @@ export const TIMEOUTS_MS = {
   manifest: 120_000,
   resume: 120_000,
   "effect-guard": 120_000,
+  "flow-compensation": 120_000,
   "once-state": 120_000,
   "once-child": 120_000,
   "once-mesh": 120_000,

@@ -1,10 +1,12 @@
 import type { Class } from "../../../components/injection.js";
+import { definedOf } from "../../../infrastructure/clock.js";
 import { violation, type RuleCode, type RuleViolation } from "../../../graph/rule-error.js";
 import type { ActionDeclaration } from "../../decorators/declaration.js";
 import type { ComponentName } from "../../registry.js";
 import {
   actionDeclarationOf,
   compensatingNodes,
+  type CompensatingNode,
   componentLabel,
   undoableActionsOf,
   type UndoableAction,
@@ -14,12 +16,9 @@ import {
   walkCompensations,
   type CompensationFinding,
 } from "../compensation-walk.js";
-import { statesOf, witnessPath } from "../dataflow.js";
-import { EdgeKind, outgoingEdges, reachableFrom, type FlowNode } from "../flow-graph.js";
-import { shapeLabel } from "../labels.js";
-import { stepOf } from "../launches.js";
-import { slotOf, slotOfField, SlotStatus, type AbstractScope } from "../scope.js";
+import { reachableFrom, type FlowNode } from "../flow-graph.js";
 import type { AnalysisContext } from "./context.js";
+import { inputRules } from "./compensation-inputs.js";
 
 /**
  * Declared action compensation (#339): `@Action({ compensateWith, committedBy })` name `@Action`
@@ -57,7 +56,11 @@ function notAnAction(
 }
 
 /** `[action.self-compensation]` / `[action.compensator-compensates]` of a valid undo action. */
-function undoShape(node: FlowNode, compensator: Class, undo: ActionDeclaration): RuleViolation[] {
+function undoShape(
+  node: FlowNode,
+  compensator: Class | undefined,
+  undo: ActionDeclaration,
+): RuleViolation[] {
   if (compensator === node.component) {
     const message = `${node.name}: compensateWith names the action itself — name the @Action that undoes it`;
     return [violation("action.self-compensation", message, [node.name])];
@@ -79,85 +82,37 @@ function committerWithoutCompensator(node: FlowNode, committer: Class | undefine
   return violation("action.committer-without-compensator", message, [node.name]);
 }
 
-function declarationRules(node: FlowNode): readonly RuleViolation[] {
-  const declaration = actionDeclarationOf(node.component);
-  if (declaration === undefined) return [];
+function declarationRules({ node, declaration }: CompensatingNode): readonly RuleViolation[] {
   const { options } = declaration;
   const found: RuleViolation[] = [];
   if ("committedBy" in options)
     found.push(...notAnAction(node, "committedBy", options.committedBy));
-  if (!("compensateWith" in options)) {
-    if ("committedBy" in options)
-      found.push(committerWithoutCompensator(node, options.committedBy));
-    return found;
-  }
+  // a compensating node has one of the two options: without `compensateWith` it has `committedBy`
+  if (!("compensateWith" in options))
+    return [...found, committerWithoutCompensator(node, options.committedBy)];
   const undo = actionDeclarationOf(options.compensateWith);
-  if (undo === undefined || options.compensateWith === undefined)
+  if (undo === undefined)
     return [...found, ...notAnAction(node, "compensateWith", options.compensateWith)];
   return [...found, ...undoShape(node, options.compensateWith, undo)];
-}
-
-/** The edges whose scope is the one right after the action: it succeeded, nothing joined yet. */
-const AFTER_THE_ACTION: ReadonlySet<EdgeKind> = new Set([
-  EdgeKind.Next,
-  EdgeKind.Case,
-  EdgeKind.Route,
-  EdgeKind.Launch,
-]);
-
-/** Every scope right after `node`, with the path that reached it. */
-function scopesAfter(
-  context: AnalysisContext,
-  node: ComponentName,
-): readonly { readonly scope: AbstractScope; readonly path: readonly ComponentName[] }[] {
-  const edges = (outgoingEdges(context.graph).get(node) ?? []).filter((edge) =>
-    AFTER_THE_ACTION.has(edge.kind),
-  );
-  return statesOf(context.dataflow, node).flatMap((state) => {
-    const path = witnessPath(context.dataflow, { node, key: state.key });
-    return edges.flatMap((edge) =>
-      stepOf(edge, state.scope, context.dataflow.provenance).map((step) => ({
-        scope: step.scope,
-        path,
-      })),
-    );
-  });
-}
-
-/** `[action.invalid-compensator-input]`: a required field of the undo with no value right after. */
-function inputRules(context: AnalysisContext, node: FlowNode): readonly RuleViolation[] {
-  const undo = actionDeclarationOf(actionDeclarationOf(node.component)?.options.compensateWith);
-  if (undo === undefined) return [];
-  const scopes = scopesAfter(context, node.name);
-  return Object.entries(undo.options.input ?? {}).flatMap(([field, shape]) => {
-    const slot = slotOfField(shape);
-    if (!slot.isRequired) return [];
-    const missing = scopes.find(({ scope }) => {
-      const state = slotOf(scope, slot.slot);
-      return (
-        state.status === SlotStatus.Absent ||
-        (slot.history !== undefined && state.status === SlotStatus.Outdated)
-      );
-    });
-    if (missing === undefined) return [];
-    const message =
-      `${node.name}: compensateWith ${undo.options.name} reads ${undo.options.name}.${field} ` +
-      `(${shapeLabel(shape)}), which is not on the path right after ${node.name} ` +
-      `(${missing.path.join(" → ")}) — an undo reads only what reached the action or what it returned`;
-    return [violation("action.invalid-compensator-input", message, [node.name, undo.options.name])];
-  });
 }
 
 type Undoables = ReadonlyMap<ComponentName, UndoableAction>;
 
 /** `a`, `a and b`, `a, b and c`. */
 function listed(items: readonly string[]): string {
-  const last = items.at(-1) ?? "";
+  const last = String(items.at(-1));
   return items.length <= 1 ? last : `${items.slice(0, -1).join(", ")} and ${last}`;
 }
 
+const undoableOf = (undoables: Undoables, action: ComponentName): UndoableAction =>
+  definedOf(
+    undoables.get(action),
+    // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+    "a finding names an undoable action",
+  );
+
 const undoOf = (undoables: Undoables, action: ComponentName): string =>
-  undoables.get(action)?.compensator ?? "its undo action";
+  undoableOf(undoables, action).compensator;
 
 function findingViolation(finding: CompensationFinding, undoables: Undoables): RuleViolation {
   switch (finding.kind) {
@@ -173,7 +128,11 @@ function findingViolation(finding: CompensationFinding, undoables: Undoables): R
     }
     case CompensationFindingKind.Uncommitted: {
       const { action, finish, path } = finding;
-      const committer = undoables.get(action)?.committer ?? "its committing action";
+      const committer = definedOf(
+        undoableOf(undoables, action).committer,
+        // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+        "an uncommitted action has a committer",
+      );
       const message =
         `${action} is committed by ${committer}, but the path ${path.join(" → ")} reaches ` +
         `${finish} with neither ${committer} nor ${undoOf(undoables, action)} — add one of them ` +
@@ -220,12 +179,11 @@ function committerReachableRules(
 
 export function compensationRules(context: AnalysisContext): readonly RuleViolation[] {
   const nodes = compensatingNodes(context.graph);
-  if (nodes.length === 0) return [];
   const undoables = undoableActionsOf(context.graph);
   return [
-    ...nodes.flatMap((node) => [
-      ...declarationRules(node),
-      ...(undoables.has(node.name) ? inputRules(context, node) : []),
+    ...nodes.flatMap((compensating) => [
+      ...declarationRules(compensating),
+      ...(undoables.has(compensating.node.name) ? inputRules(context, compensating.node) : []),
     ]),
     ...compensationPathRules(context, undoables),
     ...committerReachableRules(context, undoables),

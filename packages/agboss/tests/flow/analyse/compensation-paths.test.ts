@@ -45,8 +45,17 @@ function checked(flow: Flow) {
     flow,
   })
   class TripCaseWorkflow {}
-  const strip = ({ code, message }: { code: string; message: string }) => ({
+  const strip = ({
     code,
+    message,
+    nodes,
+  }: {
+    code: string;
+    message: string;
+    nodes: readonly string[];
+  }) => ({
+    code,
+    nodes,
     message: message.replace(/^trip-case-\d+-workflow: /, ""),
   });
   const { errors, warnings } = checkWorkflow(TripCaseWorkflow);
@@ -84,6 +93,12 @@ describe("#339 AC2: a side path undoes what is open, newest first", () => {
     expect(checked(booked(toFinish(TripNotBookedWorkflowFinish))).errors).toEqual([
       {
         code: "flow.uncompensated-action",
+        nodes: [
+          "trip-letter-agent",
+          "charge-action",
+          "book-trip-action",
+          "trip-not-booked-workflow-finish",
+        ],
         message:
           "the .onError(StepError, …) side path after trip-letter-agent reaches trip-not-booked-workflow-finish without refund-action (compensates charge-action) and cancel-booking-action (compensates book-trip-action); add them to the side path, newest first, or commit the actions before it",
       },
@@ -96,6 +111,7 @@ describe("#339 AC2: a side path undoes what is open, newest first", () => {
     expect(checked(booked(side)).errors).toEqual([
       {
         code: "flow.uncompensated-action",
+        nodes: ["trip-letter-agent", "book-trip-action", "trip-not-booked-workflow-finish"],
         message:
           "the .onError(StepError, …) side path after trip-letter-agent reaches trip-not-booked-workflow-finish without cancel-booking-action (compensates book-trip-action); add it to the side path, or commit the action before it",
       },
@@ -110,6 +126,7 @@ describe("#339 AC2: a side path undoes what is open, newest first", () => {
     expect(checked(booked(side)).errors).toEqual([
       {
         code: "flow.compensation-out-of-order",
+        nodes: ["book-trip-action", "charge-action"],
         message:
           "cancel-booking-action (compensates book-trip-action) runs before refund-action (compensates charge-action) on the path trip-workflow-start → book-trip-action → charge-action → trip-letter-agent → cancel-booking-action → refund-action — undo newest first: refund-action, then cancel-booking-action",
       },
@@ -158,6 +175,7 @@ describe("#339 AC2: a failed join's side path owes what was open before the laun
     expect(checked(joined(toFinish(TripNotBookedWorkflowFinish))).errors).toEqual([
       {
         code: "flow.uncompensated-action",
+        nodes: ["book-trip-action", "book-trip-action", "trip-not-booked-workflow-finish"],
         message:
           "the .onError(StepError, …) side path after the join of book-trip-action → inParallel(charge-action, notify-agency-action) reaches trip-not-booked-workflow-finish without cancel-booking-action (compensates book-trip-action); add it to the side path, or commit the action before it",
       },
@@ -202,6 +220,7 @@ describe("#339: committedBy — the committer or the undo on every path", () => 
     expect(checked(flow).errors.filter(({ code }) => code === "flow.uncommitted-action")).toEqual([
       {
         code: "flow.uncommitted-action",
+        nodes: ["book-trip-action", "trip-not-booked-workflow-finish"],
         message:
           "book-trip-action is committed by confirm-trip-action, but the path trip-workflow-start → book-trip-action → notify-agency-action → trip-not-booked-workflow-finish reaches trip-not-booked-workflow-finish with neither confirm-trip-action nor cancel-booking-action — add one of them to that path, or leave committedBy out (a finish then commits it)",
       },
@@ -222,6 +241,7 @@ describe("#339: committedBy — the committer or the undo on every path", () => 
     expect(found.errors).toEqual([
       {
         code: "flow.committer-unreachable",
+        nodes: ["book-trip-action", "confirm-trip-action"],
         message:
           "book-trip-action is committed by confirm-trip-action, which no path from book-trip-action reaches — every path after it must run cancel-booking-action; add confirm-trip-action after it, or leave committedBy out",
       },

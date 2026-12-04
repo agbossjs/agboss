@@ -44,7 +44,15 @@ import {
   CompanyCheckWorkflow,
   CompanyScoreWorkflowFinish,
 } from "../fixtures/starts.fixture.js";
-import { onAgent, onStart, toAction, toAgent, toFinish, toWorkflow } from "../fixtures/paths.js";
+import {
+  onAgent,
+  onStart,
+  skip,
+  toAction,
+  toAgent,
+  toFinish,
+  toWorkflow,
+} from "../fixtures/paths.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { PtLimitExternalTask } from "../fixtures/pause-targets.fixture.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
@@ -443,6 +451,71 @@ describe("#263 AC11: a per-item child with no way to fail softly", () => {
       errors: [],
       warnings: [warning],
     });
+    expect(plain.warnings.map(({ nodes }) => nodes)).toEqual([
+      ["company-finder-agent", "solo-grade-workflow"],
+    ]);
+  });
+
+  const warningsOf = (flow: Flow) =>
+    checked(flow).warnings.filter(({ code }) => code === "graph.child-without-failure-finish");
+
+  it("a finish on a failed join's side path is a way to fail softly", () => {
+    @Workflow({
+      defaults: { models: { maxTokens: 1000 } },
+      name: "joined-grade-workflow",
+      version: "1.0.0",
+      historyTtl: Ttl.Forever,
+      flow: [
+        onStart(TwiceGradeWorkflowStart)
+          .inParallel([toAgent(SoloGraderAgent), toAction(FallbackGradeAction)])
+          .join()
+          .onError(StepError, toAction(FallbackGradeAction).toFinish(FallbackGradeWorkflowFinish))
+          .toAgent(GradeListAgent)
+          .toFinish(GradedShortlistWorkflowFinish),
+      ],
+    })
+    class JoinedGradeWorkflow {}
+
+    expect(warningsOf([perItem(JoinedGradeWorkflow)])).toEqual([]);
+  });
+
+  it("a side path that ends in no finish is no way to fail softly", () => {
+    @Workflow({
+      defaults: { models: { maxTokens: 1000 } },
+      name: "open-side-grade-workflow",
+      version: "1.0.0",
+      historyTtl: Ttl.Forever,
+      flow: [
+        onStart(TwiceGradeWorkflowStart)
+          .toAgent(SoloGraderAgent)
+          .onError(StepError, toAction(FallbackGradeAction))
+          .toFinish(CompanyGradedWorkflowFinish),
+      ],
+    })
+    class OpenSideGradeWorkflow {}
+
+    expect(warningsOf([perItem(OpenSideGradeWorkflow)])).toHaveLength(1);
+  });
+
+  it("only a workflow branch that keeps its failure is warned about", () => {
+    const launched = (...branches: ReturnType<typeof toAgent>[]) =>
+      found()
+        .inParallel(branches)
+        .join()
+        .toAgent(GradeListAgent)
+        .toFinish(GradedShortlistWorkflowFinish);
+
+    expect(
+      warningsOf([launched(toWorkflow(SoloGradeWorkflow), toAgent(SoloGraderAgent))]),
+    ).toHaveLength(1);
+    expect(
+      warningsOf([
+        launched(
+          toWorkflow(SoloGradeWorkflow).onError(StepError, skip()),
+          toAgent(SoloGraderAgent),
+        ),
+      ]),
+    ).toEqual([]);
   });
 
   it("a child with a finish on an .onError side path, or a single child, warns nothing", () => {

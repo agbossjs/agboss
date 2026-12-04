@@ -128,39 +128,46 @@ describe("#339 AC1: compensateWith and committedBy name well-formed @Action clas
   it("reports every action.* violation at once", () => {
     const found = checkWorkflow(BrokenUndoWorkflow)
       .errors.filter((violation) => violation.code.startsWith("action."))
-      .map(({ code, message }) => ({
+      .map(({ code, message, nodes }) => ({
         code,
+        nodes,
         message: message.replace("broken-undo-workflow: ", ""),
       }));
 
     expect(found).toEqual([
       {
         code: "action.committer-not-an-action",
+        nodes: ["wrong-commit-action"],
         message:
           "wrong-commit-action: committedBy UndecoratedUndo is not an @Action — name the @Action after which nothing undoes it, or leave committedBy out (a finish commits it)",
       },
       {
         code: "action.committer-without-compensator",
+        nodes: ["commit-only-action"],
         message:
           "commit-only-action: committedBy confirm-trip-action has no effect without compensateWith — nothing undoes commit-only-action, so nothing commits it; add compensateWith (the @Action that undoes it), or remove committedBy",
       },
       {
         code: "action.compensator-compensates",
+        nodes: ["main-chain-action", "chained-undo-action"],
         message:
           "chained-undo-action undoes main-chain-action and declares compensateWith notify-agency-action itself — an undo action is not undone (no chains); remove compensateWith from chained-undo-action",
       },
       {
         code: "action.compensator-not-an-action",
+        nodes: ["wrong-undo-action"],
         message:
           "wrong-undo-action: compensateWith UndecoratedUndo is not an @Action — an undo is code, never a model call: name an @Action class that undoes it",
       },
       {
         code: "action.invalid-compensator-input",
+        nodes: ["bad-input-action", "refund-action"],
         message:
           "bad-input-action: compensateWith refund-action reads refund-action.payment (PaymentDto), which is not on the path right after bad-input-action (trip-workflow-start → wrong-undo-action → wrong-commit-action → self-undo-action → main-chain-action → commit-only-action → bad-input-action) — an undo reads only what reached the action or what it returned",
       },
       {
         code: "action.self-compensation",
+        nodes: ["self-undo-action"],
         message:
           "self-undo-action: compensateWith names the action itself — name the @Action that undoes it",
       },

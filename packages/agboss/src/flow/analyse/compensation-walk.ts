@@ -1,3 +1,4 @@
+import { definedOf } from "../../infrastructure/clock.js";
 import { ComponentKind } from "../runtime/records.js";
 import type { ComponentName } from "../registry.js";
 import type { UndoableAction } from "./compensation.js";
@@ -70,12 +71,20 @@ const MAX_STATES = 20_000;
 
 type Undoables = ReadonlyMap<ComponentName, UndoableAction>;
 
+/** The undoable action an open name stands for: only an undoable action is ever opened. */
+const undoableOf = (undoables: Undoables, name: ComponentName): UndoableAction =>
+  definedOf(
+    undoables.get(name),
+    // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+    "an open action is an undoable action",
+  );
+
 const stateKey = (state: WalkState): string =>
   JSON.stringify([
     state.node,
     state.open,
     state.sidePaths.map((entry) => [entry.label, entry.owed]),
-    [...state.earlyUndos].map((pair) => pair.join(">")).sort(),
+    [...state.earlyUndos].map((pair) => JSON.stringify(pair)).sort(),
   ]);
 
 /** Closes `action`, dropping what only it kept: early undos and side paths that owe nothing more. */
@@ -91,7 +100,9 @@ function closing(state: WalkState, action: ComponentName): WalkState {
 
 /** The undo action `state.node` runs: it closes the newest open action it undoes. */
 function undoing(state: WalkState, undoables: Undoables, found: CompensationFinding[]): WalkState {
-  const target = state.open.findLast((name) => undoables.get(name)?.compensator === state.node);
+  const target = state.open.findLast(
+    (name) => undoableOf(undoables, name).compensator === state.node,
+  );
   if (target === undefined) return state;
   for (const [older] of state.earlyUndos.filter((pair) => pair[1] === target))
     found.push({
@@ -112,16 +123,16 @@ function finishing(state: WalkState, undoables: Undoables, found: CompensationFi
   for (const sidePath of state.sidePaths) {
     const missing = sidePath.owed.filter((name) => state.open.includes(name));
     missing.forEach((name) => owed.add(name));
-    if (missing.length > 0)
-      found.push({
-        kind: CompensationFindingKind.Uncompensated,
-        sidePath,
-        finish: state.node,
-        missing,
-      });
+    // a side path is kept only while an action it owes is open (`closing`), so `missing` is never empty
+    found.push({
+      kind: CompensationFindingKind.Uncompensated,
+      sidePath,
+      finish: state.node,
+      missing,
+    });
   }
   for (const action of state.open.filter((name) => !owed.has(name))) {
-    if (undoables.get(action)?.committer === undefined) continue;
+    if (undoableOf(undoables, action).committer === undefined) continue;
     found.push({
       kind: CompensationFindingKind.Uncommitted,
       action,
@@ -137,10 +148,19 @@ const opening = (state: WalkState, action: ComponentName, undoables: Undoables):
     : state;
 
 function sidePathLabel(edge: FlowEdge): string {
-  const error = edge.error?.name ?? "Error";
-  return edge.kind === EdgeKind.Error || edge.launch === undefined
-    ? `.onError(${error}, …) side path after ${edge.from}`
-    : `.onError(${error}, …) side path after the join of ${launchLabel(edge.launch)}`;
+  const caught = definedOf(
+    edge.error,
+    // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+    "a side path's edge names the class it catches",
+  );
+  if (edge.kind === EdgeKind.Error)
+    return `.onError(${caught.name}, …) side path after ${edge.from}`;
+  const launch = definedOf(
+    edge.launch,
+    // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+    "a join error edge names its launch",
+  );
+  return `.onError(${caught.name}, …) side path after the join of ${launchLabel(launch)}`;
 }
 
 /**
@@ -149,8 +169,17 @@ function sidePathLabel(edge: FlowEdge): string {
  * path, so what they did is not owed by it (undoing a completed-but-excluded branch is the join's, #1281b).
  */
 function joinedBy(edge: FlowEdge): readonly ComponentName[] {
-  const group = edge.join?.group;
-  const branches = edge.launch?.branches.map((branch) => branch.node) ?? [];
+  const { group } = definedOf(
+    edge.join,
+    // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+    "a join edge names what its branches give",
+  );
+  const { branches: launched } = definedOf(
+    edge.launch,
+    // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+    "a join edge names its launch",
+  );
+  const branches = launched.map((branch) => branch.node);
   if (group === undefined) return branches;
   const targets = new Set(group.targets);
   return branches.filter((node) => targets.has(node));
@@ -161,7 +190,9 @@ function leaving(state: WalkState, edge: FlowEdge, undoables: Undoables): WalkSt
   let next = state;
   if (edge.kind !== EdgeKind.Error) {
     next = opening(next, state.node, undoables);
-    for (const action of next.open.filter((name) => undoables.get(name)?.committer === state.node))
+    for (const action of next.open.filter(
+      (name) => undoableOf(undoables, name).committer === state.node,
+    ))
       next = closing(next, action);
   }
   if (edge.kind === EdgeKind.Join)
@@ -177,9 +208,9 @@ function leaving(state: WalkState, edge: FlowEdge, undoables: Undoables): WalkSt
 export function walkCompensations(
   graph: FlowGraph,
   undoables: Undoables,
+  maxStates = MAX_STATES,
 ): readonly CompensationFinding[] {
   const found: CompensationFinding[] = [];
-  if (undoables.size === 0) return found;
   const edges = outgoingEdges(graph);
   const seen = new Set<string>();
   const queue: WalkState[] = graph.starts.map((node) => ({
@@ -190,12 +221,19 @@ export function walkCompensations(
     path: [node],
   }));
   for (let arrived = queue.shift(); arrived !== undefined; arrived = queue.shift()) {
-    if (seen.has(stateKey(arrived)) || seen.size >= MAX_STATES) continue;
+    if (seen.has(stateKey(arrived)) || seen.size >= maxStates) continue;
     seen.add(stateKey(arrived));
     const state = undoing(arrived, undoables, found);
-    if (graph.nodes.get(state.node)?.kind === ComponentKind.WorkflowFinish)
-      finishing(state, undoables, found);
-    for (const edge of edges.get(state.node) ?? [])
+    const { kind } = definedOf(
+      graph.nodes.get(state.node),
+      // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+      "a path walks the graph's nodes",
+    );
+    if (kind === ComponentKind.WorkflowFinish) finishing(state, undoables, found);
+    const outgoing = edges.get(state.node);
+    // a finish has no edge out
+    if (outgoing === undefined) continue;
+    for (const edge of outgoing)
       if (edge.kind !== EdgeKind.Launch) queue.push(leaving(state, edge, undoables));
   }
   return found;

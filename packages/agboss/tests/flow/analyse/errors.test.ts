@@ -68,6 +68,7 @@ describe("AC7: duplicate handler", () => {
     expect(checkWorkflow(DuplicateHandlerWorkflow).errors).toEqual([
       expect.objectContaining({
         code: "flow.duplicate-error-handler",
+        nodes: ["edit-kit-agent"],
         message:
           "duplicate-handler-workflow: edit-kit-agent has 2 handlers for CarrierError — one .onError(CarrierError, …) per class on a step",
       }),

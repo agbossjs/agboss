@@ -58,6 +58,7 @@
     "vitest.mutation-manifest.config.ts",
     "vitest.mutation-resume.config.ts",
     "vitest.mutation-effect-guard.config.ts",
+    "vitest.mutation-flow-compensation.config.ts",
     ".agboss/types.d.ts"
   ]
 }
