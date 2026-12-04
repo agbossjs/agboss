@@ -3,12 +3,12 @@
  * recorded releases) or covered by a signed, unexpired exception, and what it found sealed as
  * `packageProvenance`. Everything else is a problem and stops the gate.
  */
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { supplyChainOf, type AllowedPackage } from "../../src/supply-chain/stage.js";
-import { NOW, ports, recorded, recordedRegistry } from "./recorded.js";
+import { installRecorded, NOW, ports, recorded, recordedRegistry } from "./recorded.js";
 
 const REGISTRY_URL = (name: string) => `https://registry.npmjs.org/${name}/-/x-0.1.1.tgz`;
 
@@ -34,7 +34,27 @@ function lock(
 function project(lockText: string | undefined, declared: object = {}): string {
   const dir = mkdtempSync(join(tmpdir(), "agboss-stage-"));
   writeFileSync(join(dir, "package.json"), JSON.stringify(declared));
-  if (lockText !== undefined) writeFileSync(join(dir, "package-lock.json"), lockText);
+  if (lockText !== undefined) {
+    writeFileSync(join(dir, "package-lock.json"), lockText);
+    // the project is installed from its lockfile: every registry package it names is in its node_modules
+    try {
+      const table = (
+        JSON.parse(lockText) as {
+          packages: Record<string, { resolved?: string; integrity?: string }>;
+        }
+      ).packages;
+      for (const [key, entry] of Object.entries(table))
+        if (
+          key.startsWith("node_modules/@agboss/") &&
+          recorded.packages[key.slice(13)] !== undefined &&
+          entry.integrity !== undefined &&
+          entry.resolved?.startsWith("https://") === true
+        )
+          installRecorded(dir, key.slice(13), { integrity: entry.integrity });
+    } catch {
+      // a lockfile that is not JSON installs nothing
+    }
+  }
   return dir;
 }
 
@@ -305,58 +325,60 @@ describe("a signed exception for an air-gapped mirror", () => {
   });
 });
 
-describe("the installed tree against what was verified", () => {
-  const install = (root: string, name: string, version: string): void => {
-    const dir = join(root, "node_modules", name);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version }));
+describe("the installed tree is held to what was verified", () => {
+  const bare = () => project(lock(["@agboss/core"]));
+  const stale = (dir: string): void => {
+    rmSync(join(dir, "node_modules"), { recursive: true });
   };
 
-  it("an installed version that is not the verified one is refused", async () => {
-    const dir = project(lock(["@agboss/core"]));
-    install(dir, "@agboss/core", "0.1.2");
-    const result = await run(dir);
-    expect(result.problems).toEqual([
+  it("a package the lockfile names that is not installed is refused, fail closed", async () => {
+    const dir = bare();
+    stale(dir);
+    expect((await run(dir)).problems).toEqual([
       expect.objectContaining({
         code: "supply-chain.provenance-mismatch",
-        message: expect.stringContaining("0.1.2 is what is installed"),
+        message: expect.stringContaining("not installed where the application resolves it"),
       }),
     ]);
   });
 
-  it("the install's own record pinning other bytes is refused", async () => {
-    const dir = project(lock(["@agboss/core"]));
-    install(dir, "@agboss/core", "0.1.1");
-    writeFileSync(
-      join(dir, "node_modules", ".package-lock.json"),
-      JSON.stringify({
-        packages: {
-          "node_modules/@agboss/core": { integrity: recorded.packages["@agboss/cli"]?.integrity },
-        },
-      }),
-    );
-    const result = await run(dir);
-    expect(result.problems[0]?.message).toContain("pins other bytes");
-  });
-
-  it("the verified version and bytes installed, or nothing installed yet, pass", async () => {
-    const dir = project(lock(["@agboss/core"]));
-    expect((await run(dir)).problems).toEqual([]);
-    install(dir, "@agboss/core", "0.1.1");
-    writeFileSync(
-      join(dir, "node_modules", ".package-lock.json"),
-      JSON.stringify({
-        packages: {
-          "node_modules/@agboss/core": { integrity: recorded.packages["@agboss/core"]?.integrity },
-        },
-      }),
-    );
+  it("a development-only package may not be installed", async () => {
+    const dir = project(lock(["@agboss/cli"], {}, ["@agboss/cli"]), {
+      devDependencies: { "@agboss/cli": "0.1.1" },
+    });
+    stale(dir);
     expect((await run(dir)).problems).toEqual([]);
   });
 
-  it("an overridden package is not held to a version it never verified", async () => {
-    const dir = project(lock(["@agboss/core"]));
-    install(dir, "@agboss/core", "9.9.9");
+  it("another version installed", async () => {
+    const dir = bare();
+    installRecorded(dir, "@agboss/core", { version: "0.1.2" });
+    expect((await run(dir)).problems[0]?.message).toContain("0.1.2 is what is installed");
+  });
+
+  it("an install record pinning other bytes, or none, or a link", async () => {
+    for (const [options, why] of [
+      [{ integrity: recorded.packages["@agboss/cli"]?.integrity }, "pins other bytes"],
+      [{ record: false }, "keeps no record"],
+      [{ integrity: null }, "keeps no record"],
+    ] as const) {
+      const dir = bare();
+      stale(dir);
+      installRecorded(dir, "@agboss/core", options);
+      expect((await run(dir)).problems[0]?.message, why).toContain(why);
+    }
+  });
+
+  it("an unreadable package.json", async () => {
+    const dir = bare();
+    writeFileSync(join(dir, "node_modules", "@agboss", "core", "package.json"), "{ no");
+    expect((await run(dir)).problems[0]?.message).toContain("cannot be read");
+  });
+
+  it("an overridden package is not held to bytes nobody verified", async () => {
+    const dir = bare();
+    stale(dir);
+    installRecorded(dir, "@agboss/core", { version: "9.9.9" });
     const result = await run(
       dir,
       [{ packageName: "@agboss/core", reason: "r" }],

@@ -19,7 +19,14 @@ import { isBerryLock, yarnLockPackages } from "./yarn-lock.js";
  */
 
 /** The lockfile names `agboss build` and the supply-chain stage both look for, in order. */
-export const LOCKFILES = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock"] as const;
+export const LOCKFILES = [
+  "npm-shrinkwrap.json",
+  "package-lock.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
+] as const;
 
 /** The lockfiles of every format that `dir` holds. */
 export const lockfilesIn = (dir: string): string[] =>
@@ -113,39 +120,46 @@ const refined = (
     (isYarn ? declared.development.has(one.name) : one.developmentOnly),
 });
 
+/** Two formats side by side: which one the package manager installed from is not known, so neither is trusted. */
+const ambiguousLockfile = (file: string): LockfileRead => ({
+  kind: "unsupported",
+  file,
+  reason:
+    "more than one lockfile format is in the project's folder, and the one the install used is not known",
+});
+
+/** What a lockfile's text gives: the packages of the scope and whether it is Yarn's, or why it cannot be read. */
+function parsedOf(
+  file: string,
+  text: string,
+): { readonly found: readonly LockedPackage[]; readonly isYarn: boolean } | string {
+  try {
+    if (/bun\.lockb?$/u.test(file)) return "Bun's lockfile format is not supported";
+    const isYarn = file.endsWith("yarn.lock");
+    if (isYarn && isBerryLock(text)) return "Yarn Berry's lockfile format is not supported";
+    const found = file.endsWith("pnpm-lock.yaml")
+      ? pnpmLockPackages(text)
+      : isYarn
+        ? yarnLockPackages(text)
+        : npmLockPackages(JSON.parse(text));
+    return found === undefined ? "the lockfile's version is not supported" : { found, isYarn };
+  } catch {
+    return "the lockfile is not readable";
+  }
+}
+
 /** The `@agboss/*` packages of the project's lockfile at `root`, or why none can be read. */
 export function readLockfile(root: string): LockfileRead {
   const files = nearestLockfiles(root);
   const [file] = files ?? [];
   if (files === undefined || file === undefined) return { kind: "none" };
-  // two formats side by side: which one the package manager installed from is not known, so neither is trusted
-  if (files.length > 1)
-    return {
-      kind: "unsupported",
-      file,
-      reason:
-        "more than one lockfile format is in the project's folder, and the one the install used is not known",
-    };
-  const text = readFileSync(file, "utf8");
+  if (files.length > 1) return ambiguousLockfile(file);
+  const parsed = parsedOf(file, readFileSync(file, "utf8"));
+  if (typeof parsed === "string") return { kind: "unsupported", file, reason: parsed };
   const declared = declaredDependenciesOf(dirname(file));
-  const unsupported = (reason: string): LockfileRead => ({ kind: "unsupported", file, reason });
-  let found: readonly LockedPackage[] | undefined;
-  let isYarn = false;
-  try {
-    if (file.endsWith("package-lock.json")) found = npmLockPackages(JSON.parse(text));
-    else if (file.endsWith("pnpm-lock.yaml")) found = pnpmLockPackages(text);
-    else {
-      if (isBerryLock(text)) return unsupported("Yarn Berry's lockfile format is not supported");
-      found = yarnLockPackages(text);
-      isYarn = true;
-    }
-  } catch {
-    return unsupported("the lockfile is not readable");
-  }
-  if (found === undefined) return unsupported("the lockfile's version is not supported");
   const packages = [
-    ...found.map((one) => refined(one, declared, isYarn)),
-    ...declaredLocals(declared, found),
+    ...parsed.found.map((one) => refined(one, declared, parsed.isYarn)),
+    ...declaredLocals(declared, parsed.found),
     ...declaredAliases(declared),
   ];
   return { kind: "read", file, packages };

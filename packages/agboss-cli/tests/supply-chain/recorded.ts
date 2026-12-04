@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TrustedRoot } from "@sigstore/protobuf-specs";
 import type { LockedPackage } from "../../src/supply-chain/lockfile-types.js";
@@ -138,4 +138,39 @@ export function writeRecordedLockfile(
     };
   }
   writeFileSync(join(root, "package-lock.json"), JSON.stringify({ lockfileVersion: 3, packages }));
+}
+
+/**
+ * An installed copy of a recorded package at `<root>/node_modules/<name>`, as npm leaves it: its package.json and
+ * its record in `node_modules/.package-lock.json`, which the options can bend (a version, the bytes, none).
+ */
+export function installRecorded(
+  root: string,
+  name: string,
+  options: { version?: string; integrity?: string | null; record?: boolean } = {},
+): void {
+  const one = recorded.packages[name];
+  if (one === undefined) throw new Error(`no recording of ${name}`);
+  const modules = join(root, "node_modules");
+  mkdirSync(join(modules, name), { recursive: true });
+  writeFileSync(
+    join(modules, name, "package.json"),
+    JSON.stringify({ name, version: options.version ?? one.version }),
+  );
+  if (options.record === false) return;
+  const file = join(modules, ".package-lock.json");
+  let packages: Record<string, unknown> = {};
+  try {
+    packages = (JSON.parse(readFileSync(file, "utf8")) as { packages: Record<string, unknown> })
+      .packages;
+  } catch {
+    // the first copy: no record yet
+  }
+  const integrity =
+    options.integrity === undefined ? one.integrity : (options.integrity ?? undefined);
+  packages[`node_modules/${name}`] = {
+    version: options.version ?? one.version,
+    ...(integrity === undefined ? { link: true } : { integrity }),
+  };
+  writeFileSync(file, JSON.stringify({ lockfileVersion: 3, packages }));
 }

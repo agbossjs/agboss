@@ -16,6 +16,20 @@ export type TrustedRootData = Parameters<typeof toTrustMaterial>[0];
 /** The issuer a GitHub Actions workflow's certificate carries. */
 export const GITHUB_ISSUER = "https://token.actions.githubusercontent.com";
 
+/** What the Fulcio certificate says of the build: read from its extensions, which the signature and the chain vouch for, never from the statement a build wrote about itself. */
+export interface CertificateFacts {
+  /** `github-hosted` or `self-hosted` (OID 1.3.6.1.4.1.57264.1.11). */
+  readonly runner: string | undefined;
+  /** The event that started the workflow (`.20`): `push`, `release`… */
+  readonly trigger: string | undefined;
+  /** The repository's URL (`.12`). */
+  readonly repository: string | undefined;
+  /** The commit the workflow ran on (`.13`). */
+  readonly digest: string | undefined;
+  /** The ref it ran on (`.14`). */
+  readonly ref: string | undefined;
+}
+
 /** What a verified bundle proves. */
 export interface VerifiedBundle {
   /** The certificate's subject alternative name: `<repository>/<workflow>@<ref>` for GitHub Actions. */
@@ -24,6 +38,48 @@ export interface VerifiedBundle {
   readonly statement: unknown;
   /** The Rekor log index of the entry the bundle carries (as a text). */
   readonly logIndex: string;
+  readonly certificate: CertificateFacts;
+}
+
+interface OidPair {
+  readonly oid?: { readonly id: readonly number[] } | undefined;
+  readonly value: Uint8Array;
+}
+
+/** The text of a DER UTF8String (tag 0x0c, short or long length form); undefined for anything else. */
+export function derText(value: Uint8Array): string | undefined {
+  if (value[0] !== 0x0c || value.length < 2) return undefined;
+  const first = value[1] ?? 0;
+  const long = first >= 0x80;
+  const count = long ? first & 0x7f : 0;
+  if (count > 2) return undefined;
+  let length = long ? 0 : first;
+  for (let i = 0; i < count; i++) length = length * 256 + (value[2 + i] ?? 0);
+  const start = 2 + count;
+  return start + length === value.length
+    ? Buffer.from(value.subarray(start)).toString("utf8")
+    : undefined;
+}
+
+const FULCIO = "1.3.6.1.4.1.57264.1.";
+
+/** The facts of the build in the certificate's extensions, by their OIDs. */
+export function certificateFactsOf(oids: readonly OidPair[] | undefined): CertificateFacts {
+  const text = (arc: number): string | undefined => {
+    const found = (oids ?? []).filter(
+      (one) => (one.oid?.id ?? []).join(".") === `${FULCIO}${String(arc)}`,
+    );
+    // a name given twice is a name that cannot be trusted
+    const [only] = found;
+    return found.length === 1 && only !== undefined ? derText(only.value) : undefined;
+  };
+  return {
+    runner: text(11),
+    trigger: text(20),
+    repository: text(12),
+    digest: text(13),
+    ref: text(14),
+  };
 }
 
 /** A bundle that does not verify: the library's own code for it, never its message or any text of the bundle. */
@@ -69,7 +125,12 @@ export function verifyBundle(bundleJson: unknown, root: TrustedRootData): Verifi
     const identity = signer.identity?.subjectAlternativeName;
     const [entry] = bundle.verificationMaterial.tlogEntries;
     if (identity === undefined || entry === undefined) throw new BundleRejected("NO_IDENTITY");
-    return { identity, statement, logIndex: entry.logIndex };
+    return {
+      identity,
+      statement,
+      logIndex: entry.logIndex,
+      certificate: certificateFactsOf(signer.identity?.oids),
+    };
   } catch (error) {
     if (error instanceof BundleRejected) throw error;
     throw new BundleRejected(codeOf(error));

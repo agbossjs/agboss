@@ -4,20 +4,13 @@
  * registry's answers and the trusted root are the recorded ones of the real 0.1.1 releases, handed to the CLI.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deferredStagesOf } from "../../src/cli/gate-run-data.js";
 import {
+  installRecorded,
   ports,
   recorded,
   recordedRegistry,
@@ -26,7 +19,6 @@ import {
 import { agboss, envelope, fixture, type AgbossCall } from "./agboss.js";
 
 const hasOpenSsh = spawnSync("ssh-keygen", ["-?"]).error === undefined;
-const REPO = fileURLToPath(new URL("../../../../", import.meta.url));
 const DESK = fixture("test-workflow/test.workflow.ts");
 
 const POLICY = `signing:
@@ -51,7 +43,7 @@ interface Project {
 function project(policy = POLICY): Project {
   const dir = mkdtempSync(join(tmpdir(), "agboss-supply-"));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "desk", agboss: {} }));
-  symlinkSync(join(REPO, "node_modules"), join(dir, "node_modules"));
+  installRecorded(dir, "@agboss/core");
   mkdirSync(join(dir, "dist"));
   writeFileSync(join(dir, "dist", "main.js"), "export const main = 1;\n");
   writeFileSync(join(dir, "gates.yaml"), policy);

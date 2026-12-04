@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import type { FrameworkOrigin } from "./framework-provenance.js";
+import type { CertificateFacts } from "./sigstore-verify.js";
 
 /**
  * What a verified bundle must say for the package it is offered for (#1485): the signature proved who signed
@@ -7,6 +8,26 @@ import type { FrameworkOrigin } from "./framework-provenance.js";
  * repository's release workflow. A bundle that is genuine but for another package, another version, other bytes
  * or another repository is a replay: it verifies and it is refused here. Names, versions and codes only.
  */
+
+/** Why the certificate does not vouch for a release build of this repository; undefined when it does. */
+function certificateProblem(
+  facts: CertificateFacts,
+  origin: FrameworkOrigin,
+  ref: string,
+  commit: string,
+): string | undefined {
+  if (facts.runner !== "github-hosted")
+    return "the certificate does not say the package was built on a GitHub-hosted runner";
+  if (facts.trigger === undefined || !RELEASE_EVENTS.has(facts.trigger))
+    return "the certificate does not say a push, a release or a dispatch started the build";
+  if (facts.repository !== origin.repository)
+    return "the certificate names another source repository";
+  if (facts.ref !== ref || !origin.ref.test(facts.ref))
+    return "the certificate does not name the release tag the statement does";
+  return facts.digest === commit
+    ? undefined
+    : "the certificate names another commit than the statement";
+}
 
 /** The package a bundle is offered for. */
 export interface Claimed {
@@ -24,7 +45,6 @@ export interface ProvenClaims {
 
 const STATEMENT = "https://in-toto.io/Statement/v1";
 const SLSA = "https://slsa.dev/provenance/v1";
-const GITHUB_HOSTED = "https://github.com/actions/runner/github-hosted";
 const RELEASE_EVENTS = new Set(["push", "release", "workflow_dispatch"]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -69,19 +89,6 @@ function workflowProblem(
     return `the package was not built from ${origin.repository}`;
   if (at(workflow, "path") !== origin.workflow)
     return `the package was not built by ${origin.workflow}`;
-  // a build on a runner the repository's owner does not control, or one a branch push or a comment started
-  if (at(statement, "predicate", "runDetails", "builder", "id") !== GITHUB_HOSTED)
-    return "the package was not built on a GitHub-hosted runner";
-  const event = at(
-    statement,
-    "predicate",
-    "buildDefinition",
-    "internalParameters",
-    "github",
-    "event_name",
-  );
-  if (typeof event === "string" && !RELEASE_EVENTS.has(event))
-    return "the release workflow was started by an event a release is not made by";
   // the certificate's identity is what the signature proves; the statement must say the same
   if (identity !== `${origin.repository}/${origin.workflow}@${ref}`)
     return "the signer is not the release workflow the statement names";
@@ -111,6 +118,7 @@ export function claimsOf(
   statement: unknown,
   identity: string,
   claimed: Claimed,
+  certificate: CertificateFacts,
 ): ProvenClaims | string {
   if (at(statement, "_type") !== STATEMENT || at(statement, "predicateType") !== SLSA)
     return "the statement is not SLSA provenance v1";
@@ -118,7 +126,15 @@ export function claimsOf(
     subjectProblem(statement, claimed) ?? workflowProblem(statement, identity, claimed.origin);
   if (problem !== undefined) return problem;
   const commitHash = commitOf(statement, claimed.origin);
-  return commitHash === undefined
-    ? "the statement names no commit of the repository"
-    : { commitHash };
+  if (commitHash === undefined) return "the statement names no commit of the repository";
+  const ref = at(
+    statement,
+    "predicate",
+    "buildDefinition",
+    "externalParameters",
+    "workflow",
+    "ref",
+  );
+  const uncertified = certificateProblem(certificate, claimed.origin, String(ref), commitHash);
+  return uncertified ?? { commitHash };
 }

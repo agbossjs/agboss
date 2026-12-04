@@ -3,23 +3,18 @@
  * attests, sealing the union of every trigger's `attest:`, signed by CI's own attester key with real `ssh-keygen`.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { recordedRegistry, writeRecordedLockfile } from "../supply-chain/recorded.js";
+import {
+  installRecorded,
+  recordedRegistry,
+  writeRecordedLockfile,
+} from "../supply-chain/recorded.js";
 import { agboss, envelope, fixture } from "./agboss.js";
 
 const hasOpenSsh = spawnSync("ssh-keygen", ["-?"]).error === undefined;
-const REPO = fileURLToPath(new URL("../../../../", import.meta.url));
 const DESK = fixture("test-workflow/test.workflow.ts");
 
 const POLICY = `signing:
@@ -37,7 +32,7 @@ gates:
 async function project(withAttester: boolean) {
   const dir = mkdtempSync(join(tmpdir(), "agboss-gate-build-"));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "desk", agboss: {} }));
-  symlinkSync(join(REPO, "node_modules"), join(dir, "node_modules"));
+  installRecorded(dir, "@agboss/core");
   mkdirSync(join(dir, "dist"));
   writeFileSync(join(dir, "dist", "main.js"), "export const main = 1;\n");
   writeFileSync(join(dir, "gates.yaml"), POLICY);

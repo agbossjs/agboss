@@ -91,7 +91,12 @@ function entryOf(
     if (error instanceof BundleRejected) return `a bundle does not verify (${error.reasonCode})`;
     throw error;
   }
-  const claims = claimsOf(verified.statement, verified.identity, { ...one, origin });
+  const claims = claimsOf(
+    verified.statement,
+    verified.identity,
+    { ...one, origin },
+    verified.certificate,
+  );
   if (typeof claims === "string") return claims;
   return {
     version: one.version,

@@ -2,7 +2,11 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { recordedRegistry, writeRecordedLockfile } from "../supply-chain/recorded.js";
+import {
+  installRecorded,
+  recordedRegistry,
+  writeRecordedLockfile,
+} from "../supply-chain/recorded.js";
 import { agboss, envelope, fixture, type AgbossCall } from "./agboss.js";
 
 const WORKFLOW = fixture("test-workflow/test.workflow.ts");
@@ -25,6 +29,7 @@ function project(policy?: string): string {
   writeFileSync(join(root, "package.json"), JSON.stringify({ name: "desk", agboss: {} }));
   if (policy !== undefined) writeFileSync(join(root, "gates.yaml"), policy);
   writeRecordedLockfile(root);
+  installRecorded(root, "@agboss/core");
   return root;
 }
 

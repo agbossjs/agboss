@@ -77,8 +77,11 @@ checked; here the source is compiled again at every start.
    package's canonical repository (a table built into the CLI: `@agboss/core` and `cli`, `langfuse`, `skills`
    from `agbossjs/agboss`; `postgres`, `mongodb`, `redis` from their own repositories), the certificate's identity
    being that workflow, the ref a version tag of that package (never a branch), the runner GitHub-hosted and the
-   event a push, a release or a dispatch. A project folder holding two lockfile formats is refused, and an installed
-   version or an install record (`node_modules/.package-lock.json`) that differs from what was verified is a mismatch. A bundle that is genuine and for another package, version, bytes, repository or workflow
+   event a push, a release or a dispatch — the last four read from the certificate's Fulcio extensions, never from
+   the statement, and refused when missing. A project folder holding two lockfile formats (`npm-shrinkwrap.json`, `package-lock.json`, `pnpm-lock.yaml`,
+   `yarn.lock`, Bun's) is refused, Bun's are not read, and the copy the application resolves (the nearest
+   `node_modules/<name>` from its folder up to the lockfile's) must exist, be the verified version and, for npm and
+   pnpm, be the one the package manager's own install record pins to the verified bytes, or it is a mismatch. A bundle that is genuine and for another package, version, bytes, repository or workflow
    is a replay and is refused. The entries sealed are `version`, `integrity`, `developmentOnly`, `status`,
    `repository`, `workflow`, `commitHash`, `transparencyLogEntry`, `verifiedAt` (and `overrideReason`);
    `developmentOnly` is `true` only where the lockfile and `package.json` agree the package is a development

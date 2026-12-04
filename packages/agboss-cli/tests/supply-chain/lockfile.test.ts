@@ -515,6 +515,42 @@ describe("what package.json says of the project's own packages", () => {
 });
 
 describe("which lockfile", () => {
+  it("npm-shrinkwrap.json is npm's lockfile, read as one", () => {
+    const dir = project({
+      "package.json": {},
+      "npm-shrinkwrap.json": {
+        lockfileVersion: 3,
+        packages: {
+          "node_modules/@agboss/core": { version: "0.1.1", resolved: REGISTRY, integrity: SHA },
+        },
+      },
+    });
+    expect(packagesOf(dir)).toHaveLength(1);
+  });
+
+  it("Bun's lockfiles are not supported", () => {
+    for (const name of ["bun.lock", "bun.lockb"])
+      expect(readLockfile(project({ "package.json": {}, [name]: "x" }))).toMatchObject({
+        kind: "unsupported",
+        reason: "Bun's lockfile format is not supported",
+      });
+  });
+
+  it.each(["npm-shrinkwrap.json", "bun.lock", "bun.lockb", "pnpm-lock.yaml"])(
+    "%s beside a package-lock.json is not read: which one the install used is not known",
+    (other) => {
+      const dir = project({
+        "package.json": {},
+        "package-lock.json": { lockfileVersion: 3, packages: {} },
+        [other]: "x",
+      });
+      expect(readLockfile(dir)).toMatchObject({
+        kind: "unsupported",
+        reason: expect.stringContaining("more than one lockfile"),
+      });
+    },
+  );
+
   it("two formats side by side are not read: which one the install used is not known", () => {
     const dir = project({
       "package.json": {},

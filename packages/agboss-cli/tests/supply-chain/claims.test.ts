@@ -6,11 +6,12 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  claimsOf,
+  claimsOf as claimsWith,
   hexOfIntegrity,
   subjectNameOf,
   type Claimed,
 } from "../../src/supply-chain/claims.js";
+import type { CertificateFacts } from "../../src/supply-chain/sigstore-verify.js";
 import { copyOf, recorded, slsaBundle } from "./recorded.js";
 
 const CORE = recorded.packages["@agboss/core"];
@@ -33,6 +34,20 @@ const claimed: Claimed = {
     ref: /^refs\/tags\/v\d+\.\d+\.\d+$/u,
   },
 };
+
+const FACTS: CertificateFacts = {
+  runner: "github-hosted",
+  trigger: "push",
+  repository: "https://github.com/agbossjs/agboss",
+  digest: "af1db00aa9bcb0b5d2b8046f51ae83ad05c6a3fe",
+  ref: "refs/tags/v0.1.1",
+};
+const claimsOf = (
+  statement: unknown,
+  identity: string,
+  claim: Claimed,
+  facts: CertificateFacts = FACTS,
+): ReturnType<typeof claimsWith> => claimsWith(statement, identity, claim, facts);
 
 type Loose = Record<string, any>;
 const edited = (edit: (s: Loose) => void): Record<string, unknown> => {
@@ -106,58 +121,72 @@ describe("where and how the release was built", () => {
     "refs/tags/vX.1.1",
   ])("%s is no release of this package, even where the certificate says the same", (ref) => {
     const [statement, san] = withRef(ref);
-    expect(claimsOf(statement, san, claimed)).toBe(NOT_A_TAG);
+    expect(claimsOf(statement, san, claimed, { ...FACTS, ref })).toBe(NOT_A_TAG);
   });
 
   it("a version tag is", () => {
     const [statement, san] = withRef("refs/tags/v0.2.0");
-    expect(claimsOf(statement, san, claimed)).toEqual({
+    expect(claimsOf(statement, san, claimed, { ...FACTS, ref: "refs/tags/v0.2.0" })).toEqual({
       commitHash: "af1db00aa9bcb0b5d2b8046f51ae83ad05c6a3fe",
     });
   });
 
-  it("a build on a runner that is not GitHub-hosted is refused", () => {
-    for (const id of ["https://example.com/self-hosted", undefined])
-      expect(
-        claimsOf(
-          edited((s) => {
-            s.predicate.runDetails.builder.id = id;
-          }),
-          SAN,
-          claimed,
-        ),
-      ).toBe("the package was not built on a GitHub-hosted runner");
+  it("the runner, the trigger, the repository, the commit and the ref are the certificate's, not the statement's", () => {
+    const cases: [Partial<CertificateFacts>, string][] = [
+      [
+        { runner: "self-hosted" },
+        "the certificate does not say the package was built on a GitHub-hosted runner",
+      ],
+      [
+        { runner: undefined },
+        "the certificate does not say the package was built on a GitHub-hosted runner",
+      ],
+      [
+        { trigger: "pull_request_target" },
+        "the certificate does not say a push, a release or a dispatch started the build",
+      ],
+      [
+        { trigger: undefined },
+        "the certificate does not say a push, a release or a dispatch started the build",
+      ],
+      [
+        { repository: "https://github.com/evil/agboss" },
+        "the certificate names another source repository",
+      ],
+      [{ repository: undefined }, "the certificate names another source repository"],
+      [
+        { ref: "refs/heads/main" },
+        "the certificate does not name the release tag the statement does",
+      ],
+      [
+        { ref: "refs/tags/v0.1.2" },
+        "the certificate does not name the release tag the statement does",
+      ],
+      [{ ref: undefined }, "the certificate does not name the release tag the statement does"],
+      [{ digest: "1".repeat(40) }, "the certificate names another commit than the statement"],
+      [{ digest: undefined }, "the certificate names another commit than the statement"],
+    ];
+    for (const [over, message] of cases)
+      expect(claimsOf(statement, SAN, claimed, { ...FACTS, ...over }), JSON.stringify(over)).toBe(
+        message,
+      );
   });
 
-  it("an event a release is not made by is refused; one the bundle does not carry is not", () => {
-    expect(
-      claimsOf(
-        edited((s) => {
-          s.predicate.buildDefinition.internalParameters.github.event_name = "pull_request_target";
-        }),
-        SAN,
-        claimed,
-      ),
-    ).toBe("the release workflow was started by an event a release is not made by");
-    for (const event of ["push", "release", "workflow_dispatch"])
-      expect(
-        claimsOf(
-          edited((s) => {
-            s.predicate.buildDefinition.internalParameters.github.event_name = event;
-          }),
-          SAN,
-          claimed,
-        ),
-      ).toMatchObject({ commitHash: expect.any(String) });
-    expect(
-      claimsOf(
-        edited((s) => {
-          delete s.predicate.buildDefinition.internalParameters;
-        }),
-        SAN,
-        claimed,
-      ),
-    ).toMatchObject({ commitHash: expect.any(String) });
+  it("a statement that says a hosted runner and a push does not stand in for the certificate", () => {
+    const lying = edited((s) => {
+      s.predicate.runDetails.builder.id = "https://github.com/actions/runner/github-hosted";
+      s.predicate.buildDefinition.internalParameters.github.event_name = "push";
+    });
+    expect(claimsOf(lying, SAN, claimed, { ...FACTS, runner: "self-hosted" })).toBe(
+      "the certificate does not say the package was built on a GitHub-hosted runner",
+    );
+  });
+
+  it("push, release and workflow_dispatch are triggers of a release", () => {
+    for (const trigger of ["push", "release", "workflow_dispatch"])
+      expect(claimsOf(statement, SAN, claimed, { ...FACTS, trigger })).toMatchObject({
+        commitHash: expect.any(String),
+      });
   });
 
   it("each package of the table names its own tag: the core's v, the stores' <name>-v", async () => {
