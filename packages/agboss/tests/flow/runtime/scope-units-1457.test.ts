@@ -8,13 +8,13 @@ import { slotOfField, slotOfWrite } from "../../../src/flow/analyse/scope.js";
 import type { ValueWrite } from "../../../src/flow/analyse/flow-graph.js";
 import type { ResolvedField } from "../../../src/flow/analyse/fields.js";
 import { listOf, optional, historyOf, Wrapper } from "../../../src/flow/dto-wrappers.js";
-import { Metadata } from "../../../src/flow/metadata.js";
-import { ComponentKind, valueIdOf } from "../../../src/flow/runtime/records.js";
-import {
-  OutdatedReason,
-  type OutdatedValueRecord,
-  type ScopeRecords,
-  type ScopeValueRecord,
+import { Metadata, trackValue } from "../../../src/flow/metadata.js";
+import type { ValueMetadata } from "../../../src/flow/metadata.js";
+import { ComponentKind, OutdatedReason, valueIdOf } from "../../../src/flow/runtime/records.js";
+import type {
+  OutdatedValueRecord,
+  ScopeRecords,
+  ScopeValueRecord,
 } from "../../../src/flow/runtime/records.js";
 import { writeAndOutdate } from "../../../src/flow/runtime/outdating.js";
 import {
@@ -33,10 +33,6 @@ import {
   hydratedValue,
 } from "../../../src/flow/runtime/shape-hydration.js";
 import { RequiredInputMissingError } from "../../../src/flow/runtime/hold-errors.js";
-
-const metaOf = (value: unknown) => Metadata.of(value as object);
-const createdOf = (value: unknown) => Metadata.createdBy(value as object);
-const hasMeta = (value: unknown) => Metadata.has(value as object);
 
 class NoteDto {
   @Text() text!: string;
@@ -77,6 +73,15 @@ const record = (
   ...more,
 });
 
+/** The facts recorded of a value read from a scope (any value: `undefined` when it carries none). */
+const factsOf = (value: unknown) => Metadata.of(value as object);
+
+/** A record the scope has outdated (by a value that is not read here). */
+const outdatedOf = (one: ScopeValueRecord): OutdatedValueRecord => ({
+  ...one,
+  outdated: { byValueId: "x", reason: OutdatedReason.Replaced },
+});
+
 const graph = {
   nodes: new Map([
     ["writer", { component: WriterAgent }],
@@ -87,12 +92,6 @@ const graph = {
     ["FlagDto", FlagDto],
   ]),
 } as never;
-
-/** A record of the older versions of a slot: replaced by some write. */
-const outdatedOf = (older: ScopeValueRecord): OutdatedValueRecord => ({
-  ...older,
-  outdated: { byValueId: "x", reason: OutdatedReason.Replaced },
-});
 
 const noView: ScopeView = { scope: {}, outdatedValues: [] };
 
@@ -278,14 +277,14 @@ describe("what a node reads from its slots", () => {
     expect(input.fields.note).toBeInstanceOf(NoteDto);
     expect(input.fields.again).toBeInstanceOf(NoteDto);
     expect(input.fields.score).toBeInstanceOf(ScoreDto);
-    expect(createdOf(input.fields.score)).toBe(EditorAgent);
-    expect(metaOf(input.fields.score)).toMatchObject({
+    expect(Metadata.createdBy(input.fields.score as object)).toBe(EditorAgent);
+    expect(factsOf(input.fields.score)).toMatchObject({
       valueId: b.valueId,
       slot: slotOfScore,
       visitNumber: 2,
     });
     // the parents are the values it was built from, resolved from the scope
-    expect(metaOf(input.fields.score)?.parents.map((p) => p.valueId)).toEqual([a.valueId]);
+    expect(factsOf(input.fields.score)?.parents.map((p) => p.valueId)).toEqual([a.valueId]);
   });
 
   it("a field with no value in the scope is left out, and reads nothing", () => {
@@ -318,7 +317,7 @@ describe("what a node reads from its slots", () => {
       view,
     ).fields.h as { previous: { text: string }[] };
     expect(last2.previous.map((p) => p.text)).toEqual(["v2", "v3"]);
-    expect(metaOf(last2.previous[0])?.visitNumber).toBe(2);
+    expect(factsOf(last2.previous[0])?.visitNumber).toBe(2);
   });
 
   it("previousOf keeps every version without a bound, the last ones with one, and only its own slot's", () => {
@@ -350,8 +349,8 @@ describe("what a node reads from its slots", () => {
 
     expect(read).toHaveLength(2);
     expect(read[0]).toBeInstanceOf(ScoreDto);
-    expect(metaOf(read[1])).toMatchObject({ itemIndex: 1, valueId: `${joined.valueId}[1]` });
-    expect(metaOf(read[0])).toMatchObject({ itemIndex: 0 });
+    expect(factsOf(read[1])).toMatchObject({ itemIndex: 1, valueId: `${joined.valueId}[1]` });
+    expect(factsOf(read[0])).toMatchObject({ itemIndex: 0 });
     expect(elementProducerOf(joined, 1)).toBe("editor");
     expect(elementProducerOf(record("w", 1, slotOfScores, [], []), 5)).toBe("w");
   });
@@ -366,7 +365,7 @@ describe("what a node reads from its slots", () => {
       .m as object[];
     expect(read[0]).toBeInstanceOf(ScoreDto);
     expect(read[1]).toBeInstanceOf(FlagDto);
-    expect(metaOf(read[1])).toMatchObject({ itemIndex: 1 });
+    expect(factsOf(read[1])).toMatchObject({ itemIndex: 1 });
   });
 
   it("a list field whose slot holds no array reads the value as it is", () => {
@@ -381,7 +380,7 @@ describe("what a node reads from its slots", () => {
     const stray = record("ghost", 1, slotOfNote, { text: "n" });
     const view: ScopeView = { scope: { [stray.slot]: stray }, outdatedValues: [] };
     const read = readInput(graph, { fields: [field("note", NoteDto)] }, view).fields.note;
-    expect(hasMeta(read)).toBe(false);
+    expect(Metadata.has(read as object)).toBe(false);
   });
 });
 
@@ -689,16 +688,16 @@ describe("a value a test gives, as the flow would hand it", () => {
     const copy = hydratedForShape(NoteDto, stated);
     expect(copy).toBeInstanceOf(NoteDto);
     expect(copy).not.toBe(stated);
-    expect(createdOf(copy)).toBe(WriterAgent);
-    expect(metaOf(copy)?.visitNumber).toBe(5);
+    expect(Metadata.createdBy(copy as object)).toBe(WriterAgent);
+    expect(factsOf(copy)?.visitNumber).toBe(5);
 
     const plain = hydratedForShape(NoteDto, { text: "n" });
-    expect(hasMeta(plain)).toBe(false);
+    expect(Metadata.has(plain as object)).toBe(false);
 
     const itemStated = Metadata.with({ text: "i" }, { createdBy: EditorAgent });
     const [item] = hydratedForShape(listOf(NoteDto), [itemStated]) as object[];
     expect(item).toBeInstanceOf(NoteDto);
-    expect(createdOf(item)).toBe(EditorAgent);
+    expect(Metadata.createdBy(item ?? {})).toBe(EditorAgent);
 
     const own = Object.assign(new NoteDto(), { text: "own" });
     expect(hydratedForShape(NoteDto, own)).toBe(own);
@@ -706,5 +705,191 @@ describe("a value a test gives, as the flow would hand it", () => {
     expect(hydratedForShape(NoteDto, "text")).toBe("text");
     const [prim] = hydratedForShape(listOf(NoteDto), ["x"]) as unknown[];
     expect(prim).toBe("x");
+  });
+});
+
+describe("what a read is built from, in order", () => {
+  it("what was read is sorted by value id, not left in the order of the fields", () => {
+    const a = record("writer", 1, slotOfNote, { text: "n" });
+    const b = record("editor", 2, slotOfScore, { vendor: "v", score: 4 });
+    const view: ScopeView = { scope: { [a.slot]: a, [b.slot]: b }, outdatedValues: [] };
+    const input = readInput(
+      graph,
+      { fields: [field("note", NoteDto), field("score", ScoreDto)] },
+      view,
+    );
+    // the fields come in the order writer, editor: the ids are not in that order
+    expect(a.valueId > b.valueId).toBe(true);
+    expect(input.read).toEqual([b.valueId, a.valueId]);
+  });
+
+  it("the producers the analysis expected are sorted by id, not left in the order of the graph's nodes", () => {
+    const nodes = new Map(
+      ["zeta", "alpha", "mid"].map((id) => [
+        id,
+        {
+          id,
+          exits: {
+            next: { writes: [write(NoteDto)] },
+            cases: new Map(),
+            routes: new Map(),
+            errors: [],
+          },
+        },
+      ]),
+    );
+    let thrown: unknown;
+    try {
+      assertInputPresent(
+        { nodes } as never,
+        { id: "reader", fields: [field("note", NoteDto)] },
+        noView,
+      );
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toMatchObject({ producers: ["alpha", "mid", "zeta"] });
+  });
+});
+
+describe("the class of a value a test gave, by the shape", () => {
+  it("a list of one class hydrates an item that fits no schema of it; a history keeps even a list as it is", () => {
+    const [item] = hydratedForShape(listOf(NoteDto), [{ unrelated: 1 }]) as object[];
+    expect(item).toBeInstanceOf(NoteDto);
+    const list = [{ text: "n" }];
+    expect(hydratedForShape(historyOf(NoteDto), list)).toBe(list);
+  });
+});
+
+describe("where a value came from: the facts of a value (Metadata)", () => {
+  const facts = (valueId: string, parents: readonly ValueMetadata[] = []): ValueMetadata => ({
+    valueId,
+    slot: "s",
+    createdBy: WriterAgent,
+    visitNumber: 1,
+    parents,
+  });
+
+  it("a value stated with nothing but its creator is its first visit, in the slot `value`, with no parents and no item index", () => {
+    const stated = Metadata.with({ text: "n" }, { createdBy: WriterAgent });
+    const meta = Metadata.of(stated);
+    expect(meta).toEqual({
+      valueId: "WriterAgent:1/value",
+      slot: "value",
+      createdBy: WriterAgent,
+      visitNumber: 1,
+      parents: [],
+    });
+    expect("itemIndex" in meta).toBe(false);
+    expect(Object.isFrozen(meta)).toBe(true);
+    expect(Object.isFrozen(meta.parents)).toBe(true);
+  });
+
+  it("every stated option is kept, an item index of 0 too", () => {
+    const meta = Metadata.of(
+      Metadata.with(
+        { text: "n" },
+        { createdBy: EditorAgent, visitNumber: 4, slot: "sl", valueId: "id-1", itemIndex: 0 },
+      ),
+    );
+    expect(meta).toMatchObject({ valueId: "id-1", slot: "sl", visitNumber: 4, itemIndex: 0 });
+    expect(
+      Metadata.of(Metadata.with({ text: "n" }, { createdBy: EditorAgent, itemIndex: 2 })).itemIndex,
+    ).toBe(2);
+  });
+
+  it("the parents stated are the facts of a tracked value or a record of facts; what is neither is left out", () => {
+    const tracked = Metadata.with({ text: "p" }, { createdBy: EditorAgent, valueId: "tracked" });
+    const raw = facts("raw");
+    const parents = [
+      tracked,
+      raw,
+      {},
+      { valueId: "no-creator" },
+      { createdBy: WriterAgent },
+      null,
+      "valueId createdBy",
+      { text: "plain" },
+    ] as never;
+    const meta = Metadata.of(Metadata.with({ text: "n" }, { createdBy: WriterAgent, parents }));
+    expect(meta.parents.map((parent) => parent.valueId)).toEqual(["tracked", "raw"]);
+    expect(meta.parents[1]).toBe(raw);
+  });
+
+  it("who gave a value is its creator's class; a value nobody tracked has no facts and no creator", () => {
+    const stated = Metadata.with({ text: "n" }, { createdBy: EditorAgent });
+    expect(Metadata.createdBy(stated)).toBe(EditorAgent);
+    expect(Metadata.createdBy({ text: "n" })).toBeUndefined();
+    expect(Metadata.of({ text: "n" })).toBeUndefined();
+    expect(Metadata.has({ text: "n" })).toBe(false);
+    expect(Metadata.has(stated)).toBe(true);
+  });
+
+  it("the ancestors are every value it was built from, nearest first, each once, grandparents included", () => {
+    let rootReads = 0;
+    const root = {
+      ...facts("root"),
+      get parents(): readonly ValueMetadata[] {
+        rootReads += 1;
+        return [];
+      },
+    } as ValueMetadata;
+    const left = facts("left", [root]);
+    const right = facts("right", [root]);
+    const top = facts("top", [left]);
+    const value = Metadata.with({ text: "n" }, { createdBy: WriterAgent, parents: [top, right] });
+    expect(Metadata.ancestors(value).map((ancestor) => ancestor.valueId)).toEqual([
+      "top",
+      "right",
+      "left",
+      "root",
+    ]);
+    // the diamond's root is walked on once, not once per way to it
+    expect(rootReads).toBe(1);
+    expect(Metadata.ancestors({ text: "plain" })).toEqual([]);
+    expect(Metadata.ancestors(Metadata.with({ text: "n" }, { createdBy: WriterAgent }))).toEqual(
+      [],
+    );
+  });
+
+  it("an array and a function can be tracked like an object; null and a primitive never are", () => {
+    const meta = facts("m");
+    const list = [1, 2];
+    const tracked = trackValue(list, meta);
+    expect(tracked).toBe(list);
+    expect(Metadata.of(list)).toBe(meta);
+    const fn = () => 1;
+    expect(trackValue(fn, meta)).toBe(fn);
+    expect(Metadata.of(fn)).toBe(meta);
+    expect(trackValue(null, meta)).toBeNull();
+    expect(trackValue("text", meta)).toBe("text");
+    expect(trackValue(7, meta)).toBe(7);
+    const nothing: unknown = trackValue(undefined as unknown, meta);
+    expect(nothing).toBeUndefined();
+    expect(Metadata.has(null as never)).toBe(false);
+    expect(Metadata.has("valueId" as never)).toBe(false);
+  });
+
+  it("a value tracked again with the same id keeps being itself; with another id it is copied, and the first keeps its facts", () => {
+    const first = facts("one");
+    const value = { text: "n" };
+    expect(trackValue(value, first)).toBe(value);
+    expect(trackValue(value, facts("one"))).toBe(value);
+    expect(factsOf(value)?.valueId).toBe("one");
+
+    const other = trackValue(value, facts("two"));
+    expect(other).not.toBe(value);
+    expect(other).toEqual(value);
+    expect(factsOf(other)?.valueId).toBe("two");
+    expect(factsOf(value)?.valueId).toBe("one");
+  });
+
+  it("no facts: a tracked value stays as it is with the facts it has, a plain one stays plain", () => {
+    const value = Metadata.with({ text: "n" }, { createdBy: WriterAgent, valueId: "kept" });
+    expect(trackValue(value, undefined)).toBe(value);
+    expect(factsOf(value)?.valueId).toBe("kept");
+    const plain = { text: "p" };
+    expect(trackValue(plain, undefined)).toBe(plain);
+    expect(Metadata.has(plain)).toBe(false);
   });
 });

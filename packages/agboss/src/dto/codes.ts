@@ -20,7 +20,7 @@ NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE
 SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE
 VG VI VN VU WF WS YE YT ZA ZM ZW`;
 
-const setOf = (codes: string): ReadonlySet<string> => new Set(codes.trim().split(/\s+/));
+const setOf = (codes: string): ReadonlySet<string> => new Set(codes.match(/[A-Z]+/g));
 
 export const CURRENCY_CODES = setOf(CURRENCIES);
 export const COUNTRY_CODES = setOf(COUNTRIES);
@@ -32,10 +32,7 @@ export const TIME_ZONES: ReadonlySet<string> = new Set([
 ]);
 
 const unitsOf = (digits: number, codes: string): [string, number][] =>
-  codes
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((code) => [code, digits]);
+  [...setOf(codes)].map((code) => [code, digits]);
 
 /**
  * ISO 4217 minor units: how many digits follow the point in each currency's amounts. Every

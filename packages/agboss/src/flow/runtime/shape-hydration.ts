@@ -18,7 +18,8 @@ export function classOfValue(
   shape: InputFieldShape | undefined,
   variant: string | undefined,
 ): DtoClass | undefined {
-  const named = variant === undefined ? undefined : graph.dtos.get(variant);
+  // no variant: the lookup of an absent key finds nothing
+  const named = (graph.dtos as ReadonlyMap<string | undefined, DtoClass>).get(variant);
   if (named !== undefined) return named;
   if (shape === undefined || typeof shape === "function") return shape;
   switch (shape.kind) {
@@ -48,7 +49,6 @@ export function hydratedValue(
  * schema; a value that fits none stays as it is.
  */
 export function hydratedForShape(shape: InputFieldShape, value: unknown): unknown {
-  if (value === undefined || value === null) return value;
   if (typeof shape === "function") return keepingFacts(value, hydrated(shape, value));
   switch (shape.kind) {
     case Wrapper.Optional:
@@ -64,9 +64,7 @@ export function hydratedForShape(shape: InputFieldShape, value: unknown): unknow
 
 /** A hydrated copy of a value a test gave with `Metadata.with(…)` keeps what was stated about it. */
 function keepingFacts(original: unknown, copy: unknown): unknown {
-  if (typeof original !== "object" || original === null || copy === original) return copy;
-  const facts = Metadata.of(original);
-  return facts === undefined ? copy : trackValue(copy, facts);
+  return trackValue(copy, Metadata.of(original as object));
 }
 
 function hydratedItem(variants: readonly [DtoClass, ...DtoClass[]], item: unknown): unknown {

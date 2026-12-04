@@ -67,6 +67,11 @@ export const SHARDS = {
   resume: ranges.resumeShard(),
   // #1459: the effect guard, the matrix of a scope and an effect: a step's statement is held against what it calls at run time
   "effect-guard": ranges.effectGuardShard(),
+  // #1457: the language's own claims: the scope runtime (what a node reads, what an edge writes, the outdating cascade,
+  // hydration), the DTOs, the flow's worst-case bounds
+  "scope-runtime": language.scopeRuntimeShard(),
+  dto: language.dtoShard(),
+  "flow-bounds": language.flowBoundsShard(),
   // the money, fence and cancel rules the completeness test of #1356 found in no shard (#1356)
   "money-runtime": ranges.moneyRuntimeShard(),
   "cancel-stores": ranges.cancelStoresShard(),

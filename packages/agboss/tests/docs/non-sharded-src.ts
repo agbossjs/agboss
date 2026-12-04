@@ -42,11 +42,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "the facts a visit's frame and a node's reads carry, and the hydration of a read value (#1274, #1288, #1316f): where a value came from, the failure an `.onError` side path took in, a value read back from a checkpoint or given by a test made an instance of its DTO class; no spend, limit, lease, fence or cancel decision, and nothing is written; covered by tests/flow/context/handled-error-1316f.test.ts, tests/flow/runtime/metadata.test.ts and tests/flow/variadic-list-of-1288.test.ts",
-    [
-      "src/flow/runtime/handled-error-frame.ts",
-      "src/flow/runtime/scope-metadata.ts",
-      "src/flow/runtime/shape-hydration.ts",
-    ],
+    ["src/flow/runtime/handled-error-frame.ts"],
   ),
   ...reviewed(
     "the mesh facts of a step's frame, moved out of `step-frame.ts` as they were (#1343) to keep it under the line limit: the origin and deadline an execution's contexts keep and a root's call chain; covered by tests/mesh/mesh-envelope.test.ts",
@@ -636,7 +632,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("renders the described application (providers, budgets, listeners) as text lines", [
     "src/describe/application.ts",
   ]),
-  ...reviewed("the DTOs: validation of shapes", ["src/dto/**"]),
   ...reviewed(
     "a declarative judge's verdict (#1290): reads its model's answer as pass or fail or as a score against a threshold; no spend, limit, fencing or cancel is decided there — the budget check before each of its calls is judge-node's, in the budget-loop shard; covered by tests/judges/declarative-judges.test.ts",
     ["src/judges/**", "src/components/judge-declaration.ts"],
@@ -742,7 +737,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/flow/parallel-step.ts",
     "src/flow/path-builder.ts",
     "src/flow/path-sources.ts",
-    "src/flow/metadata.ts",
     "src/flow/path-start.ts",
     "src/flow/print-quorum.ts",
     "src/flow/print.ts",
@@ -805,13 +799,11 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/flow/runtime/model-component-keys.ts",
       "src/flow/runtime/node-deps.ts",
       "src/flow/runtime/outdating-report.ts",
-      "src/flow/runtime/outdating.ts",
       "src/flow/runtime/pause-chain.ts",
       "src/flow/runtime/provenance.ts",
       "src/flow/runtime/records.ts",
       "src/flow/runtime/recursive-child.ts",
       "src/flow/runtime/routers.ts",
-      "src/flow/runtime/scope.ts",
       "src/flow/runtime/seam-approval.ts",
       "src/flow/runtime/start-input-issues.ts",
       "src/flow/runtime/start-input.ts",
@@ -1478,14 +1470,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "holds spend, rate-limit or deadline sites (trace-of spentUsd 0; trace validationAttempts min) - not mutated: covered by tests/eval/eval-trace.test.ts, tests/eval/eval-trace-attempts.test.ts, each sabotage of it (2 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
     ["src/eval/run/trace-of.ts"],
-  ),
-  ...reviewed(
-    "holds spend, rate-limit or deadline sites (depth rule >=) - not mutated: covered by tests/flow/analyse/depth.test.ts, each sabotage of it (1 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/flow/analyse/rules/depth.ts"],
-  ),
-  ...reviewed(
-    "matches the #1366 grep for money, limit or deadline words and is not mutated by a shard; the round-8 Stryker sweep mutated it whole over the unit project: 148 mutants, 144 killed in the final run; the 25 that had lived in the first run each got a test (24), an equivalence reason (1) or was classed message text (0); covered by tests/sweep-1366h/flow/analyse/worst-case-1366h.test.ts, tests/describe-report.test.ts, tests/models/streaming/http-streaming-failures.test.ts, tests/flow/analyse/launches.test.ts; survivors listed in the #1366 round-8 notes",
-    ["src/flow/analyse/worst-case.ts"],
   ),
   ...reviewed(
     "matches the #1366 grep for money, limit or deadline words and is not mutated by a shard; the round-8 Stryker sweep mutated it whole over the unit project: 206 mutants, 193 killed in the final run; the 43 that had lived in the first run each got a test (32), an equivalence reason (9) or was classed message text (2); covered by tests/sweep-1366h/flow/quorum-step-1366h.test.ts, tests/flow/builder-quorum.test.ts, tests/flow/quorum-step-limits.test.ts, tests/flow/analyse/quorum.test.ts; survivors listed in the #1366 round-8 notes",

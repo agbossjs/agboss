@@ -12,9 +12,16 @@ import { depthRules, DEFAULT_MAX_PATH_DEPTH } from "../../../src/flow/analyse/ru
 import { Arbiter, Arbitrate } from "../../../src/flow/decorators/arbiter.js";
 import { DecidedBy } from "../../../src/flow/decorators/router.js";
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
-import { ScoreAAgent } from "../fixtures/quorum-agents.js";
-import { ScoreDto } from "../fixtures/quorum-dtos.js";
+import { EdgeKind, type FlowNode } from "../../../src/flow/analyse/flow-graph.js";
+import { mostRunning } from "../../../src/flow/analyse/most-steps.js";
+import { ownBoundsOf, type VisitBound } from "../../../src/flow/analyse/worst-bounds.js";
+import { worstCasesOf, type Limits } from "../../../src/flow/analyse/worst-case.js";
+import { declarationOf } from "../../../src/flow/decorators/declaration.js";
+import { declaredExecutionLimitsOf } from "../../../src/flow/decorators/workflow.js";
+import { CompanyReviewWorkflow } from "../../flow/fixtures/children.fixture.js";
+import type { Class } from "../../../src/components/injection.js";
 import { MAX_TIMEOUT } from "../../../src/units/timer-limits.js";
+import { branch, edge, graphOf, join, named, node } from "./graph-fixture.js";
 
 describe("the problem of a timeout, as text", () => {
   it("what is no number is no duration, and the message shows what it is", () => {
@@ -51,30 +58,34 @@ describe("the problem of a timeout, as text", () => {
   });
 });
 
+class JudgedTarget {
+  readonly target = true;
+}
+
 @Arbiter({ name: "code-judge" })
 class CodeJudge {
-  @Arbitrate(ScoreAAgent)
-  fromTarget(_answer: ScoreDto): boolean {
-    return true;
+  @Arbitrate(JudgedTarget)
+  fromTarget(): void {
+    /* nothing */
   }
 }
 
 @Arbiter({ name: "model-judge", criteria: [], model: "typesafe/jev-1.13" } as never)
 class ModelJudge {}
 
-@Arbiter({ name: "slow-judge", timeout: 0 } as never)
-class SlowJudge {
-  @Arbitrate(ScoreAAgent)
-  fromTarget(_answer: ScoreDto): boolean {
-    return true;
+@Arbiter({ name: "own-timeout-judge", timeout: 5000 } as never)
+class OwnTimeoutJudge {
+  @Arbitrate(JudgedTarget)
+  fromTarget(): void {
+    /* nothing */
   }
 }
 
-@Arbiter({ name: "quick-judge", timeout: 1000 } as never)
-class QuickJudge {
-  @Arbitrate(ScoreAAgent)
-  fromTarget(_answer: ScoreDto): boolean {
-    return true;
+@Arbiter({ name: "bad-timeout-judge", timeout: 0 } as never)
+class BadTimeoutJudge {
+  @Arbitrate(JudgedTarget)
+  fromTarget(): void {
+    /* nothing */
   }
 }
 
@@ -104,6 +115,17 @@ const context = (
 const launching = (arbitratedBy: unknown) => ({ launch: { arbitratedBy } });
 
 describe("the timeouts of user code", () => {
+  it("only a router is a code router: another kind with the same option is not user code", () => {
+    const agent = {
+      name: "imposter",
+      declaration: {
+        kind: ComponentKind.Agent,
+        options: { name: "imposter", decidedBy: DecidedBy.Code },
+      },
+    };
+    expect(actionTimeoutRules(context([agent]))).toEqual([]);
+  });
+
   it("an action with no timeout is required one, naming itself and offering its own first", () => {
     const found = actionTimeoutRules(context([action("pay")]));
     expect(found).toHaveLength(1);
@@ -114,7 +136,7 @@ describe("the timeouts of user code", () => {
     });
   });
 
-  it("a code router and a code arbiter are required one too, and are offered an own timeout like an action", () => {
+  it("a code router and a code arbiter are required one too, and offered an own timeout first", () => {
     const found = actionTimeoutRules(
       context([router("pick", DecidedBy.Code)], { edges: [launching(CodeJudge)] }),
     );
@@ -134,6 +156,34 @@ describe("the timeouts of user code", () => {
     expect(
       actionTimeoutRules(context([], { edges: [launching(CodeJudge), launching(CodeJudge)] })),
     ).toHaveLength(1);
+  });
+
+  it("a code router's and a code arbiter's own timeout counts, and a bad one is refused with the node", () => {
+    expect(
+      actionTimeoutRules(
+        context([router("pick", DecidedBy.Code, 1000)], { edges: [launching(OwnTimeoutJudge)] }),
+      ),
+    ).toEqual([]);
+    const found = actionTimeoutRules(
+      context([router("pick", DecidedBy.Code, 0)], { edges: [launching(BadTimeoutJudge)] }),
+    );
+    expect(found.map((one) => [one.code, one.message, one.nodes])).toEqual([
+      ["limits.timeout-invalid", `pick: ${String(timeoutProblemOf("timeout", 0))}`, ["pick"]],
+      [
+        "limits.timeout-invalid",
+        `bad-timeout-judge: ${String(timeoutProblemOf("timeout", 0))}`,
+        ["bad-timeout-judge"],
+      ],
+    ]);
+    // an own timeout stands in for the cascade's, a default too
+    expect(
+      actionTimeoutRules(
+        context([router("pick", DecidedBy.Code)], {
+          workflow: { defaults: { actions: { timeout: 1000 } } },
+          edges: [launching(CodeJudge)],
+        }),
+      ),
+    ).toEqual([]);
   });
 
   it("a model router, a model arbiter, a class that is no arbiter and an edge that launches nothing are not user code", () => {
@@ -160,29 +210,6 @@ describe("the timeouts of user code", () => {
       }),
     );
     expect(defaulted).toEqual([]);
-  });
-
-  it("a code router's and a code arbiter's own timeout is held to the same rule; a good one needs no default", () => {
-    const found = actionTimeoutRules(
-      context(
-        [router("slow-pick", DecidedBy.Code, 0), router("quick-pick", DecidedBy.Code, 1000)],
-        {
-          edges: [launching(SlowJudge), launching(QuickJudge)],
-        },
-      ),
-    );
-    expect(found.map((one) => [one.code, one.message, one.nodes])).toEqual([
-      [
-        "limits.timeout-invalid",
-        "slow-pick: timeout is 0 ms, not above 0 — give it with units: seconds(30)",
-        ["slow-pick"],
-      ],
-      [
-        "limits.timeout-invalid",
-        "slow-judge: timeout is 0 ms, not above 0 — give it with units: seconds(30)",
-        ["slow-judge"],
-      ],
-    ]);
   });
 
   it("a default that is no duration is reported once, with the workflow, before the actions", () => {
@@ -246,6 +273,12 @@ describe("the depth of a path", () => {
     expect(depthRules(depthContext([placed("a", 6), placed("b", 5)]))[0]?.nodes).toEqual(["a"]);
   });
 
+  it("a shallower node with an earlier name does not win over a deeper one", () => {
+    expect(depthRules(depthContext([placed("z", 6), placed("a", 5)]))[0]?.nodes).toEqual(["z"]);
+    expect(depthRules(depthContext([placed("a", 5), placed("z", 6)]))[0]?.nodes).toEqual(["z"]);
+    expect(depthRules(depthContext([placed("a", 6), placed("a", 6)]))[0]?.nodes).toEqual(["a"]);
+  });
+
   it("the limit of the workflow replaces the default, and each path is reported with its own deepest node", () => {
     expect(depthRules(depthContext([placed("a", 5)], 5))).toEqual([]);
     expect(depthRules(depthContext([placed("a", 3)], 2))).toHaveLength(1);
@@ -253,5 +286,157 @@ describe("the depth of a path", () => {
     const found = depthRules(depthContext([placed("a", 6), placed("x", 9, other as never)]));
     expect(found.map((one) => one.nodes)).toEqual([["a"], ["x"]]);
     expect(found[1]?.message).toContain("onAgent(Plain)");
+  });
+});
+
+describe("the weights of a start's nodes, as the report lists them", () => {
+  const nodeOf = (name: string, kind: ComponentKind) => node(name, kind as never);
+  const table =
+    (weights: Record<string, readonly [number, number]>) =>
+    (one: FlowNode): VisitBound => {
+      const [time, tokens] = weights[one.name] ?? [0, 0];
+      return { time, tokens, rollback: 0, label: `${one.name} label` };
+    };
+
+  it("lists the parts of time and of tokens by name, whatever the order of the graph's nodes", () => {
+    const graph = graphOf(
+      [
+        nodeOf("S", ComponentKind.WorkflowStart),
+        nodeOf("zeta", ComponentKind.Agent),
+        nodeOf("alpha", ComponentKind.Agent),
+        nodeOf("mid", ComponentKind.Agent),
+        nodeOf("F", ComponentKind.WorkflowFinish),
+      ],
+      [edge("S", "zeta"), edge("zeta", "alpha"), edge("alpha", "mid"), edge("mid", "F")],
+      ["S"],
+    );
+    const bounds = ownBoundsOf(
+      graph,
+      named("S"),
+      10,
+      table({ zeta: [1, 0], alpha: [2, 5], mid: [3, 6] }),
+    );
+    expect(bounds.parts).toEqual(["alpha: alpha label", "mid: mid label", "zeta: zeta label"]);
+    expect(bounds.tokenParts).toEqual(["alpha: alpha label", "mid: mid label"]);
+  });
+
+  it("a launch branch the graph does not have weighs nothing; an edge of another kind carries no branches", () => {
+    const graph = graphOf(
+      [
+        nodeOf("S", ComponentKind.WorkflowStart),
+        nodeOf("A", ComponentKind.Agent),
+        nodeOf("F", ComponentKind.WorkflowFinish),
+      ],
+      [edge("S", "A"), join("A", "F", [branch("ghost", 3, true)])],
+      ["S"],
+    );
+    expect(ownBoundsOf(graph, named("S"), 10, table({ A: [7, 1] }))).toMatchObject({
+      time: 7,
+      tokens: 1,
+    });
+    const launching = graphOf(
+      [
+        nodeOf("S", ComponentKind.WorkflowStart),
+        nodeOf("A", ComponentKind.Agent),
+        nodeOf("B", ComponentKind.Agent),
+        nodeOf("F", ComponentKind.WorkflowFinish),
+      ],
+      [
+        edge("S", "A"),
+        edge("A", "B", EdgeKind.Launch, { launch: { branches: [branch("B", 2, true)] } }),
+        edge("A", "F"),
+      ],
+      ["S"],
+    );
+    expect(mostRunning(launching, launching.edges[1] as never)).toBe(0);
+    expect(
+      mostRunning(
+        launching,
+        edge("A", "F", EdgeKind.Next, { launch: { branches: [branch("B", 2, true)] } }),
+      ),
+    ).toBe(0);
+    expect(mostRunning(launching, join("A", "F", [branch("B", 2, true)]))).toBe(2);
+  });
+});
+
+describe("the worst case of a call with children, in steps and by name", () => {
+  const workflowNode = (
+    name: string,
+    component: abstract new () => unknown,
+    more: object = {},
+  ): FlowNode =>
+    ({
+      name,
+      kind: ComponentKind.Workflow,
+      component,
+      declaration: declarationOf(component),
+      ...more,
+    }) as never;
+  const parent = (last: ReturnType<typeof edge>, more: object = {}) =>
+    graphOf(
+      [
+        node("S", ComponentKind.WorkflowStart),
+        node("A", ComponentKind.Agent),
+        workflowNode("W", CompanyReviewWorkflow, more),
+      ],
+      [edge("S", "A"), last],
+      ["S"],
+    );
+  const perItem = (maxItems: number) =>
+    edge("A", "W", EdgeKind.Launch, {
+      launch: {
+        launcher: "A",
+        call: "forEachItem",
+        listed: ["W"],
+        branches: [],
+        isRouterLaunch: false,
+        items: {},
+        maxItems,
+      },
+    });
+
+  const caseOf = (
+    graph: ReturnType<typeof parent>,
+    limits: Limits = { maxSteps: 50 },
+    self: Class = Object,
+  ) => {
+    const [worst] = worstCasesOf(graph, limits, self, declaredExecutionLimitsOf);
+    if (worst === undefined) throw new Error("the graph has a start");
+    return worst;
+  };
+
+  it("the steps of the tree are the steps of the call and of every child, each child as often as it starts", () => {
+    const one = caseOf(parent(perItem(1)));
+    const three = caseOf(parent(perItem(3)));
+    const child = one.children[0]?.worst;
+    if (child === undefined) throw new Error("one child");
+    expect(child.treeSteps).toBeGreaterThan(1);
+    expect(one.treeSteps).toBe(one.steps + child.treeSteps);
+    expect(three.treeSteps).toBe(three.steps + 3 * child.treeSteps);
+  });
+
+  it("the call and its child are named by their workflows' declared names, or the class's own", () => {
+    const worst = caseOf(parent(perItem(1)));
+    expect(worst.workflow).toBe("Object");
+    expect(worst.children[0]?.worst.workflow).toBe("company-review-workflow");
+  });
+
+  it("a launch of the workflow itself is a recursive child", () => {
+    const self = parent(perItem(1), { recursionOf: CompanyReviewWorkflow });
+    const [worst] = worstCasesOf(
+      self,
+      { maxSteps: 50, maxDepth: 3 },
+      CompanyReviewWorkflow,
+      declaredExecutionLimitsOf,
+    );
+    expect(worst?.children[0]?.isRecursive).toBe(true);
+    expect(worst?.workflow).toBe("company-review-workflow");
+    const [plain] = worstCasesOf(
+      parent(perItem(1)),
+      { maxSteps: 50 },
+      Object,
+      declaredExecutionLimitsOf,
+    );
+    expect(plain?.children[0]?.isRecursive).toBe(false);
   });
 });

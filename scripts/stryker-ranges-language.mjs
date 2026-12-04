@@ -15,3 +15,45 @@ export function flowCompensationShard() {
     ],
   };
 }
+
+/**
+ * The `scope-runtime` shard (#1457, S2, S3): what a node reads from its path's slots and what an edge writes into them,
+ * the outdating cascade of a write and the hydration of a read value. A value read that is not current, or a cascade that
+ * stops early, is an input the language said was there and was not.
+ */
+export function scopeRuntimeShard() {
+  return {
+    configFile: "vitest.mutation-scope-runtime.config.ts",
+    mutate: [
+      "src/flow/runtime/scope.ts",
+      "src/flow/runtime/scope-metadata.ts",
+      "src/flow/runtime/outdating.ts",
+      "src/flow/runtime/shape-hydration.ts",
+      "src/flow/metadata.ts",
+    ],
+  };
+}
+
+/**
+ * The `dto` shard (#1457, decisions 32 & 43 of #1453): the DTO declarations, the schema they make, validation and hydration
+ * of a value against it, and the redaction of one. A shape that accepts what it declared against is a model's wrong answer
+ * let through.
+ */
+export function dtoShard() {
+  return {
+    configFile: "vitest.mutation-dto.config.ts",
+    mutate: ["src/dto/**/*.ts"],
+  };
+}
+
+/**
+ * The `flow-bounds` shard (#1457, S5): the worst case of a call in steps, executions and depth (the children it launches,
+ * a recursion) and the depth of a path's nesting. The steps' own weights (`most-steps`, `worst-bounds`) and the timeout rule are the
+ * `assembly-bounds` shard's.
+ */
+export function flowBoundsShard() {
+  return {
+    configFile: "vitest.mutation-flow-bounds.config.ts",
+    mutate: ["src/flow/analyse/worst-case.ts", "src/flow/analyse/rules/depth.ts"],
+  };
+}

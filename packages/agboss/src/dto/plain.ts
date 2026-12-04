@@ -8,13 +8,13 @@ import { DTO_PROTOTYPE } from "./metadata.js";
  */
 export function isDtoOrPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const proto: unknown = Object.getPrototypeOf(value);
+  const proto = Object.getPrototypeOf(value) as object | null;
   if (proto === Object.prototype || proto === null) return true;
   // the mark on a prototype up the chain (a subclass of a DTO), never a `constructor` the value itself could shadow
   for (
-    let at: unknown = proto;
-    typeof at === "object" && at !== null;
-    at = Object.getPrototypeOf(at)
+    let at: object | null = proto;
+    at !== null;
+    at = Object.getPrototypeOf(at) as object | null
   ) {
     if (Object.getOwnPropertyDescriptor(at, DTO_PROTOTYPE)?.value === true) return true;
   }
@@ -42,7 +42,8 @@ export function isWalkable(value: unknown): value is Record<string, unknown> {
 
 /** `copy` with the prototype of `original` (a hydrated DTO stays a DTO when a walk rebuilds it). */
 export function likeOriginal<T extends object>(original: object, copy: T): T {
-  const proto: unknown = Object.getPrototypeOf(original);
-  if (proto !== Object.prototype && proto !== null) Object.setPrototypeOf(copy, proto as object);
+  const proto = Object.getPrototypeOf(original) as object | null;
+  // a plain original's prototype is the copy's already; a null one is not carried over
+  if (proto !== null) Object.setPrototypeOf(copy, proto);
   return copy;
 }

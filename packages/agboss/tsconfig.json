@@ -59,6 +59,9 @@
     "vitest.mutation-resume.config.ts",
     "vitest.mutation-effect-guard.config.ts",
     "vitest.mutation-flow-compensation.config.ts",
+    "vitest.mutation-scope-runtime.config.ts",
+    "vitest.mutation-dto.config.ts",
+    "vitest.mutation-flow-bounds.config.ts",
     ".agboss/types.d.ts"
   ]
 }

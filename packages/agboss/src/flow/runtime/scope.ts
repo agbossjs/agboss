@@ -124,7 +124,7 @@ function tracked(
   index?: number,
 ): unknown {
   const meta = metadataOf(graph, view, record, producer, index);
-  return meta === undefined ? value : trackValue(value, meta);
+  return trackValue(value, meta);
 }
 
 /** The earlier versions of a `historyOf` field's slot, oldest first, at most its `maxPrevious`. */
@@ -134,7 +134,8 @@ export function previousOf(
 ): readonly OutdatedValueRecord[] {
   const maxPrevious = field.history?.maxPrevious;
   const versions = outdatedValues.filter((record) => record.slot === field.slot);
-  return maxPrevious === undefined ? versions : versions.slice(-maxPrevious);
+  // `slice(-n)` keeps the last n; with no bound every version stays
+  return versions.slice(-(maxPrevious ?? versions.length));
 }
 
 function fieldValue(
