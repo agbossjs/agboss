@@ -11,7 +11,7 @@ import type { RuntimeGraph, RuntimeNode } from "../../../src/flow/runtime/graph-
 import { assertRestoredValuesFit } from "../../../src/flow/runtime/restored-values.js";
 import type { ScopeRecords } from "../../../src/flow/runtime/records.js";
 import { HoldReason } from "../../../src/infrastructure/execution-hold.js";
-import { holdReasonOf } from "../../../src/app/framework-hold.js";
+import { holdReasonOf } from "../../../src/app/hold-reason.js";
 
 class OfferDto {
   @Text({ prompt: "the offer", minLength: 1 })

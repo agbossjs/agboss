@@ -47,6 +47,12 @@ function selectionOf(context: CommandContext) {
       "usage.option-value",
       "name --tenant <id> or --all-tenants, not both",
     );
+  if (isAll && textOption(context.values, "thread") !== undefined)
+    throw usageError(
+      COMMAND,
+      "usage.option-value",
+      "name --thread within one tenant (--tenant <id>), not with --all-tenants",
+    );
   const reason = textOption(context.values, "reason");
   if (reason !== undefined && !REASONS.includes(reason))
     throw usageError(

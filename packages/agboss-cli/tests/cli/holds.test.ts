@@ -97,6 +97,9 @@ describe("#1458 AC5: agboss holds", () => {
     expect(
       (await agboss(["holds", "list", ...BASE, "--tenant", "a", "--all-tenants"], CWD, ENV)).code,
     ).toBe(2);
+    expect(
+      (await agboss(["holds", "list", ...BASE, "--thread", "t", "--all-tenants"], CWD, ENV)).code,
+    ).toBe(2);
   });
 
   it("lift --dry-run changes nothing; lift --yes --build lifts that build's executions only", async () => {

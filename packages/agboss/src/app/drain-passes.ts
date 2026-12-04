@@ -17,7 +17,8 @@ import { markedInterruptOf } from "./interrupt-requests.js";
 import { treeOf } from "./tree-ends.js";
 import { executionEventAt } from "./run-events.js";
 import { assertRestoredValuesFitOf } from "./restored-check.js";
-import { heldOutputOf, holdReasonOf, raisedHold } from "./framework-hold.js";
+import { heldOutputOf, raisedHold } from "./framework-hold.js";
+import { holdReasonOf } from "./hold-reason.js";
 import type { HoldReason } from "../infrastructure/execution-hold.js";
 
 /** What the passes of a drain call back on: the announcement. */

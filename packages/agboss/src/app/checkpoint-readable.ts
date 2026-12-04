@@ -1,4 +1,4 @@
-import { unsealErrorOf } from "./framework-hold.js";
+import { unsealErrorOf } from "./hold-reason.js";
 import { checkpointStateOf, EMPTY_STATE, type RecordedState } from "./execution-history.js";
 import type { AppDeps } from "./app-deps.js";
 import type { TreeState } from "./tree-move-types.js";

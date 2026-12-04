@@ -9,6 +9,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect } from "vitest";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
+import { SWEEP_EVERY } from "../../src/infrastructure/recovery.js";
 import { callTool, replyWith, testWith, type ModelScript } from "../../src/testing/index.js";
 import { answerOf, execute } from "../helpers/flow.js";
 import { sqliteFilePerTest } from "../infrastructure/sqlite/fixtures/sqlite.workflow.js";
@@ -173,5 +174,54 @@ describe("#1458 AC4: nothing fires where nothing is wrong", () => {
 
     expect(done.status).toBe("finished");
     expect(approvedRecipients).toEqual(["dana@acme.com"]);
+  });
+});
+
+describe("#1458: lifting the hold continues the tree", () => {
+  test("the cause fixed and app.liftHold called, the sweeps run the resting step once — with no pause open and no one answering again", async ({
+    app,
+    clock,
+    mockModel,
+    recoverApp,
+  }) => {
+    scripted(mockModel(MailerAgent));
+    const paused = await execute(app, MailStart, { text: "mail dana@acme.com" });
+    const original = new Map<number, Uint8Array>();
+    const database = new DatabaseSync(file.path);
+    try {
+      for (const row of database
+        .prepare("SELECT rowid AS id, checkpoint FROM checkpoints WHERE root_id = ?")
+        .all(paused.executionId) as { id: number; checkpoint: Uint8Array }[])
+        original.set(row.id, row.checkpoint);
+    } finally {
+      database.close();
+    }
+    rewritten(paused.executionId, (checkpoint) => {
+      const scope = scopeOf(checkpoint);
+      if (scope !== undefined)
+        for (const slot of Object.keys(scope)) Reflect.deleteProperty(scope, slot);
+    });
+    const restarted = await recoverApp();
+    await restarted.ready();
+    const held = await restarted.resume(answerOf(paused, approve));
+    expect(held).toMatchObject({ isHeld: true, holdReason: HoldReason.RequiredInputMissing });
+    expect(approvedRecipients).toEqual([]);
+
+    // the operator restores what the deployment lost, then lifts
+    const repair = new DatabaseSync(file.path);
+    try {
+      for (const [id, bytes] of original)
+        repair.prepare("UPDATE checkpoints SET checkpoint = ? WHERE rowid = ?").run(bytes, id);
+    } finally {
+      repair.close();
+    }
+    const lifted = await restarted.liftHold({ executionId: paused.executionId });
+    expect(lifted).toMatchObject({ matched: 1, changed: 1 });
+    for (let sweep = 0; sweep < 4; sweep += 1) await clock.advance(SWEEP_EVERY);
+
+    expect(approvedRecipients).toEqual(["dana@acme.com"]);
+    const history = await restarted.getStatusHistory(paused.threadId);
+    expect(history.map((row) => row.trigger)).toContain("lift-hold");
+    expect(history.at(-1)?.toStatus).not.toBe("held");
   });
 });

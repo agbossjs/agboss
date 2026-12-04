@@ -14,7 +14,7 @@ import { errorRecordOf } from "../../../src/core/error-record.js";
 import { HeldStepError, RequiredInputMissingError } from "../../../src/flow/runtime/hold-errors.js";
 import type { RuntimeGraph, RuntimeNode } from "../../../src/flow/runtime/graph-model.js";
 import { assertInputPresent, readInput, type ScopeView } from "../../../src/flow/runtime/scope.js";
-import { holdReasonOf } from "../../../src/app/framework-hold.js";
+import { holdReasonOf } from "../../../src/app/hold-reason.js";
 import { HoldReason } from "../../../src/infrastructure/execution-hold.js";
 
 const shape = WorkflowStartTextDto;

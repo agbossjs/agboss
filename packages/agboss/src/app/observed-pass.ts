@@ -11,7 +11,8 @@ import type { ExecutionOutput } from "./types.js";
 import { cancelledOutputOf } from "./cancelled-output.js";
 import { isPause } from "./lease-stopped.js";
 import { parkedOutputOf } from "./parked-output.js";
-import { heldOutputOf, holdReasonOf, raisedHold } from "./framework-hold.js";
+import { heldOutputOf, raisedHold } from "./framework-hold.js";
+import { holdReasonOf } from "./hold-reason.js";
 import { storedOutputOf } from "../pii/final-output-mask.js";
 
 /**
