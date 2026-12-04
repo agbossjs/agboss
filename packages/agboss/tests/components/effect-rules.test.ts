@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { A2AAgent, A2AClient } from "../../src/a2a/index.js";
 import { Idempotency } from "../../src/app/idempotency.js";
 import { effectViolations } from "../../src/components/effect-rules.js";
+import { FencedEffectRepository } from "../../src/infrastructure/fenced-effect.repository.js";
 import { Injectable, Tool } from "../../src/components/decorators.js";
 import type { Class } from "../../src/components/injection.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
@@ -136,6 +137,23 @@ class PlainRepeatAction {
     return Promise.resolve();
   }
 }
+
+/** Decision 89: the fenced-effect store guards a step's local database writes, never a call that leaves. */
+@Injectable({ effect: "writes-db" })
+class LocalLedger {}
+
+@Injectable({ effect: "writes-external" })
+class OutboundMailer {}
+
+const idempotentOver = (name: string, deps: readonly Class[]): Class => {
+  @Action({ timeout: seconds(30), name, description: "x", effect: "idempotent", deps: [...deps] })
+  class Over {
+    execute(): Promise<void> {
+      return Promise.resolve();
+    }
+  }
+  return Over;
+};
 
 const loose = (options: Record<string, unknown>): never => options as never;
 
@@ -367,6 +385,29 @@ describe("#1459: [effect.*] — a tool or an action against its own statement an
   it("an idempotent action behind a mesh-required AGBoss peer passes; behind a foreign one it fails", () => {
     expect(codesOf([{ node: MeshIdempotentAction }])).toEqual([]);
     expect(codesOf([{ node: ForeignIdempotentAction }])).toEqual(["effect.idempotent-unprotected"]);
+  });
+
+  it("the fenced-effect store protects an idempotent step's database writes, not a call that leaves (Decision 89)", () => {
+    const fencedLocal = idempotentOver("fenced-local-action", [
+      FencedEffectRepository,
+      LocalLedger,
+    ]);
+    const fencedOutbound = idempotentOver("fenced-outbound-action", [
+      FencedEffectRepository,
+      OutboundMailer,
+    ]);
+    const guardedOutbound = idempotentOver("guarded-outbound-action", [
+      Idempotency,
+      OutboundMailer,
+    ]);
+    const fencedAlone = idempotentOver("fenced-alone-action", [FencedEffectRepository]);
+
+    expect(
+      codesOf([{ node: fencedLocal }, { node: fencedAlone }, { node: guardedOutbound }]),
+    ).toEqual([]);
+    expect(problemsOf([{ node: fencedOutbound }])).toEqual([
+      "[effect.idempotent-unprotected] fenced-outbound-action is idempotent but reaches no Idempotency and no mesh A2A agent, and a fenced-effect store protects only the local database — nothing makes its repeat safe; declare at-least-once with a reason or use Idempotency",
+    ]);
   });
 
   it("an undo must be idempotent: an at-least-once one is [effect.undo-not-idempotent]", () => {

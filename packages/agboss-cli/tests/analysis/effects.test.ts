@@ -117,6 +117,38 @@ describe("#1459 [effect.read-only-kind]: decision 73 and the other kinds read on
   });
 });
 
+describe("#1459 FileRedactor and FileTranscriber: read-only by kind, with no decorator to say so (decision 61)", () => {
+  const FILES =
+    'import { Injectable, FileRedactor, FileTranscriber, Clock } from "@agboss/core";\nimport * as agboss from "@agboss/core";\n';
+
+  it("one that does ambient I/O is [effect.ambient-io], and is no [effect.service-undeclared]", () => {
+    expect(
+      findingsOf({
+        "src/r.ts": `${FILES}@Injectable()\nexport class LoudRedactor extends FileRedactor { go() { return fetch("https://x"); } }\n`,
+        "src/t.ts": `${FILES}@Injectable()\nexport class LoudTranscriber extends agboss.FileTranscriber { go() { return process.env.KEY; } }\n`,
+        "src/q.ts": `${FILES}@Injectable()\nexport class QuietRedactor extends FileRedactor { go() { return 1; } }\n`,
+      }),
+    ).toEqual(["effect.ambient-io LoudRedactor", "effect.ambient-io LoudTranscriber"]);
+  });
+
+  it("one that injects a writing service is [effect.read-only-kind]", () => {
+    expect(
+      findingsOf({
+        "src/w.service.ts": `${HEAD}@Injectable({ effect: "writes-external" })\nexport class Mailer {}\n`,
+        "src/r.ts": `${FILES}import { Mailer } from "./w.service.js";\n@Injectable({ deps: [Mailer] })\nexport class MailRedactor extends FileRedactor { constructor(readonly m: Mailer) { super(); } }\n`,
+      }),
+    ).toEqual(["effect.read-only-kind MailRedactor"]);
+  });
+
+  it("a class of the project's own named FileRedactor is no framework class", () => {
+    expect(
+      findingsOf({
+        "src/own.ts": `${HEAD}class FileRedactor {}\n@Injectable()\nexport class Own extends FileRedactor { go() { return fetch("x"); } }\n`,
+      }),
+    ).toEqual(["effect.service-undeclared Own"]);
+  });
+});
+
 describe("#1459 [effect.unprotected-write]: an idempotent component writes only inside its guard", () => {
   const SERVICES = `${HEAD}@Injectable({ effect: "writes-db" })\nexport class Repo { save(x: string) { return x; } }\n@Injectable({ effect: "writes-external" })\nexport class Mail { send(x: string) { return x; } }\n@Injectable({ effect: "writes-idempotent", reason: "PUT with the client key" })\nexport class Put { put(x: string) { return x; } }\n@Injectable({ effect: "reads" })\nexport class Look { find(x: string) { return x; } }\n`;
 

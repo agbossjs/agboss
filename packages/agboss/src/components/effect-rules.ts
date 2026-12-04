@@ -2,7 +2,7 @@ import { ComponentKind } from "../flow/runtime/records.js";
 import type { ApplicationOptions } from "../application/application.js";
 import { Idempotency } from "../app/idempotency.js";
 import { FencedEffectRepository } from "../infrastructure/fenced-effect.repository.js";
-import { boundClassesOf, effectsOf } from "../a2a/a2a-effect-reach.js";
+import { boundClassesOf, declaredEffectOf, effectsOf } from "../a2a/a2a-effect-reach.js";
 import { A2AMesh } from "../a2a/client/a2a-guard-errors.js";
 import { flowClassesOf, withChildWorkflows } from "../flow/analyse/child-workflow.js";
 import { declarationOf } from "../flow/decorators/declaration.js";
@@ -73,14 +73,27 @@ function nameOf(cls: Class): string {
   return (tool?.kind === "tool" ? tool.meta.name : declarationOf(cls)?.options.name) ?? cls.name;
 }
 
-/** Whether a reached class makes a repeat of the step safe: `Idempotency`, the fenced-effect store it writes through, or an AGBoss mesh peer. */
-function isProtection(effect: Token): boolean {
-  if (effect === Idempotency || effect === FencedEffectRepository) return true;
+/** Whether a reached class is `Idempotency` or an AGBoss mesh peer: it makes a repeat of any write safe, an outbound call included. */
+function isGuardOfAnyWrite(effect: Token): boolean {
+  if (effect === Idempotency) return true;
   if (typeof effect !== "function") return false;
   const meta = componentOf(effect);
   if (meta?.kind !== "a2a-agent") return false;
   const { mesh, target } = meta.meta;
   return mesh === A2AMesh.Required || (mesh === undefined && target?.application !== undefined);
+}
+
+/** Whether a reached class says it leaves the application's own database: `writes-external`, an MCP server or an A2A agent that says nothing included. */
+const isOutbound = (effect: Token): boolean =>
+  !isGuardOfAnyWrite(effect) && declaredEffectOf(effect) === "writes-external";
+
+/**
+ * Whether what a step reaches makes a repeat of it safe: `Idempotency` or a mesh peer for any write; the fenced-effect
+ * store only for the step's local database writes — it does not protect a call that leaves (`writes-external`, Decision 89).
+ */
+function isRepeatSafe(reached: readonly Token[]): boolean {
+  if (reached.some(isGuardOfAnyWrite)) return true;
+  return reached.includes(FencedEffectRepository) && !reached.some(isOutbound);
 }
 
 /** The problems of one step's own statement; none when it is whole. */
@@ -135,11 +148,11 @@ function reachProblems(cls: Class, effect: unknown, bound: readonly Class[]): Ru
         [name],
       ),
     ];
-  if (effect === "idempotent" && !reached.some(isProtection))
+  if (effect === "idempotent" && !isRepeatSafe(reached))
     return [
       violation(
         "effect.idempotent-unprotected",
-        `${name} is idempotent but reaches no Idempotency and no mesh A2A agent — nothing makes its repeat safe; declare at-least-once with a reason or use Idempotency`,
+        `${name} is idempotent but reaches no Idempotency and no mesh A2A agent, and a fenced-effect store protects only the local database — nothing makes its repeat safe; declare at-least-once with a reason or use Idempotency`,
         [name],
       ),
     ];

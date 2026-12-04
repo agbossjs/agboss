@@ -480,10 +480,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
-    "the effect guard (#1459, ADR-0041): a scope stack and a per-service proxy that refuse a call before the service runs — no spend, limit, lease, fence or cancel decision of its own, and it stores nothing; its matrix is pinned case by case in tests/app/effect-guard.test.ts and its path through the step runner in tests/app/effect-guard-app.test.ts (a mutation shard of it is a follow-up of #1457's sabotages)",
-    ["src/app/effect-guard.ts", "src/core/error-families/effect-guard-facts.ts"],
-  ),
-  ...reviewed(
     "runs a code reply interpreter and wraps its answer; code interpreters report no usage",
     ["src/channels/reply-code.ts"],
   ),

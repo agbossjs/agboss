@@ -1,5 +1,5 @@
 import type ts from "typescript";
-import type { SourceComponent } from "../components.js";
+import { frameworkBaseOf, type SourceComponent } from "../components.js";
 import type { SourceProject } from "../source-project.js";
 
 /**
@@ -75,7 +75,7 @@ export const IO_NODE: ReadonlySet<string> = new Set([
   "worker_threads",
 ]);
 
-/** The decorators of components that are read-only by kind (decision 73 and #1459). */
+/** The decorators of components that are read-only by kind (decision 73 and #1459); see `isReadOnlyKind` for the two that have none. */
 export const READ_ONLY_KINDS: ReadonlySet<string> = new Set([
   "Router",
   "Judge",
@@ -94,6 +94,17 @@ export const READ_ONLY_KINDS: ReadonlySet<string> = new Set([
   "ToolApproval",
   "ExternalTask",
 ]);
+
+/**
+ * The classes that are read-only by kind and have no decorator of their own to say so (decision 61 and #1459): a
+ * project's `extends FileRedactor` / `extends FileTranscriber`, listed as a service with `@Injectable`.
+ */
+const READ_ONLY_BASES: ReadonlySet<string> = new Set(["FileRedactor", "FileTranscriber"]);
+
+/** Whether a component is read-only by kind: one of the decorators above, or a `FileRedactor` / `FileTranscriber` of the project. */
+export const isReadOnlyKind = (component: SourceComponent): boolean =>
+  READ_ONLY_KINDS.has(component.decorator) ||
+  READ_ONLY_BASES.has(frameworkBaseOf(component.declaration) ?? "");
 
 /** One finding of the effect checks. */
 export interface EffectFinding {

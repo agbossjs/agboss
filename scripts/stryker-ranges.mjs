@@ -20,6 +20,18 @@ export function filesPiiShard() {
 }
 
 /**
+ * The `effect-guard` shard (#1459, ADR-0041) of `stryker.config.mjs`: the guard that refuses a service call a step's
+ * statement forbids — the scope stack, the per-port proxy and the facts of a refusal. A cell of the matrix that a
+ * mutant changes is an `idempotent` step that repeats a write, or a `read-only` one that writes.
+ */
+export function effectGuardShard() {
+  return {
+    configFile: "vitest.mutation-effect-guard.config.ts",
+    mutate: ["src/app/effect-guard.ts", "src/core/error-families/effect-guard-facts.ts"],
+  };
+}
+
+/**
  * The `trust` shard (#1466, #1467) of `stryker.config.mjs`: the approval ledger and the signers' registry with
  * their SSHSIG verification, the canonical form and what a signature covers — every protected surface. A forged
  * approval or a hash that ignores a part of what the gate decides is a gate turned green: no mutant lives.

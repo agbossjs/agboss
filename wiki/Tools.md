@@ -82,7 +82,9 @@ Every `@Tool` says what a repeat of its call does — the one required option `e
   that writes (`[effect.read-only-reaches-write]`).
 - `effect: "idempotent"` — every write goes through `Idempotency` (`runOnce`, `sendOnce`) or a mesh
   `@A2AAgent`, so a takeover or a timeout that runs the call again repeats nothing
-  (`[effect.idempotent-unprotected]` when it reaches none of them).
+  (`[effect.idempotent-unprotected]` when it reaches none of them). A `FencedEffectRepository` protects the
+  step's own database writes (`writes-db`, `writes-idempotent`), never a call that leaves the system:
+  next to a `writes-external` service it is not enough — that call needs `Idempotency.sendOnce` or a mesh peer.
 - `effect: "at-least-once", reason: "a duplicate notice is acceptable"` — the call may repeat and its
   author accepts it, in words `agboss describe` prints; a blank reason is `[effect.reason-required]`.
 

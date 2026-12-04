@@ -84,6 +84,19 @@ export function frameworkDecoratorName(
   return frameworkNameOf(decorator.expression, frameworkImportsOf(file));
 }
 
+/**
+ * The framework class a class extends (`extends FileRedactor`, or `agboss.FileRedactor` through a namespace import), told
+ * by the import, not by the spelling; undefined for a class that extends nothing of the framework (#1459, decision 61).
+ */
+export function frameworkBaseOf(declaration: ts.ClassDeclaration): string | undefined {
+  const base = declaration.heritageClauses?.find(
+    (clause) => clause.token === ts.SyntaxKind.ExtendsKeyword,
+  )?.types[0]?.expression;
+  return base === undefined
+    ? undefined
+    : frameworkNameOf(base, frameworkImportsOf(declaration.getSourceFile()));
+}
+
 /** What the file imports from the framework: the names a local identifier stands for. */
 export function frameworkImportOf(file: ts.SourceFile, local: string): string | undefined {
   return frameworkImportsOf(file).named.get(local);

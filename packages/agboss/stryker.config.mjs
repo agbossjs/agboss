@@ -62,6 +62,8 @@ export const SHARDS = {
   trust: ranges.trustShard(),
   // #1461: the build manifest, its attestation and what start verifies; the guard of a served model snapshot
   manifest: ranges.manifestShard(),
+  // #1459: the effect guard, the matrix of a scope and an effect: a step's statement is held against what it calls at run time
+  "effect-guard": ranges.effectGuardShard(),
   // the money, fence and cancel rules the completeness test of #1356 found in no shard (#1356)
   "money-runtime": ranges.moneyRuntimeShard(),
   "cancel-stores": ranges.cancelStoresShard(),

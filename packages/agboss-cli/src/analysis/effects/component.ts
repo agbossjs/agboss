@@ -2,7 +2,7 @@ import type { SourceComponent } from "../components.js";
 import type { SourceProject } from "../source-project.js";
 import { allowsAmbient, ambientIo, closureOf, usedIoModules } from "./code.js";
 import { depsOf, statedEffect, type Dep } from "./declared.js";
-import { at, isStep, READ_ONLY_KINDS, WRITING, type EffectFinding } from "./model.js";
+import { at, isReadOnlyKind, isStep, WRITING, type EffectFinding } from "./model.js";
 
 /**
  * `[effect.ambient-io]` and `[effect.read-only-kind]`: what a tool, an action or a read-only kind
@@ -14,7 +14,7 @@ export function ambientFindings(
   project: SourceProject,
   component: SourceComponent,
 ): EffectFinding[] {
-  if (!isStep(component) && !READ_ONLY_KINDS.has(component.decorator)) return [];
+  if (!isStep(component) && !isReadOnlyKind(component)) return [];
   if (allowsAmbient(component.declaration)) return [];
   const { statements } = closureOf(project, component.declaration);
   const used = [...ambientIo(project, statements), ...usedIoModules(project, statements)];
@@ -42,7 +42,7 @@ export function writingDep(dep: Dep): string | undefined {
 
 /** Read-only by kind (decision 73): the component injects nothing that writes. */
 export function kindFindings(project: SourceProject, component: SourceComponent): EffectFinding[] {
-  if (!READ_ONLY_KINDS.has(component.decorator)) return [];
+  if (!isReadOnlyKind(component)) return [];
   const writing = depsOf(project, component).flatMap((one) => writingDep(one) ?? []);
   if (writing.length === 0) return [];
   return [

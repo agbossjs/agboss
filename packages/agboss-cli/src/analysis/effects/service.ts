@@ -3,7 +3,7 @@ import type { SourceComponent } from "../components.js";
 import type { SourceProject } from "../source-project.js";
 import { ambientIo, closureOf, foreignImports } from "./code.js";
 import { decoratorNamed, depsOf, statedEffect, type Dep } from "./declared.js";
-import { at, PURE_FRAMEWORK, PURE_NODE, type EffectFinding } from "./model.js";
+import { at, isReadOnlyKind, PURE_FRAMEWORK, PURE_NODE, type EffectFinding } from "./model.js";
 
 /**
  * `[effect.service-undeclared]` (decisions 48 & 57): an `@Injectable` that says nothing but holds a
@@ -76,6 +76,8 @@ export function serviceFindings(
   component: SourceComponent,
 ): EffectFinding[] {
   if (component.decorator !== "Injectable") return [];
+  // a FileRedactor or a FileTranscriber is read-only by kind: it states no effect, `ambientFindings` and `kindFindings` read it
+  if (isReadOnlyKind(component)) return [];
   if (statedEffect(component.declaration) !== undefined) return [];
   const reasons = [
     ...undeclaredReasons(project, component, new Set()),

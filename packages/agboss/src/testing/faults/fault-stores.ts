@@ -87,7 +87,10 @@ export interface FaultStoreSet {
 }
 
 /** The business rows of the pod's store set, as the fixture's charge injects them. */
-export const FAULT_BUSINESS_ROWS = new InjectionToken<FaultBusinessRows>("fault-business-rows");
+export const FAULT_BUSINESS_ROWS = new InjectionToken<FaultBusinessRows>("fault-business-rows", {
+  // the rows the fault fixture's actions write inside `Idempotency.runOnce` (#1459: a value with behaviour says what it does)
+  effect: "writes-db",
+});
 
 /** The name of the export a store set's module gives. */
 export const FAULT_STORES_EXPORT = "faultStores";

@@ -122,7 +122,11 @@ const PERMITS: Readonly<Record<EffectScopeKind | "body", readonly ServiceEffectC
 };
 
 /** The scopes that are refused for every component, not only an `idempotent` one. */
-const ALWAYS: ReadonlySet<EffectScopeKind> = new Set(["reconcile", "is-definite-failure", "poll"]);
+const ALWAYS: ReadonlySet<EffectScopeKind | undefined> = new Set([
+  "reconcile",
+  "is-definite-failure",
+  "poll",
+]);
 
 /** What a call is: whom it is on, as the refusal names it. */
 export interface GuardedCall {
@@ -138,7 +142,7 @@ function isEnforced(
   component: ComponentScope | undefined,
   kind: EffectScopeKind | undefined,
 ): boolean {
-  if (kind !== undefined && ALWAYS.has(kind)) return true;
+  if (ALWAYS.has(kind)) return true;
   return component?.effect === "idempotent";
 }
 
@@ -170,22 +174,26 @@ export function guardCall(call: GuardedCall): void {
   const component = components.getStore();
   const scope = openScope();
   if (!isEnforced(component, scope?.kind)) return;
-  const isSecond = isSecondExternal(scope, call);
+  const isSecond = countsAsSecondExternal(scope, call);
   if (!PERMITS[scope?.kind ?? "body"].includes(call.effect) || isSecond)
     throw refusal(call, component, scope, isSecond);
-  if (scope?.kind === "send" && call.effect === "writes-external") scope.externalWrites += 1;
 }
 
-/** Whether a `sendOnce`'s `send` already made its one external write. */
-const isSecondExternal = (scope: EffectScope | undefined, call: GuardedCall): boolean =>
-  scope?.kind === "send" && call.effect === "writes-external" && scope.externalWrites >= 1;
+/** Counts an external write of a `sendOnce`'s `send` and says whether it is a second one: a `send` makes one. */
+function countsAsSecondExternal(scope: EffectScope | undefined, call: GuardedCall): boolean {
+  if (scope?.kind !== "send" || call.effect !== "writes-external") return false;
+  scope.externalWrites += 1;
+  return scope.externalWrites > 1;
+}
+
+const LOOKUP_HINT = "a lookup reads only; no write runs in it";
 
 const HINTS: Readonly<Record<ServiceEffectClass, string>> = {
   "writes-db": "a write of the application's database goes inside Idempotency.runOnce",
   "writes-external": "a call that leaves the system goes inside Idempotency.sendOnce's send, once",
   "writes-idempotent": "a naturally idempotent write goes inside Idempotency.fenced or runOnce",
-  reads: "a lookup reads only; no write runs in it",
-  pure: "a lookup reads only; no write runs in it",
+  reads: LOOKUP_HINT,
+  pure: LOOKUP_HINT,
 };
 
 const hintOf = (effect: ServiceEffectClass): string => HINTS[effect];
@@ -214,7 +222,8 @@ export function statementOfToken(token: Token): GuardedStatement | undefined {
     const effect = token.statement?.effect;
     return effect === undefined ? undefined : { effect, label: undefined };
   }
-  return typeof token === "function" ? classStatement(token) : undefined;
+  // a value token or an `EnvContract` is in no registry: nothing found, nothing guarded
+  return classStatement(token as Class);
 }
 
 /** A statement a consumer is held to: the effect and the port that carries it. */
@@ -247,7 +256,7 @@ function mcpToolEffect(
 export function guarded<T>(instance: T, token: Token, statement: GuardedStatement | undefined): T {
   if (statement === undefined || statement.effect === "pure") return instance;
   if (typeof instance !== "object" || instance === null) return instance;
-  const key = `${statement.label ?? ""}:${statement.effect}`;
+  const key = JSON.stringify([statement.label, statement.effect]);
   const known = proxies.get(instance)?.get(key);
   if (known !== undefined) return known as T;
   const service = (instance as { constructor: { name: string } }).constructor.name;
@@ -257,8 +266,8 @@ export function guarded<T>(instance: T, token: Token, statement: GuardedStatemen
       if (typeof value !== "function") return value;
       return (...args: unknown[]): unknown => {
         const effect =
-          property === "call" && typeof token === "function"
-            ? mcpToolEffect(token, statement.effect, args[0])
+          property === "call"
+            ? mcpToolEffect(token as Class, statement.effect, args[0])
             : statement.effect;
         guardCall({ service, port: statement.label, effect });
         return (value as (...a: unknown[]) => unknown).apply(target, args);
