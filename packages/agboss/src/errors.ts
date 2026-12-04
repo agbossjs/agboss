@@ -53,7 +53,12 @@ export type {
   HoldUndoBlockedVariant,
 } from "./core/error-families/run-error-facts.js";
 export type { DefaultedOptions } from "./core/error-families/family.js";
-export type { PauseExpiredFacts, StepDefaulted } from "./core/error-families/step-error-specs.js";
+export type {
+  CodeKind,
+  CodeTimeoutFacts,
+  PauseExpiredFacts,
+  StepDefaulted,
+} from "./core/error-families/step-error-specs.js";
 export {
   fencedRefusalOf,
   ExecutionLeaseLostError,

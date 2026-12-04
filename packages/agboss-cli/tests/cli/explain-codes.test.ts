@@ -16,7 +16,7 @@ interface Listed {
 describe("explain --list --json", () => {
   it("every code has a layer, and an exit code unless it is a runtime error", async () => {
     const call = await agboss(["explain", "--list", "--json"]);
-    const { codes } = (envelope(call) as unknown as { result: { codes: Listed[] } }).result;
+    const { codes } = envelope(call).result as { codes: Listed[] };
     const byCode = new Map(codes.map((one) => [one.code, one]));
 
     expect(new Set(byCode.keys()).size).toBe(codes.length);

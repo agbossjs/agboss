@@ -76,17 +76,20 @@ const isLink = (path: string): boolean => {
  */
 function checkedFolder(dir: string, root: string): string | undefined {
   if (!existsSync(dir) && !isLink(dir)) return undefined;
-  const inside = !relative(root, dir).startsWith("..") && relative(root, dir) !== "";
-  const chain: string[] = [dir];
-  if (inside)
-    for (let up = dirname(dir); up !== root && up !== dirname(up); up = dirname(up)) chain.push(up);
-  const linked = chain.find(isLink);
+  const inside = relative(root, dir) !== "" && !relative(root, dir).startsWith("..");
+  const linked = (inside ? foldersFrom(dir, root) : [dir]).find(isLink);
   if (linked !== undefined) throw refusal(dir, `${linked} is a symbolic link`);
   const real = realpathSync(dir);
-  const realRoot = realpathSync(root);
-  if (inside && real !== join(realRoot, relative(root, dir)) && !real.startsWith(realRoot + sep))
+  if (inside && !real.startsWith(realpathSync(root) + sep))
     throw refusal(dir, "its real path is outside the project");
   return real;
+}
+
+/** `dir` and each folder above it, up to (not including) the project root. */
+function foldersFrom(dir: string, root: string): readonly string[] {
+  const chain = [dir];
+  for (let up = dirname(dir); up !== root && up !== dirname(up); up = dirname(up)) chain.push(up);
+  return chain;
 }
 
 interface CacheFile {
@@ -132,48 +135,65 @@ export function doomedOf(
   return [...old, ...over];
 }
 
+interface Pruned {
+  readonly removed: readonly string[];
+  readonly freedBytes: number;
+  readonly kept: number;
+}
+
+/** Unlinks what is doomed in one checked folder, each file only while its folder is still the checked one. */
+function pruneFolder(dir: string, folder: string, limits: Parameters<typeof doomedOf>[1]): Pruned {
+  const files = filesOf(dir);
+  const doomed = new Set(doomedOf(files, limits).map((one) => one.path));
+  const removed: string[] = [];
+  let freedBytes = 0;
+  let kept = 0;
+  for (const one of files) {
+    if (!doomed.has(one.path)) {
+      kept += 1;
+      continue;
+    }
+    try {
+      // a folder swapped for a link since the check: nothing goes
+      if (realpathSync(dirname(one.path)) !== folder)
+        throw refusal(dir, "its folder changed while pruning");
+      unlinkSync(one.path);
+      removed.push(one.path);
+      freedBytes += one.bytes;
+    } catch (error) {
+      if (error instanceof CliError) throw error;
+      // a file another process removed first is gone all the same
+      kept += 1;
+    }
+  }
+  return { removed, freedBytes, kept };
+}
+
 /** `agboss eval prune-cache`. */
 export function evalPruneCacheCommand(context: CommandContext): CommandOutcome {
   const maxAgeMs = durationOf(textOption(context.values, "max-age") ?? DEFAULT_MAX_AGE);
   const maxBytes = sizeOf(textOption(context.values, "max-size"));
   const replay = textOption(context.values, "replay-cache");
   const cwd = context.io.cwd;
+  const root = projectRootOf(cwd);
   const dirs = [
-    join(projectRootOf(cwd), ".agboss", "eval-cache"),
+    join(root, ".agboss", "eval-cache"),
     ...(replay === undefined ? [] : [isAbsolute(replay) ? replay : resolve(cwd, replay)]),
   ];
-  const root = projectRootOf(cwd);
-  const real = new Map(dirs.map((dir) => [dir, checkedFolder(dir, root)] as const));
-  const now = Date.now();
-  const removed: string[] = [];
+  const checked = dirs.map((dir) => ({ dir, folder: checkedFolder(dir, root) }));
+  const limits = { now: Date.now(), maxAgeMs, maxBytes };
+  const files: string[] = [];
   let freedBytes = 0;
   let keptFiles = 0;
-  for (const dir of dirs) {
-    const folder = real.get(dir);
+  for (const { dir, folder } of checked) {
     if (folder === undefined) continue;
-    const files = filesOf(dir);
-    const doomed = new Set(doomedOf(files, { now, maxAgeMs, maxBytes }).map((one) => one.path));
-    for (const one of files) {
-      if (!doomed.has(one.path)) {
-        keptFiles += 1;
-        continue;
-      }
-      try {
-        // a folder swapped for a link since the check: nothing goes
-        if (realpathSync(dirname(one.path)) !== folder)
-          throw refusal(dir, "its folder changed while pruning");
-        unlinkSync(one.path);
-        removed.push(one.path);
-        freedBytes += one.bytes;
-      } catch (error) {
-        if (error instanceof CliError) throw error;
-        // a file another process removed first is gone all the same
-        keptFiles += 1;
-      }
-    }
+    const done = pruneFolder(dir, folder, limits);
+    files.push(...done.removed);
+    freedBytes += done.freedBytes;
+    keptFiles += done.kept;
   }
   context.say(
-    `pruned ${String(removed.length)} cache files (${String(freedBytes)} bytes), ${String(keptFiles)} kept`,
+    `pruned ${String(files.length)} cache files (${String(freedBytes)} bytes), ${String(keptFiles)} kept`,
   );
-  return { result: { removed: removed.length, freedBytes, kept: keptFiles, dirs, files: removed } };
+  return { result: { removed: files.length, freedBytes, kept: keptFiles, dirs, files } };
 }

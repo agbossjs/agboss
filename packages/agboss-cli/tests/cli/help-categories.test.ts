@@ -70,9 +70,7 @@ describe("agboss help is grouped", () => {
 describe("agboss help --json is the whole schema, offline", () => {
   it("result is { versions, commands }: every command with every field", async () => {
     const call = await agboss(["help", "--json"]);
-    const { result } = envelope(call) as unknown as {
-      result: { versions: unknown; commands: Described[] };
-    };
+    const result = envelope(call).result as { versions: unknown; commands: Described[] };
 
     expect(result.versions).toBeDefined();
     expect(result.commands.map((one) => one.name)).toEqual(Object.keys(COMMANDS));
@@ -104,7 +102,7 @@ describe("agboss help --json is the whole schema, offline", () => {
 
   it("help eval --json carries each verb with its group", async () => {
     const call = await agboss(["help", "eval", "--json"]);
-    const { result } = envelope(call) as unknown as { result: Described };
+    const result = envelope(call).result as Described;
 
     expect(result.subcommands?.find((one) => one.name === "eval plan")?.category).toBe(
       "Inspect & Plan",

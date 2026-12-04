@@ -140,7 +140,10 @@ export type CodeKind =
 
 /** What a code component's timeout carries beyond the step's coordinates (`StepError.CodeTimeout`). */
 export interface CodeTimeoutFacts extends StepCoordinates {
+  /** The component whose code ran past its timeout. */
   readonly codeName: string;
+  /** What kind of component it is. */
   readonly codeKind: CodeKind;
+  /** The timeout it ran past. */
   readonly timeout: Milliseconds;
 }

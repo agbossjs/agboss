@@ -1536,6 +1536,9 @@ export interface CodeJudgeOptions<TOutput extends JudgeOutputShape = JudgeOutput
 }
 
 // @public
+export type CodeKind = "router" | "arbiter" | "judge" | "guardrail" | "channel-selector" | "pause-hook";
+
+// @public
 export interface CodeMemoryOptions<TDeps extends readonly Token[] = readonly Token[]> extends MemoryBaseOptions {
     // (undocumented)
     readonly compaction?: never;
@@ -1569,6 +1572,13 @@ export interface CodeRouterOptions<TDeps extends readonly Token[] = readonly Tok
     // (undocumented)
     readonly promptVariables?: never;
     readonly routes: readonly [TargetRef, ...TargetRef[]];
+}
+
+// @public
+export interface CodeTimeoutFacts extends StepCoordinates {
+    readonly codeKind: CodeKind;
+    readonly codeName: string;
+    readonly timeout: Milliseconds;
 }
 
 // @public
