@@ -414,7 +414,11 @@ export class TreasuryWorkflowFinish {}
   flow: [onStart(TreasuryWorkflowStart)
     .toAgent(TreasurerAgent)
     .toFinish(TreasuryWorkflowFinish)],
-  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) }, tools: { maxToolCalls: 3 } },
+  defaults: {
+    models: { maxTokens: 1000 },
+    actions: { timeout: seconds(30) },
+    tools: { maxToolCalls: 3 },
+  },
   memory: Window2Memory,
   providers: [ExpenseButtonCodes],
 })

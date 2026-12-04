@@ -530,7 +530,7 @@ import { OpenRouterModelProvider } from "./model-providers/openrouter.model-prov
   workflows: [DeskWorkflow],
   modelProvider: OpenRouterModelProvider, // every chat model; the router names the decisions provider itself
   providers: [OpenRouterModelProvider, DecisionsModelProvider],
-  defaults: { models: { temperature: 0 } },
+  defaults: { models: { temperature: 0, maxTokens: 1000 } },
   executionLimits: { maxConcurrentSteps: 16 }, // agent, router and action steps of one instance at once
   budgets: [ApplicationDailyBudget, TenantDailyBudget, ExecutionBudget],
 })

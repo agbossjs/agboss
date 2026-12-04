@@ -253,7 +253,11 @@ export class ZeroBoundStart {}
   flow: [onStart(ZeroBoundStart)
     .toAgent(ZeroBoundAgent)
     .toFinish(PageFinish)],
-  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) }, tools: { maxResultSize: kilobytes(0.1) } },
+  defaults: {
+    models: { maxTokens: 1000 },
+    actions: { timeout: seconds(30) },
+    tools: { maxResultSize: kilobytes(0.1) },
+  },
 })
 export class ZeroBoundWorkflow {}
 
