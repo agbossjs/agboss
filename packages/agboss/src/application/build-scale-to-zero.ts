@@ -18,8 +18,8 @@ export interface ScaleToZeroFacts {
   readonly builds: readonly ListedBuild[];
   /** The builds with an instance alive. */
   readonly live: readonly LiveBuild[];
-  /** The build that looks. */
-  readonly own: Pick<BuildRef, "buildId">;
+  /** The build that looks; none when it registered nothing. */
+  readonly own: { readonly buildId?: string | undefined };
   /** The `Clock`'s ms. */
   readonly now: number;
 }

@@ -44,9 +44,10 @@ const launching = (
   over: Partial<WorkflowResumeContract> = {},
 ): WorkflowResumeContract =>
   flow({
+    // the launching node first: a node that launches nothing comes after it
     nodes: {
-      start: node(),
       launch: node({ kind: "workflow", child: { workflow: child, outputs: [] } }),
+      start: node(),
     },
     ...over,
   });
@@ -83,6 +84,24 @@ describe("the launch point of a queued child", () => {
     ]);
   });
 
+  it("follows a launch as deep as it goes: a grandchild's own launch is under the root too", () => {
+    const deep = snapshot({
+      order: launching("pay"),
+      pay: launching("ledger"),
+      ledger: launching("notify"),
+      notify: flow(),
+    });
+
+    expect(childEntriesOf(deep).map(entryKeyOf).sort()).toEqual([
+      "ledger:ledger:launch",
+      "order:ledger:launch",
+      "order:order:launch",
+      "order:pay:launch",
+      "pay:ledger:launch",
+      "pay:pay:launch",
+    ]);
+  });
+
   it("is finite for a workflow that launches itself", () => {
     const loop = snapshot({ tree: launching("tree") });
     expect(childEntriesOf(loop)).toEqual([
@@ -104,6 +123,15 @@ describe("whether another build may continue a child queued at a launch point", 
   it("may, when the two builds say the same", () => {
     expect(mayContinueEntry(old, old, ENTRY)).toBe(true);
     expect(compatibleEntryKeys(old, old)).toEqual(["order:order:launch"]);
+  });
+
+  it("may, for a child the old snapshot does not know: only the parent's node is read", () => {
+    const unknown = snapshot({ order: launching("pay") });
+
+    expect(mayContinueEntry(unknown, unknown, ENTRY)).toBe(true);
+    expect(
+      mayContinueEntry(unknown, snapshot({ order: flow({ nodes: { start: node() } }) }), ENTRY),
+    ).toBe(false);
   });
 
   it("may not, when the parent has no such launching node now", () => {

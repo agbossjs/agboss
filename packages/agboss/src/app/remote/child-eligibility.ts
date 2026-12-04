@@ -15,55 +15,56 @@ import { RANK_REFRESH_EVERY, type OwnBuild } from "../own-build.js";
  * is no entry (the child waits); one of a newer format is counted and warned about once, and left to a newer build.
  */
 export class ChildEligibility {
-  #readAt = Number.NEGATIVE_INFINITY;
-  #entries: readonly ChildClaimEntry[] = [];
-  /** The entry keys of each snapshot this build may continue, by its hash: immutable once read. */
+  /** When the entries were read and what they were: none before the first look. */
+  #read: { readonly at: number; readonly entries: readonly ChildClaimEntry[] } | undefined;
+  /** The entry keys of each older snapshot this build may continue, by its hash: immutable once read. */
   readonly #compatible = new Map<string, readonly string[]>();
   readonly #newer = new Set<string>();
+  /** The launches of the snapshot this build runs: every one is compatible with itself. */
+  readonly #mine: readonly string[];
 
-  constructor(private readonly own: OwnBuild) {}
+  constructor(private readonly own: OwnBuild) {
+    this.#mine = childEntriesOf(own.snapshot).map(entryKeyOf);
+  }
 
   /** The claim's filter now. */
   async current(): Promise<ChildClaimEligibility> {
     const buildSequence = await this.own.refreshedRank();
     const now = this.own.clock.now().getTime();
-    if (now - this.#readAt >= RANK_REFRESH_EVERY) {
-      this.#entries = await this.#read();
-      this.#readAt = now;
-    }
-    return { buildSequence, entries: this.#entries };
+    if (this.#read === undefined || now - this.#read.at >= RANK_REFRESH_EVERY)
+      this.#read = { at: now, entries: await this.#entries() };
+    return { buildSequence, entries: this.#read.entries };
   }
 
-  async #read(): Promise<readonly ChildClaimEntry[]> {
+  async #entries(): Promise<readonly ChildClaimEntry[]> {
     const { own } = this;
+    const mine = own.ref;
     // a build that registered nothing has no rank: it may claim no child that names a build
-    if (own.ref === undefined) return [];
+    if (mine === undefined) return [];
     const builds = await own.records.listBuilds(own.application);
     const entries: ChildClaimEntry[] = [];
     for (const snapshotHash of new Set(builds.map((build) => build.snapshotHash)))
-      for (const entryKey of await this.#keysOf(snapshotHash))
+      for (const entryKey of await this.#keysOf(snapshotHash, mine.snapshotHash))
         entries.push({ snapshotHash, entryKey });
     return entries;
   }
 
-  async #keysOf(snapshotHash: string): Promise<readonly string[]> {
-    const { own } = this;
-    const known = this.#compatible.get(snapshotHash);
-    if (known !== undefined) return known;
-    // the same snapshot: every launch of it is compatible with itself
-    if (snapshotHash === own.ref?.snapshotHash) {
-      const mine = childEntriesOf(own.snapshot).map(entryKeyOf);
-      this.#compatible.set(snapshotHash, mine);
-      return mine;
-    }
-    const old = await own.oldSnapshot(snapshotHash);
+  async #keysOf(snapshotHash: string, mine: string): Promise<readonly string[]> {
+    if (snapshotHash === mine) return this.#mine;
+    return this.#compatible.get(snapshotHash) ?? (await this.#proven(snapshotHash));
+  }
+
+  /** The entry keys of an older snapshot this build proves compatible; none for one it cannot read (not remembered: read again at the next look). */
+  async #proven(snapshotHash: string): Promise<readonly string[]> {
+    const old = await this.own.oldSnapshot(snapshotHash);
     if (old.kind === "newer-format") {
       this.#leftToNewer(snapshotHash, old.format);
       return [];
     }
-    // missing (a damaged or swept row): not cached, read again at the next look
+    // missing: a damaged or swept row
     if (old.kind === "missing") return [];
-    const keys = compatibleEntryKeys(old.snapshot, own.snapshot);
+    const keys = compatibleEntryKeys(old.snapshot, this.own.snapshot);
+    // Stryker disable next-line CallExpression: equivalent: a cache of a pure result, only the relation's cost is saved (the snapshot itself is read once by `oldSnapshot`)
     this.#compatible.set(snapshotHash, keys);
     return keys;
   }

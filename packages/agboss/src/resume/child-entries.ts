@@ -21,25 +21,20 @@ export interface ChildEntry {
 export const entryKeyOf = (entry: Pick<ChildEntry, "root" | "parent" | "node">): string =>
   `${entry.root}:${entry.parent}:${entry.node}`;
 
-/** The workflows a workflow launches as children, by the nodes that launch them. */
-function childrenOf(snapshot: ResumeSnapshot, workflow: string): readonly string[] {
-  const contract = snapshot.workflows[workflow];
-  if (contract === undefined) return [];
-  return Object.values(contract.nodes).flatMap((node) =>
-    node.child === undefined ? [] : [node.child.workflow],
-  );
-}
-
 /** The workflows a tree rooted at `root` holds: the root and every child below it, however deep. */
 function treeOf(snapshot: ResumeSnapshot, root: string): ReadonlySet<string> {
   const seen = new Set<string>([root]);
   const pending = [root];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop())
-    for (const child of childrenOf(snapshot, next))
-      if (!seen.has(child)) {
-        seen.add(child);
-        pending.push(child);
-      }
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const flow = snapshot.workflows[next];
+    if (flow === undefined) continue;
+    for (const node of Object.values(flow.nodes)) {
+      const child = node.child?.workflow;
+      if (child === undefined || seen.has(child)) continue;
+      seen.add(child);
+      pending.push(child);
+    }
+  }
   return seen;
 }
 
@@ -47,20 +42,23 @@ function treeOf(snapshot: ResumeSnapshot, root: string): ReadonlySet<string> {
 export function childEntriesOf(snapshot: ResumeSnapshot): readonly ChildEntry[] {
   const entries: ChildEntry[] = [];
   for (const root of Object.keys(snapshot.workflows))
-    for (const parent of treeOf(snapshot, root))
-      for (const [node, found] of Object.entries(snapshot.workflows[parent]?.nodes ?? {}))
+    for (const parent of treeOf(snapshot, root)) {
+      const flow = snapshot.workflows[parent];
+      if (flow === undefined) continue;
+      for (const [node, found] of Object.entries(flow.nodes))
         if (found.child !== undefined)
           entries.push({ root, parent, node, child: found.child.workflow });
+    }
   return entries;
 }
 
 /** The points a queued child is continued from: the launching node of its parent and each start of the child. */
 function pointsOf(old: ResumeSnapshot, entry: ChildEntry): readonly RestingPoint[] {
-  const starts = old.workflows[entry.child]?.starts ?? [];
-  return [
-    { workflow: entry.parent, node: entry.node },
-    ...starts.map((node) => ({ workflow: entry.child, node })),
-  ];
+  const launching = { workflow: entry.parent, node: entry.node };
+  const child = old.workflows[entry.child];
+  // a child the old snapshot does not know has no start to read: its parent's node is all there is
+  if (child === undefined) return [launching];
+  return [launching, ...child.starts.map((node) => ({ workflow: entry.child, node }))];
 }
 
 /**

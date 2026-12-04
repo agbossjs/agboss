@@ -57,6 +57,7 @@ let rank: number | undefined;
 let builds: ListedBuild[];
 let rows: Record<string, { format: number; payload: string }>;
 let warned: string[];
+let warnedText: string[];
 let newer: number;
 
 beforeEach(() => {
@@ -67,6 +68,7 @@ beforeEach(() => {
   builds = [];
   rows = {};
   warned = [];
+  warnedText = [];
   newer = 0;
 });
 
@@ -123,8 +125,9 @@ const own = async (registers = true): Promise<OwnBuild> => {
     clock,
     log: {
       info: () => undefined,
-      warn: (code) => {
+      warn: (code, text) => {
         warned.push(code);
+        warnedText.push(text);
       },
       error: () => undefined,
     },
@@ -208,6 +211,21 @@ describe("what a build may claim of the child queue", () => {
     expect(found.entries.map((entry) => entry.snapshotHash)).toEqual(["h-mine", "h-old"]);
   });
 
+  it("keeps what it read until five seconds passed, not a millisecond less", async () => {
+    builds = [listing("mine", "h-mine", 4)];
+    const eligibility = eligibilityOf(await own());
+    if (eligibility === undefined) throw new Error("a build has an eligibility");
+
+    await eligibility();
+    await clock.advance(RANK_REFRESH_EVERY - 1);
+    await eligibility();
+    expect(listed).toBe(1);
+
+    await clock.advance(1);
+    await eligibility();
+    expect(listed).toBe(2);
+  });
+
   it("reads one snapshot once, however many times the builds are listed (a snapshot is immutable)", async () => {
     builds = [listing("old", "h-old", 1), listing("mine", "h-mine", 4)];
     rows["h-old"] = stored(snapshot(launching()));
@@ -262,6 +280,28 @@ describe("what a build may claim of the child queue", () => {
 
     expect(newer).toBe(1);
     expect(warned).toEqual(["resume.newer-snapshot-format"]);
+    expect(warnedText[0]).toContain("h-future");
+    expect(warnedText[0]).toContain(`format ${String(SNAPSHOT_FORMAT_VERSION + 1)}`);
+  });
+
+  it("tells a snapshot of a newer format whether or not the instance counts them", async () => {
+    builds = [listing("future", "h-future", 3), listing("mine", "h-mine", 4)];
+    rows["h-future"] = { format: SNAPSHOT_FORMAT_VERSION + 1, payload: "{}" };
+    const uncounted = new OwnBuild({
+      application: "shop",
+      instanceId: "pod-1",
+      buildId: "mine",
+      snapshot: MINE,
+      snapshotHash: "h-mine",
+      records: store(),
+      clock,
+      log: { info: () => undefined, warn: () => undefined, error: () => undefined },
+    });
+    await uncounted.register({});
+
+    expect((await current(uncounted)).entries.map((entry) => entry.snapshotHash)).toEqual([
+      "h-mine",
+    ]);
   });
 
   it("is empty for a build that registered nothing: it may claim no child that names a build", async () => {

@@ -732,4 +732,30 @@ describe("an application that scales to zero (#1465, #786)", () => {
 
     expect((await holdStranded(old, infrastructure(), log)).held).toBe(1);
   });
+
+  it("an instance that registered nothing is given no grace: it holds, and does not fail for want of a build of its own", async () => {
+    strandedUnderOld();
+    const unregistered = new OwnBuild({
+      application: "shop",
+      instanceId: "pod-1",
+      buildId: "build-mine",
+      snapshot: REMOVED,
+      snapshotHash: sha(REMOVED),
+      records: store(),
+      deployment: deploymentOf({ scaleToZero: true }),
+      clock,
+      log,
+    });
+    builds = [
+      { buildId: "build-old", snapshotHash: sha(OLD), buildSequence: 1, registeredAt: 0 },
+      {
+        buildId: "build-mine",
+        snapshotHash: sha(REMOVED),
+        buildSequence: 2,
+        registeredAt: clock.now().getTime(),
+      },
+    ];
+
+    expect((await holdStranded(unregistered, infrastructure(), log)).held).toBe(1);
+  });
 });

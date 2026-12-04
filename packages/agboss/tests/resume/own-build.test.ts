@@ -125,7 +125,7 @@ describe("an instance that is an operator's read of the store", () => {
       registers: false,
     });
 
-    await own.register({});
+    expect(await own.register({})).toEqual([]);
     await own.beat(true);
 
     expect(own.ref).toBeUndefined();

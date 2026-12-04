@@ -161,7 +161,8 @@ export async function holdStranded(
         deployment: own.deployment,
         builds: await own.records.listBuilds(own.application),
         live,
-        own: { buildId: own.ref?.buildId ?? "" },
+        // a build that registered nothing is none of the listed ones: it is given no grace
+        own: { buildId: own.ref?.buildId },
         now: own.clock.now().getTime(),
       }
     : undefined;
