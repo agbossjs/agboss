@@ -100,6 +100,16 @@ export const OTHER_CODES: readonly CliCode[] = [
       "an erasure waits: an execution has not drained its undo, nothing was erased and the block stays",
     ],
     [
+      "erase.running",
+      "another instance runs this erasure request",
+      "check it with agboss erase status <job-id>",
+    ],
+    [
+      "erase.completed-with-residue",
+      "an erasure completed, but the write-ahead log of a store file could not be truncated: another connection holds it",
+      "close the other connections and run PRAGMA wal_checkpoint(TRUNCATE) on the file",
+    ],
+    [
       "scaffold.conflict",
       "a file the command would write already exists",
       "--force keeps its wiring, --reset drops it",
