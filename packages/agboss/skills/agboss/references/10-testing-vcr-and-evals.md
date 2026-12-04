@@ -1538,6 +1538,59 @@ it("testUnit: the turns reach the model, the summary joins the queue", async () 
 - A tool's timeout is on `run.clock`: `await runTool.clock.advance(seconds(6))` past it gives
   `ToolTimeoutError`.
 
+The tests `agboss create` and `agboss generate` write mirror their modules the same way — an agent's by `testAgent`, a
+router's draft of `todo`s that the gate counts for nothing until it asserts, a budget's by `testUnit`:
+
+```ts file=tests/screening/agents/skills/skills.agent.test.ts no-check: SkillsAgent is the project's own
+import { testAgent } from "@agboss/core/testing";
+import { expect, it } from "vitest";
+import { SkillsAgent } from "../../../../src/screening/agents/skills/skills.agent.js";
+
+it("reads the prompt it declares, with the message in it", async () => {
+  const agent = await testAgent(SkillsAgent);
+
+  const { instructions, message } = await agent.renderPrompt("Hello");
+
+  expect(instructions).not.toBe("");
+  expect(message).toContain("Hello");
+  await agent.close();
+});
+```
+
+```ts file=tests/screening/routers/hire/hire.router.test.ts no-check: HireRouter is the project's own
+import { describe, it } from "vitest";
+import { HireRouter } from "../../../../src/screening/routers/hire/hire.router.js";
+
+// a draft (agboss generate test): todos, no assertions — the project gate calls it [test.incomplete]
+describe(HireRouter.name, () => {
+  it.todo("picks the route for each kind of input");
+});
+```
+
+```ts file=tests/screening/budgets/execution.budget.test.ts no-check: ExecutionBudget is the project's own
+import { testUnit } from "@agboss/core/testing";
+import { expect, it } from "vitest";
+import { ExecutionBudget } from "../../../src/screening/budgets/execution.budget.js";
+
+it("limits what it says it limits: a spend above nothing", async () => {
+  const { output } = await testUnit(ExecutionBudget).run((budget) => budget.maxSpend());
+
+  expect(output).toBeGreaterThan(0);
+});
+```
+
+## The test contract: `gates.yaml` `tests`, `[test.*]`, `generate test`
+
+With `tests: { required: true, command: "npm test" }` in `gates.yaml` (what `agboss create` writes), `agboss gate check`
+reads the source and wants, for every component the application reaches that has code of its own, a test file that
+references its class and holds a test with an assertion; for a workflow a test that references it or one of its starts;
+for an agent with tools, knowledge, judges, guardrails, memory, files or a structured output one that calls `testAgent`.
+Declarations (`@Application`, storages, starts, endpoints, `@EvalSuite`, a zero-method guardrail or provider) need none.
+`[test.missing]` = no test references it; `[test.incomplete]` = only `todo`, skipped, assertion-free or `.only` tests do;
+`[test.agent-needs-test-agent]`. `npx agboss generate test --missing` writes drafts (`it.todo`) — fill in the assertions,
+the draft counts for nothing until then; `npx agboss generate test <src-file>…` for given files; an existing file is never
+overwritten. `npx agboss gate run <trigger>` also runs `tests.command` (exit 7 when it fails).
+
 ## Recorded runs (VCR)
 
 <!-- snippet-context

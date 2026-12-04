@@ -1068,6 +1068,20 @@ beside them (`examples/flow-patterns`: `tests/desk/workflows/desk/__snapshots__/
 `agboss generate` writes tests there, and the shipped skills' snippets keep to it
 (`packages/agboss/tests/docs/skills-layout.test.ts`).
 
+### The test contract of the project gate (#997, #998)
+
+A project turns on `tests: { required: true, command: "npm test" }` in `gates.yaml` (`agboss create` writes it):
+`agboss gate check` then reads the source — nothing is run — and wants a test that asserts something for every
+component the application reaches that has code of its own (a tool, an action, a router, an arbiter, a judge, a
+channel, a service, a budget, a guardrail or a PII policy with a method, …), one that runs every workflow (it
+references the workflow or one of its starts), and a `testAgent` one for an agent with tools, knowledge, judges,
+guardrails, memory, files or a structured output. Declarations — an application, a storage, a start, an endpoint,
+an eval suite, a zero-method guardrail or provider — need none. `todo`, a skipped test, a test with no assertion and
+`.only` do not count (`[test.incomplete]`), nor does a missing file (`[test.missing]`); the gate says that a test
+exists and is not empty, not that it is good. `agboss generate test --missing` writes a draft of `it.todo`s for each
+component that has none (`agboss generate test <src-file>…` for given files), never over a file that exists, and
+`agboss gate run` runs `tests.command` after `gate check` (exit 7 when it fails).
+
 ## Compile-time tests
 
 Type mistakes are tested too: a `*.test.ts` line marked `// @ts-expect-error — <reason>` must stay a
