@@ -1,7 +1,7 @@
 import { dirname, relative } from "node:path";
 import { SurfaceError } from "@agboss/core/internal";
 import ts from "typescript";
-import { Refused, kindOf, moduleOk, refuse } from "./runner-config-modules.js";
+import { Refused, kindOf, moduleOk, refuse, type ModuleReads } from "./runner-config-modules.js";
 
 /**
  * What a runner config may contain (#1466): an allowlist, fail closed. A vitest or vite config runs when the
@@ -19,6 +19,8 @@ const DANGEROUS_KEYS: ReadonlySet<string> = new Set(["constructor", "__proto__",
 /** What a validated config offers the closure: the relative modules it imports and the literal text it holds. */
 export interface ConfigReads {
   readonly imports: readonly string[];
+  /** The bare packages it imports: each is held to resolve outside the repository. */
+  readonly bare: readonly string[];
   readonly strings: readonly string[];
   /** The strings under a key that names files. */
   readonly named: readonly { readonly key: string; readonly text: string }[];
@@ -103,7 +105,7 @@ function callOk(node: ts.CallExpression, scope: Scope): void {
     !scope.callable.has(callee.text)
   )
     refuse(
-      `${kindOf(node)}, a call of something that is not a function imported by name from a package`,
+      `${kindOf(node)}, a call of something that is not one of the config helpers or reviewed plugin factories`,
     );
   for (const argument of node.arguments) expressionOk(argument, scope);
 }
@@ -204,9 +206,9 @@ function variableOk(statement: ts.VariableStatement, scope: Scope): void {
   }
 }
 
-function statementOk(statement: ts.Statement, scope: Scope, imports: string[]): void {
+function statementOk(statement: ts.Statement, scope: Scope, reads: ModuleReads): void {
   if (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement))
-    moduleOk(statement, scope, imports);
+    moduleOk(statement, scope, reads);
   else if (ts.isVariableStatement(statement)) variableOk(statement, scope);
   else if (ts.isExportAssignment(statement) && statement.isExportEquals !== true)
     expressionOk(statement.expression, scope);
@@ -234,9 +236,9 @@ export function refuseUnallowed(file: string, text: string): ConfigReads {
     named: [],
     keys: [],
   };
-  const imports: string[] = [];
+  const reads: ModuleReads = { imports: [], bare: [] };
   try {
-    for (const statement of source.statements) statementOk(statement, scope, imports);
+    for (const statement of source.statements) statementOk(statement, scope, reads);
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     throw new SurfaceError({
@@ -244,5 +246,5 @@ export function refuseUnallowed(file: string, text: string): ConfigReads {
       reason: `${relative(dirname(file), file)}: ${error.message} is not allowed in a runner config: the policy surface cannot follow it, it follows only literals, imports and calls of imported functions`,
     });
   }
-  return { imports, strings: scope.strings, named: scope.named };
+  return { ...reads, strings: scope.strings, named: scope.named };
 }

@@ -111,6 +111,33 @@ describe("B1 a base that names no application", () => {
   });
 });
 
+describe("B1 a base that names no application and keeps trust files in two folders", () => {
+  it("accepts only the base's own project root; any other folder with trust files is refused", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "acc2-"));
+    git(repo, "init", "-q", "-b", "main");
+    git(repo, "config", "user.email", "a@b");
+    git(repo, "config", "user.name", "a");
+    writeFileSync(join(repo, "package.json"), "{}");
+    for (const dir of ["", "other"]) {
+      mkdirSync(join(repo, dir, "eval"), { recursive: true });
+      writeFileSync(join(repo, dir, "eval", "approvals.jsonl"), "");
+    }
+    mkdirSync(join(repo, "other", "src"));
+    writeFileSync(join(repo, "other", "package.json"), "{}");
+    writeFileSync(join(repo, "other", "src", "app.ts"), "export {};\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-qm", "base");
+    // the head moves into other/: its root is a folder that holds trust files, but not the base's project root
+    writeFileSync(
+      join(repo, "package.json"),
+      JSON.stringify({ agboss: { application: "other/src/app.ts" } }),
+    );
+    const context = { values: { base: "main" }, io: { cwd: repo, env: {} } } as never;
+    const problems = await approvalProblems({ context, env: {} } as never);
+    expect(problems.map((one) => one.code)).toEqual(["eval.application-moved"]);
+  });
+});
+
 describe("B2 runner config: references the surface does not follow", () => {
   const project = (config: string, setupName = "setup.ts") => {
     const root = mkdtempSync(join(tmpdir(), "acc2-"));

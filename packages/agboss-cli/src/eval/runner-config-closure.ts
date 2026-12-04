@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { canonicalDigest, SurfaceError } from "@agboss/core/internal";
 import { refuseUnallowed } from "./runner-config-allow.js";
+import { bareOk } from "./runner-config-packages.js";
 import { refuseUnfollowable } from "./runner-config-loads.js";
 
 /** Every config file of the test runner and the bundler: vitest, vite and a vitest workspace, any extension. */
@@ -161,6 +162,7 @@ function reachedByConfig(root: string, file: string, text: string): Reached[] {
       });
     return { file: found, config: true };
   };
+  for (const one of reads.bare) bareOk(root, file, one);
   const named = reads.named.flatMap((one) => namedFile(root, file, one.key, one.text));
   const others = reads.strings.flatMap((one) => fileNamedBy(root, file, one) ?? []).map(asReached);
   return [

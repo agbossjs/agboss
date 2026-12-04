@@ -6,7 +6,13 @@ import { baseRefOf, hasBaselineOf, textAtRef } from "../eval/baseline-presence.j
 import { rootOf } from "../eval/surfaces-cli.js";
 import { trustPathsOf } from "../eval/trust-store.js";
 import { applicationPathOf } from "./application-path.js";
-import { baseProjectOf, baseTreeHasTrustFiles, baseTrustRootsOf, fromTop } from "./base-project.js";
+import {
+  baseNearestRootOf,
+  baseProjectOf,
+  baseTreeHasTrustFiles,
+  baseTrustRootsOf,
+  fromTop,
+} from "./base-project.js";
 import type { CheckProblem } from "./check-problems.js";
 import type { GateCheckTarget } from "./gate-check.js";
 
@@ -47,6 +53,25 @@ export function isApprovalGated(target: GateCheckTarget): boolean {
   );
 }
 
+/** The base names no application: the head's root must be the base's own project root, or the one folder the base keeps trust files in. */
+function unnamedBaseProblems(
+  context: GateCheckTarget["context"],
+  ref: string,
+  headRoot: string,
+): readonly CheckProblem[] {
+  const roots = baseTrustRootsOf(context.io.cwd, ref);
+  const own = baseNearestRootOf(context.io.cwd, ref);
+  if (roots.length === 0 || (roots.includes(headRoot) && (headRoot === own || roots.length === 1)))
+    return [];
+  return [
+    {
+      file: "package.json",
+      code: "eval.application-moved",
+      message: `cannot determine the base branch's project (it names no application) and the project root of this branch (${headRoot || "."}) is not the base's own project root (${own || "."}) nor the only place it keeps a registry or a ledger; refusing`,
+    },
+  ];
+}
+
 /** A change of the application path or the project root is itself a gated policy change: it is refused, not followed. */
 function movedProjectProblems(
   context: GateCheckTarget["context"],
@@ -60,18 +85,7 @@ function movedProjectProblems(
     application: fromTop(context.io.cwd, applicationFile),
     root: fromTop(context.io.cwd, root),
   };
-  if (base === undefined) {
-    // the base names no application: the folders of its own trust files are where its project is
-    const roots = baseTrustRootsOf(context.io.cwd, ref);
-    if (roots.length === 0 || roots.includes(now.root)) return [];
-    return [
-      {
-        file: "package.json",
-        code: "eval.application-moved",
-        message: `cannot determine the base branch's project (it names no application) and the project root of this branch (${now.root || "."}) is not where the base branch keeps its registry or ledger; refusing`,
-      },
-    ];
-  }
+  if (base === undefined) return unnamedBaseProblems(context, ref, now.root);
   if (base.application === now.application && base.root === now.root) return [];
   return [
     {

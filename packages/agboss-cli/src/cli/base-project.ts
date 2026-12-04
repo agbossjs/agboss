@@ -103,3 +103,18 @@ export function fromTop(cwd: string, path: string): string {
   const top = git(cwd, ["rev-parse", "--show-toplevel"])?.trim() ?? cwd;
   return posix(relative(top, real(path)));
 }
+
+/** The folder of the nearest `package.json` at `ref` from `cwd` up (from the top of the repository, `""` for the top): the base's own project root. */
+export function baseNearestRootOf(cwd: string, ref: string): string {
+  const top = git(cwd, ["rev-parse", "--show-toplevel"])?.trim();
+  if (top === undefined) return "";
+  for (let dir = real(resolve(cwd)); ; dir = dirname(dir)) {
+    const found = git(cwd, [
+      "cat-file",
+      "-e",
+      `${ref}:${posix(relative(top, join(dir, "package.json")))}`,
+    ]);
+    if (found !== undefined) return posix(relative(top, dir));
+    if (dir === top || dirname(dir) === dir) return "";
+  }
+}

@@ -291,4 +291,30 @@ describe("the test runner's configuration is followed to the end of what it impo
     });
     expect(() => hashOf(missing)).toThrow(/cannot follow/);
   });
+
+  it("a bare specifier that resolves into the repository is project code a name hides: refused; one outside it, or not installed, is external", () => {
+    const outside = mkdtempSync(join(tmpdir(), "outside-pkg-"));
+    roots.push(outside);
+    mkdirSync(join(outside, "ext-pkg"));
+    writeFileSync(join(outside, "ext-pkg", "index.js"), "");
+    const make = (specifier: string, link: "inside" | "outside" | "none"): string => {
+      const root = withConfig({
+        "vitest.config.ts": `import x from '${specifier}';\nexport default {};`,
+        "package.json": JSON.stringify({ name: "self-pkg" }),
+        "libs/ws-pkg/index.js": "export default 1;",
+      });
+      mkdirSync(join(root, ".git"));
+      mkdirSync(join(root, "node_modules"), { recursive: true });
+      if (link === "inside")
+        symlinkSync(join(root, "libs", "ws-pkg"), join(root, "node_modules", "ws-pkg"));
+      if (link === "outside")
+        symlinkSync(join(outside, "ext-pkg"), join(root, "node_modules", "ext-pkg"));
+      return root;
+    };
+    expect(() => hashOf(make("ws-pkg", "inside"))).toThrow(/inside the repository.*relative path/);
+    expect(() => hashOf(make("self-pkg", "none"))).toThrow(/the project itself/);
+    expect(() => hashOf(make("self-pkg/sub", "none"))).toThrow(/the project itself/);
+    expect(hashOf(make("ext-pkg", "outside"))).toMatch(/^[0-9a-f]{64}$/);
+    expect(hashOf(make("not-installed", "none"))).toMatch(/^[0-9a-f]{64}$/);
+  });
 });

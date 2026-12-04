@@ -40,12 +40,40 @@ const isRelative = (specifier: string): boolean =>
   specifier.startsWith("./") ||
   specifier.startsWith("../");
 
+/** What the module declarations of a config name: relative files, and bare packages (which may resolve to project code). */
+export interface ModuleReads {
+  readonly imports: string[];
+  readonly bare: string[];
+}
+
+/**
+ * The only functions a config may call, and where they come from: the config helpers of the runner and the
+ * bundler, and a short reviewed list of plugin factories. A call of anything else is refused, whatever package it is from.
+ */
+const CONFIG_HELPERS: ReadonlySet<string> = new Set([
+  "defineConfig",
+  "defineProject",
+  "defineWorkspace",
+  "mergeConfig",
+]);
+const CALLABLE: Readonly<
+  Record<string, { readonly names: ReadonlySet<string>; readonly default: boolean }>
+> = {
+  "vitest/config": { names: CONFIG_HELPERS, default: false },
+  vitest: { names: CONFIG_HELPERS, default: false },
+  vite: { names: CONFIG_HELPERS, default: false },
+  "@vitejs/plugin-react": { names: new Set(["react"]), default: true },
+  "vite-tsconfig-paths": { names: new Set(["tsconfigPaths"]), default: true },
+  "@agboss/core/testing/vitest": { names: new Set(["agbossVitest"]), default: false },
+};
+
 /** The specifier of a module declaration: a relative file, a package, or `node:path` / `node:url`. */
-function specifierOk(specifier: string, imports: string[]): void {
+function specifierOk(specifier: string, reads: ModuleReads): void {
   if (isRelative(specifier)) {
-    imports.push(specifier);
+    reads.imports.push(specifier);
     return;
   }
+  if (!BUILTINS.has(specifier)) reads.bare.push(specifier);
   const refused =
     !BUILTINS.has(specifier) &&
     (specifier.startsWith("node:") ||
@@ -57,35 +85,39 @@ function specifierOk(specifier: string, imports: string[]): void {
     );
 }
 
+const isCallable = (
+  entry: (typeof CALLABLE)[string] | undefined,
+  one: ts.ImportSpecifier,
+): boolean => entry?.names.has((one.propertyName ?? one.name).text) === true;
+
 /** The names an import declaration binds: builtin ones are kept apart, they may not be used in an expression. */
 function bindImport(statement: ts.ImportDeclaration, specifier: string, scope: Names): void {
   const bound = BUILTINS.has(specifier) ? scope.builtin : scope.imported;
   const clause = statement.importClause;
-  // a function of a package is callable; a relative file's, a builtin's and a namespace's members are not
-  const calls = bound === scope.imported && !isRelative(specifier);
-  const bind = (name: string, callable = calls): void => {
+  const callables = CALLABLE[specifier];
+  const bind = (name: string, callable: boolean): void => {
     bound.add(name);
     if (callable) scope.callable.add(name);
   };
-  if (clause?.name !== undefined) bind(clause.name.text);
+  if (clause?.name !== undefined) bind(clause.name.text, callables?.default === true);
   const named = clause?.namedBindings;
   if (named === undefined) return;
   if (ts.isNamespaceImport(named)) bind(named.name.text, false);
-  else for (const one of named.elements) bind(one.name.text);
+  else for (const one of named.elements) bind(one.name.text, isCallable(callables, one));
 }
 
 /** The module declarations: literal specifiers only. */
 export function moduleOk(
   statement: ts.ImportDeclaration | ts.ExportDeclaration,
   scope: Names,
-  imports: string[],
+  reads: ModuleReads,
 ): void {
   if (statement.moduleSpecifier === undefined) return;
   const specifier = literalSpecifierOf(statement);
   if (specifier === undefined)
     refuse(`${kindOf(statement)}, a module named by something that is not a literal`);
   else {
-    specifierOk(specifier, imports);
+    specifierOk(specifier, reads);
     if (ts.isImportDeclaration(statement)) bindImport(statement, specifier, scope);
   }
 }
