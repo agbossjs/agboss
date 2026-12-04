@@ -143,9 +143,53 @@ that a trace talks an agent into acting; these bounds are what holds.
 
 The attestation and the holdout are safe only where a pull request can neither change the workflow that runs
 them nor read their secrets: protected refs and protected environments. A pull request's own run proves
-nothing about them. The CI templates (#1003) set this up. An attester's key is a long-lived secret of CI:
+nothing about them. The CI templates (#1003) set this up, and the gate itself runs from a trusted checkout
+of the base branch with the pull request read as data (see below). An attester's key is a long-lived secret of CI:
 whoever reads it can attest a build. A workflow's own identity with no stored secret is the stronger form; the
 registry's format names the kind of signer and leaves room for it.
+
+### The gate runs from a trusted checkout (decision of 2026-12-04, #1467)
+
+A pull request's own tree must not run before the verifier. If CI installs the pull request and runs the gate
+from it, an install script, a `node_modules/.bin/git` that shadows `git`, or a patched `@agboss/core` the CLI
+loads executes first and can tell the verifier whatever it likes; every check below would then be a check
+the pull request makes of itself. **The gate runs from a trusted checkout of the base branch, with its own
+dependency install; the pull request's tree is read only as data.**
+
+- **Two checkouts.** The base branch is checked out as the workspace (trusted): `npm ci --ignore-scripts` runs
+  there and only there, and `agboss gate check|run <trigger> --pr <dir> [--base <ref>]` runs from it. The pull
+  request is checked out in `<dir>` (`./pr`) and is never installed by the trusted step. The template
+  `agboss create` writes (`.github/workflows/agboss-gate.yml`) does exactly this.
+- **Read, never run.** With `--pr` the CLI imports, requires and executes nothing from the tree: it reads files
+  and asks git (`ls-files`, `show`, `rev-parse`, `cat-file`) through the one absolute `git` the trust code uses —
+  found on a `PATH` without relative entries, without `node_modules/.bin` and now without any folder of the
+  pull request's tree, with `GIT_*` removed, `core.fsmonitor=false` and `core.hooksPath` off (decisions 93, 97
+  and 111). No call of the CLI looks `git` up by name any more.
+- **Fail closed.** A request to load code from the tree is `gate.pr-code-refused` (exit 7): `--application` with
+  `--pr`, a CLI or entry script that is itself loaded from inside the tree, `NODE_OPTIONS` or `NODE_PATH`
+  reaching it, a `--pr` that is not a folder.
+- **What runs under `--pr`:** the registry against its pin and the base branch's, the ledger against the registry
+  and the base branch's, the project's own policy (a digest of files) against its approval, and the test-presence
+  check (source read by the TypeScript parser, nothing executed). **What does not, and is named** in
+  `result.deferred` and as `[gate.stage-deferred]`, never passed: the stages that load or run the pull request's
+  code — `language`, `compatibility`, `tests`, `build` and `attest`, the environment and cassette checks — and the
+  surfaces of cases, suites and judges, whose hashes come from the loaded suites (a case is an object a decorator
+  builds; its function digest needs the module). Those run in the pull request's own checkout.
+- **Ordering.** Step 1, `gate run --pr`, finishes before any code of the pull request runs and its exit code is
+  final. Step 2 installs the pull request (`npm ci`) and runs its own stages in `./pr` (`agboss gate run`, the
+  project's `tests.command`). Step 2 holds no secret: the attester's and the holdout's credentials are only on
+  `protected` and `release`, never on the pull request's job.
+
+**The residual boundary.** The pull request's own run executes untrusted code — its install scripts, its tests,
+its build, its application and its eval suites. It can fail the job, and it can lie about what it alone
+produces: the verdict of the language check, the tests and the build run there is only as good as that code. It
+cannot change step 1: the trust checks completed in another process, from a tree it never touched, before it
+started. Two gaps remain and are not hidden: (1) the approval of a case, suite or judge is verified in the
+pull request's own run, by code that run controls, until the surfaces are computed statically (a data-only
+surface hash of the suites is a separate piece of work); (2) the workflow file itself comes from the pull
+request on a `pull_request` event, so a pull request that edits it is stopped only by a required workflow or a
+ruleset on the base branch, which this record assumes (see "What is assumed of CI") and `.github/**` being in the
+signed project policy cannot enforce alone, because the check that reads it is the thing the edit would remove.
 
 ### The project policy is a digest of files (decision 113, #1466)
 

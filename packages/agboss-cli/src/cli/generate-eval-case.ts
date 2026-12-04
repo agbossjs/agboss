@@ -78,6 +78,13 @@ export async function recordDraftOf(
   name: string,
   record: ExecutionHistoryRecord,
 ): Promise<EvalCaseDraft> {
+  // a compacted record keeps no input, tool calls or contexts: a case drafted from it would be a broken one (#865)
+  if (record.payloadCompacted === true)
+    throw new CliError(
+      "language",
+      "eval.trace-payload-compacted",
+      `execution ${record.executionId} was kept with its payloads compacted: nothing is left to draft a case from — an execution is promoted before its grace window ends, or marked an anomaly (agboss eval score-traces --mark-anomalies) so the compaction leaves it whole`,
+    );
   const thread = await history.findAllByTenantIdAndThreadId(record.tenantId, record.threadId);
   return evalCaseDraftOf(name, observedExecutionOf(record, thread));
 }

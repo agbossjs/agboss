@@ -1,3 +1,10 @@
+import type {
+  ErasureJob,
+  ErasureOpen,
+  ErasureScope,
+  ErasureStatus,
+  ScopedTreePage,
+} from "../infrastructure/execution-erasure.js";
 import type { DataMap } from "../infrastructure/data-map.js";
 import { EXECUTION_LEASE_DATA_MAP } from "../infrastructure/store-data-maps.js";
 import type { InterruptMode } from "../app/interrupt-types.js";
@@ -138,6 +145,50 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
 
   listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {
     return this.repository.listFrameworkHolds(query);
+  }
+
+  async openErasure(request: ErasureOpen): Promise<ErasureJob> {
+    await this.gate.passed();
+    return this.repository.openErasure(request);
+  }
+
+  erasureJobOf(jobId: string): Promise<ErasureJob | undefined> {
+    return this.repository.erasureJobOf(jobId);
+  }
+
+  unfinishedErasures(limit: number): Promise<readonly ErasureJob[]> {
+    return this.repository.unfinishedErasures(limit);
+  }
+
+  async claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined> {
+    await this.gate.passed();
+    return this.repository.claimErasure(jobId, duration);
+  }
+
+  async saveErasureState(
+    job: ErasureJob,
+    next: { readonly status: ErasureStatus; readonly state: string },
+    duration: Milliseconds,
+  ): Promise<boolean> {
+    await this.gate.passed();
+    return this.repository.saveErasureState(job, next, duration);
+  }
+
+  async finishErasure(job: ErasureJob, report: string): Promise<boolean> {
+    await this.gate.passed();
+    return this.repository.finishErasure(job, report);
+  }
+
+  treesOfScope(
+    scope: ErasureScope,
+    page: { readonly after?: string | undefined; readonly limit: number },
+  ): Promise<ScopedTreePage> {
+    return this.repository.treesOfScope(scope, page);
+  }
+
+  async markErased(tree: ExecutionTree): Promise<boolean> {
+    await this.gate.passed();
+    return this.repository.markErased(tree);
   }
 
   override markedOf(tree: ExecutionTree): Promise<TreeMarks> {

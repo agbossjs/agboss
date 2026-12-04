@@ -20,6 +20,12 @@ const BASE = text(
   "the base branch's git ref: a baseline there holds the approvals of this branch to the ledger, which a branch may only append to",
 );
 
+const PR = text(
+  "pr",
+  "<dir>",
+  "the pull request's checkout, read as data (#1467): the CLI and its node_modules are the trusted checkout's, nothing of this tree is imported, required or run — the stages that load the application are deferred to its own checkout",
+);
+
 const TRIGGER =
   "<trigger> (pull-request | protected | release | schedule — declared in gates.yaml)";
 
@@ -45,7 +51,7 @@ export const GATE_COMMAND: CommandSpec = {
       description:
         "Creates every component the start creates on the process's variables, fails (exit 7) on a required variable nothing sets, and, where gates.yaml declares cassettes, compares every VCR cassette with the components. Where the project signs (signers.jsonl, AGBOSS_SIGNERS_ROOT) or has a baseline, it also holds the registry against its pin, the ledger against the registry and every protected surface against its approval (--base <ref>: the ledger against the base branch's). --models also asks the providers what they serve (over the network: the secrets must be set); --cassettes checks the cassettes once without the policy declaring them.",
       usage:
-        "agboss gate check <trigger> [--models] [--cassettes] [--base <ref>] [--project <dir>] [--profile <list>] [--application <path>] [--json]",
+        "agboss gate check <trigger> [--models] [--cassettes] [--pr <dir>] [--base <ref>] [--project <dir>] [--profile <list>] [--application <path>] [--json]",
       positionals: TRIGGER,
       options: [
         APPLICATION,
@@ -57,12 +63,17 @@ export const GATE_COMMAND: CommandSpec = {
           "cassettes",
           "also check the VCR cassettes now, once (gates.yaml's cassettes: {} makes every run check them)",
         ),
+        PR,
         BASE,
         PROJECT,
         PROFILE,
       ],
       examples: [
         { command: "agboss gate check pull-request --json" },
+        {
+          command: "agboss gate check pull-request --pr ./pr --base origin/main --json",
+          description: "from the trusted checkout, the pull request's tree read as data",
+        },
         {
           command: "agboss gate check release --models --json",
           description: "also the models, over the network",
@@ -87,13 +98,18 @@ export const GATE_COMMAND: CommandSpec = {
       summary:
         "the single CI entry point: every stage the trigger declares in gates.yaml, fail-fast, each stage keeping its layer's exit code (3 language · 6 compatibility · 7 gate) — build and attest included: the manifest of the attested profiles, signed with CI's own key",
       description:
-        "Runs the stages the trigger declares in gates.yaml in one process, in a fixed order: the language (agboss check), the compatibility stage (compatibility.against), then gate check, then build and attest (the manifest of the profiles the trigger attests, signed with the attester's key). A stage this version does not run yet is named in result.pending, never silently passed. Accepts no report committed to the repository as evidence.",
+        "Runs the stages the trigger declares in gates.yaml in one process, in a fixed order: the language (agboss check), the compatibility stage (compatibility.against), then gate check, then build and attest (the manifest of the profiles the trigger attests, signed with the attester's key). A stage this version does not run yet is named in result.pending, never silently passed. Accepts no report committed to the repository as evidence. With --pr the gate runs from a trusted checkout of the base branch and reads the pull request's tree as data: only the trust checks run, and the stages that load its code (language, compatibility, tests, build) are named in result.deferred, to run in its own checkout afterwards (ADR-0038).",
       usage:
-        "agboss gate run <trigger> [--base <ref>] [--project <dir>] [--attest-key <file>] [--profile <list>] [--application <path>] [--json]",
+        "agboss gate run <trigger> [--pr <dir>] [--base <ref>] [--project <dir>] [--attest-key <file>] [--profile <list>] [--application <path>] [--json]",
       positionals: TRIGGER,
-      options: [APPLICATION, ATTEST_KEY, BASE, PROJECT, PROFILE],
+      options: [APPLICATION, ATTEST_KEY, PR, BASE, PROJECT, PROFILE],
       examples: [
         { command: "agboss gate run pull-request --json" },
+        {
+          command: "agboss gate run pull-request --pr ./pr --base origin/main --json",
+          description:
+            "CI's first step: the trust checks from the trusted checkout; the pull request's own run follows in ./pr",
+        },
         { command: "agboss gate run protected --json" },
       ],
       layer: "project-gate",

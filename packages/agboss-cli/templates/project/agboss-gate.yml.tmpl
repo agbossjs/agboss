@@ -1,0 +1,57 @@
+# The project gate for a pull request (agboss gate, ADR-0038). Two checkouts, two jobs of trust:
+#
+#   . (the workspace)  the BASE branch: trusted. `npm ci` runs here and only here, and the gate runs from it.
+#   ./pr               the PULL REQUEST: untrusted. The gate reads its tree as data (--pr ./pr): nothing in it is
+#                      imported, required or executed, so an install script, a `git` in node_modules/.bin or a
+#                      patched dependency of the pull request cannot lie to the verifier.
+#
+# Order matters. Step 1 (the trust checks: the signers' registry, the approval ledger, the project policy)
+# finishes before any code of the pull request runs, and its result is final. Step 2 installs and runs the
+# pull request's own code (language check, tests, build): it is untrusted and holds no secret, so it can fail the
+# job but cannot change step 1's verdict.
+#
+# Keep this file out of reach of a pull request's own edit: a required workflow or a ruleset on the base
+# branch, and CODEOWNERS on .github/ (a change of .github/** is a change of the signed project policy too).
+name: agboss gate
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    env:
+      BASE_REF: ${{ github.base_ref }}
+      # The signers' registry is pinned outside the repository (public values, not secrets): set these three
+      # repository variables once `agboss signers init` ran.
+      AGBOSS_SIGNERS_ROOT: ${{ vars.AGBOSS_SIGNERS_ROOT }}
+      AGBOSS_SIGNERS_MINIMUM_SEQUENCE: ${{ vars.AGBOSS_SIGNERS_MINIMUM_SEQUENCE }}
+      AGBOSS_SIGNERS_HEAD: ${{ vars.AGBOSS_SIGNERS_HEAD }}
+    steps:
+      - name: Trusted checkout (the base branch)
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Pull request checkout (untrusted, read as data)
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      # Only the trusted checkout is installed here, and without install scripts.
+      - run: npm ci --ignore-scripts
+      # Step 1: the trust checks, from the trusted checkout; the pull request's tree is only read.
+      - name: Gate, trust checks (the pull request is data)
+        run: npx agboss gate run pull-request --pr ./pr --base "origin/$BASE_REF"
+      # Step 2: the pull request's own run, after step 1 passed. This runs untrusted code (its install scripts,
+      # its tests, its build): no secret reaches it, and nothing it does reaches back into step 1.
+      - name: Pull request's own run (untrusted code, after the trust checks)
+        working-directory: pr
+        run: |
+          npm ci
+          npx agboss gate run pull-request --base "origin/$BASE_REF"

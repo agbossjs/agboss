@@ -1,3 +1,4 @@
+import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { A2A_TASK_DATA_MAP } from "../service-data-maps.js";
 import { Injectable } from "../../components/decorators.js";
@@ -181,6 +182,9 @@ export class SqliteA2ATaskRepository extends A2ATaskRepository {
         message.reply === undefined ? null : JSON.stringify(message.reply),
       );
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, A2A_TASK_DATA_MAP);
 }
 
 sqliteImplementation(SqliteA2ATaskRepository);

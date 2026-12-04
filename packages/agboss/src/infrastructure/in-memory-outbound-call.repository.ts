@@ -1,3 +1,5 @@
+import { EffectErasedError } from "../core/erasure-errors.js";
+import { erasing, tombstonedOutboundCalls } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
 import { OUTBOUND_CALL_DATA_MAP } from "./service-data-maps.js";
 import type { StoreDescriptor } from "./execution-lease.repository.js";
@@ -81,6 +83,7 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
   findByKey(key: EffectKey): Promise<OutboundCallRecord | undefined> {
     return this.#fenced(key, () => {
       const found = this.database.outboundCalls.get(this.#rowOf(key));
+      this.#notErased(this.#rowOf(key));
       // a copy of the row, read now (#658)
       return found === undefined ? undefined : { ...structuredClone(found), readAt: this.#now() };
     });
@@ -90,7 +93,12 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
     return this.#fenced(key, () => {
       checkInMemoryCancel(this.database, key); // #909: a new intent is a new send
       const row = this.#rowOf(key);
+      this.#notErased(row);
       if (this.database.outboundCalls.has(row)) return false;
+      this.database.outboundCallScopes.set(row, {
+        ...(key.ownerId === undefined ? {} : { ownerId: key.ownerId }),
+        ...(key.threadId === undefined ? {} : { threadId: key.threadId }),
+      });
       this.database.outboundCalls.set(
         row,
         structuredClone(pendingOutboundCallOf(key, intent, this.clock.now())),
@@ -183,6 +191,11 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
     return this.database.outboundCalls.has(earlier) ? earlier : row;
   }
 
+  /** An erased intent (#1471) keeps its mark and no payload: any use of its key is refused, before any comparison. */
+  #notErased(row: string): void {
+    if (this.database.outboundCallScopes.get(row)?.isErased === true) throw new EffectErasedError();
+  }
+
   /** The rows that match, in the order recorded, as copies. */
   #where(matches: (row: OutboundCallRecord) => boolean): Promise<readonly OutboundCallRecord[]> {
     const found = [...this.database.outboundCalls.values()].filter(matches);
@@ -202,6 +215,7 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
     return this.#fenced(key, () => {
       if (isSend) checkInMemoryCancel(this.database, key);
       const row = this.#rowOf(key);
+      this.#notErased(row);
       const found = this.database.outboundCalls.get(row);
       const changed = found === undefined ? undefined : change(found);
       if (changed === undefined) return false;
@@ -224,4 +238,7 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
       resolve(work());
     });
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasing(() => this.database, tombstonedOutboundCalls);
 }

@@ -12,6 +12,8 @@ import { SABOTAGES, type Attacked } from "./registry.js";
  */
 const pkg = new URL("../../", import.meta.url).pathname;
 const vitest = join(pkg, "../../node_modules/vitest/vitest.mjs");
+const packageDir = (sab: { readonly package?: "agboss-cli" }): string =>
+  sab.package === undefined ? pkg : join(pkg, "..", sab.package);
 
 const ATTACKED: readonly Attacked[] = [
   "S1",
@@ -25,6 +27,7 @@ const ATTACKED: readonly Attacked[] = [
   "S9",
   "scope-runtime",
   "dto",
+  "statelessness",
 ];
 
 describe("#1457 AC2: every sabotage of the language's claims is caught", () => {
@@ -38,14 +41,14 @@ describe("#1457 AC2: every sabotage of the language's claims is caught", () => {
 
   it("every sabotage names a file it breaks once and witnesses that exist", () => {
     const bad = SABOTAGES.flatMap((sabotage) => {
-      const path = join(pkg, sabotage.file);
+      const path = join(packageDir(sabotage), sabotage.file);
       const text = existsSync(path) ? readFileSync(path, "utf8") : "";
       return [
         ...(text.split(sabotage.from).length === 2 ? [] : [`${sabotage.id}: from is not once`]),
         ...(sabotage.to === sabotage.from ? [`${sabotage.id}: nothing is broken`] : []),
         ...(sabotage.witnesses.length === 0 ? [`${sabotage.id}: no witness`] : []),
         ...sabotage.witnesses
-          .filter((witness) => !existsSync(join(pkg, witness)))
+          .filter((witness) => !existsSync(join(packageDir(sabotage), witness)))
           .map((witness) => `${sabotage.id}: no ${witness}`),
       ];
     });
@@ -69,12 +72,12 @@ describe("#1457 AC2: every sabotage of the language's claims is caught", () => {
             ...sab.witnesses,
           ],
           {
-            cwd: pkg,
+            cwd: packageDir(sab),
             env: {
               ...process.env,
               NO_COLOR: "1",
               FORCE_COLOR: "0",
-              SABOTAGE_FILE: join(pkg, sab.file),
+              SABOTAGE_FILE: join(packageDir(sab), sab.file),
               SABOTAGE_FROM: sab.from,
               SABOTAGE_TO: sab.to,
               SABOTAGE_MARK: mark,

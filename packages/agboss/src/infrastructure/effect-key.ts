@@ -74,6 +74,9 @@ export interface EffectKeyFields {
    * through `cancelTreeOf`.
    */
   readonly rootExecutionId?: string;
+  /** The owner and the thread of the execution (#1471): what an erasure selects the key's rows by. */
+  readonly ownerId?: string;
+  readonly threadId?: string;
   /**
    * Set by `effectKeyOf` for a step of an automatic undo (#909, `step.compensates`): a cancel never
    * refuses such a key — the cancel's own unwinding refunds and releases through it. Only

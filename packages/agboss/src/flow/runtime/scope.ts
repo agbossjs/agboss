@@ -3,7 +3,7 @@ import type { ResolvedField } from "../analyse/fields.js";
 import type { ValueWrite } from "../analyse/flow-graph.js";
 import { slotOfField, slotOfWrite } from "../analyse/scope.js";
 import { isFieldMap } from "../decorators/declaration.js";
-import { Wrapper, type HistoryOf } from "../dto-wrappers.js";
+import { Wrapper, type HistoryOf, type ListWrapper } from "../dto-wrappers.js";
 import { trackValue } from "../metadata.js";
 import type { RuntimeGraph, RuntimeNode } from "./graph-model.js";
 import { RequiredInputMissingError } from "./hold-errors.js";
@@ -48,6 +48,9 @@ export interface WriteSite {
   readonly scope: ScopeRecords;
 }
 
+/** The kind of a wrapper (`listOf`, `optional`, …); a class has none. */
+const kindOf = (shape: ValueWrite["shape"]): unknown => (shape as { readonly kind?: unknown }).kind;
+
 /** A map start's field values by their slot, so each field is found. */
 function startFieldValue(node: RuntimeNode, write: ValueWrite, given: NodeValue): unknown {
   const { declaration } = node;
@@ -62,8 +65,7 @@ function startFieldValue(node: RuntimeNode, write: ValueWrite, given: NodeValue)
 
 /** A typed slice (#1288b): the items of one class of a polymorphic list, in their order; `[]` when none. */
 function sliceOf(items: unknown, shape: ValueWrite["shape"]): readonly unknown[] {
-  const dto =
-    typeof shape === "function" || shape.kind !== Wrapper.List ? undefined : shape.variants[0];
+  const dto = kindOf(shape) === Wrapper.List ? (shape as ListWrapper).variants[0] : undefined;
   if (dto === undefined || !Array.isArray(items)) return [];
   return (items as readonly VariantElement[])
     .filter((item) => item.variant === dto.name)
@@ -81,7 +83,7 @@ function writeRecord(
     write.sliceOf === undefined
       ? startFieldValue(site.node, write, given)
       : sliceOf(given.value, write.shape);
-  const isOptional = typeof write.shape !== "function" && write.shape.kind === Wrapper.Optional;
+  const isOptional = kindOf(write.shape) === Wrapper.Optional;
   if (isOptional && value === undefined) return undefined;
   const slot = slotOfWrite(write);
   const variant = typeof write.shape === "function" ? given.variant : undefined;

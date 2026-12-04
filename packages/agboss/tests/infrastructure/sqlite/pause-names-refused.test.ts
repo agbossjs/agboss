@@ -68,7 +68,7 @@ function historyOn(path: string, record: unknown): SqliteExecutionHistoryReposit
   const history = new SqliteExecutionHistoryRepository(connection);
   connection.database
     .prepare(
-      "INSERT INTO execution_history VALUES ('default', 'run-1', 't-1', ?, 0, NULL, 'w', 'r', 'finished', 0, 0, ?)",
+      "INSERT INTO execution_history VALUES ('default', 'run-1', 't-1', ?, 0, NULL, 'w', 'r', 'finished', 0, 0, 0, ?)",
     )
     .run("2026-01-05T09:00:00.000Z", JSON.stringify(record));
   return history;

@@ -1,3 +1,7 @@
+import { erasedTurns, withErasedHistory } from "./turn-store-erase.js";
+import { scopeKeysOf } from "./in-memory-erase.js";
+import { type ErasureScope, type ErasureTarget, type StoreErasure } from "./execution-erasure.js";
+import type { ScopeKeys } from "./sqlite/sqlite-erase-by-map.js";
 import type { DataMap } from "./data-map.js";
 import { EXECUTION_RECORD_DATA_MAP } from "./store-data-maps.js";
 import { assertPauseAnswerInstants } from "./pause-answer-instants.js";
@@ -54,8 +58,14 @@ export class TurnStoreRecordRepository extends ExecutionRecordRepository {
   constructor(
     private readonly store: TurnStore,
     private readonly isInterrupted: (tree: TurnTree) => boolean = NO_MARKS,
+    private readonly scopeKeys?: (scope: ErasureScope) => ScopeKeys,
   ) {
     super();
+  }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  eraseData(target: ErasureTarget): Promise<StoreErasure> {
+    return erasedTurns(this.store, target, this.scopeKeys?.(target.scope));
   }
 
   ping(): Promise<void> {
@@ -174,6 +184,8 @@ export class TurnStoreRecordRepository extends ExecutionRecordRepository {
  */
 @Injectable({ deps: [Clock, IdGenerator, IN_MEMORY_DATABASE] })
 export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository {
+  readonly #database: InMemoryDatabase;
+
   constructor(
     clock: Clock,
     idGenerator: IdGenerator,
@@ -184,6 +196,13 @@ export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository
       createSqliteTurnStore(":memory:", () => clock.now(), mintedThreadIdsOf(idGenerator), log),
       // the marks are the in-memory lease store's, read in the finish's synchronous step (#1341b)
       inMemoryInterruptedOf(database),
+      (scope) => scopeKeysOf(database, scope),
     );
+    this.#database = database;
+  }
+
+  /** The turn tables' erasure, and the thread status history of the threads it reached. */
+  override async eraseData(target: ErasureTarget): Promise<StoreErasure> {
+    return withErasedHistory(this.#database, target, await super.eraseData(target));
   }
 }

@@ -1,3 +1,4 @@
+import { EffectErasedError } from "../../core/erasure-errors.js";
 import { z } from "zod";
 import { readStoredRow, parsedStoredJson } from "../../core/stored-json.js";
 import { replayedFromOf, StoredKeyFactsSchema } from "../fenced-effect-key.js";
@@ -9,8 +10,9 @@ import {
 
 const ResultRow = z.object({
   token: z.number(),
-  result: z.string(),
-  facts: z.string().default("{}"),
+  result: z.string().nullable(),
+  facts: z.string().nullable().default("{}"),
+  erased: z.number().default(0),
 });
 
 /**
@@ -23,12 +25,14 @@ export function replayOfRow<TResult>(
   stored: unknown,
 ): IdempotencyRunOutcome<TResult> {
   const ids = { name: key.name };
-  const { token, result, facts } = readStoredRow({
+  const { token, result, facts, erased } = readStoredRow({
     what: "fenced effect",
     row: stored,
     schema: ResultRow,
     ids: () => ids,
   });
+  // an erased key (#1471) keeps its mark and no payload: refused before any comparison with its facts
+  if (erased === 1 || result === null || facts === null) throw new EffectErasedError();
   // written by this store from the key's facts; an object, and its step is checked by replayedFromOf
   const replayedFrom = replayedFromOf(
     key,

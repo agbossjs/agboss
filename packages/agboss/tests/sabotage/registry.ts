@@ -9,13 +9,26 @@
 
 /** What a sabotage attacks: a static guarantee of `wiki/Guarantees.md`, or one of the runtime halves it rests on. */
 export type Attacked =
-  "S1" | "S2" | "S3" | "S4" | "S5" | "S6" | "S7" | "S8" | "S9" | "scope-runtime" | "dto";
+  | "S1"
+  | "S2"
+  | "S3"
+  | "S4"
+  | "S5"
+  | "S6"
+  | "S7"
+  | "S8"
+  | "S9"
+  | "scope-runtime"
+  | "dto"
+  | "statelessness";
 
 export interface Sabotage {
   /** A name that says the break. */
   readonly id: string;
   readonly attacks: Attacked;
-  /** The file of `packages/agboss` that is broken. */
+  /** The package the file and the witnesses are of: the core by default. */
+  readonly package?: "agboss-cli";
+  /** The file of the package that is broken. */
   readonly file: string;
   readonly from: string;
   readonly to: string;
@@ -27,7 +40,11 @@ const A = "src/flow/analyse/";
 const R = "src/flow/analyse/rules/";
 const ANALYSE = ["tests/flow/analyse", "tests/sweep-1366h/flow/analyse"];
 const GUARD = "src/app/effect-guard.ts";
-const GUARD_TESTS = ["tests/app/effect-guard.test.ts", "tests/app/effect-guard-app.test.ts"];
+const GUARD_TESTS = [
+  "tests/app/effect-guard.test.ts",
+  "tests/app/effect-guard-app.test.ts",
+  "tests/app/effect-guard-pins.test.ts",
+];
 const EFFECT_TESTS = [
   "tests/components/effect-rules.test.ts",
   "tests/components/service-effects.test.ts",
@@ -254,5 +271,60 @@ export const SABOTAGES: readonly Sabotage[] = [
     from: "for (const issue of runCheck(check, value)) {",
     to: "for (const issue of [] as readonly Issue[]) {",
     witnesses: ["tests/dto/validate-keytext.test.ts", "tests/dto/standard.test.ts"],
+  },
+  // statelessness (#1460), in agboss-cli: the source analysis `agboss check` runs
+  {
+    id: "instance-field-written-after-construction-passes",
+    attacks: "statelessness",
+    package: "agboss-cli",
+    file: "src/analysis/state.ts",
+    from: "(write) => write.root.kind === ts.SyntaxKind.ThisKeyword && write.member !== undefined,",
+    to: "() => false,",
+    witnesses: ["tests/analysis/state.test.ts"],
+  },
+  {
+    id: "mutable-static-passes",
+    attacks: "statelessness",
+    package: "agboss-cli",
+    file: "src/analysis/state.ts",
+    from: "...declared.map((member) =>",
+    to: "...[].map((member: ts.PropertyDeclaration) =>",
+    witnesses: ["tests/analysis/state.test.ts"],
+  },
+  {
+    id: "module-state-in-a-helper-passes",
+    attacks: "statelessness",
+    package: "agboss-cli",
+    file: "src/analysis/state.ts",
+    from: "if (isModuleVariable(project, declaration))",
+    to: "if (false as boolean)",
+    witnesses: ["tests/analysis/state.test.ts"],
+  },
+  {
+    id: "state-found-once-per-kind-and-name-not-at-all",
+    attacks: "statelessness",
+    package: "agboss-cli",
+    file: "src/analysis/state.ts",
+    from: "...instanceFindings(project, component),",
+    to: "...[] as StateFinding[],",
+    witnesses: ["tests/analysis/state.test.ts"],
+  },
+  {
+    id: "a-write-in-run-once-passes-for-an-external-service",
+    attacks: "S9",
+    package: "agboss-cli",
+    file: "src/analysis/effects/writes.ts",
+    from: 'if (scope === "runOnce") return effect === "writes-db" || effect === "writes-idempotent";',
+    to: 'if (scope === "runOnce") return true;',
+    witnesses: ["tests/analysis/effects.test.ts"],
+  },
+  {
+    id: "a-write-outside-any-guard-passes",
+    attacks: "S9",
+    package: "agboss-cli",
+    file: "src/analysis/effects/writes.ts",
+    from: 'return scope === "fenced" && effect === "writes-idempotent";',
+    to: "return true;",
+    witnesses: ["tests/analysis/effects.test.ts"],
   },
 ];

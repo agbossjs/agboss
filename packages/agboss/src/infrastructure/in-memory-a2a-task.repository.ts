@@ -1,3 +1,4 @@
+import { erasing, erasedA2aTasks } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
 import { A2A_TASK_DATA_MAP } from "./service-data-maps.js";
 import { Injectable } from "../components/decorators.js";
@@ -166,4 +167,7 @@ export class InMemoryA2ATaskRepository extends A2ATaskRepository {
     }
     return Promise.resolve(gone.size);
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasing(() => this.database, erasedA2aTasks);
 }

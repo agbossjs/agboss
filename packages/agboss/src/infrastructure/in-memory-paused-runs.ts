@@ -36,6 +36,17 @@ export abstract class InMemoryPausedRunRepository extends PausedExecutionReposit
     return Promise.resolve();
   }
 
+  /** Forgets the paused runs of the tenant's threads `isIn` names (an erasure, #1471); how many. */
+  protected erasedRuns(tenantId: string, isIn: (threadId: string) => boolean): number {
+    let count = 0;
+    for (const [key, paused] of [...this.#paused])
+      if (paused.run.tenantId === tenantId && isIn(paused.run.threadId)) {
+        this.#paused.delete(key);
+        count += 1;
+      }
+    return count;
+  }
+
   deleteByTenantIdAndThreadId(tenantId: string, threadId: string): Promise<void> {
     this.#paused.delete(threadMapKeyOf({ tenantId, threadId }));
     return Promise.resolve();

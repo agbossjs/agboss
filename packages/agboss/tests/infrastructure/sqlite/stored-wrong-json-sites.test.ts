@@ -466,7 +466,7 @@ describe("#1230: a column of the wrong type is the coded unreadable refusal", ()
     const history = new SqliteExecutionHistoryRepository(connection);
     connection.database
       .prepare(
-        "INSERT INTO execution_history (tenant_id, execution_id, thread_id, started_at, started_ms, ended_at, workflow, route, status, feedback_count, anomaly_count, record) VALUES ('default', 'run-1', 't-1', ?, 0, NULL, 'w', 'r', 'completed', 0, 0, ?)",
+        "INSERT INTO execution_history (tenant_id, execution_id, thread_id, started_at, started_ms, ended_at, workflow, route, status, feedback_count, anomaly_count, payload_compacted, record) VALUES ('default', 'run-1', 't-1', ?, 0, NULL, 'w', 'r', 'completed', 0, 0, 0, ?)",
       )
       .run(iso, BLOB);
     const trees = new SqliteExecutionTreeRepository(connection);

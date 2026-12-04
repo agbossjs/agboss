@@ -412,7 +412,7 @@ export type AnyPiiAction = MaskingPiiAction | BlockAction;
 export type AnyTenantApp = App<TenantContextBranded<false>>;
 
 // @public
-export interface App<TApp = unknown> extends HoldCommands<TApp> {
+export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands {
     auditLogOf(tree: ExecutionTreeQuery): Promise<readonly ExecutionAuditEventRecord[]>;
     cancel(threadId: string, ...options: TenantPointArgs<TApp, CancelOptions>): Promise<CancelOutput>;
     checkLiveness(): Promise<HealthReport>;
@@ -2487,11 +2487,167 @@ export interface EnvTtlOptions {
 export type EnvValue<TValue, TPlain> = TPlain & EnvRef<TValue>;
 
 // @public
+export interface ErasableStore {
+    // (undocumented)
+    eraseData(target: ErasureTarget): Promise<StoreErasure>;
+}
+
+// @public
+export interface EraseCommands {
+    eraseData(selection: EraseSelection, options?: EraseOptions): Promise<EraseReport>;
+}
+
+// @public
+export type EraseCounts = Readonly<Record<string, number>>;
+
+// @public
+export interface EraseOptions {
+    readonly abandonUndo?: boolean | undefined;
+    readonly dryRun?: boolean | undefined;
+    readonly undoDrainTimeout?: Milliseconds | undefined;
+}
+
+// @public
+export interface EraseReport {
+    // (undocumented)
+    readonly jobId: string;
+    // (undocumented)
+    readonly kept: readonly KeptReport[];
+    readonly notices: readonly string[];
+    // (undocumented)
+    readonly outOfReach: {
+        readonly tracingBackend: true;
+        readonly logs: true;
+        readonly backups: true;
+        readonly inFlightObjectStoragePuts: true;
+        readonly gitEvalCases: {
+            readonly selector: string;
+            readonly erasedExecutionCount: number;
+            readonly erasedThreadCount: number;
+            readonly sampleExecutionIds: readonly string[];
+            readonly sampleThreadIds: readonly string[];
+            readonly truncated: boolean;
+        };
+    };
+    // (undocumented)
+    readonly selector: {
+        readonly tenantId: string;
+        readonly ownerId?: string | undefined;
+        readonly threadId?: string | undefined;
+    };
+    // (undocumented)
+    readonly status: EraseStatus;
+    readonly stores: Readonly<Record<string, StoreReport>>;
+    readonly trees: {
+        readonly total: number;
+        readonly cancelled: number;
+    };
+    readonly unfinishedUndo: readonly string[];
+}
+
+// @public
+export type EraseSelection = {
+    readonly tenantId?: string | undefined;
+    readonly ownerId?: undefined;
+    readonly threadId?: undefined;
+} | {
+    readonly tenantId?: string | undefined;
+    readonly ownerId: string;
+    readonly threadId?: undefined;
+} | {
+    readonly tenantId?: string | undefined;
+    readonly ownerId?: undefined;
+    readonly threadId: string;
+};
+
+// @public
+export enum EraseStatus {
+    BlockedByUndo = "blocked-by-undo",
+    Completed = "completed",
+    DryRun = "dry-run",
+    Running = "running"
+}
+
+// @public
 export enum ErasureAction {
     ClearField = "clear-field",
     Delete = "delete",
     Keep = "keep",
     PayloadTombstone = "payload-tombstone"
+}
+
+// @public
+export interface ErasureJob {
+    // (undocumented)
+    readonly createdAt: number;
+    readonly epoch: number;
+    // (undocumented)
+    readonly jobId: string;
+    readonly options: string;
+    // (undocumented)
+    readonly selector: ErasureSelector;
+    readonly state: string;
+    // (undocumented)
+    readonly status: ErasureStatus;
+}
+
+// @public
+export enum ErasureKind {
+    Actor = "actor",
+    // (undocumented)
+    Owner = "owner",
+    // (undocumented)
+    Tenant = "tenant",
+    // (undocumented)
+    Thread = "thread"
+}
+
+// @public
+export interface ErasureOpen {
+    // (undocumented)
+    readonly jobId: string;
+    // (undocumented)
+    readonly options: string;
+    // (undocumented)
+    readonly selector: ErasureSelector;
+}
+
+// @public
+export type ErasureScope = {
+    readonly kind: ErasureKind.Tenant;
+    readonly tenantId: string;
+} | {
+    readonly kind: ErasureKind.Owner;
+    readonly tenantId: string;
+    readonly ownerId: string;
+} | {
+    readonly kind: ErasureKind.Thread;
+    readonly tenantId: string;
+    readonly threadId: string;
+};
+
+// @public
+export type ErasureSelector = ErasureScope | {
+    readonly kind: ErasureKind.Actor;
+    readonly tenantId: string;
+    readonly lookupHash: string;
+};
+
+// @public
+export enum ErasureStatus {
+    Blocked = "blocked",
+    Completed = "completed",
+    Erasing = "erasing"
+}
+
+// @public
+export interface ErasureTarget {
+    readonly keys: () => Promise<{
+        readonly roots: readonly string[];
+        readonly threads: readonly string[];
+    }>;
+    // (undocumented)
+    readonly scope: ErasureScope;
 }
 
 // @public
@@ -2899,6 +3055,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     // (undocumented)
     readonly output?: unknown;
     readonly parentExecutionId?: string;
+    readonly payloadCompacted?: true;
     readonly rootExecutionId: string;
     readonly start: ComponentRecord;
     readonly startedAt: string;
@@ -2915,11 +3072,13 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
 // @public (undocumented)
 export abstract class ExecutionHistoryRepository {
     abstract appendFeedback(tenantId: string, executionId: string, entry: ExecutionFeedbackEntry): Promise<boolean>;
+    abstract compactPayloadsBefore(cutoff: Date): Promise<number>;
     abstract deleteExpired(cutoff: Date): Promise<number>;
     abstract deleteRunning(tenantId: string, executionId: string): Promise<boolean>;
     abstract findAllByExecutionId(executionId: string): Promise<ExecutionHistoryRecord[]>;
     abstract findAllByTenantIdAndThreadId(tenantId: string, threadId: string): Promise<ExecutionHistoryRecord[]>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<ExecutionHistoryRecord | undefined>;
+    abstract markAnomaly(tenantId: string, executionId: string, mark: ExecutionAnomalyMark): Promise<boolean>;
     abstract ping(): Promise<void>;
     abstract query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>>;
     abstract save(record: ExecutionHistoryRecord): Promise<void>;
@@ -2960,16 +3119,21 @@ export type ExecutionId = string & {
 // @public
 export interface ExecutionIdentity {
     readonly executionId: string;
+    readonly ownerId?: string | undefined;
+    // (undocumented)
+    readonly rootExecutionId?: string | undefined;
     readonly tenantId: string;
+    // (undocumented)
+    readonly threadId?: string | undefined;
 }
 
 // @public
 export interface ExecutionIds {
-    newExecutionId(tenantId: string): Promise<string>;
+    newExecutionId(tenantId: string, keys?: TreeKeys): Promise<string>;
 }
 
 // @public
-export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "markedOf"> & ClusterLeaseMirror;
+export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "markedOf" | "openErasure" | "erasureJobOf" | "unfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "treesOfScope" | "markErased"> & ClusterLeaseMirror;
 
 // @public
 export type ExecutionInputOf<TInstance> = WorkflowStartEntry<TInstance> extends {
@@ -3008,12 +3172,17 @@ export interface ExecutionLeaseLostErrorOptions {
 // @public
 export abstract class ExecutionLeaseRepository {
     abstract acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
+    abstract claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
     abstract claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+    abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
+    abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
     abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
+    abstract markErased(tree: ExecutionTree): Promise<boolean>;
+    abstract openErasure(request: ErasureOpen): Promise<ErasureJob>;
     abstract pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
     abstract ping(): Promise<void>;
     abstract raiseFrameworkHold(tree: ExecutionTree, request: FrameworkHoldRequest, transition?: NewStatusTransition): Promise<FrameworkHold>;
@@ -3024,8 +3193,17 @@ export abstract class ExecutionLeaseRepository {
     abstract requestPause(tree: ExecutionTree, request: PauseRequest, transition?: NewStatusTransition): Promise<void>;
     abstract requestStop(tree: ExecutionTree, mode: InterruptMode, transition?: NewStatusTransition): Promise<void>;
     abstract retire(executionLease: ExecutionLease): Promise<void>;
+    abstract saveErasureState(job: ErasureJob, next: {
+        readonly status: ErasureStatus;
+        readonly state: string;
+    }, duration: Milliseconds): Promise<boolean>;
     abstract stopOf(tree: ExecutionTree): Promise<StopMark | undefined>;
     static readonly store: StoreDescriptor;
+    abstract treesOfScope(scope: ErasureScope, page: {
+        readonly after?: string | undefined;
+        readonly limit: number;
+    }): Promise<ScopedTreePage>;
+    abstract unfinishedErasures(limit: number): Promise<readonly ErasureJob[]>;
     abstract unpause(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract yield(executionLease: ExecutionLease): Promise<Milliseconds | undefined>;
 }
@@ -4869,6 +5047,7 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
     static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(now: Date): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -4885,6 +5064,7 @@ export class InMemoryOutboundCallRepository extends OutboundCallRepository {
     static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(now: Date): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<readonly OutboundCallRecord[]>;
     // (undocumented)
@@ -5163,6 +5343,16 @@ export interface JudgeVerdictRecord {
     // (undocumented)
     readonly passed: boolean;
     readonly reason?: string;
+}
+
+// @public
+export interface KeptReport {
+    // (undocumented)
+    readonly collection: string;
+    // (undocumented)
+    readonly store: string;
+    // (undocumented)
+    readonly why: string;
 }
 
 // @public
@@ -8199,6 +8389,30 @@ export interface S3DriverOptions {
 }
 
 // @public
+export interface ScopedTree {
+    // (undocumented)
+    readonly isCancelRequested: boolean;
+    // (undocumented)
+    readonly isErased: boolean;
+    // (undocumented)
+    readonly ownerId?: string | undefined;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly threadId?: string | undefined;
+}
+
+// @public
+export interface ScopedTreePage {
+    // (undocumented)
+    readonly items: readonly ScopedTree[];
+    // (undocumented)
+    readonly next?: string | undefined;
+}
+
+// @public
 export type ScopeRecords = Readonly<Record<string, ScopeValueRecord>>;
 
 // @public
@@ -8406,6 +8620,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     static readonly dataMap: DataMap;
     // (undocumented)
     deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     // (undocumented)
@@ -8469,17 +8684,22 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     constructor(connection: SqliteConnection);
     // (undocumented)
     appendFeedback(tenantId: string, executionId: string, entry: ExecutionFeedbackEntry): Promise<boolean>;
+    // (undocumented)
+    compactPayloadsBefore(cutoff: Date): Promise<number>;
     static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(cutoff: Date): Promise<number>;
     // (undocumented)
     deleteRunning(tenantId: string, executionId: string): Promise<boolean>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findAllByExecutionId(executionId: string): Promise<ExecutionHistoryRecord[]>;
     // (undocumented)
     findAllByTenantIdAndThreadId(tenantId: string, threadId: string): Promise<ExecutionHistoryRecord[]>;
     // (undocumented)
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<ExecutionHistoryRecord | undefined>;
+    // (undocumented)
+    markAnomaly(tenantId: string, executionId: string, mark: ExecutionAnomalyMark): Promise<boolean>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -8489,7 +8709,7 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
 }
 
 // @public
-export class SqliteExecutionLeaseRepository extends SqliteHoldLeases {
+export class SqliteExecutionLeaseRepository extends SqliteErasureLeases {
     constructor(connection: SqliteConnection, clock: Pick<StoreClock, "now">, applicationContext: ApplicationContext);
     // (undocumented)
     acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
@@ -8553,6 +8773,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     createThread(thread: NewThread): Promise<string>;
     static readonly dataMap: DataMap;
     deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>>;
     // (undocumented)
@@ -8608,6 +8829,7 @@ export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
     static readonly dataMap: DataMap;
     // (undocumented)
     deleteAllInTree(tree: ExecutionTree): Promise<void>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findByIdInTree(tree: ExecutionTree, key: string): Promise<ExecutionTreeValue | undefined>;
     // (undocumented)
@@ -8622,6 +8844,7 @@ export class SqliteFencedEffectRepository extends FencedEffectRepository {
     static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(now: Date): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -8638,6 +8861,7 @@ export class SqliteMeshRequestRepository extends MeshRequestRepository {
     deleteByKey(key: MeshRequestKey, attemptId: string): Promise<boolean>;
     // (undocumented)
     deleteExpired(now: Date): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findByKey(key: MeshRequestKey): Promise<MeshRequestRecord | undefined>;
     // (undocumented)
@@ -8656,6 +8880,7 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(now: Date): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<readonly OutboundCallRecord[]>;
     findAllByTenantIdAndStatus(query: OutboundCallStatusQuery): Promise<Page<OutboundCallRecord>>;
@@ -8701,6 +8926,7 @@ export class SqlitePausedExecutionRepository extends PausedExecutionRepository {
     deleteByTenantIdAndThreadId(tenantId: string, threadId: string): Promise<void>;
     // (undocumented)
     deleteByTenantIdAndThreadIdAndRunId(...args: Parameters<PausedExecutionRepository["deleteByTenantIdAndThreadIdAndRunId"]>): Promise<void>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     expireByTenantIdAndPauseId(...args: Parameters<PausedExecutionRepository["expireByTenantIdAndPauseId"]>): Promise<PauseRecord | undefined>;
     // (undocumented)
@@ -9164,6 +9390,14 @@ export type StoreDescriptor = {
 };
 
 // @public
+export interface StoreErasure {
+    readonly cleared: Readonly<Record<string, number>>;
+    readonly erased: Readonly<Record<string, number>>;
+    readonly notSelected: readonly string[];
+    readonly tombstoned: Readonly<Record<string, number>>;
+}
+
+// @public
 export enum StoreOutcomeSource {
     Command = "command",
     Framework = "framework",
@@ -9172,6 +9406,17 @@ export enum StoreOutcomeSource {
 
 // @public
 export type StoreOutcomeUnknown = StoreError.OutcomeUnknown | StoreError.CallTimeout;
+
+// @public
+export interface StoreReport {
+    // (undocumented)
+    readonly cleared: EraseCounts;
+    // (undocumented)
+    readonly erased: EraseCounts;
+    readonly notSelected: readonly string[];
+    // (undocumented)
+    readonly tombstoned: EraseCounts;
+}
 
 // @public
 export type StoreTime = Brand<Date, "StoreTime">;
@@ -9742,6 +9987,16 @@ export interface Transitions<THead extends PathHead> {
     // (undocumented)
     toRouter<const TClass extends Class>(target: TClass & TargetCheck<TClass, ComponentKind.Router, KindLabel<ComponentKind.Router>>): AfterStep<InstanceType<TClass>, NextHead<THead, InstanceType<TClass>>>;
     toWorkflow<const TRef extends TargetRef>(target: TRef & TargetCheck<ClassOf<TRef>, ComponentKind.Workflow, KindLabel<ComponentKind.Workflow>>): AfterStep<InstanceType<ClassOf<TRef>>, NextHead<THead, InstanceType<ClassOf<TRef>>>>;
+}
+
+// @public
+export interface TreeKeys {
+    // (undocumented)
+    readonly ownerId?: string | undefined;
+    // (undocumented)
+    readonly rootExecutionId?: string | undefined;
+    // (undocumented)
+    readonly threadId?: string | undefined;
 }
 
 // @public
@@ -10319,6 +10574,17 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/a2a/files/files.service.ts - (ae-undocumented) Missing documentation for "filename".
 // src/a2a/files/files.service.ts - (ae-undocumented) Missing documentation for "mediaType".
 // src/a2a/files/files.service.ts - (ae-undocumented) Missing documentation for "filename".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "erased".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "tombstoned".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "cleared".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "store".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "collection".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "why".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "jobId".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "status".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "selector".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "kept".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "outOfReach".
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "spend".
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "status".
 // src/app/execution-output.ts - (ae-undocumented) Missing documentation for "output".
@@ -11263,6 +11529,29 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "leaseExecutionId".
 // src/infrastructure/execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "token".
 // src/infrastructure/execution-audit-log.repository.ts - (ae-undocumented) Missing documentation for "ExecutionAuditLogRepository".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "Tenant".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "Owner".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "Thread".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "jobId".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "selector".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "status".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "createdAt".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "jobId".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "selector".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "options".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "ownerId".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "isCancelRequested".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "isErased".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "items".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "next".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "scope".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "eraseData".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "ownerId".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "Paused".
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "Finished".
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "Failed".
@@ -11294,6 +11583,8 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "reason".
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "heldByBuildId".
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "items".
+// src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
 // src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "holderInstanceId".
 // src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "token".
 // src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "isCancelRequested".
@@ -11382,6 +11673,8 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "save".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "appendFeedback".
+// src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "markAnomaly".
+// src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "compactPayloadsBefore".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "deleteRunning".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "findByTenantIdAndExecutionId".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "findAllByExecutionId".

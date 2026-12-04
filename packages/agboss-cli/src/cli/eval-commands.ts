@@ -14,11 +14,11 @@ export const EVAL_COMMAND: CommandSpec = {
   category: "Testing & Eval",
   description: EVAL_GROUP_DESCRIPTION,
   summary:
-    "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), draft cases of a node suite seeded at $0 (seed), kept executions mined at $0 (mine-traces)",
+    "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), draft cases of a node suite seeded at $0 (seed), kept executions mined at $0 (mine-traces) or scored against the suites' checks without re-running a model (score-traces)",
   usage:
-    "agboss eval <run|plan|show|calibrate|ui|seed|seed-judge|mine-traces|surfaces|review|approve|deprecate> [options]",
+    "agboss eval <run|plan|show|calibrate|ui|seed|seed-judge|mine-traces|score-traces|surfaces|review|approve|deprecate> [options]",
   positionals:
-    "run | plan | show | calibrate | ui | seed | seed-judge | mine-traces | surfaces | review | approve | deprecate",
+    "run | plan | show | calibrate | ui | seed | seed-judge | mine-traces | score-traces | surfaces | review | approve | deprecate",
   options: [],
   subcommands: {
     run: {

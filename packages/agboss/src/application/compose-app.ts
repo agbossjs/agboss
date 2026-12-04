@@ -1,7 +1,8 @@
 import { logBuild } from "./instance-build.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import { ComponentKind } from "../flow/runtime/records.js";
-import { heldCallsOf } from "./held-calls.js";
+import { operatorCallsOf } from "./operator-calls.js";
+import type { EraseStores } from "./erase-calls.js";
 import { keptAlive, pauseCallsOf } from "./kept-alive-app.js";
 import { assemblyWarningsOf, logStart, warningText } from "./start-log.js";
 import { stopOf, type InstanceParts } from "./graceful-stop.js";
@@ -54,10 +55,13 @@ function startsOf(workflows: readonly BuiltApp[]): ReadonlyMap<Class, BuiltApp> 
 }
 
 /** What an instance adds to its workflows' apps: its graceful stop, warnings and probes. */
-export interface InstanceSurface extends Pick<
-  Infrastructure,
-  "pausedExecutions" | "executionHistory" | "records" | "executionLeases" | "clock"
-> {
+export interface InstanceSurface
+  extends
+    Pick<
+      Infrastructure,
+      "pausedExecutions" | "executionHistory" | "records" | "executionLeases" | "clock"
+    >,
+    EraseStores {
   readonly stop: GracefulStop;
   /** `app.checkLiveness()` / `app.checkReadiness()` (#300). */
   readonly health: ApplicationHealth;
@@ -128,7 +132,7 @@ export function composeApp(
     ...instanceReadsOf(surface),
     listPauses: async (query) => listPausesOf(workflows, ofThread, surface.pausedExecutions)(query),
     ...feedbackCallOf({ history: surface.executionHistory, workflows }),
-    ...heldCallsOf(surface, ofThread),
+    ...operatorCallsOf(surface, ofThread, () => app),
     resolve: (token) => first.app.resolve(token),
     hasTool: (name) => workflows.some((workflow) => workflow.app.hasTool(name)),
   });

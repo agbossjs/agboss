@@ -1,10 +1,19 @@
 import { existsSync } from "node:fs";
 import { relative } from "node:path";
-import { notAppendedFindings, registryNotExtendedFindings } from "@agboss/core/internal";
+import {
+  deriveStates,
+  findingsOfStatuses,
+  notAppendedFindings,
+  registryNotExtendedFindings,
+  verifyLedger,
+  type LedgerFinding,
+} from "@agboss/core/internal";
 import { analyse, NEEDS_SIGNING } from "../eval/approve-analysis.js";
 import { baseRefOf, hasBaselineOf, textAtRef } from "../eval/baseline-presence.js";
 import { rootOf } from "../eval/surfaces-cli.js";
-import { trustPathsOf } from "../eval/trust-store.js";
+import { contextOf } from "../eval/source-context.js";
+import { policySurfaceOf } from "../eval/project-policy.js";
+import { readTrust, trustPathsOf, type TrustState } from "../eval/trust-store.js";
 import { applicationPathOf } from "./application-path.js";
 import {
   baseNearestRootOf,
@@ -14,7 +23,7 @@ import {
   fromTop,
 } from "./base-project.js";
 import type { CheckProblem } from "./check-problems.js";
-import type { GateCheckTarget } from "./gate-check.js";
+import type { GateCheckTarget, GateDataTarget } from "./gate-check.js";
 
 /**
  * The project gate's approval check (#1466, #1467, decisions 39 and 93): the signers' registry against its pin, the
@@ -35,7 +44,7 @@ const wordsOf = (message: string): string => message.replace(/^\[[^\]]*\] /, "")
  * branch has counts too — a branch that deletes `signers.jsonl` or its ledger does not turn the gate off, it
  * fails it (the registry is then missing, which is a problem).
  */
-export function isApprovalGated(target: GateCheckTarget): boolean {
+export function isApprovalGated(target: GateDataTarget): boolean {
   const { context } = target;
   const root = rootOf(context, applicationPathOf(context).file);
   const ref = baseRefOf(context, "gate check");
@@ -96,16 +105,14 @@ function movedProjectProblems(
   ];
 }
 
-/** The problems of the registry, the ledger and the surfaces against their approvals; the base branch's ledger when `--base` names one. */
-export async function approvalProblems(target: GateCheckTarget): Promise<readonly CheckProblem[]> {
-  const { context } = target;
-  const root = rootOf(context, applicationPathOf(context).file);
-  const ref = baseRefOf(context, "gate check");
-  const paths = trustPathsOf(context, root);
-  const moved = movedProjectProblems(context, ref, root, applicationPathOf(context).file);
-  if (moved.length > 0) return moved;
-  const found = await analyse(context, "gate check");
-  const { trust } = found;
+/** What the trust files say, as problems: the registry against its pin and the base's, the ledger against the registry and the base's; `more` are findings of the ledger the caller derived. */
+function trustProblems(
+  context: GateDataTarget["context"],
+  ref: string | undefined,
+  paths: ReturnType<typeof trustPathsOf>,
+  trust: TrustState,
+  more: readonly LedgerFinding[],
+): readonly CheckProblem[] {
   const shown = (file: string): string => relative(context.io.cwd, file) || file;
   if (trust.registry === undefined)
     return [
@@ -123,7 +130,7 @@ export async function approvalProblems(target: GateCheckTarget): Promise<readonl
   ];
   const ledgerFindings = [
     ...(trust.ledger?.findings ?? []),
-    ...found.findings,
+    ...more,
     ...(baseText === undefined ? [] : notAppendedFindings(baseText, trust.ledgerText)),
   ];
   return [
@@ -138,4 +145,45 @@ export async function approvalProblems(target: GateCheckTarget): Promise<readonl
       .filter((one) => one.severity === "error")
       .map((one) => ({ file: shown(paths.ledger), code: one.code, message: wordsOf(one.message) })),
   ];
+}
+
+/** The problems of the registry, the ledger and the surfaces against their approvals; the base branch's ledger when `--base` names one. */
+export async function approvalProblems(target: GateCheckTarget): Promise<readonly CheckProblem[]> {
+  const { context } = target;
+  const root = rootOf(context, applicationPathOf(context).file);
+  const ref = baseRefOf(context, "gate check");
+  const paths = trustPathsOf(context, root);
+  const moved = movedProjectProblems(context, ref, root, applicationPathOf(context).file);
+  if (moved.length > 0) return moved;
+  const found = await analyse(context, "gate check");
+  return trustProblems(context, ref, paths, found.trust, found.findings);
+}
+
+/**
+ * `gate check --pr` (#1467): what the approvals say without loading a module of the tree under review — the
+ * registry and the ledger against the pin, the registry and the base branch, and the project's own policy (a
+ * digest of files, read as data) against its approval. The surfaces of the cases, suites and judges are hashed
+ * from the loaded suites, so they are the part `gate check` names as deferred.
+ */
+export function approvalDataProblems(target: GateDataTarget): Promise<readonly CheckProblem[]> {
+  const { context } = target;
+  const root = rootOf(context, target.applicationFile);
+  const ref = baseRefOf(context, "gate check");
+  const paths = trustPathsOf(context, root);
+  const moved = movedProjectProblems(context, ref, root, target.applicationFile);
+  if (moved.length > 0) return Promise.resolve(moved);
+  const trust = readTrust(context, root);
+  const policy = policySurfaceOf(root, contextOf(root, target.applicationFile));
+  const none = verifyLedger(
+    "",
+    { records: [], genesisHash: undefined, signers: new Map(), findings: [] },
+    trust.mode,
+  );
+  const statuses = deriveStates(trust.ledger ?? none, [
+    { itemId: policy.itemId, hash: policy.hash },
+  ]).filter((one) => one.itemId === policy.itemId);
+  const hasBaseline = hasBaselineOf(context, ref);
+  return Promise.resolve(
+    trustProblems(context, ref, paths, trust, findingsOfStatuses(statuses, { hasBaseline })),
+  );
 }

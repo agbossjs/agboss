@@ -72,6 +72,7 @@ export const TIMEOUTS_MS = {
   "assembly-options": 120_000,
   "assembly-option-lists": 120_000,
   "assembly-bounds": 120_000,
+  erasure: 120_000,
 };
 
 /**

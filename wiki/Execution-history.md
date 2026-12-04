@@ -65,7 +65,8 @@ what it was:
 | `workflow` | `WorkflowRecord`: `name`, `version`, `startedVersion`, `configHash` |
 | `status` | `ExecutionHistoryStatus`: `running` (the header), `paused`, `finished`, `failed`, `stopped`, `cancelled` |
 | `feedback` | what people said of it (#1030): `ExecutionFeedbackEntry` — `recordedAt`, `score` (-1 to 1), `kind`, `tags`, `comment?`, `outcome?`; written only by `app.recordFeedback`, and a `save` keeps it |
-| `anomalies` | its anomaly marks (`ExecutionAnomalyMark`: `code`, `markedAt`): a payload compaction leaves a marked record whole; a `save` keeps them |
+| `anomalies` | its anomaly marks (`ExecutionAnomalyMark`: `code`, `markedAt`), written by `markAnomaly` (`agboss eval score-traces --mark-anomalies` is one writer): a payload compaction leaves a marked record whole; a `save` keeps them |
+| `payloadCompacted?` | `true` once a payload compaction stripped it (#865): the header, `path`, `spend`, errors, `finish`, `feedback` and `anomalies` stay; its `input`, `output`, `scope`, `steps`, `toolCalls`, `retrievals`, `children`, `pauses`, `compensations`, `contexts`, `auditLog` and `outboundCalls` are gone |
 | `startedAt`, `endedAt?` | ISO 8601 on the application's `Clock`; `endedAt` once it ended |
 | `start`, `input` | its start (`ComponentRecord`) and the start's input |
 | `finish?`, `output?` | its finish and output, when it finished |
@@ -93,6 +94,8 @@ created by its driver, Spring Data names:
 | `findAllByTenantIdAndThreadId(tenantId, threadId)` | a thread's records, oldest start first |
 | `query(search)` | the records a search reads, oldest start first (then tenant, then execution id), a page by a **keyset cursor** (#1030): `{ tenantId?, from, to, workflow?, routeSignature?, status?, hasFeedback?, hasAnomaly?, cursor?, limit? }`, the filters run in the store over its indexes — a page holds `limit` records unless it is the last, and a record written or removed between two pages never makes another skipped or repeated |
 | `appendFeedback(tenantId, executionId, entry)` | appends one piece of feedback to a running, paused or ended record in one atomic step; `false`, no row made, when the store has no such record |
+| `markAnomaly(tenantId, executionId, mark)` | appends one anomaly mark to a record of any status in one atomic step (#865); a code the record already has is kept once; `false`, no row made, when the store has no such record |
+| `compactPayloadsBefore(cutoff)` | strips the payloads (`payloadCompacted: true`) of every ended record that ended before `cutoff` and has neither feedback nor an anomaly mark, each in one step with that check, and gives how many it compacted (#865): a record flagged by `appendFeedback` or `markAnomaly` is never stripped, in either order of the race |
 | `deleteRunning(tenantId, executionId)` | the sweep: removes a header row only while it is still `Running` |
 | `deleteByEndedAtBefore(cutoff)` | the sweep: removes what ended before `cutoff` |
 
@@ -144,7 +147,30 @@ negative feedback and tool-approval corrections agree over a minimum count and s
 judge is recalibrated. `--promote-drafts` writes a draft per cluster (`source: "trace"`, with its
 provenance, no production text unless `--show-text`) to a `.eval-drafts.json` file — a draft is never
 an approved case; `--export-judge-labels` writes the judge-human disagreements pseudonymized.
-`Running` header rows are left out unless `--include-running`.
+`Running` header rows are left out unless `--include-running`. A record whose payloads were compacted
+(`payloadCompacted`) has nothing left to mine: it is skipped and counted in `skippedCompacted`.
+
+## Scoring it: `agboss eval score-traces`
+
+```bash
+agboss eval score-traces --suite desk-eval-suite --tenant acme --since 24h
+agboss eval score-traces --workflow desk-workflow --records hub/records/acme.jsonl --out scores.jsonl
+agboss eval score-traces --all --tenant acme --max-spend 2 --sample 0.2 --mark-anomalies
+```
+
+Scores the kept executions against the checks of `@EvalSuite`s — **no model is re-run**: the execution
+already ran, its record is what the checks read. The checks are the suite's own: its `tools`
+expectations over the execution's tool calls and its code judges, at $0 on every execution; its model
+judges only on the `--sample` of executions (default 0.1, the same executions on every run), only
+under `--max-spend` or `--max-tokens`, and only through the Judge Gate (#871): a judge that is not
+reliable stops the command, exit 8, and scores nothing. A case's own expectations are not applied — a
+production trace is no case. A judge has no output to judge on an execution that did not finish; it is
+skipped, never failed. The output is structure; the reason a check failed — for a model judge, a
+model's text about production text — is shown only with `--show-text`, in an envelope marked
+untrusted. `--out` keeps every score as a JSON line, `--include-running` also scores the header rows,
+and `--mark-anomalies` (live history only) marks an execution that failed a check with the anomaly
+`score-traces.failed`, so a payload compaction never strips it before `mine-traces` or
+`--from-execution` reads it. A compacted record is skipped and counted.
 
 ## Exporting it: `agboss executions export`
 

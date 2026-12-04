@@ -18,7 +18,7 @@ function recordsById(view: ScopeView): ReadonlyMap<string, ScopeValueRecord> {
 /** The visit a value was written at: its `valueId` is `<producer>:<visit>/<slot>`. */
 function visitOf(record: ScopeValueRecord): number {
   const rest = record.valueId.slice(record.producer.length + 1);
-  const visit = Number.parseInt(rest.slice(0, rest.indexOf("/")), 10);
+  const visit = Number.parseInt(rest, 10);
   return Number.isInteger(visit) ? visit : 1;
 }
 

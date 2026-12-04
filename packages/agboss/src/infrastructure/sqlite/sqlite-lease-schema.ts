@@ -31,5 +31,27 @@ export const TREE_FENCES_SCHEMA = `CREATE TABLE IF NOT EXISTS agboss_tree_fences
   is_externally_paused INTEGER NOT NULL DEFAULT 0, external_pause_reason TEXT,
   external_pause_mode TEXT, fenced_through_token INTEGER, erased_at INTEGER,
   held_at INTEGER, lift_at INTEGER, hold_epoch INTEGER NOT NULL DEFAULT 0,
-  hold_reason TEXT, hold_build TEXT,
-  PRIMARY KEY (tenant_id, root_execution_id));`;
+  hold_reason TEXT, hold_build TEXT, owner_id TEXT, thread_id TEXT,
+  PRIMARY KEY (tenant_id, root_execution_id));
+CREATE INDEX IF NOT EXISTS agboss_tree_fences_owner
+  ON agboss_tree_fences (tenant_id, owner_id, root_execution_id) WHERE owner_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS agboss_tree_fences_thread
+  ON agboss_tree_fences (tenant_id, thread_id, root_execution_id) WHERE thread_id IS NOT NULL;`;
+
+/**
+ * The erasure requests and their blocks (#1471, ADR-0037): one job per request (resumed by any
+ * instance, its runner fenced by `epoch`), and the block it holds — released with the job's
+ * completion in one transaction. Ids, counts and times only. `selector_key` is unique among the
+ * unfinished jobs, so a second request for the same data finds the first.
+ */
+export const ERASURE_SCHEMA = `CREATE TABLE IF NOT EXISTS agboss_erasure_jobs (
+  job_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, kind TEXT NOT NULL, selector_key TEXT NOT NULL,
+  owner_id TEXT, thread_id TEXT, actor_hash TEXT, status TEXT NOT NULL, options TEXT NOT NULL,
+  state TEXT NOT NULL, created_at INTEGER NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
+  lease_until INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX IF NOT EXISTS agboss_erasure_jobs_active
+  ON agboss_erasure_jobs (selector_key) WHERE status <> 'completed';
+CREATE TABLE IF NOT EXISTS agboss_erasure_blocks (
+  job_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, kind TEXT NOT NULL,
+  owner_id TEXT NOT NULL DEFAULT '', thread_id TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS agboss_erasure_blocks_tenant ON agboss_erasure_blocks (tenant_id);`;

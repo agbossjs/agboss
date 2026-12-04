@@ -45,13 +45,14 @@ CREATE INDEX IF NOT EXISTS mesh_requests_expires ON mesh_requests (expires_at);`
  * One row per root execution: its record as JSON beside the columns its queries filter and page by
  * (#1030) — the start in UTC milliseconds (the keyset position with the tenant and the execution
  * id), the workflow, the route's signature, the status, and how many pieces of feedback and anomaly
- * marks it has.
+ * marks it has, and whether its payloads were compacted (#865).
  */
 export const EXECUTION_HISTORY_SCHEMA = `CREATE TABLE IF NOT EXISTS execution_history (
   tenant_id TEXT NOT NULL, execution_id TEXT NOT NULL, thread_id TEXT NOT NULL,
   started_at TEXT NOT NULL, started_ms INTEGER NOT NULL, ended_at TEXT,
   workflow TEXT NOT NULL, route TEXT NOT NULL, status TEXT NOT NULL,
-  feedback_count INTEGER NOT NULL, anomaly_count INTEGER NOT NULL, record TEXT NOT NULL,
+  feedback_count INTEGER NOT NULL, anomaly_count INTEGER NOT NULL, payload_compacted INTEGER NOT NULL,
+  record TEXT NOT NULL,
   PRIMARY KEY (tenant_id, execution_id));
 CREATE INDEX IF NOT EXISTS execution_history_keyset ON execution_history (started_ms, tenant_id, execution_id);
 CREATE INDEX IF NOT EXISTS execution_history_tenant_keyset ON execution_history (tenant_id, started_ms, execution_id);
@@ -60,7 +61,8 @@ CREATE INDEX IF NOT EXISTS execution_history_route_keyset ON execution_history (
 CREATE INDEX IF NOT EXISTS execution_history_feedback ON execution_history (started_ms, tenant_id, execution_id) WHERE feedback_count > 0;
 CREATE INDEX IF NOT EXISTS execution_history_anomaly ON execution_history (started_ms, tenant_id, execution_id) WHERE anomaly_count > 0;
 CREATE INDEX IF NOT EXISTS execution_history_thread ON execution_history (tenant_id, thread_id);
-CREATE INDEX IF NOT EXISTS execution_history_ended ON execution_history (ended_at);`;
+CREATE INDEX IF NOT EXISTS execution_history_ended ON execution_history (ended_at);
+CREATE INDEX IF NOT EXISTS execution_history_compactable ON execution_history (ended_at) WHERE payload_compacted = 0 AND feedback_count = 0 AND anomaly_count = 0;`;
 
 export const EXECUTION_TREE_SCHEMA = `CREATE TABLE IF NOT EXISTS execution_tree_keys (
   tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL, tree_key TEXT NOT NULL,
@@ -90,13 +92,20 @@ CREATE TABLE IF NOT EXISTS fenced_effect_marks (
   expires_at INTEGER);
 CREATE TABLE IF NOT EXISTS fenced_effect_results (
   scope_key TEXT NOT NULL, idempotency_key TEXT NOT NULL, name TEXT NOT NULL,
-  token INTEGER NOT NULL, stored_at INTEGER NOT NULL, result TEXT NOT NULL, expires_at INTEGER,
+  token INTEGER NOT NULL, stored_at INTEGER NOT NULL, result TEXT, expires_at INTEGER,
+  tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL, owner_id TEXT, thread_id TEXT,
+  erased INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (scope_key, idempotency_key, name));
 CREATE TABLE IF NOT EXISTS fenced_effect_business_results (
   tenant_id TEXT NOT NULL, name TEXT NOT NULL, business_key TEXT NOT NULL,
-  token INTEGER NOT NULL, stored_at INTEGER NOT NULL, result TEXT NOT NULL, facts TEXT NOT NULL,
-  expires_at INTEGER,
+  token INTEGER NOT NULL, stored_at INTEGER NOT NULL, result TEXT, facts TEXT,
+  expires_at INTEGER, root_execution_id TEXT NOT NULL, owner_id TEXT, thread_id TEXT,
+  erased INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (tenant_id, name, business_key));
+CREATE INDEX IF NOT EXISTS fenced_effect_results_tree
+  ON fenced_effect_results (tenant_id, root_execution_id);
+CREATE INDEX IF NOT EXISTS fenced_effect_business_results_tree
+  ON fenced_effect_business_results (tenant_id, root_execution_id);
 CREATE INDEX IF NOT EXISTS fenced_effect_marks_expiry ON fenced_effect_marks (expires_at);
 CREATE INDEX IF NOT EXISTS fenced_effect_results_expiry ON fenced_effect_results (expires_at);
 CREATE INDEX IF NOT EXISTS fenced_effect_business_results_expiry

@@ -1,8 +1,9 @@
 import type { CommandSpec } from "./command-spec.js";
 import { EVAL_TRUST_DOCS } from "./eval-trust-docs.js";
+import { JUDGE_GATE_OPTIONS } from "./eval-judge-gate-options.js";
 import { APPLICATION, flag, PROFILE, text } from "./options.js";
 
-/** `agboss eval mine-traces` (#1030): its schema. */
+/** `agboss eval mine-traces` (#1030) and `agboss eval score-traces` (#865): their schemas. */
 export const EVAL_MINE_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
   "mine-traces": {
     ...EVAL_TRUST_DOCS["mine-traces"],
@@ -53,6 +54,75 @@ export const EVAL_MINE_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
         "<labels.jsonl>",
         "write the judge-human disagreements, pseudonymized (no text, no execution id), one JSON line each",
       ),
+      APPLICATION,
+      PROFILE,
+    ],
+  },
+  "score-traces": {
+    ...EVAL_TRUST_DOCS["score-traces"],
+    summary:
+      "kept executions scored against the checks of the @EvalSuites without re-running a model — live from the history or offline from an executions export: the suite's tools expectations and code judges at $0 on every execution, a model judge on a sample, under a spend limit and through the Judge Gate; structure only, the reason a check failed only with --show-text, in an envelope marked untrusted",
+    usage:
+      "agboss eval score-traces [--suite <name> | --workflow <name> | --all] (--tenant <id> | --all-tenants | --records <export.jsonl>) [--since <ISO|duration>] [--until <ISO>] [--sample <0..1>] [--concurrency <N>] [--max-spend <usd>] [--max-tokens <n>] [--include-running] [--mark-anomalies] [--show-text] [--out <score-traces.jsonl>] [--limit <N>] [--judge-gate-runs <k>] [--judge-gate-ttl <duration>] [--trigger local] [--json]",
+    options: [
+      text(
+        "suite",
+        "<name>",
+        "score against this @EvalSuite of a workflow (optional with one suite)",
+      ),
+      text(
+        "workflow",
+        "<name>",
+        "score the executions of this workflow, against the suites that run it",
+      ),
+      flag(
+        "all",
+        "score against every suite of a workflow; each execution against the suites of its workflow",
+      ),
+      text("tenant", "<id>", "the tenant whose history is read"),
+      flag("all-tenants", "every tenant's history (instead of --tenant)"),
+      text(
+        "records",
+        "<export.jsonl>",
+        "read an `agboss executions export` file instead of the live history: no credentials needed to read it",
+      ),
+      text(
+        "since",
+        "<ISO|duration>",
+        "only executions started after this ISO 8601 time, or this long ago (7d, 12h; default 30d)",
+      ),
+      text("until", "<ISO>", "only executions started before this ISO 8601 time"),
+      text(
+        "sample",
+        "<0..1>",
+        "the fraction of executions a model judge reads (default 0.1, the same executions on every run); the deterministic checks read all of them",
+      ),
+      text("concurrency", "<N>", "how many executions are scored at once (default 1)"),
+      text(
+        "max-spend",
+        "<usd>",
+        "what the model judges may cost: none runs without this or --max-tokens; once reached, the judges stop and the rest is scored at $0",
+      ),
+      text(
+        "max-tokens",
+        "<n>",
+        "what the model judges may use, in tokens: the twin of --max-spend",
+      ),
+      flag(
+        "include-running",
+        "also the header rows of executions still running (left out by default)",
+      ),
+      flag(
+        "mark-anomalies",
+        "on the live history: mark an execution that failed a check (anomaly score-traces.failed), so a payload compaction never strips it",
+      ),
+      flag(
+        "show-text",
+        "show why a check failed — inside an envelope marked untrusted and as coming from production; never without it",
+      ),
+      text("out", "<file>", "write every score as a JSON line to this file"),
+      text("limit", "<N>", "at most this many failed executions in the output (default 20)"),
+      ...JUDGE_GATE_OPTIONS.filter((option) => option.name !== "skip-judge-gate"),
       APPLICATION,
       PROFILE,
     ],

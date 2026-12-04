@@ -255,6 +255,8 @@ const OUTSIDE_THE_GATE: Readonly<Record<string, string>> = {
   "turns/idle-threads.ts": "the turns store's own file (see turns/configs)",
   "turns/pause-answer-writes.ts": "the turns store's own file (see turns/configs)",
   "turns/schema.ts": "the turns store's own file (see turns/configs)",
+  "turns/types.ts":
+    "the turns store's type: hands its database to the erasure of its tables (#1471), no statement of its own",
   "turns/sqlite-store.ts": "the turns store's own file (see turns/configs)",
   "turns/status-log.ts": "the turns store's own file (see turns/configs)",
   "turns/summaries.ts": "the turns store's own file (see turns/configs)",

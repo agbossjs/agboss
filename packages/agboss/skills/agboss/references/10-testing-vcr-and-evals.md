@@ -2024,6 +2024,7 @@ npx agboss generate eval-case refund-from-prod --suite refunds-eval-suite --from
 
 ```
 npx agboss eval mine-traces --tenant <id> --promote-drafts   # kept executions → draft cases, at $0
+npx agboss eval score-traces --suite <name> --tenant <id>   # kept executions scored by the suite's checks, no model re-run; a model judge only under --max-spend, through the Judge Gate
 npx agboss eval run --suite <name> --profile cheaper --report cheaper.run.json   # a profile's run, against the suite
 ```
 

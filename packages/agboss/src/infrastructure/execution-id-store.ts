@@ -27,6 +27,14 @@ export type ExecutionIdStore = Pick<
   | "clearFrameworkHold"
   | "listFrameworkHolds"
   | "markedOf"
+  | "openErasure"
+  | "erasureJobOf"
+  | "unfinishedErasures"
+  | "claimErasure"
+  | "saveErasureState"
+  | "finishErasure"
+  | "treesOfScope"
+  | "markErased"
 > &
   ClusterLeaseMirror;
 

@@ -1,9 +1,11 @@
+import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { EXECUTION_HISTORY_DATA_MAP } from "../service-data-maps.js";
 import { z } from "zod";
 import { Injectable } from "../../components/decorators.js";
 import {
   ExecutionHistoryRepository,
+  type ExecutionAnomalyMark,
   type ExecutionFeedbackEntry,
   type ExecutionHistoryRecord,
 } from "../execution-history.repository.js";
@@ -11,16 +13,17 @@ import {
   historyLimitOf,
   historyPositionOf,
   historyCursorOf,
-  routeSignatureOf,
   positionOfRecord,
-  startedMillisecondsOf,
   type ExecutionHistorySearch,
 } from "../execution-history-search.js";
 import type { Page } from "../../app/page.js";
+import { markedRecordOf } from "../execution-history-compaction.js";
 import { executionHistoryRecordOfJson } from "../stored-history.js";
 import { parsedStoredJson } from "../stored-step.js";
 import { idsOfColumns, readStoredRow } from "../../core/stored-json.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
+import { compactRows } from "./sqlite-history-compaction.js";
+import { columnsOf, whereOf } from "./sqlite-history-columns.js";
 
 const Row = z.object({ execution_id: z.string().optional(), record: z.string() });
 
@@ -38,45 +41,6 @@ const recordOf = (row: unknown): ExecutionHistoryRecord => {
     parsedStoredJson({ what: "execution history record", text: record, ids: { executionId } }),
   );
 };
-
-/** The columns a record is found by, beside its JSON. */
-const columnsOf = (record: ExecutionHistoryRecord): readonly (string | number | null)[] => [
-  record.tenantId,
-  record.executionId,
-  record.threadId,
-  record.startedAt,
-  startedMillisecondsOf(record.startedAt),
-  record.endedAt ?? null,
-  record.workflow.name,
-  routeSignatureOf(record.path),
-  record.status,
-  record.feedback.length,
-  record.anomalies.length,
-  JSON.stringify(record),
-];
-
-/** The `WHERE` of a search (without its cursor) and its parameters. */
-function whereOf(search: ExecutionHistorySearch): {
-  readonly clauses: string[];
-  readonly parameters: (string | number)[];
-} {
-  const clauses = ["started_ms >= ?", "started_ms < ?"];
-  const parameters: (string | number)[] = [search.from.getTime(), search.to.getTime()];
-  const add = (clause: string, ...values: (string | number)[]): void => {
-    clauses.push(clause);
-    parameters.push(...values);
-  };
-  if (search.tenantId !== undefined) add("tenant_id = ?", search.tenantId);
-  if (search.workflow !== undefined) add("workflow = ?", search.workflow);
-  if (search.routeSignature !== undefined) add("route = ?", search.routeSignature);
-  if (search.status !== undefined)
-    add(`status IN (${search.status.map(() => "?").join(", ")})`, ...search.status);
-  if (search.hasFeedback !== undefined)
-    add(search.hasFeedback ? "feedback_count > 0" : "feedback_count = 0");
-  if (search.hasAnomaly !== undefined)
-    add(search.hasAnomaly ? "anomaly_count > 0" : "anomaly_count = 0");
-  return { clauses, parameters };
-}
 
 /**
  * `ExecutionHistoryRepository` on the application's SQLite file (#401 PR 1, #1030): one row per root
@@ -127,6 +91,28 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
         this.#write({ ...stored, feedback: [...stored.feedback, entry] });
         return true;
       }),
+    );
+  }
+
+  markAnomaly(tenantId: string, executionId: string, mark: ExecutionAnomalyMark): Promise<boolean> {
+    return Promise.resolve(
+      this.connection.transaction(() => {
+        const stored = this.#find(tenantId, executionId);
+        if (stored !== undefined) this.#write(markedRecordOf(stored, mark));
+        return stored !== undefined;
+      }),
+    );
+  }
+
+  compactPayloadsBefore(cutoff: Date): Promise<number> {
+    // one transaction: each row's check and its write are one step, so a concurrent `appendFeedback` or `markAnomaly`
+    // comes before it (the row is skipped) or after it (it adds to the compacted row)
+    return Promise.resolve(
+      this.connection.transaction(() =>
+        compactRows(this.connection.database, cutoff, recordOf, (record) => {
+          this.#write(record);
+        }),
+      ),
     );
   }
 
@@ -214,10 +200,13 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
   #write(record: ExecutionHistoryRecord): void {
     this.connection.database
       .prepare(
-        "INSERT OR REPLACE INTO execution_history VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT OR REPLACE INTO execution_history VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(...columnsOf(record));
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, EXECUTION_HISTORY_DATA_MAP);
 }
 
 sqliteImplementation(SqliteExecutionHistoryRepository);

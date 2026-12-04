@@ -1,3 +1,4 @@
+import { EffectErasedError } from "../../core/erasure-errors.js";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { previousIdentityOf } from "../fenced-effect-key.js";
@@ -19,6 +20,7 @@ CREATE TABLE IF NOT EXISTS outbound_calls (
   scope_key TEXT NOT NULL, idempotency_key TEXT NOT NULL, name TEXT NOT NULL,
   tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL, status TEXT NOT NULL,
   expires_at INTEGER, record TEXT NOT NULL, business_key TEXT,
+  owner_id TEXT, thread_id TEXT, erased INTEGER NOT NULL DEFAULT 0,
   seq INTEGER PRIMARY KEY AUTOINCREMENT);`;
 
 const INDEXES = `
@@ -34,7 +36,7 @@ export const OUTBOUND_CALLS_SCHEMA = `${OUTBOUND_CALLS_TABLE}${INDEXES}`;
 
 /** The columns an intent is written with: `seq` is the table's to give. */
 export const OUTBOUND_CALL_COLUMNS =
-  "scope_key, idempotency_key, name, tenant_id, root_execution_id, status, expires_at, record, business_key";
+  "scope_key, idempotency_key, name, tenant_id, root_execution_id, status, expires_at, record, business_key, owner_id, thread_id";
 
 const BY_STEP = "scope_key = ? AND idempotency_key = ? AND name = ? AND business_key IS NULL";
 const BY_BUSINESS_KEY = "tenant_id = ? AND name = ? AND business_key = ?";
@@ -50,6 +52,7 @@ export const AS_READ =
   "status = ? AND json_extract(record, '$.attempt') = ? AND json_extract(record, '$.attemptOwner') = ?";
 
 const RecordRow = z.object({ record: z.string() });
+const ErasedRow = z.looseObject({ erased: z.number() });
 /** What a row's record has at least: an object that names its call and where it is (#1230). */
 const StoredRecord = z.looseObject({ name: z.string(), status: z.string() });
 
@@ -75,7 +78,11 @@ export function recordFound(
   for (const at of [key, previousIdentityOf(key)]) {
     if (at === undefined) continue;
     const [where, values] = whereOf(at);
-    const row = database.prepare(`SELECT record FROM outbound_calls WHERE ${where}`).get(...values);
+    const row = database
+      .prepare(`SELECT record, erased FROM outbound_calls WHERE ${where}`)
+      .get(...values);
+    // an erased key (#1471) keeps its mark and no payload: a replay of it is refused, before any comparison
+    if (row !== undefined && ErasedRow.parse(row).erased === 1) throw new EffectErasedError();
     if (row !== undefined) return recordOf(row);
   }
   return undefined;

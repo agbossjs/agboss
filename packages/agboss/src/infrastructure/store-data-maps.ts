@@ -150,12 +150,30 @@ export const EXECUTION_LEASE_DATA_MAP: DataMap = {
     ),
     agboss_tree_fences: collection(
       ClearField,
-      { [Tenant]: "tenant_id", [Execution]: "root_execution_id" },
+      {
+        [Tenant]: "tenant_id",
+        [Execution]: "root_execution_id",
+        [Owner]: "owner_id",
+        [Thread]: "thread_id",
+      },
       {
         [Payload]: "external_pause_reason",
         [None]:
-          "tenant_id, root_execution_id, cancel_requested_at, stop_requested_at, stop_mode, is_externally_paused, external_pause_mode, fenced_through_token, erased_at, held_at, lift_at, hold_epoch, hold_reason, hold_build",
+          "tenant_id, root_execution_id, cancel_requested_at, stop_requested_at, stop_mode, is_externally_paused, external_pause_mode, fenced_through_token, erased_at, held_at, lift_at, hold_epoch, hold_reason, hold_build, owner_id, thread_id",
       },
+    ),
+    agboss_erasure_jobs: collection(
+      Keep,
+      { [Tenant]: "tenant_id", [Owner]: "owner_id", [Thread]: "thread_id" },
+      {
+        [None]:
+          "job_id, tenant_id, kind, selector_key, owner_id, thread_id, actor_hash, status, options, state, created_at, epoch, lease_until",
+      },
+    ),
+    agboss_erasure_blocks: collection(
+      Keep,
+      { [Tenant]: "tenant_id", [Owner]: "owner_id", [Thread]: "thread_id" },
+      { [None]: "job_id, tenant_id, kind, owner_id, thread_id" },
     ),
     execution_ids: collection(
       Keep,

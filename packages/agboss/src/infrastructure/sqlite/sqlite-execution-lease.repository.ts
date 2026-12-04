@@ -15,7 +15,7 @@ import {
   type TreeMarks,
 } from "../execution-lease.repository.js";
 import type { InterruptMode } from "../../app/interrupt-types.js";
-import { SqliteHoldLeases } from "./sqlite-hold-leases.js";
+import { SqliteErasureLeases } from "./sqlite-erasure-leases.js";
 import { pauseMarksOf, pausedOn, reclaimedUnderFence, unpausedOn } from "./sqlite-pause.js";
 import { marksOf, stopModeOf, stopRequestedOn } from "./sqlite-stop.js";
 import type { NewStatusTransition } from "../../turns/index.js";
@@ -77,7 +77,7 @@ const isRefused = ({ released, expires_at }: z.infer<typeof LeaseRow>, now: numb
  * take, renewal and yield answers the time left. Listed in `@Application({ providers })`.
  */
 @Injectable({ deps: [SqliteConnection, StoreClock, ApplicationContext] })
-export class SqliteExecutionLeaseRepository extends SqliteHoldLeases {
+export class SqliteExecutionLeaseRepository extends SqliteErasureLeases {
   static override readonly store: StoreDescriptor = { backend: "sqlite" };
 
   constructor(
@@ -94,9 +94,11 @@ export class SqliteExecutionLeaseRepository extends SqliteHoldLeases {
 
   /** Loaded on first use (#591): the root import stays as it was. */
   async claimExecutionId(identity: ExecutionIdentity): Promise<boolean> {
-    const { savedExecutionId } = await lazyLoad(import("./sqlite-execution-ids.js"));
+    const { claimedWithKeys } = await lazyLoad(import("./sqlite-erasure-claim.js"));
     // after the await the gate no longer covers this call: served again (sqlite-served.ts)
-    return this.connection.serve(() => savedExecutionId(this.connection, identity));
+    return this.connection.serve(() =>
+      this.connection.transaction(() => claimedWithKeys(this.connection.database, identity)),
+    );
   }
 
   acquire(

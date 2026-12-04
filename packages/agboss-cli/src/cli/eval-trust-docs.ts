@@ -106,4 +106,22 @@ export const EVAL_TRUST_DOCS = {
     exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
     seeAlso: ["agboss executions export", "agboss eval seed", "agboss eval review"],
   },
+  "score-traces": {
+    ...EVAL_BASE,
+    category: "Production Flywheel",
+    description:
+      "Scores the kept executions against the checks of the @EvalSuites, live from the history or offline from an executions export, without re-running a model: the suite's tools expectations and its code judges at $0 on every execution; a model judge only on the --sample of executions, only under --max-spend or --max-tokens, and only through the Judge Gate (an unreliable judge stops the command, exit 8). Structure only; the reason a check failed is shown with --show-text, in an envelope marked untrusted. --mark-anomalies, on the live history, marks an execution that failed a check so a payload compaction never strips it.",
+    examples: [
+      { command: "agboss eval score-traces --records exports/week-12.jsonl --json" },
+      {
+        command:
+          "agboss eval score-traces --suite refunds-eval-suite --tenant acme --since 24h --max-spend 2 --sample 0.2 --mark-anomalies",
+      },
+    ],
+    cost: "llm",
+    network: "optional",
+    mutates: "writes-repo",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.blocked],
+    seeAlso: ["agboss executions export", "agboss eval mine-traces", "agboss eval calibrate"],
+  },
 } as const satisfies Record<string, EvalVerbDoc>;

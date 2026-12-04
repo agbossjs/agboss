@@ -1,6 +1,9 @@
+import { EffectErasedError } from "../core/erasure-errors.js";
+import { erasing, tombstonedFencedEffects } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
 import { FENCED_EFFECT_DATA_MAP } from "./service-data-maps.js";
 import { fencedRefusalOf } from "../app/lease-lost.js";
+import { cancelTreeOf } from "./issued-keys.js";
 import { storeMismatch } from "./idempotency-errors.js";
 import { IdempotencyError } from "../core/error-families/effect-errors.js";
 import type { StoreDescriptor } from "./execution-lease.repository.js";
@@ -91,6 +94,8 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
     checkInMemoryFence(this.database, this.clock, key);
     const stored = this.#stored(key);
     if (stored !== undefined) {
+      // an erased key (#1471) keeps its mark and no payload: refused before any comparison
+      if (stored.isErased === true || stored.result === null) throw new EffectErasedError();
       const replayedFrom = replayedFromOf(key, stored);
       raiseInMemoryMark(this.database, this.clock, key);
       const result = JSON.parse(stored.result) as TResult;
@@ -119,6 +124,10 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
       storedAt,
       expiresAt: key.expiresAt?.getTime() ?? null,
       result: text,
+      tenantId: key.tenantId,
+      rootExecutionId: cancelTreeOf(key).rootExecutionId,
+      ...(key.ownerId === undefined ? {} : { ownerId: key.ownerId }),
+      ...(key.threadId === undefined ? {} : { threadId: key.threadId }),
       ...storedKeyFactsOf(key),
     };
     this.database.fencedEffectResults.set(effectKeyIdentityOf(key), row);
@@ -154,6 +163,9 @@ export class InMemoryFencedEffectRepository extends FencedEffectRepository {
     });
     return current;
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasing(() => this.database, tombstonedFencedEffects);
 }
 
 /**

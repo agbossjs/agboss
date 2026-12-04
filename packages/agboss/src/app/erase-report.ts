@@ -1,0 +1,101 @@
+import { dataMapOf, ErasureAction } from "../infrastructure/data-map.js";
+import {
+  ErasureKind,
+  type ErasureScope,
+  type StoreErasure,
+} from "../infrastructure/execution-erasure.js";
+import { SAMPLE, selectorText, type Census } from "./erase-scope.js";
+import type { EraseReport, EraseStatus, KeptReport, StoreReport } from "./erase-types.js";
+import { targetOf } from "./store-call-bound.js";
+
+/** The progress of a job and the report it ends in (#1471, ADR-0037): counts and opaque ids only. */
+
+/** What a progress record of a job holds (JSON, no payload). */
+export interface Progress {
+  readonly cancelled: number;
+  readonly stores: Readonly<Record<string, StoreReport>>;
+  readonly unfinishedUndo: readonly string[];
+}
+
+export const EMPTY: Progress = { cancelled: 0, stores: {}, unfinishedUndo: [] };
+
+export function progressOf(state: string): Progress {
+  try {
+    const parsed: unknown = JSON.parse(state);
+    return typeof parsed === "object" && parsed !== null && "stores" in parsed
+      ? (parsed as Progress)
+      : EMPTY;
+  } catch {
+    return EMPTY;
+  }
+}
+
+export const reportOf = (store: StoreErasure): StoreReport => ({
+  erased: store.erased,
+  tombstoned: store.tombstoned,
+  cleared: store.cleared,
+  notSelected: store.notSelected,
+});
+
+/** What stays and why, from the stores' data maps. */
+export function keptOf(surface: {
+  readonly stores: Readonly<Record<string, object>>;
+}): readonly KeptReport[] {
+  return Object.entries(surface.stores).flatMap(([store, one]) =>
+    Object.entries(dataMapOf(targetOf(one).constructor)?.collections ?? {}).flatMap(
+      ([collection, found]) =>
+        found.erasure === ErasureAction.Keep
+          ? [
+              {
+                store,
+                collection,
+                why: "opaque ids, fence state, amounts or marks: no personal data",
+              },
+            ]
+          : [],
+    ),
+  );
+}
+
+const NOTICE_OWNER =
+  "identities recorded as actors in other owners' executions (who answered a pause, who was assigned, who gave a command) are not selected by an owner: anonymise each with the actor selector";
+
+export function reported(
+  scope: ErasureScope,
+  job: { readonly jobId: string; readonly status: EraseStatus },
+  parts: {
+    readonly progress: Progress;
+    readonly census: Census;
+    readonly kept: readonly KeptReport[];
+  },
+): EraseReport {
+  const { progress, census } = parts;
+  return {
+    jobId: job.jobId,
+    status: job.status,
+    selector: {
+      tenantId: scope.tenantId,
+      ...(scope.kind === ErasureKind.Owner ? { ownerId: scope.ownerId } : {}),
+      ...(scope.kind === ErasureKind.Thread ? { threadId: scope.threadId } : {}),
+    },
+    trees: { total: census.total, cancelled: progress.cancelled },
+    stores: progress.stores,
+    kept: parts.kept,
+    unfinishedUndo: progress.unfinishedUndo,
+    notices: scope.kind === ErasureKind.Owner ? [NOTICE_OWNER] : [],
+    outOfReach: {
+      tracingBackend: true,
+      logs: true,
+      backups: true,
+      inFlightObjectStoragePuts: true,
+      gitEvalCases: {
+        selector: selectorText(scope),
+        erasedExecutionCount: census.total,
+        erasedThreadCount: census.threads.size,
+        sampleExecutionIds: census.executions.slice(0, SAMPLE),
+        sampleThreadIds: [...census.threads].slice(0, SAMPLE),
+        truncated: census.total > SAMPLE || census.threads.size > SAMPLE,
+      },
+    },
+  };
+}

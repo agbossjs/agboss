@@ -13,21 +13,22 @@ const from = process.env.SABOTAGE_FROM;
 const to = process.env.SABOTAGE_TO;
 const mark = process.env.SABOTAGE_MARK;
 
+/** The vite plugin that breaks one place of one file as it loads (`agboss-cli` has its own config that uses it). */
+export const sabotagePlugin = {
+  name: "sabotage",
+  enforce: "pre" as const,
+  transform(code: string, id: string): string | undefined {
+    if (file === undefined || from === undefined || to === undefined) return undefined;
+    if (resolve(id) !== resolve(file)) return undefined;
+    if (code.split(from).length !== 2)
+      throw new Error(`sabotage: the text to break is not once in ${file}`);
+    if (mark !== undefined) writeFileSync(mark, readFileSync(file, "utf8").length.toString());
+    return code.replace(from, () => to);
+  },
+};
+
 export default defineConfig({
-  plugins: [
-    {
-      name: "sabotage",
-      enforce: "pre",
-      transform(code, id) {
-        if (file === undefined || from === undefined || to === undefined) return undefined;
-        if (resolve(id) !== resolve(file)) return undefined;
-        if (code.split(from).length !== 2)
-          throw new Error(`sabotage: the text to break is not once in ${file}`);
-        if (mark !== undefined) writeFileSync(mark, readFileSync(file, "utf8").length.toString());
-        return code.replace(from, () => to);
-      },
-    },
-  ],
+  plugins: [sabotagePlugin],
   test: {
     testTimeout: 20_000,
     hookTimeout: 20_000,

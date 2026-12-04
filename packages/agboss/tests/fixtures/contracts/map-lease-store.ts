@@ -146,6 +146,31 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
     return Promise.resolve();
   }
 
+  openErasure(): Promise<never> {
+    return Promise.reject(new Error("no erasure here"));
+  }
+  erasureJobOf(): Promise<undefined> {
+    return Promise.resolve(undefined);
+  }
+  unfinishedErasures(): Promise<readonly []> {
+    return Promise.resolve([]);
+  }
+  claimErasure(): Promise<undefined> {
+    return Promise.resolve(undefined);
+  }
+  saveErasureState(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+  finishErasure(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+  treesOfScope(): Promise<{ readonly items: readonly [] }> {
+    return Promise.resolve({ items: [] });
+  }
+  markErased(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+
   listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {
     const after = heldCursorParsed(query.after);
     const all = [...this.table.holds]

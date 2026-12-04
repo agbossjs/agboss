@@ -1,0 +1,65 @@
+import type { Milliseconds } from "../units/index.js";
+import { ErasureStatus } from "./execution-erasure.js";
+import type { ErasureJob, ErasureOpen, ErasureScope, ScopedTreePage } from "./execution-erasure.js";
+import type { ExecutionTree } from "./execution-tree.repository.js";
+import { InMemoryHoldLeases } from "./in-memory-hold-leases.js";
+import {
+  claimedInMemoryJob,
+  finishedInMemoryJob,
+  markedInMemoryErased,
+  openedInMemoryErasure,
+  savedInMemoryJobState,
+  scopedInMemoryTrees,
+} from "./in-memory-erasure.js";
+
+/** The erasure state of the in-memory lease store (#1471): the base of `InMemoryExecutionLeaseRepository`. */
+export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
+  openErasure(request: ErasureOpen): Promise<ErasureJob> {
+    return Promise.resolve(
+      openedInMemoryErasure(this.database, request, this.clock.now().getTime()),
+    );
+  }
+
+  erasureJobOf(jobId: string): Promise<ErasureJob | undefined> {
+    return Promise.resolve(this.database.erasureJobs.get(jobId)?.job);
+  }
+
+  unfinishedErasures(limit: number): Promise<readonly ErasureJob[]> {
+    return Promise.resolve(
+      [...this.database.erasureJobs.values()]
+        .map((row) => row.job)
+        .filter((job) => job.status !== ErasureStatus.Completed)
+        .sort((a, b) => a.createdAt - b.createdAt || (a.jobId < b.jobId ? -1 : 1))
+        .slice(0, limit),
+    );
+  }
+
+  claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined> {
+    const now = this.clock.now().getTime();
+    return Promise.resolve(claimedInMemoryJob(this.database, jobId, { now, duration }));
+  }
+
+  saveErasureState(
+    job: ErasureJob,
+    next: { readonly status: ErasureStatus; readonly state: string },
+    duration: Milliseconds,
+  ): Promise<boolean> {
+    const now = this.clock.now().getTime();
+    return Promise.resolve(savedInMemoryJobState(this.database, job, next, { now, duration }));
+  }
+
+  finishErasure(job: ErasureJob, report: string): Promise<boolean> {
+    return Promise.resolve(finishedInMemoryJob(this.database, job, report));
+  }
+
+  treesOfScope(
+    scope: ErasureScope,
+    page: { readonly after?: string | undefined; readonly limit: number },
+  ): Promise<ScopedTreePage> {
+    return Promise.resolve(scopedInMemoryTrees(this.database, scope, page));
+  }
+
+  markErased(tree: ExecutionTree): Promise<boolean> {
+    return Promise.resolve(markedInMemoryErased(this.database, tree, this.clock.now().getTime()));
+  }
+}

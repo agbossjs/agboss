@@ -1,6 +1,6 @@
-import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { runTrustedGit } from "../eval/policy-git.js";
 
 /**
  * The base branch's own project (#1467, #1466): where its application is and what trust files its tree holds,
@@ -10,11 +10,7 @@ import { dirname, join, relative, resolve } from "node:path";
 
 const git = (cwd: string, args: readonly string[]): string | undefined => {
   try {
-    return execFileSync("git", [...args], {
-      cwd,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    return runTrustedGit(cwd, args);
   } catch {
     return undefined;
   }

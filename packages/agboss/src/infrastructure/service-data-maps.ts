@@ -93,18 +93,30 @@ export const FENCED_EFFECT_DATA_MAP: DataMap = {
     ),
     fenced_effect_results: collection(
       PayloadTombstone,
-      {},
+      {
+        [Tenant]: "tenant_id",
+        [Execution]: "root_execution_id",
+        [Owner]: "owner_id",
+        [Thread]: "thread_id",
+      },
       {
         [Payload]: "result",
-        [None]: "scope_key, idempotency_key, name, token, stored_at, expires_at",
+        [None]:
+          "scope_key, idempotency_key, name, token, stored_at, expires_at, tenant_id, root_execution_id, owner_id, thread_id, erased",
       },
     ),
     fenced_effect_business_results: collection(
       PayloadTombstone,
-      { [Tenant]: "tenant_id" },
+      {
+        [Tenant]: "tenant_id",
+        [Execution]: "root_execution_id",
+        [Owner]: "owner_id",
+        [Thread]: "thread_id",
+      },
       {
         [Payload]: "result, facts",
-        [None]: "tenant_id, name, business_key, token, stored_at, expires_at",
+        [None]:
+          "tenant_id, name, business_key, token, stored_at, expires_at, root_execution_id, owner_id, thread_id, erased",
       },
     ),
   },
@@ -126,11 +138,16 @@ export const OUTBOUND_CALL_DATA_MAP: DataMap = {
   collections: {
     outbound_calls: collection(
       PayloadTombstone,
-      { [Tenant]: "tenant_id", [Execution]: "root_execution_id" },
+      {
+        [Tenant]: "tenant_id",
+        [Execution]: "root_execution_id",
+        [Owner]: "owner_id",
+        [Thread]: "thread_id",
+      },
       {
         [Payload]: "record",
         [None]:
-          "scope_key, idempotency_key, name, tenant_id, root_execution_id, status, expires_at, business_key, seq",
+          "scope_key, idempotency_key, name, tenant_id, root_execution_id, status, expires_at, business_key, seq, owner_id, thread_id, erased",
       },
     ),
   },
@@ -161,7 +178,7 @@ export const EXECUTION_HISTORY_DATA_MAP: DataMap = {
       {
         [Payload]: "record",
         [None]:
-          "tenant_id, execution_id, thread_id, started_at, started_ms, ended_at, workflow, route, status, feedback_count, anomaly_count",
+          "tenant_id, execution_id, thread_id, started_at, started_ms, ended_at, workflow, route, status, feedback_count, anomaly_count, payload_compacted",
       },
       ["record"],
     ),

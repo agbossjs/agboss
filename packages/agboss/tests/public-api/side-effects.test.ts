@@ -122,10 +122,11 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,730 at 0.1.2 (#1401, #1458: the root loaded 1,702 before the lift's modules): the checkpoint's seal, the
  * framework's hold on a tree (its reasons, its in-memory marks, the park and the lift) and the step that must not run.
  * 1,740 at #1462 part 1 (the root loaded 1,731): the stream's ceiling and the undo's bound, a module each.
- * 1,760 at the 0.1.2 train (the root loaded 1,740): the action-timeout cascade, the code components' timeouts, the
- * effect guard and the describe allowances — each a module of its own under the line limits.
+ * 1,780 at #1471 (the root loaded 1,759): erasure by key — the lease store's job and block state, the data
+ * maps' executors of the in-memory and SQLite stores and the engine behind `app.eraseData`, modules of their
+ * own under the line limits (the engine loads when a call is made).
  */
-const MODULE_BUDGET = 1_760;
+const MODULE_BUDGET = 1_780;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");

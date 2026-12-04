@@ -93,7 +93,11 @@ export async function childEnteredAt(spot: ChildEntrySpot): Promise<ChildEntered
   const { execution } = spot.parent;
   // kept before its marker (#591): a child never takes another execution's id; a crash before
   // the marker leaves the id kept and unused — the re-entry makes another
-  const executionId = await spot.executionIds.newExecutionId(execution.tenant.tenantId);
+  const executionId = await spot.executionIds.newExecutionId(execution.tenant.tenantId, {
+    ownerId: execution.ownerId,
+    threadId: execution.threadId,
+    rootExecutionId: rootFactsOf(execution).executionId,
+  });
   const identity: ChildIdentityRecord = {
     executionId,
     parentExecutionId: execution.executionId,

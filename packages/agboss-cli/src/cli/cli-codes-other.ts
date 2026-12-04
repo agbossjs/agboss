@@ -66,6 +66,10 @@ export const OTHER_CODES: readonly CliCode[] = [
     ["eval.surface-changed", "a protected surface changed under a signature in progress"],
     ["holds.change-failed", "some held executions could not be changed: their holds stand"],
     [
+      "erase.blocked-by-undo",
+      "an erasure waits: an execution has not drained its undo, nothing was erased and the block stays",
+    ],
+    [
       "scaffold.conflict",
       "a file the command would write already exists",
       "--force keeps its wiring, --reset drops it",
@@ -113,6 +117,11 @@ export const OTHER_CODES: readonly CliCode[] = [
     [
       "gate.tests-command-missing",
       "gates.yaml requires tests and names no tests.command to run them",
+    ],
+    [
+      "gate.pr-code-refused",
+      "--pr was asked to load code from the pull request's tree (the CLI runs from inside it, --application names a module of it, NODE_OPTIONS or NODE_PATH reach it) or does not name a folder",
+      "run the gate from a trusted checkout of the base branch with its own npm ci, and pass the pull request's checkout as --pr",
     ],
     ["gates.invalid", "gates.yaml is not a gate policy: an unknown line, or a wrong value"],
   ]),

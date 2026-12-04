@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -15,6 +14,7 @@ import {
 } from "@agboss/core/internal";
 import { textOption, type CommandContext, trustedEnvOf } from "../cli/context.js";
 import { CliError } from "../cli/errors.js";
+import { runTrustedGit } from "./policy-git.js";
 
 /**
  * Where the trust files are and what is pinned (#1467, ADR-0038): `eval/approvals.jsonl` (the ledger),
@@ -51,8 +51,12 @@ export function signingModeOf(root: string): SigningMode {
 
 /** `<repo-id>`: the hash of the real path of the git common directory (the same in every worktree), else of the root. */
 export function repoIdOf(root: string): { readonly id: string; readonly canonicalKey: string } {
-  const git = spawnSync("git", ["rev-parse", "--git-common-dir"], { cwd: root, encoding: "utf8" });
-  const raw = git.status === 0 ? git.stdout.trim() : "";
+  let raw = "";
+  try {
+    raw = runTrustedGit(root, ["rev-parse", "--git-common-dir"]).trim();
+  } catch {
+    raw = "";
+  }
   const canonicalKey = realpathSync(raw === "" ? root : resolve(root, raw));
   return { id: createHash("sha256").update(canonicalKey).digest("hex").slice(0, 24), canonicalKey };
 }
