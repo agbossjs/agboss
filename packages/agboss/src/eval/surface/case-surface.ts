@@ -83,10 +83,9 @@ export function caseSurfaceOf(
       // what it expects
       expected: written.expected,
       expectedStatus: written.expectedStatus ?? ExecutionStatus.Finished,
-      // present only for a case that expects its last turn to fail (#886): no other case's surface changes
-      ...(written.expectedError === undefined
-        ? {}
-        : { expectedError: expectedErrorCodeOf(written) }),
+      // present only for a case that expects its last turn to fail (#886): a part that is undefined is left out
+      // of the surface, so no other case's surface changes
+      expectedError: expectedErrorCodeOf(written),
       tools: toolsOf(written),
       retrieval: retrievalOf(written),
       judges: written.judges,

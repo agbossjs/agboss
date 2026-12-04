@@ -1,5 +1,7 @@
 /** #1466 — a surface from its parts, what changed between two part lists, and what a derived artifact does not match. */
 import { describe, expect, it } from "vitest";
+import { caseSurfaceOf } from "../../src/eval/surface/case-surface.js";
+import { evalCase } from "../../src/eval/suite/cases.js";
 import {
   canonicalDigest,
   canonicalJson,
@@ -112,5 +114,21 @@ describe("unmatchedSurfaces", () => {
     expect(unmatchedMessageOf("the baseline", findings)).toBe(
       "[eval.surface-mismatch] the baseline was produced from other surfaces: a (unbound), b (removed)",
     );
+  });
+});
+
+describe("caseSurfaceOf and the error a case expects (#886)", () => {
+  const surfaceOfCase = (extra: object) =>
+    caseSurfaceOf({ name: "s" }, evalCase({ name: "c", turns: [{ input: "hi" }], ...extra }));
+
+  it("a case that expects an error carries it as a part, whether a code or a class, and changes with the code", () => {
+    const none = surfaceOfCase({});
+    const byCode = surfaceOfCase({ expectedError: "E_X" });
+    const byClass = surfaceOfCase({ expectedError: { code: "E_X" } });
+    expect("expectedError" in none.parts).toBe(false);
+    expect(byCode.parts.expectedError).toBe(canonicalDigest("E_X"));
+    expect(byClass.parts.expectedError).toBe(byCode.parts.expectedError);
+    expect(byCode.hash).not.toBe(none.hash);
+    expect(surfaceOfCase({ expectedError: "E_Y" }).hash).not.toBe(byCode.hash);
   });
 });

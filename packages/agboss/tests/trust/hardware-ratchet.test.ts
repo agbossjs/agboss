@@ -3,10 +3,23 @@
  * `require-hardware` record, and from there `gates.yaml` cannot lower it.
  */
 import { describe, expect, it } from "vitest";
+import { batchPayloadOf, lineOfBatch, textToSign } from "../../src/trust/batch.js";
 import { batchFingerprintOf, LedgerCode, parseLedger } from "../../src/trust/ledger.js";
-import { beforeRatchetOf } from "../../src/trust/ledger-cutoffs.js";
+import { beforeRatchetOf, duplicatedIdsOf } from "../../src/trust/ledger-cutoffs.js";
 import { verifyLedger } from "../../src/trust/ledger-verify.js";
-import { cutoffDigestOf, RegistryCode, SignerRole } from "../../src/trust/registry.js";
+import {
+  APPROVAL_NAMESPACE,
+  cutoffDigestOf,
+  genesisHashOf,
+  nextRegistryPayload,
+  RegistryCode,
+  registryPayloadOf,
+  SIGNERS_NAMESPACE,
+  SignerRole,
+  type RegistryRecord,
+} from "../../src/trust/registry.js";
+import type { Chain } from "../../src/trust/registry-chain.js";
+import { hardwareFromOf, levelOf } from "../../src/trust/registry-ratchet.js";
 import { verifyRegistry } from "../../src/trust/registry-verify.js";
 import {
   TestLedger,
@@ -264,5 +277,191 @@ describe("the ratchet names batches by content, never by id (#1467)", () => {
     expect(result.batches.map((one) => one.batchId)).toEqual([]);
     expect(result.records.size).toBe(0);
     expect(result.findings.map((one) => one.code)).toContain(LedgerCode.Malformed);
+  });
+});
+
+describe("where the ratchet engages and the level it asks", () => {
+  const chainSince = (hardwareSince: number | undefined): Chain => ({
+    records: [],
+    genesisHash: hashOf("g"),
+    signers: new Map(),
+    byFingerprint: new Map(),
+    findings: [],
+    hardwareSince,
+  });
+
+  it("is nowhere for no record, and nowhere for a first key no key reads as", () => {
+    expect(hardwareFromOf([])).toBeUndefined();
+    const { registry } = softwareStart();
+    const first = must(registry.records[0]);
+    const unreadable = { ...first, signer: { ...first.signer, publicKey: "not a key line" } };
+    expect(hardwareFromOf([unreadable])).toBeUndefined();
+  });
+
+  it("is the first require-hardware record, even when that is the first record of all", () => {
+    const { registry } = softwareStart();
+    const first = must(registry.records[0]);
+    const asked: RegistryRecord = { ...first, op: "require-hardware" };
+    expect(hardwareFromOf([asked])).toBe(0);
+    expect(hardwareFromOf([first, asked])).toBe(1);
+    expect(hardwareFromOf([first])).toBeUndefined();
+  });
+
+  it("asks hardware of the records from the ratchet on, and what the policy says before it", () => {
+    expect(levelOf(chainSince(undefined), 5, "none")).toBe("none");
+    expect(levelOf(chainSince(2), 1, "ssh-key")).toBe("ssh-key");
+    expect(levelOf(chainSince(2), 2, "ssh-key")).toBe("hardware");
+    expect(levelOf(chainSince(2), 3, "none")).toBe("hardware");
+    expect(levelOf(chainSince(0), 0, "none")).toBe("hardware");
+  });
+});
+
+describe("what the ratchet says, in words, and what it carries", () => {
+  const messages = (registry: TestRegistry) => check(registry).findings.map((one) => one.message);
+
+  it("a software approver added after a hardware genesis is named by its record", () => {
+    const hw = hardwareSigner("alice");
+    const registry = new TestRegistry(hw);
+    registry.add(hw, softwareSigner("sam"));
+    expect(messages(registry)).toEqual([
+      `[${RegistryCode.SoftwareApprover}] record 1 adds a software key as approver to a registry that requires hardware keys`,
+    ]);
+  });
+
+  it("each refusal of require-hardware says which rule it broke", () => {
+    const asked = softwareStart();
+    require(asked.registry, asked.hw, []);
+    expect(messages(asked.registry)).toEqual([
+      `[${RegistryCode.HardwareRatchet}] record 2 requires hardware while root still holds a software approver key: retire or revoke each first`,
+    ]);
+
+    const noCutoff = softwareStart();
+    retire(noCutoff.registry, noCutoff.hw, noCutoff.root);
+    require(noCutoff.registry, noCutoff.hw);
+    expect(messages(noCutoff.registry)).toEqual([
+      `[${RegistryCode.HardwareCutoff}] record 3 requires hardware with no ledgerCutoffDigest`,
+    ]);
+
+    const named = softwareStart();
+    retire(named.registry, named.hw, named.root);
+    named.registry.append(named.hw, {
+      op: "require-hardware",
+      signer: approver(softwareSigner("someone")),
+      ledgerCutoffDigest: cutoffDigestOf([]),
+      timestamp: "2026-01-04T00:00:00Z",
+    });
+    expect(messages(named.registry)).toEqual([
+      `[${RegistryCode.HardwareRatchet}] record 3 requires hardware in the name of a key that is not its signer`,
+    ]);
+
+    const twice = softwareStart();
+    retire(twice.registry, twice.hw, twice.root);
+    require(twice.registry, twice.hw, []);
+    require(twice.registry, twice.hw, []);
+    expect(messages(twice.registry)).toEqual([
+      `[${RegistryCode.HardwareRatchet}] record 4 requires hardware in a registry that already does`,
+    ]);
+  });
+
+  it("a software attester left over does not stop the ratchet: only an active software approver does", () => {
+    const { root, hw, registry } = softwareStart();
+    registry.add(hw, softwareSigner("ci"), SignerRole.Attester);
+    retire(registry, hw, root);
+    require(registry, hw, []);
+    const result = check(registry);
+    expect(result.findings).toEqual([]);
+    expect(result.hardwareSince).toBe(4);
+  });
+
+  it("a registry that never required hardware names no ratchet at all", () => {
+    const result = check(softwareStart().registry);
+    expect(result.findings).toEqual([]);
+    expect("hardwareSince" in result).toBe(false);
+    expect("hardwareCutoffDigest" in result).toBe(false);
+  });
+
+  it("a hardware genesis names the ratchet from record 0 and no cutoff, even one its record carries", () => {
+    const hw = hardwareSigner("alice");
+    const payload = nextRegistryPayload(
+      undefined,
+      undefined,
+      {
+        op: "genesis",
+        signer: approver(hw),
+        ledgerCutoffDigest: cutoffDigestOf(["x"]),
+        timestamp: "2026-01-01T00:00:00Z",
+      },
+      hw.key.fingerprint,
+    );
+    const record = {
+      ...payload,
+      signature: hw.sign(registryPayloadOf(payload), SIGNERS_NAMESPACE),
+    };
+    const result = verifyRegistry(
+      `${JSON.stringify(record)}\n`,
+      { genesisHash: genesisHashOf(record) },
+      "ssh-key",
+    );
+    expect(result.hardwareSince).toBe(0);
+    expect("hardwareCutoffDigest" in result).toBe(false);
+  });
+});
+
+describe("the ratchet's cutoff over a ledger with lines that do not count", () => {
+  /** `root` signed `kept`, then retired and the ratchet engaged over it; the ledger starts with lines that count for nothing. */
+  function ratchetedOverLedger() {
+    const { root, hw, registry, ledger } = softwareStart();
+    const stranger = ledger.sign(softwareSigner("stranger"), [itemOf("case:s/x", hashOf("x"))]);
+    const payload = batchPayloadOf(
+      registry.genesisHash,
+      root.key.fingerprint,
+      "2026-02-01T00:00:00Z",
+      [itemOf("case:s/f", hashOf("f"))],
+      "forged-ids",
+    );
+    const forgedEntry = { ...must(payload.entries[0]), recordId: "r-forged" };
+    const forgedPayload = { ...payload, entries: [forgedEntry] };
+    ledger.lines.push(
+      lineOfBatch(forgedPayload, root.sign(textToSign(forgedPayload), APPROVAL_NAMESPACE)),
+    );
+    const kept = ledger.sign(root, [itemOf("case:s/a", hashOf("a"))]);
+    retire(registry, hw, root, ledger.fingerprints(kept));
+    require(registry, hw, ledger.fingerprints(kept));
+    const late = ledger.sign(hw, [itemOf("case:s/b", hashOf("b"))]);
+    return { registry, ledger, stranger, kept, late };
+  }
+
+  it("a batch no signer holds, or whose record ids are forged, before the named ones does not move the cutoff", () => {
+    const { registry, ledger, kept, late } = ratchetedOverLedger();
+    const result = verifyLedger(ledger.text, check(registry, "ssh-key"), "ssh-key");
+    expect(result.batches.map((one) => one.batchId)).toEqual([kept, late]);
+    expect(result.findings.map((one) => one.code).sort()).toEqual(
+      [LedgerCode.SignatureLevel, LedgerCode.UnknownSigner].sort(),
+    );
+  });
+
+  it("a cutoff names no batch of a registry that carries no ratchet", () => {
+    const { registry, ledger, kept } = ratchetedOverLedger();
+    const verified = check(registry, "ssh-key");
+    const batches = parseLedger(ledger.text).batches.filter((one) => one.batchId === kept);
+    expect(beforeRatchetOf(batches, verified).size).toBe(1);
+    expect(beforeRatchetOf(batches, { ...verified, hardwareSince: undefined }).size).toBe(0);
+  });
+
+  it("two lines of one id are named in a finding of their own, with the id", () => {
+    const { root, ledger } = softwareStart();
+    const first = ledger.sign(root, [itemOf("case:s/a", hashOf("a"))]);
+    ledger.sign(root, [itemOf("case:s/b", hashOf("b"))], "2026-02-02T00:00:00Z", first);
+    const findings: Parameters<typeof duplicatedIdsOf>[1] = [];
+    const duplicated = duplicatedIdsOf(parseLedger(ledger.text).batches, findings);
+    expect([...duplicated]).toEqual([first]);
+    expect(findings).toStrictEqual([
+      {
+        code: LedgerCode.Malformed,
+        message: `[${LedgerCode.Malformed}] batch ${first}: 2 lines of the ledger hold this id`,
+        severity: "error",
+        batchId: first,
+      },
+    ]);
   });
 });

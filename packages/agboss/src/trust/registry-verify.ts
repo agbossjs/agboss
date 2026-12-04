@@ -165,6 +165,7 @@ function verifyRecord(record: RegistryRecord, at: number, chain: Chain, mode: Si
 function ratchetOf(chain: Chain): Pick<VerifiedRegistry, "hardwareSince" | "hardwareCutoffDigest"> {
   if (chain.hardwareSince === undefined) return {};
   const record = chain.records[chain.hardwareSince];
+  // Stryker disable next-line OptionalChaining: equivalent: the record at `hardwareSince` is there, the ratchet engaged at it
   const digest = record?.op === "require-hardware" ? record.ledgerCutoffDigest : undefined;
   return {
     hardwareSince: chain.hardwareSince,
