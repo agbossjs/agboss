@@ -235,4 +235,60 @@ describe("the test runner's configuration is followed to the end of what it impo
         ),
       ).toThrow(/runner-config.*cannot follow/);
   });
+
+  it("a string under setupFiles or globalSetup that names no project file and no installed package is refused, extensionless or not", () => {
+    for (const config of [
+      "export default { test: { setupFiles: ['setup'] } };",
+      "export default { test: { setupFiles: ['nope.ts'] } };",
+      "export default { test: { globalSetup: './gone' } };",
+      "export default { test: { setupFiles: ['../outside.ts'] } };",
+      "export default { test: { setupFiles: ['/etc/passwd'] } };",
+      "export default { test: { setupFiles: ['not-installed-pkg/setup'] } };",
+    ])
+      expect(() => hashOf(withConfig({ "vitest.config.ts": config }))).toThrow(/cannot follow/);
+  });
+
+  it("an extensionless name, a folder's index and a package setup are resolved; the file is the policy", () => {
+    const make = (setup: string, config: string): string =>
+      withConfig({
+        "vitest.config.ts": config,
+        "setup.ts": setup,
+        "dir/index.ts": setup,
+        "node_modules/some-pkg/index.js": "",
+      });
+    for (const config of [
+      "export default { test: { setupFiles: ['setup'] } };",
+      "export default { test: { setupFiles: ['./dir'] } };",
+    ])
+      expect(hashOf(make("export {};", config))).not.toBe(
+        hashOf(make("globalThis.x = 1;", config)),
+      );
+    expect(hashOf(make("", "export default { test: { setupFiles: ['some-pkg'] } };"))).toMatch(
+      /^[0-9a-f]{64}$/,
+    );
+  });
+
+  it("a vitest.workspace.json is read: its projects' configs are read as config, the files it names as code", () => {
+    const make = (extra: string): string =>
+      withConfig({
+        "vitest.workspace.json": JSON.stringify([
+          "packages/*",
+          "tools/vitest.config.ts",
+          "extra/setup.ts",
+        ]),
+        "packages/a/vitest.config.ts": `export default { test: { name: 'a' } };${extra}`,
+        "tools/vitest.config.ts": "export default {};",
+        "extra/setup.ts": "export {};",
+      });
+    expect(hashOf(make(""))).not.toBe(hashOf(make("\n// changed")));
+    expect(() => hashOf(make("\nexport const f = () => 1;"))).toThrow(/cannot follow/);
+    const refusedGlob = withConfig({
+      "vitest.workspace.json": JSON.stringify(["packages/**/vitest.config.ts"]),
+    });
+    expect(() => hashOf(refusedGlob)).toThrow(/cannot follow/);
+    const missing = withConfig({
+      "vitest.workspace.json": JSON.stringify(["nowhere/vitest.config.ts"]),
+    });
+    expect(() => hashOf(missing)).toThrow(/cannot follow/);
+  });
 });

@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { canonicalDigest, SurfaceError } from "@agboss/core/internal";
 import { refuseUnallowed } from "./runner-config-allow.js";
 import { refuseUnfollowable } from "./runner-config-loads.js";
@@ -58,7 +58,7 @@ function referencedBy(root: string, file: string, text: string): string[] {
   );
 }
 
-/** A string of a config that names a file the way the runner resolves it: from the config's folder or from the project root; a bare word is no path. */
+/** A string of a config that looks like a path to a file of the project: from the config's folder or from the project root. */
 function fileNamedBy(root: string, config: string, text: string): string | undefined {
   if (!/^[\w@./-]+$/.test(text) || !/[./]/.test(text) || text.startsWith("node:")) return undefined;
   return [resolve(dirname(config), text), resolve(root, text)]
@@ -66,27 +66,108 @@ function fileNamedBy(root: string, config: string, text: string): string | undef
     .find((one) => existsSync(one) && statSync(one).isFile() && insideRoot(root, one));
 }
 
-/** What a config file reaches: the modules it imports (read as config too) and the files its strings name (read as setup code). */
-function reachedByConfig(
-  root: string,
-  file: string,
-  text: string,
-): { config: string[]; code: string[] } {
-  if (file.endsWith(".json")) return { config: [], code: [] };
+/** A file the closure reads: as config (the allowlist) when it is a runner config by name, else as code. */
+interface Reached {
+  readonly file: string;
+  readonly config: boolean;
+}
+
+const asReached = (file: string): Reached => ({ file, config: RUNNER_CONFIG.test(basename(file)) });
+
+/** The runner configs directly in a folder. */
+const configsIn = (dir: string): Reached[] =>
+  readdirSync(dir)
+    .filter((name) => RUNNER_CONFIG.test(name))
+    .map((name) => ({ file: join(dir, name), config: true }));
+
+/** Whether a package of that name is installed at the project or above it: a setup file may be one. */
+function installed(root: string, text: string): boolean {
+  const name = text.startsWith("@")
+    ? text.split("/").slice(0, 2).join("/")
+    : (text.split("/")[0] ?? "");
+  for (let dir = realpathSync(root); ; dir = dirname(dir)) {
+    if (name !== "" && existsSync(join(dir, "node_modules", name))) return true;
+    if (dirname(dir) === dir) return false;
+  }
+}
+
+/** `dir/*`: every folder of `dir`, and the runner configs in each. */
+function projectsOf(root: string, config: string, pattern: string): Reached[] | undefined {
+  const parent = /^(.*)\/\*\/?$/.exec(pattern)?.[1];
+  if (parent === undefined || /[*?{}[\]!()]/.test(parent)) return undefined;
+  const base = [resolve(dirname(config), parent), resolve(root, parent)].find(
+    (one) => existsSync(one) && statSync(one).isDirectory() && insideRoot(root, one),
+  );
+  if (base === undefined) return [];
+  return readdirSync(base, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? configsIn(join(base, entry.name)) : [],
+  );
+}
+
+/** A folder of the project: from the config's folder or from the root. */
+const dirNamed = (root: string, config: string, text: string): string | undefined =>
+  [resolve(dirname(config), text), resolve(root, text)].find(
+    (one) => existsSync(one) && statSync(one).isDirectory() && insideRoot(root, one),
+  );
+
+/** Whether a string may be the name of an installed package: no path, no glob, no drive. */
+const mayBePackage = (root: string, text: string): boolean =>
+  !/[*?{}[\]!()\\:]/.test(text) &&
+  !isAbsolute(text) &&
+  !text.startsWith(".") &&
+  installed(root, text);
+
+/**
+ * What a string under a key that names files (`setupFiles`, `globalSetup`, `workspace`) is, resolved the way the
+ * runner does: from the project root or the config's folder, with extensions, a folder's index, a folder of
+ * projects (`packages/*`). Nothing that resolves, and no package installed under that name, is refused.
+ */
+function namedFile(root: string, config: string, key: string, text: string): Reached[] {
+  const grouped = key === "workspace" || key === "projects";
+  const projects = grouped && text.includes("*") ? projectsOf(root, config, text) : undefined;
+  const file = fileOf(root, config, text) ?? fileOf(root, join(root, "x"), text);
+  const dir = grouped ? dirNamed(root, config, text) : undefined;
+  if (projects !== undefined) return projects;
+  if (file !== undefined) return [asReached(file)];
+  if (dir !== undefined) return configsIn(dir);
+  if (mayBePackage(root, text)) return [];
+  throw new SurfaceError({
+    path: "runner-config",
+    reason: `${relative(dirname(config), config)}: \`${key}\` names "${text}", which is no file of the project, no folder of projects and no installed package: the policy surface cannot follow it`,
+  });
+}
+
+/** Every string of a JSON value. */
+const stringsOfJson = (value: unknown): string[] =>
+  typeof value === "string"
+    ? [value]
+    : typeof value === "object" && value !== null
+      ? Object.values(value).flatMap(stringsOfJson)
+      : [];
+
+/** What a config file reaches: the modules it imports (read as config too) and the files its strings name. */
+function reachedByConfig(root: string, file: string, text: string): Reached[] {
+  if (file.endsWith(".json"))
+    return stringsOfJson(JSON.parse(text)).flatMap((one) =>
+      namedFile(root, file, "workspace", one),
+    );
   const reads = refuseUnallowed(file, text);
-  const resolves = (reference: string): string => {
+  const resolves = (reference: string): Reached => {
     const found = fileOf(root, file, reference);
     if (found === undefined)
       throw new SurfaceError({
         path: "runner-config",
         reason: `${relative(dirname(file), file)}: the module "${reference}" it loads is not a file of the project: the policy surface cannot follow it`,
       });
-    return found;
+    return { file: found, config: true };
   };
-  return {
-    config: reads.imports.map(resolves),
-    code: reads.strings.flatMap((one) => fileNamedBy(root, file, one) ?? []),
-  };
+  const named = reads.named.flatMap((one) => namedFile(root, file, one.key, one.text));
+  const others = reads.strings.flatMap((one) => fileNamedBy(root, file, one) ?? []).map(asReached);
+  return [
+    ...reads.imports.map(resolves),
+    ...named,
+    ...others.map((one) => ({ ...one, config: false })),
+  ];
 }
 
 /**
@@ -111,12 +192,9 @@ export function runnerDigestsOf(
   const reached = new Map<string, string>();
   // a file is read as config (the allowlist) or as code (its imports followed); the stricter reading wins
   const asConfig = new Set<string>();
-  let queue: { file: string; config: boolean }[] = [...new Set(start)].map((file) => ({
-    file,
-    config: true,
-  }));
+  let queue: Reached[] = [...new Set(start)].map((file) => ({ file, config: true }));
   while (queue.length > 0) {
-    const next: { file: string; config: boolean }[] = [];
+    const next: Reached[] = [];
     for (const { file, config } of queue) {
       if (reached.has(file) && (!config || asConfig.has(file))) continue;
       if (reached.size >= MAX_REACHED)
@@ -126,15 +204,12 @@ export function runnerDigestsOf(
         });
       const text = readFileSync(file, "utf8");
       reached.set(file, text);
-      if (config) {
-        asConfig.add(file);
-        const found = reachedByConfig(root, file, text);
-        next.push(
-          ...found.config.map((one) => ({ file: one, config: true })),
-          ...found.code.map((one) => ({ file: one, config: false })),
-        );
-      } else
-        next.push(...referencedBy(root, file, text).map((one) => ({ file: one, config: false })));
+      if (config) asConfig.add(file);
+      next.push(
+        ...(config
+          ? reachedByConfig(root, file, text)
+          : referencedBy(root, file, text).map((one) => ({ file: one, config: false }))),
+      );
     }
     queue = next;
   }

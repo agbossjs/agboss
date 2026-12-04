@@ -11,13 +11,15 @@ export const refuse = (what: string): never => {
   throw new Refused(what);
 };
 
-const kindOf = (node: ts.Node): string =>
+export const kindOf = (node: ts.Node): string =>
   `\`${node.getText().slice(0, 40).split("\n")[0] ?? ""}\` (${ts.SyntaxKind[node.kind]})`;
 
 /** The names a file's imports bind: of imported code, and of a builtin (which may not be used in an expression). */
 export interface Names {
   readonly imported: Set<string>;
   readonly builtin: Set<string>;
+  /** Imported by default or by name from a package: the only names a config may call. */
+  readonly callable: Set<string>;
 }
 
 /** Modules a config may import; nothing reached through them is used (their bindings may not appear in an expression). */
@@ -59,11 +61,17 @@ function specifierOk(specifier: string, imports: string[]): void {
 function bindImport(statement: ts.ImportDeclaration, specifier: string, scope: Names): void {
   const bound = BUILTINS.has(specifier) ? scope.builtin : scope.imported;
   const clause = statement.importClause;
-  if (clause?.name !== undefined) bound.add(clause.name.text);
+  // a function of a package is callable; a relative file's, a builtin's and a namespace's members are not
+  const calls = bound === scope.imported && !isRelative(specifier);
+  const bind = (name: string, callable = calls): void => {
+    bound.add(name);
+    if (callable) scope.callable.add(name);
+  };
+  if (clause?.name !== undefined) bind(clause.name.text);
   const named = clause?.namedBindings;
   if (named === undefined) return;
-  if (ts.isNamespaceImport(named)) bound.add(named.name.text);
-  else for (const one of named.elements) bound.add(one.name.text);
+  if (ts.isNamespaceImport(named)) bind(named.name.text, false);
+  else for (const one of named.elements) bind(one.name.text);
 }
 
 /** The module declarations: literal specifiers only. */

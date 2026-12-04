@@ -1,7 +1,7 @@
 import { dirname, relative } from "node:path";
 import { SurfaceError } from "@agboss/core/internal";
 import ts from "typescript";
-import { Refused, moduleOk, refuse } from "./runner-config-modules.js";
+import { Refused, kindOf, moduleOk, refuse } from "./runner-config-modules.js";
 
 /**
  * What a runner config may contain (#1466): an allowlist, fail closed. A vitest or vite config runs when the
@@ -20,15 +20,19 @@ const DANGEROUS_KEYS: ReadonlySet<string> = new Set(["constructor", "__proto__",
 export interface ConfigReads {
   readonly imports: readonly string[];
   readonly strings: readonly string[];
+  /** The strings under a key that names files. */
+  readonly named: readonly { readonly key: string; readonly text: string }[];
 }
-
-const kindOf = (node: ts.Node): string =>
-  `\`${node.getText().slice(0, 40).split("\n")[0] ?? ""}\` (${ts.SyntaxKind[node.kind]})`;
 
 /** The names a file binds, and which of them lead to imported code, to a builtin, to an object the file declares. */
 interface Scope {
   readonly imported: Set<string>;
   readonly builtin: Set<string>;
+  readonly callable: Set<string>;
+  /** The strings under a key that names files (`setupFiles`), with the key. */
+  readonly named: { readonly key: string; readonly text: string }[];
+  /** The keys of the properties being read, innermost last. */
+  readonly keys: (string | undefined)[];
   readonly local: Set<string>;
   readonly objects: Set<string>;
   readonly strings: string[];
@@ -64,7 +68,7 @@ function objectOk(node: ts.ObjectLiteralExpression, scope: Scope): void {
         literalKey(property.name.expression) === undefined
       )
         refuse(`${kindOf(property.name)}, a computed property name`);
-      expressionOk(property.initializer, scope);
+      keyedOk(property, scope);
     } else refuse(`${kindOf(property)}, a method or an accessor`);
   }
 }
@@ -90,10 +94,17 @@ function accessOk(
     refuse(`${kindOf(node)}, the way to \`Function\` or a prototype`);
 }
 
+/** A call is of a function a package exports (`defineConfig`, a plugin factory), named plainly: never of a result, a member or a local. */
 function callOk(node: ts.CallExpression, scope: Scope): void {
-  if (node.questionDotToken !== undefined || !importRooted(node.expression, scope))
-    refuse(`${kindOf(node)}, a call of something that is not an imported function`);
-  expressionOk(node.expression, scope);
+  const callee = node.expression;
+  if (
+    node.questionDotToken !== undefined ||
+    !ts.isIdentifier(callee) ||
+    !scope.callable.has(callee.text)
+  )
+    refuse(
+      `${kindOf(node)}, a call of something that is not a function imported by name from a package`,
+    );
   for (const argument of node.arguments) expressionOk(argument, scope);
 }
 
@@ -105,6 +116,12 @@ const isLiteral = (node: ts.Expression): boolean =>
     node.kind,
   );
 
+const isComputed = (node: ts.Expression): boolean =>
+  ts.isIdentifier(node) ||
+  ts.isCallExpression(node) ||
+  ts.isPropertyAccessExpression(node) ||
+  ts.isElementAccessExpression(node);
+
 const isWrapper = (
   node: ts.Expression,
 ): node is
@@ -114,18 +131,56 @@ const isWrapper = (
   ts.isSatisfiesExpression(node) ||
   ts.isNonNullExpression(node);
 
+/** Keys whose values name files of the project, which the closure must find (`setupFiles: ["setup.ts"]`). */
+const FILE_KEYS: ReadonlySet<string> = new Set([
+  "setupFiles",
+  "globalSetup",
+  "workspace",
+  "projects",
+  "snapshotResolver",
+  "runner",
+  "extends",
+]);
+
+/** A property's value; under a file key it must be written out (strings, lists), not computed or named. */
+function keyedOk(property: ts.PropertyAssignment, scope: Scope): void {
+  const { name } = property;
+  const key = ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : "";
+  scope.keys.push(FILE_KEYS.has(key) ? key : undefined);
+  try {
+    expressionOk(property.initializer, scope);
+  } finally {
+    scope.keys.pop();
+  }
+}
+
 function arrayOk(node: ts.ArrayLiteralExpression, scope: Scope): void {
   for (const element of node.elements)
     expressionOk(ts.isSpreadElement(element) ? element.expression : element, scope);
 }
 
+/** A string: kept for the closure, and with its key when it is under a key that names files. */
+function stringOk(node: ts.StringLiteralLike, scope: Scope): void {
+  scope.strings.push(node.text);
+  const key = scope.keys.at(-1);
+  if (key !== undefined) scope.named.push({ key, text: node.text });
+}
+
 /** Whether `node` is an expression the allowlist admits; throws `Refused` naming what it is not. */
 function expressionOk(node: ts.Expression, scope: Scope): void {
-  if (ts.isStringLiteralLike(node)) scope.strings.push(node.text);
-  else if (isLiteral(node)) return;
+  const key = scope.keys.at(-1);
+  if (key !== undefined && isComputed(node))
+    refuse(`${kindOf(node)}, a list of files under \`${key}\` that is not written out`);
+  if (isLiteral(node)) return;
+  if (ts.isStringLiteralLike(node)) stringOk(node, scope);
   else if (ts.isIdentifier(node)) identifierOk(node, scope);
   else if (isWrapper(node)) expressionOk(node.expression, scope);
-  else if (ts.isObjectLiteralExpression(node)) objectOk(node, scope);
+  else compoundOk(node, scope);
+}
+
+/** Objects, lists, member access and calls. */
+function compoundOk(node: ts.Expression, scope: Scope): void {
+  if (ts.isObjectLiteralExpression(node)) objectOk(node, scope);
   else if (ts.isArrayLiteralExpression(node)) arrayOk(node, scope);
   else if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))
     accessOk(node, scope);
@@ -175,6 +230,9 @@ export function refuseUnallowed(file: string, text: string): ConfigReads {
     local: new Set(),
     objects: new Set(),
     strings: [],
+    callable: new Set(),
+    named: [],
+    keys: [],
   };
   const imports: string[] = [];
   try {
@@ -186,5 +244,5 @@ export function refuseUnallowed(file: string, text: string): ConfigReads {
       reason: `${relative(dirname(file), file)}: ${error.message} is not allowed in a runner config: the policy surface cannot follow it, it follows only literals, imports and calls of imported functions`,
     });
   }
-  return { imports, strings: scope.strings };
+  return { imports, strings: scope.strings, named: scope.named };
 }

@@ -16,12 +16,12 @@ describe("a runner config holds only what the allowlist names (#1466)", () => {
     const reads = refuseUnallowed(
       FILE,
       `import { defineConfig, mergeConfig } from 'vitest/config';
-       import react from '@vitejs/plugin-react';
+       import react, { reactAlt } from '@vitejs/plugin-react';
        import base from './base.config.ts';
        import { join } from 'node:path';
        export * from './more.ts';
        const test = { setupFiles: ['setup.ts', \`./other.ts\`], include: ['src/**/*.test.ts'], retry: -1 };
-       const plugins = [react(), react.default()];
+       const plugins = [react(), reactAlt()];
        export default mergeConfig(base, defineConfig({ test: { ...test, alias: { a: test['setupFiles'] } }, plugins }));`,
     );
     expect(reads.imports).toEqual(["./base.config.ts", "./more.ts"]);
@@ -152,5 +152,37 @@ describe("a runner config holds only what the allowlist names (#1466)", () => {
       ).toMatch(/not allowed in a runner config/);
     expect(refused("import x from 'pkg/' + 'sub';\nexport default x;")).not.toBe("");
     expect(refused("export * from `./a${1}`;")).not.toBe("");
+  });
+
+  it("calls only functions a package exports, named plainly: no call of a result, a member, a local, a relative file's function, a namespace's", () => {
+    for (const config of [
+      "import { f } from 'pkg';\nexport default f()();",
+      "import f from 'pkg';\nexport default f.g();",
+      "import * as ns from 'pkg';\nexport default ns.make();",
+      "import { f } from './local.ts';\nexport default f();",
+      "import f from 'pkg';\nconst g = f;\nexport default g();",
+      "import f from 'pkg';\nexport default f?.();",
+      "import f from 'pkg';\nexport default [f][0]();",
+    ])
+      expect(refused(config), config).toMatch(/not allowed in a runner config/);
+    expect(refused("import f, { g } from 'pkg';\nexport default [f(), g({ a: f() })];")).toBe("");
+  });
+
+  it("holds a list of files under a file key written out: a name, a call or a member there is refused", () => {
+    for (const config of [
+      "const files = ['setup.ts'];\nexport default { test: { setupFiles: files } };",
+      "import f from 'pkg';\nexport default { test: { globalSetup: f() } };",
+      "import x from 'pkg';\nexport default { test: { setupFiles: [x.setup] } };",
+      "export default { test: { workspace: [...[]] , setupFiles: [process.argv] } };",
+    ])
+      expect(refused(config), config).toMatch(/not allowed in a runner config/);
+    const reads = refuseUnallowed(
+      FILE,
+      "export default { test: { name: 'x', setupFiles: ['a.ts'], projects: ['packages/*'], include: ['b'] } };",
+    );
+    expect(reads.named).toEqual([
+      { key: "setupFiles", text: "a.ts" },
+      { key: "projects", text: "packages/*" },
+    ]);
   });
 });
