@@ -14,6 +14,8 @@ import { canonicalOptionsOf, runnableClassOf, type SurfaceContext } from "./cont
 const OPTIONAL_PROTECTED = [
   "slices",
   "sliceTolerance",
+  "pareto",
+  "ratchetNoiseFloor",
   "maxCostDelta",
   "maxTokenDelta",
   "maxLatencyDelta",
@@ -37,6 +39,10 @@ export function suitePolicySurfaceOf(
     | "tools"
     | "runs"
     | "cascade"
+    | "slices"
+    | "sliceTolerance"
+    | "pareto"
+    | "ratchetNoiseFloor"
   >,
   context: SurfaceContext = {},
 ): Surface {

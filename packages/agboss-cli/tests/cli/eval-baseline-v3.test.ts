@@ -185,3 +185,33 @@ describe("#864: baseline v3", () => {
     expect(page.stderr).toContain("holds none");
   });
 });
+
+describe("#864: what a run says of the baseline's surfaces", () => {
+  it("a baseline measured against other surfaces is told, naming them, and the run goes on", async () => {
+    const cwd = project();
+    await agboss([...RUN, "--save-baseline"], cwd);
+    const stored = read(cwd);
+    for (const section of [stored.sections.full, stored.sections.core])
+      if (section !== undefined)
+        section.surfaces["case:steady-eval-suite/looks-order-7-up"] = "0".repeat(64);
+    write(cwd, stored);
+
+    const call = await agboss([...RUN, "--json"], cwd);
+
+    expect(call.code).toBe(0);
+    expect(envelope(call).warnings).toContainEqual(
+      expect.stringContaining(
+        "[eval.surface-mismatch] the baseline was produced from other surfaces: case:steady-eval-suite/looks-order-7-up (changed)",
+      ),
+    );
+  });
+
+  it("a baseline measured against the surfaces there are says nothing", async () => {
+    const cwd = project();
+    await agboss([...RUN, "--save-baseline"], cwd);
+
+    const call = await agboss([...RUN, "--json"], cwd);
+
+    expect(envelope(call).warnings).not.toContainEqual(expect.stringContaining("surface-mismatch"));
+  });
+});

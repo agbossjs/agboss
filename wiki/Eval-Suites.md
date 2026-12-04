@@ -591,6 +591,11 @@ does not load"). The artifact (and `--json`'s `result`) gains `baseline` — `Ev
 baseline's `configHash`, `startedAt` and `runs`, `cases` (each `EvalCaseComparison`: `name`, `comparison`,
 `baseline` / `candidate` passes `{ passed, executed, planned }`) and `regressed` (the names).
 
+A run against a compact baseline also **tells**, without failing, when the baseline's section was measured
+against other surfaces than there are now — a case, the suite's policy or a judge changed since
+(`[eval.surface-mismatch]`, naming the items) — and what the ledger holds against those items now (stale,
+orphaned, forked). `--save-baseline` blocks on the same findings, and the project's gate reports them.
+
 ### `--save-baseline [<file.json>]`
 
 Writes what the run measured as the suite's baseline: the file given, else the suite's own place above.

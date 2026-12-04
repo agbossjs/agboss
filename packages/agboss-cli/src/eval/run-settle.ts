@@ -17,6 +17,7 @@ import {
   writeSavedBaseline,
 } from "./baseline-save.js";
 import { tierOf } from "./run-options.js";
+import { advisoriesOf } from "./baseline-advisory.js";
 import { chaosLine } from "./chaos-options.js";
 import { printRunTable } from "./run-report.js";
 
@@ -73,7 +74,12 @@ export async function settledOf(
   return {
     report,
     files: await reportsWrittenOf(context, report, targets),
-    warnings: baseline === undefined ? [] : environmentWarningsOf(baseline.report, ran),
+    warnings: [
+      ...(baseline === undefined ? [] : environmentWarningsOf(baseline.report, ran)),
+      ...(baseline?.compact === undefined
+        ? []
+        : await advisoriesOf(context, { report: ran, section: baseline.compact.section })),
+    ],
     ...(regression === undefined ? {} : { regression }),
   };
 }
