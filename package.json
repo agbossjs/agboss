@@ -45,7 +45,10 @@
   "scripts": {
     "build": "npm run build -w @agboss/core -w @agboss/cli -w @agboss/langfuse",
     "dev": "npm run dev -w @agboss/core",
-    "lint": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js .",
+    "lint": "npm run lint:core-src && npm run lint:core-tests && npm run lint:rest",
+    "lint:core-src": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js packages/agboss/src",
+    "lint:core-tests": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js packages/agboss/tests",
+    "lint:rest": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js . --ignore-pattern packages/agboss/src --ignore-pattern packages/agboss/tests",
     "format": "prettier --write . && node scripts/format-flows.mjs",
     "format:check": "prettier --check .",
     "typecheck": "npm run typecheck --workspaces",
