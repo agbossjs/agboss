@@ -197,7 +197,7 @@ A `@WorkflowFinish` is a pure port with no `deps`, so it has nothing to walk.
 
 **Proof:** [`limit-handlers.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/limit-handlers.test.ts), [`limit-handler-spend.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/limit-handler-spend.test.ts) (a sabotage for every kind of spending dependency, direct and through a service, and a clean action that passes); pending: the reference interpreter and generated programs (#1456) and a mutation and sabotage run of every rule above (#1457) complete this cell in wave 3 (the spending-action sabotage of decision 43 is this test; #1457 adds the mutation run).
 
-**Not reached:** a spend that goes around the container — an action that builds its own client and calls a model with it ([effect.ambient-io] refuses I/O outside an injected service, so that is a source rule in `agboss check`, C1); the action's own *writes*, which are allowed after a limit (that is the reaction to the limit) and counted.
+**Not reached:** a spend that goes around the container — an action that builds its own client and calls a model with it ([effect.ambient-io] refuses I/O outside an injected service, so that is a source rule in `agboss check`, C1); the `deps` of a code `@RagReranker` (only a model reranker counts as a spend of its knowledge base); the action's own *writes*, which are allowed after a limit (that is the reaction to the limit) and counted.
 
 ### S8 — Everything is wired
 

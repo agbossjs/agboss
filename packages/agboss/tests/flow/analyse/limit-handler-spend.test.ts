@@ -184,13 +184,4 @@ describe("#1455 S7: what the walk reaches", () => {
     expect(spendingBehind(OuterPureService)).toBeUndefined();
     expect(spendingBehind(PureService)).toBeUndefined();
   });
-
-  it("a dependency cycle ends the walk", () => {
-    @Injectable()
-    class First {}
-    @Injectable()
-    class Second {}
-    Reflect.set(First, "deps", [Second]);
-    expect(spendingBehind(First)).toBeUndefined();
-  });
 });

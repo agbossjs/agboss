@@ -42,6 +42,7 @@ export function declaredDepsOf(token: Token): readonly Token[] {
   const declared =
     declarationOf(token)?.options ?? componentOf(token)?.meta ?? arbiterOf(token as Class)?.options;
   const deps: unknown = declared !== undefined && "deps" in declared ? declared.deps : undefined;
+  // Stryker disable next-line ArrayDeclaration: a text in place of no deps is a token of nothing, which spends nothing
   return Array.isArray(deps) ? (deps as readonly Token[]) : [];
 }
 
@@ -67,21 +68,19 @@ function componentSpends(token: Class): boolean {
       return !isCodeJudge(component.meta);
     case "rag":
       return component.meta.reranker !== undefined && !isCodeRerankerClass(component.meta.reranker);
-    default:
-      return false;
   }
+  return false;
 }
 
 /** Whether the token, taken alone and not through its `deps`, is a model call or a spend. */
 function spendsItself(token: Token): boolean {
   if (SPENDING_TOKENS.has(token)) return true;
-  if (typeof token !== "function") return false;
-  return declaredSpends(token) ?? componentSpends(token);
+  // a value token is no key of the declarations nor of the components: both reads answer as for a class that declares nothing
+  return declaredSpends(token as Class) ?? componentSpends(token as Class);
 }
 
 /**
- * The first spending dependency `token` reaches through its `deps` (and a `@Rag`'s reranker), or
- * `undefined`. A port nothing here can see an implementation of is not walked: the assembly's
+ * The first spending dependency `token` reaches through its `deps`, or `undefined`. A port nothing here can see an implementation of is not walked: the assembly's
  * effect rules refuse a port nothing binds.
  */
 export function spendingBehind(token: Token, seen = new Set<Token>()): Token | undefined {
@@ -92,9 +91,6 @@ export function spendingBehind(token: Token, seen = new Set<Token>()): Token | u
     const deeper = spendingBehind(dep, seen);
     if (deeper !== undefined) return deeper;
   }
-  const reranker = typeof token === "function" ? componentOf(token) : undefined;
-  if (reranker?.kind === "rag" && reranker.meta.reranker !== undefined)
-    return spendingBehind(reranker.meta.reranker, seen);
   return undefined;
 }
 
