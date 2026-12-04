@@ -2,6 +2,7 @@ import { EXECUTION_LEASE_DATA_MAP } from "../store-data-maps.js";
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { Milliseconds } from "../../units/index.js";
 import type {
+  ActorRewriteRecord,
   ErasureCancelOutcome,
   ErasureJob,
   ErasureOpen,
@@ -14,6 +15,7 @@ import type { ExecutionTree } from "../execution-tree.repository.js";
 import { sqliteImplementation } from "./sqlite-connection.js";
 import { SqliteHoldLeases } from "./sqlite-hold-leases.js";
 import {
+  actorRewriteById,
   cancelledErasure,
   claimedJob,
   erasureJobById,
@@ -34,6 +36,13 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     return Promise.resolve(
       this.connection.transaction(() => openedErasure(this.connection.database, request, now)),
     );
+  }
+
+  actorRewriteOf(
+    tenantId: string,
+    lookupHashes: readonly string[],
+  ): Promise<ActorRewriteRecord | undefined> {
+    return Promise.resolve(actorRewriteById(this.connection.database, tenantId, lookupHashes));
   }
 
   erasureJobOf(jobId: string): Promise<ErasureJob | undefined> {

@@ -27,3 +27,18 @@ export class EffectErasedError extends AGBossError {
     );
   }
 }
+
+/**
+ * An actor was anonymised in this tenant (a rewrite is on record) and this instance has no key to look an id up by
+ * (neither `@DatabaseStorage({ anonymisationSecret })` nor `piiSecret` is set): a write that names an actor cannot be
+ * checked against the rewrites, so it is refused — never written with a raw id that may belong to an erased person.
+ */
+export class ActorKeyMissingError extends AGBossError {
+  static override readonly code: string = "erasure.actor-key-missing";
+
+  constructor() {
+    super(
+      "an actor of this tenant was anonymised and this instance has no anonymisation key to check a write against it: name @DatabaseStorage({ anonymisationSecret }) or piiSecret",
+    );
+  }
+}

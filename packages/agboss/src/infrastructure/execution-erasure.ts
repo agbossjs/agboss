@@ -1,3 +1,5 @@
+import type { ActorKeyring } from "./actor-keys.js";
+
 /**
  * What a lease store keeps of an erasure (#1471, ADR-0037): the durable job of one request, the block
  * it holds while it runs, and the trees a selector reaches. A selector names a person's data by key —
@@ -66,6 +68,47 @@ export interface ErasureJob {
   readonly createdAt: number;
   /** The runner's epoch: raised by every claim, so a stale runner's writes are refused. */
   readonly epoch: number;
+  /**
+   * The actor id of an actor job, sealed (AEAD, #1453 decision 118) for as long as the job runs: what a runner that
+   * takes the job over opens to go on. Wiped in the transaction that completes or cancels the job; absent for
+   * any other selector.
+   */
+  readonly sealedActorId?: string | undefined;
+}
+
+/** The job with its sealed actor id wiped: what a completed or called-off job keeps. */
+export function withoutSeal(job: ErasureJob): ErasureJob {
+  const { sealedActorId, ...rest } = job;
+  return sealedActorId === undefined ? job : rest;
+}
+
+/** Whether an unfinished job is the request's: the same selector (an actor's: under any of its lookup hashes). */
+export function isRequestedJob(job: ErasureJob, request: ErasureOpen): boolean {
+  const { selector } = job;
+  if (selector.kind === ErasureKind.Actor && request.actor !== undefined)
+    return (
+      selector.tenantId === request.selector.tenantId &&
+      request.actor.lookupHashes.includes(selector.lookupHash)
+    );
+  return selectorKeyOf(selector) === selectorKeyOf(request.selector);
+}
+
+/** An anonymised actor of a tenant, as the rewrite table keeps it: by the one-way lookup hash, never by the id. */
+export interface ActorRewriteRecord {
+  readonly lookupHash: string;
+  readonly pseudonym: string;
+  /** Whether the actor's organisation is replaced too (`anonymiseOrgId`). */
+  readonly anonymiseOrgId: boolean;
+}
+
+/** What an actor request records when it opens: the actor sealed for the job, and its rewrite. */
+export interface ActorOpen {
+  /** The actor id, sealed under the job's id. */
+  readonly sealedActorId: string;
+  /** What the write guard replaces the actor with from now on. */
+  readonly rewrite: ActorRewriteRecord;
+  /** The lookup hashes of the actor under the current and the previous key: an unfinished job under any is the same job. */
+  readonly lookupHashes: readonly string[];
 }
 
 /** What a new erasure request is made of. */
@@ -73,6 +116,8 @@ export interface ErasureOpen {
   readonly jobId: string;
   readonly selector: ErasureSelector;
   readonly options: string;
+  /** An actor request's seal and rewrite, written with the job in one transaction; absent for the other selectors. */
+  readonly actor?: ActorOpen | undefined;
 }
 
 /** A tree a selector reaches: its keys as its fence row carries them. */
@@ -173,6 +218,59 @@ export const isErasable = (store: unknown): store is ErasableStore =>
   typeof store === "object" &&
   store !== null &&
   typeof Reflect.get(store, "eraseData") === "function";
+
+/**
+ * What an anonymisation asks of a store (#1471, #1453 decisions 118 and 122): the actor's id replaced by its
+ * pseudonym — and its organisation's, when asked — everywhere the store names it as an actor (the `actorColumns`
+ * of its data map): only `actor.id` and `assignees`, never a payload. The rewrite is the one the write guard
+ * applies; the store records it before it rewrites a row, so a write that comes after never brings the id back.
+ */
+export interface ActorAnonymisation {
+  readonly tenantId: string;
+  readonly actorId: string;
+  /** The tenant's key ring: it makes an organisation's pseudonym. */
+  readonly keyring: ActorKeyring;
+  readonly rewrite: ActorRewriteRecord;
+}
+
+/** A store that anonymises an actor: the rows it rewrote, by collection of its data map. Idempotent. */
+export interface AnonymisableStore {
+  anonymiseActor(request: ActorAnonymisation): Promise<Readonly<Record<string, number>>>;
+}
+
+/** Whether `store` anonymises an actor. */
+export const isAnonymisable = (store: unknown): store is AnonymisableStore =>
+  typeof store === "object" &&
+  store !== null &&
+  typeof Reflect.get(store, "anonymiseActor") === "function";
+
+/** An open pause that names an actor: its id, and whether the actor is the one assignee (nobody else may answer it). */
+export interface ActorOpenPause {
+  readonly pauseId: string;
+  readonly isSoleAssignee: boolean;
+}
+
+/** The pause store's read for an actor request: the pending pauses assigned to the actor. */
+export interface ActorPauseSource {
+  openPausesOf(tenantId: string, actorId: string): Promise<readonly ActorOpenPause[]>;
+}
+
+/** Whether `store` tells the open pauses an actor is assigned to. */
+export const isActorPauseSource = (store: unknown): store is ActorPauseSource =>
+  typeof store === "object" &&
+  store !== null &&
+  typeof Reflect.get(store, "openPausesOf") === "function";
+
+/** A store whose write guard works under the application's key ring, bound when the application starts. */
+export interface ActorKeyBound {
+  bindActorKeyring(keyring: ActorKeyring): void;
+}
+
+/** Whether `store` takes a key ring. */
+export const isActorKeyBound = (store: unknown): store is ActorKeyBound =>
+  typeof store === "object" &&
+  store !== null &&
+  typeof Reflect.get(store, "bindActorKeyring") === "function";
 
 /** A run the record store ties to a scope: its root execution id and the thread and owner its records name. */
 export interface ReachedRun {

@@ -60,7 +60,10 @@ export function raisedInMemoryHold(
   const hold = newHoldOf(raise.request, raise.now);
   database.treeFences.set(key, { ...stored, hold, holdEpoch, fencedThroughToken });
   if (raise.transition !== undefined)
-    memoryStatusLog(database.statusTransitions).appended(raise.transition, new Date(raise.now));
+    memoryStatusLog(database.statusTransitions, database.actors.guard).appended(
+      raise.transition,
+      new Date(raise.now),
+    );
   return { ...hold, holdEpoch };
 }
 
@@ -91,7 +94,10 @@ export function clearedInMemoryHold(
   Reflect.deleteProperty(cleared, "hold");
   database.treeFences.set(key, cleared);
   if (clear.transition !== undefined)
-    memoryStatusLog(database.statusTransitions).appended(clear.transition, new Date(clear.now));
+    memoryStatusLog(database.statusTransitions, database.actors.guard).appended(
+      clear.transition,
+      new Date(clear.now),
+    );
 }
 
 /** Binary order, as a SQL `ORDER BY` of a text column in SQLite: the same on every store. */

@@ -5,7 +5,8 @@ import {
   ErasureStatus,
   blocksStart,
   isUnfinishedErasure,
-  selectorKeyOf,
+  withoutSeal,
+  isRequestedJob,
   type ErasureJob,
   type ErasureOpen,
   type ErasureScope,
@@ -94,18 +95,22 @@ export function openedInMemoryErasure(
   request: ErasureOpen,
   now: number,
 ): ErasureJob {
-  const key = selectorKeyOf(request.selector);
   for (const { job } of database.erasureJobs.values())
-    if (isUnfinishedErasure(job.status) && selectorKeyOf(job.selector) === key) return job;
+    if (isUnfinishedErasure(job.status) && isRequestedJob(job, request)) return job;
   const job: ErasureJob = {
     jobId: request.jobId,
     selector: request.selector,
-    status: ErasureStatus.Blocked,
+    // an actor request blocks nothing and drains nothing: it starts in phase 2
+    status:
+      request.selector.kind === ErasureKind.Actor ? ErasureStatus.Erasing : ErasureStatus.Blocked,
     options: request.options,
     state: "{}",
     createdAt: now,
     epoch: 0,
+    ...(request.actor === undefined ? {} : { sealedActorId: request.actor.sealedActorId }),
   };
+  if (request.actor !== undefined)
+    database.actors.record(request.selector.tenantId, request.actor.rewrite);
   database.erasureJobs.set(job.jobId, { job, leaseUntil: 0 });
   return job;
 }
@@ -148,7 +153,7 @@ export function finishedInMemoryJob(
   if (row === undefined || !isUnfinishedErasure(row.job.status)) return false;
   if (row.job.epoch !== job.epoch) return false;
   database.erasureJobs.set(job.jobId, {
-    job: { ...row.job, status: ErasureStatus.Completed, state: report },
+    job: { ...withoutSeal(row.job), status: ErasureStatus.Completed, state: report },
     leaseUntil: 0,
   });
   return true;

@@ -24,6 +24,9 @@ import { idsOfColumns, readStoredRow } from "../../core/stored-json.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { compactRows } from "./sqlite-history-compaction.js";
 import { columnsOf, whereOf } from "./sqlite-history-columns.js";
+import { ActorShape, actorIdsOf } from "../../core/actors/actor-shapes.js";
+import { HISTORY_ACTORS, actorsOf } from "../../core/actors/sqlite-actors.js";
+import { anonymisingHistory, bindingKeyring } from "./sqlite-actor-stores.js";
 
 const Row = z.object({ execution_id: z.string().optional(), record: z.string() });
 
@@ -197,16 +200,29 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     return row === undefined ? undefined : recordOf(row);
   }
 
-  #write(record: ExecutionHistoryRecord): void {
-    this.connection.database
+  #write(requested: ExecutionHistoryRecord): void {
+    const { database } = this.connection;
+    const actors = actorsOf(database);
+    // an anonymised actor never comes back under its id (#1471)
+    const record = actors.guard.value(requested.tenantId, ActorShape.History, requested);
+    database
       .prepare(
         "INSERT OR REPLACE INTO execution_history VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(...columnsOf(record));
+    actors.index(
+      HISTORY_ACTORS,
+      record.tenantId,
+      [record.executionId],
+      actorIdsOf(ActorShape.History, record),
+    );
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, EXECUTION_HISTORY_DATA_MAP);
+
+  readonly bindActorKeyring = bindingKeyring(() => this.connection);
+  readonly anonymiseActor = anonymisingHistory(() => this.connection);
 }
 
 sqliteImplementation(SqliteExecutionHistoryRepository);

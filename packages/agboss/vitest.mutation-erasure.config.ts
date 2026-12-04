@@ -13,6 +13,9 @@ export default defineConfig({
     setupFiles: ["./src/testing/setup.ts"],
     include: [
       "tests/app/erase-data*.test.ts",
+      "tests/app/erase-actor*.test.ts",
+      "tests/app/erase-scope*.test.ts",
+      "tests/infrastructure/actor-*.test.ts",
       "tests/infrastructure/erase*.test.ts",
       "tests/infrastructure/erasure-*.test.ts",
       "tests/run/new-run-id.test.ts",

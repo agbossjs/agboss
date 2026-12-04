@@ -6,6 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { idsOfColumns, parsedStoredJson, readStoredRow } from "../core/stored-json.js";
 import { BUILD_TABLES } from "./builds.js";
+import { ACTOR_TABLES_SCHEMA, TURN_ACTOR_TRIGGERS } from "../core/actors/sqlite-actors.js";
 import { TURN_STATUSES, type Turn } from "./types.js";
 
 /**
@@ -52,6 +53,8 @@ const MIGRATIONS: readonly string[] = [
    ${STATUS_TRANSITIONS_SCHEMA}`,
   // #1465: the build store — snapshots, builds with their rank, liveness, the identity each root rests under
   BUILD_TABLES,
+  // #1471: the actor index of the two tables above that name actors, and the triggers that keep it
+  `${ACTOR_TABLES_SCHEMA}\n${TURN_ACTOR_TRIGGERS}`,
 ];
 
 const TurnRow = z.object({

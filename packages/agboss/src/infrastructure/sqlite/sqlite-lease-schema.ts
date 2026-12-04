@@ -46,7 +46,7 @@ CREATE INDEX IF NOT EXISTS agboss_tree_fences_thread
  */
 export const ERASURE_SCHEMA = `CREATE TABLE IF NOT EXISTS agboss_erasure_jobs (
   job_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, kind TEXT NOT NULL, selector_key TEXT NOT NULL,
-  owner_id TEXT, thread_id TEXT, actor_hash TEXT, status TEXT NOT NULL, options TEXT NOT NULL,
+  owner_id TEXT, thread_id TEXT, actor_hash TEXT, sealed_actor_id TEXT, status TEXT NOT NULL, options TEXT NOT NULL,
   state TEXT NOT NULL, created_at INTEGER NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
   lease_until INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX IF NOT EXISTS agboss_erasure_jobs_active

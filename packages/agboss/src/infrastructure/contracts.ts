@@ -1,3 +1,4 @@
+import type { ActorKeyring } from "./actor-keys.js";
 import { BaseCheckpointSaver } from "@langchain/langgraph";
 import { InMemoryCheckpointSaver } from "./in-memory-checkpoint-saver.js";
 import type { Class, InjectionToken } from "../components/injection.js";
@@ -154,6 +155,8 @@ export const boundedContractOf = (cls: Class): Class | undefined => {
 
 /** What an application instance runs on: one instance per contract. */
 export interface Infrastructure {
+  /** The key an actor's anonymisation works under (#1471), the one the stores' write guards were told; none when the application names no key for it. */
+  readonly actorKeyring?: ActorKeyring | undefined;
   /**
    * The instance's runtime time (#262, #884): the listed `Clock`, else the system's; a test's
    * `VirtualClock`. What leases, the provider gate, rate limits and every wait read.

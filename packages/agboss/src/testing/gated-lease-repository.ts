@@ -2,6 +2,7 @@ import type {
   ErasureCancelOutcome,
   ErasureJob,
   ErasureOpen,
+  ActorRewriteRecord,
   ErasureScope,
   ErasureStatus,
   ScopedTreePage,
@@ -152,6 +153,13 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
   async openErasure(request: ErasureOpen): Promise<ErasureJob> {
     await this.gate.passed();
     return this.repository.openErasure(request);
+  }
+
+  actorRewriteOf(
+    tenantId: string,
+    lookupHashes: readonly string[],
+  ): Promise<ActorRewriteRecord | undefined> {
+    return this.repository.actorRewriteOf(tenantId, lookupHashes);
   }
 
   erasureJobOf(jobId: string): Promise<ErasureJob | undefined> {

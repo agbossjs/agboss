@@ -1,13 +1,24 @@
 import { erasing, erasedHistory } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
+import * as actors from "./in-memory-history-actors.js";
+import type { AnonymisableStore } from "./execution-erasure.js";
 import { EXECUTION_HISTORY_DATA_MAP } from "./service-data-maps.js";
 import { Injectable } from "../components/decorators.js";
-import type { ErrorRecord } from "../core/error-record.js";
-import type { WorkflowRecord } from "../flow/context/execution-context.js";
-import type { ExecutionRecord } from "../flow/runtime/execution-record.js";
-import type { ComponentRecord } from "../flow/runtime/records.js";
-import type { ExecutionAuditEventRecord } from "./execution-audit-log.repository.js";
-import type { OutboundCallRecord } from "./outbound-call.repository.js";
+import {
+  ExecutionHistoryStatus,
+  type ExecutionAnomalyMark,
+  type ExecutionFeedbackEntry,
+  type ExecutionHistoryRecord,
+} from "./execution-history-types.js";
+
+export {
+  ExecutionHistoryStatus,
+  type ApplicationRecord,
+  type ExecutionAnomalyMark,
+  type ExecutionContextRecord,
+  type ExecutionFeedbackEntry,
+  type ExecutionHistoryRecord,
+} from "./execution-history-types.js";
 import type { Page } from "../app/page.js";
 import {
   matchesSearch,
@@ -26,115 +37,6 @@ import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "./in-memory-database.
  * built-in default is in memory, `SqliteExecutionHistoryRepository` keeps it in the application's
  * SQLite file. `agboss executions export` reads it.
  */
-
-/** How a kept execution stands: moving, resting at a pause, or ended. */
-export enum ExecutionHistoryStatus {
-  /** Started and moving: its header row, written before its first step (#1030). */
-  Running = "running",
-  Paused = "paused",
-  Finished = "finished",
-  Failed = "failed",
-  Stopped = "stopped",
-  Cancelled = "cancelled",
-}
-
-/** The application instance that wrote a record. */
-export interface ApplicationRecord {
-  readonly name: string;
-  readonly version: string;
-  readonly instanceId: string;
-}
-
-/** The context values an execution ran with (#261), masked: its tenant and its execution fields. */
-export interface ExecutionContextRecord {
-  readonly tenant: Readonly<Record<string, unknown>>;
-  readonly execution: Readonly<Record<string, unknown>>;
-}
-
-/**
- * One piece of feedback on an execution (#1030): what a user or an operator said of it, its free
- * text masked by the workflow's PII policies before it is kept.
- */
-export interface ExecutionFeedbackEntry {
-  /** When it was given (ISO 8601, the application's `Clock`). */
-  readonly recordedAt: string;
-  /** How good the execution was: from -1 (bad) to 1 (good). */
-  readonly score: number;
-  /** Who gave it or how, in the caller's words (`thumbs`, `operator-review`). */
-  readonly kind: string;
-  /** Free-text tags, masked. */
-  readonly tags: readonly string[];
-  /** Free text, masked. */
-  readonly comment?: string;
-  /** What came of it for the person (`resolved`, `escalated`), in the caller's words. */
-  readonly outcome?: string;
-}
-
-/** A mark that an execution is worth keeping whole: a payload compaction leaves it alone. */
-export interface ExecutionAnomalyMark {
-  /** Why it was marked, in a code. */
-  readonly code: string;
-  /** When (ISO 8601, the application's `Clock`). */
-  readonly markedAt: string;
-}
-
-/** One root execution as the history keeps it: its record and its identity. */
-export interface ExecutionHistoryRecord extends ExecutionRecord {
-  readonly executionId: string;
-  /** Its tree's root: its own id (only roots are kept; its children are in `children`). */
-  readonly rootExecutionId: string;
-  /** The execution it was launched by; none for a root (a mesh caller is its `origin`). */
-  readonly parentExecutionId?: string;
-  readonly threadId: string;
-  readonly tenantId: string;
-  readonly application: ApplicationRecord;
-  readonly workflow: WorkflowRecord;
-  readonly status: ExecutionHistoryStatus;
-  /** When it started and, once it ended, when it ended (ISO 8601, the application's `Clock`). */
-  readonly startedAt: string;
-  readonly endedAt?: string;
-  /** Where it started and with what (its start's input). */
-  readonly start: ComponentRecord;
-  readonly input: unknown;
-  /** Where it finished and with what; none unless it finished. */
-  readonly finish?: ComponentRecord;
-  readonly output?: unknown;
-  /** Its context values — a field marked `sensitive` hidden. */
-  readonly contexts: ExecutionContextRecord;
-  /** What failed or cancelled it; none otherwise. */
-  readonly error?: ErrorRecord;
-  /**
-   * `true` when its checkpoint could not be unsealed (#1401) as it was stopped (#1458: `app.stop` overrides
-   * the framework's hold when the key is lost for good): the record is the header only — ids, status, times —
-   * and carries no path, scope, spend or contexts. Absent otherwise.
-   */
-  readonly checkpointUnreadable?: true;
-  /**
-   * Its tree's rows of the audit log (#501) when the record was saved, oldest first: who took its
-   * lease over and which of its steps were handed over. None in a record saved before #501.
-   */
-  readonly auditLog?: readonly ExecutionAuditEventRecord[];
-  /**
-   * Every call its tree made that left the system (#505), in the order recorded, masked like the
-   * record — so `agboss executions export` carries them. None in a record saved before #505.
-   */
-  readonly outboundCalls?: readonly OutboundCallRecord[];
-  /**
-   * What people said of it (#1030), oldest first. Written only by `appendFeedback`: a `save` keeps
-   * the entries the row already has, so none is lost to a save of the same execution.
-   */
-  readonly feedback: readonly ExecutionFeedbackEntry[];
-  /** Its anomaly marks; a `save` keeps those the row already has. */
-  readonly anomalies: readonly ExecutionAnomalyMark[];
-  /**
-   * `true` when a payload compaction (#865, `compactPayloadsBefore`) stripped its heavy payloads: the
-   * record is the header, the path, the spend, the error, the finish, `feedback` and `anomalies` only —
-   * no input or output, no scope, steps, tool calls, retrievals, children, pauses, contexts, audit rows
-   * or outbound calls. A trace promotion (`--from-execution`) and `mine-traces` refuse it.
-   * Absent otherwise.
-   */
-  readonly payloadCompacted?: true;
-}
 
 export abstract class ExecutionHistoryRepository {
   /** Whether the store answers (#300): one fast round trip. */
@@ -243,7 +145,12 @@ export class InMemoryExecutionHistoryRepository extends ExecutionHistoryReposito
     return Promise.resolve();
   }
 
-  save(record: ExecutionHistoryRecord): Promise<void> {
+  readonly bindActorKeyring = actors.bound(() => this.database);
+  readonly anonymiseActor: AnonymisableStore["anonymiseActor"] = (r) =>
+    Promise.resolve(actors.anonymised(this.database, r));
+
+  save(written: ExecutionHistoryRecord): Promise<void> {
+    const record = actors.guarded(this.database, written);
     const key = historyKeyOf(record.tenantId, record.executionId);
     const stored = this.database.executionHistory.get(key);
     this.database.executionHistory.set(

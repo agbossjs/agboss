@@ -7,6 +7,7 @@ import { keptOf, progressOf, reported } from "./erase-report.js";
 import { ErasureCannotCancelError, ErasureUnknownJobError, census } from "./erase-scope.js";
 import { EraseStatus, type EraseReport } from "./erase-types.js";
 import { sourcesOf, type EraseSurface } from "./erase-surface.js";
+import { actorJobReport } from "./erase-actor-run.js";
 
 /**
  * What an operator asks of a request after it was made (#1471, #1453 decision 116): where it is (`agboss erase
@@ -16,6 +17,8 @@ import { sourcesOf, type EraseSurface } from "./erase-surface.js";
 
 /** The report a job's row gives: the stored final one once completed, else its progress with the status it is in. */
 async function reportOfJob(surface: EraseSurface, job: ErasureJob): Promise<EraseReport> {
+  if (job.selector.kind === ErasureKind.Actor && job.status !== ErasureStatus.Completed)
+    return actorJobReport(surface, job);
   if (job.status === ErasureStatus.Completed) {
     const stored = storedReport(job.state);
     if (stored !== undefined) return stored;
@@ -30,8 +33,7 @@ async function reportOfJob(surface: EraseSurface, job: ErasureJob): Promise<Eras
           ? EraseStatus.BlockedByUndo
           : EraseStatus.Running;
   const { selector } = job;
-  if (selector.kind === ErasureKind.Actor)
-    throw new ErasureUnknownJobError("an actor request is read through its own report");
+  if (selector.kind === ErasureKind.Actor) return actorJobReport(surface, job);
   const found = await census(sourcesOf(surface), selector);
   return reported(
     selector,

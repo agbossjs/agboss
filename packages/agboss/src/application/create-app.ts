@@ -7,7 +7,7 @@ import type { Class } from "../components/injection.js";
 import { contextsOf } from "./instance-contexts.js";
 import { withEnvOverrides } from "./env-overrides.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
-import { sealedInfrastructureOf } from "./sealed-infrastructure.js";
+import { keyedInfrastructureOf } from "./actor-keyring.js";
 import { gatedInfrastructure } from "./lease-gate.js";
 import { applicationContainerOf, clockOf, resolveInfrastructure } from "./application-container.js";
 import { instanceAppOf } from "./compose-app.js";
@@ -164,7 +164,7 @@ async function builtOn(
     container: { ...container, onCreate },
   });
   // #1401: with a `piiSecret` named, a checkpoint reaches its store sealed
-  const infrastructure = sealedInfrastructureOf(gated, piiKey, assembled);
+  const infrastructure = keyedInfrastructureOf(gated, assembled, { env: processEnv, piiKey });
   const instance = await instancePartsOf(assembled, clock, log, infrastructure, contexts);
   const workflows: BuiltApp[] = [];
   const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure, build };

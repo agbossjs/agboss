@@ -476,16 +476,18 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
     // (undocumented)
     acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
     // (undocumented)
+    readonly actorRewriteOf: ExecutionIdStore["actorRewriteOf"];
+    // (undocumented)
     readonly cancelErasure: ExecutionIdStore["cancelErasure"];
     // (undocumented)
-    claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
+    readonly claimErasure: ExecutionIdStore["claimErasure"];
     // (undocumented)
     claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
     // (undocumented)
     clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     static readonly dataMap: DataMap;
     // (undocumented)
-    erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
+    readonly erasureJobOf: ExecutionIdStore["erasureJobOf"];
     // (undocumented)
     finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     // (undocumented)
@@ -535,7 +537,7 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
         readonly limit: number;
     }): Promise<ScopedTreePage>;
     // (undocumented)
-    unfinishedErasures(limit: number): Promise<readonly ErasureJob[]>;
+    readonly unfinishedErasures: ExecutionIdStore["unfinishedErasures"];
     // (undocumented)
     unpause(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     // (undocumented)
@@ -1076,7 +1078,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
 // @public
 export const executionHistoryRecordOfJson: (value: unknown) => ExecutionHistoryRecord;
 
-// @public (undocumented)
+// @public
 export abstract class ExecutionHistoryRepository {
     abstract appendFeedback(tenantId: string, executionId: string, entry: ExecutionFeedbackEntry): Promise<boolean>;
     abstract compactPayloadsBefore(cutoff: Date): Promise<number>;
@@ -1143,6 +1145,7 @@ export interface ExecutionLease {
 // @public
 export abstract class ExecutionLeaseRepository {
     abstract acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
+    abstract actorRewriteOf(tenantId: string, lookupHashes: readonly string[]): Promise<ActorRewriteRecord | undefined>;
     abstract cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
     abstract claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
     abstract claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
@@ -2819,6 +2822,8 @@ export class SqliteConnection implements OnDestroy {
 // @public
 export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     // (undocumented)
+    actorRewriteOf(tenantId: string, lookupHashes: readonly string[]): Promise<ActorRewriteRecord | undefined>;
+    // (undocumented)
     cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
     // (undocumented)
     claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
@@ -3515,6 +3520,7 @@ export interface WrittenLedgerMark {
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "clearFrameworkHold".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "listFrameworkHolds".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "openErasure".
+// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "actorRewriteOf".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "erasureJobOf".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "unfinishedErasures".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "claimErasure".
@@ -3558,26 +3564,25 @@ export interface WrittenLedgerMark {
 // src/infrastructure/execution-history-search.ts - (ae-undocumented) Missing documentation for "startedMilliseconds".
 // src/infrastructure/execution-history-search.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/infrastructure/execution-history-search.ts - (ae-undocumented) Missing documentation for "executionId".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "Paused".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "Finished".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "Failed".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "Stopped".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "Cancelled".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "name".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "version".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "instanceId".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "tenant".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "execution".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "executionId".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "threadId".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "tenantId".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "application".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "workflow".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "status".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "endedAt".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "input".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "output".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "ExecutionHistoryRepository".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "Paused".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "Finished".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "Failed".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "Stopped".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "Cancelled".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "name".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "version".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "instanceId".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "tenant".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "execution".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "application".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "status".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "endedAt".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "input".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "output".
 // src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
 // src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "holderInstanceId".
@@ -3713,6 +3718,7 @@ export interface WrittenLedgerMark {
 // src/infrastructure/sqlite/sqlite-cluster-mirror.ts - (ae-undocumented) Missing documentation for "endClusterLease".
 // src/infrastructure/sqlite/sqlite-cluster-mirror.ts - (ae-undocumented) Missing documentation for "mirroredLeaseOf".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "openErasure".
+// src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "actorRewriteOf".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "erasureJobOf".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "unfinishedErasures".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "claimErasure".

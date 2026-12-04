@@ -1,5 +1,8 @@
 import { erasingOn } from "./sqlite-erase-by-map.js";
-import type { ErasureReach } from "../execution-erasure.js";
+import type { ActorKeyring } from "../actor-keys.js";
+import type { ActorAnonymisation, ErasureReach } from "../execution-erasure.js";
+import { ANSWERS_ACTORS, TRANSITIONS_ACTORS, actorsOf } from "../../core/actors/sqlite-actors.js";
+import { anonymisedOnSqlite } from "./sqlite-actor-anonymise.js";
 import { reachedRuns } from "../turn-store-erase.js";
 import type { DataMap } from "../data-map.js";
 import { EXECUTION_RECORD_DATA_MAP } from "../store-data-maps.js";
@@ -222,6 +225,17 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, EXECUTION_RECORD_DATA_MAP);
+
+  /** The key the write guard works under (#1471). */
+  readonly bindActorKeyring = (keyring: ActorKeyring): void => {
+    actorsOf(this.connection.database).keyring = keyring;
+  };
+
+  /** Replaces the actor in the pause answers and the thread status history, found by the actor index (#1471). */
+  readonly anonymiseActor = (
+    request: ActorAnonymisation,
+  ): Promise<Readonly<Record<string, number>>> =>
+    anonymisedOnSqlite(this.connection, [ANSWERS_ACTORS, TRANSITIONS_ACTORS], request);
 
   /** The runs the scope reaches through the thread-owner and turn tables (#1471): trees whose fence row has no keys. */
   reachOfScope(

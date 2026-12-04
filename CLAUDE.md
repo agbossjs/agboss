@@ -1381,7 +1381,7 @@ registered …`); a class in `providers` without a decorator fails with `[di.und
   `[di.ambiguous-implementation]`) — or, for the stores, given by **storage components** (#1321): `@Application({ storage:
 AppDatabaseStorage })` or `storage: { database, cluster?, objects? }`, each a decorated class that holds its driver —
   `@DatabaseStorage({ name?, description?, driver: SqliteDriver({ path: env("…") }), auditLogTtl, ledgerEntriesTtl,
-idempotencySecret?, piiSecret?, previousIdempotencySecret?, previousPiiSecret? })` (`SqliteDriver.inMemory()` for a
+idempotencySecret?, piiSecret?, previousIdempotencySecret?, previousPiiSecret?, anonymisationSecret? })` (`SqliteDriver.inMemory()` for a
   test; the store packages bring `PostgresDriver`, `MongoDriver` — `defineStorageDriver` from `@agboss/core/stores` —;
   `InMemoryDatabaseStorage` is the built-in in-memory database an application with no `storage` gets), `@ClusterStorage({ driver:
 RedisDriver(…) })` (the leases, the child queue and the rate limits; its lease keeps its execution ids in the

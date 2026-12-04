@@ -32,6 +32,8 @@ export interface SqliteTestStorageOptions {
    * optional): the checkpoints are then sealed (#1401). `testWith` gives its test keys when they are not set.
    */
   readonly pii?: { readonly secret: string; readonly previous?: string };
+  /** The variable of the key an actor's anonymisation works under (`anonymisationSecret`, #1471). */
+  readonly anonymisation?: string;
 }
 
 let count = 0;
@@ -85,6 +87,9 @@ export function sqliteTestStorage(options: SqliteTestStorageOptions = {}): Class
             ? {}
             : { previousPiiSecret: secret.optional(options.pii.previous) }),
         }),
+    ...(options.anonymisation === undefined
+      ? {}
+      : { anonymisationSecret: secret(options.anonymisation) }),
   })
   class SqliteTestStorage {}
   return SqliteTestStorage;

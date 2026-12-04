@@ -24,6 +24,7 @@ import type { QueuedChildExecution } from "./child-execution-queue.repository.js
 import type { ExecutionAuditEventRecord } from "./execution-audit-log.repository.js";
 import type { ErasureJob } from "./execution-erasure.js";
 import type { OutboundCallRecord } from "./outbound-call.repository.js";
+import { InMemoryActors } from "./in-memory-actors.js";
 
 /**
  * The rows of the in-memory defaults of the shared contracts (#265): leases, tree keys and
@@ -44,6 +45,8 @@ export class InMemoryDatabase {
    * cancelled before its first acquire has this row and no lease row (its first acquire is token 1).
    */
   readonly treeFences = new Map<string, TreeFenceRow>();
+  /** The anonymised actors and the key the in-memory stores' write guard works under (#1471, `agboss_actor_rewrites`). */
+  readonly actors = new InMemoryActors();
   /** The erasure requests by job id (#1471, `agboss_erasure_jobs`). */
   readonly erasureJobs = new Map<string, ErasureJobRow>();
   /** Every execution id handed out (#591), by the id alone, with the root of its tree (#1471): never removed, never given twice. */

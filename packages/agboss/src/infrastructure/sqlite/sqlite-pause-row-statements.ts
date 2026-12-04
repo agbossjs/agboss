@@ -10,6 +10,8 @@ import {
 } from "../pause-record.js";
 import { pauseRecordOfJson } from "../stored-pause.js";
 import { parsedStoredJson, readStoredRow } from "../../core/stored-json.js";
+import { guardedPause, pauseActorIds } from "../actor-pause.js";
+import { PAUSES_ACTORS, actorsOf } from "../../core/actors/sqlite-actors.js";
 
 /**
  * A pause row of `SqlitePausedExecutionRepository` read and written (#267 S35, S107): its columns
@@ -123,9 +125,30 @@ const storedOf = (pause: PauseRecord): string => {
   });
 };
 
+/** The columns an update of a pause sets, in the order of its statement. */
+const updatedColumnsOf = (pause: PauseRecord): (string | number | null)[] => [
+  ...[pause.status, pause.isSent ? 1 : 0, storedOf(pause)],
+  ...[pause.answer === undefined ? null : JSON.stringify(pause.answer), pause.resolution ?? null],
+  ...[pause.resolvedAt?.toISOString() ?? null, pause.expiresAt?.toISOString() ?? null],
+  pause.remindAt?.toISOString() ?? null,
+];
+
 /** The statements of the pauses, on one connection's database. */
 export class SqlitePauseRows {
   constructor(private readonly database: DatabaseSync) {}
+
+  #guarded(pause: PauseRecord): PauseRecord {
+    return guardedPause(actorsOf(this.database).guard, pause);
+  }
+
+  #indexed(pause: PauseRecord): void {
+    actorsOf(this.database).index(
+      PAUSES_ACTORS,
+      pause.tenantId,
+      [pause.pauseId],
+      pauseActorIds(pause),
+    );
+  }
 
   /** The pause of the step key in the tenant's tree (#663: never another tree's). */
   findByStepKey({ tenantId, rootExecutionId, stepKey }: PauseRecord): PauseRecord | undefined {
@@ -142,7 +165,8 @@ export class SqlitePauseRows {
     return row === undefined ? undefined : toPauseRecord(row);
   }
 
-  insert(pause: PauseRecord): void {
+  insert(written: PauseRecord): void {
+    const pause = this.#guarded(written);
     this.database
       .prepare(
         "INSERT INTO pauses (tenant_id, pause_id, step_key, root_execution_id, status, is_sent, pause, expires_at, remind_at, target) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -159,6 +183,7 @@ export class SqlitePauseRows {
         pause.remindAt?.toISOString() ?? null,
         pause.target,
       );
+    this.#indexed(pause);
   }
 
   findById(tenantId: string, pauseId: string): PauseRecord | undefined {
@@ -180,24 +205,14 @@ export class SqlitePauseRows {
    * first): its status, flag, answer, resolution, times and JSON — one conditional `UPDATE`, so a
    * row another writer changed is never overwritten. `false` when it is no longer `was`.
    */
-  write(changed: PauseRecord, was: PauseStatus): boolean {
+  write(requested: PauseRecord, was: PauseStatus): boolean {
+    const changed = this.#guarded(requested);
     const { changes } = this.database
       .prepare(
         "UPDATE pauses SET status = ?, is_sent = ?, pause = ?, answer = ?, resolution = ?, resolved_at = ?, expires_at = ?, remind_at = ? WHERE tenant_id = ? AND pause_id = ? AND status = ?",
       )
-      .run(
-        changed.status,
-        changed.isSent ? 1 : 0,
-        storedOf(changed),
-        changed.answer === undefined ? null : JSON.stringify(changed.answer),
-        changed.resolution ?? null,
-        changed.resolvedAt?.toISOString() ?? null,
-        changed.expiresAt?.toISOString() ?? null,
-        changed.remindAt?.toISOString() ?? null,
-        changed.tenantId,
-        changed.pauseId,
-        was,
-      );
+      .run(...updatedColumnsOf(changed), changed.tenantId, changed.pauseId, was);
+    if (changes > 0) this.#indexed(changed);
     return changes > 0;
   }
 }

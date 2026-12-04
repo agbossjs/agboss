@@ -1,6 +1,8 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { z } from "zod";
 import { storedTextOf, textOf } from "./schema.js";
+import type { ActorGuard } from "../core/actors/actor-guard.js";
+import { TRANSITIONS_ACTORS, actorsOf } from "../core/actors/sqlite-actors.js";
 import {
   StatusTrigger,
   ThreadStatus,
@@ -68,6 +70,23 @@ function transitionOfRow(row: unknown): ThreadStatusTransition {
   };
 }
 
+/** A transition as the rewrites of its tenant say it is kept (#1471): an anonymised actor never comes back under its id. */
+const guardedTransition = (
+  guard: ActorGuard,
+  planned: ThreadStatusTransition,
+): ThreadStatusTransition =>
+  planned.actor === undefined
+    ? planned
+    : { ...planned, actor: guard.id(planned.tenantId, planned.actor) };
+
+/** The row a transition is stored as. */
+const valuesOf = (written: ThreadStatusTransition): SQLInputValue[] => [
+  ...[written.tenantId, written.threadId, written.seq, written.fromStatus, written.toStatus],
+  ...[written.trigger, written.reason === undefined ? null : storedTextOf(written.reason)],
+  ...[written.actor === undefined ? null : storedTextOf(written.actor), written.leaseToken ?? null],
+  written.at.toISOString(),
+];
+
 /** The history in the SQLite tables of `database`: the transaction around a call is the caller's. */
 export function sqliteStatusLog(database: DatabaseSync): StatusLog {
   const lastOf: StatusLog["lastOf"] = ({ tenantId, threadId }) => {
@@ -82,26 +101,20 @@ export function sqliteStatusLog(database: DatabaseSync): StatusLog {
   return {
     lastOf,
     appended: (next, at) => {
-      const written = transitionOf(next, lastOf(next), at);
-      if (written === undefined) return undefined;
-      const values: SQLInputValue[] = [
-        written.tenantId,
-        written.threadId,
-        written.seq,
-        written.fromStatus,
-        written.toStatus,
-        written.trigger,
-        written.reason === undefined ? null : storedTextOf(written.reason),
-        written.actor === undefined ? null : storedTextOf(written.actor),
-        written.leaseToken ?? null,
-        written.at.toISOString(),
-      ];
+      const planned = transitionOf(next, lastOf(next), at);
+      if (planned === undefined) return undefined;
+      const actors = actorsOf(database);
+      const written = guardedTransition(actors.guard, planned);
       database
         .prepare(
           `INSERT INTO thread_status_transitions (tenant_id, thread_id, seq, from_status, to_status,
            trigger, reason, actor, lease_token, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(...values);
+        .run(...valuesOf(written));
+      if (written.actor !== undefined) {
+        const key = [written.threadId, written.seq];
+        actors.index(TRANSITIONS_ACTORS, written.tenantId, key, [written.actor]);
+      }
       return written;
     },
     historyOf: ({ tenantId, threadId }) =>
@@ -120,7 +133,10 @@ export function sqliteStatusLog(database: DatabaseSync): StatusLog {
 }
 
 /** The history in memory, by `tenantId` + `threadId`: what the in-memory stores of one instance share. */
-export function memoryStatusLog(rows: Map<string, ThreadStatusTransition[]>): StatusLog {
+export function memoryStatusLog(
+  rows: Map<string, ThreadStatusTransition[]>,
+  guard?: ActorGuard,
+): StatusLog {
   const keyOf = ({ tenantId, threadId }: { tenantId: string; threadId: string }): string =>
     `${tenantId}\u0000${threadId}`;
   return {
@@ -128,8 +144,10 @@ export function memoryStatusLog(rows: Map<string, ThreadStatusTransition[]>): St
     appended: (next, at) => {
       const key = keyOf(next);
       const kept = rows.get(key) ?? [];
-      const written = transitionOf(next, kept.at(-1), at);
-      if (written === undefined) return undefined;
+      const planned = transitionOf(next, kept.at(-1), at);
+      if (planned === undefined) return undefined;
+      // an anonymised actor never comes back under its id (#1471)
+      const written = guard === undefined ? planned : guardedTransition(guard, planned);
       rows.set(key, [...kept, written]);
       return written;
     },

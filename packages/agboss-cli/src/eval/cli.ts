@@ -16,6 +16,8 @@ const LOADED: Readonly<Record<string, (context: CommandContext) => Promise<Comma
   "mine-traces": async (context) => (await import("./mine-cli.js")).evalMineTracesCommand(context),
   "score-traces": async (context) =>
     (await import("./score-cli.js")).evalScoreTracesCommand(context),
+  "find-provenance": async (context) =>
+    (await import("./find-provenance-cli.js")).evalFindProvenanceCommand(context),
   show: async (context) => (await import("./show-cli.js")).evalShowCommand(context),
   ui: async (context) => (await import("./ui-cli.js")).evalUiCommand(context),
   calibrate: async (context) => (await import("./calibrate-cli.js")).evalCalibrateCommand(context),

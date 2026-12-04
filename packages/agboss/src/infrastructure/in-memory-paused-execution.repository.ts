@@ -1,22 +1,82 @@
-import type { ErasableStore } from "./execution-erasure.js";
+import { anonymisingMap } from "../core/actors/actor-guard.js";
+import type { ActorKeyring } from "./actor-keys.js";
+import { PauseStatus } from "./pause-record.js";
+import type {
+  ActorAnonymisation,
+  ActorKeyBound,
+  ActorOpenPause,
+  ActorPauseSource,
+  AnonymisableStore,
+  ErasableStore,
+} from "./execution-erasure.js";
+import { ErasureKind } from "./execution-erasure.js";
 import { erasedPauses } from "./in-memory-pause-erase.js";
 import { Injectable } from "../components/decorators.js";
 import { InMemoryPauseStore } from "./in-memory-pause-store.js";
+import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "./in-memory-database.js";
 
 /**
  * The built-in default: paused executions in memory — another application instance cannot resume
  * them, and they are lost on restart. Every operation is one synchronous step of the store behind
  * it (`in-memory-pause-store.ts`), so it is atomic.
  */
-@Injectable()
-export class InMemoryPausedExecutionRepository extends InMemoryPauseStore {
+@Injectable({ deps: [IN_MEMORY_DATABASE] })
+export class InMemoryPausedExecutionRepository
+  extends InMemoryPauseStore
+  implements AnonymisableStore, ActorPauseSource, ActorKeyBound
+{
   /** Executes the data map's erasure for the scope (#1471, ADR-0037): the pauses, their notices and the paused runs. */
-  readonly eraseData: ErasableStore["eraseData"] = (target) =>
-    erasedPauses(target, {
+  readonly eraseData: ErasableStore["eraseData"] = async (target) => {
+    const done = await erasedPauses(target, {
       pauses: () => this.pauses(),
       book: this.book,
       runs: (tenantId, isIn) => this.erasedRuns(tenantId, isIn),
     });
+    // a tenant's erasure takes the rewrites of its actors too (an owner's or a thread's leaves them: they still protect)
+    if (target.scope.kind !== ErasureKind.Tenant) return done;
+    return {
+      ...done,
+      erased: {
+        ...done.erased,
+        agboss_actor_rewrites: this.actors.forgetTenant(target.scope.tenantId),
+      },
+    };
+  };
+
+  constructor(database?: InMemoryDatabase) {
+    super(database?.actors);
+  }
+
+  /** The key the write guard works under (#1471). */
+  bindActorKeyring(keyring: ActorKeyring): void {
+    this.actors.keyring = keyring;
+  }
+
+  /** The open pauses assigned to the actor (#1471): scanned, in memory nothing indexes them. */
+  openPausesOf(tenantId: string, actorId: string): Promise<readonly ActorOpenPause[]> {
+    return Promise.resolve(
+      this.pauses().flatMap((pause) =>
+        pause.tenantId === tenantId &&
+        pause.status === PauseStatus.Pending &&
+        (pause.assignees ?? []).includes(actorId)
+          ? [{ pauseId: pause.pauseId, isSoleAssignee: pause.assignees?.length === 1 }]
+          : [],
+      ),
+    );
+  }
+
+  /** Replaces the actor in the pauses, their notices and the paused runs of the tenant (#1471): the rewrite recorded first. */
+  anonymiseActor(request: ActorAnonymisation): Promise<Readonly<Record<string, number>>> {
+    const { tenantId, actorId, keyring, rewrite } = request;
+    this.actors.record(tenantId, rewrite);
+    const map = anonymisingMap(keyring, tenantId, { id: actorId, ...rewrite });
+    const book = this.book.anonymised(tenantId, map);
+    return Promise.resolve({
+      pauses: book.pauses,
+      pause_notices: book.mailboxes,
+      paused_executions: this.anonymisedRuns(tenantId, map),
+    });
+  }
 
   override ping(): Promise<void> {
     return Promise.resolve();

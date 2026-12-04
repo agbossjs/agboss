@@ -6,8 +6,9 @@ import type { Milliseconds } from "../units/index.js";
  * what was erased, kept and out of reach. Ids and counts only, never a payload.
  */
 
-/** Which data a call erases: the tenant's (`tenantId` alone), one owner's or one thread's. */
+/** Which data a call erases: the tenant's (`tenantId` alone), one owner's or one thread's — or an actor's identity (`actorId`), anonymised. */
 export type EraseSelection =
+  | ActorSelection
   | {
       readonly tenantId?: string | undefined;
       readonly ownerId?: undefined;
@@ -24,6 +25,28 @@ export type EraseSelection =
       readonly threadId: string;
     };
 
+/**
+ * Anonymises one actor of a tenant (#1471, #1453 decisions 46, 118, 122): `actorId` is who answered a pause, who was
+ * assigned, who gave a command — a name the application gave, not an owner. Nothing is deleted and no start is
+ * blocked: the identity becomes one deterministic, tenant-scoped, one-way pseudonym in every store that names it.
+ */
+export interface ActorSelection {
+  readonly tenantId?: string | undefined;
+  readonly actorId: string;
+  readonly ownerId?: undefined;
+  readonly threadId?: undefined;
+}
+
+/** One execution tree or thread an erasure reaches, as the provenance manifest names it: ids only. */
+export interface ProvenanceEntry {
+  readonly kind: "execution" | "thread";
+  readonly tenantId: string;
+  readonly id: string;
+}
+
+/** Where the provenance manifest goes: called once per tree root and per thread, in the order met, before anything is erased. */
+export type ProvenanceSink = (entry: ProvenanceEntry) => void | Promise<void>;
+
 /** What a call does besides selecting. */
 export interface EraseOptions {
   /** Reports what the scope reaches and changes nothing (no job, no block). */
@@ -35,6 +58,22 @@ export interface EraseOptions {
   readonly abandonUndo?: boolean | undefined;
   /** How long live trees may take to cancel and undo (default 30 s). */
   readonly undoDrainTimeout?: Milliseconds | undefined;
+  /**
+   * Streams every execution tree and thread the request reaches (not the report's bounded sample) to the caller, before
+   * anything is erased: what `agboss erase --provenance-manifest-out` writes, so promoted eval cases in git can be found.
+   * A sink that throws stops the request before it changes anything. Not kept in the job: a resuming instance has none.
+   */
+  readonly provenanceManifest?: ProvenanceSink | undefined;
+  /**
+   * An actor request only: also replace the `orgId` of the actor's `PauseActor` by a one-way pseudonym (default: the
+   * organisation stays). Once a request asked for it, the actor's later writes follow.
+   */
+  readonly anonymiseOrgId?: boolean | undefined;
+  /**
+   * An actor request only: the assignee an open pause moves to when the actor is its one assignee — without it such a
+   * pause (nobody else could answer it once the actor is a pseudonym) refuses the request and names the pauses.
+   */
+  readonly reassignOpenPausesTo?: string | undefined;
 }
 
 /** Where a request is. */
@@ -59,6 +98,8 @@ export interface StoreReport {
   readonly erased: EraseCounts;
   readonly tombstoned: EraseCounts;
   readonly cleared: EraseCounts;
+  /** An actor request: rows whose actor identity was replaced, by collection. */
+  readonly anonymised?: EraseCounts | undefined;
   /** Collections the selector's keys cannot reach. */
   readonly notSelected: readonly string[];
 }
@@ -78,6 +119,8 @@ export interface EraseReport {
     readonly tenantId: string;
     readonly ownerId?: string | undefined;
     readonly threadId?: string | undefined;
+    /** An actor request: the pseudonym that replaced the actor — never the id. */
+    readonly actorPseudonym?: string | undefined;
   };
   /**
    * The execution trees in scope, how many were cancelled live, and — for an owner or a thread — how many trees of

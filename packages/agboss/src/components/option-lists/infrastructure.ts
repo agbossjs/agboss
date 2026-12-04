@@ -162,6 +162,7 @@ export const DATABASE_STORAGE_KEYS = optionKeys<DatabaseStorageOptions>()([
   "previousIdempotencySecret",
   "piiSecret",
   "previousPiiSecret",
+  "anonymisationSecret",
 ]);
 
 export const CLUSTER_STORAGE_KEYS = optionKeys<ClusterStorageOptions>()([

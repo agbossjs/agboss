@@ -76,6 +76,83 @@ export interface ActivateBuildCommand {
 }
 
 // @public
+export interface ActorAnonymisation {
+    // (undocumented)
+    readonly actorId: string;
+    readonly keyring: ActorKeyring;
+    // (undocumented)
+    readonly rewrite: ActorRewriteRecord;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
+export interface ActorKeyBound {
+    // (undocumented)
+    bindActorKeyring(keyring: ActorKeyring): void;
+}
+
+// @public
+export class ActorKeyring {
+    constructor(roots: ActorKeyRoots);
+    lookupHashesOf(tenantId: string, actorId: string): readonly string[];
+    orgPseudonymOf(tenantId: string, orgId: string): string;
+    pseudonymOf(tenantId: string, actorId: string): string;
+    seal(actorId: string, jobId: string): string;
+    unseal(sealed: string, jobId: string): string | undefined;
+}
+
+// @public
+export interface ActorKeyRoots {
+    // (undocumented)
+    readonly key: string;
+    // (undocumented)
+    readonly previousKey?: string | undefined;
+}
+
+// @public
+export interface ActorOpen {
+    readonly lookupHashes: readonly string[];
+    readonly rewrite: ActorRewriteRecord;
+    readonly sealedActorId: string;
+}
+
+// @public
+export interface ActorOpenPause {
+    // (undocumented)
+    readonly isSoleAssignee: boolean;
+    // (undocumented)
+    readonly pauseId: string;
+}
+
+// @public
+export interface ActorPauseSource {
+    // (undocumented)
+    openPausesOf(tenantId: string, actorId: string): Promise<readonly ActorOpenPause[]>;
+}
+
+// @public
+export interface ActorRewriteRecord {
+    readonly anonymiseOrgId: boolean;
+    // (undocumented)
+    readonly lookupHash: string;
+    // (undocumented)
+    readonly pseudonym: string;
+}
+
+// @public
+export interface ActorSelection {
+    // (undocumented)
+    readonly actorId: string;
+    // (undocumented)
+    readonly ownerId?: undefined;
+    // (undocumented)
+    readonly tenantId?: string | undefined;
+    // (undocumented)
+    readonly threadId?: undefined;
+}
+
+// @public
 export type AfterStep<TInstance, THead extends PathHead> = BuiltPath<THead> & StepContinuation<TInstance, THead>;
 
 // @public
@@ -372,6 +449,12 @@ export interface AllowanceOptions {
 
 // @public
 export function AllowInProcessState(options: AllowanceOptions): <C extends Class>(value: C) => C;
+
+// @public
+export interface AnonymisableStore {
+    // (undocumented)
+    anonymiseActor(request: ActorAnonymisation): Promise<Readonly<Record<string, number>>>;
+}
 
 // @public
 export enum AnswerFiles {
@@ -2223,6 +2306,7 @@ export function DatabaseStorage(options: DatabaseStorageOptions): <TClass extend
 
 // @public
 export interface DatabaseStorageOptions {
+    readonly anonymisationSecret?: SecretRef;
     readonly auditLogTtl: Milliseconds | Ttl.Forever | Ttl.None;
     // (undocumented)
     readonly description?: string;
@@ -2598,7 +2682,10 @@ export type EraseCounts = Readonly<Record<string, number>>;
 // @public
 export interface EraseOptions {
     readonly abandonUndo?: boolean | undefined;
+    readonly anonymiseOrgId?: boolean | undefined;
     readonly dryRun?: boolean | undefined;
+    readonly provenanceManifest?: ProvenanceSink | undefined;
+    readonly reassignOpenPausesTo?: string | undefined;
     readonly undoDrainTimeout?: Milliseconds | undefined;
 }
 
@@ -2629,6 +2716,7 @@ export interface EraseReport {
         readonly tenantId: string;
         readonly ownerId?: string | undefined;
         readonly threadId?: string | undefined;
+        readonly actorPseudonym?: string | undefined;
     };
     // (undocumented)
     readonly status: EraseStatus;
@@ -2642,7 +2730,7 @@ export interface EraseReport {
 }
 
 // @public
-export type EraseSelection = {
+export type EraseSelection = ActorSelection | {
     readonly tenantId?: string | undefined;
     readonly ownerId?: undefined;
     readonly threadId?: undefined;
@@ -2692,6 +2780,7 @@ export interface ErasureJob {
     // (undocumented)
     readonly jobId: string;
     readonly options: string;
+    readonly sealedActorId?: string | undefined;
     // (undocumented)
     readonly selector: ErasureSelector;
     readonly state: string;
@@ -2712,6 +2801,7 @@ export enum ErasureKind {
 
 // @public
 export interface ErasureOpen {
+    readonly actor?: ActorOpen | undefined;
     // (undocumented)
     readonly jobId: string;
     // (undocumented)
@@ -3205,7 +3295,7 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
     readonly workflow: WorkflowRecord;
 }
 
-// @public (undocumented)
+// @public
 export abstract class ExecutionHistoryRepository {
     abstract appendFeedback(tenantId: string, executionId: string, entry: ExecutionFeedbackEntry): Promise<boolean>;
     abstract compactPayloadsBefore(cutoff: Date): Promise<number>;
@@ -3269,7 +3359,7 @@ export interface ExecutionIds {
 }
 
 // @public
-export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "markedOf" | "openErasure" | "erasureJobOf" | "unfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased"> & ClusterLeaseMirror;
+export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased"> & ClusterLeaseMirror;
 
 // @public
 export type ExecutionInputOf<TInstance> = WorkflowStartEntry<TInstance> extends {
@@ -3308,6 +3398,7 @@ export interface ExecutionLeaseLostErrorOptions {
 // @public
 export abstract class ExecutionLeaseRepository {
     abstract acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
+    abstract actorRewriteOf(tenantId: string, lookupHashes: readonly string[]): Promise<ActorRewriteRecord | undefined>;
     abstract cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
     abstract claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
     abstract claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
@@ -5303,6 +5394,15 @@ export enum InterruptReason {
     Stopped = "stopped",
     TimedOut = "timed-out"
 }
+
+// @public
+export const isActorKeyBound: (store: unknown) => store is ActorKeyBound;
+
+// @public
+export const isActorPauseSource: (store: unknown) => store is ActorPauseSource;
+
+// @public
+export const isAnonymisable: (store: unknown) => store is AnonymisableStore;
 
 // @public
 export interface IsolatedWorkerOptions {
@@ -7963,6 +8063,19 @@ export type PromptSource = PromptPart | readonly [PromptPart, ...PromptPart[]];
 export type PromptVariables = Readonly<Record<string, string | EnvRef<string>>>;
 
 // @public
+export interface ProvenanceEntry {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly kind: "execution" | "thread";
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
+export type ProvenanceSink = (entry: ProvenanceEntry) => void | Promise<void>;
+
+// @public
 export function provide<T>(token: InjectionToken<T>, cls: Class<NoInfer<T>>): ClassProvider<T>;
 
 // @public
@@ -8907,7 +9020,11 @@ export class SqliteExecutionAuditLogRepository extends ExecutionAuditLogReposito
 export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository {
     constructor(connection: SqliteConnection);
     // (undocumented)
+    readonly anonymiseActor: (request: ActorAnonymisation) => Promise<Readonly<Record<string, number>>>;
+    // (undocumented)
     appendFeedback(tenantId: string, executionId: string, entry: ExecutionFeedbackEntry): Promise<boolean>;
+    // (undocumented)
+    readonly bindActorKeyring: (keyring: ActorKeyring) => void;
     // (undocumented)
     compactPayloadsBefore(cutoff: Date): Promise<number>;
     static readonly dataMap: DataMap;
@@ -8977,10 +9094,12 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext, idGenerator: IdGenerator);
     // (undocumented)
     addSummary(summary: NewSummary): Promise<Summary>;
+    readonly anonymiseActor: (request: ActorAnonymisation) => Promise<Readonly<Record<string, number>>>;
     // (undocumented)
     append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
     // (undocumented)
     before(tenantId: string, threadId: string, turnId: string, limit: number): Promise<Turn[]>;
+    readonly bindActorKeyring: (keyring: ActorKeyring) => void;
     // (undocumented)
     get builds(): BuildStore;
     // (undocumented)
@@ -9135,6 +9254,10 @@ export class SqlitePausedExecutionRepository extends PausedExecutionRepository {
     // (undocumented)
     ackNotice(claim: PauseNoticeClaim, at: Date): Promise<PauseNoticeClaim | undefined>;
     // (undocumented)
+    readonly anonymiseActor: (request: ActorAnonymisation) => Promise<Readonly<Record<string, number>>>;
+    // (undocumented)
+    readonly bindActorKeyring: (keyring: ActorKeyring) => void;
+    // (undocumented)
     cancelByTenantIdAndPauseId(...args: Parameters<PausedExecutionRepository["cancelByTenantIdAndPauseId"]>): Promise<PauseRecord | undefined>;
     // (undocumented)
     changeTimeoutByTenantIdAndPauseId(...args: Parameters<PausedExecutionRepository["changeTimeoutByTenantIdAndPauseId"]>): Promise<PauseRecord | undefined>;
@@ -9186,6 +9309,8 @@ export class SqlitePausedExecutionRepository extends PausedExecutionRepository {
     markTakenByTenantIdAndPauseId(tenantId: string, pauseId: string): Promise<void>;
     // (undocumented)
     noticeOnceByTenantIdAndPauseId(...args: Parameters<PausedExecutionRepository["noticeOnceByTenantIdAndPauseId"]>): Promise<boolean>;
+    // (undocumented)
+    readonly openPausesOf: (tenantId: string, actorId: string) => Promise<readonly ActorOpenPause[]>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -9654,6 +9779,7 @@ export type StoreOutcomeUnknown = StoreError.OutcomeUnknown | StoreError.CallTim
 
 // @public
 export interface StoreReport {
+    readonly anonymised?: EraseCounts | undefined;
     // (undocumented)
     readonly cleared: EraseCounts;
     // (undocumented)
@@ -10838,6 +10964,13 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/app/build-types.ts - (ae-undocumented) Missing documentation for "snapshots".
 // src/app/build-types.ts - (ae-undocumented) Missing documentation for "buildId".
 // src/app/build-types.ts - (ae-undocumented) Missing documentation for "dryRun".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "actorId".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "ownerId".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "kind".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/app/erase-types.ts - (ae-undocumented) Missing documentation for "id".
 // src/app/erase-types.ts - (ae-undocumented) Missing documentation for "erased".
 // src/app/erase-types.ts - (ae-undocumented) Missing documentation for "tombstoned".
 // src/app/erase-types.ts - (ae-undocumented) Missing documentation for "cleared".
@@ -11756,6 +11889,8 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/http/http-authenticator.ts - (ae-undocumented) Missing documentation for "description".
 // src/http/http-authenticator.ts - (ae-undocumented) Missing documentation for "schemes".
 // src/http/http-authenticator.ts - (ae-undocumented) Missing documentation for "deps".
+// src/infrastructure/actor-keys.ts - (ae-undocumented) Missing documentation for "key".
+// src/infrastructure/actor-keys.ts - (ae-undocumented) Missing documentation for "previousKey".
 // src/infrastructure/clock.ts - (ae-undocumented) Missing documentation for "source".
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "spent".
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "maxSpend".
@@ -11800,6 +11935,8 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "selector".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "status".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "createdAt".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "lookupHash".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "pseudonym".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "jobId".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "selector".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "options".
@@ -11813,6 +11950,14 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "next".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "scope".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "eraseData".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "actorId".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "rewrite".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "anonymiseActor".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "pauseId".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "isSoleAssignee".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "openPausesOf".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "bindActorKeyring".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "runId".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "ownerId".
@@ -11820,26 +11965,25 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "ownerId".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "Paused".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "Finished".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "Failed".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "Stopped".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "Cancelled".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "name".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "version".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "instanceId".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "tenant".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "execution".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "executionId".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "threadId".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "tenantId".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "application".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "workflow".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "status".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "endedAt".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "input".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "output".
-// src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "ExecutionHistoryRepository".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "Paused".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "Finished".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "Failed".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "Stopped".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "Cancelled".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "name".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "version".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "instanceId".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "tenant".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "execution".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "application".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "status".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "endedAt".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "input".
+// src/infrastructure/execution-history-types.ts - (ae-undocumented) Missing documentation for "output".
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "reason".
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "reason".
 // src/infrastructure/execution-hold.ts - (ae-undocumented) Missing documentation for "heldByBuildId".
@@ -11949,6 +12093,8 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "findAllByTenantIdAndThreadId".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "query".
 // src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "deleteExpired".
+// src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "bindActorKeyring".
+// src/infrastructure/sqlite/sqlite-execution-history.repository.ts - (ae-undocumented) Missing documentation for "anonymiseActor".
 // src/infrastructure/sqlite/sqlite-execution-lease.repository.ts - (ae-undocumented) Missing documentation for "store".
 // src/infrastructure/sqlite/sqlite-execution-lease.repository.ts - (ae-undocumented) Missing documentation for "clock".
 // src/infrastructure/sqlite/sqlite-execution-lease.repository.ts - (ae-undocumented) Missing documentation for "ping".
@@ -12058,6 +12204,9 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/sqlite/sqlite-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "setAsideStaleNoticesBefore".
 // src/infrastructure/sqlite/sqlite-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "countNotices".
 // src/infrastructure/sqlite/sqlite-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "deleteByTenantIdAndThreadIdAndRunId".
+// src/infrastructure/sqlite/sqlite-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "bindActorKeyring".
+// src/infrastructure/sqlite/sqlite-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "openPausesOf".
+// src/infrastructure/sqlite/sqlite-paused-execution.repository.ts - (ae-undocumented) Missing documentation for "anonymiseActor".
 // src/infrastructure/sqlite/sqlite-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "ping".
 // src/infrastructure/sqlite/sqlite-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "acquire".
 // src/infrastructure/sqlite/sqlite-rate-limit.repository.ts - (ae-undocumented) Missing documentation for "renew".

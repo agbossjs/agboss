@@ -6,7 +6,7 @@ import {
   type ScopedTree,
 } from "../infrastructure/execution-erasure.js";
 import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
-import type { EraseSelection } from "./erase-types.js";
+import type { ActorSelection, EraseSelection, ProvenanceSink } from "./erase-types.js";
 
 /** The scope of an erasure request, and the trees and keys it reaches (#1471, ADR-0037). */
 
@@ -24,11 +24,31 @@ export class ErasureUnknownJobError extends ErasureError {
   static override readonly code: string = "erasure.unknown-job";
 }
 
+/** An actor request on an instance with no key to anonymise under (#1471): neither `anonymisationSecret` nor `piiSecret`. */
+export class ErasureNoKeyError extends ErasureError {
+  static override readonly code: string = "erasure.no-anonymisation-key";
+}
+
+/**
+ * An actor is the one assignee of open pauses, which nobody else could answer once it is a pseudonym: the request
+ * is refused before anything changes, with the pauses' ids (`pauseIds`: what `app.reassignPause` takes). Never in the
+ * message. Give `reassignOpenPausesTo`, or reassign them first.
+ */
+export class ErasureBlockedByPausesError extends ErasureError {
+  static override readonly code: string = "erasure.blocked-by-open-pauses";
+
+  constructor(readonly pauseIds: readonly string[]) {
+    super(
+      `${String(pauseIds.length)} open ${pauseIds.length === 1 ? "pause names" : "pauses name"} this actor as the one assignee: reassign them (app.reassignPause) or pass reassignOpenPausesTo — nothing was changed`,
+    );
+  }
+}
+
 export const SAMPLE = 100;
 const PAGE = 500;
 
 /** The scope a selection names (`tenantId` defaults to `"default"`); a key that is no text is refused. */
-export function scopeOf(selection: EraseSelection): ErasureScope {
+export function scopeOf(selection: Exclude<EraseSelection, ActorSelection>): ErasureScope {
   const tenantId = selection.tenantId ?? "default";
   const { ownerId, threadId }: { ownerId?: string; threadId?: string } = selection;
   if (ownerId !== undefined && threadId !== undefined)
@@ -133,7 +153,11 @@ async function notSelectedOf(
   return count;
 }
 
-export async function census(sources: TreeSources, scope: ErasureScope): Promise<Census> {
+export async function census(
+  sources: TreeSources,
+  scope: ErasureScope,
+  sink?: ProvenanceSink,
+): Promise<Census> {
   const found: Census = { total: 0, notSelected: 0, executions: [], threads: new Set() };
   const reached = new Set<string>();
   for await (const page of treesOf(sources, scope))
@@ -141,7 +165,11 @@ export async function census(sources: TreeSources, scope: ErasureScope): Promise
       found.total += 1;
       reached.add(tree.rootExecutionId);
       if (found.executions.length < SAMPLE) found.executions.push(tree.rootExecutionId);
-      if (tree.threadId !== undefined) found.threads.add(tree.threadId);
+      await sink?.({ kind: "execution", tenantId: tree.tenantId, id: tree.rootExecutionId });
+      if (tree.threadId !== undefined && !found.threads.has(tree.threadId)) {
+        found.threads.add(tree.threadId);
+        await sink?.({ kind: "thread", tenantId: tree.tenantId, id: tree.threadId });
+      }
     }
   if (scope.kind !== ErasureKind.Tenant)
     found.notSelected = await notSelectedOf(sources, scope, reached);

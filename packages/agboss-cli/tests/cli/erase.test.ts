@@ -12,6 +12,9 @@ import { createAppWith } from "@agboss/core/internal";
 import { hours } from "@agboss/core/units";
 import { SqliteCheckoutApplication } from "../../../agboss/tests/infrastructure/sqlite/fixtures/checkout.application.js";
 import { agboss, envelope } from "./agboss.js";
+import { PausedExecutionRepository } from "@agboss/core";
+import { SqliteActorApplication } from "../../../agboss/tests/infrastructure/sqlite/fixtures/actor.application.js";
+import { pauseOf } from "../../../agboss/src/testing/contracts/paused-execution-data.js";
 
 const APPLICATION = new URL(
   "../../../agboss/tests/infrastructure/sqlite/fixtures/checkout.application.ts",
@@ -173,5 +176,114 @@ describe("#1471: agboss erase", () => {
       await agboss(["erase", "status", "blocked-job", ...BASE, "--json"], CWD, ENV),
     );
     expect(after.result as Report).toMatchObject({ status: "cancelled" });
+  });
+});
+
+describe("#1471: agboss erase actor", () => {
+  const ACTOR_APPLICATION = new URL(
+    "../../../agboss/tests/infrastructure/sqlite/fixtures/actor.application.ts",
+    import.meta.url,
+  ).pathname;
+  const ACTOR_CWD = mkdtempSync(join(tmpdir(), "agboss-erase-actor-"));
+  const ACTOR_ENV = {
+    AGBOSS_SQLITE_TEST_PATH: join(ACTOR_CWD, "app.db"),
+    AGBOSS_SQLITE_TEST_IDEMPOTENCY: "erase-test-idempotency-secret-0123456789",
+    AGBOSS_SQLITE_TEST_ANONYMISATION: "erase-test-anonymisation-secret-0123456789",
+  };
+  const KEYED = ["--application", ACTOR_APPLICATION] as const;
+
+  /** Pauses of the tenant, each assigned to the given ids. */
+  async function pausesAssigned(...assigned: readonly (readonly string[])[]): Promise<void> {
+    const app = await createAppWith(SqliteActorApplication, { processEnv: ACTOR_ENV });
+    try {
+      const pauses = app.resolve(PausedExecutionRepository);
+      for (const [at, assignees] of assigned.entries())
+        await pauses.findOrCreateByStepKey({
+          ...pauseOf(`p-${String(at)}`, `run-1:s:1:${String(at)}`),
+          assignees,
+        });
+    } finally {
+      await app.close();
+    }
+  }
+
+  async function assigneesOf(pauseId: string): Promise<readonly string[] | undefined> {
+    const app = await createAppWith(SqliteActorApplication, { processEnv: ACTOR_ENV });
+    try {
+      return (
+        await app.resolve(PausedExecutionRepository).findByTenantIdAndPauseId("default", pauseId)
+      )?.assignees;
+    } finally {
+      await app.close();
+    }
+  }
+
+  it("an actor request nobody confirmed is refused; one on an application with no key fails closed (exit 3)", async () => {
+    const refused = await agboss(
+      ["erase", "actor", ...KEYED, "--actor", "emp-7", "--json"],
+      ACTOR_CWD,
+      ACTOR_ENV,
+    );
+    expect(refused.code).toBe(2);
+    expect(envelope(refused)).toMatchObject({ error: { code: "usage.confirmation-required" } });
+    expect(
+      (await agboss(["erase", "actor", ...KEYED, "--dry-run"], ACTOR_CWD, ACTOR_ENV)).code,
+    ).toBe(2);
+    const keyless = await agboss(
+      ["erase", "actor", ...BASE, "--actor", "emp-7", "--yes", "--json"],
+      CWD,
+      ENV,
+    );
+    expect(keyless.code).toBe(3);
+    expect(envelope(keyless)).toMatchObject({ error: { code: "erase.no-anonymisation-key" } });
+  });
+
+  it("an actor that is the one assignee of an open pause refuses (exit 4) and names the pauses; a dry run changes nothing", async () => {
+    await pausesAssigned(["emp-7"], ["emp-7", "emp-8"]);
+    const refused = await agboss(
+      ["erase", "actor", ...KEYED, "--actor", "emp-7", "--yes", "--json"],
+      ACTOR_CWD,
+      ACTOR_ENV,
+    );
+    expect(refused.code).toBe(4);
+    expect(envelope(refused)).toMatchObject({
+      error: { code: "erase.blocked-by-open-pauses", details: { pauseIds: ["p-0"] } },
+    });
+    expect(await assigneesOf("p-0")).toStrictEqual(["emp-7"]);
+    const dry = envelope(
+      await agboss(
+        ["erase", "actor", ...KEYED, "--actor", "emp-7", "--dry-run", "--json"],
+        ACTOR_CWD,
+        ACTOR_ENV,
+      ),
+    );
+    expect(dry.result).toMatchObject({ status: "dry-run" });
+    expect(await assigneesOf("p-1")).toStrictEqual(["emp-7", "emp-8"]);
+  });
+
+  it("anonymises the actor where another assignee remains, and the report names the pseudonym, never the id", async () => {
+    const done = await agboss(
+      [
+        "erase",
+        "actor",
+        ...KEYED,
+        "--actor",
+        "emp-8",
+        "--confirm",
+        "actor:default/emp-8",
+        "--json",
+      ],
+      ACTOR_CWD,
+      ACTOR_ENV,
+    );
+    expect(done.code).toBe(0);
+    const report = envelope(done).result as {
+      status: string;
+      selector: { actorPseudonym: string };
+    };
+    expect(report.status).toBe("completed");
+    expect(report.selector.actorPseudonym).toMatch(/^anon:[0-9a-f]{32}$/);
+    expect(done.stdout).not.toContain("emp-8");
+    expect(await assigneesOf("p-1")).toStrictEqual(["emp-7", report.selector.actorPseudonym]);
   });
 });

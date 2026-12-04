@@ -2,6 +2,7 @@ import type {
   ErasureCancelOutcome,
   ErasureJob,
   ErasureOpen,
+  ActorRewriteRecord,
   ErasureScope,
   ErasureStatus,
   ScopedTreePage,
@@ -369,6 +370,15 @@ export abstract class ExecutionLeaseRepository {
    * unfinished request for the same selector is returned as it is (one job, one report).
    */
   abstract openErasure(request: ErasureOpen): Promise<ErasureJob>;
+
+  /**
+   * The rewrite of an anonymised actor of the tenant under one of the lookup hashes (the current key's first, then
+   * the previous one's, #1471): its pseudonym and whether its organisation goes too; `undefined` when none.
+   */
+  abstract actorRewriteOf(
+    tenantId: string,
+    lookupHashes: readonly string[],
+  ): Promise<ActorRewriteRecord | undefined>;
 
   /** The request by its id; `undefined` when unknown. */
   abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;

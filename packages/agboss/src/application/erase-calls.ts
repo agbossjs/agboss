@@ -26,6 +26,7 @@ export type EraseStores = Pick<
   | "childQueue"
   | "fencedEffects"
   | "outboundCalls"
+  | "actorKeyring"
 >;
 
 /** The saver the application listed, under the sealing and ordering wrappers the instance reads through. */
@@ -71,6 +72,10 @@ const eraseSurfaceOf = (surface: InstanceSurface, app: () => AnyTenantApp): Eras
   rags: surface.rags?.(),
   clock: surface.clock,
   newJobId: () => surface.idGenerator.newExecutionId(),
+  keyring: surface.actorKeyring,
+  reassign: async (tenantId, pauseId, assignee) => {
+    await app().reassignPause({ pauseId, assignees: [assignee] }, { tenantId });
+  },
 });
 
 /** `app.eraseData` of an instance (#1471): over the instance's stores, its lease store the job's home. */

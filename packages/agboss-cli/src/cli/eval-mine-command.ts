@@ -5,6 +5,26 @@ import { APPLICATION, flag, PROFILE, text } from "./options.js";
 
 /** `agboss eval mine-traces` (#1030) and `agboss eval score-traces` (#865): their schemas. */
 export const EVAL_MINE_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
+  "find-provenance": {
+    ...EVAL_TRUST_DOCS["find-provenance"],
+    summary:
+      "the files of the project that name an execution, a thread or a tenant an erasure reached (the cases and drafts promoted from production): file, line and id, never a line's text",
+    usage:
+      "agboss eval find-provenance (--execution <ids> | --thread <ids> | --tenant <id> | --from-file <manifest.jsonl>) [--project <dir>] [--json]",
+    options: [
+      text("execution", "<ids>", "execution ids, comma-separated (repeatable)", { multiple: true }),
+      text("thread", "<ids>", "thread ids, comma-separated (repeatable)", { multiple: true }),
+      text("tenant", "<id>", "a tenant: files that name it as a `tenantId` (repeatable)", {
+        multiple: true,
+      }),
+      text(
+        "from-file",
+        "<manifest.jsonl>",
+        "the manifest an `agboss erase` request wrote with its manifest option: one JSON line per execution tree and thread",
+      ),
+      text("project", "<dir>", "the project to look through (default: the working directory)"),
+    ],
+  },
   "mine-traces": {
     ...EVAL_TRUST_DOCS["mine-traces"],
     summary:

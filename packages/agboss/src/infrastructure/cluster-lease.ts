@@ -204,17 +204,16 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
     return this.database.openErasure(request);
   }
 
-  erasureJobOf(jobId: string): Promise<ErasureJob | undefined> {
-    return this.database.erasureJobOf(jobId);
-  }
+  readonly actorRewriteOf: ExecutionIdStore["actorRewriteOf"] = (t, h) =>
+    this.database.actorRewriteOf(t, h);
 
-  unfinishedErasures(limit: number): Promise<readonly ErasureJob[]> {
-    return this.database.unfinishedErasures(limit);
-  }
+  readonly erasureJobOf: ExecutionIdStore["erasureJobOf"] = (j) => this.database.erasureJobOf(j);
 
-  claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined> {
-    return this.database.claimErasure(jobId, duration);
-  }
+  readonly unfinishedErasures: ExecutionIdStore["unfinishedErasures"] = (l) =>
+    this.database.unfinishedErasures(l);
+
+  readonly claimErasure: ExecutionIdStore["claimErasure"] = (j, d) =>
+    this.database.claimErasure(j, d);
 
   saveErasureState(
     job: ErasureJob,

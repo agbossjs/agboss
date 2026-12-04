@@ -1,0 +1,116 @@
+/**
+ * Where an actor's identity sits in what the six actor-bearing stores keep (#1471, ADR-0037, #1453 decision 118):
+ * one walker per stored shape, over the value a store parsed from its JSON. The same walk finds the ids a row
+ * names (what the row is indexed by) and rewrites them (an anonymisation, and the guard on a write). It reads only
+ * the fields below — the ids of `actor` and `assignees` — and never a payload: a decision, a tool's arguments or a
+ * reason that happens to equal an id stays as it is.
+ */
+
+/** A stored value's shape: which of its fields name an actor. */
+export enum ActorShape {
+  /** A pause's JSON (`PauseRecord` without its answer): `assignees`, `trail[].actor`, `trail[].assignees`. */
+  Pause = "pause",
+  /** A pause's answer (`PauseAnswer`): `actor`. */
+  PauseAnswer = "pause-answer",
+  /** A resolved pause's record (`PauseAnswerRecord`): `actor`, `assignees`, `trail[]`. */
+  AnswerRecord = "answer-record",
+  /** A paused run (`PausedRun`): `pending[].assignees`, `pending[].trail[]`. */
+  PausedRun = "paused-run",
+  /** A mailbox's notices: `actor`, `assignees`, `previousAssignees`. */
+  Notices = "notices",
+  /** An execution's history record: `pauses[]` and `children[].pauses[]`, each an answer record. */
+  History = "history",
+  /** A thread's status transition: its `actor` is one id, not an object. */
+  Transition = "transition",
+}
+
+/** What a walk does with an identity: the replacement of an actor's id and of its organisation. */
+export interface ActorMap {
+  readonly id: (id: string) => string;
+  /** The organisation of an actor whose id is `actorId`, replaced or kept. */
+  readonly org: (orgId: string, actorId: string) => string;
+}
+
+type Json = Record<string, unknown>;
+
+const isObject = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** A `PauseActor` `{ id, orgId? }` with its id (and organisation) mapped; anything else is left as it is. */
+function actorOf(value: unknown, map: ActorMap): unknown {
+  if (!isObject(value) || typeof value.id !== "string") return value;
+  const id = map.id(value.id);
+  const org = value.orgId;
+  return {
+    ...value,
+    id,
+    ...(typeof org === "string" ? { orgId: map.org(org, value.id) } : {}),
+  };
+}
+
+const idsOf = (value: unknown, map: ActorMap): unknown =>
+  Array.isArray(value)
+    ? (value as unknown[]).map((id) => (typeof id === "string" ? map.id(id) : id))
+    : value;
+
+/** `fields` of `value` mapped by their own walker: the others untouched. */
+function walked(
+  value: unknown,
+  fields: Readonly<Record<string, (v: unknown) => unknown>>,
+): unknown {
+  if (!isObject(value)) return value;
+  const next: Json = { ...value };
+  for (const [name, walk] of Object.entries(fields))
+    if (name in value && value[name] !== undefined) next[name] = walk(value[name]);
+  return next;
+}
+
+const each = (walk: (v: unknown) => unknown) => (value: unknown) =>
+  Array.isArray(value) ? (value as unknown[]).map(walk) : value;
+
+/** The walkers of one shape, over the map. */
+function walkersOf(shape: ActorShape, map: ActorMap): (value: unknown) => unknown {
+  const actor = (value: unknown): unknown => actorOf(value, map);
+  const ids = (value: unknown): unknown => idsOf(value, map);
+  const trail = each((entry) => walked(entry, { actor, assignees: ids }));
+  const answerRecord = (value: unknown): unknown => walked(value, { actor, assignees: ids, trail });
+  switch (shape) {
+    case ActorShape.Pause:
+      return (value) => walked(value, { assignees: ids, trail });
+    case ActorShape.PauseAnswer:
+      return (value) => walked(value, { actor });
+    case ActorShape.AnswerRecord:
+      return answerRecord;
+    case ActorShape.PausedRun:
+      return (value) =>
+        walked(value, { pending: each((one) => walked(one, { assignees: ids, trail })) });
+    case ActorShape.Notices:
+      return each((notice) => walked(notice, { actor, assignees: ids, previousAssignees: ids }));
+    case ActorShape.Transition:
+      return (value) => (typeof value === "string" ? map.id(value) : value);
+    case ActorShape.History: {
+      // a child's own children carry pauses too, at every depth
+      const node = (value: unknown): unknown =>
+        walked(value, { pauses: each(answerRecord), children: each(node) });
+      return node;
+    }
+  }
+}
+
+/** The value with every actor identity of its shape mapped; a value that names none is returned as it is. */
+export function rewrittenActors(shape: ActorShape, value: unknown, map: ActorMap): unknown {
+  return walkersOf(shape, map)(value);
+}
+
+/** The distinct actor ids a value of the shape names, in the order met. */
+export function actorIdsOf(shape: ActorShape, value: unknown): readonly string[] {
+  const found = new Set<string>();
+  rewrittenActors(shape, value, {
+    id: (id) => {
+      found.add(id);
+      return id;
+    },
+    org: (org) => org,
+  });
+  return [...found];
+}

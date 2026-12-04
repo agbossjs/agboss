@@ -1,9 +1,12 @@
+import type { ActorKeyring } from "../infrastructure/actor-keys.js";
 import type { Clock } from "../infrastructure/clock.js";
 import { dataMapOf, ErasureAction } from "../infrastructure/data-map.js";
 import {
   ErasureStatus,
+  isAnonymisable,
   isErasable,
   isReaching,
+  type AnonymisableStore,
   type ErasableStore,
   type ErasureJob,
 } from "../infrastructure/execution-erasure.js";
@@ -27,6 +30,11 @@ export interface EraseSurface {
   readonly rags?: readonly RagTarget[] | undefined;
   readonly clock: Pick<Clock, "now" | "sleep">;
   readonly newJobId: () => string;
+  /** The key an actor's anonymisation works under (#1471); none: an actor request fails closed. */
+  readonly keyring?: ActorKeyring | undefined;
+  /** Moves an open pause to one assignee (`app.reassignPause`): what `reassignOpenPausesTo` calls. */
+  readonly reassign?:
+    ((tenantId: string, pauseId: string, assignee: string) => Promise<void>) | undefined;
 }
 
 export const RUNNER_LEASE: Milliseconds = seconds(60);
@@ -81,4 +89,30 @@ export async function save(
   );
   if (!saved)
     throw new ErasureError("another instance took this erasure over: call it again for its report");
+}
+
+/**
+ * The stores an actor request anonymises through. A store that names actors (an `actorColumns` of its data map) and cannot
+ * anonymise them fails the request before anything changes — never a silent partial anonymisation.
+ */
+export function anonymisablesOf(
+  surface: EraseSurface,
+): readonly (readonly [string, AnonymisableStore])[] {
+  const found: (readonly [string, AnonymisableStore])[] = [];
+  for (const [name, store] of Object.entries(surface.stores)) {
+    const target = targetOf(store);
+    if (isAnonymisable(target)) {
+      found.push([name, target]);
+      continue;
+    }
+    const map = dataMapOf(target.constructor);
+    const names = Object.values(map?.collections ?? {}).some(
+      (c) => (c.actorColumns ?? []).length > 0,
+    );
+    if (names)
+      throw new ErasureError(
+        `the ${name} store (${target.constructor.name}) names actors and cannot anonymise them: it has no anonymiseActor`,
+      );
+  }
+  return found;
 }

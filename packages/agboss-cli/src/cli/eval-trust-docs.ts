@@ -112,6 +112,21 @@ export const EVAL_TRUST_DOCS = {
     exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
     seeAlso: ["agboss executions export", "agboss eval seed", "agboss eval review"],
   },
+  "find-provenance": {
+    ...EVAL_BASE,
+    category: "Production Flywheel",
+    description:
+      "Finds the files of the project that name an execution, a thread or a tenant an erasure reached: the eval cases and drafts promoted from production executions keep a reference to the execution they came from. Reads the ids given (--execution, --thread, --tenant) or the manifest an `agboss erase` request wrote with its manifest option (--from-file), and looks through the project's tracked files; prints the file, the line and the id, never a line's text. A promoted case holds synthetic surrogates, not the person's data (#885): the command tells where the reference is, the project decides to keep or drop it. The runtime never reads git.",
+    examples: [
+      { command: "agboss eval find-provenance --execution 0c1f2e,3a4b5c --json" },
+      { command: "agboss eval find-provenance --from-file erased-acme.jsonl --json" },
+    ],
+    cost: "free",
+    network: "offline",
+    mutates: "read-only",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
+    seeAlso: ["agboss erase owner", "agboss eval mine-traces", "agboss eval seed"],
+  },
   "score-traces": {
     ...EVAL_BASE,
     category: "Production Flywheel",

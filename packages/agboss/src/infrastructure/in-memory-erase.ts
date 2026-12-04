@@ -106,6 +106,8 @@ export function erasedExecutionTrees(
 
 /** The execution history. */
 export function erasedHistory(database: InMemoryDatabase, scope: ErasureScope): StoreErasure {
+  // a tenant's erasure takes the rewrites of its actors with it (an owner's or a thread's leaves them: they still protect)
+  if (scope.kind === ErasureKind.Tenant) database.actors.forgetTenant(scope.tenantId);
   const isIn = inScopeOf(database, scope);
   const erased = deleted(database.executionHistory, (_key, row) => row, isIn);
   return { ...none(), erased: { execution_history: erased } };

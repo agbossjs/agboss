@@ -942,6 +942,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/execution-history-search.ts",
       "src/infrastructure/running-headers.ts",
       "src/infrastructure/execution-history.repository.ts",
+      "src/infrastructure/execution-history-types.ts",
       "src/infrastructure/execution-history-compaction.ts",
       "src/infrastructure/execution-record-status-page.ts",
       "src/infrastructure/execution-record-status.ts",

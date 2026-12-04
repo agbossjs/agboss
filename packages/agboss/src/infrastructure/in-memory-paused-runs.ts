@@ -4,6 +4,8 @@ import type { PausedExecution } from "../app/paused-runs.js";
 import { threadMapKeyOf } from "./in-memory-database.js";
 import { assertPausedRunInstants } from "./paused-run-instants.js";
 import { PausedExecutionRepository } from "./paused-execution.repository.js";
+import { InMemoryActors } from "./in-memory-actors.js";
+import { ActorShape, rewrittenActors, type ActorMap } from "../core/actors/actor-shapes.js";
 
 /**
  * The paused runs of the in-memory store (one per thread of a tenant): its first layer; the pauses
@@ -14,6 +16,14 @@ export abstract class InMemoryPausedRunRepository extends PausedExecutionReposit
   static readonly dataMap: DataMap = PAUSED_EXECUTION_DATA_MAP;
 
   readonly #paused = new Map<string, PausedExecution>();
+
+  /**
+   * `actors` is the instance's rewrite table (the in-memory database's own, so every in-memory store of the instance
+   * guards its writes by the same rewrites, #1471); a store built by hand has one of its own.
+   */
+  constructor(protected readonly actors: InMemoryActors = new InMemoryActors()) {
+    super();
+  }
 
   ping(): Promise<void> {
     return Promise.resolve();
@@ -32,8 +42,23 @@ export abstract class InMemoryPausedRunRepository extends PausedExecutionReposit
     } catch (error) {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }
-    this.#paused.set(threadMapKeyOf(paused.run), paused);
+    // an anonymised actor never comes back under its id (#1471)
+    const run = this.actors.guard.value(paused.run.tenantId, ActorShape.PausedRun, paused.run);
+    this.#paused.set(threadMapKeyOf(paused.run), run === paused.run ? paused : { ...paused, run });
     return Promise.resolve();
+  }
+
+  /** The tenant's paused runs with `map` applied to the actors of their pending pauses; how many changed. */
+  protected anonymisedRuns(tenantId: string, map: ActorMap): number {
+    let count = 0;
+    for (const [key, paused] of this.#paused) {
+      if (paused.run.tenantId !== tenantId) continue;
+      const run = rewrittenActors(ActorShape.PausedRun, paused.run, map) as typeof paused.run;
+      if (JSON.stringify(run.pending) === JSON.stringify(paused.run.pending)) continue;
+      this.#paused.set(key, { ...paused, run });
+      count += 1;
+    }
+    return count;
   }
 
   /** Forgets the paused runs of the tenant's threads `isIn` names (an erasure, #1471); how many. */

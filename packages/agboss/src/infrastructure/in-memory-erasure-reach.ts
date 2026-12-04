@@ -1,5 +1,10 @@
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
-import { ErasureStatus, type ErasureCancelOutcome, type ScopedTree } from "./execution-erasure.js";
+import {
+  ErasureStatus,
+  withoutSeal,
+  type ErasureCancelOutcome,
+  type ScopedTree,
+} from "./execution-erasure.js";
 
 /** The reads and the call-off of the in-memory erasure state (#1471), each one synchronous step, so each is atomic. */
 
@@ -16,7 +21,11 @@ export function cancelledInMemoryErasure(
   if (row === undefined) return { kind: "unknown" };
   if (row.job.status === ErasureStatus.Cancelled) return { kind: "cancelled", job: row.job };
   if (row.job.status !== ErasureStatus.Blocked) return { kind: "refused", status: row.job.status };
-  const job = { ...row.job, status: ErasureStatus.Cancelled, epoch: row.job.epoch + 1 };
+  const job = {
+    ...withoutSeal(row.job),
+    status: ErasureStatus.Cancelled,
+    epoch: row.job.epoch + 1,
+  };
   database.erasureJobs.set(jobId, { job, leaseUntil: 0 });
   return { kind: "cancelled", job };
 }

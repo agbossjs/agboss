@@ -51,8 +51,9 @@ export function trustShard() {
 /**
  * The `erasure` shard (#1471, ADR-0037): erasure by key — the lease store's job, block and tree state, the claim that
  * refuses a start an erasure blocks, the executors of the data maps (SQLite and in-memory), the tombstones that keep a
- * double-charge key and null its payload, and the engine behind `app.eraseData`. A start that slips past a block, a
- * payload that survives its erasure or a key that is lost is a person's data kept or a customer charged twice: no mutant lives.
+ * double-charge key and null its payload, and the engine behind `app.eraseData`, with an actor's anonymisation — its keys,
+ * the walkers that find an id in each stored shape, the write guard and the index. A start that slips past a block, a
+ * payload that survives its erasure, an id that comes back after its anonymisation or a key that is lost is a person's data kept or a customer charged twice: no mutant lives.
  */
 export function erasureShard() {
   return {
@@ -71,6 +72,14 @@ export function erasureShard() {
       "src/infrastructure/sqlite/sqlite-erase*.ts",
       "src/infrastructure/sqlite/sqlite-erasure*.ts",
       "src/run/new-run-id.ts",
+      // an actor's anonymisation (#1471, decisions 118 and 122): the keys and the walkers, the write guard, the index
+      "src/application/actor-keyring.ts",
+      "src/core/actors/*.ts",
+      "src/infrastructure/actor-*.ts",
+      "src/infrastructure/in-memory-*actors.ts",
+      "src/infrastructure/turn-store-actors.ts",
+      "src/infrastructure/sqlite/sqlite-actor-*.ts",
+      "src/infrastructure/sqlite/sqlite-pause-notice-actors.ts",
     ],
   };
 }

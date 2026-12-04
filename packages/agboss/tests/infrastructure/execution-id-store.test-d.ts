@@ -30,6 +30,7 @@ describe("#1198: ExecutionIdStore asks for the cancel mark as well as the ids", 
         | "listFrameworkHolds"
         | "markedOf"
         | "openErasure"
+        | "actorRewriteOf"
         | "erasureJobOf"
         | "unfinishedErasures"
         | "claimErasure"

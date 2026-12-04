@@ -14,6 +14,7 @@ import {
   TREE_FENCES_HELD_INDEX,
   TREE_FENCES_SCHEMA,
 } from "./sqlite-lease-schema.js";
+import { ACTOR_TABLES_SCHEMA, BASELINE_ACTOR_TRIGGERS } from "../../core/actors/sqlite-actors.js";
 import { OUTBOUND_CALLS_SCHEMA } from "./sqlite-outbound-call-schema.js";
 import { NOTICES_SCHEMA, PAUSED_RUNS_SCHEMA, PAUSES_SCHEMA } from "./sqlite-pause-schema.js";
 import {
@@ -61,6 +62,9 @@ const BASELINE_DDL: readonly string[] = [
   RATE_LIMIT_WINDOWS_SCHEMA,
   A2A_TASKS_SCHEMA,
   DIRECT_SCHEMA,
+  // #1471: the actor index and the rewrites, and the triggers of the tables they index (the Turn store adds its own)
+  ACTOR_TABLES_SCHEMA,
+  BASELINE_ACTOR_TRIGGERS,
 ];
 
 /**
@@ -88,6 +92,8 @@ export const BASELINE_TABLES: readonly string[] = [
   "a2a_direct_messages",
   "a2a_messages",
   "a2a_tasks",
+  "agboss_actor_index",
+  "agboss_actor_rewrites",
   "agboss_erasure_blocks",
   "agboss_erasure_jobs",
   "agboss_tree_fences",

@@ -37,6 +37,16 @@ export {
 export {
   ErasureKind,
   ErasureStatus,
+  isActorKeyBound,
+  isActorPauseSource,
+  isAnonymisable,
+  type ActorAnonymisation,
+  type ActorKeyBound,
+  type ActorOpen,
+  type ActorOpenPause,
+  type ActorPauseSource,
+  type ActorRewriteRecord,
+  type AnonymisableStore,
   type ErasableStore,
   type ErasureCancelOutcome,
   type ErasureJob,
@@ -51,6 +61,7 @@ export {
   type StoreErasure,
   type TreeKeys,
 } from "../infrastructure/execution-erasure.js";
+export { ActorKeyring, type ActorKeyRoots } from "../infrastructure/actor-keys.js";
 // the framework's hold on a tree (#1458)
 export {
   heldCursorOf,

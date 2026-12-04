@@ -111,23 +111,39 @@ One operation, `app.eraseData` (`agboss erase <tenant|owner|thread|actor|status>
 - **`actor`** anonymises, it does not delete. An actor's id and an owner's id are two spaces the application
   defines, so the framework never guesses they are one person, and an owner's erasure reports that actors'
   traces in other owners' executions are not selected by it and names this selector. On request the actor's
-  identity is replaced, in every actor-bearing store of the map, by one deterministic one-way pseudonym
-  `HMAC(anonymisationKey, actorId)`. The decisions, their times and every other owner's data stay: "one actor
-  approved these fourteen requests" stays readable without saying who.
-  - **Rewrite table.** The mapping `HMAC -> pseudonym` is persisted in an actor rewrite table that every write
-    to an actor-bearing store checks, so an execution that is `Running` and finishes concurrently cannot write
-    the raw `actor.id` back. Raw `actor.id` is also no longer embedded in `AgentLoopState.approvals`,
-    `AgentLoopState.messages` or an LLM prompt (a non-PII label or the `pauseId` instead; the shape of
-    `ApprovalRecord.by` is settled with the table, #1471).
+  identity is replaced, in every actor-bearing store of the map, by one deterministic, tenant-scoped one-way
+  pseudonym: `"anon:" + HMAC(anonymisationKey, ["actor-pseudonym", tenantId, actorId])` (first 32 hex), the input
+  a JSON array so no delimiter collides and the domain apart from the lookup hash's `["actor-lookup", …]` (knowing a
+  pseudonym never gives the hash), an organisation's `"anon-org:" + HMAC(…, ["actor-org", tenantId, orgId])` when
+  `anonymiseOrgId`. One person's pseudonyms of two tenants cannot be linked. The decisions, their times and every
+  other owner's data stay: "one actor approved these fourteen requests" stays readable without saying who. Only
+  `actor.id` and the assignees are rewritten — in a pause (`pause`, `answer`), a paused run's pending pauses, a
+  mailbox's notices, the pause-answer log, a status transition's `actor` and a kept execution's `pauses[]` and
+  `children[].pauses[]` — never a payload.
+  - **Rewrite table.** `agboss_actor_rewrites (tenant_id, lookup_hash, pseudonym, anonymise_org_id)`, written in the
+    transaction that opens the actor's job and read by every write to an actor-bearing store, so an execution that
+    is `Running` and finishes concurrently cannot write the raw `actor.id` (or `orgId`) back; a tenant's erasure
+    deletes its rows. Raw `actor.id` is also no longer embedded in `AgentLoopState.approvals`,
+    `AgentLoopState.messages` or an LLM prompt: `ApprovalRecord.by` is `"an approver"`, `"the thread's owner"` or the
+    channel's name (decision 122).
+  - **Index.** The stores keep the raw ids in `actor_ids`, never hashes, so retiring an old `piiSecret` never leaves
+    historical rows unfindable. In SQLite `agboss_actor_index (tenant_id, actor_id, store, ref)` (unique per
+    `(tenant_id, actor_id, store, ref)`, indexed by `(tenant_id, actor_id, store)`) is written in the transaction of
+    each store's write and of the anonymisation, and an `AFTER DELETE` trigger on each of the six tables drops what a
+    deleted row indexed; the Data Map declares it (`Delete` by `Tenant`). In memory the rows are scanned. PostgreSQL
+    keeps `actor_ids TEXT[]` with a GIN index, MongoDB `actorIds` with a multikey index, #1043.
   - **Key and rotation (decision 61).** `anonymisationKey` is derived by HKDF with
     `PiiKeyPurpose.ActorAnonymisation = "agboss/pii/actor-anonymisation/v1"` from `piiSecret`, or taken from an
     optional dedicated, non-rotating `@DatabaseStorage({ anonymisationSecret })`. Without a cluster-shared
     secret it fails closed: never an ephemeral per-instance random key. During a `previousPiiSecret` rotation
-    both the rewrite lookups and `eraseData({ actorId })` probe `[HMAC(current, actorId), HMAC(previous,
-    actorId)]`, reuse an existing pseudonym and add a `current` alias; `agboss_erasure_jobs` pins
-    `(lookupHash, pseudonym)` at creation (a dual-key lookup `[currentHash, previousHash]`, decision 70), so
-    crash recovery never moves a pseudonym mid-rotation. After the old key is retired, an unrelated later
-    request yields a fresh, unlinkable pseudonym unless the dedicated `anonymisationSecret` is used.
+    the rewrite lookups, the dedup of an unfinished job and `eraseData({ actorId })` probe the lookup hash under
+    the current and the previous key and reuse an existing pseudonym (a `current` row beside the old one); the
+    index does not depend on the key. The job keeps the lookup hash and, while it runs, the actor's id sealed
+    (AES-256-GCM, `PiiKeyPurpose.ErasureJobSeal`, the previous key opening what it sealed), so a crash is
+    finished by any instance and no pseudonym moves mid-rotation; the sealed id is wiped in the transaction
+    that completes or calls off the job, and SQLite runs with `secure_delete` so no byte of the file holds the id
+    afterwards. After the old key is retired, an unrelated later request yields a fresh, unlinkable pseudonym
+    unless the dedicated `anonymisationSecret` is used.
   - **Open pauses.** An actor who is the sole assignee of an open `Pending` pause blocks anonymisation, fail
     closed: the blocking pause ids are returned for `reassignPause`, unless `reassignOpenPausesTo` is given.
 - **The report** says what was erased by store, what was payload-tombstoned, what was kept and why, any open

@@ -1,5 +1,6 @@
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
+import { anonymisingPauses, bindingKeyring, openingPauses } from "./sqlite-actor-stores.js";
 import { PAUSED_EXECUTION_DATA_MAP } from "../store-data-maps.js";
 import type { PausedExecution } from "../../app/paused-runs.js";
 import { Injectable } from "../../components/decorators.js";
@@ -238,6 +239,10 @@ export class SqlitePausedExecutionRepository extends PausedExecutionRepository {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, PAUSED_EXECUTION_DATA_MAP);
+
+  readonly bindActorKeyring = bindingKeyring(() => this.connection);
+  readonly openPausesOf = openingPauses(() => this.connection);
+  readonly anonymiseActor = anonymisingPauses(() => this.connection);
 }
 
 sqliteImplementation(SqlitePausedExecutionRepository);

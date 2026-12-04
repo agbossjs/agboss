@@ -16,6 +16,8 @@ import {
 import { RUNNER_LEASE, erasablesOf, sourcesOf, type EraseSurface } from "./erase-surface.js";
 import { draining, erasing } from "./erase-phases.js";
 import { ErasureError } from "./erase-scope.js";
+import { eraseActorIn } from "./erase-actor.js";
+import { actorJobRun } from "./erase-actor-run.js";
 
 /**
  * `app.eraseData` (#1471, ADR-0037), the engine: a durable job on the lease store, then phase 1 — the
@@ -56,9 +58,10 @@ export async function eraseDataIn(
   selection: EraseSelection,
   options: EraseOptions = {},
 ): Promise<EraseReport> {
+  if ("actorId" in selection) return eraseActorIn(surface, selection, options);
   const scope = scopeOf(selection);
   if (options.dryRun === true) {
-    const found = await census(sourcesOf(surface), scope);
+    const found = await census(sourcesOf(surface), scope, options.provenanceManifest);
     return reported(
       scope,
       { jobId: "", status: EraseStatus.DryRun },
@@ -67,6 +70,9 @@ export async function eraseDataIn(
   }
   erasablesOf(surface);
   reachedRags(surface.rags ?? [], scope);
+  // the manifest is streamed before the request is opened: a sink that fails leaves no job and no block behind
+  if (options.provenanceManifest !== undefined)
+    await census(sourcesOf(surface), scope, options.provenanceManifest);
   const opened = await surface.leases.openErasure({
     jobId: surface.newJobId(),
     selector: scope,
@@ -118,7 +124,17 @@ async function jobRun(
 export async function resumedErasures(surface: EraseSurface, limit = 20): Promise<number> {
   let taken = 0;
   for (const job of await surface.leases.unfinishedErasures(limit)) {
-    if (job.selector.kind === ErasureKind.Actor) continue;
+    if (job.selector.kind === ErasureKind.Actor) {
+      // an actor request is finished by an instance that holds the key it was sealed under; the others leave it
+      if (surface.keyring === undefined) continue;
+      try {
+        if ((await actorJobRun(surface, job)).status !== EraseStatus.Running) taken += 1;
+      } catch (error) {
+        // a job this instance's key cannot open is left to one whose key can: it never stops the others
+        if (!(error instanceof ErasureError)) throw error;
+      }
+      continue;
+    }
     // one look at the undos, never a wait: the sweep goes on, and the next look finds them drained
     const options = { ...optionsOfJob(job.options), undoDrainTimeout: 0 as Milliseconds };
     const report = await jobRun(surface, job, job.selector, options);

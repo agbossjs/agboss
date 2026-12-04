@@ -7,6 +7,7 @@
  */
 
 import type { DataMap } from "./data-map.js";
+import { ACTOR_COLLECTIONS } from "./actor-data-map.js";
 import { BUILD_COLLECTIONS } from "./build-data-map.js";
 import {
   Payload,
@@ -132,6 +133,7 @@ export const PAUSED_EXECUTION_DATA_MAP: DataMap = {
       },
       ["recipient"],
     ),
+    ...ACTOR_COLLECTIONS,
   },
 };
 
@@ -164,8 +166,9 @@ export const EXECUTION_LEASE_DATA_MAP: DataMap = {
       Keep,
       { [Tenant]: "tenant_id", [Owner]: "owner_id", [Thread]: "thread_id" },
       {
+        // `sealed_actor_id`: the actor id of an actor job as AEAD ciphertext, NULL as soon as the job ends (#1453 decision 118)
         [None]:
-          "job_id, tenant_id, kind, selector_key, owner_id, thread_id, actor_hash, status, options, state, created_at, epoch, lease_until",
+          "job_id, tenant_id, kind, selector_key, owner_id, thread_id, actor_hash, sealed_actor_id, status, options, state, created_at, epoch, lease_until",
       },
     ),
     agboss_erasure_blocks: collection(

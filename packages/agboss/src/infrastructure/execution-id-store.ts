@@ -28,6 +28,7 @@ export type ExecutionIdStore = Pick<
   | "listFrameworkHolds"
   | "markedOf"
   | "openErasure"
+  | "actorRewriteOf"
   | "erasureJobOf"
   | "unfinishedErasures"
   | "claimErasure"

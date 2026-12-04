@@ -11,8 +11,14 @@ person, not a company: one owner of a tenant, sometimes one conversation, someti
 | `agboss erase tenant --tenant <id> --dry-run` | what the selector reaches; no job, no block |
 | `agboss erase owner --tenant <id> --owner <id> --confirm owner:<tenant>/<id>` | erases the threads that owner holds and everything under them |
 | `agboss erase thread --tenant <id> --thread <id> --confirm thread:<tenant>/<id>` | erases one thread |
+| `agboss erase actor --tenant <id> --actor <id> --confirm actor:<tenant>/<id>` | anonymises one actor: its id is replaced by a pseudonym, nothing is deleted |
 | `agboss erase status <jobId>` | where a request is: the final report, or its progress |
 | `agboss erase cancel <jobId> --yes` | calls off a request still in phase 1 |
+
+`--provenance-manifest-out <file.jsonl>` on `tenant`, `owner` and `thread` streams every execution tree and thread the
+request reaches, before anything is erased; `agboss eval find-provenance (--execution <ids> | --thread <ids> |
+--tenant <id> | --from-file <manifest.jsonl>)` then finds the eval cases and drafts in the project's tracked files
+that name them (file, line and id; never a line's text).
 
 An erasure needs `--dry-run` or its selector confirmed (`--confirm <selector>`, or `--yes`): nothing is asked of a
 pipe (`usage.confirmation-required`, exit 2). `app.eraseData(selection, options)`, `app.erasureStatus(jobId)` and
@@ -53,3 +59,42 @@ owners' executions are not selected by an owner: an actor has a selector of its 
 
 A decision names no person: for a delegate pause `by` is `"an approver"` (the thread's owner for an owner's pause, the
 channel's name for a decision a channel made at once). The actor's id lives only in the pause's own records.
+
+## Anonymising an actor
+
+An actor is who answered a pause, who was assigned to it, who gave a command: a name the application gave, not an
+owner. An owner's erasure does not select it (the report says so); `app.eraseData({ tenantId, actorId })` /
+`agboss erase actor` replaces the identity instead of deleting anything, and blocks no start.
+
+- **What is replaced.** `actor.id` and the assignees' ids, in the six stores that name an actor: a pause (its
+  assignees, its trail, its answer), a paused run's pending pauses, a mailbox's notices and recipient, the pause-answer
+  log, the thread status history's `actor`, and the kept executions' `pauses[]` and `children[].pauses[]`. Never a
+  payload: a decision, a tool's arguments or a reason that happens to equal the id stays as it is. The decisions, their
+  times, every other actor and every other tenant are as they were. The organisation (`PauseActor.orgId`) stays unless
+  `anonymiseOrgId: true` (`--anonymise-org-id`).
+- **The pseudonym.** One per actor and tenant, deterministic and one-way: `"anon:" + HMAC(key, ["actor-pseudonym",
+  tenantId, actorId])` (32 hex), the lookup hash `HMAC(key, ["actor-lookup", tenantId, actorId])` and an organisation's
+  `"anon-org:" + HMAC(key, ["actor-org", tenantId, orgId])` each over a JSON array, so a colon in an id never
+  collides and one person's pseudonyms of two tenants cannot be linked. The key is
+  `@DatabaseStorage({ anonymisationSecret })` when the storage names one (never rotated), else derived from `piiSecret`
+  (a `previousPiiSecret` is probed too, so a pseudonym once given is reused). With neither the request fails closed
+  (`erasure.no-anonymisation-key`, `erase.no-anonymisation-key` exit 3).
+- **No raw id comes back.** The request records `{ tenantId, lookupHash, pseudonym, anonymiseOrgId }` in
+  `agboss_actor_rewrites` in the transaction that opens its job; every write to an actor-bearing store reads it, so an
+  execution that finishes while the request runs cannot write the id back. A tenant that has a rewrite and an
+  instance with no key refuses the write (`erasure.actor-key-missing`).
+- **The index.** `agboss_actor_index (tenant_id, actor_id, store, ref)` says which rows name which actor, so the request
+  reads one actor's rows by an index and never scans a table. A store writes it in the transaction that writes the row;
+  an `AFTER DELETE` trigger drops what a deleted row indexed (a retention sweep, an owner's or a thread's erasure); a
+  tenant's erasure deletes it and the rewrites. In memory the rows are scanned.
+- **The job.** An actor job starts in phase 2 (nothing to block or drain). It keeps the lookup hash and, for as long as
+  it runs, the actor's id sealed (AES-256-GCM under the job, `PiiKeyPurpose.ErasureJobSeal`) so any instance can finish
+  it after a crash; the sealed id is wiped in the transaction that completes the job. A repeated request under a
+  rotated key finds the unfinished job by either key's hash. After the file is checkpointed no byte of it holds the
+  id (SQLite runs with `secure_delete`).
+- **Open pauses.** An actor that is the one assignee of an open pause could never be asked again: the request is refused
+  before anything changes (`erasure.blocked-by-open-pauses`; `erase.blocked-by-open-pauses`, exit 4), the error's
+  `pauseIds` naming them for `app.reassignPause`, unless `reassignOpenPausesTo` (`--reassign-open-pauses-to`) moves them
+  first. A pause opened for the actor after the request began names the pseudonym and cannot be answered by the person.
+- **Not done.** The free text an actor wrote stays; so does the audit trail of an approval: a project that must
+  keep or drop it decides, the report says what each action did.

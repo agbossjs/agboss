@@ -242,6 +242,8 @@ const sourceOf = (file: string): string => readFileSync(join(SRC, file), "utf8")
  * database is listed here with its reason; a new one fails the test until it is reviewed.
  */
 const OUTSIDE_THE_GATE: Readonly<Record<string, string>> = {
+  "core/actors/sqlite-actors.ts":
+    "the actor index and rewrites of the file a store's own gated operation runs on (#1471): the statements of its writes, no operation of their own",
   "infrastructure/live-lease.ts":
     "a helper taking the database; its caller is a gated outbound-call store operation",
   "rag/sqlite-fts-schema.ts":

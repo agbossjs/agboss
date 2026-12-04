@@ -33,7 +33,10 @@ export function pausedInMemory(
   });
   // the mark and its history row land in one synchronous step; a repeat writes none
   if (!wasPaused && pause.transition !== undefined)
-    memoryStatusLog(database.statusTransitions).appended(pause.transition, new Date(pause.now));
+    memoryStatusLog(database.statusTransitions, database.actors.guard).appended(
+      pause.transition,
+      new Date(pause.now),
+    );
   return Promise.resolve();
 }
 
@@ -64,7 +67,10 @@ export function unpausedInMemory(
   Reflect.deleteProperty(lifted, "externalPause");
   database.treeFences.set(key, lifted);
   if (lift.transition !== undefined)
-    memoryStatusLog(database.statusTransitions).appended(lift.transition, new Date(lift.now));
+    memoryStatusLog(database.statusTransitions, database.actors.guard).appended(
+      lift.transition,
+      new Date(lift.now),
+    );
   return Promise.resolve();
 }
 

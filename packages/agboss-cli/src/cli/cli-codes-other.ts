@@ -67,6 +67,12 @@ export const OTHER_CODES: readonly CliCode[] = [
       "snapshots.unknown-build",
       "the application never registered this build: agboss snapshots export lists its builds",
     ],
+    [
+      "erase.no-anonymisation-key",
+      "an actor cannot be anonymised: the application names neither anonymisationSecret nor piiSecret",
+      "name anonymisationSecret (or piiSecret) in the @DatabaseStorage, the same on every instance",
+    ],
+    ["erase.manifest-invalid", "a provenance manifest is not JSON Lines of { kind, tenantId, id }"],
     ["records.not-kept", "the execution's record was not kept (retention.executionRecords)"],
     ["records.unreadable", "an executions export is not readable"],
     ["scaffold.project", "the project the scaffold works on is not valid"],
@@ -83,6 +89,11 @@ export const OTHER_CODES: readonly CliCode[] = [
     [
       "erase.cannot-cancel",
       "an erasure past phase 1 (erasing or completed) is not called off: erased_at is irreversible",
+    ],
+    [
+      "erase.blocked-by-open-pauses",
+      "an actor is the one assignee of open pauses: nothing was changed",
+      "reassign those pauses, or pass --reassign-open-pauses-to <assignee>",
     ],
     [
       "erase.blocked-by-undo",

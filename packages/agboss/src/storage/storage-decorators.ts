@@ -54,6 +54,13 @@ export interface DatabaseStorageOptions {
   readonly piiSecret?: SecretRef;
   /** The key `piiSecret` rotates from: a token made under it is kept in a thread that holds it. */
   readonly previousPiiSecret?: SecretRef | OptionalSecretRef;
+  /**
+   * The key an actor's anonymisation (`app.eraseData({ actorId })`, #1471) works under: the lookup hash and the
+   * pseudonym of an actor, tenant-scoped and one-way. A key of its own that never rotates, so a pseudonym once given
+   * stays the same for good; absent, the key is derived from `piiSecret` (and follows its rotation, `previousPiiSecret`
+   * being probed). With neither, an actor is not anonymised: the request fails closed.
+   */
+  readonly anonymisationSecret?: SecretRef;
 }
 
 /** `@ClusterStorage` options. */

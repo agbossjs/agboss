@@ -36,11 +36,14 @@ export type {
 // erasure by key (#1471)
 export {
   EraseStatus,
+  type ActorSelection,
   type EraseCommands,
   type EraseCounts,
   type EraseOptions,
   type EraseReport,
   type EraseSelection,
   type KeptReport,
+  type ProvenanceEntry,
+  type ProvenanceSink,
   type StoreReport,
 } from "../app/erase-types.js";

@@ -43,7 +43,10 @@ export function markedInMemoryCancel(
     database.treeFences.set(key, { ...stored, cancelRequestedAt: now });
     // the mark and its history row land in one synchronous step (#1341d)
     if (transition !== undefined)
-      memoryStatusLog(database.statusTransitions).appended(transition, new Date(now));
+      memoryStatusLog(database.statusTransitions, database.actors.guard).appended(
+        transition,
+        new Date(now),
+      );
   }
   return Promise.resolve();
 }
@@ -75,7 +78,10 @@ export function markedInMemoryStop(
   if (!isNew && !isEscalated) return Promise.resolve();
   database.treeFences.set(key, { ...stored, stopMode: stop.mode });
   if (stop.transition !== undefined)
-    memoryStatusLog(database.statusTransitions).appended(stop.transition, new Date(stop.now));
+    memoryStatusLog(database.statusTransitions, database.actors.guard).appended(
+      stop.transition,
+      new Date(stop.now),
+    );
   return Promise.resolve();
 }
 

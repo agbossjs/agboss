@@ -186,8 +186,8 @@ secret.optional("…")`), read from the process when the application starts — 
 - **Why it is shared:** every instance uses the same key, so one value gets one token on every
   machine, and logs and traces from different machines match.
 - **Precedence:** a policy's own `secret` wins.
-- **Its variable is its own:** the variable of `piiSecret`, `previousPiiSecret`, `idempotencySecret` or
-  `previousIdempotencySecret` may not be read by anything else the application holds — a model
+- **Its variable is its own:** the variable of `piiSecret`, `previousPiiSecret`, `idempotencySecret`,
+  `previousIdempotencySecret` or `anonymisationSecret` may not be read by anything else the application holds — a model
   provider's `apiKey`, the mesh's `signingKey`, a PII policy's key, any other `secret(…)` / `env(…)`
   of a component, a driver or `deps: [defineEnv]` — `[storage.secret-shared]` at assembly: rotating a
   provider's key must never change every stored token and fingerprint. Two providers on one key are fine.

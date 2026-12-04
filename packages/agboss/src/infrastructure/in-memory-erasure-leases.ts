@@ -1,6 +1,7 @@
 import type { Milliseconds } from "../units/index.js";
 import { ErasureStatus, isUnfinishedErasure } from "./execution-erasure.js";
 import type {
+  ActorRewriteRecord,
   ErasureCancelOutcome,
   ErasureJob,
   ErasureOpen,
@@ -26,6 +27,13 @@ export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
     return Promise.resolve(
       openedInMemoryErasure(this.database, request, this.clock.now().getTime()),
     );
+  }
+
+  actorRewriteOf(
+    tenantId: string,
+    lookupHashes: readonly string[],
+  ): Promise<ActorRewriteRecord | undefined> {
+    return Promise.resolve(this.database.actors.recordOf(tenantId, lookupHashes));
   }
 
   erasureJobOf(jobId: string): Promise<ErasureJob | undefined> {

@@ -39,6 +39,15 @@ const TOMBSTONES: Readonly<Record<string, string>> = {
     ELSE json_set(json_remove(record, '$.result'), '$.request', '', '$.failure.message', '') END`,
 };
 
+/**
+ * Collections of a tenant that an owner's or a thread's erasure leaves alone without saying it cannot select them: the actor
+ * index goes with the rows it indexes (its `AFTER DELETE` triggers), the rewrites keep protecting an anonymised actor.
+ */
+const TENANT_WIDE: Readonly<Record<string, true>> = {
+  agboss_actor_index: true,
+  agboss_actor_rewrites: true,
+};
+
 const payloadsOf = (collection: DataMapCollection): readonly string[] =>
   Object.entries(collection.columns).flatMap(([name, kind]) =>
     kind === DataKind.Payload ? [name] : [],
@@ -84,6 +93,7 @@ export function erasedByMap(
   const ordered = Object.entries(map.collections).sort(([a], [b]) => rank(a) - rank(b));
   for (const [name, collection] of ordered) {
     if (collection.erasure === ErasureAction.Keep) continue;
+    if (name in TENANT_WIDE && scope.kind !== ErasureKind.Tenant) continue;
     const wheres =
       whereOf(collection, scope, selection) ?? childWhereOf(name, map, scope, selection);
     if (wheres === undefined) {

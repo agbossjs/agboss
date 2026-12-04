@@ -55,6 +55,8 @@ export function openSqliteDatabase(path: string, busyTimeout: number = BUSY_TIME
   const database = new Database(path, { timeout: 0 });
   try {
     database.exec("PRAGMA foreign_keys = ON");
+    // a freed or overwritten page is zeroed, not left: an anonymised or erased value is gone from the file's bytes (#1471 AC7)
+    database.exec("PRAGMA secure_delete = ON");
     switchToWal(database, busyTimeout);
     database.exec(`PRAGMA busy_timeout = ${String(busyTimeout)}`);
   } catch (error) {

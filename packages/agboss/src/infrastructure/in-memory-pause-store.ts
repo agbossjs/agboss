@@ -37,7 +37,7 @@ import {
  * applied with its notices, nothing that can fail in between: one synchronous step.
  */
 export class InMemoryPauseStore extends InMemoryPauseQueryRepository {
-  protected readonly book = new InMemoryPauseBook();
+  protected readonly book = new InMemoryPauseBook(this.actors);
 
   findOrCreateByStepKey(pause: PauseRecord): Promise<PauseRecord> {
     return stepOf(() => {

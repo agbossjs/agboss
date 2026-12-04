@@ -1,9 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { ACTOR_REWRITES_TABLE } from "../../core/actors/sqlite-actors.js";
+import { recordedRewrite } from "./sqlite-actor-anonymise.js";
 import {
   ErasureKind,
   ErasureStatus,
   selectorKeyOf,
+  type ActorRewriteRecord,
   type ErasureCancelOutcome,
   type ErasureJob,
   type ErasureOpen,
@@ -23,6 +26,7 @@ const JobRow = z.object({
   owner_id: z.string().nullable(),
   thread_id: z.string().nullable(),
   actor_hash: z.string().nullable(),
+  sealed_actor_id: z.string().nullable(),
   status: z.enum(ErasureStatus),
   options: z.string(),
   state: z.string(),
@@ -52,45 +56,103 @@ const jobOf = (raw: unknown): ErasureJob => {
     state: row.state,
     createdAt: row.created_at,
     epoch: row.epoch,
+    ...(row.sealed_actor_id === null ? {} : { sealedActorId: row.sealed_actor_id }),
   };
 };
 
-/** Opens the request: its job and, for a scope, its block — or the unfinished job of the same selector. */
+/** The unfinished job of the request's selector (an actor's: under any of its lookup hashes, the key may have rotated). */
+function unfinishedOf(database: DatabaseSync, request: ErasureOpen): ErasureJob | undefined {
+  const { selector } = request;
+  const unfinished = "status NOT IN ('completed', 'cancelled')";
+  const hashes = request.actor?.lookupHashes;
+  const existing =
+    selector.kind === ErasureKind.Actor && hashes !== undefined
+      ? database
+          .prepare(
+            `SELECT * FROM agboss_erasure_jobs WHERE tenant_id = ? AND kind = 'actor' AND ${unfinished}
+             AND actor_hash IN (${hashes.map(() => "?").join(", ")})`,
+          )
+          .get(selector.tenantId, ...hashes)
+      : database
+          .prepare(`SELECT * FROM agboss_erasure_jobs WHERE selector_key = ? AND ${unfinished}`)
+          .get(selectorKeyOf(selector));
+  return existing === undefined ? undefined : jobOf(existing);
+}
+
+/** The keys a job names its selector by: a column each, `null` where the selector has none. */
+const keysOf = (selector: ErasureSelector) => ({
+  owner: selector.kind === ErasureKind.Owner ? selector.ownerId : null,
+  thread: selector.kind === ErasureKind.Thread ? selector.threadId : null,
+  actor: selector.kind === ErasureKind.Actor ? selector.lookupHash : null,
+});
+
+/** The block an unfinished scope holds: its row; an actor request has none. */
+function blockedFor(database: DatabaseSync, request: ErasureOpen): void {
+  const { selector } = request;
+  if (selector.kind === ErasureKind.Actor) return;
+  const { owner, thread } = keysOf(selector);
+  database
+    .prepare(
+      `INSERT INTO agboss_erasure_blocks (job_id, tenant_id, kind, owner_id, thread_id)
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+    .run(request.jobId, selector.tenantId, selector.kind, owner ?? "", thread ?? "");
+}
+
+/**
+ * Opens the request: its job and, for a scope, its block — or the unfinished job of the same selector. An actor
+ * request writes its rewrite (what the write guard replaces the actor with) and the sealed actor id in the same
+ * transaction, and starts in phase 2: it blocks nothing and drains nothing.
+ */
 export function openedErasure(
   database: DatabaseSync,
   request: ErasureOpen,
   now: number,
 ): ErasureJob {
   const { selector } = request;
-  const key = selectorKeyOf(selector);
-  const existing = database
-    .prepare(
-      "SELECT * FROM agboss_erasure_jobs WHERE selector_key = ? AND status NOT IN ('completed', 'cancelled')",
-    )
-    .get(key);
-  if (existing !== undefined) return jobOf(existing);
-  const owner = selector.kind === ErasureKind.Owner ? selector.ownerId : null;
-  const thread = selector.kind === ErasureKind.Thread ? selector.threadId : null;
-  const actor = selector.kind === ErasureKind.Actor ? selector.lookupHash : null;
+  const found = unfinishedOf(database, request);
+  if (found !== undefined) return found;
+  const { owner, thread, actor } = keysOf(selector);
+  const status =
+    selector.kind === ErasureKind.Actor ? ErasureStatus.Erasing : ErasureStatus.Blocked;
   database
     .prepare(
       `INSERT INTO agboss_erasure_jobs (job_id, tenant_id, kind, selector_key, owner_id, thread_id,
-         actor_hash, status, options, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?)`,
+         actor_hash, sealed_actor_id, status, options, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?)`,
     )
     .run(
-      ...[request.jobId, selector.tenantId, selector.kind, key, owner, thread, actor],
-      ...[ErasureStatus.Blocked, request.options, now],
+      ...[request.jobId, selector.tenantId, selector.kind, selectorKeyOf(selector)],
+      ...[owner, thread, actor, request.actor?.sealedActorId ?? null],
+      ...[status, request.options, now],
     );
-  if (selector.kind !== ErasureKind.Actor)
-    database
-      .prepare(
-        `INSERT INTO agboss_erasure_blocks (job_id, tenant_id, kind, owner_id, thread_id)
-         VALUES (?, ?, ?, ?, ?)`,
-      )
-      .run(request.jobId, selector.tenantId, selector.kind, owner ?? "", thread ?? "");
+  if (request.actor !== undefined)
+    recordedRewrite(database, selector.tenantId, request.actor.rewrite);
+  blockedFor(database, request);
   return jobOf(
     database.prepare("SELECT * FROM agboss_erasure_jobs WHERE job_id = ?").get(request.jobId),
   );
+}
+
+/** The rewrite of the tenant's actor under one of the lookup hashes: the first hash's row first. */
+export function actorRewriteById(
+  database: DatabaseSync,
+  tenantId: string,
+  lookupHashes: readonly string[],
+): ActorRewriteRecord | undefined {
+  const row = database
+    .prepare(
+      `SELECT lookup_hash, pseudonym, anonymise_org_id FROM ${ACTOR_REWRITES_TABLE}
+       WHERE tenant_id = ? AND lookup_hash IN (${lookupHashes.map(() => "?").join(", ")})
+       ORDER BY lookup_hash = ? DESC LIMIT 1`,
+    )
+    .get(tenantId, ...lookupHashes, lookupHashes[0] ?? "");
+  return row === undefined
+    ? undefined
+    : {
+        lookupHash: String(row.lookup_hash),
+        pseudonym: String(row.pseudonym),
+        anonymiseOrgId: row.anonymise_org_id === 1,
+      };
 }
 
 export function erasureJobById(database: DatabaseSync, jobId: string): ErasureJob | undefined {
@@ -142,7 +204,7 @@ export function savedJobState(
 export function finishedJob(database: DatabaseSync, job: ErasureJob, report: string): boolean {
   const { changes } = database
     .prepare(
-      `UPDATE agboss_erasure_jobs SET status = 'completed', state = ?, lease_until = 0
+      `UPDATE agboss_erasure_jobs SET status = 'completed', state = ?, lease_until = 0, sealed_actor_id = NULL
        WHERE job_id = ? AND epoch = ? AND status NOT IN ('completed', 'cancelled')`,
     )
     .run(report, job.jobId, job.epoch);
@@ -158,7 +220,7 @@ export function finishedJob(database: DatabaseSync, job: ErasureJob, report: str
 export function cancelledErasure(database: DatabaseSync, jobId: string): ErasureCancelOutcome {
   const { changes } = database
     .prepare(
-      `UPDATE agboss_erasure_jobs SET status = 'cancelled', epoch = epoch + 1, lease_until = 0
+      `UPDATE agboss_erasure_jobs SET status = 'cancelled', epoch = epoch + 1, lease_until = 0, sealed_actor_id = NULL
        WHERE job_id = ? AND status = 'blocked'`,
     )
     .run(jobId);

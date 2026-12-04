@@ -78,6 +78,10 @@ class ElsewhereExecutionLeaseRepository extends ExecutionLeaseRepository {
   openErasure(): Promise<never> {
     return Promise.reject(new Error("no erasure here"));
   }
+  actorRewriteOf(): Promise<undefined> {
+    return Promise.resolve(undefined);
+  }
+
   erasureJobOf(): Promise<undefined> {
     return Promise.resolve(undefined);
   }
