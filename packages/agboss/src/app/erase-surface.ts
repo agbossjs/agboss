@@ -69,11 +69,13 @@ export function erasablesOf(surface: EraseSurface): readonly (readonly [string, 
   return found;
 }
 
+/** The stand-in for a surface with no record store: it tells no runs. */
+const NO_RECORDS = {};
+
 /** The trees' sources: the fence rows of the lease store, and the record store when it tells which runs a scope reaches. */
 export function sourcesOf(surface: EraseSurface): TreeSources {
   const records = surface.stores.records;
-  // Stryker disable next-line ConditionalExpression: equivalent — targetOf(undefined) is undefined as well
-  const target = records === undefined ? undefined : targetOf(records);
+  const target = targetOf(records ?? NO_RECORDS);
   return { leases: surface.leases, reach: isReaching(target) ? target : undefined };
 }
 

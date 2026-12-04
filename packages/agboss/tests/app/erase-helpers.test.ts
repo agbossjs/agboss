@@ -4,16 +4,16 @@
  */
 import { describe, expect, it } from "vitest";
 import { threadBoundTo } from "../../src/app/bound-thread.js";
-import { isRecord, parsedJson } from "../../src/app/erase-json.js";
+import { NOT_JSON, isRecord, parsedJson } from "../../src/app/erase-json.js";
 import type { ExecutionIdentity } from "../../src/infrastructure/execution-lease.repository.js";
 
 describe("#1471: the JSON a job keeps", () => {
-  it("reads what a text holds, and nothing when it is no JSON", () => {
+  it("reads what a text holds, and NOT_JSON when it is no JSON", () => {
     expect(parsedJson('{"a":1}')).toStrictEqual({ a: 1 });
     expect(parsedJson("[1,2]")).toStrictEqual([1, 2]);
     expect(parsedJson("null")).toBeNull();
-    expect(parsedJson("")).toBeUndefined();
-    expect(parsedJson("{not json")).toBeUndefined();
+    expect(parsedJson("")).toBe(NOT_JSON);
+    expect(parsedJson("{not json")).toBe(NOT_JSON);
   });
 
   it("tells an object from every other value", () => {
