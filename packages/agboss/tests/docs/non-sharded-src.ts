@@ -1277,6 +1277,14 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("re-exports the public infrastructure types and stores", [
     "src/public/infrastructure.ts",
   ]),
+  ...reviewed(
+    "the virtual worker of an eval attempt (#884): a second claimer over the attempt's in-memory child queue, so a child bound for another worker runs inside the attempt; no store of a real deployment, so no spend, lease, fence or cancel decision of a run in production (the queue's claim and the child's own end are mutated where they live); covered by tests/eval/eval-virtual-worker.test.ts",
+    ["src/app/remote/virtual-worker.ts"],
+  ),
+  ...reviewed(
+    "the verdict of a retrieval against a RetrievalExpectation (#996, #887): a pure function of the results read and the expectation, shared by a test's toMatchRetrieval and an eval case; no spend, lease, fence or cancel decision, and nothing is written; covered by tests/testing/units/test-rag-documents.test.ts and tests/eval/eval-retrieval.test.ts",
+    ["src/rag/retrieval-evaluation.ts"],
+  ),
   ...reviewed("retrieval: no money decision", [
     "src/rag/dto.ts",
     "src/rag/index.ts",

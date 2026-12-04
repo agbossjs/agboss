@@ -5,7 +5,7 @@ import "../keys.js";
 import { Mesh, MeshInboundMode } from "../../../../../src/mesh/mesh.decorator.js";
 import { defineEnv } from "../../../../../src/environments/define-env.js";
 import { secret } from "../../../../../src/environments/secret.js";
-import { minutes, Ttl, seconds } from "../../../../../src/units/index.js";
+import { minutes, Ttl } from "../../../../../src/units/index.js";
 import { A2AAgent, A2AClient } from "../../../../../src/a2a/index.js";
 import { Application } from "../../../../../src/application/application.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../../../src/dto/index.js";
@@ -185,7 +185,8 @@ async function frozenAfterError(): Promise<void> {
 }
 
 @Action({
-  timeout: seconds(30),
+  // far past the takeover tests' jumps of the virtual clock (62 s): the step's own timeout runs on it
+  timeout: minutes(10),
   name: "ask-peer-action",
   description: "Asks the peer",
   effect: "at-least-once",
