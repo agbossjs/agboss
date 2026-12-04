@@ -58,6 +58,15 @@ describe("parseDatasetRecords: data and nothing else", () => {
     });
   });
 
+  it("an empty or comment-only YAML is no records, as an empty JSONL is; two documents are refused (Decision 128)", () => {
+    expect(parseDatasetRecords("a.yaml", "")).toEqual({ records: [] });
+    expect(parseDatasetRecords("a.yaml", "# nothing yet\n")).toEqual({ records: [] });
+    expect(parseDatasetRecords("a.jsonl", "\n\n")).toEqual({ records: [] });
+    expect(parseDatasetRecords("a.yaml", "- name: a\n---\n- name: b\n")).toEqual({
+      problem: expect.stringContaining("not plain YAML"),
+    });
+  });
+
   it("another extension, and more records than are read", () => {
     expect(parseDatasetRecords("a.csv", "x")).toEqual({ problem: "is neither JSONL nor YAML" });
     const many = Array.from({ length: MAX_DATASET_RECORDS + 1 }, () => "{}").join("\n");

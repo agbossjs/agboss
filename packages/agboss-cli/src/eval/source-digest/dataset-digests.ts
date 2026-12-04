@@ -79,9 +79,9 @@ function caseOf(
   } catch {
     return `has a record that is not plain data, ${name}`;
   }
-  const attachments = attached.paths.map((one) =>
-    fileLine(run, input.file, `file:${one}`, resolve(dirname(input.suitePath), one)),
-  );
+  const attachments = [...new Set(attached.paths)]
+    .sort()
+    .map((one) => fileLine(run, input.file, `file:${one}`, resolve(dirname(input.suitePath), one)));
   const parts = ["dataset", sha256Hex(canonical), ...attachments, ...input.cassettes];
   return { name, digest: sha256Hex(parts.join("\n")) };
 }

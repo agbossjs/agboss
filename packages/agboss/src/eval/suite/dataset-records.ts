@@ -47,6 +47,8 @@ function yamlOf(text: string): readonly unknown[] | string {
   } catch {
     return notPlainYaml;
   }
+  // an empty file, or one of comments only, holds no records, as an empty JSONL does
+  if (value === null) return [];
   return Array.isArray(value) ? (value as readonly unknown[]) : "is not a sequence of records";
 }
 

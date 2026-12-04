@@ -131,6 +131,24 @@ describe("a dataset gives each of its records a digest of its own", () => {
     expect([...yaml.items].sort()).toEqual([...found.items].sort());
   });
 
+  it("the files a record names are digested as a set: the order of its fileFrom keys changes nothing", () => {
+    const two = { a: { fileFrom: "./a.pdf" }, b: { fileFrom: "./b.pdf" } };
+    const files = { "eval-suites/a.pdf": "A", "eval-suites/b.pdf": "B" };
+    const one = digestsOf({ ...files, "eval-suites/cases.jsonl": row("x", two) });
+    const other = digestsOf({
+      ...files,
+      "eval-suites/cases.jsonl": row("x", { b: two.b, a: two.a }),
+    });
+    expect(one.problems).toEqual([]);
+    expect(other.items.get("case:desk-eval-suite/x")).toBe(one.items.get("case:desk-eval-suite/x"));
+  });
+
+  it("an empty dataset is no cases and no problem (their approvals are orphaned)", () => {
+    const empty = digestsOf({ "eval-suites/cases.jsonl": "" });
+    expect(empty.problems).toEqual([]);
+    expect(caseIds(empty)).toEqual([]);
+  });
+
   it("a list of datasets gives the cases of each", () => {
     const project = sourceProject({
       ...FILES,
