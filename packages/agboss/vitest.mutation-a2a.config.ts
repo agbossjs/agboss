@@ -20,7 +20,7 @@ export default defineConfig({
       "tests/infrastructure/sqlite/stored-wrong-json-sites.test.ts",
       "tests/infrastructure/a2a-task{.contract,-helpers,-pages-units,-status-rows,-mutation-rows}.test.ts",
       "tests/app/{execution-control,cancel-before-record,tree-control,execution-trees-mutation}.test.ts",
-      "tests/a2a/a2a-task-{projection,units,retention}.test.ts",
+      "tests/a2a/a2a-task-{projection,units,retention,claim}.test.ts",
       // #844: a repaired task's spend, its memory update included
       // #808: the server, over its JSON-RPC binding
       "tests/a2a/server/*.test.ts",

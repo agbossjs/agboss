@@ -20,6 +20,8 @@ export function a2aTasksShard() {
       "src/a2a/tasks/task-status.ts",
       "src/a2a/tasks/a2a-task-projection.ts",
       "src/a2a/tasks/a2a-task-repair.ts",
+      // #1471: the claim of an unstarted task's id, before its execution begins
+      "src/a2a/tasks/a2a-task-claim.ts",
       // #808: the server's admission of a request, its caller and owned task, the end of a task
       // no execution can start under, and the wake-ups of a task's waiters
       "src/a2a/tasks/task-changes.ts",

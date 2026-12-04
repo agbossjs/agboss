@@ -105,7 +105,7 @@ function strandedPage(db: DatabaseSync, query: StrandedQuery): RestingRootPage {
   const rows = db
     .prepare(
       `SELECT b.tenant_id, b.root_execution_id, b.latest_build_id, b.latest_snapshot_hash, b.latest_build_sequence ${RESTING}
-       AND (b.latest_snapshot_hash NOT IN (${marks === "" ? "''" : marks}) OR b.latest_build_sequence > ?) ${keyset}
+       AND (b.latest_snapshot_hash NOT IN (${marks}) OR b.latest_build_sequence > ?) ${keyset}
        ORDER BY b.tenant_id, b.root_execution_id LIMIT ?`,
     )
     .all(...params, query.limit + 1)
@@ -177,6 +177,7 @@ function stamps(db: DatabaseSync): Pick<BuildStore, "stampExecution" | "executio
               stamp.rootExecutionId,
               build.buildSequence,
             );
+          // Stryker disable next-line OptionalChaining: the row was inserted or existed a statement before, in this transaction: it is never missing
           const latest = executionOf(db, stamp.tenantId, stamp.rootExecutionId)?.latest ?? build;
           return { isStamped: Number(moved.changes) > 0, latest };
         }),

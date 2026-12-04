@@ -63,9 +63,8 @@ const lineOf = (problem: ResumeProblem): string =>
 const lastNewerFormatLog = new WeakMap<OwnBuild, number>();
 
 /** Whether the build's own rank, after a re-read from the store, is below the execution's. */
-async function isBelow(own: OwnBuild, rank: number): Promise<boolean> {
-  const current = own.ref?.buildSequence ?? 0;
-  return current < rank && (await own.refreshedRank()) < rank;
+async function isBelow(own: OwnBuild, mine: BuildRef, rank: number): Promise<boolean> {
+  return mine.buildSequence < rank && (await own.refreshedRank()) < rank;
 }
 
 /** The problems of the relation at the point, once per pair of snapshots and node. */
@@ -123,26 +122,27 @@ export async function decideResume(own: OwnBuild | undefined, request: GateReque
   }
   const { mine, row } = found;
   if (row.latest.buildId === mine.buildId) return;
-  if (await isBelow(found.own, row.latest.buildSequence))
-    throw olderBuild(request, row.latest, found.own);
+  if (await isBelow(found.own, mine, row.latest.buildSequence))
+    throw olderBuild(request, row.latest, mine.buildSequence);
   if (row.latest.snapshotHash !== mine.snapshotHash)
     await compatible(found.own, request, row.latest.snapshotHash);
   // the stamp is the decision: a compare-and-set on the rank in the store, so a build that read a lower rank
   // a moment ago cannot continue what a higher one took in between
   const stamped = await found.own.stamp(request.tenantId, request.rootExecutionId);
-  if (stamped?.isStamped === false) throw olderBuild(request, stamped.latest, found.own);
+  // Stryker disable next-line OptionalChaining: the build has a ref here (`comparable` returned it), so its stamp is never `undefined`
+  if (stamped?.isStamped === false) throw olderBuild(request, stamped.latest, mine.buildSequence);
 }
 
 /** The refusal of a build whose rank is below that of the build that took the execution last. */
 const olderBuild = (
   request: GateRequest,
   latest: BuildRef,
-  own: OwnBuild,
+  rank: number,
 ): ExecutionError.IncompatibleResume =>
   refusal(request, [
     line(
       ResumeProblemCode.OlderBuild,
-      `a build of a higher rank took this execution last (rank ${String(latest.buildSequence)}, this build is ${String(own.ref?.buildSequence ?? 0)}): it is left to that build — run agboss snapshots activate --build <buildId> to roll back`,
+      `a build of a higher rank took this execution last (rank ${String(latest.buildSequence)}, this build is ${String(rank)}): it is left to that build — run agboss snapshots activate --build <buildId> to roll back`,
     ),
   ]);
 

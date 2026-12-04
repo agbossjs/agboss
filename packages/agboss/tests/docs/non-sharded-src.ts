@@ -1378,10 +1378,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "wires the instance's own build and its health report to the parts that decide (#1465): `own-build.ts` and `build-look.ts` are mutated by the shard `resume`",
     ["src/application/instance-own-build.ts", "src/application/instance-health.ts"],
   ),
-  ...reviewed(
-    "the claim of an A2A task's id before its execution begins (#1471): wraps `claimExecutionId`, whose fence rules the fence shards mutate; open: a shard of its own",
-    ["src/a2a/tasks/a2a-task-claim.ts"],
-  ),
   ...reviewed("the branded and defined types: declarations, no runtime guarantee", [
     "src/types/**",
   ]),

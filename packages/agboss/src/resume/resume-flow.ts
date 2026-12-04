@@ -54,7 +54,7 @@ function settled(scope: Scope, edge: ResumeEdge): Scope {
 export function acrossEdge(scope: Scope, edge: ResumeEdge): readonly Scope[] {
   const own = written(scope, edge.writes);
   const joined = own.flatMap((after) => written(after, edge.joinWrites ?? []));
-  return edge.settled === undefined ? joined : joined.map((after) => settled(after, edge));
+  return joined.map((after) => settled(after, edge));
 }
 
 /** What a walk found: the scopes at each node it reached, or that it was too large to finish. */
@@ -76,6 +76,7 @@ export function walkFrom(
   for (const edge of next.edges)
     outgoing.set(edge.from, [...(outgoing.get(edge.from) ?? []), edge]);
   const found = new Map<string, Map<string, Scope>>();
+  // Stryker disable next-line ArrayDeclaration: a junk first item has no node, so it reads no edge and queues nothing
   const queue: { readonly node: string; readonly scope: Scope }[] = [];
   let isTooLarge = false;
   const add = (node: string, scope: Scope): void => {

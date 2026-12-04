@@ -74,7 +74,6 @@ function registrations(
     activateBuild: (application, buildId) =>
       Promise.resolve(
         inTransaction(db, () => {
-          if (buildOf(db, application, buildId) === undefined) return undefined;
           db.prepare(
             "UPDATE agboss_builds SET build_sequence = ? WHERE application_name = ? AND build_id = ?",
           ).run(maxSequence(db, application) + 1, application, buildId);
