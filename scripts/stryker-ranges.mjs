@@ -32,6 +32,24 @@ export function trustShard() {
 }
 
 /**
+ * The `manifest` shard (#1461, ADR-0042): the build manifest and what start does with it — the format, the hashes, the
+ * file inventory, the attestation, every fail-closed branch of the start check, the override and the composite-profile
+ * rule — and the guard of a served model snapshot. An instance that starts on a build that is not the attested one
+ * is a gate turned green after the fact: no mutant lives.
+ */
+export function manifestShard() {
+  return {
+    configFile: "vitest.mutation-manifest.config.ts",
+    mutate: [
+      "src/manifest/*.ts",
+      "src/run/snapshot-guard.ts",
+      "src/application/instance-build.ts",
+      "src/internal-manifest.ts",
+    ],
+  };
+}
+
+/**
  * The `spend` shard (#1356) of `stryker.config.mjs`: what a call or a service cost and which usage counts — the
  * usage record and its multiset key (counted once), the cost of a call and of a service, the usage a checkpoint
  * restores and a response reports, the spend of a queued child, the budget's rules, periods and deadline, and

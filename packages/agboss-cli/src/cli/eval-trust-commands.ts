@@ -17,6 +17,11 @@ const LEDGER_FILES: readonly OptionSpec[] = [
     "the approval ledger (default eval/approvals.jsonl at the project root)",
   ),
   text("signers", "<file>", "the signers' registry (default signers.jsonl at the project root)"),
+  text(
+    "base",
+    "<ref>",
+    "the base branch's git ref: a baseline there makes an item nobody signed an error, and the ledger there may only be appended to, never cut",
+  ),
 ];
 
 export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {

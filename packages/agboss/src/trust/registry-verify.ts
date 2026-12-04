@@ -2,6 +2,12 @@ import { publicKeyOfLine, type SshPublicKey } from "./ssh-key.js";
 import { addSigner, holderOf, leaveSigner, report, type Chain } from "./registry-chain.js";
 import { verifySshsig } from "./sshsig.js";
 import { checkPin } from "./registry-pin.js";
+import {
+  checkApproverLevel,
+  checkRequireHardware,
+  hardwareFromOf,
+  levelOf,
+} from "./registry-ratchet.js";
 import type { SigningMode } from "./ledger.js";
 import {
   parseRegistry,
@@ -134,6 +140,7 @@ function checkSigner(
 
 function verifyRecord(record: RegistryRecord, at: number, chain: Chain, mode: SigningMode): void {
   const before = chain.findings.length;
+  const level = levelOf(chain, at, mode);
   checkLinks(record, at, chain);
   const subject = publicKeyOfLine(record.signer.publicKey);
   if (subject === undefined) {
@@ -145,11 +152,24 @@ function verifyRecord(record: RegistryRecord, at: number, chain: Chain, mode: Si
     );
     return;
   }
-  checkSigner(record, at, subject, chain, mode);
+  checkSigner(record, at, subject, chain, level);
+  if (record.op === "add") checkApproverLevel(record, at, subject, chain, level);
+  if (record.op === "require-hardware") checkRequireHardware(record, at, subject, chain);
   // a record whose link, signer or signature failed changes nobody's standing
   if (chain.findings.length > before) return;
   if (record.op === "genesis" || record.op === "add") addSigner(record, at, subject, chain);
-  else leaveSigner(record, at, subject, chain);
+  else if (record.op !== "require-hardware") leaveSigner(record, at, subject, chain);
+}
+
+/** Where the hardware ratchet engaged and the ledger cutoff it pinned. */
+function ratchetOf(chain: Chain): Pick<VerifiedRegistry, "hardwareSince" | "hardwareCutoffDigest"> {
+  if (chain.hardwareSince === undefined) return {};
+  const record = chain.records[chain.hardwareSince];
+  const digest = record?.op === "require-hardware" ? record.ledgerCutoffDigest : undefined;
+  return {
+    hardwareSince: chain.hardwareSince,
+    ...(digest === undefined ? {} : { hardwareCutoffDigest: digest }),
+  };
 }
 
 /** Verifies `signers.jsonl` offline: the chain, the signatures, the pin. */
@@ -176,6 +196,7 @@ export function verifyRegistry(
     signers: new Map(),
     byFingerprint: new Map(),
     findings: [...parsed.findings],
+    hardwareSince: hardwareFromOf(parsed.records),
   };
   checkPin(chain, pin);
   parsed.records.forEach((record, at) => {
@@ -184,6 +205,7 @@ export function verifyRegistry(
   return {
     records: chain.records,
     genesisHash: chain.genesisHash,
+    ...ratchetOf(chain),
     signers: chain.signers,
     findings: chain.findings,
   };

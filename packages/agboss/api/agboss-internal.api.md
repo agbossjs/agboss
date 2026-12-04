@@ -519,6 +519,9 @@ export interface CanonicalOptions {
 }
 
 // @public
+export const canonicalProfileKeyOf: (selection: string) => string;
+
+// @public
 export interface CaseEvidence {
     readonly attachments?: Readonly<Record<string, string>>;
     readonly modelCassette?: string;
@@ -1913,6 +1916,8 @@ export enum LedgerCode {
     // (undocumented)
     Orphaned = "eval.approval-orphaned",
     // (undocumented)
+    PartsMismatch = "eval.approval-parts-mismatch",
+    // (undocumented)
     RecordId = "eval.approval-record-id",
     // (undocumented)
     Retired = "eval.approval-signer-retired",
@@ -1949,6 +1954,13 @@ export interface LedgerFinding {
     // (undocumented)
     readonly severity: "error" | "warning";
 }
+
+// @public (undocumented)
+export const ledgerFinding: (code: LedgerCode, message: string, where?: {
+    itemId?: string;
+    batchId?: string;
+    recordId?: string;
+}, severity?: "error" | "warning") => LedgerFinding;
 
 // @public
 export const lineOfBatch: (payload: LedgerPayload, signature: string) => string;
@@ -2111,6 +2123,7 @@ export function modelUsesOf(config: AgentsConfigOf<string>, routers: readonly Mo
 // @public
 export interface NewRegistryRecord {
     readonly coRevoke?: readonly string[];
+    readonly coRevokedCutoffs?: Readonly<Record<string, string>>;
     readonly ledgerCutoffDigest?: string;
     // (undocumented)
     readonly op: RegistryOp;
@@ -2391,6 +2404,10 @@ export enum RegistryCode {
     // (undocumented)
     Empty = "signers.registry-empty",
     // (undocumented)
+    HardwareCutoff = "signers.hardware-cutoff-missing",
+    // (undocumented)
+    HardwareRatchet = "signers.hardware-ratchet-invalid",
+    // (undocumented)
     Malformed = "signers.record-malformed",
     // (undocumented)
     NotApprover = "signers.signed-by-no-approver",
@@ -2402,6 +2419,8 @@ export enum RegistryCode {
     Sequence = "signers.sequence-broken",
     // (undocumented)
     Signature = "signers.signature-invalid",
+    // (undocumented)
+    SoftwareApprover = "signers.approver-not-hardware",
     // (undocumented)
     UnknownSigner = "signers.unknown-signer",
     // (undocumented)
@@ -3030,6 +3049,8 @@ export interface VerifiedRegistry {
     readonly findings: readonly RegistryFinding[];
     // (undocumented)
     readonly genesisHash: string | undefined;
+    readonly hardwareCutoffDigest?: string;
+    readonly hardwareSince?: number;
     // (undocumented)
     readonly records: readonly RegistryRecord[];
     // (undocumented)
@@ -3640,12 +3661,14 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "Retired".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "SignatureLevel".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "Revoked".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "PartsMismatch".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "code".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "itemId".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "batchId".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "recordId".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "message".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "severity".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "ledgerFinding".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "entry".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "batch".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "records".
@@ -3673,6 +3696,9 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/trust/registry.ts - (ae-undocumented) Missing documentation for "UnknownSigner".
 // src/trust/registry.ts - (ae-undocumented) Missing documentation for "CoRevoke".
 // src/trust/registry.ts - (ae-undocumented) Missing documentation for "Cutoff".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "HardwareCutoff".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "HardwareRatchet".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "SoftwareApprover".
 // src/trust/registry.ts - (ae-undocumented) Missing documentation for "code".
 // src/trust/registry.ts - (ae-undocumented) Missing documentation for "seq".
 // src/trust/registry.ts - (ae-undocumented) Missing documentation for "message".

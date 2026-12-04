@@ -135,8 +135,7 @@ export function compilerOptionsOf(root: string): Readonly<Record<string, unknown
 }
 
 const CODE = [".ts", ".mts", ".cts", ".js", ".mjs", ".cjs", ".json"];
-const MAX_REACHED = 400;
-const MAX_DEPTH = 2;
+const MAX_REACHED = 5000;
 
 /** The file a relative reference names: itself, with an extension, or a directory's index; none when nothing is there. */
 function fileOf(root: string, from: string, reference: string): string | undefined {
@@ -165,9 +164,31 @@ function configsNamedBy(
   );
 }
 
+/** Whether `node` loads a module by a name computed at run time: `import(expr)` or `require(expr)`. */
+const isComputedLoad = (node: ts.Node): boolean =>
+  ts.isCallExpression(node) &&
+  (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+    (ts.isIdentifier(node.expression) && node.expression.text === "require")) &&
+  !(node.arguments.length === 1 && ts.isStringLiteralLike(node.arguments[0] as ts.Node));
+
+/** A config that loads a module by a computed name reaches code its text does not name: the surface cannot follow it. */
+function refuseComputedLoads(file: string, text: string): void {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const visit = (node: ts.Node): void => {
+    if (isComputedLoad(node))
+      throw new SurfaceError({
+        path: "runner-config",
+        reason: `${relative(dirname(file), file)} loads a module by a name computed at run time (import(expr) or require(expr)): the policy surface cannot follow it`,
+      });
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+}
+
 /** The files one file refers to by a relative path. */
 function referencedBy(root: string, file: string, text: string): string[] {
   if (!CODE.some((ext) => file.endsWith(ext))) return [];
+  if (!file.endsWith(".json")) refuseComputedLoads(file, text);
   return [...text.matchAll(/["'`](\.{1,2}\/[^"'`\s]*)["'`]/g)].flatMap(
     (match) => fileOf(root, file, match[1] ?? "") ?? [],
   );
@@ -193,7 +214,8 @@ function runnerDigestsOf(
   if (start.length === 0) return undefined;
   const reached = new Map<string, string>();
   let queue = [...new Set(start)];
-  for (let depth = 0; depth <= MAX_DEPTH && queue.length > 0; depth += 1) {
+  // the closure is followed to its end; a project that reaches more files than the cap is refused, never cut short
+  while (queue.length > 0) {
     const next: string[] = [];
     for (const file of queue.filter((one) => !reached.has(one))) {
       if (reached.size >= MAX_REACHED)

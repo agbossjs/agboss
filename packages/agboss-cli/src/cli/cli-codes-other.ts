@@ -93,6 +93,12 @@ export const OTHER_CODES: readonly CliCode[] = [
       "gate.warnings-promoted",
       "gates.yaml makes a warning an error (language or compatibility: { warnings: error })",
     ],
+    [
+      "gate.attest-registry",
+      "the build cannot be attested: no signers registry, or one that does not verify",
+    ],
+    ["gate.attest-signer", "the attester's key is not an active attester of the registry"],
+    ["gate.attest-invalid", "the attestation the gate made does not verify against the registry"],
     ["gates.invalid", "gates.yaml is not a gate policy: an unknown line, or a wrong value"],
   ]),
   ...of("eval-blocked", [

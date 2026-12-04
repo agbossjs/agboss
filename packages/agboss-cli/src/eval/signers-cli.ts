@@ -1,4 +1,10 @@
-import { publicKeyOfLine, cutoffDigestOf, SignerRole } from "@agboss/core/internal";
+import {
+  cutoffDigestOf,
+  parseLedger,
+  publicKeyOfLine,
+  SignerRole,
+  type RegistrySigner,
+} from "@agboss/core/internal";
 import {
   requiredText,
   textOption,
@@ -18,6 +24,7 @@ import { readTrust, saveLocalPin } from "./trust-store.js";
  */
 
 const ROLES: readonly string[] = Object.values(SignerRole);
+const ROLE_NAMED = new Map(Object.values(SignerRole).map((one) => [one as string, one]));
 
 const MISSING = "usage.missing-argument";
 
@@ -27,7 +34,8 @@ export async function signersAddCommand(context: CommandContext): Promise<Comman
   const newKey = requiredText(context.values, "new-key");
   const id = requiredText(context.values, "id");
   const role = textOption(context.values, "role") ?? SignerRole.Approver;
-  if (key === "" || newKey === "" || id === "" || !ROLES.includes(role))
+  const chosen = ROLE_NAMED.get(role);
+  if (key === "" || newKey === "" || id === "" || chosen === undefined)
     throw usageError(
       "signers add",
       MISSING,
@@ -38,7 +46,7 @@ export async function signersAddCommand(context: CommandContext): Promise<Comman
     "signers add",
     `agboss signers add --key ${key} --new-key ${newKey} --id ${id}`,
   );
-  const signer = signerOf(id, publicKeyTextOf(newKey), role as SignerRole);
+  const signer = signerOf(id, publicKeyTextOf(newKey), chosen);
   const written = appendRecord(context, "signers add", key, {
     op: "add",
     signer,
@@ -60,12 +68,7 @@ export async function signersRetireCommand(context: CommandContext): Promise<Com
     );
   requireHuman(context, "signers retire", `agboss signers retire --key ${key} --id ${id}`);
   const who = heldSigner(context, id, "signers retire");
-  const fingerprint = publicKeyOfLine(who.publicKey)?.fingerprint;
-  // the cutoff names what the key signed that VERIFIES: a line anyone appended in its name is not in it
-  const ledger = readTrust(context, context.io.cwd).ledger;
-  const signed = (ledger?.batches ?? [])
-    .filter((batch) => batch.signer === fingerprint)
-    .map((batch) => batch.batchId);
+  const signed = signedBy(context, who);
   const written = appendRecord(context, "signers retire", key, {
     op: "retire",
     signer: who,
@@ -76,6 +79,15 @@ export async function signersRetireCommand(context: CommandContext): Promise<Com
     `${id} retired (record ${String(written.record.seq)}); ${String(signed.length)} approvals it signed stay valid`,
   );
   return { result: { retired: id, seq: written.record.seq }, modified: [written.file] };
+}
+
+/** The ids of the batches `who`'s key signed that verify: a line anyone appended in its name is not in the cutoff. */
+function signedBy(context: CommandContext, who: RegistrySigner): string[] {
+  const fingerprint = publicKeyOfLine(who.publicKey)?.fingerprint;
+  const ledger = readTrust(context, context.io.cwd).ledger;
+  return (ledger?.batches ?? [])
+    .filter((batch) => batch.signer === fingerprint)
+    .map((batch) => batch.batchId);
 }
 
 const listOf = (context: CommandContext, name: string): string[] | undefined =>
@@ -96,10 +108,19 @@ export async function signersRevokeCommand(context: CommandContext): Promise<Com
   requireHuman(context, "signers revoke", `agboss signers revoke --key ${key} --id ${id}`);
   const coRevoke = listOf(context, "co-revoke");
   const reaffirm = listOf(context, "reaffirm");
+  const who = heldSigner(context, id, "signers revoke");
+  // what the revoked key (and each co-revoked one) signed so far stays in the chains; what it signs after is refused
+  const coRevokedCutoffs = Object.fromEntries(
+    (coRevoke ?? []).map((co) => [
+      co,
+      cutoffDigestOf(signedBy(context, heldSigner(context, co, "signers revoke"))),
+    ]),
+  );
   const written = appendRecord(context, "signers revoke", key, {
     op: "revoke",
-    signer: heldSigner(context, id, "signers revoke"),
-    ...(coRevoke === undefined ? {} : { coRevoke }),
+    signer: who,
+    ledgerCutoffDigest: cutoffDigestOf(signedBy(context, who)),
+    ...(coRevoke === undefined ? {} : { coRevoke, coRevokedCutoffs }),
     ...(reaffirm === undefined ? {} : { reaffirm }),
     timestamp: new Date().toISOString(),
   });
@@ -107,6 +128,46 @@ export async function signersRevokeCommand(context: CommandContext): Promise<Com
     `${id} revoked (record ${String(written.record.seq)}): the approvals it signed that are still in force are stale until a live approver signs them again`,
   );
   return { result: { revoked: id, seq: written.record.seq }, modified: [written.file] };
+}
+
+/**
+ * `agboss signers require-hardware --key <approver>`: from this record on the registry asks the touch of every
+ * record and every approval, whatever `gates.yaml` says. Signed by a hardware approver once no software approver is left.
+ */
+export async function signersRequireHardwareCommand(
+  context: CommandContext,
+): Promise<CommandOutcome> {
+  const key = requiredText(context.values, "key");
+  if (key === "")
+    throw usageError("signers require-hardware", MISSING, "--key <a hardware approver's key>");
+  requireHuman(context, "signers require-hardware", `agboss signers require-hardware --key ${key}`);
+  const signer = signerOf("", publicKeyTextOf(key), SignerRole.Approver);
+  const held = readTrust(context, context.io.cwd).registry?.signers;
+  const who = [...(held?.values() ?? [])].find(
+    (one) => `${one.key.type} ${one.key.blob.toString("base64")}` === signer.publicKey,
+  );
+  if (who === undefined)
+    throw usageError(
+      "signers require-hardware",
+      "usage.option-value",
+      "the key is no signer of the registry",
+    );
+  // every batch the ledger holds, in file order, as the verification will read them
+  const ledgerText = readTrust(context, context.io.cwd).ledgerText;
+  const batchIds = parseLedger(ledgerText).batches.map((batch) => batch.batchId);
+  const written = appendRecord(context, "signers require-hardware", key, {
+    op: "require-hardware",
+    signer: { ...signer, id: who.id },
+    ledgerCutoffDigest: cutoffDigestOf(batchIds),
+    timestamp: new Date().toISOString(),
+  });
+  context.say(
+    `hardware keys are required from record ${String(written.record.seq)} on: ${String(batchIds.length)} approvals before it keep their level`,
+  );
+  return {
+    result: { requireHardware: true, seq: written.record.seq },
+    modified: [written.file],
+  };
 }
 
 /** `agboss signers list`: who may sign, and what the registry says about itself. */

@@ -144,7 +144,7 @@ async function builtOn(
   const infrastructure = sealedInfrastructureOf(gated, piiKey, assembled);
   const instance = await instancePartsOf(assembled, clock, log, infrastructure, contexts);
   const workflows: BuiltApp[] = [];
-  const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure };
+  const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure, build };
   const { observer, auditLog } = await observersOf(seen, { ...container, onCreate }, options);
   const common = { infrastructure, created, auditLog, processEnv, build, ...instance };
   // #825: its business-key fingerprints' keys, a Secret of their own (a test's when unset)

@@ -339,7 +339,7 @@ describe("the links of a chain", () => {
         payloadAfter(
           [genesis],
           alice,
-          { op: "add", signer: signerOf(softwareSigner("sam")) },
+          { op: "add", signer: signerOf(softwareSigner("sam"), SignerRole.Attester) },
           { seq: 8 },
         ),
       ),
@@ -432,14 +432,37 @@ describe("who may sign a record", () => {
     expect(verified([first], "none").findings).toEqual([]);
   });
 
-  it("a hardware key that was not touched is accepted below the hardware level and refused at it", () => {
+  it("a hardware genesis engages the ratchet: its touch is asked of it at every level", () => {
     const lazy = hardwareSigner("lazy", 0x00);
     const first = genesisOf(lazy);
-    expect(verified([first], "ssh-key").findings).toEqual([]);
-    expect(verified([first], "none").findings).toEqual([]);
-    expect(verified([first], "hardware").findings.map((one) => one.message)).toEqual([
-      "[signers.signature-invalid] record 0: the signature does not verify (user-presence)",
-    ]);
+    for (const mode of ["ssh-key", "none", "hardware"] as const)
+      expect(verified([first], mode).findings.map((one) => one.message)).toEqual([
+        "[signers.signature-invalid] record 0: the signature does not verify (user-presence)",
+      ]);
+  });
+
+  it("a hardware key that was not touched is accepted below the hardware level, in a registry with a software root", () => {
+    const root = softwareSigner("root");
+    const lazy = hardwareSigner("lazy", 0x00);
+    const first = genesisOf(root);
+    const add = signed(
+      root,
+      payloadAfter([first], root, {
+        op: "add",
+        signer: signerOf(lazy),
+        timestamp: "2026-01-02T00:00:00Z",
+      }),
+    );
+    const next = signed(
+      lazy,
+      payloadAfter([first, add], lazy, {
+        op: "add",
+        signer: signerOf(softwareSigner("ci"), SignerRole.Attester),
+        timestamp: "2026-01-03T00:00:00Z",
+      }),
+    );
+    expect(verified([first, add, next], "ssh-key").findings).toEqual([]);
+    expect(verified([first, add, next], "none").findings).toEqual([]);
   });
 });
 
@@ -850,6 +873,7 @@ describe("the pin", () => {
       signers: new Map(),
       byFingerprint: new Map(),
       findings: [],
+      hardwareSince: undefined,
     };
     checkPin(chain, { genesisHash: root, minimumSequence: 0 });
     expect(chain.findings).toStrictEqual([

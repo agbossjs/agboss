@@ -33,6 +33,7 @@ import {
   hardwareSigner,
   itemOf,
   must,
+  itemWithParts,
   softwareSigner,
 } from "./support.js";
 
@@ -199,14 +200,15 @@ describe("what verification refuses (AC5, AC6, AC7, hardware policy)", () => {
   it("a hardware-key policy refuses a software key and a key that was not touched", () => {
     const soft = softwareSigner("sam");
     const lazy = hardwareSigner("lazy", 0x00);
-    const alice = hardwareSigner("alice");
-    const registry = new TestRegistry(alice);
-    registry.add(alice, soft);
-    registry.add(alice, lazy);
+    const root = softwareSigner("root");
+    const registry = new TestRegistry(root);
+    registry.add(root, soft);
+    registry.add(root, lazy);
     const ledger = new TestLedger(registry);
     ledger.sign(soft, [itemOf("case:s/a", hashOf("a"))]);
     ledger.sign(lazy, [itemOf("case:s/b", hashOf("b"))]);
-    const strict = verifyLedger(ledger.text, open(registry), "hardware");
+    const level = verifyRegistry(registry.text, { genesisHash: registry.genesisHash }, "ssh-key");
+    const strict = verifyLedger(ledger.text, level, "hardware");
     expect(strict.records.size).toBe(0);
     expect(strict.findings.map((f) => f.code)).toEqual([
       LedgerCode.SignatureLevel,
@@ -214,7 +216,7 @@ describe("what verification refuses (AC5, AC6, AC7, hardware policy)", () => {
     ]);
     expect(strict.findings.some((f) => f.message.includes("user-presence"))).toBe(true);
     // a software-key policy accepts both, the project having been told what that does not protect against
-    expect(verifyLedger(ledger.text, open(registry), "ssh-key").records.size).toBe(2);
+    expect(verifyLedger(ledger.text, level, "ssh-key").records.size).toBe(2);
   });
 
   it("only an approver approves: an attester's and a custodian's batches are refused", () => {
@@ -285,12 +287,13 @@ describe("what verification refuses (AC5, AC6, AC7, hardware policy)", () => {
 describe("a lost key (AC8) and the two ways a signer leaves", () => {
   it("AC8: a second approver revokes the lost key and adds a new one; the ledger verifies again", () => {
     const { alice, bob, registry, ledger } = project();
-    ledger.sign(alice, [itemOf(CASE, hashOf("a"))]);
+    const signed = ledger.sign(alice, [itemOf(CASE, hashOf("a"))]);
     const alice2 = hardwareSigner("alice-2");
     registry.append(bob, {
       op: "revoke",
       signer: { id: "alice", publicKey: alice.line, role: SignerRole.Approver, kind: "ssh-key" },
       reaffirm: ["bob"],
+      ledgerCutoffDigest: cutoffDigestOf([signed]),
       timestamp: "2026-03-01T00:00:00Z",
     });
     registry.add(bob, alice2);
@@ -482,11 +485,7 @@ describe("one touch signs a batch of hundreds, read as a few things (AC13)", () 
 
   it("waitingOf reads the parts the last approval recorded and says since when", () => {
     const { alice, ledger } = project();
-    ledger.sign(
-      alice,
-      [itemOf(CASE, hashOf("a"), [], { parts: { turns: hashOf("1") } })],
-      "2026-02-03T00:00:00Z",
-    );
+    ledger.sign(alice, [itemWithParts(CASE, { turns: hashOf("1") })], "2026-02-03T00:00:00Z");
     const states = statesOf(ledger, { [CASE]: hashOf("b") });
     const waiting = waitingOf(
       states,
@@ -512,6 +511,9 @@ describe("review round: no fail-open (#1467)", () => {
       op: "revoke",
       signer: { id: "alice", publicKey: alice.line, role: SignerRole.Approver, kind: "ssh-key" },
       reaffirm: ["bob"],
+      ledgerCutoffDigest: cutoffDigestOf(
+        verifyLedger(ledger.text, open(registry)).batches.map((one) => one.batchId),
+      ),
       timestamp: "2026-03-01T00:00:00Z",
     });
     const states = deriveStates(verifyLedger(ledger.text, open(registry)), [

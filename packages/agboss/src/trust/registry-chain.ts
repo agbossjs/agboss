@@ -19,6 +19,8 @@ export interface Chain {
   readonly signers: Map<string, RegisteredSigner>;
   readonly byFingerprint: Map<string, string>;
   readonly findings: RegistryFinding[];
+  /** Where the hardware ratchet engages (see `VerifiedRegistry.hardwareSince`); known before the walk. */
+  readonly hardwareSince: number | undefined;
 }
 
 export const report = (chain: Chain, code: RegistryCode, message: string, at: number): void => {
@@ -28,6 +30,10 @@ export const report = (chain: Chain, code: RegistryCode, message: string, at: nu
 export const holderOf = (chain: Chain, fingerprint: string): RegisteredSigner | undefined => {
   return [...chain.signers.values()].find((one) => one.key.fingerprint === fingerprint);
 };
+
+/** The cutoff a record pins, when it pins one. */
+const cutoffOf = (digest: string | undefined): { readonly ledgerCutoffDigest?: string } =>
+  digest === undefined ? {} : { ledgerCutoffDigest: digest };
 
 /** `genesis` and `add`: a signer the registry does not hold yet. */
 export function addSigner(
@@ -67,6 +73,40 @@ function undealtWith(record: RegistryRecord, held: RegisteredSigner, chain: Chai
     .map((one) => one.id);
 }
 
+/** `revoke`: the signer and each one revoked with it leave, each with the cutoff the record pins for it. */
+function revokeSigner(
+  record: RegistryRecord,
+  at: number,
+  held: RegisteredSigner,
+  chain: Chain,
+): void {
+  const missing = undealtWith(record, held, chain);
+  if (missing.length > 0)
+    report(
+      chain,
+      RegistryCode.CoRevoke,
+      `record ${String(at)} revokes a key that added ${missing.join(", ")}: co-revoke or reaffirm each`,
+      at,
+    );
+  chain.signers.set(held.id, {
+    ...held,
+    status: "revoked",
+    revokedAt: record.timestamp,
+    ...cutoffOf(record.ledgerCutoffDigest),
+  });
+  // Stryker disable next-line ArrayDeclaration: equivalent: a name that is no signer is skipped by the lookup below
+  for (const co of record.coRevoke ?? []) {
+    const other = chain.signers.get(co);
+    if (other !== undefined)
+      chain.signers.set(co, {
+        ...other,
+        status: "revoked",
+        revokedAt: record.timestamp,
+        ...cutoffOf(record.coRevokedCutoffs?.[co]),
+      });
+  }
+}
+
 /** `retire` and `revoke`: a change of what a held signer may do. */
 export function leaveSigner(
   record: RegistryRecord,
@@ -96,25 +136,9 @@ export function leaveSigner(
     chain.signers.set(held.id, {
       ...held,
       status: "retired",
-      ...(record.ledgerCutoffDigest === undefined
-        ? {}
-        : { ledgerCutoffDigest: record.ledgerCutoffDigest }),
+      ...cutoffOf(record.ledgerCutoffDigest),
     });
     return;
   }
-  const missing = undealtWith(record, held, chain);
-  if (missing.length > 0)
-    report(
-      chain,
-      RegistryCode.CoRevoke,
-      `record ${String(at)} revokes a key that added ${missing.join(", ")}: co-revoke or reaffirm each`,
-      at,
-    );
-  chain.signers.set(held.id, { ...held, status: "revoked", revokedAt: record.timestamp });
-  // Stryker disable next-line ArrayDeclaration: equivalent: a name that is no signer is skipped by the lookup below
-  for (const co of record.coRevoke ?? []) {
-    const other = chain.signers.get(co);
-    if (other !== undefined)
-      chain.signers.set(co, { ...other, status: "revoked", revokedAt: record.timestamp });
-  }
+  revokeSigner(record, at, held, chain);
 }

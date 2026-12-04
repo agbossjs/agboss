@@ -75,6 +75,7 @@ export {
   recordIdOf,
   type LedgerBatch,
   type ApprovalLedgerEntry,
+  ledgerFinding,
   type LedgerFinding,
   type SigningMode,
   type VerifiedLedger,

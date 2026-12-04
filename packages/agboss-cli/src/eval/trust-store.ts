@@ -159,7 +159,9 @@ function levelAndRegistry(
   if (registryText === undefined) return { mode: declared, registry: undefined };
   const base = verifyRegistry(registryText, pinned, declared);
   const approved = approvedSigningLevelOf(ledgerText, base, declared);
-  const mode = approved === undefined ? declared : stricter(declared, approved);
+  // the registry's own ratchet (a hardware genesis, a `require-hardware` record) is a floor `gates.yaml` cannot lower
+  const floor: SigningMode = base.hardwareSince === undefined ? "none" : "hardware";
+  const mode = stricter(floor, approved === undefined ? declared : stricter(declared, approved));
   return { mode, registry: mode === declared ? base : verifyRegistry(registryText, pinned, mode) };
 }
 

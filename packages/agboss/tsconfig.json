@@ -52,6 +52,8 @@
     "vitest.mutation-stream.config.ts",
     "vitest.mutation-store-bound.config.ts",
     "vitest.mutation-files-pii.config.ts",
+    "vitest.mutation-trust.config.ts",
+    "vitest.mutation-manifest.config.ts",
     ".agboss/types.d.ts"
   ]
 }

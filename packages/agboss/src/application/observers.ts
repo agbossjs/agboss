@@ -14,6 +14,7 @@ import type { MeterProvider } from "@opentelemetry/api";
 import type { StepCapacity } from "../app/step-slots.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import type { StartedBuild } from "../manifest/build-status.js";
 import type { InstanceMetrics } from "../metrics/instance-metrics.js";
 import { auditLogWriterOf, type AuditLogWriter } from "../app/execution-leases.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
@@ -49,6 +50,8 @@ export interface MeteredParts {
     readonly notices?: { readonly tallyTo: (tally: PauseTally) => void };
   };
   readonly created: unknown[];
+  /** The build the instance runs (#1461): the metrics tell which. */
+  readonly build?: StartedBuild | undefined;
 }
 
 /** What an instance's observers and audit log are made of. */
@@ -96,7 +99,7 @@ export async function observersOf(
  */
 export async function instanceMetricsOf(
   meterProvider: MeterProvider | undefined,
-  { infrastructure, log, instance, created }: MeteredParts,
+  { infrastructure, log, instance, created, build }: MeteredParts,
 ): Promise<InstanceMetrics | undefined> {
   if (meterProvider === undefined) return undefined;
   const { InstanceMetrics: Metrics } = await lazyLoad(import("../metrics/instance-metrics.js"));
@@ -105,6 +108,7 @@ export async function instanceMetricsOf(
   const metrics = new Metrics({
     ...{ meterProvider, queue, pauses, clock, log, holds: infrastructure.executionLeases },
     stepSlots: instance.stepSlots,
+    build,
   });
   created.push(metrics);
   instance.notices?.tallyTo(metrics.pauses);

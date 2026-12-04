@@ -59,15 +59,25 @@ export async function loadChosenStart(context: CommandContext): Promise<ChosenSt
   return { ...loaded, start: startOf(context, loaded.starts) };
 }
 
-/** The whole application assembled as `createApp` assembles it (no instance, nothing started). */
+/**
+ * The whole application assembled as `createApp` assembles it (no instance, nothing started).
+ * `withoutSecrets`: for a command that reads what the application is and never runs it (`eval surfaces`,
+ * `eval review`, `gate check`; #1466 decision 97) — the idempotency and PII secrets, which only a running
+ * instance needs, are not asked for, so the command works with no provider key and no `defineEnv` secret.
+ */
 export const assembleApplication = (
   context: CommandContext,
   loaded: CliApplication,
   profile?: string | readonly string[],
+  { withoutSecrets = false }: { readonly withoutSecrets?: boolean } = {},
 ): Promise<AssembledApplication> =>
   applicationOf(
     loaded.application,
-    { profile, processEnv: context.io.env },
+    {
+      profile,
+      processEnv: context.io.env,
+      ...(withoutSecrets ? { withoutIdempotencyKeys: true as const } : {}),
+    },
     `agboss ${context.command}`,
   );
 

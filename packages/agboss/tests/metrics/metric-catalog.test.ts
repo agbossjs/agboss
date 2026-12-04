@@ -24,6 +24,8 @@ import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { testWith } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
+import { buildLabelsOf } from "../../src/metrics/instance-metrics.js";
+import { BuildStatus, UNATTESTED_BUILD } from "../../src/manifest/build-status.js";
 import { METRICS, MetricKind } from "../../src/metrics/metric-catalog.js";
 import { metricsObserverOf, unknownCostTallyOf } from "../../src/metrics/metrics-observer.js";
 import { execute } from "../helpers/flow.js";
@@ -36,6 +38,11 @@ import { collect, instanceMeter, type Collected } from "./support/metric-reader.
 
 /** The announced catalog: name → kind, unit, label keys. */
 const DOCUMENTED = {
+  "agboss.instance.build": [
+    MetricKind.ObservableGauge,
+    "{build}",
+    ["build_id", "attested", "unattested_reason"],
+  ],
   "agboss.cluster.children.queued": [MetricKind.ObservableGauge, "{execution}", []],
   "agboss.cluster.children.running": [MetricKind.ObservableGauge, "{execution}", []],
   "agboss.cluster.children.oldest_queued.age": [MetricKind.ObservableGauge, "s", []],
@@ -106,6 +113,10 @@ const BOUNDED: Readonly<Record<string, readonly string[]>> = {
   ],
   outcome: ["finished", "failed", "cancelled", ...Object.values(CompensationStatus)],
   workflow: ["metrics-batch-workflow", "remote-item-workflow"],
+  // an instance with no manifest: the one build there is (#1461)
+  build_id: ["none"],
+  attested: [false],
+  unattested_reason: ["not-attested"],
 };
 
 const meter = instanceMeter();
@@ -268,6 +279,38 @@ describe("#875: the lost passes of unknown cost", () => {
       "metrics.unknown-cost-uncounted",
       expect.stringContaining("exporter down"),
     );
+  });
+});
+
+describe("#1461 AC4, AC5: the build gauge", () => {
+  it("is 1, labelled by the build's id, whether it is attested and why not", () => {
+    expect(buildLabelsOf({ status: BuildStatus.Attested, buildId: "abc" })).toEqual({
+      build_id: "abc",
+      attested: true,
+    });
+    expect(buildLabelsOf({ status: BuildStatus.Attested })).toEqual({
+      build_id: "none",
+      attested: true,
+    });
+    expect(buildLabelsOf(UNATTESTED_BUILD)).toEqual({
+      build_id: "none",
+      attested: false,
+      unattested_reason: "not-attested",
+    });
+    expect(
+      buildLabelsOf({ status: BuildStatus.Overridden, reason: "hotfix #12", buildId: "x" }),
+    ).toEqual({ build_id: "none", attested: false, unattested_reason: "hotfix #12" });
+  });
+
+  metered("an instance with no manifest reads 1 with the unattested labels", async ({ app }) => {
+    await app.ready();
+    const points = (await collect(meter)).get("agboss.instance.build")?.points ?? [];
+    expect(points).toEqual([
+      {
+        attributes: { build_id: "none", attested: false, unattested_reason: "not-attested" },
+        value: 1,
+      },
+    ]);
   });
 });
 

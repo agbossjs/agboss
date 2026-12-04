@@ -34,19 +34,24 @@ export interface RegistrySigner {
   readonly kind: SignerKind;
 }
 
-export type RegistryOp = "genesis" | "add" | "retire" | "revoke";
+export type RegistryOp = "genesis" | "add" | "retire" | "revoke" | "require-hardware";
 
 /** What a new record is made of before it is signed. */
 export interface NewRegistryRecord {
   readonly op: RegistryOp;
-  /** The signer added, retired or revoked (the first approver for `genesis`). */
+  /** The signer added, retired or revoked (the first approver for `genesis`; the signing approver itself for `require-hardware`). */
   readonly signer: RegistrySigner;
   readonly timestamp: string;
-  /** `retire`: the digest of the batch ids the retired key had signed; a later line by it changes the digest. */
+  /**
+   * `retire` and `revoke`: the digest of the batch ids the key had signed; a later line by it changes the digest.
+   * `require-hardware`: the digest of every batch id the ledger held, in file order — what comes after needs a hardware key.
+   */
   readonly ledgerCutoffDigest?: string;
   /** `revoke`: the signers the revoked key added, each either revoked too or kept. */
   readonly coRevoke?: readonly string[];
   readonly reaffirm?: readonly string[];
+  /** `revoke`: for each co-revoked signer (by id) the digest of the batch ids it had signed. */
+  readonly coRevokedCutoffs?: Readonly<Record<string, string>>;
 }
 
 /** What a record signature covers. */
@@ -96,6 +101,9 @@ export enum RegistryCode {
   UnknownSigner = "signers.unknown-signer",
   CoRevoke = "signers.revoke-incomplete",
   Cutoff = "signers.retire-cutoff-missing",
+  HardwareCutoff = "signers.hardware-cutoff-missing",
+  HardwareRatchet = "signers.hardware-ratchet-invalid",
+  SoftwareApprover = "signers.approver-not-hardware",
 }
 
 /** One thing a verification found: a code, the record's sequence number where there is one, and a message with no value. */
@@ -127,7 +135,7 @@ export interface RegisteredSigner {
   readonly status: "active" | "retired" | "revoked";
   /** The fingerprint of the key that added it. */
   readonly addedBy: string;
-  /** `retired`: the cutoff the registry pinned. */
+  /** `retired` or `revoked`: the cutoff the registry pinned. */
   readonly ledgerCutoffDigest?: string;
   /** `revoked`: the timestamp of the revoking record. */
   readonly revokedAt?: string;
@@ -137,6 +145,13 @@ export interface RegisteredSigner {
 export interface VerifiedRegistry {
   readonly records: readonly RegistryRecord[];
   readonly genesisHash: string | undefined;
+  /**
+   * The sequence number from which the registry requires hardware keys (a hardware genesis, or a `require-hardware`
+   * record) — never lowered by `gates.yaml`; `undefined` while it holds software keys only.
+   */
+  readonly hardwareSince?: number;
+  /** `require-hardware`: the digest of the batch ids the ledger held then; none for a hardware genesis. */
+  readonly hardwareCutoffDigest?: string;
   readonly signers: ReadonlyMap<string, RegisteredSigner>;
   readonly findings: readonly RegistryFinding[];
 }

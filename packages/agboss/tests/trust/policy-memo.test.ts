@@ -6,7 +6,14 @@ import { headsOf } from "../../src/trust/ledger-state.js";
 import * as verifyModule from "../../src/trust/ledger-verify.js";
 import { approvedSigningLevelOf } from "../../src/trust/policy-level.js";
 import { verifyRegistry } from "../../src/trust/registry-verify.js";
-import { TestLedger, TestRegistry, hardwareSigner, itemOf, must } from "./support.js";
+import {
+  TestLedger,
+  TestRegistry,
+  hardwareSigner,
+  itemOf,
+  must,
+  softwareSigner,
+} from "./support.js";
 
 const POLICY = "project-policy";
 const hashOf = (n: number): string => n.toString(16).padStart(64, "0");
@@ -16,9 +23,15 @@ describe("the policy walk is done once", () => {
   it("verifies the ledger once for the lenient read and once for each level a record is held to", async () => {
     const calls = vi.spyOn(verifyModule, "verifyLedger");
     const hw = hardwareSigner("alice");
-    const registry = new TestRegistry(hw);
+    const root = softwareSigner("root");
+    const registry = new TestRegistry(root);
+    registry.add(root, hw);
     const ledger = new TestLedger(registry);
-    const verified = verifyRegistry(registry.text, { genesisHash: registry.genesisHash });
+    const verified = verifyRegistry(
+      registry.text,
+      { genesisHash: registry.genesisHash },
+      "ssh-key",
+    );
     const head = () =>
       must(
         headsOf(verifyModule.verifyLedger(ledger.text, verified, "none").records).get(POLICY)?.[0],
@@ -36,12 +49,18 @@ describe("the policy walk is done once", () => {
 
   it("a chain of diamonds, each merge naming two branches that both stand on the one before, is walked in no time", () => {
     const hw = hardwareSigner("alice");
-    const registry = new TestRegistry(hw);
+    const root = softwareSigner("root");
+    const registry = new TestRegistry(root);
+    registry.add(root, hw);
     const ledger = new TestLedger(registry);
-    const verified = verifyRegistry(registry.text, { genesisHash: registry.genesisHash });
+    const verified = verifyRegistry(
+      registry.text,
+      { genesisHash: registry.genesisHash },
+      "ssh-key",
+    );
     const records = () => verifyModule.verifyLedger(ledger.text, verified, "none").records;
     const byHash = (n: number) =>
-      must([...records().values()].find((one) => one.entry.surfaceHash === hashOf(n)));
+      must([...records().values()].find((one) => one.entry.parts?.tag === hashOf(n)));
     ledger.sign(hw, [itemOf(POLICY, hashOf(0), [], { parts: part("ssh-key") })]);
     let base = 0;
     let next = 1;

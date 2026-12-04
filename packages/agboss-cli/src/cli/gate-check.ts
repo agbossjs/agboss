@@ -1,4 +1,5 @@
 import type { AssembledApplication } from "@agboss/core/internal";
+import { approvalProblems, isApprovalGated } from "./check-approvals.js";
 import { assemble, modelProblem, problemBlock, type CheckProblem } from "./check-problems.js";
 import { cassetteProblems } from "./check-cassettes.js";
 import { environmentProblems } from "./check-environment.js";
@@ -46,6 +47,8 @@ export interface GateCheck {
    * none is told nothing (AC2).
    */
   readonly declaredBy?: (policy: GatesPolicy) => boolean;
+  /** Set = what the repository and the process say decides whether it applies; one that does not is not run, and not named. */
+  readonly isActive?: (target: GateCheckTarget) => boolean;
   readonly run: (target: GateCheckTarget) => Promise<readonly CheckProblem[]>;
 }
 
@@ -53,6 +56,8 @@ export interface GateCheck {
 export const GATE_CHECKS: readonly GateCheck[] = [
   // the process's variables against what the application needs (#266, decision 43)
   { name: "environment", stage: "gate", run: environmentProblems },
+  // the signers' registry, the approval ledger and every protected surface against its approval (#1466, #1467)
+  { name: "approvals", stage: "gate", isActive: isApprovalGated, run: approvalProblems },
   // the VCR cassettes against the components (#395 PR 4): no test is run, no key needed; a project
   // declares them with `cassettes:` — the cassettes of a repository of several applications belong to one —
   // or asks for one local run with `--cassettes`
@@ -122,7 +127,9 @@ export async function gateCheck(
     trigger,
     policy,
   };
-  const selected = GATE_CHECKS.filter((check) => isSelected(check, context, policy));
+  const selected = GATE_CHECKS.filter(
+    (check) => isSelected(check, context, policy) && (check.isActive?.(target) ?? true),
+  );
   const problems: CheckProblem[] = [];
   let failedStage: GateStage | undefined;
   for (const check of selected) {

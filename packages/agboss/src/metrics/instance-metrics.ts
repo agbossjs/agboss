@@ -16,6 +16,7 @@ import type { FrameworkLog } from "../infrastructure/logger.js";
 import { frameworkPackageJson } from "../package-json.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import type { PauseTally } from "../pause/pause-tally.js";
+import { BuildStatus, UNATTESTED_BUILD, type StartedBuild } from "../manifest/build-status.js";
 import { METRICS, type MetricSpec } from "./metric-catalog.js";
 import { pauseTallyOn } from "./pause-metrics.js";
 import { counterOf, metricsObserverOf, unknownCostTallyOf } from "./metrics-observer.js";
@@ -44,6 +45,28 @@ export interface MetricSources {
   readonly log: FrameworkLog;
   /** The instance's step slots; absent = no `maxConcurrentSteps`, no slot gauges. */
   readonly stepSlots?: StepCapacity | undefined;
+  /** The build the instance runs (#1461); none = an unattested one. */
+  readonly build?: StartedBuild | undefined;
+}
+
+/** The labels of the build gauge: the build's id, whether it is attested and — when it is not — why. */
+export function buildLabelsOf(build: StartedBuild): Readonly<Record<string, string | boolean>> {
+  const attested = build.status === BuildStatus.Attested;
+  return {
+    build_id: attested ? (build.buildId ?? "none") : "none",
+    attested,
+    ...(attested ? {} : { unattested_reason: build.reason ?? "not-attested" }),
+  };
+}
+
+/** The build gauge: `1`, read at each collection, so a scrape always says which build runs. */
+function buildGaugeOf(meter: Meter, sources: MetricSources): Registration {
+  const gauge = gaugeOf(meter, METRICS.instanceBuild);
+  const labels = buildLabelsOf(sources.build ?? UNATTESTED_BUILD);
+  const callback: BatchObservableCallback = (result) => {
+    result.observe(gauge, 1, labels);
+  };
+  return { callback, observables: [gauge] };
 }
 
 const versionOf = (): string => {
@@ -197,6 +220,7 @@ export class InstanceMetrics {
       clusterGaugesOf(this.#meter, sources),
       noticeGaugesOf(this.#meter, sources),
       heldGaugeOf(this.#meter, sources),
+      buildGaugeOf(this.#meter, sources),
       instanceGaugesOf(this.#meter, sources, this.heldLeases),
     ];
     for (const { callback, observables } of this.#registrations)

@@ -22,10 +22,11 @@ const part = (level: SigningMode) => ({ signature: canonicalDigest(level) });
 function project() {
   const hw = hardwareSigner("alice");
   const soft = softwareSigner("sam");
-  const registry = new TestRegistry(hw);
-  registry.add(hw, soft);
+  const registry = new TestRegistry(soft);
+  registry.add(soft, hw);
   const ledger = new TestLedger(registry);
-  const verified = () => verifyRegistry(registry.text, { genesisHash: registry.genesisHash });
+  const verified = () =>
+    verifyRegistry(registry.text, { genesisHash: registry.genesisHash }, "ssh-key");
   const head = () =>
     must(headsOf(verifyLedger(ledger.text, verified(), "none").records).get(POLICY)?.[0]);
   const levelOf = () => approvedSigningLevelOf(ledger.text, verified());
@@ -122,7 +123,11 @@ describe("approvedSigningLevelOf", () => {
       [
         ...verifyLedger(
           p.ledger.text,
-          verifyRegistry(p.ledger.registry.text, { genesisHash: p.ledger.registry.genesisHash }),
+          verifyRegistry(
+            p.ledger.registry.text,
+            { genesisHash: p.ledger.registry.genesisHash },
+            "ssh-key",
+          ),
           "none",
         ).records.values(),
       ][0],

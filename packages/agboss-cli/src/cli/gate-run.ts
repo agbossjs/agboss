@@ -1,6 +1,7 @@
 import { languageCheck, type LanguageCheck } from "./check-language.js";
 import type { CommandContext, CommandOutcome } from "./context.js";
 import { CliError, EXIT_CODES, type CliErrorKind } from "./errors.js";
+import { buildStages } from "./gate-build.js";
 import { gateCheck, gateFailure, printGateProblems } from "./gate-check.js";
 import { compatibilityStop, promotedText, type Stop } from "./gate-stop.js";
 import type { GatesPolicy, Trigger } from "./gates-policy.js";
@@ -8,8 +9,9 @@ import type { GatesPolicy, Trigger } from "./gates-policy.js";
 /**
  * `agboss gate run <trigger>` (#1464, decision 26): the one CI entry point. It runs the stages the
  * trigger declares, fail-fast, in one process, in a fixed order — `check` (language) → compatibility
- * (`compatibility.against` of the policy, `check --against`'s own function) → `gate check` today;
- * supply-chain, tests, eval and build & attest are stages later waves add —
+ * (`compatibility.against` of the policy, `check --against`'s own function) → `gate check` → `build` and
+ * `attest` (#1461: the manifest of the profiles the trigger attests, signed with CI's own attester key);
+ * supply-chain, tests and eval are stages later waves add —
  * and keeps each layer's own exit code, so CI tells from the code alone which layer failed (AC4):
  * 3 language · 6 compatibility · 7 gate · 5 and 8 eval. It accepts no report committed to the
  * repository as evidence: every stage is computed here.
@@ -34,11 +36,12 @@ const UNRUN_STAGES: readonly {
       policy.tests !== undefined || policy.gates?.[trigger]?.tests !== undefined,
   },
   { stage: "eval", isAsked: (policy, trigger) => policy.gates?.[trigger]?.eval !== undefined },
+  // an attestation needs the manifest of a build: with no `build:` in the policy there is none to sign
   {
-    stage: "build",
-    isAsked: (policy, trigger) => isProtected(trigger) && policy.build !== undefined,
+    stage: "attest",
+    isAsked: (policy, trigger) =>
+      policy.gates?.[trigger]?.attest !== undefined && policy.build === undefined,
   },
-  { stage: "attest", isAsked: (policy, trigger) => policy.gates?.[trigger]?.attest !== undefined },
 ];
 
 /** A protected ref or a release: the triggers whose attestation and provenance are not optional. */
@@ -46,7 +49,7 @@ const isProtected = (trigger: Trigger): boolean => trigger === "protected" || tr
 
 /**
  * The stages the policy and the trigger ask for that this version of the CLI does not run yet: each
- * lands with its wave (#997 tests, #864 eval, #1461 build & attest, #1485 supply-chain) and is named
+ * lands with its wave (#997 tests, #864 eval, #1485 supply-chain) and is named
  * here, never silently passed.
  */
 export const pendingStagesOf = (policy: GatesPolicy, trigger: Trigger): readonly string[] =>
@@ -174,8 +177,13 @@ export async function gateRun(
       compatibility.stop,
     );
   const before = [passed("language"), ...(compatibility.ran ? [passed("compatibility")] : [])];
-  const { stages, stop, ok } = await gateStop(context, trigger, policy, before);
-  if (ok !== undefined)
-    context.say(`ok: gate run ${trigger} — ${[...before.map((one) => one.stage), ok].join(", ")}`);
-  return outcomeOf(trigger, stages, pending, stop);
+  const gated = await gateStop(context, trigger, policy, before);
+  if (gated.stop !== undefined || gated.ok === undefined)
+    return outcomeOf(trigger, gated.stages, pending, gated.stop);
+  const built = await buildStages(context, trigger, policy);
+  const stages = [...gated.stages, ...built.stages];
+  context.say(
+    `ok: gate run ${trigger} — ${[...before.map((one) => one.stage), gated.ok, ...built.stages.map((one) => one.stage)].join(", ")}${built.said === undefined ? "" : ` (${built.said})`}`,
+  );
+  return outcomeOf(trigger, stages, pending, built.stop);
 }

@@ -19,6 +19,9 @@ const APPLICATION = new URL("../../../agboss/tests/flow/fixtures/evals.fixture.t
   .pathname;
 const hasOpenSsh = spawnSync("ssh-keygen", ["-?"]).error === undefined;
 const SUITE = "lookup-agent-eval-suite";
+/** A date `days` from today, as `--until` takes it. */
+const inDays = (days: number): string =>
+  new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 
 /** The ledger as the waivers are read from it: every entry of every signed batch (the command verified each signature before it wrote one). */
 function ledgerOf(dir: string) {
@@ -26,7 +29,9 @@ function ledgerOf(dir: string) {
     .trim()
     .split("\n")
     .flatMap((line) => (JSON.parse(line) as { entries: ApprovalLedgerEntry[] }).entries);
-  return { records: new Map(entries.map((entry) => [entry.recordId, { entry }])) };
+  const signer = { status: "active" } as const;
+  const batch = { timestamp: new Date().toISOString() };
+  return { records: new Map(entries.map((entry) => [entry.recordId, { entry, signer, batch }])) };
 }
 
 function project() {
@@ -67,7 +72,7 @@ describe.skipIf(!hasOpenSsh)("a waiver of a baseline is signed", () => {
         "--baseline",
         SUITE,
         "--until",
-        "2999-01-31",
+        inDays(30),
         "--reason",
         "the model got dearer",
         "--key",
@@ -81,19 +86,17 @@ describe.skipIf(!hasOpenSsh)("a waiver of a baseline is signed", () => {
     expect(signed.code).toBe(0);
     expect(envelope(signed).result).toMatchObject({
       waiver: `baseline:${SUITE}`,
-      expiresAt: "2999-01-31T00:00:00.000Z",
+      expiresAt: `${inDays(30)}T00:00:00.000Z`,
       tier: "full",
       // the anchor's 2 dollars and 50 tokens over 2 executed runs, never the 3 the cases measure now
       preLooseningMetric: { cost: 4, tokens: 100, "pass-rate": 1, "retry-rate": 0 },
     });
     const ledger = ledgerOf(dir);
-    const waivers = activeWaiversOf(ledger, SUITE, new Date("2026-12-04T00:00:00Z"));
+    const waivers = activeWaiversOf(ledger, SUITE, new Date());
     expect(waivers).toHaveLength(1);
     expect(waivers[0]?.preLooseningMetric).toMatchObject({ cost: 4 });
-    expect(activeWaiversOf(ledger, SUITE, new Date("3000-01-01T00:00:00Z"))).toEqual([]);
-    expect(activeWaiversOf(ledger, "other-eval-suite", new Date("2026-12-04T00:00:00Z"))).toEqual(
-      [],
-    );
+    expect(activeWaiversOf(ledger, SUITE, new Date(Date.now() + 400 * 86_400_000))).toEqual([]);
+    expect(activeWaiversOf(ledger, "other-eval-suite", new Date())).toEqual([]);
 
     // a waiver is no orphan: the project's check does not turn red because of its record
     const review = await agboss(
@@ -111,7 +114,7 @@ describe.skipIf(!hasOpenSsh)("a waiver of a baseline is signed", () => {
         "--baseline",
         SUITE,
         "--until",
-        "2999-02-28",
+        inDays(60),
         "--reason",
         "still dearer",
         "--key",
@@ -121,7 +124,33 @@ describe.skipIf(!hasOpenSsh)("a waiver of a baseline is signed", () => {
       dir,
     );
     expect(again.code).toBe(0);
-    expect(activeWaiversOf(ledgerOf(dir), SUITE, new Date("2026-12-04T00:00:00Z"))).toHaveLength(1);
+    expect(activeWaiversOf(ledgerOf(dir), SUITE, new Date())).toHaveLength(1);
+  });
+
+  it("refuses a waiver that runs more than 90 days: a loosening is time-boxed", async () => {
+    const { dir, key } = project();
+    await agboss(["signers", "init", "--key", key, "--id", "alice"], dir);
+    const call = await agboss(
+      [
+        "eval",
+        "approve",
+        "--baseline",
+        SUITE,
+        "--key",
+        key,
+        "--until",
+        inDays(120),
+        "--reason",
+        "why",
+        "--application",
+        APPLICATION,
+        "--project",
+        dir,
+      ],
+      dir,
+    );
+    expect(call.code).toBe(2);
+    expect(call.stderr).toContain("more than 90 days");
   });
 
   it("refuses a waiver with no reason, no date, a date gone by or no baseline: nothing is signed", async () => {
@@ -132,13 +161,13 @@ describe.skipIf(!hasOpenSsh)("a waiver of a baseline is signed", () => {
     const call = (...more: string[]) =>
       agboss(["eval", "approve", "--baseline", SUITE, "--key", key, ...more, ...common], dir);
 
-    expect((await call("--until", "2999-01-31")).code).toBe(2); // no reason
+    expect((await call("--until", inDays(30))).code).toBe(2); // no reason
     expect((await call("--reason", "why")).code).toBe(2); // no date
     expect((await call("--until", "2020-01-01", "--reason", "why")).stderr).toContain(
       "ahead of now",
     );
     expect((await call("--until", "someday", "--reason", "why")).code).toBe(2);
-    const none = await call("--until", "2999-01-31", "--reason", "why");
+    const none = await call("--until", inDays(30), "--reason", "why");
     expect([none.code, none.stderr]).toEqual([2, expect.stringContaining("has no baseline")]);
     expect(readFileSync(join(dir, "eval", "approvals.jsonl"), "utf8")).toBe(before);
   });

@@ -21,7 +21,7 @@ import {
 } from "../../src/trust/ssh-key.js";
 import { armorOfBlob, signSshsig, signedDataOf } from "../../src/trust/sshsig.js";
 import { batchPayloadOf, lineOfBatch, textToSign, type ItemToSign } from "../../src/trust/batch.js";
-import { ChangeKind, type VerifiedRecord } from "../../src/trust/ledger.js";
+import { ChangeKind, surfaceHashOf, type VerifiedRecord } from "../../src/trust/ledger.js";
 
 /** A signer of the tests: a key made for the test (never a real one) that signs like a software key or like a FIDO2 key. */
 export interface TestSigner {
@@ -153,19 +153,47 @@ export class TestLedger {
   }
 }
 
+/**
+ * An item to sign. `surfaceHash` is a label of the test; with `parts` given the item carries them (and the
+ * label as the part `tag`) and its surface hash is the one the parts give, as a signed entry must be.
+ */
 export const itemOf = (
   itemId: string,
   surfaceHash: string,
   previous: readonly VerifiedRecord[] = [],
   extra: Partial<ItemToSign> = {},
-): ItemToSign => ({
-  itemId,
-  itemKind: itemId.split(":")[0] ?? "case",
-  surfaceHash,
-  previous,
-  changeKind: ChangeKind.Structural,
-  ...extra,
-});
+): ItemToSign => {
+  const itemKind = itemId.split(":")[0] ?? "case";
+  const parts = extra.parts === undefined ? undefined : { ...extra.parts, tag: surfaceHash };
+  return {
+    itemId,
+    itemKind,
+    previous,
+    changeKind: ChangeKind.Structural,
+    ...extra,
+    surfaceHash: parts === undefined ? surfaceHash : surfaceHashOf({ itemKind, parts }),
+    ...(parts === undefined ? {} : { parts }),
+  };
+};
+
+/** An item whose parts are exactly `parts`, its surface hash the one they give. */
+export const itemWithParts = (
+  itemId: string,
+  parts: Readonly<Record<string, string>>,
+  previous: readonly VerifiedRecord[] = [],
+  extra: Partial<ItemToSign> = {},
+): ItemToSign => {
+  const itemKind = itemId.split(":")[0] ?? "case";
+  return {
+    itemId,
+    itemKind,
+    previous,
+    changeKind: ChangeKind.Structural,
+    ...extra,
+    surfaceHash: surfaceHashOf({ itemKind, parts }),
+    parts,
+  };
+};
 
 /** A value that must be there: the tests read lists and maps whose members they just made. */
 export function must<T>(value: T | undefined): T {

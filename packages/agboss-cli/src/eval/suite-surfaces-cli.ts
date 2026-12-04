@@ -57,10 +57,12 @@ export async function surfacesOfFound(
   let worlds: Awaited<ReturnType<typeof judgeWorldsOf>> | undefined;
   if (hasJudges) {
     // a judge is what the workflow and the profile it is judged in resolve (#871)
+    // the static assembly: what the profile resolves, never a secret (#1466 decision 97)
     work.assembled ??= await assembleApplication(
       context,
       loaded,
       textOption(context.values, "profile"),
+      { withoutSecrets: true },
     );
     worlds = await judgeWorldsOf(work.assembled, meta, context.io.env);
   }

@@ -1,4 +1,4 @@
-import { canonicalJson, sha256Hex, withoutKey } from "./canonical.js";
+import { canonicalJson, sha256Hex, SURFACE_FORMAT_VERSION, withoutKey } from "./canonical.js";
 import type { RegisteredSigner } from "./registry.js";
 
 /**
@@ -77,6 +77,12 @@ export const recordIdOf = (
     }),
   ).slice(0, 32)}`;
 
+/** The surface hash the parts of an entry give (`surfaceOf`'s: the format version, the kind and the part digests). */
+export const surfaceHashOf = (entry: Pick<ApprovalLedgerEntry, "itemKind" | "parts">): string =>
+  sha256Hex(
+    canonicalJson({ format: SURFACE_FORMAT_VERSION, kind: entry.itemKind, parts: entry.parts }),
+  );
+
 /** Stable codes of what a ledger check finds; the first five are the ones of the ticket. */
 export enum LedgerCode {
   Stale = "eval.approval-stale",
@@ -94,6 +100,7 @@ export enum LedgerCode {
   Retired = "eval.approval-signer-retired",
   SignatureLevel = "eval.approval-signature-level",
   Revoked = "eval.approval-signer-revoked",
+  PartsMismatch = "eval.approval-parts-mismatch",
 }
 
 /** One thing a check found. */

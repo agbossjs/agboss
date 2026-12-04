@@ -5,7 +5,7 @@
  * no terminal, naming the command a person runs.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -224,6 +224,12 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
       dir,
     );
     expect(revoke.code).toBe(0);
+    // the record pins what alice had signed, so a line her key signs after it is refused
+    const records = readFileSync(join(dir, "signers.jsonl"), "utf8").trim().split("\n");
+    expect(JSON.parse(records.at(-1) ?? "{}")).toMatchObject({
+      op: "revoke",
+      ledgerCutoffDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
     const after = envelope(await agboss(["signers", "list", "--json"], dir)).result as {
       signers: { id: string; status: string }[];
     };
@@ -231,8 +237,79 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
       "alice:revoked",
       "bob:active",
     ]);
+    // the hardware ratchet needs a hardware key to sign it: a software one cannot engage it
+    const hardware = await agboss(["signers", "require-hardware", "--key", bob], dir);
+    expect(hardware.code).not.toBe(0);
+    expect(existsSync(join(dir, "signers.jsonl"))).toBe(true);
     // what alice signed and is still in force is stale: the project policy she signed at init and the retirement she signed
     const stale = await agboss(["eval", "review", "--list", ...common, "--json"], dir);
     expect(envelope(stale).result).toMatchObject({ states: { stale: 2 } });
+  }, 180_000);
+});
+
+describe.skipIf(!hasOpenSsh)("agboss gate check holds the approvals (#1466, #1467)", () => {
+  // an application whose suites all load: the gate reads every one of them
+  const WHOLE = new URL("../fixtures/cli/eval-all/eval-all.application.ts", import.meta.url)
+    .pathname;
+  const gate = (dir: string, ...more: string[]) =>
+    agboss(["gate", "check", "protected", "--application", WHOLE, "--project", dir, ...more], dir);
+
+  it("says nothing to a project that signs nothing and has no baseline", async () => {
+    const { dir } = project("ssh-key");
+    const call = await gate(dir, "--json");
+    expect(call.code).toBe(0);
+    expect((envelope(call).result as { checks: string[] }).checks).not.toContain("approvals");
+  });
+
+  it("an item nobody signed is a notice until the project has a baseline, and an error (exit 7) after", async () => {
+    const { dir, key } = project("ssh-key");
+    const alice = key("alice");
+    expect((await agboss(["signers", "init", "--key", alice, "--id", "alice"], dir)).code).toBe(0);
+    const open = await gate(dir, "--json");
+    expect(open.code).toBe(0);
+    expect((envelope(open).result as { checks: string[] }).checks).toContain("approvals");
+    mkdirSync(join(dir, "eval-suites", "baselines"), { recursive: true });
+    writeFileSync(join(dir, "eval-suites", "baselines", "x.baseline.json"), "{}");
+    const closed = await gate(dir, "--json");
+    expect(closed.code).toBe(7);
+    expect(closed.stdout).toContain("eval.approval-unsigned");
+    // eval review reads the same baseline: its findings are errors now
+    const review = await agboss(
+      ["eval", "review", "--list", "--application", WHOLE, "--project", dir, "--json"],
+      dir,
+    );
+    expect(review.code).toBe(0);
+  }, 180_000);
+
+  it("with --base, a ledger that lost a batch the base branch has fails the gate: a branch only appends", async () => {
+    const { dir, key } = project("ssh-key");
+    const alice = key("alice");
+    expect((await agboss(["signers", "init", "--key", alice, "--id", "alice"], dir)).code).toBe(0);
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], {
+        cwd: dir,
+        stdio: "pipe",
+      });
+    git("init", "-q", "-b", "main");
+    git("add", "gates.yaml", "signers.jsonl", "eval");
+    git("commit", "-q", "-m", "base");
+    expect((await gate(dir, "--base", "HEAD", "--json")).code).toBe(0);
+    writeFileSync(join(dir, "eval", "approvals.jsonl"), "");
+    const call = await gate(dir, "--base", "HEAD", "--json");
+    expect(call.code).toBe(7);
+    expect(call.stdout).toContain("eval.ledger-not-appended");
+    const bad = await gate(dir, "--base", "no-such-ref", "--json");
+    expect(bad.code).toBe(2);
+  }, 180_000);
+
+  it("a registry that does not verify is a problem of the gate, with its own code", async () => {
+    const { dir, key } = project("ssh-key");
+    const alice = key("alice");
+    expect((await agboss(["signers", "init", "--key", alice, "--id", "alice"], dir)).code).toBe(0);
+    const text = readFileSync(join(dir, "signers.jsonl"), "utf8");
+    writeFileSync(join(dir, "signers.jsonl"), text.replace('"seq":0', '"seq":3'));
+    const call = await gate(dir, "--json");
+    expect(call.code).toBe(7);
+    expect(call.stdout).toContain("signers.");
   }, 180_000);
 });

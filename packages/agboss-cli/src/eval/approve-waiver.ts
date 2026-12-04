@@ -12,7 +12,7 @@ import { analyse, requireHuman, requireRegistry, signAndAppend } from "./approve
 import { defaultBaselinePathOf } from "./baseline.js";
 import type { CompactBaselineSection } from "./baseline-compact.js";
 import { existingBaselineOf } from "./baseline-save.js";
-import { metricsOfSection } from "./baseline-waivers.js";
+import { MAX_WAIVER_DAYS, metricsOfSection } from "./baseline-waivers.js";
 
 /**
  * `agboss eval approve --baseline <suite> --until <ISO date> --reason <text> --key <path>` (#864, #1466 AC7): the
@@ -24,7 +24,7 @@ import { metricsOfSection } from "./baseline-waivers.js";
 
 const TIERS: Readonly<Record<string, EvalTier>> = { core: EvalTier.Core, full: EvalTier.Full };
 
-/** The instant of `--until`: an ISO 8601 date or date-time ahead of now; a waiver is never open-ended. */
+/** The instant of `--until`: an ISO 8601 date or date-time ahead of now and at most `MAX_WAIVER_DAYS` away; a waiver is never open-ended. */
 function untilOf(context: CommandContext, now: Date): string {
   const given = requiredText(context.values, "until");
   const at = Date.parse(given);
@@ -33,6 +33,12 @@ function untilOf(context: CommandContext, now: Date): string {
       "eval approve",
       "usage.option-value",
       `--until needs an ISO 8601 date or date-time ahead of now (2027-01-31 or 2027-01-31T18:00:00Z), got "${given}"`,
+    );
+  if (at > now.getTime() + MAX_WAIVER_DAYS * 86_400_000)
+    throw usageError(
+      "eval approve",
+      "usage.option-value",
+      `--until is more than ${String(MAX_WAIVER_DAYS)} days away: a loosening of a baseline is time-boxed — sign a new waiver when this one runs out`,
     );
   return new Date(at).toISOString();
 }

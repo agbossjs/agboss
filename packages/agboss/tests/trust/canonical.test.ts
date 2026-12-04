@@ -280,6 +280,15 @@ describe("canonicalJson: functions and classes", () => {
     const pure = (n: number): number => n * 2;
     expect(canonicalJson(pure)).toBe(`{"$fn":"${functionSourceDigest(pure)}"}`);
     expect(functionSourceDigest(pure)).toBe(sha256Hex(String(pure)));
+    // a platform's line ending is no change of the function; any other whitespace is
+    const lf = { toString: () => "(a) => {\n  return a;\n}" };
+    const crlf = { toString: () => "(a) => {\r\n  return a;\r\n}" };
+    const cr = { toString: () => "(a) => {\r  return a;\r}" };
+    const spaced = { toString: () => "(a) => {\n return a;\n}" };
+    const digestOf = (fake: object) => functionSourceDigest(fake as never);
+    expect(digestOf(crlf)).toBe(digestOf(lf));
+    expect(digestOf(cr)).toBe(digestOf(lf));
+    expect(digestOf(spaced)).not.toBe(digestOf(lf));
     expect(canonicalJson({ f: pure }, { functionDigest: () => "custom" })).toBe(
       '{"f":{"$fn":"custom"}}',
     );
