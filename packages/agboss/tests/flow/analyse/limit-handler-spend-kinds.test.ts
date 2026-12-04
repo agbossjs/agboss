@@ -4,7 +4,11 @@ import { InjectionToken } from "../../../src/components/injection.js";
 import { recordComponent } from "../../../src/components/metadata.js";
 import { SpendRecorder } from "../../../src/components/spend-recorder.js";
 import { PlainTextDto } from "../../../src/dto/index.js";
-import { spendingBehind, tokenLabel } from "../../../src/flow/analyse/rules/limit-handler-spend.js";
+import {
+  rerankerDepsOf,
+  spendingBehind,
+  tokenLabel,
+} from "../../../src/flow/analyse/rules/limit-handler-spend.js";
 import { Arbiter } from "../../../src/flow/decorators/arbiter.js";
 import { inline, Judge, JudgeVerdict, type JudgeHandler } from "../../../src/index.js";
 import {
@@ -114,11 +118,19 @@ describe("#1455 S7: what each kind says of spending", () => {
     expect(spendingBehind(serviceOver(CodeJudge))).toBeUndefined();
   });
 
-  it("a knowledge base spends when its reranker is a model", () => {
+  it("a knowledge base spends when its reranker is a model, or its code reranker's deps do", () => {
     expect(spendingBehind(serviceOver(ModelDocs))).toBe(ModelDocs);
     expect(spendingBehind(serviceOver(PlainDocs))).toBeUndefined();
-    // a code reranker's own `deps` are not walked: only a model reranker is a spend of the knowledge base
-    expect(spendingBehind(RerankedByCode)).toBeUndefined();
+    // a code reranker's own `deps` are walked: they spend (#1455 S7)
+    expect(spendingBehind(RerankedByCode)).toBe(SpendRecorder);
+    expect(spendingBehind(serviceOver(RerankedByCode))).toBe(SpendRecorder);
+  });
+
+  it("the reranker is walked as a dependency of its knowledge base, and of nothing else", () => {
+    expect(rerankerDepsOf(ModelDocs)).toEqual([ModelReranker]);
+    expect(rerankerDepsOf(PlainDocs)).toEqual([]);
+    expect(rerankerDepsOf(CodeJudge)).toEqual([]);
+    expect(rerankerDepsOf(new InjectionToken<string>("t"))).toEqual([]);
   });
 
   it("a value token is no class and spends nothing; its label says so", () => {

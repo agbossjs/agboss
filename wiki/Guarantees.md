@@ -163,11 +163,13 @@ requires `listOf`, because the join holds several values of it.
 **Holds:** (today) every cycle has a `maxVisits`, every recursion a `maxDepth` and an exit, every launch a bound ([launch.max-items-handler-required] for a per-item launch), `maxSteps` is a whole number and not below the worst case of a flow whose cycles are bounded ([limits.max-steps-below-worst-case], an error since 0.1.2); the worst case of one call — in steps, executions and depth — is computed from the declarations (`agboss describe`, the start log).
 The time a step waits in a queue is not part of it.
 
-**Not held yet (#1462, decisions 30 and 42 — not on the train as of this page):** a timeout on every action and code step (an `@Action` has none by default; a `@Tool`'s is 30 s), `maxStreamDuration` on a streaming `@ModelProvider`, an integer `maxTokens` for every one of the 13 model-bearing kinds (`TokenLimit.ModelMax` still exists), the worst case in time and in output and reasoning tokens, and `compensationTimeout >= worstCaseRollbackTime`. Until they land, S5 bounds the *number* of steps, executions and levels of one call, not the seconds or tokens they may take.
+**Held by #1462 (landed):** every `@Action`, code `@Router` / `@Judge` / `@Arbiter`, code guardrail, `@ChannelSelector` and approval hook has a timeout through the cascade ([limits.timeout-required]); every model call has a `maxTokens` ([limits.max-tokens-required], [limits.max-tokens-invalid]) and a bounded reasoning ([limits.reasoning-unbounded]); a code judge, arbiter or tool that injects its own model has `maxModelCalls` ([limits.max-model-calls-required], [limits.max-model-calls-invalid]).
+
+**Not held yet (rest of #1462, decisions 30 and 42):** `maxStreamDuration` on a streaming `@ModelProvider`, the worst case in time and in output and reasoning tokens computed from the declarations, and `compensationTimeout >= worstCaseRollbackTime`. Until they land, the worst case of one call is stated in steps, executions and levels, not in the seconds or tokens it may take.
 
 **Rules:** [launch.max-items-handler-required], [limits.branch-exceeds-max-steps], [limits.count-invalid], [limits.max-concurrent-executions-invalid], [limits.max-concurrent-steps-invalid], [limits.max-mesh-hops-invalid], [limits.max-steps-below-worst-case], [limits.max-steps-too-low], [limits.timeout-invalid].
 
-**Assumes:** C1; that a step's own code ends — the framework cuts it only where a timeout is declared.
+**Assumes:** C1; that a step's own code ends — the framework cuts it at its declared timeout.
 
 **Proof:** [`steps.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/steps.test.ts), [`bounded-steps.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/bounded-steps.test.ts), [`worst-case-direct.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/worst-case-direct.test.ts), [`count-limits.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/count-limits.test.ts), [`recursion.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/recursion.test.ts); pending: the reference interpreter and generated programs (#1456) and a mutation and sabotage run of every rule above (#1457) complete this cell in wave 3 (#1457 adds the time and token bounds, decision 32).
 
@@ -198,7 +200,7 @@ A `@WorkflowFinish` is a pure port with no `deps`, so it has nothing to walk.
 
 **Proof:** [`limit-handlers.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/limit-handlers.test.ts), [`limit-handler-spend.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/limit-handler-spend.test.ts) (a sabotage for every kind of spending dependency, direct and through a service, and a clean action that passes); pending: the reference interpreter and generated programs (#1456) and a mutation and sabotage run of every rule above (#1457) complete this cell in wave 3 (the spending-action sabotage of decision 43 is this test; #1457 adds the mutation run).
 
-**Not reached:** a spend that goes around the container — an action that builds its own client and calls a model with it ([effect.ambient-io] refuses I/O outside an injected service, so that is a source rule in `agboss check`, C1); the `deps` of a code `@RagReranker` (only a model reranker counts as a spend of its knowledge base); the action's own *writes*, which are allowed after a limit (that is the reaction to the limit) and counted.
+**Not reached:** a spend that goes around the container — an action that builds its own client and calls a model with it ([effect.ambient-io] refuses I/O outside an injected service, so that is a source rule in `agboss check`, C1); the action's own *writes*, which are allowed after a limit (that is the reaction to the limit) and counted.
 
 ### S8 — Everything is wired
 
@@ -229,7 +231,7 @@ A `@WorkflowFinish` is a pure port with no `deps`, so it has nothing to walk.
 - **What a model answers.** The checker reads declarations, never a reply: that an answer is *right*, safe or on topic is a guardrail's and a judge's job ([Judges-And-Quality-Gates](Judges-And-Quality-Gates)), and what a project holds of them is the gate's.
 - **What a component's code does beyond what `agboss check` reads.** The source rules read a component and the in-project modules it reaches; a dependency from `node_modules`, a dynamic `import`, a call through `any` are not read. A component can be wrong in the body of `execute`.
 - **What a service does behind its own statement about its client** (A20, C4): a service that says `reads` and writes is a lie the guard may catch at run time (ADR-0041), never the check.
-- **Time and tokens, until #1462 lands** (S5), **the rollback bound** (S6) **and the hold on an overrun** (#1458).
+- **The worst case in time and tokens, until the rest of #1462 lands** (S5), **the rollback bound** (S6) **and the hold on an overrun** (#1458).
 - **That the running program is the checked one** (C1), until the build manifest (#1461).
 - **What the project gate decides**: whether tests exist, whether evals are green, whether a build is signed — a statistic of the project, not a property of the language.
 
@@ -239,7 +241,7 @@ These are statements the ticket makes that the code on the train does not hold; 
 
 | Point | State |
 | --- | --- |
-| Time, tokens, streaming, 13 model kinds, rollback bound (S5, S6) | #1462, not on the train; the page states S5 and S6 as they hold today. |
+| Worst case in time and tokens, `maxStreamDuration`, rollback bound (S5, S6) | The rest of #1462, not on the train; timeouts, `maxTokens`, reasoning and `maxModelCalls` landed and are stated. |
 | Hold on a rollback overrun (S6) | #1458, in progress. |
 | `[application.lease-check-not-atomic]` an error "unless opted out with a marked reason" | Still a warning. The opt-out is the store's `LeaseCheck.WithoutDoubleChargeProtection`; no *reason* field exists, so the rule cannot tell a marked opt-out from an unmarked one. Open question to the specification: add `leaseCheckReason`, or promote the warning for every store that is not atomic. |
 | Every code of the language layer says what it serves, in CI | Done for the catalog and the `RuleCode` type (`tests/core/diagnostics/rule-statements.test.ts`). The *layer* of a code is #1464's (ADR-0039): `agboss explain` prints it once that lands; today `other-layer` marks a code that is not a rule of the language. |

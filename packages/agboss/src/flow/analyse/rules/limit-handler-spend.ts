@@ -46,6 +46,14 @@ export function declaredDepsOf(token: Token): readonly Token[] {
   return Array.isArray(deps) ? (deps as readonly Token[]) : [];
 }
 
+/** A knowledge base's reranker, walked like a dependency: a code reranker's own `deps` may spend. */
+export function rerankerDepsOf(token: Token): readonly Token[] {
+  const component = componentOf(token);
+  return component?.kind === "rag" && component.meta.reranker !== undefined
+    ? [component.meta.reranker]
+    : [];
+}
+
 /** Whether a declared flow component (an agent, a router, an arbiter) is a model call of its own. */
 function declaredSpends(token: Class): boolean | undefined {
   const declaration = declarationOf(token);
@@ -80,11 +88,11 @@ function spendsItself(token: Token): boolean {
 }
 
 /**
- * The first spending dependency `token` reaches through its `deps`, or `undefined`. A port nothing here can see an implementation of is not walked: the assembly's
+ * The first spending dependency `token` reaches through its `deps` (and a `@Rag`'s reranker), or `undefined`. A port nothing here can see an implementation of is not walked: the assembly's
  * effect rules refuse a port nothing binds.
  */
 export function spendingBehind(token: Token, seen = new Set<Token>()): Token | undefined {
-  for (const dep of declaredDepsOf(token)) {
+  for (const dep of [...declaredDepsOf(token), ...rerankerDepsOf(token)]) {
     if (seen.has(dep)) continue;
     seen.add(dep);
     if (spendsItself(dep)) return dep;
