@@ -19,12 +19,12 @@ import type { EvalRunReport } from "@agboss/core/eval";
 import { describe, expect, it, vi } from "vitest";
 import {
   changedPathsOf,
-  childEnvOf,
   hiddenRunnerOf,
   hiddenValuesOf,
   listingOf,
   withoutTrace,
 } from "../../src/eval/holdout-hidden.js";
+import { CHILD_OFF, childEnvOf } from "../../src/eval/holdout-hidden-env.js";
 import { holdoutSeamOf } from "../../src/eval/holdout-seam.js";
 import { HIDDEN_CASES } from "../fixtures/cli/holdout/holdout-set.js";
 import { hasOpenSsh, released, SUITE } from "./holdout-released.js";
@@ -219,13 +219,32 @@ describe("the environment of the child is an allow-list", () => {
     expect(childEnvOf(parent, "/scratch")).toEqual({
       PATH: "/bin",
       OPENAI_API_KEY: "key",
+      ...CHILD_OFF,
       HOME: "/scratch",
       TMPDIR: "/scratch",
     });
   });
 
   it("has no variable a parent does not have, and none of the names a deny-list would have to know", () => {
-    expect(childEnvOf({}, "/s")).toEqual({ HOME: "/s", TMPDIR: "/s" });
+    expect(childEnvOf({}, "/s")).toEqual({ ...CHILD_OFF, HOME: "/s", TMPDIR: "/s" });
+  });
+
+  it("turns off what is set up in code and is on by default, over whatever the parent says", () => {
+    const env = childEnvOf(
+      { ...parent, OTEL_SDK_DISABLED: "false", LANGSMITH_TRACING: "true" },
+      "/s",
+    );
+
+    expect(env).toMatchObject({
+      OTEL_SDK_DISABLED: "true",
+      OTEL_TRACES_EXPORTER: "none",
+      OTEL_METRICS_EXPORTER: "none",
+      OTEL_LOGS_EXPORTER: "none",
+      LANGCHAIN_TRACING_V2: "false",
+      LANGSMITH_TRACING: "false",
+      AGBOSS_VCR_MODE: "replay",
+      AGBOSS_VCR_RECORD_IN_CI: "0",
+    });
   });
 });
 
@@ -278,7 +297,7 @@ describe("the hidden evaluation runs in a child process", () => {
     (globalThis as Record<string, unknown>).__parentExporter = { sent: [] };
     const entry = entryOf(`
 const names = Object.keys(process.env).filter((name) => !name.startsWith("__CF")).sort().join(",");
-if (names !== "HOME,OPENAI_API_KEY,PATH,TMPDIR") process.exit(11);
+if (names !== "AGBOSS_VCR_MODE,AGBOSS_VCR_RECORD_IN_CI,HOME,LANGCHAIN_TRACING_V2,LANGSMITH_TRACING,OPENAI_API_KEY,OTEL_LOGS_EXPORTER,OTEL_METRICS_EXPORTER,OTEL_SDK_DISABLED,OTEL_TRACES_EXPORTER,PATH,TMPDIR") process.exit(11);
 if (process.env.HOME !== process.env.TMPDIR || realpathSync(process.cwd()) !== realpathSync(process.env.HOME)) process.exit(12);
 if ((statSync(process.cwd()).mode & 0o777) !== 0o700) process.exit(13);
 if (process.argv.join(" ").includes("${CANARY}")) process.exit(14);
@@ -301,9 +320,39 @@ process.stdout.write("${CANARY}"); process.stderr.write("${CANARY}");
   });
 
   it("the check is real: a child that expects a parent variable fails the run", async () => {
-    const entry = entryOf('if (process.env.LANGCHAIN_TRACING_V2 !== "true") process.exit(21);');
+    const entry = entryOf('if (process.env.LANGSMITH_API_KEY !== "ls") process.exit(21);');
 
     await expect(run(entry)).rejects.toThrow("run-failed");
+  });
+
+  it("an exporter set up in code, with nothing in the environment, sends nothing: the switches the child is given turn it off", async () => {
+    const received: string[] = [];
+    const server = createServer((request, response) => {
+      received.push(request.url ?? "");
+      response.end();
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const address = server.address();
+    const url = `http://127.0.0.1:${String(typeof address === "object" && address !== null ? address.port : 0)}`;
+    // what the SDKs do: set up in code, on unless their own switch says off
+    const exporters = (isHonest: boolean): string => `
+const on = {
+  otel: !${String(isHonest)} || process.env.OTEL_SDK_DISABLED !== "true",
+  traces: !${String(isHonest)} || process.env.OTEL_TRACES_EXPORTER !== "none",
+  langchain: !${String(isHonest)} || process.env.LANGCHAIN_TRACING_V2 !== "false",
+  langsmith: !${String(isHonest)} || process.env.LANGSMITH_TRACING !== "false",
+};
+for (const [name, isOn] of Object.entries(on)) if (isOn) await fetch("${url}/" + name);
+`;
+    try {
+      await expect(run(entryOf(exporters(true)))).resolves.toEqual({ passed: 1, total: 1 });
+      expect(received).toEqual([]);
+      // the control: the same exporters that ignore their switches do reach the server
+      await expect(run(entryOf(exporters(false)))).resolves.toEqual({ passed: 1, total: 1 });
+      expect(received.sort()).toEqual(["/langchain", "/langsmith", "/otel", "/traces"]);
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
   });
 
   it("a child that fails, says something that is no pass rate, counts other cases or hangs is refused with the code", async () => {

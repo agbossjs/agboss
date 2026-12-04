@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { HoldoutRefusal, HoldoutUnavailableError, type PassRate } from "@agboss/core/internal";
 import { applicationPathOf } from "../cli/application-path.js";
 import { textOption, type OptionValues } from "../cli/context.js";
+import { childEnvOf } from "./holdout-hidden-env.js";
 import type { HiddenRunner } from "./holdout-seam.js";
 import { rootOf } from "./surfaces-cli.js";
 
@@ -31,43 +32,6 @@ export function hiddenValuesOf(values: OptionValues): OptionValues {
       return given === undefined ? [] : [[name, given]];
     }),
   );
-}
-
-/**
- * The only variables the child gets from the parent's environment, named one by one: how to find a program and to reach a model
- * (the keys and endpoints of the model providers, a proxy, the certificates). HOME, TMPDIR and the working directory are the
- * private folder's. Nothing else passes — no `NODE_OPTIONS`, no tracer, no exporter, no log sink, whatever its name.
- */
-export const CHILD_ENV: readonly string[] = [
-  "PATH",
-  "NODE_EXTRA_CA_CERTS",
-  "HTTPS_PROXY",
-  "HTTP_PROXY",
-  "NO_PROXY",
-  "OPENAI_API_KEY",
-  "OPENAI_BASE_URL",
-  "ANTHROPIC_API_KEY",
-  "ANTHROPIC_BASE_URL",
-  "GOOGLE_API_KEY",
-  "GEMINI_API_KEY",
-  "MISTRAL_API_KEY",
-  "COHERE_API_KEY",
-  "GROQ_API_KEY",
-  "OPENROUTER_API_KEY",
-  "OPEN_ROUTER_KEY",
-  "AZURE_OPENAI_API_KEY",
-  "AZURE_OPENAI_ENDPOINT",
-];
-
-/** The environment of the child: the named variables the parent has, and the private folder as HOME and TMPDIR. */
-export function childEnvOf(env: NodeJS.ProcessEnv, scratch: string): NodeJS.ProcessEnv {
-  const taken = Object.fromEntries(
-    CHILD_ENV.flatMap((name) => {
-      const value = env[name];
-      return value === undefined ? [] : [[name, value]];
-    }),
-  );
-  return { ...taken, HOME: scratch, TMPDIR: scratch };
 }
 
 /** Folders no listing reads: installed packages and git's object store, which no run of a suite writes a case into. */
