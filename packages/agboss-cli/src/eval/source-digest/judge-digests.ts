@@ -1,5 +1,6 @@
 import { dirname, join, resolve } from "node:path";
 import { judgeFixturesPartOf, resolvedName, sha256Hex } from "@agboss/core/internal";
+import { present } from "../../analysis/present.js";
 import { closureOfStatement } from "../../analysis/closure.js";
 import { normalizedClosureText } from "../../analysis/closure-text.js";
 import type { SourceComponent } from "../../analysis/components.js";
@@ -46,8 +47,9 @@ function judgeNameOf(run: Run, component: SourceComponent): string | undefined {
 
 /** The prompt files of a judge as digest lines. */
 function promptLines(run: Run, component: SourceComponent): readonly string[] {
-  const options = decoratorOptionsOf(component.decoratorNode);
-  const written = options === undefined ? undefined : valueOf(options, "prompt");
+  // a judge whose options are no object literal has no name: it never gets here
+  const options = present(decoratorOptionsOf(component.decoratorNode));
+  const written = valueOf(options, "prompt");
   if (written === undefined) return [];
   const files = promptFilesOf(written);
   if (files === undefined) {
@@ -70,7 +72,8 @@ function fixturesLine(
   dirs: ReadonlySet<string>,
 ): string {
   const parts = new Set<string>();
-  for (const dir of [...dirs].sort()) {
+  // the folders are in the order of the suites, which is the order of their paths
+  for (const dir of dirs) {
     const found = dataFileOf(run, join(dir, "judges", `${name}.fixtures.jsonl`));
     if (found.kind === "absent") parts.add("absent");
     else if (found.kind === "unsafe")
@@ -94,8 +97,9 @@ function fixturesLine(
 /** Records the digest of every judge the suites reached. */
 export function digestJudges(run: Run): void {
   for (const [marker, dirs] of run.judgeDirs) {
-    const component = run.opaque.components.get(marker);
-    if (decoratorOfMarker(marker) !== "Judge" || component === undefined) continue;
+    if (decoratorOfMarker(marker) !== "Judge") continue;
+    // a marker the suites met is a component the boundary found
+    const component = present(run.opaque.components.get(marker));
     const name = judgeNameOf(run, component);
     if (name === undefined) continue;
     const closure = closureOfStatement(run.project, component.declaration, run.opaque.walk);

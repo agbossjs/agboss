@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { present } from "./present.js";
 
 /** What only the type checker reads (decision 80 of #1453), as the normalized form (#997) leaves it out. */
 
@@ -8,13 +9,14 @@ type Typed = ts.Node & {
   typeParameters?: ts.NodeArray<ts.Node>;
 };
 
-const sameRange = (list: ts.NodeArray<ts.Node> | undefined, node: ts.Node): boolean =>
-  list?.pos === node.pos && list.end === node.end;
+/** Whether a syntax node is the node of a list of its parent: the lists of one parent do not overlap, and each starts where its node does. */
+const isListOf = (list: ts.NodeArray<ts.Node> | undefined, node: ts.Node): boolean =>
+  list?.pos === node.pos;
 
 /** Whether `child` is the list of type arguments or type parameters of its parent. */
 function isTypeList(child: ts.Node): boolean {
   const { typeArguments, typeParameters } = child.parent as Typed;
-  return sameRange(typeArguments, child) || sameRange(typeParameters, child);
+  return isListOf(typeArguments, child) || isListOf(typeParameters, child);
 }
 
 /** Whether `child` is the heritage list of a class that has nothing but `implements`. */
@@ -22,8 +24,8 @@ function isImplementsList(child: ts.Node): boolean {
   const { parent } = child;
   const clauses = ts.isClassLike(parent) ? parent.heritageClauses : undefined;
   return (
-    sameRange(clauses, child) &&
-    clauses?.every((clause) => clause.token === ts.SyntaxKind.ImplementsKeyword) === true
+    isListOf(clauses, child) &&
+    present(clauses).every((clause) => clause.token === ts.SyntaxKind.ImplementsKeyword)
   );
 }
 
@@ -38,15 +40,13 @@ function isTypeDeclaration(child: ts.Node): boolean {
         (child as ts.ImportDeclaration).importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword
       );
     case ts.SyntaxKind.ExportDeclaration:
-      return (child as ts.ExportDeclaration).isTypeOnly;
     case ts.SyntaxKind.ImportSpecifier:
     case ts.SyntaxKind.ExportSpecifier:
-      return (child as ts.ImportSpecifier).isTypeOnly;
+      return (child as ts.ExportDeclaration | ts.ImportSpecifier).isTypeOnly;
     case ts.SyntaxKind.HeritageClause:
       return (child as ts.HeritageClause).token === ts.SyntaxKind.ImplementsKeyword;
-    default:
-      return false;
   }
+  return false;
 }
 
 /** Whether a `?` or `!` mark belongs to a declaration (`x?: T`, `x!: T`), not to an expression. */

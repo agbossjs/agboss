@@ -1,6 +1,7 @@
 import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
 import { MAX_DATASET_RECORDS, sha256Hex } from "@agboss/core/internal";
+import { present } from "../../analysis/present.js";
 import type { SourceComponent } from "../../analysis/components.js";
 import { closureOfNodes, closureOfStatement, type NodesClosure } from "../../analysis/closure.js";
 import { normalizedClosureText } from "../../analysis/closure-text.js";
@@ -93,7 +94,8 @@ function policyNodes(suite: SuiteSource): readonly ts.Node[] {
       propertyOf(suite.options, "cases") === one || propertyOf(suite.options, "casesFrom") === one;
     return !named;
   });
-  const others = (ts.getDecorators(declaration) ?? []).filter((one) => one !== decoratorNode);
+  // the class of a suite has its decorator
+  const others = present(ts.getDecorators(declaration)).filter((one) => one !== decoratorNode);
   // `export` is part of the policy: a class the loader takes for a suite is one that is exported
   const modifiers = ts.getModifiers(declaration) ?? [];
   return [
@@ -189,11 +191,11 @@ export function digestSuite(run: Run, suite: SuiteSource): void {
   run.items.set(`suite-policy:${suite.name}`, policyDigest(run, suite, cassettes));
   if (!digestDataset(run, suite, cassettes)) return;
   const cases = inlineCasesOf(suite.options);
-  if ((cases?.length ?? 0) > LIMITS.cases) {
+  if (cases !== undefined && cases.length > LIMITS.cases) {
     problemOf(
       run,
       suite.component.file,
-      `${suite.name} has ${String(cases?.length ?? 0)} cases written out, more than the ${String(LIMITS.cases)} the gate reads`,
+      `${suite.name} has ${String(cases.length)} cases written out, more than the ${String(LIMITS.cases)} the gate reads`,
     );
     return;
   }

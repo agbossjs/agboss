@@ -22,7 +22,7 @@ export function canonicalOrder(
   const runs = (one: ClosureEntry): boolean =>
     whole
       ? one.via !== "root" && !ts.isFunctionDeclaration(one.statement)
-      : isTopLevelCode(one.statement) && one.via !== "root" && one.via !== "reference";
+      : isTopLevelCode(one.statement) && one.via !== "root";
   const placed = all
     .filter(runs)
     .map((entry) => ({ entry, file: files.indexOf(entry.file), at: entry.statement.pos }))

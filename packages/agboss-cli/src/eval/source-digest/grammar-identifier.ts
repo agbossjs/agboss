@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { aliasDeclarationOf } from "../../analysis/closure-imports.js";
 import { isBareName } from "./bare-names.js";
 import { bindsValue, isOpaque, type Cx, type Rule } from "./grammar-context.js";
 import { GLOBALS } from "./grammar-names.js";
@@ -15,7 +16,8 @@ function isNamePosition(id: ts.Identifier): boolean {
 /** How a global is used where the identifier stands. */
 function globalUseOf(id: ts.Identifier): "member" | "call" | "new" | "value" {
   const { parent } = id;
-  if (ts.isPropertyAccessExpression(parent) && parent.expression === id) return "member";
+  // the name of a property access is no name read: it is told apart before
+  if (ts.isPropertyAccessExpression(parent)) return "member";
   if (ts.isCallExpression(parent) && parent.expression === id) return "call";
   if (ts.isNewExpression(parent) && parent.expression === id) return "new";
   return "value";
@@ -38,10 +40,10 @@ function globalConcern(id: ts.Identifier): string | undefined {
 const opaqueConcern = (
   cx: Cx,
   id: ts.Identifier,
-  declarations: readonly ts.Declaration[],
+  declarations: readonly ts.Declaration[] | undefined,
 ): string | undefined =>
   !isBareName(id) &&
-  declarations.some((one) => ts.isClassDeclaration(one) && cx.opaque(one) !== undefined)
+  declarations?.some((one) => ts.isClassDeclaration(one) && cx.opaque(one) !== undefined) === true
     ? `${id.text} is a component used as more than a name: its body is not in the digest`
     : undefined;
 
@@ -53,10 +55,10 @@ const symbolOf = (cx: Cx, node: ts.Identifier): ts.Symbol | undefined =>
 
 /** What an import is: a name, held to the framework's helpers by the closure's externals; a namespace is outside. */
 function importConcern(cx: Cx, node: ts.Identifier, symbol: ts.Symbol): string | undefined {
-  if (symbol.declarations?.some((one) => ts.isNamespaceImport(one)) === true)
+  if (ts.isNamespaceImport(aliasDeclarationOf(symbol)))
     return `${node.text} is a namespace import: only named imports are in the subset`;
   const target = cx.project.checker.getAliasedSymbol(symbol);
-  return opaqueConcern(cx, node, target.declarations ?? []);
+  return opaqueConcern(cx, node, target.declarations);
 }
 
 /** An identifier that names a value: an import, the project's own, or a global of the safe list. */
@@ -66,8 +68,8 @@ export const identifierRule: Rule = (node, cx) => {
   const symbol = symbolOf(cx, node);
   if (symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0)
     return importConcern(cx, node, symbol);
-  const declarations = symbol?.declarations ?? [];
-  return declarations.some((one) => bindsValue(cx.project, one))
+  const declarations = symbol?.declarations;
+  return declarations?.some((one) => bindsValue(cx.project, one)) === true
     ? opaqueConcern(cx, node, declarations)
     : globalConcern(node);
 };

@@ -31,23 +31,26 @@ export interface StaticDigests {
   readonly problems: readonly SourceProblem[];
 }
 
+/** The name of the suite a case id (`case:<suite>/<case>`) belongs to; none for any other id. */
+const suiteOf = (itemId: string): string | undefined => /^case:([^/]*)/.exec(itemId)?.[1];
+
 /** Why an item is deferred under `--pr`: its own reasons, or its suite's where the suite's cases are not enumerated. */
 export function deferralOf(
   digests: Pick<StaticDigests, "deferred">,
   itemId: string,
 ): readonly string[] | undefined {
   const own = digests.deferred.get(itemId);
-  if (own !== undefined || !itemId.startsWith("case:")) return own;
-  const [suite] = itemId.slice("case:".length).split("/");
-  return digests.deferred.get(`suite-cases:${suite ?? ""}`);
+  const suite = suiteOf(itemId);
+  return own !== undefined || suite === undefined
+    ? own
+    : digests.deferred.get(`suite-cases:${suite}`);
 }
 
 /** The source digest of an item: its own, or its suite's where the suite's cases are not enumerated in the source. */
 export function sourceDigestOf(digests: StaticDigests, itemId: string): string | undefined {
   const own = digests.items.get(itemId);
-  if (own !== undefined || !itemId.startsWith("case:")) return own;
-  const [suite] = itemId.slice("case:".length).split("/");
-  return suite === undefined ? undefined : digests.dynamicSuites.get(suite);
+  const suite = suiteOf(itemId);
+  return own !== undefined || suite === undefined ? own : digests.dynamicSuites.get(suite);
 }
 
 /** The state of one analysis run. */

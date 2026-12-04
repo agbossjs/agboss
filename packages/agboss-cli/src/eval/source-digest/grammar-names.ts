@@ -1,7 +1,11 @@
 /** The names the grammar of the declarative subset (#1467, Decision 125) lets a closure use: reserved keys, safe globals, pure methods. */
 
 /** The names no object may be keyed by or read through: the way to the prototype chain and, by it, to `Function`. */
-export const RESERVED: ReadonlySet<string> = new Set(["constructor", "__proto__", "prototype"]);
+export const RESERVED: ReadonlySet<string | undefined> = new Set([
+  "constructor",
+  "__proto__",
+  "prototype",
+]);
 
 /** What of a global a closure may use, and how: a member of the listed ones, a call, a `new`, a bare value. */
 export interface GlobalUse {

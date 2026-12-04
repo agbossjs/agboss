@@ -41,17 +41,11 @@ export function opaqueOf(
     byDeclaration.set(one.declaration, [...(byDeclaration.get(one.declaration) ?? []), one]);
   const components = new Map<string, SourceComponent>();
   const ambiguous = new Set<string>();
-  // only a suite class of a suite file is left out of a file's sweep: its own digests cover it there; anywhere else it is code
-  const suites = new Set<ts.Node>(
-    all
-      .filter((one) => one.decorator === "EvalSuite" && suiteFiles.has(one.file))
-      .map((one) => one.declaration),
-  );
   const boundary = (statement: ts.Statement): string | undefined => {
     const found = byDeclaration.get(statement);
-    const [first] = found ?? [];
-    if (first === undefined || found?.some((one) => FOLLOWED.has(one.decorator)) === true)
-      return undefined;
+    if (found === undefined || found.some((one) => FOLLOWED.has(one.decorator))) return undefined;
+    // a declaration is in the map by a component at least
+    const [first] = found as [SourceComponent, ...SourceComponent[]];
     const marker = markerOf(first);
     const known = components.get(marker);
     if (known !== undefined && known.declaration !== first.declaration) ambiguous.add(marker);
@@ -61,8 +55,14 @@ export function opaqueOf(
   const walk: ClosureOptions = {
     opaque: boundary,
     vouch: vouchOf(project, boundary),
-    // a suite's class is its own items' text, each of its own digests
-    wholeFiles: { leave: (statement) => suites.has(statement) },
+    // only a suite class of a suite file is left out of a file's sweep: its own digests cover it there; anywhere else it is code.
+    // The suite files are known after the components are: asked when the walk sweeps, not when the walk is made
+    wholeFiles: {
+      leave: (statement) =>
+        byDeclaration
+          .get(statement)
+          ?.some((one) => one.decorator === "EvalSuite" && suiteFiles.has(one.file)) === true,
+    },
   };
   return { boundary, components, ambiguous, walk };
 }

@@ -12,3 +12,9 @@ export function projectOf(files: Readonly<Record<string, string>>): SourceProjec
   }
   return openSourceProject({ root });
 }
+
+/** A value a test knows is there, said once: the test fails with the words of what is missing, not with a `TypeError` after it. */
+export function defined<T>(value: T | undefined, what = "the value"): T {
+  if (value === undefined) throw new Error(`${what} is not there`);
+  return value;
+}

@@ -367,5 +367,50 @@
     "anchor": "if (edge.from !== node || seen.has(edge.to)) continue;",
     "kind": "wall-clock",
     "reason": "the `seen` test of reachableFrom is false for every edge, so a node already reached is queued again at every visit: on a graph with a cycle the queue never empties, a loop whose mutated test runs once per edge so Stryker's hit counter reaches its limit only in some runs; run alone with a limit of 600 s (and more than 3 x the shard's whole run on CI) it did not finish"
+  },
+  {
+    "shard": "cli-source-digest-closure",
+    "file": "src/analysis/components.ts",
+    "mutator": "OptionalChaining",
+    "replacement": "statement.importClause.namedBindings",
+    "anchor": "bind(statement.importClause?.namedBindings, found);",
+    "kind": "runtime-error",
+    "reason": "the mutated code throws while a test file loads or sets up, outside any test, which Stryker counts as an error, not a kill (seen in the cold run)"
+  },
+  {
+    "shard": "cli-source-digest-closure",
+    "file": "src/analysis/components.ts",
+    "mutator": "OptionalChaining",
+    "replacement": "declaration.name.text",
+    "anchor": "className: declaration.name?.text ?? \"default\",",
+    "kind": "runtime-error",
+    "reason": "the mutated code throws while a test file loads or sets up, outside any test, which Stryker counts as an error, not a kill (seen in the cold run)"
+  },
+  {
+    "shard": "cli-source-digest-closure",
+    "file": "src/analysis/module-graph.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "true",
+    "anchor": "node !== undefined && ts.isStringLiteralLike(node) ? node.text : undefined;",
+    "kind": "runtime-error",
+    "reason": "the mutated code throws while a test file loads or sets up, outside any test, which Stryker counts as an error, not a kill (seen in the cold run)"
+  },
+  {
+    "shard": "cli-source-digest-closure",
+    "file": "src/analysis/source-digest.ts",
+    "mutator": "StringLiteral",
+    "replacement": "\"\"",
+    "anchor": "digest: createHash(\"sha256\").update(text).digest(\"hex\"),",
+    "kind": "runtime-error",
+    "reason": "the mutated code throws while a test file loads or sets up, outside any test, which Stryker counts as an error, not a kill (seen in the cold run)"
+  },
+  {
+    "shard": "cli-source-digest",
+    "file": "src/eval/source-digest/static-digests.ts",
+    "mutator": "StringLiteral",
+    "replacement": "\"\"",
+    "anchor": "tsconfig: \"tsconfig.json\",",
+    "kind": "wall-clock",
+    "reason": "an empty tsconfig name leaves the source project reading without end, a synchronous hang that no timer of vitest or Stryker can end and Stryker's hit counter does not count; run alone with the shard's tests: no end in 300 s, where the whole shard run takes 80 s"
   }
 ]

@@ -71,9 +71,9 @@ export const operatorRule: Rule = (node) => {
 export const selfRule: Rule = (node) => {
   if (node.kind !== ts.SyntaxKind.ThisKeyword && node.kind !== ts.SyntaxKind.SuperKeyword)
     return null;
-  const holder = ts.findAncestor(
-    node,
-    (one) => ts.isClassLike(one) || ts.isFunctionDeclaration(one),
+  // an arrow has the `this` of the code around it; a function declaration has one of its own
+  const holder = ts.findAncestor(node, (one) =>
+    ts.isClassLike(one) ? true : ts.isFunctionDeclaration(one) ? "quit" : false,
   );
-  return holder !== undefined && ts.isClassLike(holder) ? undefined : "outside a class";
+  return holder === undefined ? "outside a class" : undefined;
 };

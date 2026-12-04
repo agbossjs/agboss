@@ -1,5 +1,6 @@
 import { COMPONENT_DECORATORS, type ComponentDecoratorName } from "@agboss/core/internal";
 import ts from "typescript";
+import { present } from "./present.js";
 import type { SourceProject } from "./source-project.js";
 
 /**
@@ -9,7 +10,7 @@ import type { SourceProject } from "./source-project.js";
  * a project's own `@Tool` does not.
  */
 
-const NAMES: ReadonlySet<string> = new Set(COMPONENT_DECORATORS);
+const NAMES: ReadonlySet<string | undefined> = new Set(COMPONENT_DECORATORS);
 
 /** One component class of the project. */
 export interface SourceComponent {
@@ -73,7 +74,7 @@ function decoratorNameOf(
   imports: FrameworkImports,
 ): ComponentDecoratorName | undefined {
   const name = frameworkNameOf(expression, imports);
-  return name !== undefined && NAMES.has(name) ? (name as ComponentDecoratorName) : undefined;
+  return NAMES.has(name) ? (name as ComponentDecoratorName) : undefined;
 }
 
 /** The framework name one decorator of a class in its file imports; undefined for a decorator that is not the framework's. */
@@ -89,12 +90,16 @@ export function frameworkDecoratorName(
  * by the import, not by the spelling; undefined for a class that extends nothing of the framework (#1459, decision 61).
  */
 export function frameworkBaseOf(declaration: ts.ClassDeclaration): string | undefined {
-  const base = declaration.heritageClauses?.find(
+  const extending = declaration.heritageClauses?.find(
     (clause) => clause.token === ts.SyntaxKind.ExtendsKeyword,
-  )?.types[0]?.expression;
-  return base === undefined
+  );
+  // a clause of `extends` has its type
+  return extending === undefined
     ? undefined
-    : frameworkNameOf(base, frameworkImportsOf(declaration.getSourceFile()));
+    : frameworkNameOf(
+        present(extending.types[0]).expression,
+        frameworkImportsOf(declaration.getSourceFile()),
+      );
 }
 
 /** The framework name a callee expression is (`toolCall`, `core.toolCall` through a namespace import), told by the import; undefined for any other. */
@@ -113,28 +118,24 @@ export function frameworkImportOf(file: ts.SourceFile, local: string): string | 
 /** The component classes of one source file: top-level classes, in the order written. */
 function componentsOfFile(path: string, file: ts.SourceFile): SourceComponent[] {
   const imports = frameworkImportsOf(file);
-  return file.statements.filter(ts.isClassDeclaration).flatMap((declaration) =>
-    (ts.getDecorators(declaration) ?? []).flatMap((decoratorNode) => {
+  const found: SourceComponent[] = [];
+  // Stryker disable next-line MethodExpression: a statement that is no class has no decorators (`getDecorators` gives none), so no component: the filter only gives the loop its type
+  for (const declaration of file.statements.filter(ts.isClassDeclaration))
+    for (const decoratorNode of ts.getDecorators(declaration) ?? []) {
       const decorator = decoratorNameOf(decoratorNode.expression, imports);
-      return decorator === undefined
-        ? []
-        : [
-            {
-              file: path,
-              className: declaration.name?.text ?? "default",
-              decorator,
-              declaration,
-              decoratorNode,
-            },
-          ];
-    }),
-  );
+      if (decorator !== undefined)
+        found.push({
+          file: path,
+          className: declaration.name?.text ?? "default",
+          decorator,
+          declaration,
+          decoratorNode,
+        });
+    }
+  return found;
 }
 
 /** Every component class of the project, by file then by position. */
 export function componentsOf(project: SourceProject): readonly SourceComponent[] {
-  return project.files.flatMap((path) => {
-    const file = project.sourceFile(path);
-    return file === undefined ? [] : componentsOfFile(path, file);
-  });
+  return project.files.flatMap((path) => componentsOfFile(path, present(project.sourceFile(path))));
 }

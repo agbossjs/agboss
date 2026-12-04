@@ -16,11 +16,12 @@ export type DataFile =
 
 const isWithin = (dir: string, path: string): boolean => {
   const rel = relative(dir, path);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  return !rel.startsWith("..") && !isAbsolute(rel);
 };
 
-const codeOf = (error: unknown): string | undefined =>
-  typeof error === "object" && error !== null && "code" in error ? String(error.code) : undefined;
+/** Whether a failed read says the file is not there: the error of a file system call carries its code. */
+const isAbsent = (error: unknown): boolean =>
+  (error as { readonly code?: unknown }).code === "ENOENT";
 
 /** The file at the absolute path `path`, read as data; a path outside the project is refused whether or not anything is there. */
 export function dataFileOf(run: DataRun, path: string): DataFile {
@@ -35,9 +36,7 @@ export function dataFileOf(run: DataRun, path: string): DataFile {
       return { kind: "unsafe", reason: "is outside the project" };
     return { kind: "file", bytes: readFileSync(path) };
   } catch (error) {
-    return codeOf(error) === "ENOENT"
-      ? { kind: "absent" }
-      : { kind: "unsafe", reason: "cannot be read" };
+    return isAbsent(error) ? { kind: "absent" } : { kind: "unsafe", reason: "cannot be read" };
   }
 }
 

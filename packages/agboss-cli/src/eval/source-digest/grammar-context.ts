@@ -10,22 +10,27 @@ export interface Cx {
 /** A rule: a reason for a node of its kind outside the subset, none for one inside, `null` for a node of another kind. */
 export type Rule = (node: ts.Node, cx: Cx) => string | undefined | null;
 
-/** Whether a declaration binds a value of the project's own at run time: in a module of the project, not ambient, not a type. */
-export function bindsValue(project: SourceProject, declaration: ts.Declaration): boolean {
-  const source = declaration.getSourceFile();
-  if (project.pathOf(source) === undefined || !ts.isExternalModule(source)) return false;
-  const ambient = ts.findAncestor(
+/** A declaration that is a type, or a function with no body: it binds no value at run time. */
+const isValueless = (declaration: ts.Declaration): boolean =>
+  ts.isInterfaceDeclaration(declaration) ||
+  ts.isTypeAliasDeclaration(declaration) ||
+  (ts.isFunctionLike(declaration) &&
+    (declaration as ts.FunctionLikeDeclaration).body === undefined);
+
+/** Whether a declaration is written with `declare`, or inside one that is (`declare global`, `declare namespace`). */
+const isAmbient = (declaration: ts.Declaration): boolean =>
+  ts.findAncestor(
     declaration,
     (one) =>
       ts.canHaveModifiers(one) &&
       (ts.getModifiers(one)?.some((mod) => mod.kind === ts.SyntaxKind.DeclareKeyword) ?? false),
-  );
-  return !(
-    ambient !== undefined ||
-    ts.isInterfaceDeclaration(declaration) ||
-    ts.isTypeAliasDeclaration(declaration) ||
-    (ts.isFunctionLike(declaration) && !("body" in declaration && declaration.body))
-  );
+  ) !== undefined;
+
+/** Whether a declaration binds a value of the project's own at run time: in a module of the project, not ambient, not a type. */
+export function bindsValue(project: SourceProject, declaration: ts.Declaration): boolean {
+  const source = declaration.getSourceFile();
+  if (project.pathOf(source) === undefined || !ts.isExternalModule(source)) return false;
+  return !isAmbient(declaration) && !isValueless(declaration);
 }
 
 /** Whether a declaration is part of a component the walk does not enter: its body is not in the digest. */
@@ -56,12 +61,11 @@ export function isBuiltInReceiver(cx: Cx, expression: ts.Expression): boolean {
   const type = checker.getNonNullableType(checker.getTypeAtLocation(expression));
   const parts = type.isUnion() ? type.types : [type];
   return parts.every((part) => {
-    if ((part.flags & (ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike)) !== 0) return true;
     const symbol = checker.getApparentType(part).getSymbol();
     return (
       symbol !== undefined &&
       BUILT_IN_RECEIVERS.has(symbol.name) &&
-      (symbol.declarations ?? []).every((one) =>
+      (symbol.declarations as readonly ts.Declaration[]).every((one) =>
         program.isSourceFileDefaultLibrary(one.getSourceFile()),
       )
     );

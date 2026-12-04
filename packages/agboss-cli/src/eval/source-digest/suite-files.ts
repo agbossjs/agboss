@@ -1,5 +1,6 @@
 import ts from "typescript";
 import { hasModifier } from "../../analysis/closure-whole.js";
+import { present } from "../../analysis/present.js";
 import { frameworkImportOf, type SourceComponent } from "../../analysis/components.js";
 import { problemOf, type Run } from "./types.js";
 
@@ -21,11 +22,9 @@ function isEvalSuiteName(node: ts.Node, file: ts.SourceFile): boolean {
   if (ts.isIdentifier(node))
     return frameworkImportOf(file, node.text) === "EvalSuite" && !ts.isImportSpecifier(node.parent);
   if (ts.isPropertyAccessExpression(node)) return node.name.text === "EvalSuite";
-  return (
-    ts.isElementAccessExpression(node) &&
-    ts.isStringLiteralLike(node.argumentExpression) &&
-    node.argumentExpression.text === "EvalSuite"
-  );
+  // an element access: the nodes asked about are names, property accesses and element accesses
+  const { argumentExpression } = node as ts.ElementAccessExpression;
+  return (argumentExpression as { readonly text?: string }).text === "EvalSuite";
 }
 
 /** Whether `EvalSuite` stands where a decorator calls it: `@EvalSuite({ … })`. */
@@ -79,8 +78,8 @@ function strayExport(statement: ts.Statement, suites: ReadonlySet<ts.Node>): str
 
 /** Checks one suite file against the shape; each way it is not that is a problem. */
 function checkSuiteFile(run: Run, path: string, suites: readonly SourceComponent[]): void {
-  const file = run.project.sourceFile(path);
-  if (file === undefined) return;
+  // a suite file is a file of the project
+  const file = present(run.project.sourceFile(path));
   const declared = new Set<ts.Node>(suites.map((one) => one.declaration));
   if (suites.length === 0)
     problemOf(

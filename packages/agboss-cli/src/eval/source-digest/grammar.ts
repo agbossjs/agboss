@@ -1,5 +1,6 @@
 import ts from "typescript";
 import { isErasedTypeNode } from "../../analysis/closure-entry.js";
+import { present } from "../../analysis/present.js";
 import type { SourceProject } from "../../analysis/source-project.js";
 import type { Cx, Rule } from "./grammar-context.js";
 import {
@@ -84,20 +85,13 @@ export function vouchOf(
   opaque: Cx["opaque"],
 ): (node: ts.Node) => string | undefined {
   const cx: Cx = { project, opaque };
-  const memo = new WeakMap<ts.Node, string | null>();
-  const told = (node: ts.Node): string | undefined => {
-    if (ts.findAncestor(node, isErased) !== undefined) return undefined;
-    const known = memo.get(node);
-    if (known !== undefined) return known ?? undefined;
-    const reason = reasonOf(node, cx);
-    memo.set(node, reason ?? null);
-    return reason;
-  };
   return (node) => {
-    const reason = told(node);
+    if (ts.findAncestor(node, isErased) !== undefined) return undefined;
+    const reason = reasonOf(node, cx);
     if (reason === undefined) return undefined;
     const { line, character } = node.getSourceFile().getLineAndCharacterOfPosition(node.getStart());
-    const path = project.pathOf(node.getSourceFile()) ?? "?";
+    // a node of a walk is a node of the project's own files
+    const path = present(project.pathOf(node.getSourceFile()));
     return `${ts.SyntaxKind[node.kind]} at ${path}:${String(line + 1)}:${String(character + 1)}: ${reason}`;
   };
 }

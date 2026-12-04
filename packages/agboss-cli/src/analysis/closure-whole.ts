@@ -40,26 +40,28 @@ const holdsRoot = (walk: Walk, statement: ts.Statement): boolean =>
   );
 
 /** The statements of a file the whole walk enters: declarations by text (no place in a file is part of the text), the rest in source order. */
-function swept(walk: Walk, source: ts.SourceFile): readonly ts.Statement[] {
+function swept(
+  walk: Walk,
+  source: ts.SourceFile,
+  wholeFiles: NonNullable<Walk["wholeFiles"]>,
+): readonly ts.Statement[] {
   const kept = source.statements.filter(
     (one) =>
       !isErased(one) &&
       !holdsRoot(walk, one) &&
-      walk.wholeFiles?.leave?.(one) !== true &&
+      wholeFiles.leave?.(one) !== true &&
       walk.opaque?.(one) === undefined,
   );
   const functions = kept
     .filter(ts.isFunctionDeclaration)
     .map((one) => [normalizedTextOf(one), one] as const)
     .sort(([left], [right]) => compareText(left, right));
-  return [
-    ...functions.map(([, one]) => one),
-    ...kept.filter((one) => !ts.isFunctionDeclaration(one)),
-  ];
+  // the functions are put first, in the order of their text; what follows is all, as the file has it: `add` skips a statement it has
+  return [...functions.map(([, one]) => one), ...kept];
 }
 
 /** What a file says of itself does not change from one walk to the next: found once. */
-const USED = new WeakMap<SourceProject, Map<ts.SourceFile, ReadonlySet<ts.Symbol>>>();
+const USED = new WeakMap<SourceProject, Map<ts.SourceFile, ReadonlySet<ts.Symbol | undefined>>>();
 
 /** The symbol an identifier of a file's code stands for. */
 function symbolOf(checker: ts.TypeChecker, node: ts.Identifier): ts.Symbol | undefined {
@@ -69,39 +71,40 @@ function symbolOf(checker: ts.TypeChecker, node: ts.Identifier): ts.Symbol | und
 }
 
 /** The symbols the file's code uses as values: an import none of them names is loaded for what it does. */
-function usedSymbols(project: SourceProject, source: ts.SourceFile): ReadonlySet<ts.Symbol> {
+function usedSymbols(
+  project: SourceProject,
+  source: ts.SourceFile,
+): ReadonlySet<ts.Symbol | undefined> {
   return USED.get(project)?.get(source) ?? computedUsedSymbols(project, source);
 }
 
 function computedUsedSymbols(
   project: SourceProject,
   source: ts.SourceFile,
-): ReadonlySet<ts.Symbol> {
-  const used = new Set<ts.Symbol>();
+): ReadonlySet<ts.Symbol | undefined> {
+  const used = new Set<ts.Symbol | undefined>();
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
     if (isErasedTypeNode(node)) return;
-    const symbol = ts.isIdentifier(node) ? symbolOf(project.checker, node) : undefined;
-    if (symbol !== undefined) used.add(symbol);
+    if (ts.isIdentifier(node)) used.add(symbolOf(project.checker, node));
     ts.forEachChild(node, visit);
   };
   visit(source);
-  const byFile = USED.get(project) ?? new Map<ts.SourceFile, ReadonlySet<ts.Symbol>>();
+  const byFile = USED.get(project) ?? new Map<ts.SourceFile, ReadonlySet<ts.Symbol | undefined>>();
   // Stryker disable next-line CallExpression: storing the result is the cache; without it the next call computes the same set again
   USED.set(project, byFile.set(source, used));
   return used;
 }
 
-/** The local names an import declaration binds. */
-function bindingsOf(declaration: ts.ImportDeclaration): readonly ts.Identifier[] {
-  const clause = declaration.importClause;
-  const named = clause?.namedBindings;
-  const names = named === undefined || ts.isNamespaceImport(named) ? [] : named.elements;
-  return [
-    ...(clause?.name === undefined ? [] : [clause.name]),
-    ...(named !== undefined && ts.isNamespaceImport(named) ? [named.name] : []),
-    ...names.filter((one) => !one.isTypeOnly).map((one) => one.name),
-  ];
+/** The local names an import clause binds: its default, its namespace, its named values (a type binds nothing at run time). */
+function bindingsOf(clause: ts.ImportClause): readonly ts.Identifier[] {
+  const names: ts.Identifier[] = [];
+  if (clause.name !== undefined) names.push(clause.name);
+  const named = clause.namedBindings;
+  if (named !== undefined && ts.isNamespaceImport(named)) names.push(named.name);
+  if (named !== undefined && ts.isNamedImports(named))
+    for (const one of named.elements) if (!one.isTypeOnly) names.push(one.name);
+  return names;
 }
 
 /** Whether an import loads its module for what the module does: bare, kept whatever is used, or none of its names used as a value. */
@@ -110,10 +113,7 @@ function isLoadedForEffect(project: SourceProject, declaration: ts.ImportDeclara
   if (clause === undefined) return true;
   if (clause.phaseModifier === ts.SyntaxKind.TypeKeyword) return false;
   const used = usedSymbols(project, declaration.getSourceFile());
-  return bindingsOf(declaration).every((name) => {
-    const symbol = project.checker.getSymbolAtLocation(name);
-    return symbol === undefined || !used.has(symbol);
-  });
+  return bindingsOf(clause).every((name) => !used.has(project.checker.getSymbolAtLocation(name)));
 }
 
 const textOf = (node: ts.Expression | undefined): string | undefined =>
@@ -152,9 +152,7 @@ function computedConcerns(project: SourceProject, file: string): readonly string
   const found = [
     scopeConcern(project, file),
     ...importsOf(project, file).map((edge) =>
-      edge.form === "type" || edge.specifier === undefined
-        ? undefined
-        : specifierConcern(project, edge),
+      edge.form === "type" ? undefined : specifierConcern(project, edge),
     ),
   ].flatMap((one) => (one === undefined ? [] : [`${file}: ${one}`]));
   const byFile = CONCERNS.get(project) ?? new Map<string, readonly string[]>();
@@ -168,8 +166,13 @@ const noteResolutions = (walk: Walk, file: string): void => {
 };
 
 /** Enters a file whole: its statements, the modules it loads, and notes what the runtime may resolve otherwise than the compiler. */
-export function enterWhole(walk: Walk, source: ts.SourceFile, file: string): void {
+export function enterWhole(
+  walk: Walk,
+  source: ts.SourceFile,
+  file: string,
+  wholeFiles: NonNullable<Walk["wholeFiles"]>,
+): void {
   noteResolutions(walk, file);
-  for (const statement of swept(walk, source)) add(walk, statement, "module");
+  for (const statement of swept(walk, source, wholeFiles)) add(walk, statement, "module");
   followLoaded(walk, source);
 }

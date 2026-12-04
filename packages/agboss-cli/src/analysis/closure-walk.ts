@@ -4,6 +4,7 @@ import { externalLine, isSideEffectImport } from "./closure-imports.js";
 import type { ClosureEntry, ClosureOptions, NodesClosure } from "./closure-types.js";
 import { canonicalOrder, compareText } from "./closure-text.js";
 import { enterWhole } from "./closure-whole.js";
+import { present } from "./present.js";
 import { importTargetOf } from "./module-graph.js";
 import { normalizedTextOf } from "./normalize.js";
 import type { SourceProject } from "./source-project.js";
@@ -57,7 +58,7 @@ export function enterFile(walk: Walk, source: ts.SourceFile, file: string): void
   if (walk.files.has(file)) return;
   walk.files.add(file);
   if (walk.wholeFiles !== undefined) {
-    enterWhole(walk, source, file);
+    enterWhole(walk, source, file, walk.wholeFiles);
     return;
   }
   for (const statement of source.statements) {
@@ -76,10 +77,8 @@ export function followModule(
 ): void {
   const target = importTargetOf(walk.project, from, specifier);
   if (target.kind === "project") addModule(walk, target.path);
-  else {
-    const line = externalLine(walk.project, from, specifier, name);
-    if (line !== undefined) walk.externals.add(line);
-  }
+  // a module that is no file of the project has an external line
+  else walk.externals.add(present(externalLine(walk.project, from, specifier, name)));
 }
 
 /**
@@ -87,18 +86,19 @@ export function followModule(
  * is part of the text), then its top-level code in source order.
  */
 export const addModule = (walk: Walk, path: string): void => {
-  const source = walk.project.sourceFile(path);
+  // every caller has the project's own path of a file the program read
+  const source = present(walk.project.sourceFile(path));
   if (walk.wholeFiles !== undefined) {
-    if (source !== undefined) enterFile(walk, source, path);
+    enterFile(walk, source, path);
     return;
   }
-  const statements = walk.project.sourceFile(path)?.statements ?? [];
-  const declarations = statements
+  const declarations = source.statements
     .filter((one) => !isTopLevelCode(one))
     .map((one) => [normalizedTextOf(one), one] as const)
     .sort(([left], [right]) => compareText(left, right));
   for (const [, statement] of declarations) add(walk, statement, "module");
-  for (const statement of statements.filter(isTopLevelCode)) add(walk, statement, "module");
+  // what is left is the code that runs when the file loads, in source order
+  for (const statement of source.statements) add(walk, statement, "module");
 };
 
 export const walkOf = (project: SourceProject, options: ClosureOptions): Walk => ({

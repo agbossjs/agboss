@@ -1,6 +1,6 @@
 import ts from "typescript";
 import { aliasChainFiles, starPathFiles } from "./closure-barrels.js";
-import { externalLinesOf, isRequireCall } from "./closure-imports.js";
+import { aliasDeclarationOf, externalLinesOf, isRequireCall } from "./closure-imports.js";
 import { isErasedTypeNode, type EntryKind } from "./closure-entry.js";
 import type { ClosureOptions, Closure, NodesClosure } from "./closure-types.js";
 import {
@@ -14,6 +14,7 @@ import {
   type Walk,
 } from "./closure-walk.js";
 import { importTargetOf } from "./module-graph.js";
+import { present } from "./present.js";
 import type { SourceProject } from "./source-project.js";
 
 /**
@@ -43,22 +44,11 @@ export type { EntryKind };
 export type { Closure, ClosureEntry, ClosureOptions, NodesClosure } from "./closure-types.js";
 
 /** The top-level statement a declaration is part of. */
-const topLevelOf = (node: ts.Node): ts.Statement | undefined =>
-  ts.findAncestor(node, (one) => !ts.isSourceFile(one) && ts.isSourceFile(one.parent)) as
-    ts.Statement | undefined;
-
-/** The module an import alias names, when it is a file of the project. */
-function aliasModuleOf(walk: Walk, alias: ts.Declaration): string | undefined {
-  const declaration = ts.findAncestor(alias, ts.isImportDeclaration);
-  if (declaration === undefined || !ts.isStringLiteral(declaration.moduleSpecifier))
-    return undefined;
-  const target = importTargetOf(
-    walk.project,
-    alias.getSourceFile(),
-    declaration.moduleSpecifier.text,
-  );
-  return target.kind === "project" ? target.path : undefined;
-}
+const topLevelOf = (node: ts.Node): ts.Statement =>
+  ts.findAncestor(
+    node,
+    (one) => !ts.isSourceFile(one) && ts.isSourceFile(one.parent),
+  ) as ts.Statement;
 
 function symbolOf(walk: Walk, id: ts.Identifier): ts.Symbol | undefined {
   const { checker } = walk.project;
@@ -74,9 +64,8 @@ function takeDeclaration(
   asMember: boolean,
 ): void {
   if (!ts.isSourceFile(declaration)) {
-    const statement = topLevelOf(declaration);
-    if (statement !== undefined && !isWithinRoots(walk, declaration))
-      add(walk, statement, "reference");
+    // a declaration that is no file is in a top-level statement of one
+    if (!isWithinRoots(walk, declaration)) add(walk, topLevelOf(declaration), "reference");
     return;
   }
   const path = walk.project.pathOf(declaration);
@@ -94,8 +83,14 @@ const isWithinRoots = (walk: Walk, declaration: ts.Declaration): boolean =>
 
 /** An alias the checker cannot follow: its module, when it is the project's. */
 function addAliasModule(walk: Walk, alias: ts.Node): void {
-  const path = aliasModuleOf(walk, alias as ts.Declaration);
-  if (path !== undefined) addModule(walk, path);
+  const declaration = ts.findAncestor(alias, ts.isImportDeclaration);
+  if (declaration === undefined || !ts.isStringLiteral(declaration.moduleSpecifier)) return;
+  const target = importTargetOf(
+    walk.project,
+    alias.getSourceFile(),
+    declaration.moduleSpecifier.text,
+  );
+  if (target.kind === "project") addModule(walk, target.path);
 }
 
 /** The files a reference passes through on its way to its declaration contribute their top-level code. */
@@ -108,40 +103,24 @@ function enterBarrels(
   const targets = new Set(declarations.map((one) => one.getSourceFile()));
   const [, imported] = chain;
   const stars = imported === undefined ? [] : starPathFiles(walk.project, imported, targets);
-  const left = opaqueFilesOf(walk, declarations);
+  // the file of a declaration is entered where the declaration is added, and where it is a component the walk does not enter
+  // (opaque) the path to it brings in none of its code; a module (a namespace used as a value) is no declaration of its own file
+  const declaredIn = new Set(
+    declarations.filter((one) => !ts.isSourceFile(one)).map((one) => one.getSourceFile()),
+  );
   for (const source of [...chain, ...stars]) {
+    // a file of a package a chain of aliases passes through is no file of the project
     const path = walk.project.pathOf(source);
-    if (path !== undefined && !left.has(source)) enterFile(walk, source, path);
+    if (path !== undefined && !declaredIn.has(source)) enterFile(walk, source, path);
   }
 }
 
-/** The files of the declarations the walk does not enter (opaque): the path to them brings in none of their code. */
-function opaqueFilesOf(
-  walk: Walk,
-  declarations: readonly ts.Declaration[],
-): ReadonlySet<ts.SourceFile> {
-  const opaque = walk.opaque;
-  if (opaque === undefined) return new Set();
-  return new Set(
-    declarations.flatMap((one) => {
-      const statement = topLevelOf(one);
-      return statement !== undefined && opaque(statement) !== undefined
-        ? [one.getSourceFile()]
-        : [];
-    }),
-  );
-}
-
 /** What an identifier's symbol names in the end: its declarations, following the aliases. */
-function declarationsOf(
-  walk: Walk,
-  symbol: ts.Symbol,
-  id: ts.Identifier,
-): readonly ts.Declaration[] {
+function declarationsOf(walk: Walk, symbol: ts.Symbol): readonly ts.Declaration[] {
   const isAlias = (symbol.flags & ts.SymbolFlags.Alias) !== 0;
   const target = isAlias ? walk.project.checker.getAliasedSymbol(symbol) : symbol;
   const declarations = target.declarations ?? [];
-  if (isAlias && declarations.length === 0) addAliasModule(walk, symbol.declarations?.[0] ?? id);
+  if (isAlias && declarations.length === 0) addAliasModule(walk, aliasDeclarationOf(symbol));
   return declarations;
 }
 
@@ -154,7 +133,7 @@ function follow(walk: Walk, id: ts.Identifier): void {
     walk.vouch !== undefined && ts.findAncestor(id, isErasedTypeNode) !== undefined;
   if (!isErasedUse)
     for (const line of externalLinesOf(walk.project, symbol)) walk.externals.add(line);
-  const declarations = declarationsOf(walk, symbol, id);
+  const declarations = declarationsOf(walk, symbol);
   enterBarrels(walk, symbol, declarations);
   const asMember = ts.isPropertyAccessExpression(id.parent) && id.parent.expression === id;
   for (const declaration of declarations) takeDeclaration(walk, declaration, asMember);
@@ -170,7 +149,7 @@ function followModuleCall(walk: Walk, call: ts.CallExpression, name: string): vo
   if (argument === undefined || !ts.isStringLiteralLike(argument)) {
     refuse(
       walk,
-      `${walk.project.pathOf(call.getSourceFile()) ?? "?"}: a dynamic import or require with a computed argument: it may miss code`,
+      `${present(walk.project.pathOf(call.getSourceFile()))}: a dynamic import or require with a computed argument: it may miss code`,
     );
     return;
   }

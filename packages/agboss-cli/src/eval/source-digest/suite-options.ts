@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { present } from "../../analysis/present.js";
 import { frameworkImportOf } from "../../analysis/components.js";
 
 /**
@@ -58,7 +59,8 @@ export function decoratorOptionsOf(
   decorator: ts.Decorator,
 ): ts.ObjectLiteralExpression | undefined {
   const call = decorator.expression;
-  const [first] = ts.isCallExpression(call) ? call.arguments : [];
+  if (!ts.isCallExpression(call)) return undefined;
+  const [first] = call.arguments;
   const inner = first === undefined ? undefined : unwrapped(first);
   return inner !== undefined && ts.isObjectLiteralExpression(inner) ? inner : undefined;
 }
@@ -74,11 +76,9 @@ function caseObjectOf(element: ts.Expression): ts.ObjectLiteralExpression | unde
   const inner = unwrapped(element);
   if (ts.isObjectLiteralExpression(inner)) return inner;
   if (!ts.isCallExpression(inner) || !ts.isIdentifier(inner.expression)) return undefined;
-  const [only] = inner.arguments;
-  const object = only === undefined ? undefined : unwrapped(only);
-  return inner.arguments.length === 1 &&
-    object !== undefined &&
-    ts.isObjectLiteralExpression(object) &&
+  if (inner.arguments.length !== 1) return undefined;
+  const object = unwrapped(present(inner.arguments[0]));
+  return ts.isObjectLiteralExpression(object) &&
     frameworkImportOf(inner.getSourceFile(), inner.expression.text) === "evalCase"
     ? object
     : undefined;
@@ -140,6 +140,31 @@ export function fileFromOf(node: ts.Node): {
 const isPromptPath = (text: string): boolean =>
   /^(\.\/|\.\.\/|\/)/.test(text) && !text.includes("\n");
 
+/** The prompt files of the elements of a list, in order; none when one of them is not written out. */
+function promptListOf(elements: readonly ts.Expression[]): readonly string[] | undefined {
+  const files: string[] = [];
+  for (const one of elements) {
+    const each = ts.isSpreadElement(one) ? undefined : promptFilesOf(one);
+    if (each === undefined) return undefined;
+    files.push(...each);
+  }
+  return files;
+}
+
+/** Whether an expression is `inline("…")` or the tag of a template, the framework's: a text with no file. */
+function isInlineText(expression: ts.Expression): boolean {
+  const callee = ts.isCallExpression(expression)
+    ? expression.expression
+    : ts.isTaggedTemplateExpression(expression)
+      ? expression.tag
+      : undefined;
+  return (
+    callee !== undefined &&
+    ts.isIdentifier(callee) &&
+    frameworkImportOf(expression.getSourceFile(), callee.text) === "inline"
+  );
+}
+
 /**
  * The prompt files a judge's `prompt` names, as written: a path, an `inline(…)` text (no file), or a list of those.
  * `undefined` for a prompt that is not written out (a constant, a call): its files cannot be told.
@@ -147,20 +172,6 @@ const isPromptPath = (text: string): boolean =>
 export function promptFilesOf(expression: ts.Expression): readonly string[] | undefined {
   const inner = unwrapped(expression);
   if (ts.isStringLiteralLike(inner)) return isPromptPath(inner.text) ? [inner.text] : [];
-  if (ts.isArrayLiteralExpression(inner)) {
-    const each = inner.elements.map((one) =>
-      ts.isSpreadElement(one) ? undefined : promptFilesOf(one),
-    );
-    return each.some((one) => one === undefined) ? undefined : each.flatMap((one) => one ?? []);
-  }
-  const callee = ts.isCallExpression(inner)
-    ? inner.expression
-    : ts.isTaggedTemplateExpression(inner)
-      ? inner.tag
-      : undefined;
-  return callee !== undefined &&
-    ts.isIdentifier(callee) &&
-    frameworkImportOf(inner.getSourceFile(), callee.text) === "inline"
-    ? []
-    : undefined;
+  if (ts.isArrayLiteralExpression(inner)) return promptListOf(inner.elements);
+  return isInlineText(inner) ? [] : undefined;
 }

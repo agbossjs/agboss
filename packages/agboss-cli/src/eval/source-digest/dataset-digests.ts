@@ -30,8 +30,8 @@ export function datasetPathsOf(expression: ts.Expression): readonly string[] | u
 
 type Record_ = Readonly<Record<string, unknown>>;
 
-const isPlain = (value: unknown): value is Record_ =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+/** A value with keys to read: an object, a list too. */
+const isPlain = (value: unknown): value is Record_ => typeof value === "object" && value !== null;
 
 /** The paths a record gives to `fileFrom`, at any depth, and whether one of them is not a text. */
 function fileFromOf(value: unknown): {
@@ -41,8 +41,8 @@ function fileFromOf(value: unknown): {
   const paths: string[] = [];
   let dynamic = false;
   const visit = (one: unknown): void => {
-    if (Array.isArray(one)) one.forEach(visit);
-    else if (isPlain(one))
+    // a list is walked as its items: its entries are its indexes
+    if (isPlain(one))
       for (const [key, inner] of Object.entries(one)) {
         if (key !== "fileFrom") visit(inner);
         else if (typeof inner === "string") paths.push(inner);

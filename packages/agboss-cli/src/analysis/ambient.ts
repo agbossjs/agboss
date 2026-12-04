@@ -23,31 +23,23 @@ export interface AmbientUse {
 
 const NOT_AMBIENT: ReadonlySet<string> = new Set(["undefined", "arguments"]);
 
-/** The chain `a.b.c` written from `id`, as far as it is plain property names. */
-function chainOf(id: ts.Identifier): string {
-  const parts = [id.text];
-  let current: ts.Node = id;
-  while (
-    ts.isPropertyAccessExpression(current.parent) &&
-    current.parent.expression === current &&
-    ts.isIdentifier(current.parent.name)
-  ) {
-    parts.push(current.parent.name.text);
-    current = current.parent;
-  }
-  return parts.join(".");
+/** The property names written after `node`, as far as they are plain names: `.env.TOKEN` of `process.env.TOKEN`. */
+function propertiesAfter(node: ts.Node): string[] {
+  const { parent } = node;
+  // `node` is the object of its parent when it is the name read: a name is never asked for its chain
+  return ts.isPropertyAccessExpression(parent) && ts.isIdentifier(parent.name)
+    ? [parent.name.text, ...propertiesAfter(parent)]
+    : [];
 }
+
+/** The chain `a.b.c` written from `id`, as far as it is plain property names. */
+const chainOf = (id: ts.Identifier): string => [id.text, ...propertiesAfter(id)].join(".");
 
 /** An identifier in a position that reads a value: not a property name, a label or a type. */
 function readsValue(id: ts.Identifier): boolean {
   const { parent } = id;
   if (ts.isPropertyAccessExpression(parent)) return parent.expression === id;
-  if (
-    ts.isPropertyAssignment(parent) ||
-    ts.isPropertyDeclaration(parent) ||
-    ts.isMethodDeclaration(parent)
-  )
-    return parent.name !== id;
+  // the name of a property or a method of the project is its own symbol: no ambient name whatever the checker says of it
   if (ts.isBindingElement(parent)) return parent.propertyName !== id;
   return !(
     ts.isQualifiedName(parent) ||
@@ -62,21 +54,26 @@ function originOf(
   project: SourceProject,
   symbol: ts.Symbol | undefined,
 ): AmbientOrigin | undefined {
-  const declarations = symbol?.declarations ?? [];
-  if (symbol !== undefined && declarations.length === 0)
-    return NOT_AMBIENT.has(symbol.name) ? undefined : "unresolved";
   if (symbol === undefined) return "unresolved";
-  if (symbol.flags & ts.SymbolFlags.Alias) return undefined;
+  const declarations = symbol.declarations ?? [];
+  // a name the language itself gives (`undefined`, `arguments`) has no declaration, and is no ambient name
+  if (declarations.length === 0) return NOT_AMBIENT.has(symbol.name) ? undefined : "unresolved";
   const files = declarations.map((one) => one.getSourceFile());
-  if (files.some((file) => project.pathOf(file) !== undefined || !file.isDeclarationFile))
-    return undefined;
+  // a name the project declares too (an import, a `declare global` of its own) is the project's
+  if (files.some((file) => project.pathOf(file) !== undefined)) return undefined;
   return files.some((file) => project.program.isSourceFileDefaultLibrary(file)) ? "lib" : "types";
 }
+
+/** The symbol a name stands for: the value of a shorthand property (`{ fetch }`), not the property it makes. */
+const symbolOf = (project: SourceProject, id: ts.Identifier): ts.Symbol | undefined =>
+  ts.isShorthandPropertyAssignment(id.parent)
+    ? project.checker.getShorthandAssignmentValueSymbol(id.parent)
+    : project.checker.getSymbolAtLocation(id);
 
 function collect(project: SourceProject, node: ts.Node, found: AmbientUse[]): void {
   if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return;
   if (ts.isIdentifier(node) && readsValue(node)) {
-    const origin = originOf(project, project.checker.getSymbolAtLocation(node));
+    const origin = originOf(project, symbolOf(project, node));
     if (origin !== undefined) found.push({ name: node.text, chain: chainOf(node), origin, node });
   }
   ts.forEachChild(node, (child) => {

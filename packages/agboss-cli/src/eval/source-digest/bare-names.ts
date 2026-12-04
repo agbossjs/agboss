@@ -1,5 +1,4 @@
 import ts from "typescript";
-import { isErasedTypeNode } from "../../analysis/closure-entry.js";
 import { frameworkCalleeName } from "../../analysis/components.js";
 
 /**
@@ -8,7 +7,7 @@ import { frameworkCalleeName } from "../../analysis/components.js";
  */
 
 /** The properties a bare class may be the value of: the places a case or a suite names a component. */
-const SLOTS: ReadonlySet<string> = new Set([
+const SLOTS: ReadonlySet<string | undefined> = new Set([
   "start",
   "finish",
   "target",
@@ -21,7 +20,7 @@ const SLOTS: ReadonlySet<string> = new Set([
   "forbidden",
   "modelProvider",
 ]);
-const LISTS: ReadonlySet<string> = new Set(["judges", "forbidden"]);
+const LISTS: ReadonlySet<string | undefined> = new Set(["judges", "forbidden"]);
 
 const isTransparent = (node: ts.Node): boolean =>
   ts.isParenthesizedExpression(node) ||
@@ -62,10 +61,11 @@ function isAnchored(start: ts.Node): boolean {
   // a statement is where the climb ends: the loop leaves by a return, never by running out of parents
   for (let cur = start; ; cur = cur.parent) {
     const parent = cur.parent;
-    if (ts.isDecorator(parent))
-      return (
-        ts.isCallExpression(cur) && ["EvalSuite", "Judge"].includes(frameworkNameOf(cur) ?? "")
-      );
+    if (ts.isDecorator(parent)) {
+      // the climb reaches a call only through a helper of the framework: the decorator is a suite's or a judge's, or none
+      const name = ts.isCallExpression(cur) ? frameworkNameOf(cur) : undefined;
+      return name === "EvalSuite" || name === "Judge";
+    }
     const isHelperArgument =
       ts.isCallExpression(parent) &&
       parent.arguments.includes(cur as ts.Expression) &&
@@ -77,28 +77,23 @@ function isAnchored(start: ts.Node): boolean {
 /** The name of the property a bare class is the value of; none when it is the value of none. */
 function slotNameOf(node: ts.Node, id: ts.Identifier): string | undefined {
   const slot = node.parent;
-  if (ts.isPropertyAssignment(slot) && slot.initializer === node) return slot.name.getText();
-  return ts.isShorthandPropertyAssignment(slot) && slot.name === id ? id.text : undefined;
+  if (ts.isPropertyAssignment(slot)) return slot.name.getText();
+  return ts.isShorthandPropertyAssignment(slot) ? id.text : undefined;
 }
 
-/** Where an identifier is no use of a component at all: a type, an import, an export specifier. */
-const isErasedUse = (id: ts.Identifier): boolean =>
-  ts.findAncestor(id, isErasedTypeNode) !== undefined ||
-  ts.isImportSpecifier(id.parent) ||
-  ts.isExportSpecifier(id.parent);
-
 /**
- * Whether a component's name may stand where an identifier of it stands: in a type, in an import, as the value of a slot a suite
- * or a case names a component in (`start`, `agent`, `judges: [A]`), or as an argument of a framework helper. Anything else —
- * `Tool.validate(x)`, `Agent.EXPECTED`, `new Agent()` — uses what the digest does not hold.
+ * Whether a component's name may stand where an identifier of it stands: as the value of a slot a suite or a case names a
+ * component in (`start`, `agent`, `judges: [A]`), or as an argument of a framework helper. Anything else — `Tool.validate(x)`,
+ * `Agent.EXPECTED`, `new Agent()` — uses what the digest does not hold. (A type, an import and an export specifier are no use of
+ * it: the grammar does not ask about them.)
  */
 export function isBareName(id: ts.Identifier): boolean {
-  if (isErasedUse(id)) return true;
   const { node, inList } = placeOf(id);
   const slot = node.parent;
   if (ts.isCallExpression(slot) && slot.arguments.includes(node as ts.Expression))
     return !inList && isFrameworkCall(slot) && isAnchored(slot);
   const name = slotNameOf(node, id);
-  const isSlot = name !== undefined && SLOTS.has(name) && (!inList || LISTS.has(name));
+  // no name is in no list of names
+  const isSlot = SLOTS.has(name) && (!inList || LISTS.has(name));
   return isSlot && isAnchored(slot);
 }

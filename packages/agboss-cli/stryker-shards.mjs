@@ -39,14 +39,21 @@ export const SHARDS = {
     configFile: "vitest.mutation-supply-chain.config.ts",
     mutate: ["src/supply-chain/*.ts", "!src/supply-chain/network-ports.ts"],
   },
-  // #1467, ADR-0038: the static source digest of cases, suites and judges — the analyzer that holds an approval to its
-  // source with none of the pull request's code run — and the closure walk it stands on: a mutant no test kills is a
-  // way to change what a case does and keep its digest
-  "source-digest": {
+  // #1467, ADR-0038, Decision 125: the positive grammar of the static source digest — what a case's, suite's or judge's
+  // code may say and still be digested (kinds, names, declarations, expressions, the framework's and the bare names):
+  // a mutant no test kills widens the subset, and code outside it is run by a pull request's gate instead of deferred
+  "source-digest-grammar": {
     configFile: "vitest.mutation-source-digest.config.ts",
     mutate: [
-      "src/eval/source-digest/*.ts",
-      "src/analysis/{ambient,closure-barrels,closure-entry,closure-imports,closure-types,module-graph,normalize-types,source-digest,source-project,components}.ts",
+      "src/eval/source-digest/{grammar,grammar-*,bare-names,framework-names,opaque,unvouched,sourced,types}.ts",
+    ],
+  },
+  // #1467, ADR-0038: the closure walk the digest stands on and the resolution under it: a mutant no test kills is a
+  // way to change what a case reaches and keep its digest
+  "source-digest-closure": {
+    configFile: "vitest.mutation-source-digest.config.ts",
+    mutate: [
+      "src/analysis/{ambient,closure-barrels,closure-entry,closure-imports,closure-types,module-graph,normalize-types,present,source-digest,source-project,components}.ts",
       "src/analysis/closure.ts",
       "src/analysis/closure-text.ts",
       "src/analysis/closure-walk.ts",
@@ -54,6 +61,14 @@ export const SHARDS = {
       "src/analysis/resolution.ts",
       // the memo of a node's normalized text, the one part of the normalizer this shard added
       functionOf("src/analysis/normalize.ts", "const NORMALIZED = new WeakMap"),
+    ],
+  },
+  // #1467, ADR-0038: the digests of cases, suites, datasets and judges — the analyzer that holds an approval to its
+  // source with none of the pull request's code run
+  "source-digest": {
+    configFile: "vitest.mutation-source-digest.config.ts",
+    mutate: [
+      "src/eval/source-digest/{static-digests,suite-*,dataset-digests,judge-digests,data-files}.ts",
     ],
   },
 

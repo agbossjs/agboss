@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { evalSuiteFilesOf } from "@agboss/core/internal";
+import { present } from "../../analysis/present.js";
 import { componentsOf } from "../../analysis/components.js";
 import { checkSuiteFiles } from "./suite-files.js";
 import { openSourceProject, type SourceProject } from "../../analysis/source-project.js";
@@ -29,7 +30,7 @@ function suitesOf(run: Run, paths: ReadonlySet<string>): readonly SuiteSource[] 
     if (component.decorator !== "EvalSuite" || !paths.has(component.file)) continue;
     const options = decoratorOptionsOf(component.decoratorNode);
     const name = options === undefined ? undefined : stringOf(valueOf(options, "name"));
-    if (options === undefined || name === undefined) {
+    if (name === undefined) {
       problemOf(
         run,
         component.file,
@@ -39,7 +40,13 @@ function suitesOf(run: Run, paths: ReadonlySet<string>): readonly SuiteSource[] 
       problemOf(run, component.file, `two suites are named ${name}`);
     } else {
       names.add(name);
-      found.push({ component, options, name, path: resolve(run.project.root, component.file) });
+      found.push({
+        component,
+        // a suite with a name has options
+        options: present(options),
+        name,
+        path: resolve(run.project.root, component.file),
+      });
     }
   }
   return found;
@@ -62,8 +69,9 @@ function refusedFiles(run: Run, files: readonly string[]): readonly string[] {
 /** The syntax errors of the files the digests read: a file that does not parse is not vouched for. */
 function checkSyntax(run: Run): void {
   for (const path of [...run.files].sort()) {
-    const file = run.project.sourceFile(path);
-    if (file !== undefined && run.project.program.getSyntacticDiagnostics(file).length > 0)
+    // every file the digests read is a file of the program
+    const file = present(run.project.sourceFile(path));
+    if (run.project.program.getSyntacticDiagnostics(file).length > 0)
       problemOf(run, path, "the file has syntax errors");
   }
 }
@@ -176,7 +184,7 @@ export function staticDigestsOf(input: {
   try {
     return digestsOf(input);
   } catch (error) {
-    const kind = error instanceof Error ? error.name : "failure";
+    const kind = (error as Error).name;
     return refusedOutright(
       ".",
       `the analyzer failed (${kind}): the source of the suites cannot be digested`,
