@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { CheckProblem } from "../../src/cli/check-problems.js";
 import { checkProblemsOf } from "../../src/cli/types-problems.js";
-import { envelope, fixture, agboss } from "./agboss.js";
+import { CHECKS_RUN_WITH_SUITES, envelope, fixture, agboss } from "./agboss.js";
 
 /** #376: `agboss check` never prints `ok` without written types; a DTO clash names its files. */
 
@@ -94,9 +94,7 @@ describe("#376 AC3: a project whose types are written", () => {
     const call = await agboss(["check", "--application", PARTS], cwd);
 
     expect(call.code).toBe(0);
-    expect(call.stdout).toContain(
-      `ok: ${PARTS} — assembly, components, application, statelessness, effects, prompts, types`,
-    );
+    expect(call.stdout).toContain(`ok: ${PARTS} — ${CHECKS_RUN_WITH_SUITES}`);
     expect(existsSync(typesOf(cwd))).toBe(true);
   });
 });

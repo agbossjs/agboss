@@ -60,6 +60,13 @@ export function agbossProcess(
 export const envelope = (call: AgbossCall): Record<string, unknown> =>
   JSON.parse(call.stdout) as Record<string, unknown>;
 
+/**
+ * The same for an application that sits ABOVE the fixtures' own `eval-suites/` folders (`fixtures/cli/parts.workflow.ts`):
+ * the suite files are found under the application's folder, so the eval-suites check runs too (#396 PR 2).
+ */
+export const CHECKS_RUN_WITH_SUITES =
+  "assembly, components, application, statelessness, effects, prompts, eval-suites, types";
+
 /** The checks `agboss check` runs on every workflow (#261: the application's warnings too). */
 export const CHECKS_RUN =
   "assembly, components, application, statelessness, effects, prompts, types";

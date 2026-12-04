@@ -6,6 +6,7 @@ import type { CommandContext } from "../../src/cli/context.js";
 import { regenerateFlowTypes } from "../../src/cli/flow-types.js";
 import {
   CHECKS_RUN,
+  CHECKS_RUN_WITH_SUITES,
   envelope,
   fixture,
   agboss,
@@ -43,7 +44,7 @@ describe("#270 AC13: agboss check writes .agboss/types.d.ts", () => {
     expect(call).toMatchObject({ code: 0, stderr: "" });
     expect(call.stdout).toBe(
       // nothing of it makes a PII token (no text start, no sensitive field): no instance-key warning (#644)
-      `${NOTE}\ntypes: .agboss/types.d.ts\n${PARTS_APPLICATION_REPORT}${ledgerWarning(PARTS)}ok: ${PARTS} — ${CHECKS_RUN}\n`,
+      `${NOTE}\ntypes: .agboss/types.d.ts\n${PARTS_APPLICATION_REPORT}${ledgerWarning(PARTS)}ok: ${PARTS} — ${CHECKS_RUN_WITH_SUITES}\n`,
     );
     expect(readFileSync(typesOf(cwd), "utf8")).toContain('"six-parts-agent": SummaryDto;');
   });
@@ -65,6 +66,7 @@ describe("#270 AC13: agboss check writes .agboss/types.d.ts", () => {
           "statelessness",
           "effects",
           "prompts",
+          "eval-suites",
           "types",
         ],
         problems: [],
