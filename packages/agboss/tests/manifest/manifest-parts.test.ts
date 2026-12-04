@@ -365,6 +365,26 @@ describe("the manifest file start reads", () => {
     expect(await check(undefined, elsewhere)).toBe(UNATTESTED_BUILD);
   });
 
+  it("takes a name that is empty for none: the manifest is looked for as if it were unset, and the root as not pinned", async () => {
+    const assembled = await assembledHelp();
+    const built = await builtDirectory(assembled);
+    const found = checkBuildAtStart({
+      assembled,
+      env: { AGBOSS_MANIFEST_PATH: "" },
+      cwd: built.directory,
+      entry: undefined,
+    });
+    await expect(found).rejects.toThrow(BuildNotAttestedError);
+    const elsewhere = await mkdtemp(path.join(tmpdir(), "agboss-blank-"));
+    expect(
+      await checkBuildAtStart({
+        assembled,
+        env: { AGBOSS_SIGNERS_ROOT: "", AGBOSS_MANIFEST_PATH: "" },
+        cwd: elsewhere,
+      }),
+    ).toBe(UNATTESTED_BUILD);
+  });
+
   it("holds the active selection to a sealed list that shares a profile with it, a combination too", async () => {
     const assembled = await assembledHelp();
     const check = async (attested: string[]) => {

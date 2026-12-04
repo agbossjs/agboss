@@ -1,5 +1,5 @@
 import { canonicalDigest, sha256Hex, withoutKey } from "../trust/canonical.js";
-import { modelIdentityDigest, type ModelHop } from "../trust/digests.js";
+import { modelIdentityDigest } from "../trust/digests.js";
 import { versionOf } from "../turns/index.js";
 import type { AssembledApplication } from "../application/assemble.js";
 import { describedApplicationOf } from "../describe/application.js";
@@ -54,20 +54,22 @@ const OWN_KEYS = new Set(["model", "modelProvider", "price", "unpriced"]);
 
 /** A model use's identity: no endpoint (it lives in the runtime configuration, decision 74). */
 export function modelOf(use: ModelUse): ManifestModel {
-  const hop: ModelHop & { modelSnapshot?: string } = {
-    provider: use.modelProvider ?? "default",
-    model: use.model,
-    ...(use.modelSnapshot === undefined ? {} : { modelSnapshot: use.modelSnapshot }),
-    generationParameters: plainDataOf(use.parameters) as Record<string, unknown>,
-  };
+  const snapshot = use.modelSnapshot === undefined ? {} : { modelSnapshot: use.modelSnapshot };
+  const generationParameters = plainDataOf(use.parameters) as Record<string, unknown>;
+  const provider = use.modelProvider ?? "default";
   return {
-    provider: hop.provider,
-    model: hop.model,
-    ...(hop.modelSnapshot === undefined ? {} : { modelSnapshot: hop.modelSnapshot }),
-    snapshotKind: snapshotKindOf(hop.model, hop.modelSnapshot),
-    generationParameters: hop.generationParameters ?? {},
+    provider,
+    model: use.model,
+    ...snapshot,
+    snapshotKind: snapshotKindOf(use.model, use.modelSnapshot),
+    generationParameters,
     fallbackChain: [],
-    modelIdentityDigest: modelIdentityDigest(hop),
+    modelIdentityDigest: modelIdentityDigest({
+      provider,
+      model: use.model,
+      ...snapshot,
+      generationParameters,
+    }),
   };
 }
 

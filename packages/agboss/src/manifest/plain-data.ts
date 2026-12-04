@@ -54,8 +54,6 @@ function plainObject(value: object, parents: Set<object>): unknown {
 
 function plain(value: unknown, parents: Set<object>): unknown {
   switch (typeof value) {
-    case "undefined":
-      return undefined;
     case "bigint":
       return { $bigint: value.toString() };
     case "symbol":

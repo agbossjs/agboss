@@ -59,12 +59,11 @@ function manifestPathOf(input: BuildCheckInput): string | undefined {
   const cwd = input.cwd ?? process.cwd();
   const named = env.AGBOSS_MANIFEST_PATH;
   if (isSet(named)) return path.resolve(cwd, named);
-  const candidates = [
-    ...(entry === undefined
-      ? []
-      : [path.join(path.dirname(path.resolve(cwd, entry)), MANIFEST_FILE)]),
-    path.join(cwd, MANIFEST_FILE),
-  ];
+  const inCwd = path.join(cwd, MANIFEST_FILE);
+  const candidates =
+    entry === undefined
+      ? [inCwd]
+      : [path.join(path.dirname(path.resolve(cwd, entry)), MANIFEST_FILE), inCwd];
   return candidates.find((one) => existsSync(one));
 }
 
