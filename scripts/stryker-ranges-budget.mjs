@@ -166,3 +166,28 @@ export function assemblyOptionListsShard() {
     mutate: ["src/components/option-lists/*.ts"],
   };
 }
+
+/**
+ * The `assembly-bounds` shard (#1462): what bounds an execution in time and tokens — the timeout of an action and of
+ * the code of a read-only component (the cascade, the rule, the run-time cut), a call's `maxTokens`, reasoning and
+ * `maxModelCalls` (the rules and the bound that throws), what one model call can take at most (provider timeout,
+ * stream ceiling, attempts, fallbacks, tokens) and the worst case of a start in seconds, output tokens and rollback.
+ * Every file is mutated whole.
+ */
+export function assemblyBoundsShard() {
+  return {
+    configFile: "vitest.mutation-assembly-bounds.config.ts",
+    mutate: [
+      "src/flow/analyse/rules/action-timeout.ts",
+      "src/components/code-timeout-rules.ts",
+      "src/components/model-calls-rules.ts",
+      "src/components/model-call-bound.ts",
+      "src/models/token-bound-rules.ts",
+      "src/models/call-bound.ts",
+      "src/flow/analyse/most-steps.ts",
+      "src/flow/analyse/worst-bounds.ts",
+      "src/describe/worst-bounds.ts",
+      "src/infrastructure/code-timeout.ts",
+    ],
+  };
+}

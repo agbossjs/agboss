@@ -12,6 +12,14 @@ const reviewed = (reason: string, names: readonly string[]): [string, string][] 
 
 export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntries([
   ...reviewed(
+    "the type a code judge that injects its own model records (#1462): a declaration of three optional fields, no code; `maxModelCalls` is bounded where it is read — `components/model-call-bound.ts`, mutated by the shard `assembly-bounds`",
+    ["src/components/judge-model-fields.ts"],
+  ),
+  ...reviewed(
+    "an arbiter's answer as its method reads it, moved out of `arbiters.ts` as it was (#1462): tracked by the agent that created it, a text agent's reply as its DTO class; no spend, limit, lease, fence or cancel decision, and nothing is written; covered by tests/flow/runtime/metadata.test.ts and the arbiter tests",
+    ["src/flow/runtime/launch/arbiter-answers.ts"],
+  ),
+  ...reviewed(
     "the zod schemas of a stored file's metadata and completion record (#1230): a declaration read back by the file stores, a value of the wrong type or depth is StoreError.UnreadableRecord there; no spend, lease, fence or cancel decision, and nothing is written",
     ["src/infrastructure/stored-file-schemas.ts"],
   ),

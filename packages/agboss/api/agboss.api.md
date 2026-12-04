@@ -8934,7 +8934,7 @@ export type StepEffectOptions = {
 };
 
 // @public
-export type StepError = StepError.Agent | StepError.AgentAnswerInvalid | StepError.QualityGate | StepError.Action | StepError.ActionOutcomeUnknown | StepError.Router | StepError.RouterDecision | StepError.ExternalTask | StepError.PauseExpired | StepError.Arbiter | StepError.QuorumNotReached | StepError.Child | StepError.ChildWorkerUnavailable | StepError.Guardrail | StepError.ToolBlocked | StepError.RerankFailed | StepError.Memory | StepError.ModelFileLimit | StepError.FileMaskingFailed;
+export type StepError = StepError.Agent | StepError.AgentAnswerInvalid | StepError.QualityGate | StepError.Action | StepError.ActionOutcomeUnknown | StepError.CodeTimeout | StepError.Router | StepError.RouterDecision | StepError.ExternalTask | StepError.PauseExpired | StepError.Arbiter | StepError.QuorumNotReached | StepError.Child | StepError.ChildWorkerUnavailable | StepError.Guardrail | StepError.ToolBlocked | StepError.RerankFailed | StepError.Memory | StepError.ModelFileLimit | StepError.FileMaskingFailed;
 
 // @public
 export namespace StepError {
@@ -8964,6 +8964,7 @@ export namespace StepError {
         readonly workflow: string;
         readonly waitedMs: number;
     };
+    export type CodeTimeout = PaidErrorVariant<StepErrorKind.CodeTimeout, "step.code-timeout"> & CodeTimeoutFacts;
     export type ExternalTask = PaidErrorVariant<StepErrorKind.ExternalTask, "step.external-task"> & StepCoordinates & {
         readonly externalTask: string;
     };
@@ -9023,6 +9024,7 @@ export const StepError: FamilyConstructor<StepError, {
     QualityGate: StepError.QualityGate;
     Action: StepError.Action;
     ActionOutcomeUnknown: StepError.ActionOutcomeUnknown;
+    CodeTimeout: StepError.CodeTimeout;
     Router: StepError.Router;
     RouterDecision: StepError.RouterDecision;
     ExternalTask: StepError.ExternalTask;
@@ -9055,6 +9057,8 @@ export enum StepErrorKind {
     Child = "child",
     // (undocumented)
     ChildWorkerUnavailable = "child-worker-unavailable",
+    // (undocumented)
+    CodeTimeout = "code-timeout",
     // (undocumented)
     ExternalTask = "external-task",
     // (undocumented)
@@ -10802,6 +10806,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "QualityGate".
 // src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "Action".
 // src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "ActionOutcomeUnknown".
+// src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "CodeTimeout".
 // src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "Router".
 // src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "RouterDecision".
 // src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "ExternalTask".

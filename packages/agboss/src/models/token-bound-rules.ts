@@ -1,4 +1,5 @@
 import type { AgentsConfigOf } from "../config/types.js";
+import { ConfigError } from "../core/error-families/config-errors.js";
 import { shownLimit } from "../graph/count-limit.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";
 import type { ModelUse } from "./uses.js";
@@ -156,3 +157,15 @@ export function providerReasoningViolations(
         ];
   });
 }
+
+/** The last line of defence of a call whose cascade gave no `maxTokens`: assembly reports it first (`[limits.max-tokens-required]`). */
+export const maxTokensMissing = (model: string): ConfigError.GraphRules =>
+  new ConfigError.GraphRules({
+    violations: [
+      violation(
+        "limits.max-tokens-required",
+        `${model}: no maxTokens — set defaults.models.maxTokens on the workflow or the application`,
+        [],
+      ),
+    ],
+  });

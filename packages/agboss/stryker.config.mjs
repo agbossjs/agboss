@@ -95,6 +95,8 @@ export const SHARDS = {
   "assembly-infra": ranges.assemblyInfraShard(),
   "assembly-options": ranges.assemblyOptionsShard(),
   "assembly-option-lists": ranges.assemblyOptionListsShard(),
+  // the bounds of time and tokens (#1462): the timeouts, `maxTokens`, `maxModelCalls`, what a call and a start can take at most
+  "assembly-bounds": ranges.assemblyBoundsShard(),
 };
 
 const shard = process.env.MUTATION_SHARD ?? "fencing";

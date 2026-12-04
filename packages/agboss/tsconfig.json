@@ -40,6 +40,7 @@
     "vitest.mutation-assembly-infra.config.ts",
     "vitest.mutation-assembly-options.config.ts",
     "vitest.mutation-assembly-option-lists.config.ts",
+    "vitest.mutation-assembly-bounds.config.ts",
     "vitest.mutation-pauses-sqlite.config.ts",
     "vitest.mutation-pause-notices.config.ts",
     "vitest.mutation-rate-limits.config.ts",

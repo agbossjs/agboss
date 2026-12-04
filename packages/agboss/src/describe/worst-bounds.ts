@@ -167,8 +167,8 @@ export function workflowBoundsOf(bundles: readonly AssembledWorkflow[]): Workflo
 }
 
 /**
- * The own bounds a worst case stands on: the start itself at the root, and for a child the heaviest
- * of its starts (the worst case picks the child's start by executions, not by time).
+ * The own bounds a worst case stands on: the start itself at the root, and for a child the heaviest of its starts
+ * in each measure (the worst case picks the child's start by executions, not by time, tokens or rollback).
  */
 function ownOf(
   workflows: WorkflowBounds,
@@ -178,7 +178,15 @@ function ownOf(
   const found = workflows.get(worst.workflow)?.own ?? [];
   if (isRoot) return found.find((one) => one.start === worst.start);
   return found.reduce<OwnBounds | undefined>(
-    (heaviest, one) => (heaviest === undefined || one.time > heaviest.time ? one : heaviest),
+    (heaviest, one) =>
+      heaviest === undefined
+        ? one
+        : {
+            ...(one.time > heaviest.time ? one : heaviest),
+            time: Math.max(one.time, heaviest.time),
+            tokens: Math.max(one.tokens, heaviest.tokens),
+            rollback: Math.max(one.rollback, heaviest.rollback),
+          },
     undefined,
   );
 }

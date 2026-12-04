@@ -1,8 +1,7 @@
 import { FileView } from "../files/model-files.js";
 import { ModelKind } from "./decision-errors.js";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { ConfigError } from "../core/error-families/config-errors.js";
-import { violation } from "../graph/rule-error.js";
+import { maxTokensMissing } from "../models/token-bound-rules.js";
 import { promptCachingOfSetting } from "../models/prompt-caching.js";
 import { reasoningOfThinking } from "../models/reasoning.js";
 import { DecisionError } from "../core/error-families/decision-errors.js";
@@ -102,16 +101,7 @@ export function resolveSettings(
 ): ResolvedModelSettings {
   const cascaded = cascadedSettings(settings, defaults);
   const { maxTokens } = cascaded;
-  if (maxTokens === undefined)
-    throw new ConfigError.GraphRules({
-      violations: [
-        violation(
-          "limits.max-tokens-required",
-          `${settings.model}: no maxTokens — set defaults.models.maxTokens on the workflow or the application`,
-          [],
-        ),
-      ],
-    });
+  if (maxTokens === undefined) throw maxTokensMissing(settings.model);
   return { ...cascaded, maxTokens };
 }
 
