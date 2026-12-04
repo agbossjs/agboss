@@ -221,7 +221,8 @@ function finishedProblems(
 ): readonly string[] {
   const problems: string[] = [];
   const { outcome } = execution;
-  const finishOf = (one: { readonly finish?: string }): string => one.finish ?? "";
+  const finishOf = (one: { readonly kind: string; readonly finish?: string }): string =>
+    one.finish ?? "";
   if (finishOf(runtime.outcome) !== finishOf(outcome))
     problems.push(
       `one meaning: finish ${finishOf(runtime.outcome)} against ${finishOf(outcome)} under ${at}`,

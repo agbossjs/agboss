@@ -13,6 +13,7 @@ import {
   WorkflowStart,
 } from "../../../src/index.js";
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
+import type { PathSource } from "../../../src/flow/ast.js";
 import { fromSource, subPathFrom, type PathBuilder } from "../../../src/flow/path-builder.js";
 import { skip } from "../../../src/flow/parallel-step.js";
 import { TEST_BUDGETS } from "../fixtures/budgets.js";
@@ -105,7 +106,7 @@ export function buildProgram(program: Program): Built {
   const routerOf = (id: string, routes: readonly Path[]): Class => {
     const known = nodes.get(id);
     if (known !== undefined) return known;
-    const targets = routes.map((route) => firstOf(route));
+    const targets = routes.map((route) => firstOf(route)) as [Class, ...Class[]];
     @Router({
       name: `${program.name}-${id}-router`,
       description: "A generated router",
@@ -164,7 +165,7 @@ export function buildProgram(program: Program): Built {
   const main = fold(
     fromSource({ kind: ComponentKind.WorkflowStart, node: GeneratedStart }),
     program.path,
-  );
+  ) as PathBuilder<PathSource>;
 
   @Workflow({
     name: `${program.name}-workflow`,
