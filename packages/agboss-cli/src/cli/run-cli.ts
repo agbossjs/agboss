@@ -15,6 +15,7 @@ const HANDLERS: Readonly<Record<string, () => Promise<CommandHandler>>> = {
   describe: async () => (await import("../describe.js")).handle,
   check: async () => (await import("../check.js")).handle,
   gate: async () => (await import("../gate.js")).handle,
+  build: async () => (await import("../build.js")).handle,
   explain: async () => (await import("../explain.js")).handle,
   skills: async () => (await import("../skills/cli.js")).handle,
   rag: async () => (await import("../rag-index.js")).handle,

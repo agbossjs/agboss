@@ -1,3 +1,4 @@
+import type { StartedBuild } from "../manifest/build-status.js";
 import type { ExecutionObserver } from "../core/observer-hooks.js";
 import type { Class } from "../components/injection.js";
 import type { Clock, IdGenerator, StoreClock } from "../infrastructure/clock.js";
@@ -14,6 +15,10 @@ import type { ForkLauncher } from "../app/remote/isolated-supervisor.js";
  * application lists: tests never run on real time. In production the listed ones, else built-in.
  */
 export interface InstanceSeams {
+  /** The program's entry file the build check holds to the attested files (#1461); absent = `process.argv[1]`. */
+  readonly entry?: string | undefined;
+  /** The build an instance was checked as (#1461): a rebuild of the same assembly keeps it and checks nothing again. */
+  readonly build?: StartedBuild | undefined;
   readonly reused?: ReadonlyMap<Class, unknown>;
   readonly instanceId?: string;
   readonly database?: InMemoryDatabase;

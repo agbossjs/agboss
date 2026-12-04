@@ -65,3 +65,25 @@ export class RestoredValueInvalidError extends HeldStepError {
     this.fields = site.fields;
   }
 }
+
+/**
+ * A provider served another model snapshot than the attested manifest sealed for the slot (#1461, decisions
+ * 63 and 67): the reply was discarded before a tool or an effect saw it, its spend recorded. Names the slot
+ * and the two snapshots — identifiers a provider reports, never a text or a value.
+ */
+export class ModelSnapshotMismatchError extends HeldStepError {
+  static override readonly code: string = "model.snapshot-mismatch";
+  readonly slot: string;
+  readonly sealed: string;
+  readonly served: string;
+
+  constructor(site: { readonly slot: string; readonly sealed: string; readonly served: string }) {
+    super(
+      HoldReason.ModelSnapshotMismatch,
+      `[model.snapshot-mismatch] ${site.slot}: the provider served ${site.served}, the attested build sealed ${site.sealed} — the reply was discarded and the execution is held; re-attest the build, roll the provider back, or start on purpose with the override`,
+    );
+    this.slot = site.slot;
+    this.sealed = site.sealed;
+    this.served = site.served;
+  }
+}

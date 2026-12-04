@@ -125,7 +125,7 @@ function scriptsOf(root: string): Readonly<Record<string, Record<string, string>
 }
 
 /** The `compilerOptions` of `tsconfig.json`, its `extends` chain resolved. */
-function compilerOptionsOf(root: string): Readonly<Record<string, unknown>> | undefined {
+export function compilerOptionsOf(root: string): Readonly<Record<string, unknown>> | undefined {
   const file = first(root, ["tsconfig.json"]);
   if (file === undefined) return undefined;
   const read = ts.readConfigFile(file, (path) => ts.sys.readFile(path));

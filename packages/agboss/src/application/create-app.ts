@@ -30,6 +30,7 @@ import type * as InstanceSteps from "./instance-steps.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 import { startWorkflows } from "./start-workflows.js";
 import { isolatedPartsOf } from "./instance-workers.js";
+import { buildOf } from "./instance-build.js";
 
 /** An application instance with the parts it was built from (the testing toolkit reads them). */
 export interface BuiltApplication {
@@ -82,19 +83,37 @@ export const budgetsOf = (assembled: AssembledApplication): BudgetListing => {
  * infrastructure first, then every workflow's components), then `onInit` → `onStart` of every
  * component the container created — once, for all the workflows.
  */
-export const buildApplication = (
+export const buildApplication = async (
   assembled: AssembledApplication,
   options: BuildOptions = {},
   seams: InstanceSeams = {},
 ): Promise<BuiltApplication> =>
   // the profiles' `configureEnv` values stand in for the process's, per defineEnv key
-  builtOn(assembled, withEnvOverrides(options, assembled.envOverrides), seams);
+  builtOn(assembled, withEnvOverrides(options, assembled.envOverrides), {
+    ...seams,
+    // #1461: before anything starts — a build that is not the attested one fails closed here, with nothing to close
+    build: seams.build ?? (await buildOf(assembled, options, seams)),
+  });
+
+/** `rebuild`: the same assembly keeps the build it was checked as, another one is checked as it starts (#1461). */
+const rebuilderOf =
+  (assembled: AssembledApplication, options: BuildOptions, seams: InstanceSeams) =>
+  async (change: BuiltApplicationChange = {}): Promise<BuiltApplication> =>
+    builtOn(change.assembled ?? assembled, options, {
+      ...seams,
+      build:
+        change.assembled === undefined
+          ? seams.build
+          : await buildOf(change.assembled, options, seams),
+      ...change.seams,
+    });
 
 async function builtOn(
   assembled: AssembledApplication,
   options: BuildOptions,
   seams: InstanceSeams,
 ): Promise<BuiltApplication> {
+  const { build } = seams;
   const created: unknown[] = [];
   const onCreate = (instance: unknown): void => {
     created.push(instance);
@@ -127,7 +146,7 @@ async function builtOn(
   const workflows: BuiltApp[] = [];
   const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure };
   const { observer, auditLog } = await observersOf(seen, { ...container, onCreate }, options);
-  const common = { infrastructure, created, auditLog, processEnv, ...instance };
+  const common = { infrastructure, created, auditLog, processEnv, build, ...instance };
   // #825: its business-key fingerprints' keys, a Secret of their own (a test's when unset)
   const keys = applicationIdempotencyKeysOf(assembled, processEnv, testKeys);
   const parts = { ...common, contexts, observer, piiKey, budgets: budgetsOf(assembled), ...keys };
@@ -137,8 +156,7 @@ async function builtOn(
     workflows,
   );
   const surface = { ...common, observer, log, contexts, quiet, isolated: isolatedPartsOf(seams) };
-  const rebuild = (change: BuiltApplicationChange = {}): Promise<BuiltApplication> =>
-    builtOn(change.assembled ?? assembled, options, { ...seams, ...change.seams });
+  const rebuild = rebuilderOf(assembled, options, seams);
   const app = byId(instanceAppOf(assembled, workflows, surface), workflows);
   return { ...app, assembled, workflows, rebuild };
 }

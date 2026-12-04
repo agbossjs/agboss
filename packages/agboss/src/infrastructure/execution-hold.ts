@@ -15,12 +15,14 @@ export enum HoldReason {
   RequiredInputMissing = "required-input-missing",
   /** A value restored from a checkpoint written under another configuration fails its DTO. */
   RestoredValueInvalid = "restored-value-invalid",
+  /** A provider served another model snapshot than the one the attested manifest sealed (#1461): `app.liftHold` never bypasses it. */
+  ModelSnapshotMismatch = "model-snapshot-mismatch",
 }
 
 /** What raising a hold records, besides the clock: why, and the build that held it. */
 export interface FrameworkHoldRequest {
   readonly reason: HoldReason;
-  /** The build that held it (`configHash` in 0.1.2; `manifestHash` from #1461). */
+  /** The build that held it (its `manifestHash` when the build is attested, else the workflow's `configHash`). */
   readonly heldByBuildId?: string | undefined;
 }
 

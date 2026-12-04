@@ -1864,4 +1864,22 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "the type of one workflow's app (internal), moved out of `types.ts` as it was (#1458) to keep it under the line limit: a type alias, no logic; the compiler checks it",
     ["src/app/workflow-app.ts"],
   ),
+  ...reviewed(
+    "the build manifest and its start check (#1461, ADR-0042): the format, the hashes, the file inventory, the attestation and the start's verification of a build against it, and the guard of a served model snapshot — no spend, limit, lease or fence of a run reads them, but they decide whether an instance may start or must hold a tree; NOT yet mutated: a shard of the verifier (fail-closed branches, the override, the composite-profile rule) is owed by the owner of #1461's acceptance; covered by tests/manifest/manifest.test.ts and tests/manifest/snapshot-guard.test.ts",
+    [
+      "src/application/instance-build.ts",
+      "src/internal-manifest.ts",
+      "src/manifest/attestation.ts",
+      "src/manifest/build-error.ts",
+      "src/manifest/build-problems.ts",
+      "src/manifest/inventory.ts",
+      "src/manifest/manifest-hash.ts",
+      "src/manifest/manifest-profile.ts",
+      "src/manifest/manifest-types.ts",
+      "src/manifest/plain-data.ts",
+      "src/manifest/start-check.ts",
+      "src/manifest/build-status.ts",
+      "src/run/snapshot-guard.ts",
+    ],
+  ),
 ]);

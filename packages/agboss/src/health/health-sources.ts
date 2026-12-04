@@ -1,3 +1,4 @@
+import type { StartedBuild } from "../manifest/build-status.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { RecoverySweep } from "../infrastructure/recovery.js";
 import type { PauseTimers } from "../application/pause-timers.js";
@@ -38,4 +39,6 @@ export interface HealthSources {
   readonly storage?: AssembledStorage | undefined;
   /** The instance's step slots (#332); absent = no cap, no `step-slots` component. */
   readonly stepSlots?: StepCapacity | undefined;
+  /** The build the instance runs (#1461); absent = none checked, no `build` component. */
+  readonly build?: StartedBuild | undefined;
 }

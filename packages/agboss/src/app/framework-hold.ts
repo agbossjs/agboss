@@ -61,7 +61,7 @@ export async function raisedHold(
   const { deps } = parts;
   const hold = await parts.leases.raiseFrameworkHold(
     treeOf(state),
-    { reason, heldByBuildId: executionVersions(deps).configHash },
+    { reason, heldByBuildId: deps.build?.buildId ?? executionVersions(deps).configHash },
     holdTransitionOf(state, reason),
   );
   deps.log.warn(

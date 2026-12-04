@@ -84,6 +84,8 @@ export enum StreamDiscardReason {
   InvalidAnswer = "invalid-answer",
   /** The model call failed after partial chunks. */
   StreamBroken = "stream-broken",
+  /** The provider served another model snapshot than the attested manifest sealed (#1461): the reply is discarded before it reaches a tool. */
+  ModelSnapshotMismatch = "model-snapshot-mismatch",
   /** The visit failed otherwise: a budget, a cancel, a refusal, a guardrail. */
   Failed = "failed",
 }

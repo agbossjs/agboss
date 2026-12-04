@@ -1,3 +1,4 @@
+import { BUILD_COMMAND } from "./build-command.js";
 import { APPLICATION, flag, PROFILE, type CommandSpec } from "./options.js";
 
 /**
@@ -23,4 +24,10 @@ export const CHECK_COMMAND: CommandSpec = {
     ),
     PROFILE,
   ],
+};
+
+/** The commands that validate or seal the application as it is (#1461 adds `build`). */
+export const CHECK_COMMANDS: Readonly<Record<string, CommandSpec>> = {
+  check: CHECK_COMMAND,
+  build: BUILD_COMMAND,
 };

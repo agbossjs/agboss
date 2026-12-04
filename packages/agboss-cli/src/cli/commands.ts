@@ -15,7 +15,7 @@ import {
   type CommandSpec,
 } from "./options.js";
 
-import { CHECK_COMMAND } from "./check-command.js";
+import { CHECK_COMMANDS } from "./check-command.js";
 import { EXPLAIN_COMMAND } from "./explain-command.js";
 import { GATE_COMMAND } from "./gate-command.js";
 import { MIGRATE_COMMAND } from "./migrate-command.js";
@@ -95,7 +95,7 @@ const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     usage: "agboss describe [--profile <list>] [--application <path>] [--json]",
     options: [APPLICATION, PROFILE],
   },
-  check: CHECK_COMMAND,
+  ...CHECK_COMMANDS,
   gate: GATE_COMMAND,
   dev: {
     summary: "watch mode: the types regenerated and the problems printed on every change",

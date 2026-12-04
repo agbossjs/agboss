@@ -4153,6 +4153,7 @@ export const HealthCheckResult: {
 // @public
 export enum HealthComponentKind {
     Application = "application",
+    Build = "build",
     HealthCheck = "health-check",
     HeldExecutions = "held-executions",
     ModelProvider = "model-provider",
@@ -4368,6 +4369,7 @@ export interface HoldCommands<TApp> {
 // @public
 export enum HoldReason {
     CheckpointUnreadable = "checkpoint-unreadable",
+    ModelSnapshotMismatch = "model-snapshot-mismatch",
     RequiredInputMissing = "required-input-missing",
     RestoredValueInvalid = "restored-value-invalid"
 }
@@ -9160,6 +9162,7 @@ export enum StreamDiscardReason {
     Failed = "failed",
     InvalidAnswer = "invalid-answer",
     JudgeRejected = "judge-rejected",
+    ModelSnapshotMismatch = "model-snapshot-mismatch",
     StreamBroken = "stream-broken",
     ToolTurn = "tool-turn"
 }
