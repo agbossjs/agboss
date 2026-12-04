@@ -5,7 +5,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { AGBossError } from "../../src/core/errors.js";
-import { cancelHeldIn, liftHeldIn } from "../../src/app/hold-changes.js";
+import { cancelHeldIn, liftedTree, liftHeldIn } from "../../src/app/hold-changes.js";
+import { PauseStatus } from "../../src/infrastructure/pause-record.js";
+import { StatusTrigger, ThreadStatus } from "../../src/turns/index.js";
 import { listHeldIn, type HoldSurface } from "../../src/app/hold-commands.js";
 import { HeldChangeOutcome } from "../../src/app/hold-types.js";
 import { StoreClock, StoreTimeSource } from "../../src/infrastructure/clock.js";
@@ -276,5 +278,234 @@ describe("#1458: the bulk commands, each branch", () => {
       },
     );
     expect(plainCancel).toEqual([["thread-of-run-a", { tenantId: "default" }]]);
+  });
+});
+
+/** The surface with the calls to the lease store written down. */
+function spied(records: Records) {
+  const { surface, leases } = surfaceOf(records);
+  const calls = {
+    clear: [] as unknown[][],
+    list: [] as unknown[][],
+    pauseOf: [] as unknown[][],
+    shifted: [] as string[],
+  };
+  const watched = Object.assign(Object.create(leases) as typeof leases, {
+    clearFrameworkHold: (...args: Parameters<typeof leases.clearFrameworkHold>) => {
+      calls.clear.push(args);
+      return leases.clearFrameworkHold(...args);
+    },
+    listFrameworkHolds: (...args: Parameters<typeof leases.listFrameworkHolds>) => {
+      calls.list.push(args);
+      return leases.listFrameworkHolds(...args);
+    },
+    pauseOf: (...args: Parameters<typeof leases.pauseOf>) => {
+      calls.pauseOf.push(args);
+      return leases.pauseOf(...args);
+    },
+  });
+  return { surface: { ...surface, leases: watched } as HoldSurface, leases, calls };
+}
+
+describe("#1458: what the commands ask of the stores, exactly", () => {
+  it("a lift writes the Paused row with the actor and the reason when it has them, and with neither when it has none", async () => {
+    clock.at = T0;
+    const { surface, leases, calls } = spied(plain);
+    await leases.raiseFrameworkHold(tree("run-a"), { reason: HoldReason.CheckpointUnreadable });
+    await leases.raiseFrameworkHold(tree("run-b"), { reason: HoldReason.CheckpointUnreadable });
+
+    await liftHeldIn(surface, {
+      executionId: "run-a",
+      ownerId: "ops",
+      operatorReason: "rolled back",
+    });
+    await liftHeldIn(surface, { executionId: "run-b" });
+
+    expect(calls.clear).toStrictEqual([
+      [
+        tree("run-a"),
+        {
+          tenantId: "default",
+          threadId: "thread-of-run-a",
+          toStatus: ThreadStatus.Paused,
+          trigger: StatusTrigger.LiftHold,
+          actor: "ops",
+          reason: "rolled back",
+        },
+      ],
+      [
+        tree("run-b"),
+        {
+          tenantId: "default",
+          threadId: "thread-of-run-b",
+          toStatus: ThreadStatus.Paused,
+          trigger: StatusTrigger.LiftHold,
+        },
+      ],
+    ]);
+  });
+
+  it("a tree with no record is lifted with no history row; one whose lift was not latched is left as it is", async () => {
+    clock.at = T0;
+    const { surface, leases, calls } = spied({ threadOf: () => undefined, turnsOf: () => [] });
+    await leases.raiseFrameworkHold(tree("run-a"), { reason: HoldReason.CheckpointUnreadable });
+
+    expect(
+      await liftedTree(surface, {
+        ...tree("run-a"),
+        hold: (await leases.pauseOf(tree("run-a"))).hold as never,
+      }),
+    ).toBe(true);
+    expect(calls.clear).toStrictEqual([[tree("run-a"), undefined]]);
+
+    const unlatched = {
+      ...surface,
+      leases: Object.assign(Object.create(surface.leases) as typeof leases, {
+        latchHoldLift: () =>
+          Promise.resolve({
+            reason: HoldReason.CheckpointUnreadable,
+            heldAt: 1,
+            liftAt: null,
+            holdEpoch: 1,
+          }),
+      }),
+    } as HoldSurface;
+    calls.clear.length = 0;
+    expect(await liftedTree(unlatched, { ...tree("run-a"), hold: {} as never })).toBe(false);
+    expect(calls.clear).toEqual([]);
+  });
+
+  it("only the open pauses of the tree are shifted", async () => {
+    clock.at = T0;
+    const shifted: string[] = [];
+    const { surface, leases } = surfaceOf(plain);
+    await leases.raiseFrameworkHold(tree("run-a"), { reason: HoldReason.CheckpointUnreadable });
+    const pauses = {
+      findAllByTenantIdAndRootExecutionId: () =>
+        Promise.resolve([
+          { pauseId: "open", status: PauseStatus.Pending },
+          { pauseId: "resolved", status: PauseStatus.Resolved },
+          { pauseId: "taken", status: PauseStatus.Taken },
+        ] as never),
+      shiftForHoldByTenantIdAndPauseId: (_tenant: string, pauseId: string) => {
+        shifted.push(pauseId);
+        return Promise.resolve(undefined);
+      },
+    };
+
+    await liftHeldIn({ ...surface, pauses }, {});
+
+    expect(shifted).toEqual(["open"]);
+  });
+
+  it("a held execution is shown with exactly the fields it has; a change reports exactly its fields", async () => {
+    clock.at = T0;
+    const { surface, leases } = spied({
+      threadOf: (root) => (root === "run-b" ? undefined : "thread-a"),
+      turnsOf: () => [],
+    });
+    await leases.raiseFrameworkHold(tree("run-a"), { reason: HoldReason.CheckpointUnreadable });
+    await leases.raiseFrameworkHold(tree("run-b"), {
+      reason: HoldReason.RequiredInputMissing,
+      heldByBuildId: "b1",
+    });
+
+    const { items } = await listHeldIn(surface, {});
+    const dry = await liftHeldIn(surface, { dryRun: true });
+    const failed = await cancelHeldIn(surface, {}, () => Promise.reject(new Error("no")));
+
+    expect(items[0]).toStrictEqual({
+      executionId: "run-a",
+      tenantId: "default",
+      threadId: "thread-a",
+      reason: HoldReason.CheckpointUnreadable,
+      heldAt: new Date(T0),
+      holdEpoch: 1,
+    });
+    expect(dry.items[1]).toStrictEqual({
+      executionId: "run-b",
+      tenantId: "default",
+      outcome: HeldChangeOutcome.Would,
+    });
+    expect(failed.items[0]).toStrictEqual({
+      executionId: "run-a",
+      tenantId: "default",
+      threadId: "thread-a",
+      outcome: HeldChangeOutcome.Failed,
+      code: "unknown",
+    });
+    expect(failed.items[1]).toStrictEqual({
+      executionId: "run-b",
+      tenantId: "default",
+      outcome: HeldChangeOutcome.Gone,
+    });
+  });
+
+  it("a cancel gives app.cancel exactly the options it has", async () => {
+    clock.at = T0;
+    const { surface, leases } = spied(plain);
+    await leases.raiseFrameworkHold(tree("run-a"), { reason: HoldReason.CheckpointUnreadable });
+    const seen: unknown[] = [];
+    const record = (_thread: string, options: unknown) => {
+      seen.push(options);
+      return Promise.resolve(undefined);
+    };
+
+    await cancelHeldIn(surface, { ownerId: "ops" }, record);
+    await cancelHeldIn(surface, { operatorReason: "stuck" }, record);
+    await cancelHeldIn(surface, {}, record);
+
+    expect(seen).toStrictEqual([
+      { tenantId: "default", ownerId: "ops" },
+      { tenantId: "default", reason: "stuck" },
+      { tenantId: "default" },
+    ]);
+  });
+
+  it("a selection asks the lease store only what it needs, with the fields it has", async () => {
+    clock.at = T0;
+    const { surface, leases, calls } = spied({
+      threadOf: (root) => `thread-of-${root}`,
+      turnsOf: () => [{ runId: "run-a" }, { runId: null }, { runId: "run-c" }],
+    });
+    await leases.raiseFrameworkHold(tree("run-a"), { reason: HoldReason.CheckpointUnreadable });
+
+    await listHeldIn(surface, { executionId: "run-a" });
+    expect(calls.pauseOf).toStrictEqual([[tree("run-a")]]);
+    expect(calls.list).toEqual([]);
+
+    calls.pauseOf.length = 0;
+    await listHeldIn(surface, { threadId: "t" });
+    expect(calls.pauseOf).toStrictEqual([[tree("run-a")], [tree("run-c")]]);
+    expect(calls.list).toEqual([]);
+
+    await listHeldIn(surface, {});
+    await listHeldIn(surface, {
+      allTenants: true,
+      reason: HoldReason.RequiredInputMissing,
+      heldByBuildId: "b",
+    });
+    expect(calls.list).toStrictEqual([
+      [{ limit: 100, after: undefined, tenantId: "default" }],
+      [
+        {
+          limit: 100,
+          after: undefined,
+          reason: HoldReason.RequiredInputMissing,
+          heldByBuildId: "b",
+        },
+      ],
+    ]);
+  });
+
+  it("a page that is the last has no cursor key; the refusal of a call has its own code", async () => {
+    const { surface } = spied(plain);
+
+    expect(await listHeldIn(surface, {})).toStrictEqual({ items: [] });
+    const refused: unknown = await listHeldIn(surface, { limit: 0 }).catch(
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(AGBossError);
+    expect((refused as AGBossError).code).toBe("hold.call");
   });
 });

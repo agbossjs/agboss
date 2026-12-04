@@ -101,10 +101,12 @@ async function changedAll(
       items.push(changeOf(held, HeldChangeOutcome.Failed, codeOf(error)));
     }
   }
-  const changed = items.filter((item) =>
-    command.dryRun === true
-      ? item.outcome === HeldChangeOutcome.Would
-      : item.outcome === HeldChangeOutcome.Lifted || item.outcome === HeldChangeOutcome.Cancelled,
+  // a dry run's items are all `Would`, a real run's never: what changed (or would) is each that is not Gone or Failed
+  const changed = items.filter(
+    (item) =>
+      item.outcome === HeldChangeOutcome.Would ||
+      item.outcome === HeldChangeOutcome.Lifted ||
+      item.outcome === HeldChangeOutcome.Cancelled,
   ).length;
   return {
     dryRun: command.dryRun === true,

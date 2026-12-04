@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { observedPass } from "../../src/app/observed-pass.js";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { ExecutionPausedError } from "../../src/app/lease-stopped.js";
+import { HeldStepError } from "../../src/flow/runtime/hold-errors.js";
+import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 
 const mocks = vi.hoisted(() => ({
   observeLeg: vi.fn(),
@@ -23,9 +25,16 @@ const mocks = vi.hoisted(() => ({
   interruptOf: vi.fn(),
   markedInterruptOf: vi.fn(),
   interruptErrorOf: vi.fn(),
+  raisedHold: vi.fn(),
+  heldOutputOf: vi.fn(),
 }));
 vi.mock("../../src/app/cancelled-output.js", () => ({
   cancelledOutputOf: mocks.cancelledOutputOf,
+}));
+vi.mock("../../src/app/framework-hold.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/app/framework-hold.js")>()),
+  raisedHold: mocks.raisedHold,
+  heldOutputOf: mocks.heldOutputOf,
 }));
 vi.mock("../../src/app/parked-output.js", () => ({ parkedOutputOf: mocks.parkedOutputOf }));
 vi.mock("../../src/pii/final-output-mask.js", () => ({ storedOutputOf: mocks.storedOutputOf }));
@@ -382,3 +391,31 @@ describe("#1366: a pass that ends on a cancel, a pause, and the marks it reads",
 function failingWith(s: ReturnType<typeof setup>, error: Error): void {
   s.pass.mockRejectedValue(error);
 }
+
+describe("#1458: a pass that meets a step that must not run", () => {
+  it("raises the framework's hold for the reason and returns the held output; nothing is cancelled, parked or thrown", async () => {
+    const s = setup();
+    const hold = { reason: HoldReason.RequiredInputMissing };
+    mocks.raisedHold.mockResolvedValue(hold);
+    mocks.heldOutputOf.mockReturnValue("the held output");
+    s.pass.mockRejectedValue(new HeldStepError(HoldReason.RequiredInputMissing, "held"));
+
+    expect(await run(s)).toBe("the held output");
+
+    expect(mocks.raisedHold).toHaveBeenCalledWith(s.parts, STATE, HoldReason.RequiredInputMissing);
+    expect(mocks.heldOutputOf).toHaveBeenCalledWith(s.deps, STATE, hold);
+    expect(mocks.cancelledOutputOf).not.toHaveBeenCalled();
+    expect(mocks.parkedOutputOf).not.toHaveBeenCalled();
+  });
+
+  it("a failure that is no reason to hold raises no hold", async () => {
+    const s = setup();
+    const failure = new Error("plain");
+    s.pass.mockRejectedValue(failure);
+
+    await expect(run(s)).rejects.toBe(failure);
+
+    expect(mocks.raisedHold).not.toHaveBeenCalled();
+    expect(mocks.heldOutputOf).not.toHaveBeenCalled();
+  });
+});

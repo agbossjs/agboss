@@ -69,8 +69,8 @@ interface Sealed {
   readonly d: string;
 }
 
-const isSealed = (value: unknown): value is Sealed =>
-  typeof value === "object" && value !== null && "$agboss-sealed" in value;
+/** A stored value that is an envelope; never `null` (a stored `null` is read as it is, before this). */
+const isSealed = (value: object): value is Sealed => "$agboss-sealed" in value;
 
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
@@ -91,19 +91,22 @@ const aadOf = (config: RunnableConfig, channel: string): Buffer => {
  * opens — or one that was never sealed — is a `CheckpointUnsealError`, the checkpoint untouched.
  */
 export class SealingCheckpointSaver extends BaseCheckpointSaver {
-  readonly #keys: readonly [Buffer, Buffer | undefined];
+  /** The key a write seals under. */
+  readonly #current: Buffer;
+  /** The key a read tries after it: the previous one when the application is rotating. */
+  readonly #previous: readonly Buffer[];
 
   constructor(
     readonly saver: BaseCheckpointSaver,
     keys: SealKeys,
   ) {
     super(saver.serde);
-    this.#keys = [
-      purposeKeyOf(keys.key, PiiKeyPurpose.CheckpointSeal),
+    this.#current = purposeKeyOf(keys.key, PiiKeyPurpose.CheckpointSeal);
+    this.#previous =
       keys.previousKey === undefined
-        ? undefined
-        : purposeKeyOf(keys.previousKey, PiiKeyPurpose.CheckpointSeal),
-    ];
+        ? // Stryker disable next-line ArrayDeclaration: a non-key entry fails to open a value as a wrong key does — a lost key either way
+          []
+        : [purposeKeyOf(keys.previousKey, PiiKeyPurpose.CheckpointSeal)];
   }
 
   async getTuple(config: RunnableConfig): Promise<CheckpointTuple | undefined> {
@@ -158,7 +161,7 @@ export class SealingCheckpointSaver extends BaseCheckpointSaver {
     const [type, bytes] = await this.serde.dumpsTyped(value);
     const plain = Buffer.concat([Buffer.from(`${type}\n`), Buffer.from(bytes)]);
     const iv = randomBytes(IV_BYTES);
-    const cipher = createCipheriv("aes-256-gcm", this.#keys[0], iv);
+    const cipher = createCipheriv("aes-256-gcm", this.#current, iv);
     cipher.setAAD(aadOf(config, channel));
     const sealed = Buffer.concat([iv, cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
     return { "$agboss-sealed": 1, k: 0, d: sealed.toString("base64") } satisfies Sealed;
@@ -167,8 +170,9 @@ export class SealingCheckpointSaver extends BaseCheckpointSaver {
   /** `stored` opened: the current key, then the previous one; never a value in the error. */
   async #open(config: RunnableConfig, channel: string, stored: unknown): Promise<unknown> {
     if (stored === undefined || stored === null) return stored;
-    if (!isSealed(stored)) throw new CheckpointUnsealError({ reason: UnsealReason.Plain });
-    const raw = Buffer.from(typeof stored.d === "string" ? stored.d : "", "base64");
+    if (typeof stored !== "object" || !isSealed(stored))
+      throw new CheckpointUnsealError({ reason: UnsealReason.Plain });
+    const raw = typeof stored.d === "string" ? Buffer.from(stored.d, "base64") : Buffer.alloc(0);
     if (raw.length < IV_BYTES + TAG_BYTES + 1)
       throw new CheckpointUnsealError({ reason: UnsealReason.Malformed });
     const plain = this.#decrypted(raw, aadOf(config, channel));
@@ -178,8 +182,7 @@ export class SealingCheckpointSaver extends BaseCheckpointSaver {
   }
 
   #decrypted(raw: Buffer, aad: Buffer): Buffer {
-    for (const key of this.#keys) {
-      if (key === undefined) continue;
+    for (const key of [this.#current, ...this.#previous]) {
       try {
         const decipher = createDecipheriv("aes-256-gcm", key, raw.subarray(0, IV_BYTES));
         decipher.setAAD(aad);
@@ -202,6 +205,7 @@ export class SealingCheckpointSaver extends BaseCheckpointSaver {
       values[channel] = await this.#open(config, channel, value);
     const writes = (tuple.metadata as { writes?: unknown } | undefined)?.writes;
     const metadata =
+      // Stryker disable next-line ConditionalExpression: redundant with `writes === undefined` (no metadata has no writes); kept so the spread below is typed
       tuple.metadata === undefined || writes === undefined || writes === null
         ? tuple.metadata
         : { ...tuple.metadata, writes: await this.#open(config, "@metadata.writes", writes) };
