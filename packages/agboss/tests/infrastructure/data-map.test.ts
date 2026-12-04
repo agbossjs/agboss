@@ -5,7 +5,13 @@
  * real column; a column holding an identity says so as an actor column; and a listed store with no
  * declaration is refused at assembly (`[store.data-map-missing]`).
  */
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import { SqliteFtsRagSource } from "../../src/rag/sqlite-fts.js";
+import { SQLITE_FTS_DATA_MAP } from "../../src/rag/sqlite-fts-data-map.js";
+import { openSchema } from "../../src/rag/sqlite-fts-schema.js";
 import { Rag } from "../../src/components/decorators.js";
 import { RagSource } from "../../src/rag/rag-source.js";
 import { ragDataMapOf } from "../../src/rag/rag-data-map.js";
@@ -323,5 +329,45 @@ describe("#1470: a knowledge base's map follows its @Rag scope", () => {
       }
     }
     expect(ragDataMapOf(Own)).toBe(NO_DATA);
+  });
+});
+
+describe("#1470: the built-in RAG source's map is its index file's", () => {
+  const path = temporarySqlitePath();
+
+  dataMapContract({
+    name: "SqliteFtsRagSource",
+    stores: [SqliteFtsRagSource],
+    schema: () => {
+      mkdirSync(dirname(path), { recursive: true });
+      const db = new DatabaseSync(path);
+      try {
+        openSchema(db);
+        const names = db
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+          .all()
+          .map((row) => String(row.name))
+          // the FTS5 table's own shadow tables (chunks_data, chunks_idx, …) are SQLite's
+          .filter((name) => !name.startsWith("chunks_"));
+        return new Map(
+          names.map((name) => [
+            name,
+            db
+              .prepare(`PRAGMA table_xinfo(${name})`)
+              .all()
+              .map((row) => String(row.name))
+              // FTS5's hidden columns: the table's own name and `rank`
+              .filter((column) => column !== name && column !== "rank"),
+          ]),
+        );
+      } finally {
+        db.close();
+      }
+    },
+  });
+
+  it("a source with the map declared keeps it, and describe says how the key is encoded", () => {
+    expect(ragDataMapOf(SqliteFtsRagSource)).toBe(SQLITE_FTS_DATA_MAP);
+    expect(SQLITE_FTS_DATA_MAP.collections.chunks?.keyDescription).toContain("[tenantId, scopeId]");
   });
 });

@@ -246,6 +246,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/service-data-maps.ts",
       "src/describe/data-map.ts",
       "src/rag/rag-data-map.ts",
+      "src/rag/sqlite-fts-data-map.ts",
     ],
   ),
   ...reviewed(

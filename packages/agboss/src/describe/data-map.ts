@@ -21,6 +21,8 @@ export interface DescribedCollection {
   readonly keys: Readonly<Partial<Record<DataKey, string>>>;
   /** Where an actor's identity sits; empty when the collection holds none. */
   readonly actorColumns: readonly string[];
+  /** How a shared key column encodes the keys; absent when each key has its own column. */
+  readonly keyDescription?: string;
 }
 
 /** One store of the application and what it keeps of a person. */
@@ -43,6 +45,7 @@ const collectionOf = (name: string, found: DataMapCollection): DescribedCollecti
     erasure: found.erasure,
     keys: found.keys,
     actorColumns: found.actorColumns ?? [],
+    ...(found.keyDescription === undefined ? {} : { keyDescription: found.keyDescription }),
   };
 };
 
@@ -80,7 +83,7 @@ export function dataMapLines(maps: readonly DescribedDataMap[]): string[] {
       ...map.collections.map((one) => {
         const keys = Object.entries(one.keys).map(([key, column]) => `${key}=${column}`);
         const actor = one.actorColumns.length === 0 ? "" : `; actor ${one.actorColumns.join(", ")}`;
-        return `    ${one.name}: holds ${one.holds.join(", ") || "none"}; erasure ${one.erasure}; keys ${keys.join(", ") || "none"}${actor}`;
+        return `    ${one.name}: holds ${one.holds.join(", ") || "none"}; erasure ${one.erasure}; keys ${keys.join(", ") || "none"}${actor}${one.keyDescription === undefined ? "" : ` (${one.keyDescription})`}`;
       }),
     ]),
   ];

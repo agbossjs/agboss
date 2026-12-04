@@ -50,21 +50,26 @@ export function dataMapContract(target: DataMapTarget): void {
     });
 
     it("each declared key and actor column is a column of its collection", () => {
+      const missing: string[] = [];
       for (const store of target.stores)
         for (const [name, found] of Object.entries(mapOf(store).collections)) {
+          const columns = Object.keys(found.columns);
           for (const [key, column] of Object.entries(found.keys))
-            expect(Object.keys(found.columns), `${name} key ${key}`).toContain(column);
+            if (!columns.includes(column)) missing.push(`${name} key ${key}: ${column}`);
           for (const column of found.actorColumns ?? [])
-            expect(Object.keys(found.columns), `${name} actor ${column}`).toContain(column);
+            if (!columns.includes(column)) missing.push(`${name} actor: ${column}`);
         }
+      expect(missing).toStrictEqual([]);
     });
 
     it("a column that holds an identity is where an actor is anonymised: an actor column", () => {
+      const loose: string[] = [];
       for (const store of target.stores)
         for (const [name, found] of Object.entries(mapOf(store).collections))
           for (const [column, kind] of Object.entries(found.columns))
-            if (kind === DataKind.Identity)
-              expect(found.actorColumns, `${name}.${column}`).toContain(column);
+            if (kind === DataKind.Identity && !(found.actorColumns ?? []).includes(column))
+              loose.push(`${name}.${column}`);
+      expect(loose).toStrictEqual([]);
     });
   });
 }

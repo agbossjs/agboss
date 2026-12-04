@@ -2185,6 +2185,7 @@ export interface DataMapCollection {
     readonly actorColumns?: readonly string[];
     readonly columns: Readonly<Record<string, DataKind>>;
     readonly erasure: ErasureAction;
+    readonly keyDescription?: string;
     readonly keys: Readonly<Partial<Record<DataKey, string>>>;
 }
 

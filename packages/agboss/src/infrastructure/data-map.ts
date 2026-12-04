@@ -51,6 +51,11 @@ export interface DataMapCollection {
    * `columns`. A key left out cannot select the collection's rows (an erasure by it does not reach them).
    */
   readonly keys: Readonly<Partial<Record<DataKey, string>>>;
+  /**
+   * How a key column encodes the keys, when one column carries several (a scope id that is the
+   * tenant and the owner together): said in words for the reader of `describe` and of the erasure.
+   */
+  readonly keyDescription?: string;
   /** Every column the collection has, with what it holds: a new column without an entry fails conformance. */
   readonly columns: Readonly<Record<string, DataKind>>;
   /**
