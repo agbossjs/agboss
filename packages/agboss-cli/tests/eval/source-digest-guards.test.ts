@@ -210,7 +210,7 @@ describe("reflection", () => {
 
   it.each(names)("a read of %s, however it is written, is unvouched", (name) => {
     const told = `global#.${name}`;
-    expect(value(`({} as never as { ${name}: unknown }).${name}`)).toContain(told);
+    expect(value(`({} as { ${name}: unknown }).${name}`)).toContain(told);
     expect(value(`({})["${name}"]`)).toContain(told);
     expect(data(`const { ${name} } = {} as never;\nexport const ORDER = 1;\n`)).toContain(told);
     expect(data(`const { ${name}: v } = {} as never;\nexport const ORDER = v;\n`)).toContain(told);
