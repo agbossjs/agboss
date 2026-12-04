@@ -1836,7 +1836,12 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "split out of `assemble.ts` and `internal.ts` as they were (train keeper, #1401, #862) to keep them under the line limit: the application's listed fields and the PII-policy test, and the CLI entry's model exports; they decide no spend, limit, lease or fence; covered by tests/application/mutation-1356-assembly-rules-listed.test.ts and tests/public-api/entries.test.ts",
-    ["src/application/assemble-fields.ts", "src/internal-models.ts", "src/public/retrieval.ts"],
+    [
+      "src/application/assemble-fields.ts",
+      "src/internal-models.ts",
+      "src/internal-eval-reports.ts",
+      "src/public/retrieval.ts",
+    ],
   ),
   ...reviewed(
     "added by lanes of the 0.1.2 train with no shard decision yet (train keeper, to be reviewed by the owner: #1459 recorded-state, #887 retrieval records and call events, the start of the listed workflows): data shapes, observer reports and the build order of the workflows; none decides a spend, a limit, a lease or a fence of its own",

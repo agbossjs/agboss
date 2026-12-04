@@ -248,6 +248,8 @@ const OUTSIDE_THE_GATE: Readonly<Record<string, string>> = {
     "the RAG index is its own file with its own DatabaseSync and busy timeout, not the application's connection",
   "rag/sqlite-fts-write.ts": "the RAG index's own file (see sqlite-fts-schema)",
   "rag/sqlite-fts.ts": "the RAG index's own file (see sqlite-fts-schema)",
+  "testing/units/unit-rag-documents.ts":
+    "a test's own in-memory index (`:memory:`, #996): no file, no other connection, so no lock to wait on",
   "turns/configs.ts":
     "the turns store is its own file with its own DatabaseSync, not the application's connection",
   "turns/idle-threads.ts": "the turns store's own file (see turns/configs)",
@@ -283,8 +285,6 @@ const REACHED_THROUGH_A_GATED_CLASS: Readonly<Record<string, string>> = {
     "synchronous start-up schema work, on the startup busy_timeout",
   "infrastructure/sqlite/sqlite-schema-version.ts":
     "synchronous start-up check, on the startup busy_timeout",
-  "testing/units/unit-rag-documents.ts":
-    "a test's own in-memory index (`:memory:`, #996): no file, no other connection, so no lock to wait on",
   "infrastructure/sqlite/sqlite-outcome.ts":
     "classifies the outcome of statements; runs none of its own",
 };
