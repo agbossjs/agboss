@@ -9,6 +9,11 @@ import {
   type WorkflowResumeContract,
 } from "../../src/resume/resume-snapshot.js";
 
+type Schema = WorkflowResumeContract["schemas"][string];
+
+/** A value that is no schema (a list, `true`, `null`, a string) where the contract holds one: the hand-built old or new contract of a test. */
+const asSchema = (value: unknown): Schema => JSON.parse(JSON.stringify(value)) as Schema;
+
 /** #1465: the corners of the relation's checks that the contract cases of a channel do not reach. */
 
 const node = (over: Partial<ResumeNode> = {}): ResumeNode => ({
@@ -136,7 +141,7 @@ describe("channel 1 corners", () => {
 
   it("a required field of the old answer that the new DTO lacks, whether it has no properties at all", () => {
     const answering = { nodes: { a: node(), b: node({ kind: "external-task", answer: ["A"] }) } };
-    const dto = (schema: unknown) => ({ ...answering, schemas: { A: schema as never } });
+    const dto = (schema: unknown) => ({ ...answering, schemas: { A: asSchema(schema) } });
 
     const bare = lines(dto(object(["note"], { note: text })), dto({ type: "object" }));
     expect(bare.some((line) => line.includes("note is a required field"))).toBe(true);
@@ -146,7 +151,7 @@ describe("channel 1 corners", () => {
       ),
     ).toBe(true);
     // a schema that is no object (a list) says nothing of fields
-    const list = lines(dto(object(["note"], { note: text })), dto([] as never));
+    const list = lines(dto(object(["note"], { note: text })), dto([]));
     expect(list.some((line) => line.includes("required field"))).toBe(false);
     // nor does one that is no object at all: a boolean schema, none, or a text
     for (const odd of [true, null, "string"])

@@ -1,3 +1,4 @@
+import { asFixture } from "../helpers/as-fixture.js";
 import { describe, expect, it } from "vitest";
 import { versionOf } from "../../src/turns/index.js";
 import { richParts, richSnapshot } from "./rich-build.js";
@@ -233,7 +234,7 @@ describe("the contract of a workflow read from facts that say less", () => {
 
   it("a launch without a quorum or an arbiter names neither; a launch over items says so", async () => {
     const { facts, contractOf } = await richParts();
-    const launch = { launcher: "l", targets: ["t"], isPerItem: true } as never;
+    const launch = asFixture({ launcher: "l", targets: ["t"], isPerItem: true });
 
     expect(contractOf({ ...facts, launches: [launch] }).launches).toStrictEqual([
       { launcher: "l", targets: ["t"], isPerItem: true },

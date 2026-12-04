@@ -1,3 +1,4 @@
+import { asFixture } from "../helpers/as-fixture.js";
 import { describe, expect, it } from "vitest";
 import { acrossEdge, MAX_WALK_SCOPES, reach, walkFrom } from "../../src/resume/resume-flow.js";
 import { dtoReasons, dtosOfSlot, schemaReasons, type Site } from "../../src/resume/resume-site.js";
@@ -22,7 +23,7 @@ const edge = (from: string, to: string, over: Partial<ResumeEdge> = {}): ResumeE
 });
 
 const contractOf = (edges: readonly ResumeEdge[]): WorkflowResumeContract =>
-  ({ edges, schemas: {} }) as never;
+  asFixture<WorkflowResumeContract>({ edges, schemas: {} });
 
 const seed = (...slots: string[]): ResumeScope =>
   slots.map((slot) => ({ slot, status: SeenStatus.Current }));
@@ -100,11 +101,11 @@ describe("#1465 the walk over the new graph", () => {
 
 describe("#1465 the reasons a DTO or a schema of a site gives", () => {
   const site = (sent: Record<string, object>, received: Record<string, object>): Site =>
-    ({
+    asFixture<Site>({
       point: { workflow: "w", node: "n" },
       old: { schemas: sent },
       next: { schemas: received },
-    }) as never;
+    });
 
   it("a DTO the old build never sent has no reason, and one the new build lost says so", () => {
     const string = { type: "string" };

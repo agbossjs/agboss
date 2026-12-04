@@ -1,3 +1,4 @@
+import { asFixture } from "../helpers/as-fixture.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppDeps } from "../../src/app/app-deps.js";
 
@@ -15,7 +16,7 @@ vi.mock("../../src/run/run-budgets.js", () => ({
 
 const { restingPointOfRoot } = await import("../../src/app/resting-point.js");
 
-const DEPS: AppDeps = { marker: "deps" } as never;
+const DEPS: AppDeps = asFixture<AppDeps>({ marker: "deps" });
 const ROOT = { tenantId: "default", runId: "run-7", workflow: "offer-workflow" };
 
 const restsAt = (values: object) => {

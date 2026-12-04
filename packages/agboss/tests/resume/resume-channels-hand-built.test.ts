@@ -1,3 +1,5 @@
+import { asFixture } from "../helpers/as-fixture.js";
+import type { ResumeLaunch } from "../../src/resume/resume-snapshot.js";
 import { describe, expect, it } from "vitest";
 import { restingProblems } from "../../src/resume/resume-relation.js";
 import {
@@ -134,7 +136,7 @@ describe("channel 4: open launches", () => {
     isPerItem: false,
     ...over,
   });
-  const opened = (one: object) => ({ launches: [one as never] });
+  const opened = (one: object) => ({ launches: [asFixture<ResumeLaunch>(one)] });
 
   it("is open at a branch and after it, closed past a join, and says what changed", () => {
     const base = opened(launch());
@@ -168,7 +170,7 @@ describe("channel 4: open launches", () => {
   it("a branch's way over a join or join-error edge is not an open launch", () => {
     for (const kind of ["join", "join-error"]) {
       const old = {
-        launches: [launch({ targets: ["b"] }) as never],
+        launches: [asFixture<ResumeLaunch>(launch({ targets: ["b"] }))],
         edges: [
           { from: "a", to: "b", kind: "next", writes: [] },
           { from: "b", to: "c", kind, writes: [] },

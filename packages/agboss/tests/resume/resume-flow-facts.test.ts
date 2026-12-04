@@ -1,3 +1,4 @@
+import { asFixture } from "../helpers/as-fixture.js";
 import { describe, expect, it } from "vitest";
 import {
   edgeOf,
@@ -6,7 +7,7 @@ import {
   scopesAt,
 } from "../../src/resume/resume-flow-facts.js";
 import { SlotStatus } from "../../src/flow/analyse/scope.js";
-import type { FlowEdge } from "../../src/flow/analyse/flow-graph.js";
+import { EdgeKind, type FlowEdge } from "../../src/flow/analyse/flow-graph.js";
 import type { AssembledWorkflow } from "../../src/workflow.js";
 
 /** #1465: the scopes, reads and edges of the contract, over a hand-built analysis. */
@@ -28,9 +29,9 @@ function bundleWith(states: readonly Held[], fields: readonly unknown[] = []): A
       },
     ],
   ]);
-  return {
+  return asFixture<AssembledWorkflow>({
     graph: { analysis: { dataflow: { scopes }, fields: new Map([["n", fields]]) } },
-  } as never;
+  });
 }
 
 describe("scopesAt", () => {
@@ -139,23 +140,23 @@ describe("readsOf", () => {
 });
 
 describe("edgeOf", () => {
-  const base: FlowEdge = { from: "a", to: "b", kind: "next", writes: [] } as never;
+  const base = asFixture<FlowEdge>({ from: "a", to: "b", kind: EdgeKind.Next, writes: [] });
 
   it("a plain edge has only its ends, kind and writes", () => {
-    expect(edgeOf(base)).toEqual({ from: "a", to: "b", kind: "next", writes: [] });
+    expect(edgeOf(base)).toEqual({ from: "a", to: "b", kind: EdgeKind.Next, writes: [] });
     expect(Object.keys(edgeOf(base))).toEqual(["from", "to", "kind", "writes"]);
   });
 
   it("a join-error edge says its settled groups and its error class", () => {
-    const edge = {
+    const edge = asFixture<FlowEdge>({
       ...base,
-      kind: "join-error",
+      kind: EdgeKind.JoinError,
       settled: [
         { slot: "AnswerDto", isSeveral: true, extra: 1 },
         { slot: "NoteDto", isSeveral: false },
       ],
       error: { name: "QuorumError" },
-    } as never;
+    });
 
     expect(edgeOf(edge)).toEqual({
       from: "a",
@@ -171,7 +172,10 @@ describe("edgeOf", () => {
   });
 
   it("a join edge with no values lists none, one without a join lists no joinWrites", () => {
-    expect(edgeOf({ ...base, join: { values: [] } } as never)).toHaveProperty("joinWrites", []);
+    expect(edgeOf(asFixture<FlowEdge>({ ...base, join: { values: [] } }))).toHaveProperty(
+      "joinWrites",
+      [],
+    );
     expect(edgeOf(base)).not.toHaveProperty("joinWrites");
     expect(edgeOf({ ...base, settled: [] })).toHaveProperty("settled", []);
   });

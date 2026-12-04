@@ -1,3 +1,5 @@
+import type { Infrastructure } from "../../src/infrastructure/contracts.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import { OwnBuild } from "../../src/app/own-build.js";
 import { buildLookOf, holdStranded, STRANDED_PAGE } from "../../src/application/build-look.js";
@@ -52,7 +54,7 @@ const snapshot = (workflows: Record<string, WorkflowResumeContract>): ResumeSnap
 /** What an execution rests under: `b` of `w`. */
 const OLD = snapshot({ w: flow() });
 /** A build that removed `b`: cannot continue what rests there. */
-const REMOVED = snapshot({ w: flow({ nodes: { a: OLD.workflows.w?.nodes.a as never } }) });
+const REMOVED = snapshot({ w: flow({ nodes: { a: asFixture(OLD.workflows.w?.nodes.a) } }) });
 /** A build that changed nothing about `b`, only added a node. */
 const ADDED = snapshot({
   w: flow({ nodes: { ...OLD.workflows.w?.nodes, z: { kind: "step", reads: [], scopes: [] } } }),
@@ -137,8 +139,8 @@ const log = {
   error: () => undefined,
 };
 
-const infrastructure = () =>
-  ({
+const infrastructure = (): Infrastructure =>
+  asFixture<Infrastructure>({
     pausedExecutions: {
       findAllByTenantIdAndRootExecutionId: () => Promise.resolve(pauses),
     },
@@ -152,7 +154,7 @@ const infrastructure = () =>
       },
     },
     clock,
-  }) as never;
+  });
 
 /** This instance: the build of `snapshot`, rank 2, registered. */
 async function own(mine: ResumeSnapshot = ADDED): Promise<OwnBuild> {

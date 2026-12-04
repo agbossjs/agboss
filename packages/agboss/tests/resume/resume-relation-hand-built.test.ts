@@ -1,3 +1,4 @@
+import { asFixture } from "../helpers/as-fixture.js";
 import { describe, expect, it } from "vitest";
 import { restingProblems, ResumeProblemCode } from "../../src/resume/resume-relation.js";
 import {
@@ -282,9 +283,10 @@ describe("channel 1: the scope, the answer, the undo", () => {
       "resume.incompatible-answer b: the answer of b: Yes is no longer a DTO of the workflow",
     ]);
     expect(
-      lines(ask(["Yes"], { Yes: true as never }), ask(["Yes"], { Yes: object([], {}) })).filter(
-        (line) => line.includes("required field"),
-      ),
+      lines(
+        ask(["Yes"], { Yes: JSON.parse("true") as Record<string, unknown> }),
+        ask(["Yes"], { Yes: object([], {}) }),
+      ).filter((line) => line.includes("required field")),
     ).toEqual([]);
     expect(
       lines(ask(["Yes"], { Yes: { type: "object" } }), ask(["Yes"], { Yes: { type: "object" } })),

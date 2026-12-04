@@ -1,3 +1,5 @@
+import { asFixture } from "../helpers/as-fixture.js";
+import type { StartedBuild } from "../../src/manifest/build-status.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   buildDepsOf,
@@ -141,7 +143,7 @@ describe("an instance's own build", () => {
     expect(await own.refreshedRank(true)).toBe(3);
     rankStored = 1;
     expect(await own.refreshedRank(true)).toBe(3);
-    rankOnBeat = undefined as never;
+    rankOnBeat = asFixture<number>(undefined);
     await own.beat(true);
     expect(own.ref?.buildSequence).toBe(3);
   });
@@ -273,7 +275,7 @@ describe("an instance's own build", () => {
     expect(buildDepsOf({})).toStrictEqual({});
     expect(buildDepsOf({ build: undefined, ownBuild: undefined })).toStrictEqual({});
     expect(buildDepsOf({ ownBuild: own })).toEqual({ buildStamp: own });
-    const started = { manifestHash: "m" } as never;
+    const started = asFixture<StartedBuild>({ manifestHash: "m" });
     expect(buildDepsOf({ build: started })).toEqual({ build: started });
     expect(buildDepsOf({ build: started, ownBuild: own })).toEqual({
       build: started,
