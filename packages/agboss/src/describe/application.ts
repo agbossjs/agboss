@@ -19,6 +19,7 @@ import { assemblyWarningsOf, warningText, type AssemblyWarning } from "../applic
 import { budgetOf, BudgetScope, type BudgetMeta } from "../budgets/budget.js";
 import type { Class } from "../components/injection.js";
 import { tokenName } from "../components/injection.js";
+import { allowanceLines, describedAllowancesOf, type DescribedAllowance } from "./allowances.js";
 import { dataMapLines, describedDataMapsOf, type DescribedDataMap } from "./data-map.js";
 import { modelProvidersOfApplication, type DescribedModelProvider } from "./model-providers.js";
 import { listenersOf, channelListenerOf } from "../pause/channel-listener.js";
@@ -66,6 +67,8 @@ export interface ApplicationFacts {
   readonly implementations: readonly ImplementationChoice[];
   /** What each store keeps of a person (#1470): its collections, how erasure treats them, the keys they carry. */
   readonly dataMap: readonly DescribedDataMap[];
+  /** What any component of the application allowed (#1460, Decision 90): `@AllowAmbientEffects` and `@AllowInProcessState`, each with its reason. */
+  readonly allowances: readonly DescribedAllowance[];
   /** `@Application({ storage })` (#1321): each storage component with its driver; absent = none declared. */
   readonly storage?: readonly DescribedStorage[];
   readonly modelProviders: readonly DescribedModelProvider[];
@@ -136,6 +139,7 @@ export function describedApplicationOf(assembled: AssembledApplication): Applica
       implementations,
       assembled.workflows.flatMap((workflow) => workflow.ragClasses ?? []),
     ),
+    allowances: describedAllowancesOf(assembled),
     ...(assembled.storage === undefined ? {} : { storage: storageLinesOf(assembled.storage) }),
     modelProviders: modelProvidersOfApplication(assembled),
     budgets: budgets.map((meta) => describedBudget(meta, nameOf)),
@@ -229,6 +233,7 @@ export function applicationLines(described: ApplicationFacts): string[] {
     "implementations",
     ...described.implementations.map((choice) => `  ${implementationLine(choice)}`),
     ...dataMapLines(described.dataMap),
+    ...allowanceLines(described.allowances),
     "model providers",
     ...described.modelProviders.map(modelProviderLine),
     ...budgetLines(described),

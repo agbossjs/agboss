@@ -75,3 +75,53 @@ describe("#261 AC2: `this.x = …` outside the constructor of a component is a l
     expect([inConstructor, local, ownThis, plain]).toEqual([[], [], [], []]);
   }, 60_000);
 });
+
+describe("#1460 AC3: a class with @AllowInProcessState is not reported (Decision 90)", () => {
+  const marked = (decorator: string): string => `
+import { Injectable, AllowInProcessState } from "../decorators.js";
+${decorator}
+@Injectable()
+export class RateMemoService {
+  private memo: string[] = [];
+  warm(): void {
+    this.memo = [];
+  }
+}
+`;
+
+  it("one that says why, in either order of its decorators, needs no eslint-disable", async () => {
+    expect(await findings(marked('@AllowInProcessState({ reason: "a memo of rates" })'))).toEqual(
+      [],
+    );
+    expect(
+      await findings(`
+import { Injectable, AllowInProcessState } from "../decorators.js";
+@AllowInProcessState({ reason: "a memo of rates" })
+@Injectable()
+export class RateMemoService {
+  private memo: string[] = [];
+  warm(): void {
+    this.memo = [];
+  }
+}
+`),
+    ).toEqual([]);
+  }, 60_000);
+
+  it("a component without it is still reported, and another decorator's allowance does not count", async () => {
+    expect(await findings(marked(""))).toHaveLength(1);
+    expect(
+      await findings(`
+import { Injectable, AllowAmbientEffects } from "../decorators.js";
+@AllowAmbientEffects({ reason: "a probe" })
+@Injectable()
+export class RateMemoService {
+  private memo: string[] = [];
+  warm(): void {
+    this.memo = [];
+  }
+}
+`),
+    ).toHaveLength(1);
+  }, 60_000);
+});

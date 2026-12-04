@@ -124,6 +124,7 @@ export interface ApplicationDescription {
 
 // @public
 export interface ApplicationFacts {
+    readonly allowances: readonly DescribedAllowance[];
     // (undocumented)
     readonly budgets: readonly DescribedBudget[];
     readonly dataMap: readonly DescribedDataMap[];
