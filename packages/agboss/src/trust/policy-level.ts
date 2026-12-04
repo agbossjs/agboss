@@ -89,6 +89,7 @@ class PolicyWalk {
 export function approvedSigningLevelOf(
   ledgerText: string,
   registry: VerifiedRegistry,
+  // Stryker disable next-line StringLiteral: equivalent: a start that is no level has the rank -1 and the strictest level stands in for it, which is what `hardware` is
   start: SigningMode = "hardware",
 ): SigningMode | undefined {
   // signatures verified, the level not applied: the chain is read from here, each record is checked at its own level

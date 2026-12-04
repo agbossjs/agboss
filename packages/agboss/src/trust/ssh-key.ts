@@ -107,6 +107,7 @@ export function publicKeyOfBlob(blob: Buffer): SshPublicKey | undefined {
 
 /** Reads an OpenSSH public key line (`ssh-ed25519 AAAA… comment`). */
 export function publicKeyOfLine(line: string): SshPublicKey | undefined {
+  // Stryker disable next-line StringLiteral: equivalent: a line with no second field gets text that is no key blob, and no blob is no key either way
   const [type, base64 = ""] = line.trim().split(/\s+/);
   const key = publicKeyOfBlob(Buffer.from(base64, "base64"));
   return key?.type === type ? key : undefined;
