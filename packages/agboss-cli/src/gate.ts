@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import type { CommandContext, CommandHandler, CommandOutcome } from "./cli/context.js";
 import { didYouMean } from "./cli/did-you-mean.js";
 import { CliError, usageError } from "./cli/errors.js";
-import { deferredWarning, gateCheckAsData } from "./cli/gate-check-data.js";
+import { deferredItemWarning, deferredWarning, gateCheckAsData } from "./cli/gate-check-data.js";
 import { gateCheck, gateFailure, printGateProblems } from "./cli/gate-check.js";
 import { gateRun } from "./cli/gate-run.js";
 import { gateRunAsData } from "./cli/gate-run-data.js";
@@ -67,10 +67,13 @@ async function check(
   const result = {
     ...base,
     checks: found.checks,
-    ...(asData ? { deferred: found.deferred } : {}),
+    ...(asData ? { deferred: found.deferred, deferredItems: found.deferredItems } : {}),
     problems: found.problems,
   };
-  const warnings = found.deferred.map(deferredWarning);
+  const warnings = [
+    ...found.deferred.map(deferredWarning),
+    ...found.deferredItems.map(deferredItemWarning),
+  ];
   if (found.problems.length === 0) {
     context.say(`ok: gate check ${trigger} — ${found.checks.join(", ")}`);
     return { result, warnings };

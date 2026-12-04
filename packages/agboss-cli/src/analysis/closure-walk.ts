@@ -24,7 +24,7 @@ export interface Walk {
   roots: readonly ts.Node[];
   readonly boundary?: (statement: ts.Statement) => boolean;
   readonly opaque?: (statement: ts.Statement) => string | undefined;
-  readonly opaqueUse?: ClosureOptions["opaqueUse"];
+  readonly vouch?: ClosureOptions["vouch"];
   readonly wholeFiles?: ClosureOptions["wholeFiles"];
 }
 

@@ -13,318 +13,14 @@ const analysed = (files: Readonly<Record<string, string>> = {}) => {
   return { project, ...staticDigestsOf(project) };
 };
 const said = (found: ReturnType<typeof analysed>): string =>
-  found.problems.map((one) => one.message).join("\n");
+  [
+    ...found.problems.map((one) => one.message),
+    ...[...found.deferred].flatMap(([item, reasons]) => reasons.map((one) => `${item}: ${one}`)),
+  ].join("\n");
 /** What a helper file says of itself: the problems of a closure that reads `data.ts`. */
 const data = (text: string, more: Record<string, string> = {}): string =>
   said(analysed({ "eval-suites/data.ts": text, ...more }));
 const value = (code: string): string => data(`export const ORDER = ${code};\n`);
-
-describe("the allowlist of globals", () => {
-  it.each([
-    "fetch",
-    "XMLHttpRequest",
-    "WebSocket",
-    "EventSource",
-    "importScripts",
-    "Worker",
-    "SharedWorker",
-    "WebAssembly",
-    "Reflect",
-    "eval",
-    "process",
-    "Deno",
-    "Bun",
-    "require",
-    "Function",
-    "__dirname",
-    "module",
-    "performance",
-  ])("%s is no safe global", (name) => {
-    expect(value(`[${name}]`)).toContain(`global#${name}`);
-  });
-
-  it.each([
-    "undefined",
-    "NaN",
-    "Infinity",
-    "Array",
-    "Object",
-    "JSON",
-    "Math",
-    "Date",
-    "Number",
-    "String",
-    "Boolean",
-    "Symbol",
-    "BigInt",
-    "Map",
-    "Set",
-    "WeakMap",
-    "WeakSet",
-    "WeakRef",
-    "Promise",
-    "Proxy",
-    "Error",
-    "TypeError",
-    "RangeError",
-    "SyntaxError",
-    "ReferenceError",
-    "EvalError",
-    "URIError",
-    "AggregateError",
-    "RegExp",
-    "Intl",
-    "ArrayBuffer",
-    "DataView",
-    "Int8Array",
-    "Uint8Array",
-    "Uint8ClampedArray",
-    "Int16Array",
-    "Uint16Array",
-    "Int32Array",
-    "Uint32Array",
-    "Float32Array",
-    "Float64Array",
-    "BigInt64Array",
-    "BigUint64Array",
-    "Buffer",
-    "console",
-    "structuredClone",
-    "URL",
-    "URLSearchParams",
-    "TextEncoder",
-    "TextDecoder",
-    "AbortController",
-    "AbortSignal",
-    "setTimeout",
-    "clearTimeout",
-    "setInterval",
-    "clearInterval",
-    "queueMicrotask",
-    "isNaN",
-    "isFinite",
-    "parseInt",
-    "parseFloat",
-    "encodeURIComponent",
-    "decodeURIComponent",
-    "encodeURI",
-    "decodeURI",
-  ])("%s is a safe global, bare and as a property of a global object", (name) => {
-    expect(value(`[${name}]`)).not.toContain("global#");
-    for (const holder of ["globalThis", "global", "window", "self"])
-      expect(value(`[${holder}.${name}]`)).not.toContain(`global#${holder}`);
-  });
-
-  it.each(["globalThis", "global", "window", "self"])(
-    "%s bare, with a property not listed, or by a computed key is unvouched",
-    (holder) => {
-      expect(value(`[${holder}]`)).toContain(`global#${holder}`);
-      expect(value(`[${holder}.fetch]`)).toContain(`global#${holder}`);
-      expect(value(`[${holder}.location]`)).toContain(`global#${holder}`);
-    },
-  );
-
-  it("the words of the refusal", () => {
-    expect(value("[process]")).toBe(
-      "desk-eval-suite: ambient-io: the code reaches global#process, which reads a file or the network: what it reads is not in the digest",
-    );
-  });
-
-  it("a name is not a variable where it is a member, a label or a declared name", () => {
-    const text = [
-      "class A { process() { return 1; } fetch = 2; Reflect = 3; }",
-      "const o = { process: 1, Reflect: 2, eval: 3, Function: 4 };",
-      "const { process: p, Worker: w } = o as never;",
-      "function eval2(Function: number) { return Function; }",
-      "const fetch = (x: string) => x;",
-      "export const ORDER = [new A().process(), o.process, o.Reflect, p, w, eval2(1), fetch('a')];",
-      "outer: for (;;) { break outer; }",
-      "",
-    ].join("\n");
-    expect(data(text)).toBe("");
-  });
-
-  it("a shorthand property is a use of the name", () => {
-    expect(data("const process = 1;\nexport const ORDER = { process };\n")).toBe("");
-    expect(data("export const ORDER = { process };\n")).toContain("global#process");
-  });
-
-  it("a type names no global: erased, it runs nothing", () => {
-    const text =
-      "type T = Worker | typeof process;\nexport const ORDER: T | undefined = undefined;\n";
-    expect(data(text)).toBe("");
-  });
-
-  it("a name an import brings is the import's, a module of its own", () => {
-    expect(
-      data('import { Worker } from "./other.js";\nexport const ORDER = Worker;\n', {
-        "eval-suites/other.ts": "export const Worker = 1;\n",
-      }),
-    ).toBe("");
-  });
-
-  it("a declaration that binds nothing at run time does not make a name the project's own", () => {
-    for (const text of [
-      "declare const fetch: unknown;\nexport const ORDER = fetch;\n",
-      "declare function fetch(): unknown;\nexport const ORDER = fetch;\n",
-      "interface Worker { a: 1 }\nexport const ORDER = Worker;\n",
-      "type Worker = { a: 1 };\nexport const ORDER = Worker;\n",
-      "declare namespace process { const a: 1 }\nexport const ORDER = process;\n",
-      "declare global { var process: unknown }\nexport const ORDER = process;\n",
-      "function fetch(): unknown;\nexport const ORDER = fetch;\n",
-    ])
-      expect(data(text)).toContain("global#");
-    expect(data("function fetch() { return 1; }\nexport const ORDER = fetch;\n")).toBe("");
-    expect(data("class Worker {}\nexport const ORDER = Worker;\n")).toBe("");
-    expect(data("const f = (process: number) => process;\nexport const ORDER = f;\n")).toBe("");
-  });
-
-  it("require is a direct call alone", () => {
-    expect(value('require("node:path").join("a")')).toBe("");
-    expect(value('require.resolve("node:path")')).toContain("global#require");
-    expect(value("[require]")).toContain("global#require");
-  });
-
-  it("a name that a function of another name declares, and a call of a global, are told apart", () => {
-    expect(value('Function("x")')).toContain("global#Function");
-    expect(value('new Function("x")')).toContain("global#Function");
-    expect(value("(() => { const x: Function = () => 1; return x; })()")).toBe("");
-  });
-});
-
-describe("reflection", () => {
-  const names = [
-    "constructor",
-    "__proto__",
-    "getPrototypeOf",
-    "setPrototypeOf",
-    "getOwnPropertyDescriptor",
-    "getOwnPropertyDescriptors",
-    "defineProperty",
-    "defineProperties",
-    "__defineGetter__",
-    "__defineSetter__",
-    "__lookupGetter__",
-    "__lookupSetter__",
-  ];
-
-  it.each(names)("a read of %s, however it is written, is unvouched", (name) => {
-    const told = `global#.${name}`;
-    expect(value(`({} as { ${name}: unknown }).${name}`)).toContain(told);
-    expect(value(`({})["${name}"]`)).toContain(told);
-    expect(data(`const { ${name} } = {} as never;\nexport const ORDER = 1;\n`)).toContain(told);
-    expect(data(`const { ${name}: v } = {} as never;\nexport const ORDER = v;\n`)).toContain(told);
-    expect(data(`const { ["${name}"]: v } = {} as never;\nexport const ORDER = v;\n`)).toContain(
-      told,
-    );
-    expect(data(`let v;\n({ ${name}: v } = {} as never);\nexport const ORDER = v;\n`)).toContain(
-      told,
-    );
-    expect(
-      data(
-        `let ${name === "constructor" ? "c" : "v"};\n({ ${name} } = {} as never);\nexport const ORDER = 1;\n`,
-      ),
-    ).toContain(told);
-  });
-
-  it("a name that is not reflective is read freely, and an object that is no target reads nothing", () => {
-    expect(value("({ a: 1 }).a")).toBe("");
-    expect(value("({ a: 1 })['a']")).toBe("");
-    expect(data("const { a } = { a: 1 };\nexport const ORDER = a;\n")).toBe("");
-    expect(data("let v;\n({ a: v } = { a: 1 });\nexport const ORDER = v;\n")).toBe("");
-    expect(
-      value(
-        "{ constructor: 1 }.constructor ? 1 : 2".replace(
-          "{ constructor: 1 }.constructor",
-          "({ ok: 1 }).ok",
-        ),
-      ),
-    ).toBe("");
-    // fail closed: a literal with a reflective key may be a pattern
-    expect(value("({ constructor: 1 })")).toContain("global#.constructor");
-  });
-
-  it("an assignment target is told wherever it stands: a nested pattern, a list, a for-of, a for-in, parentheses, a spread", () => {
-    for (const code of [
-      "let F;\n({ a: { constructor: F } } = { a: {} } as never);",
-      "let F;\n[{ constructor: F }] = [{}] as never;",
-      "let F;\nfor ({ constructor: F } of [{}] as never[]) { void F; }",
-      "let F;\nfor ({ constructor: F } in { a: 1 } as never) { void F; }",
-      "let F;\n(({ constructor: F } = {} as never));",
-      "let F;\n({ ...{ constructor: F } } = {} as never);",
-    ])
-      expect(data(`${code}\nexport const ORDER = 1;\n`)).toContain("global#.constructor");
-    expect(data("let o = 1;\no += 1;\nexport const ORDER = { a: o };\n")).toBe("");
-    for (const wrapped of [
-      "({ constructor: F } as never)",
-      "({ constructor: F } satisfies object)",
-      "({ constructor: F })!",
-      "(<never>{ constructor: F })",
-    ])
-      expect(data(`let F;\n${wrapped} = {} as never;\nexport const ORDER = 1;\n`)).toContain(
-        "global#.constructor",
-      );
-    expect(data("let o;\no = { a: 1 };\nexport const ORDER = o;\n")).toBe("");
-  });
-});
-
-describe("the forms of syntax that are not vouched for", () => {
-  it("an element access by a key that is not written out; a string, a number, a template with no hole is", () => {
-    for (const key of ["k", "1 + 1", "`a${1}`", "f()"])
-      expect(
-        data(
-          `const k = "a"; const f = () => "a";\nexport const ORDER = ({ a: 1 } as never)[${key}];\n`,
-        ),
-      ).toContain(
-        "an element access with a key that is computed: the name it reads is not in the text",
-      );
-    for (const key of ['"a"', "0", "`a`"]) expect(value(`[1][${key}]`)).toBe("");
-  });
-
-  it("a computed key in a destructuring or an assignment pattern is told; a written-out one is not", () => {
-    expect(
-      data('const k = "a";\nconst { [k]: v } = { a: 1 };\nexport const ORDER = v;\n'),
-    ).toContain(
-      "a destructuring with a key that is computed: the name it reads is not in the text",
-    );
-    expect(
-      data('const k = "a";\nlet v;\n({ [k]: v } = { a: 1 });\nexport const ORDER = v;\n'),
-    ).toContain(
-      "an assignment pattern with a key that is computed: the name it reads is not in the text",
-    );
-    expect(
-      data('const { ["a"]: v, [1]: w } = { a: 1, 1: 2 };\nexport const ORDER = [v, w];\n'),
-    ).toBe("");
-    expect(data('const k = "a";\nexport const ORDER = { [k]: 1 };\n')).toBe("");
-    expect(data('const k = "a";\nlet o = {};\no = { [k]: 1 };\nexport const ORDER = o;\n')).toBe(
-      "",
-    );
-  });
-
-  it("import.meta and with", () => {
-    expect(value("import.meta.url")).toContain(
-      "import.meta: it says where the file is, not what it holds",
-    );
-    expect(value("(() => { with ({ a: 1 }) { return 1; } })()")).toContain(
-      "a with statement: it rebinds every name that follows",
-    );
-  });
-
-  it("an instantiation expression of a global is a value; a type argument and an implements clause are types", () => {
-    expect(data("const F = Function<string>;\nexport const ORDER = F;\n")).toContain(
-      "global#Function",
-    );
-    expect(
-      data(
-        "interface I { a: 1 }\nclass A implements I { a = 1 as const; }\nexport const ORDER = { a: new A(), b: [] as Array<I> };\n",
-      ),
-    ).toBe("");
-    expect(data("class B {}\nclass A extends B {}\nexport const ORDER = new A();\n")).toBe("");
-    expect(data("class A extends Function {}\nexport const ORDER = A;\n")).toContain(
-      "global#Function",
-    );
-  });
-});
 
 describe("where a component's name may stand", () => {
   const tool = [
@@ -430,10 +126,14 @@ describe("where a component's name may stand", () => {
 
   it("is told once, with the file, and the member's own name is not another use", () => {
     const found = analysed(suite("check: () => RefundTool.v()"));
-    expect(found.problems.map((one) => [one.file, one.message])).toEqual([
+    expect(found.problems).toEqual([]);
+    expect([...found.deferred]).toEqual([
       [
-        "eval-suites/desk.eval-suite.ts",
-        "desk-eval-suite: eval-suites/desk.eval-suite.ts: RefundTool is a component used as more than a name (a member of it, a call, a value): its body is not in the digest, so what the code does with it cannot be vouched for",
+        "case:desk-eval-suite/refund-order-7",
+        [
+          "PropertyAccessExpression at eval-suites/desk.eval-suite.ts:14:71: v is a member of a component: its body is not in the digest",
+          "Identifier at eval-suites/desk.eval-suite.ts:14:71: RefundTool is a component used as more than a name: its body is not in the digest",
+        ],
       ],
     ]);
   });
@@ -531,7 +231,7 @@ describe("how an import is resolved", () => {
             'import { join } from "node:path";\nexport const ORDER = join("a");\n',
         }),
       ),
-    ).toBe("");
+    ).not.toContain("URL");
     expect(
       said(
         analysed({
@@ -591,9 +291,7 @@ describe("how an import is resolved", () => {
         [`eval-suites/data.${extension}`]: "export const ORDER = 1;\n",
         "eval-suites/desk.eval-suite.ts": SUITE.replace('"./data.js"', `"./data.${extension}"`),
       });
-      return staticDigestsOf(project)
-        .problems.map((one) => one.message)
-        .join("\n");
+      return said({ project, ...staticDigestsOf(project) });
     };
     expect(beside("js", "ts")).toContain(
       "./data.js names a JavaScript file that stands beside the TypeScript source it resolves to",

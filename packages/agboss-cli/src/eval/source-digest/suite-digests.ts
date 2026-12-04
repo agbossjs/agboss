@@ -18,7 +18,7 @@ import {
   type InlineCase,
 } from "./suite-options.js";
 import { LIMITS, problemOf, type Run } from "./types.js";
-import { noteUnvouched } from "./unvouched.js";
+import { deferUnvouched } from "./unvouched.js";
 
 /**
  * The source digest of a suite's policy and of its cases (#1467, rules 2 and 3). The policy is the suite class and the fields of
@@ -40,14 +40,14 @@ const digestOf = (prefix: string, parts: readonly string[]): string =>
   sha256Hex([prefix, ...parts].join("\n"));
 
 /** Notes what a closure reached: its files are syntax-checked, its judges are looked for beside this suite. */
-function note(run: Run, suite: SuiteSource, closure: NodesClosure): NodesClosure {
+function note(run: Run, suite: SuiteSource, closure: NodesClosure, itemId: string): NodesClosure {
   for (const file of closure.files) run.files.add(file);
   for (const marker of closure.opaque) {
     run.judgeDirs.set(marker, (run.judgeDirs.get(marker) ?? new Set()).add(dirname(suite.path)));
     if (run.opaque.ambiguous.has(marker))
       problemOf(run, suite.component.file, `${marker}: two classes of this name are referenced`);
   }
-  noteUnvouched(run, suite.component.file, suite.name, closure);
+  deferUnvouched(run, itemId, closure);
   return closure;
 }
 
@@ -107,7 +107,12 @@ function policyNodes(suite: SuiteSource): readonly ts.Node[] {
 
 function policyDigest(run: Run, suite: SuiteSource, cassettes: readonly string[]): string {
   const nodes = policyNodes(suite);
-  const closure = note(run, suite, closureOfNodes(run.project, nodes, run.opaque.walk));
+  const closure = note(
+    run,
+    suite,
+    closureOfNodes(run.project, nodes, run.opaque.walk),
+    `suite-policy:${suite.name}`,
+  );
   return digestOf("suite-policy", [
     ...nodes.map(normalizedTextOf),
     normalizedClosureText(closure),
@@ -122,7 +127,12 @@ function caseDigest(
   one: InlineCase,
   cassettes: readonly string[],
 ): string {
-  const closure = note(run, suite, closureOfNodes(run.project, [one.node], run.opaque.walk));
+  const closure = note(
+    run,
+    suite,
+    closureOfNodes(run.project, [one.node], run.opaque.walk),
+    `case:${suite.name}/${one.name}`,
+  );
   const given = fileFromOf(one.node);
   if (given.dynamic)
     problemOf(
@@ -144,7 +154,8 @@ function caseDigest(
 /** Every case of a suite the source does not write out: the whole class, once. */
 function dynamicDigest(run: Run, suite: SuiteSource, cassettes: readonly string[]): string {
   const closure = closureOfStatement(run.project, suite.component.declaration, run.opaque.walk);
-  return digestOf("suite", [normalizedClosureText(note(run, suite, closure)), ...cassettes]);
+  const noted = note(run, suite, closure, `suite-cases:${suite.name}`);
+  return digestOf("suite", [normalizedClosureText(noted), ...cassettes]);
 }
 
 /** Records the digests of the records of the datasets a suite names (`casesFrom`); false when they cannot be vouched for. */

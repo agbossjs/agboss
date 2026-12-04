@@ -99,7 +99,10 @@ export function frameworkBaseOf(declaration: ts.ClassDeclaration): string | unde
 
 /** The framework name a callee expression is (`toolCall`, `core.toolCall` through a namespace import), told by the import; undefined for any other. */
 export function frameworkCalleeName(expression: ts.Expression): string | undefined {
-  return frameworkNameOf(expression, frameworkImportsOf(expression.getSourceFile()));
+  // a callee that is itself a call (`toolCall(X)(Y)`) is no name of the framework: what it returns is not a helper
+  return ts.isCallExpression(expression)
+    ? undefined
+    : frameworkNameOf(expression, frameworkImportsOf(expression.getSourceFile()));
 }
 
 /** What the file imports from the framework: the names a local identifier stands for. */

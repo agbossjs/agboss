@@ -1,5 +1,5 @@
 import type { CommandContext, CommandOutcome } from "./context.js";
-import { deferredWarning } from "./gate-check-data.js";
+import { deferredItemWarning, deferredWarning } from "./gate-check-data.js";
 import { gateCheckAsData } from "./gate-check-data.js";
 import { gateStop, isProtected, outcomeOf, pendingStagesOf } from "./gate-run.js";
 import { asksTests } from "./gate-tests-stage.js";
@@ -31,12 +31,17 @@ export async function gateRunAsData(
   const stages = deferredStagesOf(policy, trigger);
   const gated = await gateStop(context, trigger, policy, [], gateCheckAsData);
   const deferred = [...stages, ...(gated.deferred ?? [])];
+  const items = gated.deferredItems ?? [];
   if (gated.ok !== undefined && gated.stop === undefined)
     context.say(`ok: gate run ${trigger} --pr — ${gated.ok} (deferred: ${deferred.join(", ")})`);
   const outcome = outcomeOf(trigger, gated.stages, pending, gated.stop);
   return {
     ...outcome,
-    result: { ...(outcome.result as object), deferred },
-    warnings: [...(outcome.warnings ?? []), ...deferred.map(deferredWarning)],
+    result: { ...(outcome.result as object), deferred, deferredItems: items },
+    warnings: [
+      ...(outcome.warnings ?? []),
+      ...deferred.map(deferredWarning),
+      ...items.map(deferredItemWarning),
+    ],
   };
 }

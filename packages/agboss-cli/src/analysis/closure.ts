@@ -1,9 +1,7 @@
 import ts from "typescript";
 import { aliasChainFiles, starPathFiles } from "./closure-barrels.js";
-import { ambientGlobalOf, guardOpaqueUse } from "./closure-guards.js";
-import { reflectiveAccessOf, structuralConcernOf } from "./closure-reflect.js";
 import { externalLinesOf, isRequireCall } from "./closure-imports.js";
-import type { EntryKind } from "./closure-entry.js";
+import { isErasedTypeNode, type EntryKind } from "./closure-entry.js";
 import type { ClosureOptions, Closure, NodesClosure } from "./closure-types.js";
 import {
   add,
@@ -149,16 +147,13 @@ function declarationsOf(
 /** Follows one identifier to the declarations of the project it refers to. */
 function follow(walk: Walk, id: ts.Identifier): void {
   const symbol = symbolOf(walk, id);
-  if (symbol === undefined) {
-    const global = ambientGlobalOf(walk, id, undefined, []);
-    if (global !== undefined) walk.externals.add(global);
-    return;
-  }
-  for (const line of externalLinesOf(walk.project, symbol)) walk.externals.add(line);
+  if (symbol === undefined) return;
+  // under a grammar a type is erased: what it names is no module the code takes anything from
+  const isErasedUse =
+    walk.vouch !== undefined && ts.findAncestor(id, isErasedTypeNode) !== undefined;
+  if (!isErasedUse)
+    for (const line of externalLinesOf(walk.project, symbol)) walk.externals.add(line);
   const declarations = declarationsOf(walk, symbol, id);
-  const global = ambientGlobalOf(walk, id, symbol, declarations);
-  if (global !== undefined) walk.externals.add(global);
-  guardOpaqueUse(walk, id, declarations);
   enterBarrels(walk, symbol, declarations);
   const asMember = ts.isPropertyAccessExpression(id.parent) && id.parent.expression === id;
   for (const declaration of declarations) takeDeclaration(walk, declaration, asMember);
@@ -182,11 +177,8 @@ function followModuleCall(walk: Walk, call: ts.CallExpression, name: string): vo
 }
 
 function visit(walk: Walk, node: ts.Node): void {
-  const reflective = reflectiveAccessOf(node);
-  if (reflective !== undefined) walk.externals.add(reflective);
-  const structural = walk.wholeFiles === undefined ? undefined : structuralConcernOf(node);
-  if (structural !== undefined)
-    refuse(walk, `${walk.project.pathOf(node.getSourceFile()) ?? "?"}: ${structural}`);
+  const concern = walk.vouch?.(node);
+  if (concern !== undefined) refuse(walk, concern);
   if (ts.isIdentifier(node)) follow(walk, node);
   else if (isDynamicImport(node)) followModuleCall(walk, node, "(import)");
   else if (isRequireCall(node)) followModuleCall(walk, node, "(require)");

@@ -18,7 +18,7 @@ import {
   type DataRun,
   type StaticDigests,
 } from "../../src/eval/source-digest/types.js";
-import { noteUnvouched, unvouchedOf } from "../../src/eval/source-digest/unvouched.js";
+import { deferUnvouched, unvouchedOf } from "../../src/eval/source-digest/unvouched.js";
 
 /** The small pieces of the source digest, one by one (#1467): what each says, with the exact words of a refusal. */
 
@@ -51,6 +51,7 @@ describe("the digests put on the surfaces", () => {
       ["project-policy", "dx"],
     ]),
     dynamicSuites: new Map([["dyn", "d4"]]),
+    deferred: new Map(),
     problems: [],
   };
 
@@ -208,75 +209,60 @@ describe("the data files a digest reads", () => {
   });
 });
 
-describe("what a closure reaches that no text holds", () => {
+describe("what a closure takes that no text holds", () => {
   const external = (...externals: string[]) => unvouchedOf({ reasons: [], externals });
 
-  it("the reasons of the walk come first, then each external that reads outside, in the words of the digest", () => {
-    expect(unvouchedOf({ reasons: ["r1", "r2"], externals: ["fs#readFile", "path#join"] })).toEqual(
-      [
-        "r1",
-        "r2",
-        "ambient-io: the code reaches fs#readFile, which reads a file or the network: what it reads is not in the digest",
-      ],
-    );
+  it("the reasons of the walk come first, then each import that is not the framework's, told in the words of the digest", () => {
+    expect(
+      unvouchedOf({
+        reasons: ["r1", "r2"],
+        externals: ["fs#readFile", "@agboss/core/eval#evalCase"],
+      }),
+    ).toEqual([
+      "r1",
+      "r2",
+      "import fs#readFile: a module that is not the framework's pure helpers",
+    ]);
   });
 
   it.each([
     "fs#a",
-    "fs/promises#a",
-    "http#a",
-    "net#a",
-    "child_process#a",
-    "node:made-up#a",
+    "node:fs#a",
+    "path#join",
+    "crypto#createHash",
+    "zod#z",
     "undici#a",
-    "axios#a",
     "got#a",
-    "node-fetch#a",
-    "ky#a",
-    "superagent#a",
-    "ws#a",
-    "global#fetch",
-    "sqlite#a",
-    "test#a",
-    "worker_threads#a",
-    "vm#a",
-    "module#a",
-  ])("%s is refused", (line) => {
+    "@agboss/core#runEvalSuite",
+    "@agboss/core/eval#runJudgeGate",
+    "@agboss/core/eval#readJudgeFixtures",
+    "@agboss/other#Judge",
+    "@agboss/coreish#Judge",
+    "#x",
+  ])("%s is outside the subset", (line) => {
     expect(external(line)).toHaveLength(1);
   });
 
   it.each([
-    "path#join",
-    "path/posix#join",
-    "path/win32#join",
-    "url#fileURLToPath",
-    "util#inspect",
-    "assert#ok",
-    "assert/strict#ok",
-    "events#EventEmitter",
-    "buffer#Buffer",
-    "string_decoder#StringDecoder",
-    "querystring#parse",
-    "punycode#encode",
-    "crypto#createHash",
-    "timers#setTimeout",
-    "timers/promises#setTimeout",
-    "zod#z",
-    "@agboss/core#Agent",
-  ])("%s is let through", (line) => {
+    "@agboss/core#Judge",
+    "@agboss/core#JudgeVerdict",
+    "@agboss/core/eval#evalCase",
+    "@agboss/core/eval#toolCall",
+    "@agboss/core/eval#*",
+    "@agboss/core/eval#(side-effect)",
+    "@agboss/core/dto#WorkflowFinishTextDto",
+  ])("%s is the framework's pure helper", (line) => {
     expect(external(line)).toEqual([]);
   });
 
-  it("is noted as a problem of a file, named by its item, and told once", () => {
-    const run = runOf(tmpdir());
-    noteUnvouched(run, "a.ts", "item", { reasons: ["r"], externals: ["fs#a"] });
-    noteUnvouched(run, "a.ts", "item", { reasons: ["r"], externals: ["fs#a"] });
-    expect(run.problems.map((one) => [one.file, one.message])).toEqual([
-      ["a.ts", "item: r"],
-      [
-        "a.ts",
-        "item: ambient-io: the code reaches fs#a, which reads a file or the network: what it reads is not in the digest",
-      ],
+  it("an item is deferred for each reason, once, and a run with none defers nothing", () => {
+    const run = { deferred: new Map<string, readonly string[]>() };
+    deferUnvouched(run, "case:s/c", { reasons: ["r"], externals: ["fs#a"] });
+    expect(run.deferred.get("case:s/c")).toEqual([
+      "r",
+      "import fs#a: a module that is not the framework's pure helpers",
     ]);
+    deferUnvouched(run, "case:s/d", { reasons: [], externals: [] });
+    expect(run.deferred.has("case:s/d")).toBe(false);
   });
 });

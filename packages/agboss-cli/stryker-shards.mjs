@@ -48,8 +48,6 @@ export const SHARDS = {
       "src/eval/source-digest/*.ts",
       "src/analysis/{ambient,closure-barrels,closure-entry,closure-imports,closure-types,module-graph,normalize-types,source-digest,source-project,components}.ts",
       "src/analysis/closure.ts",
-      "src/analysis/closure-guards.ts",
-      "src/analysis/closure-reflect.ts",
       "src/analysis/closure-text.ts",
       "src/analysis/closure-walk.ts",
       "src/analysis/closure-whole.ts",

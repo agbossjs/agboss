@@ -13,7 +13,7 @@ import {
 } from "./suite-options.js";
 import { decoratorOfMarker } from "./opaque.js";
 import { problemOf, type Run } from "./types.js";
-import { noteUnvouched } from "./unvouched.js";
+import { deferUnvouched } from "./unvouched.js";
 
 /**
  * The source digest of a judge (#1467, rule 5): the judge's class with the code it uses, the prompt files its `prompt` names and
@@ -100,7 +100,7 @@ export function digestJudges(run: Run): void {
     if (name === undefined) continue;
     const closure = closureOfStatement(run.project, component.declaration, run.opaque.walk);
     for (const file of closure.files) run.files.add(file);
-    noteUnvouched(run, component.file, `judge ${name}`, closure);
+    deferUnvouched(run, `judge:${name}`, closure);
     if (run.items.has(`judge:${name}`))
       problemOf(run, component.file, `two judges are named ${name}`);
     run.items.set(

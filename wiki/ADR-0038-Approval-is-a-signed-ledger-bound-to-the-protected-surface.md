@@ -202,8 +202,8 @@ Both are in the signed entry and in the record id; an approval of those three ki
 at once; `project-policy`, an intent change and a baseline's waiver are data already and have none. `eval review`,
 `eval approve` and the full `gate check` hold an item to both (`eval.approval-stale`, "its source code changed");
 `gate check --pr` computes only the source digest, because it needs no module of the tree, and compares it with
-the active head. `eval approve` signs both and refuses (`eval.source-digest-incomplete`) an item whose digest the
-analyzer cannot vouch for, so a signature never binds a hash nobody can check.
+the active head. `eval approve` signs both; an item whose code is outside the declarative subset (below) is signed
+all the same and is deferred under `--pr`, where only the protected gate holds it.
 
 The digest is the normalized text (decision 80: no formatting, comment, type or file path) of the item and of
 the closure of what it refers to, from the shared analyzer (#997), plus the bytes of the data files it names:
@@ -255,20 +255,41 @@ the closure of what it refers to, from the shared analyzer (#997), plus the byte
    incomplete. A path import that leaves the project's root is incomplete too (a project's suites
    import what they need from inside it, or by a package name). A `tsconfig.json` that sets `paths`, `baseUrl`,
    `moduleSuffixes`, `customConditions` or `rootDirs` is incomplete: the runtime is not assumed to resolve as it says.
-7. **Code that reads outside the text is not vouched for.** What a helper reads from a file or the network is not in
-   the digest, so deny by default: a closure that reaches a Node built-in module other than the pure ones (`path`, `url`,
-   `util`, `assert`, `events`, `buffer`, `string_decoder`, `querystring`, `punycode`, `crypto`, `timers`), a known HTTP
-   client, `process`, `Reflect`, `eval`, `new Function`, `Worker`, `WebAssembly`, `fetch`/`XMLHttpRequest`/`WebSocket`, a
-   global object (`globalThis`, `global`, `window`, `self`) used other than to read a property of a short safe list
-   (`globalThis.Math`), or any element access on one, is incomplete (`ambient-io`). A file an item
-   names as data (a cassette, a prompt, a `fileFrom`, fixtures) is hashed on its own and is not read through code.
+7. **The narrow declarative subset (decision 125).** The guarantee of `--pr` holds only for an item whose whole closure
+   is written in a positive grammar; there is no list of what is forbidden, so a new way to reach a file, the network
+   or code made of a string needs no new rule: a node that is not listed is outside. The grammar accepts literals
+   (strings, numbers, booleans, `null`, templates with no tag, regular expressions), object and array literals with
+   written, non-reflective keys, `const`/`let`, `if`, `return`, `throw`, arrow functions and function declarations whose
+   bodies are made of the same, classes with methods (no static block, no computed member, a decorator only
+   `@EvalSuite`, `@Judge` or `@Injectable` of the framework with an object literal), references to own declarations,
+   parameters and `this`, property reads by a written name (never `constructor`, `__proto__`, `prototype`), operators that
+   assign nothing, and calls only to own functions, to the framework's builders and to pure methods (`map`, `filter`,
+   `join`, `includes`, `startsWith`, `test`…). Of the globals only `undefined`, `NaN`, `Infinity`, `JSON.stringify/parse`,
+   `Math`, `Number`, `String`, `Boolean`, `Array.isArray/from/of`, `Object.keys/values/entries/fromEntries/freeze` and
+   `new Map/Set/Error` are in. From outside the project only the framework's pure values may be imported: the builders of
+   `@agboss/core/eval` (`evalCase`, `turn`, `variant`, `toolCall`, `toolInvariant`, `answerPause`, …), the decorators and
+   `JudgeVerdict`, and the DTO classes of `@agboss/core/dto` as names; a callee is a plain identifier or `ns.name`, never a call. Everything else —
+   a loop, an assignment, `try`, `switch`, a generator, `await import`, `import.meta`, `with`, an enum, a namespace, a
+   tagged template, an element access with a computed key, any other global, a Node built-in or a package — is a node kind
+   outside the subset. The walk names the kind and the place of each (`PropertyAccessExpression at src/x.ts:3:9: …`).
+   **An item outside the subset is deferred, not failed.** Its digest is computed all the same; `gate check --pr`
+   does not hold it to a changed source digest, lists it (`result.deferredItems`, a `[eval.item-deferred]` warning with
+   the reason) and exits 0 if nothing else is wrong. The protected and release gates, and `eval review`, hold it to both
+   hashes as before, after the human review that a pull request is for. An item whose approved source changed and is now
+   outside the subset is listed first as `[eval.approved-source-left-subset]`: not a pass and not a fail, the one a
+   reviewer must read. Deferral waives only "the digest vouches for the behaviour": an unsigned, orphaned, forked,
+   signature or revoked finding of a deferred item still fails (exit 7).
 8. **Fail closed.** The analyzer reads data files only if they are regular files inside the project (no symbolic
    link, no path out of it), with the compiler options of the project's own `tsconfig.json` (none above the checkout
    is searched; none at the root is incomplete). A syntax error in a file it reads, a dynamic `import()` or
    `require()` with a computed argument, a suite or judge whose name is no literal, two suites or two judges of one
    name, more than 500 suite files, 5000 cases of a suite or 3000 files in the closures, and a tree the analyzer
    cannot get through (nested past what it can walk) are problems (`eval.source-digest-incomplete`, exit 7), never a
-   quiet digest and never a crash.
+   quiet digest and never a crash. A `package.json` of its own, an `imports` map with a condition other than
+   `default`, `import`, `node`, `require`, a bare specifier that lands in the project's own source, a JavaScript file
+   beside the TypeScript, a URL or a path that leaves the root, a dynamic `import()` or `require()` with a computed
+   argument are not vouched for either, and make the items that read them deferred (rule 7); a `tsconfig.json` that
+   sets `paths`, `baseUrl`, `moduleSuffixes`, `customConditions` or `rootDirs` is a problem.
 
 **The boundary, honestly.** `gate check --pr` guarantees, with none of the pull request's code run, that every suite, case,
 judge, prompt file, fixtures file, cassette, the project policy, the registry and the ledger are as they were signed. A

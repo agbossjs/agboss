@@ -1,3 +1,4 @@
+import type { DeferredItem } from "./check-approvals-source.js";
 import { languageCheck } from "./check-language.js";
 import type { CommandContext, CommandOutcome } from "./context.js";
 import { CliError, EXIT_CODES, type CliErrorKind } from "./errors.js";
@@ -97,6 +98,7 @@ export async function gateStop(
   readonly stop?: Stop;
   readonly ok?: string;
   readonly deferred?: readonly string[];
+  readonly deferredItems?: readonly DeferredItem[];
 }> {
   const checked = await check(context, trigger, policy);
   if (checked.kind === "unassembled")
@@ -116,6 +118,7 @@ export async function gateStop(
       stages: [...before, passed("gate")],
       ok: checked.checks.join(", "),
       deferred: checked.deferred,
+      deferredItems: checked.deferredItems,
     };
   printGateProblems(context, checked.problems);
   const stage = checked.failedStage ?? "gate";
@@ -123,6 +126,7 @@ export async function gateStop(
     stages: [...before, failed(stage, "gate")],
     stop: { failure: gateFailure(checked.problems.length, stage), failedStage: stage },
     deferred: checked.deferred,
+    deferredItems: checked.deferredItems,
   };
 }
 

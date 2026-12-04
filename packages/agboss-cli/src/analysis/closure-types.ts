@@ -47,11 +47,10 @@ export interface ClosureOptions {
    */
   readonly opaque?: (statement: ts.Statement) => string | undefined;
   /**
-   * Whether an identifier that names an opaque component may stand where it stands (a bare class in a slot of a suite or a case: a
-   * `start`, an `agent`, the `judges`). A component's body is not in the text, so what code does with a member of it
-   * (`Tool.validate(x)`, `Agent.EXPECTED`) is not either: that use makes the closure incomplete.
+   * The grammar the walk holds every node it visits to (#1467, Decision 125): a reason for a node outside it, none for a node
+   * inside. A reason makes the closure incomplete, and says which node of which file.
    */
-  readonly opaqueUse?: (identifier: ts.Identifier) => boolean;
+  readonly vouch?: (node: ts.Node) => string | undefined;
   /**
    * Enter every file of the walk whole (#1467): all of its statements — a variable's initialiser, a class with a static block or a
    * decorator, an enum, a namespace run when the file loads, whether or not a name of them is used — and every module it loads

@@ -51,8 +51,8 @@ export function workspace(files: Readonly<Record<string, string>> = {}): Pr {
       agboss: { application: "src/desk.application.ts" },
     }),
     "src/desk.application.ts": `${ranLine(sentinel)}\n`,
-    // a suite file whose top level would write the sentinel if anything loaded it
-    "eval-suites/desk.eval-suite.ts": `${ranLine(sentinel)}\n${SUITE}`,
+    // the suite file is in the declarative subset (a line that writes a sentinel would defer it): the application file is what would show a load
+    "eval-suites/desk.eval-suite.ts": SUITE,
     ...files,
   };
   for (const [path, text] of Object.entries(all)) write(pr, path, text);
@@ -95,6 +95,8 @@ export interface Checked {
   readonly code: number;
   readonly problems: { code: string; message: string; file: string }[];
   readonly checks: string[];
+  /** The items `--pr` left to the protected gate: their code is outside the declarative subset (Decision 125). */
+  readonly deferredItems: { itemId: string; code: string; reason: string }[];
   /** Whether any code of the tree ran. */
   readonly ran: boolean;
 }
@@ -110,15 +112,21 @@ export async function check(workspace: Pr, extra: readonly string[] = []): Promi
   const result = envelope(call).result as {
     problems?: { code: string; message: string; file: string }[];
     checks?: string[];
+    deferredItems?: { itemId: string; code: string; reason: string }[];
   };
   const ran = spy.mock.calls.some((one) => one[0] === workspace.sentinel);
   spy.mockRestore();
-  return { code: call.code, problems: result.problems ?? [], checks: result.checks ?? [], ran };
+  return {
+    code: call.code,
+    problems: result.problems ?? [],
+    checks: result.checks ?? [],
+    deferredItems: result.deferredItems ?? [],
+    ran,
+  };
 }
 
 export const found = (problems: readonly { code: string; message: string }[]): string[] =>
   problems.map((one) => `${one.code} ${/^(\S+)/.exec(one.message)?.[1] ?? ""}`).sort();
 
-/** The suite file as the workspace wrote it, with its text changed: the line that would set the sentinel stays. */
-export const suiteOf = (w: Pr, change: (text: string) => string): string =>
-  `${ranLine(w.sentinel)}\n${change(SUITE)}`;
+/** The suite file as the workspace wrote it, with its text changed. */
+export const suiteOf = (_w: Pr, change: (text: string) => string): string => change(SUITE);

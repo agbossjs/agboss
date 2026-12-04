@@ -84,20 +84,20 @@ describe("gate check --pr holds the approvals of cases, suites and judges to the
       "eval-suites/data.ts",
       'export const ORDER = { text: "Refund order 7" };\nconsole.log("x");\n',
     );
+    // top-level code is outside the subset: the cases that read the file are deferred, never passed on the old digest
     const run = await check(w);
-    expect(run.code).toBe(7);
-    expect(found(run.problems)).toEqual([
-      "eval.approval-stale case:desk-eval-suite/refund-order-7",
+    expect(run.code).toBe(0);
+    expect(run.deferredItems.map((one) => one.itemId)).toEqual([
+      "case:desk-eval-suite/refund-order-7",
     ]);
     write(w.pr, "eval-suites/desk.eval-suite.ts", `console.log("x");\n${SUITE}`);
     const wide = await check(w);
-    expect(found(wide.problems)).toEqual(
-      [
-        "eval.approval-stale case:desk-eval-suite/refund-order-7",
-        "eval.approval-stale case:desk-eval-suite/refund-order-8",
-        "eval.approval-stale suite-policy:desk-eval-suite",
-      ].sort(),
-    );
+    expect(wide.code).toBe(0);
+    expect(wide.deferredItems.map((one) => one.itemId).sort()).toEqual([
+      "case:desk-eval-suite/refund-order-7",
+      "case:desk-eval-suite/refund-order-8",
+      "suite-policy:desk-eval-suite",
+    ]);
   });
 
   it("a bug fix in the code under test (src/) re-signs nothing: the pull request passes", async () => {
@@ -113,9 +113,6 @@ describe("gate check --pr holds the approvals of cases, suites and judges to the
     expect(run.problems).toEqual([]);
     expect(run.code).toBe(0);
   });
-
-  const nineth = (text: string): string =>
-    text.replace("  ],\n})", '    { name: "refund-order-9", turns: [] },\n  ],\n})');
 
   it("a case added is a draft, the others stay approved; a case removed with no retirement is orphaned", async () => {
     const w = workspace();
@@ -146,6 +143,59 @@ describe("gate check --pr holds the approvals of cases, suites and judges to the
       "eval.approval-unsigned case:desk-eval-suite/refund-order-9",
       "eval.approval-unsigned project-policy",
     ]);
+  });
+});
+
+const nineth = (text: string): string =>
+  text.replace("  ],\n})", '    { name: "refund-order-9", turns: [] },\n  ],\n})');
+
+describe("an item that leaves the declarative subset (Decision 125)", () => {
+  const OUT = "export const ORDER = { text: String(process.pid) };\n";
+
+  it("an approved case whose code now has a construct outside the subset is deferred with approved-source-left-subset, first", async () => {
+    const w = workspace();
+    approve(w);
+    write(w.pr, "eval-suites/data.ts", OUT);
+    const run = await check(w);
+    expect(run.code).toBe(0);
+    expect(run.problems).toEqual([]);
+    expect(run.deferredItems[0]).toMatchObject({
+      itemId: "case:desk-eval-suite/refund-order-7",
+      code: "eval.approved-source-left-subset",
+    });
+    expect(run.deferredItems[0]?.reason).toContain("Identifier at eval-suites/data.ts:1:");
+    expect(run.deferredItems.map((one) => one.itemId)).toEqual(
+      expect.arrayContaining(["case:desk-eval-suite/refund-order-7"]),
+    );
+  });
+
+  it("a deferred item that is unsigned still fails the gate when the project has a baseline", async () => {
+    const w = workspace();
+    approve(w);
+    write(w.pr, "eval-suites/baselines/desk-eval-suite.baseline.json", "{}");
+    write(w.pr, "eval-suites/desk.eval-suite.ts", suiteOf(w, nineth));
+    write(w.pr, "eval-suites/data.ts", OUT);
+    const run = await check(w);
+    expect(run.code).toBe(7);
+    expect(found(run.problems)).toContain(
+      "eval.approval-unsigned case:desk-eval-suite/refund-order-9",
+    );
+    expect(run.deferredItems.length).toBeGreaterThan(0);
+  });
+
+  it("a deferred item with two approved heads is a fork: exit 7", async () => {
+    const w = workspace();
+    approve(w);
+    w.ledger.sign(w.alice, [
+      itemOf("case:desk-eval-suite/refund-order-7", "y", [], { sourceDigest: "f".repeat(64) }),
+    ]);
+    write(w.pr, "eval/approvals.jsonl", w.ledger.text);
+    write(w.pr, "eval-suites/data.ts", OUT);
+    const run = await check(w);
+    expect(run.code).toBe(7);
+    expect(found(run.problems)).toContain(
+      "eval.approval-forked case:desk-eval-suite/refund-order-7",
+    );
   });
 });
 

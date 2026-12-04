@@ -1,5 +1,5 @@
 import ts from "typescript";
-import { isErasedTypeNode } from "./closure-guards.js";
+import { isErasedTypeNode } from "./closure-entry.js";
 import { compareText } from "./closure-text.js";
 import { add, followModule, refuse, type Walk } from "./closure-walk.js";
 import { importsOf } from "./module-graph.js";

@@ -17,7 +17,10 @@ const analysed = (files: Readonly<Record<string, string>> = {}) => {
 
 /** The messages of the problems, in one text. */
 const said = (found: ReturnType<typeof analysed>): string =>
-  found.problems.map((one) => `${one.file}: ${one.message}`).join("\n");
+  [
+    ...found.problems.map((one) => `${one.file}: ${one.message}`),
+    ...[...found.deferred].flatMap(([item, reasons]) => reasons.map((one) => `${item}: ${one}`)),
+  ].join("\n");
 
 const TOOL = [
   'import { Tool } from "@agboss/core";',
@@ -282,52 +285,6 @@ describe("a resolution the compiler and the runtime may not share", () => {
   });
 });
 
-describe("a closure that reaches a file or the network", () => {
-  it.each([
-    [
-      "node:fs",
-      'import { readFileSync } from "node:fs";\nexport const ORDER = readFileSync("a");\n',
-      "fs#readFileSync",
-    ],
-    [
-      "fs/promises",
-      'import { readFile } from "node:fs/promises";\nexport const ORDER = await readFile("a");\n',
-      "fs/promises#readFile",
-    ],
-    ["a require", 'export const ORDER = require("fs").readFileSync("a");\n', "fs#(require)"],
-    ["fetch", 'export const ORDER = await fetch("https://a.b");\n', "global#fetch"],
-    [
-      "globalThis.fetch",
-      'export const ORDER = await globalThis.fetch("https://a.b");\n',
-      "global#globalThis",
-    ],
-    ["a package", 'import got from "got";\nexport const ORDER = await got("a");\n', "got#default"],
-  ])("%s in a helper a case reads is a problem that says what it reaches", (_name, data, line) => {
-    expect(said(analysed({ "eval-suites/data.ts": data }))).toContain(`reaches ${line}`);
-  });
-
-  it("a property or a variable that is only called fetch is not the network", () => {
-    const found = analysed({
-      "eval-suites/data.ts":
-        'const fetch = (x: string) => x;\nexport const ORDER = { fetch: fetch("a"), text: "b" };\n',
-    });
-    expect(said(found)).toBe("");
-  });
-
-  it("the code behind a judge is held to it as well", () => {
-    const found = analysed({
-      "src/quality.judge.ts": [
-        'import { Judge } from "@agboss/core";',
-        'import { readFileSync } from "node:fs";',
-        '@Judge({ name: "quality-judge", threshold: 0.8, prompt: "./quality.prompt.md" })',
-        'export class QualityJudge { rubric = readFileSync("rubric.txt", "utf8"); }',
-        "",
-      ].join("\n"),
-    });
-    expect(said(found)).toContain("judge quality-judge: ambient-io");
-  });
-});
-
 describe("what the analyzer is given, and what it cannot get through", () => {
   it("a project with no tsconfig.json is one problem, and no tsconfig above it is read", () => {
     const outer = mkdtempSync(join(tmpdir(), "agboss-1467-outer-"));
@@ -383,12 +340,7 @@ describe("the second review: positions, suite classes, globals, resolution", () 
     );
   });
 
-  it("a safe property of a global object and a pure built-in module are fine; a computed one, process and the rest are not", () => {
-    const ok = analysed({
-      "eval-suites/data.ts":
-        'import { join } from "node:path";\nexport const ORDER = { text: join("a", "b"), n: globalThis.Math.max(1, 2), j: JSON.stringify(1) };\n',
-    });
-    expect(said(ok)).toBe("");
+  it("a global object, a pure built-in module and the rest of the globals are outside the subset, and never a quiet digest", () => {
     for (const code of [
       'globalThis["fet" + "ch"]',
       "globalThis.process",
@@ -398,7 +350,7 @@ describe("the second review: positions, suite classes, globals, resolution", () 
     ])
       expect(
         said(analysed({ "eval-suites/data.ts": `export const ORDER = ${code};\n` })),
-      ).toContain("ambient-io");
+      ).toContain("Identifier at eval-suites/data.ts:1:");
     const worker = 'import { Worker } from "node:worker_threads";\nexport const ORDER = Worker;\n';
     expect(said(analysed({ "eval-suites/data.ts": worker }))).toContain("worker_threads");
   });
@@ -461,194 +413,5 @@ describe("the suite's own file (decision 124, AC12)", () => {
     });
     for (const id of ["case:desk-eval-suite/refund-order-7", "case:desk-eval-suite/refund-order-8"])
       expect(more.items.get(id)).toBe(base.items.get(id));
-  });
-});
-
-describe("the third review: code from a string, require as a value, node-only built-ins", () => {
-  const reaching = (code: string) =>
-    said(analysed({ "eval-suites/data.ts": `export const ORDER = ${code};\n` }));
-
-  it.each([
-    ["the constructor of a function", '(() => 1).constructor("return 1")()'],
-    ["a constructor read by a literal key", '(() => 1)["constructor"]("return 1")()'],
-    ["Function held in a variable", '(() => { const F = Function; return F("return 1")(); })()'],
-    ["Function passed as a value", 'Reflect.construct(Function, ["return 1"])'],
-    ["Function called", 'Function("return 1")()'],
-    ["Function made with new", 'new Function("return 1")()'],
-  ])("%s is refused", (_name, code) => {
-    expect(reaching(code)).toContain("ambient-io");
-  });
-
-  it("the type Function, and a variable of that name, are no constructor", () => {
-    expect(
-      said(
-        analysed({
-          "eval-suites/data.ts":
-            "const f: Function = () => 1;\nexport const ORDER = { f: typeof f, g: f instanceof Function };\n",
-        }),
-      ),
-    ).toContain("global#Function");
-    expect(reaching("(() => { const Function = (x: string) => x; return Function('a'); })()")).toBe(
-      "",
-    );
-  });
-
-  it.each([
-    ["require.resolve", 'require.resolve("node:path")'],
-    ["require.cache", "require.cache"],
-    ["require as a value", "[require]"],
-  ])("%s is refused; a direct call of require with a literal is not", (_name, code) => {
-    expect(reaching(code)).toContain("global#require");
-    expect(reaching('require("node:path").join("a")')).toBe("");
-  });
-
-  it.each([
-    [
-      "node:sqlite",
-      'import { DatabaseSync } from "node:sqlite";\nexport const ORDER = DatabaseSync;\n',
-    ],
-    ["node:test", 'import { test } from "node:test";\nexport const ORDER = test;\n'],
-    ["node:sea", 'import { isSea } from "node:sea";\nexport const ORDER = isSea;\n'],
-    ["a node: name that is none", 'import { x } from "node:nothing";\nexport const ORDER = x;\n'],
-  ])("%s is refused, and node:path is not", (_name, text) => {
-    expect(said(analysed({ "eval-suites/data.ts": text }))).toContain("ambient-io");
-    expect(
-      said(
-        analysed({
-          "eval-suites/data.ts":
-            'import { join } from "node:path";\nexport const ORDER = join("a");\n',
-        }),
-      ),
-    ).toBe("");
-  });
-});
-
-describe("the fourth review: ambient declarations, reflection, an allowlist of globals", () => {
-  const reaching = (text: string) => said(analysed({ "eval-suites/data.ts": text }));
-
-  it("a declaration with no body that the project writes does not make a global its own", () => {
-    for (const text of [
-      'declare const fetch: (x: string) => unknown;\nexport const ORDER = fetch("a");\n',
-      "declare global { var process: unknown }\nexport const ORDER = process;\n",
-      "declare function eval(x: string): unknown;\nexport const ORDER = eval('1');\n",
-    ])
-      expect(reaching(text)).toContain("ambient-io");
-  });
-
-  it.each([
-    ["constructor", "(() => 1).constructor"],
-    ["__proto__", "({}).__proto__"],
-    ["getPrototypeOf", "Object.getPrototypeOf({})"],
-    ["getOwnPropertyDescriptor", "Object.getOwnPropertyDescriptor({}, 'a')"],
-    ["defineProperty", "Object.defineProperty({}, 'a', {})"],
-    ["a literal key", "({})['__proto__']"],
-  ])("a reflective read, %s, is refused", (_name, code) => {
-    expect(reaching(`export const ORDER = ${code};\n`)).toContain("global#.");
-  });
-
-  it.each([
-    "__dirname",
-    "module",
-    "exports",
-    "performance",
-    "navigator",
-    "Atomics",
-    "SharedArrayBuffer",
-    "localStorage",
-  ])("the free name %s is no safe global", (name) => {
-    expect(
-      reaching(`export const ORDER = typeof ${name} === "undefined" ? 1 : ${name};\n`),
-    ).toContain(`global#${name}`);
-  });
-
-  it("a variable, a parameter, a label and a property of any name are the project's own", () => {
-    const text = [
-      "const process = { cwd: () => 1 };",
-      "export const ORDER = {",
-      "  a: process.cwd(),",
-      "  fetch: ((eval: number) => eval)(2),",
-      "  b: (() => { outer: for (;;) { break outer; } return 1; })(),",
-      "};",
-      "",
-    ].join("\n");
-    expect(reaching(text)).toBe("");
-  });
-});
-
-describe("the fifth review: a structural allowlist", () => {
-  const reaching = (text: string, more: Record<string, string> = {}) =>
-    said(analysed({ "eval-suites/data.ts": text, ...more }));
-
-  it.each([
-    ["a computed key", '(() => { const k = "constr" + "uctor"; return (() => 1)[k]; })()'],
-    ["a variable index", "(() => { const i = 0; return [1][i]; })()"],
-    ["a template with a hole", "(() => ({ a: 1 })[`a${1}`])()"],
-  ])("an element access with %s is refused", (_name, code) => {
-    expect(reaching(`export const ORDER = ${code};\n`)).toContain(
-      "an element access with a key that is computed",
-    );
-  });
-
-  it("an element access with a string or a number written out is fine", () => {
-    expect(reaching('export const ORDER = { a: [1, 2][0], b: ({ x: 1 })["x"] };\n')).toBe("");
-  });
-
-  it.each([
-    ["a reflective name", "const { constructor: F } = {};"],
-    ["a reflective name by shorthand", "const { constructor } = {};"],
-    ["a reflective name as a string", 'const { "__proto__": P } = {};'],
-    ["a reflective name as a computed literal", 'const { ["constructor"]: F } = {};'],
-    ["a computed key", 'const k = "constructor"; const { [k]: F } = {};'],
-  ])("a destructuring with %s is refused", (_name, code) => {
-    const found = reaching(`${code}\nexport const ORDER = 1;\n`);
-    expect(found).toMatch(
-      /global#\.(constructor|__proto__)|a destructuring with a key that is computed/,
-    );
-  });
-
-  it.each([
-    ["a reflective name", "let F; ({ constructor: F } = {});"],
-    ["a reflective shorthand", "let constructor; ({ constructor } = {});"],
-    ["a reflective name in a nested pattern", "let F; ({ a: { constructor: F } } = { a: {} });"],
-    ["a reflective name in an array pattern", "let F; [{ __proto__: F }] = [{}];"],
-    ["a for-of target", "let F; for ({ constructor: F } of [{}]) { void F; }"],
-    ["a computed key", 'let F; const k = "x"; ({ [k]: F } = {});'],
-  ])("an assignment pattern with %s is refused", (_name, code) => {
-    const found = reaching(`${code}\nexport const ORDER = 1;\n`);
-    expect(found).toMatch(
-      /global#\.(constructor|__proto__)|an assignment pattern with a key that is computed/,
-    );
-  });
-
-  it("an object literal with a reflective key is told, whatever it is for", () => {
-    expect(
-      reaching("export const ORDER = { constructor: 1, a: { __proto__: null } };\n"),
-    ).toContain("global#.");
-  });
-
-  it("an instantiation expression of a global is a value, not a type", () => {
-    expect(reaching("const F = Function<string>;\nexport const ORDER = F;\n")).toContain(
-      "global#Function",
-    );
-  });
-
-  it("a type argument and an implements clause are types", () => {
-    const text =
-      "interface I { a: 1 }\nclass A implements I { a = 1 as const; }\nexport const ORDER = { a: new A(), b: [] as Array<I> };\n";
-    expect(reaching(text)).toBe("");
-  });
-
-  it("a script (a file with no import or export) declares no binding of its own: its names are global", () => {
-    const found = reaching('import "./script.js";\nexport const ORDER = 1;\n', {
-      "eval-suites/script.ts": "const process = { cwd: () => 1 };\nconsole.log(process.cwd());\n",
-      "tsconfig.json": JSON.stringify({
-        compilerOptions: { ...JSON.parse(TSCONFIG).compilerOptions, moduleDetection: "legacy" },
-      }),
-    });
-    expect(found).toContain("global#process");
-  });
-
-  it("import.meta and with are refused", () => {
-    expect(reaching("export const ORDER = import.meta.url;\n")).toContain("import.meta");
   });
 });

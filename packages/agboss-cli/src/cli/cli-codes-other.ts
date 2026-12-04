@@ -52,8 +52,16 @@ export const OTHER_CODES: readonly CliCode[] = [
     ["eval.surface-uncanonical", "a protected surface has no canonical form"],
     [
       "eval.source-digest-incomplete",
-      "the analyzer cannot vouch for the source digest of a case, a suite's policy or a judge (a dataset, a computed import, a name that is no literal), so no approval of it can be signed or checked without running code",
+      "the analyzer cannot read the items of a suite as data (a name that is no literal, a syntax error, a suite file of the wrong shape, a tsconfig that remaps imports), so no approval of them can be checked without running code",
       "write the suite so its name, its cases and its prompt files are literals, and keep its data files inside the project",
+    ],
+    [
+      "eval.item-deferred",
+      "the code of a case, a suite's policy or a judge is outside the declarative subset, so --pr does not vouch for its source digest: the protected gate verifies it after human review",
+    ],
+    [
+      "eval.approved-source-left-subset",
+      "the approved source of an item changed and is now outside the declarative subset: --pr does not vouch for it; read it before the protected gate",
     ],
     ["graph.rules", "the workflow breaks graph rules"],
     ["hub.duplicate-application", "two snapshots describe one application"],

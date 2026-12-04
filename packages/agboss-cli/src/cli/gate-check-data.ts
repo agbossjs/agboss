@@ -1,3 +1,4 @@
+import type { DeferredItem } from "./check-approvals-source.js";
 import type { CheckProblem } from "./check-problems.js";
 import type { CommandContext } from "./context.js";
 import {
@@ -14,6 +15,10 @@ import type { GatesPolicy, Trigger } from "./gates-policy.js";
 /** What `--pr` did not run here: it needs the pull request's code, so it runs in its own checkout after the trust checks. */
 export const deferredWarning = (name: string): string =>
   `[gate.stage-deferred] ${name} needs the pull request's code or the network and is not run under --pr: it runs in the pull request's own checkout, after the trust checks`;
+
+/** What `--pr` did not check of an item: the code is outside the declarative subset, so the protected gate holds it after a person's review. */
+export const deferredItemWarning = (item: DeferredItem): string =>
+  `[${item.code}] ${item.itemId}: ${item.reason}: not vouched for under --pr (outside the declarative subset); the protected gate verifies it after human review`;
 
 /**
  * `gate check --pr` (#1467): the checks that read the pull request's tree as data, with no module of it
@@ -50,6 +55,7 @@ export async function gateCheckAsData(
           ? []
           : [check.leaves],
     ),
+    deferredItems: target.deferrals,
     problems,
     ...(failedStage === undefined ? {} : { failedStage }),
   };

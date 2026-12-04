@@ -10,7 +10,7 @@ import { decoratorOptionsOf, stringOf, valueOf } from "./suite-options.js";
 import { digestSuite, type SuiteSource } from "./suite-digests.js";
 import { LIMITS, problemOf, type Run, type StaticDigests } from "./types.js";
 
-export { sourceDigestOf, type SourceProblem, type StaticDigests } from "./types.js";
+export { deferralOf, sourceDigestOf, type SourceProblem, type StaticDigests } from "./types.js";
 
 /**
  * The static source digests of a project (#1467, ADR-0038): the second hash the approvals of cases, suites and judges are held to.
@@ -76,8 +76,9 @@ function runOf(project: SourceProject, suiteFiles: ReadonlySet<string>): Run {
     problems: [],
     items: new Map(),
     dynamicSuites: new Map(),
+    deferred: new Map(),
     components,
-    opaque: opaqueOf(components, suiteFiles),
+    opaque: opaqueOf(project, components, suiteFiles),
     files: new Set(),
     judgeDirs: new Map(),
   };
@@ -113,6 +114,7 @@ function checkProject(run: Run, suiteFiles: ReadonlySet<string>): void {
 const refusedOutright = (file: string, message: string): StaticDigests => ({
   items: new Map(),
   dynamicSuites: new Map(),
+  deferred: new Map(),
   problems: [{ file, message }],
 });
 
@@ -121,7 +123,8 @@ function digestsOf(input: {
   readonly applicationFile: string;
 }): StaticDigests {
   const files = evalSuiteFilesOf(dirname(input.applicationFile));
-  if (files.length === 0) return { items: new Map(), dynamicSuites: new Map(), problems: [] };
+  if (files.length === 0)
+    return { items: new Map(), dynamicSuites: new Map(), deferred: new Map(), problems: [] };
   if (files.length > LIMITS.suiteFiles)
     return refusedOutright(
       ".",
@@ -154,7 +157,12 @@ function digestsOf(input: {
       `the suites reach ${String(run.files.size)} files, more than the ${String(LIMITS.closureFiles)} the gate reads`,
     );
   else checkSyntax(run);
-  return { items: run.items, dynamicSuites: run.dynamicSuites, problems: run.problems };
+  return {
+    items: run.items,
+    dynamicSuites: run.dynamicSuites,
+    deferred: run.deferred,
+    problems: run.problems,
+  };
 }
 
 /**

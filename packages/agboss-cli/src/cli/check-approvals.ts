@@ -31,9 +31,11 @@ import {
 } from "./base-project.js";
 import type { CheckProblem } from "./check-problems.js";
 import {
+  deferredItemsOf,
   digestsOfApplication,
   incompleteProblemsOf,
   sourceStatusesOf,
+  withoutWaivedOf,
 } from "./check-approvals-source.js";
 import type { GateCheckTarget, GateDataTarget } from "./gate-check.js";
 
@@ -207,11 +209,8 @@ export function approvalDataProblems(target: GateDataTarget): Promise<readonly C
   if (moved.length > 0) return Promise.resolve(moved);
   const trust = readTrust(context, root);
   const policy = policySurfaceOf(root, contextOf(root, target.applicationFile));
-  const none = verifyLedger(
-    "",
-    { records: [], genesisHash: undefined, signers: new Map(), findings: [] },
-    trust.mode,
-  );
+  const empty = { records: [], genesisHash: undefined, signers: new Map(), findings: [] };
+  const none = verifyLedger("", empty, trust.mode);
   // the intent change files are YAML read as data, so the intent rules hold in this mode too (#1449)
   const intents = readIntentFiles(root);
   const current = [
@@ -226,9 +225,11 @@ export function approvalDataProblems(target: GateDataTarget): Promise<readonly C
   );
   const digests = digestsOfApplication(target.applicationFile, context.io.cwd);
   const hasBaseline = hasBaselineOf(context, ref);
+  const sourced = sourceStatusesOf(digests, ledger);
+  target.deferrals.push(...deferredItemsOf(digests, sourced));
   return Promise.resolve([
     ...trustProblems(context, ref, paths, trust, [
-      ...findingsOfStatuses([...statuses, ...sourceStatusesOf(digests, ledger)], { hasBaseline }),
+      ...findingsOfStatuses([...statuses, ...withoutWaivedOf(digests, sourced)], { hasBaseline }),
       // a fork of any item, a baseline's waivers included: two branches both signed
       ...forkFindingsOf(ledger.records),
       ...intentFindingsOf(intents, trust.ledger),

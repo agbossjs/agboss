@@ -21,8 +21,25 @@ export interface StaticDigests {
   readonly items: ReadonlyMap<string, string>;
   /** The digest every case of a suite shares, by the suite's name: a suite whose cases are not literal in the source (they are computed, spread, or read from a dataset). */
   readonly dynamicSuites: ReadonlyMap<string, string>;
-  /** What the analyzer could not vouch for; a digest of an item it touches is left out. */
+  /**
+   * The items whose code is outside the declarative subset (Decision 125), by item id — a suite whose cases are not written out by
+   * `suite-cases:<name>` — each with why. Their digests are in `items` all the same (the protected gate holds them to it); under
+   * `--pr` they are deferred, not checked.
+   */
+  readonly deferred: ReadonlyMap<string, readonly string[]>;
+  /** What the analyzer could not vouch for at all (an integrity problem, never a deferral); a digest of an item it touches is left out. */
   readonly problems: readonly SourceProblem[];
+}
+
+/** Why an item is deferred under `--pr`: its own reasons, or its suite's where the suite's cases are not enumerated. */
+export function deferralOf(
+  digests: Pick<StaticDigests, "deferred">,
+  itemId: string,
+): readonly string[] | undefined {
+  const own = digests.deferred.get(itemId);
+  if (own !== undefined || !itemId.startsWith("case:")) return own;
+  const [suite] = itemId.slice("case:".length).split("/");
+  return digests.deferred.get(`suite-cases:${suite ?? ""}`);
 }
 
 /** The source digest of an item: its own, or its suite's where the suite's cases are not enumerated in the source. */
@@ -41,6 +58,7 @@ export interface Run {
   readonly problems: SourceProblem[];
   readonly items: Map<string, string>;
   readonly dynamicSuites: Map<string, string>;
+  readonly deferred: Map<string, readonly string[]>;
   /** Every component class of the project, found once. */
   readonly components: readonly SourceComponent[];
   readonly opaque: Opaque;
@@ -49,6 +67,9 @@ export interface Run {
   /** The folder of each suite file that names a judge, by the judge's marker: where its fixtures are looked for. */
   readonly judgeDirs: Map<string, Set<string>>;
 }
+
+/** What deferring an item needs of a run. */
+export type DeferRun = Pick<Run, "deferred">;
 
 /** What noting a problem needs of a run. */
 export type ProblemRun = Pick<Run, "problems">;
@@ -67,4 +88,10 @@ export const LIMITS = { suiteFiles: 500, closureFiles: 3000, cases: 5000 };
 export const problemOf = (run: ProblemRun, file: string, message: string): void => {
   if (!run.problems.some((one) => one.file === file && one.message === message))
     run.problems.push({ file, message });
+};
+
+/** Defers an item: its code is outside the declarative subset for the reasons given (none: it is not). */
+export const deferOf = (run: DeferRun, itemId: string, reasons: readonly string[]): void => {
+  if (reasons.length > 0)
+    run.deferred.set(itemId, [...(run.deferred.get(itemId) ?? []), ...reasons]);
 };

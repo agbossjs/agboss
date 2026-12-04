@@ -1,5 +1,6 @@
 import type { AssembledApplication } from "@agboss/core/internal";
 import { approvalDataProblems, approvalProblems, isApprovalGated } from "./check-approvals.js";
+import type { DeferredItem } from "./check-approvals-source.js";
 import { assemble, modelProblem, problemBlock, type CheckProblem } from "./check-problems.js";
 import { cassetteProblems } from "./check-cassettes.js";
 import { environmentProblems } from "./check-environment.js";
@@ -36,6 +37,8 @@ export interface GateDataTarget {
   readonly trigger: Trigger;
   /** The project's policy; undefined when it has no `gates.yaml` (it is ungated). */
   readonly policy: GatesPolicy | undefined;
+  /** What `--pr` did not check because the code is outside the declarative subset: the data checks add to it (Decision 125). */
+  readonly deferrals: DeferredItem[];
 }
 
 /** What a gate check that loads the application gets: the assembled application besides. */
@@ -129,6 +132,8 @@ export type GateCheckOutcome =
       readonly checks: readonly string[];
       /** Under `--pr`: the checks, and the parts of one, that load the application and so were not run here. */
       readonly deferred: readonly string[];
+      /** Under `--pr`: the items whose code is outside the declarative subset, left to the protected gate (Decision 125). */
+      readonly deferredItems: readonly DeferredItem[];
       readonly problems: readonly CheckProblem[];
       /** The stage of the first check that found a problem. */
       readonly failedStage?: GateStage;
@@ -162,6 +167,7 @@ export function dataTargetOf(
     needsSecrets: false,
     trigger,
     policy,
+    deferrals: [],
   };
 }
 
@@ -202,6 +208,7 @@ export async function gateCheck(
     file,
     checks: selected.map((check) => check.name),
     deferred: [],
+    deferredItems: [],
     problems,
     ...(failedStage === undefined ? {} : { failedStage }),
   };

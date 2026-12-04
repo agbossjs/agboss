@@ -273,9 +273,18 @@ describe("what the analyzer cannot vouch for is a problem, never a quiet digest"
         "input: ORDER, later }]",
       ).replace("import { ORDER }", "import { ORDER, later }"),
     });
-    expect(
-      found.some((one) => one.includes("a dynamic import or require with a computed argument")),
-    ).toBe(true);
+    expect(found).toEqual([]);
+    const deferred = digestsOf({
+      "eval-suites/data.ts":
+        'export const ORDER = { text: "x" };\nexport const later = (name: string) => import(name);\n',
+      "eval-suites/desk.eval-suite.ts": SUITE.replace(
+        "input: ORDER }]",
+        "input: ORDER, later }]",
+      ).replace("import { ORDER }", "import { ORDER, later }"),
+    }).deferred;
+    expect([...deferred.values()].flat().join("\n")).toContain(
+      "CallExpression at eval-suites/data.ts:",
+    );
   });
 
   it("a syntax error in a file a digest reads", () => {
@@ -465,6 +474,7 @@ describe("where the suites are looked for", () => {
     ).toEqual({
       items: new Map(),
       dynamicSuites: new Map(),
+      deferred: new Map(),
       problems: [],
     });
   });

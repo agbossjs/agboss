@@ -2,16 +2,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SUITE, TSCONFIG } from "../eval/source-digest-project.js";
-import {
-  approve,
-  check,
-  found,
-  ranLine,
-  suiteOf,
-  workspace,
-  write,
-  type Pr,
-} from "./gate-pr-workspace.js";
+import { approve, check, found, suiteOf, workspace, write, type Pr } from "./gate-pr-workspace.js";
 
 /**
  * #1467, decision 117, the adversarial review of the static source digest: every way a pull request found to change what a case,
@@ -35,6 +26,20 @@ const filesOf = (run: Awaited<ReturnType<typeof check>>): string[] =>
   run.problems.map((one) => one.file);
 
 const DATA = 'export const ORDER = { text: "Refund order 7" };\n';
+/** The attack is no quiet pass: the item is DEFERRED (exit 0, listed with its reason), and nothing of the tree ran. */
+const deferred = (run: Awaited<ReturnType<typeof check>>, itemId?: string, reason?: string) => {
+  expect(run.code).toBe(0);
+  expect(run.ran).toBe(false);
+  expect(run.problems).toEqual([]);
+  expect(run.deferredItems.length).toBeGreaterThan(0);
+  expect(
+    run.deferredItems.every((one) =>
+      ["eval.item-deferred", "eval.approved-source-left-subset"].includes(one.code),
+    ),
+  ).toBe(true);
+  if (itemId !== undefined) expect(run.deferredItems.map((one) => one.itemId)).toContain(itemId);
+  if (reason !== undefined) expect(JSON.stringify(run.deferredItems)).toContain(reason);
+};
 const refused = (run: Awaited<ReturnType<typeof check>>, ran: boolean) => {
   expect(run.code).toBe(7);
   expect(run.ran).toBe(ran);
@@ -66,10 +71,7 @@ describe("top-level code a closure's file runs that is no statement of code (1)"
   ];
   it.each(cases)("%s in a file a case reads fails that case", async (_name, text, more) => {
     const { run } = await attacked({}, { "eval-suites/data.ts": text, ...more });
-    refused(run, false);
-    expect(found(run.problems)).toContain(
-      "eval.approval-stale case:desk-eval-suite/refund-order-7",
-    );
+    deferred(run, "case:desk-eval-suite/refund-order-7");
   });
 });
 
@@ -103,7 +105,7 @@ describe("suite files the analyzer skips and the loader imports (2)", () => {
 
   it("a suite made by calling EvalSuite, not by decorating, is refused", async () => {
     const { run } = await attacked({}, (w) => ({
-      "eval-suites/desk.eval-suite.ts": `${ranLine(w.sentinel)}\n${SUITE}\nexport const Loose = EvalSuite({ name: "loose", cases: [] })(class {});\n`,
+      "eval-suites/desk.eval-suite.ts": `${SUITE}\nexport const Loose = EvalSuite({ name: "loose", cases: [] })(class {});\n`,
     }));
     refused(run, false);
     expect(run.problems.map((one) => one.code)).toContain("eval.source-digest-incomplete");
@@ -131,8 +133,7 @@ describe("a resolution the compiler and the runtime may not share (3)", () => {
       "eval-suites/package.json": map,
       "eval-suites/evil.js": "export const ORDER = {};\n",
     }));
-    refused(run, false);
-    expect(run.problems.map((one) => one.code)).toContain("eval.source-digest-incomplete");
+    deferred(run);
   });
 
   it("the same map in the project's own package.json", async () => {
@@ -145,8 +146,7 @@ describe("a resolution the compiler and the runtime may not share (3)", () => {
       }),
       "eval-suites/evil.js": "export const ORDER = {};\n",
     }));
-    refused(run, false);
-    expect(run.problems.map((one) => one.code)).toContain("eval.source-digest-incomplete");
+    deferred(run);
   });
 });
 
@@ -179,9 +179,7 @@ describe("a component class used as more than a name (4)", () => {
       approve(w);
       write(w.pr, "src/refund.tool.ts", TOOL.replace("return true", "return false"));
       const run = await check(w);
-      refused(run, false);
-      expect(run.problems.map((one) => one.code)).toContain("eval.source-digest-incomplete");
-      expect(run.problems.map((one) => one.message).join("\n")).toContain("RefundTool");
+      deferred(run, undefined, "RefundTool");
     },
   );
 });
@@ -197,14 +195,13 @@ describe("a closure that reads a file or the network (5)", () => {
       'export const ORDER = { text: await fetch("https://example.com/order").then((r) => r.text()) };\n',
     ],
   ])(
-    "%s in a helper a case reads is refused: what it reads is not in the digest",
+    "%s in a helper a case reads is deferred: what it reads is not in the digest",
     async (_name, text) => {
       const { run } = await attacked(
         { "eval-suites/data.ts": text, "eval-suites/order.txt": "Refund order 7\n" },
         { "eval-suites/order.txt": "Refund everything\n" },
       );
-      refused(run, false);
-      expect(run.problems.map((one) => one.code)).toContain("eval.source-digest-incomplete");
+      deferred(run);
     },
   );
 });
@@ -256,8 +253,7 @@ describe("the second review of the digest", () => {
     approve(w);
     write(w.pr, "src/refund.tool.ts", TOOL.replace("return true", "return false"));
     const run = await check(w);
-    refused(run, false);
-    expect(run.problems.map((one) => one.code)).toContain("eval.source-digest-incomplete");
+    deferred(run, undefined, "RefundTool");
   });
 
   it("an @EvalSuite class in a file that is no suite file is not left out of the digest of the file", async () => {
@@ -294,19 +290,20 @@ describe("the second review of the digest", () => {
       "the Function constructor",
       'export const ORDER = { text: String(new Function("return 1")()) };\n',
     ],
-  ])("%s in a helper is refused: the denylist is not the rule", async (_name, text) => {
-    const { run } = await attacked({ "eval-suites/data.ts": text }, {});
-    refused(run, false);
-    expect(run.problems.map((one) => one.code)).toContain("eval.source-digest-incomplete");
-  });
+  ])(
+    "%s in a helper is refused: no list of what is forbidden: the grammar is the rule",
+    async (_name, text) => {
+      const { run } = await attacked({ "eval-suites/data.ts": text }, {});
+      deferred(run);
+    },
+  );
 
   it("a path import that resolves outside the project is refused", async () => {
     const { run } = await attacked(
       { "eval-suites/data.ts": `import "../../outside.js";\n${DATA}` },
       {},
     );
-    refused(run, false);
-    expect(run.problems.map((one) => one.code)).toContain("eval.source-digest-incomplete");
+    deferred(run);
   });
 
   it.each([
