@@ -29,7 +29,7 @@ const SETTINGS = {
   labelsFolder: join(FOLDER, "labels"),
   tags: undefined,
   labeler: "anna",
-  golden: { kind: "off", reason: "no application here" },
+  drafts: { kind: "off", reason: "no application here" },
 } as const;
 
 const get = (url: string, request: Partial<EvalUiRequest> = {}) =>

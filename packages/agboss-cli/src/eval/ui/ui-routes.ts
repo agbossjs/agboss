@@ -11,7 +11,7 @@ import { suiteLabelsOf, type SuiteLabels } from "./labels-file.js";
 import { runFilesOf } from "./run-folder.js";
 import { saveLabel } from "./save-label.js";
 import { isOwnHost, isOwnOrigin, isToken } from "./ui-guard.js";
-import { goldenFormOf, saveGoldenCase, type GoldenSource } from "./golden-case.js";
+import { draftFormOf, saveDraft, type DraftSource } from "./draft-case.js";
 import { element } from "../html/html.js";
 import { htmlResponse, textResponse, type EvalUiResponse } from "./ui-responses.js";
 
@@ -46,8 +46,8 @@ export interface EvalUiSettings {
   readonly tags: readonly EvalFailureTag[] | undefined;
   /** Who labels, as the forms start. */
   readonly labeler: string;
-  /** Where "save as golden case" reads executions and writes cases (#397 PR 5). */
-  readonly golden: GoldenSource;
+  /** Where "save as draft" writes a run's draft: beside the suite's file (#870). */
+  readonly drafts: DraftSource;
   /** The lifecycle of the project's items from the approval ledger, as the server started (#870); none without a project. */
   readonly review?: ReviewSummary;
 }
@@ -103,21 +103,23 @@ function runPage(settings: EvalUiSettings, file: string, saved: string | null): 
     tags: settings.tags ?? [],
     labels: given,
   };
-  const golden = {
-    source: settings.golden,
-    action: `${action}/golden`,
+  const drafts = {
+    source: settings.drafts,
+    action: `${action}/drafts`,
     token: settings.token,
     report,
   };
   const bounded = boundedPageOf(report, {
     back: { href: `/?token=${settings.token}`, label: "← All runs" },
-    ...(saved === null ? {} : { notice: `Saved as the case "${saved}" of ${report.suite}.` }),
+    ...(saved === null
+      ? {}
+      : { notice: `Saved as the draft "${saved}" of ${report.suite} (it gates nothing).` }),
     sections: calibrationOf(report, labels),
     isPostingForms: true,
     runExtrasOf: (caseIndex, each, result) =>
       element("div", { class: "run-extras" }, [
         labelFormsOf(labelling, caseIndex, each, result),
-        goldenFormOf(golden, caseIndex, each, result),
+        draftFormOf(drafts, caseIndex, each, result),
       ]),
   });
   if (bounded.kind === "too-large")
@@ -173,21 +175,17 @@ async function routePost(
     return textResponse(403, "agboss eval ui needs the token it printed in the form");
   const labels = /^\/runs\/([^/]+)\/labels$/u.exec(url.pathname);
   if (labels?.[1] !== undefined) return postLabel(settings, decodeURIComponent(labels[1]), form);
-  const golden = /^\/runs\/([^/]+)\/golden$/u.exec(url.pathname);
-  if (golden?.[1] !== undefined) return postGolden(settings, decodeURIComponent(golden[1]), form);
+  const drafts = /^\/runs\/([^/]+)\/drafts$/u.exec(url.pathname);
+  if (drafts?.[1] !== undefined) return postDraft(settings, decodeURIComponent(drafts[1]), form);
   return textResponse(404, `nothing to post to at ${url.pathname}`);
 }
 
-function postGolden(
-  settings: EvalUiSettings,
-  file: string,
-  form: URLSearchParams,
-): Promise<EvalUiResponse> | EvalUiResponse {
+function postDraft(settings: EvalUiSettings, file: string, form: URLSearchParams): EvalUiResponse {
   const found = runOf(settings, file);
   if (found.kind === "answer") return found.response;
-  return saveGoldenCase(
+  return saveDraft(
     {
-      source: settings.golden,
+      source: settings.drafts,
       report: found.report,
       runPage: (fragment, saved) => runHrefOf(settings)(file, fragment, saved),
     },

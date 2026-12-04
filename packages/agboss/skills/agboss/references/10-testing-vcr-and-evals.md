@@ -1822,17 +1822,13 @@ cascade) · spent $0.3120`). `--report <run.json>` writes the run artifact — `
   `eval/labels/<suite>.jsonl` (`--labels-dir`), exactly what `npx agboss eval calibrate` reads; the
   page's calibration (κ per pair of raters, confusion, disagreements) is recomputed on every load.
   Label disagreements first: they are where a judge needs a better rubric or deterministic code.
-- Golden cases there (#397 PR 5): a run with an execution has "Save as golden case" — its kept
-  execution drafted exactly as `npx agboss generate eval-case <name> --from-execution <executionId>`
-  drafts it (the turn, the contexts, the thread's earlier turns as `history`, its calls as
-  `tools.required`) and written into the suite's file under the name you give. It needs the
-  application's history (`@Application({ retention: { executionRecords } })`, its stores opened; the
-  application from `package.json` or `--application`) — without it the page says so instead of a
-  button. The file is written whole and atomically, only if it is still the one the page was made from
-  (else 409: reload), never over a case of the same name (409). The execution is the run's own: the
-  kept record on the run's thread, of the run's `tenantId` — an id kept for several tenants of a run
-  from before artifacts carried the tenant (version 3 or older) is 409: run the suite again. Review the case, then
-  commit it.
+- Drafts there (#870): each run has "Save as draft" — what the run observed (its tool calls, the router's
+  route, its answer; no input: the artifact keeps none) written into the suite's
+  `<suite>.eval-drafts.json` beside its file, under the name you give. A draft gates nothing and is no case: you
+  write it into the suite's `cases` yourself (the machine path is `casesFrom`) and sign it with
+  `npx agboss eval approve --case <name>`. It reads no execution history. The file is written whole and
+  atomically, only if it is still the one the page was made from (else 409: reload), never over a draft of
+  the same name (409), never over a file that is no drafts file.
   `npx agboss eval show <run.json> [--html <report.html>]` reads a saved artifact back: the table,
   and the same page; it runs nothing.
 - `--profile <name>` runs the suite on the application's profiles (`src/config/<name>.config.*`; `a,b` layers them); the case's `history` turns

@@ -18,6 +18,8 @@ export enum EvalDraftSource {
   Cassette = "cassette",
   /** A DTO's constraints: valid inputs at their bounds, nothing observed. */
   Structural = "structural",
+  /** A run of a suite saved from its report (`agboss eval ui`): what that run observed, no input (the report keeps none). */
+  Run = "run",
   /** A kept production execution `eval mine-traces` found worth a case (#1030): a draft, never an approved case. */
   Trace = "trace",
 }

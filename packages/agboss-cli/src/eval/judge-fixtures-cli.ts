@@ -9,6 +9,7 @@ import {
 } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { analyse, requireHuman, requireRegistry, signAndAppend } from "./approve-analysis.js";
+import { listFlag } from "./item-flags.js";
 import {
   chosenOf,
   countsOf,
@@ -176,7 +177,7 @@ export async function approveJudgeFixturesCommand(
   context: CommandContext,
 ): Promise<CommandOutcome> {
   const judge = textOption(context.values, "judge") ?? "";
-  const ids = (textOption(context.values, "fixture") ?? "").split(",").filter((one) => one !== "");
+  const ids = listFlag(context, "fixture");
   if (ids.length === 0)
     throw usageError(
       "eval approve",

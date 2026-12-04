@@ -136,13 +136,25 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
     });
 
     // a name no item has is refused, nothing signed (never a silent skip)
+    // (--case repeats, and each is a comma list too)
     const nobody = await agboss(
-      ["eval", "approve", ...common, "--key", bob, "--case", "no-such-case"],
+      ["eval", "approve", ...common, "--key", bob, "--case", "no-such-case", "--case", "x,y"],
       dir,
     );
     expect([nobody.code, nobody.stderr]).toEqual([
       2,
-      expect.stringContaining("no such item: case:lookup-agent-eval-suite/no-such-case"),
+      expect.stringContaining(
+        "no such item: case:lookup-agent-eval-suite/no-such-case, case:lookup-agent-eval-suite/x, case:lookup-agent-eval-suite/y",
+      ),
+    ]);
+    // a tag no case carries is refused the same way
+    const untagged = await agboss(
+      ["eval", "deprecate", ...common, "--key", bob, "--reason", "x", "--tag", "refund"],
+      dir,
+    );
+    expect([untagged.code, untagged.stderr]).toEqual([
+      2,
+      expect.stringContaining("no case carries the tag tag:refund"),
     ]);
     expect(ledgerOf(dir)).toHaveLength(1);
 

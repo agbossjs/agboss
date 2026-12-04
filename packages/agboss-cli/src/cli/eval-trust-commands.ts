@@ -58,7 +58,8 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
       text(
         "fixture",
         "<id,…>",
-        "with --judge: the drafts moved into the judge's fixtures and signed with the judge, in one batch",
+        "with --judge: the drafts moved into the judge's fixtures and signed with the judge, in one batch; repeat it or give a list",
+        { multiple: true },
       ),
       text("key", "<path>", "the approver's key file (its .pub beside it)", { required: true }),
       text(
@@ -66,8 +67,18 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
         "<name>",
         "only this suite's policy and cases (judges and the project policy always)",
       ),
-      text("item", "<id,…>", "only these items (case:<suite>/<case>, judge:<name>, …)"),
-      text("case", "<name,…>", "only these cases: of --suite, or written <suite>/<case>"),
+      text(
+        "item",
+        "<id,…>",
+        "only these items (case:<suite>/<case>, judge:<name>, …); repeatable",
+        { multiple: true },
+      ),
+      text(
+        "case",
+        "<name,…>",
+        "only these cases: of --suite, or written <suite>/<case>; repeatable",
+        { multiple: true },
+      ),
       text("kind", "<kind>", "structural (default) or calibration", {
         choices: ["structural", "calibration"],
       }),
@@ -91,8 +102,21 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
         "<text>",
         "what replaces it (a case, a tag, an intent change), kept with the reason",
       ),
-      text("case", "<name,…>", "retire these cases: of --suite, or written <suite>/<case>"),
-      text("judge", "<name,…>", "retire these judges"),
+      text(
+        "case",
+        "<name,…>",
+        "retire these cases: of --suite, or written <suite>/<case>; repeatable",
+        { multiple: true },
+      ),
+      text("judge", "<name,…>", "retire these judges; repeatable", { multiple: true }),
+      text(
+        "tag",
+        "<tag>",
+        "retire the cases of --suite that carry this tag (a bare word is tag:<word>); repeatable",
+        {
+          multiple: true,
+        },
+      ),
       text("suite", "<name>", "read only this suite (default: every suite of the application)"),
       ...LEDGER_FILES,
       APPLICATION,

@@ -1,5 +1,5 @@
-import { appendFileSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import {
   APPROVAL_NAMESPACE,
   batchPayloadOf,
@@ -20,6 +20,7 @@ import { requiredText, textOption, type CommandContext, trustedEnvOf } from "../
 import { CliError, usageError } from "../cli/errors.js";
 import { humanTouchError } from "../cli/human-touch.js";
 import { publicKeyTextOf, signWithSshKeygen } from "./ssh-sign.js";
+import { DEFAULT_BASELINE_DIR } from "./baseline.js";
 import { collectSurfaces } from "./surfaces-cli.js";
 import { readTrust, type TrustState } from "./trust-store.js";
 
@@ -41,12 +42,28 @@ export interface Analysis {
   readonly findings: readonly LedgerFinding[];
   /** Where each suite's file is, by its name: its drafts file (#870) is beside it. */
   readonly suiteFiles: ReadonlyMap<string, string>;
+  /** The cohorts of each case by its item id: what `--tag` selects by. */
+  readonly cohorts: ReadonlyMap<string, readonly string[]>;
 }
+
+/**
+ * Whether the project has a baseline yet (decision 100): any `<suite>.baseline.json` in the baselines folder
+ * (`--baseline-dir`, else `eval-suites/baselines`). Until one is saved an unsigned item counts with a
+ * notice (Day 0); after it, it is an error.
+ */
+export const projectHasBaseline = (context: CommandContext): boolean =>
+  hasBaselineIn(
+    resolve(context.io.cwd, textOption(context.values, "baseline-dir") ?? DEFAULT_BASELINE_DIR),
+  );
+
+/** Whether a folder holds a `<suite>.baseline.json`. */
+export const hasBaselineIn = (dir: string): boolean =>
+  existsSync(dir) && readdirSync(dir).some((name) => name.endsWith(".baseline.json"));
 
 /** The surfaces, the trust files and every item's derived state; with `--suite` only that suite's items and what it uses. */
 export async function analyse(context: CommandContext): Promise<Analysis> {
   const suite = textOption(context.values, "suite");
-  const { surfaces, root, suiteFiles } = await collectSurfaces(context, {
+  const { surfaces, root, suiteFiles, cohorts } = await collectSurfaces(context, {
     withPolicy: true,
     ...(suite === undefined ? {} : { suite }),
   });
@@ -65,8 +82,9 @@ export async function analyse(context: CommandContext): Promise<Analysis> {
     surfaces,
     trust,
     statuses,
-    findings: findingsOfStatuses(statuses, { hasBaseline: false }),
+    findings: findingsOfStatuses(statuses, { hasBaseline: projectHasBaseline(context) }),
     suiteFiles,
+    cohorts,
   };
 }
 

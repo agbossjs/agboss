@@ -136,8 +136,8 @@ npm test
   #401) in `.agboss/desk-offline.sqlite`: `npm run records:check` runs it once,
   exports the kept records (`agboss executions export --tenant default --out .agboss/records/desk.jsonl`)
   and drafts an eval case from the newest (`agboss generate eval-case lookup-from-history --suite
-  desk-eval-suite --from-execution <id> --dry-run`) — what `agboss eval ui`'s "Save as golden case"
-  (#397 PR 5) writes into the suite.
+  desk-eval-suite --from-execution <id> --dry-run`) — what `agboss eval ui`'s "Save as draft"
+  (#870) writes beside the suite (a draft gates nothing).
   `tests/desk/workflows/desk/desk-cassette.test.ts` replays the desk from a [VCR](Testing#vcr--recorded-runs) cassette,
   `tests/desk/workflows/desk/__snapshots__/desk-lookup.cassette.json`, recorded offline through the same transport
   (`AGBOSS_VCR_MODE=record npx vitest run tests/desk/workflows/desk/desk-cassette.test.ts`, #439); `npm run check` runs

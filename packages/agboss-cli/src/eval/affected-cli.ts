@@ -23,7 +23,8 @@ import { applicationIdentityOf } from "./application-identity.js";
 import { runtimeIdentityOf } from "./runtime-identity.js";
 import type { BaselineRuntime } from "./baseline-compact.js";
 import { contextOf, type SourceContext } from "./source-context.js";
-import { rootOf, surfacesOfFound, type SurfaceWork } from "./surfaces-cli.js";
+import { rootOf } from "./surfaces-cli.js";
+import { surfacesOfFound, type SurfaceWork } from "./suite-surfaces-cli.js";
 
 /**
  * The reading half of `--affected` (#863): the surfaces, code closures and runtime identity the project has

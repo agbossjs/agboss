@@ -16,7 +16,7 @@ import {
   type CommandOutcome,
 } from "../cli/context.js";
 import { usageError } from "../cli/errors.js";
-import { itemIdsOf } from "./item-flags.js";
+import { itemIdsOf, listFlag } from "./item-flags.js";
 import {
   analyse,
   describeGroup,
@@ -141,14 +141,12 @@ function retirement(
 /** `agboss eval deprecate <item>… --reason <text> --key <path>`: the retirement record of an item that is gone or kept on purpose. */
 export async function evalDeprecateCommand(context: CommandContext): Promise<CommandOutcome> {
   const given = requiredText(context.values, "reason");
-  const named = ["item", "case", "judge"].some(
-    (flag) => textOption(context.values, flag) !== undefined,
-  );
+  const named = ["item", "case", "judge", "tag"].some((flag) => listFlag(context, flag).length > 0);
   if (context.positionals.length < 2 && !named)
     throw usageError(
       "eval deprecate",
       "usage.missing-argument",
-      "name the items to retire: agboss eval deprecate <item-id>… (or --case <names>, --judge <names>) --reason <text>",
+      "name the items to retire: agboss eval deprecate <item-id>… (or --case <names>, --judge <names>, --tag <tag>) --reason <text>",
     );
   if (given === "")
     throw usageError(

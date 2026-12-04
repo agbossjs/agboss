@@ -1,0 +1,111 @@
+import { createHash } from "node:crypto";
+import { dirname } from "node:path";
+import type { Class } from "@agboss/core";
+import {
+  checkEvalSuite,
+  cohortsOf,
+  functionSourceDigest,
+  type FoundEvalSuite,
+  judgeWorldsOf,
+  loadEvalSuites,
+  surfacesOfSuite,
+  type Surface,
+  type SurfaceContext,
+} from "@agboss/core/internal";
+import { assembleApplication, type CliApplication } from "../cli/cli-application.js";
+import { loadOptions, textOption, type CommandContext } from "../cli/context.js";
+import { CliError, usageError } from "../cli/errors.js";
+import { judgesWithConflictingFixtures } from "./judge-gate-trust.js";
+
+/** The surfaces of the eval suites of the application (#1466): what `eval surfaces`, `review`, `approve` and `eval run --affected` hash. */
+
+const COMMAND = "eval surfaces";
+
+/**
+ * An inline function of a suite (a hook, a predicate) is digested with the closure of the suite class that
+ * holds it: the analyzer's digest covers the captured in-project bindings and the helpers it calls, imports
+ * stand as externals (decision 80). Where the suite has no digest the context keeps the default, which
+ * fails closed on a function that reads anything from outside itself.
+ */
+function withSuiteClosure(known: SurfaceContext, suite: Class): SurfaceContext {
+  const closure = known.sourceDigestOf?.(suite);
+  if (closure === undefined) return known;
+  return {
+    ...known,
+    functionDigest: (fn) =>
+      createHash("sha256")
+        .update(`${functionSourceDigest(fn)}\n${closure}`)
+        .digest("hex"),
+  };
+}
+
+/** What the surfaces of several suites share: the application, assembled once and only when a suite names a judge. */
+export interface SurfaceWork {
+  assembled?: Awaited<ReturnType<typeof assembleApplication>>;
+}
+
+/** The surfaces of one suite: its policy, its cases and the judges it or its cases name. */
+export async function surfacesOfFound(
+  context: CommandContext,
+  loaded: CliApplication,
+  known: SurfaceContext,
+  one: FoundEvalSuite,
+  work: SurfaceWork,
+): Promise<readonly Surface[]> {
+  const meta = checkEvalSuite(loaded.application, one.suite);
+  const hasJudges = meta.judges.length > 0 || meta.cases.some((c) => (c.judges ?? []).length > 0);
+  let worlds: Awaited<ReturnType<typeof judgeWorldsOf>> | undefined;
+  if (hasJudges) {
+    // a judge is what the workflow and the profile it is judged in resolve (#871)
+    work.assembled ??= await assembleApplication(
+      context,
+      loaded,
+      textOption(context.values, "profile"),
+    );
+    worlds = await judgeWorldsOf(work.assembled, meta, context.io.env);
+  }
+  return surfacesOfSuite(
+    meta,
+    worlds === undefined
+      ? withSuiteClosure(known, one.suite)
+      : { ...withSuiteClosure(known, one.suite), judgeWorldOf: (cls) => worlds.get(cls) },
+    { dir: dirname(one.file) },
+  );
+}
+
+/** The surfaces of the suites the selection names (every suite when it names none). */
+export async function suiteSurfaces(
+  context: CommandContext,
+  loaded: CliApplication,
+  known: SurfaceContext,
+  suite: string | undefined,
+): Promise<{
+  readonly surfaces: readonly Surface[];
+  readonly files: ReadonlyMap<string, string>;
+  readonly cohorts: ReadonlyMap<string, readonly string[]>;
+}> {
+  const found = await loadEvalSuites(loaded.application, loadOptions(context));
+  if (suite !== undefined && !found.some((one) => one.name === suite))
+    throw usageError(COMMAND, "usage.option-value", `no eval suite named "${suite}"`);
+  const work: SurfaceWork = {};
+  const surfaces: Surface[] = [];
+  const chosen = found.filter((one) => suite === undefined || one.name === suite);
+  for (const one of chosen)
+    surfaces.push(...(await surfacesOfFound(context, loaded, known, one, work)));
+  const conflicting = judgesWithConflictingFixtures(surfaces);
+  if (conflicting.length > 0)
+    throw new CliError(
+      "language",
+      "eval.judge-fixtures-conflict",
+      `judge ${conflicting.join(", ")} has different fixtures files in different suites — a judge is one signed item with one set of fixtures: keep one judges/<judge>.fixtures.jsonl for it`,
+    );
+  const cohorts = chosen.flatMap((one) => {
+    const meta = checkEvalSuite(loaded.application, one.suite);
+    return meta.cases.map((c) => [`case:${one.name}/${c.name}`, cohortsOf(meta, c)] as const);
+  });
+  return {
+    surfaces,
+    files: new Map(chosen.map((one) => [one.name, one.file])),
+    cohorts: new Map(cohorts),
+  };
+}

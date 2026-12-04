@@ -471,32 +471,27 @@ outside 1–4, a tag the taxonomy lacks, a judge or run the artifact has no verd
 labels file that does not read is never rewritten — `409`; a form above 64 KB `413`. Only the labels
 files and the suites' files (below) are written.
 
-#### Saving a run as a golden case (#397 PR 5)
+#### Saving a run as a draft (#870, #397 PR 5)
 
-A run with an execution has *Save as golden case*: a name (`<case>-run-<n>` to start with) and a
-button. It reads that execution back from the application's history and drafts it exactly as
-[`agboss generate eval-case --from-execution`](Eval-Suites#a-case-from-a-kept-execution-agboss-generate-eval-case)
-does — one builder (`evalCaseDraftOf`, `withEvalCase`): its input as the turn, its contexts, the
-thread's earlier finished turns as `history`, the calls it ran as `tools.required`, masked as kept,
-its classes imported — and writes the case into the suite's file (the suite of the artifact, among
-the application's `eval-suites/`), then comes back to the run with *Saved as the case "…" of …*.
+Each run has *Save as draft*: a name (`<case>-run-<n>` to start with) and a button. It writes what the
+run observed — the tool calls of its last turn, the route a node suite's router took, its answer — as one
+draft of the suite's `<suite>.eval-drafts.json`, beside the suite's file (the one [`agboss eval seed`](Eval-Suites)
+writes). A draft is **not** a case: it gates nothing, it holds `observed` and no expectation, and it has no
+`input` (the artifact keeps none), so it says `needs: ["input"]`. You turn it into a case by writing it into the
+suite's `cases` (nothing edits your `.ts`; `casesFrom` is the machine path) and signing it with
+`agboss eval approve --case <name>`. It is made from the report alone: no execution history is read, no store
+opened and nothing built.
 
-The application is `package.json`'s (`"agboss": { "application" }`) or `--application <path>`, its
-stores opened — nothing is built or run. The history is there
-only with `@Application({ retention: { executionRecords } })` ([Execution history](Execution-history)):
-without it — and without an application, or with one that does not load, or for a suite the project
-does not have — the run says why in place of the button, and the labels still work.
+The application is `package.json`'s (`"agboss": { "application" }`) or `--application <path>`, only to find the
+suite's file; without one, or for a suite the project does not have, the run says why in place of the button,
+and the labels still work.
 
-The file is written whole and atomically (a temporary file renamed over it), and only if it is still
-the one the page was made from: the form carries the file's ETag (a hash of its content), and a
-file changed since — by another save, an editor, a pull — is `409` (reload the page and save again).
-A case of the same name is `409` and the file stays as it was. The execution is the run's own
-(#397 PR 5b): the kept record with the run's execution id on the run's thread, of the run's
-`tenantId` (the artifact keeps it from `schemaVersion` 4) — so an id another tenant kept too is never
-taken by mistake. One the history does not have is `404`; one kept for several tenants, of a run
-recorded before runs carried their tenant, is `409`: run the suite again and save from the new run; a form whose run
-and execution do not match the artifact, or without a name, `400`. The form is protected like a label's: the token in its
-body, the page's `Origin`, the `Host` — else `403`. Review the case in your editor and commit it.
+The drafts file is written whole and atomically (a temporary file renamed over it), and only if it is still the
+one the page was made from: the form carries its ETag (a hash of its content; of the empty text when there is
+none yet), and a file changed since is `409` (reload the page and save again). A draft of the same name is `409`
+and the file stays as it was; a file that is no `agboss.eval-drafts` file is never overwritten (`409`); a form whose
+run is not in the artifact, or without a name, `400`. The form is protected like a label's: the token in its body,
+the page's `Origin`, the `Host` — else `403`.
 
 ### A run's trace (`schemaVersion` 2, #397)
 
@@ -774,7 +769,11 @@ export class DeskAgentEvalSuite {}
   from the case's `given` (`tools`, `mcp`, `rag`, `a2a`, `now`), and a tool nothing answers for fails
   the run (`eval.boundary-unstubbed`), never runs for real; `Cassette` — answers from the suite's
   `toolCassette` file (`*.tool-cassette.json`, `kind: "agboss.tool-cassette"`, apart from the model's
-  VCR cassette); `Sandbox` — the tools run over the `sandbox` services the suite lists; `Live` — the
+  VCR cassette); `Sandbox` — the node's real `@Tool` / `@Action` code runs (DTO validation, interceptors, PII
+  policies included) over the `sandbox` services the suite lists, with the network blocked but for the
+  `@ModelProvider`, and `beforeAttempt` / `afterAttempt` reset the services between attempts — a case's
+  `given.seed` (plain serializable data, in the case's surface hash) reaches `beforeAttempt` as `attempt.seed`
+  to fill them (`[eval.tool-eval-mode-options]` outside Sandbox); `Live` — the
   real tools run, and a repeat (`runs` above 1, variants) is `[eval.live-repeats-effect]` unless every
   tool is `"read-only"`.
 - **`expected`** is what a node must give: `route` for a router (the component it chooses), `output`
