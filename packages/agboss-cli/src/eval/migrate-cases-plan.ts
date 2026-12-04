@@ -51,7 +51,7 @@ export async function plan(
   readonly inline: MigrateCasesResult["inlineSuites"];
 }> {
   const planned: PlannedDataset[] = [];
-  const inline: { suite: string; cases: number }[] = [];
+  const inline: { suite: string; cases: number; nextCommand: string }[] = [];
   const taken = new Map<string, string>();
   for (const found of suites) {
     const written = writtenCasesOf(found.suite) ?? [];
