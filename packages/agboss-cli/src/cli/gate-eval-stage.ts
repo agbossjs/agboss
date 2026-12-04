@@ -11,6 +11,7 @@ import {
 } from "./context.js";
 import { CliError, EXIT_CODES, usageError } from "./errors.js";
 import { NO_HOLDOUT, type HoldoutStage } from "./gate-eval-holdout.js";
+import { remainingOf } from "./gate-eval-remaining.js";
 import { evalPlanOf, type EvalPlan } from "./gate-eval-plan.js";
 import type { Stop } from "./gate-stop.js";
 import type { GatesPolicy, Trigger } from "./gates-policy.js";
@@ -180,7 +181,9 @@ async function holdoutRunOf(
   holdout: HoldoutStage,
   reports: readonly EvalRunReport[],
 ): Promise<CliError | undefined> {
-  return plan.holdout === undefined ? undefined : holdout.run(context, plan.holdout, reports);
+  return plan.holdout === undefined
+    ? undefined
+    : holdout.run(remainingOf(context, plan, reports), plan.holdout, reports);
 }
 
 /**

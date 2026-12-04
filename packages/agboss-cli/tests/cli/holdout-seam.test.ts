@@ -2,149 +2,16 @@
  * #1468 — the seam the eval stage of `gate run` asks the holdout through: `admit` before any model is called, `run` after the
  * visible suites passed, on a project whose suite pins a hidden set. Real `ssh-keygen` keys made for the test.
  */
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { EvalRunReport } from "@agboss/core/eval";
 import { describe, expect, it } from "vitest";
-import type { CommandContext } from "../../src/cli/context.js";
 import { holdoutSeamOf, passRateOf, type HoldoutSeamAsk } from "../../src/eval/holdout-seam.js";
-import { HIDDEN_CASES } from "../fixtures/cli/holdout/holdout-set.js";
-import { agboss, envelope } from "./agboss.js";
-
-const APPLICATION = new URL("../fixtures/cli/holdout/holdout.application.ts", import.meta.url)
-  .pathname;
-const hasOpenSsh = spawnSync("ssh-keygen", ["-?"]).error === undefined;
-const SUITE = "lookup-agent-eval-suite";
+import { hasOpenSsh, released, SUITE } from "./holdout-released.js";
 
 describe("the pass rate the gate counts", () => {
   it("is the cases that passed every run over the cases that ran", () => {
     expect(passRateOf({ cases: 5, passHatK: 3 })).toEqual({ passed: 3, total: 5 });
   });
 });
-
-/** A published set of the fixture's hidden cases, a project and the environment of a protected release. */
-async function released() {
-  const dir = mkdtempSync(join(tmpdir(), "agboss-holdout-seam-"));
-  writeFileSync(join(dir, "tsconfig.json"), "{}");
-  writeFileSync(join(dir, "gates.yaml"), "signing:\n  mode: ssh-key\n");
-  const keys = mkdtempSync(join(tmpdir(), "agboss-holdout-seam-keys-"));
-  const key = (name: string): string => {
-    execFileSync(
-      "ssh-keygen",
-      ["-t", "ed25519", "-N", "", "-q", "-f", join(keys, name), "-C", name],
-      { stdio: "pipe" },
-    );
-    return join(keys, name);
-  };
-  const [alice, bob, ci] = [key("alice"), key("bob"), key("ci")];
-  const store = mkdtempSync(join(tmpdir(), "agboss-holdout-seam-store-"));
-  const cases = join(keys, "cases.jsonl");
-  writeFileSync(cases, `${HIDDEN_CASES.map((one) => JSON.stringify(one)).join("\n")}\n`);
-  await agboss(["signers", "init", "--key", alice, "--id", "alice"], dir);
-  await agboss(
-    [
-      "signers",
-      "add",
-      "--key",
-      alice,
-      "--new-key",
-      `${bob}.pub`,
-      "--id",
-      "bob",
-      "--role",
-      "custodian",
-    ],
-    dir,
-  );
-  await agboss(
-    [
-      "signers",
-      "add",
-      "--key",
-      alice,
-      "--new-key",
-      `${ci}.pub`,
-      "--id",
-      "ci",
-      "--role",
-      "attester",
-    ],
-    dir,
-  );
-  const published = await agboss(
-    [
-      "holdout",
-      "rotate",
-      "--suite",
-      SUITE,
-      "--cases",
-      cases,
-      "--key",
-      bob,
-      "--holdout-store",
-      store,
-      "--json",
-    ],
-    dir,
-    {},
-    true,
-  );
-  expect(published.code, published.stderr).toBe(0);
-  const reference = (envelope(published).result as { holdoutReference: string }).holdoutReference;
-  expect(reference).toBe(
-    "holdout:sha256:8a904ea2f19db0f4c94b70077ee84406eb05a8ae2548b0b7c1b0fcc6bedaf60c",
-  );
-  const pin = envelope(await agboss(["signers", "pin", "--json"], dir)).result as {
-    registryGenesisHash: string;
-    minimumSequence: number;
-    minimumHead: string;
-  };
-  const checkpoint = (
-    envelope(
-      await agboss(
-        ["holdout", "verify", "--holdout-store", store, "--application", APPLICATION, "--json"],
-        dir,
-      ),
-    ).result as { checkpoint: string }
-  ).checkpoint;
-  const env: NodeJS.ProcessEnv = {
-    CI: "true",
-    GITHUB_EVENT_NAME: "push",
-    GITHUB_REF_PROTECTED: "true",
-    AGBOSS_SIGNERS_ROOT: pin.registryGenesisHash,
-    AGBOSS_SIGNERS_CHECKPOINT: `${String(pin.minimumSequence)}:${pin.minimumHead}`,
-    AGBOSS_HOLDOUT_CHECKPOINT: checkpoint,
-  };
-  const context = (
-    values: Record<string, string> = {},
-    over: NodeJS.ProcessEnv = {},
-  ): CommandContext => ({
-    command: "gate run",
-    values: {
-      application: APPLICATION,
-      project: dir,
-      "attest-key": ci,
-      "holdout-store": store,
-      ...values,
-    },
-    positionals: [],
-    json: false,
-    io: {
-      cwd: dir,
-      env: { ...env, ...over },
-      trustedEnv: { ...env, ...over },
-      stdinIsTTY: false,
-      stdout: { write: () => true },
-      stderr: { write: () => true },
-      registerTypeScript: false,
-    },
-    say: () => undefined,
-    warn: () => undefined,
-  });
-  return { dir, context, store };
-}
 
 const visible = (passHatK: number, cases = 10) =>
   [

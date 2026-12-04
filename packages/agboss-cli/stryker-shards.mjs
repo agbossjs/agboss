@@ -126,6 +126,7 @@ export const SHARDS = {
       // refusals, the stage that runs it and keeps each layer's exit code, the holdout seam that fails closed
       "src/cli/gate-eval-holdout.ts",
       "src/cli/gate-eval-plan.ts",
+      "src/cli/gate-eval-remaining.ts",
       "src/cli/gate-eval-stage.ts",
       "src/cli/gate-pending.ts",
       "src/cli/gate-run-data.ts",

@@ -7,6 +7,7 @@ import { buildStages } from "./gate-build.js";
 import { gateCheckAsData } from "./gate-check-data.js";
 import { evalStage, withEval } from "./gate-eval-stage.js";
 import type { HoldoutStage } from "./gate-eval-holdout.js";
+import { hiddenRunner } from "../eval/holdout-hidden.js";
 import { holdoutSeamOf } from "../eval/holdout-seam.js";
 import { asksEval } from "./gate-eval-plan.js";
 import { gateCheck, gateFailure, printGateProblems } from "./gate-check.js";
@@ -174,7 +175,7 @@ export async function gateRun(
   context: CommandContext,
   trigger: Trigger,
   policy: GatesPolicy,
-  holdout: HoldoutStage = holdoutSeamOf(),
+  holdout: HoldoutStage = holdoutSeamOf(hiddenRunner),
 ): Promise<CommandOutcome> {
   const pending = pendingStagesOf(policy, trigger);
   const first = await supplyFirst(context, trigger, policy, pending);

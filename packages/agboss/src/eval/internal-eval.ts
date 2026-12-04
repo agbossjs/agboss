@@ -5,6 +5,7 @@ export { seedSuite, type EvalDraftsFile } from "./seed/seed.js";
 export { draftOfRun, EvalDraftNameTakenError, withDraft } from "./seed/draft-of-run.js";
 export { EVAL_DRAFTS_KIND, type EvalDraft } from "./seed/draft.js";
 export { evalSuiteOf, writtenCasesOf } from "./suite/eval-suite.decorator.js";
+export { hiddenSuiteOf } from "./suite/hidden-suite.js";
 export { evalCasesSchemaOf } from "./suite/cases-schema.js";
 export {
   MAX_DATASET_RECORDS,

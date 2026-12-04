@@ -7,10 +7,12 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { EvalRunReport } from "@agboss/core/eval";
 import type { CommandContext } from "../../src/cli/context.js";
 import { agboss } from "./agboss.js";
 import { CliError } from "../../src/cli/errors.js";
 import type { HoldoutStage } from "../../src/cli/gate-eval-holdout.js";
+import { remainingOf } from "../../src/cli/gate-eval-remaining.js";
 import { evalPlanOf } from "../../src/cli/gate-eval-plan.js";
 import { evalRunValuesOf, evalStage } from "../../src/cli/gate-eval-stage.js";
 import { readGatesPolicy, type GatesPolicy, type Trigger } from "../../src/cli/gates-policy.js";
@@ -203,5 +205,44 @@ describe("#864: a baseline gates the stage, a regression is exit 5", () => {
     const stage = await evalStage(contextOf(cwd, {}), "pull-request", policy);
 
     expect(stage.report).toEqual({ stage: "eval", status: "failed", exitCode: 5 });
+  });
+});
+
+describe("#1468: the limits the hidden run is left", () => {
+  const spent = (spentUsd: number, spentTokens: number) =>
+    ({ budget: { spentUsd, spentTokens } }) as unknown as EvalRunReport;
+  const plan = (line: string) => {
+    const { policy } = policyOf("schedule", line);
+    return evalPlanOf(policy, "schedule");
+  };
+
+  it("are the stage's limits less what the visible suites spent together (one meter: the most any report shows), the mode of the plan", () => {
+    const context = contextOf(".", { "holdout-store": "s", "max-spend": "99" });
+
+    const left = remainingOf(
+      context,
+      plan("{ mode: stability, maxSpend: 5 USD, maxTokens: 1000 }"),
+      [spent(1.5, 300), spent(2, 400)],
+    );
+
+    expect(left.values).toMatchObject({
+      "holdout-store": "s",
+      mode: "stability",
+      "max-spend": "3",
+      "max-tokens": "600",
+    });
+  });
+
+  it("are none once spent: never below 0, and a limit the plan does not have is not made up", () => {
+    const context = contextOf(".", {});
+
+    const out = remainingOf(context, plan("{ maxSpend: 1 USD, maxTokens: 10 }"), [spent(4, 90)]);
+    const none = remainingOf(context, plan("{}"), [spent(4, 90)]);
+    const noReports = remainingOf(context, plan("{ maxTokens: 10 }"), []);
+
+    expect(out.values).toMatchObject({ "max-spend": "0", "max-tokens": "0" });
+    expect(none.values).not.toHaveProperty("max-spend");
+    expect(none.values).not.toHaveProperty("max-tokens");
+    expect(noReports.values).toMatchObject({ "max-tokens": "10" });
   });
 });
