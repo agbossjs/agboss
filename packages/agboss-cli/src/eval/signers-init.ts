@@ -84,9 +84,17 @@ export async function signersInitCommand(context: CommandContext): Promise<Comma
     timestamp: new Date().toISOString(),
   });
   const genesis = genesisHashOf(written.record);
-  const pinFile = saveLocalPin(root, trustedEnvOf(context.io), genesis, 0, registryRecordHash(written.record));
+  const pinFile = saveLocalPin(
+    root,
+    trustedEnvOf(context.io),
+    genesis,
+    0,
+    registryRecordHash(written.record),
+  );
   context.say(`registry → ${file}`);
-  context.say(`pinned locally (${pinFile}); pin it in CI too: AGBOSS_SIGNERS_ROOT=${genesis} AGBOSS_SIGNERS_MINIMUM_SEQUENCE=0 AGBOSS_SIGNERS_HEAD=${registryRecordHash(written.record)}`);
+  context.say(
+    `pinned locally (${pinFile}); pin it in CI too: AGBOSS_SIGNERS_ROOT=${genesis} AGBOSS_SIGNERS_MINIMUM_SEQUENCE=0 AGBOSS_SIGNERS_HEAD=${registryRecordHash(written.record)}`,
+  );
   context.warn(
     "with one approver nobody could sign the recovery of a lost key: add a second with `agboss signers add`",
   );

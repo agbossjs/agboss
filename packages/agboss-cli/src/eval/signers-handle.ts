@@ -1,10 +1,10 @@
 import type { CommandHandler } from "../cli/context.js";
 import { usageError } from "../cli/errors.js";
 import { signersInitCommand } from "./signers-init.js";
+import { signersPinCommand } from "./signers-pin.js";
 import {
   signersAddCommand,
   signersListCommand,
-  signersPinCommand,
   signersRequireHardwareCommand,
   signersRetireCommand,
   signersRevokeCommand,

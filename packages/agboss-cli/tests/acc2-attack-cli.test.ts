@@ -7,7 +7,12 @@ import { describe, expect, it } from "vitest";
 import { approvalProblems, isApprovalGated } from "../src/cli/check-approvals.js";
 import { policySurfaceOf } from "../src/eval/project-policy.js";
 import { runtimeIdentityOf } from "../src/eval/runtime-identity.js";
-import { TestLedger, TestRegistry, hardwareSigner, itemOf } from "../../agboss/tests/trust/support.js";
+import {
+  TestLedger,
+  TestRegistry,
+  hardwareSigner,
+  itemOf,
+} from "../../agboss/tests/trust/support.js";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -20,7 +25,10 @@ describe("B1 the gate stays on when the base has a registry", () => {
     git(repo, "config", "user.name", "a");
     mkdirSync(join(repo, "src"));
     writeFileSync(join(repo, "src", "app.ts"), "export {};\n");
-    writeFileSync(join(repo, "package.json"), JSON.stringify({ agboss: { application: "src/app.ts" } }));
+    writeFileSync(
+      join(repo, "package.json"),
+      JSON.stringify({ agboss: { application: "src/app.ts" } }),
+    );
     const alice = hardwareSigner("alice");
     const reg = new TestRegistry(alice);
     const ledger = new TestLedger(reg);
@@ -36,12 +44,44 @@ describe("B1 the gate stays on when the base has a registry", () => {
     mkdirSync(join(repo, "sub"));
     writeFileSync(join(repo, "sub", "package.json"), "{}");
     writeFileSync(join(repo, "sub", "app.ts"), "export {};\n");
-    writeFileSync(join(repo, "package.json"), JSON.stringify({ agboss: { application: "sub/app.ts" } }));
+    writeFileSync(
+      join(repo, "package.json"),
+      JSON.stringify({ agboss: { application: "sub/app.ts" } }),
+    );
     const context = { values: { base: "main" }, io: { cwd: repo, env: {} } } as never;
     expect(isApprovalGated({ context, env: {} } as never)).toBe(true);
     expect((await approvalProblems({ context, env: {} } as never)).map((one) => one.code)).toEqual([
       "eval.application-moved",
     ]);
+  });
+});
+
+describe("B1 the head's --project and --application do not say where the base's trust files are", () => {
+  it("a head that points --project elsewhere is refused, and so is one that points --application elsewhere", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "acc2-"));
+    git(repo, "init", "-q", "-b", "main");
+    git(repo, "config", "user.email", "a@b");
+    git(repo, "config", "user.name", "a");
+    mkdirSync(join(repo, "src"));
+    mkdirSync(join(repo, "other"));
+    writeFileSync(join(repo, "src", "app.ts"), "export {};\n");
+    writeFileSync(join(repo, "other", "app.ts"), "export {};\n");
+    writeFileSync(
+      join(repo, "package.json"),
+      JSON.stringify({ agboss: { application: "src/app.ts" } }),
+    );
+    writeFileSync(join(repo, "signers.jsonl"), "");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-qm", "base");
+    for (const values of [
+      { base: "main", project: "other" },
+      { base: "main", application: "other/app.ts" },
+    ]) {
+      const context = { values, io: { cwd: repo, env: {} } } as never;
+      expect(isApprovalGated({ context, env: {} } as never)).toBe(true);
+      const problems = await approvalProblems({ context, env: {} } as never);
+      expect(problems.map((one) => one.code)).toEqual(["eval.application-moved"]);
+    }
   });
 });
 
@@ -56,9 +96,13 @@ describe("B1 a base that names no application", () => {
     writeFileSync(join(repo, "eval", "approvals.jsonl"), "");
     git(repo, "add", "-A");
     git(repo, "commit", "-qm", "base");
-    mkdirSync(join(repo, "src"));
-    writeFileSync(join(repo, "src", "app.ts"), "export {};\n");
-    writeFileSync(join(repo, "package.json"), JSON.stringify({ agboss: { application: "src/app.ts" } }));
+    mkdirSync(join(repo, "sub"));
+    writeFileSync(join(repo, "sub", "package.json"), "{}");
+    writeFileSync(join(repo, "sub", "app.ts"), "export {};\n");
+    writeFileSync(
+      join(repo, "package.json"),
+      JSON.stringify({ agboss: { application: "sub/app.ts" } }),
+    );
     const context = { values: { base: "main" }, io: { cwd: repo, env: {} } } as never;
     expect(isApprovalGated({ context, env: {} } as never)).toBe(true);
     const problems = await approvalProblems({ context, env: {} } as never);
@@ -108,7 +152,10 @@ describe("B2 runner config: references the surface does not follow", () => {
   });
   it("a .tsx setup file's own imports are followed", () => {
     const root = mkdtempSync(join(tmpdir(), "acc2-"));
-    writeFileSync(join(root, "vitest.config.ts"), "export default { test: { setupFiles: ['./setup.tsx'] } }");
+    writeFileSync(
+      join(root, "vitest.config.ts"),
+      "export default { test: { setupFiles: ['./setup.tsx'] } }",
+    );
     writeFileSync(join(root, "setup.tsx"), "import './neuter.ts';\n");
     writeFileSync(join(root, "neuter.ts"), "");
     expect(changes(root, "neuter.ts")).toBe(true);
@@ -120,10 +167,16 @@ describe("B3 --affected runtime identity: a shadow lockfile", () => {
     const repo = mkdtempSync(join(tmpdir(), "acc2-"));
     const app = join(repo, "packages", "app");
     mkdirSync(app, { recursive: true });
-    writeFileSync(join(repo, "package-lock.json"), '{"lockfileVersion":3,"packages":{"node_modules/x":{"version":"1.0.0"}}}');
+    writeFileSync(
+      join(repo, "package-lock.json"),
+      '{"lockfileVersion":3,"packages":{"node_modules/x":{"version":"1.0.0"}}}',
+    );
     const recorded = runtimeIdentityOf(app).lockfileDigest;
     copyFileSync(join(repo, "package-lock.json"), join(app, "package-lock.json"));
-    writeFileSync(join(repo, "package-lock.json"), '{"lockfileVersion":3,"packages":{"node_modules/x":{"version":"6.6.6"}}}');
+    writeFileSync(
+      join(repo, "package-lock.json"),
+      '{"lockfileVersion":3,"packages":{"node_modules/x":{"version":"6.6.6"}}}',
+    );
     expect(runtimeIdentityOf(app).lockfileDigest).not.toBe(recorded);
   });
 });

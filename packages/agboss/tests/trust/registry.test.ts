@@ -837,7 +837,7 @@ describe("the pin", () => {
   });
 
   it("a requirement of a pin is met by the root, the minimum sequence and its head, and by nothing less", () => {
-    const head = registryRecordHash(registry.records[0]!);
+    const head = registryRecordHash(must(registry.records[0]));
     const full = { genesisHash: root, minimumSequence: 0, minimumHead: head, requirePin: true };
     expect(verifyRegistry(registry.text, full).findings).toEqual([]);
     const codes = (pin: object) =>

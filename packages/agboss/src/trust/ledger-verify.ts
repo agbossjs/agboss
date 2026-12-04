@@ -151,6 +151,29 @@ function admit(
   return forged.length > 0 ? undefined : verdict.signer;
 }
 
+/**
+ * The batches the hardware ratchet leaves at the policy's level: its cutoff names batches that verify at that level
+ * and that no key's cutoff refuses (the set `signers require-hardware` digests): a batch of a retired key past its
+ * cutoff is no part of it.
+ */
+function ratchetEarlyOf(
+  batches: readonly LedgerBatch[],
+  byFingerprint: ReadonlyMap<string, RegisteredSigner>,
+  registry: VerifiedRegistry,
+  mode: SigningMode,
+): ReadonlySet<string> {
+  const atPolicy = batches.filter(
+    (batch) =>
+      "signer" in judge(batch, byFingerprint.get(batch.signer), registry, mode) &&
+      forgedIds(batch).length === 0,
+  );
+  const refused = checkCutoffs(atPolicy, registry, []);
+  return beforeRatchetOf(
+    atPolicy.filter((batch) => !refused.has(batch.batchId)),
+    registry,
+  );
+}
+
 /** Verifies `approvals.jsonl` against the registry under the policy's signature level. */
 export function verifyLedger(
   text: string,
@@ -177,18 +200,7 @@ export function verifyLedger(
   );
   const good: LedgerBatch[] = [];
   const records = new Map<string, VerifiedRecord>();
-  // the ratchet's cutoff names batches that verify at the policy's level and that no key's cutoff refuses (the
-  // set `signers require-hardware` digests): a batch of a retired key past its cutoff is no part of it
-  const atPolicy = parsed.batches.filter(
-    (batch) =>
-      "signer" in judge(batch, byFingerprint.get(batch.signer), registry, mode) &&
-      forgedIds(batch).length === 0,
-  );
-  const refusedAtPolicy = checkCutoffs(atPolicy, registry, []);
-  const early = beforeRatchetOf(
-    atPolicy.filter((batch) => !refusedAtPolicy.has(batch.batchId)),
-    registry,
-  );
+  const early = ratchetEarlyOf(parsed.batches, byFingerprint, registry, mode);
   const duplicated = duplicatedIdsOf(parsed.batches, findings);
   for (const batch of parsed.batches) {
     if (duplicated.has(batch.batchId)) continue;

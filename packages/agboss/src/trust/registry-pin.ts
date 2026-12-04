@@ -38,30 +38,58 @@ const rollback = (chain: Chain, message: string, at?: number): void => {
   chain.findings.push(registryFinding(RegistryCode.Rollback, message, at));
 };
 
-/**
- * The rollback check: the chain reaches the pinned sequence, the pinned sequence is a whole number, and the record
- * at it is the pinned one (`minimumHead`) — a fork from an earlier record, extended to the same length, is another chain.
- * A run that requires the pin (CI, `start`) wants the sequence and its head both.
- */
+/** No minimum sequence is pinned: that is an error where a head is pinned alone, or where the run requires the pin. */
+function checkNoMinimum(chain: Chain, pin: RegistryPin): void {
+  if (pin.minimumHead !== undefined)
+    rollback(
+      chain,
+      "a pinned head (AGBOSS_SIGNERS_HEAD) names no minimum sequence: the rollback check cannot run, so no approval counts",
+    );
+  else if (pin.requirePin === true && pin.genesisHash !== undefined)
+    rollback(
+      chain,
+      "the root is pinned without a minimum sequence (AGBOSS_SIGNERS_MINIMUM_SEQUENCE) and this run requires one: a rolled-back registry cannot be told, so no approval counts",
+    );
+}
+
+/** The record at the pinned sequence is the pinned one: a fork from an earlier record, extended to the same length, is another chain. */
+function checkHead(chain: Chain, pin: RegistryPin, minimum: number): void {
+  const { minimumHead: head } = pin;
+  const record = chain.records[minimum];
+  if (head === undefined) {
+    if (pin.requirePin === true)
+      rollback(
+        chain,
+        "the minimum sequence is pinned without the hash of its record (AGBOSS_SIGNERS_HEAD) and this run requires one: a forked registry cannot be told, so no approval counts",
+      );
+  } else if (record === undefined || registryRecordHash(record) !== head)
+    rollback(
+      chain,
+      `the record at the pinned sequence ${String(minimum)} is not the pinned head (AGBOSS_SIGNERS_HEAD): the registry is a fork of the pinned one`,
+      minimum,
+    );
+}
+
+/** The rollback check: the pinned sequence is a whole number, the chain reaches it, and the record at it is the pinned head. */
 function checkMinimum(chain: Chain, pin: RegistryPin): void {
-  const { minimumSequence: minimum, minimumHead: head } = pin;
+  const minimum = pin.minimumSequence;
   if (minimum === undefined) {
-    if (head !== undefined)
-      rollback(chain, "a pinned head (AGBOSS_SIGNERS_HEAD) names no minimum sequence: the rollback check cannot run, so no approval counts");
-    else if (pin.requirePin === true && pin.genesisHash !== undefined)
-      rollback(chain, "the root is pinned without a minimum sequence (AGBOSS_SIGNERS_MINIMUM_SEQUENCE) and this run requires one: a rolled-back registry cannot be told, so no approval counts");
+    checkNoMinimum(chain, pin);
     return;
   }
   const last = chain.records.at(-1)?.seq;
   if (!Number.isSafeInteger(minimum) || minimum < 0)
-    rollback(chain, "the pinned minimum sequence is not a whole number (AGBOSS_SIGNERS_MINIMUM_SEQUENCE): the rollback check cannot run, so no approval counts");
+    rollback(
+      chain,
+      "the pinned minimum sequence is not a whole number (AGBOSS_SIGNERS_MINIMUM_SEQUENCE): the rollback check cannot run, so no approval counts",
+    );
   else if ((last ?? -1) < minimum)
-    rollback(chain, `the registry ends at sequence ${String(last ?? -1)}, below the pinned minimum ${String(minimum)}`, last);
-  else if (head === undefined) {
-    if (pin.requirePin === true)
-      rollback(chain, "the minimum sequence is pinned without the hash of its record (AGBOSS_SIGNERS_HEAD) and this run requires one: a forked registry cannot be told, so no approval counts");
-  } else if (chain.records[minimum] === undefined || registryRecordHash(chain.records[minimum]) !== head)
-    rollback(chain, `the record at the pinned sequence ${String(minimum)} is not the pinned head (AGBOSS_SIGNERS_HEAD): the registry is a fork of the pinned one`, minimum);
+    rollback(
+      chain,
+      `the registry ends at sequence ${String(last ?? -1)}, below the pinned minimum ${String(minimum)}`,
+      last,
+    );
+  else checkHead(chain, pin, minimum);
 }
 
 /** Checks a chain against its pin. */

@@ -3,11 +3,10 @@ import { relative } from "node:path";
 import { notAppendedFindings, registryNotExtendedFindings } from "@agboss/core/internal";
 import { analyse, NEEDS_SIGNING } from "../eval/approve-analysis.js";
 import { baseRefOf, hasBaselineOf, textAtRef } from "../eval/baseline-presence.js";
-import { textOption } from "./context.js";
 import { rootOf } from "../eval/surfaces-cli.js";
 import { trustPathsOf } from "../eval/trust-store.js";
 import { applicationPathOf } from "./application-path.js";
-import { baseProjectOf, baseTreeHasTrustFiles, fromTop } from "./base-project.js";
+import { baseProjectOf, baseTreeHasTrustFiles, baseTrustRootsOf, fromTop } from "./base-project.js";
 import type { CheckProblem } from "./check-problems.js";
 import type { GateCheckTarget } from "./gate-check.js";
 
@@ -53,25 +52,26 @@ function movedProjectProblems(
   context: GateCheckTarget["context"],
   ref: string | undefined,
   root: string,
-  application: string,
+  applicationFile: string,
 ): readonly CheckProblem[] {
   if (ref === undefined) return [];
-  const base = baseProjectOf(context.io.cwd, ref, {
-    ...(textOption(context.values, "application") === undefined ? {} : { application: textOption(context.values, "application")! }),
-    ...(textOption(context.values, "project") === undefined ? {} : { project: textOption(context.values, "project")! }),
-  });
-  if (base === undefined)
-    return baseTreeHasTrustFiles(context.io.cwd, ref)
-      ? [
-          {
-            file: "package.json",
-            code: "eval.application-moved",
-            message:
-              "cannot determine the base branch's project (it names no application) while its tree holds a registry or a ledger; refusing",
-          },
-        ]
-      : [];
-  const now = { application: fromTop(context.io.cwd, application), root: fromTop(context.io.cwd, root) };
+  const base = baseProjectOf(context.io.cwd, ref);
+  const now = {
+    application: fromTop(context.io.cwd, applicationFile),
+    root: fromTop(context.io.cwd, root),
+  };
+  if (base === undefined) {
+    // the base names no application: the folders of its own trust files are where its project is
+    const roots = baseTrustRootsOf(context.io.cwd, ref);
+    if (roots.length === 0 || roots.includes(now.root)) return [];
+    return [
+      {
+        file: "package.json",
+        code: "eval.application-moved",
+        message: `cannot determine the base branch's project (it names no application) and the project root of this branch (${now.root || "."}) is not where the base branch keeps its registry or ledger; refusing`,
+      },
+    ];
+  }
   if (base.application === now.application && base.root === now.root) return [];
   return [
     {
@@ -99,7 +99,8 @@ export async function approvalProblems(target: GateCheckTarget): Promise<readonl
     ];
   const baseText = ref === undefined ? undefined : textAtRef(context.io.cwd, ref, paths.ledger);
   // the registry is a chain a branch only extends: a retired key forking it from an earlier record is refused
-  const baseRegistry = ref === undefined ? undefined : textAtRef(context.io.cwd, ref, paths.signers);
+  const baseRegistry =
+    ref === undefined ? undefined : textAtRef(context.io.cwd, ref, paths.signers);
   const registryFindings = [
     ...trust.registry.findings,
     ...(baseRegistry === undefined || trust.registryText === undefined

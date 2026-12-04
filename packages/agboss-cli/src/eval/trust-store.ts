@@ -81,7 +81,9 @@ export function pinOf(
         ? {}
         : { minimumSequence: /^\d{1,15}$/.test(minimum) ? Number(minimum) : Number.NaN }),
       // a head that is no hash matches no record: the registry fails closed
-      ...(head === undefined ? {} : { minimumHead: /^[0-9a-f]{64}$/.test(head) ? head : "malformed" }),
+      ...(head === undefined
+        ? {}
+        : { minimumHead: /^[0-9a-f]{64}$/.test(head) ? head : "malformed" }),
       source: "env",
     };
   const file = pinFileOf(root, env);
