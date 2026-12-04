@@ -647,7 +647,7 @@ export class RefundRequest {
 // @snippet
 import { Agent, Application, Tool, Workflow, WorkflowFinish, WorkflowStart, onStart } from "@agboss/core";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
-@Tool({ name: "refund-tool", description: "Refunds an order", input: RefundRequest, output: RefundRequest, approval: RefundToolApproval })
+@Tool({ name: "refund-tool", description: "Refunds an order", effect: "at-least-once", reason: "a repeated refund after a takeover is accepted in this sketch", input: RefundRequest, output: RefundRequest, approval: RefundToolApproval })
 export class RefundTool {
   execute(input: RefundRequest): Promise<RefundRequest> {
     return Promise.resolve(input);

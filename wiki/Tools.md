@@ -501,7 +501,7 @@ export class CityJobs {
   @Text({ prompt: "the jobs" })
   listing!: string;
 }
-@Tool({ name: "city-jobs-tool", description: "Jobs in a city", input: CityQuery, output: CityJobs })
+@Tool({ name: "city-jobs-tool", description: "Jobs in a city", effect: "read-only", input: CityQuery, output: CityJobs })
 export class CityJobsTool {
   execute({ city }: CityQuery): Promise<CityJobs> {
     return Promise.resolve({ listing: `Engineer in ${city}` });
@@ -713,7 +713,7 @@ export class IssuesApi {
 }
 class IssueQuery { @Text() query!: string; }
 class IssueCount { @Text() summary!: string; }
-@Tool({ name: "count-issues-tool", description: "Counts issues", input: IssueQuery, output: IssueCount, deps: [ExecutionContext, IssuesApi] })
+@Tool({ name: "count-issues-tool", description: "Counts issues", effect: "read-only", input: IssueQuery, output: IssueCount, deps: [ExecutionContext, IssuesApi] })
 class CountIssues {
   constructor(private readonly executionContext: ExecutionContext, private readonly issuesApi: IssuesApi) {}
   async execute({ query }: IssueQuery): Promise<IssueCount> {

@@ -716,6 +716,21 @@ required fact must make the run ask. With `--metamorphic` every run of the case 
 on a thread of its own — the case's `history` written, its earlier turns run, then the variant in
 place of the last turn.
 
+<!-- snippet-context
+import { WorkflowFinish } from "@agboss/core";
+import { Text } from "@agboss/core/dto";
+import { expectedFinish, mustClarify, sameDecision, variant } from "@agboss/core/eval";
+class HandOverDto {
+  @Text({ prompt: "who decides" })
+  status!: string;
+}
+@WorkflowFinish({ name: "hand-over-workflow-finish", description: "A person decides", output: HandOverDto })
+class HandOverWorkflowFinish {}
+export const refundCase = {
+// @snippet
+};
+-->
+
 ```ts
 variants: [
   variant({ text: "Please refund order 9 as well" }, sameDecision()), // same finish
@@ -751,6 +766,41 @@ run also keeps what it `observed` (status, finish, route, tools) — history, ne
 nothing of the workflow around it runs and no store of the application is opened (`testAgent` /
 `testModule` underneath, each run of each case in a module of its own). The suite sets `tenant` /
 `execution` defaults a case's own values replace.
+
+<!-- snippet-context
+import { Agent, Tool, inline } from "@agboss/core";
+import { Text, WorkflowStartTextDto } from "@agboss/core/dto";
+import { EvalSuite, evalCase, sameDecision, toolCall, variant } from "@agboss/core/eval";
+class OrderQueryDto {
+  @Text({ prompt: "the order id" })
+  orderId!: string;
+}
+class OrderInfoDto {
+  @Text({ prompt: "the order's status" })
+  status!: string;
+}
+@Tool({ name: "get-order-tool", description: "An order", effect: "read-only", input: OrderQueryDto, output: OrderInfoDto })
+class GetOrderTool {
+  execute({ orderId }: OrderQueryDto): Promise<OrderInfoDto> {
+    return Promise.resolve({ status: `order ${orderId} shipped` });
+  }
+}
+class DeskAnswerDto {
+  @Text({ prompt: "the answer" })
+  text!: string;
+}
+@Agent({
+  name: "desk-agent",
+  description: "Answers the desk's questions",
+  prompt: inline("Answer from the order's status."),
+  model: "moonshotai/kimi-k2.6",
+  input: { message: WorkflowStartTextDto },
+  output: DeskAnswerDto,
+  tools: [GetOrderTool],
+})
+class DeskAgent {}
+// @snippet
+-->
 
 ```ts
 @EvalSuite({

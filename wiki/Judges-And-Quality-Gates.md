@@ -383,7 +383,7 @@ export class OrderQuery {
 export class OrderInfo {
   @Text() status!: string;
 }
-@Tool({ name: "get-order-tool", description: "An order", input: OrderQuery, output: OrderInfo })
+@Tool({ name: "get-order-tool", description: "An order", effect: "read-only", input: OrderQuery, output: OrderInfo })
 export class GetOrderTool {
   execute({ orderId }: OrderQuery): Promise<OrderInfo> {
     return Promise.resolve({ status: `order ${orderId} shipped` });

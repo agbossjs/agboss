@@ -214,6 +214,7 @@ export class QueueTicketAction implements ActionHandler<QueueTicketAction> {
 import { toAction } from "@agboss/core";
 import { Ttl } from "@agboss/core";
 import { DecidedBy, Router, Workflow, onStart, type InputOf, type Route, type RouterHandler } from "@agboss/core";
+import { seconds } from "@agboss/core/units";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
 import { AnswerDto, AnswerWorkflowFinish, TicketWorkflowStart } from "./nodes.js";
 import { PageOnCallAction, PriorityAgent, PriorityDto, QueueTicketAction } from "./rule.parts.js";
@@ -224,6 +225,7 @@ import { PageOnCallAction, PriorityAgent, PriorityDto, QueueTicketAction } from 
   name: "priority-router",
   description: "Pages the on-call engineer for urgent messages, queues the rest",
   decidedBy: DecidedBy.Code,
+  timeout: seconds(30), // a code router has no built-in timeout
   input: { priority: PriorityDto },
   routes: [PageOnCallAction, QueueTicketAction],
 })

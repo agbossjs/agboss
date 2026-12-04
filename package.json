@@ -66,6 +66,7 @@
     "check:types": "node scripts/check-types.mjs",
     "check:api": "node scripts/api-report.mjs",
     "check:docs": "node scripts/check-docs.mjs",
+    "check:wiki": "scripts/wiki.sh check",
     "api:update": "node scripts/api-report.mjs --write",
     "check:packed": "npm run build && node scripts/check-packed.mjs"
   },

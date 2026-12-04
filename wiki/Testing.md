@@ -763,13 +763,13 @@ export class OrderQuery {
 export class OrderInfo {
   @Text() status!: string;
 }
-@Tool({ name: "get-order-tool", description: "An order", input: OrderQuery, output: OrderInfo })
+@Tool({ name: "get-order-tool", description: "An order", effect: "read-only", input: OrderQuery, output: OrderInfo })
 export class GetOrderTool {
   execute({ orderId }: OrderQuery): Promise<OrderInfo> {
     return Promise.resolve({ status: `order ${orderId} shipped` });
   }
 }
-@Tool({ name: "delete-order-tool", description: "Deletes", input: OrderQuery, output: OrderInfo })
+@Tool({ name: "delete-order-tool", description: "Deletes", effect: "at-least-once", reason: "a repeated delete of the same order is accepted", input: OrderQuery, output: OrderInfo })
 export class DeleteOrderTool {
   execute(): Promise<OrderInfo> {
     return Promise.resolve({ status: "deleted" });
@@ -1232,11 +1232,11 @@ it("looks the order up in the book it is given", async () => {
   (`replyWith('{"found":[{"kind":"person-name","text":"Anna Smith"}]}')`).
 
 <!-- snippet-context
-import { Decision, Injectable, Judge, JudgeChatModel, JudgeVerdict, PiiAction, PiiKind, PiiPolicy, type JudgeHandler, type JudgeInput } from "@agboss/core";
+import { Decision, Injectable, Judge, JudgeDecisionModel, JudgeVerdict, PiiAction, PiiKind, PiiPolicy, type JudgeHandler, type JudgeInput } from "@agboss/core";
 import { PlainTextDto } from "@agboss/core/dto";
-@Judge({ name: "grounded-judge", model: "typesafe/jev-1.13", output: PlainTextDto, deps: [JudgeChatModel], maxModelCalls: 4 })
+@Judge({ name: "grounded-judge", model: "typesafe/jev-1.13", output: PlainTextDto, deps: [JudgeDecisionModel], maxModelCalls: 4 })
 export class GroundedJudge implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeChatModel) {}
+  constructor(private readonly judgeModel: JudgeDecisionModel) {}
   async judge({ output, task }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     const answers = await this.judgeModel.decide({
       state: { task, reply: output.text },
@@ -1477,8 +1477,8 @@ questions are its code's — a change of them is a request that no longer matche
 criteria, a compaction that writes summaries by its prompt and strategy, a model reply interpreter
 by its instructions and answer, a PII policy that detects with a model by the kinds it asks for. A
 component decided by code calls no model and is never in a cassette. A **version 1** cassette (recorded before #395, no
-hashes) is no longer read: a replay fails with `CassetteMissingError` and `agboss check --cassettes`
-lists it as unreadable — re-record it with `AGBOSS_VCR_MODE=record npm test`. A recorded reply keeps its unparsable tool calls
+hashes) is no longer read: a replay fails with `CassetteMissingError` and `agboss gate check <trigger>`
+(with `cassettes: {}` in `gates.yaml`) lists it as unreadable — re-record it with `AGBOSS_VCR_MODE=record npm test`. A recorded reply keeps its unparsable tool calls
 (`invalid_tool_calls`) too.
 
 ## Files — `mockModel(FileTranscriber)`, `mockModel(FileRedactor)` (#899)

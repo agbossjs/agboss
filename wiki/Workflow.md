@@ -267,6 +267,7 @@ path after it then reaches a finish only through the undo, newest first; `agboss
 
 <!-- snippet-context
 import { Action, Metadata, Workflow, WorkflowFinish, WorkflowStart, onStart, toAction, toFinish, Ttl, type ActionHandler, type InputOf } from "@agboss/core";
+import { seconds } from "@agboss/core/units";
 import { OfferDraftDto } from "./offer.components.js";
 // @snippet
 @WorkflowStart({ name: "audit-workflow-start", description: "A draft", input: OfferDraftDto })
@@ -325,11 +326,11 @@ export class CompanyCheckAgent {}
 export class RankerAgent {}
 @WorkflowFinish({ name: "ranking-workflow-finish", description: "The ranking", output: RankingDto })
 export class RankingWorkflowFinish {}
-@Action({ name: "send-receipt-action", description: "Sends the receipt", input: { payment: PaymentDto }, timeout: seconds(30) })
+@Action({ name: "send-receipt-action", description: "Sends the receipt", effect: "at-least-once", reason: "a duplicate receipt mail is acceptable", input: { payment: PaymentDto }, timeout: seconds(30) })
 export class SendReceiptAction {
   async execute(): Promise<void> {}
 }
-@Action({ name: "update-crm-action", description: "Updates the CRM", input: { payment: PaymentDto }, timeout: seconds(30) })
+@Action({ name: "update-crm-action", description: "Updates the CRM", effect: "at-least-once", reason: "a repeated CRM update is acceptable", input: { payment: PaymentDto }, timeout: seconds(30) })
 export class UpdateCrmAction {
   async execute(): Promise<void> {}
 }

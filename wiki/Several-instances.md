@@ -137,7 +137,7 @@ export class JobScoutDatabaseStorage {}
   repository every statement after an `await` must run through `connection.serve(…)`: outside it the
   statement fails at once, every time (#1317).
 - With them, what one process wrote is there for the next: `agboss run` / `chat --thread <id>`
-  continue a thread after a restart, `agboss eval` / `replay` / `golden` read the records of
+  continue a thread after a restart, `agboss eval` reads the records of
   earlier runs (a workflow run on its own uses the infrastructure its application lists), a pause
   is resumed after a restart, and another instance on the file recovers a run whose process
   died ([Recovery](#recovery)). [`08-job-scout`](https://github.com/agbossjs/agboss-examples/tree/main/08-job-scout) lists all seven (the storage's path in dev:

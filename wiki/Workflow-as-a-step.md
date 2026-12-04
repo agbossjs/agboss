@@ -59,7 +59,7 @@ export class VendorCheckWorkflowStart {}
 export class VendorLinkCheckWorkflowStart {}
 @Agent({ name: "vendor-checker-agent", description: "Checks a vendor", prompt: inline("Check it."), model: "moonshotai/kimi-k2.6", input: { vendor: optional(VendorDto), link: optional(VendorLinkDto) }, output: oneOf(VendorScoreDto, VendorRejectedDto) })
 export class VendorCheckerAgent {}
-@Action({ name: "mark-vendor-failed-action", description: "Records a failed check", output: VendorCheckFailedDto, timeout: seconds(30) })
+@Action({ name: "mark-vendor-failed-action", description: "Records a failed check", effect: "at-least-once", reason: "a repeated failure record for the same vendor check is acceptable", output: VendorCheckFailedDto, timeout: seconds(30) })
 export class MarkVendorFailedAction {
   execute(): Promise<VendorCheckFailedDto> {
     return Promise.resolve({ failed: true });
@@ -87,7 +87,7 @@ export class VendorPickerAgent {}
 export class VendorRankerAgent {}
 @Agent({ name: "contract-agent", description: "Writes the contract", prompt: inline("Write it."), model: "moonshotai/kimi-k2.6", input: { score: VendorScoreDto }, output: ContractDto })
 export class ContractAgent {}
-@Action({ name: "notify-operator-action", description: "Tells the operator", input: { vendors: listOf(VendorDto) }, timeout: seconds(30) })
+@Action({ name: "notify-operator-action", description: "Tells the operator", effect: "at-least-once", reason: "a duplicate notice to the operator is acceptable", input: { vendors: listOf(VendorDto) }, timeout: seconds(30) })
 export class NotifyOperatorAction {
   async execute(): Promise<void> {}
 }
@@ -298,13 +298,13 @@ export class PaymentDoneDto {
 }
 @WorkflowStart({ name: "pay-workflow-start", description: "A payment", input: PaymentDto })
 export class PayWorkflowStart {}
-@Action({ name: "charge-card-action", description: "Charges the card", input: { payment: PaymentDto }, output: PaymentDoneDto, timeout: seconds(30) })
+@Action({ name: "charge-card-action", description: "Charges the card", effect: "at-least-once", reason: "the card processor deduplicates on the step idempotency key, so a repeat is one charge", input: { payment: PaymentDto }, output: PaymentDoneDto, timeout: seconds(30) })
 export class ChargeCardAction {
   execute(): Promise<PaymentDoneDto> {
     return Promise.resolve({ receipt: "r" });
   }
 }
-@Action({ name: "invoice-action", description: "Sends an invoice", input: { payment: PaymentDto }, output: PaymentDoneDto, timeout: seconds(30) })
+@Action({ name: "invoice-action", description: "Sends an invoice", effect: "at-least-once", reason: "a duplicate invoice mail is acceptable", input: { payment: PaymentDto }, output: PaymentDoneDto, timeout: seconds(30) })
 export class InvoiceAction {
   execute(): Promise<PaymentDoneDto> {
     return Promise.resolve({ receipt: "invoice" });
@@ -602,6 +602,7 @@ export class MergeAgent {}
   timeout: seconds(30),
   name: "subtopics-action",
   description: "Splits a topic into subtopics",
+  effect: "read-only",
   input: { topic: TopicDto, tooBroad: TopicTooBroadDto },
   output: listOf(TopicDto),
 })
@@ -615,6 +616,8 @@ export class SubtopicsAction implements ActionHandler<SubtopicsAction> {
   timeout: seconds(30),
   name: "mark-topic-failed-action",
   description: "Records a topic that could not be researched",
+  effect: "at-least-once",
+  reason: "a repeated failure record for the same topic is acceptable",
   input: { topic: TopicDto },
   output: TopicFailedDto,
 })

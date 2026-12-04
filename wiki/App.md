@@ -225,7 +225,7 @@ ledger, pauses, leases, trees, rate limits, checkpoints, the child queue, histor
 driver over one connection; `{ database, cluster?, objects? }` adds a `@ClusterStorage` (Redis) and an
 `@ObjectStorage` (files) beside it ([Several instances → SQLite](Several-instances#sqlite--several-instances-on-one-machine)).
 A store of your own `extends` its contract and is a driver's store, written with `defineStorageDriver`
-([Your own store](Your-own-store)). A workflow run on its own (`agboss eval` / `replay` / `golden`,
+([Your own store](Your-own-store)). A workflow run on its own (`agboss eval`,
 `createAppDeps`) uses the infrastructure of the one application that lists it.
 Running more than one instance: [Several instances](Several-instances). Every store contract has a
 fast `ping()` (#300) — `app.checkReadiness()` calls it; a project's own implementation adds it
