@@ -1,21 +1,48 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { CliError } from "../cli/errors.js";
 
 /**
  * Signing a person's record with `ssh-keygen -Y sign` (#1467, decisions 50 and 58): only signing calls it —
  * verification is pure TypeScript. Stock macOS `/usr/bin/ssh-keygen` is built without `libfido2` and
- * Windows 10 ships OpenSSH 8.1, so it probes `AGBOSS_SSH_KEYGEN`, Homebrew's, `/usr/local`, then `PATH`,
+ * Windows 10 ships OpenSSH 8.1, so it probes `AGBOSS_SSH_KEYGEN`, Homebrew's, `/usr/local`, the system's (never `PATH`),
  * and says exactly what to install when a hardware key cannot be used.
  */
 
-const CANDIDATES = ["/opt/homebrew/bin/ssh-keygen", "/usr/local/bin/ssh-keygen"];
+/** Where an `ssh-keygen` is looked for: absolute system places only, never `PATH` (a project's `node_modules/.bin` can shadow it). */
+const CANDIDATES = [
+  "/opt/homebrew/bin/ssh-keygen",
+  "/usr/local/bin/ssh-keygen",
+  "/usr/bin/ssh-keygen",
+  "/bin/ssh-keygen",
+  "C:\\Windows\\System32\\OpenSSH\\ssh-keygen.exe",
+];
 
-/** The `ssh-keygen` to use: the environment's, a package manager's, then the one on `PATH`. */
+/**
+ * The `ssh-keygen` to use: an absolute `AGBOSS_SSH_KEYGEN` of the process's own environment, else the first system
+ * one (Homebrew's before the stock one, which may lack FIDO2). None found, or a relative name given, is refused: a
+ * bare `ssh-keygen` would run whatever the project's `PATH` puts first.
+ */
 export function sshKeygenOf(env: NodeJS.ProcessEnv): string {
   const given = env.AGBOSS_SSH_KEYGEN;
-  if (given !== undefined && given !== "") return given;
-  return CANDIDATES.find((path) => existsSync(path)) ?? "ssh-keygen";
+  if (given !== undefined && given !== "") {
+    if (!isAbsolute(given))
+      throw new CliError(
+        "usage",
+        "usage.signing-unavailable",
+        "AGBOSS_SSH_KEYGEN must be an absolute path: a bare name is looked up on PATH, which a project can shadow",
+      );
+    return given;
+  }
+  const found = CANDIDATES.find((path) => existsSync(path));
+  if (found === undefined)
+    throw new CliError(
+      "usage",
+      "usage.signing-unavailable",
+      `no ssh-keygen in a system place (${CANDIDATES.join(", ")}); PATH is not searched — ${INSTALL}`,
+    );
+  return found;
 }
 
 const INSTALL =
