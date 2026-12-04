@@ -73,6 +73,69 @@ describe("reading an intent change file", () => {
   });
 });
 
+describe("the bounds of what a file may say", () => {
+  const withId = (id: string): string => TEXT.replace("id: refunds", `id: ${id}`);
+  const parsed = (text: string, id = "refunds"): boolean =>
+    parseIntentChange(text, { workflow: "desk", id }).ok;
+
+  it("an id is a lowercase slug of at most 63 characters that starts with a letter or a digit", () => {
+    expect(parsed(withId("a".repeat(63)), "a".repeat(63))).toBe(true);
+    expect(parsed(withId("a".repeat(64)), "a".repeat(64))).toBe(false);
+    expect(parsed(withId("0-a"), "0-a")).toBe(true);
+    for (const id of ["-a", "A", "a_b", "a b", ""]) expect(parsed(withId(id), id), id).toBe(false);
+    expect(parsed(TEXT.replace("supersedes: refunds-old", "supersedes: Bad"))).toBe(false);
+  });
+
+  it("a cohort is * or <dimension>:<value> with a dimension that starts with a letter and a value with no blank", () => {
+    const withCohort = (cohort: string): string =>
+      TEXT.replace('[region:eu, "tag:refund"]', `["${cohort}"]`);
+    for (const ok of ["*", "region:eu", "a-b_c:x:y"]) expect(parsed(withCohort(ok)), ok).toBe(true);
+    for (const bad of ["region:", "1a:x", "a b:c", "region:e u", "region", ":x"])
+      expect(parsed(withCohort(bad)), bad).toBe(false);
+  });
+
+  it("the statement is not blank and at most 2000 characters; a summary at most 500; no more than 64 cohorts, 50 execution ids", () => {
+    const statement = (text: string): string =>
+      TEXT.replace(/statement:.*\n/u, `statement: ${text}\n`);
+    expect(parsed(statement("x".repeat(2000)))).toBe(true);
+    expect(parsed(statement("x".repeat(2001)))).toBe(false);
+    expect(parsed(statement('" "'))).toBe(false);
+    expect(
+      parsed(TEXT.replace("summary: 7 negative feedback", `summary: ${"x".repeat(500)}`)),
+    ).toBe(true);
+    expect(
+      parsed(TEXT.replace("summary: 7 negative feedback", `summary: ${"x".repeat(501)}`)),
+    ).toBe(false);
+    const cohorts = (count: number): string =>
+      TEXT.replace(
+        '[region:eu, "tag:refund"]',
+        `[${Array.from({ length: count }, (_, i) => `c:${String(i)}`).join(", ")}]`,
+      );
+    expect(parsed(cohorts(64))).toBe(true);
+    expect(parsed(cohorts(65))).toBe(false);
+    const ids = (count: number): string =>
+      TEXT.replace(
+        "executionIds: [e1, e2]",
+        `executionIds: [${Array.from({ length: count }, (_, i) => `e${String(i)}`).join(", ")}]`,
+      );
+    expect(parsed(ids(50))).toBe(true);
+    expect(parsed(ids(51))).toBe(false);
+  });
+
+  it("a key the shape does not know is refused anywhere: in the scope, in an evidence entry, at the top", () => {
+    expect(
+      parsed(TEXT.replace("  nodes: [desk-agent]\n", "  nodes: [desk-agent]\n  owner: me\n")),
+    ).toBe(false);
+    expect(
+      parsed(
+        TEXT.replace("    clusterId: desk/route-a\n", "    clusterId: desk/route-a\n    note: x\n"),
+      ),
+    ).toBe(false);
+    expect(parsed(`${TEXT}approved: true\n`)).toBe(false);
+    expect(parsed(TEXT.replace("[desk-agent]", '[""]'))).toBe(false);
+  });
+});
+
 describe("the surface of an intent change", () => {
   it("covers every word of the file: statement, scope, nodes, evidence and supersedes each move a part", () => {
     const base = read(TEXT);
@@ -166,6 +229,17 @@ describe("the draft that mining proposes", () => {
     expect(intentPathOf(draft)).toBe(
       "eval-suites/intent-changes/desk/route-a-b-2026-11-20.intent.yaml",
     );
+  });
+
+  it("an id is the route's slug (at most 28 characters, no dangling hyphen) and the day it was last seen; a route of no letters is the day alone", () => {
+    expect(intentDraftOf({ ...proposal, routeSignature: "R".repeat(60) }, "m").id).toBe(
+      `${"r".repeat(28)}-2026-11-20`,
+    );
+    expect(intentDraftOf({ ...proposal, routeSignature: `${"r".repeat(27)}-x` }, "m").id).toBe(
+      `${"r".repeat(27)}-2026-11-20`,
+    );
+    expect(intentDraftOf({ ...proposal, routeSignature: "///" }, "m").id).toBe("2026-11-20");
+    expect(intentDraftOf({ ...proposal, routeSignature: "" }, "m").id).toBe("2026-11-20");
   });
 
   it("is written as a file that reads back, is not signable until a person gives it a cohort, and never has a status", () => {

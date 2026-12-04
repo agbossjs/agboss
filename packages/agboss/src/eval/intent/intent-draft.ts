@@ -12,13 +12,16 @@ const slugOf = (text: string): string =>
   text
     .toLowerCase()
     .replace(/[^a-z0-9]+/gu, "-")
-    .replace(/^-+|-+$/gu, "")
-    .slice(0, 40);
+    .replace(/^-+|-+$/gu, "");
+
+/** The longest part of a route in an id: the day it was last seen is what keeps two drafts of a route apart. */
+const ROUTE_ID_LENGTH = 28;
 
 /** The intent change a proposal drafts; the id is the route and the day it was last seen. */
 export function intentDraftOf(proposal: IntentChangeProposal, mineRunId: string): IntentChange {
   const day = proposal.evidence.lastSeen.slice(0, 10);
-  const id = slugOf(`${proposal.routeSignature}-${day}`) || `drift-${day}`;
+  const route = slugOf(proposal.routeSignature).slice(0, ROUTE_ID_LENGTH).replace(/-+$/u, "");
+  const id = route === "" ? day : `${route}-${day}`;
   return {
     id,
     workflow: proposal.workflow,
