@@ -2,6 +2,8 @@
 export { runNodeSuite, suiteDirOf } from "./run/node-run.js";
 export type { NodeRunOptions } from "./run/node-types.js";
 export { seedSuite, type EvalDraftsFile } from "./seed/seed.js";
+export { draftOfRun, EvalDraftNameTakenError, withDraft } from "./seed/draft-of-run.js";
+export { EVAL_DRAFTS_KIND, type EvalDraft } from "./seed/draft.js";
 export { evalSuiteOf } from "./suite/eval-suite.decorator.js";
 export {
   surrogatedCaseDraft,
@@ -33,6 +35,8 @@ export {
 } from "./judge-gate/cache.js";
 export { unapprovedFixtureProblems, type JudgeFixtureStanding } from "./judge-gate/coverage.js";
 export { judgeWorldsOf } from "./judge-gate/judge-world.js";
+export { SEED_COUNTS, seedJudgeDrafts, type SeedJudgeResult } from "./judge-gate/seed-judge.js";
+export { seedGeneratorOf, seedWorldOf } from "./judge-gate/seed-judge-world.js";
 export {
   gateSuiteJudges,
   modelJudgesOf,

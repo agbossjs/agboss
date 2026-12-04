@@ -608,6 +608,13 @@ export function childSourcesIn(workflows: readonly SnapshotSource[]): ChildSnaps
 export function classIdOf(cls: abstract new (...args: never[]) => unknown): string;
 
 // @public
+export function cohortsOf(suite: {
+    readonly slices?: Readonly<Record<string, string>> | undefined;
+    readonly tenant?: unknown;
+    readonly execution?: unknown;
+}, written: EvalCase): readonly string[];
+
+// @public
 export function compareBundleProfiles(bundleOf: (profile: string) => Promise<AssembledWorkflow>, names: readonly string[], options: AppDepsOptions, tasksOf: (base: AppDeps) => Promise<readonly string[]>): Promise<ProfileComparison>;
 
 // @public
@@ -968,6 +975,9 @@ export function disagreementLineOf(record: ExecutionHistoryRecord, signal: Signa
 export const DRAFTED_BUCKETS: ReadonlySet<MiningBucket>;
 
 // @public
+export function draftOfRun(report: EvalRunReport, result: EvalRunResult, name: string): EvalDraft;
+
+// @public
 export interface DraftPause {
     readonly actor?: {
         readonly id: string;
@@ -1044,6 +1054,9 @@ export function envResolverOf(overrides: readonly EnvOverrides<EnvContract>[], p
 export type ErrorDetails = Readonly<Record<string, unknown>>;
 
 // @public
+export const EVAL_DRAFTS_KIND = "agboss.eval-drafts";
+
+// @public
 export type EvalCalibrationResult = {
     readonly kind: "calibrated";
     readonly calibration: EvalCalibration;
@@ -1070,6 +1083,25 @@ export interface EvalCaseDraft {
 
 // @public
 export function evalCaseDraftOf(name: string, observed: ObservedExecution): EvalCaseDraft;
+
+// @public
+export interface EvalDraft {
+    readonly input?: unknown;
+    // (undocumented)
+    readonly name: string;
+    readonly needs: readonly "input"[];
+    // (undocumented)
+    readonly observed?: EvalDraftObserved;
+    readonly provenance?: EvalDraftProvenance;
+    // (undocumented)
+    readonly source: EvalDraftSource;
+}
+
+// @public
+export class EvalDraftNameTakenError extends Error {
+    // (undocumented)
+    name: string;
+}
 
 // @public
 export interface EvalDraftsFile {
@@ -2582,7 +2614,30 @@ export interface RuntimeContexts {
 export function saveGolden(file: string, set: GoldenSet): Promise<void>;
 
 // @public
+export const SEED_COUNTS: Readonly<Record<"strict" | "bootstrap", Readonly<Record<JudgeFixtureKind, number>>>>;
+
+// @public
+export function seedGeneratorOf(deps: AppDeps, judge: JudgeRecord, choice: {
+    readonly model?: string | undefined;
+    readonly provider?: string | undefined;
+}): SeedGenerator;
+
+// @public
+export function seedJudgeDrafts(options: SeedJudgeOptions): Promise<SeedJudgeResult>;
+
+// @public
+export interface SeedJudgeResult {
+    // (undocumented)
+    readonly drafts: readonly JudgeFixture[];
+    // (undocumented)
+    readonly refused: readonly SeedRefusal[];
+}
+
+// @public
 export function seedSuite(meta: EvalSuiteMeta, options?: SeedOptions): EvalDraftsFile;
+
+// @public
+export function seedWorldOf(built: BuiltApplication, judge: Class<object>, env: NodeJS.ProcessEnv): Promise<SeedWorld | undefined>;
 
 // @public
 export const sha256Hex: (text: string | Uint8Array) => string;
@@ -3041,6 +3096,9 @@ export interface Waiting {
 export const waitingOf: (statuses: readonly ItemStatus[], surfaces: ReadonlyMap<string, SurfaceParts>) => readonly Waiting[];
 
 // @public
+export function withDraft(existing: EvalDraftsFile | undefined, report: EvalRunReport, draft: EvalDraft): EvalDraftsFile;
+
+// @public
 export function withReservedExecutionId<TOptions extends object>(options: TOptions, executionId: string): TOptions;
 
 // @public
@@ -3384,6 +3442,8 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "Schedule".
 // src/eval/judge-gate/coverage.ts - (ae-undocumented) Missing documentation for "judge".
 // src/eval/judge-gate/coverage.ts - (ae-undocumented) Missing documentation for "fixtures".
+// src/eval/judge-gate/seed-judge.ts - (ae-undocumented) Missing documentation for "drafts".
+// src/eval/judge-gate/seed-judge.ts - (ae-undocumented) Missing documentation for "refused".
 // src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "now".
 // src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "read".
 // src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "write".
@@ -3423,6 +3483,10 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/eval/run/run-suite.ts - (ae-undocumented) Missing documentation for "maxTokens".
 // src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "SpendMeter".
 // src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "report".
+// src/eval/seed/draft-of-run.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "source".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "observed".
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "kind".
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "schemaVersion".
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "suite".

@@ -2,6 +2,7 @@
 import { JUDGE_GATE_OPTIONS } from "./eval-judge-gate-options.js";
 import { AFFECTED, EVAL_PLAN_SUBCOMMANDS } from "./eval-plan-command.js";
 import { EVAL_MINE_SUBCOMMANDS } from "./eval-mine-command.js";
+import { EVAL_SEED_JUDGE_SUBCOMMAND } from "./eval-seed-judge-command.js";
 import { EVAL_TRUST_SUBCOMMANDS } from "./eval-trust-commands.js";
 import type { CommandSpec } from "./command-spec.js";
 import { EVAL_DOCS, EVAL_GROUP_DESCRIPTION } from "./eval-docs.js";
@@ -15,9 +16,9 @@ export const EVAL_COMMAND: CommandSpec = {
   summary:
     "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), recorded runs scored with Jev (score), draft cases of a node suite seeded at $0 (seed), kept executions mined at $0 (mine-traces)",
   usage:
-    "agboss eval <run|plan|score|show|calibrate|ui|seed|mine-traces|surfaces|review|approve|deprecate> [options]",
+    "agboss eval <run|plan|score|show|calibrate|ui|seed|seed-judge|mine-traces|surfaces|review|approve|deprecate> [options]",
   positionals:
-    "run | plan | score | show | calibrate | ui | seed | mine-traces | surfaces | review | approve | deprecate",
+    "run | plan | score | show | calibrate | ui | seed | seed-judge | mine-traces | surfaces | review | approve | deprecate",
   options: [],
   subcommands: {
     run: {
@@ -155,7 +156,7 @@ export const EVAL_COMMAND: CommandSpec = {
     ui: {
       ...EVAL_DOCS.ui,
       summary:
-        "a folder of run artifacts served on 127.0.0.1 behind a token: the runs, each run's report, labels and κ, a run saved as a golden case — nothing runs",
+        "a folder of run artifacts served on 127.0.0.1 behind a token: the runs, each run's report, labels and κ, a run saved as a draft (a draft gates nothing) — nothing runs",
       usage:
         "agboss eval ui [--dir <folder>] [--port N] [--labels-dir <folder>] [--taxonomy <file>] [--labeler <name>] [--application <path>]",
       options: [
@@ -199,6 +200,7 @@ export const EVAL_COMMAND: CommandSpec = {
         APPLICATION,
       ],
     },
+    ...EVAL_SEED_JUDGE_SUBCOMMAND,
     ...EVAL_TRUST_SUBCOMMANDS,
     ...EVAL_MINE_SUBCOMMANDS,
   },

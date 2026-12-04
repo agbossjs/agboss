@@ -385,7 +385,7 @@ and `; `.) `agboss chat` sends what is typed as a text, so its start takes `Work
 | `agboss eval run [--suite <name> | --all | --affected [<base-ref>]] [--concurrency <n>] [--tier <core|full>] [--runs <k>] [--mode <fast-gate|stability>] [--report <run.json>] [--html <file>] [--baseline <file.json> | --no-baseline] [--baseline-dir <dir>] [--save-baseline [<file.json>]] [--max-spend <usd>] [--max-tokens <n>] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]] [--metamorphic | --no-metamorphic] [--skip-judge-gate] [--judge-gate-runs <k>] [--judge-gate-ttl <duration>] [--trigger local] [--profile <list>]` | run an `@EvalSuite` on the application: each case up to k times (the fast gate stops a case at its first failure, `--mode stability` runs them all, #864), its checks under the cascade, pass@k / pass^k per case, the run artifact ([Eval suites](Eval-Suites#running-a-suite-agboss-eval-run), #396), its HTML report (#397); `--all` runs every suite of the application on one build of it, `--concurrency` cases at once; `--affected [<base-ref>]` only the suites a change can have touched ([Eval suites](Eval-Suites#only-what-a-change-touched---affected-and-agboss-eval-plan), #863); each suite against its own baseline when it has one (exit 5 on a regression), `--max-spend` / `--max-tokens` end the run when reached (exit 8); failures injected into its model calls ([Eval suites](Eval-Suites#under-failures---chaos)) |
 | `agboss eval plan [--suite <name> | --all | --affected [<base-ref>]] [--tier <core|full>] [--mode <fast-gate|stability>] [--runs <k>] [--metamorphic | --no-metamorphic] [--baseline-dir <dir>] [--json]` | what `eval run` would do, at $0 — nothing runs, no key: the suites it would run and why each affected one is, the runs (with the variants of a stability measurement), the model judge calls and what the baselines say they cost; `--json` is `agboss.eval-plan` ([Eval suites](Eval-Suites#only-what-a-change-touched---affected-and-agboss-eval-plan), #863) |
 | `agboss eval show <run.json> [--html <file>]` | a saved run artifact: its table, and with `--html` its self-contained HTML report — nothing runs, no key ([Eval suites](Eval-Suites#the-html-report---html-and-agboss-eval-show-397), #397) |
-| `agboss eval ui [--dir <folder>] [--port N] [--labels-dir <folder>] [--taxonomy <file>] [--labeler <name>] [--application <path>]` | a folder of run artifacts served on 127.0.0.1 behind the token it prints — the runs, their attempts, each run's report, labels of judge verdicts into `eval/labels/<suite>.jsonl` and κ, a run's kept execution saved as a golden case of its suite — until Ctrl+C; nothing runs ([Eval suites](Eval-Suites#browsing-runs-agboss-eval-ui-397), #397) |
+| `agboss eval ui [--dir <folder>] [--port N] [--labels-dir <folder>] [--taxonomy <file>] [--labeler <name>] [--application <path>]` | a folder of run artifacts served on 127.0.0.1 behind the token it prints — the runs, their attempts, each run's report, labels of judge verdicts into `eval/labels/<suite>.jsonl` and κ, a run saved as a draft of its suite (`<suite>.eval-drafts.json`; a draft gates nothing) — until Ctrl+C; nothing runs ([Eval suites](Eval-Suites#browsing-runs-agboss-eval-ui-397), #397) |
 | `agboss eval review --list [--suite <name>] [--limit <n>] [--cursor <id>] --json` \| `agboss eval review [--suite <name>]` | with `--list`, the read-only structured view for a script or an agent (#870): the waiting items one page at a time, each with its state (draft, stale, forked, orphaned), since when, the parts that changed and the command that signs it, the count of each state, and the `<suite>.eval-drafts.json` files beside the suites (drafts gate nothing); without it the review is for a terminal and a shell with none exits 2 `usage.tty-required`. What waits for a signature — items with no approval, items edited since, forks, removed items with no retirement — each distinct change once with its count, and since when; signs nothing (#1467) |
 | `agboss eval approve --key <path> [--suite <name>] [--item <id,…>] [--case <name,…>] [--kind structural\|calibration] [--reason <text>]` | one batch, one touch of the key, appended to `eval/approvals.jsonl` after each distinct change is shown once with its count; the batch is verified against the registry before anything is written; `usage.human-touch-required` (exit 2) where a hardware key is required and nobody can touch it (#1467) |
 | `agboss eval deprecate (<item-id…> \| --case <name,…> \| --judge <name,…>) --reason <text> [--superseded-by <text>] --key <path>` | a signed retirement record, so a removed case, suite or judge is not `orphaned` (#1467) |
@@ -418,8 +418,8 @@ file) · 5 quality (`agboss eval run`: a case regressed against its baseline, `e
 the policy promoted, an invalid `gates.yaml`; `eval run --save-baseline` when the baseline would not match
 the protected surfaces, #864) · 8 eval blocked (a judge, a budget, a holdout or a simulator stopped the
 eval: `eval run` with `--max-spend` / `--max-tokens` reached, `eval.budget-exceeded`, #864; a model judge
-that is not reliable or has no approved fixtures: `eval.judge-unreliable`, `eval.judge-inconclusive`,
-`eval.judge-unapproved-fixtures`, #871). `agboss explain <code>` names the layer of any code and the exit
+that is not reliable: `eval.judge-unreliable`, `eval.judge-inconclusive`, #871; fixtures nobody approved are
+`judge.unapproved-fixtures`, exit 7 — the state of the approvals, the project gate's layer). `agboss explain <code>` names the layer of any code and the exit
 code of a command that fails on it.
 
 `agboss chat` and `agboss run` build the application with `createApp` (the profile applied), send the
@@ -508,9 +508,17 @@ an agent needs no skill and no guess:
   serves. `--labels-dir` (default `eval/labels`), `--taxonomy` (default `eval/failure-taxonomy.yaml`)
   and `--labeler` (default the system user) are for labelling
   ([Eval suites](Eval-Suites#labelling-runs-397-pr-4)); `--application <path>`
-  names the application whose execution history *Save as golden case* reads — a run's kept
-  execution written into its suite's file
-  ([Eval suites](Eval-Suites#saving-a-run-as-a-golden-case-397-pr-5)).
+  names the application whose suites *Save as draft* finds — a run written as a draft beside its suite's
+  file ([Eval suites](Eval-Suites#saving-a-run-as-a-draft-870-397-pr-5)).
+- `agboss eval seed-judge <Judge> [--model <id>] [--provider <name>] [--bootstrap] [--max-spend <usd>] [--json]`
+  (#871) — draft fixtures for a model judge of an eval suite: 10 `mustPass`, 10 `mustFail` (contrast pairs) and
+  10 `adversarial` (answers that address the judge), or 3 + 3 + 3 with `--bootstrap`, one generator call per kind,
+  written to `eval-suites/judges/<judge>.fixture-drafts.jsonl` beside the suite — outside the judge's protected
+  surface, so a draft changes nothing that is signed. The generator is `--model` / `--provider`, else the judge's
+  own model with the warning `[judge.same-model-family]`, so a project with one API key is not blocked. A reply
+  that is no array, an output the finish does not accept or a task that is no `start …` line is listed as
+  not taken, never invented; no call is made past `--max-spend`. Read the drafts with `eval review --judge <J>
+  --list` and sign the right ones with `eval approve --judge <J> --fixture <ids>`.
 - `agboss eval calibrate --report <run.json> [--labels <labels.jsonl>]` (#396) — a saved run's
   judges against people's labels, `eval/labels/<suite>.jsonl` by default
   ([Eval suites](Eval-Suites#calibrating-a-judge-agboss-eval-calibrate)); it loads no application

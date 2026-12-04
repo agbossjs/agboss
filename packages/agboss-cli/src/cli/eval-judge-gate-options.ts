@@ -14,7 +14,7 @@ export const JUDGE_GATE_OPTIONS: readonly OptionSpec[] = [
   text(
     "judge-gate-ttl",
     "<duration>",
-    "reuse a reliable Judge Gate verdict of the same judge surface for this long (30m, 24h, 7d; 0: never); default judgeGateTtl of gates.yaml",
+    "reuse a reliable Judge Gate verdict of the same judge surface for this long (30m, 24h, 7d; 0: never); default judgeGateTtl of gates.yaml, else 24h for a local run",
   ),
   text(
     "trigger",

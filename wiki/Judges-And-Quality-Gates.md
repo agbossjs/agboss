@@ -455,11 +455,11 @@ fixture (`runJudgeGate`), each run a trial.
 `agboss eval run` runs the gate before it scores: every model judge of the suite is run on its fixtures
 through the application's own judge (its models, its frame, its criterion rendered with the workflow's
 `promptVariables`), `--judge-gate-runs <k>` times per fixture. A judge that is not reliable stops the run with
-exit code 8 (`eval.judge-unreliable`, `eval.judge-inconclusive`, `eval.judge-unapproved-fixtures`); no agent is
+exit code 8 (`eval.judge-unreliable`, `eval.judge-inconclusive`; fixtures nobody approved are `judge.unapproved-fixtures`, exit 7 — the approvals' state is the project gate's layer); no agent is
 blamed. The fixtures are part of the judge's protected surface, so a project with a signers registry needs the
 judge signed (`agboss eval approve`) before the gate runs, and too few fixtures of a kind is
 `[judge.unapproved-fixtures]`. A reliable verdict is cached in `.agboss/eval-cache/` under the judge's surface
-hash, the fixtures' digest and the profile, for `--judge-gate-ttl` (default: `judgeGateTtl` of `gates.yaml`, else no cache);
+hash, the fixtures' digest and the profile, for `--judge-gate-ttl` (default: `judgeGateTtl` of `gates.yaml`, else 24 hours for a person's own local run, so a repeat run costs $0);
 The cache is read from the working tree, so only a person's own run reads it: `--trigger local` on a terminal with no CI variable set; every other run, CI included, and `pull-request`, `protected`, `release` and `schedule` gates use a ttl of 0. Locally an agent can still forge an entry that carries the right digests: it skips one local gate run and nothing a gate trusts. `--skip-judge-gate` runs without the gate: the run
 says it is unverified, and `--save-baseline` refuses it. A fixture carries the `tenant` and `execution` values
 the judge's injected contexts read, like an eval case. Drafts wait in `judges/<judge>.fixture-drafts.jsonl`, outside the judge's surface:

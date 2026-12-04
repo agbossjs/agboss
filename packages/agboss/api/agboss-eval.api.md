@@ -79,6 +79,7 @@ export interface EvalAttempt {
     readonly attemptId: string;
     readonly case: string;
     readonly run: number;
+    readonly seed?: Readonly<Record<string, unknown>>;
     readonly variant?: number;
     readonly workerId: string;
 }
@@ -356,6 +357,7 @@ export interface EvalGiven {
     readonly now?: Date | string;
     // (undocumented)
     readonly rag?: readonly GivenRag[];
+    readonly seed?: Readonly<Record<string, unknown>>;
     // (undocumented)
     readonly tools?: readonly GivenTool[];
 }

@@ -17,6 +17,7 @@ import {
 import type { Class } from "@agboss/core";
 import { JudgeGateOutcome, JudgeGateProfile } from "@agboss/core/eval";
 import { textOption, flagOption, trustedEnvOf, type CommandContext } from "../cli/context.js";
+import { unapprovedFixturesError } from "./judge-gate-errors.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { analyse } from "./approve-analysis.js";
 import { fixturesFileOf, requireSignedFixtures } from "./judge-gate-fixtures.js";
@@ -25,9 +26,9 @@ import { judgeGateTriggerOf } from "./judge-gate-trust.js";
 /**
  * The Judge Gate before `eval run` (#871): every model judge of the suite is verified on its approved
  * held-out fixtures before it scores anything. A judge that is not reliable blocks the run with exit 8
- * (`eval.judge-unreliable`, `eval.judge-inconclusive`, `eval.judge-unapproved-fixtures`) — the agents
+ * (`eval.judge-unreliable`, `eval.judge-inconclusive`; exit 7 for `judge.unapproved-fixtures`, the approvals' state) — the agents
  * are never blamed. A reliable verdict is cached in `.agboss/eval-cache/` for `judgeGateTtl`
- * (`gates.yaml`, or `--judge-gate-ttl`); `protected`, `release` and `schedule` gates ask for a ttl of `0`.
+ * (`gates.yaml`, or `--judge-gate-ttl`, else 24 hours for a local run); `protected`, `release` and `schedule` gates ask for a ttl of `0`.
  * The cache lives in the working tree, which a change under review can write: only a person's own run
  * on a terminal that asked for it (`--trigger local`) reads it, and every entry is bound to the judge's surface hash, the digest of the
  * fixtures and the profile. Locally an agent can still write an entry that carries all three — it skips
@@ -39,16 +40,19 @@ import { judgeGateTriggerOf } from "./judge-gate-trust.js";
 
 const COMMAND = "eval run";
 
-/** `judgeGateTtl` of `gates.yaml` (`eval.judgeGateTtl`, else the project-wide line), in milliseconds; none: 0. */
+/** What a person's own local run reuses a reliable verdict for when neither `--judge-gate-ttl` nor `gates.yaml` says (decision 96): 24 hours, so a repeat costs $0. */
+export const DEFAULT_LOCAL_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** `judgeGateTtl` of `gates.yaml` (`eval.judgeGateTtl`, else the project-wide line), in milliseconds; the local default where it says none. */
 function policyTtlOf(root: string): number {
   const file = ["gates.yaml", "gates.yml"].map((name) => join(root, name)).find(existsSync);
-  if (file === undefined) return 0;
+  if (file === undefined) return DEFAULT_LOCAL_TTL_MS;
   const policy = policyOfYaml(readFileSync(file, "utf8")) as {
     judgeGateTtl?: unknown;
     eval?: { judgeGateTtl?: unknown };
   } | null;
   const given = policy?.eval?.judgeGateTtl ?? policy?.judgeGateTtl;
-  return given === undefined ? 0 : (judgeGateTtlOf(given) ?? 0);
+  return given === undefined ? DEFAULT_LOCAL_TTL_MS : (judgeGateTtlOf(given) ?? 0);
 }
 
 function ttlOf(context: CommandContext, root: string, trigger: JudgeGateTrigger): number {
@@ -194,12 +198,7 @@ export async function judgeGateOf(
     analysed.surfaces,
   );
   const problems = coverageProblemsOf(analysed, found, judges, profile);
-  if (problems.length > 0)
-    throw new CliError(
-      "eval-blocked",
-      "eval.judge-unapproved-fixtures",
-      `[judge.unapproved-fixtures] ${problems.map((one) => one.message).join("; ")}`,
-    );
+  if (problems.length > 0) throw unapprovedFixturesError(problems);
   const verdicts = await gateSuiteJudges(built, meta, {
     profile,
     runs: runsOf(context),

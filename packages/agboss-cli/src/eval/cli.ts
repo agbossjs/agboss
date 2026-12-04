@@ -47,6 +47,8 @@ async function scoreCommand(context: CommandContext): Promise<CommandOutcome> {
 const LOADED: Readonly<Record<string, (context: CommandContext) => Promise<CommandOutcome>>> = {
   run: async (context) => (await import("./run-cli.js")).evalRunCommand(context),
   seed: async (context) => (await import("./seed-cli.js")).evalSeedCommand(context),
+  "seed-judge": async (context) =>
+    (await import("./seed-judge-cli.js")).evalSeedJudgeCommand(context),
   review: async (context) => (await import("./review-cli.js")).evalReviewCommand(context),
   approve: async (context) => (await import("./approve-cli.js")).evalApproveCommand(context),
   deprecate: async (context) => (await import("./approve-cli.js")).evalDeprecateCommand(context),

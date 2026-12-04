@@ -70,7 +70,7 @@ export function tierOf(context: CommandContext): EvalTier {
 }
 
 /** `--max-spend <usd>`: a number from 0; none without it. */
-function maxSpendOf(context: CommandContext): Usd | undefined {
+export function maxSpendOf(context: CommandContext): Usd | undefined {
   const given = textOption(context.values, "max-spend");
   if (given === undefined) return undefined;
   const limit = Number(given);
