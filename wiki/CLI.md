@@ -429,7 +429,11 @@ and close the app (components' `onStop`, MCP servers) at the end. `eval score`, 
 and `compare` assemble the application and work on the start's workflow — a `--profile` is a
 profile of the application (`src/config/<name>.config.ts|yaml`, layered `a,b` left to right over
 `base.config.*`; `compare` joins the layers of one entry with `+`). The project's `.env` is read from
-the folder of the `package.json` that holds the application, not the working directory.
+the folder of the `package.json` that holds the application, not the working directory — never by `agboss gate …`
+nor by any command run with a CI variable set in the process's own environment (a `.env` is written by the change
+under review), and never for the variables that say which CI runs, where the trust model reads from, where traffic
+goes or what time it is (`GITHUB_*`, `AGBOSS_*`, `HOME`, `PATH`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`,
+`NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `TZ`, …): the process's own environment alone speaks for those (#863).
 
 ### The CLI an agent operates (#1494)
 

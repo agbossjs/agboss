@@ -8,9 +8,17 @@ import {
   type AssembledApplication,
 } from "@agboss/core/internal";
 import { applicationPathOf, type ApplicationPath } from "./application-path.js";
-import { loadOptions, type CommandContext } from "./context.js";
+import { loadOptions, trustedEnvOf, type CommandContext } from "./context.js";
+import { isCiEnvironment } from "../eval/judge-gate-trust.js";
 import { loadProjectEnv } from "./project-env.js";
 import { startOf } from "./start-choice.js";
+
+/**
+ * Whether a command may read the project's `.env`: not `agboss gate …`, and not any command run by a CI system
+ * (judged by the process's own environment, never the file's) — a day-0 convenience of a person's machine.
+ */
+export const readsProjectEnv = (context: Pick<CommandContext, "command" | "io">): boolean =>
+  context.command.split(" ")[0] !== "gate" && !isCiEnvironment(trustedEnvOf(context.io));
 
 /**
  * The application a command works on (#268): the module of its path loaded, its starts read from
@@ -29,8 +37,10 @@ export async function loadCliApplication(
   { projectEnv = true }: { readonly projectEnv?: boolean } = {},
 ): Promise<CliApplication> {
   const path = applicationPathOf(context);
-  // the language layer reads the source alone: no `.env` of the machine (#1464)
-  if (projectEnv) loadProjectEnv(context.io.env, path.file, context.warn);
+  // the language layer reads the source alone: no `.env` of the machine (#1464); nor does a gate or a CI run,
+  // whose whole environment is the runner's: the `.env` is written by the change under review (#863)
+  if (projectEnv && readsProjectEnv(context))
+    loadProjectEnv(context.io.env, path.file, context.warn);
   const application = await loadApplicationClass(path.file, loadOptions(context));
   return {
     path,

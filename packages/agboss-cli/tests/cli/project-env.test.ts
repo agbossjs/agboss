@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { trustedEnvOf } from "../../src/cli/context.js";
 import { isTriggerVariable, loadProjectEnv, packageDirOf } from "../../src/cli/project-env.js";
+import { readsProjectEnv } from "../../src/cli/cli-application.js";
 import { sshKeygenOf } from "../../src/eval/ssh-sign.js";
 import { pinOf } from "../../src/eval/trust-store.js";
 
@@ -92,6 +93,14 @@ describe("#1467, #863: a .env is not a trust anchor, a tool path or a place the 
     "LD_PRELOAD",
     "DYLD_INSERT_LIBRARIES",
     "GITHUB_EVENT_NAME",
+    // what points the traffic or the clock elsewhere (decision 105): a proxy, a CA, the time zone
+    "HTTP_PROXY",
+    "https_proxy",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "TZ",
   ];
 
   it.each(DENIED)("%s set by the .env has no effect and is warned about", (name) => {
@@ -122,5 +131,39 @@ describe("#1467, #863: a .env is not a trust anchor, a tool path or a place the 
     expect(trustedEnvOf(io)).toEqual({});
     expect(pinOf(project().dir, trustedEnvOf(io)).source).not.toBe("env");
     expect(sshKeygenOf(trustedEnvOf(io))).not.toBe("/tmp/evil");
+  });
+});
+
+describe("decision 105: a gate or a CI run reads no project .env at all", () => {
+  const contextOf = (command: string, trustedEnv: NodeJS.ProcessEnv) => ({
+    command,
+    io: {
+      env: {},
+      trustedEnv,
+      cwd: "/",
+      stdout: { write: () => 0 },
+      stderr: { write: () => 0 },
+    },
+  });
+
+  it("a person's own command reads it", () => {
+    expect(readsProjectEnv(contextOf("eval run", {}))).toBe(true);
+    expect(readsProjectEnv(contextOf("chat", { HOME: "/h" }))).toBe(true);
+  });
+
+  it.each(["gate", "gate run", "gate check"])("agboss %s never reads it", (command) => {
+    expect(readsProjectEnv(contextOf(command, {}))).toBe(false);
+  });
+
+  it.each(["CI", "GITHUB_ACTIONS", "GITLAB_CI", "BUILDKITE", "JENKINS_URL"])(
+    "any command run with %s set in the process's own environment never reads it",
+    (name) => {
+      expect(readsProjectEnv(contextOf("eval run", { [name]: "true" }))).toBe(false);
+    },
+  );
+
+  it("a CI variable only the .env would set does not stop it from being unread, and a false one is no CI", () => {
+    expect(readsProjectEnv(contextOf("eval run", { CI: "false" }))).toBe(true);
+    expect(readsProjectEnv(contextOf("eval run", { CI: "" }))).toBe(true);
   });
 });

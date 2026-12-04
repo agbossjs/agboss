@@ -19,6 +19,10 @@ const CI_VARIABLES = [
   "TRAVIS",
 ];
 
+/** Whether the process is run by a CI system: any variable of `CI_VARIABLES` set. */
+export const isCiEnvironment = (env: Readonly<Record<string, string | undefined>>): boolean =>
+  CI_VARIABLES.some((name) => isSet(env[name]));
+
 const isSet = (value: string | undefined): boolean =>
   value !== undefined && value !== "" && value !== "0" && value.toLowerCase() !== "false";
 

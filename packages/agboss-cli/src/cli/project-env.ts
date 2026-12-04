@@ -22,12 +22,14 @@ export function packageDirOf(from: string): string | undefined {
  * `GITHUB_EVENT_NAME=pull_request` would talk a protected gate into skipping suites), the framework's own
  * (`AGBOSS_*`: the registry pin `AGBOSS_SIGNERS_ROOT`, `AGBOSS_SSH_KEYGEN`, the VCR mode), and the places and
  * programs the trust model reads from (`HOME`, `XDG_*`, `APPDATA`, `PATH`, `SSH_*`, `GIT_*`, the loaders'
- * `NODE_*`, `LD_*`, `DYLD_*`). A `.env` is written by the change under review. What the application declares
+ * `NODE_*`, `LD_*`, `DYLD_*`), and what points the traffic or the clock elsewhere — a proxy (`HTTP_PROXY`,
+ * `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`), a certificate authority (`SSL_CERT_FILE`, `SSL_CERT_DIR`) and the
+ * time zone (`TZ`). A `.env` is written by the change under review. What the application declares
  * with `defineEnv` and its provider keys still come from it; the trust and trigger code reads the process's own
  * environment only (`CliIo.trustedEnv`).
  */
 const TRIGGER_VARIABLE =
-  /^(?:AGBOSS_.*|XDG_.*|APPDATA|LOCALAPPDATA|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|PATH|PATHEXT|SSH_.*|GIT_.*|NODE_.*|LD_.*|DYLD_.*|CI|GITHUB_.*|GITLAB_.*|BUILDKITE.*|CIRCLECI|CIRCLE_.*|TF_BUILD|JENKINS_URL|TEAMCITY_VERSION|DRONE.*|TRAVIS.*)$/i;
+  /^(?:AGBOSS_.*|HTTPS?_PROXY|ALL_PROXY|NO_PROXY|SSL_CERT_FILE|SSL_CERT_DIR|TZ|XDG_.*|APPDATA|LOCALAPPDATA|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|PATH|PATHEXT|SSH_.*|GIT_.*|NODE_.*|LD_.*|DYLD_.*|CI|GITHUB_.*|GITLAB_.*|BUILDKITE.*|CIRCLECI|CIRCLE_.*|TF_BUILD|JENKINS_URL|TEAMCITY_VERSION|DRONE.*|TRAVIS.*)$/i;
 
 /** Whether the project's `.env` may not set a variable of this name. */
 export const isTriggerVariable = (name: string): boolean => TRIGGER_VARIABLE.test(name);
