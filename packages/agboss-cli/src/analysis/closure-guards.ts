@@ -120,20 +120,27 @@ const isPropertyName = (id: ts.Identifier): boolean =>
   ts.isContinueStatement(id.parent) ||
   isDeclaredName(id);
 
+/**
+ * Whether a node is a type that is erased and runs nothing. `ExpressionWithTypeArguments` is a type only in a heritage clause
+ * that is not a class's `extends`: anywhere else it is an instantiation expression (`Function<string>`), a value.
+ */
+export const isErasedTypeNode = (node: ts.Node): boolean =>
+  ts.isTypeNode(node) &&
+  !(
+    ts.isExpressionWithTypeArguments(node) &&
+    (!ts.isHeritageClause(node.parent) ||
+      (node.parent.token === ts.SyntaxKind.ExtendsKeyword && ts.isClassLike(node.parent.parent)))
+  );
+
 /** Whether an identifier stands in a type: erased, it runs nothing. */
 const isInType = (id: ts.Identifier): boolean =>
-  ts.findAncestor(id, (one) => ts.isTypeNode(one) && !isExtendsOfClass(one)) !== undefined;
-
-/** `class A extends B`: the one place a node the compiler calls a type is an expression that runs. */
-const isExtendsOfClass = (node: ts.Node): boolean =>
-  ts.isExpressionWithTypeArguments(node) &&
-  ts.isHeritageClause(node.parent) &&
-  node.parent.token === ts.SyntaxKind.ExtendsKeyword &&
-  ts.isClassLike(node.parent.parent);
+  ts.findAncestor(id, isErasedTypeNode) !== undefined;
 
 /** Whether a declaration binds a value at run time: one of the project's own, not ambient (`declare const fetch`), not a type, not a signature with no body. */
 function bindsValue(walk: Walk, declaration: ts.Declaration): boolean {
-  if (walk.project.pathOf(declaration.getSourceFile()) === undefined) return false;
+  const source = declaration.getSourceFile();
+  // a script's top level is the global scope, and what it declares is no module's own binding
+  if (walk.project.pathOf(source) === undefined || !ts.isExternalModule(source)) return false;
   const isAmbient = ts.findAncestor(
     declaration,
     (one) =>
@@ -178,12 +185,48 @@ export function ambientGlobalOf(
 
 /** `x.constructor`, `x["__proto__"]`, `Object.getPrototypeOf`…: a reflective read, as an external line. */
 export function reflectiveAccessOf(node: ts.Node): string | undefined {
-  const name = ts.isPropertyAccessExpression(node)
-    ? node.name.text
-    : ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)
+  const name = reflectiveNameOf(node);
+  return name !== undefined && REFLECTIVE.has(name) ? `global#.${name}` : undefined;
+}
+
+/** The name a node reads from an object: `x.name`, `x["name"]`, `{ name } = x`, `{ name: y } = x`. */
+function reflectiveNameOf(node: ts.Node): string | undefined {
+  if (ts.isPropertyAccessExpression(node)) return node.name.text;
+  if (ts.isElementAccessExpression(node))
+    return ts.isStringLiteralLike(node.argumentExpression)
       ? node.argumentExpression.text
       : undefined;
-  return name !== undefined && REFLECTIVE.has(name) ? `global#.${name}` : undefined;
+  if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+    const key = node.propertyName ?? node.name;
+    const written = ts.isComputedPropertyName(key) ? key.expression : key;
+    return ts.isIdentifier(written) || ts.isStringLiteralLike(written) ? written.text : undefined;
+  }
+  return undefined;
+}
+
+/** A key that is written out: a string, a number, a template with no hole. */
+const isLiteralKey = (key: ts.Node): boolean =>
+  ts.isStringLiteralLike(key) || ts.isNumericLiteral(key);
+
+/**
+ * The forms of syntax whose meaning is not in their text, which a closure of a sourced item does not take: an element access or a
+ * destructured key that is computed (`x[k]`, `{ [k]: y } = x` can name `constructor`), `import.meta` (where the file is), and
+ * `with` (which rebinds every name).
+ */
+export function structuralConcernOf(node: ts.Node): string | undefined {
+  if (ts.isElementAccessExpression(node) && !isLiteralKey(node.argumentExpression))
+    return "an element access with a key that is computed: the name it reads is not in the text";
+  if (
+    ts.isBindingElement(node) &&
+    ts.isObjectBindingPattern(node.parent) &&
+    node.propertyName !== undefined &&
+    ts.isComputedPropertyName(node.propertyName) &&
+    !isLiteralKey(node.propertyName.expression)
+  )
+    return "a destructuring with a key that is computed: the name it reads is not in the text";
+  if (ts.isMetaProperty(node)) return "import.meta: it says where the file is, not what it holds";
+  if (ts.isWithStatement(node)) return "a with statement: it rebinds every name that follows";
+  return undefined;
 }
 
 /** The component classes a walk met and did not enter, used as more than a bare name: what the code does with their members is not in the digest. */

@@ -1,6 +1,11 @@
 import ts from "typescript";
 import { aliasChainFiles, starPathFiles } from "./closure-barrels.js";
-import { ambientGlobalOf, guardOpaqueUse, reflectiveAccessOf } from "./closure-guards.js";
+import {
+  ambientGlobalOf,
+  guardOpaqueUse,
+  reflectiveAccessOf,
+  structuralConcernOf,
+} from "./closure-guards.js";
 import { externalLinesOf, isRequireCall } from "./closure-imports.js";
 import type { EntryKind } from "./closure-entry.js";
 import type { ClosureOptions, Closure, NodesClosure } from "./closure-types.js";
@@ -183,6 +188,9 @@ function followModuleCall(walk: Walk, call: ts.CallExpression, name: string): vo
 function visit(walk: Walk, node: ts.Node): void {
   const reflective = reflectiveAccessOf(node);
   if (reflective !== undefined) walk.externals.add(reflective);
+  const structural = walk.wholeFiles === undefined ? undefined : structuralConcernOf(node);
+  if (structural !== undefined)
+    refuse(walk, `${walk.project.pathOf(node.getSourceFile()) ?? "?"}: ${structural}`);
   if (ts.isIdentifier(node)) follow(walk, node);
   else if (isDynamicImport(node)) followModuleCall(walk, node, "(import)");
   else if (isRequireCall(node)) followModuleCall(walk, node, "(require)");

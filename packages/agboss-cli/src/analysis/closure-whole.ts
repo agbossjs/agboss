@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { isErasedTypeNode } from "./closure-guards.js";
 import { add, followModule, refuse, type Walk } from "./closure-walk.js";
 import { importsOf } from "./module-graph.js";
 import { normalizedTextOf } from "./normalize.js";
@@ -56,13 +57,6 @@ function swept(walk: Walk, source: ts.SourceFile): readonly ts.Statement[] {
   ];
 }
 
-/** `class A extends B`: the one place a node the compiler calls a type is an expression that runs. */
-const isValueHeritage = (node: ts.Node): boolean =>
-  ts.isExpressionWithTypeArguments(node) &&
-  ts.isHeritageClause(node.parent) &&
-  node.parent.token === ts.SyntaxKind.ExtendsKeyword &&
-  ts.isClassLike(node.parent.parent);
-
 /** What a file says of itself does not change from one walk to the next: found once. */
 const USED = new WeakMap<SourceProject, Map<ts.SourceFile, ReadonlySet<ts.Symbol>>>();
 
@@ -80,7 +74,7 @@ function usedSymbols(project: SourceProject, source: ts.SourceFile): ReadonlySet
   const used = new Set<ts.Symbol>();
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
-    if (ts.isTypeNode(node) && !isValueHeritage(node)) return;
+    if (isErasedTypeNode(node)) return;
     const symbol = ts.isIdentifier(node) ? symbolOf(project.checker, node) : undefined;
     if (symbol !== undefined) used.add(symbol);
     ts.forEachChild(node, visit);

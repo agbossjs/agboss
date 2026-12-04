@@ -64,3 +64,18 @@ describe("suiteClosureOf", () => {
     expect(two.suiteClosureOf(named("A"))).toBe(one.suiteClosureOf(named("A")));
   });
 });
+
+describe("withSuiteClosure", () => {
+  it("where the context has a suite closure that is none, a hook is digested by default: no fallback to the component digest", async () => {
+    const { withSuiteClosure } = await import("../../src/eval/suite-surfaces-cli.js");
+    const fn = (): number => 1;
+    const base = { sourceDigestOf: () => "component" };
+    const none = withSuiteClosure({ ...base, suiteClosureOf: () => undefined }, named("A"));
+    expect(none.functionDigest).toBeUndefined();
+    const some = withSuiteClosure({ ...base, suiteClosureOf: () => "closure" }, named("A"));
+    const other = withSuiteClosure({ ...base, suiteClosureOf: () => "other" }, named("A"));
+    expect(some.functionDigest?.(fn)).not.toBe(other.functionDigest?.(fn));
+    const plain = withSuiteClosure(base, named("A"));
+    expect(plain.functionDigest).toBeDefined();
+  });
+});

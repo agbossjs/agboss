@@ -30,12 +30,16 @@ const COMMAND = "eval surfaces";
  * stand as externals (decision 80). Where the suite has no digest the context keeps the default, which
  * fails closed on a function that reads anything from outside itself.
  */
-function withSuiteClosure(
+export function withSuiteClosure(
   known: SurfaceContext & { readonly suiteClosureOf?: (cls: Class) => string | undefined },
   suite: Class,
 ): SurfaceContext {
   // the boundary of a component of the system under test is the one the gate's source digest has (#1467, decision 123)
-  const closure = known.suiteClosureOf?.(suite) ?? known.sourceDigestOf?.(suite);
+  // where the context has a suite closure, none is none: a name two suites share, or a closure that may miss code, has no digest
+  const closure =
+    known.suiteClosureOf === undefined
+      ? known.sourceDigestOf?.(suite)
+      : known.suiteClosureOf(suite);
   if (closure === undefined) return known;
   return {
     ...known,

@@ -1,5 +1,6 @@
 import ts from "typescript";
 import type { ClosureOptions } from "../../analysis/closure-types.js";
+import { isErasedTypeNode } from "../../analysis/closure-guards.js";
 import { frameworkImportOf, type SourceComponent } from "../../analysis/components.js";
 
 /**
@@ -104,8 +105,7 @@ function slotNameOf(node: ts.Node, id: ts.Identifier): string | undefined {
 
 /** Where an identifier is no use of a component at all: a type, an import, an export specifier. */
 const isErasedUse = (id: ts.Identifier): boolean =>
-  ts.findAncestor(id, (one) => ts.isTypeNode(one) && !ts.isExpressionWithTypeArguments(one)) !==
-    undefined ||
+  ts.findAncestor(id, isErasedTypeNode) !== undefined ||
   ts.isImportSpecifier(id.parent) ||
   ts.isExportSpecifier(id.parent);
 

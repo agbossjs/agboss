@@ -596,3 +596,61 @@ describe("the fourth review: ambient declarations, reflection, an allowlist of g
     expect(reaching(text)).toBe("");
   });
 });
+
+describe("the fifth review: a structural allowlist", () => {
+  const reaching = (text: string, more: Record<string, string> = {}) =>
+    said(analysed({ "eval-suites/data.ts": text, ...more }));
+
+  it.each([
+    ["a computed key", '(() => { const k = "constr" + "uctor"; return (() => 1)[k]; })()'],
+    ["a variable index", "(() => { const i = 0; return [1][i]; })()"],
+    ["a template with a hole", "(() => ({ a: 1 })[`a${1}`])()"],
+  ])("an element access with %s is refused", (_name, code) => {
+    expect(reaching(`export const ORDER = ${code};\n`)).toContain(
+      "an element access with a key that is computed",
+    );
+  });
+
+  it("an element access with a string or a number written out is fine", () => {
+    expect(reaching('export const ORDER = { a: [1, 2][0], b: ({ x: 1 })["x"] };\n')).toBe("");
+  });
+
+  it.each([
+    ["a reflective name", "const { constructor: F } = {};"],
+    ["a reflective name by shorthand", "const { constructor } = {};"],
+    ["a reflective name as a string", 'const { "__proto__": P } = {};'],
+    ["a reflective name as a computed literal", 'const { ["constructor"]: F } = {};'],
+    ["a computed key", 'const k = "constructor"; const { [k]: F } = {};'],
+  ])("a destructuring with %s is refused", (_name, code) => {
+    const found = reaching(`${code}\nexport const ORDER = 1;\n`);
+    expect(found).toMatch(
+      /global#\.(constructor|__proto__)|a destructuring with a key that is computed/,
+    );
+  });
+
+  it("an instantiation expression of a global is a value, not a type", () => {
+    expect(reaching("const F = Function<string>;\nexport const ORDER = F;\n")).toContain(
+      "global#Function",
+    );
+  });
+
+  it("a type argument and an implements clause are types", () => {
+    const text =
+      "interface I { a: 1 }\nclass A implements I { a = 1 as const; }\nexport const ORDER = { a: new A(), b: [] as Array<I> };\n";
+    expect(reaching(text)).toBe("");
+  });
+
+  it("a script (a file with no import or export) declares no binding of its own: its names are global", () => {
+    const found = reaching('import "./script.js";\nexport const ORDER = 1;\n', {
+      "eval-suites/script.ts": "const process = { cwd: () => 1 };\nconsole.log(process.cwd());\n",
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: { ...JSON.parse(TSCONFIG).compilerOptions, moduleDetection: "legacy" },
+      }),
+    });
+    expect(found).toContain("global#process");
+  });
+
+  it("import.meta and with are refused", () => {
+    expect(reaching("export const ORDER = import.meta.url;\n")).toContain("import.meta");
+  });
+});
