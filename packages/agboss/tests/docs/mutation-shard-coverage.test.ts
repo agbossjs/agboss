@@ -36,6 +36,13 @@ async function readShards(): Promise<ShardsRead> {
   return JSON.parse(run.stdout) as ShardsRead;
 }
 
+/**
+ * #1390: the claim a reason must not make — that a file is tested only by end-to-end runs. Any order of the words:
+ * "only … end-to-end", "end-to-end … only | alone", "end-to-end … no unit shard", "no unit shard … end-to-end".
+ */
+const END_TO_END_ONLY =
+  /\bonly\b[^;]*end-to-end|end-to-end[^;]*(?:\bonly\b|\balone\b|no unit shard)|no unit shard[^;]*end-to-end/iu;
+
 /** The shards are read once: the read starts a process. */
 const shardsRead = readShards();
 const shardPatterns = shardsRead.then(({ shards }) => Object.values(shards).flat());
@@ -135,9 +142,23 @@ describe("#1356: the mutation shards cover src/", { timeout: 120_000 }, () => {
     });
   });
 
+  it('the claim is read as written: any order, any wording of "only" (#1390)', () => {
+    for (const claim of [
+      "only the end-to-end runs test it, no unit shard",
+      "only end-to-end runs test it, no unit shard",
+      "tested only by the end-to-end runs",
+      "the end-to-end runs alone test it: no unit shard",
+      "no unit shard, covered only by end-to-end runs",
+    ])
+      expect(END_TO_END_ONLY.test(claim), claim).toBe(true);
+    expect(END_TO_END_ONLY.test("covered by tests/flow/x.test.ts and an end-to-end run")).toBe(
+      false,
+    );
+  });
+
   it("no reason says a money, limit or deadline file is tested only by end-to-end runs (#1366)", () => {
     const bare = Object.entries(NON_SHARDED_SRC).filter(([, reason]) =>
-      /only the end-to-end[^;]*no unit shard/u.test(reason),
+      END_TO_END_ONLY.test(reason),
     );
 
     expect(bare.map(([entry]) => entry)).toEqual([]);
@@ -179,6 +200,15 @@ describe("#1366: a file not sharded holds no rule on money or a limit", () => {
   it("the codes read are the money and limit ones", () => {
     expect(codes).toContain("model.price-invalid");
     expect(codes).toContain("limits.timeout-invalid");
+    // #1390: the codes of the time and token bounds (#1462) are limits too
+    expect(codes).toEqual(
+      expect.arrayContaining([
+        "limits.timeout-required",
+        "limits.max-tokens-required",
+        "limits.reasoning-unbounded",
+        "limits.max-model-calls-required",
+      ]),
+    );
     expect(codes).toContain("budget.not-a-budget");
     expect(codes).not.toContain("name.kind-suffix");
   });

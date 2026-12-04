@@ -4,12 +4,13 @@ import {
   type RegisteredSigner,
   type VerifiedRegistry,
 } from "./registry.js";
-import { checkCutoffs, hardwareStartOf, levelOf } from "./ledger-cutoffs.js";
+import { beforeRatchetOf, checkCutoffs, duplicatedIdsOf } from "./ledger-cutoffs.js";
 import { verifySshsig } from "./sshsig.js";
 import {
   ledgerFinding,
   ledgerPayloadOf,
   LedgerCode,
+  batchFingerprintOf,
   parseLedger,
   recordIdOf,
   surfaceHashOf,
@@ -176,9 +177,22 @@ export function verifyLedger(
   );
   const good: LedgerBatch[] = [];
   const records = new Map<string, VerifiedRecord>();
-  const hardwareFrom = hardwareStartOf(parsed.batches, registry);
-  for (const [at, batch] of parsed.batches.entries()) {
-    const level = levelOf(at, hardwareFrom, mode);
+  // the ratchet's cutoff names batches that verify at the policy's level: a batch that does not is no part of it
+  const early = beforeRatchetOf(
+    parsed.batches.filter(
+      (batch) =>
+        "signer" in judge(batch, byFingerprint.get(batch.signer), registry, mode) &&
+        forgedIds(batch).length === 0,
+    ),
+    registry,
+  );
+  const duplicated = duplicatedIdsOf(parsed.batches, findings);
+  for (const batch of parsed.batches) {
+    if (duplicated.has(batch.batchId)) continue;
+    const level: SigningMode =
+      registry.hardwareSince === undefined || early.has(batchFingerprintOf(batch))
+        ? mode
+        : "hardware";
     const signer = admit(batch, byFingerprint.get(batch.signer), registry, level, findings);
     if (signer === undefined) continue;
     good.push(batch);

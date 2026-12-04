@@ -5,7 +5,7 @@
  * no terminal, naming the command a person runs.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -298,6 +298,16 @@ describe.skipIf(!hasOpenSsh)("agboss gate check holds the approvals (#1466, #146
     const call = await gate(dir, "--base", "HEAD", "--json");
     expect(call.code).toBe(7);
     expect(call.stdout).toContain("eval.ledger-not-appended");
+    // a branch that deletes the registry does not turn the gate off: the base has one, so it fails
+    writeFileSync(
+      join(dir, "eval", "approvals.jsonl"),
+      readFileSync(join(dir, "eval", "approvals.jsonl")),
+    );
+    git("checkout", "--", "eval");
+    rmSync(join(dir, "signers.jsonl"));
+    const deleted = await gate(dir, "--base", "HEAD", "--json");
+    expect(deleted.code).toBe(7);
+    expect(deleted.stdout).toContain("eval.signing-not-initialized");
     const bad = await gate(dir, "--base", "no-such-ref", "--json");
     expect(bad.code).toBe(2);
   }, 180_000);

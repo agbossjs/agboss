@@ -1,6 +1,6 @@
 import {
+  batchFingerprintOf,
   cutoffDigestOf,
-  parseLedger,
   publicKeyOfLine,
   SignerRole,
   type RegistrySigner,
@@ -23,7 +23,6 @@ import { readTrust, saveLocalPin } from "./trust-store.js";
  * refuse where nobody can touch a hardware key.
  */
 
-const ROLES: readonly string[] = Object.values(SignerRole);
 const ROLE_NAMED = new Map(Object.values(SignerRole).map((one) => [one as string, one]));
 
 const MISSING = "usage.missing-argument";
@@ -39,7 +38,7 @@ export async function signersAddCommand(context: CommandContext): Promise<Comman
     throw usageError(
       "signers add",
       MISSING,
-      `--key <an approver's key> --new-key <the new key> --id <name> [--role ${ROLES.join("|")}]`,
+      `--key <an approver's key> --new-key <the new key> --id <name> [--role ${[...ROLE_NAMED.keys()].join("|")}]`,
     );
   requireHuman(
     context,
@@ -81,13 +80,13 @@ export async function signersRetireCommand(context: CommandContext): Promise<Com
   return { result: { retired: id, seq: written.record.seq }, modified: [written.file] };
 }
 
-/** The ids of the batches `who`'s key signed that verify: a line anyone appended in its name is not in the cutoff. */
+/** The fingerprints of the batches `who`s key signed that verify: a line anyone appended in its name is not in the cutoff. */
 function signedBy(context: CommandContext, who: RegistrySigner): string[] {
   const fingerprint = publicKeyOfLine(who.publicKey)?.fingerprint;
   const ledger = readTrust(context, context.io.cwd).ledger;
   return (ledger?.batches ?? [])
     .filter((batch) => batch.signer === fingerprint)
-    .map((batch) => batch.batchId);
+    .map(batchFingerprintOf);
 }
 
 const listOf = (context: CommandContext, name: string): string[] | undefined =>
@@ -152,9 +151,10 @@ export async function signersRequireHardwareCommand(
       "usage.option-value",
       "the key is no signer of the registry",
     );
-  // every batch the ledger holds, in file order, as the verification will read them
-  const ledgerText = readTrust(context, context.io.cwd).ledgerText;
-  const batchIds = parseLedger(ledgerText).batches.map((batch) => batch.batchId);
+  // the batches that verify at the level in force, in file order: what the ratchet's cutoff names
+  const batchIds = (readTrust(context, context.io.cwd).ledger?.batches ?? []).map(
+    batchFingerprintOf,
+  );
   const written = appendRecord(context, "signers require-hardware", key, {
     op: "require-hardware",
     signer: { ...signer, id: who.id },

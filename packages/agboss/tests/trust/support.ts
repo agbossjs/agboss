@@ -21,7 +21,13 @@ import {
 } from "../../src/trust/ssh-key.js";
 import { armorOfBlob, signSshsig, signedDataOf } from "../../src/trust/sshsig.js";
 import { batchPayloadOf, lineOfBatch, textToSign, type ItemToSign } from "../../src/trust/batch.js";
-import { ChangeKind, surfaceHashOf, type VerifiedRecord } from "../../src/trust/ledger.js";
+import {
+  batchFingerprintOf,
+  ChangeKind,
+  surfaceHashOf,
+  type LedgerBatch,
+  type VerifiedRecord,
+} from "../../src/trust/ledger.js";
 
 /** A signer of the tests: a key made for the test (never a real one) that signs like a software key or like a FIDO2 key. */
 export interface TestSigner {
@@ -147,6 +153,15 @@ export class TestLedger {
     const line = lineOfBatch(payload, by.sign(textToSign(payload), APPROVAL_NAMESPACE));
     this.lines.push(line);
     return payload.batchId;
+  }
+  /** What a cutoff names the batches `ids` by: the fingerprint of each line as it was signed. */
+  fingerprints(...ids: readonly string[]): string[] {
+    return ids.map((id) => {
+      const line = this.lines.find(
+        (one) => (JSON.parse(one) as { batchId: string }).batchId === id,
+      );
+      return batchFingerprintOf(JSON.parse(must(line)) as LedgerBatch);
+    });
   }
   get text(): string {
     return `${this.lines.join("\n")}\n`;

@@ -1,10 +1,10 @@
 import { cutoffDigestOf, type RegisteredSigner, type VerifiedRegistry } from "./registry.js";
 import {
+  batchFingerprintOf,
   ledgerFinding,
   LedgerCode,
   type LedgerBatch,
   type LedgerFinding,
-  type SigningMode,
 } from "./ledger.js";
 
 /**
@@ -21,8 +21,7 @@ function pastCutoff(
   // the batches past the longest file-order prefix that matches the digest are refused: all of the key's when none does
   let matched = -1;
   for (let at = 0; at <= signed.length; at += 1)
-    if (cutoffDigestOf(signed.slice(0, at).map((one) => one.batchId)) === cutoffDigest)
-      matched = at;
+    if (cutoffDigestOf(signed.slice(0, at).map(batchFingerprintOf)) === cutoffDigest) matched = at;
   return signed.slice(Math.max(matched, 0));
 }
 
@@ -64,30 +63,45 @@ export function checkCutoffs(
 }
 
 /**
- * The place in file order from which the batches need a hardware key: 0 for a registry whose first key is
- * hardware, the length of the longest prefix the ratchet's `ledgerCutoffDigest` names otherwise (none matches:
- * every batch). `undefined` while the registry holds software keys only.
+ * The fingerprints of the batches the hardware ratchet leaves at the policy's level: those among the ones that verify at that level
+ * which come first in file order and which the ratchet's `ledgerCutoffDigest` names. None for a hardware first key
+ * (every batch needs the touch) or when no prefix matches the digest. The ratchet only raises the level: a batch
+ * it does not name needs hardware, one it does is held to what the policy asked, never less.
  */
-export function hardwareStartOf(
-  batches: readonly LedgerBatch[],
+export function beforeRatchetOf(
+  verifiedAtPolicy: readonly LedgerBatch[],
   registry: VerifiedRegistry,
-): number | undefined {
+): ReadonlySet<string> {
+  // by fingerprint, never by id: a batch that reuses an early batch's id is another batch
   const { hardwareSince, hardwareCutoffDigest } = registry;
-  if (hardwareSince === undefined) return undefined;
-  if (hardwareCutoffDigest === undefined) return 0;
+  if (hardwareSince === undefined || hardwareCutoffDigest === undefined) return new Set();
   let matched = 0;
-  for (let at = 0; at <= batches.length; at += 1)
-    if (cutoffDigestOf(batches.slice(0, at).map((one) => one.batchId)) === hardwareCutoffDigest)
+  for (let at = 0; at <= verifiedAtPolicy.length; at += 1)
+    if (
+      cutoffDigestOf(verifiedAtPolicy.slice(0, at).map(batchFingerprintOf)) === hardwareCutoffDigest
+    )
       matched = at;
-  return matched;
+  return new Set(verifiedAtPolicy.slice(0, matched).map(batchFingerprintOf));
 }
 
-/** The level batch `at` is verified at: the registry's ratchet lifts the policy's level, never lowers it. */
-export function levelOf(
-  at: number,
-  hardwareFrom: number | undefined,
-  mode: SigningMode,
-): SigningMode {
-  if (hardwareFrom === undefined) return mode;
-  return at >= hardwareFrom ? "hardware" : mode === "hardware" ? "ssh-key" : mode;
+/** The ids held by more than one line: such an id is refused whole, whoever signed the lines. */
+export function duplicatedIdsOf(
+  batches: readonly LedgerBatch[],
+  findings: LedgerFinding[],
+): ReadonlySet<string> {
+  const counts = new Map<string, number>();
+  for (const batch of batches) counts.set(batch.batchId, (counts.get(batch.batchId) ?? 0) + 1);
+  const duplicated = new Set<string>();
+  for (const [batchId, count] of counts) {
+    if (count < 2) continue;
+    duplicated.add(batchId);
+    findings.push(
+      ledgerFinding(
+        LedgerCode.Malformed,
+        `batch ${batchId}: ${String(count)} lines of the ledger hold this id`,
+        { batchId },
+      ),
+    );
+  }
+  return duplicated;
 }

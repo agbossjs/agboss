@@ -23,14 +23,24 @@ const isSet = (value: string | undefined): value is string => value !== undefine
 /** A finding's message without the `[code]` it is printed after. */
 const wordsOf = (message: string): string => message.replace(/^\[[^\]]*\] /, "");
 
-/** Whether the project signs, or has a baseline: the places the check holds it to its approvals. */
+/**
+ * Whether the project signs, or has a baseline: the places the check holds it to its approvals. What the base
+ * branch has counts too — a branch that deletes `signers.jsonl` or its ledger does not turn the gate off, it
+ * fails it (the registry is then missing, which is a problem).
+ */
 export function isApprovalGated(target: GateCheckTarget): boolean {
   const { context } = target;
   const root = rootOf(context, applicationPathOf(context).file);
+  const ref = baseRefOf(context, "gate check");
+  const paths = trustPathsOf(context, root);
   return (
-    existsSync(trustPathsOf(context, root).signers) ||
+    existsSync(paths.signers) ||
     isSet(target.env.AGBOSS_SIGNERS_ROOT) ||
-    hasBaselineOf(context, baseRefOf(context, "gate check"))
+    hasBaselineOf(context, ref) ||
+    (ref !== undefined &&
+      [paths.signers, paths.ledger].some(
+        (file) => textAtRef(context.io.cwd, ref, file) !== undefined,
+      ))
   );
 }
 

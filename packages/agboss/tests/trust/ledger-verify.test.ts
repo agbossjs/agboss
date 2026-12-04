@@ -4,7 +4,12 @@
  */
 import { describe, expect, it } from "vitest";
 import { batchPayloadOf, lineOfBatch, textToSign, type ItemToSign } from "../../src/trust/batch.js";
-import { LedgerCode, ledgerFinding, type LedgerBatch } from "../../src/trust/ledger.js";
+import {
+  batchFingerprintOf,
+  LedgerCode,
+  ledgerFinding,
+  type LedgerBatch,
+} from "../../src/trust/ledger.js";
 import { verifyLedger } from "../../src/trust/ledger-verify.js";
 import {
   APPROVAL_NAMESPACE,
@@ -296,7 +301,12 @@ describe("a signer revoked (the cutoff the revocation pins, not a timestamp)", (
   const alice = hardwareSigner("alice");
   const bob = hardwareSigner("bob");
   const itemsOf = (letter: string) => [itemOf(CASE, hashOf(letter))];
-  /** The registry in which alice revokes bob, pinning `signed` as the batches bob had signed. */
+  const line = (reg: TestRegistry, by: TestSigner, batchId: string, timestamp?: string) =>
+    `${lineOf(by, reg, itemsOf("a"), { batchId, ...(timestamp === undefined ? {} : { timestamp }) })}\n`;
+  /** What a cutoff names bob's batch `batchId` by: its line as the test signs it, which is the same each time. */
+  const fingerprint = (reg: TestRegistry, by: TestSigner, batchId: string): string =>
+    batchFingerprintOf(JSON.parse(line(reg, by, batchId)) as LedgerBatch);
+  /** The registry in which alice revokes bob, pinning the batches `signed` as what bob had signed. */
   const revoked = (signed: readonly string[] | undefined) => {
     const reg = new TestRegistry(alice);
     reg.add(alice, bob);
@@ -304,12 +314,12 @@ describe("a signer revoked (the cutoff the revocation pins, not a timestamp)", (
       op: "revoke",
       signer: signerOf(bob),
       timestamp: "2026-03-01T00:00:00Z",
-      ...(signed === undefined ? {} : { ledgerCutoffDigest: cutoffDigestOf(signed) }),
+      ...(signed === undefined
+        ? {}
+        : { ledgerCutoffDigest: cutoffDigestOf(signed.map((id) => fingerprint(reg, bob, id))) }),
     });
     return reg;
   };
-  const line = (reg: TestRegistry, by: TestSigner, batchId: string, timestamp?: string) =>
-    `${lineOf(by, reg, itemsOf("a"), { batchId, ...(timestamp === undefined ? {} : { timestamp }) })}\n`;
 
   it("a batch of the key that stands past the cutoff is refused, in words, whatever date it carries", () => {
     const reg = revoked([]);
@@ -334,6 +344,19 @@ describe("a signer revoked (the cutoff the revocation pins, not a timestamp)", (
     expect(result.findings).toEqual([]);
     expect(result.records.size).toBe(1);
     expect([...result.records.values()][0]?.signer.status).toBe("revoked");
+  });
+
+  it("the cutoff names a batch by its content: the key cannot rewrite a pre-cutoff line, nor sign another under its id", () => {
+    const reg = revoked(["early"]);
+    const rewritten = `${lineOf(bob, reg, itemsOf("b"), { batchId: "early" })}\n`;
+    const result = verifyLedger(rewritten, open(reg));
+    expect(result.findings.map((one) => one.code)).toEqual([LedgerCode.Revoked]);
+    expect(result.records.size).toBe(0);
+    // the line as pinned, then the same id signed anew after it: the id is refused whole, nothing of it counts
+    const both = `${line(reg, bob, "early")}${rewritten}`;
+    const twice = verifyLedger(both, open(reg));
+    expect(twice.records.size).toBe(0);
+    expect(twice.findings.map((one) => one.code)).toEqual([LedgerCode.Malformed]);
   });
 
   it("a revocation that pins no cutoff refuses every batch of the key, with its own words", () => {
@@ -373,7 +396,7 @@ describe("a signer revoked (the cutoff the revocation pins, not a timestamp)", (
       timestamp: "2026-03-01T00:00:00Z",
       ledgerCutoffDigest: cutoffDigestOf([]),
       coRevoke: ["carol"],
-      coRevokedCutoffs: { carol: cutoffDigestOf(["kept"]) },
+      coRevokedCutoffs: { carol: cutoffDigestOf([fingerprint(reg, carol, "kept")]) },
     });
     const text = `${line(reg, carol, "kept")}${line(reg, carol, "after")}`;
     const result = verifyLedger(text, open(reg));
@@ -445,18 +468,23 @@ describe("a signer retired", () => {
   ) {
     const reg = new TestRegistry(alice);
     reg.add(alice, bob);
-    reg.append(alice, {
-      op: "retire",
-      signer: signerOf(bob),
-      ...(digestOf === null ? {} : { ledgerCutoffDigest: cutoffDigestOf(digestOf) }),
-      timestamp: "2026-03-01T00:00:00Z",
-    });
     const lines = [...signedBefore, ...after].map((batchId, at) =>
       lineOf(bob, reg, [itemOf(`case:s/${batchId}`, hashOf("a"))], {
         batchId,
         timestamp: `2026-02-0${String(at + 1)}T00:00:00Z`,
       }),
     );
+    // the batches he signed before are named by their fingerprints; a digest of ids that never were is named as it is
+    const named = (digestOf ?? []).map((id) => {
+      const at = signedBefore.indexOf(id);
+      return at < 0 ? id : batchFingerprintOf(JSON.parse(must(lines[at])) as LedgerBatch);
+    });
+    reg.append(alice, {
+      op: "retire",
+      signer: signerOf(bob),
+      ...(digestOf === null ? {} : { ledgerCutoffDigest: cutoffDigestOf(named) }),
+      timestamp: "2026-03-01T00:00:00Z",
+    });
     return { reg, text: `${lines.join("\n")}\n` };
   }
 
