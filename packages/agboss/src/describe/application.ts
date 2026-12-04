@@ -132,7 +132,10 @@ export function describedApplicationOf(assembled: AssembledApplication): Applica
     version: assembled.version,
     workflows: assembled.workflows.map((workflow) => workflow.config.name),
     implementations,
-    dataMap: describedDataMapsOf(implementations),
+    dataMap: describedDataMapsOf(
+      implementations,
+      assembled.workflows.flatMap((workflow) => workflow.ragClasses ?? []),
+    ),
     ...(assembled.storage === undefined ? {} : { storage: storageLinesOf(assembled.storage) }),
     modelProviders: modelProvidersOfApplication(assembled),
     budgets: budgets.map((meta) => describedBudget(meta, nameOf)),

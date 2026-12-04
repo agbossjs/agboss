@@ -117,6 +117,8 @@ export interface AssembledWorkflow<TName extends string = string> {
     /** Its `prompt` as assembly read it (#1347). */
     readonly prompt?: string;
   })[];
+  /** Its `@Rag` classes (describe prints each one's data map, #1470). */
+  readonly ragClasses?: readonly Class[];
   /** Every knowledge base of the workflow (for `npm run rag:index`). */
   readonly knowledgeBases?: (services: WorkflowServices) => readonly {
     readonly name: string;

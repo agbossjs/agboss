@@ -272,6 +272,7 @@ export interface AssembledWorkflow<TName extends string = string> {
     readonly pii?: AssembledPii;
     // (undocumented)
     readonly prompts: AgentPrompts<TName>;
+    readonly ragClasses?: readonly Class[];
     readonly replyInterpreters?: readonly AssembledReplyInterpreter[];
     readonly rerankers?: readonly (RerankerModelUse & {
         readonly prompt?: string;

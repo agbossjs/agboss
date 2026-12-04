@@ -1,9 +1,12 @@
+import type { Class } from "../components/injection.js";
 import { tokenName } from "../components/injection.js";
+import { ragDataMapOf } from "../rag/rag-data-map.js";
 import type { ImplementationChoice } from "../application/implementations.js";
 import {
   DataKind,
   dataMapOf,
   type DataKey,
+  type DataMap,
   type DataMapCollection,
   type ErasureAction,
 } from "../infrastructure/data-map.js";
@@ -43,24 +46,29 @@ const collectionOf = (name: string, found: DataMapCollection): DescribedCollecti
   };
 };
 
-/** The data map of each store the application runs on, for `agboss describe`. */
+const describedOf = (store: string, implementation: Class, map: DataMap): DescribedDataMap => ({
+  store,
+  implementation: tokenName(implementation),
+  collections: Object.entries(map.collections).map(([name, found]) => collectionOf(name, found)),
+});
+
+/**
+ * The data map of each store the application runs on, then of each knowledge base (`@Rag`, whose
+ * map its scope implies unless its class declares one), for `agboss describe`.
+ */
 export function describedDataMapsOf(
   choices: readonly ImplementationChoice[],
+  rags: readonly Class[] = [],
 ): readonly DescribedDataMap[] {
-  return choices.flatMap((choice) => {
-    const map = dataMapOf(choice.implementation);
-    return map === undefined
-      ? []
-      : [
-          {
-            store: tokenName(choice.contract),
-            implementation: tokenName(choice.implementation),
-            collections: Object.entries(map.collections).map(([name, found]) =>
-              collectionOf(name, found),
-            ),
-          },
-        ];
-  });
+  return [
+    ...choices.flatMap((choice) => {
+      const map = dataMapOf(choice.implementation);
+      return map === undefined
+        ? []
+        : [describedOf(tokenName(choice.contract), choice.implementation, map)];
+    }),
+    ...[...new Set(rags)].map((rag) => describedOf("RagSource", rag, ragDataMapOf(rag))),
+  ];
 }
 
 /** `data map` and a line per collection: `  threads: holds none; erasure delete; keys tenant=tenant_id`. */

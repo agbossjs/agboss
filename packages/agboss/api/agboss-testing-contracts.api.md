@@ -74,6 +74,16 @@ export interface ContractTarget<TStore> {
 export function costLedgerContract(target: ContractTarget<CostLedgerRepository>): void;
 
 // @public
+export function dataMapContract(target: DataMapTarget): void;
+
+// @public
+export interface DataMapTarget {
+    readonly name: string;
+    readonly schema: () => ReadonlyMap<string, readonly string[]> | Promise<ReadonlyMap<string, readonly string[]>>;
+    readonly stores: readonly Class[];
+}
+
+// @public
 export const effectKeyForTesting: (fields: Omit<EffectKeyFields, "expiresAt"> & {
     readonly expiresAt?: Date | null;
 }, changes?: Partial<EffectKeyFields>) => EffectKey;

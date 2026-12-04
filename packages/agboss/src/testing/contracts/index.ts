@@ -21,6 +21,7 @@ export type {
   ContractTarget,
   StoreInstanceContext,
 } from "./instance-context.js";
+export { dataMapContract, type DataMapTarget } from "./data-map.contract.js";
 export { checkpointSaverContract } from "./checkpoint-saver.contract.js";
 export { childExecutionQueueContract } from "./child-execution-queue.contract.js";
 export { costLedgerContract } from "./cost-ledger.contract.js";

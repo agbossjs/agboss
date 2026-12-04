@@ -6,6 +6,11 @@
  * declaration is refused at assembly (`[store.data-map-missing]`).
  */
 import { describe, expect, it } from "vitest";
+import { Rag } from "../../src/components/decorators.js";
+import { RagSource } from "../../src/rag/rag-source.js";
+import { ragDataMapOf } from "../../src/rag/rag-data-map.js";
+import { RagScope } from "../../src/rag/types.js";
+import { dataMapContract } from "../../src/testing/contracts/data-map.contract.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { applicationOf } from "../../src/application/assemble.js";
 import {
@@ -14,7 +19,9 @@ import {
   ErasureAction,
   dataMapOf,
   dataMapProblemOf,
+  NO_DATA,
   type DataMap,
+  type DataMapCollection,
 } from "../../src/infrastructure/data-map.js";
 import {
   ExecutionLeaseRepository,
@@ -143,28 +150,7 @@ describe("#1470: the SQLite schema and the maps name the same tables and columns
     return new Map(tables.map((table) => [table, columnsOf(table)]));
   }
 
-  const declared = (): Map<string, string[]> =>
-    new Map(
-      SQLITE_STORES.flatMap((store) => Object.entries(mapOf(store).collections)).map(
-        ([name, found]) => [name, Object.keys(found.columns).sort()],
-      ),
-    );
-
-  it("a table with no entry in a map fails: every table of the file is declared", () => {
-    const missing = [...schema().keys()].filter((table) => !declared().has(table));
-    expect(missing).toStrictEqual([]);
-  });
-
-  it("an entry for a table the file does not have fails", () => {
-    const extra = [...declared().keys()].filter((table) => !schema().has(table));
-    expect(extra).toStrictEqual([]);
-  });
-
-  it("a column with no entry, or an entry for no column, fails: the columns are the file's", () => {
-    const actual = schema();
-    for (const [table, columns] of declared())
-      expect(columns, table).toStrictEqual(actual.get(table));
-  });
+  dataMapContract({ name: "SQLite", stores: SQLITE_STORES, schema });
 
   it("a table is declared by one store only", () => {
     const names = SQLITE_STORES.flatMap((store) => Object.keys(mapOf(store).collections));
@@ -290,5 +276,52 @@ describe("#1470 AC2: a store with no declaration is refused at assembly, named",
       expect((await codesOf([store])).filter((text) => text.includes("data-map"))).toStrictEqual(
         [],
       );
+  });
+});
+
+const NO_COLLECTION: DataMapCollection = { erasure: ErasureAction.Keep, keys: {}, columns: {} };
+
+describe("#1470: a knowledge base's map follows its @Rag scope", () => {
+  const sourceOf = (scope: RagScope): Class => {
+    @Rag({ name: `kb-${scope}`, description: "d", scope, topK: 3 })
+    class Source extends RagSource {
+      protected retrieve(): never {
+        throw new Error("not called");
+      }
+    }
+    return Source;
+  };
+  const only = (scope: RagScope) =>
+    Object.values(ragDataMapOf(sourceOf(scope)).collections)[0] ?? NO_COLLECTION;
+
+  it("Shared is kept, with no key", () => {
+    expect(only(RagScope.Shared)).toMatchObject({ erasure: ErasureAction.Keep, keys: {} });
+  });
+
+  it("Tenant and Custom are deleted by tenant, their passages a payload", () => {
+    for (const scope of [RagScope.Tenant, RagScope.Custom]) {
+      const found = only(scope);
+      expect(found.erasure).toBe(ErasureAction.Delete);
+      expect(found.keys).toStrictEqual({ [DataKey.Tenant]: "tenant_id" });
+      expect(found.columns.text).toBe(DataKind.Payload);
+    }
+  });
+
+  it("Owner is deleted by tenant and owner", () => {
+    expect(only(RagScope.Owner).keys).toStrictEqual({
+      [DataKey.Tenant]: "tenant_id",
+      [DataKey.Owner]: "owner_id",
+    });
+  });
+
+  it("a source that declares its own map keeps it", () => {
+    @Rag({ name: "own", description: "d", scope: RagScope.Tenant, topK: 3 })
+    class Own extends RagSource {
+      static readonly dataMap: DataMap = NO_DATA;
+      protected retrieve(): never {
+        throw new Error("not called");
+      }
+    }
+    expect(ragDataMapOf(Own)).toBe(NO_DATA);
   });
 });
