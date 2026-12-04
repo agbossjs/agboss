@@ -37,7 +37,7 @@ export function isOrgRequested(options: string): boolean {
 /**
  * The rewrite an actor job runs with. Normally the one on record. When it is gone (a tenant erasure took the rewrites
  * of its actors) the job is rebuilt from the id its seal holds and the current key; with no key that opens the seal,
- * nothing can finish the job and it is ended (cancelled, the seal wiped) instead of keeping the id for ever.
+ * the job is left, untouched, for an instance whose key opens it.
  */
 async function rewriteOfJob(
   surface: EraseSurface,
@@ -49,12 +49,12 @@ async function rewriteOfJob(
   if (selector.kind !== ErasureKind.Actor) throw new ErasureError("not an actor request");
   const recorded = await surface.leases.actorRewriteOf(selector.tenantId, [selector.lookupHash]);
   if (recorded !== undefined) return recorded;
-  if (actorId === undefined) {
-    await surface.leases.abandonActorErasure(job.jobId);
+  // never ended from here: a wrong or missing key looks the same as a lost one, and ending the job would leave the raw id
+  // in place. A tenant's erasure ends its actor jobs itself, in its own transaction.
+  if (actorId === undefined)
     throw new ErasureError(
-      "this actor request has no rewrite on record and its actor cannot be read: it was ended",
+      "this actor request has no rewrite on record and its actor cannot be read with this instance's key: it is left for an instance whose key opens it",
     );
-  }
   const [rebuilt] = ring.rewritesOf(selector.tenantId, actorId, {
     pseudonym: ring.pseudonymOf(selector.tenantId, actorId),
     anonymiseOrgId: isOrgRequested(job.options),

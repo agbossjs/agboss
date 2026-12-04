@@ -218,7 +218,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       ).toStrictEqual([KEY.pseudonymOf("acme", ACTOR), OTHER]);
     });
 
-    it("M3: a job whose rewrite is gone and whose seal no key opens is ended, its seal wiped", async () => {
+    it("M3: a wrong key never ends a job: it survives the sweep, the right instance finishes it with no raw bytes", async () => {
       const backend = make();
       await backend.pauses.findOrCreateByStepKey(pauseNaming("p1"));
       await expect(
@@ -239,7 +239,14 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         }),
       ).toBe(0);
       expect(told).toHaveLength(1);
-      expect(await backend.leases.unfinishedErasures(5)).toStrictEqual([]);
+      const [job] = await backend.leases.unfinishedErasures(5);
+      expect(job?.status).not.toBe(ErasureStatus.Cancelled);
+      expect(job?.sealedActorId).toBeDefined();
+      expect(await swept(backend.surface())).toBe(1);
+      expect(
+        JSON.stringify(await backend.pauses.findByTenantIdAndPauseId("acme", "p1")),
+      ).not.toContain(ACTOR);
+      expect(backend.fileHolds(ACTOR)).not.toBe(true);
     });
 
     it("M4: one job that cannot be finished never stops the others, and is told", async () => {
