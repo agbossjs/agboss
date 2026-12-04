@@ -1,3 +1,10 @@
+import type {
+  ErasureJob,
+  ErasureOpen,
+  ErasureScope,
+  ErasureStatus,
+  ScopedTreePage,
+} from "./execution-erasure.js";
 import type { DataMap } from "./data-map.js";
 import { EXECUTION_LEASE_DATA_MAP } from "./store-data-maps.js";
 import { StoreError, StoreErrorKind } from "../core/error-families/store-errors.js";
@@ -190,6 +197,45 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
 
   listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {
     return this.database.listFrameworkHolds(query);
+  }
+
+  openErasure(request: ErasureOpen): Promise<ErasureJob> {
+    return this.database.openErasure(request);
+  }
+
+  erasureJobOf(jobId: string): Promise<ErasureJob | undefined> {
+    return this.database.erasureJobOf(jobId);
+  }
+
+  unfinishedErasures(limit: number): Promise<readonly ErasureJob[]> {
+    return this.database.unfinishedErasures(limit);
+  }
+
+  claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined> {
+    return this.database.claimErasure(jobId, duration);
+  }
+
+  saveErasureState(
+    job: ErasureJob,
+    next: { readonly status: ErasureStatus; readonly state: string },
+    duration: Milliseconds,
+  ): Promise<boolean> {
+    return this.database.saveErasureState(job, next, duration);
+  }
+
+  finishErasure(job: ErasureJob, report: string): Promise<boolean> {
+    return this.database.finishErasure(job, report);
+  }
+
+  treesOfScope(
+    scope: ErasureScope,
+    page: { readonly after?: string | undefined; readonly limit: number },
+  ): Promise<ScopedTreePage> {
+    return this.database.treesOfScope(scope, page);
+  }
+
+  markErased(tree: ExecutionTree): Promise<boolean> {
+    return this.database.markErased(tree);
   }
 
   override markedOf(tree: ExecutionTree): Promise<TreeMarks> {

@@ -44,6 +44,33 @@ export function trustShard() {
 }
 
 /**
+ * The `erasure` shard (#1471, ADR-0037): erasure by key — the lease store's job, block and tree state, the claim that
+ * refuses a start an erasure blocks, the executors of the data maps (SQLite and in-memory), the tombstones that keep a
+ * double-charge key and null its payload, and the engine behind `app.eraseData`. A start that slips past a block, a
+ * payload that survives its erasure or a key that is lost is a person's data kept or a customer charged twice: no mutant lives.
+ */
+export function erasureShard() {
+  return {
+    configFile: "vitest.mutation-erasure.config.ts",
+    mutate: [
+      "src/app/erase-*.ts",
+      "src/app/bound-thread.ts",
+      "src/application/erase-calls.ts",
+      "src/application/operator-calls.ts",
+      "src/core/erasure-errors.ts",
+      "src/infrastructure/execution-erasure.ts",
+      "src/infrastructure/in-memory-erase*.ts",
+      "src/infrastructure/in-memory-erasure*.ts",
+      "src/infrastructure/in-memory-pause-erase.ts",
+      "src/infrastructure/turn-store-erase.ts",
+      "src/infrastructure/sqlite/sqlite-erase*.ts",
+      "src/infrastructure/sqlite/sqlite-erasure*.ts",
+      "src/run/new-run-id.ts",
+    ],
+  };
+}
+
+/**
  * The `manifest` shard (#1461, ADR-0042): the build manifest and what start does with it — the format, the hashes, the
  * file inventory, the attestation, every fail-closed branch of the start check, the override and the composite-profile
  * rule — and the guard of a served model snapshot. An instance that starts on a build that is not the attested one

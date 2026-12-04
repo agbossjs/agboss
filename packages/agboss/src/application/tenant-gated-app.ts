@@ -100,6 +100,10 @@ const readsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => ({
     if (allTenants !== true) need(TenantOperation.CancelHeld, tenantIdOf(command));
     return app.cancelHeld(command);
   },
+  eraseData: async (selection, options) => {
+    need(TenantOperation.EraseData, tenantIdOf(selection));
+    return app.eraseData(selection, options);
+  },
   auditLogOf: async (tree) => {
     need(TenantOperation.AuditLogOf, tenantIdOf(tree));
     return app.auditLogOf(tree);

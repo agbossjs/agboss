@@ -1,3 +1,4 @@
+import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { OUTBOUND_CALL_DATA_MAP } from "../service-data-maps.js";
 import type { StoreDescriptor } from "../execution-lease.repository.js";
@@ -82,7 +83,7 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
       const record = pendingOutboundCallOf(key, intent, this.clock.now());
       const { changes } = this.connection.database
         .prepare(
-          `INSERT OR IGNORE INTO outbound_calls (${OUTBOUND_CALL_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+          `INSERT OR IGNORE INTO outbound_calls (${OUTBOUND_CALL_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
         )
         .run(
           key.scopeKey,
@@ -93,6 +94,8 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
           record.status,
           JSON.stringify(record),
           key.businessKey ?? null,
+          key.ownerId ?? null,
+          key.threadId ?? null,
         );
       // the row was read absent in this transaction, so the insert cannot be ignored
       return oneRowChanged(changes);
@@ -231,6 +234,9 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
       return work();
     });
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, OUTBOUND_CALL_DATA_MAP);
 }
 
 sqliteImplementation(SqliteOutboundCallRepository);

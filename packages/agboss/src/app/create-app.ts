@@ -2,6 +2,7 @@ import { interruptControlsOf } from "./interrupt-controls.js";
 import { runIdOf, treeControlOf, type TreeControl } from "./tree-control.js";
 import { containerInlineFilesOf } from "../files/inline-offload.js";
 import { newThreadOf } from "./new-thread.js";
+import { threadBoundTo } from "./bound-thread.js";
 import { rememberAppWorkflow } from "./app-workflow.js";
 import { workflowIdentityOf } from "../flow/runtime/workflow-keys.js";
 import {
@@ -108,7 +109,7 @@ export async function buildApp(
   const replies = answerPartsOf(deps, business, log);
   const ownerOf = async (tenantId: string, threadId: string): Promise<string | undefined> =>
     (await deps.turns.threadOwner(deps.config.name, tenantId, threadId))?.owner;
-  const newThread = newThreadOf(deps, owned);
+  const newThread = threadBoundTo(newThreadOf(deps, owned), () => byId);
   const inline = containerInlineFilesOf(deps.container, clock, bundle.graph.type);
   const contexts = deps.contexts ?? contextsOutsideExecution(deps.config);
   let closed = false;
@@ -176,7 +177,7 @@ export async function buildApp(
       );
       // the thread is known before the run starts, so `cancel(threadId)` reaches a new one too
       const threadId = checked.isNew
-        ? await newThread({ tenantId, threadId: call.threadId, ownerId: call.ownerId })
+        ? await newThread({ tenantId, threadId: call.threadId, ownerId: call.ownerId }, runId)
         : (call.threadId ?? "");
       await inline.offloadNew(checked.input, { tenantId, ownerId: runId });
       const origin = values.mesh?.trusted?.origin;

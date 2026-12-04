@@ -1,3 +1,4 @@
+import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { MESH_REQUEST_DATA_MAP } from "../service-data-maps.js";
 import { z } from "zod";
@@ -155,6 +156,9 @@ export class SqliteMeshRequestRepository extends MeshRequestRepository {
       .run(at, at);
     return Promise.resolve(Number(changes));
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, MESH_REQUEST_DATA_MAP);
 }
 
 sqliteImplementation(SqliteMeshRequestRepository);

@@ -476,10 +476,16 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
     // (undocumented)
     acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
     // (undocumented)
+    claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
+    // (undocumented)
     claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
     // (undocumented)
     clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     static readonly dataMap: DataMap;
+    // (undocumented)
+    erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
+    // (undocumented)
+    finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     // (undocumented)
     isCancelRequested(tree: ExecutionTree): Promise<boolean>;
     // (undocumented)
@@ -488,6 +494,10 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
     listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     // (undocumented)
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
+    // (undocumented)
+    markErased(tree: ExecutionTree): Promise<boolean>;
+    // (undocumented)
+    openErasure(request: ErasureOpen): Promise<ErasureJob>;
     // (undocumented)
     pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
     // (undocumented)
@@ -509,9 +519,21 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
     // (undocumented)
     retire(lease: ExecutionLease): Promise<void>;
     // (undocumented)
+    saveErasureState(job: ErasureJob, next: {
+        readonly status: ErasureStatus;
+        readonly state: string;
+    }, duration: Milliseconds): Promise<boolean>;
+    // (undocumented)
     stopOf(tree: ExecutionTree): Promise<StopMark | undefined>;
     // (undocumented)
     static readonly store: StoreDescriptor;
+    // (undocumented)
+    treesOfScope(scope: ErasureScope, page: {
+        readonly after?: string | undefined;
+        readonly limit: number;
+    }): Promise<ScopedTreePage>;
+    // (undocumented)
+    unfinishedErasures(limit: number): Promise<readonly ErasureJob[]>;
     // (undocumented)
     unpause(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     // (undocumented)
@@ -844,12 +866,15 @@ export interface EffectKeyFields {
     readonly maxResultSize?: Bytes;
     readonly name: string;
     readonly origin?: FencedEffectOrigin;
+    readonly ownerId?: string;
     readonly previousBusinessKey?: string;
     readonly previousFingerprint?: string;
     readonly rootExecutionId?: string;
     readonly scopeKey: string;
     // (undocumented)
     readonly tenantId: string;
+    // (undocumented)
+    readonly threadId?: string;
     readonly token: number;
     readonly withoutFingerprint?: true;
 }
@@ -1094,7 +1119,12 @@ export enum ExecutionHistoryStatus {
 // @public
 export interface ExecutionIdentity {
     readonly executionId: string;
+    readonly ownerId?: string | undefined;
+    // (undocumented)
+    readonly rootExecutionId?: string | undefined;
     readonly tenantId: string;
+    // (undocumented)
+    readonly threadId?: string | undefined;
 }
 
 // @public
@@ -1111,12 +1141,17 @@ export interface ExecutionLease {
 // @public
 export abstract class ExecutionLeaseRepository {
     abstract acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
+    abstract claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
     abstract claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+    abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
+    abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     abstract isCancelRequested(tree: ExecutionTree): Promise<boolean>;
     abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
+    abstract markErased(tree: ExecutionTree): Promise<boolean>;
+    abstract openErasure(request: ErasureOpen): Promise<ErasureJob>;
     abstract pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
     abstract ping(): Promise<void>;
     abstract raiseFrameworkHold(tree: ExecutionTree, request: FrameworkHoldRequest, transition?: NewStatusTransition): Promise<FrameworkHold>;
@@ -1127,8 +1162,17 @@ export abstract class ExecutionLeaseRepository {
     abstract requestPause(tree: ExecutionTree, request: PauseRequest, transition?: NewStatusTransition): Promise<void>;
     abstract requestStop(tree: ExecutionTree, mode: InterruptMode, transition?: NewStatusTransition): Promise<void>;
     abstract retire(executionLease: ExecutionLease): Promise<void>;
+    abstract saveErasureState(job: ErasureJob, next: {
+        readonly status: ErasureStatus;
+        readonly state: string;
+    }, duration: Milliseconds): Promise<boolean>;
     abstract stopOf(tree: ExecutionTree): Promise<StopMark | undefined>;
     static readonly store: StoreDescriptor;
+    abstract treesOfScope(scope: ErasureScope, page: {
+        readonly after?: string | undefined;
+        readonly limit: number;
+    }): Promise<ScopedTreePage>;
+    abstract unfinishedErasures(limit: number): Promise<readonly ErasureJob[]>;
     abstract unpause(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
     abstract yield(executionLease: ExecutionLease): Promise<Milliseconds | undefined>;
 }
@@ -1449,6 +1493,7 @@ export class InMemoryA2ADirectMessageRepository extends A2ADirectMessageReposito
     deleteExpired(cutoffsByEndpoint: ReadonlyMap<string, Date>, limit: number): Promise<number>;
     // (undocumented)
     deleteIfInFlight(key: A2ADirectMessageKey, attemptId: string): Promise<boolean>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findAllInFlightByExpiresAtBefore(now: Date, limit: number): Promise<readonly A2ADirectMessageRecord[]>;
     // (undocumented)
@@ -1470,6 +1515,7 @@ export class InMemoryA2ATaskRepository extends A2ATaskRepository {
     static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(cutoffsByEndpoint: ReadonlyMap<string, Date>): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findById(key: A2ATaskKey): Promise<A2ATaskRecord | undefined>;
     // (undocumented)
@@ -2684,6 +2730,7 @@ export class SqliteA2ADirectMessageRepository extends A2ADirectMessageRepository
     deleteExpired(cutoffsByEndpoint: ReadonlyMap<string, Date>, limit: number): Promise<number>;
     // (undocumented)
     deleteIfInFlight(key: A2ADirectMessageKey, attemptId: string): Promise<boolean>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findAllInFlightByExpiresAtBefore(now: Date, limit: number): Promise<readonly A2ADirectMessageRecord[]>;
     // (undocumented)
@@ -2706,6 +2753,7 @@ export class SqliteA2ATaskRepository extends A2ATaskRepository {
     static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(cutoffsByEndpoint: ReadonlyMap<string, Date>): Promise<number>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     findById(key: A2ATaskKey): Promise<A2ATaskRecord | undefined>;
     // (undocumented)
@@ -2762,6 +2810,33 @@ export class SqliteConnection implements OnDestroy {
     }): Promise<Awaited<TValue>>;
     startupWork<T>(work: () => T, window?: number): T;
     transaction<TResult>(work: () => TResult): TResult;
+}
+
+// @public
+export abstract class SqliteErasureLeases extends SqliteHoldLeases {
+    // (undocumented)
+    claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
+    // (undocumented)
+    erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
+    // (undocumented)
+    finishErasure(job: ErasureJob, report: string): Promise<boolean>;
+    // (undocumented)
+    markErased(tree: ExecutionTree): Promise<boolean>;
+    // (undocumented)
+    openErasure(request: ErasureOpen): Promise<ErasureJob>;
+    // (undocumented)
+    saveErasureState(job: ErasureJob, next: {
+        readonly status: ErasureStatus;
+        readonly state: string;
+    }, duration: Milliseconds): Promise<boolean>;
+    // (undocumented)
+    treesOfScope(scope: ErasureScope, page: {
+        readonly after?: string | undefined;
+        readonly limit: number;
+    }): Promise<ScopedTreePage>;
+    // (undocumented)
+    unfinishedErasures(limit: number): Promise<readonly ErasureJob[]>;
 }
 
 // @public
@@ -3433,9 +3508,18 @@ export interface WrittenLedgerMark {
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "latchHoldLift".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "clearFrameworkHold".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "listFrameworkHolds".
+// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "openErasure".
+// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "erasureJobOf".
+// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "unfinishedErasures".
+// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "claimErasure".
+// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "saveErasureState".
+// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "finishErasure".
+// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "treesOfScope".
+// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "markErased".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "markedOf".
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "CostLedgerRepository".
 // src/infrastructure/effect-key.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/infrastructure/effect-key.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/infrastructure/effect-key.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/infrastructure/effect-key.ts - (ae-undocumented) Missing documentation for "nodeId".
 // src/infrastructure/effect-key.ts - (ae-undocumented) Missing documentation for "visitNumber".
@@ -3487,6 +3571,8 @@ export interface WrittenLedgerMark {
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "input".
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "output".
 // src/infrastructure/execution-history.repository.ts - (ae-undocumented) Missing documentation for "ExecutionHistoryRepository".
+// src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
 // src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "holderInstanceId".
 // src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "token".
 // src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "byIds".
@@ -3619,6 +3705,14 @@ export interface WrittenLedgerMark {
 // src/infrastructure/sqlite/sqlite-cluster-mirror.ts - (ae-undocumented) Missing documentation for "syncClusterLease".
 // src/infrastructure/sqlite/sqlite-cluster-mirror.ts - (ae-undocumented) Missing documentation for "endClusterLease".
 // src/infrastructure/sqlite/sqlite-cluster-mirror.ts - (ae-undocumented) Missing documentation for "mirroredLeaseOf".
+// src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "openErasure".
+// src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "erasureJobOf".
+// src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "unfinishedErasures".
+// src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "claimErasure".
+// src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "saveErasureState".
+// src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "finishErasure".
+// src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "treesOfScope".
+// src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "markErased".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "clock".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "raiseFrameworkHold".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "latchHoldLift".

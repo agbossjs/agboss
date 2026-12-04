@@ -1,5 +1,6 @@
+import { newRunId } from "./new-run-id.js";
 import { usd } from "../units/index.js";
-import { systemClock, unkeptExecutionIds } from "../infrastructure/clock.js";
+import { systemClock } from "../infrastructure/clock.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { executionGraphOf } from "../flow/runtime/build.js";
 import { storedStartLine } from "../pii/final-output-mask.js";
@@ -112,8 +113,7 @@ async function runOnce<TName extends string>(
   const { tenantId } = contexts.tenant;
   // a run of its own (a replay, a comparison) keeps its new id first, as `execute` does (#591)
   const runId =
-    options.executionId ??
-    (await (deps.executionIds ?? unkeptExecutionIds).newExecutionId(tenantId));
+    options.executionId ?? (await newRunId(deps, tenantId, { ...options, threadId: requested }));
   // a thread it continues must exist; a new one is created only once the budgets pass
   const known = await knownThreadOf(deps, { tenantId, runId, requested });
   // before the first step: an exhausted budget rejects the execution — no thread, record or call

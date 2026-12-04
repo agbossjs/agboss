@@ -1,3 +1,4 @@
+import type { DatabaseSync } from "node:sqlite";
 import { type Usd } from "../units/index.js";
 import type { StatusContext, ThreadStatusTransition } from "./status-transition.js";
 /** Terminology: a Turn is one question → replyWith round (one run). A thread is a client's sequence of Turns. */
@@ -195,6 +196,8 @@ export interface TurnTree {
 
 /** Durable memory of runs: threads, Turns, their quality scores and conversation summaries. */
 export interface TurnStore extends MemoryStore, ConfigStore {
+  /** Runs `work` on the store's own database (#1471: the erasure of its tables). */
+  readonly onDatabase?: <T>(work: (database: DatabaseSync) => T) => T;
   /** A new thread (`NewThread`); its id. */
   readonly createThread: (thread: NewThread) => Promise<string>;
   /** Whether the tenant has the thread: another tenant's thread does not exist for it. */

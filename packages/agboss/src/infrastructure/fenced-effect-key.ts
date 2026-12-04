@@ -118,6 +118,8 @@ export function effectKeyOf<TFingerprint>(
     origin: Object.freeze(origin),
     // #909: the tree whose cancel fences it; an undo's keys are never refused by it
     rootExecutionId: executionContext.root.executionId,
+    threadId: executionContext.threadId,
+    ...(executionContext.ownerId === undefined ? {} : { ownerId: executionContext.ownerId }),
     ...(step.compensates === undefined ? {} : { isCompensation: true as const }),
   };
   // the one maker of a key for an application (#825): branded here, never by a literal

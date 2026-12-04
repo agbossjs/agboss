@@ -1,3 +1,4 @@
+import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { FENCED_EFFECT_DATA_MAP } from "../service-data-maps.js";
 import { fencedRefusalOf } from "../../app/lease-lost.js";
@@ -9,6 +10,7 @@ import {} from "../../app/lease-lost.js";
 import { Injectable } from "../../components/decorators.js";
 import { StoreClock } from "../clock.js";
 import { replayOfRow } from "./sqlite-fenced-effect-replay.js";
+import { cancelTreeOf } from "../issued-keys.js";
 import { assertBusinessKey, assertEffectName, storedKeyFactsOf } from "../fenced-effect-key.js";
 import {
   FencedEffectRepository,
@@ -32,11 +34,11 @@ function storedRowOf(database: DatabaseSync, key: EffectKey): unknown {
   if (key.businessKey === undefined)
     return database
       .prepare(
-        "SELECT token, result FROM fenced_effect_results WHERE scope_key = ? AND idempotency_key = ? AND name = ?",
+        "SELECT token, result, erased FROM fenced_effect_results WHERE scope_key = ? AND idempotency_key = ? AND name = ?",
       )
       .get(key.scopeKey, key.idempotencyKey, key.name);
   const read = database.prepare(
-    "SELECT token, result, facts FROM fenced_effect_business_results WHERE tenant_id = ? AND name = ? AND business_key = ?",
+    "SELECT token, result, facts, erased FROM fenced_effect_business_results WHERE tenant_id = ? AND name = ? AND business_key = ?",
   );
   // after a rotation of the idempotency secret: the row of the previous digest (#1317d)
   const row: unknown = read.get(key.tenantId, key.name, key.businessKey);
@@ -55,14 +57,22 @@ function insertRowOf(database: DatabaseSync, key: EffectKey, now: number, text: 
   if (key.businessKey === undefined) {
     database
       .prepare(
-        "INSERT INTO fenced_effect_results (scope_key, idempotency_key, name, token, stored_at, result, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO fenced_effect_results (scope_key, idempotency_key, name, token, stored_at, result, expires_at, tenant_id, root_execution_id, owner_id, thread_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
-      .run(key.scopeKey, key.idempotencyKey, key.name, key.token, now, text, expiryOf(key));
+      .run(
+        ...[key.scopeKey, key.idempotencyKey, key.name, key.token, now, text, expiryOf(key)],
+        ...[
+          key.tenantId,
+          cancelTreeOf(key).rootExecutionId,
+          key.ownerId ?? null,
+          key.threadId ?? null,
+        ],
+      );
     return;
   }
   database
     .prepare(
-      "INSERT INTO fenced_effect_business_results (tenant_id, name, business_key, token, stored_at, result, facts, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO fenced_effect_business_results (tenant_id, name, business_key, token, stored_at, result, facts, expires_at, root_execution_id, owner_id, thread_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .run(
       key.tenantId,
@@ -73,6 +83,9 @@ function insertRowOf(database: DatabaseSync, key: EffectKey, now: number, text: 
       text,
       JSON.stringify(storedKeyFactsOf(key)),
       expiryOf(key),
+      cancelTreeOf(key).rootExecutionId,
+      key.ownerId ?? null,
+      key.threadId ?? null,
     );
 }
 
@@ -180,6 +193,9 @@ export class SqliteFencedEffectRepository extends FencedEffectRepository {
       token: key.token,
     };
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, FENCED_EFFECT_DATA_MAP);
 }
 
 /**

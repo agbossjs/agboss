@@ -1,0 +1,90 @@
+import { EXECUTION_LEASE_DATA_MAP } from "../store-data-maps.js";
+import { erasingOn } from "./sqlite-erase-by-map.js";
+import type { Milliseconds } from "../../units/index.js";
+import type {
+  ErasureJob,
+  ErasureOpen,
+  ErasureScope,
+  ErasureStatus,
+  ScopedTreePage,
+} from "../execution-erasure.js";
+import type { ExecutionTree } from "../execution-tree.repository.js";
+import { sqliteImplementation } from "./sqlite-connection.js";
+import { SqliteHoldLeases } from "./sqlite-hold-leases.js";
+import {
+  claimedJob,
+  erasureJobById,
+  finishedJob,
+  openedErasure,
+  savedJobState,
+  unfinishedJobs,
+} from "./sqlite-erasure.js";
+import { markedErased, scopedTrees } from "./sqlite-erasure-trees.js";
+
+/**
+ * The erasure state of the SQLite lease store (#1471, ADR-0037): jobs, blocks, the trees of a scope
+ * and `erased_at`, each one `BEGIN IMMEDIATE` — the base of `SqliteExecutionLeaseRepository`.
+ */
+export abstract class SqliteErasureLeases extends SqliteHoldLeases {
+  openErasure(request: ErasureOpen): Promise<ErasureJob> {
+    const now = this.clock.now().getTime();
+    return Promise.resolve(
+      this.connection.transaction(() => openedErasure(this.connection.database, request, now)),
+    );
+  }
+
+  erasureJobOf(jobId: string): Promise<ErasureJob | undefined> {
+    return Promise.resolve(erasureJobById(this.connection.database, jobId));
+  }
+
+  unfinishedErasures(limit: number): Promise<readonly ErasureJob[]> {
+    return Promise.resolve(unfinishedJobs(this.connection.database, limit));
+  }
+
+  claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined> {
+    const now = this.clock.now().getTime();
+    return Promise.resolve(
+      this.connection.transaction(() =>
+        claimedJob(this.connection.database, jobId, { now, duration }),
+      ),
+    );
+  }
+
+  saveErasureState(
+    job: ErasureJob,
+    next: { readonly status: ErasureStatus; readonly state: string },
+    duration: Milliseconds,
+  ): Promise<boolean> {
+    const now = this.clock.now().getTime();
+    return Promise.resolve(
+      this.connection.transaction(() =>
+        savedJobState(this.connection.database, job, next, { now, duration }),
+      ),
+    );
+  }
+
+  finishErasure(job: ErasureJob, report: string): Promise<boolean> {
+    return Promise.resolve(
+      this.connection.transaction(() => finishedJob(this.connection.database, job, report)),
+    );
+  }
+
+  treesOfScope(
+    scope: ErasureScope,
+    page: { readonly after?: string | undefined; readonly limit: number },
+  ): Promise<ScopedTreePage> {
+    return Promise.resolve(scopedTrees(this.connection.database, scope, page));
+  }
+
+  markErased(tree: ExecutionTree): Promise<boolean> {
+    const now = this.clock.now().getTime();
+    return Promise.resolve(
+      this.connection.transaction(() => markedErased(this.connection.database, tree, now)),
+    );
+  }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, EXECUTION_LEASE_DATA_MAP);
+}
+
+sqliteImplementation(SqliteErasureLeases);

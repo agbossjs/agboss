@@ -106,9 +106,11 @@ export function runIdOf(
   reserved: ReservedExecutionIds,
 ): Promise<string> {
   const executionId = reservedExecutionIdOf(call);
+  const { ownerId, threadId } = call as { ownerId?: string; threadId?: string };
+  const keys = { ownerId, threadId };
   return executionId === undefined
-    ? (minted ?? unkeptExecutionIds).newExecutionId(tenantId)
-    : reserved.keep({ executionId, tenantId });
+    ? (minted ?? unkeptExecutionIds).newExecutionId(tenantId, keys)
+    : reserved.keep({ executionId, tenantId, ...keys });
 }
 
 /** A built workflow of an instance: its records (whose threads it has) and its trees by id. */

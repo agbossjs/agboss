@@ -1,3 +1,10 @@
+import type {
+  ErasureJob,
+  ErasureOpen,
+  ErasureScope,
+  ErasureStatus,
+  ScopedTreePage,
+} from "./execution-erasure.js";
 import type { Milliseconds } from "../units/index.js";
 import type { InterruptMode } from "../app/interrupt-types.js";
 import type { NewStatusTransition } from "../turns/index.js";
@@ -64,6 +71,14 @@ export interface ExecutionIdentity {
   readonly executionId: string;
   /** The tenant it was made for (kept, never part of the key). */
   readonly tenantId: string;
+  /**
+   * Where an erasure finds the tree (#1471): the owner and the thread it is started for, and — for a
+   * child or a recursion level — the root it belongs to (absent: the id is a root's). The claim
+   * refuses a start an erasure blocks (`ErasureInProgressError`) in its own transaction.
+   */
+  readonly ownerId?: string | undefined;
+  readonly threadId?: string | undefined;
+  readonly rootExecutionId?: string | undefined;
 }
 
 /** Who held a lease that expired before another `acquire` took it over (#501). */
@@ -345,6 +360,48 @@ export abstract class ExecutionLeaseRepository {
    * gauge and the health component read.
    */
   abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
+
+  /**
+   * Opens an erasure request (#1471, ADR-0037): in one transaction, the durable job and — for a
+   * tenant, an owner or a thread — the block that refuses `claimExecutionId` for its keys. An
+   * unfinished request for the same selector is returned as it is (one job, one report).
+   */
+  abstract openErasure(request: ErasureOpen): Promise<ErasureJob>;
+
+  /** The request by its id; `undefined` when unknown. */
+  abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
+
+  /** Up to `limit` requests not completed, oldest first: what the recovery sweep finishes and `agboss erase status` shows. */
+  abstract unfinishedErasures(limit: number): Promise<readonly ErasureJob[]>;
+
+  /**
+   * Takes the runner's lease on a request for `duration` (the store's clock): `undefined` while
+   * another runner's lease is live or the request is complete; else the job with its epoch raised, so
+   * a runner that was taken over is refused by `saveErasureState` and `finishErasure`.
+   */
+  abstract claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
+
+  /** Saves what the runner has done, if its epoch is still the job's and its lease live; `false` otherwise. */
+  abstract saveErasureState(
+    job: ErasureJob,
+    next: { readonly status: ErasureStatus; readonly state: string },
+    duration: Milliseconds,
+  ): Promise<boolean>;
+
+  /** Completes the request and releases its block in one transaction, if the runner's epoch is current; `false` otherwise. */
+  abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
+
+  /** One page of the trees a scope reaches, ordered by root execution id, from their fence rows. */
+  abstract treesOfScope(
+    scope: ErasureScope,
+    page: { readonly after?: string | undefined; readonly limit: number },
+  ): Promise<ScopedTreePage>;
+
+  /**
+   * Phase 2's mark (#1471): `erased_at` on the tree's fence row, irreversible, in a transaction of
+   * that row alone, with the free-text pause reason cleared; `true` when this call set it.
+   */
+  abstract markErased(tree: ExecutionTree): Promise<boolean>;
 
   /**
    * Both marks of the tree's lease row in one read (#1341b): what a take of the lease asks, so a

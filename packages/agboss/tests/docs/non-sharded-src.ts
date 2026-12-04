@@ -1061,7 +1061,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/sqlite/sqlite-execution-history.repository.ts",
       "src/infrastructure/sqlite/sqlite-history-columns.ts",
       "src/infrastructure/sqlite/sqlite-history-compaction.ts",
-      "src/infrastructure/sqlite/sqlite-execution-ids.ts",
       "src/infrastructure/sqlite/sqlite-schema-version.ts",
     ],
   ),

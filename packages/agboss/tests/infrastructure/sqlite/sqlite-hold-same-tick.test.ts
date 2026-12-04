@@ -214,7 +214,7 @@ describe("#1317: a hold opened in the same tick as a SQLite method never fails i
   beforeAll(async () => {
     await import("../../../src/infrastructure/outbound-call-changes.js");
     await import("../../../src/infrastructure/live-lease.js");
-    await import("../../../src/infrastructure/sqlite/sqlite-execution-ids.js");
+    await import("../../../src/infrastructure/sqlite/sqlite-erasure-claim.js");
   });
 
   it.each([...OUTBOUND, ...CHECKPOINTS, ...SWEEPS])("$name", async ({ call, answer }) => {

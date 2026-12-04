@@ -1,3 +1,4 @@
+import type { EraseCommands } from "./erase-types.js";
 import type { HoldCommands } from "./hold-types.js";
 import type { AnyTenantApp } from "./types.js";
 
@@ -18,4 +19,5 @@ export type WorkflowApp = Omit<
   | "pendingOutboundCallsOf"
   | "listPauses"
   | keyof HoldCommands<unknown>
+  | keyof EraseCommands
 >;

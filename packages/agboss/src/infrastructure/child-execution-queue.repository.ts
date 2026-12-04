@@ -1,3 +1,4 @@
+import { erasing, erasedChildQueue } from "./in-memory-erase.js";
 import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import { ChildPlacement } from "../flow/child-placement.js";
 import { Injectable } from "../components/decorators.js";
@@ -310,4 +311,7 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
   countByStatus(): Promise<ChildExecutionQueueCounts> {
     return Promise.resolve(queueCountsOf(this.database.childQueue.values()));
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasing(() => this.database, erasedChildQueue);
 }

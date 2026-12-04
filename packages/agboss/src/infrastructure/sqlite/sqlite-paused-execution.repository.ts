@@ -1,3 +1,4 @@
+import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { PAUSED_EXECUTION_DATA_MAP } from "../store-data-maps.js";
 import type { PausedExecution } from "../../app/paused-runs.js";
@@ -234,6 +235,9 @@ export class SqlitePausedExecutionRepository extends PausedExecutionRepository {
   ): Promise<void> {
     return this.#store.deleteByTenantIdAndThreadIdAndRunId(...args);
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, PAUSED_EXECUTION_DATA_MAP);
 }
 
 sqliteImplementation(SqlitePausedExecutionRepository);

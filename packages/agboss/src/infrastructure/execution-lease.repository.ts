@@ -16,7 +16,8 @@ import {
   type TreeMarks,
   type StoreDescriptor,
 } from "./execution-lease-contract.js";
-import { InMemoryHoldLeases } from "./in-memory-hold-leases.js";
+import { InMemoryErasureLeases } from "./in-memory-erasure-leases.js";
+import { claimedInMemoryWithKeys } from "./in-memory-erasure.js";
 import { inMemoryPauseOf, pausedInMemory, unpausedInMemory } from "./in-memory-pause-mark.js";
 import {
   inMemoryStopOf,
@@ -59,7 +60,7 @@ const isSameLease = (stored: ExecutionLease, held: ExecutionLease): boolean =>
  * handed out is a row of `executionIds` (#591), kept for the instance's life.
  */
 @Injectable({ deps: [StoreClock, ApplicationContext, IN_MEMORY_DATABASE] })
-export class InMemoryExecutionLeaseRepository extends InMemoryHoldLeases {
+export class InMemoryExecutionLeaseRepository extends InMemoryErasureLeases {
   static override readonly store: StoreDescriptor = { backend: "in-memory" };
 
   constructor(
@@ -75,10 +76,11 @@ export class InMemoryExecutionLeaseRepository extends InMemoryHoldLeases {
   }
 
   claimExecutionId(identity: ExecutionIdentity): Promise<boolean> {
-    const { executionIds } = this.database;
-    if (executionIds.has(identity.executionId)) return Promise.resolve(false);
-    executionIds.add(identity.executionId);
-    return Promise.resolve(true);
+    try {
+      return Promise.resolve(claimedInMemoryWithKeys(this.database, identity));
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error("claim failed"));
+    }
   }
 
   acquire(

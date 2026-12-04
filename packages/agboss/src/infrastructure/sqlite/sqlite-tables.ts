@@ -92,13 +92,20 @@ CREATE TABLE IF NOT EXISTS fenced_effect_marks (
   expires_at INTEGER);
 CREATE TABLE IF NOT EXISTS fenced_effect_results (
   scope_key TEXT NOT NULL, idempotency_key TEXT NOT NULL, name TEXT NOT NULL,
-  token INTEGER NOT NULL, stored_at INTEGER NOT NULL, result TEXT NOT NULL, expires_at INTEGER,
+  token INTEGER NOT NULL, stored_at INTEGER NOT NULL, result TEXT, expires_at INTEGER,
+  tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL, owner_id TEXT, thread_id TEXT,
+  erased INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (scope_key, idempotency_key, name));
 CREATE TABLE IF NOT EXISTS fenced_effect_business_results (
   tenant_id TEXT NOT NULL, name TEXT NOT NULL, business_key TEXT NOT NULL,
-  token INTEGER NOT NULL, stored_at INTEGER NOT NULL, result TEXT NOT NULL, facts TEXT NOT NULL,
-  expires_at INTEGER,
+  token INTEGER NOT NULL, stored_at INTEGER NOT NULL, result TEXT, facts TEXT,
+  expires_at INTEGER, root_execution_id TEXT NOT NULL, owner_id TEXT, thread_id TEXT,
+  erased INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (tenant_id, name, business_key));
+CREATE INDEX IF NOT EXISTS fenced_effect_results_tree
+  ON fenced_effect_results (tenant_id, root_execution_id);
+CREATE INDEX IF NOT EXISTS fenced_effect_business_results_tree
+  ON fenced_effect_business_results (tenant_id, root_execution_id);
 CREATE INDEX IF NOT EXISTS fenced_effect_marks_expiry ON fenced_effect_marks (expires_at);
 CREATE INDEX IF NOT EXISTS fenced_effect_results_expiry ON fenced_effect_results (expires_at);
 CREATE INDEX IF NOT EXISTS fenced_effect_business_results_expiry

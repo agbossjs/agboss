@@ -22,6 +22,7 @@ import type { A2ADirectMessageRecord } from "./a2a-direct-message.repository.js"
 import type { ExecutionHistoryRecord } from "./execution-history.repository.js";
 import type { QueuedChildExecution } from "./child-execution-queue.repository.js";
 import type { ExecutionAuditEventRecord } from "./execution-audit-log.repository.js";
+import type { ErasureJob } from "./execution-erasure.js";
 import type { OutboundCallRecord } from "./outbound-call.repository.js";
 
 /**
@@ -43,6 +44,8 @@ export class InMemoryDatabase {
    * cancelled before its first acquire has this row and no lease row (its first acquire is token 1).
    */
   readonly treeFences = new Map<string, TreeFenceRow>();
+  /** The erasure requests by job id (#1471, `agboss_erasure_jobs`). */
+  readonly erasureJobs = new Map<string, ErasureJobRow>();
   /** Every execution id handed out (#591), by the id alone: never removed, never given twice. */
   readonly executionIds = new Set<string>();
   /** The status history of each thread (#1341d), by `tenantId` + `threadId`, oldest first. */
@@ -86,6 +89,11 @@ export class InMemoryDatabase {
    * number counted up, never reused, so a pruned intent leaves no gap a cursor could fall into.
    */
   readonly outboundCallOrder = new Map<string, number>();
+  /** Where an erasure finds each intent (#1471, by its row key): its owner and thread, and whether it was erased. */
+  readonly outboundCallScopes = new Map<
+    string,
+    { readonly ownerId?: string; readonly threadId?: string; readonly isErased?: true }
+  >();
   /** The highest place given in that order (#825): counted up here, never given again. */
   readonly outboundCallPlaces = { highest: 0 };
   /**
@@ -211,13 +219,26 @@ export interface FencedEffectResultRow extends StoredKeyFacts {
   readonly storedAt: number;
   /** When it may be removed (ms), `null` = never. */
   readonly expiresAt: number | null;
-  readonly result: string;
+  /** `null` once the row was erased (#1471): the key stays, the payload goes. */
+  readonly result: string | null;
+  /** Where an erasure finds the row (#1471). */
+  readonly tenantId: string;
+  readonly rootExecutionId: string;
+  readonly ownerId?: string;
+  readonly threadId?: string;
+  readonly isErased?: true;
 }
 
 /** An amount counted under a window's key, at a moment (the framework clock's milliseconds). */
 export interface WindowEntry {
   readonly at: number;
   readonly amount: number;
+}
+
+/** An erasure job as stored in memory, with its runner's lease (#1471). */
+export interface ErasureJobRow {
+  readonly job: ErasureJob;
+  readonly leaseUntil: number;
 }
 
 /** A tree's lease as stored: the lease and whether its holder released it. */
@@ -264,6 +285,9 @@ export interface TreeFenceRow {
     readonly heldAt: number;
     readonly liftAt: number | null;
   };
+  /** The owner and the thread the tree was started for (#1471): where an erasure finds its trees. */
+  readonly ownerId?: string;
+  readonly threadId?: string;
   /** The hold epoch (#1458): rises each time a hold is raised on the tree, never lowered, outlives a lift. */
   readonly holdEpoch?: number;
 }

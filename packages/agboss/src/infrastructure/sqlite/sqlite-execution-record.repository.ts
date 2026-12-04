@@ -1,3 +1,4 @@
+import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { EXECUTION_RECORD_DATA_MAP } from "../store-data-maps.js";
 import type { Page } from "../../app/page.js";
@@ -211,6 +212,9 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   ): Promise<PauseAnswerRecord[]> {
     return this.#records.findPauseAnswersByTenantIdAndRootExecutionId(...args);
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, EXECUTION_RECORD_DATA_MAP);
 }
 
 sqliteImplementation(SqliteExecutionRecordRepository);

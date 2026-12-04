@@ -1,3 +1,4 @@
+import { erasing, erasedExecutionTrees } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
 import { EXECUTION_TREE_DATA_MAP } from "./store-data-maps.js";
 import { Injectable } from "../components/decorators.js";
@@ -94,4 +95,7 @@ export class InMemoryExecutionTreeRepository extends ExecutionTreeRepository {
     this.database.executionTrees.delete(treeKeyOf(tree.tenantId, tree.rootExecutionId));
     return Promise.resolve();
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasing(() => this.database, erasedExecutionTrees);
 }

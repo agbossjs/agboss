@@ -25,6 +25,7 @@ export enum TenantOperation {
   ListHeld = "listHeld",
   LiftHold = "liftHold",
   CancelHeld = "cancelHeld",
+  EraseData = "eraseData",
   AuditLogOf = "auditLogOf",
   OutboundCallsOf = "outboundCallsOf",
   PendingOutboundCallsOf = "pendingOutboundCallsOf",

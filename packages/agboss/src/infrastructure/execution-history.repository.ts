@@ -1,3 +1,4 @@
+import { erasing, erasedHistory } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
 import { EXECUTION_HISTORY_DATA_MAP } from "./service-data-maps.js";
 import { Injectable } from "../components/decorators.js";
@@ -341,4 +342,7 @@ export class InMemoryExecutionHistoryRepository extends ExecutionHistoryReposito
     const found = [...this.database.executionHistory.values()].filter(matches).sort(byStart);
     return Promise.resolve(found.map(copyOf));
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasing(() => this.database, erasedHistory);
 }

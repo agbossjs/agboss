@@ -1,3 +1,4 @@
+import type { TreeKeys } from "./execution-erasure.js";
 import { ExecutionError } from "../core/error-families/run-errors.js";
 import { randomUUID } from "node:crypto";
 import { Injectable } from "../components/decorators.js";
@@ -269,7 +270,7 @@ export const randomIdGenerator: IdGenerator = new RandomIdGenerator();
  */
 export interface ExecutionIds {
   /** A new execution's id for `tenantId`, kept; `ExecutionError.DuplicateExecutionId` when it was taken. */
-  newExecutionId(tenantId: string): Promise<string>;
+  newExecutionId(tenantId: string, keys?: TreeKeys): Promise<string>;
 }
 
 /**
@@ -297,9 +298,9 @@ export const executionIdsOf = (
   idGenerator: IdGenerator,
   leases: Pick<ExecutionLeaseRepository, "claimExecutionId">,
 ): ExecutionIds => ({
-  async newExecutionId(tenantId: string): Promise<string> {
+  async newExecutionId(tenantId: string, keys?: TreeKeys): Promise<string> {
     const executionId = idGenerator.newExecutionId();
-    if (await leases.claimExecutionId({ executionId, tenantId })) return executionId;
+    if (await leases.claimExecutionId({ executionId, tenantId, ...keys })) return executionId;
     throw new ExecutionError.DuplicateExecutionId({ generator: idGeneratorNameOf(idGenerator) });
   },
 });

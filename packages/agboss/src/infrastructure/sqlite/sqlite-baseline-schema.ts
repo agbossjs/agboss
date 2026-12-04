@@ -9,6 +9,7 @@ import { DIRECT_SCHEMA } from "./sqlite-a2a-direct-message-rows.js";
 import { SCHEMA as A2A_TASKS_SCHEMA } from "./sqlite-a2a-task-rows.js";
 import { STATUS_TRANSITIONS_SCHEMA } from "../../turns/index.js";
 import {
+  ERASURE_SCHEMA,
   EXECUTION_LEASES_SCHEMA,
   TREE_FENCES_HELD_INDEX,
   TREE_FENCES_SCHEMA,
@@ -39,6 +40,7 @@ import {
 const BASELINE_DDL: readonly string[] = [
   EXECUTION_LEASES_SCHEMA,
   TREE_FENCES_SCHEMA,
+  ERASURE_SCHEMA,
   TREE_FENCES_HELD_INDEX,
   STATUS_TRANSITIONS_SCHEMA,
   EXECUTION_IDS_SCHEMA,
@@ -86,6 +88,8 @@ export const BASELINE_TABLES: readonly string[] = [
   "a2a_direct_messages",
   "a2a_messages",
   "a2a_tasks",
+  "agboss_erasure_blocks",
+  "agboss_erasure_jobs",
   "agboss_tree_fences",
   "checkpoint_writes",
   "checkpoints",

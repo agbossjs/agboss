@@ -1,3 +1,4 @@
+import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "../service-data-maps.js";
 import { childOf, dateOf, DepthRow } from "./sqlite-child-queue-rows.js";
@@ -200,6 +201,9 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     const { queued, running, oldest } = DepthRow.parse(row);
     return Promise.resolve({ queued, running, oldestQueuedAt: dateOf(oldest) });
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, CHILD_EXECUTION_QUEUE_DATA_MAP);
 }
 
 sqliteImplementation(SqliteChildExecutionQueueRepository);

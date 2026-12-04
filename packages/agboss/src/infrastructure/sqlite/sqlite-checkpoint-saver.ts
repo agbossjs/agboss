@@ -1,3 +1,4 @@
+import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { CHECKPOINT_DATA_MAP } from "../store-data-maps.js";
 import type { RunnableConfig } from "@langchain/core/runnables";
@@ -212,6 +213,9 @@ export class SqliteCheckpointSaver
     });
     return Promise.resolve();
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, CHECKPOINT_DATA_MAP);
 }
 
 sqliteImplementation(SqliteCheckpointSaver);

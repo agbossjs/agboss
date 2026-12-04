@@ -25,6 +25,7 @@ import type { Page, PageQuery } from "./page.js";
 import type { ExecutionFeedbackRequest } from "./feedback-request.js";
 import type { ExecutionsQuery } from "./executions-query.js";
 import type { HoldCommands } from "./hold-types.js";
+import type { EraseCommands } from "./erase-types.js";
 import type {
   TenantContextBranded,
   TenantListArgs,
@@ -217,7 +218,7 @@ export interface CancelOutput {
  * `onStart` hooks. `execute` starts at a workflow start, `resume` continues a paused thread,
  * `close` runs `onStop` hooks and closes MCP connections.
  */
-export interface App<TApp = unknown> extends HoldCommands<TApp> {
+export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands {
   readonly name: string;
   readonly version: string;
   /** Startup warnings, e.g. a config changed without a version bump. */

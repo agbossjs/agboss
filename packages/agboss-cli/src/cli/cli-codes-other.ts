@@ -66,6 +66,10 @@ export const OTHER_CODES: readonly CliCode[] = [
     ["eval.surface-changed", "a protected surface changed under a signature in progress"],
     ["holds.change-failed", "some held executions could not be changed: their holds stand"],
     [
+      "erase.blocked-by-undo",
+      "an erasure waits: an execution has not drained its undo, nothing was erased and the block stays",
+    ],
+    [
       "scaffold.conflict",
       "a file the command would write already exists",
       "--force keeps its wiring, --reset drops it",

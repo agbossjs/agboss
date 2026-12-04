@@ -52,6 +52,7 @@ export interface TestApp extends Pick<
   | "listHeld"
   | "liftHold"
   | "cancelHeld"
+  | "eraseData"
   | "resolve"
 > {
   readonly clock: VirtualClock;

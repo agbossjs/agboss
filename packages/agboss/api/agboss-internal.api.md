@@ -2737,6 +2737,7 @@ export class SqliteCheckpointSaver extends BaseCheckpointSaver implements Latest
     constructor(connection: SqliteConnection);
     static readonly dataMap: DataMap;
     deleteThread(threadId: string): Promise<void>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     getTuple(config: RunnableConfig): Promise<CheckpointTuple | undefined>;
     // (undocumented)

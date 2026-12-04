@@ -1,3 +1,4 @@
+import type { ErasureTarget, StoreErasure } from "./execution-erasure.js";
 import type { DataMap } from "./data-map.js";
 import { CHECKPOINT_DATA_MAP } from "./store-data-maps.js";
 import type { RunnableConfig } from "@langchain/core/runnables";
@@ -86,6 +87,23 @@ export class InMemoryCheckpointSaver extends MemorySaver implements LatestByStep
     namespaces.set(namespace, index);
     index.note(checkpoint.id, stepOf(metadata));
     return stored;
+  }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037): the threads of its trees, whole. */
+  async eraseData(target: ErasureTarget): Promise<StoreErasure> {
+    const { roots, threads } = await target.keys();
+    const isRoot = new Set(roots);
+    const isThread = new Set(threads);
+    const doomed = [...this.#roots]
+      .filter(([thread, root]) => isRoot.has(root) || isThread.has(thread) || isRoot.has(thread))
+      .map(([thread]) => thread);
+    for (const thread of doomed) await this.deleteThread(thread);
+    return {
+      erased: { checkpoints: doomed.length, checkpoint_writes: doomed.length },
+      tombstoned: {},
+      cleared: {},
+      notSelected: [],
+    };
   }
 
   /** The thread and every thread of the tree it roots (#1321d): by the stored root, never by the shape of an id. */

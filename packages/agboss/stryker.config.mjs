@@ -101,6 +101,8 @@ export const SHARDS = {
   "assembly-option-lists": ranges.assemblyOptionListsShard(),
   // the bounds of time and tokens (#1462): the timeouts, `maxTokens`, `maxModelCalls`, what a call and a start can take at most
   "assembly-bounds": ranges.assemblyBoundsShard(),
+  // erasure by key (#1471, ADR-0037): the job and block state, the claim that refuses a blocked start, the data maps' executors and the tombstones
+  erasure: ranges.erasureShard(),
 };
 
 const shard = process.env.MUTATION_SHARD ?? "fencing";

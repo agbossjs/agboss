@@ -33,6 +33,21 @@ export {
   type StatusContext,
   type ThreadStatusTransition,
 } from "../turns/index.js";
+// erasure by key (#1471): what a lease store keeps of a request, and what a store executes
+export {
+  ErasureKind,
+  ErasureStatus,
+  type ErasableStore,
+  type ErasureJob,
+  type ErasureOpen,
+  type ErasureScope,
+  type ErasureSelector,
+  type ErasureTarget,
+  type ScopedTree,
+  type ScopedTreePage,
+  type StoreErasure,
+  type TreeKeys,
+} from "../infrastructure/execution-erasure.js";
 // the framework's hold on a tree (#1458)
 export {
   heldCursorOf,

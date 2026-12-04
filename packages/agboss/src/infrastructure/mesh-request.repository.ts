@@ -1,3 +1,4 @@
+import { erasing, erasedMeshRequests } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
 import { MESH_REQUEST_DATA_MAP } from "./service-data-maps.js";
 import { Injectable } from "../components/decorators.js";
@@ -166,4 +167,7 @@ export class InMemoryMeshRequestRepository extends MeshRequestRepository {
       }
     return Promise.resolve(removed);
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasing(() => this.database, erasedMeshRequests);
 }

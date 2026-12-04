@@ -327,7 +327,10 @@ describe("#1366: a new run records what it spends", () => {
     vi.mocked(finishRun).mockClear();
     await executeAgent(startedWith, deps);
 
-    expect(raw.executionIds.newExecutionId).toHaveBeenCalledWith("default");
+    // with the keys an erasure finds the tree by (#1471): this run names no thread, so none
+    expect(raw.executionIds.newExecutionId).toHaveBeenCalledWith("default", {
+      threadId: undefined,
+    });
     expect(vi.mocked(finishRun).mock.calls[0]?.[0]).toMatchObject({ runId: "run-1" });
   });
 

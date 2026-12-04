@@ -1,3 +1,4 @@
+import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { EXECUTION_HISTORY_DATA_MAP } from "../service-data-maps.js";
 import { z } from "zod";
@@ -203,6 +204,9 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
       )
       .run(...columnsOf(record));
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, EXECUTION_HISTORY_DATA_MAP);
 }
 
 sqliteImplementation(SqliteExecutionHistoryRepository);
