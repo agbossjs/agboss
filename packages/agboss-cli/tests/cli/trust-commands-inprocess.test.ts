@@ -1,5 +1,5 @@
 /**
- * #1467: the pure refusals of the trust commands, run in-process (the mutation shard `cli-trust-gate` kills the
+ * #1467: the pure refusals of the trust commands, run in-process (the mutation shard `cli-trust-approvals` kills the
  * survivors of what spawned runs cannot be measured on): `signers pin`, `eval review --judge`, `eval approve --judge`,
  * `eval seed-judge`.
  */

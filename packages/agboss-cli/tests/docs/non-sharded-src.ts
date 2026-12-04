@@ -39,11 +39,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the CLI's wiring of an operation of the core: it loads the project, calls the core, prints the result and maps an error to an exit code; the decision of money, a lease, a fence, a cancel, an erasure or a hold is the core's, mutated by the core's shards, and this part holds no number, limit or deadline of its own",
     [
-      "src/eval/migrate-cases-cli.ts",
-      "src/eval/migrate-cases-plan.ts",
-      "src/eval/migrate-cases-select.ts",
-      "src/eval/migrate-cases-report.ts",
-      "src/eval/migrate-cases-types.ts",
       "src/eval/diff-cli.ts",
       "src/eval/diff-checkpoints.ts",
       "src/build.ts",
@@ -121,7 +116,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/eval/chaos-options.ts",
       "src/eval/cli.ts",
       "src/eval/coverage-cli.ts",
-      "src/eval/drift-cli.ts",
       "src/eval/html-report.ts",
       "src/eval/item-flags.ts",
       "src/eval/mine-cli.ts",
@@ -131,8 +125,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/eval/plan-cli.ts",
       "src/eval/prune-cache-cli.ts",
       "src/eval/run-affected.ts",
-      "src/eval/run-all.ts",
-      "src/eval/run-all-settle.ts",
       "src/eval/run-artifact.ts",
       "src/eval/run-cli.ts",
       "src/eval/run-options.ts",

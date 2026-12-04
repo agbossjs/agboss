@@ -110,10 +110,37 @@ export const SHARDS = {
       "src/eval/trust-store.ts",
     ],
   },
-  // #1464, #1467, #1485: the gate's own run — its stages and stops, what `check` reads of the approvals, the
-  // approvals' commands (approve, waive, deprecate, intent, review, surfaces, seed, find provenance) and their files
-  "trust-gate": {
-    configFile: "vitest.mutation-trust-gate.config.ts",
+  // #1467, #1485: the approvals' commands (approve, waive, deprecate, intent, review, surfaces, seed, fixtures, find
+  // provenance, signers pin, migrate-cases) and the files they write: a signature on the wrong thing, or a refusal
+  // that does not fire, is an approval nobody gave
+  "trust-approvals": {
+    configFile: "vitest.mutation-trust-approvals.config.ts",
+    mutate: [
+      "src/eval/application-identity.ts",
+      "src/eval/approve-analysis.ts",
+      "src/eval/approve-cli.ts",
+      "src/eval/approve-intent.ts",
+      "src/eval/approve-items.ts",
+      "src/eval/approve-waiver.ts",
+      "src/eval/deprecate-cli.ts",
+      "src/eval/find-provenance-cli.ts",
+      "src/eval/intent-attribution.ts",
+      "src/eval/intent-files.ts",
+      "src/eval/judge-fixtures-cli.ts",
+      "src/eval/migrate-cases-files.ts",
+      "src/eval/migrate-cases-seal.ts",
+      "src/eval/migrate-cases-transform.ts",
+      "src/eval/review-cli.ts",
+      "src/eval/seed-judge-cli.ts",
+      "src/eval/signers-pin.ts",
+      "src/eval/suite-surfaces-cli.ts",
+      "src/eval/surfaces-cli.ts",
+    ],
+  },
+  // #1464, #1467, #1485, #1468, #866: the gate's own run — its stages and stops, the eval stage (plan, stage, drift,
+  // the suites' settlement), the holdout in custody, and what `check` reads of the approvals
+  "trust-gate-run": {
+    configFile: "vitest.mutation-trust-gate-run.config.ts",
     mutate: [
       "src/cli/base-project.ts",
       "src/cli/check-approvals-source.ts",
@@ -122,7 +149,7 @@ export const SHARDS = {
       "src/cli/gate-check-data.ts",
       "src/cli/gate-check.ts",
       "src/cli/gate-command.ts",
-      // #1464, #864: the eval stage of `gate run` — the plan that turns the policy into the run's mode, suites, limits and
+      // the eval stage of `gate run` — the plan that turns the policy into the run's mode, suites, limits and
       // refusals, the stage that runs it and keeps each layer's exit code, the holdout seam that fails closed
       "src/cli/gate-eval-holdout.ts",
       "src/cli/gate-eval-plan.ts",
@@ -135,27 +162,11 @@ export const SHARDS = {
       "src/cli/gate-supply-chain.ts",
       "src/cli/gate-tests-stage.ts",
       "src/cli/gate-tests.ts",
-      "src/eval/approve-analysis.ts",
-      "src/eval/approve-cli.ts",
-      "src/eval/approve-intent.ts",
-      "src/eval/approve-items.ts",
-      "src/eval/approve-waiver.ts",
-      "src/eval/deprecate-cli.ts",
-      "src/eval/find-provenance-cli.ts",
-      "src/eval/intent-attribution.ts",
-      "src/eval/intent-files.ts",
-      "src/eval/judge-fixtures-cli.ts",
+      "src/eval/drift-cli.ts",
       "src/eval/judge-gate-cli.ts",
-      "src/eval/review-cli.ts",
-      "src/eval/seed-judge-cli.ts",
-      "src/eval/suite-surfaces-cli.ts",
-      "src/eval/surfaces-cli.ts",
+      "src/eval/run-all-settle.ts",
+      "src/eval/run-all.ts",
       "src/gate.ts",
-      "src/eval/application-identity.ts",
-      "src/eval/signers-pin.ts",
-      "src/eval/migrate-cases-files.ts",
-      "src/eval/migrate-cases-transform.ts",
-      "src/eval/migrate-cases-seal.ts",
       // #1468: the holdout in custody — the store and the level a verb reads under, the status and the checks of the pins, the
       // custodian's burn and rotate, the gate's holdout step and the seam the eval stage asks it through: a check that is
       // skipped is a hidden case run where it must not be, or a budget that is not spent

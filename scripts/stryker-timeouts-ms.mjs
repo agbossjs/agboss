@@ -89,7 +89,8 @@ export const TIMEOUTS_MS = {
   "cli-source-digest": 120_000,
   "cli-trust-baseline": 120_000,
   "cli-trust-policy": 120_000,
-  "cli-trust-gate": 120_000,
+  "cli-trust-approvals": 120_000,
+  "cli-trust-gate-run": 120_000,
 };
 
 /**

@@ -5,7 +5,7 @@ const framework = new URL("../agboss/src/", import.meta.url).pathname;
 const fixtures = new URL("../agboss/tests/flow/fixtures/", import.meta.url).pathname;
 
 /**
- * The tests Stryker runs on the gate's run and the approvals' commands (#1485, shard `trust-gate` of `stryker-shards.mjs`).
+ * The tests Stryker runs on the approvals' commands (#1467, shard `trust-approvals` of `stryker-shards.mjs`).
  */
 export default defineConfig({
   resolve: {
@@ -19,15 +19,10 @@ export default defineConfig({
   },
   test: {
     include: [
-      "tests/cli/{gate,gate-build,gate-tests,gate-cassettes,gate-supply-chain,approve,eval-intent,check,holds}.test.ts",
-      "tests/eval/{intent-attribution,find-provenance,judge-gate-exit-codes,migrate-cases}.test.ts",
+      "tests/cli/{approve,eval-intent}.test.ts",
+      "tests/eval/{intent-attribution,find-provenance,judge-gate-exit-codes,migrate-cases,judge-fixtures-cli}.test.ts",
       "tests/cli/eval-migrate-cases.test.ts",
       "tests/cli/{approve-waiver,signers,trust-commands-inprocess}.test.ts",
-      "tests/cli/gate-pr*.test.ts",
-      "tests/cli/gate-eval*.test.ts",
-      // #1468: the holdout in custody, with real `ssh-keygen` signatures from keys made for the test
-      "tests/cli/holdout*.test.ts",
-      "tests/eval/holdout*.test.ts",
     ],
     // a hang of an async test is vitest's to end (the mutant is then Killed), never Stryker's Timeout (#1367)
     testTimeout: 30_000,
