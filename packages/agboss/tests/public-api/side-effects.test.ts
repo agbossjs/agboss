@@ -125,8 +125,10 @@ const CLI_ONLY = /node_modules\/(typescript|tsx|esbuild|@inquirer|@apidevtools)\
  * 1,780 at #1471 (the root loaded 1,759): erasure by key — the lease store's job and block state, the data
  * maps' executors of the in-memory and SQLite stores and the engine behind `app.eraseData`, modules of their
  * own under the line limits (the engine loads when a call is made).
+ * 1,830 at the 0.1.2 train, round 2 (the root loaded 1,811): the build manifest and its inventory (#1461), the trust
+ * surface (#1466, #1467) and the erasure engine's parts (#1471), each a module of its own under the line limits.
  */
-const MODULE_BUDGET = 1_780;
+const MODULE_BUDGET = 1_830;
 
 async function importInFreshProcess(module: string): Promise<Probe> {
   const probe = join(dir, "probe.mjs");
