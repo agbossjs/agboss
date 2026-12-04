@@ -84,8 +84,8 @@ export function deriveStates(
 ): readonly ItemStatus[] {
   const heads = headsOf(ledger.records);
   const now = new Map(current.map((one) => [one.itemId, one.hash]));
-  const out: ItemStatus[] = [...now].map(([itemId, hash]) =>
-    statusOf(itemId, hash, heads.get(itemId) ?? []),
+  const out = new Map<string, ItemStatus>(
+    [...now].map(([itemId, hash]) => [itemId, statusOf(itemId, hash, heads.get(itemId) ?? [])]),
   );
   for (const [itemId, own] of heads) {
     if (now.has(itemId)) continue;
@@ -93,9 +93,17 @@ export function deriveStates(
     const retired = own.every(
       (one) => one.entry.changeKind === ChangeKind.Retire && one.signer.status !== "revoked",
     );
-    out.push({ itemId, state: retired ? ItemState.Retired : ItemState.Orphaned, heads: own });
+    out.set(itemId, {
+      itemId,
+      state: retired ? ItemState.Retired : ItemState.Orphaned,
+      heads: own,
+    });
   }
-  return out.sort((a, b) => (a.itemId < b.itemId ? -1 : 1));
+  return [...out.keys()].sort().flatMap(
+    (itemId) =>
+      // Stryker disable next-line ArrayDeclaration: equivalent: every key of the map has its status
+      out.get(itemId) ?? [],
+  );
 }
 
 const idsOf = (status: ItemStatus): string =>

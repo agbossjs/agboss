@@ -123,19 +123,20 @@ function describe(one: Waiting): {
       parts: ["(removed)"],
       key: { removed: true },
     };
-  if (one.parts === undefined || one.before === undefined)
+  const { before, parts } = one;
+  if (parts === undefined || before === undefined)
     return {
       kind: "changed (the approved parts are not recorded)",
       parts: ["(unknown)"],
-      key: { unknown: one.parts },
+      key: { unknown: parts },
     };
-  const diff = diffParts(one.before, one.parts);
+  const diff = diffParts(before, parts);
   const moves = [...diff.changed, ...diff.added, ...diff.removed].sort();
   return {
     kind: `changed: ${moves.join(", ")}`,
     parts: moves,
     key: Object.fromEntries(
-      moves.map((name) => [name, [one.before?.[name] ?? null, one.parts?.[name] ?? null]]),
+      moves.map((name) => [name, [before[name] ?? null, parts[name] ?? null]]),
     ),
   };
 }
