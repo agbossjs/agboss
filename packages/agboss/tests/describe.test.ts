@@ -79,15 +79,18 @@ describe("describe a workflow", () => {
       ),
     ).toBe(true);
     const limits = lines.indexOf("limits");
-    expect(lines.slice(limits, limits + 8)).toEqual([
+    expect(lines.slice(limits, limits + 10)).toEqual([
       "limits",
       "  maxSteps 9 (default: (agents + routers + actions + external tasks) × 3) · steps 1–2",
       "  maxVisits main-router 10",
       "  Worst case of one chat-workflow-start call",
-      "    workflow executions  1  1 test-workflow",
-      "    at the same time     1  1 test-workflow",
-      "    steps                2  2 in test-workflow (longest path)",
-      "    nesting depth        1  test-workflow",
+      "    workflow executions  1      1 test-workflow",
+      "    at the same time     1      1 test-workflow",
+      "    steps                2      2 in test-workflow (longest path)",
+      // #1462: the router's call, then the longer of the two agents (12 model calls of 5 min, 8 tool calls of 30 s)
+      expect.stringMatching(/^ {4}seconds {14}3845 {3}1 h 4 min 5 s · coder-agent: 12 model calls/),
+      "    output tokens        36016  coder-agent: 12 model calls (1 × 5 min) + 8 tool calls × 30 s; main-router: 1 model call: 1 × 5 s; researcher-agent: 12 model calls (1 × 5 min) + 8 tool calls × 30 s",
+      "    nesting depth        1      test-workflow",
     ]);
     expect(describeWorkflow(test, "fast")[0]).toMatch(
       /^test-workflow 1\.0\.0 \(profile fast\) · config [0-9a-f]{8}$/,

@@ -167,7 +167,10 @@ function promptSlotsOf(workflow: AssembledWorkflow): [string, ManifestPrompt][] 
 /** The operational values `configHash` leaves out of a workflow, as data. */
 function operationalOf(workflow: AssembledWorkflow): unknown {
   const { defaults, agents } = workflow.config;
-  const limits = withoutKey(withoutKey(describedLimitsOf(workflow), "worstCases"), "steps");
+  const limits = withoutKey(
+    withoutKey(withoutKey(describedLimitsOf(workflow), "worstCases"), "bounds"),
+    "steps",
+  );
   return {
     name: workflow.config.name,
     limits,

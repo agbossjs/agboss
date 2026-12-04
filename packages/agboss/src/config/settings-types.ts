@@ -25,7 +25,7 @@ export type Thinking =
   | {
       kind: "on";
       effort?: ReasoningEffort | undefined;
-      budget: { tokens: number };
+      budget?: { tokens: number } | undefined;
     }
   | { kind: "off" };
 

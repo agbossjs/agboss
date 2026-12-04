@@ -68,6 +68,7 @@ export {
 } from "./describe/pii-policies.js";
 export {
   WorstCaseMeasure,
+  notCountedLine,
   worstCaseReportLines,
   worstCaseRowsOf,
   type WorstCaseLimits,

@@ -614,11 +614,19 @@ $ agboss describe --json | jq '.result.workflows[0] | { configHash, node: .nodes
 
 ## The check report (#268)
 
-`agboss check` prints, after the assembly, what one call of each start may cost in counts — the same
-rule as the [start log](App#at-start-the-log-the-warnings-describe): only what the decorators say. Each number says how it is made up:
-`maxItems` and `maxConcurrency` of the launches on the way (multiplied out level by level), each
-workflow's `maxSteps` or its longest path, `maxDepth` of a workflow launching itself, and the tree's
-`maxConcurrency` when it is lower than the executions alive at once:
+`agboss check` prints, after the assembly, what one call of each start may cost in counts, seconds and
+output tokens — the same rule as the [start log](App#at-start-the-log-the-warnings-describe): only what the
+decorators say. Each number says how it is made up: `maxItems` and `maxConcurrency` of the launches on the
+way (multiplied out level by level), each workflow's `maxSteps` or its longest path, `maxDepth` of a
+workflow launching itself, and the tree's `maxConcurrency` when it is lower than the executions alive at
+once. `seconds` is the longest the steps can take (#1462): an action by its timeout, an agent by its
+model calls over every attempt of its provider's `retryPolicy` and its `fallback` chain (`timeout` or
+`maxStreamDuration`, the longer) and its tool calls, a child workflow once per launch. `output tokens` is
+`maxTokens` plus a reasoning budget per attempt of every model call. A pause is listed apart with its own
+timeout, and what the figures leave out is said once under the starts: queue, slot, 429 and claim waits
+have no declared bound, and the model calls of judges, guardrails, compaction and PII detection are not
+added yet. A start with undoable actions has a third row, `rollback seconds`: the sum of the undo
+actions' timeouts along its longest path, which `compensationTimeout` has to cover:
 
 ```
 flow-patterns-application 1.0.0, profiles base+prod
@@ -627,7 +635,11 @@ Worst case of one vendor-screening-workflow-start call
   workflow executions     21  1 vendor-screening-workflow + 20 vendor-check-workflow (maxItems 20)
   at the same time        4   1 vendor-screening-workflow + 3 vendor-check-workflow (maxConcurrency 3)
   steps  22  2 in vendor-screening-workflow (longest path) + 20 × 1 in vendor-check-workflow (longest path)
+  seconds                 …   1 h 10 min · screening-agent: 12 model calls (1 × 5 min) + 20 tool calls × 30 s; 20 × vendor-check-workflow
+  output tokens           …   screening-agent: 12 model calls (1 × 5 min) + 20 tool calls × 30 s; 20 × vendor-check-workflow
   nesting depth           2   vendor-screening-workflow → vendor-check-workflow
+
+not counted in the seconds and output tokens: the model calls of judges, guardrails, memory compaction and PII detection; a tool's own timeout above 30 s; queue, slot, 429 and claim waits
 
 the application needs 3 process variables:
   OPENROUTER_API_KEY   secret

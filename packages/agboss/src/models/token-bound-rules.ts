@@ -23,15 +23,19 @@ function reasoningProblemOf(reasoning: unknown): string | undefined {
   const value = reasoning as {
     readonly kind?: unknown;
     readonly budget?: { readonly tokens?: unknown };
+    readonly effort?: unknown;
   };
   if (value.kind === "model-decides") return "leaves the thinking to the model";
+  // an effort alone is a bound: `maxTokens` holds completion and thinking together
+  if (value.kind === "on" && value.budget === undefined && typeof value.effort === "string")
+    return undefined;
   if (value.kind === "on" && !isLimit(value.budget?.tokens))
-    return "turns thinking on with no whole budget";
+    return "turns thinking on with no whole budget or effort";
   return undefined;
 }
 
 const unboundedMessage = (where: string, problem: string): string =>
-  `${where}: its reasoning ${problem} — Reasoning.off() or Reasoning.on({ budget: { tokens: 2048 } }): thinking is paid in tokens and has a bound`;
+  `${where}: its reasoning ${problem} — Reasoning.off() or Reasoning.on({ budget: { tokens: 2048 } }) or Reasoning.on({ effort }): thinking is paid in tokens and has a bound`;
 
 /** Every place a config sets a `maxTokens` or a reasoning: the defaults, an agent, a memory, a judge, an agent's files. */
 function boundSettingsOf(

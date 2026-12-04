@@ -853,6 +853,7 @@ export interface DescribedLaunch {
 
 // @public
 export interface DescribedLimits {
+    readonly bounds: readonly TreeBounds[];
     // (undocumented)
     readonly isMaxConcurrencySet: boolean;
     readonly isMaxStepsSet: boolean;
@@ -870,8 +871,8 @@ export interface DescribedLimits {
     readonly worstCases: readonly WorstCase[];
 }
 
-// @public (undocumented)
-export function describedLimitsOf(bundle: AssembledWorkflow): DescribedLimits;
+// @public
+export function describedLimitsOf(bundle: AssembledWorkflow, siblings?: readonly AssembledWorkflow[]): DescribedLimits;
 
 // @public
 export interface DescribedModelProvider {
@@ -2121,6 +2122,9 @@ export interface NodeRunOptions extends EvalRunOptions {
 export function notAppendedFindings(baseText: string, currentText: string): readonly LedgerFinding[];
 
 // @public
+export const notCountedLine: () => string;
+
+// @public
 export interface ObservedExecution {
     // (undocumented)
     readonly execution: Readonly<Record<string, unknown>>;
@@ -3133,12 +3137,13 @@ export interface WorstCaseChild {
 
 // @public
 export interface WorstCaseLimits {
+    readonly bounds?: TreeBounds;
     readonly maxConcurrency: number;
     readonly maxDepth?: number;
 }
 
 // @public
-export const worstCaseLimitsOf: (limits: DescribedLimits) => WorstCaseLimits;
+export const worstCaseLimitsOf: (limits: DescribedLimits, worst?: WorstCase) => WorstCaseLimits;
 
 // @public
 export enum WorstCaseMeasure {
@@ -3148,8 +3153,11 @@ export enum WorstCaseMeasure {
     Depth = "nesting depth",
     // (undocumented)
     Executions = "workflow executions",
+    Rollback = "rollback seconds",
     // (undocumented)
-    Steps = "steps"
+    Steps = "steps",
+    Time = "seconds",
+    Tokens = "output tokens"
 }
 
 // @public
@@ -3307,7 +3315,6 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/describe/limits.ts - (ae-undocumented) Missing documentation for "steps".
 // src/describe/limits.ts - (ae-undocumented) Missing documentation for "worstCases".
 // src/describe/limits.ts - (ae-undocumented) Missing documentation for "isMaxConcurrencySet".
-// src/describe/limits.ts - (ae-undocumented) Missing documentation for "describedLimitsOf".
 // src/describe/model-providers.ts - (ae-undocumented) Missing documentation for "name".
 // src/describe/model-providers.ts - (ae-undocumented) Missing documentation for "className".
 // src/describe/model-providers.ts - (ae-undocumented) Missing documentation for "reason".

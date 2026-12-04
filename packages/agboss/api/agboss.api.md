@@ -9387,9 +9387,9 @@ type Thinking = "none" | {
 } | {
     kind: "on";
     effort?: ReasoningEffort | undefined;
-    budget: {
+    budget?: {
         tokens: number;
-    };
+    } | undefined;
 } | {
     kind: "off";
 };

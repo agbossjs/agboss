@@ -118,7 +118,7 @@ Dynamically, every run ends at a finish, a declared failure, a limit or a cancel
 
 **Proof:** the analyser's tests, one per rule ([`graph.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/graph.test.ts), [`recursion.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/recursion.test.ts), [`quorum.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/quorum.test.ts), [`starts.test.ts`](https://github.com/agbossjs/agboss/blob/main/packages/agboss/tests/flow/analyse/starts.test.ts)). The dynamic half has no checker of its own yet: pending: the reference interpreter and generated programs (#1456) and a mutation and sabotage run of every rule above (#1457) complete this cell in wave 3.
 
-**Not reached:** that a run ends *soon*: a bounded cycle can still be long (S5 bounds it in steps; the time and tokens it may take are bounded only where S5 says); that a pause is ever answered (a pause has its own timeout and escalation, see [Pauses](Pauses)).
+**Not reached:** that a run ends *soon*: a bounded cycle can still be long (S5 bounds it in steps; the time and tokens it may take are what S5 prints, from declarations); that a pause is ever answered (a pause has its own timeout and escalation, see [Pauses](Pauses)).
 
 ### S2 — Inputs are there
 
@@ -165,9 +165,11 @@ The time a step waits in a queue is not part of it.
 
 **Held by #1462 (landed):** every `@Action`, code `@Router` / `@Judge` / `@Arbiter`, code guardrail, `@ChannelSelector` and approval hook has a timeout through the cascade ([limits.timeout-required]); every model call has a `maxTokens` ([limits.max-tokens-required], [limits.max-tokens-invalid]) and a bounded reasoning ([limits.reasoning-unbounded]); a code judge, arbiter or tool that injects its own model has `maxModelCalls` ([limits.max-model-calls-required], [limits.max-model-calls-invalid]).
 
-**Not held yet (rest of #1462, decisions 30 and 42):** `maxStreamDuration` on a streaming `@ModelProvider`, the worst case in time and in output and reasoning tokens computed from the declarations, and `compensationTimeout >= worstCaseRollbackTime`. Until they land, the worst case of one call is stated in steps, executions and levels, not in the seconds or tokens it may take.
+**Held by #1462 (time and tokens):** a chat or streaming `@ModelProvider` has a `maxStreamDuration`, a total wall-clock ceiling of a streamed answer next to the per-chunk `timeout` ([limits.timeout-required] when it is left out, [limits.timeout-invalid] above 24 hours); a `DecisionsDriver` provider does not stream and takes none. `agboss check` prints, for each start, the worst case in seconds and in output tokens beside the steps: an action by its timeout, an agent by `maxModelCalls` calls over every attempt of its provider's `retryPolicy` and each provider of its `fallback` chain (`timeout` or `maxStreamDuration`, the longer), `maxTokens` plus a reasoning `budget` per attempt (an effort alone adds nothing: `maxTokens` holds both; a decisions call counts 16 tokens when it sets no `maxTokens`), a cycle at its `maxVisits`, a child workflow once per launch; a path nothing else bounds is bounded by `maxSteps` times its heaviest visit. Pauses are listed apart with their own timeout; queue, slot, 429 and claim waits are in no figure, and the report says what else is not counted (judges, guardrails, compaction and PII model calls, a tool's own timeout above 30 s).
 
-**Rules:** [launch.max-items-handler-required], [limits.branch-exceeds-max-steps], [limits.count-invalid], [limits.max-concurrent-executions-invalid], [limits.max-concurrent-steps-invalid], [limits.max-mesh-hops-invalid], [limits.max-steps-below-worst-case], [limits.max-steps-too-low], [limits.timeout-invalid].
+**Not held yet (rest of #1462):** a declared ceiling in seconds or tokens that a start must stay under (AC3: the form of the declaration is an open question to the specification), `compensationTimeout >= worstCaseRollbackTime` as a rule (the rollback figure is printed as `rollback seconds`; whether `compensationTimeout` bounds the whole rollback or each undo is an open question), and the model calls of judges, guardrails, compaction and PII detection in the figures.
+
+**Rules:** [launch.max-items-handler-required], [limits.branch-exceeds-max-steps], [limits.count-invalid], [limits.max-concurrent-executions-invalid], [limits.max-concurrent-steps-invalid], [limits.max-mesh-hops-invalid], [limits.max-steps-below-worst-case], [limits.max-steps-too-low], [limits.timeout-invalid], [limits.timeout-required].
 
 **Assumes:** C1; that a step's own code ends — the framework cuts it at its declared timeout.
 
@@ -231,7 +233,7 @@ A `@WorkflowFinish` is a pure port with no `deps`, so it has nothing to walk.
 - **What a model answers.** The checker reads declarations, never a reply: that an answer is *right*, safe or on topic is a guardrail's and a judge's job ([Judges-And-Quality-Gates](Judges-And-Quality-Gates)), and what a project holds of them is the gate's.
 - **What a component's code does beyond what `agboss check` reads.** The source rules read a component and the in-project modules it reaches; a dependency from `node_modules`, a dynamic `import`, a call through `any` are not read. A component can be wrong in the body of `execute`.
 - **What a service does behind its own statement about its client** (A20, C4): a service that says `reads` and writes is a lie the guard may catch at run time (ADR-0041), never the check.
-- **The worst case in time and tokens, until the rest of #1462 lands** (S5), **the rollback bound** (S6) **and the hold on an overrun** (#1458).
+- **The model calls of judges, guardrails, compaction and PII detection in the worst case in time and tokens, a declared ceiling in seconds or tokens** (S5), **the rollback bound as a rule** (S6) **and the hold on an overrun** (#1458).
 - **That the running program is the checked one** (C1), until the build manifest (#1461).
 - **What the project gate decides**: whether tests exist, whether evals are green, whether a build is signed — a statistic of the project, not a property of the language.
 
@@ -241,7 +243,8 @@ These are statements the ticket makes that the code on the train does not hold; 
 
 | Point | State |
 | --- | --- |
-| Worst case in time and tokens, `maxStreamDuration`, rollback bound (S5, S6) | The rest of #1462, not on the train; timeouts, `maxTokens`, reasoning and `maxModelCalls` landed and are stated. |
+| Worst case in time and tokens, `maxStreamDuration` (S5) | Landed and stated. Not yet in the figures: the model calls of judges, guardrails, compaction and PII detection, and a tool's own timeout above 30 s (the report says so). A declared ceiling a start must stay under (#1462 AC3) has no pinned form: open question to the specification. |
+| Rollback bound `compensationTimeout >= worstCaseRollbackTime` (S6) | The figure is printed (`rollback seconds`); the rule is not wired: with the default `compensationTimeout` of 15 s it fails every undoable action whose timeout is longer, and the code bounds each undo, not the whole rollback. Open question to the specification. |
 | Hold on a rollback overrun (S6) | #1458, in progress. |
 | `[application.lease-check-not-atomic]` an error "unless opted out with a marked reason" | Still a warning. The opt-out is the store's `LeaseCheck.WithoutDoubleChargeProtection`; no *reason* field exists, so the rule cannot tell a marked opt-out from an unmarked one. Open question to the specification: add `leaseCheckReason`, or promote the warning for every store that is not atomic. |
 | Every code of the language layer says what it serves, in CI | Done for the catalog and the `RuleCode` type (`tests/core/diagnostics/rule-statements.test.ts`). The *layer* of a code is #1464's (ADR-0039): `agboss explain` prints it once that lands; today `other-layer` marks a code that is not a rule of the language. |

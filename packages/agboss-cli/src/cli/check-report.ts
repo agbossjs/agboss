@@ -2,6 +2,7 @@ import {
   describedLimitsOf,
   referencedVariablesOf,
   worstCaseLimitsOf,
+  notCountedLine,
   worstCaseReportLines,
   worstCaseRowsOf,
   type AssembledApplication,
@@ -66,14 +67,15 @@ function variableLines(report: VariablesReport): readonly string[] {
 export function checkReportOf(assembled: AssembledApplication): CheckReport {
   const title = `${assembled.name} ${assembled.version}${assembled.profiles.length === 0 ? "" : `, profiles ${assembled.profiles.join("+")}`}`;
   const cases = assembled.workflows.flatMap((workflow) => {
-    const limits = describedLimitsOf(workflow);
-    return limits.worstCases.map((worst) => ({ worst, limits: worstCaseLimitsOf(limits) }));
+    const limits = describedLimitsOf(workflow, assembled.workflows);
+    return limits.worstCases.map((worst) => ({ worst, limits: worstCaseLimitsOf(limits, worst) }));
   });
   const variables = referencedVariablesOf(assembled);
   const environment = variables.length === 0 ? undefined : { variables };
   const lines = [
     title,
     ...cases.flatMap(({ worst, limits }) => ["", ...worstCaseReportLines(worst, limits)]),
+    ...(cases.length === 0 ? [] : ["", notCountedLine()]),
     ...(environment === undefined ? [] : ["", ...variableLines(environment)]),
   ];
   return {

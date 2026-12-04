@@ -1,4 +1,6 @@
 import type { WorstCase, WorstCaseChild } from "../flow/analyse/worst-case.js";
+import type { TreeBounds } from "./worst-bounds.js";
+import { NOT_COUNTED } from "./worst-bounds.js";
 
 /**
  * The worst case of one call of a start, as `agboss check` and `agboss describe` print it (#268
@@ -18,6 +20,12 @@ export enum WorstCaseMeasure {
   Executions = "workflow executions",
   ConcurrentExecutions = "at the same time",
   Steps = "steps",
+  /** The longest the steps of the whole tree can take, in seconds (#1462). */
+  Time = "seconds",
+  /** The longest rollback of the tree, in seconds: the sum of the undo actions' timeouts along the longest path (S6, #1462). */
+  Rollback = "rollback seconds",
+  /** The most output tokens — completion and reasoning — the model calls of the tree can bill (#1462). */
+  Tokens = "output tokens",
   Depth = "nesting depth",
 }
 
@@ -131,6 +139,8 @@ export interface WorstCaseLimits {
   readonly maxConcurrency: number;
   /** `@Workflow({ executionLimits: { maxDepth } })` of a recursive root. */
   readonly maxDepth?: number;
+  /** The worst case of the start in time and tokens, when the assembly gives it (#1462). */
+  readonly bounds?: TreeBounds;
 }
 
 /** `— at most 4 at work at once (maxConcurrency 4)` when the tree's cap is lower. */
@@ -139,7 +149,47 @@ const atWorkText = (worst: WorstCase, limits: WorstCaseLimits): string =>
     ? ` — at most ${String(limits.maxConcurrency)} at work at once (maxConcurrency ${String(limits.maxConcurrency)})`
     : "";
 
-/** The four rows of one start's worst case. */
+/** `1 h 4 min 5 s`: whole seconds as a person reads them. */
+function spanText(seconds: number): string {
+  const parts = [
+    [Math.floor(seconds / 3600), "h"],
+    [Math.floor((seconds % 3600) / 60), "min"],
+    [seconds % 60, "s"],
+  ] as const;
+  const shown = parts
+    .filter(([amount]) => amount > 0)
+    .map(([amount, unit]) => `${String(amount)} ${unit}`);
+  return shown.length === 0 ? "0 s" : shown.join(" ");
+}
+
+/** The rows of the worst case in time and tokens; none when a child's bounds are not known. */
+function boundRows(bounds: TreeBounds | undefined): readonly WorstCaseRow[] {
+  if (bounds?.time === undefined || bounds.tokens === undefined) return [];
+  const seconds = Math.ceil(bounds.time / 1000);
+  return [
+    {
+      measure: WorstCaseMeasure.Time,
+      total: seconds,
+      madeUp: `${spanText(seconds)} · ${bounds.parts.join("; ")}`,
+    },
+    {
+      measure: WorstCaseMeasure.Tokens,
+      total: bounds.tokens,
+      madeUp: bounds.tokenParts.join("; "),
+    },
+    ...(bounds.rollback === undefined || bounds.rollback === 0
+      ? []
+      : [
+          {
+            measure: WorstCaseMeasure.Rollback,
+            total: Math.ceil(bounds.rollback / 1000),
+            madeUp: `${spanText(Math.ceil(bounds.rollback / 1000))} · the undo actions' timeouts along the longest path`,
+          },
+        ]),
+  ];
+}
+
+/** The rows of one start's worst case. */
 export function worstCaseRowsOf(
   worst: WorstCase,
   limits: WorstCaseLimits,
@@ -157,6 +207,7 @@ export function worstCaseRowsOf(
       madeUp: `${sharesText(concurrentShares(worst))}${atWorkText(worst, limits)}`,
     },
     { measure: WorstCaseMeasure.Steps, total: worst.treeSteps, madeUp: stepsText(executions) },
+    ...boundRows(limits.bounds),
     {
       measure: WorstCaseMeasure.Depth,
       total: worst.depth + 1,
@@ -171,11 +222,18 @@ const MEASURE_WIDTH = Math.max(...Object.values(WorstCaseMeasure).map((measure) 
 export function worstCaseReportLines(worst: WorstCase, limits: WorstCaseLimits): readonly string[] {
   const rows = worstCaseRowsOf(worst, limits);
   const width = Math.max(...rows.map((row) => String(row.total).length));
+  const { bounds } = limits;
+  const pauses = bounds === undefined || bounds.pauses.length === 0 ? [] : bounds.pauses;
   return [
     `Worst case of one ${worst.start} call`,
     ...rows.map(
       (row) =>
         `  ${row.measure.padEnd(MEASURE_WIDTH)}  ${String(row.total).padEnd(width)}  ${row.madeUp}`,
     ),
+    ...pauses.map((pause) => `  pause, not in the seconds: ${pause}`),
   ];
 }
+
+/** What the seconds and tokens of a report leave out, once under its starts: a figure is never read as more than it is. */
+export const notCountedLine = (): string =>
+  `not counted in the seconds and output tokens: ${NOT_COUNTED.join("; ")}`;
