@@ -120,6 +120,38 @@ describe("#1465 the 0.1.1 rule where nothing can be compared", () => {
   });
 });
 
+describe("#1465 a build that never registered continues nothing", () => {
+  it("is refused, never judged the 0.1.1 way: the same config hash and a project policy that says yes do not help, and nothing is stamped", async () => {
+    const at = setup();
+    const { snapshot, snapshotHash } = await snapshotOf({});
+    const read = (registers: boolean | undefined) =>
+      new OwnBuild({
+        application: APPLICATION,
+        instanceId: "pod-operator",
+        buildId: "build-1",
+        snapshot,
+        snapshotHash,
+        records: at.records.builds,
+        clock: at.clock,
+        log: { info: () => undefined, warn: () => undefined, error: () => undefined },
+        registers,
+      });
+    const yes = request({ policy: () => ResumeDecision.Resume });
+
+    for (const own of [read(false), read(undefined)]) {
+      const refused = await decideResume(own, yes).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(refused).toBeInstanceOf(ExecutionError.IncompatibleResume);
+      expect(refused).toMatchObject({
+        problems: [expect.stringContaining("[resume.build-unregistered]")],
+      });
+    }
+    expect(await at.records.builds.executionBuild("default", ROOT)).toBeUndefined();
+  });
+});
+
 describe("#1465 the same build, the same snapshot, a compatible one", () => {
   it("the build that took the execution last continues it; so does an edited one, which stamps its own identity", async () => {
     const at = setup();

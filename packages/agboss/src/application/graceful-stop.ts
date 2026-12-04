@@ -20,12 +20,7 @@ import type { PauseNoticeHub } from "./pause-notice-hub.js";
 import type { PauseTimers } from "./pause-timers.js";
 import { instanceTimersOf } from "./instance-timers.js";
 import type { OwnBuild } from "../app/own-build.js";
-import {
-  childWorkersOf,
-  idleLooks,
-  isolatedSupervisorOf,
-  type IsolatedParts,
-} from "./instance-workers.js";
+import { continuesNothing, workersOf, idleLooks, type IsolatedParts } from "./instance-workers.js";
 /**
  * The graceful stop of an application instance (#261, #265 S30 / S51): no new executions anywhere,
  * its own recovery sweep stopped, `onStop` once, the running executions awaited up to the shutdown
@@ -217,7 +212,7 @@ export function stopOf(
   const interruption = new AbortController();
   /** The unfinished erasures the sweep takes (#1471): bound once the application exists (the sweep starts first). */
   const erasures = { resume: (): Promise<number> => Promise.resolve(0) };
-  const idle = parts.isolated?.child === undefined ? undefined : idleLooks(clock);
+  const idle = continuesNothing(parts) ? idleLooks(clock) : undefined;
   const sweep =
     idle?.sweep ??
     startRecoverySweep({
@@ -232,8 +227,7 @@ export function stopOf(
       ...retentionSourcesOf(parts.infrastructure, assembled),
       ...{ capacity: parts.stepSlots, observer: parts.observer, erasures },
     });
-  const workers = childWorkersOf(workflows, parts, interruption.signal);
-  const supervisor = isolatedSupervisorOf(assembled, parts);
+  const { workers, supervisor } = workersOf(assembled, workflows, parts, interruption.signal);
   parts.notices.interruptedBy(interruption.signal);
   const timers = idle?.timers ?? instanceTimersOf(parts, workflows, interruption.signal);
   const stopTimers = stoppedTimersOf(timers, parts);

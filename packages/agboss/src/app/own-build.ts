@@ -1,3 +1,4 @@
+import { ApplicationStoppingError } from "../core/errors.js";
 import type { Clock } from "../infrastructure/clock.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { ExecutionBuildStamp } from "../run/build-stamp.js";
@@ -19,6 +20,13 @@ export const HEARTBEAT_EVERY: Milliseconds = seconds(30);
 export const LIVENESS_TTL: Milliseconds = seconds(150);
 /** An older rank is re-read from the store at most this often before an execution is refused for it. */
 export const RANK_REFRESH_EVERY: Milliseconds = seconds(5);
+
+/**
+ * Why an instance with no registered build continues nothing (#1465, fail closed): with no rank there is no ADR-0043
+ * decision to make, so it starts, takes, answers and recovers no execution.
+ */
+export const UNREGISTERED_BUILD =
+  "this instance registers no build (an operator's read of the store, registersBuild: false): it starts and continues no execution";
 
 /** What an instance knows of its own build before it registers. */
 export interface OwnBuildSources {
@@ -74,6 +82,16 @@ export class OwnBuild {
   readonly #olds = new Map<string, OldSnapshot>();
 
   constructor(readonly sources: OwnBuildSources) {}
+
+  /** An operator's read of the store: it registers no build, so it runs no worker, sweep or timer and continues no execution. */
+  get isReadOnly(): boolean {
+    return this.sources.registers === false;
+  }
+
+  /** Throws `ApplicationStoppingError` for an instance that registers no build: it starts, answers and recovers nothing. */
+  assertRegistered(): void {
+    if (this.isReadOnly) throw new ApplicationStoppingError({ message: UNREGISTERED_BUILD });
+  }
 
   /** The build as registered: `undefined` before `register()` (an instance not started has no rank). */
   get ref(): BuildRef | undefined {
@@ -165,10 +183,10 @@ export class OwnBuild {
     return this.sources.clock.now().getTime() - LIVENESS_TTL;
   }
 
-  /** This build takes an execution: its start, a resume, a recovery. Refused (`isStamped: false`) for a lower rank. */
-  async stamp(tenantId: string, rootExecutionId: string): Promise<StampOutcome | undefined> {
+  /** This build takes an execution: its start, a resume, a recovery. Refused (`isStamped: false`) for a lower rank; with no registered build, refused with `ApplicationStoppingError` — never skipped. */
+  async stamp(tenantId: string, rootExecutionId: string): Promise<StampOutcome> {
     const ref = this.#ref;
-    if (ref === undefined) return undefined;
+    if (ref === undefined) throw new ApplicationStoppingError({ message: UNREGISTERED_BUILD });
     return this.sources.records.stampExecution({
       tenantId,
       rootExecutionId,

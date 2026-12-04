@@ -32,6 +32,8 @@ export enum ResumeProblemCode {
   NewerSnapshotFormat = "resume.newer-snapshot-format",
   /** A build of a higher rank took the execution last: an older build never downgrades it. */
   OlderBuild = "resume.older-build",
+  /** The instance registered no build (an operator's read of the store): it has no rank, so it continues nothing. */
+  BuildUnregistered = "resume.build-unregistered",
   /** The snapshot of the build that wrote the checkpoint is not in the store: fail closed. */
   SnapshotMissing = "resume.snapshot-missing",
   /** Where the execution rests could not be read: fail closed. */

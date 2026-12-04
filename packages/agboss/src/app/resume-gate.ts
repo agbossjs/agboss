@@ -13,7 +13,7 @@ import {
 } from "../resume/resume-problems.js";
 import { seconds } from "../units/index.js";
 import type { BuildRef } from "../turns/index.js";
-import type { OwnBuild } from "./own-build.js";
+import { UNREGISTERED_BUILD, type OwnBuild } from "./own-build.js";
 
 /**
  * Who may continue an execution (#1465, ADR-0043, #1453 decision 44): a build takes, answers or recovers an execution
@@ -116,6 +116,9 @@ async function comparable(own: OwnBuild | undefined, request: GateRequest) {
  * the same config hash, else the project's `onIncompatibleResume` — applies, which only ever refuses more.
  */
 export async function decideResume(own: OwnBuild | undefined, request: GateRequest): Promise<void> {
+  // a build that never registered has no rank to compare: it continues nothing (fail closed), never the 0.1.1 rule
+  if (own !== undefined && own.ref === undefined)
+    throw refusal(request, [line(ResumeProblemCode.BuildUnregistered, UNREGISTERED_BUILD)]);
   const found = await comparable(own, request);
   if (found === undefined) {
     checkResume(legacyOf(request), request.policy);
@@ -130,8 +133,7 @@ export async function decideResume(own: OwnBuild | undefined, request: GateReque
   // the stamp is the decision: a compare-and-set on the rank in the store, so a build that read a lower rank
   // a moment ago cannot continue what a higher one took in between
   const stamped = await found.own.stamp(request.tenantId, request.rootExecutionId);
-  // Stryker disable next-line OptionalChaining: the build has a ref here (`comparable` returned it), so its stamp is never `undefined`
-  if (stamped?.isStamped === false) throw olderBuild(request, stamped.latest, mine.buildSequence);
+  if (!stamped.isStamped) throw olderBuild(request, stamped.latest, mine.buildSequence);
 }
 
 /** The refusal of a build whose rank is below that of the build that took the execution last. */

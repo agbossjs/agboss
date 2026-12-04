@@ -4,6 +4,7 @@ import {
   type AuditLogWriter,
   type ExecutionLeases,
 } from "../app/execution-leases.js";
+import type { OwnBuild } from "../app/own-build.js";
 import type { ForkLauncher } from "../app/remote/isolated-supervisor.js";
 import type { StepHolds } from "../app/step-slots.js";
 import { launchesQueued } from "../flow/analyse/child-placements.js";
@@ -51,6 +52,8 @@ export interface WorkerParts {
   readonly isolated?: IsolatedParts | undefined;
   readonly stepsAtStop: StepsAtStop;
   readonly auditLog?: AuditLogWriter;
+  /** The instance's build (#1465): one that registered none (an operator's read) runs no worker. */
+  readonly ownBuild?: Pick<OwnBuild, "isReadOnly"> | undefined;
 }
 
 /** A worker that stops. */
@@ -176,5 +179,29 @@ export function idleLooks(clock: Clock): {
   return {
     sweep: { stop, lastSweptAt: now, isStopped: () => isStopped },
     timers: { stop, lastTickAt: now, isStopped: () => isStopped },
+  };
+}
+
+/** What an instance that continues nothing runs in place of its workers. */
+const NO_WORKER = { stop: (): Promise<void> => Promise.resolve() };
+
+/**
+ * Whether the instance runs no sweep and no timer of its own: a fork runs one child; an instance that registered no build
+ * (#1465, an operator's read) has no rank, so it continues nothing — an execution is never taken without the gate.
+ */
+export const continuesNothing = (parts: WorkerParts): boolean =>
+  parts.isolated?.child !== undefined || parts.ownBuild?.isReadOnly === true;
+
+/** The claims of queued children and the supervisor of isolated workers; none for an instance that registered no build. */
+export function workersOf(
+  assembled: AssembledApplication,
+  workflows: readonly BuiltApp[],
+  parts: WorkerParts,
+  signal: AbortSignal,
+): { readonly workers: Stoppable; readonly supervisor: Stoppable } {
+  if (parts.ownBuild?.isReadOnly === true) return { workers: NO_WORKER, supervisor: NO_WORKER };
+  return {
+    workers: childWorkersOf(workflows, parts, signal),
+    supervisor: isolatedSupervisorOf(assembled, parts),
   };
 }

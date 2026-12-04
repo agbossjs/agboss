@@ -124,6 +124,7 @@ export async function buildApp(
   const byId = treeControlOf(parts.infrastructure, cancelParts);
   /** From `app.close()` on (`onStop`), no new execution is accepted; running ones go on (#261). */
   const accepting = (): void => {
+    parts.ownBuild?.assertRegistered();
     if (closed) throw new ApplicationStoppingError({ message: STOPPING });
   };
   const resuming = { ...answers, ...replies, admit, accepting, moves, ownerOf, inline, leases };

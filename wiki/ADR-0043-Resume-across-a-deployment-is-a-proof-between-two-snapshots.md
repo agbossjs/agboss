@@ -103,7 +103,9 @@ when the repository, CI and the old process are gone; and what happens to an exe
     check runs against what production holds, not against the last release, and names every resting point the new build cannot
     continue with its reason and its count. The relation needs no repository and no CI artifact at run time. Both commands
     start the application the way `agboss run` does but register no build, hold nothing and sweep nothing: the checkout an
-    operator runs them from takes no rank (`registersBuild: false`, internal).
+    operator runs them from takes no rank (`registersBuild: false`, internal). Having no rank, such an instance fails closed: it
+    starts no recovery sweep, pause timer or queue claim, refuses `execute` and `resume` (`ApplicationStoppingError`), and the
+    gate refuses (`[resume.build-unregistered]`) rather than skips when a build has no registered rank.
 
 ## Staged
 

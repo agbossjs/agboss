@@ -2722,6 +2722,7 @@ export function resumeAgent<TName extends string>(paused: AgentExecutionOutput, 
 // @public
 export enum ResumeProblemCode {
     AnalysisTooLarge = "resume.analysis-too-large",
+    BuildUnregistered = "resume.build-unregistered",
     IncompatibleAgentLoop = "resume.incompatible-agent-loop",
     IncompatibleAnswer = "resume.incompatible-answer",
     IncompatibleCompensation = "resume.incompatible-compensation",

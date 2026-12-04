@@ -7,7 +7,9 @@ import {
   LIVENESS_TTL,
   OwnBuild,
   RANK_REFRESH_EVERY,
+  UNREGISTERED_BUILD,
 } from "../../src/app/own-build.js";
+import { ApplicationStoppingError } from "../../src/core/errors.js";
 import { SNAPSHOT_FORMAT_VERSION, type ResumeSnapshot } from "../../src/resume/resume-snapshot.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import type { BuildBeat, BuildStamp, BuildStore } from "../../src/turns/index.js";
@@ -112,8 +114,10 @@ describe("an instance that is an operator's read of the store", () => {
     await own.beat(true);
 
     expect(own.ref).toBeUndefined();
+    expect(own.isReadOnly).toBe(true);
     expect(beats).toEqual([]);
-    expect(await own.stamp("t", "r")).toBeUndefined();
+    await expect(own.stamp("t", "r")).rejects.toBeInstanceOf(ApplicationStoppingError);
+    await expect(own.stamp("t", "r")).rejects.toThrow(UNREGISTERED_BUILD);
   });
 });
 
@@ -124,7 +128,8 @@ describe("an instance's own build", () => {
     await own.beat(true);
     expect(own.ref).toBeUndefined();
     expect(beats).toEqual([]);
-    expect(await own.stamp("t", "r")).toBeUndefined();
+    expect(own.isReadOnly).toBe(false);
+    await expect(own.stamp("t", "r")).rejects.toBeInstanceOf(ApplicationStoppingError);
     expect(await own.refreshedRank(true)).toBe(0);
     expect(rankReads).toBe(0);
     await own.retire();
