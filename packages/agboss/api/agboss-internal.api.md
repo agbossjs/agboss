@@ -333,6 +333,9 @@ export type AuditLogHooks = Pick<ExecutionObserver, "onExecutionLeaseTakeover" |
 export function backtraceModeOf(env?: NodeJS.ProcessEnv): BacktraceMode;
 
 // @public
+export const baselineItemIdOf: (suite: string) => string;
+
+// @public
 export function batchPayloadOf(registryGenesisHash: string, signerFingerprint: string, timestamp: string, items: readonly ItemToSign[], batchId?: string): LedgerPayload;
 
 // @public
@@ -1764,6 +1767,7 @@ export interface ItemStatus {
 export interface ItemToSign {
     // (undocumented)
     readonly changeKind: ChangeKind;
+    readonly expiresAt?: string;
     // (undocumented)
     readonly intentChangeId?: string;
     // (undocumented)
@@ -1774,6 +1778,7 @@ export interface ItemToSign {
     readonly itemKind: string;
     // (undocumented)
     readonly parts?: Readonly<Record<string, string>>;
+    readonly preLooseningMetric?: Readonly<Record<string, number>>;
     // (undocumented)
     readonly previous: readonly VerifiedRecord[];
     // (undocumented)

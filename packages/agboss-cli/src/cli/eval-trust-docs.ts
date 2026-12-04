@@ -34,7 +34,7 @@ export const EVAL_TRUST_DOCS = {
     humanOnly: true,
     category: "Bootstrap & Review",
     description:
-      "Signs what waits: one batch, one touch of the key, appended to eval/approvals.jsonl after each distinct change is shown with its count. In a project that requires a hardware key it needs a person to touch it: in a shell with none it stops at once with usage.human-touch-required and the command to hand to a person.",
+      "Signs what waits: one batch, one touch of the key, appended to eval/approvals.jsonl after each distinct change is shown with its count; with --baseline <suite> --until <date> --reason it signs a time-boxed waiver of that suite's baseline instead, recorded at the anchor's metrics. In a project that requires a hardware key it needs a person to touch it: in a shell with none it stops at once with usage.human-touch-required and the command to hand to a person.",
     examples: [
       {
         command:
@@ -43,6 +43,12 @@ export const EVAL_TRUST_DOCS = {
       {
         command:
           "agboss eval approve --key ~/.ssh/agboss_sk --kind calibration --reason relabelled",
+      },
+      {
+        command:
+          'agboss eval approve --baseline refunds-eval-suite --until 2027-01-31 --reason "the model got dearer" --key ~/.ssh/agboss_sk',
+        description:
+          "a time-boxed waiver of the suite's baseline, recorded at the anchor's metrics",
       },
     ],
     cost: "free",

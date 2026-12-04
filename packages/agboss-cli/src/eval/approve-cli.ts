@@ -72,6 +72,8 @@ function signableOf(
 export async function evalApproveCommand(context: CommandContext): Promise<CommandOutcome> {
   if (textOption(context.values, "judge") !== undefined)
     return (await import("./judge-fixtures-cli.js")).approveJudgeFixturesCommand(context);
+  if (textOption(context.values, "baseline") !== undefined)
+    return (await import("./approve-waiver.js")).approveWaiverCommand(context);
   const suite = textOption(context.values, "suite");
   const kind = KINDS[textOption(context.values, "kind") ?? "structural"];
   if (kind === undefined)

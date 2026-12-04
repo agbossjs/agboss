@@ -52,7 +52,7 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
     summary:
       "sign what waits: one batch, one touch of the key, appended to eval/approvals.jsonl after each distinct change is shown once with its count; refuses where nobody can touch a hardware key",
     usage:
-      "agboss eval approve --key <path> [--suite <name>] [--item <id,…>] [--case <name,…>] [--kind structural|calibration] [--reason <text>] [--application <path>] | --judge <name> --fixture <id,…> --key <path>",
+      "agboss eval approve --key <path> [--suite <name>] [--item <id,…>] [--case <name,…>] [--kind structural|calibration] [--reason <text>] [--application <path>] | --judge <name> --fixture <id,…> --key <path> | --baseline <suite> --until <ISO date> --reason <text> [--tier core|full] [--baseline-dir <dir>] --key <path>",
     options: [
       text("judge", "<name>", "with --fixture: approve drafts of this judge's fixtures"),
       text(
@@ -60,6 +60,27 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
         "<id,…>",
         "with --judge: the drafts moved into the judge's fixtures and signed with the judge, in one batch; repeat it or give a list",
         { multiple: true },
+      ),
+      text(
+        "baseline",
+        "<suite>",
+        "a waiver: let this suite's baseline loosen until --until; the metrics as they stand are recorded and signed (needs --reason)",
+      ),
+      text(
+        "until",
+        "<ISO date>",
+        "with --baseline: when the waiver stops (2027-01-31 or a date-time)",
+      ),
+      text(
+        "tier",
+        "<core|full>",
+        "with --baseline: the section the waiver speaks for (default full, else core)",
+        { choices: ["core", "full"] },
+      ),
+      text(
+        "baseline-dir",
+        "<dir>",
+        `with --baseline: where baselines are kept (default eval-suites/baselines)`,
       ),
       text("key", "<path>", "the approver's key file (its .pub beside it)", { required: true }),
       text(

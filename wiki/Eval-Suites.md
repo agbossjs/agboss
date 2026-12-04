@@ -629,6 +629,12 @@ item `baseline:<suite>`, with the metric as it was — `preLooseningMetric` — 
 in force the save is allowed and re-anchors; after it expires, any save is refused while the baseline is
 still worse than the waiver recorded (`eval.waiver-expired`, exit 7) until it is restored or signed again.
 
+A baseline that is meant to loosen for a while needs a signed waiver, and nobody can write a signature by hand:
+`agboss eval approve --baseline desk-eval-suite --until 2027-01-31 --reason "the model got dearer" --key …`
+records the metrics of the baseline's anchor as they stand and signs a time-boxed `waiver` for
+`baseline:desk-eval-suite` (`--tier core|full`, default full). The next one replaces it; once it has
+expired a baseline still worse than it recorded is a finding, every check, until it is restored or signed again.
+
 ### `--all` and `--concurrency <n>`
 
 `--all` runs every suite of the application (by name; none is `eval.no-suites`) on **one** build of it —

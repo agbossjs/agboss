@@ -123,14 +123,49 @@ describe("batchPayloadOf", () => {
       reason: "r",
       intentChangeId: "i",
       isInvariant: true,
+      preLooseningMetric: { cost: 1.5 },
+      expiresAt: "2027-01-31T00:00:00.000Z",
     };
-    for (const key of ["parts", "reason", "intentChangeId", "isInvariant"] as const) {
+    const OPTIONAL = [
+      "parts",
+      "reason",
+      "intentChangeId",
+      "isInvariant",
+      "preLooseningMetric",
+      "expiresAt",
+    ] as const;
+    for (const key of OPTIONAL) {
       const { [key]: _gone, ...rest } = full;
       const entry = batchPayloadOf(GENESIS, "fp", "t", [rest], "b").entries[0];
       expect(Object.keys(entry ?? {})).not.toContain(key);
-      for (const other of ["parts", "reason", "intentChangeId", "isInvariant"] as const)
+      for (const other of OPTIONAL)
         if (other !== key) expect(Object.keys(entry ?? {})).toContain(other);
     }
+  });
+
+  it("a waiver's metrics and expiry are in the entry the signature covers (#864)", () => {
+    const payload = batchPayloadOf(
+      GENESIS,
+      "fp",
+      "t",
+      [
+        {
+          ...base,
+          changeKind: ChangeKind.Waiver,
+          preLooseningMetric: { cost: 1.5, "pass-rate": 1 },
+          expiresAt: "2027-01-31T00:00:00.000Z",
+        },
+      ],
+      "b",
+    );
+
+    expect(payload.entries[0]).toMatchObject({
+      changeKind: "waiver",
+      preLooseningMetric: { cost: 1.5, "pass-rate": 1 },
+      expiresAt: "2027-01-31T00:00:00.000Z",
+    });
+    expect(textToSign(payload)).toContain('"expiresAt":"2027-01-31T00:00:00.000Z"');
+    expect(textToSign(payload)).toContain('"preLooseningMetric":{"cost":1.5,"pass-rate":1}');
   });
 
   it("names the replaced records sorted, every head of the item", () => {
