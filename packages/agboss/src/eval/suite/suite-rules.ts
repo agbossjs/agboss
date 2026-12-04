@@ -173,6 +173,9 @@ function missingProviders(application: Class, meta: EvalSuiteMeta): RuleViolatio
   });
 }
 
+/** The keys of a `given` only a node suite has: all but the clock. */
+const nodeGivenKeys = (given: object): string[] => Object.keys(given).filter((k) => k !== "now");
+
 /** What only a node suite has, on a suite of a workflow's start (fail closed: it would be ignored). */
 function startSuiteViolations(meta: EvalSuiteMeta): RuleViolation[] {
   const only = (field: string): RuleViolation =>
@@ -190,7 +193,10 @@ function startSuiteViolations(meta: EvalSuiteMeta): RuleViolation[] {
     .filter(([, value]) => value !== undefined)
     .map(([key]) => key);
   const cases = meta.cases.flatMap((c) => [
-    ...(c.given === undefined ? [] : [only(`case "${c.name}": given`)]),
+    // the clock of a workflow's case is its own (#886); what the boundaries of a node answer is a node's
+    ...(c.given === undefined
+      ? []
+      : nodeGivenKeys(c.given).map((key) => only(`case "${c.name}": given.${key}`))),
     ...(c.expected === undefined ? [] : [only(`case "${c.name}": expected`)]),
   ]);
   return [...options.map(only), ...cases];

@@ -1,4 +1,5 @@
 import type { BuiltApplication } from "../../application/create-app.js";
+import type { AttemptTime } from "./attempt-time.js";
 import type { SpendMeter } from "./spend-meter.js";
 import type { AppDeps } from "../../app/app-deps.js";
 import type { AssembledWorkflow } from "../../workflow.js";
@@ -68,6 +69,8 @@ export interface SuiteRunParts {
   readonly mode: EvalRunMode;
   /** Every attempt (a run, a variant) runs on an instance of its own built from this one (#884); absent: on `app`. */
   readonly isolation?: { readonly built: BuiltApplication };
+  /** The attempt's virtual business clock and what its executions did meanwhile, when the case scripts time (#886). */
+  readonly time?: AttemptTime;
   /** The suite's spend meter (#884). */
   readonly meter?: SpendMeter;
   /** The worker the case runs on (`--concurrency`, #864); absent: the only one. */

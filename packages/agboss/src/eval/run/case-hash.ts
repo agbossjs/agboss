@@ -8,7 +8,7 @@ import { hasRetrievalExpectations, retrievalDataOf } from "../suite/retrieval-ex
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import { checkNameOf } from "./case-run.js";
 import type { EvalToolExpectations } from "../suite/tool-expectations.js";
-import { pauseScriptDataOf } from "../suite/pauses.js";
+import { pauseStepDataOf } from "../suite/pause-steps.js";
 import { relationDataOf } from "../suite/variant-relation.js";
 
 /**
@@ -45,7 +45,7 @@ function turnScriptsOf(written: EvalCase): { readonly turnScripts?: readonly unk
   if (turns.every((turn) => turn.pauses === undefined && turn.tools === undefined)) return {};
   return {
     turnScripts: turns.map((turn) => ({
-      pauses: (turn.pauses ?? []).map((script) => pauseScriptDataOf(script)),
+      pauses: (turn.pauses ?? []).map((script) => pauseStepDataOf(script)),
       ...(turn.tools === undefined ? {} : { tools: toolsDataOf(turn.tools) }),
     })),
   };

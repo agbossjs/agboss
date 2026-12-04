@@ -28,7 +28,7 @@ export async function runCaseOnce(
   try {
     ran =
       notStarted === undefined
-        ? await withAttemptApp(suiteParts, (parts) => runAttemptOn(parts, written, run))
+        ? await withAttemptApp(suiteParts, written, (parts) => runAttemptOn(parts, written, run))
         : failedRunOf(idsOf(suiteParts, written, run), notStarted, usd(0));
   } catch (error) {
     // the run broke for a reason of its own: the cleanup still happens, and it is the one that is thrown

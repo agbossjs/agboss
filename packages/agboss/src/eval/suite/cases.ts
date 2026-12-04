@@ -2,7 +2,7 @@ import type { Class } from "../../components/injection.js";
 import type { ExecutionInputOf, ExecutionOptionsOf, OutputOf } from "../../flow/generated-types.js";
 import type { ExecutionStatus } from "../../app/types.js";
 import type { EvalAttemptHook } from "./attempts.js";
-import type { EvalPauseScript } from "./pauses.js";
+import type { EvalPauseStep } from "./pause-steps.js";
 import type { EvalToolExpectations } from "./tool-expectations.js";
 import type { EvalGiven, EvalNodeExpected } from "./node-case.js";
 import type { VariantRelation } from "./variant-relation.js";
@@ -20,8 +20,8 @@ import type { EvalTier } from "./tier.js";
 /** One turn a case runs: the input of the suite's start (`app.execute(Start, input)`). */
 export interface EvalTurn<TInput = unknown> {
   readonly input: TInput;
-  /** The pauses this turn meets, scripted in this order (`answerPause`, `replyToPause`). */
-  readonly pauses?: readonly EvalPauseScript[];
+  /** The pauses this turn meets, scripted in this order (`answerPause`, `replyToPause`, `passTime`, `reassignPause`). */
+  readonly pauses?: readonly EvalPauseStep[];
   /**
    * What this turn's own tool calls must and must not be (#886), on top of the case's `tools`, which
    * judge the calls of every turn: `required` needs a call in this turn, `forbidden` and `invariants`
@@ -62,7 +62,7 @@ export interface EvalCase {
   /** A single turn's input: the shorthand of `turns: [turn(input, { pauses })]`. */
   readonly input?: unknown;
   /** The pauses of the single turn `input`; a multi-turn case puts them in `turn(input, { pauses })`. */
-  readonly pauses?: readonly EvalPauseScript[];
+  readonly pauses?: readonly EvalPauseStep[];
   /** How the last turn must end; default `ExecutionStatus.Finished`. A mismatch fails the run. */
   readonly expectedStatus?: ExecutionStatus;
   /**
@@ -113,7 +113,7 @@ export type EvalTurnsOf<TStart> =
     }
   | {
       readonly input: EvalValueOf<ExecutionInputOf<TStart>>;
-      readonly pauses?: readonly EvalPauseScript[];
+      readonly pauses?: readonly EvalPauseStep[];
       readonly turns?: never;
       readonly variants?: readonly EvalVariant<EvalValueOf<ExecutionInputOf<TStart>>>[];
     };
@@ -133,15 +133,17 @@ export type EvalContextsOf<TStart> = {
 export type EvalCaseOf<TStart> = Omit<
   EvalCase,
   "tenant" | "execution" | "turns" | "input" | "pauses" | "variants" | "given" | "expected"
-> &
-  EvalContextsOf<TStart> &
+> & {
+  /** The business time the case starts at (#886): its pauses' deadlines, reminders and calendars count from it. */
+  readonly given?: { readonly now?: Date | string };
+} & EvalContextsOf<TStart> &
   EvalTurnsOf<TStart>;
 
 /** One turn of a case: the input of the suite's start, checked against it by the suite. */
 export const turn = <const TInput>(
   input: TInput,
   options: {
-    readonly pauses?: readonly EvalPauseScript[];
+    readonly pauses?: readonly EvalPauseStep[];
     readonly tools?: EvalToolExpectations;
   } = {},
 ): EvalTurn<TInput> => Object.freeze({ input, ...options });
@@ -150,7 +152,7 @@ export const turn = <const TInput>(
 export const variant = <const TInput>(
   input: TInput,
   relation: VariantRelation,
-  options: { readonly pauses?: readonly EvalPauseScript[] } = {},
+  options: { readonly pauses?: readonly EvalPauseStep[] } = {},
 ): EvalVariant<TInput> => Object.freeze({ input, relation, ...options });
 
 /** The turns a case runs: its own, or the one turn its `input` and `pauses` say. */

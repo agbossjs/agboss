@@ -51,6 +51,14 @@ export {
   type EvalPauseOptions,
   type EvalPauseScript,
 } from "./suite/pauses.js";
+export {
+  passTime,
+  reassignPause,
+  type EvalPassTime,
+  type EvalPauseStep,
+  type EvalReassign,
+  type EvalReassignOptions,
+} from "./suite/pause-steps.js";
 export type { EvalAttempt, EvalAttemptHook } from "./suite/attempts.js";
 export { CheckStatus, EvalCascade } from "./suite/checks.js";
 export {

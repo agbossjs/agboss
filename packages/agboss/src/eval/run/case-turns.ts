@@ -4,7 +4,8 @@ import { ExecutionStatus, type ExecutionOutput } from "../../app/types.js";
 import { AGBossError } from "../../core/errors.js";
 import { turnsOfCase, type EvalCase } from "../suite/cases.js";
 import { answerOpenPause } from "../suite/answer-open-pause.js";
-import type { EvalPauseScript } from "../suite/pauses.js";
+import { isPassTime, isReassign, type EvalPauseStep } from "../suite/pause-steps.js";
+import { afterReassigned, afterTimePassed, EvalScriptError } from "./pause-steps-run.js";
 import type { CaseContextValues } from "./case-frame.js";
 import type { SuiteRunParts } from "./case-run.js";
 import type { EvalRunError } from "./report.js";
@@ -35,7 +36,7 @@ export type TurnsOutcome =
     };
 
 const errorOf = (error: unknown): EvalRunError =>
-  error instanceof AGBossError
+  error instanceof AGBossError || error instanceof EvalScriptError
     ? { code: error.code, message: error.message }
     : { code: "internal", message: error instanceof Error ? error.message : String(error) };
 
@@ -51,7 +52,7 @@ async function runTurn(
   options: {
     readonly input: unknown;
     readonly isLast: boolean;
-    readonly script: readonly EvalPauseScript[];
+    readonly script: readonly EvalPauseStep[];
   },
   context: { readonly thread: TurnsOf; readonly contexts: object },
 ): Promise<{ readonly outputs: readonly ExecutionOutput[]; readonly error?: EvalRunError }> {
@@ -65,7 +66,13 @@ async function runTurn(
   outputs.push(last);
   for (const script of options.script) {
     if (last.status !== ExecutionStatus.Paused) break;
-    last = await answerOpenPause(parts.app, last, script);
+    if (isPassTime(script)) {
+      const passed = await afterTimePassed(parts, last, script);
+      // the run's own end by a passed deadline is the turn's failure, told as any other
+      if (passed.output === undefined) throw passed.error;
+      last = passed.output;
+    } else if (isReassign(script)) last = await afterReassigned(parts, last, script);
+    else last = await answerOpenPause(parts.app, last, script);
     outputs.push(last);
   }
   return { outputs };

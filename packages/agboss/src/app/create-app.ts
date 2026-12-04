@@ -115,7 +115,7 @@ export async function buildApp(
   let released = false;
   const admit = <T>(request: ExecutionRequest, checks: () => Promise<T>) =>
     admitRequest(deps.observer, deps, request, checks);
-  const cancelParts = { deps, live, paused, trees, clock, leases, admit, known };
+  const cancelParts = { deps, live, paused, trees, clock, business, leases, admit, known };
   // a caller's wait ends when the stop gives the run up (#954)
   const moves = live.abandonable(treeMovesOf({ ...cancelParts, auditLog }));
   // its trees by id and the ids transports reserve (#807)

@@ -13,6 +13,7 @@ import {
 import { applicationOf } from "../../application/assemble.js";
 import { SequentialIdGenerator } from "../../testing/id-generator.js";
 import { VirtualClock } from "../../testing/clock.js";
+import type { AttemptTime } from "./attempt-time.js";
 import { InMemoryDatabase } from "../../infrastructure/in-memory-database.js";
 import { targetOf } from "../../app/store-call-bound.js";
 import { InMemoryDatabaseStorage } from "../../storage/in-memory-storage.js";
@@ -116,6 +117,8 @@ const sharedRateLimitsOf = (base: BuiltApplication): ReadonlyMap<Class, unknown>
 /** What an attempt pins: the business time (`given.now`); none = the instance's clock as it is. */
 export interface AttemptPin {
   readonly now?: Date;
+  /** The attempt's business clock and observer, when its case scripts time (#886); then `now` is its start. */
+  readonly time?: AttemptTime;
 }
 
 /**
@@ -139,7 +142,11 @@ export function attemptChangeOf(
       idGenerator: new SequentialIdGenerator(),
       // the business time pinned (a pause's deadline, a budget's day, a memory's ttl); the runtime's
       // — leases, rate limits, timeouts — stays on the instance's own clock
-      ...(pin.now === undefined ? {} : { businessClock: new VirtualClock(pin.now) }),
+      ...(pin.time === undefined
+        ? pin.now === undefined
+          ? {}
+          : { businessClock: new VirtualClock(pin.now) }
+        : { businessClock: pin.time.clock, observers: [pin.time.endings] }),
       reused: sharedRateLimitsOf(base),
     },
   };

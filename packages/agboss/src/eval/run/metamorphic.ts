@@ -69,7 +69,7 @@ async function variantFailures(
   try {
     found =
       before === undefined
-        ? await withAttemptApp(suiteParts, (parts) => variantOn(parts, written, run, base))
+        ? await withAttemptApp(suiteParts, written, (parts) => variantOn(parts, written, run, base))
         : { failures: [`${label}: ${before.code}`], spentUsd: usd(0) };
   } finally {
     await runHooks(hooksOf(suiteParts, written, "afterAttempt"), attempt, "afterAttempt");

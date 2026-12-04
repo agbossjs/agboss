@@ -9,10 +9,13 @@ import {
   EvalCascade,
   EvalSuite,
   evalCase,
+  passTime,
   toolCall,
   toolInvariant,
   turn,
 } from "../../src/eval/index.js";
+import { caseHashOf } from "../../src/eval/run/case-hash.js";
+import type { EvalCase } from "../../src/eval/suite/cases.js";
 import { runSuiteOn } from "../../src/eval/run/run-suite.js";
 import { TestEnvironment } from "../../src/testing/environment.js";
 import { callTool, replyWith } from "../../src/testing/index.js";
@@ -178,5 +181,25 @@ describe("#886: tools across every turn", () => {
       status: CheckStatus.Passed,
       reason: undefined,
     });
+  });
+});
+
+describe("#886: the case hash", () => {
+  const hash = (turns: EvalCase["turns"]): string =>
+    caseHashOf(
+      evalCase({ name: "c", tenant: TENANT, execution: EXECUTION, turns }),
+      { judges: [] },
+      EvalCascade.RunAll,
+    );
+
+  it("changes with a turn's own tools and with its scripted time, and with nothing else of an unchanged case", () => {
+    const plain = hash([turn({ text: "Hi" })]);
+
+    expect(hash([turn({ text: "Hi" })])).toBe(plain);
+    expect(hash([turn({ text: "Hi" }, { tools: { forbidden: [RefundTool] } })])).not.toBe(plain);
+    expect(hash([turn({ text: "Hi" }, { pauses: [passTime("1h")] })])).not.toBe(plain);
+    expect(hash([turn({ text: "Hi" }, { pauses: [passTime("2h")] })])).not.toBe(
+      hash([turn({ text: "Hi" }, { pauses: [passTime("1h")] })]),
+    );
   });
 });

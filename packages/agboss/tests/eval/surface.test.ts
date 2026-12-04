@@ -25,6 +25,7 @@ import {
   unmatchedSurfaces,
 } from "../../src/internal.js";
 import { EvalCascade } from "../../src/eval/suite/checks.js";
+import { passTime, reassignPause } from "../../src/eval/suite/pause-steps.js";
 import { evalCase, type EvalCase } from "../../src/eval/suite/cases.js";
 import { ToolEvalMode } from "../../src/eval/suite/node-case.js";
 import { DeskAgent, GetOrderTool, RefundTool } from "../flow/fixtures/eval-desk.fixture.js";
@@ -154,6 +155,26 @@ describe("a case's surface (AC1: no way round the gate leaves it unchanged)", ()
         ...base(),
         turns: [
           { input: { text: "refund order 7" }, pauses: [{ target: RefundTool, reply: "ok" }] },
+        ],
+      },
+    ],
+    [
+      "time a turn lets pass (#886)",
+      { ...base(), turns: [{ input: { text: "refund order 7" }, pauses: [passTime("25h")] }] },
+    ],
+    [
+      "how long the time passes (#886)",
+      { ...base(), turns: [{ input: { text: "refund order 7" }, pauses: [passTime("26h")] }] },
+    ],
+    [
+      "a reassignment of a turn (#886)",
+      {
+        ...base(),
+        turns: [
+          {
+            input: { text: "refund order 7" },
+            pauses: [reassignPause(RefundTool, { assignees: ["a"] })],
+          },
         ],
       },
     ],

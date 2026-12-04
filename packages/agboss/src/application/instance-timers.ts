@@ -25,8 +25,9 @@ export function instanceTimersOf(
   signal: AbortSignal,
 ): PauseTimers {
   const { log, notices, stepSlots } = parts;
-  // the loop ticks and sleeps on the runtime's time; what its looks read as the time of a pause
-  // (a deadline, a reminder, a resend) is the business time, and their leases stay on the runtime's (#884)
+  // the loop ticks on the business time, as what its looks read as the time of a pause (a deadline, a
+  // reminder, a resend) does: an eval's `passTime` (#886) moves both, and the due looks run at once. Their
+  // leases stay on the runtime's (#884)
   const { infrastructure: running } = parts;
   const infrastructure: Infrastructure = {
     ...running,
@@ -34,7 +35,7 @@ export function instanceTimersOf(
     leasing: leasingOf(running),
   };
   return startPauseTimers({
-    clock: running.clock,
+    clock: infrastructure.clock,
     log,
     signal,
     looks: [

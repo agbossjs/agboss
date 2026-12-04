@@ -36,7 +36,7 @@ export async function expiredPassOf(
   const { deps, paused, clock } = parts;
   const stored = await paused.find(state);
   if (stored?.run.runId !== state.runId) return undefined;
-  const due = (await duePausesOf(parts, state, clock.now())).filter(
+  const due = (await duePausesOf(parts, state, (parts.business ?? clock).now())).filter(
     (pause) => !track.tried.has(pause.pauseId),
   );
   if (due.length === 0) return undefined;

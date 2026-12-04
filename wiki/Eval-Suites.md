@@ -212,6 +212,12 @@ export class RefundsEvalSuite {}
   DTO). They judge the calls of **every turn** of the case (#886): a `required` call may be in any
   turn, a `forbidden` call or a broken invariant in any turn fails the run, the reason naming the turn.
   `turn(input, { tools })` states what one turn's own calls must be, checked on that turn's calls alone.
+- **Pause scenarios** (#886) — beside `answerPause` / `replyToPause`, a turn's `pauses` take
+  `passTime("25h")` (the case's business clock jumps: the workflow's `onExpired` decides, or the step
+  fails with `StepError.PauseExpired` and the run's `error` says so; a reminder falls due) and
+  `reassignPause(Target, { assignees, to, channel, timeout, reason, actor })`. `given: { now }` is the
+  instant the clock starts at. Nothing waits in real time; leases, rate limits and timeouts stay on the
+  runtime's clock. A step needs the attempt's own instance (`isolateAttempts`, the default).
 - **`retrieval`** (#887) — what the run's knowledge bases must and must not have found, a check at
   $0 after the tools: `requiredDocIds` (passages by `id`), `requiredSources` (documents by `source`),
   `forbiddenDocIds`, `minRecallAtK` (the share of `requiredDocIds` found, in (0, 1]; each search's

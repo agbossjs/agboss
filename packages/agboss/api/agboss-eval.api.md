@@ -146,7 +146,7 @@ export interface EvalCase {
     readonly isInvariant?: boolean;
     readonly judges?: readonly Class<object>[];
     readonly name: string;
-    readonly pauses?: readonly EvalPauseScript[];
+    readonly pauses?: readonly EvalPauseStep[];
     readonly retrieval?: RetrievalExpectation;
     readonly tags?: readonly string[];
     readonly tenant?: unknown;
@@ -192,7 +192,11 @@ export interface EvalCaseMetrics {
 }
 
 // @public
-export type EvalCaseOf<TStart> = Omit<EvalCase, "tenant" | "execution" | "turns" | "input" | "pauses" | "variants" | "given" | "expected"> & EvalContextsOf<TStart> & EvalTurnsOf<TStart>;
+export type EvalCaseOf<TStart> = Omit<EvalCase, "tenant" | "execution" | "turns" | "input" | "pauses" | "variants" | "given" | "expected"> & {
+    readonly given?: {
+        readonly now?: Date | string;
+    };
+} & EvalContextsOf<TStart> & EvalTurnsOf<TStart>;
 
 // @public
 export interface EvalCasePasses {
@@ -545,6 +549,20 @@ export enum EvalParetoMetric {
 export type EvalPassOutcome = boolean | "unknown";
 
 // @public
+export interface EvalPassTime {
+    // (undocumented)
+    readonly decision?: never;
+    // (undocumented)
+    readonly passTime: ClockDuration | Milliseconds;
+    // (undocumented)
+    readonly reassign?: never;
+    // (undocumented)
+    readonly reply?: never;
+    // (undocumented)
+    readonly target?: never;
+}
+
+// @public
 export interface EvalPastTurn {
     // (undocumented)
     readonly finish: Class;
@@ -576,6 +594,9 @@ export type EvalPauseScript = {
 };
 
 // @public
+export type EvalPauseStep = EvalPauseScript | EvalPassTime | EvalReassign;
+
+// @public
 export interface EvalPauseTrace {
     readonly actor?: PauseActor | undefined;
     readonly nodeId: string;
@@ -602,6 +623,29 @@ export interface EvalRaterAgreement {
     readonly observed: number;
     // (undocumented)
     readonly raters: readonly [string, string];
+}
+
+// @public
+export interface EvalReassign {
+    // (undocumented)
+    readonly decision?: never;
+    // (undocumented)
+    readonly passTime?: never;
+    // (undocumented)
+    readonly reassign: EvalReassignOptions;
+    // (undocumented)
+    readonly reply?: never;
+    // (undocumented)
+    readonly target: Class;
+}
+
+// @public
+export interface EvalReassignOptions extends EvalPauseOptions {
+    readonly assignees?: readonly string[];
+    readonly channel?: Class;
+    readonly reason?: string;
+    readonly timeout?: Milliseconds | WorkingDuration;
+    readonly to?: Class;
 }
 
 // @public
@@ -958,7 +1002,7 @@ export interface EvalTrajectory {
 export interface EvalTurn<TInput = unknown> {
     // (undocumented)
     readonly input: TInput;
-    readonly pauses?: readonly EvalPauseScript[];
+    readonly pauses?: readonly EvalPauseStep[];
     readonly tools?: EvalToolExpectations;
 }
 
@@ -970,7 +1014,7 @@ type EvalTurnsOf<TStart> = {
     readonly variants?: readonly EvalVariant<EvalValueOf<ExecutionInputOf<TStart>>>[];
 } | {
     readonly input: EvalValueOf<ExecutionInputOf<TStart>>;
-    readonly pauses?: readonly EvalPauseScript[];
+    readonly pauses?: readonly EvalPauseStep[];
     readonly turns?: never;
     readonly variants?: readonly EvalVariant<EvalValueOf<ExecutionInputOf<TStart>>>[];
 };
@@ -1186,6 +1230,9 @@ export interface JudgeTrial {
 export const mustClarify: () => VariantRelation;
 
 // @public
+export const passTime: (duration: ClockDuration | Milliseconds) => EvalPassTime;
+
+// @public
 export function pastTurn<TStart extends Class, TFinish extends Class>(options: PastTurnOptions<TStart, TFinish>): EvalPastTurn;
 
 // @public
@@ -1205,6 +1252,9 @@ export function rateOf(right: number, n: number): JudgeGateRate;
 
 // @public
 export function readJudgeFixtures(jsonl: string): JudgeFixturesRead;
+
+// @public
+export function reassignPause(target: Class, options: EvalReassignOptions): EvalReassign;
 
 // @public
 export function replyToPause(target: Class, reply: string, options?: EvalPauseOptions): EvalPauseScript;
@@ -1287,13 +1337,13 @@ export const toolInvariant: <const TTool extends Class<ToolHandler<never, unknow
 
 // @public
 export const turn: <const TInput>(input: TInput, options?: {
-    readonly pauses?: readonly EvalPauseScript[];
+    readonly pauses?: readonly EvalPauseStep[];
     readonly tools?: EvalToolExpectations;
 }) => EvalTurn<TInput>;
 
 // @public
 export const variant: <const TInput>(input: TInput, relation: VariantRelation, options?: {
-    readonly pauses?: readonly EvalPauseScript[];
+    readonly pauses?: readonly EvalPauseStep[];
 }) => EvalVariant<TInput>;
 
 // @public
@@ -1549,6 +1599,16 @@ export enum VariantRelationKind {
 // src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "mcp".
 // src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "rag".
 // src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "a2a".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "passTime".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "reassign".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "target".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "decision".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "reply".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "target".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "reassign".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "passTime".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "decision".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "reply".
 // src/eval/suite/pauses.ts - (ae-undocumented) Missing documentation for "actor".
 // src/eval/suite/policy.ts - (ae-undocumented) Missing documentation for "maxTokenDelta".
 // src/eval/suite/policy.ts - (ae-undocumented) Missing documentation for "maxLatencyDelta".
