@@ -33,14 +33,13 @@ describe("#268 AC6: what a pass runs", () => {
     expect(watchedFolderOf("/p/desk.application.ts")).toBe("/p");
   });
 
-  it("agboss check in a child: this Node, this CLI, the application by path, --profile and --strict", () => {
+  it("agboss check in a child: this Node, this CLI, the application by path and --profile", () => {
     const entry = { execArgv: ["--import", "tsx"], script: "/cli/main.ts" };
 
     expect(
       checkCommandOf(entry, {
         file: "/p/src/a.application.ts",
         profile: undefined,
-        strict: false,
       }),
     ).toEqual({
       command: process.execPath,
@@ -53,9 +52,7 @@ describe("#268 AC6: what a pass runs", () => {
         "/p/src/a.application.ts",
       ],
     });
-    expect(
-      checkCommandOf(entry, { file: "/a.ts", profile: "prod,economy", strict: true }).args,
-    ).toEqual([
+    expect(checkCommandOf(entry, { file: "/a.ts", profile: "prod,economy" }).args).toEqual([
       "--import",
       "tsx",
       "/cli/main.ts",
@@ -64,7 +61,6 @@ describe("#268 AC6: what a pass runs", () => {
       "/a.ts",
       "--profile",
       "prod,economy",
-      "--strict",
     ]);
   });
 });

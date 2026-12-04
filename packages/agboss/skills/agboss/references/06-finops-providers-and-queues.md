@@ -349,7 +349,7 @@ slug, `fireworks`), `sort` (`ProviderSort`), `quantizations` (`Quantization.Bf16
 (`allow_fallbacks`). Pin the host and precision when results must not drift between upstreams
 (evals, a benchmark): `routing: { only: ["fireworks"], quantizations: [Quantization.Bf16],
 allowFallbacks: false }`. Every call's `UsageRecord.servedBy` names the host that served it
-(OpenRouter's `provider`, a plain or a streamed answer). `npx agboss check --models` checks each
+(OpenRouter's `provider`, a plain or a streamed answer). `npx agboss gate check --models` checks each
 served model's endpoints: a pinned host that does not serve it, or no allowed host at a pinned
 quantization, is `[model.no-matching-endpoint]`; the endpoints are never asked at start. Other drivers'
 options: `OpenAiCompatibleDriver({ baseUrl, apiKey?, headers?, requestFields? })` (the request fields an
@@ -498,7 +498,7 @@ AsyncIterable<string>, result: Promise<ModelProviderStreamResult> }`, as the Ver
   `app.close()` a created transport gets `onStop` / `onDestroy` in the usual order; one never
   called gets no hook.
 - `capabilities(model, connection)` is optional on a transport: given, it is checked at start like
-  an HTTP provider's; absent, its models' settings are not checked (`npx agboss check --models`
+  an HTTP provider's; absent, its models' settings are not checked (`npx agboss gate check --models`
   never creates a transport). `npx agboss describe` prints `bedrock-model-provider →
 BedrockModelProvider (…) · transport: BedrockModelProvider.complete()`
   and each `model: bedrock/claude → bedrock-model-provider`; the class is in `configHash`.
@@ -517,7 +517,7 @@ broken connection, refused key, unknown model, used-up quota) — never a caller
 model cannot take, or a request refused as wrong (400, 422). Each hop is asked for the model its
 `models` entry names, else the same role of its own `models`, else the same name; it serves its own
 model strings and prices (`model.fallback-unmapped` when it does not serve it, `model.fallback-no-price`,
-`model.unknown-model`) — checked at start and by `npx agboss check --models`. The call is recorded under
+`model.unknown-model`) — checked at start and by `npx agboss gate check --models`. The call is recorded under
 the provider that answered.
 
 **Fairness between tenants** (`balancing`, `QueueBalancingStrategy`) — who gets a free slot:
@@ -551,7 +551,7 @@ outputPerMillion: usd(…), cacheReadPerMillion?: usd(…), cacheWritePerMillion
 - `reasoning` (`Reasoning.on({ budget: { tokens }, effort?: ReasoningEffort.High })`, `.off()`) and `promptCaching` (`PromptCaching.on({ … })`,
   `.off()`) are the provider's defaults (unset: reasoning `off()`, caching automatic where supported; a transport's off) and overridden by a
   component (`reasoning`, `cache`).
-- At start and with `npx agboss check --models` every model setting is checked against what its
+- At start and with `npx agboss gate check --models` every model setting is checked against what its
   model supports — all problems at once (`model.unsupported-setting`, `model.unknown-model`; with
   `--models` also `model.no-matching-endpoint` for a pinned host or quantization no endpoint serves);
   nothing is substituted.

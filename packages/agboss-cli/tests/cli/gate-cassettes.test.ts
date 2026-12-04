@@ -1,7 +1,8 @@
 /**
- * #395 PR 4: `agboss check --cassettes` — every `*.cassette.json` under the project compared with the
- * application's components, without running a test: a changed component is `vcr.stale-cassette`
- * (exit 3), a version 1 cassette is unreadable (re-record it), a fresh one passes.
+ * #395 PR 4, #1464: `agboss gate check` reads the repository's cassettes — every `*.cassette.json`
+ * under the project compared with the application's components, without running a test: a changed
+ * component is `vcr.stale-cassette` (exit 7, the project gate's), a version 1 cassette is unreadable
+ * (re-record it), a fresh one passes. `agboss check` never reads them: the language reads the source alone.
  */
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,13 +17,15 @@ interface CheckResult {
   readonly problems: readonly { file: string; code: string; message: string }[];
 }
 
-/** A project directory holding one cassette with one recorded call of `component`. */
+/** A project directory holding one cassette with one recorded call of `component`, and a policy that declares cassettes. */
 function projectWith(
   component: string,
   hashes: { promptHash?: string },
   version: 1 | 2 = 2,
+  policy = "cassettes: {}\n",
 ): string {
   const cwd = mkdtempSync(join(tmpdir(), "agboss-cassettes-"));
+  if (policy !== "") writeFileSync(join(cwd, "gates.yaml"), policy);
   mkdirSync(join(cwd, "tests", "__snapshots__"), { recursive: true });
   const interaction = {
     kind: "chat",
@@ -38,13 +41,16 @@ function projectWith(
   return cwd;
 }
 
-describe("agboss check --cassettes", () => {
-  it("a changed component: vcr.stale-cassette naming it and how to re-record, exit 3", async () => {
+describe("agboss gate check: the cassettes", () => {
+  it("a changed component: vcr.stale-cassette naming it and how to re-record, exit 7", async () => {
     const cwd = projectWith("coder-agent", { promptHash: "0000000000000000" });
 
-    const call = await agboss(["check", "--cassettes", "--application", WORKFLOW, "--json"], cwd);
+    const call = await agboss(
+      ["gate", "check", "pull-request", "--application", WORKFLOW, "--json"],
+      cwd,
+    );
 
-    expect(call.code).toBe(3);
+    expect(call.code).toBe(7);
     const result = envelope(call).result as CheckResult;
     expect(result.checks).toContain("cassettes");
     expect(result.problems).toEqual([
@@ -58,16 +64,25 @@ describe("agboss check --cassettes", () => {
     ]);
   });
 
-  it("a version 1 cassette is unreadable: test.cassette-missing with the re-record command, exit 3; without the flag nothing is read", async () => {
+  it("a project that declared no cassettes is told nothing about them (AC2)", async () => {
+    const cwd = projectWith("coder-agent", { promptHash: "0000000000000000" }, 2, "");
+
+    const call = await agboss(["gate", "check", "pull-request", "--application", WORKFLOW], cwd);
+
+    expect(call.code, call.stderr).toBe(0);
+    expect(call.stdout).not.toContain("cassettes:");
+  });
+
+  it("a version 1 cassette is unreadable: test.cassette-missing with the re-record command, exit 7; agboss check reads no cassette", async () => {
     const cwd = projectWith("coder-agent", {}, 1);
 
     const checked = await agboss(
-      ["check", "--cassettes", "--application", WORKFLOW, "--json"],
+      ["gate", "check", "pull-request", "--application", WORKFLOW, "--json"],
       cwd,
     );
     const plain = await agboss(["check", "--application", WORKFLOW], cwd);
 
-    expect(checked.code).toBe(3);
+    expect(checked.code).toBe(7);
     expect((envelope(checked).result as CheckResult).problems).toEqual([
       {
         file: join("tests", "__snapshots__", "run.cassette.json"),

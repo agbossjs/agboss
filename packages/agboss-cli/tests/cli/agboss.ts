@@ -61,7 +61,7 @@ export const envelope = (call: AgbossCall): Record<string, unknown> =>
 
 /** The checks `agboss check` runs on every workflow (#261: the application's warnings too). */
 export const CHECKS_RUN =
-  "assembly, environment, application, statelessness, effects, prompts, types";
+  "assembly, components, application, statelessness, effects, prompts, types";
 
 /** The assembly warning of an application on the built-in in-memory cost ledger (#261), as printed. */
 export const ledgerWarning = (file: string): string =>

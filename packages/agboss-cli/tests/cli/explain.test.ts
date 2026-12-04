@@ -18,6 +18,8 @@ describe("agboss explain", () => {
       "Grade: error.",
       "Since: 0.1.0.",
       "",
+      "Layer: language (a command that fails on it exits 3).",
+      "",
       "Before → after:",
       "  `.toAgent(X)` as the last call → `.toAgent(X)` `.toFinish(F)`",
       "",
@@ -76,11 +78,12 @@ describe("agboss explain", () => {
 
   it("lists the code of every variant of every family, and every one is explained", async () => {
     const list = envelope(await agboss(["explain", "--list", "--json"])).result as {
-      readonly codes: readonly string[];
+      readonly codes: readonly { readonly code: string }[];
     };
+    const codes = list.codes.map(({ code }) => code);
 
-    expect(list.codes.length).toBeGreaterThan(300);
-    expect(list.codes).toEqual(
+    expect(codes.length).toBeGreaterThan(300);
+    expect(codes).toEqual(
       expect.arrayContaining([
         "graph.dead-end",
         "limit.budget",
@@ -89,9 +92,7 @@ describe("agboss explain", () => {
         "validation.dto-invalid",
       ]),
     );
-    const explained = await Promise.all(
-      list.codes.map((code) => agboss(["explain", code, "--json"])),
-    );
+    const explained = await Promise.all(codes.map((code) => agboss(["explain", code, "--json"])));
     expect(explained.filter((call) => call.code !== 0)).toEqual([]);
   });
 

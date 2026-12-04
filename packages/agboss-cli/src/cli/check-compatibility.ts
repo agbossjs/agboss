@@ -8,18 +8,20 @@ import {
   type FederationMember,
   type FederationProblem,
 } from "@agboss/core/internal";
-import type { CheckTarget } from "../check.js";
+import type { AssembledApplication } from "@agboss/core/internal";
 import { flagOption, type CommandContext } from "./context.js";
-import { problemText, type CheckProblem } from "./check-problems.js";
+import type { CheckProblem } from "./check-problems.js";
 import { CliError } from "./errors.js";
 
 /**
- * `agboss check --federation <snapshot…>` (#398 PR 4): the application's declared contracts against
- * its neighbours' `agboss describe --json` snapshots — files, or folders of `*.json` — read from
- * disk only (Q7: no network). `[federation.incompatible-schema]` and `[federation.missing-target]`
+ * The compatibility layer, `agboss check --against <snapshot…>` (#398 PR 4, #1464): the application's
+ * declared contracts against the `agboss describe --json` snapshots of other builds — a neighbour's,
+ * or the project's own earlier one — files, or folders of `*.json`, read from disk only: the check
+ * opens no store and no network. `[federation.incompatible-schema]` and `[federation.missing-target]`
  * name their blast radius, the workflows of the consumer that use the contract; an earlier snapshot
  * of the project itself checks that a changed export has a new version
- * (`[federation.version-not-bumped]`, a warning, an error under `--strict`).
+ * (`[federation.version-not-bumped]`, a warning of this layer: an error only where the gate's
+ * policy says `compatibility: { warnings: error }`).
  */
 
 /** The snapshot files a path names: itself, or every `*.json` under a folder, in name order. */
@@ -82,18 +84,24 @@ const problemOf = (problem: FederationProblem): CheckProblem => ({
 const counted = (count: number, noun: string): string =>
   `${String(count)} ${noun}${count === 1 ? "" : "s"}`;
 
-/** The check `CHECKS` runs with `--federation`. */
-export function federationProblems({
-  context,
-  file,
-  assembled,
-}: CheckTarget): Promise<CheckProblem[]> {
+/** What the compatibility layer found: errors fail the layer, warnings only where the policy says. */
+export interface CompatibilityFindings {
+  readonly problems: readonly CheckProblem[];
+  readonly warnings: readonly CheckProblem[];
+}
+
+/** The application against the snapshots the command line names. */
+export function compatibilityFindings(
+  context: CommandContext,
+  file: string,
+  assembled: AssembledApplication,
+): CompatibilityFindings {
   const given = context.positionals;
   if (given.length === 0)
     throw new CliError(
       "usage",
-      "federation.no-snapshots",
-      "agboss check --federation needs the neighbours' snapshots: files or folders of agboss describe --json output",
+      "compatibility.no-snapshots",
+      "agboss check --against needs the snapshots to compare with: files or folders of agboss describe --json output",
     );
   const { members, problems } = membersOf(context.io.cwd, given);
   const current = {
@@ -104,23 +112,24 @@ export function federationProblems({
   };
   const report = checkFederation(current, members);
   context.say(
-    `federation: ${counted(report.applications.length, "application")}, ${counted(report.contracts, "consumed contract")} compared`,
+    `compatibility: ${counted(report.applications.length, "application")}, ${counted(report.contracts, "consumed contract")} compared`,
   );
-  const isStrict = flagOption(context.values, "strict");
-  for (const problem of report.problems) {
-    const found = problemOf(problem);
-    if (problem.isWarning && !isStrict) context.say(`warning: ${problemText(found)}`);
-    else problems.push(found);
-  }
-  return Promise.resolve(problems);
+  const found = report.problems.map((problem) => ({
+    warning: problem.isWarning,
+    problem: problemOf(problem),
+  }));
+  return {
+    problems: [...problems, ...found.filter((one) => !one.warning).map((one) => one.problem)],
+    warnings: found.filter((one) => one.warning).map((one) => one.problem),
+  };
 }
 
-/** Snapshots given without `--federation`: a usage error, never silently ignored. */
-export function requireFederationFlag(context: CommandContext): void {
-  if (context.positionals.length === 0 || flagOption(context.values, "federation")) return;
+/** Snapshots given without `--against`: a usage error, never silently ignored. */
+export function requireAgainstFlag(context: CommandContext): void {
+  if (context.positionals.length === 0 || flagOption(context.values, "against")) return;
   throw new CliError(
     "usage",
     "check.unexpected-argument",
-    `agboss check takes no ${context.positionals.join(" ")} — snapshots go with --federation`,
+    `agboss check takes no ${context.positionals.join(" ")} — snapshots go with --against`,
   );
 }

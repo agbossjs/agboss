@@ -58,7 +58,7 @@ export interface DescribedApplication {
   readonly file: string;
   readonly workflows: readonly DescribedWorkflow[];
   readonly channels: readonly DescribedChannel[];
-  /** The file's text, for the readers that compare snapshots (`check --federation`'s, #398). */
+  /** The file's text, for the readers that compare snapshots (`check --against`'s, #398). */
   readonly text: string;
 }
 

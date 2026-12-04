@@ -12,11 +12,9 @@ import {
   type ProcessVariable,
 } from "@agboss/core/internal";
 import type { CheckProblem } from "./check-problems.js";
-import { flagOption, type CommandContext } from "./context.js";
 
-/** What the environment check reads: the application and the process env. */
+/** What the environment check reads: the application and the variables it is given. */
 export interface EnvironmentTarget {
-  readonly context: CommandContext;
   readonly file: string;
   readonly assembled: AssembledApplication;
   readonly env: NodeJS.ProcessEnv;
@@ -54,14 +52,13 @@ const unsetRequired = (target: EnvironmentTarget): readonly ProcessVariable[] =>
   unsetVariablesOf(target.assembled, target.env);
 
 /**
- * `agboss check --strict`: a required variable nothing sets — the process, or the profile's
- * `configureEnv` — is `[environment.missing-variable]` (a secret's only with `--models`, which
- * connects: types and assembly need no key, #266), and a variable that is set but that its reference
- * cannot read is `[environment.invalid-value]`; every reference of the application is walked, never
- * a value printed. Without `--strict` the report names the unset ones (`not set`) and nothing fails.
+ * The project gate's reading of the process (`agboss gate check`, #1464): a required variable nothing
+ * sets — the process, or the profile's `configureEnv` — is `[environment.missing-variable]` (a
+ * secret's only with `--models`, which connects: types and assembly need no key, #266), and a
+ * variable that is set but that its reference cannot read is `[environment.invalid-value]`; every
+ * reference of the application is walked, never a value printed.
  */
-function strictProblems(target: EnvironmentTarget): CheckProblem[] {
-  if (!flagOption(target.context.values, "strict")) return [];
+function variableProblems(target: EnvironmentTarget): CheckProblem[] {
   const missing = unsetRequired(target)
     .filter((found) => found.use === VariableUse.Value || target.needsSecrets)
     .map((found) => ({
@@ -93,35 +90,59 @@ function placeholderProblem(target: EnvironmentTarget): CheckProblem[] | undefin
   ];
 }
 
+/** Every component the app's start creates gets its dependencies, on the given variables. */
+function buildStartComponents(target: EnvironmentTarget): void {
+  const { router } = describeServices;
+  for (const bundle of target.assembled.workflows)
+    createStartComponents(bundle, {
+      router,
+      contexts: contextsOutsideExecution(bundle.config),
+      // the variables given and the profile's configureEnv; what neither sets is a placeholder
+      deferredEnv: deferredEnvResolverOf(profileEnvOf(bundle), target.env),
+    });
+}
+
+const isComponentFailure = (error: unknown): boolean =>
+  error instanceof ConfigError.Environment ||
+  error instanceof ConfigError.Component ||
+  error instanceof ConfigError.Prompt ||
+  error instanceof ConfigError.NoDefaultRouter;
+
 /**
- * `agboss check` without running anything: every component the app's start creates (tools,
- * observers, judges, channels, …) of every workflow gets its dependencies (#239, #261), on
- * placeholders for the variables nothing sets (check needs none, #266). The process variables the
- * application needs are the report's (`check-report.ts`, #268 AC5); `--strict` verifies them. Both
- * kinds of problem are reported together.
+ * The project gate's environment check (`agboss gate check`) without running anything: every
+ * component the app's start creates (tools, observers, judges, channels, …) of every workflow gets
+ * its dependencies (#239, #261), on placeholders for the variables nothing sets, and the variables
+ * the application needs are verified (`variableProblems`). Both kinds of problem are reported
+ * together. It reads `process.env`: it is the project gate's, never the language's (#1464).
  */
 export function environmentProblems(target: EnvironmentTarget): Promise<CheckProblem[]> {
-  const strict = strictProblems(target);
+  const variables = variableProblems(target);
   try {
-    const { router } = describeServices;
-    for (const bundle of target.assembled.workflows)
-      createStartComponents(bundle, {
-        router,
-        contexts: contextsOutsideExecution(bundle.config),
-        // the CLI's variables and the profile's configureEnv; what neither sets is a placeholder
-        deferredEnv: deferredEnvResolverOf(profileEnvOf(bundle), target.env),
-      });
-    return Promise.resolve(strict);
+    buildStartComponents(target);
+    return Promise.resolve(variables);
   } catch (error) {
-    if (
-      !(error instanceof ConfigError.Environment) &&
-      !(error instanceof ConfigError.Component) &&
-      !(error instanceof ConfigError.Prompt) &&
-      !(error instanceof ConfigError.NoDefaultRouter)
-    ) {
+    if (!isComponentFailure(error)) {
       const placeholder = placeholderProblem(target);
-      if (placeholder !== undefined) return Promise.resolve([...strict, ...placeholder]);
+      if (placeholder !== undefined) return Promise.resolve([...variables, ...placeholder]);
     }
-    return Promise.resolve([...strict, ...problemOf(target.file, error)]);
+    return Promise.resolve([...variables, ...problemOf(target.file, error)]);
+  }
+}
+
+/**
+ * The language's share of the same walk (`agboss check`): the components of every start built on
+ * placeholders for every variable — the process is never read — so a dependency that cannot be
+ * resolved (`[di.missing-provider]`) is the source's problem, and a component whose own code throws on
+ * a placeholder is not: that depends on what the process sets, which the project gate checks.
+ */
+export function componentProblems(target: Omit<EnvironmentTarget, "env">): CheckProblem[] {
+  try {
+    buildStartComponents({ ...target, env: {} });
+    return [];
+  } catch (error) {
+    if (!isComponentFailure(error)) return [];
+    return problemOf(target.file, error).filter(
+      (problem) => !problem.code.startsWith("environment."),
+    );
   }
 }

@@ -384,7 +384,7 @@ chat model answers through one answer tool (`answer-arbiter`) with a boolean. P(
 Its spend is recorded under `arbiter:<name>`; the execution's budgets are checked before every call.
 The arbiter's prompt and criteria are part of the workflow's prompt version, its model of the model
 version, and its model is a model use like a router's (`arbiters.<name>` in `agboss describe` and
-`agboss check --models`). A code arbiter is created by the application's container at start.
+`agboss gate check --models`). A code arbiter is created by the application's container at start.
 
 ### What it shows
 

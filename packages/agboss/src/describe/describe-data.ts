@@ -62,7 +62,7 @@ export interface DescribedApplication {
   /** The workflows it lists, each with its children. */
   readonly tree: readonly DescribedWorkflowTree[];
   readonly channels: readonly DescribedChannel[];
-  /** What it exports and consumes, each DTO with its `schemaHash` (#398: `check --federation`). */
+  /** What it exports and consumes, each DTO with its `schemaHash` (#398: `check --against`). */
   readonly contracts: ApplicationContracts;
 }
 

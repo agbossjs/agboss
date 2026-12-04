@@ -238,7 +238,7 @@ log](Observability#the-frameworks-log)): what started (application, version, pro
 process) and the worst case of one call of each start in counts — then the startup warnings,
 `app.warnings`: a config changed without a version bump, and the assembly warnings
 (`[application.in-memory-cost-ledger]`, `[application.in-memory-pauses]`; errors under
-`agboss check --strict`). No `maxSpend()` is called and nothing per tenant is logged; `testWith`
+`language: { warnings: error }`). No `maxSpend()` is called and nothing per tenant is logged; `testWith`
 logs none of it. Observers are listed in `@Application({ observers })` only
 ([Observability](Observability)).
 

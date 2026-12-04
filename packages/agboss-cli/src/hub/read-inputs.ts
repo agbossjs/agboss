@@ -25,7 +25,7 @@ const MARKERS =
 
 /** `hub.input-schema` for a file, and why. */
 export const inputSchemaError = (file: string, why: string): CliError =>
-  new CliError("project", "hub.input-schema", `${file}: ${why}`);
+  new CliError("language", "hub.input-schema", `${file}: ${why}`);
 
 const isInputFile = (name: string): boolean => name.endsWith(".json") || name.endsWith(".jsonl");
 
@@ -61,7 +61,7 @@ export function inputFilesOf(cwd: string, paths: readonly string[]): string[] {
   const files = paths.flatMap((path) => {
     const absolute = resolve(cwd, path);
     if (!existsSync(absolute))
-      throw new CliError("project", "hub.input-not-found", `no file or folder ${path}`);
+      throw new CliError("language", "hub.input-not-found", `no file or folder ${path}`);
     return statSync(absolute).isDirectory()
       ? filesUnder(absolute).filter(isMarkedFile)
       : [absolute];
@@ -131,7 +131,7 @@ function checkDuplicates(applications: readonly DescribedApplication[]): void {
     const earlier = seen.get(key);
     if (earlier !== undefined)
       throw new CliError(
-        "project",
+        "language",
         "hub.duplicate-application",
         `${application.name} ${application.version} is described twice: ${earlier} and ${application.file} — keep one snapshot per version`,
       );

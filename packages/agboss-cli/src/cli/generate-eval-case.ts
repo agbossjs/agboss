@@ -30,7 +30,7 @@ function onlyRecord(
   if (record !== undefined && records.length === 1) return record;
   if (record === undefined)
     throw new CliError(
-      "project",
+      "language",
       "records.not-found",
       `no kept execution ${executionId}: it is not in the application's history (or its retention removed it)`,
     );
@@ -100,7 +100,7 @@ async function draftOf(context: CommandContext, name: string): Promise<EvalCaseD
   try {
     if (!opened.isKept)
       throw new CliError(
-        "project",
+        "language",
         "records.not-kept",
         `${opened.application} keeps no execution records: set @Application({ retention: { executionRecords } }) to keep them`,
       );

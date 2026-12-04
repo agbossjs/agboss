@@ -16,8 +16,8 @@ Every project in [`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss
 | **[`03-support-refund-desk`](https://github.com/agbossjs/agboss-examples/tree/main/03-support-refund-desk)** | Reversible `@PiiPolicy` (`tokenize()`, `revealPii: true`, `PiiError.Refused`), `@ToolInterceptor` (`reply`, `block`), `@InputGuardrail` (`DecidedBy.Code`), `@OutputGuardrail`, in-memory BM25/TF-IDF `@Rag` (`InMemoryKnowledgeIndexService` + `RefundPolicyRetriever`), `PolicyAwareCompaction` vs policy drift, and 5-layer `@EvalSuite` with compact git-tracked `eval/baseline/main-baseline.json` and `agboss eval calibrate` (Cohen's $\kappa$). |
 | **[`04-travel-booking-saga`](https://github.com/agbossjs/agboss-examples/tree/main/04-travel-booking-saga)** | Reverse-order LIFO saga compensation (`@Action({ compensateWith, committedBy })`) across `payment-saga`, `budget-saga`, `quorum-saga` (`.joinQuorum({ min: 2, max: 2 })`), and `hitl-hold-saga` (the approval message closed by the channel's `onPauseClosed`, `NotPausedError`), idempotent external ledgers (`step.idempotencyKey`), SQLite WAL crash recovery, and HTTP `202 Accepted` pause adapter. |
 | **[`05-cluster-work-stealing`](https://github.com/agbossjs/agboss-examples/tree/main/05-cluster-work-stealing)** | Distributed child work-stealing (`.forEachItem(toWorkflow(ChunkWorkerWorkflow, { placement: ChildPlacement.AnyWorker })`, `SqliteChildExecutionQueueRepository`), recursive `() => Self` (`maxDepth: 2`), 30s SQLite leases & fencing (`ExecutionLeaseLostError`), `maxConcurrentSteps: 2` backpressure (`HealthComponentKind.StepSlots`), `@HealthCheck`, and `ExecutionError.IncompatibleResume`. |
-| **[`06-enterprise-agent-mesh`](https://github.com/agbossjs/agboss-examples/tree/main/06-enterprise-agent-mesh)** | 3-service mesh (`apps/1-order-gateway`, `apps/2-billing-a2a`, `apps/3-catalog-mcp`) over `@A2AAgent` / `@A2AEndpoint` and `@McpTool` / `@McpEndpoint`, Ed25519 mesh envelope (A2A message metadata / MCP `_meta`), the billing Agent Card tested and called by the official SDK client, `LimitError.MeshLoop` & `LimitError.Hops`, MCP `_meta.callId` deduplication (`SqliteMeshRequestRepository`), and `agboss check --federation` Blast Radius. |
-| **[`07-langgraph-migration`](https://github.com/agbossjs/agboss-examples/tree/main/07-langgraph-migration)** | Side-by-side comparison of raw `@langchain/langgraph` (`before-langgraph/support.graph.ts` with 15-field `Annotation.Root` God State, string-keyed `addConditionalEdges`, unbounded `Send()`, dynamic prompt interpolation) vs AGBoss (`after-agboss/src/` + `after-agboss/tests/` with 10 narrow `@Dto`s, `@Router`, bounded `.toParallelAgents()`, `@Action`, `@Channel`, and `agboss check --strict`). |
+| **[`06-enterprise-agent-mesh`](https://github.com/agbossjs/agboss-examples/tree/main/06-enterprise-agent-mesh)** | 3-service mesh (`apps/1-order-gateway`, `apps/2-billing-a2a`, `apps/3-catalog-mcp`) over `@A2AAgent` / `@A2AEndpoint` and `@McpTool` / `@McpEndpoint`, Ed25519 mesh envelope (A2A message metadata / MCP `_meta`), the billing Agent Card tested and called by the official SDK client, `LimitError.MeshLoop` & `LimitError.Hops`, MCP `_meta.callId` deduplication (`SqliteMeshRequestRepository`), and `agboss check --against` Blast Radius. |
+| **[`07-langgraph-migration`](https://github.com/agbossjs/agboss-examples/tree/main/07-langgraph-migration)** | Side-by-side comparison of raw `@langchain/langgraph` (`before-langgraph/support.graph.ts` with 15-field `Annotation.Root` God State, string-keyed `addConditionalEdges`, unbounded `Send()`, dynamic prompt interpolation) vs AGBoss (`after-agboss/src/` + `after-agboss/tests/` with 10 narrow `@Dto`s, `@Router`, bounded `.toParallelAgents()`, `@Action`, `@Channel`, and `agboss check`). |
 | **[`08-job-scout`](https://github.com/agbossjs/agboss-examples/tree/main/08-job-scout)** | A real multi-step agent, offline: resume → proposed search brief → Greenhouse jobs ranked by Jev → explained with the user's company notes (`@Rag`) → the chosen ones saved to a shortlist through the filesystem MCP server after the user approves the write — typed child workflows, per-item launches, a quorum and a budget; `check`, `test` and `demo` offline at $0 against the published `@agboss/core` (recorded cassettes, a fixture Greenhouse board), `demo:live` with `OPENROUTER_API_KEY`. |
 | **[`11-safe-payments`](https://github.com/agbossjs/agboss-examples/tree/main/11-safe-payments)** | Every payment race of [Payment scenarios](Payment-scenarios) (PS1–PS23) done wrong and done right against a fictional stub gateway at three support levels (`Full`, `NoLookup`, `NoKeys`), every number from the stub's own records; PS2 and PS5 also on two real processes, `SIGKILL`ed; each right assertion run on its wrong version (the bites); "check your own gateway call" by swapping one `PaymentOperations` class (#654). |
 | **[`12-payment-gateways`](https://github.com/agbossjs/agboss-examples/tree/main/12-payment-gateways)** | The [ten gateways](Payment-gateways#the-ten-gateways)' verdicts, and the right wiring on the five supported gateways' official SDKs (Stripe, Adyen, PayPal over TLS, Checkout.com) or HTTP API (CardCom), each run through its relevant failures against a stub of its documented behaviour (#655). Independent examples, not affiliated with or endorsed by any gateway ([the notice](Payments#the-notice)). |
@@ -40,9 +40,9 @@ served here runs on [flow-patterns](#flow-patterns-a-review-loop-and-a-code-rout
 `examples/flow-patterns/` (package `flow-patterns-example`, #295) — the zero-cost harness of the
 public surface (#419): twelve workflows, one per `*.workflow.ts`, in one application (`src/flow-patterns.application.ts`: `app.execute` runs each by
 its start, #261), on the public entries only, tested by script (no model key, no cassette). They are
-what the manual checks of the flow point the CLI at; `make check` runs `agboss check --strict` on the
-application and on the offline `src/desk.application.ts`, each with `--federation` (below; then
-`agboss check --models`, which needs no key), the example's own lint (`eslint.config.js` with `@agboss/core/eslint`, as `agboss
+what the manual checks of the flow point the CLI at; `make check` runs `agboss check` and `agboss gate check` on the
+application and on the offline `src/desk.application.ts`, with `--against` (below; then
+`agboss gate check --models`, which needs no key), the example's own lint (`eslint.config.js` with `@agboss/core/eslint`, as `agboss
 create` writes it), the desk's eval suite offline (`npm run eval:check`, below) and its tests with
 coverage (`isolate: false`: one module graph per worker, each test assembling its application anew). Besides the two below: `src/review/` (parallel launches in waves,
 #273), `src/panel/` (a quorum, [Parallel](Parallel)), `src/vendor/` and `src/topic/` (a child workflow
@@ -62,7 +62,7 @@ npm install && npm run build          # repo root
 cd examples/flow-patterns
 npx agboss describe                   # every workflow of its application: the offer's two paths, the
                                       # reviewer's inputs by producer, credit-limit-router  code — …
-npm run check                         # agboss check --strict on the application (writes .agboss/types.d.ts)
+npm run check                         # agboss check on the application (writes .agboss/types.d.ts)
 npm test
 ```
 
@@ -105,7 +105,7 @@ npm test
   `desk-workflow-start` (`@A2AEndpoint` in `@Application({ endpoints })`; its `@HttpAuthenticator` takes the
   tenant from an `x-tenant-id` header, for callers on the same host only), and the helpline's
   `ask-desk-tool` calls it through `DeskA2AAgent`, an `@A2AAgent` contract with its own
-  `DeskCallDto`. `npm run check` runs `agboss check --federation` twice, no network: the desk
+  `DeskCallDto`. `npm run check` runs `agboss check --against` twice, no network: the desk
   against its checked-in `snapshots/desk-application.json` (a changed export without a new
   `version` is `[federation.version-not-bumped]`), and the application against the desk's fresh
   `agboss describe --json` — renaming a field of `DeskCallDto` gives
@@ -141,7 +141,7 @@ npm test
   `tests/desk/workflows/desk/desk-cassette.test.ts` replays the desk from a [VCR](Testing#vcr--recorded-runs) cassette,
   `tests/desk/workflows/desk/__snapshots__/desk-lookup.cassette.json`, recorded offline through the same transport
   (`AGBOSS_VCR_MODE=record npx vitest run tests/desk/workflows/desk/desk-cassette.test.ts`, #439); `npm run check` runs
-  `agboss check --cassettes` on the desk, so a changed prompt or schema is `[vcr.stale-cassette]`
+  `agboss gate run pull-request` on the desk (`gates.yaml` declares `cassettes: {}`), so a changed prompt or schema is `[vcr.stale-cassette]`
   until `AGBOSS_VCR_MODE=record-stale` records what changed.
 - **`src/approvals/`** — two approvals at once ([Pauses](Pauses), #267): `offsite-booking-workflow`
   launches venue-buyer-agent and flight-buyer-agent side by side; each calls `place-purchase-tool`,

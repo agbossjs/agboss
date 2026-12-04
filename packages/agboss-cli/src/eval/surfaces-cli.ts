@@ -134,7 +134,7 @@ async function suiteSurfaces(
   const conflicting = judgesWithConflictingFixtures(surfaces);
   if (conflicting.length > 0)
     throw new CliError(
-      "project",
+      "language",
       "eval.judge-fixtures-conflict",
       `judge ${conflicting.join(", ")} has different fixtures files in different suites — a judge is one signed item with one set of fixtures: keep one judges/<judge>.fixtures.jsonl for it`,
     );
@@ -173,7 +173,7 @@ export async function collectSurfaces(
     }
   } catch (error) {
     if (error instanceof SurfaceError)
-      throw new CliError("project", "eval.surface-uncanonical", error.message);
+      throw new CliError("language", "eval.surface-uncanonical", error.message);
     throw error;
   }
   return { surfaces: new Map(list.map((one) => [one.itemId, one])), root, suiteFiles };

@@ -114,7 +114,7 @@ function reachedOutputs(
 
 /**
  * The suite's warnings (#396 PR 5, S2 Q9): each model judge of the suite against every agent of the
- * workflow its start opens — `[judge.same-model-family]`, an error under `agboss check --strict`.
+ * workflow its start opens — `[judge.same-model-family]`, an error under `language: { warnings: error }`.
  */
 export function evalSuiteWarnings(application: Class, meta: EvalSuiteMeta): RuleViolation[] {
   const { options } = requireApplication(application, "checkEvalSuite");

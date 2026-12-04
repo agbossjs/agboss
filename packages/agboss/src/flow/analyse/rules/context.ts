@@ -23,7 +23,7 @@ export interface LoadedModule {
 export type ToolCallingCheck = (model: string) => boolean;
 
 export interface AnalyseOptions {
-  /** `--strict`: warnings (`[flow.path-too-deep]`) are errors. */
+  /** Warnings (`[flow.path-too-deep]`) are errors; no CLI flag sets it: strictness is the gate's policy (#1464). */
   readonly strict?: boolean;
   /** The project's modules, as the loader read them; without them `*.options.ts` spreads are not checked. */
   readonly modules?: readonly LoadedModule[];

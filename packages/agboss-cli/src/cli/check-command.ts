@@ -1,28 +1,26 @@
 import { APPLICATION, flag, PROFILE, type CommandSpec } from "./options.js";
 
-/** `agboss check`: every key-free validation of the application, with its opt-in checks. */
+/**
+ * `agboss check`: the language (#1464), layer 1 of three — what the source alone says. A project
+ * cannot switch its rules off or relax them: there is no `--strict`; a warning fails the project
+ * where the gate's policy says so (`agboss gate`).
+ */
 export const CHECK_COMMAND: CommandSpec = {
   summary:
-    "every validation that needs no API key: assembly, graph rules, profiles, prompts (+ models)",
+    "the language: assembly, graph rules, profiles, prompts — a pure function of the source, no API key (exit 3)",
   usage:
-    "agboss check [--models] [--cassettes] [--federation <snapshot…>] [--strict] [--profile <list>] [--application <path>] [--json]",
-  positionals: "<snapshot…> (with --federation: agboss describe --json files, or folders of them)",
+    "agboss check [--against <snapshot…>] [--sync-only] [--profile <list>] [--application <path>] [--json]",
+  positionals: "<snapshot…> (with --against: agboss describe --json files, or folders of them)",
   options: [
     APPLICATION,
-    flag("models", "also check models against their providers (lists them over the network)"),
     flag(
-      "cassettes",
-      "also check the VCR cassettes against the components ([vcr.stale-cassette]), no test run",
+      "against",
+      "also the compatibility layer: the declared contracts against the snapshots of other builds, no store, no network (exit 6)",
     ),
     flag(
-      "federation",
-      "also check the declared contracts against the neighbours' snapshots, no network",
+      "sync-only",
+      "write the project skills and the types, check nothing (the one command that writes the project's files)",
     ),
-    flag(
-      "strict",
-      "the analyser's warnings are errors ([flow.path-too-deep], …), and a required variable the process does not set fails (a secret's only with --models)",
-    ),
-    flag("prompts", "prompts: files exist, every {{variable}} is known — always checked"),
     PROFILE,
   ],
 };

@@ -26,7 +26,7 @@ export const BILLING = "billing-application";
 const SHOP_APPLICATION = fixture("../federation/fixtures/shop.application.ts");
 const BILLING_APPLICATIONS = {
   compatible: fixture("../federation/fixtures/compatible-billing.workflow.ts"),
-  /** Its contract changed under the shop (#398 PR 4): `check --federation` finds it broken. */
+  /** Its contract changed under the shop (#398 PR 4): `check --against` finds it broken. */
   changed: fixture("../federation/fixtures/changed-billing.workflow.ts"),
 } as const;
 

@@ -126,7 +126,7 @@ describe("#864: planSaveOf", () => {
     const broken = reportOf([runCase("a", { passHatK: false })]);
 
     expect(failureOf(planSaveOf(input({ report: cut })))).toMatchObject({
-      kind: "blocked",
+      kind: "eval-blocked",
       code: "eval.budget-exceeded",
     });
     expect(failureOf(planSaveOf(input({ report: broken })))).toMatchObject({

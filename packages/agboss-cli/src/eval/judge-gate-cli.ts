@@ -166,7 +166,7 @@ function blockOf(verdicts: readonly JudgeGateVerdict[]): CliError | undefined {
       ? ""
       : ` (wrong on: ${one.report.wrongFixtures.join(", ")})`;
   return new CliError(
-    "blocked",
+    "eval-blocked",
     unreliable ? "eval.judge-unreliable" : "eval.judge-inconclusive",
     `judge ${one.judge} is ${one.report.outcome}: ${one.report.problems.map((p) => `[${p.code}] ${p.message}`).join("; ")}${wrong} — what it scores is not trusted; no agent is blamed`,
   );
@@ -196,7 +196,7 @@ export async function judgeGateOf(
   const problems = coverageProblemsOf(analysed, found, judges, profile);
   if (problems.length > 0)
     throw new CliError(
-      "blocked",
+      "eval-blocked",
       "eval.judge-unapproved-fixtures",
       `[judge.unapproved-fixtures] ${problems.map((one) => one.message).join("; ")}`,
     );

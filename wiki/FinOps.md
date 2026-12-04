@@ -515,12 +515,12 @@ executions each count their own `maxSteps`; its money is the root's budgets, eve
 `[limits.max-steps-too-low]` — no finish fits in a hand-set `maxSteps`, or the default cannot hold the
 worst case of a per-item launch (`maxItems` runs: set `@Workflow({ executionLimits: { maxSteps } })`, the default never
 grows silently) —, `[limits.branch-exceeds-max-steps]`, `[limits.max-steps-unused]`, and the warning
-`[limits.max-steps-above-0.1.0-default]` (#1278; an error under `--strict`): a flow with no `maxSteps` whose worst case takes
+`[limits.max-steps-above-0.1.0-default]` (#1278; an error under `language: { warnings: error }`): a flow with no `maxSteps` whose worst case takes
 more steps than 0.1.0's default — (agents + routers) × 3 — allowed: actions and external tasks count
 as steps now (an action that undoes an entry or reacts to a limit on a side path does not), the
 default grew with them, and a loop through actions is bounded by `maxSteps`, not only by
 `maxVisits`; set `@Workflow({ executionLimits: { maxSteps } })` to choose the bound. The warning
-`[limits.max-steps-below-worst-case]` (#643; an error under `--strict`): a hand-set `maxSteps` below
+`[limits.max-steps-below-worst-case]` (#643; an error under `language: { warnings: error }`): a hand-set `maxSteps` below
 the worst case of a flow whose every loop `maxVisits` bounds — each loop counted at its nodes'
 `maxVisits`, its other nodes between two of their visits — would end a run with
 `LimitError.Steps` before the loop's own `.onError(LimitError.Visits, …)` does; the
@@ -544,7 +544,7 @@ how many executions of the tree work on a step at once — a throttle, never an 
 | a step without a free slot | waits in the tree's queue |
 | the queue's order | a parent whose children have all finished (its step right after its child, or its children's join: it closes a branch), then the deepest execution; every `seconds(10)` of waiting counts as one level deeper, read from the application's `Clock` |
 | a launch's `maxConcurrency` | holds too: the stricter of the launch's width and the tree's cap wins |
-| a child's own `maxConcurrency` | a smaller one limits its subtree inside the tree's; a larger one is never reached — `[limits.child-concurrency-above-parent]`, a warning (an error under `--strict`) |
+| a child's own `maxConcurrency` | a smaller one limits its subtree inside the tree's; a larger one is never reached — `[limits.child-concurrency-above-parent]`, a warning (an error under `language: { warnings: error }`) |
 | a quorum's `deadline` | the time its branches wait for a slot does not count ([Parallel → The deadline](Parallel#the-deadline)) |
 | a sibling branch's failure, a cancel | the waiting steps of the aborted launch leave the queue unstarted |
 | a pause, a crash | for a local tree, the slots live in the process that holds the tree's lease ([Several instances](Several-instances)), never in a store; when the tree can launch a child on any instance (`ChildPlacement.AnyWorker`, #333 PR 3), its slots are leases in `RateLimitRepository` (`tree:<tenantId>:<rootExecutionId>` and `:subtree:<executionId>`, renewed while held, so a crashed instance's slot expires by itself); the next pass rebuilds the queue from the unfinished tasks |

@@ -89,7 +89,7 @@ export class PinnedOpenRouterModelProvider {}
 ```
 
 Every call's `UsageRecord.servedBy` names the host that served it — OpenRouter's `provider` of the
-answer, plain or streamed (absent when a provider does not say). `agboss check --models` asks
+answer, plain or streamed (absent when a provider does not say). `agboss gate check --models` asks
 OpenRouter for each model's endpoints (`GET /models/<model>/endpoints`) and reports
 `[model.no-matching-endpoint]` for a pinned host (`only`) that does not serve the model, and for
 pinned `quantizations` no allowed host (in `only`, not in `ignore`) serves it at; the endpoints are
@@ -232,7 +232,7 @@ CostSource.Api`; absent → the decorator's price table), `finishReason?` (`Fini
   usual order (dependants first); a transport never called gets no hook.
 - **`capabilities(model, connection)`** is optional on a transport: given, it is checked at start
   like an HTTP provider's (the instance created for it); absent, its models' settings are not checked
-  — `agboss check --models` never creates a transport.
+  — `agboss gate check --models` never creates a transport.
 - `agboss describe` prints `bedrock-model-provider → BedrockModelProvider (listed in @Application
 providers) · transport: BedrockModelProvider.complete()` and each
   `model: bedrock/claude → bedrock-model-provider`; the transport providers (name, class)
@@ -484,7 +484,7 @@ maxOpenDuration, jitter, halfOpenProbes? })`: each open in a row lasts twice as 
   same role (`default`, `fast`) of its own `models`, else the same name; it keeps its own reasoning,
   caching, price and base URL. The call is recorded under the provider that answered (`provider` on
   the usage and the cost line), at that provider's price — never twice.
-- Checked at start and by `agboss check --models`: every hop serves the model it is asked for, lists
+- Checked at start and by `agboss gate check --models`: every hop serves the model it is asked for, lists
   it (`model.unknown-model`) and prices it (`model.fallback-no-price`); a cycle is
   `[model-provider.fallback-cycle]`, a fallback of the other kind (chat ↔ decisions)
   `[model.incompatible-fallback-provider]`.
@@ -535,7 +535,7 @@ AsyncIterable<string>, result: Promise<ModelProviderStreamResult> }`, where `res
 
 ## Fail fast: settings must fit their models
 
-At **every startup** (with the production gateway) and with **`agboss check --models`** ([CLI](CLI),
+At **every startup** (with the production gateway) and with **`agboss gate check --models`** ([CLI](CLI),
 part of `make check` for flow-patterns, `npm run check:models` — every model of **every workflow of the application** the
 workflow is in, each key prefixed with its workflow when there are several), every model use is checked against what its provider says the
 model supports (OpenRouter: its public model list — parameters, reasoning efforts, mandatory

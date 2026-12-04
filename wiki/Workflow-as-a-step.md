@@ -247,7 +247,7 @@ children
 | One child, own path | `.onError(E, path)` right after `onWorkflow(W)` |
 | Per item | `.onError(E, path)` right after the join; not between the launch and its join |
 | Soft failure | an error the child catches itself, ending at a failure finish (`VendorCheckFailedDto` above), is one more ordinary result class for the parent — the way to skip a failed item and go on |
-| No soft failure | a per-item child with no finish reachable from one of its `.onError` side paths warns `[graph.child-without-failure-finish]` — one failed item would cancel the others (a sibling branch's failure); an error under `agboss check --strict`; no flag silences it |
+| No soft failure | a per-item child with no finish reachable from one of its `.onError` side paths warns `[graph.child-without-failure-finish]` — one failed item would cancel the others (a sibling branch's failure); an error under `language: { warnings: error }`; no flag silences it |
 | After a limit | a side path that can catch a `LimitError` — the class, a subclass (`LimitError.Budget`, `LimitError.Visits`, …) or a parent (`AGBossError`, `Error`) — leads only to actions and finishes, no model call past the limit — its actions run whatever the budgets, as the reaction to the limit, their spend counted ([FinOps](FinOps#at-run-time), #634): `[graph.limit-handler-uses-model]` when it reaches an agent, a router or a child workflow. This holds for every `.onError`, not only a child's |
 
 ### At run time: whose limit it is (S25)

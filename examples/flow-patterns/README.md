@@ -18,7 +18,7 @@ and which serves the desk over A2A to the helpline of the first:
 | `src/hiring/`    | undoable steps: `compensateWith` / `committedBy` (#339)                                                                                                                                                                         | `send-offer-workflow-start`         |
 | `src/travel/`    | a failed join undoes its finished bookings (#340)                                                                                                                                                                               | `trip-workflow-start`               |
 | `src/desk/`      | the extension points: a memory with its own compaction, code guardrails, a tool interceptor, a transport model provider (#382–#385); a code judge, a knowledge base, a PII detector, an observer, a health check and a step cap | `desk-workflow-start`               |
-| `src/helpline/`  | a consumer of the desk over A2A (`@A2AAgent`, `check --federation`, #398); policies through an MCP server                                                                                                                       | `helpline-workflow-start`           |
+| `src/helpline/`  | a consumer of the desk over A2A (`@A2AAgent`, `check --against`, #398); policies through an MCP server                                                                                                                          | `helpline-workflow-start`           |
 | `src/intake/`    | a quorum by groups: the first complete group by priority goes on (#279)                                                                                                                                                         | `intake-workflow-start`             |
 | `src/committee/` | a committee of external tasks in `.inParallel([…])`, an arbiter counting only approvals, a quorum of 2 of 3 (#1306)                                                                                                             | `contract-committee-workflow-start` |
 
@@ -26,11 +26,11 @@ and which serves the desk over A2A to the helpline of the first:
 npm install && npm run build          # repo root
 cd examples/flow-patterns
 npm run describe                      # every workflow: its paths, inputs, models, infrastructure
-npm run check                         # agboss check --strict on both applications: the desk with its VCR
-                                      # cassette (--cassettes: stale after a prompt or schema change) and
-                                      # against its snapshot (snapshots/, a changed export needs a new
+npm run check                         # agboss gate run on both applications (gates.yaml: a warning fails it,
+                                      # the VCR cassettes are current): the desk against its snapshot
+                                      # (snapshots/, agboss check --against: a changed export needs a new
                                       # version), the helpline's contract against the desk's describe --json
-                                      # (--federation, no network); --models on `test` (no key), then
+                                      # (--against, no network); gate check --models (no key), then
                                       # eslint with agboss/eslint (eslint.config.js), then eval:check
 npm run eval:check                    # the desk's eval suite offline against its baseline
                                       # (eval/runs/; a regression is exit 5), eval show --html, and

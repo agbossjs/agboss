@@ -11,7 +11,7 @@ import type { AnalysisContext } from "./rules/context.js";
  * The warning `[pause.remind-before-below-tick]` (#1099): a target's `remindBefore` shorter than the
  * pause timers' tick (`PAUSE_TIMERS_EVERY`, 5 s) — the reminder's window `[deadline − remindBefore,
  * deadline)` is then shorter than the look's period, so a tick can fall on none of it and the
- * reminder is skipped without a trace. A warning, an error under `--strict`.
+ * reminder is skipped without a trace. A warning, an error under `language: { warnings: error }`.
  */
 
 const belowTickMessage = (target: string, remindBefore: number): string =>

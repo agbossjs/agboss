@@ -133,7 +133,7 @@ describe("#864: the refusals of --save-baseline", () => {
     const failure = saveFailureOf(run);
 
     expect(isCutShort(run)).toBe(true);
-    expect(failure).toMatchObject({ kind: "blocked", code: "eval.budget-exceeded" });
+    expect(failure).toMatchObject({ kind: "eval-blocked", code: "eval.budget-exceeded" });
     expect(failure?.message).toBe(
       "--max-spend $1 ($1.2000 spent) was reached: 0 of 2 runs ran, 2 were skipped: no baseline was saved",
     );

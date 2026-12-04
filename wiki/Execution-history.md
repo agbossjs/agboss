@@ -48,7 +48,7 @@ export class DeskApplication {}
   (a crash, a failed save) is pruned by the sweep once it is an hour old.
 - On the built-in in-memory store it warns **`[application.in-memory-execution-history]`** — each
   instance keeps its own, another instance and `agboss executions export` do not see them, a restart
-  loses them (an error under `agboss check --strict`). A `@DatabaseStorage` with a durable driver (`SqliteDriver`, PostgreSQL, MongoDB) keeps it in
+  loses them (an error under `language: { warnings: error }`). A `@DatabaseStorage` with a durable driver (`SqliteDriver`, PostgreSQL, MongoDB) keeps it in
   the database (table `execution_history` on SQLite); a store of your own `extends
   ExecutionHistoryRepository` ([Several instances → Your own implementation](Several-instances#your-own-implementation)).
 

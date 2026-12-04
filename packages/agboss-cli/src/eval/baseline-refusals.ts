@@ -16,7 +16,7 @@ export function budgetFailure(report: EvalRunReport, isSaving: boolean): CliErro
       : `--max-spend $${String(budget?.maxSpendUsd)} ($${(budget?.spentUsd ?? 0).toFixed(4)} spent)`;
   const saved = isSaving ? ": no baseline was saved" : "";
   return new CliError(
-    "blocked",
+    "eval-blocked",
     "eval.budget-exceeded",
     `${limit} was reached: ${String(summary.executedRuns)} of ${String(summary.plannedRuns)} runs ran, ${String(summary.skippedRuns)} were skipped${saved}`,
   );

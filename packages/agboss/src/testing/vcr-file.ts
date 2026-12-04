@@ -15,7 +15,7 @@ import { CassetteMissingError } from "./errors.js";
 /**
  * A cassette file (#395 PR 4): version 2 keeps, with every interaction, the component that made the
  * call and that component's `promptHash` / `schemaHash` at recording — what a replay and
- * `agboss check --cassettes` compare with the application's to find a stale recording. A version 1
+ * `agboss gate check` compare with the application's to find a stale recording. A version 1
  * file (no hashes) is no longer read: it is re-recorded.
  */
 

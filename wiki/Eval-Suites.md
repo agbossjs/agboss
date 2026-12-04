@@ -259,7 +259,7 @@ An eval judge judges the output of the finish the run ended at, so its `reply` i
 too (`[judge.not-a-judge]`, `[judge.no-model]`, `[judge.model-on-code-judge]`). A suite that assembles may
 warn: a model judge of the model family of an agent of the start's workflow is
 [`[judge.same-model-family]`](Judges-And-Quality-Gates#judgesame-model-family), printed by `agboss check`
-and an error under `--strict`.
+and an error under `language: { warnings: error }`.
 
 Then the cases' values: `ConfigError.EvalCase` (`config.eval-case`, from `agboss`) lists every
 issue at once — `case "x": tenant.plan — <reason>`, `turns[0].text`, `history[1].output.status`,

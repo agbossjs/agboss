@@ -21,7 +21,7 @@ export function fixturesFileOf(suiteFile: string, judge: string): FixturesFile {
   const read = readJudgeFixtures(text);
   if (read.kind === "invalid")
     throw new CliError(
-      "project",
+      "language",
       "eval.judge-fixtures-invalid",
       `${file} is not a fixtures file: line ${String(read.line)}: ${read.reason}`,
     );
@@ -53,7 +53,7 @@ export function requireSignedFixtures(
   const unsigned = unsignedFixtureJudges(suiteFile, judges, surfaces);
   if (unsigned.length > 0)
     throw new CliError(
-      "blocked",
+      "eval-blocked",
       "eval.judge-fixtures-unsigned",
       `judge ${unsigned.join(", ")}: the fixtures this suite reads are not the ones the judge's surface covers (another suite keeps other fixtures for it, or the file changed since it was signed) — nothing was gated`,
     );

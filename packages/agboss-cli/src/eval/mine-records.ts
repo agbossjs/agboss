@@ -18,7 +18,7 @@ export function* recordsOfFile(file: string): Generator<ExecutionHistoryRecord> 
       parsed = JSON.parse(line);
     } catch {
       throw new CliError(
-        "project",
+        "language",
         "records.unreadable",
         `${file} line ${String(index + 1)} is not JSON`,
       );
@@ -27,7 +27,7 @@ export function* recordsOfFile(file: string): Generator<ExecutionHistoryRecord> 
       yield executionHistoryRecordOfJson(parsed);
     } catch {
       throw new CliError(
-        "project",
+        "language",
         "records.unreadable",
         `${file} line ${String(index + 1)} is not an execution record of this version: export again with agboss executions export`,
       );
@@ -61,7 +61,7 @@ async function* liveRecords(
   try {
     if (!opened.isKept)
       throw new CliError(
-        "project",
+        "language",
         "records.not-kept",
         `${opened.application} keeps no execution records: set @Application({ retention: { executionRecords } }) to keep them`,
       );

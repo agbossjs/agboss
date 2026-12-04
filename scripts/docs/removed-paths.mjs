@@ -12,10 +12,10 @@ export const REMOVED_PATHS = [
   },
 ];
 
-/** A page that records history: an ADR or the Changelog (in the repo `CHANGELOG.md`). */
+/** A page that records history: an ADR, the Changelog (in the repo `CHANGELOG.md`) or an upgrade guide. */
 export function isHistory(doc) {
   const name = basename(doc, ".md");
-  return /^ADR-\d+/.test(name) || /^changelog$/i.test(name);
+  return /^ADR-\d+/.test(name) || /^changelog$/i.test(name) || /^Upgrading-to-/.test(name);
 }
 
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

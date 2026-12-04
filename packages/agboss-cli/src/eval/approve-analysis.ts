@@ -76,13 +76,13 @@ export const NEEDS_SIGNING =
 export function requireRegistry(trust: TrustState, command: string): VerifiedRegistry {
   if (trust.registry === undefined)
     throw new CliError(
-      "project",
+      "language",
       "eval.signing-not-initialized",
       `agboss ${command}: ${NEEDS_SIGNING}`,
     );
   const broken = trust.registry.findings.find((one) => one.severity === "error");
   if (broken !== undefined)
-    throw new CliError("project", "eval.registry-invalid", `agboss ${command}: ${broken.message}`);
+    throw new CliError("language", "eval.registry-invalid", `agboss ${command}: ${broken.message}`);
   return trust.registry;
 }
 

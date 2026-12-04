@@ -66,7 +66,7 @@ export const handle: CommandHandler = async (context) => {
   linkProjectSkills(root).forEach(context.say);
   install(context, root);
   context.say(
-    `\nNext:\n  cd ${folder}\n  npm run types    # .agboss/types.d.ts, the flow's types (npm install runs it)\n  cp .env.example .env    # your OPENROUTER_API_KEY\n  npm run chat`,
+    `\nNext:\n  cd ${folder}\n  npm run types    # .agboss/types.d.ts, the flow's types (npm install writes them too)\n  cp .env.example .env    # your OPENROUTER_API_KEY\n  npm run chat`,
   );
   // #480: the optional code graph — one line, whether or not graphify is installed
   context.say(graphifyHint(context.io.env));

@@ -28,7 +28,7 @@ import type { ComponentOptions } from "../components/component-options.js";
  * start in counts; then the startup warnings. Tests (`testWith`) log none of it.
  */
 
-/** A warning about how the application is assembled: errors under `agboss check --strict`. */
+/** A warning about how the application is assembled: errors under `language: { warnings: error }`. */
 export interface AssemblyWarning {
   readonly code: string;
   readonly message: string;

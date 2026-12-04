@@ -15,7 +15,7 @@ import type { AnalysisContext } from "./context.js";
 
 /**
  * A model judge of the same model family as what it judges grades its own family's answers too
- * kindly (self-preference) — the warning `[judge.same-model-family]`, an error under `--strict`
+ * kindly (self-preference) — the warning `[judge.same-model-family]`, an error under `language: { warnings: error }`
  * (#396 S2 Q9). The family is the slug's vendor prefix (`openai` of `openai/gpt-6`); a model id
  * without one has no family and is never compared. An agent's judges are read against that agent's
  * model; a suite's judges against every agent of the workflow its start opens. A code judge has no

@@ -154,7 +154,7 @@ fail assembly with `[model.missing-provider]`. A provider's own `model` / `model
 gets. What a provider serves is its driver's kind: a chat driver answers agents and chat routers,
 `DecisionsDriver` the decision models (Jev and the others) — a component of that kind names it
 (`modelProvider: DecisionsModelProvider`), and `[model.incompatible-provider]` says when a kind does
-not fit. `agboss describe` prints `model: … → <provider>` for each, `agboss check --models` checks
+not fit. `agboss describe` prints `model: … → <provider>` for each, `agboss gate check --models` checks
 every model of every workflow of the application against its provider:
 
 A provider's **policies** are app-wide too: `retryPolicy` retries one call (attempts, exponential
@@ -513,8 +513,8 @@ of another version, which Claude Code prefers, is `[skills.shadowed]`. A problem
 3. **[`03-support-refund-desk`](https://github.com/agbossjs/agboss-examples/tree/main/03-support-refund-desk)** — Support & refund desk proving reversible `@PiiPolicy` (`tokenize()`, `revealPii: true`, `PiiError.Refused`), `@ToolInterceptor` (`reply`, `block`), `@InputGuardrail` (`DecidedBy.Code`), `@OutputGuardrail`, in-memory BM25/TF-IDF `@Rag` (`InMemoryKnowledgeIndexService` + `RefundPolicyRetriever`), `PolicyAwareCompaction`, and a 5-loop `@EvalSuite` with compact git-tracked `eval/baseline/main-baseline.json` and `agboss eval calibrate` (Cohen's $\kappa$).
 4. **[`04-travel-booking-saga`](https://github.com/agbossjs/agboss-examples/tree/main/04-travel-booking-saga)** — Transactional multi-step saga (`compensateWith` / `committedBy`) across `payment-saga`, `budget-saga`, `quorum-saga` (`.inParallel([…]).arbitratedBy(…).joinQuorum({ min: 2, max: 2 })`), and `hitl-hold-saga` (`onPauseClosed()`, `PauseError.Closed`, SQLite WAL crash recovery, and HTTP `202 Accepted` pause adapter).
 5. **[`05-cluster-work-stealing`](https://github.com/agbossjs/agboss-examples/tree/main/05-cluster-work-stealing)** — Multi-instance horizontal scaling with `ChildPlacement.AnyWorker`, `SqliteDriver`, recursive a thunk of its own class (`() => Self`) (`maxDepth: 2`), 30s SQLite leases & fencing (`ExecutionLeaseLostError`), `maxConcurrentSteps: 2` backpressure (`HealthComponentKind.StepSlots`), `@HealthCheck`, and `ExecutionError.IncompatibleResume`.
-6. **[`06-enterprise-agent-mesh`](https://github.com/agbossjs/agboss-examples/tree/main/06-enterprise-agent-mesh)** — 3-service mesh (`apps/1-order-gateway`, `apps/2-billing-a2a`, `apps/3-catalog-mcp`) over `@A2AAgent` / `@A2AEndpoint` and `@McpServer` / `@McpEndpoint`, Ed25519 mesh envelope (A2A message metadata / MCP `_meta`), the billing Agent Card tested and called by the official SDK client, `LimitError.MeshLoop` & `LimitError.Hops`, MCP `_meta.callId` deduplication via `SqliteMeshRequestRepository`, and `agboss check --federation` Blast Radius.
-7. **[`07-langgraph-migration`](https://github.com/agbossjs/agboss-examples/tree/main/07-langgraph-migration)** — Side-by-side comparison of raw `@langchain/langgraph` (`before-langgraph/support.graph.ts` with 15-field `Annotation.Root` God State, string-keyed `addConditionalEdges`, unbounded `Send()`, dynamic prompt interpolation) vs AGBoss (`after-agboss/src/` + `after-agboss/tests/` with 10 narrow `@Dto`s, `@Router`, bounded `.toParallelAgents()`, `@Action`, `@Channel`, and `agboss check --strict`).
+6. **[`06-enterprise-agent-mesh`](https://github.com/agbossjs/agboss-examples/tree/main/06-enterprise-agent-mesh)** — 3-service mesh (`apps/1-order-gateway`, `apps/2-billing-a2a`, `apps/3-catalog-mcp`) over `@A2AAgent` / `@A2AEndpoint` and `@McpServer` / `@McpEndpoint`, Ed25519 mesh envelope (A2A message metadata / MCP `_meta`), the billing Agent Card tested and called by the official SDK client, `LimitError.MeshLoop` & `LimitError.Hops`, MCP `_meta.callId` deduplication via `SqliteMeshRequestRepository`, and `agboss check --against` Blast Radius.
+7. **[`07-langgraph-migration`](https://github.com/agbossjs/agboss-examples/tree/main/07-langgraph-migration)** — Side-by-side comparison of raw `@langchain/langgraph` (`before-langgraph/support.graph.ts` with 15-field `Annotation.Root` God State, string-keyed `addConditionalEdges`, unbounded `Send()`, dynamic prompt interpolation) vs AGBoss (`after-agboss/src/` + `after-agboss/tests/` with 10 narrow `@Dto`s, `@Router`, bounded `.toParallelAgents()`, `@Action`, `@Channel`, and `agboss check`).
 8. **[`08-job-scout`](https://github.com/agbossjs/agboss-examples/tree/main/08-job-scout)** — the job scout the snippets above come from (in this repository until #489): resume → proposed search brief → Greenhouse jobs ranked by Jev — typed child workflows, per-item launches, a quorum and a budget on a real multi-step agent; its `check`, `test` and `demo` scripts run offline at $0 against the published `@agboss/core`, `demo:live` with `OPENROUTER_API_KEY`.
 9. **[`09-review-loop-and-routing`](https://github.com/agbossjs/agboss-examples/tree/main/09-review-loop-and-routing)** — one credit application routed by a `DecidedBy.Code` router (0 calls, $0) and a `DecidedBy.Model` router onto the same routes, `[router.routes-mismatch]` on a missing route, and a critique ↔ editor loop bounded by `maxVisits` and `historyOf(CreditMemoDto, { maxPrevious: 2 })`.
 10. **[`10-quorum-groups-and-replies`](https://github.com/agbossjs/agboss-examples/tree/main/10-quorum-groups-and-replies)** — four parallel reviews in two `.joinQuorumGroups(…)` groups behind arbiter chains (`.acceptedBy(code)`, `anyOf(code, model)`) with recorded `BranchVerdict`s, `StepError.QuorumNotReached` on a deadline, and a free-text approval read by a `@ChannelInterpreter`.
@@ -698,8 +698,8 @@ export default defineConfig({
 - `agboss check` validates the application without running anything, creating every component the
   start creates on placeholders for the variables nothing sets (it needs no variable and no key), and
   lists the process variables the `defineEnv` references need — names only, each `value` or `secret`,
-  `optional` or `has a default` when unset is fine, `not set` where the process lacks one, never a
-  value (the list for `--set-env-vars` / `--set-secrets` at deploy, #268). `--strict` fails on a
+  `optional` or `has a default` when unset is fine, never a value and never whether the process
+  sets it (the list for `--set-env-vars` / `--set-secrets` at deploy, #268). `agboss gate check` fails on a
   required one that is unset (a secret's only together with `--models`).
 - Dev / prod parity (12-factor): the same `providers` — the same implementations and code — in
   every profile; only values differ.
@@ -707,7 +707,7 @@ export default defineConfig({
   `OpenRouterDriver({ apiKey: secret("OPENROUTER_API_KEY"), baseUrl: env("OPENROUTER_BASE_URL",
 { default: "https://openrouter.ai/api/v1" }) })` — from the process when the application starts. A
   missing key fails the start of an app that calls the provider, naming the variable, never a value;
-  `agboss check` reads the shape and writes the types without one (`--strict --models` demands it). The same holds
+  `agboss check` reads the shape and writes the types without one (`agboss gate check --models` demands it). The same holds
   for the storage's keys (`piiSecret`, `idempotencySecret`) and its driver's connection. A test app
   scripts or replays its models and needs none.
 - `env.optional("X")` (`env.integer.optional`, `env.boolean.optional`) reads a variable that may be
@@ -1726,7 +1726,7 @@ event. The startup warnings (`app.warnings`) include the **assembly warnings**: 
 application budgets on the built-in in-memory cost ledger (`[application.in-memory-cost-ledger]`:
 each instance counts on its own, the counters reset on restart) and pauses possible with the
 built-in in-memory paused executions or checkpoints (`[application.in-memory-pauses]`) — errors
-under `agboss check --strict`, silent in tests (`testWith` logs no start and no warning; an unlisted
+under `language: { warnings: error }` in `gates.yaml`, silent in tests (`testWith` logs no start and no warning; an unlisted
 logger is silent there).
 
 ## FinOps

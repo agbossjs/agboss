@@ -28,6 +28,7 @@ export { OfferDraftDto };
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 5 },
+  defaults: { models: { maxTokens: 1000 } },
   flow: [
     onStart(SecondKitWorkflowStart)
       .toRouter(KitRouter),

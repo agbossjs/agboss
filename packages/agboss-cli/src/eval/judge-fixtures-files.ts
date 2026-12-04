@@ -74,7 +74,7 @@ export function readLines(
   const read = readJudgeFixtures(text);
   if (read.kind === "invalid")
     throw new CliError(
-      "project",
+      "language",
       "eval.judge-fixtures-invalid",
       `${file} is not a fixtures file: line ${String(read.line)}: ${read.reason}`,
     );

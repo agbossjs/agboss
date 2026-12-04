@@ -1087,7 +1087,7 @@ target's own `timeout` (`[pause.remind-before-invalid]`). The reminder time is f
 is made — `expiresAt − remindBefore`, so a pause the run's deadline bound is reminded before **that**
 deadline — and again by a timeout change. A `remindBefore` shorter than the pause timers' 5 s
 tick can be skipped, since a tick may fall on none of its window (`[pause.remind-before-below-tick]`, a
-warning; an error under `--strict`). The look pages through the due reminders with a
+warning; an error under `language: { warnings: error }`). The look pages through the due reminders with a
 keyset cursor and hands each to the store without waiting, like the expiry look: another application's
 due pauses on a shared store never hide yours.
 

@@ -83,7 +83,7 @@ async function signJudge(
   const surface = found.surfaces.get(`judge:${judge}`);
   const status = found.statuses.find((one) => one.itemId === `judge:${judge}`);
   if (surface === undefined || status === undefined)
-    throw new CliError("project", "eval.surface-uncanonical", `no surface for judge ${judge}`);
+    throw new CliError("language", "eval.surface-uncanonical", `no surface for judge ${judge}`);
   if (surface.parts.fixtures !== writtenPart)
     throw new CliError(
       "conflict",

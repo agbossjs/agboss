@@ -11,7 +11,7 @@ import {
 } from "@agboss/core/internal";
 import type { ModelProblem } from "@agboss/core/models";
 
-/** What `agboss check --models` prints and the exit code it ends with. */
+/** What `agboss gate check --models` prints and the exit code it ends with. */
 export interface ModelCheckReport {
   readonly lines: readonly string[];
   readonly exitCode: 0 | 1;
@@ -57,7 +57,7 @@ const problemsOf = (
   });
 
 /**
- * `agboss check --models`: every model setting of the application against what its provider says the
+ * `agboss gate check --models`: every model setting of the application against what its provider says the
  * model supports — all problems at once, exit code 1 when there is any. Needs no API key.
  */
 export async function checkApplicationModels(

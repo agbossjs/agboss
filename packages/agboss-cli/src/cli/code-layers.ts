@@ -1,0 +1,45 @@
+import { EXIT_CODES } from "./errors.js";
+
+/**
+ * The layer of a code (#1464): every code `agboss explain` knows belongs to exactly one — the layer
+ * that reports it, and so the exit code CI sees when it fails the run.
+ *
+ * - `language` — `agboss check`: a rule of the source (exit 3);
+ * - `compatibility` — `agboss check --against`: a contract against another build's snapshot (exit 6);
+ * - `project-gate` — `agboss gate check` / `gate run`: what the repository, git or the process say (exit 7);
+ * - `runtime` — an error a running application throws: no CLI exit code.
+ */
+export type CodeLayer = "language" | "compatibility" | "project-gate" | "runtime";
+
+/** The CLI exit code a failing code of the layer ends a command with; `runtime` ends none. */
+export const EXIT_CODE_OF_LAYER: Readonly<Record<CodeLayer, number | undefined>> = {
+  language: EXIT_CODES.language,
+  compatibility: EXIT_CODES.compatibility,
+  "project-gate": EXIT_CODES.gate,
+  runtime: undefined,
+};
+
+/** Rule codes the project gate reports, by prefix: the repository, the process, the skills' sync. */
+const GATE_PREFIXES: readonly string[] = ["vcr.", "environment.", "skills.", "gates.", "gate."];
+
+/** Model codes only `gate check --models` finds: they come from what a provider lists. */
+const GATE_MODEL_CODES: ReadonlySet<string> = new Set([
+  "model.no-matching-endpoint",
+  "model.unknown-model",
+  "model.unsupported-setting",
+  "model.unsupported-input",
+  "model.no-price",
+  "model.fallback-no-price",
+]);
+
+/** A code of the gate whose prefix says otherwise: a package.json that is not valid is the source's. */
+const LANGUAGE_EXCEPTIONS: ReadonlySet<string> = new Set(["skills.setting-invalid"]);
+
+/** The layer an assembly or check rule belongs to. */
+export function ruleLayerOf(code: string): CodeLayer {
+  if (LANGUAGE_EXCEPTIONS.has(code)) return "language";
+  if (code.startsWith("federation.")) return "compatibility";
+  if (GATE_MODEL_CODES.has(code) || GATE_PREFIXES.some((prefix) => code.startsWith(prefix)))
+    return "project-gate";
+  return "language";
+}

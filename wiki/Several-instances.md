@@ -568,7 +568,7 @@ const { status, result } = await this.idempotency.runOnce({
   is read outside the write's transaction, so a holder whose lease was taken over can still write —
   and is not checked; it passes no fencing case of `storeConformance` and must never back payments
   ([Your own store](Your-own-store#an-opted-out-store-and-storeconformance-543), #543); the start warns `[application.lease-check-not-atomic]` (an error under
-  `agboss check --strict`). Rate limits, the child queue and the [audit log](#the-audit-log-501) are
+  `language: { warnings: error }`). Rate limits, the child queue and the [audit log](#the-audit-log-501) are
   on any backend: a Redis layout keeps its leases, rate limits and queue in Redis, and a fenced
   write there only on Redis too. Nothing listed → the in-memory store, which needs the in-memory
   leases: beside a SQLite lease store it fails at its first call (`IdempotencyError.StoreMismatch`),

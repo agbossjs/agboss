@@ -10,7 +10,7 @@ import { applicationAnchor } from "./anchors.js";
  * the same input gives the same drawing —, each a link to its card; an arrow per observed edge,
  * labelled with its calls. A described application has a solid border, one only seen in records or
  * runs a dashed one. A contract a snapshot declares and no record shows is a dashed arrow (#401 PR
- * 7), one `check --federation` finds broken is drawn in the failure colour. The edges table below
+ * 7), one `check --against` finds broken is drawn in the failure colour. The edges table below
  * and the federation section say the same in text.
  */
 
@@ -202,7 +202,7 @@ export function meshGraphSectionOf(mesh: HubMesh): HtmlElement {
   );
   return sectionOf("mesh-graph", "Agent mesh", [
     element("p", { class: "muted" }, [
-      "Applications and the calls between them the records saw. A dashed box is an application no snapshot describes; a dashed arrow a contract a snapshot declares that no record shows; a red one a contract check --federation finds incompatible.",
+      "Applications and the calls between them the records saw. A dashed box is an application no snapshot describes; a dashed arrow a contract a snapshot declares that no record shows; a red one a contract check --against finds incompatible.",
     ]),
     element("div", { class: "mesh-graph" }, [svg]),
   ]);

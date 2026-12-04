@@ -180,11 +180,11 @@ describe("#305: the project skills in check:docs", { timeout: 300_000 }, () => {
   it("#395 S5: both command lines of a stale cassette pass; a wrong mode or variable does not", async () => {
     const passing = await checkSkills({
       "references/99-commands.md":
-        "# Tests\n\ntestTool — `npx agboss check --cassettes`, then `AGBOSS_VCR_MODE=record-stale npm test`.\n",
+        "# Tests\n\ntestTool — `npx agboss gate check`, then `AGBOSS_VCR_MODE=record-stale npm test`.\n",
     });
     const failing = await checkSkills({
       "references/99-commands.md":
-        "# Tests\n\ntestTool — `AGBOSS_VCR_MODE=STALE npm test`, `CI=1 npm test`, `npx agboss check --cassette`.\n",
+        "# Tests\n\ntestTool — `AGBOSS_VCR_MODE=STALE npm test`, `CI=1 npm test`, `npx agboss gate check --cassette`.\n",
     });
 
     expect(passing.stderr).not.toContain("Docs out of date");
@@ -194,6 +194,6 @@ describe("#305: the project skills in check:docs", { timeout: 300_000 }, () => {
       "AGBOSS_VCR_MODE=STALE is not one of record, replay, auto, record-stale",
     );
     expect(failing.stderr).toContain("npm test takes only AGBOSS_VCR_MODE (CI is not one)");
-    expect(failing.stderr).toContain("`agboss check` has no option --cassette");
+    expect(failing.stderr).toContain("`agboss gate check` has no option --cassette");
   });
 });

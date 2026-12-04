@@ -190,7 +190,7 @@ export interface InvalidVariable {
 
 /**
  * Every referenced variable the process sets to something its reference cannot read (`PORT=abc` for
- * `env.integer`): what `agboss check --strict` reports as `[environment.invalid-value]`. A variable a
+ * `env.integer`): what `agboss gate check` reports as `[environment.invalid-value]`. A variable a
  * profile provides is read from the profile, not the process.
  */
 export function invalidVariablesOf(

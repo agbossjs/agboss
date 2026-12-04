@@ -144,14 +144,14 @@ export async function signersPinCommand(context: CommandContext): Promise<Comman
   const registry = readTrust(context, root).registry;
   if (registry?.genesisHash === undefined)
     throw new CliError(
-      "project",
+      "language",
       "eval.signing-not-initialized",
       "agboss signers pin: no registry to pin — agboss signers init --key <path>",
     );
   const broken = registry.findings.find((one) => one.severity === "error");
   if (broken !== undefined && context.values["save-local"] === true)
     throw new CliError(
-      "project",
+      "language",
       "eval.registry-invalid",
       `agboss signers pin: the registry does not verify, so it is not pinned: ${broken.message}`,
     );

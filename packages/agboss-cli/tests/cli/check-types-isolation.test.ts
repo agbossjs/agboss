@@ -275,10 +275,10 @@ describe("#468: a broken setting in package.json does not fail --application", (
     expect(existsSync(join(cwd, ".agboss"))).toBe(false);
   });
 
-  it("a package.json that is not JSON is the project's to fix, also with --application", async () => {
+  it("a package.json that is not JSON is the project's to fix, also with --application (the language never reads it: --sync-only does)", async () => {
     const cwd = brokenProject('{"name":"p","agboss":');
 
-    const call = await agboss(["check", "--application", STAR], cwd);
+    const call = await agboss(["check", "--sync-only", "--application", STAR], cwd);
 
     expect(call.code).toBe(3);
     expect(call.stderr).toContain("package.json: Unexpected end of JSON input");

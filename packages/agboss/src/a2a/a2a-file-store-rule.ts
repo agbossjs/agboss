@@ -25,7 +25,7 @@ import { cardFileFieldsSourceOf, skillMapOf, startsOfEndpoint } from "./a2a-endp
 /**
  * Where an application's A2A files may live (#859), read from the declarations, fail closed: with
  * no `FileRepository` listed a file rides inline in its task's records — silently up to 64 KB,
- * with the warning `[a2a.inline-files-without-store]` up to 256 KB (an error under `--strict`),
+ * with the warning `[a2a.inline-files-without-store]` up to 256 KB (an error under `language: { warnings: error }`),
  * never above it (`[a2a.file-store-required]`); and on leases its instances share, files above
  * 256 KB in a store of one host (`in-memory`, `local-disk`) are `[a2a.file-store-not-shared]` — a
  * takeover on another instance would find no bytes. File options are checked too

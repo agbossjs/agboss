@@ -5,7 +5,7 @@ import { cassetteHashesOf, staleComponentsOf, type CassetteHashSource } from "./
 import { readCassette } from "./vcr-file.js";
 
 /**
- * `agboss check --cassettes` (#395 PR 4): every cassette of a project compared with the
+ * `agboss gate check` (#395 PR 4): every cassette of a project compared with the
  * application's components, without running a test — the same verdict a replay gives.
  */
 

@@ -5,23 +5,32 @@ import { NoTextStartError } from "./text-start.js";
 
 /** What went wrong, as an agent tells it apart: by the exit code (#198). */
 export type CliErrorKind =
-  "internal" | "usage" | "project" | "conflict" | "quality" | "gate" | "blocked";
+  | "internal"
+  | "usage"
+  | "language"
+  | "conflict"
+  | "quality"
+  | "compatibility"
+  | "gate"
+  | "eval-blocked";
 
 /**
- * 0 ok · 1 internal · 2 usage · 3 invalid project · 4 conflict · 5 quality (#396: an eval case
- * regressed against its baseline — the agent got worse, the project still loads) · 7 project gate
- * (a baseline that does not match the protected surfaces, #864) · 8 eval blocked (the eval could not
- * decide: `eval.budget-exceeded`, #864; a model judge that is not reliable or has no approved
- * fixtures: `eval.judge-unreliable`, `eval.judge-inconclusive`, `eval.judge-unapproved-fixtures`, #871). 6 (compatibility) belongs to `agboss check --against`.
+ * The one exit-code table of the CLI (#1464, #1480): CI tells from the code alone which layer failed.
+ * 0 ok · 1 internal · 2 usage · 3 language (`agboss check`: the source breaks a rule) · 4 conflict
+ * (a scaffold would overwrite a file) · 5 quality (#396: an eval case regressed against its
+ * baseline — the agent got worse, the project still loads) · 6 compatibility (`agboss check
+ * --against`) · 7 project gate (`agboss gate check` / `gate run`) · 8 eval blocked (a judge, a
+ * budget, a holdout or a simulator stopped the eval before it could say).
  */
 export const EXIT_CODES: Readonly<Record<CliErrorKind, number>> = {
   internal: 1,
   usage: 2,
-  project: 3,
+  language: 3,
   conflict: 4,
   quality: 5,
+  compatibility: 6,
   gate: 7,
-  blocked: 8,
+  "eval-blocked": 8,
 };
 
 /** A failure the CLI reports in one line (and in the JSON envelope as `error: { code, message }`). */
@@ -88,7 +97,7 @@ function scaffoldError(error: ScaffoldError): CliError {
     return new CliError("conflict", "scaffold.conflict", error.message);
   if (error instanceof ScaffoldUsageError)
     return new CliError("usage", "scaffold.usage", error.message);
-  return new CliError("project", "scaffold.project", error.message);
+  return new CliError("language", "scaffold.project", error.message);
 }
 
 /** Any thrown value → a CliError with its kind; anything unrecognised is internal (exit 1). */
@@ -96,9 +105,9 @@ export function cliErrorOf(error: unknown): CliError {
   if (error instanceof CliError) return error;
   if (error instanceof ScaffoldError) return scaffoldError(error);
   if (error instanceof ConfigError.Environment)
-    return new CliError("project", error.code, error.message);
+    return new CliError("language", error.code, error.message);
   const message = error instanceof Error ? error.message : String(error);
   const known = PROJECT_ERRORS.find(([type]) => error instanceof type);
-  if (known !== undefined) return new CliError("project", known[1], message);
+  if (known !== undefined) return new CliError("language", known[1], message);
   return new CliError("internal", "internal", message);
 }
