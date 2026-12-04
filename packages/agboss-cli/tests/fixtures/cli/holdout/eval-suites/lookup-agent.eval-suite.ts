@@ -6,7 +6,7 @@ import { LookupAgent, LookupTool } from "@agboss/fixtures/evals.fixture.js";
   description: "The lookup agent alone, with a hidden set in custody (#1468)",
   target: LookupAgent,
   holdoutReference:
-    "holdout:sha256:8a904ea2f19db0f4c94b70077ee84406eb05a8ae2548b0b7c1b0fcc6bedaf60c",
+    "holdout:sha256:ed8441165ec4f3b1c8ede6af99704aa2529a4a14070de69b9b24703756de7b96",
   cases: [
     evalCase({
       name: "looks-order-7-up",
