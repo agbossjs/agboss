@@ -1,0 +1,12 @@
+import type { CliCode } from "./cli-codes.js";
+
+/** The codes of the `eval` stage of `gate run` (#1464, #864, decision 127) that no other command ends with. */
+export const GATE_EVAL_CODES: readonly CliCode[] = [
+  {
+    code: "eval.holdout-unavailable",
+    kind: "eval-blocked",
+    means:
+      "a gate asks for the hidden holdout set (holdout: true, holdoutMaxAge) and it cannot be reached here: not a release or a schedule on a protected ref, no holdout store or key, the month's query budget spent, or a reference that does not verify",
+    fix: "run the gate on a release or a schedule of a protected ref with the holdout store configured (#1468)",
+  },
+];

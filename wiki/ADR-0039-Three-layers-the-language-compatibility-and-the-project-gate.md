@@ -59,7 +59,7 @@ tested, signed and compatible" in another.
 | `gate check` (environment; cassettes where `cassettes:` is declared; `--models` opt-in) | `7` | 1a |
 | `supply-chain` on `protected` / `release` | `7` | 3 (#1485) |
 | `tests.command` | `7` | 1b (#997) |
-| `eval` | `5` / `8` | 2–4 |
+| `eval` (`eval run --all`'s machinery on the policy's suites, mode and limits; the hidden set's seam, #1468) | `5` / `8` | 2–4 (#864, #1464) |
 | `build` and `attest` on `protected` / `release` | `7` | 3 (#1461) |
 
 ## What reads what

@@ -159,6 +159,31 @@ describe("#1467: gate --pr reads the pull request's tree as data", () => {
     expect(existsSync(join(sentinels, "application"))).toBe(false);
   });
 
+  it("gate run --pr: the eval stage is deferred, never run: no model is called and no code of the tree loads (decisions 117, 125)", async () => {
+    const { trusted, pr, sentinels } = workspace();
+    writeFileSync(
+      join(pr, "gates.yaml"),
+      "gates:\n  pull-request:\n    eval: { mode: fast-gate, maxSpend: 1 USD, maxTokens: 1000 }\n",
+    );
+    hostilePath(pr);
+
+    const call = await gate(["run", "pull-request", "--pr", "pr"], trusted);
+
+    expect(call.code, call.stderr).toBe(0);
+    const result = envelope(call).result as {
+      stages: { stage: string }[];
+      deferred: string[];
+      pending: string[];
+    };
+    expect(result.deferred).toContain("eval");
+    expect(result.stages.map((one) => one.stage)).not.toContain("eval");
+    expect(result.pending).not.toContain("eval");
+    expect((envelope(call).warnings as string[]).join("\n")).toContain(
+      "[gate.stage-deferred] eval",
+    );
+    expect(existsSync(join(sentinels, "application"))).toBe(false);
+  });
+
   it("the verdict is the trust checks': a failed one is exit 7 and stays so", async () => {
     const { trusted } = workspace();
 

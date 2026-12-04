@@ -5,6 +5,7 @@ import {
   type BuiltApplication,
   type ChaosOptions,
   type FoundEvalSuite,
+  type JudgeGateTrigger,
 } from "@agboss/core/internal";
 import type { Class } from "@agboss/core";
 import type { EvalRunReport } from "@agboss/core/eval";
@@ -67,14 +68,25 @@ export function checkAllOptions(context: CommandContext): void {
     );
 }
 
+/**
+ * What `gate run`'s eval stage binds the run to (#1464): the trigger the gate was asked for — the Judge Gate's profile and
+ * ttl and `--affected`'s whole-run rule follow it, never the environment's guess — and, when the policy names them, the
+ * suites to run (every name must be a suite of the application: a stage never runs fewer suites than it names).
+ */
+export interface GatedRun {
+  readonly trigger?: JudgeGateTrigger;
+  readonly only?: readonly string[];
+}
+
 /** The suites `--all` runs, by name; an application with none is an error (a gate that runs nothing is no gate). */
 async function allSuitesOf(
   context: CommandContext,
   application: Class,
+  only: readonly string[] | undefined,
 ): Promise<readonly FoundEvalSuite[]> {
-  const found = [...(await loadEvalSuites(application, loadOptions(context)))].sort((a, b) =>
-    a.name < b.name ? -1 : 1,
-  );
+  const found = [...(await loadEvalSuites(application, loadOptions(context)))]
+    .filter((one) => only === undefined || only.includes(one.name))
+    .sort((a, b) => (a.name < b.name ? -1 : 1));
   if (found.length === 0)
     throw new CliError(
       "usage",
@@ -162,22 +174,25 @@ export async function runAllOf(
   context: CommandContext,
   loaded: CliApplication,
   chaos: ChaosOptions | undefined,
+  gated: GatedRun = {},
 ): Promise<CommandOutcome> {
   const options = runOptionsOf(context, runsOf(context), chaos);
   const concurrency = concurrencyOf(context, chaos);
-  const every = await allSuitesOf(context, loaded.application);
-  const { suites, skipped } = await affectedOf(context, loaded, every);
+  const every = await allSuitesOf(context, loaded.application, gated.only);
+  const { suites, skipped } = await affectedOf(context, loaded, every, gated.trigger);
   for (const found of suites) baselineOf(context, found.name, tierOf(context));
   const shared: Shared = { meter: meterOf(options), workers: new EvalWorkers(concurrency) };
   const built: BuiltApplication | undefined = suites.every(isNodeSuite)
     ? undefined
     : await buildOf(context, loaded.application, chaos);
-  const gated: string[] = [];
+  const judged: string[] = [];
   try {
     const ranOf = async (found: FoundEvalSuite): Promise<EvalRunReport> => {
       if (built === undefined || isNodeSuite(found))
         return nodeRanOf(context, loaded.application, found, shared);
-      gated.push(...(await gateWarningsOf(context, built, found, loaded.application)));
+      judged.push(
+        ...(await gateWarningsOf(context, built, found, loaded.application, gated.trigger)),
+      );
       return runSuiteOn(built, found.suite, runningOf(options, shared));
     };
     const ran = await ranAllOf(suites, ranOf, concurrency === 1);
@@ -193,7 +208,7 @@ export async function runAllOf(
       ...(files.length === 0 ? {} : { created: files }),
       warnings: [
         ...(built?.app.warnings ?? []),
-        ...gated,
+        ...judged,
         ...settled.flatMap((one) => one.warnings),
         ...saved.notes,
       ],

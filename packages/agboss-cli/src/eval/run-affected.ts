@@ -1,4 +1,4 @@
-import type { FoundEvalSuite } from "@agboss/core/internal";
+import type { FoundEvalSuite, JudgeGateTrigger } from "@agboss/core/internal";
 import type { CliApplication } from "../cli/cli-application.js";
 import type { CommandContext } from "../cli/context.js";
 import { affectedOptionOf, selectionOf, type SuiteSelection } from "./affected-cli.js";
@@ -19,6 +19,7 @@ export async function affectedOf(
   context: CommandContext,
   loaded: CliApplication,
   every: readonly FoundEvalSuite[],
+  trigger: JudgeGateTrigger = triggerOf(context),
 ): Promise<{
   readonly suites: readonly FoundEvalSuite[];
   readonly skipped?: readonly SkippedSuite[];
@@ -29,7 +30,7 @@ export async function affectedOf(
   const decided: readonly SuiteSelection[] = await selectionOf(context, loaded, every, {
     tier: tierOf(context),
     ref,
-    trigger: triggerOf(context),
+    trigger,
   });
   const byName = new Map(decided.map((one) => [one.suite, one]));
   const isRun = (found: FoundEvalSuite): boolean => byName.get(found.name)?.isAffected !== false;

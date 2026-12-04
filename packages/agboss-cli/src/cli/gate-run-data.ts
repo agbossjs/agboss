@@ -1,7 +1,9 @@
 import type { CommandContext, CommandOutcome } from "./context.js";
 import { deferredItemWarning, deferredWarning } from "./gate-check-data.js";
 import { gateCheckAsData } from "./gate-check-data.js";
-import { gateStop, isProtected, outcomeOf, pendingStagesOf } from "./gate-run.js";
+import { isProtected, pendingStagesOf } from "./gate-pending.js";
+import { gateStop, outcomeOf } from "./gate-run.js";
+import { asksEval } from "./gate-eval-plan.js";
 import { asksTests } from "./gate-tests-stage.js";
 import type { GatesPolicy, Trigger } from "./gates-policy.js";
 
@@ -12,6 +14,8 @@ export function deferredStagesOf(policy: GatesPolicy, trigger: Trigger): readonl
     ...(policy.compatibility === undefined ? [] : ["compatibility"]),
     ...(asksTests(policy, trigger) ? ["tests"] : []),
     ...(isProtected(trigger) ? ["supply-chain"] : []),
+    // the eval stage runs the pull request's code with the models' keys: never in the trusted process (Decision 117/125)
+    ...(asksEval(policy, trigger) ? ["eval"] : []),
     ...(policy.build === undefined ? [] : ["build", "attest"]),
   ];
 }

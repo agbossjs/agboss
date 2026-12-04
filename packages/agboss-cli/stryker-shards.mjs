@@ -122,6 +122,12 @@ export const SHARDS = {
       "src/cli/gate-check-data.ts",
       "src/cli/gate-check.ts",
       "src/cli/gate-command.ts",
+      // #1464, #864: the eval stage of `gate run` — the plan that turns the policy into the run's mode, suites, limits and
+      // refusals, the stage that runs it and keeps each layer's exit code, the holdout seam that fails closed
+      "src/cli/gate-eval-holdout.ts",
+      "src/cli/gate-eval-plan.ts",
+      "src/cli/gate-eval-stage.ts",
+      "src/cli/gate-pending.ts",
       "src/cli/gate-run-data.ts",
       "src/cli/gate-run.ts",
       "src/cli/gate-stop.ts",

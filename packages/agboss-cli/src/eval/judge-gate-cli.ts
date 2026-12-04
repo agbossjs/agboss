@@ -34,8 +34,8 @@ import { judgeGateTriggerOf } from "./judge-gate-trust.js";
  * fixtures and the profile. Locally an agent can still write an entry that carries all three — it skips
  * one local gate run and nothing else (CI never reads the cache; a ledger signature is what a gate trusts).
  * The fixtures a judge is gated on are checked against the `fixtures` part of the surface the ledger
- * signed. TODO #1464: `gate run <trigger>` passes its trigger; until then it is read from the
- * options and the terminal (`judgeGateTriggerOf`).
+ * signed. `gate run <trigger>` passes its own trigger (#1464); `eval run` reads it from the options and the
+ * terminal (`judgeGateTriggerOf`).
  */
 
 const COMMAND = "eval run";
@@ -228,8 +228,9 @@ export async function gateWarningsOf(
   built: BuiltApplication,
   found: FoundEvalSuite,
   application: Class,
+  trigger?: JudgeGateTrigger,
 ): Promise<readonly string[]> {
   if (flagOption(context.values, "skip-judge-gate"))
     return ["--skip-judge-gate: the model judges were not verified — this run is unverified"];
-  return (await judgeGateOf(context, built, found, application)).warnings;
+  return (await judgeGateOf(context, built, found, application, trigger)).warnings;
 }
