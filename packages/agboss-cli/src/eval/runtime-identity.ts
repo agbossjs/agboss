@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { skillsSourceOf } from "../skills/source.js";
 import type { BaselineRuntime } from "./baseline-compact.js";
 
@@ -19,12 +19,16 @@ const LOCKFILES = [
   "bun.lock",
 ];
 
-/** The first lockfile at `root` or above it, the nearest folder first: a workspace's lockfile is at its repository's root. */
-function lockfileOf(root: string): string | undefined {
+/**
+ * Every lockfile of every kind from `root` up to the top of the repository (the folder with a `.git`; the filesystem's
+ * root when there is none), the nearest first. A copy of an old lockfile placed in the project hides nothing: the
+ * repository's own is read too.
+ */
+function lockfilesOf(root: string): string[] {
+  const found: string[] = [];
   for (let dir = root; ; dir = dirname(dir)) {
-    const found = LOCKFILES.map((name) => join(dir, name)).find((path) => existsSync(path));
-    if (found !== undefined) return found;
-    if (dirname(dir) === dir) return undefined;
+    found.push(...LOCKFILES.map((name) => join(dir, name)).filter((path) => existsSync(path)));
+    if (existsSync(join(dir, ".git")) || dirname(dir) === dir) return found;
   }
 }
 
@@ -34,12 +38,20 @@ function lockfileDigestOf(path: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
+/** One lockfile's digest as it is; several (by folder and name, so a copy and the original differ from either alone) as one. */
+function lockfilesDigestOf(root: string, paths: readonly string[]): string {
+  const [only] = paths;
+  if (paths.length === 1 && only !== undefined) return lockfileDigestOf(only);
+  const lines = paths.map((path) => `${relative(root, path)}\n${lockfileDigestOf(path)}`);
+  return createHash("sha256").update(lines.join("\n")).digest("hex");
+}
+
 /** The runtime identity of the project at `root`; a part it cannot read is left out, never guessed. */
 export function runtimeIdentityOf(root: string): BaselineRuntime {
   const coreVersion = skillsSourceOf(root)?.version;
-  const lockfile = lockfileOf(root);
+  const lockfiles = lockfilesOf(root);
   return {
     ...(coreVersion === undefined ? {} : { coreVersion }),
-    ...(lockfile === undefined ? {} : { lockfileDigest: lockfileDigestOf(lockfile) }),
+    ...(lockfiles.length === 0 ? {} : { lockfileDigest: lockfilesDigestOf(root, lockfiles) }),
   };
 }

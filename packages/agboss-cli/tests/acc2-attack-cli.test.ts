@@ -179,4 +179,21 @@ describe("B3 --affected runtime identity: a shadow lockfile", () => {
     );
     expect(runtimeIdentityOf(app).lockfileDigest).not.toBe(recorded);
   });
+
+  it("every kind of lockfile counts, up to the repository's top, and not past it", () => {
+    const outer = mkdtempSync(join(tmpdir(), "acc2-"));
+    writeFileSync(join(outer, "yarn.lock"), "above the repository");
+    const repo = join(outer, "repo");
+    const app = join(repo, "app");
+    mkdirSync(app, { recursive: true });
+    mkdirSync(join(repo, ".git"));
+    writeFileSync(join(repo, "pnpm-lock.yaml"), "a: 1");
+    writeFileSync(join(app, "package-lock.json"), "{}");
+    const before = runtimeIdentityOf(app).lockfileDigest;
+    writeFileSync(join(repo, "pnpm-lock.yaml"), "a: 2");
+    expect(runtimeIdentityOf(app).lockfileDigest).not.toBe(before);
+    const again = runtimeIdentityOf(app).lockfileDigest;
+    writeFileSync(join(outer, "yarn.lock"), "changed, but beyond the repository");
+    expect(runtimeIdentityOf(app).lockfileDigest).toBe(again);
+  });
 });
