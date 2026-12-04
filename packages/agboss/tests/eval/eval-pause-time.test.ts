@@ -35,7 +35,11 @@ import {
   resetExpiry,
 } from "../flow/fixtures/expiry.fixture.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
-import { onStart, toAction, toExternalTask } from "../flow/fixtures/paths.js";
+import {
+  MovableApplication,
+  MovableExternalTask,
+  MovableWorkflowStart,
+} from "../flow/fixtures/expiry-movable.fixture.js";
 
 @EvalSuite({
   name: "owner-time-eval-suite",
@@ -67,59 +71,6 @@ import { onStart, toAction, toExternalTask } from "../flow/fixtures/paths.js";
   ],
 })
 class OwnerTimeEvalSuite {}
-
-/** An owner's question a reassignment may move: two hours. */
-@ExternalTask({
-  name: "movable-external-task",
-  description: "An owner's question that may be moved",
-  input: ExpiryOrderDto,
-  output: ExpiryDecisionDto,
-  respondent: PauseRespondent.Owner,
-  timeout: hours(2),
-})
-class MovableExternalTask {
-  permitReassign(): boolean {
-    return true;
-  }
-}
-
-@Channel({
-  name: "movable-channel",
-  description: "Waits for the owner",
-  target: MovableExternalTask,
-  ttl: days(1),
-})
-class MovableChannel {
-  send(): Promise<ChannelOutcome<MovableExternalTask>> {
-    return Promise.resolve(ChannelOutcome.awaitReply());
-  }
-}
-
-@WorkflowStart({ name: "movable-workflow-start", description: "An order", input: ExpiryOrderDto })
-class MovableWorkflowStart {}
-
-@Workflow({
-  defaults: { actions: { timeout: seconds(30) } },
-  name: "movable-workflow",
-  version: "1.0.0",
-  historyTtl: Ttl.Forever,
-  flow: [
-    onStart(MovableWorkflowStart)
-      .toExternalTask(MovableExternalTask)
-      .toAction(RecordExpiryAction)
-      .toFinish(ExpiryWorkflowFinish),
-  ],
-})
-class MovableWorkflow {}
-
-@Application({
-  name: "movable-application",
-  version: "1.0.0",
-  workflows: [MovableWorkflow],
-  budgets: TEST_BUDGETS,
-  providers: [MovableChannel],
-})
-class MovableApplication {}
 
 @EvalSuite({
   name: "movable-eval-suite",

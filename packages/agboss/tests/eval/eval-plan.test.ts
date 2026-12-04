@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { EvalRunMode } from "../../src/eval/run/report.js";
 import { planOfSuite, plannedRunsOf } from "../../src/eval/run/plan.js";
-import { EvalSuite, evalCase, turn, variant } from "../../src/eval/index.js";
+import { EvalSuite, evalCase, sameDecision, turn, variant } from "../../src/eval/index.js";
 import { evalSuiteOf } from "../../src/eval/suite/eval-suite.decorator.js";
 import { EvalTier } from "../../src/eval/suite/tier.js";
 import {
@@ -16,7 +16,10 @@ import {
 const TENANT = { tenantId: "eval-acme", plan: "pro" } as const;
 const EXECUTION = { userId: "eval-user-1" } as const;
 
-const twoVariants = [variant({ text: "a" }), variant({ text: "b" })];
+const twoVariants = [
+  variant({ text: "a" }, sameDecision()),
+  variant({ text: "b" }, sameDecision()),
+];
 
 @EvalSuite({
   name: "desk-eval-suite",

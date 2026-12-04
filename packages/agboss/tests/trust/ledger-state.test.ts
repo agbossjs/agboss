@@ -3,6 +3,7 @@
  * (verification is another suite's business): a record is an item, an id, the records it replaces, a kind, a hash and a signer.
  */
 import { describe, expect, it } from "vitest";
+import { asFixture } from "../helpers/as-fixture.js";
 import {
   ChangeKind,
   LedgerCode,
@@ -31,7 +32,7 @@ function record(
     signer?: "active" | "retired" | "revoked";
   } = {},
 ): VerifiedRecord {
-  return {
+  return asFixture<VerifiedRecord>({
     entry: {
       recordId,
       itemId,
@@ -42,7 +43,7 @@ function record(
     },
     batch: { batchId: `b-${recordId}`, timestamp: "T" },
     signer: { id: "alice", status: options.signer ?? "active" },
-  } as unknown as VerifiedRecord;
+  });
 }
 
 const ledgerOf = (...records: VerifiedRecord[]): VerifiedLedger => ({

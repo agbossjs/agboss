@@ -56,6 +56,7 @@ export class LookupTool {
   name: "scripted-model-provider",
   description: "Answers by the request: a lookup, then the tool's result",
   timeout: seconds(5),
+  maxStreamDuration: seconds(30),
   cost: ModelCost.fromPrices({ "cli/desk": { inputPerMillion: usd(1), outputPerMillion: usd(1) } }),
 })
 export class ScriptedModelProvider implements ModelProviderHandler {

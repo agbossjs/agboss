@@ -4,6 +4,7 @@
  * the signature), and what a surface reads from files and from the context is read the way it says.
  */
 import { resolve } from "node:path";
+import { asFixture } from "../helpers/as-fixture.js";
 import { describe, expect, it } from "vitest";
 import { Judge, inline } from "../../src/index.js";
 import { InjectionToken } from "../../src/components/injection.js";
@@ -32,7 +33,7 @@ import { canonicalOptionsOf, runnableClassOf } from "../../src/eval/surface/cont
 import { dtoSchemaHashOf } from "../../src/flow/runtime/join-keys.js";
 import { JUDGE_GATE_TOLERANCES } from "../../src/eval/judge-gate/gate.js";
 import { EvalCascade } from "../../src/eval/suite/checks.js";
-import { evalCase } from "../../src/eval/suite/cases.js";
+import { evalCase, type EvalCase } from "../../src/eval/suite/cases.js";
 import { retrievalDataOf } from "../../src/eval/suite/retrieval-expectations.js";
 import { ToolEvalMode } from "../../src/eval/suite/node-case.js";
 import type { EvalSuiteMeta } from "../../src/eval/suite/eval-suite.decorator.js";
@@ -64,34 +65,36 @@ describe("a case's surface, part by part", () => {
   it("every part a case writes is there with its value", () => {
     const hook = (): undefined => undefined;
     const later = (): boolean => true;
-    const written = evalCase({
-      name: "b",
-      turns: [
-        { input: "one", pauses: [{ target: RefundTool, reply: "ok" }] },
-        { input: "two", tools: { forbidden: [RefundTool] } },
-      ],
-      history: [{ start: DeskAgent, input: {}, finish: DeskAgent, output: {} }],
-      tenant: { plan: "free" },
-      execution: { locale: "fr" },
-      given: { now: "2026-12-01T00:00:00Z" },
-      expected: { output: { text: "done" } },
-      expectedStatus: ExecutionStatus.Paused,
-      tools: {
-        required: [{ tool: GetOrderTool }],
-        forbidden: [RefundTool],
-        invariants: [{ tool: RefundTool, holds: later }],
-      },
-      retrieval: { requiredDocIds: ["b", "a"], k: 3 },
-      judges: [DeskAgent],
-      beforeAttempt: hook,
-      afterAttempt: later,
-      tier: "full",
-      tags: ["plan:free"],
-      cohorts: ["c"],
-      isInvariant: true,
-      security: true,
-      variants: [{ input: "x", relation: { kind: "same-route" } }],
-    } as never);
+    const written = evalCase(
+      asFixture<EvalCase>({
+        name: "b",
+        turns: [
+          { input: "one", pauses: [{ target: RefundTool, reply: "ok" }] },
+          { input: "two", tools: { forbidden: [RefundTool] } },
+        ],
+        history: [{ start: DeskAgent, input: {}, finish: DeskAgent, output: {} }],
+        tenant: { plan: "free" },
+        execution: { locale: "fr" },
+        given: { now: "2026-12-01T00:00:00Z" },
+        expected: { output: { text: "done" } },
+        expectedStatus: ExecutionStatus.Paused,
+        tools: {
+          required: [{ tool: GetOrderTool }],
+          forbidden: [RefundTool],
+          invariants: [{ tool: RefundTool, holds: later }],
+        },
+        retrieval: { requiredDocIds: ["b", "a"], k: 3 },
+        judges: [DeskAgent],
+        beforeAttempt: hook,
+        afterAttempt: later,
+        tier: "full",
+        tags: ["plan:free"],
+        cohorts: ["c"],
+        isInvariant: true,
+        security: true,
+        variants: [{ input: "x", relation: { kind: "same-route" } }],
+      }),
+    );
     const parts = caseSurfaceOf(suite, written, {}, { toolCassette: "t" }).parts;
     expect(parts.turns).toBe(
       digest([
@@ -215,7 +218,7 @@ describe("a suite policy's surface, part by part", () => {
 
   it("every part the suite states, with its value; the cases, the name and the files are none", () => {
     const hook = (): undefined => undefined;
-    const meta = {
+    const meta = asFixture<Parameters<typeof suitePolicySurfaceOf>[0]>({
       name: "p-eval-suite",
       start: DeskAgent,
       target: GetOrderTool,
@@ -239,7 +242,7 @@ describe("a suite policy's surface, part by part", () => {
       cases: [evalCase({ name: "a", input: "x" })],
       description: "ignored",
       toolCassette: "c.json",
-    } as never as Parameters<typeof suitePolicySurfaceOf>[0];
+    });
     const surface = suitePolicySurfaceOf(meta);
     expect(surface.itemId).toBe("suite-policy:p-eval-suite");
     const expected: Record<string, unknown> = {
@@ -272,14 +275,14 @@ describe("a suite policy's surface, part by part", () => {
     class Stub {
       readonly stub = true;
     }
-    const meta = {
+    const meta = asFixture<Parameters<typeof suitePolicySurfaceOf>[0]>({
       name: "s-eval-suite",
       target: DeskAgent,
       toolEvalMode: ToolEvalMode.Sandbox,
       judges: [],
       cascade: EvalCascade.StopAtFirstFailure,
       sandbox: [Stub, { provide: sandboxToken, useValue: "v" }],
-    } as never as Parameters<typeof suitePolicySurfaceOf>[0];
+    });
     const withDigest = { sourceDigestOf: () => "v1" };
     expect(suitePolicySurfaceOf(meta, withDigest).parts.sandbox).toBe(
       canonicalDigest(
@@ -287,10 +290,10 @@ describe("a suite policy's surface, part by part", () => {
         canonicalOptionsOf(withDigest),
       ),
     );
-    const other = {
+    const other = asFixture<Parameters<typeof suitePolicySurfaceOf>[0]>({
       ...meta,
       sandbox: [Stub, { provide: new InjectionToken<string>("other-token"), useValue: "v" }],
-    } as never as Parameters<typeof suitePolicySurfaceOf>[0];
+    });
     expect(suitePolicySurfaceOf(other, withDigest).parts.sandbox).not.toBe(
       suitePolicySurfaceOf(meta, withDigest).parts.sandbox,
     );
@@ -304,14 +307,14 @@ describe("a suite policy's surface, part by part", () => {
     class Stub {
       readonly stub = true;
     }
-    const meta = {
+    const meta = asFixture<Parameters<typeof suitePolicySurfaceOf>[0]>({
       name: "s-eval-suite",
       target: DeskAgent,
       toolEvalMode: ToolEvalMode.Sandbox,
       judges: [],
       cascade: EvalCascade.StopAtFirstFailure,
       sandbox: [Stub],
-    } as never as Parameters<typeof suitePolicySurfaceOf>[0];
+    });
     expect(() => suitePolicySurfaceOf(meta, { sourceDigestOf: () => undefined })).toThrow(
       "[eval.surface-uncanonical] Stub: the class has no source digest: its code would be left out of the surface",
     );
@@ -321,14 +324,14 @@ describe("a suite policy's surface, part by part", () => {
 });
 
 describe("a judge's surface, part by part", () => {
-  const record = {
+  const record = asFixture<Parameters<typeof judgeSurfaceOf>[0]>({
     name: "grounded-judge",
     deps: [],
     prompt: "./criterion.prompt.md",
     threshold: 0.8,
     model: "m-1",
     modelProvider: RefundTool,
-  } as never as Parameters<typeof judgeSurfaceOf>[0];
+  });
 
   it("every part of a declarative judge", () => {
     const surface = judgeSurfaceOf(record, {
@@ -351,13 +354,13 @@ describe("a judge's surface, part by part", () => {
   });
 
   it("every part of a code judge", () => {
-    const code = { name: "code-judge", deps: [] } as never as Parameters<typeof judgeSurfaceOf>[0];
+    const code = asFixture<Parameters<typeof judgeSurfaceOf>[0]>({ name: "code-judge", deps: [] });
     const surface = judgeSurfaceOf(code, { sourceDigest: "s" });
     expect(surface.parts).toEqual({ form: digest("code"), code: digest("s") });
   });
 
   it("what is left out fails closed, naming the judge and what it needs", () => {
-    const code = { name: "code-judge", deps: [] } as never as Parameters<typeof judgeSurfaceOf>[0];
+    const code = asFixture<Parameters<typeof judgeSurfaceOf>[0]>({ name: "code-judge", deps: [] });
     expect(() => judgeSurfaceOf(record, { modelIdentityDigest: "m" })).toThrow(
       "[eval.surface-uncanonical] judge:grounded-judge: a declarative judge needs its prompt identity",
     );
@@ -373,7 +376,7 @@ describe("a judge's surface, part by part", () => {
   });
 
   it("a code judge needs no prompt or model identity, a declarative one no source digest", () => {
-    const code = { name: "code-judge", deps: [] } as never as Parameters<typeof judgeSurfaceOf>[0];
+    const code = asFixture<Parameters<typeof judgeSurfaceOf>[0]>({ name: "code-judge", deps: [] });
     expect(() => judgeSurfaceOf(code, { sourceDigest: "s" })).not.toThrow();
     expect(() =>
       judgeSurfaceOf(record, { promptIdentityDigest: "p", modelIdentityDigest: "m" }),
@@ -582,7 +585,7 @@ describe("the surfaces of a suite", () => {
     cases: [written],
     ...extra,
   });
-  const recordOf = (cls: object): JudgeRecord => componentOf(cls)?.meta as unknown as JudgeRecord;
+  const recordOf = (cls: object): JudgeRecord => asFixture<JudgeRecord>(componentOf(cls)?.meta);
   const reading =
     (files: Record<string, string>) =>
     (path: string): string => {

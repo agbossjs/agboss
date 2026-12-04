@@ -52,7 +52,7 @@ class CodeJudge implements JudgeHandler<PlainTextDto> {
   }
 }
 
-@Judge({ name: "declarative-judge", prompt: "Is it kind?", output: PlainTextDto })
+@Judge({ name: "declarative-judge", prompt: inline("Is it kind?"), output: PlainTextDto })
 class DeclarativeJudge {}
 
 class Plain extends RagSource {
@@ -64,7 +64,12 @@ class Plain extends RagSource {
 @RagReranker({ name: "model-reranker", description: "Reranks by a model", candidates: 9 })
 class ModelReranker {}
 
-@RagReranker({ name: "code-reranker", description: "Reranks by code", candidates: 9 })
+@RagReranker({
+  name: "code-reranker",
+  description: "Reranks by code",
+  candidates: 9,
+  deps: [SpendRecorder],
+})
 class CodeReranker {
   constructor(readonly recorder: SpendRecorder) {}
   rerank() {

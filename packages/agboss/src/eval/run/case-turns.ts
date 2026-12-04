@@ -68,7 +68,7 @@ async function runTurn(
     if (last.status !== ExecutionStatus.Paused) break;
     if (isPassTime(script)) {
       const passed = await afterTimePassed(parts, last, script);
-      // the run's own end by a passed deadline is the turn's failure, told as any other
+      // the run's own end by a passed deadline is the turn's failure, told like any other
       if (passed.output === undefined) throw passed.error;
       last = passed.output;
     } else if (isReassign(script)) last = await afterReassigned(parts, last, script);

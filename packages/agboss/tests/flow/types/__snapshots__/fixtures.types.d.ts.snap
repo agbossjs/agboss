@@ -20,6 +20,7 @@ import type { ArticleDto, ArticleRequestDto, ChangesRequestedDto, DraftApprovedD
 import type { AnswerGroundedJudge, DeleteOrderTool, DeskAgent, DeskAnswerDto, DeskExecutionContext, DeskTenantContext, DeskWorkflowFinish, DeskWorkflowStart, EvalDeskApplication, EvalDeskWorkflow, GetOrderTool, HandOverDto, HandOverWorkflowFinish, RefundRecordedJudge, RefundTool } from "../tests/flow/fixtures/eval-desk.fixture.js";
 import type { JudgedDeskAgent, JudgedDeskApplication, JudgedDeskFinish, JudgedDeskStart, JudgedDeskWorkflow, SensitiveMessageDto, TaskPiiJudge } from "../tests/flow/fixtures/eval-pii.fixture.js";
 import type { AnswerWorkflowFinish, AskDto, AskWorkflowStart, EvalsApplication, LookupAgent, LookupTool, LookupWorkflow, QuotesLookupJudge } from "../tests/flow/fixtures/evals.fixture.js";
+import type { MovableApplication, MovableExternalTask, MovableWorkflow, MovableWorkflowStart } from "../tests/flow/fixtures/expiry-movable.fixture.js";
 import type { PublicExpiryApplication, PublicExpiryWorkflow, PublicExpiryWorkflowStart } from "../tests/flow/fixtures/expiry-public.fixture.js";
 import type { CappedExpiryApplication, DirectorExternalTask, ExpiryApplication, ExpiryDoneDto, ExpiryWorkflow, ExpiryWorkflowFinish, ExpiryWorkflowStart, HourDirectorExternalTask, ManagerExternalTask, OwnerExternalTask, OwnerWorkflow, OwnerWorkflowStart, PlainWorkflow, PlainWorkflowStart, RecordEscalatedAction, RecordExpiryAction, ReviewerExternalTask, ReviewerWorkflow, ReviewerWorkflowStart, ShortExpiryWorkflow, ShortExpiryWorkflowStart, ShortManagerExternalTask, SlowEscalationAction, SlowExpiryWorkflow, SlowExpiryWorkflowStart, SlowManagerExternalTask } from "../tests/flow/fixtures/expiry.fixture.js";
 import type { DraftEditorAgent, DraftHistoryAction, DraftHistoryWorkflowFinish, FirstDraftAgent, HistoryOfferApplication, HistoryOfferWorkflow, HistoryOfferWorkflowStart, ReviewDraftAction } from "../tests/flow/fixtures/history.fixture.js";
@@ -228,6 +229,8 @@ declare module "../src/flow/generated-types.js" {
       "mark-unit-failed-action": OrgChartFailedDto;
       "middle-trip-workflow": TripDto;
       "middle-trip-workflow-start": TripRequestDto;
+      "movable-external-task": ExpiryDecisionDto;
+      "movable-workflow-start": ExpiryOrderDto;
       "nested-charged-trip-workflow-start": TripRequestDto;
       "nested-quorum-trip-workflow-start": TripRequestDto;
       "notify-finance-team-action": NoOutput;
@@ -673,6 +676,9 @@ declare module "../src/flow/generated-types.js" {
       "middle-trip-workflow-start": TripRequestDto;
       "mismatched-panel-workflow": CandidateDto;
       "model-panel-workflow": CandidateDto;
+      "movable-external-task": { ask: Tracked<ExpiryOrderDto, typeof MovableWorkflowStart> };
+      "movable-workflow": ExpiryOrderDto;
+      "movable-workflow-start": ExpiryOrderDto;
       "nested-charged-trip-workflow": TripRequestDto;
       "nested-charged-trip-workflow-start": TripRequestDto;
       "nested-quorum-trip-workflow": TripRequestDto;
@@ -795,7 +801,7 @@ declare module "../src/flow/generated-types.js" {
       "ranker-agent": { checks: readonly Tracked<CompanyCheckDto, typeof CompanyAuditAgent | typeof ItemBlindAgent>[] };
       "ranking-workflow-finish": NoInput;
       "record-escalated-action": { order: Tracked<ExpiryOrderDto, typeof ExpiryWorkflowStart | typeof PublicExpiryWorkflowStart>; decision: Tracked<ExpiryDecisionDto, typeof DirectorExternalTask | typeof HourDirectorExternalTask> };
-      "record-expiry-action": { order: Tracked<ExpiryOrderDto, typeof ExpiryWorkflowStart | typeof OwnerWorkflowStart | typeof PlainWorkflowStart | typeof PublicExpiryWorkflowStart | typeof ReviewerWorkflowStart | typeof ShortExpiryWorkflowStart | typeof SlowExpiryWorkflowStart>; decision: Tracked<ExpiryDecisionDto, typeof DirectorExternalTask | typeof ManagerExternalTask | typeof OwnerExternalTask | typeof ReviewerExternalTask | typeof ShortManagerExternalTask | typeof SlowManagerExternalTask> };
+      "record-expiry-action": { order: Tracked<ExpiryOrderDto, typeof ExpiryWorkflowStart | typeof MovableWorkflowStart | typeof OwnerWorkflowStart | typeof PlainWorkflowStart | typeof PublicExpiryWorkflowStart | typeof ReviewerWorkflowStart | typeof ShortExpiryWorkflowStart | typeof SlowExpiryWorkflowStart>; decision: Tracked<ExpiryDecisionDto, typeof DirectorExternalTask | typeof ManagerExternalTask | typeof OwnerExternalTask | typeof ReviewerExternalTask | typeof ShortManagerExternalTask | typeof SlowManagerExternalTask | typeof MovableExternalTask> };
       "record-extension-action": { order: Tracked<ExpiryOrderDto, typeof ExtendManagerWorkflowStart | typeof ExtendOpenWorkflowStart | typeof ExtendOwnerWorkflowStart>; decision: Tracked<ExpiryDecisionDto, typeof ExtendManagerExternalTask | typeof ExtendOpenExternalTask | typeof ExtendOwnerExternalTask> };
       "record-listed-action": { order: Tracked<ListOrderDto, typeof ListFinanceWorkflowStart | typeof ListManagerWorkflowStart | typeof ListOpenWorkflowStart | typeof ListOwnerWorkflowStart>; decision: Tracked<ListDecisionDto, typeof ListFinanceExternalTask | typeof ListManagerExternalTask | typeof ListOpenExternalTask | typeof ListOwnerExternalTask> };
       "recovery-panel-workflow": CandidateDto;
@@ -1025,6 +1031,7 @@ declare module "../src/flow/generated-types.js" {
       "mark-review-failed-action": CompanyReviewFailedDto;
       "mark-unit-failed-action": OrgChartFailedDto;
       "middle-trip-workflow-finish": TripDto;
+      "movable-external-task": ExpiryDecisionDto;
       "no-offer-failed-workflow-finish": CompanyReviewFailedDto;
       "no-offer-rejected-workflow-finish": CompanyRejectedDto;
       "no-order-workflow-finish": WorkflowStartTextDto;
@@ -1176,6 +1183,7 @@ declare module "../src/flow/generated-types.js" {
       "list-open-workflow-start": { input: ListOrderDto; output: ListDoneDto; readonly finishes: "list-workflow-finish" };
       "list-owner-workflow-start": { input: ListOrderDto; output: ListDoneDto; readonly finishes: "list-workflow-finish" };
       "middle-trip-workflow-start": { input: TripRequestDto; output: TripDto; readonly finishes: "middle-trip-workflow-finish" };
+      "movable-workflow-start": { input: ExpiryOrderDto; output: ExpiryDoneDto; readonly finishes: "expiry-workflow-finish" };
       "nested-charged-trip-workflow-start": { input: TripRequestDto; output: TripSummaryDto; readonly finishes: "trip-charged-workflow-finish" };
       "nested-quorum-trip-workflow-start": { input: TripRequestDto; output: TripRequestDto | TripSummaryDto; readonly finishes: "trip-not-reserved-workflow-finish" | "trip-reviewed-workflow-finish" };
       "offer-workflow-start": { input: ShortlistDto; output: OfferDraftDto | OfferSentDto; readonly finishes: "offer-failed-workflow-finish" | "offer-sent-workflow-finish" };
@@ -1300,6 +1308,7 @@ declare module "../src/flow/generated-types.js" {
       "list-manager-external-task": { readonly input: ListOrderDto; readonly output: ListDecisionDto };
       "list-open-external-task": { readonly input: ListOrderDto; readonly output: ListDecisionDto };
       "list-owner-external-task": { readonly input: ListOrderDto; readonly output: ListDecisionDto };
+      "movable-external-task": { readonly input: ExpiryOrderDto; readonly output: ExpiryDecisionDto };
       "owner-tool-approval": { readonly input: BedQueryDto | ScoreDto; readonly output: { readonly approved: boolean; readonly reason?: string; readonly overrideInput?: BedQueryDto | ScoreDto } };
       "payout-tool-approval": { readonly input: PayoutRequestDto; readonly output: { readonly approved: boolean; readonly reason?: string; readonly overrideInput?: PayoutRequestDto } };
       "pt-any-tool-approval": { readonly input: PtLimitAskDto; readonly output: { readonly approved: boolean; readonly reason?: string; readonly overrideInput?: PtLimitAskDto } };
@@ -2338,6 +2347,21 @@ declare module "../tests/flow/fixtures/evals.fixture.js" {
   }
   interface QuotesLookupJudge {
     readonly [agbossComponent]?: { readonly name: "quotes-lookup-judge" };
+  }
+}
+
+declare module "../tests/flow/fixtures/expiry-movable.fixture.js" {
+  interface MovableApplication {
+    readonly [agbossTenantContext]?: false;
+  }
+  interface MovableExternalTask {
+    readonly [agbossComponent]?: { readonly name: "movable-external-task"; readonly kind: ComponentKind.ExternalTask };
+  }
+  interface MovableWorkflow {
+    readonly [agbossComponent]?: { readonly name: "movable-workflow"; readonly kind: ComponentKind.Workflow };
+  }
+  interface MovableWorkflowStart {
+    readonly [agbossComponent]?: { readonly name: "movable-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
   }
 }
 

@@ -1,6 +1,7 @@
 import { EvalSuite, evalCase, toolCall, turn } from "@agboss/core/eval";
 import { AskWorkflowStart, LookupTool } from "../desk.application.js";
 
+// @ts-expect-error -- a project fixture: its types are the ones `agboss check` writes beside it, not the framework's own
 @EvalSuite({
   name: "steady-eval-suite",
   description: "Order 7 is looked up",

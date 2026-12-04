@@ -1,4 +1,6 @@
 /** #1466: the canonical form, pinned byte for byte — what is one text, what is two, and what fails closed. */
+import { runInNewContext } from "node:vm";
+import { asFixture } from "../helpers/as-fixture.js";
 import { describe, expect, it } from "vitest";
 import {
   canonicalDigest,
@@ -11,8 +13,7 @@ import {
 
 /** A function whose text is exactly `source`, built outside the test file's own transform. */
 const fromSource = (source: string): (() => unknown) =>
-  // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  new Function(`return ${source};`)() as () => unknown;
+  runInNewContext(`(${source})`) as () => unknown;
 
 const errorOf = (run: () => unknown): SurfaceError => {
   try {
@@ -335,10 +336,9 @@ describe("canonicalJson: what is a class and what is not", () => {
   it("a method named like a class, a function with a class inside, are functions", () => {
     const { classify } = { classify: () => 1 };
     expect(canonicalJson(classify, { ...classId, ...fn })).toBe('{"$fn":"d"}');
-    const holder = fromSource("({ classify() { return 1; } })") as unknown as Record<
-      string,
-      () => number
-    >;
+    const holder = asFixture<Record<string, () => number>>(
+      fromSource("({ classify() { return 1; } })"),
+    );
     expect(canonicalJson(holder.classify, { ...classId, ...fn })).toBe('{"$fn":"d"}');
     const inner = fromSource("() => { class Inner { x = 1; } return Inner; }");
     expect(canonicalJson(inner, { ...classId, ...fn })).toBe('{"$fn":"d"}');

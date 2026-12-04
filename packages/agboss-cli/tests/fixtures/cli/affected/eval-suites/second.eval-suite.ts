@@ -4,6 +4,7 @@ import { AskWorkflowStart, LookupTool } from "../desk.application.js";
 @EvalSuite({
   name: "second-eval-suite",
   description: "Order 7 again, twice",
+  // @ts-expect-error -- a project fixture: its types are the ones `agboss check` writes beside it, not the framework's own
   start: AskWorkflowStart,
   // a step of a few milliseconds varies by more than any share between two runs: a test saves twice
   ratchetNoiseFloor: { latency: 1000 },

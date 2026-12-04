@@ -17,6 +17,7 @@ export const FIXTURE_WORKFLOWS: readonly string[] = [
   "agent-expiry.fixture.ts",
   "evals.fixture.ts",
   "expiry.fixture.ts",
+  "expiry-movable.fixture.ts",
   "expiry-public.fixture.ts",
   "history.fixture.ts",
   "launch.fixture.ts",

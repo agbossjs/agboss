@@ -97,6 +97,7 @@ export async function builtDirectory(
     retire?: "after-signing" | "before-signing";
     attest?: boolean;
     attested?: readonly string[];
+    attestSequence?: number;
     code?: string;
   } = {},
 ): Promise<BuiltDirectory> {

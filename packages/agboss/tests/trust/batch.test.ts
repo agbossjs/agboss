@@ -3,6 +3,7 @@
  * The expected values are written out by hand, never derived from the code under test.
  */
 import { createHash } from "node:crypto";
+import { asFixture } from "../helpers/as-fixture.js";
 import { describe, expect, it } from "vitest";
 import {
   batchPayloadOf,
@@ -359,10 +360,10 @@ describe("waitingOf", () => {
     parts: Record<string, string> | undefined,
     timestamp: string,
   ): VerifiedRecord =>
-    ({
+    asFixture<VerifiedRecord>({
       entry: { recordId: "r-1", itemKind, ...(parts === undefined ? {} : { parts }) },
       batch: { timestamp },
-    }) as unknown as VerifiedRecord;
+    });
   const status = (itemId: string, state: ItemState, heads: VerifiedRecord[] = []): ItemStatus => ({
     itemId,
     state,
