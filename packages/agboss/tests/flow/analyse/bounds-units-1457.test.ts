@@ -21,6 +21,7 @@ import { declaredExecutionLimitsOf } from "../../../src/flow/decorators/workflow
 import { CompanyReviewWorkflow } from "../../flow/fixtures/children.fixture.js";
 import type { Class } from "../../../src/components/injection.js";
 import { MAX_TIMEOUT } from "../../../src/units/timer-limits.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 import { branch, edge, graphOf, join, named, node } from "./graph-fixture.js";
 
 describe("the problem of a timeout, as text", () => {
@@ -58,13 +59,17 @@ describe("the problem of a timeout, as text", () => {
   });
 });
 
+/** `@Arbitrate` on a target no generated types describe. */
+const untypedArbitrate =
+  asFixture<(...targets: Class[]) => (value: unknown, context: unknown) => void>(Arbitrate);
+
 class JudgedTarget {
   readonly target = true;
 }
 
 @Arbiter({ name: "code-judge" })
 class CodeJudge {
-  @Arbitrate(JudgedTarget)
+  @untypedArbitrate(JudgedTarget)
   fromTarget(): void {
     /* nothing */
   }
@@ -75,7 +80,7 @@ class ModelJudge {}
 
 @Arbiter({ name: "own-timeout-judge", timeout: 5000 } as never)
 class OwnTimeoutJudge {
-  @Arbitrate(JudgedTarget)
+  @untypedArbitrate(JudgedTarget)
   fromTarget(): void {
     /* nothing */
   }
@@ -83,7 +88,7 @@ class OwnTimeoutJudge {
 
 @Arbiter({ name: "bad-timeout-judge", timeout: 0 } as never)
 class BadTimeoutJudge {
-  @Arbitrate(JudgedTarget)
+  @untypedArbitrate(JudgedTarget)
   fromTarget(): void {
     /* nothing */
   }
