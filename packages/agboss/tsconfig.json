@@ -54,6 +54,7 @@
     "vitest.mutation-store-bound.config.ts",
     "vitest.mutation-files-pii.config.ts",
     "vitest.mutation-trust.config.ts",
+    "vitest.mutation-erasure.config.ts",
     "vitest.mutation-manifest.config.ts",
     "vitest.mutation-effect-guard.config.ts",
     ".agboss/types.d.ts"

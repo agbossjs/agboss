@@ -330,10 +330,8 @@ export class InMemoryExecutionHistoryRepository extends ExecutionHistoryReposito
   deleteExpired(cutoff: Date): Promise<number> {
     let removed = 0;
     for (const [key, record] of this.database.executionHistory)
-      if (record.endedAt !== undefined && Date.parse(record.endedAt) < cutoff.getTime()) {
-        this.database.executionHistory.delete(key);
-        removed += 1;
-      }
+      if (record.endedAt !== undefined && Date.parse(record.endedAt) < cutoff.getTime())
+        removed += Number(this.database.executionHistory.delete(key));
     return Promise.resolve(removed);
   }
 
