@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   isLocalSpecifier,
+  isRecord,
   isScopeAlias,
   npmAliasTarget,
   type DeclaredDependencies,
@@ -33,10 +34,10 @@ export const lockfilesIn = (dir: string): string[] =>
   LOCKFILES.map((name) => join(dir, name)).filter((file) => existsSync(file));
 
 /** The nearest folder from `root` up that holds a lockfile, and the lockfiles it holds; undefined for a project with none. */
-function nearestLockfiles(root: string): string[] | undefined {
+function nearestLockfiles(root: string): readonly [string, ...string[]] | undefined {
   for (let dir = root; ; dir = dirname(dir)) {
-    const found = lockfilesIn(dir);
-    if (found.length > 0) return found;
+    const [first, ...rest] = lockfilesIn(dir);
+    if (first !== undefined) return [first, ...rest];
     if (dirname(dir) === dir) return undefined;
   }
 }
@@ -44,16 +45,14 @@ function nearestLockfiles(root: string): string[] | undefined {
 /** The nearest lockfile from `root` up; undefined for a project with none. */
 export const nearestLockfile = (root: string): string | undefined => nearestLockfiles(root)?.[0];
 
-const tableOf = (value: unknown): Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+const tableOf = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 
 /** The dependency tables of the `package.json` beside the lockfile; empty where it is not readable. */
 export function declaredDependenciesOf(directory: string): DeclaredDependencies {
   const file = join(directory, "package.json");
   let parsed: unknown = {};
   try {
+    // Stryker disable next-line StringLiteral: equivalent: with no encoding the file is read as a Buffer, which `JSON.parse` reads as the same text
     parsed = JSON.parse(readFileSync(file, "utf8"));
   } catch {
     // none readable: nothing is known to be development-only
@@ -151,9 +150,9 @@ function parsedOf(
 /** The `@agboss/*` packages of the project's lockfile at `root`, or why none can be read. */
 export function readLockfile(root: string): LockfileRead {
   const files = nearestLockfiles(root);
-  const [file] = files ?? [];
-  if (files === undefined || file === undefined) return { kind: "none" };
-  if (files.length > 1) return ambiguousLockfile(file);
+  if (files === undefined) return { kind: "none" };
+  const [file, ...others] = files;
+  if (others.length > 0) return ambiguousLockfile(file);
   const parsed = parsedOf(file, readFileSync(file, "utf8"));
   if (typeof parsed === "string") return { kind: "unsupported", file, reason: parsed };
   const declared = declaredDependenciesOf(dirname(file));

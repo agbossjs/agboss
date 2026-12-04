@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parse } from "yaml";
+import { isRecord } from "./lockfile-types.js";
 import type { ProvenanceEntry, ProvenanceFailure } from "./verify-package.js";
 
 /**
@@ -18,28 +19,28 @@ const mismatch = (message: string): ProvenanceFailure => ({
   message,
 });
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /** A JSON file as a record; undefined where it is missing or is not one. */
 function jsonOf(file: string): Record<string, unknown> | undefined {
   try {
+    // Stryker disable next-line StringLiteral: equivalent: with no encoding the file is read as a Buffer, which `JSON.parse` reads as the same text
     const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
     return isRecord(parsed) ? parsed : undefined;
   } catch {
-    return undefined;
+    // not readable: not there
   }
+  return undefined;
 }
 
 /** The folders Node looks in, from the application's folder up to the lockfile's (the lockfile's alone where the application is not inside it). */
 export function searchedFolders(appRoot: string, lockDir: string): string[] {
   const top = resolve(lockDir);
   const from = relative(top, resolve(appRoot));
-  if (from.startsWith("..") || resolve(top, from) !== resolve(appRoot)) return [top];
+  if (from === ".." || from.startsWith(`..${sep}`) || isAbsolute(from)) return [top];
   const folders: string[] = [];
+  // the application is inside the lockfile's folder: the walk up reaches it
   for (let dir = resolve(appRoot); ; dir = dirname(dir)) {
     folders.push(dir);
-    if (dir === top || dirname(dir) === dir) return folders;
+    if (dir === top) return folders;
   }
 }
 
@@ -52,19 +53,24 @@ function npmRecord(modules: string, name: string): string | undefined {
 
 /** The integrity pnpm recorded for `name@version` in its virtual store's lockfile. */
 function pnpmRecord(modules: string, name: string, version: string): string | undefined {
-  const file = join(modules, ".pnpm", "lock.yaml");
-  if (!existsSync(file)) return undefined;
+  const parsed = yamlOf(join(modules, ".pnpm", "lock.yaml"));
+  const packages = isRecord(parsed) && isRecord(parsed.packages) ? parsed.packages : {};
+  const entry = packages[`${name}@${version}`] ?? packages[`/${name}@${version}`];
+  const resolution = isRecord(entry) ? entry.resolution : undefined;
+  return isRecord(resolution) && typeof resolution.integrity === "string"
+    ? resolution.integrity
+    : undefined;
+}
+
+/** A YAML file as it parses; undefined where it is missing or is not YAML. */
+function yamlOf(file: string): unknown {
   try {
-    const parsed: unknown = parse(readFileSync(file, "utf8"));
-    const packages = isRecord(parsed) && isRecord(parsed.packages) ? parsed.packages : {};
-    const entry = packages[`${name}@${version}`] ?? packages[`/${name}@${version}`];
-    const resolution = isRecord(entry) ? entry.resolution : undefined;
-    return isRecord(resolution) && typeof resolution.integrity === "string"
-      ? resolution.integrity
-      : undefined;
+    // Stryker disable next-line StringLiteral: equivalent: with no encoding the file is read as a Buffer, which the parser reads as the same text
+    return parse(readFileSync(file, "utf8"));
   } catch {
-    return undefined;
+    // not readable: not there
   }
+  return undefined;
 }
 
 /** Why the copy found at `modules` is not the verified one; undefined where it is. */

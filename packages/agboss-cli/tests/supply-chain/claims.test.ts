@@ -356,6 +356,38 @@ describe("the statement", () => {
     ).toBe(none);
   });
 
+  it("a commit is exactly forty lowercase hex digits, and a dependency of another shape is passed over", () => {
+    const none = "the statement names no commit of the repository";
+    const commit = "af1db00aa9bcb0b5d2b8046f51ae83ad05c6a3fe";
+    for (const bad of [`${commit}a`, `x${commit}`, commit.slice(0, 39), 5, null, [commit]])
+      expect(
+        claimsOf(
+          edited(
+            (s) => (s.predicate.buildDefinition.resolvedDependencies[0].digest.gitCommit = bad),
+          ),
+          SAN,
+          claimed,
+        ),
+      ).toBe(none);
+    const mixed = edited((s) => {
+      const good = s.predicate.buildDefinition.resolvedDependencies[0];
+      s.predicate.buildDefinition.resolvedDependencies = [
+        { uri: 5, digest: { gitCommit: commit } },
+        { uri: good.uri, digest: { gitCommit: 7 } },
+        { uri: null },
+        null,
+        good,
+      ];
+    });
+    expect(claimsOf(mixed, SAN, claimed)).toEqual({ commitHash: commit });
+  });
+
+  it("a certificate that names no trigger does not vouch for a release build", () => {
+    expect(claimsOf(statement, SAN, claimed, { ...FACTS, trigger: undefined })).toBe(
+      "the certificate does not say a push, a release or a dispatch started the build",
+    );
+  });
+
   it("takes the commit of the dependency on the repository when others come first", () => {
     const more = edited((s) => {
       s.predicate.buildDefinition.resolvedDependencies.unshift({

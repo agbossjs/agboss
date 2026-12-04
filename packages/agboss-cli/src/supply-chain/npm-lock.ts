@@ -1,4 +1,5 @@
 import {
+  isRecord,
   isScopeAlias,
   sha512IntegrityOf,
   type LockedPackage,
@@ -13,9 +14,7 @@ import {
  */
 
 const SCOPE = "@agboss/";
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const MODULES = "node_modules/";
 
 /** A copy of a package in the tree. */
 interface Copy {
@@ -29,13 +28,13 @@ interface Copy {
 /** Where an entry comes from: an alias, a link or a path, or an http(s) tarball. */
 function sourceOf(entry: Record<string, unknown>, alias: boolean): PackageSource {
   if (alias) return "alias";
-  const resolved = typeof entry.resolved === "string" ? entry.resolved : "";
-  return entry.link === true || !/^https?:\/\//u.test(resolved) ? "local" : "registry";
+  const fromTarball = typeof entry.resolved === "string" && /^https?:\/\//u.test(entry.resolved);
+  return entry.link === true || !fromTarball ? "local" : "registry";
 }
 
 /** A copy of a package at the install path `key`, which says its name as much as the entry does. */
 function copyOf(key: string, entry: Record<string, unknown>): Copy | undefined {
-  const path = key.split("node_modules/").pop() ?? "";
+  const path = key.slice(key.lastIndexOf(MODULES) + MODULES.length);
   const real = typeof entry.name === "string" ? entry.name : path;
   if (!path.startsWith(SCOPE) && !real.startsWith(SCOPE)) return undefined;
   const name = path.startsWith(SCOPE) ? path : real;
@@ -54,7 +53,7 @@ export function npmLockPackages(parsed: unknown): readonly LockedPackage[] | und
     return undefined;
   const table = isRecord(parsed.packages) ? parsed.packages : {};
   const copies = Object.entries(table).flatMap(([key, entry]) => {
-    const copy = isRecord(entry) && key.includes("node_modules/") ? copyOf(key, entry) : undefined;
+    const copy = isRecord(entry) && key.includes(MODULES) ? copyOf(key, entry) : undefined;
     return copy === undefined ? [] : [copy];
   });
   const groups = new Map<string, Copy[]>();

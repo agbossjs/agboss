@@ -19,8 +19,12 @@ export function npmAliasTarget(specifier: string): string | undefined {
   if (!specifier.startsWith("npm:")) return undefined;
   const target = specifier.slice(4);
   const at = target.indexOf("@", 1);
-  return at < 0 ? target : target.slice(0, at);
+  return at === -1 ? target : target.slice(0, at);
 }
+
+/** Whether `value` is a plain object (not null, not a list): what a parsed lockfile or `package.json` is made of. */
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** One `@agboss/*` package at one version, as the lockfile resolves it. */
 export interface LockedPackage {

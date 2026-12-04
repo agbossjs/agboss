@@ -16,7 +16,6 @@ import type { BuildManifest, PackageProvenance } from "./manifest-types.js";
 /** One sealed package, as start reads it. */
 export type SealedPackage = PackageProvenance["packages"][string];
 
-const NAME = /^@agboss\/[a-z0-9][a-z0-9._-]*$/u;
 const STATUSES = new Set<unknown>(["verified", "overridden"]);
 const TEXT_FIELDS = [
   "version",
@@ -36,9 +35,12 @@ const problem = (message: string): BuildProblem => ({
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** Whether `name` is the name of a package of the scope. */
+const isFrameworkName = (name: string): boolean => /^@agboss\/[a-z0-9][a-z0-9._-]*$/u.test(name);
+
 /** Why a sealed entry is not one the gate writes; none when it is. */
 function malformedOf(name: string, entry: unknown): string | undefined {
-  if (!NAME.test(name))
+  if (!isFrameworkName(name))
     return `packageProvenance names "${name.slice(0, 60)}", which is no @agboss/* package`;
   if (!isRecord(entry)) return `packageProvenance of ${name} is not an entry`;
   const bad = TEXT_FIELDS.filter(
@@ -68,11 +70,13 @@ export function installedVersionOf(name: string, from: string): string | undefin
 /** The `version` a `package.json` states; undefined when the file is not one. */
 function versionIn(file: string): string | undefined {
   try {
+    // Stryker disable next-line StringLiteral: equivalent: with no encoding the file is read as a Buffer, which `JSON.parse` reads as the same text
     const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
     return isRecord(parsed) && typeof parsed.version === "string" ? parsed.version : undefined;
   } catch {
-    return undefined;
+    // not readable: no version
   }
+  return undefined;
 }
 
 /** What differs between one sealed package and what is installed. */
@@ -116,13 +120,13 @@ export function provenanceSummaryOf(
   provenance: PackageProvenance | null,
 ): readonly PackageProvenanceSummary[] {
   if (provenance === null) return [];
-  return Object.entries(provenance.packages)
-    .sort(([left], [right]) => (left < right ? -1 : 1))
-    .map(([name, entry]) => ({
-      name,
-      version: entry.version,
-      status: entry.status,
-      commitHash: entry.commitHash,
-      ...(entry.overrideReason === undefined ? {} : { overrideReason: entry.overrideReason }),
-    }));
+  const entries = Object.entries(provenance.packages);
+  entries.sort(([left], [right]) => left.localeCompare(right));
+  return entries.map(([name, entry]) => ({
+    name,
+    version: entry.version,
+    status: entry.status,
+    commitHash: entry.commitHash,
+    ...(entry.overrideReason === undefined ? {} : { overrideReason: entry.overrideReason }),
+  }));
 }

@@ -6,9 +6,7 @@ import type { LockedPackage } from "./lockfile-types.js";
 import {
   DEFAULT_REGISTRY,
   isFailure,
-  localFailure,
   verifyPackage,
-  aliasFailure,
   type ProvenanceEntry,
   type ProvenanceFailure,
   type SupplyChainPorts,
@@ -49,17 +47,17 @@ const missing = (message: string): ProvenanceFailure => ({
   message,
 });
 
-/** The override for `name`, when one is in force at `now`; an expired one is named, not applied. */
+/** The override for `name` in force at `now`; `expired` where one is signed and none is in force; undefined where none is signed. */
 function overrideFor(
   allowed: readonly AllowedPackage[],
   name: string,
   now: Date,
-): { readonly live?: AllowedPackage; readonly expired: boolean } {
+): AllowedPackage | "expired" | undefined {
   const named = allowed.filter((one) => one.packageName === name);
   const live = named.find(
     (one) => one.expiresAt === undefined || Date.parse(one.expiresAt) > now.getTime(),
   );
-  return live === undefined ? { expired: named.length > 0 } : { live, expired: false };
+  return live ?? (named.length > 0 ? "expired" : undefined);
 }
 
 /** The entry of a package that runs on a signed override: what is known of it, and that nothing was verified. */
@@ -105,24 +103,19 @@ async function accountFor(
   lockFile: string,
 ): Promise<ProvenanceEntry | ProvenanceFailure> {
   const now = input.ports.now();
-  const result =
-    one.source === "local"
-      ? localFailure(one)
-      : one.source === "alias"
-        ? aliasFailure(one)
-        : await verifyPackage(one, input.registry ?? DEFAULT_REGISTRY, input.ports);
+  const result = await verifyPackage(one, input.registry ?? DEFAULT_REGISTRY, input.ports);
   if (!isFailure(result)) return result;
   // positive evidence of tampering (the bundle verifies for something else, the bytes differ, an alias) is never excused
   if (result.code === "supply-chain.provenance-mismatch") return result;
   const override = overrideFor(input.allowed, one.name, now);
-  if (override.live !== undefined)
+  if (typeof override === "object")
     return overriddenEntry(
       one,
-      override.live.reason,
+      override.reason,
       now,
       installedVersionOf(input.root, lockFile, one.name),
     );
-  return override.expired
+  return override === "expired"
     ? { ...result, message: `${result.message} (its signed override has expired)` }
     : result;
 }
@@ -155,7 +148,7 @@ export async function supplyChainOf(input: SupplyChainInput): Promise<SupplyChai
     if (isFailure(result)) problems.push(result);
     else entries.push([name, result]);
   }
-  entries.sort(([left], [right]) => (left < right ? -1 : 1));
+  entries.sort(([left], [right]) => left.localeCompare(right));
   problems.push(...installedProblems(input.root, lock.file, new Map(entries)));
   return { provenance: { packages: Object.fromEntries(entries) }, problems };
 }

@@ -18,7 +18,7 @@ function certificateProblem(
 ): string | undefined {
   if (facts.runner !== "github-hosted")
     return "the certificate does not say the package was built on a GitHub-hosted runner";
-  if (facts.trigger === undefined || !RELEASE_EVENTS.has(facts.trigger))
+  if (!RELEASE_EVENTS.has(facts.trigger))
     return "the certificate does not say a push, a release or a dispatch started the build";
   if (facts.repository !== origin.repository)
     return "the certificate names another source repository";
@@ -45,7 +45,11 @@ export interface ProvenClaims {
 
 const STATEMENT = "https://in-toto.io/Statement/v1";
 const SLSA = "https://slsa.dev/provenance/v1";
-const RELEASE_EVENTS = new Set(["push", "release", "workflow_dispatch"]);
+const RELEASE_EVENTS: ReadonlySet<string | undefined> = new Set([
+  "push",
+  "release",
+  "workflow_dispatch",
+]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

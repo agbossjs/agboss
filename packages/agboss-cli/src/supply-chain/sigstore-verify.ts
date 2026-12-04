@@ -46,18 +46,26 @@ interface OidPair {
   readonly value: Uint8Array;
 }
 
+/** Where a DER value starts and how long it is, from its length bytes (short form, or long form of one or two bytes); undefined for any other. */
+function derFrame(
+  value: Uint8Array,
+): { readonly start: number; readonly length: number } | undefined {
+  const first = value[1] ?? 0;
+  if (first < 0x80) return { start: 2, length: first };
+  const count = first & 0x7f;
+  // no length bytes (0x80) is the indefinite length, which DER does not have
+  if (count === 0 || count > 2) return undefined;
+  let length = 0;
+  for (let i = 0; i < count; i++) length = length * 256 + (value[2 + i] ?? 0);
+  return { start: 2 + count, length };
+}
+
 /** The text of a DER UTF8String (tag 0x0c, short or long length form); undefined for anything else. */
 export function derText(value: Uint8Array): string | undefined {
-  if (value[0] !== 0x0c || value.length < 2) return undefined;
-  const first = value[1] ?? 0;
-  const long = first >= 0x80;
-  const count = long ? first & 0x7f : 0;
-  if (count > 2) return undefined;
-  let length = long ? 0 : first;
-  for (let i = 0; i < count; i++) length = length * 256 + (value[2 + i] ?? 0);
-  const start = 2 + count;
-  return start + length === value.length
-    ? Buffer.from(value.subarray(start)).toString("utf8")
+  if (value[0] !== 0x0c) return undefined;
+  const frame = derFrame(value);
+  return frame !== undefined && frame.start + frame.length === value.length
+    ? Buffer.from(value.subarray(frame.start)).toString("utf8")
     : undefined;
 }
 
@@ -66,12 +74,10 @@ const FULCIO = "1.3.6.1.4.1.57264.1.";
 /** The facts of the build in the certificate's extensions, by their OIDs. */
 export function certificateFactsOf(oids: readonly OidPair[] | undefined): CertificateFacts {
   const text = (arc: number): string | undefined => {
-    const found = (oids ?? []).filter(
-      (one) => (one.oid?.id ?? []).join(".") === `${FULCIO}${String(arc)}`,
-    );
+    const found = oids?.filter((one) => one.oid?.id.join(".") === `${FULCIO}${String(arc)}`);
     // a name given twice is a name that cannot be trusted
-    const [only] = found;
-    return found.length === 1 && only !== undefined ? derText(only.value) : undefined;
+    const only = found?.length === 1 ? found.at(0) : undefined;
+    return only === undefined ? undefined : derText(only.value);
   };
   return {
     runner: text(11),
@@ -93,7 +99,7 @@ export class BundleRejected extends Error {
 const IN_TOTO = "application/vnd.in-toto+json";
 
 /** The library's error code (`SIGNATURE_ERROR`, `CERTIFICATE_ERROR`…), or a name of ours for a bundle it cannot read. */
-function codeOf(error: unknown): string {
+export function codeOf(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === "string" && /^[A-Z_]{3,40}$/u.test(code) ? code : "BUNDLE_INVALID";
 }
@@ -122,14 +128,15 @@ export function verifyBundle(bundleJson: unknown, root: TrustedRootData): Verifi
     const signer = new Verifier(toTrustMaterial(root)).verify(toSignedEntity(bundle), {
       extensions: { issuer: GITHUB_ISSUER },
     });
-    const identity = signer.identity?.subjectAlternativeName;
+    const signed = signer.identity;
     const [entry] = bundle.verificationMaterial.tlogEntries;
-    if (identity === undefined || entry === undefined) throw new BundleRejected("NO_IDENTITY");
+    if (signed?.subjectAlternativeName === undefined || entry === undefined)
+      throw new BundleRejected("NO_IDENTITY");
     return {
-      identity,
+      identity: signed.subjectAlternativeName,
       statement,
       logIndex: entry.logIndex,
-      certificate: certificateFactsOf(signer.identity?.oids),
+      certificate: certificateFactsOf(signed.oids),
     };
   } catch (error) {
     if (error instanceof BundleRejected) throw error;

@@ -1,5 +1,6 @@
 import { parse } from "yaml";
 import {
+  isRecord,
   isScopeAlias,
   npmAliasTarget,
   sha512IntegrityOf,
@@ -14,25 +15,20 @@ import {
  * anywhere else — a package reached only through another stays `false`, never guessed.
  */
 
-type Table = Record<string, unknown>;
-
-const isRecord = (value: unknown): value is Table =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /** `[name, version]` of a `packages` key: `/@agboss/core@0.1.1(peer@1)` (6) or `@agboss/core@0.1.1` (9). */
-function splitKey(key: string): readonly [string, string] | undefined {
-  const bare = key.replace(/^\//u, "").replace(/\(.*$/u, "");
+function splitKey(key: string): readonly [string, string] {
+  const bare = key.replace(/^\//u, "").replace(/\(.*/u, "");
   const at = bare.lastIndexOf("@");
-  return at <= 0 ? undefined : [bare.slice(0, at), bare.slice(at + 1)];
+  return [bare.slice(0, at), bare.slice(at + 1)];
 }
 
 const FIELDS = ["dependencies", "optionalDependencies", "devDependencies"] as const;
 
 /** The importers' tables of one field, as `[name, entry]` pairs. */
 const entriesOf = (importers: unknown, field: (typeof FIELDS)[number]): [string, unknown][] =>
-  (isRecord(importers) ? Object.values(importers) : []).flatMap((importer) => {
+  Object.values(isRecord(importers) ? importers : {}).flatMap((importer) => {
     const table = isRecord(importer) ? importer[field] : undefined;
-    return isRecord(table) ? Object.entries(table) : [];
+    return Object.entries(isRecord(table) ? table : {});
   });
 
 /** The package names an importer table lists, by whether the importer installs them for production. */
@@ -49,19 +45,19 @@ function importerNames(importers: unknown): {
 }
 
 /** Whether an importer's entry is a `link:` or a `file:` version: the project's own code. */
-const isLinked = (entry: unknown): boolean => {
-  const version = isRecord(entry) ? entry.version : undefined;
-  return typeof version === "string" && /^(?:link|file):/u.test(version);
-};
+const isLinked = (entry: unknown): boolean =>
+  isRecord(entry) && typeof entry.version === "string" && /^(?:link|file):/u.test(entry.version);
+
+const NAMED = /^(@[a-z0-9][\w.-]*\/[a-z0-9][\w.-]*|[a-z0-9][\w.-]*)@[^(]/u;
 
 /** The name an importer's entry really installs: an `npm:` specifier, or a `<name>@<version>` resolution of another name. */
 function installedNameOf(entry: unknown): string | undefined {
   if (!isRecord(entry)) return undefined;
   const target = typeof entry.specifier === "string" ? npmAliasTarget(entry.specifier) : undefined;
   if (target !== undefined) return target;
-  const version = typeof entry.version === "string" ? entry.version : "";
-  const at = version.indexOf("@", 1);
-  return /^@?[a-z0-9]/u.test(version) && at > 0 ? version.slice(0, at) : undefined;
+  // `<name>@<version>`, the name with its scope; a registry version is no name, and what follows `(` is peers
+  const named = typeof entry.version === "string" ? NAMED.exec(entry.version) : null;
+  return named?.[1];
 }
 
 /** The names an importer lists under a name that is not the package's own, where either is in the scope. */
@@ -83,11 +79,10 @@ const linkedNames = (importers: unknown): string[] =>
 
 /** Whether a package of `packages` is the project's own: a `file:` version, a directory or a `file:` tarball. */
 function isLocalResolution(version: string, resolution: Record<string, unknown>): boolean {
-  const tarball = typeof resolution.tarball === "string" ? resolution.tarball : "";
   return (
     version.startsWith("file:") ||
     typeof resolution.directory === "string" ||
-    tarball.startsWith("file:")
+    (typeof resolution.tarball === "string" && resolution.tarball.startsWith("file:"))
   );
 }
 
@@ -98,9 +93,8 @@ function lockedOf(
   major: string,
   names: ReturnType<typeof importerNames>,
 ): LockedPackage[] {
-  const split = splitKey(key);
-  if (split === undefined || !split[0].startsWith("@agboss/") || !isRecord(entry)) return [];
-  const [name, version] = split;
+  const [name, version] = splitKey(key);
+  if (!name.startsWith("@agboss/") || !isRecord(entry)) return [];
   const resolution = isRecord(entry.resolution) ? entry.resolution : {};
   const local = isLocalResolution(version, resolution);
   const dev =
@@ -120,11 +114,11 @@ function lockedOf(
 export function pnpmLockPackages(text: string): readonly LockedPackage[] | undefined {
   const parsed: unknown = parse(text);
   if (!isRecord(parsed)) return undefined;
-  const major = (
-    typeof parsed.lockfileVersion === "string" || typeof parsed.lockfileVersion === "number"
-      ? String(parsed.lockfileVersion)
-      : ""
-  ).split(".")[0];
+  const declared = parsed.lockfileVersion;
+  const major =
+    typeof declared === "string" || typeof declared === "number"
+      ? String(declared).split(".")[0]
+      : undefined;
   if (major !== "6" && major !== "9") return undefined;
   const names = importerNames(parsed.importers);
   const table = isRecord(parsed.packages) ? parsed.packages : {};

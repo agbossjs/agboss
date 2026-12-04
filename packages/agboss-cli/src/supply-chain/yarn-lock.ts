@@ -24,7 +24,7 @@ function oneSelector(
 ): { readonly name: string; readonly alias: boolean } | undefined {
   const text = selector.trim().replace(/^"|"$/gu, "");
   const at = text.indexOf("@", 1);
-  if (at < 0) return undefined;
+  if (at === -1) return undefined;
   const path = text.slice(0, at);
   const target = npmAliasTarget(text.slice(at + 1));
   if (target === undefined) return { name: path, alias: false };
@@ -66,14 +66,20 @@ const lockedOf = (block: Block): LockedPackage => ({
 /** The block a header line opens, when it is one of the scope's. */
 function openedBy(line: string): Block | undefined {
   const selector = line.endsWith(":") ? selectorOf(line.slice(0, -1)) : undefined;
-  return selector?.name.startsWith("@agboss/") === true
-    ? { name: selector.name, version: "", resolved: "", integrity: "", alias: selector.alias }
-    : undefined;
+  if (selector?.name.startsWith("@agboss/") !== true) return undefined;
+  return {
+    name: selector.name,
+    version: "",
+    // Stryker disable next-line StringLiteral: equivalent: no text but a tarball URL makes a block a registry one
+    resolved: "",
+    // Stryker disable next-line StringLiteral: equivalent: no text but a sha512 is an integrity
+    integrity: "",
+    alias: selector.alias,
+  };
 }
 
-/** Whether a line starts a block: not indented, not blank, not a comment. */
-const isHeader = (line: string): boolean =>
-  line !== "" && !line.startsWith(" ") && !line.startsWith("#");
+/** Whether a line starts a block: not indented, not a comment; a blank line ends the block before it. */
+const isHeader = (line: string): boolean => !line.startsWith(" ") && !line.startsWith("#");
 
 /** The `@agboss/*` blocks of a Yarn Classic lockfile. */
 export function yarnLockPackages(text: string): readonly LockedPackage[] {

@@ -17,10 +17,14 @@ export interface FrameworkOrigin {
 const CORE = "https://github.com/agbossjs/agboss";
 const RELEASE = ".github/workflows/release.yml";
 const tags = (prefix: string): RegExp =>
-  new RegExp(`^refs/tags/${prefix}v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$`, "u");
+  new RegExp(
+    `^refs/tags/${prefix}v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$`,
+    // Stryker disable next-line StringLiteral: equivalent: the pattern matches ASCII only, as it does with the unicode flag
+    "u",
+  );
 
-/** Every package of the scope the framework publishes, by name. */
-export const FRAMEWORK_PROVENANCE: Readonly<Record<string, FrameworkOrigin>> = Object.freeze({
+/** Every package of the scope the framework publishes, by name; made on each look, so that nothing can change the table a look reads. */
+const frameworkProvenance = (): Readonly<Record<string, FrameworkOrigin>> => ({
   "@agboss/core": { repository: CORE, workflow: RELEASE, ref: tags("") },
   "@agboss/cli": { repository: CORE, workflow: RELEASE, ref: tags("") },
   "@agboss/langfuse": {
@@ -52,8 +56,6 @@ export const FRAMEWORK_PROVENANCE: Readonly<Record<string, FrameworkOrigin>> = O
 
 /** The origin of `name` when it is a package of the framework; undefined for any other name (own properties only). */
 export function originOf(name: string): FrameworkOrigin | undefined {
-  return Object.hasOwn(FRAMEWORK_PROVENANCE, name) ? FRAMEWORK_PROVENANCE[name] : undefined;
+  const table = frameworkProvenance();
+  return Object.hasOwn(table, name) ? table[name] : undefined;
 }
-
-/** Whether `name` is in the framework's scope, listed or not. */
-export const isFrameworkPackage = (name: string): boolean => name.startsWith("@agboss/");

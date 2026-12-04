@@ -63,7 +63,7 @@ function bundlesOf(body: unknown): readonly unknown[] | undefined {
 }
 
 /** The failure of a name that is not the package's own: an `npm:` alias occupying the scope, or a framework package under another name. Tamper evidence, never overridable. */
-export const aliasFailure = (one: LockedPackage): ProvenanceFailure => ({
+const aliasFailure = (one: LockedPackage): ProvenanceFailure => ({
   code: "supply-chain.provenance-mismatch",
   message: `${one.name}: it is installed under another name or another package is installed under this one (an npm: alias), so the provenance of the name says nothing of what runs`,
 });
@@ -71,7 +71,7 @@ export const aliasFailure = (one: LockedPackage): ProvenanceFailure => ({
 const label = (one: LockedPackage): string => `${one.name}@${one.version}`;
 
 /** The failure of a package the lockfile does not resolve from a registry (a workspace, a `file:` path, a git URL). */
-export const localFailure = (one: LockedPackage): ProvenanceFailure => ({
+const localFailure = (one: LockedPackage): ProvenanceFailure => ({
   code: "supply-chain.unverified-local-package",
   message: `${one.name}${one.version === "" ? "" : `@${one.version}`} is not a registry package (a workspace, a file: link or a URL): it has no npm provenance to verify`,
 });
@@ -189,7 +189,8 @@ export async function verifyPackage(
     if (typeof entry !== "string") return entry;
     reasons.push(entry);
   }
-  return failure("supply-chain.provenance-mismatch", one, reasons[0] ?? "no bundle verifies");
+  // `bundlesFrom` holds at least one bundle, and each of them that is not an entry gave its reason
+  return failure("supply-chain.provenance-mismatch", one, reasons.join("; "));
 }
 
 /** Whether `result` is a failure. */

@@ -166,6 +166,8 @@ describe("a sealed table that is not one the gate writes", () => {
     ["is no table", { packages: "x" }, "packageProvenance is not a table of packages"],
     ["is no object", "x", "packageProvenance is not a table of packages"],
     ["is a list", [], "packageProvenance is not a table of packages"],
+    ["is null packages", { packages: null }, "packageProvenance is not a table of packages"],
+    ["is a list of packages", { packages: [] }, "packageProvenance is not a table of packages"],
   ])("a seal that %s", (_why, sealed, message) => {
     expect(problems(asFixture<BuildManifest>({ packageProvenance: sealed }), dir)).toEqual([
       message,
@@ -184,6 +186,11 @@ describe("a sealed table that is not one the gate writes", () => {
       'packageProvenance names "@agboss/../../etc", which is no @agboss/* package',
     ],
     [
+      "a scope that is only the end of a name",
+      "x@agboss/core",
+      'packageProvenance names "x@agboss/core", which is no @agboss/* package',
+    ],
+    [
       "a long name is cut",
       `@agboss/${"x".repeat(100)}!`,
       `packageProvenance names "${`@agboss/${"x".repeat(100)}!`.slice(0, 60)}", which is no @agboss/* package`,
@@ -192,9 +199,30 @@ describe("a sealed table that is not one the gate writes", () => {
     expect(problems(manifestWith({ [name]: entry() }), dir)).toEqual([message]);
   });
 
+  it("a name of the scope is lowercase letters and digits, then dots, dashes and underscores", () => {
+    for (const name of ["@agboss/a", "@agboss/0x", "@agboss/a.b_c-d"])
+      expect(problems(manifestWith({ [name]: entry({ developmentOnly: true }) }), dir)).toEqual([]);
+    for (const name of [
+      "@agboss/",
+      "@agboss/-a",
+      "@agboss/.a",
+      "@agboss/_a",
+      "@agboss/A",
+      "@agboss/a b",
+      "@agboss/a/b",
+      "@agboss/a!",
+      "@agboss/aA",
+      "@other/core",
+    ])
+      expect(problems(manifestWith({ [name]: entry() }), dir)).toEqual([
+        `packageProvenance names "${name}", which is no @agboss/* package`,
+      ]);
+  });
+
   it.each([
     ["an entry that is no object", "x", "packageProvenance of @agboss/redis is not an entry"],
     ["an array", [], "packageProvenance of @agboss/redis is not an entry"],
+    ["null", null, "packageProvenance of @agboss/redis is not an entry"],
     [
       "a version missing",
       entry({ version: asFixture<string>(undefined) }),
@@ -266,6 +294,10 @@ describe("where a package is found", () => {
     writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "x" }));
     expect(installedVersionOf("@agboss/redis", root)).toBeUndefined();
     writeFileSync(path.join(dir, "package.json"), "[1]");
+    expect(installedVersionOf("@agboss/redis", root)).toBeUndefined();
+    writeFileSync(path.join(dir, "package.json"), JSON.stringify({ version: 5 }));
+    expect(installedVersionOf("@agboss/redis", root)).toBeUndefined();
+    writeFileSync(path.join(dir, "package.json"), "null");
     expect(installedVersionOf("@agboss/redis", root)).toBeUndefined();
   });
 });
@@ -378,6 +410,20 @@ describe("what start, the log and the health report say", () => {
         "supply-chain.provenance-overridden",
         "@agboss/redis@0.1.1 runs on a signed override: mirror strips bundles",
       ],
+    ]);
+  });
+
+  it("an override with no reason in its summary is logged with none", () => {
+    const sink = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    logBuild(sink, {
+      status: BuildStatus.Attested,
+      buildId: "abc",
+      packages: [
+        { name: "@agboss/redis", version: "0.1.1", status: "overridden", commitHash: "none" },
+      ],
+    });
+    expect(sink.warn.mock.calls).toEqual([
+      ["supply-chain.provenance-overridden", "@agboss/redis@0.1.1 runs on a signed override: "],
     ]);
   });
 
