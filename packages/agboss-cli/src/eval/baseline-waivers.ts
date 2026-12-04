@@ -1,4 +1,4 @@
-import { ChangeKind, type LedgerEntry, type VerifiedRecord } from "@agboss/core/internal";
+import { ChangeKind, type ApprovalLedgerEntry, type VerifiedRecord } from "@agboss/core/internal";
 import type { CompactBaselineSection } from "./baseline-compact.js";
 import type { ActiveWaiver } from "./baseline-ratchet.js";
 
@@ -16,7 +16,7 @@ export interface WaiverLedger {
 }
 
 /** The entries at the head of an item's chain: those no other record replaces. */
-function headEntriesOf(ledger: WaiverLedger, itemId: string): readonly LedgerEntry[] {
+function headEntriesOf(ledger: WaiverLedger, itemId: string): readonly ApprovalLedgerEntry[] {
   const replaced = new Set(
     [...ledger.records.values()].flatMap((one) => one.entry.previousRecordIds),
   );
@@ -35,7 +35,7 @@ const isMetricRecord = (value: unknown): value is Readonly<Record<string, number
   Object.values(value).every((one) => typeof one === "number" && Number.isFinite(one));
 
 function waiverOf(
-  entry: LedgerEntry,
+  entry: ApprovalLedgerEntry,
 ): (Omit<ActiveWaiver, "expiresAt"> & { expiresAt?: string }) | undefined {
   if (entry.changeKind !== ChangeKind.Waiver || !isMetricRecord(entry.preLooseningMetric))
     return undefined;

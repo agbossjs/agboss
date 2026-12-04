@@ -3,7 +3,7 @@
  * ahead; after it expires the baseline must be restored.
  */
 import { describe, expect, it } from "vitest";
-import { ChangeKind, type LedgerEntry } from "@agboss/core/internal";
+import { ChangeKind, type ApprovalLedgerEntry } from "@agboss/core/internal";
 import {
   activeWaiversOf,
   type WaiverLedger,
@@ -15,7 +15,9 @@ import { caseOf, metricsOf, sectionOf } from "./baseline-fixtures.js";
 
 const NOW = new Date("2031-06-01T00:00:00Z");
 
-const entryOf = (over: Partial<LedgerEntry> & { readonly recordId: string }): LedgerEntry => ({
+const entryOf = (
+  over: Partial<ApprovalLedgerEntry> & { readonly recordId: string },
+): ApprovalLedgerEntry => ({
   itemId: baselineItemIdOf("desk-eval-suite"),
   itemKind: "baseline",
   surfaceHash: "s",
@@ -25,7 +27,7 @@ const entryOf = (over: Partial<LedgerEntry> & { readonly recordId: string }): Le
 });
 
 /** The records of a verified ledger by id: what the waivers are read from. */
-const ledgerOf = (...entries: readonly LedgerEntry[]): WaiverLedger => ({
+const ledgerOf = (...entries: readonly ApprovalLedgerEntry[]): WaiverLedger => ({
   records: new Map(entries.map((entry) => [entry.recordId, { entry }])),
 });
 

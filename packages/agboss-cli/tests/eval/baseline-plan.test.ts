@@ -15,7 +15,7 @@ import {
   type EvalRunReport,
 } from "@agboss/core/eval";
 import { usd } from "@agboss/core/units";
-import { ChangeKind, type LedgerEntry } from "@agboss/core/internal";
+import { ChangeKind, type ApprovalLedgerEntry } from "@agboss/core/internal";
 import { planSaveOf, type SavePlanInput } from "../../src/eval/baseline-plan.js";
 import { baselineItemIdOf, type WaiverLedger } from "../../src/eval/baseline-waivers.js";
 import { baselineOf, caseOf, metricsOf, sectionOf } from "./baseline-fixtures.js";
@@ -188,7 +188,7 @@ describe("#864: planSaveOf", () => {
   });
 
   it("a waiver that expired while the baseline is still worse blocks every save (exit 7, eval.waiver-expired)", () => {
-    const entry: LedgerEntry = {
+    const entry: ApprovalLedgerEntry = {
       recordId: "r-1",
       itemId: baselineItemIdOf("desk-eval-suite"),
       itemKind: "baseline",
