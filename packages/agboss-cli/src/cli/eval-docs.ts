@@ -130,4 +130,19 @@ export const EVAL_DOCS = {
     exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
     seeAlso: ["agboss eval review", "agboss eval approve"],
   },
+  "seed-judge": {
+    ...EVAL_BASE,
+    category: "Bootstrap & Review",
+    description:
+      "Drafts fixtures for a model judge: 10 mustPass, 10 mustFail and 10 adversarial (3+3+3 with --bootstrap), written by a generator model beside the suite as judges/<judge>.fixture-drafts.jsonl. They are drafts a person reads and signs with eval approve; nothing the generator wrote is trusted by a gate.",
+    examples: [
+      { command: "agboss eval seed-judge polite-judge --bootstrap --max-spend 0.5 --json" },
+      { command: "agboss eval seed-judge polite-judge --model anthropic/claude-sonnet-5" },
+    ],
+    cost: "llm",
+    network: "online",
+    mutates: "writes-repo",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
+    seeAlso: ["agboss eval review", "agboss eval approve"],
+  },
 } as const satisfies Record<string, EvalVerbDoc>;
