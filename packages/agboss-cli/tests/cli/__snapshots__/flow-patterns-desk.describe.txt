@@ -28,8 +28,8 @@ implementations
   FileRedactor → ModelImageRedactor (built-in default: none listed)
 data map
   BaseCheckpointSaver → SqliteCheckpointSaver
-    checkpoints: holds payload; erasure delete; keys tenant=tenant_id, thread=thread_id, execution=root_id
-    checkpoint_writes: holds payload; erasure delete; keys tenant=tenant_id, thread=thread_id, execution=root_id
+    checkpoints: holds payload; erasure delete; keys tenant=tenant_id, thread=thread_id, root=root_id
+    checkpoint_writes: holds payload; erasure delete; keys tenant=tenant_id, thread=thread_id, root=root_id
   ExecutionRecordRepository → SqliteExecutionRecordRepository
     threads: holds none; erasure delete; keys tenant=tenant_id, thread=id
     thread_owners: holds none; erasure delete; keys tenant=tenant_id, thread=thread_id, owner=owner
@@ -37,7 +37,11 @@ data map
     scores: holds none; erasure delete; keys none
     summaries: holds payload, amount; erasure delete; keys tenant=tenant_id, thread=thread_id
     config_versions: holds none; erasure keep; keys none
-    pause_answers: holds payload; erasure delete; keys tenant=tenant_id, execution=root_execution_id; actor record
+    agboss_snapshots: holds none; erasure keep; keys none
+    agboss_builds: holds none; erasure keep; keys none
+    agboss_build_instances: holds none; erasure keep; keys none
+    agboss_execution_builds: holds none; erasure delete; keys tenant=tenant_id, execution=root_execution_id
+    pause_answers: holds payload; erasure delete; keys tenant=tenant_id, root=root_execution_id; actor record
     thread_status_transitions: holds payload, identity; erasure delete; keys tenant=tenant_id, thread=thread_id; actor actor
   CostLedgerRepository → SqliteCostLedgerRepository
     cost_ledger: holds amount; erasure keep; keys none
@@ -46,17 +50,17 @@ data map
     cost_ledger_entries_pruned: holds none; erasure keep; keys none
   PausedExecutionRepository → SqlitePausedExecutionRepository
     paused_executions: holds payload; erasure delete; keys tenant=tenant_id, thread=thread_id, execution=run_id; actor run
-    pauses: holds payload; erasure delete; keys tenant=tenant_id, execution=root_execution_id; actor pause, answer, resolution
+    pauses: holds payload; erasure delete; keys tenant=tenant_id, root=root_execution_id; actor pause, answer, resolution
     pause_assignees: holds identity; erasure delete; keys none; actor assignee
     pause_notices: holds payload, identity; erasure delete; keys tenant=tenant_id; actor recipient
   ExecutionLeaseRepository → SqliteExecutionLeaseRepository
-    execution_leases: holds none; erasure keep; keys tenant=tenant_id, execution=root_execution_id
-    agboss_tree_fences: holds payload; erasure clear-field; keys tenant=tenant_id, execution=root_execution_id, owner=owner_id, thread=thread_id
+    execution_leases: holds none; erasure keep; keys tenant=tenant_id, root=root_execution_id
+    agboss_tree_fences: holds payload; erasure clear-field; keys tenant=tenant_id, root=root_execution_id, owner=owner_id, thread=thread_id
     agboss_erasure_jobs: holds none; erasure keep; keys tenant=tenant_id, owner=owner_id, thread=thread_id
     agboss_erasure_blocks: holds none; erasure keep; keys tenant=tenant_id, owner=owner_id, thread=thread_id
-    execution_ids: holds none; erasure keep; keys tenant=tenant_id, execution=execution_id
+    execution_ids: holds none; erasure keep; keys tenant=tenant_id, execution=execution_id, root=root_execution_id
   ExecutionTreeRepository → SqliteExecutionTreeRepository
-    execution_tree_keys: holds payload; erasure delete; keys tenant=tenant_id, execution=root_execution_id
+    execution_tree_keys: holds payload; erasure delete; keys tenant=tenant_id, root=root_execution_id
   RateLimitRepository → SqliteRateLimitRepository
     rate_limit_slots: holds none; erasure keep; keys none
     rate_limit_window_entries: holds amount; erasure keep; keys none
@@ -72,15 +76,15 @@ data map
   ExecutionHistoryRepository → SqliteExecutionHistoryRepository
     execution_history: holds payload; erasure delete; keys tenant=tenant_id, thread=thread_id, execution=execution_id; actor record
   ChildExecutionQueueRepository → SqliteChildExecutionQueueRepository
-    child_execution_queue: holds payload; erasure delete; keys tenant=tenant_id, execution=root_execution_id
+    child_execution_queue: holds payload; erasure delete; keys tenant=tenant_id, root=root_execution_id
   FencedEffectRepository → SqliteFencedEffectRepository
     fenced_effect_marks: holds none; erasure keep; keys none
-    fenced_effect_results: holds payload; erasure payload-tombstone; keys tenant=tenant_id, execution=root_execution_id, owner=owner_id, thread=thread_id
-    fenced_effect_business_results: holds payload; erasure payload-tombstone; keys tenant=tenant_id, execution=root_execution_id, owner=owner_id, thread=thread_id
+    fenced_effect_results: holds payload; erasure payload-tombstone; keys tenant=tenant_id, root=root_execution_id, owner=owner_id, thread=thread_id
+    fenced_effect_business_results: holds payload; erasure payload-tombstone; keys tenant=tenant_id, root=root_execution_id, owner=owner_id, thread=thread_id
   ExecutionAuditLogRepository → SqliteExecutionAuditLogRepository
-    execution_lease_events: holds none; erasure keep; keys tenant=tenant_id, execution=root_execution_id
+    execution_lease_events: holds none; erasure keep; keys tenant=tenant_id, root=root_execution_id
   OutboundCallRepository → SqliteOutboundCallRepository
-    outbound_calls: holds payload; erasure payload-tombstone; keys tenant=tenant_id, execution=root_execution_id, owner=owner_id, thread=thread_id
+    outbound_calls: holds payload; erasure payload-tombstone; keys tenant=tenant_id, root=root_execution_id, owner=owner_id, thread=thread_id
   RagSource → ShippingPolicyRag
     shipping-policy-rag: holds none; erasure keep; keys none
 model providers
