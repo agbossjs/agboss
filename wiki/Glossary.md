@@ -198,7 +198,7 @@ Written in full in [ADR-0038](ADR-0038-Approval-is-a-signed-ledger-bound-to-the-
   registry already holds. Roles: **approver**, **custodian** (holdout, #1468), **attester** (CI's own key,
   only for build attestations and protected-branch eval caches).
 - **`registryGenesisHash`** — the fingerprint of the registry's first record; pinned outside the
-  repository. Optional `AGBOSS_SIGNERS_MINIMUM_SEQUENCE` blocks a rollback of the registry.
+  repository. `AGBOSS_SIGNERS_MINIMUM_SEQUENCE` with `AGBOSS_SIGNERS_HEAD` (the hash of that record) blocks a rollback or a fork of the registry.
 - **`retire` and `revoke`** (of a *signer*) — retire is a normal rotation: earlier approvals and
   attestations stay valid, later lines signed by the key are refused (`ledgerCutoffDigest`). Revoke is for a
   compromised key: its active approvals turn stale, its attestations are rejected, and the entry must

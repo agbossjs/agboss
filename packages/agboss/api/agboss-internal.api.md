@@ -2413,6 +2413,8 @@ export enum RegistryCode {
     // (undocumented)
     Malformed = "signers.record-malformed",
     // (undocumented)
+    NotAppended = "signers.registry-not-appended",
+    // (undocumented)
     NotApprover = "signers.signed-by-no-approver",
     // (undocumented)
     Rollback = "signers.rollback",
@@ -2442,6 +2444,9 @@ export interface RegistryFinding {
 }
 
 // @public
+export function registryNotExtendedFindings(baseText: string, currentText: string): readonly RegistryFinding[];
+
+// @public
 export interface RegistryPayload extends NewRegistryRecord {
     readonly previous: string | null;
     readonly registryGenesisHash: string | null;
@@ -2456,6 +2461,7 @@ export const registryPayloadOf: (record: RegistryPayload | RegistryRecord) => st
 // @public
 export interface RegistryPin {
     readonly genesisHash?: string;
+    readonly minimumHead?: string;
     readonly minimumSequence?: number;
     readonly requirePin?: boolean;
 }
@@ -2464,6 +2470,9 @@ export interface RegistryPin {
 export interface RegistryRecord extends RegistryPayload {
     readonly signature: string;
 }
+
+// @public
+export const registryRecordHash: (record: RegistryRecord) => string;
 
 // @public
 export interface RegistrySigner {
@@ -3696,6 +3705,7 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/trust/registry.ts - (ae-undocumented) Missing documentation for "Unpinned".
 // src/trust/registry.ts - (ae-undocumented) Missing documentation for "RootMismatch".
 // src/trust/registry.ts - (ae-undocumented) Missing documentation for "Rollback".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "NotAppended".
 // src/trust/registry.ts - (ae-undocumented) Missing documentation for "Duplicate".
 // src/trust/registry.ts - (ae-undocumented) Missing documentation for "UnknownSigner".
 // src/trust/registry.ts - (ae-undocumented) Missing documentation for "CoRevoke".
