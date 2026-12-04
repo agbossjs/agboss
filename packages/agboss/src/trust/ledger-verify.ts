@@ -10,6 +10,7 @@ import {
   ledgerFinding,
   ledgerPayloadOf,
   LedgerCode,
+  batchFingerprintOf,
   parseLedger,
   recordIdOf,
   surfaceHashOf,
@@ -185,9 +186,27 @@ export function verifyLedger(
     ),
     registry,
   );
+  // one id, one batch: an id held by two lines is refused whole, whoever signed them
+  const counts = new Map<string, number>();
+  for (const batch of parsed.batches)
+    counts.set(batch.batchId, (counts.get(batch.batchId) ?? 0) + 1);
+  for (const [batchId, count] of counts)
+    if (count > 1)
+      findings.push(
+        ledgerFinding(
+          LedgerCode.Malformed,
+          `batch ${batchId}: ${String(count)} lines of the ledger hold this id`,
+          {
+            batchId,
+          },
+        ),
+      );
   for (const batch of parsed.batches) {
+    if ((counts.get(batch.batchId) ?? 0) > 1) continue;
     const level: SigningMode =
-      registry.hardwareSince === undefined || early.has(batch.batchId) ? mode : "hardware";
+      registry.hardwareSince === undefined || early.has(batchFingerprintOf(batch))
+        ? mode
+        : "hardware";
     const signer = admit(batch, byFingerprint.get(batch.signer), registry, level, findings);
     if (signer === undefined) continue;
     good.push(batch);

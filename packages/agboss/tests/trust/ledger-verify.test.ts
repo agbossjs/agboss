@@ -356,7 +356,7 @@ describe("a signer revoked (the cutoff the revocation pins, not a timestamp)", (
     const both = `${line(reg, bob, "early")}${rewritten}`;
     const twice = verifyLedger(both, open(reg));
     expect(twice.records.size).toBe(0);
-    expect(twice.findings.map((one) => one.code)).toEqual([LedgerCode.Revoked]);
+    expect(twice.findings.map((one) => one.code)).toEqual([LedgerCode.Malformed]);
   });
 
   it("a revocation that pins no cutoff refuses every batch of the key, with its own words", () => {

@@ -63,7 +63,7 @@ export function checkCutoffs(
 }
 
 /**
- * The batches the hardware ratchet leaves at the policy's level: those among the ones that verify at that level
+ * The fingerprints of the batches the hardware ratchet leaves at the policy's level: those among the ones that verify at that level
  * which come first in file order and which the ratchet's `ledgerCutoffDigest` names. None for a hardware first key
  * (every batch needs the touch) or when no prefix matches the digest. The ratchet only raises the level: a batch
  * it does not name needs hardware, one it does is held to what the policy asked, never less.
@@ -72,6 +72,7 @@ export function beforeRatchetOf(
   verifiedAtPolicy: readonly LedgerBatch[],
   registry: VerifiedRegistry,
 ): ReadonlySet<string> {
+  // by fingerprint, never by id: a batch that reuses an early batch's id is another batch
   const { hardwareSince, hardwareCutoffDigest } = registry;
   if (hardwareSince === undefined || hardwareCutoffDigest === undefined) return new Set();
   let matched = 0;
@@ -80,5 +81,5 @@ export function beforeRatchetOf(
       cutoffDigestOf(verifiedAtPolicy.slice(0, at).map(batchFingerprintOf)) === hardwareCutoffDigest
     )
       matched = at;
-  return new Set(verifiedAtPolicy.slice(0, matched).map((one) => one.batchId));
+  return new Set(verifiedAtPolicy.slice(0, matched).map(batchFingerprintOf));
 }

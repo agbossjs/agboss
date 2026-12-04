@@ -3,7 +3,8 @@
  * `require-hardware` record, and from there `gates.yaml` cannot lower it.
  */
 import { describe, expect, it } from "vitest";
-import { LedgerCode } from "../../src/trust/ledger.js";
+import { batchFingerprintOf, LedgerCode, parseLedger } from "../../src/trust/ledger.js";
+import { beforeRatchetOf } from "../../src/trust/ledger-cutoffs.js";
 import { verifyLedger } from "../../src/trust/ledger-verify.js";
 import { cutoffDigestOf, RegistryCode, SignerRole } from "../../src/trust/registry.js";
 import { verifyRegistry } from "../../src/trust/registry-verify.js";
@@ -11,6 +12,7 @@ import {
   TestLedger,
   TestRegistry,
   hardwareSigner,
+  must,
   itemOf,
   softwareSigner,
   type TestSigner,
@@ -234,5 +236,33 @@ describe("require-hardware", () => {
     const result = verifyLedger(ledger.text, check(registry, "none"), "none");
     expect(result.findings.map((one) => one.code)).toEqual([LedgerCode.SignatureLevel]);
     expect(result.records.size).toBe(0);
+  });
+});
+
+describe("the ratchet names batches by content, never by id (#1467)", () => {
+  function ratchetedOver() {
+    const { root, hw, registry, ledger } = softwareStart();
+    const kept = ledger.sign(root, [itemOf("case:s/a", hashOf("a"))]);
+    retire(registry, hw, root, ledger.fingerprints(kept));
+    require(registry, hw, ledger.fingerprints(kept));
+    return { root, hw, registry, ledger, kept };
+  }
+
+  it("a batch that reuses an early batch's id is not early: only the fingerprint the cutoff pinned is", () => {
+    const { root, registry, ledger, kept } = ratchetedOver();
+    ledger.sign(root, [itemOf("case:s/evil", hashOf("e"))], "2026-02-02T00:00:00Z", kept);
+    const [early, forged] = parseLedger(ledger.text).batches;
+    const early1 = beforeRatchetOf([must(early), must(forged)], check(registry, "ssh-key"));
+    expect(early1.has(batchFingerprintOf(must(early)))).toBe(true);
+    expect(early1.has(batchFingerprintOf(must(forged)))).toBe(false);
+  });
+
+  it("a ledger with two batches of one id is refused whole: neither line counts", () => {
+    const { root, registry, ledger, kept } = ratchetedOver();
+    ledger.sign(root, [itemOf("case:s/evil", hashOf("e"))], "2026-02-02T00:00:00Z", kept);
+    const result = verifyLedger(ledger.text, check(registry, "ssh-key"), "ssh-key");
+    expect(result.batches.map((one) => one.batchId)).toEqual([]);
+    expect(result.records.size).toBe(0);
+    expect(result.findings.map((one) => one.code)).toContain(LedgerCode.Malformed);
   });
 });
