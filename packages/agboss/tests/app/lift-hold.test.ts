@@ -124,6 +124,20 @@ describe("#1458 AC9: the time held does not count", () => {
     expect(total?.maxExpiresAt?.getTime()).toBe(T0 + 250 * MINUTE);
   });
 
+  it("a deadline short of the run's moves by the time held; a pause without a deadline or a total wait gains neither", () => {
+    const moved = holdShiftChange(
+      pendingOf(4, 60, undefined, { boundAt: new Date(T0 + 500 * MINUTE) }),
+      shift,
+    )?.pause;
+    const { expiresAt: _deadline, maxExpiresAt: _total, ...without } = pendingOf(5, 60, undefined);
+    const open = holdShiftChange(without, shift)?.pause;
+
+    expect(moved?.expiresAt?.getTime()).toBe(T0 + 220 * MINUTE);
+    expect(open).toBeDefined();
+    expect(Object.keys(open ?? {})).not.toContain("expiresAt");
+    expect(Object.keys(open ?? {})).not.toContain("maxExpiresAt");
+  });
+
   it("a pause already shifted for this epoch, and one that is not open, change nothing", () => {
     const shift = { delta: MINUTE, heldAt: new Date(T0), holdEpoch: 2 };
 
