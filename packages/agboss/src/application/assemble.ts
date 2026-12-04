@@ -21,6 +21,7 @@ import {
 import type { BudgetOverlays, OverlaidBudgets } from "../budgets/budget-overlay.js";
 import { applicationRuleViolations, budgetsOfApplication } from "./application-rules.js";
 import { carrierRuleViolations } from "./carrier-rules.js";
+import { deploymentOf, type ApplicationDeployment } from "./deployment.js";
 import { assembledRetentionsOf, retentionOf } from "./retention.js";
 import { sharedStorageSecretViolations } from "./storage-secret-sharing.js";
 import { piiSecretRequiredViolations } from "./pii-secret-rule.js";
@@ -98,6 +99,8 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields {
   readonly profileSelection?: ProfileSelection;
   /** `@Application({ executionLimits: { maxConcurrentSteps } })` (#332): the instance's cap on steps; absent = none. */
   readonly maxConcurrentSteps?: number;
+  /** `@Application({ deployment })` (#1465): the liveness row's interval and time to live, and the scale-to-zero rules. */
+  readonly deployment: ApplicationDeployment;
   /** `@Mesh({ maxHops })` (#398): the longest call chain it accepts. */
   readonly maxMeshHops: number;
   /** `@Application({ mesh })` (#398 PR 2, #1320): its `@Mesh`, as recorded. */
@@ -231,6 +234,7 @@ export async function applicationOf(
     workflows: assembled,
     ...P.profileFieldsOf(applied),
     ...limitFieldsOf(options),
+    deployment: deploymentOf(options.deployment),
     ...assembledRetentionsOf(retentionOf(options.retention)),
     ...storageFieldsOf(options.storage),
     outboundMasking: new OutboundMasking({ requiresMask: hasPiiPolicies(options, assembled) }),

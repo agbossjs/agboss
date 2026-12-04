@@ -102,7 +102,18 @@ const CALLS: readonly [string, (given: Fixture) => Promise<unknown>][] = [
     ({ records, running }) => records.completeUnlessInterrupted(running.id, outcome),
   ],
   ["saveScore", ({ records, running }) => records.saveScore(running.id, "judge", 1)],
-  ["rememberConfig", ({ records }) => records.rememberConfig("wf", "1", "h", "{}")],
+  [
+    "registerBuild",
+    ({ records }) =>
+      records.builds.registerBuild({
+        application: "app",
+        buildId: "b",
+        snapshotHash: "h",
+        snapshotFormatVersion: 2,
+        payload: "{}",
+        workflowConfigs: { wf: { version: "1", configHash: "h" } },
+      }),
+  ],
   [
     "addSummary",
     ({ records, thread, running }) =>

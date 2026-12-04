@@ -1,8 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import type { BuildStore, LiveBuild } from "./build-types.js";
+import type { BuildDrift, BuildRegistration, BuildStore, LiveBuild } from "./build-types.js";
 import { buildExecutionMethods } from "./builds-executions.js";
 import { BuildRow, buildOf, inTransaction, refOf } from "./builds-rows.js";
+
+const ListedRow = BuildRow.extend({ registered_at: z.string() });
 
 /** The tables of the build store (turn migration 2): snapshots once per hash, builds with their rank, liveness, and each root's identity. */
 export const BUILD_TABLES = `
@@ -11,7 +13,7 @@ export const BUILD_TABLES = `
     PRIMARY KEY (application_name, snapshot_hash));
   CREATE TABLE IF NOT EXISTS agboss_builds (application_name TEXT NOT NULL, build_id TEXT NOT NULL,
     snapshot_hash TEXT NOT NULL, build_sequence INTEGER NOT NULL, snapshot_format_version INTEGER NOT NULL,
-    registered_at TEXT NOT NULL, PRIMARY KEY (application_name, build_id),
+    registered_at TEXT NOT NULL, workflow_configs TEXT NOT NULL, PRIMARY KEY (application_name, build_id),
     UNIQUE (application_name, build_sequence));
   CREATE TABLE IF NOT EXISTS agboss_build_instances (application_name TEXT NOT NULL, instance_id TEXT NOT NULL,
     build_id TEXT NOT NULL, snapshot_hash TEXT NOT NULL, beat_at INTEGER NOT NULL,
@@ -35,6 +37,30 @@ const maxSequence = (db: DatabaseSync, application: string): number =>
         .get(application),
     ).top;
 
+/**
+ * The workflows of a registration whose version another build of the application registered with another config hash
+ * (#1465: what `agboss_config_versions` answered in 0.1.1, now read from the builds' own `workflow_configs`).
+ */
+function driftOf(db: DatabaseSync, registration: BuildRegistration): readonly BuildDrift[] {
+  const other = db.prepare(
+    `SELECT 1 FROM agboss_builds b, json_each(b.workflow_configs) AS w
+     WHERE b.application_name = ? AND b.build_id <> ? AND w.key = ?
+       AND json_extract(w.value, '$.version') = ? AND json_extract(w.value, '$.configHash') <> ? LIMIT 1`,
+  );
+  return Object.entries(registration.workflowConfigs)
+    .filter(
+      ([workflow, config]) =>
+        other.get(
+          registration.application,
+          registration.buildId,
+          workflow,
+          config.version,
+          config.configHash,
+        ) !== undefined,
+    )
+    .map(([workflow, config]) => ({ workflow, ...config }));
+}
+
 /** The snapshot, the build and its rank; the same build registered again keeps its rank. */
 function registrations(
   db: DatabaseSync,
@@ -53,21 +79,24 @@ function registrations(
             at,
           );
           const known = buildOf(db, registration.application, registration.buildId);
-          if (known !== undefined) return { ...known, isNew: false };
+          if (known !== undefined)
+            return { ...known, isNew: false, drift: driftOf(db, registration) };
           const buildSequence = maxSequence(db, registration.application) + 1;
-          db.prepare("INSERT INTO agboss_builds VALUES (?, ?, ?, ?, ?, ?)").run(
+          db.prepare("INSERT INTO agboss_builds VALUES (?, ?, ?, ?, ?, ?, ?)").run(
             registration.application,
             registration.buildId,
             registration.snapshotHash,
             buildSequence,
             registration.snapshotFormatVersion,
             at,
+            JSON.stringify(registration.workflowConfigs),
           );
           return {
             buildId: registration.buildId,
             snapshotHash: registration.snapshotHash,
             buildSequence,
             isNew: true,
+            drift: driftOf(db, registration),
           };
         }),
       ),
@@ -92,10 +121,13 @@ function ranks(db: DatabaseSync): Pick<BuildStore, "buildSequenceOf" | "listBuil
       Promise.resolve(
         db
           .prepare(
-            "SELECT build_id, snapshot_hash, build_sequence FROM agboss_builds WHERE application_name = ? ORDER BY build_sequence",
+            "SELECT build_id, snapshot_hash, build_sequence, registered_at FROM agboss_builds WHERE application_name = ? ORDER BY build_sequence",
           )
           .all(application)
-          .map((row) => refOf(BuildRow.parse(row))),
+          .map((row) => {
+            const listed = ListedRow.parse(row);
+            return { ...refOf(listed), registeredAt: Date.parse(listed.registered_at) };
+          }),
       ),
   };
 }

@@ -1,11 +1,10 @@
 import { collection, Delete, Execution, Keep, None, Tenant } from "./data-map-builders.js";
 
 /**
- * The build store's tables, and the config versions they subsume, in the records' data map (#1465, ADR-0043): what a build is and which builds are alive hold
+ * The build store's tables (they subsume the config versions of 0.1.1) in the records' data map (#1465, ADR-0043): what a build is and which builds are alive hold
  * no personal data (kept); the identity a root execution rests under goes with its tree (erased by tenant and execution).
  */
 export const BUILD_COLLECTIONS = {
-  config_versions: collection(Keep, {}, { [None]: "bundle, version, hash, snapshot, first_seen" }),
   agboss_snapshots: collection(
     Keep,
     {},
@@ -18,7 +17,7 @@ export const BUILD_COLLECTIONS = {
     {},
     {
       [None]:
-        "application_name, build_id, snapshot_hash, build_sequence, snapshot_format_version, registered_at",
+        "application_name, build_id, snapshot_hash, build_sequence, snapshot_format_version, registered_at, workflow_configs",
     },
   ),
   agboss_build_instances: collection(

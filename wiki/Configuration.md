@@ -195,6 +195,15 @@ declared one, and `Ttl.None` keeps no record of the workflow's trees). The run, 
 bound `agboss check` holds the flow against; the declared `@Workflow` is never changed.
 Details: [FinOps](FinOps).
 
+`@Application({ deployment })` (#1465, [ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)):
+how the instances of one application tell a deployment which builds are alive. `heartbeatInterval` (default
+`seconds(30)`) is how often an instance renews its liveness row; `livenessTtl` (default `seconds(150)`, five intervals, not
+below the interval) is how long a row counts as alive. `scaleToZero: true` (default `false`, #786) is for an application
+with no instance alive between two requests: what rests under the highest registered build while no instance at or above
+its rank is alive is not held, and what an older build left is held only once the build that looks has been registered for
+`livenessTtl`; `allowScaledToZeroOlderBuilds: true` (no effect alone) never holds an older build's execution for want of a
+live instance of it (revisions of a traffic split).
+
 ## `@McpServer` classes
 
 A server a tool lists in its `deps` is connected when the application starts (no `mcp` list).
@@ -345,6 +354,7 @@ maximum, naming the field, and accepted at it:
 | Setting                                                                         | Largest  | Refused as                                                                           |
 | ------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------ |
 | `@Application({ executionLimits: { shutdownTimeout } })`, `compensationTimeout` | 24 hours | `[limits.timeout-invalid]` at assembly                                               |
+| `@Application({ deployment: { heartbeatInterval, livenessTtl } })` (#1465)       | 24 hours | `[limits.timeout-invalid]` at assembly; a `livenessTtl` below the interval too       |
 | `Idempotency.sendOnce({ timeout })`                                             | 24 hours | the call rejects with `ConfigError.Option`, nothing recorded or sent                 |
 | `app.close({ timeout })`                                                        | 24 hours | the `close` promise rejects with `ConfigError.Unit` (`config.unit`), nothing stopped |
 | `@Tool` / `defineTool` `timeout`                                                | 24 hours | `[limits.timeout-invalid]` at assembly; `ConfigError.Unit` from `defineTool`         |

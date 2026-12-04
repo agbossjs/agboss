@@ -3,7 +3,7 @@ import { buildCallsOf, type BuildSurface } from "../../src/application/build-cal
 import { asFixture } from "../helpers/as-fixture.js";
 import type { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
 import { PauseStatus } from "../../src/infrastructure/pause-record.js";
-import type { BuildRef, RestingRoot, StrandedQuery } from "../../src/turns/index.js";
+import type { BuildRef, ListedBuild, RestingRoot, StrandedQuery } from "../../src/turns/index.js";
 
 /**
  * #1465 `app.exportLiveSnapshots` / `app.activateBuild` over a store that answers what a test says: the scan that
@@ -27,7 +27,7 @@ function fake(options: {
   readonly pages?: readonly { items: readonly RestingRoot[]; next?: string }[];
   readonly pausesOf?: Readonly<Record<string, readonly { workflow: string; nodeId: string }[]>>;
   readonly activated?: BuildRef | undefined;
-  readonly builds?: readonly BuildRef[];
+  readonly builds?: readonly ListedBuild[];
   readonly known?: number | undefined;
 }): Fake {
   const queries: StrandedQuery[] = [];

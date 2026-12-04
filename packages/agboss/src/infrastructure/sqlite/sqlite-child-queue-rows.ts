@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ChildPlacement } from "../../flow/child-placement.js";
+import type { ChildClaimEligibility } from "../child-claim.js";
 import type { QueuedChildExecution } from "../child-execution-queue.repository.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 
@@ -29,6 +30,10 @@ const QueueRow = z.object({
   failure: z.string().nullable(),
   placement: z.enum(PLACEMENTS).nullable(),
   exclude_instance_id: z.string().nullable(),
+  build_id: z.string().nullable(),
+  snapshot_hash: z.string().nullable(),
+  build_sequence: z.number().nullable(),
+  entry_key: z.string().nullable(),
 });
 
 export const dateOf = (millis: number | null): Date | undefined =>
@@ -54,6 +59,10 @@ export function childOf(row: unknown): QueuedChildExecution {
     failure: parsed.failure ?? undefined,
     placement: parsed.placement ?? undefined,
     excludeInstanceId: parsed.exclude_instance_id ?? undefined,
+    buildId: parsed.build_id ?? undefined,
+    snapshotHash: parsed.snapshot_hash ?? undefined,
+    buildSequence: parsed.build_sequence ?? undefined,
+    entryKey: parsed.entry_key ?? undefined,
   };
 }
 
@@ -62,3 +71,25 @@ export const DepthRow = z.object({
   running: z.number(),
   oldest: z.number().nullable(),
 });
+
+/**
+ * The condition and its parameters that keep a claim to what the claiming build may continue (#1465): a row with no
+ * `snapshot_hash` as before, else its rank at most the claimer's and its `(snapshot_hash, entry_key)` among the pairs
+ * given as one JSON array. No eligibility: no condition.
+ */
+export function eligibleSql(eligibility: ChildClaimEligibility | undefined): {
+  readonly sql: string;
+  readonly params: readonly (string | number)[];
+} {
+  if (eligibility === undefined) return { sql: "", params: [] };
+  return {
+    sql: ` AND (snapshot_hash IS NULL OR (COALESCE(build_sequence, 9223372036854775807) <= ?
+      AND EXISTS (SELECT 1 FROM json_each(?) AS allowed
+        WHERE json_extract(allowed.value, '$[0]') = snapshot_hash
+          AND json_extract(allowed.value, '$[1]') IS entry_key)))`,
+    params: [
+      eligibility.buildSequence,
+      JSON.stringify(eligibility.entries.map((entry) => [entry.snapshotHash, entry.entryKey])),
+    ],
+  };
+}

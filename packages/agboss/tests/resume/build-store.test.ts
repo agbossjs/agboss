@@ -1,6 +1,7 @@
 import { describe, it } from "vitest";
 import { TurnStoreRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { VirtualClock } from "../../src/testing/clock.js";
+import { executionRecordBuildDriftCases } from "../../src/testing/contracts/execution-record-build-drift.cases.js";
 import { executionRecordBuildStampCases } from "../../src/testing/contracts/execution-record-build-stamps.cases.js";
 import { executionRecordBuildCases } from "../../src/testing/contracts/execution-record-builds.cases.js";
 import { createSqliteTurnStore } from "../../src/turns/index.js";
@@ -13,6 +14,7 @@ import { createSqliteTurnStore } from "../../src/turns/index.js";
 describe("#1465 the build store", () => {
   for (const one of [
     ...executionRecordBuildCases().cases,
+    ...executionRecordBuildDriftCases().cases,
     ...executionRecordBuildStampCases().cases,
   ]) {
     it(one.name, async () => {

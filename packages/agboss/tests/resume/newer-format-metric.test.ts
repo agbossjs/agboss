@@ -64,6 +64,7 @@ describe("agboss.instance.resume.skipped_newer_format", () => {
       snapshotHash: "future",
       snapshotFormatVersion: SNAPSHOT_FORMAT_VERSION + 1,
       payload: "{}",
+      workflowConfigs: {},
     });
     await records.builds.stampExecution({
       tenantId: "default",

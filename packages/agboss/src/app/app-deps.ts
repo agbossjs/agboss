@@ -1,6 +1,7 @@
 import type { StartedBuild } from "../manifest/build-status.js";
 import { buildDepsOf, type OwnBuild } from "./own-build.js";
 import type { MeterProvider, TracerProvider } from "@opentelemetry/api";
+import type { BuildDrift } from "../turns/index.js";
 import { withChainedChildren } from "./pii-chain.js";
 import { type AssembledWorkflow } from "../workflow.js";
 import { historySourcesOf } from "./history-sources.js";
@@ -78,11 +79,11 @@ export interface AppDeps extends AgentExecutionDeps<string> {
   /** Startup warnings, e.g. a config changed without a version bump. */
   readonly warnings: readonly string[];
   /**
-   * Writes the config snapshot and adds its drift warning to `warnings` (#747): run by the
-   * application once every component started — no store is called before its `onInit` —, already
-   * run for a workflow that starts its own components.
+   * Adds the drift warnings of this workflow to `warnings` (#747, #1465): the application's build registers once every
+   * component started — no store is called before its `onInit` — and tells which workflows' versions another build
+   * registered with another config hash.
    */
-  readonly rememberConfig: () => Promise<void>;
+  readonly warnDrift: (drift: readonly BuildDrift[]) => void;
   /** One line per model use: its provider, reasoning and caching (the startup log). */
   readonly models: readonly string[];
   /** The reply interpreters of its tree's channel roles (#267 PR 3): `app.resume({ reply })`. */
@@ -290,10 +291,9 @@ export async function createWorkflowDeps(
     ...historyKeeperOf(historySourcesOf(parts, bundle), { clock, contexts, pii, answers: turns }),
     close: closeOf(parts.created === undefined ? lifecycle.created : undefined, mcp, tracing),
   };
-  const snapshot = configKeeperOf(deps);
-  // with an application its stores start later: it writes the snapshot then (#747)
-  await startedOwn(parts.created === undefined, lifecycle.created, [mcp, tracing], snapshot);
-  return own.made({ ...deps, models: models.summary, ...snapshot });
+  // with an application its stores start later: its build registers then (#747, #1465)
+  await startedOwn(parts.created === undefined, lifecycle.created, [mcp, tracing]);
+  return own.made({ ...deps, models: models.summary, ...configKeeperOf(deps) });
 }
 
 export { createAppDeps } from "./standalone-deps.js";

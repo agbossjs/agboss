@@ -57,7 +57,7 @@ when the repository, CI and the old process are gone; and what happens to an exe
    code; `configHash` stays per workflow. Compatibility is the relation; **ordering is `buildSequence`**.
 6. **The store keeps what the relation needs** (decisions 25, 33, 60, 69). Two tables replace `agboss_config_versions`:
    `agboss_snapshots (application_name, snapshot_hash, snapshot_format_version, payload_json)` — each snapshot once —
-   and `agboss_builds (application_name, build_id, snapshot_hash, build_sequence, snapshot_format_version, registered_at)`
+   and `agboss_builds (application_name, build_id, snapshot_hash, build_sequence, snapshot_format_version, registered_at, workflow_configs)` — `workflow_configs` is each workflow's `(version, configHash)`, where the drift warning of a version changed without a bump is read —
    (with `agboss_build_instances`, the liveness rows) — a
    **monotonic `buildSequence` per `buildId`**, so a prompt edit that keeps `snapshotHash` still ranks higher. An explicit
    rollback (`agboss snapshots activate --build <buildId>`, `app.activateBuild`) moves that build's sequence to `MAX + 1`
@@ -110,13 +110,32 @@ when the repository, CI and the old process are gone; and what happens to an exe
 ## Staged
 
 Core, the in-memory store, SQLite, `agboss snapshots export | activate`, `app.exportLiveSnapshots()`,
-`app.activateBuild()` and the metric `agboss.instance.resume.skipped_newer_format` (Prometheus
+`app.activateBuild()`, the metric `agboss.instance.resume.skipped_newer_format` (Prometheus
 `agboss_instance_resume_skipped_newer_format_total`, one per execution left to a newer build; the log line stays
-throttled) land with this ADR. The store contract gained `listBuilds` for them. Not yet: the claim of a queued child by
-the allowlist and the rank (the child queue's columns and the three stores' single claim), the PostgreSQL, MongoDB and
-Redis stores, the `scaleToZero` rule, the `ReminderLook` guard, and the removal of
-`agboss_config_versions`, whose per-workflow drift warning stays until the builds table carries the workflows' config
-hashes.
+throttled), the claim of a queued child by the allowlist and the rank, `@Application({ deployment })` with the
+`scaleToZero` rule, the `ReminderLook` guard and the removal of `agboss_config_versions` land with this ADR.
+
+**The claim of a queued child** (decision 125). A child a parent queues keeps `(buildId, snapshotHash, buildSequence,
+entryKey)`, `entryKey = "${rootWorkflow}:${parentWorkflow}:${launchingNode}"` — the root is in it so that what the root hands
+down is unambiguous when two roots share a sub-workflow. The claiming build allows an entry of a stored snapshot when its own
+snapshot has no problem in the relation at **two** points, both read with the tree's root: the launching node of the parent
+(its outputs, contexts, what is handed down) and each start of the child (its input, the child's existence, policies and
+ceilings). The store's single claim takes a child only when `(snapshot_hash, entry_key)` is among the allowed pairs and
+`build_sequence <= the claimer's`; the same filter holds for the isolated-worker listing and claim. A row with no snapshot
+hash is claimed as before; one that names a snapshot but no rank or entry is not (fail closed). The allowlist is read at most
+every five seconds and per snapshot once.
+
+**`@Application({ deployment })`** (`heartbeatInterval`, `livenessTtl`, `scaleToZero`, `allowScaledToZeroOlderBuilds`).
+With `scaleToZero` the builds look leaves alone (1) what rests under the highest registered build while no instance at or
+above its rank is alive — it is asleep, not dead —, and (2) what an older build left until the build that looks has been
+registered for `livenessTtl` (`agboss_builds.registered_at`), or for good with `allowScaledToZeroOlderBuilds`. The hold of the
+expiry look and the recovery follows the builds look; `app.resume` never holds by itself (decision 121): a pause that rests
+under a build no live build can continue stays pending until the look holds it.
+
+**`agboss_config_versions`** is gone: `agboss_builds.workflow_configs` keeps each workflow's `(version, configHash)` and
+`registerBuild` answers the drift (the same version another build registered with another hash), which is the start warning.
+
+Not yet: the PostgreSQL, MongoDB and Redis stores (Wave 5).
 
 The `PollLook` guard (#1492) lands with the poll of a channel: a poll asks an external system on behalf of an execution, so it
 is claimed only by a build that may continue that execution — the resume gate's question without its stamp

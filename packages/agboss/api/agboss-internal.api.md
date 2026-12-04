@@ -81,8 +81,8 @@ export interface AppDeps extends AgentExecutionDeps<string> {
     readonly log: FrameworkLog;
     readonly models: readonly string[];
     readonly observer: ExecutionObserverManager;
-    readonly rememberConfig: () => Promise<void>;
     readonly replies: ReplyReaderParts;
+    readonly warnDrift: (drift: readonly BuildDrift[]) => void;
     readonly warnings: readonly string[];
 }
 
@@ -210,6 +210,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields {
     readonly childClaimTimeout: Milliseconds;
     readonly childPlacement?: ChildPlacement;
     readonly compensationTimeout: Milliseconds;
+    readonly deployment: ApplicationDeployment;
     readonly endpoints: readonly Class[];
     // (undocumented)
     readonly executionContext: ExecutionContextClass;

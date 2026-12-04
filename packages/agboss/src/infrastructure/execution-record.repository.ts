@@ -22,7 +22,6 @@ import {
   type BuildStore,
   memoryStatusLog,
   pauseAnswerEntryOf,
-  type ConfigSnapshot,
   type NewSummary,
   type NewTurn,
   type NewThread,
@@ -147,12 +146,6 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
   }
   summary(workflow: string): Promise<VersionScore[]> {
     return this.store.summary(workflow);
-  }
-  rememberConfig(...args: Parameters<TurnStore["rememberConfig"]>): Promise<{ drift: boolean }> {
-    return this.store.rememberConfig(...args);
-  }
-  configSnapshots(workflow: string, version: string): Promise<ConfigSnapshot[]> {
-    return this.store.configSnapshots(workflow, version);
   }
   get builds(): BuildStore {
     return this.store;

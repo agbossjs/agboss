@@ -195,7 +195,7 @@ export const CHILD_EXECUTION_QUEUE_DATA_MAP: DataMap = {
       {
         [Payload]: "run, failure",
         [None]:
-          "tenant_id, execution_id, root_execution_id, parent_execution_id, root_workflow, workflow, depth, status, queued_at, instance_id, claimed_at, ended_at, placement, exclude_instance_id",
+          "tenant_id, execution_id, root_execution_id, parent_execution_id, root_workflow, workflow, depth, status, queued_at, instance_id, claimed_at, ended_at, placement, exclude_instance_id, build_id, snapshot_hash, build_sequence, entry_key",
       },
     ),
   },

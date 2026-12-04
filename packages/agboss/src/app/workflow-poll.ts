@@ -1,6 +1,7 @@
 import type { PollPause } from "../application/pause-poll-look.js";
 import { answerValidatorOf } from "../channels/decision.js";
 import type { ReplacementSends } from "./channel-decision.js";
+import type { PauseRecord } from "../infrastructure/pause-record.js";
 import { pollOf, type PollParts } from "./pause-poll.js";
 import { pollGateOf } from "./poll-gate.js";
 import type { ResendReassigned } from "../application/pause-resend-look.js";
@@ -34,6 +35,8 @@ export interface TimerLooks {
   readonly poll: PollPause;
   /** Moves a pause whose one assignee was erased, as the system actor and past `permitReassign` (an actor's erasure, #1471, Decision 136). */
   readonly reassignForErasure: ReturnType<typeof reassignForErasureOf>;
+  /** Whether this instance's build may continue the tree of a pause: what the poll and the reminder are guarded by (#1465). */
+  readonly canContinue: (pause: PauseRecord) => Promise<boolean>;
 }
 
 /** The re-send and the poll of one workflow, over the parts its replacements' sends are made of and its leases. */
@@ -44,4 +47,5 @@ export const timerLooksOf = (
   resend: resendOf(sends),
   poll: workflowPollOf(sends, leasing),
   reassignForErasure: reassignForErasureOf(sends),
+  canContinue: pollGateOf(sends.resumeParts),
 });

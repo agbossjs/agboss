@@ -5,8 +5,15 @@ import type { ExecutionBuildStamp } from "../run/build-stamp.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import { isUnreadable, snapshotFromJson } from "../resume/resume-read.js";
 import { SNAPSHOT_FORMAT_VERSION, type ResumeSnapshot } from "../resume/resume-snapshot.js";
-import type { BuildRef, BuildStore, StampOutcome } from "../turns/index.js";
+import type {
+  BuildDrift,
+  BuildRef,
+  BuildStore,
+  StampOutcome,
+  BuildWorkflowConfig,
+} from "../turns/index.js";
 import { seconds, type Milliseconds } from "../units/index.js";
+import { deploymentOf, type ApplicationDeployment } from "../application/deployment.js";
 
 /**
  * The build this instance runs, as the store knows it (#1465, ADR-0043): its resume snapshot saved once, its rank, its
@@ -14,10 +21,6 @@ import { seconds, type Milliseconds } from "../units/index.js";
  * another build's execution reads of this instance — its snapshot, its rank — is here; the decision is `resume-gate.ts`.
  */
 
-/** How often an instance renews its liveness row. */
-export const HEARTBEAT_EVERY: Milliseconds = seconds(30);
-/** How long a row counts as alive after its last beat: five intervals, so a long pause never reads as a death. */
-export const LIVENESS_TTL: Milliseconds = seconds(150);
 /** An older rank is re-read from the store at most this often before an execution is refused for it. */
 export const RANK_REFRESH_EVERY: Milliseconds = seconds(5);
 
@@ -39,6 +42,8 @@ export interface OwnBuildSources {
   /** Why an unattested build started (ADR-0042); kept on the executions it starts. */
   readonly unattestedReason?: string | undefined;
   readonly records: BuildStore;
+  /** `@Application({ deployment })` (#1465): the liveness row's interval and time to live, the scale-to-zero rules; the defaults when absent. */
+  readonly deployment?: ApplicationDeployment | undefined;
   readonly clock: Clock;
   readonly log: FrameworkLog;
   /** `false`: the instance is an operator's read of the store, not a build: it registers nothing and is never alive. */
@@ -81,7 +86,12 @@ export class OwnBuild {
   #isRetired = false;
   readonly #olds = new Map<string, OldSnapshot>();
 
-  constructor(readonly sources: OwnBuildSources) {}
+  /** The deployment this instance runs with: what it beats and judges liveness by. */
+  readonly deployment: ApplicationDeployment;
+
+  constructor(readonly sources: OwnBuildSources) {
+    this.deployment = sources.deployment ?? deploymentOf(undefined);
+  }
 
   /** An operator's read of the store: it registers no build, so it runs no worker, sweep or timer and continues no execution. */
   get isReadOnly(): boolean {
@@ -118,16 +128,23 @@ export class OwnBuild {
     return this.sources.clock;
   }
 
-  /** Saves the snapshot once, takes the rank, and beats: from here the instance is alive under this build. */
-  async register(): Promise<void> {
+  /**
+   * Saves the snapshot once, takes the rank, and beats: from here the instance is alive under this build. Each workflow's
+   * `(version, configHash)` is kept on the build; the result names the workflows whose version another build registered
+   * with another hash (a change without a version bump).
+   */
+  async register(
+    workflowConfigs: Readonly<Record<string, BuildWorkflowConfig>>,
+  ): Promise<readonly BuildDrift[]> {
     const { sources } = this;
-    if (sources.registers === false) return;
+    if (sources.registers === false) return [];
     const registered = await sources.records.registerBuild({
       application: sources.application,
       buildId: sources.buildId,
       snapshotHash: sources.snapshotHash,
       snapshotFormatVersion: SNAPSHOT_FORMAT_VERSION,
       payload: JSON.stringify(sources.snapshot),
+      workflowConfigs,
     });
     this.#ref = {
       buildId: registered.buildId,
@@ -135,6 +152,7 @@ export class OwnBuild {
       buildSequence: registered.buildSequence,
     };
     await this.beat(true);
+    return registered.drift;
   }
 
   /** Renews the liveness row when it is due (or `force`d); a rollback's new rank arrives with it. */
@@ -142,7 +160,7 @@ export class OwnBuild {
     const ref = this.#ref;
     if (ref === undefined || this.#isRetired) return;
     const now = this.sources.clock.now().getTime();
-    if (!force && now - this.#beatAt < HEARTBEAT_EVERY) return;
+    if (!force && now - this.#beatAt < this.deployment.heartbeatInterval) return;
     const rank = await this.sources.records.heartbeatBuild({
       application: this.sources.application,
       instanceId: this.sources.instanceId,
@@ -180,7 +198,7 @@ export class OwnBuild {
 
   /** The instant after which a row is not alive. */
   aliveSince(): number {
-    return this.sources.clock.now().getTime() - LIVENESS_TTL;
+    return this.sources.clock.now().getTime() - this.deployment.livenessTtl;
   }
 
   /** This build takes an execution: its start, a resume, a recovery. Refused (`isStamped: false`) for a lower rank; with no registered build, refused with `ApplicationStoppingError` — never skipped. */

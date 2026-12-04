@@ -17,6 +17,7 @@ import {
 } from "../turns/index.js";
 import { minutes } from "../units/index.js";
 import type { TimerLook } from "./pause-timers.js";
+import { isLeftAsleep, type ScaleToZeroFacts } from "./build-scale-to-zero.js";
 
 /**
  * The builds look of the pause timers (#1465, ADR-0043): each tick the instance renews its liveness row, and — while no
@@ -108,6 +109,37 @@ async function hold(
   );
 }
 
+/** What a scan reads once for all its roots. */
+interface Scan {
+  readonly own: OwnBuild;
+  readonly infrastructure: Infrastructure;
+  readonly log: FrameworkLog;
+  readonly live: readonly LiveBuild[];
+  /** The facts of the scale-to-zero rule: read only where `deployment.scaleToZero` asks for them. */
+  readonly asleep?: ScaleToZeroFacts | undefined;
+}
+
+/** Holds one stranded root when no live build can continue it and the scale-to-zero rule leaves it no grace; whether it was held. */
+async function heldIfStranded(scan: Scan, root: RestingRoot): Promise<boolean> {
+  const { own, infrastructure, live } = scan;
+  const points = await pointsOf(infrastructure, root);
+  if (points.length === 0) return false;
+  const record = await infrastructure.records.findByTenantIdAndRunId(
+    root.tenantId,
+    root.rootExecutionId,
+  );
+  if (record === undefined) return false;
+  const can = await Promise.all(
+    live.map((one) =>
+      canContinue(own, one, { latest: root.latest, points, rootWorkflow: record.workflow }),
+    ),
+  );
+  if (can.some(Boolean)) return false;
+  if (scan.asleep !== undefined && isLeftAsleep(scan.asleep, root.latest)) return false;
+  await hold(own, infrastructure, scan.log, root, record);
+  return true;
+}
+
 /** One scan: the resting roots under another snapshot or a higher rank than any live build, held when none alive can continue them. */
 export async function holdStranded(
   own: OwnBuild,
@@ -123,27 +155,22 @@ export async function holdStranded(
     highestLiveSequence: Math.max(...live.map((one) => one.buildSequence)),
     limit: STRANDED_PAGE,
   };
+  // the builds are read only where the scale-to-zero rule needs them: it asks when each registered
+  const asleep = own.deployment.scaleToZero
+    ? {
+        deployment: own.deployment,
+        builds: await own.records.listBuilds(own.application),
+        live,
+        own: { buildId: own.ref?.buildId ?? "" },
+        now: own.clock.now().getTime(),
+      }
+    : undefined;
+  const scan = { own, infrastructure, log, live, asleep };
   let held = 0;
   let after = from;
   for (let page = 0; page < STRANDED_PAGES_PER_TICK; page += 1) {
     const found = await own.records.strandedRoots({ ...query, after });
-    for (const root of found.items) {
-      const points = await pointsOf(infrastructure, root);
-      if (points.length === 0) continue;
-      const record = await infrastructure.records.findByTenantIdAndRunId(
-        root.tenantId,
-        root.rootExecutionId,
-      );
-      if (record === undefined) continue;
-      const can = await Promise.all(
-        live.map((one) =>
-          canContinue(own, one, { latest: root.latest, points, rootWorkflow: record.workflow }),
-        ),
-      );
-      if (can.some(Boolean)) continue;
-      await hold(own, infrastructure, log, root, record);
-      held += 1;
-    }
+    for (const root of found.items) if (await heldIfStranded(scan, root)) held += 1;
     after = found.next;
     if (after === undefined) break;
   }

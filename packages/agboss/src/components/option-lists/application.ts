@@ -3,6 +3,7 @@ import type {
   ApplicationExecutionLimits,
   ApplicationOptions,
 } from "../../application/application.js";
+import type { ApplicationDeploymentOptions } from "../../application/deployment.js";
 import type { FileDefaults } from "../../files/model-files.js";
 import type {
   ActionDefaults,
@@ -96,6 +97,7 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
     "endpoints",
     "executionLimits",
     "isolatedWorker",
+    "deployment",
     "retention",
     "tenantContext",
     "executionContext",
@@ -110,6 +112,12 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
       "shutdownTimeout",
       "maxConcurrentSteps",
       "compensationTimeout",
+    ]),
+    deployment: optionKeys<ApplicationDeploymentOptions>()([
+      "heartbeatInterval",
+      "livenessTtl",
+      "scaleToZero",
+      "allowScaledToZeroOlderBuilds",
     ]),
     defaults: APPLICATION_DEFAULTS,
   },

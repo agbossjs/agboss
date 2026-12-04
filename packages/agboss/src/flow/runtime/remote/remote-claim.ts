@@ -4,6 +4,7 @@ import { ChildPlacement } from "../../child-placement.js";
 import { StepError } from "../../../core/error-families/step-errors.js";
 import { stepCoordinatesOf } from "../../../graph/step-coordinates.js";
 import { ComponentKind } from "../records.js";
+import { entryKeyOf } from "../../../resume/child-entries.js";
 import { encodedRun, type RemoteChildRun } from "./remote-child-run.js";
 import type { RemoteChildSite } from "./remote-child.js";
 
@@ -42,6 +43,7 @@ export async function rowOf(
   site: RemoteChildSite,
   run: RemoteChildRun,
 ): Promise<QueuedChildExecution> {
+  const build = site.children.build?.();
   return {
     tenantId: site.tenantId,
     executionId: site.executionId,
@@ -58,5 +60,18 @@ export async function rowOf(
     ...(site.placement === ChildPlacement.OtherWorker
       ? { excludeInstanceId: site.children.instanceId }
       : {}),
+    // the build that queued it and where from: a claim by another build takes it only when that build may continue it (#1465)
+    ...(build === undefined
+      ? {}
+      : {
+          buildId: build.buildId,
+          snapshotHash: build.snapshotHash,
+          buildSequence: build.buildSequence,
+          entryKey: entryKeyOf({
+            root: site.rootWorkflow,
+            parent: site.parentWorkflow,
+            node: site.node,
+          }),
+        }),
   };
 }

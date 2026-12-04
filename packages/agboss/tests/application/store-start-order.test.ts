@@ -1,8 +1,8 @@
 /**
  * #747 — no store is called before the components the container created have started: a store
  * whose own `onInit` readies it (a PostgreSQL schema checked or migrated, a pool opened) is never
- * used before it. `createApp` writes each workflow's config snapshot (`rememberConfig`, the
- * config-drift warning) only after every `onInit` → `onStart` ran, and the warning is still in
+ * used before it. `createApp` registers its build (the snapshot and each workflow's config hash, whose drift is
+ * the config-drift warning, #1465) only after every `onInit` → `onStart` ran, and the warning is still in
  * `app.warnings` and the start log.
  */
 import {
@@ -31,12 +31,13 @@ import { logged, resetLogged, RecordingLogger } from "../helpers/log.js";
 import { onStart } from "../helpers/flow.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { seconds } from "../../src/units/index.js";
+import type { BuildStore } from "../../src/turns/index.js";
 
 /** The record store's calls made before its `onInit`, by method name (the test reads it). */
 const callsBeforeStart: string[] = [];
 
-/** What `rememberConfig` reports: drift, so the start must warn about it. */
-const DRIFT = { drift: true };
+/** What `registerBuild` reports: drift, so the start must warn about it. */
+const DRIFT = [{ workflow: "note-workflow", version: "1.0.0", configHash: "a".repeat(64) }];
 
 /** The methods of the record store's contract, as `TurnStoreRecordRepository` implements them. */
 const methodNamesOf = (prototype: object): string[] =>
@@ -75,11 +76,16 @@ class StartedRecordRepository extends InMemoryExecutionRecordRepository implemen
     this.#isStarted = true;
   }
 
-  override async rememberConfig(
-    ...args: Parameters<TurnStoreRecordRepository["rememberConfig"]>
-  ): Promise<{ drift: boolean }> {
-    await super.rememberConfig(...args);
-    return DRIFT;
+  /** The build store as the records give it, its registration reporting drift and every call before `onInit` noted. */
+  override get builds(): BuildStore {
+    const real = super.builds;
+    return {
+      ...real,
+      registerBuild: async (registration) => {
+        if (!this.#isStarted) callsBeforeStart.push("builds.registerBuild");
+        return { ...(await real.registerBuild(registration)), drift: DRIFT };
+      },
+    };
   }
 }
 
@@ -140,7 +146,7 @@ describe("#747: no store is called before the components started", () => {
     expect(callsBeforeStart).toEqual([]);
   });
 
-  it("AC3: the config snapshot is still written at start: its drift is a start warning", async () => {
+  it("AC3: the build's registration still tells the config drift at start: it is a start warning", async () => {
     const app = await createTestAppWith(StartedStoresApplication, { processEnv: {} });
     await app.close();
 

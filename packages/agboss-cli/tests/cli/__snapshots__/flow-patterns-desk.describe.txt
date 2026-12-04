@@ -36,7 +36,6 @@ data map
     terns: holds payload, amount; erasure delete; keys tenant=tenant_id, thread=thread_id, execution=run_id
     scores: holds none; erasure delete; keys none
     summaries: holds payload, amount; erasure delete; keys tenant=tenant_id, thread=thread_id
-    config_versions: holds none; erasure keep; keys none
     agboss_snapshots: holds none; erasure keep; keys none
     agboss_builds: holds none; erasure keep; keys none
     agboss_build_instances: holds none; erasure keep; keys none

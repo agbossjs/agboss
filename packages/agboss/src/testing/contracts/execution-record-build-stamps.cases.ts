@@ -21,6 +21,7 @@ const registration = (buildId: string, snapshotHash: string) => ({
   snapshotHash,
   snapshotFormatVersion: 2,
   payload: JSON.stringify({ snapshotHash }),
+  workflowConfigs: { "desk-workflow": { version: "1.0.0", configHash: `config-of-${buildId}` } },
 });
 
 const ref = (buildId: string, snapshotHash: string, buildSequence: number) => ({

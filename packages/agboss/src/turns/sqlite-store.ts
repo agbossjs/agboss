@@ -4,7 +4,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { z } from "zod";
 import { migrateTurnDatabase, openTurnDatabase, placeholders, toTurn } from "./schema.js";
 import { buildMethods } from "./builds.js";
-import { configMethods } from "./configs.js";
+import { originalsMethods } from "./originals.js";
 import { pauseAnswerWrites } from "./pause-answer-writes.js";
 import { interruptibleWrites, turnWrites } from "./writes.js";
 import { sqliteStatusLog, type StatusLog } from "./status-log.js";
@@ -187,7 +187,7 @@ function turnStoreOn(
     ...statusReads(rows),
     ...scoreMethods(db, now),
     ...memoryMethods(db, now),
-    ...configMethods(db, now),
+    ...originalsMethods(db),
     ...buildMethods(db, now),
     ...idleThreadMethods(db, log, served),
     onDatabase: (work) => work(db),

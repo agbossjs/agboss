@@ -252,21 +252,21 @@ const OUTSIDE_THE_GATE: Readonly<Record<string, string>> = {
   "rag/sqlite-fts.ts": "the RAG index's own file (see sqlite-fts-schema)",
   "testing/units/unit-rag-documents.ts":
     "a test's own in-memory index (`:memory:`, #996): no file, no other connection, so no lock to wait on",
-  "turns/builds-executions.ts": "the turns store's own file (see turns/configs)",
-  "turns/builds-rows.ts": "the turns store's own file (see turns/configs)",
-  "turns/builds.ts": "the turns store's own file (see turns/configs)",
-  "turns/configs.ts":
+  "turns/builds-executions.ts": "the turns store's own file (see turns/originals)",
+  "turns/builds-rows.ts": "the turns store's own file (see turns/originals)",
+  "turns/builds.ts": "the turns store's own file (see turns/originals)",
+  "turns/originals.ts":
     "the turns store is its own file with its own DatabaseSync, not the application's connection",
-  "turns/idle-threads.ts": "the turns store's own file (see turns/configs)",
-  "turns/pause-answer-writes.ts": "the turns store's own file (see turns/configs)",
-  "turns/schema.ts": "the turns store's own file (see turns/configs)",
+  "turns/idle-threads.ts": "the turns store's own file (see turns/originals)",
+  "turns/pause-answer-writes.ts": "the turns store's own file (see turns/originals)",
+  "turns/schema.ts": "the turns store's own file (see turns/originals)",
   "turns/types.ts":
     "the turns store's type: hands its database to the erasure of its tables (#1471), no statement of its own",
-  "turns/sqlite-store.ts": "the turns store's own file (see turns/configs)",
-  "turns/status-log.ts": "the turns store's own file (see turns/configs)",
-  "turns/summaries.ts": "the turns store's own file (see turns/configs)",
-  "turns/threads.ts": "the turns store's own file (see turns/configs)",
-  "turns/writes.ts": "the turns store's own file (see turns/configs)",
+  "turns/sqlite-store.ts": "the turns store's own file (see turns/originals)",
+  "turns/status-log.ts": "the turns store's own file (see turns/originals)",
+  "turns/summaries.ts": "the turns store's own file (see turns/originals)",
+  "turns/threads.ts": "the turns store's own file (see turns/originals)",
+  "turns/writes.ts": "the turns store's own file (see turns/originals)",
 };
 
 /** Classes of `infrastructure/sqlite` that use their connection and are not registered themselves. */

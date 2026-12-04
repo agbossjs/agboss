@@ -44,6 +44,19 @@ export const isolatedPartsOf = (
   isVirtual: seams.virtualWorker,
 });
 
+/** What the instance's app is composed from: the shared parts, its observer, log and contexts, and what its seams say. */
+export const surfaceOf = <TCommon extends object, TOwn extends object>(
+  common: TCommon,
+  own: TOwn,
+  seams: InstanceSeams,
+): TCommon &
+  TOwn & { readonly quiet: InstanceSeams["quiet"]; readonly isolated: IsolatedParts } => ({
+  ...common,
+  ...own,
+  quiet: seams.quiet,
+  isolated: isolatedPartsOf(seams),
+});
+
 /** What the workers read of the instance. */
 export interface WorkerParts {
   readonly infrastructure: Infrastructure;
@@ -53,7 +66,7 @@ export interface WorkerParts {
   readonly stepsAtStop: StepsAtStop;
   readonly auditLog?: AuditLogWriter;
   /** The instance's build (#1465): one that registered none (an operator's read) runs no worker. */
-  readonly ownBuild?: Pick<OwnBuild, "isReadOnly"> | undefined;
+  readonly ownBuild?: OwnBuild | undefined;
 }
 
 /** A worker that stops. */
@@ -91,7 +104,8 @@ export function childWorkersOf(
     lazyLoad(import("../app/remote/child-target-worker.js")),
     lazyLoad(import("../app/remote/child-registry.js")),
     lazyLoad(import("../app/remote/virtual-worker.js")),
-  ]).then(([workers, targeted, registry, virtual]) => {
+    lazyLoad(import("../app/remote/child-eligibility.js")),
+  ]).then(([workers, targeted, registry, virtual, eligible]) => {
     const own = {
       queue: infrastructure.childQueue,
       leases: leasesOf(infrastructure, parts.auditLog),
@@ -102,6 +116,8 @@ export function childWorkersOf(
       interruption,
       registry: registry.childRegistryOf(workflows),
       serde: infrastructure.checkpointer.serde,
+      // #1465: the claim takes only what this build may continue, in the store's one atomic step
+      eligibility: eligible.eligibilityOf(parts.ownBuild),
     };
     const general =
       target === undefined
@@ -147,7 +163,8 @@ export function isolatedSupervisorOf(
   const started = Promise.all([
     lazyLoad(import("../app/remote/isolated-supervisor.js")),
     lazyLoad(import("../app/remote/isolated-fork.js")),
-  ]).then(([supervisor, fork]) =>
+    lazyLoad(import("../app/remote/child-eligibility.js")),
+  ]).then(([supervisor, fork, eligible]) =>
     supervisor.startIsolatedSupervisor({
       queue: infrastructure.childQueue,
       clock: infrastructure.clock,
@@ -159,6 +176,7 @@ export function isolatedSupervisorOf(
       },
       launch: parts.isolated?.launch ?? fork.launchFork,
       slots: parts.stepSlots,
+      eligibility: eligible.eligibilityOf(parts.ownBuild),
       deadline: parts.stepsAtStop.signal,
     }),
   );

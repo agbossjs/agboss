@@ -87,23 +87,8 @@ export interface Summary {
 export type NewSummary = Omit<Summary, "id" | "createdAt">;
 
 /** A resolved config as first seen under a version. */
-export interface ConfigSnapshot {
-  readonly version: string;
-  readonly hash: string;
-  readonly snapshot: string;
-  readonly firstSeen: string;
-}
-
-/** Readable config versions: snapshots and "changed without a version bump" detection. */
-export interface ConfigStore {
-  /** Stores the snapshot the first time; `drift` when the version already has another hash. */
-  readonly rememberConfig: (
-    bundle: string,
-    version: string,
-    hash: string,
-    snapshot: string,
-  ) => Promise<{ readonly drift: boolean }>;
-  readonly configSnapshots: (bundle: string, version: string) => Promise<ConfigSnapshot[]>;
+/** The latest original answered Turns of a workflow. */
+export interface OriginalsStore {
   /** The latest `limit` original (not replayed) answered Turns of a workflow, oldest first. */
   readonly recentOriginals: (bundle: string, limit: number) => Promise<Turn[]>;
 }
@@ -196,7 +181,7 @@ export interface TurnTree {
 }
 
 /** Durable memory of runs: threads, Turns, their quality scores and conversation summaries. */
-export interface TurnStore extends MemoryStore, ConfigStore, BuildStore {
+export interface TurnStore extends MemoryStore, OriginalsStore, BuildStore {
   /** Runs `work` on the store's own database (#1471: the erasure of its tables). */
   readonly onDatabase?: <T>(work: (database: DatabaseSync) => T) => T;
   /** A new thread (`NewThread`); its id. */

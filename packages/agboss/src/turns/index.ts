@@ -20,11 +20,13 @@ export { memoryStatusLog, sqliteStatusLog, type StatusLog } from "./status-log.j
 export { STATUS_TRANSITIONS_SCHEMA } from "./status-transition-schema.js";
 export type {
   BuildBeat,
+  BuildDrift,
   BuildRef,
   BuildRegistration,
   BuildStamp,
   BuildStore,
   ExecutionBuild,
+  ListedBuild,
   LiveBuild,
   RegisteredBuild,
   RestingCount,
@@ -33,6 +35,7 @@ export type {
   StampOutcome,
   StoredSnapshot,
   StrandedQuery,
+  BuildWorkflowConfig,
 } from "./build-types.js";
 export {
   TURN_STATUSES,
@@ -40,8 +43,7 @@ export {
   type Turn,
   type TurnStatus,
   type TurnStep,
-  type ConfigSnapshot,
-  type ConfigStore,
+  type OriginalsStore,
   type EndedRun,
   type MemoryStore,
   type NewSummary,

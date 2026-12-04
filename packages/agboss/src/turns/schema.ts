@@ -44,8 +44,6 @@ const MIGRATIONS: readonly string[] = [
      FOREIGN KEY (tenant_id, thread_id) REFERENCES threads(tenant_id, id));
    CREATE INDEX IF NOT EXISTS summaries_thread ON summaries(tenant_id, thread_id, to_seq);
    CREATE INDEX IF NOT EXISTS summaries_compaction ON summaries(tenant_id, thread_id, compaction, to_seq);
-   CREATE TABLE IF NOT EXISTS config_versions (bundle TEXT NOT NULL, version TEXT NOT NULL, hash TEXT NOT NULL,
-     snapshot TEXT NOT NULL, first_seen TEXT NOT NULL, PRIMARY KEY (bundle, version, hash));
    CREATE TABLE IF NOT EXISTS pause_answers (tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL,
      step_key TEXT NOT NULL, asked_at TEXT NOT NULL, record TEXT NOT NULL,
      PRIMARY KEY (tenant_id, root_execution_id, step_key));

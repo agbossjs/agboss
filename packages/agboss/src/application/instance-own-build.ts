@@ -1,5 +1,6 @@
 import { describedDataOf } from "../describe/describe-data.js";
 import { OwnBuild } from "../app/own-build.js";
+import type { RemoteChildren } from "../flow/runtime/remote/remote-child.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import { resumeSnapshotOf } from "../resume/resume-contracts.js";
 import { snapshotHashOf } from "../resume/resume-snapshot.js";
@@ -50,9 +51,23 @@ export function ownBuildOf(
     snapshotHash,
     ...(build?.reason === undefined ? {} : { unattestedReason: build.reason }),
     records: records.builds,
+    deployment: assembled.deployment,
     clock,
     log: parts.log,
     registers: parts.registers,
     ...(parts.onNewerFormat === undefined ? {} : { onNewerFormat: parts.onNewerFormat }),
   });
 }
+
+/** The parts every workflow of an instance shares: what its children's queue names the build by, once it registered (#1465). */
+export const withBuild = <
+  TOwn extends { readonly ownBuild?: OwnBuild | undefined },
+  TInstance extends { readonly remoteChildren: RemoteChildren },
+>(
+  own: TOwn,
+  instance: TInstance,
+): TOwn & TInstance & { readonly remoteChildren: RemoteChildren } => ({
+  ...own,
+  ...instance,
+  remoteChildren: { ...instance.remoteChildren, build: () => own.ownBuild?.ref },
+});

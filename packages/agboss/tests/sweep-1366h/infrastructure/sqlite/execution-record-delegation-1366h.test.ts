@@ -109,9 +109,17 @@ describe("#1366: SqliteExecutionRecordRepository", () => {
     expect(await r.summaryCount("t", thread, "k")).toBe(1);
     expect((await r.uncovered("t", thread, "k")).map((t) => t.id)).toEqual([c.id]);
 
-    expect(await r.rememberConfig("wf", "1", "h1", "{}")).toEqual({ drift: false });
     expect(
-      (await r.configSnapshots("wf", "1")).map((s) => [s.version, s.hash, s.snapshot]),
-    ).toEqual([["1", "h1", "{}"]]);
+      (
+        await r.builds.registerBuild({
+          application: "app",
+          buildId: "b",
+          snapshotHash: "h1",
+          snapshotFormatVersion: 2,
+          payload: "{}",
+          workflowConfigs: { wf: { version: "1", configHash: "h1" } },
+        })
+      ).drift,
+    ).toEqual([]);
   });
 });

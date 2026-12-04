@@ -13,7 +13,6 @@ import { ApplicationContext } from "../../flow/context/application-context.js";
 import type { PauseAnswerRecord } from "../../flow/runtime/execution-record.js";
 import {
   sharedTurnStore,
-  type ConfigSnapshot,
   type NewSummary,
   type NewThread,
   type NewTurn,
@@ -159,16 +158,6 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
 
   summary(workflow: string): Promise<VersionScore[]> {
     return this.#records.summary(workflow);
-  }
-
-  rememberConfig(
-    ...args: Parameters<ExecutionRecordRepository["rememberConfig"]>
-  ): Promise<{ readonly drift: boolean }> {
-    return this.#records.rememberConfig(...args);
-  }
-
-  configSnapshots(workflow: string, version: string): Promise<ConfigSnapshot[]> {
-    return this.#records.configSnapshots(workflow, version);
   }
 
   get builds(): BuildStore {

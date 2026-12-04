@@ -45,6 +45,7 @@ export function remoteSiteOf(
     rootExecutionId: identity.rootExecutionId,
     parentExecutionId: identity.parentExecutionId,
     rootWorkflow: rootFactsOf(frame.execution).workflow.name,
+    parentWorkflow: frame.execution.workflow.name,
     workflow: ended.workflow.name,
     depth: ended.depth,
     node: node.id,

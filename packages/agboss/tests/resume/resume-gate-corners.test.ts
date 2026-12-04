@@ -59,7 +59,7 @@ async function instanceOf(
     clock: at.clock,
     log,
   });
-  await own.register();
+  await own.register({});
   return own;
 }
 
@@ -116,7 +116,7 @@ describe("#1465 what the gate asks the store", () => {
     const first = await instanceOf(at, "build-1", {});
     await first.stamp("default", ROOT);
     const watched = counting(first, at.records.builds);
-    await watched.own.register();
+    await watched.own.register({});
     watched.calls.stamp = 0;
 
     await decideResume(watched.own, request());
@@ -129,7 +129,7 @@ describe("#1465 what the gate asks the store", () => {
     const first = await instanceOf(at, "build-1", {});
     await stampedAs(at, { ...refOf(first), buildId: "build-x" });
     const watched = counting(first, at.records.builds);
-    await watched.own.register();
+    await watched.own.register({});
     watched.calls.stamp = 0;
 
     await decideResume(watched.own, request());
@@ -146,7 +146,7 @@ describe("#1465 what the gate asks the store", () => {
     const second = await instanceOf(at, "build-2", {}, "pod-2");
     await first.stamp("default", ROOT);
     const watched = counting(second, at.records.builds);
-    await watched.own.register();
+    await watched.own.register({});
 
     await decideResume(watched.own, request());
 
@@ -206,6 +206,7 @@ describe("#1465 the text of what the gate refuses and tells", () => {
       snapshotHash,
       snapshotFormatVersion: format,
       payload,
+      workflowConfigs: {},
     });
     await at.records.builds.stampExecution({
       tenantId: "default",
@@ -277,7 +278,7 @@ describe("#1465 the verdict of the relation is kept per pair of snapshots and no
         return own.sources.snapshot;
       },
     });
-    await counted.register();
+    await counted.register({});
     return { own: counted, reads: () => reads };
   }
 

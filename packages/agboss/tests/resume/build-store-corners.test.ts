@@ -20,6 +20,7 @@ const registration = (buildId: string) => ({
   snapshotHash: `snapshot-of-${buildId}`,
   snapshotFormatVersion: 2,
   payload: "{}",
+  workflowConfigs: {},
 });
 
 function builds() {

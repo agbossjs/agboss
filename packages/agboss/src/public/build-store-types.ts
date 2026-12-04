@@ -1,0 +1,20 @@
+/** The types a build store of your own names (#1465, ADR-0043): `ExecutionRecordRepository.builds`. Re-exported by the root entry. */
+export type {
+  BuildBeat,
+  BuildDrift,
+  BuildRef,
+  BuildRegistration,
+  BuildStamp,
+  BuildStore,
+  BuildWorkflowConfig,
+  ExecutionBuild,
+  ListedBuild,
+  LiveBuild,
+  RegisteredBuild,
+  RestingCount,
+  RestingRoot,
+  RestingRootPage,
+  StampOutcome,
+  StoredSnapshot,
+  StrandedQuery,
+} from "../turns/index.js";

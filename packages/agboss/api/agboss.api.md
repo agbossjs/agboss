@@ -558,6 +558,14 @@ export interface ApplicationDefaults extends WorkflowDefaults {
 }
 
 // @public
+export interface ApplicationDeploymentOptions {
+    readonly allowScaledToZeroOlderBuilds?: boolean;
+    readonly heartbeatInterval?: Milliseconds;
+    readonly livenessTtl?: Milliseconds;
+    readonly scaleToZero?: boolean;
+}
+
+// @public
 export interface ApplicationExecutionLimits {
     readonly childClaimTimeout?: Milliseconds;
     readonly compensationTimeout?: Milliseconds;
@@ -572,6 +580,7 @@ export interface ApplicationOptions {
     readonly channels?: readonly Class[];
     readonly channelSelectors?: readonly Class[];
     readonly defaults?: ApplicationDefaults;
+    readonly deployment?: ApplicationDeploymentOptions;
     readonly endpoints?: readonly Class[];
     readonly executionContext?: ExecutionContextClass;
     readonly executionLimits?: ApplicationExecutionLimits;
@@ -963,6 +972,16 @@ export interface BuildCommands {
 }
 
 // @public
+export interface BuildDrift {
+    // (undocumented)
+    readonly configHash: string;
+    // (undocumented)
+    readonly version: string;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
 export interface BuildRef {
     // (undocumented)
     readonly buildId: string;
@@ -982,6 +1001,7 @@ export interface BuildRegistration {
     readonly snapshotFormatVersion: number;
     // (undocumented)
     readonly snapshotHash: string;
+    readonly workflowConfigs: Readonly<Record<string, BuildWorkflowConfig>>;
 }
 
 // @public
@@ -1007,7 +1027,7 @@ export interface BuildStore {
     // (undocumented)
     readonly findSnapshot: (application: string, snapshotHash: string) => Promise<StoredSnapshot | undefined>;
     readonly heartbeatBuild: (beat: BuildBeat) => Promise<number>;
-    readonly listBuilds: (application: string) => Promise<readonly BuildRef[]>;
+    readonly listBuilds: (application: string) => Promise<readonly ListedBuild[]>;
     readonly listSnapshots: (application: string) => Promise<readonly StoredSnapshot[]>;
     readonly liveBuilds: (application: string, since: number) => Promise<readonly LiveBuild[]>;
     readonly registerBuild: (registration: BuildRegistration) => Promise<RegisteredBuild>;
@@ -1016,6 +1036,14 @@ export interface BuildStore {
     readonly stampExecution: (stamp: BuildStamp) => Promise<StampOutcome>;
     readonly strandedRoots: (query: StrandedQuery) => Promise<RestingRootPage>;
     readonly sweepSnapshots: (application: string, since: number) => Promise<number>;
+}
+
+// @public
+export interface BuildWorkflowConfig {
+    // (undocumented)
+    readonly configHash: string;
+    // (undocumented)
+    readonly version: string;
 }
 
 // @public
@@ -1485,6 +1513,20 @@ export interface CheckpointUnsealErrorOptions extends AGBossErrorOptions {
 }
 
 // @public
+export interface ChildClaimEligibility {
+    readonly buildSequence: number;
+    // (undocumented)
+    readonly entries: readonly ChildClaimEntry[];
+}
+
+// @public
+export interface ChildClaimEntry {
+    readonly entryKey: string;
+    // (undocumented)
+    readonly snapshotHash: string;
+}
+
+// @public
 export interface ChildExecutionEnd {
     readonly failure?: string | undefined;
     readonly status: ExecutionRecordStatus.Answered | ExecutionRecordStatus.Paused | ExecutionRecordStatus.Failed;
@@ -1499,13 +1541,13 @@ export interface ChildExecutionQueueCounts {
 
 // @public
 export abstract class ChildExecutionQueueRepository {
-    abstract claimFirstByStatusQueuedOrderByDepthDesc(): Promise<QueuedChildExecution | undefined>;
-    abstract claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
+    abstract claimFirstByStatusQueuedOrderByDepthDesc(eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
+    abstract claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
     abstract completeByTenantIdAndExecutionId(tenantId: string, executionId: string, end: ChildExecutionEnd): Promise<boolean>;
     abstract countByStatus(): Promise<ChildExecutionQueueCounts>;
     abstract deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
     abstract findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
-    abstract findQueuedIsolatedWorkerChildren(limit: number): Promise<readonly QueuedChildExecution[]>;
+    abstract findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility): Promise<readonly QueuedChildExecution[]>;
     abstract ping(): Promise<void>;
     abstract saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
     watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
@@ -2133,18 +2175,6 @@ export enum ConfigErrorKind {
 export type ConfigOverlay = Readonly<ConfigSpec> & {
     readonly [OVERLAY]: true;
 };
-
-// @public
-export interface ConfigSnapshot {
-    // (undocumented)
-    readonly firstSeen: string;
-    // (undocumented)
-    readonly hash: string;
-    // (undocumented)
-    readonly snapshot: string;
-    // (undocumented)
-    readonly version: string;
-}
 
 // @public
 export interface ConfigSpec {
@@ -3659,8 +3689,6 @@ export abstract class ExecutionRecordRepository {
     abstract complete(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<void>;
     abstract completeIfStatus(turnId: string, expected: ExecutionRecordStatus, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
     abstract completeUnlessInterrupted(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
-    // (undocumented)
-    abstract configSnapshots(workflow: string, version: string): Promise<ConfigSnapshot[]>;
     abstract createThread(thread: NewThread): Promise<string>;
     abstract deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number>;
     abstract findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>>;
@@ -3675,9 +3703,6 @@ export abstract class ExecutionRecordRepository {
     abstract meanScore(turnIds: readonly string[]): Promise<number | null>;
     abstract ping(): Promise<void>;
     abstract recentOriginals(workflow: string, limit: number): Promise<Turn[]>;
-    abstract rememberConfig(workflow: string, version: string, hash: string, snapshot: string): Promise<{
-        readonly drift: boolean;
-    }>;
     abstract savePauseAnswer(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
     // (undocumented)
     abstract saveScore(turnId: string, judge: string, score: number): Promise<void>;
@@ -5891,6 +5916,11 @@ export enum LimitErrorKind {
     Steps = "steps",
     // (undocumented)
     Visits = "visits"
+}
+
+// @public
+export interface ListedBuild extends BuildRef {
+    readonly registeredAt: number;
 }
 
 // @public
@@ -8145,9 +8175,14 @@ export type Provider = Class | ValueProvider | ClassProvider;
 
 // @public
 export interface QueuedChildExecution {
+    readonly buildId?: string | undefined;
+    // (undocumented)
+    readonly buildSequence?: number | undefined;
     readonly claimedAt?: Date | undefined;
     readonly depth: number;
     readonly endedAt?: Date | undefined;
+    // (undocumented)
+    readonly entryKey?: string | undefined;
     readonly excludeInstanceId?: string | undefined;
     readonly executionId: string;
     readonly failure?: string | undefined;
@@ -8158,6 +8193,8 @@ export interface QueuedChildExecution {
     readonly rootExecutionId: string;
     readonly rootWorkflow: string;
     readonly run: string;
+    // (undocumented)
+    readonly snapshotHash?: string | undefined;
     readonly status: ExecutionRecordStatus;
     readonly tenantId: string;
     readonly workflow: string;
@@ -8441,6 +8478,7 @@ export interface RedactOptions {
 
 // @public
 export interface RegisteredBuild extends BuildRef {
+    readonly drift: readonly BuildDrift[];
     // (undocumented)
     readonly isNew: boolean;
 }
@@ -9013,9 +9051,9 @@ export abstract class SpendRecorder {
 export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepository {
     constructor(connection: SqliteConnection, clock: Clock, applicationContext: ApplicationContext);
     // (undocumented)
-    claimFirstByStatusQueuedOrderByDepthDesc(): Promise<QueuedChildExecution | undefined>;
+    claimFirstByStatusQueuedOrderByDepthDesc(eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
     // (undocumented)
-    claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
+    claimIsolatedWorkerByTenantIdAndExecutionId(tenantId: string, executionId: string, eligibility?: ChildClaimEligibility): Promise<QueuedChildExecution | undefined>;
     // (undocumented)
     completeByTenantIdAndExecutionId(tenantId: string, executionId: string, end: ChildExecutionEnd): Promise<boolean>;
     countByStatus(): Promise<ChildExecutionQueueCounts>;
@@ -9026,7 +9064,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     // (undocumented)
     findByTenantIdAndExecutionId(tenantId: string, executionId: string): Promise<QueuedChildExecution | undefined>;
     // (undocumented)
-    findQueuedIsolatedWorkerChildren(limit: number): Promise<readonly QueuedChildExecution[]>;
+    findQueuedIsolatedWorkerChildren(limit: number, eligibility?: ChildClaimEligibility): Promise<readonly QueuedChildExecution[]>;
     // (undocumented)
     ping(): Promise<void>;
     // (undocumented)
@@ -9180,8 +9218,6 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     // (undocumented)
     completeUnlessInterrupted(...args: Parameters<ExecutionRecordRepository["completeUnlessInterrupted"]>): Promise<boolean>;
     // (undocumented)
-    configSnapshots(workflow: string, version: string): Promise<ConfigSnapshot[]>;
-    // (undocumented)
     createThread(thread: NewThread): Promise<string>;
     static readonly dataMap: DataMap;
     deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number>;
@@ -9209,10 +9245,6 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     reachOfScope(...args: Parameters<ErasureReach["reachOfScope"]>): ReturnType<ErasureReach["reachOfScope"]>;
     // (undocumented)
     recentOriginals(workflow: string, limit: number): Promise<Turn[]>;
-    // (undocumented)
-    rememberConfig(...args: Parameters<ExecutionRecordRepository["rememberConfig"]>): Promise<{
-        readonly drift: boolean;
-    }>;
     // (undocumented)
     savePauseAnswer(...args: Parameters<ExecutionRecordRepository["savePauseAnswer"]>): Promise<void>;
     // (undocumented)
@@ -11989,6 +12021,11 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/http/http-authenticator.ts - (ae-undocumented) Missing documentation for "deps".
 // src/infrastructure/actor-keys.ts - (ae-undocumented) Missing documentation for "key".
 // src/infrastructure/actor-keys.ts - (ae-undocumented) Missing documentation for "previousKey".
+// src/infrastructure/child-claim.ts - (ae-undocumented) Missing documentation for "snapshotHash".
+// src/infrastructure/child-claim.ts - (ae-undocumented) Missing documentation for "entries".
+// src/infrastructure/child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "snapshotHash".
+// src/infrastructure/child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "buildSequence".
+// src/infrastructure/child-execution-queue.repository.ts - (ae-undocumented) Missing documentation for "entryKey".
 // src/infrastructure/clock.ts - (ae-undocumented) Missing documentation for "source".
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "spent".
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "maxSpend".
@@ -12108,7 +12145,6 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "byIds".
 // src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "saveScore".
 // src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "meanScore".
-// src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "configSnapshots".
 // src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "summaryCount".
 // src/infrastructure/execution-record-status-page.ts - (ae-undocumented) Missing documentation for "status".
 // src/infrastructure/fenced-effect.repository.ts - (ae-undocumented) Missing documentation for "status".
@@ -12234,8 +12270,6 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "saveScore".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "meanScore".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "summary".
-// src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "rememberConfig".
-// src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "configSnapshots".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "builds".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "recentOriginals".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "uncovered".
@@ -12497,10 +12531,15 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/tools/define-tool.ts - (ae-undocumented) Missing documentation for "name".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "buildId".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "snapshotHash".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "version".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "configHash".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "application".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "buildId".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "snapshotHash".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "snapshotFormatVersion".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "version".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "configHash".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "isNew".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "application".
 // src/turns/build-types.ts - (ae-undocumented) Missing documentation for "instanceId".
@@ -12572,10 +12611,6 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "costUsd".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "createdAt".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "NewSummary".
-// src/turns/types.ts - (ae-undocumented) Missing documentation for "version".
-// src/turns/types.ts - (ae-undocumented) Missing documentation for "hash".
-// src/turns/types.ts - (ae-undocumented) Missing documentation for "snapshot".
-// src/turns/types.ts - (ae-undocumented) Missing documentation for "firstSeen".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "promptVersion".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "turns".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "scored".

@@ -17,12 +17,17 @@ import {
   StatusTrigger,
   ThreadStatus,
   type BuildStore,
+  type ListedBuild,
   type LiveBuild,
   type RestingRoot,
   type RestingRootPage,
   type StrandedQuery,
 } from "../../src/turns/index.js";
 import { minutes, seconds } from "../../src/units/index.js";
+import {
+  deploymentOf,
+  type ApplicationDeploymentOptions,
+} from "../../src/application/deployment.js";
 
 /**
  * #1465: the builds look of the pause timers over a store that answers what a test says: who is alive, which roots rest
@@ -69,18 +74,31 @@ interface Calls {
   beats: number;
   held: { tree: unknown; request: unknown; transition: unknown }[];
   warned: { code: string; message: string; subject: unknown }[];
+  /** How many times the builds were listed. */
+  listed: number;
 }
 
 let calls: Calls;
 let clock: VirtualClock;
 let live: LiveBuild[];
+let builds: ListedBuild[];
 let pages: RestingRootPage[];
 let stored: Record<string, { format: number; payload: string }>;
 let pauses: { workflow: string; nodeId: string; status: PauseStatus }[];
 let records: Record<string, { threadId: string; workflow: string }>;
 
 beforeEach(() => {
-  calls = { queries: [], looked: [], swept: [], found: [], beats: 0, held: [], warned: [] };
+  calls = {
+    queries: [],
+    looked: [],
+    swept: [],
+    found: [],
+    beats: 0,
+    held: [],
+    warned: [],
+    listed: 0,
+  };
+  builds = [];
   clock = new VirtualClock();
   live = [];
   pages = [];
@@ -96,6 +114,7 @@ const store = (): BuildStore => ({
       snapshotHash: registration.snapshotHash,
       buildSequence: 2,
       isNew: true,
+      drift: [],
     }),
   activateBuild: () => Promise.resolve(undefined),
   heartbeatBuild: () => {
@@ -104,7 +123,10 @@ const store = (): BuildStore => ({
   },
   retireInstance: () => Promise.resolve(),
   buildSequenceOf: () => Promise.resolve(2),
-  listBuilds: () => Promise.resolve([]),
+  listBuilds: () => {
+    calls.listed += 1;
+    return Promise.resolve(builds);
+  },
   liveBuilds: (_, since) => {
     calls.looked.push(since);
     return Promise.resolve(live);
@@ -169,7 +191,7 @@ async function own(mine: ResumeSnapshot = ADDED): Promise<OwnBuild> {
     clock,
     log,
   });
-  await build.register();
+  await build.register({});
   calls.beats = 0;
   return build;
 }
@@ -580,5 +602,134 @@ describe("the look", () => {
     await look.run();
 
     expect(calls.beats).toBe(1);
+  });
+});
+
+describe("an application that scales to zero (#1465, #786)", () => {
+  /** Rank 2, `registered` ms before now, with the deployment `options`; its snapshot cannot continue what rests at `b` of OLD. */
+  async function scaled(options: ApplicationDeploymentOptions, registered = 0): Promise<OwnBuild> {
+    const mine = new OwnBuild({
+      application: "shop",
+      instanceId: "pod-1",
+      buildId: "build-mine",
+      snapshot: REMOVED,
+      snapshotHash: sha(REMOVED),
+      records: store(),
+      deployment: deploymentOf(options),
+      clock,
+      log,
+    });
+    await mine.register({});
+    builds = [
+      { buildId: "build-old", snapshotHash: sha(OLD), buildSequence: 1, registeredAt: 0 },
+      {
+        buildId: "build-mine",
+        snapshotHash: sha(REMOVED),
+        buildSequence: 2,
+        registeredAt: clock.now().getTime() - registered,
+      },
+    ];
+    calls.listed = 0;
+    return mine;
+  }
+
+  const strandedUnderOld = (): void => {
+    live = [alive(REMOVED, 2, "build-mine")];
+    keep(OLD);
+    keep(REMOVED);
+    pages = [{ items: [root("r1")] }];
+    record("r1");
+  };
+
+  it("lists the builds only when the rule needs them: an application that does not scale to zero holds at once and never asks", async () => {
+    strandedUnderOld();
+
+    const result = await holdStranded(await scaled({}), infrastructure(), log);
+
+    expect(result.held).toBe(1);
+    expect(calls.listed).toBe(0);
+  });
+
+  it("does not hold what an older build left until the build that looks has been registered for the liveness TTL", async () => {
+    strandedUnderOld();
+    const build = await scaled({ scaleToZero: true }, seconds(149));
+
+    expect((await holdStranded(build, infrastructure(), log)).held).toBe(0);
+    expect(calls.listed).toBe(1);
+
+    await clock.advance(seconds(1));
+    expect((await holdStranded(build, infrastructure(), log)).held).toBe(1);
+  });
+
+  it("holds it at once when the TTL was set shorter", async () => {
+    strandedUnderOld();
+    const build = await scaled({ scaleToZero: true, livenessTtl: seconds(40) }, seconds(40));
+
+    expect((await holdStranded(build, infrastructure(), log)).held).toBe(1);
+  });
+
+  it("never holds an older build's execution for want of a live instance when older builds may be woken", async () => {
+    strandedUnderOld();
+    const build = await scaled(
+      { scaleToZero: true, allowScaledToZeroOlderBuilds: true },
+      minutes(60),
+    );
+
+    expect((await holdStranded(build, infrastructure(), log)).held).toBe(0);
+  });
+
+  it("allowScaledToZeroOlderBuilds alone changes nothing: it holds at once", async () => {
+    strandedUnderOld();
+    const build = await scaled({ allowScaledToZeroOlderBuilds: true }, minutes(60));
+
+    expect((await holdStranded(build, infrastructure(), log)).held).toBe(1);
+  });
+
+  it("does not hold what rests under the highest registered build while no instance of it is alive: it is asleep", async () => {
+    // the one live instance is the older rank 1; the execution was taken last by rank 3, the highest registered
+    live = [alive(OLD, 1, "build-old")];
+    keep(OLD);
+    keep(REMOVED);
+    pages = [{ items: [root("r1", REMOVED, 3)] }];
+    record("r1");
+    const old = new OwnBuild({
+      application: "shop",
+      instanceId: "pod-1",
+      buildId: "build-old",
+      snapshot: OLD,
+      snapshotHash: sha(OLD),
+      records: store(),
+      deployment: deploymentOf({ scaleToZero: true }),
+      clock,
+      log,
+    });
+    await old.register({});
+    builds = [
+      { buildId: "build-old", snapshotHash: sha(OLD), buildSequence: 1, registeredAt: 0 },
+      { buildId: "build-top", snapshotHash: sha(REMOVED), buildSequence: 3, registeredAt: 0 },
+    ];
+
+    expect((await holdStranded(old, infrastructure(), log)).held).toBe(0);
+  });
+
+  it("holds the same execution when the application does not scale to zero (the rank is above every live build)", async () => {
+    live = [alive(OLD, 1, "build-old")];
+    keep(OLD);
+    keep(REMOVED);
+    pages = [{ items: [root("r1", REMOVED, 3)] }];
+    record("r1");
+    const old = new OwnBuild({
+      application: "shop",
+      instanceId: "pod-1",
+      buildId: "build-old",
+      snapshot: OLD,
+      snapshotHash: sha(OLD),
+      records: store(),
+      clock,
+      log,
+    });
+    await old.register({});
+
+    expect((await holdStranded(old, infrastructure(), log)).held).toBe(1);
   });
 });

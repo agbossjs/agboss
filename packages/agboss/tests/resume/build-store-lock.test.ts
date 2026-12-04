@@ -22,6 +22,7 @@ const registration = (buildId: string): BuildRegistration => ({
   snapshotHash: `hash-${buildId}`,
   snapshotFormatVersion: 2,
   payload: "{}",
+  workflowConfigs: {},
 });
 
 /** `count` instances on one file, each through a path of its own. */

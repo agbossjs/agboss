@@ -2,8 +2,9 @@ import { scrubbingOn } from "./sqlite-scrub.js";
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "../service-data-maps.js";
-import { childOf, dateOf, DepthRow } from "./sqlite-child-queue-rows.js";
+import { childOf, dateOf, DepthRow, eligibleSql } from "./sqlite-child-queue-rows.js";
 import { isolatedClaimOf, queuedIsolatedOf } from "./sqlite-isolated-claim.js";
+import { savedChildOf } from "./sqlite-child-queue-save.js";
 import { Injectable } from "../../components/decorators.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
 import { Clock, RUNTIME_CLOCK } from "../clock.js";
@@ -13,6 +14,7 @@ import {
   type ChildExecutionQueueCounts,
   type QueuedChildExecution,
 } from "../child-execution-queue.repository.js";
+import type { ChildClaimEligibility } from "../child-claim.js";
 import { ChildPlacement } from "../../flow/child-placement.js";
 import { ExecutionRecordStatus } from "../execution-record.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
@@ -43,53 +45,9 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
   }
 
   saveIfAbsent(child: QueuedChildExecution): Promise<boolean> {
-    const { database } = this.connection;
-    const saved = this.connection.transaction((): boolean => {
-      const inserted = database
-        .prepare(
-          `INSERT OR IGNORE INTO child_execution_queue
-           (tenant_id, execution_id, root_execution_id, parent_execution_id, root_workflow, workflow,
-            depth, status, run, queued_at, placement, exclude_instance_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          child.tenantId,
-          child.executionId,
-          child.rootExecutionId,
-          child.parentExecutionId,
-          child.rootWorkflow,
-          child.workflow,
-          child.depth,
-          ExecutionRecordStatus.Queued,
-          child.run,
-          child.queuedAt.getTime(),
-          child.placement ?? null,
-          child.excludeInstanceId ?? null,
-        );
-      if (Number(inserted.changes) === 1) return true;
-      const updated = database
-        .prepare(
-          `UPDATE child_execution_queue
-           SET status = ?, run = ?, queued_at = ?, instance_id = NULL, claimed_at = NULL,
-               ended_at = NULL, failure = NULL, placement = ?, exclude_instance_id = ?
-           WHERE tenant_id = ? AND execution_id = ?
-             AND (status = ? OR (status = ? AND claimed_at = ?))`,
-        )
-        .run(
-          ExecutionRecordStatus.Queued,
-          child.run,
-          child.queuedAt.getTime(),
-          child.placement ?? null,
-          child.excludeInstanceId ?? null,
-          child.tenantId,
-          child.executionId,
-          ExecutionRecordStatus.Paused,
-          ExecutionRecordStatus.Running,
-          child.claimedAt === undefined ? -1 : child.claimedAt.getTime(),
-        );
-      return Number(updated.changes) === 1;
-    });
-    return Promise.resolve(saved);
+    return Promise.resolve(
+      this.connection.transaction((): boolean => savedChildOf(this.connection.database, child)),
+    );
   }
 
   findByTenantIdAndExecutionId(
@@ -102,8 +60,11 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     return Promise.resolve(row === undefined ? undefined : childOf(row));
   }
 
-  claimFirstByStatusQueuedOrderByDepthDesc(): Promise<QueuedChildExecution | undefined> {
+  claimFirstByStatusQueuedOrderByDepthDesc(
+    eligibility?: ChildClaimEligibility,
+  ): Promise<QueuedChildExecution | undefined> {
     const { database } = this.connection;
+    const eligible = eligibleSql(eligibility);
     const now = this.clock.now().getTime();
     const { instanceId } = this.applicationContext;
     const claimed = this.connection.transaction((): QueuedChildExecution | undefined => {
@@ -111,10 +72,15 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
         .prepare(
           `SELECT * FROM child_execution_queue WHERE status = ?
              AND (placement IS NULL OR placement <> ?)
-             AND (exclude_instance_id IS NULL OR exclude_instance_id <> ?)
+             AND (exclude_instance_id IS NULL OR exclude_instance_id <> ?)${eligible.sql}
            ORDER BY depth DESC, queued_at LIMIT 1`,
         )
-        .get(ExecutionRecordStatus.Queued, ChildPlacement.IsolatedWorker, instanceId);
+        .get(
+          ExecutionRecordStatus.Queued,
+          ChildPlacement.IsolatedWorker,
+          instanceId,
+          ...eligible.params,
+        );
       if (row === undefined) return undefined;
       const child = childOf(row);
       database
@@ -133,16 +99,26 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     return Promise.resolve(claimed);
   }
 
-  findQueuedIsolatedWorkerChildren(limit: number): Promise<readonly QueuedChildExecution[]> {
-    return Promise.resolve(queuedIsolatedOf(this.connection.database, limit));
+  findQueuedIsolatedWorkerChildren(
+    limit: number,
+    eligibility?: ChildClaimEligibility,
+  ): Promise<readonly QueuedChildExecution[]> {
+    return Promise.resolve(queuedIsolatedOf(this.connection.database, limit, eligibility));
   }
 
   claimIsolatedWorkerByTenantIdAndExecutionId(
     tenantId: string,
     executionId: string,
+    eligibility?: ChildClaimEligibility,
   ): Promise<QueuedChildExecution | undefined> {
     const at = this.clock.now().getTime();
-    const claim = { tenantId, executionId, instanceId: this.applicationContext.instanceId, at };
+    const claim = {
+      tenantId,
+      executionId,
+      instanceId: this.applicationContext.instanceId,
+      at,
+      eligibility,
+    };
     return Promise.resolve(
       this.connection.transaction(() => isolatedClaimOf(this.connection, claim)),
     );

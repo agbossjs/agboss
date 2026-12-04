@@ -9,6 +9,12 @@ import { resendLookOf, type ResendingWorkflow } from "./pause-resend-look.js";
 import { startPauseTimers, type PauseTimers } from "./pause-timers.js";
 import { buildLookOf } from "./build-look.js";
 import type { OwnBuild } from "../app/own-build.js";
+import type { PauseRecord } from "../infrastructure/pause-record.js";
+
+/** One workflow of the instance, as the reminder look needs it: whether this build may continue a pause of its trees (#1465). */
+export interface GatedWorkflow {
+  readonly canContinue: (pause: PauseRecord) => Promise<boolean>;
+}
 
 /**
  * The pause timers of an application instance (#940, #941, #942): one loop whose looks are the delivery
@@ -26,7 +32,7 @@ export function instanceTimersOf(
     /** The instance's build (#1465): its liveness row, and the executions no live build can continue. */
     readonly ownBuild?: OwnBuild | undefined;
   },
-  workflows: readonly (ExpiringWorkflow & ResendingWorkflow & PollingWorkflow)[],
+  workflows: readonly (ExpiringWorkflow & ResendingWorkflow & PollingWorkflow & GatedWorkflow)[],
   signal: AbortSignal,
 ): PauseTimers {
   const { log, notices, stepSlots, ownBuild } = parts;
@@ -55,6 +61,7 @@ export function instanceTimersOf(
         log,
         {
           bundles: new Set(workflows.map((one) => one.deps.config.name)),
+          canContinue: new Map(workflows.map((one) => [one.deps.config.name, one.canContinue])),
           recipientsOf: (pause) => notices.recipientsOf(pause),
           delivered: () => {
             notices.delivered();

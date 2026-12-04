@@ -1,7 +1,8 @@
 /**
  * The build and snapshot store of the records (#1465, ADR-0043): which build wrote what an execution rests
  * under, in what order the builds came, which are alive, and the resume snapshot each one saved. It subsumes the
- * config versions of 0.1.1 — the two tables `agboss_snapshots` and `agboss_builds`, the liveness rows and the
+ * config versions of 0.1.1 (`agboss_config_versions` is gone: the builds table carries each workflow's config hash and
+ * the registration reports the drift) — the two tables `agboss_snapshots` and `agboss_builds`, the liveness rows and the
  * identity each execution record names. The turn module knows no more of a snapshot than its text.
  */
 
@@ -13,6 +14,18 @@ export interface BuildRef {
   readonly buildSequence: number;
 }
 
+/** The version and the config hash of one workflow of a build: what a version bump is checked against. */
+export interface BuildWorkflowConfig {
+  readonly version: string;
+  readonly configHash: string;
+}
+
+/** A build the application registered, as an operator or a worker lists it: its rank and when it first registered. */
+export interface ListedBuild extends BuildRef {
+  /** The `Clock`'s ms of its first registration (`agboss_builds.registered_at`). */
+  readonly registeredAt: number;
+}
+
 /** A build saving its snapshot and taking its rank. */
 export interface BuildRegistration {
   readonly application: string;
@@ -21,11 +34,22 @@ export interface BuildRegistration {
   readonly snapshotFormatVersion: number;
   /** The snapshot as JSON text, stored once per `snapshotHash`. */
   readonly payload: string;
+  /** Each workflow's `(version, configHash)`, by workflow name: kept on the build, where the drift of a version is read. */
+  readonly workflowConfigs: Readonly<Record<string, BuildWorkflowConfig>>;
 }
 
-/** The rank a registered build took; `isNew` when this was its first registration. */
+/** A workflow whose version another build of the application registered with a different config hash: a change without a version bump. */
+export interface BuildDrift {
+  readonly workflow: string;
+  readonly version: string;
+  readonly configHash: string;
+}
+
+/** The rank a registered build took; `isNew` when this was its first registration; the drift of its workflows' versions. */
 export interface RegisteredBuild extends BuildRef {
   readonly isNew: boolean;
+  /** The workflows of this registration whose `(workflow, version)` another build of the application registered with another `configHash`. */
+  readonly drift: readonly BuildDrift[];
 }
 
 /** An instance renewing its liveness row. */
@@ -117,8 +141,8 @@ export interface BuildStore {
   readonly retireInstance: (application: string, instanceId: string) => Promise<void>;
   /** The builds with an instance whose last beat is at or after `since` (ms). */
   readonly liveBuilds: (application: string, since: number) => Promise<readonly LiveBuild[]>;
-  /** Every build the application registered, by rank from the lowest: what an operator reads to name the build a rollback activates. */
-  readonly listBuilds: (application: string) => Promise<readonly BuildRef[]>;
+  /** Every build the application registered, by rank from the lowest, with when it registered: what an operator reads to name the build a rollback activates. */
+  readonly listBuilds: (application: string) => Promise<readonly ListedBuild[]>;
   /** The rank of a registered build; `undefined` when it is not. */
   readonly buildSequenceOf: (application: string, buildId: string) => Promise<number | undefined>;
   readonly findSnapshot: (

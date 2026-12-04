@@ -91,9 +91,11 @@ describe("#1471: the report of a request", () => {
   it("names the collections that stay, by store, with why", () => {
     const [backend] = BACKENDS.map((make) => make());
     expect(keptOf(backend?.surface() ?? failed())).toStrictEqual(
-      ["config_versions", "agboss_snapshots", "agboss_builds", "agboss_build_instances"].map(
-        (collection) => ({ store: "records", collection, why: KEPT_WHY }),
-      ),
+      ["agboss_snapshots", "agboss_builds", "agboss_build_instances"].map((collection) => ({
+        store: "records",
+        collection,
+        why: KEPT_WHY,
+      })),
     );
     expect(keptOf({ stores: {} })).toStrictEqual([]);
     expect(keptOf({ stores: { plain: {} } })).toStrictEqual([]);

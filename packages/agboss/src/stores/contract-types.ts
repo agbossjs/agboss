@@ -25,7 +25,6 @@ export {
 // the records ExecutionRecordRepository's members name (also in the root entry)
 export type {
   Compacted,
-  ConfigSnapshot,
   NewSummary,
   NewThread,
   NewTurn,

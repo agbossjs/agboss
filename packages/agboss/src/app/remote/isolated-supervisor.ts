@@ -1,3 +1,4 @@
+import type { ChildClaimEligibility } from "../../infrastructure/child-claim.js";
 import type {
   ChildExecutionQueueRepository,
   QueuedChildExecution,
@@ -58,6 +59,8 @@ export interface IsolatedSupervisorParts {
   readonly launch: ForkLauncher;
   /** The instance's step slots (#332); absent = no cap. */
   readonly slots?: StepHolds | undefined;
+  /** What this instance's build may fork a process for (#1465): the claim's filter, as `ChildWorkerParts.eligibility`. */
+  readonly eligibility?: (() => Promise<ChildClaimEligibility>) | undefined;
   /** Aborted at the end of the instance's stop (its shutdown timeout): the forks still there are ended. */
   readonly deadline: AbortSignal;
 }
@@ -141,7 +144,10 @@ class Supervisor implements IsolatedSupervisor {
     const { queue, log } = this.parts;
     let rows: readonly QueuedChildExecution[];
     try {
-      rows = await queue.findQueuedIsolatedWorkerChildren(LOOK_LIMIT);
+      rows = await queue.findQueuedIsolatedWorkerChildren(
+        LOOK_LIMIT,
+        await this.parts.eligibility?.(),
+      );
     } catch (error) {
       log.warn("child-queue.failed", `the child queue could not be read: ${String(error)}`, {});
       return;

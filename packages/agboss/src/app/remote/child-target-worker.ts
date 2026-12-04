@@ -26,8 +26,14 @@ export function startTargetWorker(
   const { tenantId, executionId } = target;
   const run = async (): Promise<void> => {
     try {
-      const row = await parts.queue
-        .claimIsolatedWorkerByTenantIdAndExecutionId(tenantId, executionId)
+      const row = await Promise.resolve()
+        .then(async () =>
+          parts.queue.claimIsolatedWorkerByTenantIdAndExecutionId(
+            tenantId,
+            executionId,
+            await parts.eligibility?.(),
+          ),
+        )
         .catch((error: unknown) => {
           const text = `the child queue could not be read: ${String(error)}`;
           parts.log.warn("child-queue.failed", text, {});

@@ -19,6 +19,7 @@ const registration = (buildId: string, snapshotHash: string) => ({
   snapshotHash,
   snapshotFormatVersion: 2,
   payload: JSON.stringify({ snapshotHash }),
+  workflowConfigs: { "desk-workflow": { version: "1.0.0", configHash: `config-of-${buildId}` } },
 });
 
 const ref = (buildId: string, snapshotHash: string, buildSequence: number) => ({
@@ -97,7 +98,7 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
         ...registration("build-x", "snap-x"),
         application: "other-application",
       });
-      expect(await second.builds.listBuilds(APP)).toEqual([
+      expect(await second.builds.listBuilds(APP)).toMatchObject([
         ref("build-1", "snap-a", 1),
         ref("build-2", "snap-b", 2),
       ]);
@@ -105,7 +106,7 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
 
       await second.builds.activateBuild(APP, "build-1");
 
-      expect(await first.builds.listBuilds(APP)).toEqual([
+      expect(await first.builds.listBuilds(APP)).toMatchObject([
         ref("build-2", "snap-b", 2),
         ref("build-1", "snap-a", 3),
       ]);

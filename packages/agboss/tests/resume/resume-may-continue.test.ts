@@ -51,7 +51,7 @@ async function instanceOf(
     log: quiet,
     registers,
   });
-  if (registers) await own.register();
+  if (registers) await own.register({});
   return own;
 }
 

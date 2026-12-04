@@ -1195,6 +1195,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed("the prompts: rendering of text", ["src/prompts/**"]),
   ...reviewed("the public entry points: exports", [
     "src/public/app.ts",
+    "src/public/build-store-types.ts",
     "src/public/calendar.ts",
     "src/public/components.ts",
     "src/public/dsl-types.ts",
@@ -1299,7 +1300,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the turns' store: no money decision (the build store, `builds*.ts`, is mutated by the shard `resume`)",
     [
-      "src/turns/{configs,idle-threads,index,pause-answer-writes,schema,sqlite-store,status-log,status-transition-schema,status-transition,summaries,threads,types,versions,writes}.ts",
+      "src/turns/{idle-threads,originals,index,pause-answer-writes,schema,sqlite-store,status-log,status-transition-schema,status-transition,summaries,threads,types,versions,writes}.ts",
     ].flatMap((glob) => expandBraces(glob)),
   ),
   ...reviewed(
@@ -1599,6 +1600,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "holds spend, rate-limit or deadline sites (the sweep's cutoff and ttl comparisons in isFileExpired) - not mutated: covered by tests/a2a/files/file-ttl-1316b.test.ts and the file contract (src/testing/contracts/file-sweep.cases.ts), the strict and non-strict edges of the cutoff and of a file's own ttl each fail one of them; listed for the reviewer (#1316)",
     ["src/infrastructure/file.repository.ts"],
+  ),
+  ...reviewed(
+    "the declarations of what the child queue answers besides its rows (#485, #777, #1465): how a claimed child ended its pass, the queue's depth and an open watch; interfaces only, no code: nothing is decided or written here",
+    ["src/infrastructure/child-queue-results.ts"],
   ),
   ...reviewed(
     "holds spend, rate-limit or deadline sites (oldest queued max) - not mutated: covered by tests/infrastructure/store-conformance.in-memory.test.ts, tests/testing/contracts/conformance-sabotage.test.ts, each sabotage of it (1 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",

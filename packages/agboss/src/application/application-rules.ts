@@ -33,6 +33,7 @@ import { a2aMessageStoreViolations, a2aTaskStoreViolations } from "../a2a/a2a-ta
 import { effectViolations } from "../components/effect-rules.js";
 import { messageSkillViolations } from "../a2a/a2a-message-skill-rule.js";
 import { nestedFileFieldViolations } from "../a2a/a2a-nested-file-rule.js";
+import { deploymentViolations } from "./deployment.js";
 import { limitViolations, withNamedModelProvider } from "./limit-rules.js";
 import { storageOwnedClassesOf } from "../storage/storage-assembly.js";
 import { storageViolations } from "../storage/storage-rules.js";
@@ -191,6 +192,7 @@ export function applicationRuleViolations(
     ...workingCalendarNameViolations(options.name, listedClassesOf(options)),
     ...storageViolations(options.name, options),
     ...limitViolations(options),
+    ...deploymentViolations(options),
     ...retentionViolations(options.name, (options as Partial<ApplicationOptions>).retention),
     ...movedRetentionViolations(options.name, options),
     // one transactional backend (#526): each fencing store with its lease store, one of each (#539)

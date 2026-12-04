@@ -113,6 +113,7 @@ export function sqliteCallsShard() {
       "src/infrastructure/sqlite/sqlite-{tables,baseline-schema}.ts",
       "src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts",
       "src/infrastructure/sqlite/sqlite-child-queue-rows.ts",
+      "src/infrastructure/sqlite/sqlite-child-queue-save.ts",
       "src/infrastructure/sqlite/sqlite-isolated-claim.ts",
     ],
   };

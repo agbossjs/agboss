@@ -51,7 +51,14 @@ function scanOf(pauses: readonly Due[], options: { ignoreAfter?: boolean } = {})
   );
 }
 
-function look(pauses: readonly Due[], extra: { signal?: AbortSignal; ignoreAfter?: boolean } = {}) {
+function look(
+  pauses: readonly Due[],
+  extra: {
+    signal?: AbortSignal;
+    ignoreAfter?: boolean;
+    canContinue?: ReadonlyMap<string, (pause: unknown) => Promise<boolean>>;
+  } = {},
+) {
   const find = scanOf(pauses, extra);
   const remind = vi.fn((..._call: unknown[]) => Promise.resolve(true));
   const warn = vi.fn();
@@ -74,6 +81,7 @@ function look(pauses: readonly Due[], extra: { signal?: AbortSignal; ignoreAfter
     pauses: { findPendingByRemindAtBefore: find, remindByTenantIdAndPauseId: remind },
     records,
     bundles: new Set(["desk-workflow"]),
+    canContinue: extra.canContinue,
     recipientsOf,
     delivered,
     clock: { now: () => new Date(AT) },
@@ -280,5 +288,59 @@ describe("#942: the reminder look", () => {
 
     expect(warn).not.toHaveBeenCalled();
     expect(remind).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1465: only a build that may continue a pause reminds of it", () => {
+  it("passes a pause its build cannot continue, never writes its reminder, and reminds the ones behind it", async () => {
+    const gate = vi.fn((pause: unknown) =>
+      Promise.resolve((pause as { pauseId: string }).pauseId !== "p-new"),
+    );
+    const { instance, remind, delivered } = look(
+      [due("acme", "root-1", "p-new", 1), due("acme", "root-2", "p-old", 2)],
+      { canContinue: new Map([["desk-workflow", gate]]) },
+    );
+
+    await instance.run();
+    await instance.settled();
+
+    expect(remindedIds(remind)).toEqual(["p-old"]);
+    expect(delivered).toHaveBeenCalledTimes(1);
+    expect(gate).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks the gate of the workflow the tree's root belongs to, and reminds as before where it has none", async () => {
+    const gate = vi.fn(() => Promise.resolve(false));
+    const { instance, remind } = look([due("acme", "root-1", "p-1", 1)], {
+      canContinue: new Map([["another-workflow", gate]]),
+    });
+
+    await instance.run();
+    await instance.settled();
+
+    expect(gate).not.toHaveBeenCalled();
+    expect(remindedIds(remind)).toEqual(["p-1"]);
+  });
+
+  it("keeps the reminder due for the build that can: a gate that fails is told and the others go on", async () => {
+    const gate = vi.fn((pause: unknown) =>
+      (pause as { pauseId: string }).pauseId === "p-1"
+        ? Promise.reject(new Error("store down"))
+        : Promise.resolve(true),
+    );
+    const { instance, remind, warn } = look(
+      [due("acme", "root-1", "p-1", 1), due("acme", "root-2", "p-2", 2)],
+      { canContinue: new Map([["desk-workflow", gate]]) },
+    );
+
+    await instance.run();
+    await instance.settled();
+
+    expect(remindedIds(remind)).toEqual(["p-2"]);
+    expect(warn).toHaveBeenCalledWith(
+      "pause.reminder-failed",
+      expect.stringContaining("root-1"),
+      expect.anything(),
+    );
   });
 });

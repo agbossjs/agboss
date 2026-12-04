@@ -65,7 +65,7 @@ async function instanceOf(
       at.skipped.count += 1;
     },
   });
-  await own.register();
+  await own.register({});
   return own;
 }
 
@@ -230,6 +230,7 @@ describe("#1465 what cannot be read fails closed", () => {
       snapshotHash: "future",
       snapshotFormatVersion: SNAPSHOT_FORMAT_VERSION + 1,
       payload: "{}",
+      workflowConfigs: {},
     });
     await at.records.builds.stampExecution({
       tenantId: "default",
@@ -266,6 +267,7 @@ describe("#1465 what cannot be read fails closed", () => {
       snapshotHash: "damaged",
       snapshotFormatVersion: 2,
       payload: "not json",
+      workflowConfigs: {},
     });
     await at.records.builds.stampExecution({
       tenantId: "default",
@@ -335,7 +337,7 @@ describe("#1465 the stamp is the decision: two builds racing for one execution",
       },
     };
     const raced = new OwnBuild({ ...lower.sources, records: racing });
-    await raced.register();
+    await raced.register({});
 
     await expect(decideResume(raced, request())).rejects.toThrow(/\[resume\.older-build\].*rank 3/);
 

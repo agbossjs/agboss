@@ -30,9 +30,9 @@ import type * as InstanceSteps from "./instance-steps.js";
 import { lazyLoad, type Clock } from "../infrastructure/clock.js";
 import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import { startWorkflows } from "./start-workflows.js";
-import { isolatedPartsOf } from "./instance-workers.js";
+import { surfaceOf } from "./instance-workers.js";
 import { buildOf } from "./instance-build.js";
-import { ownBuildOf } from "./instance-own-build.js";
+import { ownBuildOf, withBuild } from "./instance-own-build.js";
 
 /** An application instance with the parts it was built from (the testing toolkit reads them). */
 export interface BuiltApplication {
@@ -172,9 +172,16 @@ async function builtOn(
   const { observer, auditLog, onNewerFormat } = observed;
   const registers = seams.registersBuild;
   const ownBuild = ownBuildOf(assembled, build, {
-    ...{ infrastructure, log, contexts, onNewerFormat, registers },
+    infrastructure,
+    log,
+    contexts,
+    onNewerFormat,
+    registers,
   });
-  const common = { infrastructure, created, auditLog, processEnv, build, ownBuild, ...instance };
+  const common = withBuild(
+    { ...{ infrastructure, created, auditLog, processEnv, build }, ownBuild },
+    instance,
+  );
   // #825: its business-key fingerprints' keys, a Secret of their own (a test's when unset)
   const keys = applicationIdempotencyKeysOf(assembled, processEnv, seams.idempotencyTestKeys);
   const parts = { ...common, contexts, observer, piiKey, budgets: budgetsOf(assembled), ...keys };
@@ -183,14 +190,7 @@ async function builtOn(
     { options: { ...options, container }, parts, mask, created },
     workflows,
   );
-  const surface = {
-    ...common,
-    observer,
-    log,
-    contexts,
-    quiet: seams.quiet,
-    isolated: isolatedPartsOf(seams),
-  };
+  const surface = surfaceOf(common, { observer, log, contexts }, seams);
   const rebuild = rebuilderOf(assembled, options, seams);
   const app = byId(instanceAppOf(assembled, workflows, surface), workflows);
   return { ...app, assembled, workflows, rebuild };

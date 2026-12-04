@@ -2,7 +2,6 @@ import type { Page } from "../app/page.js";
 import type { ExecutionRecordStatusQuery } from "./execution-record-status-page.js";
 import type {
   BuildStore,
-  ConfigSnapshot,
   NewSummary,
   NewTurn,
   NewThread,
@@ -133,14 +132,6 @@ export abstract class ExecutionRecordRepository {
   abstract meanScore(turnIds: readonly string[]): Promise<number | null>;
   /** Mean score and cost per prompt version; `running` records left out (a run in flight is no result). */
   abstract summary(workflow: string): Promise<VersionScore[]>;
-  /** Stores the snapshot the first time; `drift` when the version already has another hash. */
-  abstract rememberConfig(
-    workflow: string,
-    version: string,
-    hash: string,
-    snapshot: string,
-  ): Promise<{ readonly drift: boolean }>;
-  abstract configSnapshots(workflow: string, version: string): Promise<ConfigSnapshot[]>;
   /**
    * The build store (#1465, ADR-0043): a build saves its resume snapshot once under its hash and takes a monotonic rank
    * per `buildId`; each root execution names the build that started it and the one that took it last; liveness rows

@@ -3,12 +3,15 @@ import type { StartedBuild } from "../../src/manifest/build-status.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   buildDepsOf,
-  HEARTBEAT_EVERY,
-  LIVENESS_TTL,
   OwnBuild,
   RANK_REFRESH_EVERY,
   UNREGISTERED_BUILD,
 } from "../../src/app/own-build.js";
+import {
+  DEFAULT_HEARTBEAT_INTERVAL as HEARTBEAT_EVERY,
+  DEFAULT_LIVENESS_TTL as LIVENESS_TTL,
+} from "../../src/application/deployment.js";
+import { deploymentOf } from "../../src/application/deployment.js";
 import { ApplicationStoppingError } from "../../src/core/errors.js";
 import { SNAPSHOT_FORMAT_VERSION, type ResumeSnapshot } from "../../src/resume/resume-snapshot.js";
 import { VirtualClock } from "../../src/testing/clock.js";
@@ -32,6 +35,7 @@ let rankOnBeat: number;
 let rankStored: number | undefined;
 let rankReads: number;
 let rows: Record<string, { format: number; payload: string }>;
+let registrations: unknown[];
 
 beforeEach(() => {
   clock = new VirtualClock();
@@ -43,11 +47,22 @@ beforeEach(() => {
   rankStored = undefined;
   rankReads = 0;
   rows = {};
+  registrations = [];
 });
 
+const DRIFT = [{ workflow: "desk-workflow", version: "1.0.0", configHash: "d".repeat(64) }];
+
 const store = (): BuildStore => ({
-  registerBuild: () =>
-    Promise.resolve({ buildId: "b-1", snapshotHash: "h-1", buildSequence: 3, isNew: true }),
+  registerBuild: (registration) => {
+    registrations.push(registration.workflowConfigs);
+    return Promise.resolve({
+      buildId: "b-1",
+      snapshotHash: "h-1",
+      buildSequence: 3,
+      isNew: true,
+      drift: DRIFT,
+    });
+  },
   activateBuild: () => Promise.resolve(undefined),
   listBuilds: () => Promise.resolve([]),
   heartbeatBuild: (beat) => {
@@ -110,7 +125,7 @@ describe("an instance that is an operator's read of the store", () => {
       registers: false,
     });
 
-    await own.register();
+    await own.register({});
     await own.beat(true);
 
     expect(own.ref).toBeUndefined();
@@ -139,7 +154,7 @@ describe("an instance's own build", () => {
   it("registers: its ref names the registered build and a beat is forced", async () => {
     const own = build();
 
-    await own.register();
+    await own.register({});
 
     expect(own.ref).toEqual({ buildId: "b-1", snapshotHash: "h-1", buildSequence: 3 });
     expect(beats).toEqual([
@@ -158,15 +173,15 @@ describe("an instance's own build", () => {
   it("registers again: the beat is forced inside the interval", async () => {
     const own = build();
 
-    await own.register();
-    await own.register();
+    await own.register({});
+    await own.register({});
 
     expect(beats).toHaveLength(2);
   });
 
   it("a rank the store does not know, or a lower one, changes nothing; a beat or a read alike", async () => {
     const own = build();
-    await own.register();
+    await own.register({});
 
     rankStored = undefined;
     expect(await own.refreshedRank(true)).toBe(3);
@@ -179,7 +194,7 @@ describe("an instance's own build", () => {
 
   it("beats when due: not before the interval, at it, and not after a retirement", async () => {
     const own = build();
-    await own.register();
+    await own.register({});
 
     await own.beat();
     await clock.advance("29999ms");
@@ -200,7 +215,7 @@ describe("an instance's own build", () => {
 
   it("takes the rank a beat brings only when it is higher", async () => {
     const own = build();
-    await own.register();
+    await own.register({});
 
     rankOnBeat = 3;
     await own.beat(true);
@@ -216,7 +231,7 @@ describe("an instance's own build", () => {
 
   it("retires once: its liveness row goes", async () => {
     const own = build();
-    await own.register();
+    await own.register({});
 
     await own.retire();
     await own.retire();
@@ -226,7 +241,7 @@ describe("an instance's own build", () => {
 
   it("re-reads its rank at most every few seconds, at once when forced, and never lowers it", async () => {
     const own = build();
-    await own.register();
+    await own.register({});
     rankStored = 8;
 
     expect(await own.refreshedRank()).toBe(8);
@@ -251,9 +266,43 @@ describe("an instance's own build", () => {
     expect(LIVENESS_TTL).toBe(seconds(150));
   });
 
+  it("beats and judges liveness by the deployment the application sets, not the defaults", async () => {
+    const own = new OwnBuild({
+      application: "shop",
+      instanceId: "pod-1",
+      buildId: "b-1",
+      snapshot: SNAPSHOT,
+      snapshotHash: "h-1",
+      records: store(),
+      deployment: deploymentOf({ heartbeatInterval: seconds(5), livenessTtl: seconds(20) }),
+      clock,
+      log: { info: () => undefined, warn: () => undefined, error: () => undefined },
+    });
+    await own.register({});
+    beats.length = 0;
+
+    await clock.advance(seconds(4));
+    await own.beat();
+    expect(beats).toHaveLength(0);
+    await clock.advance(seconds(1));
+    await own.beat();
+    expect(beats).toHaveLength(1);
+    expect(own.aliveSince()).toBe(clock.now().getTime() - seconds(20));
+  });
+
+  it("registers the workflows' config hashes and tells the drift the store reports", async () => {
+    const own = build();
+    const configs = { "desk-workflow": { version: "1.0.0", configHash: "c".repeat(64) } };
+
+    const drift = await own.register(configs);
+
+    expect(registrations).toEqual([configs]);
+    expect(drift).toEqual(DRIFT);
+  });
+
   it("stamps the executions it takes with its ref and why it is unattested", async () => {
     const own = build("no manifest");
-    await own.register();
+    await own.register({});
 
     const outcome = await own.stamp("t1", "r1");
 

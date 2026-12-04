@@ -7,6 +7,8 @@ import { ExecutionRecordStatus } from "../../infrastructure/execution-record.rep
 import { seconds } from "../../units/index.js";
 import { pingOf, registerContract, type ContractCase } from "./define.js";
 import { QUEUE_REQUEUE_CASE } from "./child-execution-queue-requeue.case.js";
+import { QUEUE_BUILD_CASES } from "./child-execution-queue-build.cases.js";
+import { QUEUE_BUILD_RACE_CASES } from "./child-execution-queue-build-race.cases.js";
 import { QUEUE_DEPTH_CASES } from "./child-execution-queue-depth.cases.js";
 import { QUEUE_PLACEMENT_CASES } from "./child-execution-queue-placement.cases.js";
 import { QUEUE_WATCH_CASES } from "./child-execution-queue-watch.cases.js";
@@ -155,6 +157,8 @@ export function childExecutionQueueContract(
   const cases = [
     ...QUEUE_CASES,
     ...QUEUE_PLACEMENT_CASES,
+    ...QUEUE_BUILD_CASES,
+    ...QUEUE_BUILD_RACE_CASES,
     ...QUEUE_DEPTH_CASES,
     ...QUEUE_WATCH_CASES,
   ];

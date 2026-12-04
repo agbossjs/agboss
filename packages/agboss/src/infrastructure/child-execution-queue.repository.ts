@@ -5,7 +5,21 @@ import { Injectable } from "../components/decorators.js";
 import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
 import { Clock, RUNTIME_CLOCK } from "./clock.js";
 import { ExecutionRecordStatus } from "./execution-record.repository.js";
-import { canRequeue, claimOrder, queueCountsOf } from "./child-queue-order.js";
+import {
+  canRequeue,
+  claimedRow,
+  generalClaimable,
+  isolatedClaimable,
+  queueCountsOf,
+} from "./child-queue-order.js";
+import { mayClaim, type ChildClaimEligibility } from "./child-claim.js";
+import type {
+  ChildExecutionEnd,
+  ChildExecutionQueueCounts,
+  ChildExecutionQueueWatch,
+} from "./child-queue-results.js";
+
+export type { ChildExecutionEnd, ChildExecutionQueueCounts, ChildExecutionQueueWatch };
 import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 
 /** One queued child execution, as the queue keeps it (#333 PR 2). */
@@ -45,34 +59,16 @@ export interface QueuedChildExecution {
    * instance skips the row; kept across a requeue.
    */
   readonly excludeInstanceId?: string | undefined;
-}
-
-/** How a claimed child ended its pass: finished, paused, or failed with its error. */
-export interface ChildExecutionEnd {
-  /** `Answered` — it reached a finish; `Paused` — it rests at a pause (#333 PR 4); `Failed`. */
-  readonly status:
-    ExecutionRecordStatus.Answered | ExecutionRecordStatus.Paused | ExecutionRecordStatus.Failed;
-  /** A failed child's error (as `QueuedChildExecution.failure`). */
-  readonly failure?: string | undefined;
-}
-
-/**
- * What the queue holds now over every tenant and tree (#485): the cluster's queued work, read once
- * per metrics collection (`agboss.cluster.children.*`).
- */
-export interface ChildExecutionQueueCounts {
-  /** Children `Queued`: waiting for an instance to claim them. */
-  readonly queued: number;
-  /** Children `Running`: claimed by an instance. */
-  readonly running: number;
-  /** `queuedAt` of the longest-waiting `Queued` child; `undefined` when none is queued. */
-  readonly oldestQueuedAt?: Date | undefined;
-}
-
-/** What `watchQueued` opened (#777): closed once, when the instance stops. */
-export interface ChildExecutionQueueWatch {
-  /** Ends the wake-ups and frees what the watch holds (a connection, a cursor). */
-  close(): Promise<void>;
+  /**
+   * The build that queued it (#1465, ADR-0043): its `buildId`, the hash of its resume snapshot, its rank, and where the
+   * child was launched from — `entryKey`, `"${rootWorkflow}:${parentWorkflow}:${launchingNode}"`. A claim by another build
+   * takes the row only when it may continue it (`ChildClaimEligibility`). Absent on a row queued by an instance that
+   * has no build (a store of its own written before the build store): it is claimed as before.
+   */
+  readonly buildId?: string | undefined;
+  readonly snapshotHash?: string | undefined;
+  readonly buildSequence?: number | undefined;
+  readonly entryKey?: string | undefined;
 }
 
 /**
@@ -102,9 +98,12 @@ export abstract class ChildExecutionQueueRepository {
    * Claims the first `Queued` child — the deepest first, then the longest waiting — for this
    * instance: `Running`, with its `instanceId` and `claimedAt`. Atomic: a child is claimed once.
    * Skips a row whose `excludeInstanceId` is this instance (`OtherWorker`, #1286) and a row whose
-   * `placement` is `IsolatedWorker` (its own process claims it, #1286b).
+   * `placement` is `IsolatedWorker` (its own process claims it, #1286b). With `eligibility` (#1465) it skips every
+   * row the claiming build may not continue — in the same atomic step, so of two builds the one that may takes it.
    */
-  abstract claimFirstByStatusQueuedOrderByDepthDesc(): Promise<QueuedChildExecution | undefined>;
+  abstract claimFirstByStatusQueuedOrderByDepthDesc(
+    eligibility?: ChildClaimEligibility,
+  ): Promise<QueuedChildExecution | undefined>;
   /**
    * The `Queued` children with `placement` `IsolatedWorker`, the deepest first, then the longest
    * waiting, at most `limit` (#1286b): what an instance's supervisor forks a process for. A read —
@@ -112,16 +111,18 @@ export abstract class ChildExecutionQueueRepository {
    */
   abstract findQueuedIsolatedWorkerChildren(
     limit: number,
+    eligibility?: ChildClaimEligibility,
   ): Promise<readonly QueuedChildExecution[]>;
   /**
    * The targeted claim of an `IsolatedWorker` child (#1286b): claims that one child for this instance
    * — `Running`, with its `instanceId` and `claimedAt` — when it is `Queued` and its `placement` is
    * `IsolatedWorker`; `undefined` otherwise. Atomic like the general claim: of two forks of one child
-   * exactly one gets it.
+   * exactly one gets it. With `eligibility` (#1465) a child the claiming build may not continue is not claimed.
    */
   abstract claimIsolatedWorkerByTenantIdAndExecutionId(
     tenantId: string,
     executionId: string,
+    eligibility?: ChildClaimEligibility,
   ): Promise<QueuedChildExecution | undefined>;
   /**
    * Ends a child this instance claimed (`Running`, its `instanceId`); `false` when it is not this
@@ -216,56 +217,43 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
     return Promise.resolve(this.database.childQueue.get(treeKeyOf(tenantId, executionId)));
   }
 
-  claimFirstByStatusQueuedOrderByDepthDesc(): Promise<QueuedChildExecution | undefined> {
-    const [first] = [...this.database.childQueue.values()]
-      .filter(
-        (child) =>
-          child.status === ExecutionRecordStatus.Queued &&
-          child.placement !== ChildPlacement.IsolatedWorker &&
-          child.excludeInstanceId !== this.applicationContext.instanceId,
-      )
-      .sort(claimOrder);
+  claimFirstByStatusQueuedOrderByDepthDesc(
+    eligibility?: ChildClaimEligibility,
+  ): Promise<QueuedChildExecution | undefined> {
+    const [first] = generalClaimable(
+      this.database.childQueue.values(),
+      this.applicationContext.instanceId,
+      eligibility,
+    );
     if (first === undefined) return Promise.resolve(undefined);
-    const claimed: QueuedChildExecution = {
-      ...first,
-      status: ExecutionRecordStatus.Running,
-      instanceId: this.applicationContext.instanceId,
-      claimedAt: this.clock.now(),
-    };
+    const claimed = claimedRow(first, this.applicationContext.instanceId, this.clock.now());
     this.database.childQueue.set(treeKeyOf(first.tenantId, first.executionId), claimed);
     return Promise.resolve(claimed);
   }
 
-  findQueuedIsolatedWorkerChildren(limit: number): Promise<readonly QueuedChildExecution[]> {
+  findQueuedIsolatedWorkerChildren(
+    limit: number,
+    eligibility?: ChildClaimEligibility,
+  ): Promise<readonly QueuedChildExecution[]> {
     return Promise.resolve(
-      [...this.database.childQueue.values()]
-        .filter(
-          (child) =>
-            child.status === ExecutionRecordStatus.Queued &&
-            child.placement === ChildPlacement.IsolatedWorker,
-        )
-        .sort(claimOrder)
-        .slice(0, limit),
+      isolatedClaimable(this.database.childQueue.values(), eligibility).slice(0, limit),
     );
   }
 
   claimIsolatedWorkerByTenantIdAndExecutionId(
     tenantId: string,
     executionId: string,
+    eligibility?: ChildClaimEligibility,
   ): Promise<QueuedChildExecution | undefined> {
     const key = treeKeyOf(tenantId, executionId);
     const stored = this.database.childQueue.get(key);
     if (
       stored?.status !== ExecutionRecordStatus.Queued ||
-      stored.placement !== ChildPlacement.IsolatedWorker
+      stored.placement !== ChildPlacement.IsolatedWorker ||
+      !mayClaim(stored, eligibility)
     )
       return Promise.resolve(undefined);
-    const claimed: QueuedChildExecution = {
-      ...stored,
-      status: ExecutionRecordStatus.Running,
-      instanceId: this.applicationContext.instanceId,
-      claimedAt: this.clock.now(),
-    };
+    const claimed = claimedRow(stored, this.applicationContext.instanceId, this.clock.now());
     this.database.childQueue.set(key, claimed);
     return Promise.resolve(claimed);
   }
