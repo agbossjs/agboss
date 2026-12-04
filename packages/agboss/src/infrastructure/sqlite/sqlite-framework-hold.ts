@@ -30,7 +30,9 @@ interface Tree {
 // Stryker disable next-line BlockStatement: never called while the upsert holds
 function notOnItsRow(): never {
   // Stryker disable next-line StringLiteral: the text of an error that is never thrown
-  throw new Error("the hold just raised is not on its fence row");
+  const text = "the hold just raised is not on its fence row";
+  // Stryker disable next-line CallExpression: the throw of an error that is never thrown
+  throw new Error(text);
 }
 
 /** Raises the hold in the caller's transaction (see `ExecutionLeaseRepository.raiseFrameworkHold`). */

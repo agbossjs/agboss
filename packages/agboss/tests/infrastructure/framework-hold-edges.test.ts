@@ -197,6 +197,7 @@ describe.each(KITS)("#1458: the hold's edges, %s", (_name, kitOf) => {
     expect(all.next).toBeUndefined();
     expect((await leases.listFrameworkHolds({ limit: 6 })).next).toBeUndefined();
     expect((await leases.listFrameworkHolds({ limit: 4 })).next).toBeDefined();
+    expect(await leases.listFrameworkHolds({ limit: 0 })).toStrictEqual({ items: [] });
   });
 });
 
