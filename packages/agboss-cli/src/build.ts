@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   canonicalDigest,
+  canonicalProfileKeyOf,
   inventoryOf,
   MANIFEST_FILE,
   MANIFEST_FORMAT_VERSION,
@@ -64,6 +65,16 @@ function tsconfigDigestOf(root: string): string {
     RUNTIME_COMPILER_OPTIONS.filter((key) => key in options).map((key) => [key, options[key]]),
   );
   return canonicalDigest(kept);
+}
+
+/**
+ * `policyAttestedProfiles`: the sorted union of every `gates.<trigger>.attest` of `gates.yaml`, whichever trigger
+ * runs the build (#1461 decision 106) — so a `staging` build is no build of `production`: `production` is
+ * sealed as attested and absent from the profiles this build holds, and start refuses it.
+ */
+export function attestedProfilesOf(policy: GatesPolicy | undefined): string[] {
+  const names = Object.values(policy?.gates ?? {}).flatMap((gate) => gate.attest ?? []);
+  return [...new Set(names.map(canonicalProfileKeyOf))].sort();
 }
 
 /** `build.command` of `gates.yaml`, run in the project's root; its output goes to stderr. */
@@ -193,14 +204,18 @@ function targetOf(
 export const handle: CommandHandler = async (context) => {
   const applicationFile = applicationPathOf(context).file;
   const root = rootOf(context, applicationFile);
-  const target = targetOf(context, readGatesPolicy(root));
+  const policy = readGatesPolicy(root);
+  const target = targetOf(context, policy);
   const given = textOption(context.values, "profile");
+  const attested = attestedProfilesOf(policy);
+  // no --profile: every profile the gate attests (the default one when it attests none)
+  const selections = given !== undefined ? [given] : attested.length > 0 ? attested : [undefined];
   const written = await writeBuild(context, {
     root,
     applicationFile,
     ...target,
-    selections: [given],
-    attested: [],
+    selections,
+    attested,
   });
   const names = Object.keys(written.manifest.profiles).join(", ");
   context.say(

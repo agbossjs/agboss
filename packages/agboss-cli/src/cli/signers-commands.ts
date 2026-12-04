@@ -1,4 +1,4 @@
-/** `agboss signers init | add | retire | revoke | list | pin` (#1467, ADR-0038): the registry of who may approve. */
+/** `agboss signers init | add | retire | revoke | require-hardware | list | pin` (#1467, ADR-0038): the registry of who may approve. */
 import type { CommandSpec, ExitCodeDoc } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
 import { flag, text, type OptionSpec } from "./options.js";
@@ -27,11 +27,11 @@ const SIGNING_EXITS: readonly [ExitCodeDoc, ...ExitCodeDoc[]] = [
 export const SIGNERS_COMMAND: CommandSpec = {
   category: "Trust & Governance",
   summary:
-    "who may approve: the signers' registry, an append-only chain in the repository with its first record pinned outside it — start it (init), add, retire or revoke a signer, list them, show the pin",
+    "who may approve: the signers' registry, an append-only chain in the repository with its first record pinned outside it — start it (init), add, retire or revoke a signer, require hardware keys from a record on, list them, show the pin",
   description:
     "The registry signers.jsonl: every record signed by an approver the registry already holds, the first one pinned outside the repository. In a project that requires a hardware key (signing.mode: hardware) init, add, retire and revoke need a person to touch the key: in a shell with none they stop at once with usage.human-touch-required and the command to hand to a person.",
-  usage: "agboss signers <init|add|retire|revoke|list|pin> [options]",
-  positionals: "init | add | retire | revoke | list | pin",
+  usage: "agboss signers <init|add|retire|revoke|require-hardware|list|pin> [options]",
+  positionals: "init | add | retire | revoke | require-hardware | list | pin",
   options: [],
   subcommands: {
     init: {
@@ -106,9 +106,9 @@ export const SIGNERS_COMMAND: CommandSpec = {
     revoke: {
       category: "Trust & Governance",
       summary:
-        "for a compromised key: what it signed that is still in force turns stale; the record co-revokes or reaffirms every signer the key added",
+        "for a compromised key: what it signed that is still in force turns stale and what it signs after this record is refused (the record pins a cutoff for it and for each co-revoked key); the record co-revokes or reaffirms every signer the key added",
       description:
-        "For a compromised key: what it signed that is still in force turns stale. The record names, for every signer the key added, whether it is revoked too (--co-revoke) or stays (--reaffirm).",
+        "For a compromised key: what it signed that is still in force turns stale, and a batch it signs after the record is refused. The record pins a ledgerCutoffDigest for the key and one per co-revoked key; it names, for every signer the key added, whether it is revoked too (--co-revoke) or stays (--reaffirm).",
       usage:
         "agboss signers revoke --key <approver key> --id <name> [--co-revoke <ids>] [--reaffirm <ids>]",
       options: [
@@ -132,6 +132,24 @@ export const SIGNERS_COMMAND: CommandSpec = {
       humanOnly: true,
       exitCodes: SIGNING_EXITS,
       seeAlso: ["agboss signers list"],
+    },
+    "require-hardware": {
+      category: "Trust & Governance",
+      summary:
+        "from this record on the registry asks the touch of a hardware key for every record and every approval, whatever gates.yaml says; signed by a hardware approver once no software approver is left",
+      description:
+        "The hardware ratchet: a record signed with the touch of a hardware approver, once no software approver is active, pinning the ledger's batches as ledgerCutoffDigest. Later records and batches need a hardware key with the touch and no software approver is added; gates.yaml cannot lower it. A registry that starts with a hardware key has it from record 0.",
+      usage: "agboss signers require-hardware --key <hardware approver key>",
+      options: [KEY, ...FILES],
+      examples: [{ command: "agboss signers require-hardware --key ~/.ssh/lead_sk" }],
+      layer: "operations",
+      cost: "free",
+      network: "offline",
+      mutates: "writes-repo",
+      interactive: "tty-optional",
+      humanOnly: true,
+      exitCodes: SIGNING_EXITS,
+      seeAlso: ["agboss signers list", "agboss signers retire --key <approver key> --id <name>"],
     },
     list: {
       category: "Trust & Governance",

@@ -287,6 +287,9 @@ describe("#870: agboss eval seed", () => {
 });
 
 describe("#1466: agboss eval surfaces", () => {
+  // a project root of its own: the framework's package holds a test setup that loads modules by computed names
+  const PROJECT = mkdtempSync(join(tmpdir(), "agboss-surfaces-"));
+  writeFileSync(join(PROJECT, "package.json"), "{}");
   interface Listed {
     readonly kind: string;
     readonly itemId: string;
@@ -295,7 +298,7 @@ describe("#1466: agboss eval surfaces", () => {
   }
   const surfacesOf = async (...args: string[]): Promise<readonly Listed[]> => {
     const call = await agboss(
-      ["eval", "surfaces", "--application", APPLICATION, "--json", ...args],
+      ["eval", "surfaces", "--application", APPLICATION, "--project", PROJECT, "--json", ...args],
       CWD,
     );
     expect(call.code).toBe(0);
@@ -319,7 +322,16 @@ describe("#1466: agboss eval surfaces", () => {
   it("fails closed when a judge's source cannot be digested: the project does not import the framework by its package name", async () => {
     // the framework's own fixtures import `../../src/index.js`, which the analyzer does not read as the framework
     const call = await agboss(
-      ["eval", "surfaces", "--application", APPLICATION, "--suite", "desk-eval-suite"],
+      [
+        "eval",
+        "surfaces",
+        "--application",
+        APPLICATION,
+        "--project",
+        PROJECT,
+        "--suite",
+        "desk-eval-suite",
+      ],
       CWD,
     );
     expect(call.code).toBe(3);
@@ -328,12 +340,12 @@ describe("#1466: agboss eval surfaces", () => {
 
   it("an unknown suite and a mix of selectors are usage errors", async () => {
     const unknown = await agboss(
-      ["eval", "surfaces", "--application", APPLICATION, "--suite", "nope"],
+      ["eval", "surfaces", "--application", APPLICATION, "--project", PROJECT, "--suite", "nope"],
       CWD,
     );
     expect(unknown.code).toBe(2);
     const mixed = await agboss(
-      ["eval", "surfaces", "--application", APPLICATION, "--policy", "--all"],
+      ["eval", "surfaces", "--application", APPLICATION, "--project", PROJECT, "--policy", "--all"],
       CWD,
     );
     expect(mixed.code).toBe(2);

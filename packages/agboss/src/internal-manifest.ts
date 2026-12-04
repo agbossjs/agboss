@@ -24,6 +24,7 @@ export {
   type InventoryDifference,
 } from "./manifest/inventory.js";
 export {
+  canonicalProfileKeyOf,
   profileKeyOf,
   profileManifestOf,
   runtimeConfigHashOf,

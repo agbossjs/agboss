@@ -88,3 +88,57 @@ describe("the project policy's scripts", () => {
     expect(() => policySurfaceOf(root, {})).toThrow(/eval\.surface-uncanonical/);
   });
 });
+
+describe("the test runner's configuration is followed to the end of what it imports (#1466)", () => {
+  const withConfig = (files: Record<string, string>): string => {
+    const root = project({ test: "vitest run" });
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(join(root, name, ".."), { recursive: true });
+      writeFileSync(join(root, name), text);
+    }
+    return root;
+  };
+
+  it("a base config moved out of the config, five imports deep, is still the policy", () => {
+    const chain = (last: string): Record<string, string> => ({
+      "vitest.config.ts": "import a from './a.ts'; export default a;",
+      "a.ts": "import b from './b.ts'; export default b;",
+      "b.ts": "import c from './lib/c.ts'; export default c;",
+      "lib/c.ts": "import d from '../d.ts'; export default d;",
+      "d.ts": "import e from './e.ts'; export default e;",
+      "e.ts": last,
+    });
+    expect(hashOf(withConfig(chain("export default { test: {} };")))).not.toBe(
+      hashOf(withConfig(chain("export default { test: { exclude: ['**'] } };"))),
+    );
+  });
+
+  it("a cycle of imports ends", () => {
+    const root = withConfig({
+      "vitest.config.ts": "import './a.ts'; export default {};",
+      "a.ts": "import './vitest.config.ts'; export const a = 1;",
+    });
+    expect(hashOf(root)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("a module loaded by a name computed at run time is refused, in the config and in what it imports", () => {
+    for (const files of [
+      { "vitest.config.ts": "export default await import(process.env.BASE ?? './x.ts');" },
+      { "vitest.config.ts": "export default require(name);" },
+      {
+        "vitest.config.ts": "import './a.ts'; export default {};",
+        "a.ts": "export default import(`./${name}.ts`);",
+      },
+    ] as Record<string, string>[])
+      expect(() => hashOf(withConfig(files))).toThrow(/runner-config.*computed at run time/);
+  });
+
+  it("a literal dynamic import or require is followed, not refused", () => {
+    const root = withConfig({
+      "vitest.config.ts": "export default { a: await import('./a.ts'), b: require('./b.cjs') };",
+      "a.ts": "export default 1;",
+      "b.cjs": "module.exports = 2;",
+    });
+    expect(hashOf(root)).toMatch(/^[0-9a-f]{64}$/);
+  });
+});

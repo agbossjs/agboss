@@ -5,6 +5,7 @@ import {
   signersAddCommand,
   signersListCommand,
   signersPinCommand,
+  signersRequireHardwareCommand,
   signersRetireCommand,
   signersRevokeCommand,
 } from "./signers-cli.js";
@@ -17,6 +18,7 @@ export const handle: CommandHandler = async (context) => {
     add: signersAddCommand,
     retire: signersRetireCommand,
     revoke: signersRevokeCommand,
+    "require-hardware": signersRequireHardwareCommand,
     list: signersListCommand,
     pin: signersPinCommand,
   }[subcommand ?? ""];
@@ -24,7 +26,7 @@ export const handle: CommandHandler = async (context) => {
     throw usageError(
       "signers",
       "usage.missing-argument",
-      "expected agboss signers init | add | retire | revoke | list | pin",
+      "expected agboss signers init | add | retire | revoke | require-hardware | list | pin",
     );
   return run(context);
 };

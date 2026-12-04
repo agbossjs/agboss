@@ -4,7 +4,7 @@ import {
   type RegisteredSigner,
   type VerifiedRegistry,
 } from "./registry.js";
-import { checkCutoffs } from "./ledger-cutoffs.js";
+import { checkCutoffs, hardwareStartOf, levelOf } from "./ledger-cutoffs.js";
 import { verifySshsig } from "./sshsig.js";
 import {
   ledgerFinding,
@@ -12,6 +12,7 @@ import {
   LedgerCode,
   parseLedger,
   recordIdOf,
+  surfaceHashOf,
   type LedgerBatch,
   type LedgerFinding,
   type SigningMode,
@@ -31,21 +32,11 @@ interface BatchProblem {
   message: string;
 }
 
-/** What is wrong with the signer itself: unknown, no approver, or revoked before this batch. */
-function signerProblem(batch: LedgerBatch, signer: RegisteredSigner): BatchProblem | undefined {
-  if (signer.role !== SignerRole.Approver)
-    return {
-      code: LedgerCode.WrongRole,
-      message: `signed by ${signer.id}, who is not an approver`,
-    };
-  // a revoked key may not sign anew (what it signed before stays in the chains, stale); the batch's own timestamp
-  // is the only clock there is, and a revoked signer with no revocation time is refused for every batch
-  if (signer.status === "revoked" && batch.timestamp > (signer.revokedAt ?? ""))
-    return {
-      code: LedgerCode.Revoked,
-      message: `signed by ${signer.id}, whose key was revoked before this batch`,
-    };
-  return undefined;
+/** What is wrong with the signer itself: no approver. A revoked key's batches are told by the cutoff the revocation pinned. */
+function signerProblem(signer: RegisteredSigner): BatchProblem | undefined {
+  return signer.role === SignerRole.Approver
+    ? undefined
+    : { code: LedgerCode.WrongRole, message: `signed by ${signer.id}, who is not an approver` };
 }
 
 /** Why a batch does not count; none when it does. */
@@ -55,7 +46,7 @@ function batchProblem(
   registry: VerifiedRegistry,
   mode: SigningMode,
 ): BatchProblem | undefined {
-  const own = signerProblem(batch, signer);
+  const own = signerProblem(signer);
   if (own !== undefined) return own;
   if (batch.registryGenesisHash !== registry.genesisHash)
     return { code: LedgerCode.WrongRegistry, message: "bound to another registry" };
@@ -78,9 +69,9 @@ function batchProblem(
   return undefined;
 }
 
-/** The entries of a batch whose record id is not the one their content gives. */
+/** The entries of a batch whose record id is not the one their content gives, or whose signed parts are not the surface they name. */
 function forgedIds(batch: LedgerBatch): LedgerFinding[] {
-  return batch.entries
+  const forged = batch.entries
     .filter((entry) => entry.recordId !== recordIdOf(batch.batchId, entry))
     .map((entry) =>
       ledgerFinding(
@@ -89,6 +80,16 @@ function forgedIds(batch: LedgerBatch): LedgerFinding[] {
         { batchId: batch.batchId, itemId: entry.itemId },
       ),
     );
+  const diverging = batch.entries
+    .filter((entry) => entry.parts !== undefined && surfaceHashOf(entry) !== entry.surfaceHash)
+    .map((entry) =>
+      ledgerFinding(
+        LedgerCode.PartsMismatch,
+        `batch ${batch.batchId}: the parts of ${entry.itemId} are not the surface its hash names`,
+        { batchId: batch.batchId, itemId: entry.itemId },
+      ),
+    );
+  return [...forged, ...diverging];
 }
 
 function checkChains(
@@ -175,8 +176,10 @@ export function verifyLedger(
   );
   const good: LedgerBatch[] = [];
   const records = new Map<string, VerifiedRecord>();
-  for (const batch of parsed.batches) {
-    const signer = admit(batch, byFingerprint.get(batch.signer), registry, mode, findings);
+  const hardwareFrom = hardwareStartOf(parsed.batches, registry);
+  for (const [at, batch] of parsed.batches.entries()) {
+    const level = levelOf(at, hardwareFrom, mode);
+    const signer = admit(batch, byFingerprint.get(batch.signer), registry, level, findings);
     if (signer === undefined) continue;
     good.push(batch);
     for (const entry of batch.entries) records.set(entry.recordId, { entry, batch, signer });

@@ -25,6 +25,10 @@ import {
  * model reads, a model as its identity, the runtime configuration as one digest.
  */
 
+/** The canonical key of a profile selection a gate policy names (`prod+economy` is `prod,economy`); fails closed on a malformed name. */
+export const canonicalProfileKeyOf = (selection: string): string =>
+  selectedProfilesOf(selection, APP_DEFAULT_PROFILE).names.join(",");
+
 /** The canonical key of the profiles an application was assembled under: `prod`, `prod,economy`. */
 export const profileKeyOf = (assembled: Pick<AssembledApplication, "profileSelection">): string =>
   selectedProfilesOf(assembled.profileSelection, APP_DEFAULT_PROFILE).names.join(",");

@@ -22,10 +22,11 @@ const part = (level: SigningMode) => ({ signature: canonicalDigest(level) });
 function project() {
   const hw = hardwareSigner("alice");
   const soft = softwareSigner("sam");
-  const registry = new TestRegistry(hw);
-  registry.add(hw, soft);
+  const registry = new TestRegistry(soft);
+  registry.add(soft, hw);
   const ledger = new TestLedger(registry);
-  const verified = () => verifyRegistry(registry.text, { genesisHash: registry.genesisHash });
+  const verified = () =>
+    verifyRegistry(registry.text, { genesisHash: registry.genesisHash }, "ssh-key");
   const records = () => [...verifyLedger(ledger.text, verified(), "none").records.values()];
   const head = () =>
     must(headsOf(verifyLedger(ledger.text, verified(), "none").records).get(POLICY)?.[0]);
@@ -88,7 +89,7 @@ describe("a fork closed by a record that names both heads", () => {
     );
     const listed = heads.map((one) => one.entry.recordId).sort();
     const strongFirst =
-      must(heads.find((one) => one.entry.surfaceHash === hashOf("c"))).entry.recordId === listed[0];
+      must(heads.find((one) => one.entry.parts?.tag === hashOf("c"))).entry.recordId === listed[0];
     p.ledger.sign(
       p.soft,
       [itemOf(POLICY, hashOf("d"), heads, { parts: part("none") })],

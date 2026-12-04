@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { attestedProfilesOf } from "../../src/build.js";
 import { agboss, envelope } from "./agboss.js";
 
 const FLOW_PATTERNS = fileURLToPath(
@@ -82,5 +83,37 @@ describe("agboss build", () => {
     const call = await agboss(["build", "--no-command", ...DESK], FLOW_PATTERNS);
     expect(call.code).toBe(2);
     expect(call.stderr).toContain("outputDirectory");
+  });
+});
+
+describe("policyAttestedProfiles of a build (#1461 decision 106)", () => {
+  const policy = (gates: Record<string, { attest?: string[] }>) => ({ gates }) as never;
+
+  it("is the sorted union of every trigger's attest list, canonical, whichever trigger runs the build", () => {
+    expect(
+      attestedProfilesOf(
+        policy({
+          protected: { attest: ["staging"] },
+          release: { attest: ["prod+economy", "production"] },
+          schedule: {},
+        }),
+      ),
+    ).toEqual(["prod,economy", "production", "staging"]);
+  });
+
+  it("holds one profile once, and none for a policy that attests nothing or no policy", () => {
+    expect(
+      attestedProfilesOf(
+        policy({ protected: { attest: ["staging"] }, release: { attest: ["staging"] } }),
+      ),
+    ).toEqual(["staging"]);
+    expect(attestedProfilesOf(policy({ protected: {} }))).toEqual([]);
+    expect(attestedProfilesOf(undefined)).toEqual([]);
+  });
+
+  it("refuses a name that is no profile name, instead of sealing it", () => {
+    expect(() => attestedProfilesOf(policy({ release: { attest: ["Prod!"] } }))).toThrow(
+      /lowercase letters, digits and dashes/,
+    );
   });
 });

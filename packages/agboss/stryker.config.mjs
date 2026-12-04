@@ -60,6 +60,8 @@ export const SHARDS = {
   "files-pii": ranges.filesPiiShard(),
   // #1466, #1467: the approval ledger, the signers' registry, SSHSIG and the protected surfaces: a forged approval is a gate turned green
   trust: ranges.trustShard(),
+  // #1461: the build manifest, its attestation and what start verifies; the guard of a served model snapshot
+  manifest: ranges.manifestShard(),
   // the money, fence and cancel rules the completeness test of #1356 found in no shard (#1356)
   "money-runtime": ranges.moneyRuntimeShard(),
   "cancel-stores": ranges.cancelStoresShard(),

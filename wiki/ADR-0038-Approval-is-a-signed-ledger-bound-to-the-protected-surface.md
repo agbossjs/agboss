@@ -72,12 +72,26 @@ gate itself, offline, with no hosting service, years after a record was made.
    operating system's config directory, keyed by the realpath of the git common directory (one for every
    worktree), advancing monotonically; with neither, a local check warns and CI fails closed. The registry is
    strictly linear: no union merge, the second pull request rebases and signs again (decision 50).
-9. **Retiring and revoking a signer differ** (decision 38). `retire` is a rotation: it pins `ledgerCutoffDigest`,
-   so lines the key signs later are refused, while its earlier approvals and attestations stay valid on
-   restart. `revoke` is for a compromised key: it turns only the active heads the key signed into stale (so a
-   live approver can supersede them without rewriting history), rejects its attestations and must co-revoke or
-   reaffirm every active signer the key added. A compromised retired attester key needs `revoke` and a raised
-   minimum sequence.
+   **The hardware ratchet lives in the chain** (decision 97). A registry whose first key is a hardware key, or one
+   that gets a `require-hardware` record (signed by a hardware approver with the touch, once no software approver
+   is active, pinning the ledger's batches at that moment as `ledgerCutoffDigest`), asks the touch of a hardware
+   key for every later record and every later batch of `approvals.jsonl`, and refuses a software approver added
+   after it. `gates.yaml` can raise this level, never lower it: a pull request that sets `signing.mode: none` or
+   `ssh-key` changes nothing the verifier reads. Going back is a registry record signed with the touch, or
+   `agboss signers reset` with a new hardware genesis and a new `AGBOSS_SIGNERS_ROOT`; an old software key is no
+   way round.
+9. **Retiring and revoking a signer differ** (decision 38). `retire` is a rotation of an uncompromised key: it
+   pins `ledgerCutoffDigest`, so lines the key signs later are refused, while its earlier approvals and
+   attestations stay valid on restart. `revoke` is for a compromised key: it pins a `ledgerCutoffDigest` too — for
+   the revoked key and, in `coRevokedCutoffs`, for each key it revokes with it — so a batch the key signs after the
+   record, whatever date it carries and whichever honest head it names as the one it replaces, is refused before
+   the chains are read (`eval.approval-signer-revoked`); a revocation that pins no cutoff refuses every batch of
+   its key. What the key signed before the cutoff stays in the chains, and its active heads turn stale, so a live
+   approver can supersede them without rewriting history. A revocation also rejects the key's attestations and
+   must co-revoke or reaffirm every active signer the key added. The window in which a retired attester can
+   backdate an attestation (its declared registry sequence may be any between its addition and its retirement)
+   is open only to someone who holds the old key; a key that may have leaked is therefore revoked, never retired,
+   and the minimum sequence raised (decision 106).
 10. **The policy is protected and a baseline is a ratchet** (decisions 11 and 12). A baseline that got
     stricter than on its base branch passes with no signature; one that got weaker is a signed item.
     Unsigned `--save-baseline` passes only with no worsening of a discrete metric and continuous metrics within
@@ -139,6 +153,22 @@ registry's format names the kind of signer and leaves room for it.
   them. A software key does not protect against an agent that can read it.
 - A registry whose root is pinned nowhere cannot be told from one rewritten whole; the gate says the pin is
   missing.
+- The local pin (`$XDG_CONFIG_HOME/agboss/pins/`) lives in the space of the same operating-system user as a
+  local coding agent, which can delete or overwrite it: it guards against accidental drift only. What cannot
+  be replaced is the external CI pin, `AGBOSS_SIGNERS_ROOT` with `AGBOSS_SIGNERS_MINIMUM_SEQUENCE`, which the
+  agent cannot reach.
+- The check that a terminal is attached (`usage.human-touch-required`) is a UX guard against hanging CI and
+  headless agents, not a proof of presence: a local agent can allocate a pty (`script`, `node-pty`). The
+  guarantee is the physical key, which a process cannot use without a touch, and the check of the
+  user-presence bit (`0x01`) against the signed registry.
+- OpenSSH SSHSIG with an `sk-*` key carries no X.509 device attestation, so an offline verifier cannot tell a
+  physical YubiKey from a software FIDO2 emulator that sets the user-presence bit. That a key is hardware rests
+  on the approver who checks where a public key comes from at `signers init` and at every `signers add`.
+- A function written inline in a case or a suite (`customRelation`, `beforeAttempt` / `afterAttempt`, an
+  invariant) is hashed by its own source, and one that reads a name from outside itself, or is native or bound,
+  is refused (`eval.surface-uncanonical`). The values such a function closes over are not part of the surface:
+  write inline predicates and hooks self-contained, or pass values through `given` / `expected`. A digest that
+  follows the closure is left to a later release.
 - No protection against the custodian, and no secrecy of production data: the PII rules apply to a holdout
   case as to any other.
 - No reproducible build of `node_modules`: the lockfile's digest stands for it, and `@agboss/*` provenance

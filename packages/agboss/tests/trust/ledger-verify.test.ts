@@ -19,6 +19,7 @@ import {
   TestRegistry,
   hardwareSigner,
   itemOf,
+  itemWithParts,
   must,
   softwareSigner,
   type TestSigner,
@@ -170,10 +171,11 @@ describe("the findings of a batch that does not count", () => {
 
   it("a software key under a hardware policy: named; under the levels that allow it, it counts", () => {
     const sam = softwareSigner("sam");
-    const reg = new TestRegistry(alice);
-    reg.add(alice, sam);
+    const root = softwareSigner("root");
+    const reg = new TestRegistry(root);
+    reg.add(root, sam);
     const text = `${lineOf(sam, reg, items, { batchId: "b6" })}\n`;
-    expect(verifyLedger(text, open(reg), "hardware").findings).toStrictEqual([
+    expect(verifyLedger(text, open(reg, "ssh-key"), "hardware").findings).toStrictEqual([
       {
         code: LedgerCode.SignatureLevel,
         message:
@@ -183,7 +185,7 @@ describe("the findings of a batch that does not count", () => {
       },
     ]);
     for (const mode of ["ssh-key", "none"] as const) {
-      const result = verifyLedger(text, open(reg), mode);
+      const result = verifyLedger(text, open(reg, "ssh-key"), mode);
       expect(result.findings).toEqual([]);
       expect(result.records.size).toBe(1);
     }
@@ -191,24 +193,27 @@ describe("the findings of a batch that does not count", () => {
 
   it("with no level given the policy is hardware", () => {
     const sam = softwareSigner("sam");
-    const reg = new TestRegistry(alice);
-    reg.add(alice, sam);
+    const root = softwareSigner("root");
+    const reg = new TestRegistry(root);
+    reg.add(root, sam);
     const text = `${lineOf(sam, reg, items, { batchId: "b7" })}\n`;
-    expect(verifyLedger(text, open(reg)).findings.map((one) => one.code)).toEqual([
+    expect(verifyLedger(text, open(reg, "ssh-key")).findings.map((one) => one.code)).toEqual([
       LedgerCode.SignatureLevel,
     ]);
   });
 
   it("a hardware key that was not touched is refused under a hardware policy only, and the touch is asked of the signature", () => {
     const lazy = hardwareSigner("lazy", 0x00);
-    const reg = new TestRegistry(alice);
-    reg.add(alice, lazy);
+    const root = softwareSigner("root");
+    const reg = new TestRegistry(root);
+    reg.add(root, lazy);
     const text = `${lineOf(lazy, reg, items, { batchId: "b8" })}\n`;
-    expect(verifyLedger(text, open(reg), "hardware").findings.map((one) => one.message)).toEqual([
+    const level = open(reg, "ssh-key");
+    expect(verifyLedger(text, level, "hardware").findings.map((one) => one.message)).toEqual([
       "[eval.approval-signature-invalid] batch b8: the signature does not verify (user-presence)",
     ]);
-    expect(verifyLedger(text, open(reg), "ssh-key").findings).toEqual([]);
-    expect(verifyLedger(text, open(reg), "none").findings).toEqual([]);
+    expect(verifyLedger(text, level, "ssh-key").findings).toEqual([]);
+    expect(verifyLedger(text, level, "none").findings).toEqual([]);
   });
 
   it("a record id that is not the one the content gives is named with the item, and the batch counts for nothing", () => {
@@ -235,6 +240,39 @@ describe("the findings of a batch that does not count", () => {
     expect(result.batches).toEqual([]);
   });
 
+  it("signed parts that are not the surface their hash names: the item is named and the batch counts for nothing", () => {
+    const honest = itemWithParts(CASE, { prompt: hashOf("1"), model: hashOf("2") });
+    const diverging = { ...honest, parts: { prompt: hashOf("1"), model: hashOf("3") } };
+    const result = verifyLedger(
+      `${lineOf(alice, registry, [diverging], { batchId: "b11" })}\n`,
+      open(registry),
+    );
+    expect(result.findings).toStrictEqual([
+      {
+        code: LedgerCode.PartsMismatch,
+        message: `[eval.approval-parts-mismatch] batch b11: the parts of ${CASE} are not the surface its hash names`,
+        severity: "error",
+        batchId: "b11",
+        itemId: CASE,
+      },
+    ]);
+    expect(result.records.size).toBe(0);
+    const fine = verifyLedger(
+      `${lineOf(alice, registry, [honest], { batchId: "b12" })}\n`,
+      open(registry),
+    );
+    expect(fine.findings).toEqual([]);
+    expect(fine.records.size).toBe(1);
+  });
+
+  it("an entry with no parts is not held to them: its hash is the signature's", () => {
+    const result = verifyLedger(
+      `${lineOf(alice, registry, items, { batchId: "b13" })}\n`,
+      open(registry),
+    );
+    expect(result.findings).toEqual([]);
+  });
+
   it("only the forged entry of a batch is named; the batch is refused as a whole", () => {
     const payload = batchPayloadOf(
       registry.genesisHash,
@@ -254,66 +292,101 @@ describe("the findings of a batch that does not count", () => {
   });
 });
 
-describe("a signer revoked", () => {
+describe("a signer revoked (the cutoff the revocation pins, not a timestamp)", () => {
   const alice = hardwareSigner("alice");
   const bob = hardwareSigner("bob");
-  const reg = new TestRegistry(alice);
-  reg.add(alice, bob);
-  reg.append(alice, { op: "revoke", signer: signerOf(bob), timestamp: "2026-03-01T00:00:00Z" });
-  const registry = open(reg);
-  const at = (timestamp: string, batchId: string) =>
-    `${lineOf(bob, reg, [itemOf(CASE, hashOf("a"))], { batchId, timestamp })}\n`;
+  const itemsOf = (letter: string) => [itemOf(CASE, hashOf(letter))];
+  /** The registry in which alice revokes bob, pinning `signed` as the batches bob had signed. */
+  const revoked = (signed: readonly string[] | undefined) => {
+    const reg = new TestRegistry(alice);
+    reg.add(alice, bob);
+    reg.append(alice, {
+      op: "revoke",
+      signer: signerOf(bob),
+      timestamp: "2026-03-01T00:00:00Z",
+      ...(signed === undefined ? {} : { ledgerCutoffDigest: cutoffDigestOf(signed) }),
+    });
+    return reg;
+  };
+  const line = (reg: TestRegistry, by: TestSigner, batchId: string, timestamp?: string) =>
+    `${lineOf(by, reg, itemsOf("a"), { batchId, ...(timestamp === undefined ? {} : { timestamp }) })}\n`;
 
-  it("a batch dated after the revocation is refused, in words", () => {
-    const result = verifyLedger(at("2026-03-01T00:00:01Z", "late"), registry);
+  it("a batch of the key that stands past the cutoff is refused, in words, whatever date it carries", () => {
+    const reg = revoked([]);
+    for (const timestamp of ["2026-03-01T00:00:01Z", "2026-02-01T00:00:00Z"]) {
+      const result = verifyLedger(line(reg, bob, "late", timestamp), open(reg));
+      expect(result.findings).toStrictEqual([
+        {
+          code: LedgerCode.Revoked,
+          message:
+            "[eval.approval-signer-revoked] batch late: signed by bob's key, revoked by the registry before it",
+          severity: "error",
+          batchId: "late",
+        },
+      ]);
+      expect(result.records.size).toBe(0);
+    }
+  });
+
+  it("a batch before the cutoff still counts, and its record is stale by the signer", () => {
+    const reg = revoked(["early"]);
+    const result = verifyLedger(line(reg, bob, "early"), open(reg));
+    expect(result.findings).toEqual([]);
+    expect(result.records.size).toBe(1);
+    expect([...result.records.values()][0]?.signer.status).toBe("revoked");
+  });
+
+  it("a revocation that pins no cutoff refuses every batch of the key, with its own words", () => {
+    const reg = revoked(undefined);
+    const result = verifyLedger(line(reg, bob, "any"), open(reg));
     expect(result.findings).toStrictEqual([
       {
         code: LedgerCode.Revoked,
         message:
-          "[eval.approval-signer-revoked] batch late: signed by bob, whose key was revoked before this batch",
+          "[eval.approval-signer-revoked] batch any: bob's key was revoked with no ledgerCutoffDigest",
         severity: "error",
-        batchId: "late",
+        batchId: "any",
       },
     ]);
     expect(result.records.size).toBe(0);
   });
 
-  it("a batch dated at the revocation or before it still counts, and its record is stale by the signer", () => {
-    for (const timestamp of ["2026-03-01T00:00:00Z", "2026-02-01T00:00:00Z"]) {
-      const result = verifyLedger(at(timestamp, "early"), registry);
-      expect(result.findings).toEqual([]);
-      expect(result.records.size).toBe(1);
-      expect([...result.records.values()][0]?.signer.status).toBe("revoked");
-    }
-  });
-
-  it("a revoked signer that carries no revocation time is refused for every batch: no clock, no trust", () => {
-    const signers = new Map<string, RegisteredSigner>(registry.signers);
-    const { revokedAt: _dropped, ...rest } = must(signers.get("bob"));
-    signers.set("bob", rest);
-    const result = verifyLedger(at("2026-01-01T00:00:00Z", "early"), { ...registry, signers });
+  it("a batch of the revoked key naming an honest head as the one it replaces pushes nothing out: it is refused first", () => {
+    const reg = revoked(["early"]);
+    const honest = lineOf(alice, reg, itemsOf("a"), { batchId: "honest" });
+    const first = verifyLedger(`${honest}\n`, open(reg));
+    const head = must([...first.records.values()][0]);
+    const attack = lineOf(bob, reg, [itemOf(CASE, hashOf("b"), [head])], { batchId: "attack" });
+    const result = verifyLedger(`${honest}\n${attack}\n`, open(reg));
     expect(result.findings.map((one) => one.code)).toEqual([LedgerCode.Revoked]);
-    expect(result.records.size).toBe(0);
+    expect([...result.records.keys()]).toEqual([head.entry.recordId]);
   });
 
-  it("only a revoked signer is refused for lateness: an active one with a later batch counts, though it carries a revokedAt", () => {
-    const signers = new Map<string, RegisteredSigner>(registry.signers);
-    signers.set("bob", {
-      ...must(signers.get("bob")),
-      status: "active",
-      revokedAt: "2026-03-01T00:00:00Z",
+  it("a co-revoked key is held to the cutoff the record pins for it", () => {
+    const carol = hardwareSigner("carol");
+    const reg = new TestRegistry(alice);
+    reg.add(alice, bob);
+    reg.add(bob, carol);
+    reg.append(alice, {
+      op: "revoke",
+      signer: signerOf(bob),
+      timestamp: "2026-03-01T00:00:00Z",
+      ledgerCutoffDigest: cutoffDigestOf([]),
+      coRevoke: ["carol"],
+      coRevokedCutoffs: { carol: cutoffDigestOf(["kept"]) },
     });
-    const odd: VerifiedRegistry = { ...registry, signers };
-    expect(verifyLedger(at("2030-01-01T00:00:00Z", "later"), odd).findings).toEqual([]);
-    const retired = new Map(signers);
-    retired.set("bob", {
-      ...must(signers.get("bob")),
-      status: "retired",
-      ledgerCutoffDigest: cutoffDigestOf(["later"]),
-    });
-    expect(
-      verifyLedger(at("2030-01-01T00:00:00Z", "later"), { ...registry, signers: retired }).findings,
-    ).toEqual([]);
+    const text = `${line(reg, carol, "kept")}${line(reg, carol, "after")}`;
+    const result = verifyLedger(text, open(reg));
+    expect(result.findings.map((one) => one.batchId)).toEqual(["after"]);
+    expect([...result.records.values()].map((one) => one.batch.batchId)).toEqual(["kept"]);
+  });
+
+  it("only a key that left is held to a cutoff: an active one counts, though its record carries one", () => {
+    const reg = revoked([]);
+    const verified = open(reg);
+    const signers = new Map<string, RegisteredSigner>(verified.signers);
+    signers.set("bob", { ...must(signers.get("bob")), status: "active" });
+    expect(verifyLedger(line(reg, bob, "later"), { ...verified, signers }).findings).toEqual([]);
   });
 });
 

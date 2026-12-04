@@ -198,7 +198,14 @@ describe("#864: planSaveOf", () => {
       preLooseningMetric: { cost: 1 },
       expiresAt: "2031-05-01T00:00:00Z",
     };
-    const ledger: WaiverLedger = { records: new Map([["r-1", { entry }]]) };
+    const ledger: WaiverLedger = {
+      records: new Map([
+        [
+          "r-1",
+          { entry, signer: { status: "active" }, batch: { timestamp: "2031-04-20T00:00:00Z" } },
+        ],
+      ]),
+    };
     const existing = baselineOf({
       full: sectionOf([caseOf("a", { metrics: metricsOf({ usd: 3 }) })]),
     });

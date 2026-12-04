@@ -1,6 +1,24 @@
 import type { CommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
-import { APPLICATION, flag, PROFILE } from "./options.js";
+import { APPLICATION, flag, PROFILE, text } from "./options.js";
+
+const PROJECT = text(
+  "project",
+  "<dir>",
+  "the project's root: where gates.yaml, signers.jsonl and eval/ are (default: the folder with the package.json above the application)",
+);
+
+const ATTEST_KEY = text(
+  "attest-key",
+  "<file>",
+  "CI's own attester key (default: AGBOSS_ATTESTER_KEY_PATH): signs the build manifest in the build-attestation namespace, no hardware key",
+);
+
+const BASE = text(
+  "base",
+  "<ref>",
+  "the base branch's git ref: a baseline there holds the approvals of this branch to the ledger, which a branch may only append to",
+);
 
 const TRIGGER =
   "<trigger> (pull-request | protected | release | schedule — declared in gates.yaml)";
@@ -23,11 +41,11 @@ export const GATE_COMMAND: CommandSpec = {
     check: {
       category: "Trust & Governance",
       summary:
-        "the gate's static checks, $0 and offline: the process's variables, the cassettes (+ models, over the network) — reads the repository, git and process.env, runs no test and no eval",
+        "the gate's static checks, $0 and offline: the process's variables, the signers' registry and the approvals, the cassettes (+ models, over the network) — reads the repository, git and process.env, runs no test and no eval",
       description:
-        "Creates every component the start creates on the process's variables, fails (exit 7) on a required variable nothing sets, and, where gates.yaml declares cassettes, compares every VCR cassette with the components. --models also asks the providers what they serve (over the network: the secrets must be set); --cassettes checks the cassettes once without the policy declaring them.",
+        "Creates every component the start creates on the process's variables, fails (exit 7) on a required variable nothing sets, and, where gates.yaml declares cassettes, compares every VCR cassette with the components. Where the project signs (signers.jsonl, AGBOSS_SIGNERS_ROOT) or has a baseline, it also holds the registry against its pin, the ledger against the registry and every protected surface against its approval (--base <ref>: the ledger against the base branch's). --models also asks the providers what they serve (over the network: the secrets must be set); --cassettes checks the cassettes once without the policy declaring them.",
       usage:
-        "agboss gate check <trigger> [--models] [--cassettes] [--profile <list>] [--application <path>] [--json]",
+        "agboss gate check <trigger> [--models] [--cassettes] [--base <ref>] [--project <dir>] [--profile <list>] [--application <path>] [--json]",
       positionals: TRIGGER,
       options: [
         APPLICATION,
@@ -39,6 +57,8 @@ export const GATE_COMMAND: CommandSpec = {
           "cassettes",
           "also check the VCR cassettes now, once (gates.yaml's cassettes: {} makes every run check them)",
         ),
+        BASE,
+        PROJECT,
         PROFILE,
       ],
       examples: [
@@ -65,12 +85,13 @@ export const GATE_COMMAND: CommandSpec = {
     run: {
       category: "Trust & Governance",
       summary:
-        "the single CI entry point: every stage the trigger declares in gates.yaml, fail-fast, each stage keeping its layer's exit code (3 language · 6 compatibility · 7 gate)",
+        "the single CI entry point: every stage the trigger declares in gates.yaml, fail-fast, each stage keeping its layer's exit code (3 language · 6 compatibility · 7 gate) — build and attest included: the manifest of the attested profiles, signed with CI's own key",
       description:
-        "Runs the stages the trigger declares in gates.yaml in one process, in a fixed order: the language (agboss check), the compatibility stage (compatibility.against), then gate check. A stage this version does not run yet is named in result.pending, never silently passed. Accepts no report committed to the repository as evidence.",
-      usage: "agboss gate run <trigger> [--profile <list>] [--application <path>] [--json]",
+        "Runs the stages the trigger declares in gates.yaml in one process, in a fixed order: the language (agboss check), the compatibility stage (compatibility.against), then gate check, then build and attest (the manifest of the profiles the trigger attests, signed with the attester's key). A stage this version does not run yet is named in result.pending, never silently passed. Accepts no report committed to the repository as evidence.",
+      usage:
+        "agboss gate run <trigger> [--base <ref>] [--project <dir>] [--attest-key <file>] [--profile <list>] [--application <path>] [--json]",
       positionals: TRIGGER,
-      options: [APPLICATION, PROFILE],
+      options: [APPLICATION, ATTEST_KEY, BASE, PROJECT, PROFILE],
       examples: [
         { command: "agboss gate run pull-request --json" },
         { command: "agboss gate run protected --json" },

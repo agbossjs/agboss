@@ -36,8 +36,10 @@ checked; here the source is compiled again at every start.
    is seen). The key is the canonical selection (`prod`, `prod,economy`).
 4. **An attestation is the attester's SSHSIG** in `agboss.build-attestation.v1`, over the manifest hash, the
    `registryGenesisHash` it is bound to and the registry sequence at signing (a retired attester counts only
-   before its retirement record; a compromised key needs `revoke`). It is made by the gate (`gate run protected` / `release`, #1464), never
-   by `build`. Verification is `node:crypto` alone against the operator's `signers.jsonl` (`AGBOSS_SIGNERS_PATH`; a copy inside the attested directory is not read where the root is pinned) and the pinned root (`AGBOSS_SIGNERS_ROOT`, with `AGBOSS_SIGNERS_MINIMUM_SEQUENCE` required beside it and a malformed one an error): no network, no `ssh-keygen`. An `active` or
+   before its retirement record: `retire` is the rotation of a key that did not leak, because the attester
+   chooses the sequence it declares and so could backdate to any point between its addition and its
+   retirement — a key that may have been compromised is revoked, and the minimum sequence raised). It is made by the gate (`gate run protected` / `release`, #1464), never
+   by `build`. Verification is `node:crypto` alone against the operator's `signers.jsonl` (`AGBOSS_SIGNERS_PATH`; a copy inside the attested directory is not read where the root is pinned) and the pinned root (`AGBOSS_SIGNERS_ROOT`, with `AGBOSS_SIGNERS_MINIMUM_SEQUENCE` and `AGBOSS_SIGNERS_PATH` both required beside it and a malformed minimum an error: the operator's copy is named, never found silently in the working directory or a directory a build can overwrite): no network, no `ssh-keygen`. An `active` or
    `retired` attester counts (an attested build restarts after its key was rotated), a `revoked` one does not.
 5. **Start fails closed, before anything starts.** Where `AGBOSS_SIGNERS_ROOT` is set a missing manifest, or an
    active profile the manifest does not attest, refuses the start; so does a composite selection that is not

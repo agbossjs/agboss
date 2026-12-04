@@ -27,8 +27,37 @@ const entryOf = (
 });
 
 /** The records of a verified ledger by id: what the waivers are read from. */
+const signed = (
+  entry: ApprovalLedgerEntry,
+  status: "active" | "revoked" = "active",
+  at = "2031-06-01T00:00:00Z",
+) => ({ entry, signer: { status }, batch: { timestamp: at } });
+
 const ledgerOf = (...entries: readonly ApprovalLedgerEntry[]): WaiverLedger => ({
-  records: new Map(entries.map((entry) => [entry.recordId, { entry }])),
+  records: new Map(entries.map((entry) => [entry.recordId, signed(entry)])),
+});
+
+describe("#864: a waiver is only as good as the key that signed it and the horizon it is bounded by", () => {
+  const waiver = entryOf({
+    recordId: "r-w",
+    preLooseningMetric: { cost: 1 },
+    expiresAt: "2031-07-01T00:00:00Z",
+  });
+
+  it("a waiver signed by a since-revoked key is no waiver", () => {
+    const ledger: WaiverLedger = { records: new Map([["r-w", signed(waiver, "revoked")]]) };
+    expect(activeWaiversOf(ledger, "desk-eval-suite", NOW)).toEqual([]);
+  });
+
+  it("an expiry more than 90 days after the batch that signed it is no waiver; exactly 90 days is", () => {
+    const at = (iso: string) => ({
+      records: new Map([
+        ["r-w", signed({ ...waiver, expiresAt: iso }, "active", "2031-05-01T00:00:00Z")],
+      ]),
+    });
+    expect(activeWaiversOf(at("2031-07-30T00:00:00Z"), "desk-eval-suite", NOW)).toHaveLength(1);
+    expect(activeWaiversOf(at("2031-07-31T00:00:01Z"), "desk-eval-suite", NOW)).toEqual([]);
+  });
 });
 
 describe("#864: activeWaiversOf", () => {

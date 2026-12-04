@@ -61,11 +61,11 @@ const isClass = (fn: (...args: never[]) => unknown): boolean => /^class[\s{]/.te
  * The digest of a function's source as the loader emitted it. The loader (esbuild under `tsx` and
  * `vitest`) prints a function from its syntax tree — comments gone, spacing its own — so reformatting a
  * file does not change this text, and no hand-written comment stripper (which a regex literal can fool)
- * is needed. It is the grain of one hook or predicate written inline in a case; the shared source analyzer
+ * is needed. Line endings are the one thing a platform can still change in it, so they are normalised. It is the grain of one hook or predicate written inline in a case; the shared source analyzer
  * (the CLI's `componentDigestsOf`) is the digest of a whole component with its closure.
  */
 export const functionSourceDigest = (fn: (...args: never[]) => unknown): string =>
-  sha256Hex(String(fn));
+  sha256Hex(String(fn).replace(/\r\n?/g, "\n"));
 
 /** The state of one encoding: what is being walked (for cycles) and how classes and functions are named. */
 interface Walk {

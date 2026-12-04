@@ -55,8 +55,22 @@ const histogram = (
 /** The bounds, in seconds, of how long a pause waits for its answer: 1 min to 3 days (#943). */
 export const TIME_TO_ANSWER_BUCKETS: readonly number[] = [60, 300, 900, 3600, 14400, 86400, 259200];
 
+/** An info gauge: the value is always `1`, what it tells is in its labels. */
+const info = (name: string, description: string, labels: readonly string[]): MetricSpec => ({
+  name,
+  kind: MetricKind.ObservableGauge,
+  unit: "{build}",
+  description,
+  labels,
+});
+
 /** Every metric, by its role. */
 export const METRICS = {
+  instanceBuild: info(
+    "agboss.instance.build",
+    "The build the instance runs (#1461): always 1, labelled by the build's id (its manifest hash; `none` when unattested), whether it is attested and, when it is not, why (the override's reason, else `not-attested`)",
+    ["build_id", "attested", "unattested_reason"],
+  ),
   childrenQueued: gauge(
     "agboss.cluster.children.queued",
     "{execution}",

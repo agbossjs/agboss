@@ -47,6 +47,7 @@ export const TIMEOUTS_MS = {
   "a2a-files": 160_000,
   "files-pii": 170_000,
   trust: 120_000,
+  manifest: 120_000,
   "once-state": 120_000,
   "once-child": 120_000,
   "once-mesh": 120_000,

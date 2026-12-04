@@ -71,7 +71,7 @@ const policy = z.strictObject({
   eval: evalLines.pick({ judgeGateTtl: true, replayCacheTtl: true }).optional(),
   cassettes: z.strictObject({ maxAge: duration.optional() }).optional(),
   skills: z.enum(["warn", "error", "off"]).optional(),
-  signing: z.strictObject({ mode: z.enum(["hardware"]) }).optional(),
+  signing: z.strictObject({ mode: z.enum(["hardware", "ssh-key", "none"]) }).optional(),
   models: z.strictObject({ allowUnpinnedAliases: exemptions("model").optional() }).optional(),
   supplyChain: z
     .strictObject({ allowUnverifiedPackages: exemptions("package").optional() })

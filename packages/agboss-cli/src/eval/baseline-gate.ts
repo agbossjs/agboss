@@ -1,5 +1,9 @@
 import {
+  ChangeKind,
   deriveStates,
+  headsOf,
+  ledgerFinding,
+  LedgerCode,
   findingsOfStatuses,
   type LedgerFinding,
   type Surface,
@@ -32,6 +36,47 @@ const isOfSuite = (itemId: string, suite: string, ran: ReadonlySet<string>): boo
   itemId.startsWith("judge:") ||
   (itemId.startsWith(`case:${suite}/`) && ran.has(itemId));
 
+/**
+ * What the ledger says of the suite's baseline item (`baseline:<suite>`, which holds waivers only): a fork, a head a
+ * revoked key signed, and a head that is not a waiver are findings, never a silent skip.
+ */
+export function baselineItemFindings(ledger: VerifiedLedger, suite: string): LedgerFinding[] {
+  const itemId = `baseline:${suite}`;
+  const heads = headsOf(ledger.records).get(itemId) ?? [];
+  const where = { itemId };
+  return [
+    ...(heads.length > 1
+      ? [
+          ledgerFinding(
+            LedgerCode.Forked,
+            `${itemId} has ${String(heads.length)} approval heads: one signature that names them all closes it`,
+            where,
+          ),
+        ]
+      : []),
+    ...heads.flatMap((head) => [
+      ...(head.signer.status === "revoked"
+        ? [
+            ledgerFinding(
+              LedgerCode.Revoked,
+              `${itemId}: record ${head.entry.recordId} was signed by a key since revoked: its waiver is void until a live approver signs it again`,
+              { ...where, recordId: head.entry.recordId },
+            ),
+          ]
+        : []),
+      ...(head.entry.changeKind === ChangeKind.Waiver
+        ? []
+        : [
+            ledgerFinding(
+              LedgerCode.Stale,
+              `${itemId}: record ${head.entry.recordId} is not a waiver: a baseline item holds waivers only`,
+              { ...where, recordId: head.entry.recordId },
+            ),
+          ]),
+    ]),
+  ];
+}
+
 /** The gate of a suite's surfaces, from the trust files of the project at `root`. */
 export function trustGateOf(
   context: CommandContext,
@@ -55,6 +100,7 @@ export function trustGateOf(
   );
   const found: readonly LedgerFinding[] = [
     ...trust.ledger.findings,
+    ...baselineItemFindings(trust.ledger, suite.name),
     ...findingsOfStatuses(statuses, { hasBaseline: suite.hasBaseline }),
   ];
   return {
