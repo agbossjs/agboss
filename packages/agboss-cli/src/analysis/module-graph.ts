@@ -33,7 +33,9 @@ export interface ModuleEdge {
   readonly target: ImportTarget;
 }
 
-const BUILTINS: ReadonlySet<string> = new Set(builtinModules);
+const BUILTINS: ReadonlySet<string> = new Set(
+  builtinModules.map((one) => one.replace(/^node:/, "")),
+);
 
 /** The package a specifier names (`@scope/name` or `name`), without its subpath. */
 export function packageOf(specifier: string): string {
@@ -61,8 +63,10 @@ export function importTargetOf(
   from: ts.SourceFile,
   specifier: string,
 ): ImportTarget {
-  if (specifier.startsWith("node:") || BUILTINS.has(specifier))
-    return { kind: "builtin", module: specifier.replace(/^node:/, "") };
+  const bare = specifier.replace(/^node:/, "");
+  // a `node:` name this Node has no module of is no built-in: it stays a package, with its prefix, so that nothing mistakes it for a pure one
+  if (BUILTINS.has(bare) || (specifier.startsWith("node:") && BUILTINS.has(specifier)))
+    return { kind: "builtin", module: bare };
   const path = projectPathOf(project, from, specifier);
   if (path !== undefined) return { kind: "project", path };
   if (packageOf(specifier).startsWith("@agboss/")) return { kind: "agboss", module: specifier };

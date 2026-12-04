@@ -53,14 +53,14 @@ export function classIdOf(cls: abstract new (...args: never[]) => unknown): stri
 export function runnableClassOf(
   cls: Class,
   context: SurfaceContext,
-): { readonly class: string; readonly source?: string } {
+): { readonly class: string; readonly source: string | undefined } {
   const source = context.sourceDigestOf?.(cls);
   if (context.sourceDigestOf !== undefined && source === undefined)
     throw new SurfaceError({
       path: classIdOf(cls),
       reason: "the class has no source digest: its code would be left out of the surface",
     });
-  return source === undefined ? { class: classIdOf(cls) } : { class: classIdOf(cls), source };
+  return { class: classIdOf(cls), source };
 }
 
 /** The canonical options of a context. */

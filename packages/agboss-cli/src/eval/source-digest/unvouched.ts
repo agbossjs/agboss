@@ -39,7 +39,10 @@ const CLIENT_PACKAGES: ReadonlySet<string> = new Set([
   "ws",
 ]);
 
-const BUILTINS: ReadonlySet<string> = new Set(builtinModules);
+/** The built-in modules by their bare names: `node:sqlite`, `node:test` and `node:sea` exist only with the prefix. */
+const BUILTINS: ReadonlySet<string> = new Set(
+  builtinModules.map((one) => one.replace(/^node:/, "")),
+);
 
 /** The module of an external line `module#name`. */
 const moduleOf = (line: string): string => (line.split("#")[0] ?? line).replace(/^node:/, "");
@@ -50,8 +53,11 @@ export function unvouchedOf(
 ): readonly string[] {
   const reaching = closure.externals.filter((line) => {
     const module = moduleOf(line);
+    // a `node:` name that is no built-in this Node knows is not a package either: it is refused
+    const isNodeOnly = line.startsWith("node:") && !PURE_BUILTINS.has(module);
     return (
       line.startsWith("global#") ||
+      isNodeOnly ||
       CLIENT_PACKAGES.has(module) ||
       (BUILTINS.has(module) && !PURE_BUILTINS.has(module))
     );

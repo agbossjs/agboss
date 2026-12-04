@@ -485,3 +485,114 @@ describe("the suite's own file (decision 124, AC12)", () => {
       expect(more.items.get(id)).toBe(base.items.get(id));
   });
 });
+
+describe("the third review: code from a string, require as a value, node-only built-ins", () => {
+  const reaching = (code: string) =>
+    said(analysed({ "eval-suites/data.ts": `export const ORDER = ${code};\n` }));
+
+  it.each([
+    ["the constructor of a function", '(() => 1).constructor("return 1")()'],
+    ["a constructor read by a literal key", '(() => 1)["constructor"]("return 1")()'],
+    ["Function held in a variable", '(() => { const F = Function; return F("return 1")(); })()'],
+    ["Function passed as a value", 'Reflect.construct(Function, ["return 1"])'],
+    ["Function called", 'Function("return 1")()'],
+    ["Function made with new", 'new Function("return 1")()'],
+  ])("%s is refused", (_name, code) => {
+    expect(reaching(code)).toContain("ambient-io");
+  });
+
+  it("the type Function, and a variable of that name, are no constructor", () => {
+    expect(
+      said(
+        analysed({
+          "eval-suites/data.ts":
+            "const f: Function = () => 1;\nexport const ORDER = { f: typeof f, g: f instanceof Function };\n",
+        }),
+      ),
+    ).toContain("global#Function");
+    expect(reaching("(() => { const Function = (x: string) => x; return Function('a'); })()")).toBe(
+      "",
+    );
+  });
+
+  it.each([
+    ["require.resolve", 'require.resolve("node:path")'],
+    ["require.cache", "require.cache"],
+    ["require as a value", "[require]"],
+  ])("%s is refused; a direct call of require with a literal is not", (_name, code) => {
+    expect(reaching(code)).toContain("global#require");
+    expect(reaching('require("node:path").join("a")')).toBe("");
+  });
+
+  it.each([
+    [
+      "node:sqlite",
+      'import { DatabaseSync } from "node:sqlite";\nexport const ORDER = DatabaseSync;\n',
+    ],
+    ["node:test", 'import { test } from "node:test";\nexport const ORDER = test;\n'],
+    ["node:sea", 'import { isSea } from "node:sea";\nexport const ORDER = isSea;\n'],
+    ["a node: name that is none", 'import { x } from "node:nothing";\nexport const ORDER = x;\n'],
+  ])("%s is refused, and node:path is not", (_name, text) => {
+    expect(said(analysed({ "eval-suites/data.ts": text }))).toContain("ambient-io");
+    expect(
+      said(
+        analysed({
+          "eval-suites/data.ts":
+            'import { join } from "node:path";\nexport const ORDER = join("a");\n',
+        }),
+      ),
+    ).toBe("");
+  });
+});
+
+describe("the fourth review: ambient declarations, reflection, an allowlist of globals", () => {
+  const reaching = (text: string) => said(analysed({ "eval-suites/data.ts": text }));
+
+  it("a declaration with no body that the project writes does not make a global its own", () => {
+    for (const text of [
+      'declare const fetch: (x: string) => unknown;\nexport const ORDER = fetch("a");\n',
+      "declare global { var process: unknown }\nexport const ORDER = process;\n",
+      "declare function eval(x: string): unknown;\nexport const ORDER = eval('1');\n",
+    ])
+      expect(reaching(text)).toContain("ambient-io");
+  });
+
+  it.each([
+    ["constructor", "(() => 1).constructor"],
+    ["__proto__", "({}).__proto__"],
+    ["getPrototypeOf", "Object.getPrototypeOf({})"],
+    ["getOwnPropertyDescriptor", "Object.getOwnPropertyDescriptor({}, 'a')"],
+    ["defineProperty", "Object.defineProperty({}, 'a', {})"],
+    ["a literal key", "({})['__proto__']"],
+  ])("a reflective read, %s, is refused", (_name, code) => {
+    expect(reaching(`export const ORDER = ${code};\n`)).toContain("global#.");
+  });
+
+  it.each([
+    "__dirname",
+    "module",
+    "exports",
+    "performance",
+    "navigator",
+    "Atomics",
+    "SharedArrayBuffer",
+    "localStorage",
+  ])("the free name %s is no safe global", (name) => {
+    expect(
+      reaching(`export const ORDER = typeof ${name} === "undefined" ? 1 : ${name};\n`),
+    ).toContain(`global#${name}`);
+  });
+
+  it("a variable, a parameter, a label and a property of any name are the project's own", () => {
+    const text = [
+      "const process = { cwd: () => 1 };",
+      "export const ORDER = {",
+      "  a: process.cwd(),",
+      "  fetch: ((eval: number) => eval)(2),",
+      "  b: (() => { outer: for (;;) { break outer; } return 1; })(),",
+      "};",
+      "",
+    ].join("\n");
+    expect(reaching(text)).toBe("");
+  });
+});

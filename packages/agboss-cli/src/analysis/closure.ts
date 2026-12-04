@@ -1,6 +1,6 @@
 import ts from "typescript";
 import { aliasChainFiles, starPathFiles } from "./closure-barrels.js";
-import { guardOpaqueUse, ambientGlobalOf } from "./closure-guards.js";
+import { ambientGlobalOf, guardOpaqueUse, reflectiveAccessOf } from "./closure-guards.js";
 import { externalLinesOf, isRequireCall } from "./closure-imports.js";
 import type { EntryKind } from "./closure-entry.js";
 import type { ClosureOptions, Closure, NodesClosure } from "./closure-types.js";
@@ -149,13 +149,13 @@ function declarationsOf(
 function follow(walk: Walk, id: ts.Identifier): void {
   const symbol = symbolOf(walk, id);
   if (symbol === undefined) {
-    const global = ambientGlobalOf(walk, id, []);
+    const global = ambientGlobalOf(walk, id, undefined, []);
     if (global !== undefined) walk.externals.add(global);
     return;
   }
   for (const line of externalLinesOf(walk.project, symbol)) walk.externals.add(line);
   const declarations = declarationsOf(walk, symbol, id);
-  const global = ambientGlobalOf(walk, id, declarations);
+  const global = ambientGlobalOf(walk, id, symbol, declarations);
   if (global !== undefined) walk.externals.add(global);
   guardOpaqueUse(walk, id, declarations);
   enterBarrels(walk, symbol, declarations);
@@ -181,6 +181,8 @@ function followModuleCall(walk: Walk, call: ts.CallExpression, name: string): vo
 }
 
 function visit(walk: Walk, node: ts.Node): void {
+  const reflective = reflectiveAccessOf(node);
+  if (reflective !== undefined) walk.externals.add(reflective);
   if (ts.isIdentifier(node)) follow(walk, node);
   else if (isDynamicImport(node)) followModuleCall(walk, node, "(import)");
   else if (isRequireCall(node)) followModuleCall(walk, node, "(require)");

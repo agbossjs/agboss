@@ -384,7 +384,7 @@ describe("the files a digest reads are data, never followed out of the project",
 describe("cassettes and fixtures", () => {
   const cassette = (name: string, files: Readonly<Record<string, string>> = {}) =>
     digestsOf({
-      "eval-suites/desk.eval-suite.ts": SUITE.replace("  runs: 1,", `  runs: 1,\n  ${name},`),
+      "eval-suites/desk.eval-suite.ts": `const PATH = "./x.json";\nconst MODEL = {};\n${SUITE.replace("  runs: 1,", `  runs: 1,\n  ${name},`)}`,
       ...files,
     });
 
@@ -443,10 +443,13 @@ describe("cassettes and fixtures", () => {
     ]);
   });
 
+  const withFileFrom = (text: string): string =>
+    `const RECEIPT = "./receipt.png";\n${text.replace("{ EvalSuite }", "{ EvalSuite, fileFrom }")}`;
+
   it("a fileFrom path in a case is a file the case reads: its content is in the case's digest alone", () => {
     const withFile = (content: string) =>
       digestsOf({
-        "eval-suites/desk.eval-suite.ts": SUITE.replace(
+        "eval-suites/desk.eval-suite.ts": withFileFrom(SUITE).replace(
           '{ text: "Refund 8" }',
           '{ text: "Refund 8", receipt: fileFrom("./receipt.png") }',
         ),
@@ -454,7 +457,7 @@ describe("cassettes and fixtures", () => {
       });
     expect(movedBetween(withFile("a"), withFile("b"))).toEqual([idOf().two]);
     const dynamicPath = digestsOf({
-      "eval-suites/desk.eval-suite.ts": SUITE.replace(
+      "eval-suites/desk.eval-suite.ts": withFileFrom(SUITE).replace(
         '{ text: "Refund 8" }',
         '{ text: "Refund 8", receipt: fileFrom(RECEIPT) }',
       ),

@@ -20,19 +20,28 @@ export interface SourceContext extends SurfaceContext {
   readonly suiteClosureOf: (cls: Class) => string | undefined;
 }
 
-/** The digest of every `@EvalSuite` class of a project with its closure, the boundary of a component the source digest has. */
+/**
+ * The digest of every `@EvalSuite` class of a project with its closure, the boundary of a component the source digest has. A name
+ * two classes share has none, and neither has a closure that may miss code: the rules of a component's digest (#1466).
+ */
 function suiteClosuresOf(project: SourceProject): ReadonlyMap<string, string> {
   const components = componentsOf(project);
   const suites = components.filter((one) => one.decorator === "EvalSuite");
   const { walk } = opaqueOf(components, new Set(suites.map((one) => one.file)));
-  return new Map(
-    suites.map((one) => [
-      one.className,
-      createHash("sha256")
-        .update(normalizedClosureText(closureOfStatement(project, one.declaration, walk)))
-        .digest("hex"),
-    ]),
-  );
+  const found = new Map<string, string>();
+  const ambiguous = new Set<string>();
+  for (const one of suites) {
+    const closure = closureOfStatement(project, one.declaration, walk);
+    if (found.has(one.className)) ambiguous.add(one.className);
+    if (closure.complete)
+      found.set(
+        one.className,
+        createHash("sha256").update(normalizedClosureText(closure)).digest("hex"),
+      );
+    else ambiguous.add(one.className);
+  }
+  for (const name of ambiguous) found.delete(name);
+  return found;
 }
 
 /**
