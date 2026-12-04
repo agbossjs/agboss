@@ -1,3 +1,4 @@
+import { NO_DATA, type DataMap } from "./data-map.js";
 import { Injectable } from "../components/decorators.js";
 import type { StoreDescriptor } from "./execution-lease.repository.js";
 import type { Bytes, Milliseconds } from "../units/index.js";
@@ -131,6 +132,9 @@ export abstract class FileRepository {
  */
 @Injectable()
 export class InlineFileRepository extends FileRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = NO_DATA;
+
   static override readonly store: StoreDescriptor = { backend: "inline" };
 
   ping(): Promise<void> {

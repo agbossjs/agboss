@@ -1,3 +1,5 @@
+import type { DataMap } from "./data-map.js";
+import { EXECUTION_HISTORY_DATA_MAP } from "./service-data-maps.js";
 import { Injectable } from "../components/decorators.js";
 import type { ErrorRecord } from "../core/error-record.js";
 import type { WorkflowRecord } from "../flow/context/execution-context.js";
@@ -199,6 +201,9 @@ const copyOf = (record: ExecutionHistoryRecord): ExecutionHistoryRecord => struc
 /** The built-in default: the records in this instance's memory, a copy of each. */
 @Injectable({ deps: [IN_MEMORY_DATABASE] })
 export class InMemoryExecutionHistoryRepository extends ExecutionHistoryRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_HISTORY_DATA_MAP;
+
   constructor(private readonly database: InMemoryDatabase) {
     super();
   }

@@ -1,3 +1,5 @@
+import type { DataMap } from "../data-map.js";
+import { CHECKPOINT_DATA_MAP } from "../store-data-maps.js";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import { BaseCheckpointSaver, copyCheckpoint, type CheckpointTuple } from "@langchain/langgraph";
 import { Injectable } from "../../components/decorators.js";
@@ -28,6 +30,9 @@ export class SqliteCheckpointSaver
   extends BaseCheckpointSaver
   implements LatestByStepCheckpointSaver
 {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = CHECKPOINT_DATA_MAP;
+
   constructor(private readonly connection: SqliteConnection) {
     super();
   }

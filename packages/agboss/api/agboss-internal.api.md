@@ -126,6 +126,7 @@ export interface ApplicationDescription {
 export interface ApplicationFacts {
     // (undocumented)
     readonly budgets: readonly DescribedBudget[];
+    readonly dataMap: readonly DescribedDataMap[];
     // (undocumented)
     readonly executionBudgets: readonly DescribedExecutionBudget[];
     // (undocumented)
@@ -2646,6 +2647,7 @@ export class SpendMeter {
 // @public
 export class SqliteCheckpointSaver extends BaseCheckpointSaver implements LatestByStepCheckpointSaver {
     constructor(connection: SqliteConnection);
+    static readonly dataMap: DataMap;
     deleteThread(threadId: string): Promise<void>;
     // (undocumented)
     getTuple(config: RunnableConfig): Promise<CheckpointTuple | undefined>;

@@ -1,3 +1,5 @@
+import type { DataMap } from "./data-map.js";
+import { EXECUTION_LEASE_DATA_MAP } from "./store-data-maps.js";
 import { StoreError, StoreErrorKind } from "../core/error-families/store-errors.js";
 import type { InterruptMode } from "../app/interrupt-types.js";
 import type { NewStatusTransition } from "../turns/index.js";
@@ -57,6 +59,9 @@ const CATCH_UP_ATTEMPTS = 3;
  * - A renewal, a yield are the cluster's alone: the row has no expiry to renew.
  */
 export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_LEASE_DATA_MAP;
+
   static override readonly store: StoreDescriptor = { backend: "cluster" };
 
   constructor(

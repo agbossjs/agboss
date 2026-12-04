@@ -1,3 +1,8 @@
+import type { DataMap } from "../../src/infrastructure/data-map.js";
+import {
+  CHECKPOINT_DATA_MAP,
+  PAUSED_EXECUTION_DATA_MAP,
+} from "../../src/infrastructure/store-data-maps.js";
 import { MemorySaver } from "@langchain/langgraph";
 import type { PausedExecution } from "../../src/app/paused-runs.js";
 import { Injectable } from "../../src/components/decorators.js";
@@ -55,6 +60,8 @@ export const sharedPausedRun = (
 /** Checkpoints in the shared database: every instance reads the same storage. */
 @Injectable()
 export class SharedCheckpointSaver extends MemorySaver {
+  static readonly dataMap: DataMap = CHECKPOINT_DATA_MAP;
+
   constructor() {
     super();
     this.storage = database.checkpoints.storage;
@@ -67,6 +74,8 @@ type Args<K extends keyof PausedExecutionRepository> = Parameters<PausedExecutio
 
 @Injectable()
 export class SharedPausedExecutionRepository extends PausedExecutionRepository {
+  static readonly dataMap: DataMap = PAUSED_EXECUTION_DATA_MAP;
+
   ping(): Promise<void> {
     return Promise.resolve();
   }

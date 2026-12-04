@@ -1,9 +1,10 @@
+import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import { ChildPlacement } from "../flow/child-placement.js";
 import { Injectable } from "../components/decorators.js";
 import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
 import { Clock, RUNTIME_CLOCK } from "./clock.js";
 import { ExecutionRecordStatus } from "./execution-record.repository.js";
-import { claimOrder, queueCountsOf } from "./child-queue-order.js";
+import { canRequeue, claimOrder, queueCountsOf } from "./child-queue-order.js";
 import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 
 /** One queued child execution, as the queue keeps it (#333 PR 2). */
@@ -165,19 +166,15 @@ export abstract class ChildExecutionQueueRepository {
   watchQueued?(onQueued: () => void): Promise<ChildExecutionQueueWatch>;
 }
 
-/** A `Paused` child (resumed) or a `Running` claim whose worker lost its lease may be queued again. */
-const canRequeue = (stored: QueuedChildExecution, next: QueuedChildExecution): boolean =>
-  stored.status === ExecutionRecordStatus.Paused ||
-  (stored.status === ExecutionRecordStatus.Running &&
-    next.claimedAt !== undefined &&
-    stored.claimedAt?.getTime() === next.claimedAt.getTime());
-
 /**
  * The built-in default: the queue in this instance's memory — every operation is one synchronous
  * step, so it is atomic. The instances of one test share it (`testWith(App, { instances: 2 })`).
  */
 @Injectable({ deps: [RUNTIME_CLOCK, ApplicationContext, IN_MEMORY_DATABASE] })
 export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap = CHILD_EXECUTION_QUEUE_DATA_MAP;
+
   constructor(
     private readonly clock: Clock,
     private readonly applicationContext: ApplicationContext,

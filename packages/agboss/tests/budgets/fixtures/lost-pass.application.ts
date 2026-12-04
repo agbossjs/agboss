@@ -1,3 +1,5 @@
+import type { DataMap } from "../../../src/infrastructure/data-map.js";
+import { COST_LEDGER_DATA_MAP } from "../../../src/infrastructure/store-data-maps.js";
 import { Text, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import {
   Action,
@@ -75,6 +77,8 @@ export const sharedSpentOf = (counter: CostCounter): Promise<Usd> =>
 /** One ledger for every instance of a test, keeping what it was handed. */
 @Injectable()
 export class SharedCostLedgerRepository extends CostLedgerRepository {
+  static readonly dataMap: DataMap = COST_LEDGER_DATA_MAP;
+
   ping(): Promise<void> {
     return shared.ping();
   }

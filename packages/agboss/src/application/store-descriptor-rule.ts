@@ -5,6 +5,8 @@ import {
   ExecutionLeaseRepository,
   LeaseCheck,
 } from "../infrastructure/execution-lease.repository.js";
+import { STORE_CONTRACTS } from "../infrastructure/contracts.js";
+import { dataMapOf } from "../infrastructure/data-map.js";
 import { FencedEffectRepository } from "../infrastructure/fenced-effect.repository.js";
 import { OutboundCallRepository } from "../infrastructure/outbound-call.repository.js";
 
@@ -66,4 +68,33 @@ export function storeDescriptorViolations(
           ),
         ];
   });
+}
+
+/**
+ * `[store.data-map-missing]` (#1470): a listed store of a framework contract whose `static dataMap`
+ * is absent or no `DataMap` is refused at assembly — a store cannot keep rows nobody can say
+ * erasure reaches. Its message names the class and what the declaration is.
+ */
+export function storeDataMapViolations(
+  application: string,
+  providers: readonly Provider[],
+): RuleViolation[] {
+  const stores = providers.filter(
+    (provider): provider is Class =>
+      typeof provider === "function" &&
+      STORE_CONTRACTS.some(
+        (contract) => provider === contract || provider.prototype instanceof contract,
+      ),
+  );
+  return [...new Set(stores)].flatMap((store) =>
+    dataMapOf(store) === undefined
+      ? [
+          violation(
+            "store.data-map-missing",
+            `${store.name} declares no data map: declare static dataMap: DataMap = { collections } — each collection the store keeps, what its columns hold (DataKind), how erasure treats its rows (ErasureAction) and the column each key is carried in — or NO_DATA for a store that keeps nothing of a person`,
+            [application],
+          ),
+        ]
+      : [],
+  );
 }

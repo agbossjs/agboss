@@ -1,3 +1,5 @@
+import type { DataMap } from "../data-map.js";
+import { EXECUTION_AUDIT_LOG_DATA_MAP } from "../service-data-maps.js";
 import { z } from "zod";
 import { Injectable } from "../../components/decorators.js";
 import {
@@ -32,6 +34,9 @@ const recordOf = (row: unknown): ExecutionAuditEventRecord => {
  */
 @Injectable({ deps: [SqliteConnection] })
 export class SqliteExecutionAuditLogRepository extends ExecutionAuditLogRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_AUDIT_LOG_DATA_MAP;
+
   constructor(private readonly connection: SqliteConnection) {
     super();
   }

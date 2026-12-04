@@ -1,3 +1,5 @@
+import type { DataMap } from "../data-map.js";
+import { EXECUTION_HISTORY_DATA_MAP } from "../service-data-maps.js";
 import { z } from "zod";
 import { Injectable } from "../../components/decorators.js";
 import {
@@ -85,6 +87,9 @@ function whereOf(search: ExecutionHistorySearch): {
  */
 @Injectable({ deps: [SqliteConnection] })
 export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_HISTORY_DATA_MAP;
+
   constructor(private readonly connection: SqliteConnection) {
     super();
   }

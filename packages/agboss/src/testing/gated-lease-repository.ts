@@ -1,3 +1,5 @@
+import type { DataMap } from "../infrastructure/data-map.js";
+import { EXECUTION_LEASE_DATA_MAP } from "../infrastructure/store-data-maps.js";
 import type { InterruptMode } from "../app/interrupt-types.js";
 import type { NewStatusTransition } from "../turns/index.js";
 import {
@@ -19,6 +21,9 @@ import type { LeaseGate } from "./leases.js";
 
 /** The instance's lease store behind its gate: every call waits while the instance is frozen. */
 export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_LEASE_DATA_MAP;
+
   constructor(
     private readonly repository: ExecutionLeaseRepository,
     private readonly gate: LeaseGate,

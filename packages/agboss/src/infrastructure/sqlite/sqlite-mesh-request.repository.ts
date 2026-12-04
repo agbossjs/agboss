@@ -1,3 +1,5 @@
+import type { DataMap } from "../data-map.js";
+import { MESH_REQUEST_DATA_MAP } from "../service-data-maps.js";
 import { z } from "zod";
 import { Injectable } from "../../components/decorators.js";
 import {
@@ -31,6 +33,9 @@ const KEY = "tenant_id = ? AND peer = ? AND idempotency_key = ?";
  */
 @Injectable({ deps: [SqliteConnection] })
 export class SqliteMeshRequestRepository extends MeshRequestRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = MESH_REQUEST_DATA_MAP;
+
   constructor(private readonly connection: SqliteConnection) {
     super();
   }

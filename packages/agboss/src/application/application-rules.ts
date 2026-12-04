@@ -24,7 +24,7 @@ import { workingCalendarNameViolations } from "../calendar/calendar-source.js";
 import { meshRuleViolations } from "../mesh/mesh-rules.js";
 import { providersOf } from "./listed-providers.js";
 import { storeBackendViolations } from "./implementations.js";
-import { storeDescriptorViolations } from "./store-descriptor-rule.js";
+import { storeDataMapViolations, storeDescriptorViolations } from "./store-descriptor-rule.js";
 import { a2aMessageStoreViolations, a2aTaskStoreViolations } from "../a2a/a2a-task-store-rule.js";
 import { effectViolations } from "../components/effect-rules.js";
 import { messageSkillViolations } from "../a2a/a2a-message-skill-rule.js";
@@ -192,6 +192,8 @@ export function applicationRuleViolations(
     // one transactional backend (#526): each fencing store with its lease store, one of each (#539)
     ...storeDescriptorViolations(options.name, providersOf(options)),
     ...storeBackendViolations(options.name, providersOf(options)),
+    // every listed store says where personal data lies in its rows (#1470)
+    ...storeDataMapViolations(options.name, providersOf(options)),
     // an application serving A2A on shared leases keeps its tasks shared too (#824)
     ...a2aTaskStoreViolations(options),
     // a direct-reply skill is stateless, its replies kept where its tasks' ids are (#860)

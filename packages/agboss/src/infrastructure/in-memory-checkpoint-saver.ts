@@ -1,3 +1,5 @@
+import type { DataMap } from "./data-map.js";
+import { CHECKPOINT_DATA_MAP } from "./store-data-maps.js";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import { MemorySaver, type CheckpointTuple } from "@langchain/langgraph";
 import type { CheckpointListOptions } from "./in-memory-checkpoint-order.js";
@@ -47,6 +49,9 @@ const place = (config: RunnableConfig): [string, string] => [
 /** The default checkpointer: LangGraph's `MemorySaver` — a pause is lost on restart. */
 @Injectable()
 export class InMemoryCheckpointSaver extends MemorySaver implements LatestByStepCheckpointSaver {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = CHECKPOINT_DATA_MAP;
+
   /** Each thread's namespaces' step indexes (#962), kept by `put`. */
   readonly #threads = new Map<string, Map<string, StepIndex>>();
   /** Each thread's tree: its root execution id, kept with its first checkpoint or write (#1321d). */

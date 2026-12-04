@@ -91,6 +91,8 @@ export type RuleCode =
   | "application.store-backend-undeclared"
   // a listed store's static store that is no StoreDescriptor (#825)
   | "application.store-descriptor-invalid"
+  // a listed store with no data map (#1470)
+  | "store.data-map-missing"
   | "application.idempotency-key-required"
   // an application serving A2A keeps its tasks where its instances share them (#824)
   | "a2a.endpoint-description-required"

@@ -1,3 +1,5 @@
+import type { DataMap } from "../data-map.js";
+import { FILE_DATA_MAP } from "../service-data-maps.js";
 import { fileConflict } from "../../files/file-errors.js";
 import { Injectable } from "../../components/decorators.js";
 import { OBJECT_SETTINGS, type ResolvedSettings } from "../../storage/settings.js";
@@ -42,6 +44,9 @@ import {
  */
 @Injectable({ deps: [Clock, OBJECT_SETTINGS] })
 export class S3FileRepository extends FileRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = FILE_DATA_MAP;
+
   static override readonly store: StoreDescriptor = { backend: "s3" };
 
   readonly #client: S3Client;

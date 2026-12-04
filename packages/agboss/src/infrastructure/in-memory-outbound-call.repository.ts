@@ -1,3 +1,5 @@
+import type { DataMap } from "./data-map.js";
+import { OUTBOUND_CALL_DATA_MAP } from "./service-data-maps.js";
 import type { StoreDescriptor } from "./execution-lease.repository.js";
 import type { EffectKey } from "./fenced-effect.repository.js";
 import { Injectable } from "../components/decorators.js";
@@ -45,6 +47,9 @@ import type {
  */
 @Injectable({ deps: [StoreClock, IN_MEMORY_DATABASE, ExecutionLeaseRepository] })
 export class InMemoryOutboundCallRepository extends OutboundCallRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = OUTBOUND_CALL_DATA_MAP;
+
   static override readonly store: StoreDescriptor = { backend: "in-memory" };
 
   /**

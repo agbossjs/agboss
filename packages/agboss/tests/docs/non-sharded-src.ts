@@ -238,6 +238,16 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/infrastructure/in-memory-cluster-lease.ts"],
   ),
   ...reviewed(
+    "the data map of the stores (#1470, ADR-0037): the declaration types and their one validator, the per-contract constants every store class names as its `static dataMap`, and the lines `describe` prints of them — declarations of where personal data lies, no decision of money, a limit, a lease or a fence (the maps read erasure, #1471, which decides); covered by tests/infrastructure/data-map.test.ts, which pins every map against the SQLite schema",
+    [
+      "src/infrastructure/data-map.ts",
+      "src/infrastructure/data-map-builders.ts",
+      "src/infrastructure/store-data-maps.ts",
+      "src/infrastructure/service-data-maps.ts",
+      "src/describe/data-map.ts",
+    ],
+  ),
+  ...reviewed(
     "`agboss migrate db`'s runner (#1321f): hands the resolved settings of the database driver to its own migration and passes its refusal; the migration and its live-lease refusal are the store packages'; covered by tests/storage/storage-migrate.test.ts",
     ["src/storage/storage-migrate.ts"],
   ),
@@ -943,6 +953,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/infrastructure/listing-window.ts",
       "src/infrastructure/local-disk-completions.ts",
       "src/infrastructure/local-disk-file.repository.ts",
+      "src/infrastructure/local-disk-metadata.ts",
       "src/infrastructure/logger.ts",
       "src/infrastructure/orphan-pauses.ts",
       "src/infrastructure/recovery.ts",

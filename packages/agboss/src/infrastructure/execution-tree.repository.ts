@@ -1,3 +1,5 @@
+import type { DataMap } from "./data-map.js";
+import { EXECUTION_TREE_DATA_MAP } from "./store-data-maps.js";
 import { Injectable } from "../components/decorators.js";
 import { IN_MEMORY_DATABASE } from "./in-memory-database.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
@@ -58,6 +60,9 @@ export abstract class ExecutionTreeRepository {
  */
 @Injectable({ deps: [IN_MEMORY_DATABASE] })
 export class InMemoryExecutionTreeRepository extends ExecutionTreeRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_TREE_DATA_MAP;
+
   constructor(private readonly database: InMemoryDatabase) {
     super();
   }

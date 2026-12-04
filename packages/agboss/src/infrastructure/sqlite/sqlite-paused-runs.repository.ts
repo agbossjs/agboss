@@ -1,3 +1,5 @@
+import type { DataMap } from "../data-map.js";
+import { PAUSED_EXECUTION_DATA_MAP } from "../store-data-maps.js";
 import type { PausedExecution } from "../../app/paused-runs.js";
 import { Clock } from "../clock.js";
 import { PausedExecutionRepository } from "../paused-execution.repository.js";
@@ -12,6 +14,9 @@ import { SqlitePausedRunRows } from "./sqlite-paused-run-rows.js";
  * statements of each, and the paused runs. The pauses' changes and the notices are the layers above.
  */
 export abstract class SqlitePausedRunRepository extends PausedExecutionRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = PAUSED_EXECUTION_DATA_MAP;
+
   protected readonly runs: SqlitePausedRunRows;
   protected readonly pauses: SqlitePauseRows;
   protected readonly notices: SqlitePauseNoticeRows;
