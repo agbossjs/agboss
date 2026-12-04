@@ -66,6 +66,12 @@ An actor is who answered a pause, who was assigned to it, who gave a command: a 
 owner. An owner's erasure does not select it (the report says so); `app.eraseData({ tenantId, actorId })` /
 `agboss erase actor` replaces the identity instead of deleting anything, and blocks no start.
 
+**This is keyed pseudonymisation (GDPR Art. 4(5)), not anonymisation in the strict sense** (the API names keep
+`anonymise*`: `anonymiseOrgId`, `anonymisationSecret`, `StoreReport.anonymised`). While an instance holds the
+`anonymisationSecret` / `piiSecret`, a low-entropy id such as a staff number can be checked by brute force against a
+pseudonym; the replacement becomes irreversible only once the key is rotated out and destroyed. Use a dedicated
+`anonymisationSecret` and high-entropy opaque actor ids. The report's notices and the CLI's output say so.
+
 - **What is replaced.** `actor.id` and the assignees' ids, in the six stores that name an actor: a pause (its
   assignees, its trail, its answer), a paused run's pending pauses, a mailbox's notices and recipient, the pause-answer
   log, the thread status history's `actor`, and the kept executions' `pauses[]` and `children[].pauses[]`. Never a

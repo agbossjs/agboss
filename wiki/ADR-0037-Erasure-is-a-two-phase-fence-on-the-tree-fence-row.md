@@ -108,7 +108,10 @@ One operation, `app.eraseData` (`agboss erase <tenant|owner|thread|actor|status>
   the two phases above, then each store executes its map action. An owner's erasure erases what the owner's key
   selects (the threads that owner holds and everything under them); an execution without an `ownerId` is erased
   by thread or tenant only. An unknown owner returns a report of zeros, not an error.
-- **`actor`** anonymises, it does not delete. An actor's id and an owner's id are two spaces the application
+- **`actor`** pseudonymises, it does not delete (decision 129: the operation is keyed pseudonymisation, GDPR Art. 4(5) — the
+  public names keep `anonymise*`, and the docs, the CLI output and the report's notices say what it is: while an instance
+  holds the key a low-entropy id can be checked by brute force; it is irreversible only once the key is rotated out and
+  destroyed, so a dedicated `anonymisationSecret` and high-entropy opaque actor ids are recommended). An actor's id and an owner's id are two spaces the application
   defines, so the framework never guesses they are one person, and an owner's erasure reports that actors'
   traces in other owners' executions are not selected by it and names this selector. On request the actor's
   identity is replaced, in every actor-bearing store of the map, by one deterministic, tenant-scoped one-way
