@@ -3,7 +3,6 @@ import { violation, type RuleViolation } from "../../../graph/rule-error.js";
 import { MAX_TIMEOUT, timerProblemOf } from "../../../units/timer-limits.js";
 import { arbiterOf, isCodeArbiter } from "../../decorators/arbiter.js";
 import { isCodeRouter } from "../../decorators/router.js";
-import { classLabel } from "../labels.js";
 import type { AnalysisContext } from "./context.js";
 
 /**
@@ -39,17 +38,17 @@ function boundedNodes(
     if (declaration.kind === ComponentKind.Action)
       return [{ name: node.name, what: "@Action", own: declaration.options.timeout }];
     if (declaration.kind === ComponentKind.Router && isCodeRouter(declaration.options))
-      return [{ name: node.name, what: "code @Router" }];
+      return [{ name: node.name, what: "code @Router", own: declaration.options.timeout }];
     return [];
   });
-  const arbiters = new Map<string, string>();
+  const arbiters = new Map<string, unknown>();
   for (const edge of context.graph.edges) {
     const arbiter = edge.launch?.arbitratedBy;
     const declaration = arbiter === undefined ? undefined : arbiterOf(arbiter);
     if (arbiter !== undefined && declaration !== undefined && isCodeArbiter(declaration.options))
-      arbiters.set(declaration.options.name, classLabel(arbiter));
+      arbiters.set(declaration.options.name, declaration.options.timeout);
   }
-  return [...nodes, ...[...arbiters.keys()].map((name) => ({ name, what: "code @Arbiter" }))];
+  return [...nodes, ...[...arbiters].map(([name, own]) => ({ name, what: "code @Arbiter", own }))];
 }
 
 export function actionTimeoutRules(context: AnalysisContext): readonly RuleViolation[] {
@@ -65,11 +64,7 @@ export function actionTimeoutRules(context: AnalysisContext): readonly RuleViola
   const found = boundedNodes(context).flatMap(({ name, what, own: declared }) => {
     if (declared !== undefined) return own(name, "timeout", declared);
     if (inherited !== undefined) return [];
-    const message = timeoutRequiredMessage(
-      name,
-      what,
-      what === "@Action" ? "set its own timeout, or " : "",
-    );
+    const message = timeoutRequiredMessage(name, what, "set its own timeout, or ");
     return [violation("limits.timeout-required", message, [name])];
   });
   return inheritedProblem === undefined

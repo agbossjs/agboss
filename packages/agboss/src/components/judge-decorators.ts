@@ -1,3 +1,4 @@
+import type { Milliseconds } from "../units/index.js";
 import { recordOptionKeys } from "./option-keys.js";
 import type { JudgeOwnModelFields } from "./judge-model-fields.js";
 import { JUDGE_KEYS } from "./decorator-options.js";
@@ -55,6 +56,12 @@ export interface CodeJudgeOptions<
   readonly deps?: TDeps;
   /** A judge with its own model does not declare a `prompt`: its class asks its judge model. */
   readonly prompt?: never;
+  /**
+   * How long its code may run, with units: `timeout: seconds(5)`, above 0 and at most 24 hours. Left out: the
+   * cascade's `defaults.actions.timeout` (`[limits.timeout-required]` when neither is set, #1462). Past it the
+   * step fails as `StepError.CodeTimeout`: this code changes nothing, so nothing is unknown.
+   */
+  readonly timeout?: Milliseconds;
 }
 
 /** The `model` / `modelProvider` a judge may name: only one that injects a judge model has a model. */
@@ -302,20 +309,7 @@ export interface RunnableJudge {
   readonly judge: (input: AnyJudgeInput) => JudgeVerdict | Promise<JudgeVerdict>;
 }
 
-/**
- * A judge as an agent's loop runs it (internal): its instance, created by the container, and what
- * it judges (`@Judge({ output })`) — the shape of the input it is given (#262 S125).
- */
-export interface JudgeInstance {
-  readonly handler: RunnableJudge;
-  readonly output: JudgeOutputShape;
-  /** Whether it has its own model (`JudgeChatModel` or `JudgeDecisionModel` in its `deps`): a code judge has none (`$0`). */
-  readonly hasModel: boolean;
-  /** How many calls of its own model one `judge()` may make (#1462); a code judge with no model has none. */
-  readonly maxModelCalls?: number;
-  /** A declarative judge's criterion (#1290): read at assembly; its model decides it. */
-  readonly declared?: { readonly prompt: string; readonly threshold?: number };
-}
+export type { JudgeInstance } from "./judge-instance.js";
 
 /** The value a judge of an `output` shape reads: the shape's value (`ValueOf`). */
 export type JudgedValueOf<TShape extends JudgeOutputShape> = ValueOf<TShape>;

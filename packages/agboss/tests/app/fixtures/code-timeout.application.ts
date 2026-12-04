@@ -54,6 +54,41 @@ export class HungRouter {
   }
 }
 
+@WorkflowStart({
+  name: "own-router-workflow-start",
+  description: "A text",
+  input: WorkflowStartTextDto,
+})
+export class OwnRouterStart {}
+
+@Action({
+  name: "after-own-router-action",
+  description: "Never reached",
+  effect: "read-only",
+  input: { message: WorkflowStartTextDto },
+  output: WorkflowFinishTextDto,
+})
+export class AfterOwnRouterAction {
+  execute(): WorkflowFinishTextDto {
+    return { text: "done" };
+  }
+}
+
+/** Its own `timeout` of 2 s is shorter than the cascade's 5 s. */
+@Router({
+  name: "own-timeout-router",
+  description: "Never decides",
+  decidedBy: DecidedBy.Code,
+  timeout: seconds(2),
+  input: { message: WorkflowStartTextDto },
+  routes: [AfterOwnRouterAction],
+})
+export class OwnTimeoutRouter {
+  route(): Promise<never> {
+    return new Promise<never>(() => undefined);
+  }
+}
+
 @Workflow({
   defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(5) } },
   name: "code-timeout-workflow",
@@ -63,6 +98,9 @@ export class HungRouter {
     onStart(HungRouterStart)
       .toRouter(HungRouter)
       .onRoute(toAction(AfterRouterAction).toFinish(HungRouterFinish)),
+    onStart(OwnRouterStart)
+      .toRouter(OwnTimeoutRouter)
+      .onRoute(toAction(AfterOwnRouterAction).toFinish(HungRouterFinish)),
   ],
 })
 export class CodeTimeoutWorkflow {}

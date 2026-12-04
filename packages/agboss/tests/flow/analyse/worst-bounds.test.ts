@@ -123,4 +123,23 @@ describe("#1462: the worst case of a start in time, tokens and rollback", () => 
       tokenParts: [],
     });
   });
+
+  it("names only the nodes a start can reach, and weighs only its own path", () => {
+    const twoStarts = graphOf(
+      [start("S1"), start("S2"), agent("A"), agent("B"), finish("F")],
+      [edge("S1", "A"), edge("A", "F"), edge("S2", "B"), edge("B", "F")],
+      ["S1", "S2"],
+    );
+    const weights = weighing({ A: [100, 1], B: [900, 9] });
+
+    expect(ownBoundsOf(twoStarts, named("S1"), 10, weights)).toMatchObject({
+      time: 100,
+      parts: ["A: 100 ms"],
+      tokenParts: ["A: 100 ms"],
+    });
+    expect(ownBoundsOf(twoStarts, named("S2"), 10, weights)).toMatchObject({
+      time: 900,
+      parts: ["B: 900 ms"],
+    });
+  });
 });

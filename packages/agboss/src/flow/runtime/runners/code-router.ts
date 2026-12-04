@@ -13,6 +13,7 @@ import { visitNumberOf } from "../step-frame.js";
 import { codeRouterLaunch } from "../launch/router-decision.js";
 import { reportNodeEvent } from "../../observers/execution-event.js";
 import { unreadyRoutesOf } from "../soft-stop.js";
+import { isCodeRouter as isCodeRouterOptions } from "../../decorators/router.js";
 import { RecursionDecider } from "../../analyse/recursion.js";
 import { boundedCode } from "../../../infrastructure/code-timeout.js";
 import type { Milliseconds } from "../../../units/index.js";
@@ -77,8 +78,9 @@ const failure = (step: RouterVisit, error: unknown): unknown =>
  * `deps: [ExecutionContext]` (the visit's frame). Its answer is checked against its routes (S19).
  */
 export function codeRouterRunner(node: RuntimeNode, deps: GraphDeps<string>): NodeRunner {
-  if (node.declaration.kind !== ComponentKind.Router)
-    throw new TypeError(`${node.id} is not a router`);
+  const { declaration } = node;
+  if (declaration.kind !== ComponentKind.Router) throw new TypeError(`${node.id} is not a router`);
+  const own = isCodeRouterOptions(declaration.options) ? declaration.options.timeout : undefined;
   return async (state) => {
     const step = { nodeId: node.id, visitNumber: visitNumberOf(node, state) };
     const instance: unknown = deps.container.get(node.component);
@@ -98,7 +100,7 @@ export function codeRouterRunner(node: RuntimeNode, deps: GraphDeps<string>): No
     const site = {
       name: node.id,
       kind: "router",
-      timeout: deps.config.defaults.actions?.timeout as Milliseconds | undefined,
+      timeout: (own ?? deps.config.defaults.actions?.timeout) as Milliseconds | undefined,
       clock: deps.clock,
     } as const;
     const answer: unknown = await boundedCode(site, ComponentKind.Router, () =>

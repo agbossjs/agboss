@@ -1,5 +1,5 @@
 import type { ComponentName } from "../registry.js";
-import type { FlowGraph, FlowNode } from "./flow-graph.js";
+import { reachableFrom, type FlowGraph, type FlowNode } from "./flow-graph.js";
 import { mostStepsFrom, weightOf } from "./steps.js";
 import { boundedStepsFrom } from "./strongly-connected.js";
 
@@ -78,6 +78,9 @@ export function ownBoundsOf(
     (measure: "time" | "tokens" | "rollback") =>
     (node: FlowNode | undefined): number =>
       node === undefined ? 0 : (bounds.get(node.name)?.[measure] ?? 0);
+  // what the report names: the nodes this start can reach, not every node of the workflow
+  const reachable = reachableFrom([start], graph.edges);
+  const reached = new Map([...bounds].filter(([name]) => name === start || reachable.has(name)));
   const steps = mostStepsFrom(graph, start, weightOf);
   const stepsCap = steps === undefined ? maxSteps : Math.min(steps, maxSteps);
   return {
@@ -85,7 +88,7 @@ export function ownBoundsOf(
     time: mostWeighing(graph, start, stepsCap, weighing("time")),
     tokens: mostWeighing(graph, start, stepsCap, weighing("tokens")),
     rollback: mostWeighing(graph, start, stepsCap, weighing("rollback")),
-    parts: partsOf(bounds, "time"),
-    tokenParts: partsOf(bounds, "tokens"),
+    parts: partsOf(reached, "time"),
+    tokenParts: partsOf(reached, "tokens"),
   };
 }

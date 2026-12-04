@@ -39,6 +39,15 @@ describe("#1462: workflowBoundsOf — what a workflow's starts can take, from an
         parts: ["after-router-action: timeout 5 s", "hung-router: timeout 5 s"],
         tokenParts: [],
       },
+      // a router's own `timeout` is read over the cascade's
+      {
+        start: "own-router-workflow-start",
+        time: seconds(7),
+        tokens: 0,
+        rollback: 0,
+        parts: ["after-own-router-action: timeout 5 s", "own-timeout-router: timeout 2 s"],
+        tokenParts: [],
+      },
     ]);
     expect(bounds?.pauses).toEqual([]);
   });

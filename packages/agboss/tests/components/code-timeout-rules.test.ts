@@ -36,8 +36,8 @@ class CodeJudge {
 @Judge({ name: "declared-judge", output: PlainTextDto, prompt: "p", model: "m" } as never)
 class DeclaredJudge {}
 
-const message = (what: string, name: string, cls: string): string =>
-  `${cls} (${name}) (${what}) has no timeout — ` +
+const message = (what: string, name: string, cls: string, own = true): string =>
+  `${cls} (${name}) (${what}) has no timeout — ${own ? "set its own timeout, or " : ""}` +
   "@Workflow({ defaults: { actions: { timeout: seconds(30) } } }) or " +
   "@Application({ defaults: { actions: { timeout: seconds(30) } } }) bounds it, with no built-in default";
 
@@ -113,8 +113,8 @@ describe("#1462: codeTimeoutViolations", () => {
     const found = codeTimeoutViolations([task, approval, quiet, selector], undefined);
 
     expect(found.map(({ message: text }) => text)).toEqual([
-      message("@ExternalTask hooks", "hooked-external-task", "HookedTask"),
-      message("@ToolApproval hooks", "hooked-tool-approval", "HookedApproval"),
+      message("@ExternalTask hooks", "hooked-external-task", "HookedTask", false),
+      message("@ToolApproval hooks", "hooked-tool-approval", "HookedApproval", false),
       message("@ChannelSelector", "pick-channel-selector", "Picker"),
     ]);
   });
@@ -127,6 +127,26 @@ describe("#1462: codeTimeoutViolations", () => {
     expect(codeTimeoutViolations([CodeJudge], 0).map(({ code }) => code)).toEqual([
       "limits.timeout-invalid",
     ]);
+  });
+
+  it("takes the component's own timeout for the cascade's, and refuses an own value that is no duration", () => {
+    @Judge({ name: "own-judge", output: PlainTextDto, timeout: seconds(5) })
+    class OwnJudge {
+      judge(): never {
+        throw new Error("unused");
+      }
+    }
+    @Judge({ name: "bad-judge", output: PlainTextDto, timeout: 0 })
+    class BadJudge {
+      judge(): never {
+        throw new Error("unused");
+      }
+    }
+
+    expect(codeTimeoutViolations([OwnJudge], undefined)).toEqual([]);
+    expect(
+      codeTimeoutViolations([BadJudge], seconds(30)).map(({ code, nodes }) => ({ code, nodes })),
+    ).toEqual([{ code: "limits.timeout-invalid", nodes: ["bad-judge"] }]);
   });
 
   it("lists nothing for no components", () => {

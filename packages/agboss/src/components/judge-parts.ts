@@ -233,6 +233,7 @@ export function judgePartsOf(
             output: meta.output,
             hasModel: !isCodeJudge(meta),
             ...(meta.maxModelCalls === undefined ? {} : { maxModelCalls: meta.maxModelCalls }),
+            ...(meta.timeout === undefined ? {} : { timeout: meta.timeout }),
             ...declaredOf(prompts.get(name), meta.threshold),
           },
         ]),

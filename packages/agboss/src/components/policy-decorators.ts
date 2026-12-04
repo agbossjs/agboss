@@ -1,3 +1,4 @@
+import type { Milliseconds } from "../units/index.js";
 import { recordOptionKeys } from "./option-keys.js";
 import { GUARDRAIL_KEYS } from "./decorator-options.js";
 import type { PromptVariables } from "./prompt-variables.js";
@@ -36,6 +37,8 @@ export interface GuardrailRefusal {
 
 /** A model guardrail with a fixed refusal. */
 export interface GuardrailTextOptions<D extends readonly Token[] = readonly Token[]> {
+  /** A model decides within its provider's `timeout`: this bound is for code. */
+  readonly timeout?: never;
   /** Kebab-case; the class name in kebab-case when left out (`LegalAdvice` → `legal-advice`). */
   readonly name?: string;
   readonly description?: string;
@@ -60,6 +63,8 @@ export interface GuardrailTextOptions<D extends readonly Token[] = readonly Toke
 
 /** A model guardrail whose class computes its refusal (`implements GuardrailRefusal`). */
 export interface GuardrailComputedOptions<D extends readonly Token[] = readonly Token[]> {
+  /** A model decides within its provider's `timeout`: this bound is for code. */
+  readonly timeout?: never;
   /** Kebab-case; the class name in kebab-case when left out (`LegalAdvice` → `legal-advice`). */
   readonly name?: string;
   readonly description?: string;
@@ -99,6 +104,12 @@ export interface CodeGuardrailTextOptions<D extends readonly Token[] = readonly 
   readonly threshold?: never;
   /** The text sent when `blocked()` names none. */
   readonly refusal?: string;
+  /**
+   * How long its code may run, with units: `timeout: seconds(5)`, above 0 and at most 24 hours. Left out: the
+   * cascade's `defaults.actions.timeout` (`[limits.timeout-required]` when neither is set, #1462). Past it the
+   * step fails as `StepError.CodeTimeout`: this code changes nothing, so nothing is unknown.
+   */
+  readonly timeout?: Milliseconds;
 }
 
 /** A model guardrail's options, as recorded. */
@@ -127,7 +138,13 @@ export type ModelGuardrailMeta = GuardrailMeta & ModelGuardrailOptions;
 
 /** Whether a guardrail is decided by its class's `check(content)`: it sets no question, threshold or model. */
 export const isCodeGuardrail = (options: GuardrailOptions): options is CodeGuardrailOptions => {
-  const { prompt, threshold, model, modelProvider }: Partial<GuardrailTextOptions> = options;
+  const {
+    prompt,
+    threshold,
+    model,
+    modelProvider,
+  }: Partial<Pick<GuardrailTextOptions, "prompt" | "threshold" | "model" | "modelProvider">> =
+    options;
   return [prompt, threshold, model, modelProvider].every((set) => set === undefined);
 };
 

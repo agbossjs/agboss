@@ -1,3 +1,4 @@
+import type { CodeBound } from "../infrastructure/code-timeout.js";
 import type { ChatDefaults, ModelSettings, RouterModel } from "../config/types.js";
 import type { ModelPricing } from "../models/model-pricing.js";
 import type { ModelGateway } from "../llm/gateway.js";
@@ -94,8 +95,10 @@ export function flowGuardrailRuntime(
   assembled: AssembledGuardrails | undefined,
   resolve: (cls: Class) => unknown,
   deps: FlowRouterFactoryDeps,
+  codeBound: CodeBound = {},
 ): GuardrailRuntime {
   return guardrailRuntimeOf(assembled, {
+    codeBound,
     resolve,
     modelOf: (model, modelProvider, unpriced) =>
       routerModelOf(model, deps, modelProvider, unpriced),

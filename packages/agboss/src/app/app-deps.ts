@@ -253,7 +253,7 @@ export async function createWorkflowDeps(
   const started = await appModelsFor(bundle, options, parts);
   const { gateway, pricing, ...models } = started;
   const lifecycle = lifecycleOf(options.container, parts.infrastructure, parts.created);
-  const services = servicesFor(bundle, gateway, contexts, lifecycle.options, pricing);
+  const services = servicesFor(bundle, gateway, contexts, lifecycle.options, pricing, clock);
   const { tools, config } = await startedModels(bundle, started, services, lifecycle);
   const connect = options.connectMcp ?? connectConfigured(options.transport);
   const mcp = await connect(bundle, config, env, mcpIdentityOf(contexts));

@@ -1,3 +1,4 @@
+import type { Milliseconds } from "../units/index.js";
 import type { Class } from "../components/injection.js";
 import type { GuardrailSide } from "../components/policy-decorators.js";
 
@@ -36,6 +37,8 @@ export interface LoadedModelGuardrail extends LoadedGuardrailBase {
 /** One guardrail its class decides (#383): `check(text)` on the container's instance. */
 export interface LoadedCodeGuardrail extends LoadedGuardrailBase {
   readonly kind: "code";
+  /** Its own `timeout` for `check`, over the cascade's (#1462). */
+  readonly timeout?: Milliseconds;
 }
 
 /** One assembled guardrail: decided by its model or by its class. */

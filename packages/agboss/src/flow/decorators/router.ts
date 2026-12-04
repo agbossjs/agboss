@@ -1,3 +1,4 @@
+import type { Milliseconds } from "../../units/index.js";
 import { ComponentKind } from "../runtime/records.js";
 import { recordOptionKeys } from "../../components/option-keys.js";
 import { ROUTER_KEYS } from "../../components/decorator-options.js";
@@ -38,6 +39,8 @@ export interface ChosenRouterRoute {
  * the flow lists the targets (`.onRoute(toAgent(A)…)`) and the two lists match (`[router.routes-mismatch]`).
  */
 export interface ModelRouterOptions {
+  /** A model decides within its provider's `timeout`: this bound is for code. */
+  readonly timeout?: never;
   /** Ends with `-router` (`main-router`). */
   readonly name: string;
   readonly description: string;
@@ -81,6 +84,12 @@ export interface CodeRouterOptions<TDeps extends readonly Token[] = readonly Tok
   /** Visits per execution; one more fails before it decides (`LimitError.Visits`). */
   readonly maxVisits?: number;
   readonly decidedBy: DecidedBy.Code;
+  /**
+   * How long its code may run, with units: `timeout: seconds(5)`, above 0 and at most 24 hours. Left out: the
+   * cascade's `defaults.actions.timeout` (`[limits.timeout-required]` when neither is set, #1462). Past it the
+   * step fails as `StepError.CodeTimeout`: this code changes nothing, so nothing is unknown.
+   */
+  readonly timeout?: Milliseconds;
   /** The targets `route()` picks among: a class, or `() => Class` for one declared below (#1279b). */
   readonly routes: readonly [TargetRef, ...TargetRef[]];
   /** Constructor dependencies, in order; checked against the constructor by the compiler. */

@@ -8,7 +8,11 @@ import { StepError } from "../../src/core/error-families/step-errors.js";
 import { execute } from "../helpers/flow.js";
 import { testWith } from "../../src/testing/index.js";
 import { seconds } from "../../src/units/index.js";
-import { CodeTimeoutApplication, HungRouterStart } from "./fixtures/code-timeout.application.js";
+import {
+  CodeTimeoutApplication,
+  HungRouterStart,
+  OwnRouterStart,
+} from "./fixtures/code-timeout.application.js";
 
 const test = testWith(CodeTimeoutApplication);
 
@@ -42,5 +46,20 @@ describe("#1462: a code router past the cascade's timeout", () => {
     expect(settled).toBe(false);
     await clock.advance(seconds(2));
     await expect(pending).rejects.toBeInstanceOf(StepError.CodeTimeout);
+  });
+
+  test("is cut at the router's own timeout when it declares one, before the cascade's", async ({
+    app,
+    clock,
+  }) => {
+    const pending = execute(app, OwnRouterStart, { text: "go" });
+    const failed = expect(pending).rejects.toMatchObject({
+      code: "step.code-timeout",
+      codeName: "own-timeout-router",
+      timeout: seconds(2),
+    });
+
+    await clock.advance(seconds(3));
+    await failed;
   });
 });
