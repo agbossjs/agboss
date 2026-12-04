@@ -230,8 +230,8 @@ export const SABOTAGES: readonly Sabotage[] = [
     id: "guard-second-external-write-passes",
     attacks: "S9",
     file: GUARD,
-    from: "scope.externalWrites >= 1",
-    to: "scope.externalWrites >= 2",
+    from: "return scope.externalWrites > 1;",
+    to: "return scope.externalWrites > 2;",
     witnesses: GUARD_TESTS,
   },
   // the scope runtime
