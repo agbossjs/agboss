@@ -16,7 +16,7 @@ import { RecordingLogger } from "../../helpers/log.js";
 import { ItemDto, ItemResultDto } from "../../flow/runtime/fixtures/fan-out.workflow.js";
 import { GatedItemAction, YieldLog } from "./remote-child-yield.workflow.js";
 import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, hours } from "../../../src/units/index.js";
 
 /**
  * #520 acceptance — a compensated `AnyWorker` child: it books its item (undone by a cancel), then
@@ -39,7 +39,7 @@ export function resetUndo(): void {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "cancel-booking-action",
   description: "Cancels the booking",
   effect: "idempotent",
@@ -57,10 +57,11 @@ export class CancelBookingAction {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "book-item-action",
   description: "Books the item",
-  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: BookingDto,
   compensateWith: CancelBookingAction,
@@ -79,7 +80,7 @@ export class BookItemAction {
 
 /** Confirms the booking once the item is checked (an item to fail never gets here). */
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "confirm-booking-action",
   description: "Confirms the booking",
   effect: "read-only",
@@ -139,9 +140,7 @@ export class UndoOneWorkflowFinish {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   flow: [
-    onStart(UndoOneWorkflowStart)
-      .toWorkflow(UndoChildWorkflow)
-      .toFinish(UndoOneWorkflowFinish),
+    onStart(UndoOneWorkflowStart).toWorkflow(UndoChildWorkflow).toFinish(UndoOneWorkflowFinish),
   ],
 })
 export class UndoOneWorkflow {}

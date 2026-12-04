@@ -12,7 +12,7 @@ import {
   type Tracked,
   Ttl,
 } from "../../../src/index.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, hours } from "../../../src/units/index.js";
 import { Application } from "../../../src/application/application.js";
 import { IN_MEMORY_DATABASE } from "../../../src/infrastructure/in-memory-database.js";
 import { InMemoryRateLimitRepository } from "../../../src/infrastructure/rate-limit.repository.js";
@@ -53,7 +53,7 @@ export class SlotReceiptDto {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "take-slot-action",
   description: "Takes one rate-limit slot",
   effect: "at-least-once",

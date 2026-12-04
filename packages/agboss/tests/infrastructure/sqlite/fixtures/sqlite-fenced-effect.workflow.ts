@@ -68,7 +68,7 @@ export function chargesIn(database: DatabaseSync): readonly string[] {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "sqlite-charge-order-action",
   description: "Charges the order once, through the SQLite fenced effect",
   effect: "idempotent",

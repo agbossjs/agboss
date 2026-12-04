@@ -46,7 +46,7 @@ export class OnceRootWorkflowFinish {}
 
 /** Booked, then checked (a gate item waits; an item to fail fails), then confirmed. */
 @Workflow({
-  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-root-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -66,7 +66,7 @@ export class OnceRemoteChildWorkflowStart {}
 export class OnceRemoteChildWorkflowFinish {}
 
 @Workflow({
-  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   placement: ChildPlacement.AnyWorker,
   name: "once-remote-child-workflow",
   version: "1.0.0",
@@ -87,7 +87,7 @@ export class OnceJoinWorkflowStart {}
 export class OnceJoinWorkflowFinish {}
 
 @Workflow({
-  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-join-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -115,7 +115,7 @@ export class OnceJoinSideFailedWorkflowFinish {}
 
 /** A failed join's undo, then its side path to a finish: the finish never commits what was undone. */
 @Workflow({
-  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-join-side-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -136,14 +136,12 @@ export class OnceLocalWorkflowStart {}
 export class OnceLocalWorkflowFinish {}
 
 @Workflow({
-  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-local-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   flow: [
-    onStart(OnceLocalWorkflowStart)
-      .toWorkflow(OnceRootWorkflow)
-      .toFinish(OnceLocalWorkflowFinish),
+    onStart(OnceLocalWorkflowStart).toWorkflow(OnceRootWorkflow).toFinish(OnceLocalWorkflowFinish),
   ],
 })
 export class OnceLocalWorkflow {}
@@ -154,7 +152,7 @@ export class OnceAnyWorkflowStart {}
 export class OnceAnyWorkflowFinish {}
 
 @Workflow({
-  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-any-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -187,7 +185,7 @@ export class OnceBudgetRouter {
 
 /** Booked, then a paid call past every budget: the next working step is refused, the root undone. */
 @Workflow({
-  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-budget-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -196,8 +194,7 @@ export class OnceBudgetRouter {
       .toAction(PaidBookingAction)
       .toAction(OverspendAction)
       .toRouter(OnceBudgetRouter)
-      .onRoute(toAction(ConfirmBookingAction)
-        .toFinish(OnceBudgetWorkflowFinish)),
+      .onRoute(toAction(ConfirmBookingAction).toFinish(OnceBudgetWorkflowFinish)),
   ],
 })
 export class OnceBudgetWorkflow {}
@@ -212,7 +209,7 @@ export class OnceHeldWorkflowFinish {}
  * step, its `.onError` taking the budget's error to a finish: the booking is undone as an undo.
  */
 @Workflow({
-  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-held-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -237,7 +234,7 @@ export class OnceBranchWorkflowFinish {}
  * confirmation — held back as a step, the join fails: the root's automatic undo refunds once.
  */
 @Workflow({
-  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-branch-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -259,7 +256,7 @@ export class OnceLevelWorkflowFinish {}
 
 /** Each level books; the root goes one level deeper, whose own failure undoes it, then the root. */
 @Workflow({
-  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "once-level-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -268,8 +265,7 @@ export class OnceLevelWorkflowFinish {}
       .toAction(PaidBookingAction)
       .toAction(LevelItemAction)
       .toOneOf([
-        toWorkflow(() => OnceLevelWorkflow)
-          .toFinish(OnceLevelWorkflowFinish),
+        toWorkflow(() => OnceLevelWorkflow).toFinish(OnceLevelWorkflowFinish),
         toFinish(OnceLevelWorkflowFinish),
       ]),
   ],

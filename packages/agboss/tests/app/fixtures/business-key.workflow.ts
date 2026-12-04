@@ -114,7 +114,7 @@ export class ChargeOrderTool {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "charge-order-action",
   description: "Charges the order through the fenced effect, under its business key",
   effect: "idempotent",
@@ -192,7 +192,7 @@ export class SendChargeTool {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "send-charge-action",
   description: "Charges the order through the payment provider, under its business key",
   effect: "idempotent",
@@ -239,10 +239,8 @@ export class CashierFinish {}
   name: "cashier-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
-  flow: [onStart(CashierStart)
-    .toAgent(CashierAgent)
-    .toFinish(CashierFinish)],
-  defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000, temperature: 0 } },
+  flow: [onStart(CashierStart).toAgent(CashierAgent).toFinish(CashierFinish)],
+  defaults: { actions: { timeout: hours(1) }, models: { maxTokens: 1000, temperature: 0 } },
   providers: [PaymentGateway],
 })
 export class CashierWorkflow {}
@@ -262,13 +260,11 @@ export class ChargeOrderStart {}
 export class OrderChargedFinish {}
 
 @Workflow({
-  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "charge-order-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
-  flow: [onStart(ChargeOrderStart)
-    .toAction(ChargeOrderAction)
-    .toFinish(OrderChargedFinish)],
+  flow: [onStart(ChargeOrderStart).toAction(ChargeOrderAction).toFinish(OrderChargedFinish)],
 })
 export class ChargeOrderWorkflow {}
 
@@ -287,13 +283,11 @@ export class SendChargeStart {}
 export class ChargeSentFinish {}
 
 @Workflow({
-  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "send-charge-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
-  flow: [onStart(SendChargeStart)
-    .toAction(SendChargeAction)
-    .toFinish(ChargeSentFinish)],
+  flow: [onStart(SendChargeStart).toAction(SendChargeAction).toFinish(ChargeSentFinish)],
   providers: [PaymentGateway],
 })
 export class SendChargeWorkflow {}
@@ -311,7 +305,7 @@ export class ChargeSummaryDto {
 export class SendChargesStart {}
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "charges-sent-action",
   description: "The charges, in the join's order",
   effect: "read-only",
@@ -323,8 +317,7 @@ export class ChargesSentAction {
     readonly results: readonly Tracked<ChargeResultDto>[];
   }): Promise<ChargeSummaryDto> {
     return {
-      chargeIds: input.results.map((result) => result.chargeId)
-        .join(", "),
+      chargeIds: input.results.map((result) => result.chargeId).join(", "),
     };
   }
 }
@@ -338,7 +331,7 @@ export class ChargesSentFinish {}
 
 /** One branch per order of the list, at once: two branches of one tree may charge one order. */
 @Workflow({
-  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "send-charges-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

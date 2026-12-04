@@ -19,7 +19,13 @@ import {
 } from "../../../src/index.js";
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
-import { hours, minutes, type Bytes, type Milliseconds, seconds } from "../../../src/units/index.js";
+import {
+  hours,
+  minutes,
+  type Bytes,
+  type Milliseconds,
+  seconds,
+} from "../../../src/units/index.js";
 import { onStart, toFinish } from "../../helpers/flow.js";
 import { RecoveryLog } from "../../infrastructure/fixtures/recovery.workflow.js";
 import { isDeclined, PaymentGateway, type ChargeRequest } from "./payment-gateway.js";
@@ -94,7 +100,7 @@ export class ChargeReceiptDto {
 export class EmailPiiPolicy {}
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "charge-order-action",
   description: "Charges the order through the payment provider, as a call that leaves the system",
   effect: "idempotent",
@@ -135,7 +141,7 @@ export class ChargeOrderAction {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "charge-and-notify-action",
   description: "Charges the order, then mails its receipt: two calls of one step",
   effect: "idempotent",

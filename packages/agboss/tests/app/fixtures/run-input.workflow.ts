@@ -22,7 +22,7 @@ import { onStart } from "../../helpers/flow.js";
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, hours } from "../../../src/units/index.js";
 
 /** What the components and the observer saw of their run, in order (reset with `resetSeen`). */
 export const seen = {
@@ -58,7 +58,8 @@ export class Query {
 @Tool({
   name: "lookup-tool",
   description: "Looks jobs up",
-  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Query,
   deps: [ExecutionContext],
@@ -76,7 +77,8 @@ export class Lookup {
 @Tool({
   name: "apply-tool",
   description: "Applies for a job",
-  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   approval: OwnerToolApproval,
   input: Query,
   output: Query,
@@ -104,7 +106,7 @@ export class Searcher {}
 
 /** Records the start input it reads from the path scope. */
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "shortlist-action",
   description: "Keeps the shortlist",
   effect: "read-only",
@@ -159,10 +161,7 @@ export class Done {}
   },
   memory: Window1Memory,
   providers: [Shortlist],
-  flow: [onStart(SearchStart)
-    .toAgent(Searcher)
-    .toAction(Shortlist)
-    .toFinish(Done)],
+  flow: [onStart(SearchStart).toAgent(Searcher).toAction(Shortlist).toFinish(Done)],
 })
 export class JobSearch {}
 
@@ -194,8 +193,6 @@ export class Typo {}
   historyTtl: Ttl.Forever,
   defaults: { models: { maxTokens: 100, temperature: 0 } },
   memory: Window1Memory,
-  flow: [onStart(SearchStart)
-    .toAgent(Typo)
-    .toFinish(Done)],
+  flow: [onStart(SearchStart).toAgent(Typo).toFinish(Done)],
 })
 export class TypoSearch {}

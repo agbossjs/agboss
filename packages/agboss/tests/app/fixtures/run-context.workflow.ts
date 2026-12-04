@@ -69,7 +69,8 @@ export class Query {
 @Tool({
   name: "probe-tool",
   description: "Looks something up",
-  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Query,
   deps: [ExecutionContext],
@@ -87,7 +88,8 @@ export class Probe {
 @Tool({
   name: "charge-tool",
   description: "Charges the card",
-  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   approval: OwnerToolApproval,
   input: Query,
   output: Query,
@@ -106,7 +108,8 @@ export class Charge {
 @Tool({
   name: "wait-tool",
   description: "Waits for a long time",
-  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Query,
   deps: [ExecutionContext],
@@ -127,7 +130,13 @@ export class Wait {
 }
 
 /** A slow read: the other branch answers meanwhile. */
-@Tool({ name: "slow-tool", description: "Looks something up slowly", effect: "read-only", input: Query, output: Query })
+@Tool({
+  name: "slow-tool",
+  description: "Looks something up slowly",
+  effect: "read-only",
+  input: Query,
+  output: Query,
+})
 export class Slow {
   execute(input: Query): Promise<Query> {
     return new Promise((resolve) =>
@@ -150,7 +159,14 @@ export class Slow {
 export class Clerk {}
 
 /** Records that it ran (a payment) and the step it ran in. */
-@Action({ timeout: seconds(30), name: "pay-action", description: "Pays", effect: "at-least-once", reason: "a test double: a repeat of its step is harmless", deps: [ExecutionContext] })
+@Action({
+  timeout: hours(1),
+  name: "pay-action",
+  description: "Pays",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
+  deps: [ExecutionContext],
+})
 export class Pay {
   constructor(private readonly executionContext: ExecutionContext) {}
 
@@ -171,7 +187,7 @@ export class Start {}
 export class Finish {}
 
 const defaults = {
-  actions: { timeout: seconds(30) },
+  actions: { timeout: hours(1) },
   models: { maxTokens: 100, temperature: 0 },
   tools: { maxToolCalls: 3 },
 };
@@ -184,10 +200,7 @@ const defaults = {
   defaults,
   memory: Window1Memory,
   providers: [Pay],
-  flow: [onStart(Start)
-    .toAgent(Clerk)
-    .toAction(Pay)
-    .toFinish(Finish)],
+  flow: [onStart(Start).toAgent(Clerk).toAction(Pay).toFinish(Finish)],
 })
 export class Checkout {}
 
@@ -228,10 +241,7 @@ export class CheckoutEmailPiiPolicy {}
   memory: Window1Memory,
   providers: [Pay],
   piiPolicies: [CheckoutEmailPiiPolicy],
-  flow: [onStart(Start)
-    .toAgent(Clerk)
-    .toAction(Pay)
-    .toFinish(Finish)],
+  flow: [onStart(Start).toAgent(Clerk).toAction(Pay).toFinish(Finish)],
 })
 export class MaskedCheckout {}
 

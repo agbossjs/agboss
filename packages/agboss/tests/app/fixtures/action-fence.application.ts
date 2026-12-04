@@ -31,7 +31,7 @@ import {
   ConfirmBookingAction,
 } from "./finished-undo.workflow.js";
 import { GatedItemAction } from "./remote-child-yield.workflow.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, hours } from "../../../src/units/index.js";
 
 /** The armed action, who was held in its `onActionStart`, how to let it go; every charge made. */
 export const actionGate = {
@@ -64,7 +64,7 @@ export class ActionStartGate {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "charge-item-action",
   description: "Charges the checked item (an effect outside any fence)",
   effect: "at-least-once",

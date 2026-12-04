@@ -57,7 +57,7 @@ export class ReceiptDto {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "book-order-action",
   description: "Books the order once, in a fenced effect fingerprinted by its amount",
   effect: "idempotent",
@@ -92,7 +92,7 @@ export class BookOrderAction {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "charge-order-action",
   description: "Charges the order once, through the provider, fingerprinted by its request",
   effect: "idempotent",

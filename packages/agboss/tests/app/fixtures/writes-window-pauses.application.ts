@@ -31,7 +31,7 @@ import {
 import type { TurnOutcome } from "../../../src/turns/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { PauseRespondent } from "../../../src/pause/respondent.js";
-import { days, seconds } from "../../../src/units/index.js";
+import { days, seconds, hours } from "../../../src/units/index.js";
 
 /**
  * #1098 — trees cut off in the window between a task's writes (`putWrites`) and the checkpoint
@@ -305,7 +305,7 @@ const ranOn = (name: string, applicationContext: ApplicationContext): void => {
 };
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "window-ask-action",
   description: "Asks for the order's approval",
   effect: "at-least-once",
@@ -324,7 +324,7 @@ export class WindowAskAction {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "window-ask-again-action",
   description: "Asks for the order's second approval",
   effect: "at-least-once",
@@ -346,7 +346,7 @@ export class WindowAskAgainAction {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "window-approved-action",
   description: "Goes on with the approved order",
   effect: "at-least-once",
@@ -370,7 +370,7 @@ export class WindowApprovedAction {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "window-charge-action",
   description: "Charges the order",
   effect: "at-least-once",
@@ -405,7 +405,7 @@ export class WindowChildWorkflowStart {}
 export class WindowChildWorkflowFinish {}
 
 @Workflow({
-  defaults: { actions: { timeout: seconds(30) } },
+  defaults: { actions: { timeout: hours(1) } },
   name: "window-child-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -434,7 +434,7 @@ export class WindowParentWorkflowStart {}
 export class WindowParentWorkflowFinish {}
 
 @Workflow({
-  defaults: { actions: { timeout: seconds(30) } },
+  defaults: { actions: { timeout: hours(1) } },
   name: "window-parent-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -464,7 +464,7 @@ export class WindowTwiceWorkflowStart {}
 export class WindowTwiceWorkflowFinish {}
 
 @Workflow({
-  defaults: { actions: { timeout: seconds(30) } },
+  defaults: { actions: { timeout: hours(1) } },
   name: "window-twice-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

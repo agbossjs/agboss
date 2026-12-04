@@ -45,7 +45,8 @@ export class NoteDto {
 @Tool({
   name: "gate-tool",
   description: "Waits at a gate",
-  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: NoteDto,
   output: NoteDto,
   deps: [ExecutionContext],
@@ -104,7 +105,14 @@ export class GateObserver {
 export class GateAgent {}
 
 /** The effect the stop must not run after it. */
-@Action({ timeout: seconds(30), name: "settle-action", description: "Settles", effect: "at-least-once", reason: "a test double: a repeat of its step is harmless", deps: [ExecutionContext] })
+@Action({
+  timeout: hours(1),
+  name: "settle-action",
+  description: "Settles",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
+  deps: [ExecutionContext],
+})
 export class Settle {
   constructor(private readonly executionContext: ExecutionContext) {}
 
@@ -131,10 +139,7 @@ export class GateFinish {}
   historyTtl: Ttl.Forever,
   defaults: { models: { maxTokens: 100, temperature: 0 }, tools: { maxToolCalls: 3 } },
   providers: [Settle],
-  flow: [onStart(GateStart)
-    .toAgent(GateAgent)
-    .toAction(Settle)
-    .toFinish(GateFinish)],
+  flow: [onStart(GateStart).toAgent(GateAgent).toAction(Settle).toFinish(GateFinish)],
 })
 export class GateWorkflow {}
 

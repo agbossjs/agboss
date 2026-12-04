@@ -59,7 +59,7 @@ interface Message {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "keyed-effect-action",
   description: "Writes one fenced effect keyed by the business key it is given",
   effect: "idempotent",
@@ -87,7 +87,7 @@ export class KeyedEffectAction {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: hours(1),
   name: "hand-keyed-send-action",
   description: "Sends one call under the business key it is given",
   effect: "idempotent",

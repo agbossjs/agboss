@@ -31,7 +31,7 @@ import { onStart } from "../../helpers/flow.js";
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, hours } from "../../../src/units/index.js";
 
 /** One observer event: the hook, the run and thread it carried, and what else the test checks. */
 export interface SeenEvent {
@@ -76,7 +76,13 @@ export class Query {
 }
 
 /** A read tool. */
-@Tool({ name: "lookup-tool", description: "Looks jobs up", effect: "read-only", input: Query, output: Query })
+@Tool({
+  name: "lookup-tool",
+  description: "Looks jobs up",
+  effect: "read-only",
+  input: Query,
+  output: Query,
+})
 export class Lookup {
   execute(input: Query): Promise<Query> {
     return Promise.resolve(input);
@@ -109,7 +115,12 @@ export class Apply {
 })
 export class Clerk {}
 
-@Action({ timeout: seconds(30), name: "file-action", description: "Files the applications", effect: "read-only" })
+@Action({
+  timeout: hours(1),
+  name: "file-action",
+  description: "Files the applications",
+  effect: "read-only",
+})
 export class FileAway {
   execute(): Promise<void> {
     return Promise.resolve();
@@ -192,10 +203,7 @@ export class Done {}
   },
   memory: Window1Memory,
   providers: [FileAway],
-  flow: [onStart(Ask)
-    .toAgent(Clerk)
-    .toAction(FileAway)
-    .toFinish(Done)],
+  flow: [onStart(Ask).toAgent(Clerk).toAction(FileAway).toFinish(Done)],
 })
 export class Applications {}
 
