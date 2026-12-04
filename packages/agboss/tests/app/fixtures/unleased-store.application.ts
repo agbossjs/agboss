@@ -49,7 +49,8 @@ export class QuietTrees extends InMemoryExecutionTreeRepository {
 export class QuietHistory extends InMemoryExecutionHistoryRepository {
   override save(record: ExecutionHistoryRecord): Promise<void> {
     // the header row of a starting execution (#1030) is not the terminal record this fixture holds
-    if (!quiet.history || record.status === ExecutionHistoryStatus.Running) return super.save(record);
+    if (!quiet.history || record.status === ExecutionHistoryStatus.Running)
+      return super.save(record);
     quiet.historyCalls += 1;
     return new Promise<void>(() => undefined);
   }
