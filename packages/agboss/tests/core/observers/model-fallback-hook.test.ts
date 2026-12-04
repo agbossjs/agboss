@@ -18,11 +18,11 @@ import {
   modelProviderOf,
   type ModelProviderType,
 } from "../../../src/models/model-provider.decorator.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, minutes } from "../../../src/units/index.js";
 import { testFrame } from "../../helpers/frame.js";
 
 const driver = OpenAiCompatibleDriver({ baseUrl: "http://x.test/v1" });
-const common = { timeout: seconds(5), driver };
+const common = { timeout: seconds(5), maxStreamDuration: minutes(5), driver };
 
 @ModelProvider({ ...common, models: { default: "c/big" } })
 class Tertiary {}

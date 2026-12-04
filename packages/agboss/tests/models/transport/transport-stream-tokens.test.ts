@@ -9,7 +9,7 @@ import { PromptCaching } from "../../../src/models/prompt-caching.js";
 import { Reasoning } from "../../../src/models/reasoning.js";
 import { transportStreamCarrier } from "../../../src/models/transport/transport-stream.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, minutes } from "../../../src/units/index.js";
 
 const REQUEST: Omit<ModelProviderRequest, "signal"> = {
   model: "m",
@@ -38,11 +38,14 @@ async function held(source: () => ModelProviderStream) {
     provider: "p",
     clock,
     timeout: seconds(5),
+    maxStreamDuration: minutes(5),
     breaker: undefined,
   });
   const attempt = await carrier.send(new AbortController().signal, {
     gate: undefined,
+    startedAt: 0,
     timeout: seconds(5),
+    maxStreamDuration: minutes(5),
     clock,
   });
   if (attempt.kind !== "answered") throw new Error("not answered", { cause: attempt });

@@ -65,8 +65,12 @@ export function providerTimeoutViolations(
 ): RuleViolation[] {
   const classes = withFallbacks(listedModelProvidersOf(providers));
   return classes.flatMap((cls) => {
-    const { name, timeout } = modelProviderOf(cls);
-    const problem = timerProblemOf("timeout", timeout, MAX_TIMEOUT);
+    const { name, timeout, maxStreamDuration } = modelProviderOf(cls);
+    const problem =
+      timerProblemOf("timeout", timeout, MAX_TIMEOUT) ??
+      (maxStreamDuration === undefined
+        ? undefined
+        : timerProblemOf("maxStreamDuration", maxStreamDuration, MAX_TIMEOUT));
     return problem === undefined
       ? []
       : [violation("limits.timeout-invalid", `${name} (${cls.name}): ${problem}`, [application])];

@@ -326,7 +326,7 @@ import { Injectable } from "@agboss/core";
 import { DecisionsDriver, ModelProvider } from "@agboss/core/models";
 import { secret } from "@agboss/core";
 import { seconds } from "@agboss/core/units";
-@ModelProvider({ driver: DecisionsDriver({ apiKey: secret("OPENROUTER_API_KEY"), baseUrl: "https://openrouter.ai/api/v1" }), timeout: seconds(30) })
+@ModelProvider({ driver: DecisionsDriver({ apiKey: secret("OPENROUTER_API_KEY"), baseUrl: "https://openrouter.ai/api/v1" }), timeout: seconds(30)})
 export class DecisionsModelProvider {}
 const FIT_QUESTION = "Does the job fit what the candidate wants?";
 -->

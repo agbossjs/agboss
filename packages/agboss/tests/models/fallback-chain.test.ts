@@ -20,9 +20,9 @@ import {
   OpenAiCompatibleDriver,
 } from "../../src/models/index.js";
 import { providerFallbackViolations } from "../../src/models/provider-mode-rules.js";
-import { seconds, usd } from "../../src/units/index.js";
+import { seconds, usd, minutes } from "../../src/units/index.js";
 
-const common = { timeout: seconds(5) };
+const common = { timeout: seconds(5), maxStreamDuration: minutes(5) };
 const driver = OpenAiCompatibleDriver({ baseUrl: "http://x.test/v1" });
 
 @ModelProvider({
@@ -52,7 +52,12 @@ class First {}
 @ModelProvider({ ...common, driver, model: "solo/one", fallback: Second })
 class Solo {}
 
-@ModelProvider({ ...common, driver: DecisionsDriver({ baseUrl: "http://d.test" }), model: "d/one" })
+@ModelProvider({
+  ...common,
+  maxStreamDuration: undefined,
+  driver: DecisionsDriver({ baseUrl: "http://d.test" }),
+  model: "d/one",
+})
 class Decides {}
 
 @ModelProvider({ ...common, driver, model: "x/1", fallback: Decides })

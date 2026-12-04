@@ -6,7 +6,9 @@ import type { ExecutionObserverManager } from "../../../core/observer-manager.js
 import type { Class } from "../../../components/injection.js";
 import type { UsageRecord } from "../../../finops/usage.js";
 import type { Clock } from "../../../infrastructure/clock.js";
-import { timeoutError, timeoutOn } from "../../../infrastructure/clock.js";
+import { timeoutOn } from "../../../infrastructure/clock.js";
+import { outcomeUnknown } from "../runners/action.js";
+import { racedWith, undoTimeoutOf } from "./undo-timeout.js";
 import type { Milliseconds } from "../../../units/index.js";
 import type { ResolvedField } from "../../analyse/fields.js";
 import { undoOf } from "../../analyse/compensation.js";
@@ -83,8 +85,13 @@ const fieldsOf = (undo: ActionDeclaration): readonly ResolvedField[] =>
   }));
 
 /** The clean-up signal: the bound, a lost lease, the app's stop — never the execution's cancel. */
-function cleanUpSignalOf(site: UndoSite): { readonly signal: AbortSignal; release: () => void } {
-  const timeout = timeoutOn(site.clock, site.timeout, timeoutError);
+function cleanUpSignalOf(
+  site: UndoSite,
+  entry: CompensationEntry,
+  declaration: ActionDeclaration,
+): { readonly signal: AbortSignal; readonly expired: AbortSignal; release: () => void } {
+  const bound = undoTimeoutOf(site.timeout, declaration);
+  const timeout = timeoutOn(site.clock, bound, () => outcomeUnknown(entry.compensator, bound));
   const handedOver = new AbortController();
   const run = site.execution.signal;
   const watch = (): void => {
@@ -95,6 +102,7 @@ function cleanUpSignalOf(site: UndoSite): { readonly signal: AbortSignal; releas
   else run.addEventListener("abort", watch);
   return {
     signal: AbortSignal.any([timeout.signal, handedOver.signal]),
+    expired: timeout.signal,
     release: (): void => {
       timeout.release();
       run.removeEventListener("abort", watch);
@@ -134,6 +142,7 @@ async function ranUndo(
   site: UndoSite,
   entry: CompensationEntry,
   frame: FrameSpec,
+  expired: AbortSignal,
 ): Promise<ErrorRecord | undefined> {
   const [type, declaration] = undoActionOf(site, entry);
   const instance: unknown = site.container.get(type);
@@ -153,7 +162,7 @@ async function ranUndo(
   let error: ErrorRecord | undefined;
   try {
     const update: unknown = await inComponent(name, declaration.options.effect, () =>
-      instance.execute(input),
+      racedWith(Promise.resolve(instance.execute(input)), expired),
     );
     await reportNodeEvent((base) => site.observer?.onActionEnd({ ...base, name, output: update }));
   } catch (thrown) {
@@ -196,7 +205,8 @@ function assertUndoing(site: UndoSite, frame: FrameSpec): void {
  */
 export async function undone(entry: CompensationEntry, site: UndoSite): Promise<Undone> {
   const usage: UsageRecord[] = [];
-  const cleanUp = cleanUpSignalOf(site);
+  const [, declaration] = undoActionOf(site, entry);
+  const cleanUp = cleanUpSignalOf(site, entry, declaration);
   const frame: FrameSpec = {
     ...frameOf(site, entry, cleanUp.signal),
     services: {
@@ -209,7 +219,7 @@ export async function undone(entry: CompensationEntry, site: UndoSite): Promise<
   try {
     assertUndoing(site, frame);
     const error = await inStepEntry(site.stepEntries, frame, () =>
-      runInFrame(frame, () => ranUndo(site, entry, frame)),
+      runInFrame(frame, () => ranUndo(site, entry, frame, cleanUp.expired)),
     );
     const handedOver = handedOverReason(site.execution.signal);
     if (handedOver !== undefined)

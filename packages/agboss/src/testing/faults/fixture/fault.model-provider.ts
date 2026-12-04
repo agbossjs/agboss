@@ -15,6 +15,7 @@ import { CircuitBreakerPolicy } from "../../../models/circuit-breaker-policy.js"
   name: "fault-model-provider",
   description: "Serves no model: the fault fixture calls none",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 5,

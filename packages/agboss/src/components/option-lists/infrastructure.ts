@@ -28,6 +28,7 @@ export const MODEL_PROVIDER_KEYS = optionKeys<ModelProviderOptions>()([
   "name",
   "description",
   "timeout",
+  "maxStreamDuration",
   "cost",
   "retryPolicy",
   "rateLimitPolicy",

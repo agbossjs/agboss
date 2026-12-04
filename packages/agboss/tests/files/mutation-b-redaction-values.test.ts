@@ -22,11 +22,12 @@ import { directoryOf } from "../../src/models/workflow-models.js";
 import { ModelKind } from "../../src/models/model-kind.js";
 import { registeredOf, type RegisteredModelProvider } from "../../src/models/resolve.js";
 import type { ModelUse, ModelUseKey } from "../../src/models/uses.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, minutes } from "../../src/units/index.js";
 import { CircuitBreakerPolicy } from "../../src/models/circuit-breaker-policy.js";
 
 const common = {
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 5,
     failureWindow: seconds(60),
@@ -278,7 +279,9 @@ describe("two providers are one only by the same server under the same key", () 
   it("providers that are no driver are never the same server, whatever fields they carry alike", () => {
     const transport = (type: ModelProviderType): RegisteredModelProvider => ({
       ...registeredOf(type),
-      options: (({ driver: _driver, ...rest }) => rest)(modelProviderOf(P1)),
+      options: (({ driver: _driver, ...rest }) => ({ ...rest, maxStreamDuration: minutes(5) }))(
+        modelProviderOf(P1),
+      ),
     });
 
     expect(

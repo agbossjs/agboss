@@ -128,7 +128,7 @@ export class ChaosWorkflow {}
 
 const PROVIDER = {
   driver: OpenAiCompatibleDriver({ baseUrl: "http://chaos.test/v1" }),
-  timeout: seconds(5),
+  timeout: seconds(5), maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "chaos/model": { inputPerMillion: usd(1), outputPerMillion: usd(1) },
   }),

@@ -59,6 +59,12 @@ export enum CacheRetention {
 }
 
 // @public
+export interface ChatDriverModelProviderOptions extends DriverModelProviderBase {
+    readonly driver: ChatModelDriver;
+    readonly maxStreamDuration: Milliseconds;
+}
+
+// @public
 export type ChatModelDriver = ModelDriver<ModelKind.Chat>;
 
 // @public
@@ -104,6 +110,14 @@ export const DECISION_MODELS: readonly string[];
 export function DecisionsDriver(options: DecisionsDriverOptions): DecisionsModelDriver;
 
 // @public
+export interface DecisionsDriverModelProviderOptions extends DriverModelProviderBase {
+    // (undocumented)
+    readonly driver: DecisionsModelDriver;
+    // (undocumented)
+    readonly maxStreamDuration?: undefined;
+}
+
+// @public
 export interface DecisionsDriverOptions extends DriverConnectionSettings {
     readonly knownModels?: readonly string[];
     readonly path?: string;
@@ -123,14 +137,13 @@ export interface DriverConnectionSettings {
 export type DriverHeaders = Readonly<Record<string, TextSetting | SecretRef | OptionalSecretRef>>;
 
 // @public
-export interface DriverModelProviderOptions {
+export interface DriverModelProviderBase {
     readonly circuitBreakerPolicy?: CircuitBreakerPolicy;
     readonly cost?: ModelCost;
     // (undocumented)
     readonly deps?: never;
     // (undocumented)
     readonly description?: string;
-    readonly driver: ModelDriver;
     readonly fallback?: ModelFallback;
     readonly model?: string;
     readonly models?: Readonly<Record<string, string>>;
@@ -141,6 +154,9 @@ export interface DriverModelProviderOptions {
     readonly retryPolicy?: RetryPolicy;
     readonly timeout: Milliseconds;
 }
+
+// @public
+export type DriverModelProviderOptions = ChatDriverModelProviderOptions | DecisionsDriverModelProviderOptions;
 
 // @public
 export type DriverModelProviderType = abstract new () => ModelProviderHandler;
@@ -924,6 +940,7 @@ export interface TransportModelProviderOptions<D extends readonly Token[] = read
     readonly description?: string;
     readonly driver?: never;
     readonly fallback?: ModelFallback;
+    readonly maxStreamDuration: Milliseconds;
     readonly model?: string;
     readonly models?: Readonly<Record<string, string>>;
     readonly name?: string;
@@ -1093,6 +1110,8 @@ export interface WireTool {
 // src/models/model-provider.decorator.ts - (ae-undocumented) Missing documentation for "description".
 // src/models/model-provider.decorator.ts - (ae-undocumented) Missing documentation for "description".
 // src/models/model-provider.decorator.ts - (ae-undocumented) Missing documentation for "deps".
+// src/models/model-provider.decorator.ts - (ae-undocumented) Missing documentation for "driver".
+// src/models/model-provider.decorator.ts - (ae-undocumented) Missing documentation for "maxStreamDuration".
 // src/models/model-provider.decorator.ts - (ae-undocumented) Missing documentation for "ModelProvider".
 // src/models/openrouter-routing.ts - (ae-undocumented) Missing documentation for "Price".
 // src/models/openrouter-routing.ts - (ae-undocumented) Missing documentation for "Throughput".

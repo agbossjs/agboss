@@ -37,6 +37,7 @@ export class EchoLog {
   name: "echo-model-provider",
   description: "Answers by the request, offline",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "echo/first": { inputPerMillion: usd(1), outputPerMillion: usd(1) },
     "echo/second": { inputPerMillion: usd(1), outputPerMillion: usd(1) },

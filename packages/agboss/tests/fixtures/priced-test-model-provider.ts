@@ -28,6 +28,7 @@ const CHEAP: ModelPrice = {
   description:
     "Serves the models of a unit test at a price table; the test's script answers every call",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "test/alpha": SCRIPTED,
     "test/beta": SCRIPTED,

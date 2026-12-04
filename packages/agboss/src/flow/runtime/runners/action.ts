@@ -133,7 +133,11 @@ function inStepFrame(
   return runInFrame(spec, work);
 }
 
-const outcomeUnknown = (action: string, timeout: Milliseconds): StepError.ActionOutcomeUnknown =>
+/** The failure of an action (or of an automatic undo) past its timeout: its effect may have happened. */
+export const outcomeUnknown = (
+  action: string,
+  timeout: Milliseconds,
+): StepError.ActionOutcomeUnknown =>
   new StepError.ActionOutcomeUnknown({
     ...stepCoordinatesOf(action, ComponentKind.Action),
     action,

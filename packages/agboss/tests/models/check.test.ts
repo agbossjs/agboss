@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type AgentsConfigOf } from "../../src/config/types.js";
 import { checkModelUses, resolutionProblems } from "../../src/models/check.js";
 import { secret } from "../../src/environments/secret.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, minutes } from "../../src/units/index.js";
 import {
   DecisionsDriver,
   ModelCost,

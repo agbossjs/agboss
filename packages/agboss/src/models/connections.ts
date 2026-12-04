@@ -37,6 +37,8 @@ export function resilienceOf(
   return {
     provider: options.name,
     timeout: options.timeout,
+    // a decisions driver does not stream: its `timeout` bounds the whole call
+    maxStreamDuration: options.maxStreamDuration ?? options.timeout,
     // no retryPolicy: no retry (#1313)
     retryPolicy: options.retryPolicy,
     ...(calls === undefined || breakerPolicy === undefined

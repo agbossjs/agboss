@@ -69,7 +69,7 @@ export interface AttemptCarrier<TAnswer> {
    * rejects only when the caller's own signal aborted. `limits` carries the timeout and the clock
    * for what runs after the attempt's head: a streamed body is bounded by a stall timeout (#1125).
    */
-  readonly send: (signal: AbortSignal, limits: AttemptLimits) => Promise<Attempt<TAnswer>>;
+  readonly send: (signal: AbortSignal, limits: AttemptRun) => Promise<Attempt<TAnswer>>;
   /** A successful answer whose room is released once it is used up, with its real tokens. */
   readonly hold: (answer: TAnswer, release: (tokens: number) => Promise<void>) => TAnswer;
   /** An answer dropped for a retry (an HTTP body is cancelled). */
@@ -80,7 +80,14 @@ export interface AttemptCarrier<TAnswer> {
 export interface AttemptLimits {
   readonly gate: ProviderGate | undefined;
   readonly timeout: Milliseconds;
+  /** A streamed answer's total ceiling (#1462), counted from the attempt's start. */
+  readonly maxStreamDuration: Milliseconds;
   readonly clock: Clock;
+}
+
+/** What one attempt's send runs under: the limits and when the attempt started (the clock's monotonic time). */
+export interface AttemptRun extends AttemptLimits {
+  readonly startedAt: number;
 }
 
 /** The weight the provider's `tenantWeight` gives a tenant: a whole number from 1 (1 without one). */
@@ -122,7 +129,10 @@ async function sendTimed<TAnswer>(
   const timer = timeoutOn(limits.clock, limits.timeout, timeoutError);
   const signals = [timer.signal, ...(caller ? [caller] : [])];
   try {
-    return await carrier.send(AbortSignal.any(signals), limits);
+    return await carrier.send(AbortSignal.any(signals), {
+      ...limits,
+      startedAt: limits.clock.monotonicNow(),
+    });
   } finally {
     timer.release();
   }

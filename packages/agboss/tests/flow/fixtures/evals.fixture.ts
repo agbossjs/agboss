@@ -67,6 +67,7 @@ export class LookupTool {
   name: "scripted-model-provider",
   description: "Answers by the request: a lookup, then the tool's result",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({ "cli/desk": { inputPerMillion: usd(1), outputPerMillion: usd(1) } }),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 5,

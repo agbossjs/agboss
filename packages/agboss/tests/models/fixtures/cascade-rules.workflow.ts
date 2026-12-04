@@ -38,6 +38,7 @@ const breaker = CircuitBreakerPolicy.fixed({
   driver: OpenAiCompatibleDriver({ baseUrl: "http://bad.test/v1" }),
   model: "vendor/big",
   timeout: days(2),
+  maxStreamDuration: minutes(5),
   cost: wrongPrices,
   circuitBreakerPolicy: breaker,
 })
@@ -48,6 +49,7 @@ export class BrokenModels {}
   driver: OpenAiCompatibleDriver({ baseUrl: "http://ok.test/v1" }),
   model: "vendor/big",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: { kind: "from-response" },
   circuitBreakerPolicy: breaker,
 })
@@ -178,6 +180,7 @@ export class SoundApplication {}
   driver: OpenAiCompatibleDriver({ baseUrl: "http://second.test/v1" }),
   model: "vendor/second",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: { kind: "from-response" },
   circuitBreakerPolicy: breaker,
 })
@@ -187,6 +190,7 @@ export class SecondModels {}
   driver: OpenAiCompatibleDriver({ baseUrl: "http://third.test/v1" }),
   model: "vendor/third",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: { kind: "from-response" },
   circuitBreakerPolicy: breaker,
 })
