@@ -4,6 +4,7 @@
  * the recovery sweep that finishes a request nobody runs, and the pauses an actor request moves.
  */
 import { describe, expect } from "vitest";
+import { actorKeyringOf } from "../../src/application/actor-keyring.js";
 import { createAppWith } from "../../src/application/create-app.js";
 import { EraseStatus } from "../../src/app/erase-types.js";
 import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
@@ -53,6 +54,21 @@ describe.each(applications)(
     });
   },
 );
+
+describe("#1471: the key of an application whose storage names no database", () => {
+  const instanceKey = { key: "instance-key", isInstanceKey: true } as const;
+  const named = { key: "pii-key", previousKey: "old-key", isInstanceKey: false } as const;
+
+  test_(
+    "is the application's PII key and the one it rotates from, or none when that key is the instance's own",
+    () => {
+      const ring = actorKeyringOf({ name: "app", storage: {} }, {}, named);
+      expect(ring?.keyChecks()).toHaveLength(2);
+      expect(actorKeyringOf({ name: "app", storage: {} }, {}, instanceKey)).toBeUndefined();
+      expect(actorKeyringOf({ name: "app", storage: undefined }, {}, instanceKey)).toBeUndefined();
+    },
+  );
+});
 
 describe("#1471: the knowledge bases of the application", () => {
   const test = testWith(RefundDeskApplication);

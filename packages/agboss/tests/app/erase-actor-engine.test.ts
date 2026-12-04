@@ -792,6 +792,24 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(await backend.leases.unfinishedErasures(5)).toStrictEqual([]);
     });
 
+    it("says how many pauses it could not move, in the plural, with their ids", async () => {
+      const backend = make();
+      await open(backend, "p-1", [ACTOR]);
+      await open(backend, "p-2", [ACTOR]);
+      const refusal = await eraseActor(
+        backend,
+        { tenantId: "acme", actorId: ACTOR },
+        { reassignOpenPausesTo: "emp-9" },
+        { reassign: () => Promise.reject(new Error("held")) },
+      ).catch((error: unknown) => error);
+      expect(refusal).toHaveProperty(
+        "message",
+        expect.stringMatching(
+          /^2 open pauses could not be moved \((p-1, p-2|p-2, p-1)\): the request was refused before anything was anonymised; the pauses already moved stay moved$/,
+        ),
+      );
+    });
+
     it("says in its report, as stored, how many pauses it moved", async () => {
       const backend = make();
       await open(backend, "p-1", [ACTOR]);

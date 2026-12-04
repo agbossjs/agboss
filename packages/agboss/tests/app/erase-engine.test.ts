@@ -581,6 +581,67 @@ describe("#1471: the options a job keeps", () => {
   });
 });
 
+describe("#1471: what a progress record and a stored report are read back as", () => {
+  const progress = { cancelled: 1, stores: {}, unfinishedUndo: ["r"] };
+  it.each([
+    ["a number of cancels, stores and undos", progress, true],
+    ["a cancel count that is no number", { ...progress, cancelled: "1" }, false],
+    ["stores that are no object", { ...progress, stores: null }, false],
+    ["no stores", { cancelled: 1, unfinishedUndo: [] }, false],
+    ["undos that are no list", { ...progress, unfinishedUndo: "r" }, false],
+    ["no undos", { cancelled: 1, stores: {} }, false],
+  ])("%s: kept as it is: %s", (_what, value, isKept) => {
+    const read = progressOf(JSON.stringify(value));
+    expect(read === EMPTY).toBe(!isKept);
+    if (isKept) expect(read).toStrictEqual(value);
+  });
+
+  it("a text that is no JSON, or no object, is the empty progress", () => {
+    for (const text of ["{oops", "null", "[]", "5", '"stores"'])
+      expect(progressOf(text)).toBe(EMPTY);
+  });
+});
+
+describe.each(BACKENDS.map((make) => [make().name, make] as const))(
+  "#1471: the final report a job keeps (%s)",
+  (_name, make) => {
+    const final = (over: Record<string, unknown>) =>
+      JSON.stringify({
+        ...reported(
+          tenantScope,
+          { jobId: "stored-elsewhere", status: EraseStatus.Completed },
+          { progress: EMPTY, census: censusOf({ total: 9 }), kept: [] },
+        ),
+        ...over,
+      });
+    const statusAfter = async (text: string) => {
+      const backend = make();
+      await backend.leases.openErasure({ jobId: "j-1", selector: tenantScope, options: "{}" });
+      const claimed = await backend.leases.claimErasure("j-1", seconds(60));
+      await backend.leases.finishErasure(claimed ?? failed(), text);
+      return erasureStatusIn(backend.surface(), "j-1");
+    };
+
+    it("is given as stored when it is a whole report", async () => {
+      expect((await statusAfter(final({})))?.jobId).toBe("stored-elsewhere");
+    });
+
+    it.each([
+      ["a job id that is no text", { jobId: 5 }],
+      ["a status that is no text", { status: 5 }],
+      ["a selector that is no object", { selector: "x" }],
+      ["trees that are no object", { trees: null }],
+      ["stores that are no object", { stores: 7 }],
+      ["a kept list that is no list", { kept: {} }],
+      ["an undo list that is no list", { unfinishedUndo: "r" }],
+    ])("is not given as stored with %s: the job's own progress is", async (_what, over) => {
+      const read = await statusAfter(final(over));
+      expect(read?.jobId).toBe("j-1");
+      expect(read?.status).toBe(EraseStatus.Completed);
+    });
+  },
+);
+
 describe.each(BACKENDS.map((make) => [make().name, make] as const))(
   "#1471: the status and the cancel of a request (%s)",
   (_name, make) => {

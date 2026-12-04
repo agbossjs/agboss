@@ -57,7 +57,7 @@ export interface InstanceSurface
     Pick<InstanceParts, "ownBuild"> {
   readonly stop: GracefulStop;
   /** The application's knowledge bases, for an erasure (#1471). */
-  readonly rags?: () => readonly RagTarget[];
+  readonly rags: () => readonly RagTarget[];
   /** `app.checkLiveness()` / `app.checkReadiness()` (#300). */
   readonly health: ApplicationHealth;
   /** The assembly warnings, then each workflow's (a config changed without a version bump). */
@@ -167,7 +167,7 @@ export function instanceAppOf(
   if (parts.quiet !== true)
     logStart(log, parts.contexts.application, assembled.workflows, warnings);
   const health = instanceHealthOf(assembled, workflows, { stop, sweep, timers, ...parts });
-  const rags = ragTargetsOf(assembled, workflows);
+  const rags = ragTargetsOf(assembled, (token) => app.resolve(token));
   const surface = { stop, warnings, health, rags, ownBuild: parts.ownBuild, ...infrastructure };
   const app = composeApp(assembled, workflows, surface, parts.processEnv);
   erasures.resume = erasureResumeOf(surface, () => app);

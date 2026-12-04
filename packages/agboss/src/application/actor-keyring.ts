@@ -39,14 +39,12 @@ export function boundActorKeyring(
   infrastructure: Pick<Infrastructure, "records" | "pausedExecutions" | "executionHistory">,
   keyring: ActorKeyring | undefined,
 ): void {
-  for (const store of [
-    infrastructure.records,
-    infrastructure.pausedExecutions,
-    infrastructure.executionHistory,
-  ]) {
-    const target = targetOf(store);
-    if (isActorKeyBound(target)) target.bindActorKeyring(keyring);
-  }
+  [infrastructure.records, infrastructure.pausedExecutions, infrastructure.executionHistory]
+    .map(targetOf)
+    .filter(isActorKeyBound)
+    .forEach((store) => {
+      store.bindActorKeyring(keyring);
+    });
 }
 
 /**

@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { threadBoundTo } from "../../src/app/bound-thread.js";
+import { movedPausesOf } from "../../src/app/erase-actor-run.js";
 import { NOT_JSON, isRecord, parsedJson } from "../../src/app/erase-json.js";
 import type { ExecutionIdentity } from "../../src/infrastructure/execution-lease.repository.js";
 
@@ -59,5 +60,15 @@ describe("#1471: a thread minted for a start", () => {
       "named",
     );
     expect(claims).toStrictEqual([]);
+  });
+});
+
+describe("#1471: the pauses an actor job moved before it was opened", () => {
+  it("are the count its options kept, and none when they kept none or no number", () => {
+    expect(movedPausesOf('{"anonymiseOrgId":false,"reassignedPauses":3}')).toBe(3);
+    expect(movedPausesOf('{"anonymiseOrgId":false}')).toBe(0);
+    expect(movedPausesOf('{"reassignedPauses":"3"}')).toBe(0);
+    expect(movedPausesOf("not json")).toBe(0);
+    expect(movedPausesOf("null")).toBe(0);
   });
 });

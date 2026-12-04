@@ -1,3 +1,4 @@
+import type { Class } from "../components/injection.js";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import { OrderedCheckpointSaver } from "../app/leased-checkpointer.js";
 import { SealingCheckpointSaver } from "../app/sealed-checkpointer.js";
@@ -38,25 +39,21 @@ const rawSaverOf = (saver: BaseCheckpointSaver): BaseCheckpointSaver => {
 
 /** The application's knowledge bases (`@Rag`) with their instances, read when an erasure runs (#1471). */
 export const ragTargetsOf =
-  (assembled: AssembledApplication, workflows: readonly BuiltApp[]): (() => readonly RagTarget[]) =>
-  () => {
-    const [first] = workflows;
-    const classes = new Set(assembled.workflows.flatMap((workflow) => workflow.ragClasses ?? []));
-    return first === undefined
-      ? []
-      : [...classes].map((cls) => ({
-          name: ragMeta(cls).name,
-          scope: ragMeta(cls).scope,
-          source: first.app.resolve(cls) as object,
-        }));
-  };
+  (
+    assembled: AssembledApplication,
+    resolve: (token: Class) => unknown,
+  ): (() => readonly RagTarget[]) =>
+  () =>
+    [...new Set(assembled.workflows.flatMap((workflow) => workflow.ragClasses ?? []))].map(
+      (cls) => ({
+        name: ragMeta(cls).name,
+        scope: ragMeta(cls).scope,
+        source: resolve(cls) as object,
+      }),
+    );
 
 /** What the engine erases through on an instance: its stores, its lease store the jobs' home, its execution control. */
-const eraseSurfaceOf = (
-  surface: InstanceSurface,
-  app: () => AnyTenantApp,
-  ofPause?: (pauseId: string, tenantId?: string) => Promise<BuiltApp>,
-): EraseSurface => ({
+const eraseSurfaceOf = (surface: InstanceSurface, app: () => AnyTenantApp): EraseSurface => ({
   leases: surface.executionLeases,
   stores: {
     records: surface.records,
@@ -74,19 +71,22 @@ const eraseSurfaceOf = (
     auditLog: surface.auditLog,
   },
   control: executionControlOf(app()),
-  rags: surface.rags?.(),
+  rags: surface.rags(),
   clock: surface.clock,
   newJobId: () => surface.idGenerator.newExecutionId(),
   keyring: surface.actorKeyring,
-  // only a request made on this instance moves pauses (before its job is opened): a resumed job needs no reassignment
-  reassign:
-    ofPause === undefined
-      ? undefined
-      : async (tenantId, pauseId, assignee) => {
-          await (
-            await ofPause(pauseId, tenantId)
-          ).reassignForErasure({ tenantId, pauseId, assignee });
-        },
+});
+
+/** The surface of a request made on this instance: it also moves the pauses a sole assignee leaves (before its job is opened). */
+const erasureSurfaceOf = (
+  surface: InstanceSurface,
+  app: () => AnyTenantApp,
+  ofPause: (pauseId: string, tenantId?: string) => Promise<BuiltApp>,
+): EraseSurface => ({
+  ...eraseSurfaceOf(surface, app),
+  reassign: async (tenantId, pauseId, assignee) => {
+    await (await ofPause(pauseId, tenantId)).reassignForErasure({ tenantId, pauseId, assignee });
+  },
 });
 
 /** `app.eraseData` of an instance (#1471): over the instance's stores, its lease store the job's home. */
@@ -97,15 +97,15 @@ export const eraseCallsOf = (
 ): EraseCommands => ({
   eraseData: async (selection, options) => {
     const { eraseDataIn } = await lazyLoad(import("../app/erase-data.js"));
-    return eraseDataIn(eraseSurfaceOf(surface, app, ofPause), selection, options);
+    return eraseDataIn(erasureSurfaceOf(surface, app, ofPause), selection, options);
   },
   cancelErasure: async (jobId) => {
     const { cancelErasureIn } = await lazyLoad(import("../app/erase-jobs.js"));
-    return cancelErasureIn(eraseSurfaceOf(surface, app, ofPause), jobId);
+    return cancelErasureIn(erasureSurfaceOf(surface, app, ofPause), jobId);
   },
   erasureStatus: async (jobId) => {
     const { erasureStatusIn } = await lazyLoad(import("../app/erase-jobs.js"));
-    return erasureStatusIn(eraseSurfaceOf(surface, app, ofPause), jobId);
+    return erasureStatusIn(erasureSurfaceOf(surface, app, ofPause), jobId);
   },
 });
 
