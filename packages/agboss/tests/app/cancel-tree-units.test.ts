@@ -178,8 +178,9 @@ describe("#1238: a lease taken while the cancel mark cannot be read", () => {
   });
 
   it("the recovery sweep's look stays resilient: a read that fails is a later look", async () => {
-    expect(await endIfCancelled(partsOf({ marked: new Error("down") }).parts, STATE)).toBe(false);
-    expect(await endIfCancelled(partsOf({ marked: true, recordFails: true }).parts, STATE)).toBe(
+    const swept = { ...STATE, turnId: "turn-1" };
+    expect(await endIfCancelled(partsOf({ marked: new Error("down") }).parts, swept)).toBe(false);
+    expect(await endIfCancelled(partsOf({ marked: true, recordFails: true }).parts, swept)).toBe(
       false,
     );
   });

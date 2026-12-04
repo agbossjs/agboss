@@ -145,8 +145,8 @@ describe("a case's surface (AC1: no way round the gate leaves it unchanged)", ()
     ["a hook", { ...base(), beforeAttempt: () => undefined }],
     ["its tenant", { ...base(), tenant: { plan: "free" } }],
     ["its tier", { ...base(), tier: "full" } as EvalCase],
-    ["a cohort tag", { ...base(), tags: ["plan:free"] } as EvalCase],
-    ["the invariant flag", { ...base(), isInvariant: true } as EvalCase],
+    ["a cohort tag", { ...base(), tags: ["plan:free"] }],
+    ["the invariant flag", { ...base(), isInvariant: true }],
     [
       "a variant's relation",
       {
@@ -314,13 +314,16 @@ describe("the project policy's surface (AC5)", () => {
       }).hash,
     ).not.toBe(same);
     expect(
-      projectPolicySurfaceOf({ policy, signatureLevel: "hardware", scripts: { test: "true" } })
-        .hash,
+      projectPolicySurfaceOf({
+        policy,
+        signatureLevel: "hardware",
+        scripts: { ".": { test: "true" } },
+      }).hash,
     ).not.toBe(
       projectPolicySurfaceOf({
         policy,
         signatureLevel: "hardware",
-        scripts: { test: "vitest run" },
+        scripts: { ".": { test: "vitest run" } },
       }).hash,
     );
   });
