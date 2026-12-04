@@ -63,9 +63,39 @@ checked; here the source is compiled again at every start.
    gate run passed, and a key the registry the platform pins trusts says so. It does not say the code is
    correct, that `node_modules` is the bytes npm served (the lockfile digest and `packageProvenance` stand for
    that, #1485), or that a provider's snapshot behaves: only that it is the one named.
+9. **`packageProvenance` is the framework's own packages, verified by the gate and compared by start (#1485,
+   decisions 64, 66 and 74).** `agboss gate run protected` and `release` run a `supply-chain` stage right after
+   `gate check` and before `tests.command`, the eval, the build and the attestation, so a compromised `@agboss/*`
+   package never runs with the project's secrets or burns a holdout query. For every `@agboss/*` package the
+   project's lockfile resolves (`package-lock.json` v2/v3, `pnpm-lock.yaml` v6/v9, Yarn Classic `yarn.lock`; the
+   one `agboss build` digests) it fetches npm's attestation from
+   `/-/npm/v1/attestations/<name with / as %2F>@<version>` and verifies, in pure JavaScript with
+   `@sigstore/verify` and `@sigstore/tuf` (in `@agboss/cli` only; the trusted root is cached in `.agboss/tuf`, so a
+   rotation of Fulcio's or Rekor's keys arrives as a TUF update): the DSSE signature, the Fulcio certificate of
+   GitHub Actions' issuer, the inclusion in Rekor; then that the statement is SLSA provenance of this package at
+   this version, of the very bytes the lockfile's `sha512` integrity pins, built by the release workflow of the
+   package's canonical repository (a table built into the CLI: `@agboss/core` and `cli`, `langfuse`, `skills`
+   from `agbossjs/agboss`; `postgres`, `mongodb`, `redis` from their own repositories), the certificate's identity
+   being that workflow. A bundle that is genuine and for another package, version, bytes, repository or workflow
+   is a replay and is refused. The entries sealed are `version`, `integrity`, `developmentOnly`, `status`,
+   `repository`, `workflow`, `commitHash`, `transparencyLogEntry`, `verifiedAt` (and `overrideReason`);
+   `developmentOnly` is `true` only where the lockfile and `package.json` agree the package is a development
+   dependency, and `false` when ambiguous. A missing or failed provenance is `[supply-chain.provenance-missing]` or
+   `[supply-chain.provenance-mismatch]`, a workspace, `file:` or URL package
+   `[supply-chain.unverified-local-package]`: exit 7, `failedStage: "supply-chain"`. An air-gapped mirror that
+   strips the bundles declares `supplyChain: { allowUnverifiedPackages: [{ packageName, reason, expiresAt? }] }`
+   in `gates.yaml` — a line of the policy, so it is signed with the rest of it (#1466) — and the package is sealed
+   `overridden` (an exception excuses a package with no provenance or a workspace link only: a bundle that verifies
+   for something else, other bytes than the lockfile pins or an `npm:` alias that puts one package under another's
+   name is evidence of tampering and always stops the gate) with its reason, named in the start log and the health report
+   (`[supply-chain.provenance-overridden]`, `Degraded`). **Start stays offline:** it compares the installed
+   `@agboss/*` packages (`@agboss/core` by the running module, the others by the nearest `node_modules` up from
+   the build's folder) with the sealed table, refuses a different version or a missing package that is not
+   `developmentOnly`, and lets a `developmentOnly` one (the CLI, pruned by `npm ci --omit=dev`) be absent. The
+   attestation covers `packageProvenance`, so it cannot be edited away. `agboss check`, `agboss gate check` and
+   start make no network call; third-party dependencies are not checked in 0.1.2.
 
 ## Not decided here
 
-The verification of `packageProvenance` (#1485: the field is in the format, `build` leaves it `null`), the gate
-that issues attestations (#1464), `buildSequence` (#1465) and the `liftHold` rule that never bypasses
+`buildSequence` (#1465) and the `liftHold` rule that never bypasses
 `[model.snapshot-mismatch]` (it lands with `app.liftHold`).

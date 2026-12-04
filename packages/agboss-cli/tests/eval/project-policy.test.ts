@@ -169,6 +169,15 @@ describe("the signed settings of gates.yaml", () => {
     expect(moves(root, "gates.yaml", "policy:\n  exclude: ['docs/**', 'tmp/**']\n")).toBe(true);
   });
 
+  it("changing supplyChain moves the hash: an exception for an unverified package is a signed line (#1485)", () => {
+    const root = project({ "gates.yaml": "supplyChain:\n  allowUnverifiedPackages: []\n" });
+    const line = "- { packageName: '@agboss/core', reason: a mirror strips bundles }";
+    expect(
+      moves(root, "gates.yaml", `supplyChain:\n  allowUnverifiedPackages:\n    ${line}\n`),
+    ).toBe(true);
+    expect(moves(root, "package-lock.json", '{"lockfileVersion":3,"packages":{}}')).toBe(true);
+  });
+
   it("gates.yaml and gates.yml cannot be excluded (refused), nor can .git be included", () => {
     for (const pattern of ["gates.yaml", "gates.yml"])
       expect(() =>

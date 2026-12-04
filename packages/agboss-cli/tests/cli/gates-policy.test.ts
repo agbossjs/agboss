@@ -27,7 +27,7 @@ models:
     - { model: local/llama, reason: a local server has no version }
 supplyChain:
   allowUnverifiedPackages:
-    - { package: "@agboss/legacy", reason: not yet published with provenance }
+    - { packageName: "@agboss/legacy", reason: not yet published with provenance }
 gates:
   pull-request:
     tests: required

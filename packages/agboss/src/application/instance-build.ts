@@ -29,11 +29,28 @@ export async function buildOf(
 /** What the start log says of the build: nothing for an unattested Day 0, a line for the others. */
 export function logBuild(log: FrameworkLog, build: StartedBuild): void {
   if (build.status === BuildStatus.Unattested) return;
-  if (build.status === BuildStatus.Attested)
+  if (build.status === BuildStatus.Attested) {
     log.info("build.attested", `build ${build.buildId ?? ""} is attested`);
-  else
+    logPackages(log, build);
+  } else
     log.warn(
       "build.unattested-start",
       `started UNATTESTED on purpose: ${build.reason ?? ""} — ${(build.problems ?? []).join("; ")}`,
     );
+}
+
+/** What the start log says of the framework's packages (#1485): each one's version and commit; an override is a warning. */
+function logPackages(log: FrameworkLog, build: StartedBuild): void {
+  for (const one of build.packages ?? []) {
+    if (one.status === "overridden")
+      log.warn(
+        "supply-chain.provenance-overridden",
+        `${one.name}@${one.version} runs on a signed override: ${one.overrideReason ?? ""}`,
+      );
+    else
+      log.info(
+        "supply-chain.provenance-verified",
+        `${one.name}@${one.version} was built from commit ${one.commitHash}`,
+      );
+  }
 }

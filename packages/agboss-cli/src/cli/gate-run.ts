@@ -1,11 +1,10 @@
-import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
 import { languageCheck, type LanguageCheck } from "./check-language.js";
 import type { CommandContext, CommandOutcome } from "./context.js";
 import { CliError, EXIT_CODES, type CliErrorKind } from "./errors.js";
 import { buildStages } from "./gate-build.js";
 import { gateCheck, gateFailure, printGateProblems } from "./gate-check.js";
+import { asksTests, testsStop } from "./gate-tests-stage.js";
+import { supplyChainStage } from "./gate-supply-chain.js";
 import { compatibilityStop, promotedText, type Stop } from "./gate-stop.js";
 import type { GatesPolicy, Trigger } from "./gates-policy.js";
 
@@ -32,7 +31,6 @@ const UNRUN_STAGES: readonly {
   readonly stage: string;
   readonly isAsked: (policy: GatesPolicy, trigger: Trigger) => boolean;
 }[] = [
-  { stage: "supply-chain", isAsked: (_, trigger) => isProtected(trigger) },
   { stage: "eval", isAsked: (policy, trigger) => policy.gates?.[trigger]?.eval !== undefined },
   // an attestation needs the manifest of a build: with no `build:` in the policy there is none to sign
   {
@@ -43,7 +41,8 @@ const UNRUN_STAGES: readonly {
 ];
 
 /** A protected ref or a release: the triggers whose attestation and provenance are not optional. */
-const isProtected = (trigger: Trigger): boolean => trigger === "protected" || trigger === "release";
+export const isProtected = (trigger: Trigger): boolean =>
+  trigger === "protected" || trigger === "release";
 
 /**
  * The stages the policy and the trigger ask for that this version of the CLI does not run yet: each
@@ -160,53 +159,6 @@ export async function gateStop(
   };
 }
 
-/** Whether the policy asks for the tests stage at this trigger. */
-export const asksTests = (policy: GatesPolicy, trigger: Trigger): boolean =>
-  policy.tests !== undefined || policy.gates?.[trigger]?.tests !== undefined;
-
-/** The project's root: the folder of the nearest `package.json` from the working directory. */
-function rootFrom(cwd: string): string {
-  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
-    if (existsSync(join(dir, "package.json"))) return dir;
-    if (dirname(dir) === dir) return resolve(cwd);
-  }
-}
-
-/**
- * The tests stage (#997, #1464 decision 26): `tests.command` of the policy, run in the project's
- * root with its output on stderr. It fails closed: a policy that asks for tests and names no command
- * has nothing to run (`gate.tests-command-missing`), and a command that exits non-zero is
- * `tests.command-failed`; both are exit 7. The command is the project's own (`npm test`), never a
- * report committed to the repository.
- */
-function testsStop(context: CommandContext, policy: GatesPolicy): Stop | undefined {
-  const command = policy.tests?.command;
-  if (command === undefined)
-    return {
-      failure: new CliError(
-        "gate",
-        "gate.tests-command-missing",
-        "gates.yaml requires tests and names no tests.command to run them",
-      ),
-      failedStage: "tests",
-    };
-  context.say(`running the tests: ${command}`);
-  const ran = spawnSync(command, {
-    shell: true,
-    cwd: rootFrom(context.io.cwd),
-    stdio: ["ignore", 2, 2],
-  });
-  if (ran.status === 0) return undefined;
-  return {
-    failure: new CliError(
-      "gate",
-      "tests.command-failed",
-      `tests.command exited ${String(ran.status)}`,
-    ),
-    failedStage: "tests",
-  };
-}
-
 /** Runs the trigger's stages of the policy in order, stopping at the first that fails. */
 export async function gateRun(
   context: CommandContext,
@@ -232,14 +184,50 @@ export async function gateRun(
   const gated = await gateStop(context, trigger, policy, before);
   if (gated.stop !== undefined || gated.ok === undefined)
     return outcomeOf(trigger, gated.stages, pending, gated.stop);
+  return afterGate(context, trigger, policy, {
+    before,
+    gated: gated.stages,
+    ok: gated.ok,
+    pending,
+  });
+}
+
+/** What the stages after the gate need of the ones before. */
+interface AfterGate {
+  readonly before: readonly StageReport[];
+  readonly gated: readonly StageReport[];
+  readonly ok: string;
+  readonly pending: readonly string[];
+}
+
+/**
+ * The stages after the gate passed: `supply-chain` (protected and release, #1485: before a test, an eval or a
+ * build runs, so a compromised package never runs with the project's secrets), `tests`, then `build` and `attest`.
+ */
+async function afterGate(
+  context: CommandContext,
+  trigger: Trigger,
+  policy: GatesPolicy,
+  { before, gated, ok, pending }: AfterGate,
+): Promise<CommandOutcome> {
+  const supplied = isProtected(trigger) ? await supplyChainStage(context, policy) : undefined;
+  const supply = supplied === undefined ? [] : [supplied.report];
+  if (supplied?.stop !== undefined)
+    return outcomeOf(trigger, [...gated, ...supply], pending, supplied.stop);
   const testsFailure = asksTests(policy, trigger) ? testsStop(context, policy) : undefined;
   if (testsFailure !== undefined)
-    return outcomeOf(trigger, [...gated.stages, failed("tests", "gate")], pending, testsFailure);
+    return outcomeOf(
+      trigger,
+      [...gated, ...supply, failed("tests", "gate")],
+      pending,
+      testsFailure,
+    );
   const tested = asksTests(policy, trigger) ? [passed("tests")] : [];
-  const built = await buildStages(context, trigger, policy);
-  const stages = [...gated.stages, ...tested, ...built.stages];
+  const built = await buildStages(context, trigger, policy, supplied?.provenance);
+  const stages = [...gated, ...supply, ...tested, ...built.stages];
+  const after = [...supply, ...tested, ...built.stages].map((one) => one.stage);
   context.say(
-    `ok: gate run ${trigger} — ${[...before.map((one) => one.stage), gated.ok, ...tested.map((one) => one.stage), ...built.stages.map((one) => one.stage)].join(", ")}${built.said === undefined ? "" : ` (${built.said})`}`,
+    `ok: gate run ${trigger} — ${[...before.map((one) => one.stage), ok, ...after].join(", ")}${built.said === undefined ? "" : ` (${built.said})`}`,
   );
   return outcomeOf(trigger, stages, pending, built.stop);
 }

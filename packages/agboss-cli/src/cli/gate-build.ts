@@ -8,6 +8,7 @@ import {
   publicKeyOfLine,
   SignerRole,
   type BuildManifest,
+  type PackageProvenance,
   type RegisteredSigner,
   type VerifiedRegistry,
 } from "@agboss/core/internal";
@@ -41,6 +42,7 @@ async function builtOf(
   trigger: Trigger,
   policy: GatesPolicy,
   build: NonNullable<GatesPolicy["build"]>,
+  provenance: PackageProvenance | undefined,
 ): Promise<WrittenBuild> {
   const applicationFile = applicationPathOf(context).file;
   const attests = (policy.gates?.[trigger]?.attest ?? []).map(canonicalProfileKeyOf);
@@ -51,6 +53,7 @@ async function builtOf(
     command: build.command,
     selections: attests.length > 0 ? attests : [undefined],
     attested: attestedProfilesOf(policy),
+    ...(provenance === undefined ? {} : { packageProvenance: provenance }),
   });
 }
 
@@ -148,6 +151,7 @@ export async function buildStages(
   context: CommandContext,
   trigger: Trigger,
   policy: GatesPolicy,
+  provenance?: PackageProvenance,
 ): Promise<BuildStages> {
   const asks = asksOf(trigger, policy);
   const { build } = policy;
@@ -155,7 +159,7 @@ export async function buildStages(
   const stages: { stage: string; status: "passed" | "failed"; exitCode: number }[] = [];
   let stage = "build";
   try {
-    const written = await builtOf(context, trigger, policy, build);
+    const written = await builtOf(context, trigger, policy, build, provenance);
     stages.push({ stage, status: "passed", exitCode: 0 });
     if (!asks.attest) return { stages, said: `build ${written.manifestHash}` };
     stage = "attest";

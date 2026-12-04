@@ -81,8 +81,23 @@ const policy = z.strictObject({
     .optional(),
   signing: z.strictObject({ mode: z.enum(["hardware", "ssh-key", "none"]) }).optional(),
   models: z.strictObject({ allowUnpinnedAliases: exemptions("model").optional() }).optional(),
+  // an @agboss/* package the gate cannot verify (an air-gapped mirror that strips Sigstore bundles, #1485): named, with
+  // the reason, until `expiresAt` when given; the file is signed with the rest of the policy (#1466)
   supplyChain: z
-    .strictObject({ allowUnverifiedPackages: exemptions("package").optional() })
+    .strictObject({
+      allowUnverifiedPackages: z
+        .array(
+          z.strictObject({
+            packageName: z.string().regex(/^@agboss\/[a-z0-9][a-z0-9._-]*$/u),
+            reason: z.string().min(1),
+            expiresAt: z
+              .string()
+              .refine((at) => Number.isFinite(Date.parse(at)), "a date and time")
+              .optional(),
+          }),
+        )
+        .optional(),
+    })
     .optional(),
   gates: z
     .strictObject({

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import {
   canonicalDigest,
   canonicalProfileKeyOf,
@@ -14,6 +14,7 @@ import {
   runtimeArtifactDigestOf,
   sha256Hex,
   type BuildManifest,
+  type PackageProvenance,
   type ProfileManifest,
 } from "@agboss/core/internal";
 import { componentDigestsOf } from "./analysis/source-digest.js";
@@ -23,6 +24,7 @@ import { assembleApplication, loadCliApplication } from "./cli/cli-application.j
 import { flagOption, textOption, type CommandContext, type CommandHandler } from "./cli/context.js";
 import { CliError, usageError } from "./cli/errors.js";
 import { readGatesPolicy, type GatesPolicy } from "./cli/gates-policy.js";
+import { nearestLockfile } from "./supply-chain/lockfile.js";
 import { compilerOptionsOf } from "./eval/project-policy.js";
 import { rootOf } from "./eval/surfaces-cli.js";
 import { versionsOf } from "./skills/report.js";
@@ -36,17 +38,10 @@ import { versionsOf } from "./skills/report.js";
  * attester's key, and the file this writes is unattested until then. No network, no model call, no key.
  */
 
-const LOCKFILES = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock"];
-
 /** The digest of the nearest lockfile from `root` up; `""` for a project with none. */
 function lockfileDigestOf(root: string): string {
-  for (let dir = root; ; dir = dirname(dir)) {
-    for (const name of LOCKFILES) {
-      const file = join(dir, name);
-      if (existsSync(file)) return sha256Hex(readFileSync(file));
-    }
-    if (dirname(dir) === dir) return "";
-  }
+  const file = nearestLockfile(root);
+  return file === undefined ? "" : sha256Hex(readFileSync(file));
 }
 
 /** `@agboss/core`'s version as the project resolves it. */
@@ -101,6 +96,8 @@ export interface BuildRequest {
   readonly selections: readonly (string | undefined)[];
   /** The selections the gate attests, sealed as `policyAttestedProfiles` (canonical keys). */
   readonly attested: readonly string[];
+  /** The verified provenance of the framework's packages, sealed into the manifest (#1485); none: the manifest holds `null`. */
+  readonly packageProvenance?: PackageProvenance;
 }
 
 /** A manifest as written. */
@@ -167,8 +164,8 @@ export async function writeBuild(
     runtimeArtifactDigest: runtimeArtifactDigestOf(files),
     policyAttestedProfiles: request.attested,
     profiles,
-    // `gate run` seals the framework's verified provenance (#1485); a build only leaves the place
-    packageProvenance: null,
+    // `gate run` seals the framework's verified provenance (#1485); a build on its own leaves the place
+    packageProvenance: request.packageProvenance ?? null,
   };
   const manifestFile = join(outputDirectory, MANIFEST_FILE);
   writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);

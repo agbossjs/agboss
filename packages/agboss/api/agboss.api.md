@@ -4625,6 +4625,7 @@ export enum HealthComponentKind {
     HealthCheck = "health-check",
     HeldExecutions = "held-executions",
     ModelProvider = "model-provider",
+    PackageProvenance = "package-provenance",
     PauseTimers = "pause-timers",
     RecoveryLoop = "recovery-loop",
     Storage = "storage"

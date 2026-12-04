@@ -1,3 +1,4 @@
+import type { SupplyChainPorts } from "../supply-chain/verify-package.js";
 import type { CliError } from "./errors.js";
 
 /** Where a CLI call reads and writes: the process in `agboss`, buffers in tests. */
@@ -15,6 +16,11 @@ export interface CliIo {
   readonly stdinIsTTY?: boolean;
   /** false where TypeScript is already compiled (tests); the CLI registers tsx itself by default. */
   readonly registerTypeScript?: boolean;
+  /**
+   * What the supply-chain stage of `gate run` reaches the world through (#1485): the registry's attestations and
+   * the Sigstore trusted root. The process sets none and the stage uses the network's; a test hands in recorded ones.
+   */
+  readonly supplyChain?: SupplyChainPorts;
 }
 
 /** The environment the trigger of a run is read from: the process's own, never the project's `.env`. */

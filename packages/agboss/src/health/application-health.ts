@@ -1,4 +1,4 @@
-import { BuildStatus } from "../manifest/build-status.js";
+import { BuildStatus, type PackageProvenanceSummary } from "../manifest/build-status.js";
 import { SWEEP_EVERY } from "../infrastructure/recovery.js";
 import { waitOf } from "../infrastructure/clock.js";
 import { PAUSE_TIMERS_EVERY } from "../application/pause-timers.js";
@@ -117,7 +117,26 @@ function buildComponentsOf(sources: HealthSources): HealthComponentReport[] {
       outcome,
       waitOf(0),
     ),
+    ...(build.packages ?? []).map((one) => provenanceComponentOf(one)),
   ];
+}
+
+/** A sealed `@agboss/*` package (#1485): its version and the commit it was built from; `Degraded` under a signed override. */
+function provenanceComponentOf(one: PackageProvenanceSummary): HealthComponentReport {
+  const overridden = one.status === "overridden";
+  return componentReportOf(
+    {
+      name: `${one.name}@${one.version} ${one.commitHash}`,
+      kind: HealthComponentKind.PackageProvenance,
+    },
+    overridden
+      ? {
+          status: HealthStatus.Degraded,
+          reason: `[supply-chain.provenance-overridden] ${one.overrideReason ?? ""}`,
+        }
+      : HEALTHY,
+    waitOf(0),
+  );
 }
 
 export function applicationHealthOf(sources: HealthSources): ApplicationHealth {

@@ -19,6 +19,7 @@ import {
   MANIFEST_FORMAT_VERSION,
   type BuildManifest,
   type BuildManifestBody,
+  type PackageProvenance,
 } from "../../src/manifest/manifest-types.js";
 import { generateKeyPairSync } from "node:crypto";
 import { lineOfPublicKey, publicKeyOfNode } from "../../src/trust/ssh-key.js";
@@ -99,6 +100,7 @@ export async function builtDirectory(
     attested?: readonly string[];
     attestSequence?: number;
     code?: string;
+    provenance?: PackageProvenance;
   } = {},
 ): Promise<BuiltDirectory> {
   const directory = await mkdtemp(path.join(tmpdir(), "agboss-build-"));
@@ -119,7 +121,7 @@ export async function builtDirectory(
     runtimeArtifactDigest: runtimeArtifactDigestOf(files),
     policyAttestedProfiles: options.attested ?? [key],
     profiles: { [key]: profileManifestOf(assembled) },
-    packageProvenance: null,
+    packageProvenance: options.provenance ?? null,
   };
   const approver = softwareSigner("approver");
   const registry = new TestRegistry(approver);

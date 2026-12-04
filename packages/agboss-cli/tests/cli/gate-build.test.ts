@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { recordedRegistry, writeRecordedLockfile } from "../supply-chain/recorded.js";
 import { agboss, envelope, fixture } from "./agboss.js";
 
 const hasOpenSsh = spawnSync("ssh-keygen", ["-?"]).error === undefined;
@@ -40,6 +41,7 @@ async function project(withAttester: boolean) {
   mkdirSync(join(dir, "dist"));
   writeFileSync(join(dir, "dist", "main.js"), "export const main = 1;\n");
   writeFileSync(join(dir, "gates.yaml"), POLICY);
+  writeRecordedLockfile(dir);
   const key = (name: string): string => {
     execFileSync("ssh-keygen", ["-t", "ed25519", "-N", "", "-q", "-f", join(dir, name)], {
       stdio: "pipe",
@@ -73,7 +75,15 @@ async function project(withAttester: boolean) {
 }
 
 const run = (dir: string, trigger: string, ...more: string[]) =>
-  agboss(["gate", "run", trigger, "--application", DESK, "--project", dir, "--json", ...more], dir);
+  agboss(
+    ["gate", "run", trigger, "--application", DESK, "--project", dir, "--json", ...more],
+    dir,
+    {},
+    false,
+    {
+      supplyChain: recordedRegistry(),
+    },
+  );
 
 describe.skipIf(!hasOpenSsh)("gate run builds and attests", () => {
   it("builds the manifest of the profiles the trigger attests and signs it with the attester's key", async () => {
@@ -81,7 +91,13 @@ describe.skipIf(!hasOpenSsh)("gate run builds and attests", () => {
     const call = await run(dir, "protected", "--attest-key", ci);
     expect(call.code, call.stdout + call.stderr).toBe(0);
     const stages = (envelope(call).result as { stages: { stage: string }[] }).stages;
-    expect(stages.map((one) => one.stage)).toEqual(["language", "gate", "build", "attest"]);
+    expect(stages.map((one) => one.stage)).toEqual([
+      "language",
+      "gate",
+      "supply-chain",
+      "build",
+      "attest",
+    ]);
     const manifest = JSON.parse(
       readFileSync(join(dir, "dist", "agboss.manifest.json"), "utf8"),
     ) as {
@@ -104,6 +120,8 @@ describe.skipIf(!hasOpenSsh)("gate run builds and attests", () => {
       ["gate", "run", "protected", "--application", DESK, "--project", dir, "--json"],
       dir,
       { AGBOSS_ATTESTER_KEY_PATH: ci },
+      false,
+      { supplyChain: recordedRegistry() },
     );
     expect(call.code, call.stdout + call.stderr).toBe(0);
   }, 180_000);

@@ -8,6 +8,7 @@ import { attestationProblemOf } from "./attestation.js";
 import { BuildCode, type BuildProblem } from "./build-error.js";
 import { differenceOf, inventoryOf, isSame } from "./inventory.js";
 import { profileManifestOf } from "./manifest-profile.js";
+import { packageProvenanceProblemsOf } from "./package-provenance.js";
 import type { BuildManifest, ProfileManifest } from "./manifest-types.js";
 import type { AssembledApplication } from "../application/assemble.js";
 
@@ -190,7 +191,7 @@ async function artifactProblemsOf(
         `@agboss/core is ${core}, the build was attested with ${manifest.coreVersion}`,
       ),
     );
-  return found;
+  return [...found, ...packageProvenanceProblemsOf(manifest, directory, core)];
 }
 
 /**

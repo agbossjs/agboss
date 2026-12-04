@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import type { CliIo } from "../../src/cli/context.js";
 import { runCli } from "../../src/cli/run-cli.js";
 
 /** One `agboss` call in-process: its exit code and everything it wrote. */
@@ -21,6 +22,7 @@ export async function agboss(
   cwd = process.cwd(),
   env: NodeJS.ProcessEnv = {},
   stdinIsTTY = false,
+  extra: Pick<CliIo, "supplyChain"> = {},
 ): Promise<AgbossCall> {
   let stdout = "";
   let stderr = "";
@@ -31,6 +33,7 @@ export async function agboss(
     cwd,
     stdinIsTTY,
     registerTypeScript: false,
+    ...extra,
   });
   return { code, stdout, stderr };
 }

@@ -13,6 +13,7 @@ import {
 import { manifestHashOf } from "./manifest-hash.js";
 import { problemsOf } from "./build-problems.js";
 import { profileKeyOf } from "./manifest-profile.js";
+import { provenanceSummaryOf } from "./package-provenance.js";
 import { BuildStatus, UNATTESTED_BUILD, type StartedBuild } from "./build-status.js";
 import { MANIFEST_FILE, MANIFEST_FORMAT_VERSION, type BuildManifest } from "./manifest-types.js";
 
@@ -141,11 +142,13 @@ async function checkedManifest(
   };
   const found = await problemsOf(manifest, path.dirname(file), surroundings, key);
   if (found.length > 0) return refused(found, reason);
+  const packages = provenanceSummaryOf(manifest.packageProvenance);
   return {
     status: BuildStatus.Attested,
     buildId: manifestHashOf(manifest),
     // Stryker disable next-line OptionalChaining: equivalent: `problemsOf` found no problem, so the manifest holds the profile
     models: manifest.profiles[key]?.models ?? {},
+    ...(packages.length === 0 ? {} : { packages }),
   };
 }
 

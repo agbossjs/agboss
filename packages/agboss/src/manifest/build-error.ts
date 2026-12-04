@@ -18,6 +18,7 @@ export enum BuildCode {
   NodeModulesInOutput = "build.node-modules-in-output",
   EntryNotInBuild = "build.entry-not-in-build",
   OverrideInvalid = "build.override-invalid",
+  PackageProvenance = "build.package-provenance",
 }
 
 /** A build that is not what was checked, or a manifest that cannot be read. */

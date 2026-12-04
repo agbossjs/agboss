@@ -2,6 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { recordedRegistry, writeRecordedLockfile } from "../supply-chain/recorded.js";
 import { agboss, envelope, fixture, type AgbossCall } from "./agboss.js";
 
 const WORKFLOW = fixture("test-workflow/test.workflow.ts");
@@ -23,6 +24,7 @@ function project(policy?: string): string {
   const root = mkdtempSync(join(tmpdir(), "agboss-gate-"));
   writeFileSync(join(root, "package.json"), JSON.stringify({ name: "desk", agboss: {} }));
   if (policy !== undefined) writeFileSync(join(root, "gates.yaml"), policy);
+  writeRecordedLockfile(root);
   return root;
 }
 
@@ -32,7 +34,9 @@ const gate = (
   cwd: string,
   env: NodeJS.ProcessEnv = {},
 ): Promise<AgbossCall> =>
-  agboss(["gate", ...argv, "--application", application, "--json"], cwd, env);
+  agboss(["gate", ...argv, "--application", application, "--json"], cwd, env, false, {
+    supplyChain: recordedRegistry(),
+  });
 
 interface RunResult {
   readonly trigger: string;
@@ -139,8 +143,9 @@ describe("#1464: agboss gate check <trigger>", () => {
 });
 
 describe("#1464: agboss gate run <trigger>", () => {
-  it("runs the stages in order and names what this version does not run yet", async () => {
-    const call = await gate(["run", "protected"], WORKFLOW, project(GATES));
+  it("runs the stages in order, supply-chain after the gate, and names what this version does not run yet", async () => {
+    const root = project(GATES);
+    const call = await gate(["run", "protected", "--project", root], WORKFLOW, root);
 
     expect(call.code, call.stderr).toBe(0);
     expect(runResult(call)).toEqual({
@@ -148,10 +153,11 @@ describe("#1464: agboss gate run <trigger>", () => {
       stages: [
         { stage: "language", status: "passed", exitCode: 0 },
         { stage: "gate", status: "passed", exitCode: 0 },
+        { stage: "supply-chain", status: "passed", exitCode: 0 },
       ],
-      pending: ["supply-chain", "attest"],
+      pending: ["attest"],
     });
-    expect((envelope(call).warnings as string[]).join("\n")).toContain(
+    expect((envelope(call).warnings as string[]).join("\n")).not.toContain(
       "[gate.stage-pending] supply-chain",
     );
   });

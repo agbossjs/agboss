@@ -1,15 +1,17 @@
 import type { CommandContext, CommandOutcome } from "./context.js";
 import { deferredWarning } from "./gate-check-data.js";
 import { gateCheckAsData } from "./gate-check-data.js";
-import { asksTests, gateStop, outcomeOf, pendingStagesOf } from "./gate-run.js";
+import { gateStop, isProtected, outcomeOf, pendingStagesOf } from "./gate-run.js";
+import { asksTests } from "./gate-tests-stage.js";
 import type { GatesPolicy, Trigger } from "./gates-policy.js";
 
 /** The stages that load or run the pull request's code, which `--pr` leaves to its own checkout (#1467). */
-function deferredStagesOf(policy: GatesPolicy, trigger: Trigger): readonly string[] {
+export function deferredStagesOf(policy: GatesPolicy, trigger: Trigger): readonly string[] {
   return [
     "language",
     ...(policy.compatibility === undefined ? [] : ["compatibility"]),
     ...(asksTests(policy, trigger) ? ["tests"] : []),
+    ...(isProtected(trigger) ? ["supply-chain"] : []),
     ...(policy.build === undefined ? [] : ["build", "attest"]),
   ];
 }

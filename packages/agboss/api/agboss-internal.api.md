@@ -434,6 +434,8 @@ export enum BuildCode {
     // (undocumented)
     OverrideInvalid = "build.override-invalid",
     // (undocumented)
+    PackageProvenance = "build.package-provenance",
+    // (undocumented)
     ProfileDiffers = "build.profile-differs",
     // (undocumented)
     ProfileNotAttested = "build.profile-not-attested",
@@ -2412,6 +2414,20 @@ export interface PackageProvenance {
 }
 
 // @public
+export interface PackageProvenanceSummary {
+    // (undocumented)
+    readonly commitHash: string;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly overrideReason?: string;
+    // (undocumented)
+    readonly status: "verified" | "overridden";
+    // (undocumented)
+    readonly version: string;
+}
+
+// @public
 export type ParsedIntent = {
     readonly ok: true;
     readonly intent: IntentChange;
@@ -3018,6 +3034,7 @@ export interface StaleCassette {
 export interface StartedBuild {
     readonly buildId?: string;
     readonly models?: ProfileManifest["models"];
+    readonly packages?: readonly PackageProvenanceSummary[];
     readonly problems?: readonly string[];
     readonly reason?: string;
     // (undocumented)
@@ -3972,8 +3989,14 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "NodeModulesInOutput".
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "EntryNotInBuild".
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "OverrideInvalid".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "PackageProvenance".
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "code".
 // src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "message".
+// src/manifest/build-status.ts - (ae-undocumented) Missing documentation for "name".
+// src/manifest/build-status.ts - (ae-undocumented) Missing documentation for "version".
+// src/manifest/build-status.ts - (ae-undocumented) Missing documentation for "status".
+// src/manifest/build-status.ts - (ae-undocumented) Missing documentation for "commitHash".
+// src/manifest/build-status.ts - (ae-undocumented) Missing documentation for "overrideReason".
 // src/manifest/build-status.ts - (ae-undocumented) Missing documentation for "status".
 // src/manifest/inventory.ts - (ae-undocumented) Missing documentation for "modified".
 // src/manifest/inventory.ts - (ae-undocumented) Missing documentation for "missing".

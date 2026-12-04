@@ -15,6 +15,15 @@ export enum BuildStatus {
   Overridden = "overridden",
 }
 
+/** What start and the health report say of one sealed `@agboss/*` package: names, versions, a commit, never a path. */
+export interface PackageProvenanceSummary {
+  readonly name: string;
+  readonly version: string;
+  readonly status: "verified" | "overridden";
+  readonly commitHash: string;
+  readonly overrideReason?: string;
+}
+
 /** What the instance knows of its build once started. */
 export interface StartedBuild {
   readonly status: BuildStatus;
@@ -26,6 +35,8 @@ export interface StartedBuild {
   readonly problems?: readonly string[];
   /** The sealed model of each slot of the active profile: what the wire guard compares a served snapshot to. */
   readonly models?: ProfileManifest["models"];
+  /** The `@agboss/*` packages the gate verified and sealed (#1485): the commit each was built from and whether a signed override stands for it. */
+  readonly packages?: readonly PackageProvenanceSummary[];
 }
 
 /** A start with no manifest and nothing to hold it to. */

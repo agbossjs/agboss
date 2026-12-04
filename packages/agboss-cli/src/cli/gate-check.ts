@@ -44,7 +44,7 @@ export interface GateCheckTarget extends GateDataTarget {
 }
 
 /** The stage of `gate run` a failing check is reported as. */
-export type GateStage = "gate" | "models";
+export type GateStage = "gate" | "models" | "supply-chain";
 
 /** A named check of the gate. */
 export interface GateCheck {

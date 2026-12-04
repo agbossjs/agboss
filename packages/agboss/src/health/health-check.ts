@@ -45,6 +45,8 @@ export enum HealthComponentKind {
   HeldExecutions = "held-executions",
   /** The build the instance runs (#1461): `Degraded` when it started unattested on purpose, with the reason. */
   Build = "build",
+  /** A framework package the gate verified or overrode (#1485): `Degraded` while a signed override stands for its provenance. */
+  PackageProvenance = "package-provenance",
 }
 
 /** One component of a report. */

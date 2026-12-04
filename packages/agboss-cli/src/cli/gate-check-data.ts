@@ -13,7 +13,7 @@ import type { GatesPolicy, Trigger } from "./gates-policy.js";
 
 /** What `--pr` did not run here: it needs the pull request's code, so it runs in its own checkout after the trust checks. */
 export const deferredWarning = (name: string): string =>
-  `[gate.stage-deferred] ${name} loads the pull request's code and is not run under --pr: it runs in the pull request's own checkout, after the trust checks`;
+  `[gate.stage-deferred] ${name} needs the pull request's code or the network and is not run under --pr: it runs in the pull request's own checkout, after the trust checks`;
 
 /**
  * `gate check --pr` (#1467): the checks that read the pull request's tree as data, with no module of it
