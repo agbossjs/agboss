@@ -646,7 +646,8 @@ in an order of their own.
 One limit for the whole run — every suite, every worker — counted by one atomic meter (#884): once either is
 reached no attempt starts, the runs left are skipped (`stopReason: "budget-exceeded"`, their pass@k and pass^k
 `"unknown"`) and the run exits **8** (`eval.budget-exceeded`); attempts already running finish, so the
-overshoot is at most the attempts in flight. A regression found in what did run is still exit 5, and
+overshoot is at most the attempts in flight. `--max-tokens` counts what `--max-spend` counts: a run's own
+turns, each model judge's calls and each variant's turns (#884) — never the turns alone. A regression found in what did run is still exit 5, and
 nothing is saved as a baseline. An unpriced provider never reaches a spend limit: give the tokens' twin.
 
 ## Under failures: `--chaos`

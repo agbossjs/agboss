@@ -11,7 +11,7 @@ import {
 import type { PromptLoader } from "../../components/prompt-render.js";
 import { checkedJudgeOf, loadedCriterionOf } from "../../components/judge-parts.js";
 import type { DtoClass } from "../../dto/types.js";
-import { totalCost, type UsageRecord } from "../../finops/usage.js";
+import { totalCost, totalTokens, type UsageRecord } from "../../finops/usage.js";
 import { plainOutputClassOf } from "../../flow/finish-output.js";
 import { isJudgedBy, judgedShapeOf } from "../../flow/analyse/rules/text-agents.js";
 import { runInFrame } from "../../flow/context/frame.js";
@@ -108,7 +108,7 @@ const verdictResult = (
   status: verdict.passed ? CheckStatus.Passed : CheckStatus.Failed,
   ...(verdict.passed ? {} : { reason: verdict.reason }),
   ...(verdict.metrics === undefined ? {} : { metrics: verdict.metrics }),
-  ...(spent.length === 0 ? {} : { spentUsd: totalCost(spent) }),
+  ...(spent.length === 0 ? {} : { spentUsd: totalCost(spent), spentTokens: totalTokens(spent) }),
 });
 
 /** What one judge gave on a turn: its verdict and what the judge's calls cost. */

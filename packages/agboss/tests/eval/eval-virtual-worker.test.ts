@@ -13,13 +13,78 @@ import {
   inOwnChildSignals,
   remoteChildSignals,
 } from "../../src/flow/runtime/remote/remote-child-signals.js";
+import { Application } from "../../src/application/application.js";
+import { ChildPlacement, Workflow, WorkflowStart, Ttl } from "../../src/index.js";
+import { seconds } from "../../src/units/index.js";
+import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
+import { onStart } from "../helpers/flow.js";
+import { ItemDto } from "../flow/runtime/fixtures/fan-out.workflow.js";
 import {
   OtherWorkerApplication,
+  OtherWorkerItemWorkflow,
+  OtherWorkerItemWorkflowFinish,
   OtherWorkerRootWorkflowStart,
   otherLog,
 } from "../flow/runtime/fixtures/other-worker.workflow.js";
 
 const item = (name: string) => ({ name, delay: 0, outcome: "ok" });
+
+/** A child that is itself an OtherWorker child and launches another: parent → C1 → C2 (decision 101: one virtual instance id per attempt, whatever the depth). */
+@WorkflowStart({
+  name: "nested-other-worker-mid-workflow-start",
+  description: "One item",
+  input: ItemDto,
+})
+class NestedMidWorkflowStart {}
+
+@Workflow({
+  name: "nested-other-worker-mid-workflow",
+  version: "1.0.0",
+  historyTtl: Ttl.Forever,
+  placement: ChildPlacement.OtherWorker,
+  flow: [
+    onStart(NestedMidWorkflowStart)
+      .toWorkflow(OtherWorkerItemWorkflow)
+      .toFinish(OtherWorkerItemWorkflowFinish),
+  ],
+})
+class NestedMidWorkflow {}
+
+@WorkflowStart({
+  name: "nested-other-worker-root-workflow-start",
+  description: "One item",
+  input: ItemDto,
+})
+class NestedRootWorkflowStart {}
+
+@Workflow({
+  name: "nested-other-worker-root-workflow",
+  version: "1.0.0",
+  historyTtl: Ttl.Forever,
+  flow: [
+    onStart(NestedRootWorkflowStart)
+      .toWorkflow(NestedMidWorkflow)
+      .toFinish(OtherWorkerItemWorkflowFinish),
+  ],
+})
+class NestedRootWorkflow {}
+
+@Application({
+  name: "nested-other-worker-application",
+  version: "1.0.0",
+  workflows: [NestedRootWorkflow],
+  executionLimits: { childClaimTimeout: seconds(5) },
+  budgets: TEST_BUDGETS,
+})
+class NestedOtherWorkerApplication {}
+
+@EvalSuite({
+  name: "nested-other-worker-eval-suite",
+  start: NestedRootWorkflowStart,
+  cascade: EvalCascade.RunAll,
+  cases: [evalCase({ name: "deep", input: item("n") } as never)],
+})
+class NestedOtherWorkerEvalSuite {}
 
 @EvalSuite({
   name: "other-worker-eval-suite",
@@ -77,6 +142,25 @@ describe("#884: the virtual worker of an attempt", () => {
     expect(report.cases.every((one) => one.passed === 1)).toBe(true);
     expect(otherLog.ranOn).toHaveLength(3);
   });
+});
+
+describe("#884: a nested OtherWorker child", () => {
+  it("Parent → OtherWorker C1 → OtherWorker C2 ends: the one virtual instance of an attempt takes every depth without a deadlock", async () => {
+    const one = await builtForEvalOf(
+      NestedOtherWorkerApplication,
+      { processEnv: {} },
+      "nested-other-worker-eval-suite",
+    );
+    built.push(one);
+
+    const report = await runSuiteOn(one, NestedOtherWorkerEvalSuite, {});
+
+    expect(report.cases.every((found) => found.passed === 1)).toBe(true);
+    expect(report.cases[0]?.runResults[0]?.finish).toBe("other-worker-item-workflow-finish");
+    // only the leaf has an action: it ran once, on the virtual worker's instance — a deadlock would have waited out childClaimTimeout and failed the step
+    expect(otherLog.ranOn).toHaveLength(1);
+    expect(otherLog.ranOn[0]).not.toBe("");
+  }, 30_000);
 });
 
 describe("#884: remoteChildSignals per attempt", () => {

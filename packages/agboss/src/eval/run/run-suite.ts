@@ -1,3 +1,4 @@
+import { runTokensOf } from "./case-result.js";
 import { usd, type Usd } from "../../units/index.js";
 import type { BuiltApplication } from "../../application/create-app.js";
 import type { ChaosOptions } from "../chaos/chaos-failure.js";
@@ -146,7 +147,7 @@ async function caseReport(
     const result = await runCaseOnce(parts, written, number);
     run.onRun?.(written.name, result);
     results.push(result);
-    parts.meter?.charge({ usd: result.totalUsd, tokens: result.executionTokens ?? 0 });
+    parts.meter?.charge({ usd: result.totalUsd, tokens: runTokensOf(result) });
     // FastGate: a failed run decides pass^k, the runs left would only spend; the stability measurement runs them
     if (!result.passed && parts.mode === EvalRunMode.FastGate) {
       stopReason = EvalStopReason.FastGateFailed;

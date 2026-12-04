@@ -63,20 +63,21 @@ async function variantFailure(
   ctx: NodeContext,
   written: EvalCase,
   run: { readonly index: number; readonly base: NodeOutcome },
-): Promise<{ readonly reason?: string; readonly spentUsd: Usd }> {
+): Promise<{ readonly reason?: string; readonly spentUsd: Usd; readonly spentTokens: number }> {
   const variant = written.variants?.[run.index];
-  if (variant === undefined) return { spentUsd: usd(0) };
+  if (variant === undefined) return { spentUsd: usd(0), spentTokens: 0 };
   const label = `variant ${String(run.index + 1)}`;
   try {
     const ran = await runNode(ctx, written, variant.input);
     const failure = relationFailure(variant.relation, run.base.observed, ran.observed);
     return {
       spentUsd: ran.spentUsd,
+      spentTokens: ran.spentTokens,
       ...(failure === undefined ? {} : { reason: `${label} ${failure}` }),
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return { reason: `${label}: ${message}`, spentUsd: usd(0) };
+    return { reason: `${label}: ${message}`, spentUsd: usd(0), spentTokens: 0 };
   }
 }
 
@@ -88,11 +89,13 @@ export async function variantsCheck(
 ): Promise<{ readonly result: EvalCheckResult; readonly spentUsd: Usd }> {
   const failures: string[] = [];
   let spentUsd: Usd = usd(0);
+  let spentTokens = 0;
   let executed = 0;
   for (const index of (written.variants ?? []).keys()) {
     const found = await variantFailure(ctx, written, { index, base: run.base });
     executed += 1;
     spentUsd = usd(spentUsd + found.spentUsd);
+    spentTokens += found.spentTokens;
     if (found.reason !== undefined) failures.push(found.reason);
     if (failures.length > 0 && run.mode === EvalRunMode.FastGate) break;
   }
@@ -101,6 +104,7 @@ export async function variantsCheck(
     ...verdictOf(METAMORPHIC_CHECK, failures, EvalCheckKind.Metamorphic),
     metrics,
     spentUsd,
+    spentTokens,
   };
   return { result, spentUsd };
 }

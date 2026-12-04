@@ -250,6 +250,7 @@ export interface EvalCheckResult {
     readonly metrics?: JudgeMetrics;
     readonly reason?: string;
     readonly skippedBy?: string;
+    readonly spentTokens?: number;
     readonly spentUsd?: Usd;
     // (undocumented)
     readonly status: CheckStatus;

@@ -58,6 +58,14 @@ export const failedRunOf = (
 });
 
 /**
+ * Every token a run used, the meter's `--max-tokens` count (#884): the turns', each model judge's and
+ * each variant's — the same calls `totalUsd` adds up.
+ */
+export const runTokensOf = (result: EvalRunResult): number =>
+  (result.executionTokens ?? 0) +
+  result.checks.reduce((sum, check) => sum + (check.spentTokens ?? 0), 0);
+
+/**
  * A run's spend: a judge's calls are the judges', the turns and a variant's runs (`metamorphic`)
  * are the candidate's.
  */
