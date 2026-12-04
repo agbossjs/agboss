@@ -132,15 +132,15 @@ describe("the registry start trusts", () => {
     const { AGBOSS_SIGNERS_PATH: _path, ...noPath } = built.pin;
     // the copy inside the attested directory is not read where the root is pinned
     await expect(check(built.directory, noPath)).rejects.toThrow(BuildCode.RegistryMissing);
-    const { AGBOSS_SIGNERS_MINIMUM_SEQUENCE: _min, ...noMinimum } = built.pin;
+    const { AGBOSS_SIGNERS_CHECKPOINT: _checkpoint, ...noMinimum } = built.pin;
     await expect(check(built.directory, noMinimum)).rejects.toThrow(BuildCode.RegistryInvalid);
     // a malformed minimum is an error, never "absent"
     await expect(
-      check(built.directory, { ...built.pin, AGBOSS_SIGNERS_MINIMUM_SEQUENCE: "abc" }),
+      check(built.directory, { ...built.pin, AGBOSS_SIGNERS_CHECKPOINT: "abc" }),
     ).rejects.toThrow(BuildCode.RegistryInvalid);
     // a registry that ends below the pinned minimum is a rollback
     await expect(
-      check(built.directory, { ...built.pin, AGBOSS_SIGNERS_MINIMUM_SEQUENCE: "99" }),
+      check(built.directory, { ...built.pin, AGBOSS_SIGNERS_CHECKPOINT: `99:${"0".repeat(64)}` }),
     ).rejects.toThrow(BuildCode.RegistryInvalid);
   });
 

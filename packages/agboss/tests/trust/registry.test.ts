@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { Chain } from "../../src/trust/registry-chain.js";
-import { checkPin } from "../../src/trust/registry-pin.js";
+import { checkPin, checkpointOf } from "../../src/trust/registry-pin.js";
 import {
   APPROVAL_NAMESPACE,
   RegistryCode,
@@ -790,6 +790,36 @@ describe("a signer who leaves", () => {
   });
 });
 
+describe("the checkpoint (decision 111)", () => {
+  const hash = "ab".repeat(32);
+  it("is <seq>:<recordHash>: the sequence and the hash of its record, together", () => {
+    expect(checkpointOf(`0:${hash}`)).toStrictEqual({ minimumSequence: 0, minimumHead: hash });
+    expect(checkpointOf(`123456789012345:${hash}`)).toStrictEqual({
+      minimumSequence: 123456789012345,
+      minimumHead: hash,
+    });
+  });
+
+  it.each([
+    "",
+    "5",
+    "5:",
+    `:${hash}`,
+    `5x:${hash}`,
+    `-1:${hash}`,
+    `1.5:${hash}`,
+    `1234567890123456:${hash}`,
+    `5:${"AB".repeat(32)}`,
+    `5:${"ab".repeat(31)}`,
+    `5:${hash}0`,
+    ` 5:${hash}`,
+    `5:${hash}\n6:${hash}`,
+    hash,
+  ])("%j is no checkpoint: NaN and a head no record has, so the registry fails closed", (text) => {
+    expect(checkpointOf(text)).toStrictEqual({ minimumSequence: Number.NaN, minimumHead: "malformed" });
+  });
+});
+
 describe("the pin", () => {
   const alice = hardwareSigner("alice");
   const registry = new TestRegistry(alice);
@@ -864,22 +894,22 @@ describe("the pin", () => {
     });
     expect(only({ minimumHead: head })).toStrictEqual([
       rollback(
-        "a pinned head (AGBOSS_SIGNERS_HEAD) names no minimum sequence: the rollback check cannot run, so no approval counts",
+        "a pinned head names no minimum sequence: the rollback check cannot run, so no approval counts",
       ),
     ]);
     expect(only({ requirePin: true })).toStrictEqual([
       rollback(
-        "the root is pinned without a minimum sequence (AGBOSS_SIGNERS_MINIMUM_SEQUENCE) and this run requires one: a rolled-back registry cannot be told, so no approval counts",
+        "the root is pinned without a checkpoint (AGBOSS_SIGNERS_CHECKPOINT=<seq>:<recordHash>) and this run requires one: a rolled-back registry cannot be told, so no approval counts",
       ),
     ]);
     expect(only({ minimumSequence: 0, requirePin: true })).toStrictEqual([
       rollback(
-        "the minimum sequence is pinned without the hash of its record (AGBOSS_SIGNERS_HEAD) and this run requires one: a forked registry cannot be told, so no approval counts",
+        "the minimum sequence is pinned without the hash of its record and this run requires one: a forked registry cannot be told, so no approval counts",
       ),
     ]);
     expect(only({ minimumSequence: 1, minimumHead: "0".repeat(64) })).toStrictEqual([
       rollback(
-        "the record at the pinned sequence 1 is not the pinned head (AGBOSS_SIGNERS_HEAD): the registry is a fork of the pinned one",
+        "the record at the pinned sequence 1 is not the pinned head (AGBOSS_SIGNERS_CHECKPOINT): the registry is a fork of the pinned one",
         1,
       ),
     ]);
@@ -904,7 +934,7 @@ describe("the pin", () => {
       {
         code: RegistryCode.Rollback,
         message:
-          "[signers.rollback] the record at the pinned sequence 3 is not the pinned head (AGBOSS_SIGNERS_HEAD): the registry is a fork of the pinned one",
+          "[signers.rollback] the record at the pinned sequence 3 is not the pinned head (AGBOSS_SIGNERS_CHECKPOINT): the registry is a fork of the pinned one",
         severity: "error",
         seq: 3,
       },
@@ -928,7 +958,7 @@ describe("the pin", () => {
 
   it("a minimum that is no whole non-negative number is an error of its own, whatever the chain reaches", () => {
     const words =
-      "[signers.rollback] the pinned minimum sequence is not a whole number (AGBOSS_SIGNERS_MINIMUM_SEQUENCE): the rollback check cannot run, so no approval counts";
+      "[signers.rollback] the pinned checkpoint is not <seq>:<recordHash> (AGBOSS_SIGNERS_CHECKPOINT): the rollback check cannot run, so no approval counts";
     for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 60])
       expect(rollbackOf(bad)).toStrictEqual([
         { code: RegistryCode.Rollback, message: words, severity: "error" },

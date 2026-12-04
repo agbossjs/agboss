@@ -237,7 +237,7 @@ describe("the registry", () => {
     expect(await blank.problems()).toEqual([]);
     const blankRoot = await started(
       {},
-      { env: () => ({ AGBOSS_SIGNERS_ROOT: "", AGBOSS_SIGNERS_MINIMUM_SEQUENCE: "" }) },
+      { env: () => ({ AGBOSS_SIGNERS_ROOT: "", AGBOSS_SIGNERS_CHECKPOINT: "" }) },
     );
     expect(await blankRoot.problems()).toEqual([]);
   });
@@ -250,12 +250,12 @@ describe("the registry", () => {
     expect((await problems()).map((one) => one.code)).toEqual([BuildCode.RegistryMissing]);
   });
 
-  it("is refused for a pinned root with no minimum sequence, in these words", async () => {
+  it("is refused for a pinned root with no checkpoint, in these words", async () => {
     const { problems } = await started(
       {},
       {
         env: (pin) => {
-          const { AGBOSS_SIGNERS_MINIMUM_SEQUENCE: _minimum, ...rest } = pin;
+          const { AGBOSS_SIGNERS_CHECKPOINT: _checkpoint, ...rest } = pin;
           return rest;
         },
       },
@@ -264,7 +264,7 @@ describe("the registry", () => {
       {
         code: BuildCode.RegistryInvalid,
         message:
-          "AGBOSS_SIGNERS_ROOT is set without AGBOSS_SIGNERS_MINIMUM_SEQUENCE: a rolled-back registry cannot be told",
+          "AGBOSS_SIGNERS_ROOT is set without AGBOSS_SIGNERS_CHECKPOINT: a rolled-back registry cannot be told",
       },
     ]);
   });
@@ -272,7 +272,7 @@ describe("the registry", () => {
   it("is refused when it does not verify, with what it says, up to five and the count of the rest", async () => {
     const { problems } = await started(
       {},
-      { env: (pin) => ({ ...pin, AGBOSS_SIGNERS_MINIMUM_SEQUENCE: "99" }) },
+      { env: (pin) => ({ ...pin, AGBOSS_SIGNERS_CHECKPOINT: `99:${"0".repeat(64)}` }) },
     );
     expect(await problems()).toStrictEqual([
       {
@@ -286,10 +286,10 @@ describe("the registry", () => {
   it("is checked against the head and the root the operator pinned", async () => {
     const { problems } = await started(
       {},
-      { env: (pin) => ({ ...pin, AGBOSS_SIGNERS_HEAD: "0".repeat(64) }) },
+      { env: (pin) => ({ ...pin, AGBOSS_SIGNERS_CHECKPOINT: `1:${"0".repeat(64)}` }) },
     );
     expect((await problems()).map((one) => one.message)).toEqual([
-      "signers.jsonl does not verify ([signers.rollback] the record at the pinned sequence 1 is not the pinned head (AGBOSS_SIGNERS_HEAD): the registry is a fork of the pinned one)",
+      "signers.jsonl does not verify ([signers.rollback] the record at the pinned sequence 1 is not the pinned head (AGBOSS_SIGNERS_CHECKPOINT): the registry is a fork of the pinned one)",
     ]);
   });
 });

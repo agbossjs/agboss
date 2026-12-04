@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
+  checkpointOf,
   approvedSigningLevelOf,
   policyOfYaml,
   verifyLedger,
@@ -19,7 +20,7 @@ import { runTrustedGit } from "./policy-git.js";
 /**
  * Where the trust files are and what is pinned (#1467, ADR-0038): `eval/approvals.jsonl` (the ledger),
  * `signers.jsonl` (the registry), the pin outside the repository — `AGBOSS_SIGNERS_ROOT` and
- * `AGBOSS_SIGNERS_MINIMUM_SEQUENCE` and `AGBOSS_SIGNERS_HEAD` (the hash of that record) in CI, else a file in the operating system's config directory keyed by
+ * `AGBOSS_SIGNERS_CHECKPOINT=<seq>:<recordHash>` (the sequence and the hash of its record) in CI, else a file in the operating system's config directory keyed by
  * the repository's git common directory, which every worktree shares.
  */
 
@@ -75,19 +76,12 @@ export function pinOf(
   env: NodeJS.ProcessEnv,
 ): RegistryPin & { readonly source: "env" | "local" | "none" } {
   const genesis = env.AGBOSS_SIGNERS_ROOT;
-  const minimum = env.AGBOSS_SIGNERS_MINIMUM_SEQUENCE;
-  const head = env.AGBOSS_SIGNERS_HEAD;
+  const checkpoint = env.AGBOSS_SIGNERS_CHECKPOINT;
   if (genesis !== undefined && genesis !== "")
     return {
       genesisHash: genesis,
-      // strict: "5x" or "" is not 5 and not 0 — NaN makes the registry fail closed instead of skipping the check
-      ...(minimum === undefined
-        ? {}
-        : { minimumSequence: /^\d{1,15}$/.test(minimum) ? Number(minimum) : Number.NaN }),
-      // a head that is no hash matches no record: the registry fails closed
-      ...(head === undefined
-        ? {}
-        : { minimumHead: /^[0-9a-f]{64}$/.test(head) ? head : "malformed" }),
+      // `<seq>:<recordHash>`: a value of another shape is NaN with a head that matches no record, so the registry fails closed
+      ...(checkpoint === undefined ? {} : checkpointOf(checkpoint)),
       source: "env",
     };
   const file = pinFileOf(root, env);

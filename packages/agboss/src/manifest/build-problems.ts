@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { frameworkPackageJson } from "../package-json.js";
+import { checkpointOf } from "../trust/registry-pin.js";
 import { verifyRegistry } from "../trust/registry-verify.js";
 import { attestationProblemOf } from "./attestation.js";
 import { BuildCode, type BuildProblem } from "./build-error.js";
@@ -125,13 +126,13 @@ async function attestationProblemsOf(
         "no signers.jsonl: with AGBOSS_SIGNERS_ROOT set, AGBOSS_SIGNERS_PATH names the operator's copy",
       ),
     ];
-  const minimum = env.AGBOSS_SIGNERS_MINIMUM_SEQUENCE;
-  // a pinned root with no minimum sequence lets an older registry — from before a revocation — pass
-  if (isSet(env.AGBOSS_SIGNERS_ROOT) && !isSet(minimum))
+  const checkpoint = env.AGBOSS_SIGNERS_CHECKPOINT;
+  // a pinned root with no checkpoint lets an older registry — from before a revocation — pass
+  if (isSet(env.AGBOSS_SIGNERS_ROOT) && !isSet(checkpoint))
     return [
       problem(
         BuildCode.RegistryInvalid,
-        "AGBOSS_SIGNERS_ROOT is set without AGBOSS_SIGNERS_MINIMUM_SEQUENCE: a rolled-back registry cannot be told",
+        "AGBOSS_SIGNERS_ROOT is set without AGBOSS_SIGNERS_CHECKPOINT: a rolled-back registry cannot be told",
       ),
     ];
   // the signature level is the gate's to hold (hardware keys, ADR-0038): start checks the chain and the pin
@@ -139,9 +140,8 @@ async function attestationProblemsOf(
     await readFile(file, "utf8"),
     {
       ...(isSet(env.AGBOSS_SIGNERS_ROOT) ? { genesisHash: env.AGBOSS_SIGNERS_ROOT } : {}),
-      // a malformed minimum stays malformed: the registry's own check refuses it (#1467), never "absent"
-      ...(isSet(minimum) ? { minimumSequence: Number(minimum) } : {}),
-      ...(isSet(env.AGBOSS_SIGNERS_HEAD) ? { minimumHead: env.AGBOSS_SIGNERS_HEAD } : {}),
+      // a malformed checkpoint stays malformed: the registry's own check refuses it (#1467), never "absent"
+      ...(isSet(checkpoint) ? checkpointOf(checkpoint) : {}),
       requirePin: isSet(env.AGBOSS_SIGNERS_ROOT),
     },
     // Stryker disable next-line StringLiteral: equivalent: only "hardware" asks more of a registry's records than any other level

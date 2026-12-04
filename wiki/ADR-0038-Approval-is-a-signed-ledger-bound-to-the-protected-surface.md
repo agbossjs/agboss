@@ -68,7 +68,7 @@ gate itself, offline, with no hosting service, years after a record was made.
    signer, the key, the kind of signer and a role: an `approver`; a `custodian` (holdout, #1468); an `attester`,
    CI's key, permitted only to sign build attestations and protected-branch eval caches, never approvals,
    policies or signers. The first record's `registryGenesisHash` is pinned in CI and deployment config, with an
-   `AGBOSS_SIGNERS_MINIMUM_SEQUENCE` and `AGBOSS_SIGNERS_HEAD` (the hash of the record at that sequence), which block a rollback and a fork (CI requires all three; a retired key can otherwise extend a forked chain to the pinned length). With `--base`, the base branch's registry must be a prefix of the branch's. Without CI the pin is a file in the
+   `AGBOSS_SIGNERS_CHECKPOINT=<seq>:<recordHash>` (the sequence and the hash of its record, one value so they cannot be pinned apart), which blocks a rollback and a fork (CI requires both; a retired key can otherwise extend a forked chain to the pinned length). With `--base`, the base branch's registry must be a prefix of the branch's. Without CI the pin is a file in the
    operating system's config directory, keyed by the realpath of the git common directory (one for every
    worktree), advancing monotonically; with neither, a local check warns and CI fails closed. The registry is
    strictly linear: no union merge, the second pull request rebases and signs again (decision 50).
@@ -258,7 +258,7 @@ one is declared in the signed `policy.exclude`, which refuses any pattern that t
   missing.
 - The local pin (`$XDG_CONFIG_HOME/agboss/pins/`) lives in the space of the same operating-system user as a
   local coding agent, which can delete or overwrite it: it guards against accidental drift only. What cannot
-  be replaced is the external CI pin, `AGBOSS_SIGNERS_ROOT` with `AGBOSS_SIGNERS_MINIMUM_SEQUENCE` and `AGBOSS_SIGNERS_HEAD`, which the
+  be replaced is the external CI pin, `AGBOSS_SIGNERS_ROOT` with `AGBOSS_SIGNERS_CHECKPOINT`, which the
   agent cannot reach.
 - The check that a terminal is attached (`usage.human-touch-required`) is a UX guard against hanging CI and
   headless agents, not a proof of presence: a local agent can allocate a pty (`script`, `node-pty`). The

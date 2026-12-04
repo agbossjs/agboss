@@ -175,8 +175,7 @@ export async function builtDirectory(
     pin: {
       AGBOSS_SIGNERS_ROOT: registry.genesisHash,
       AGBOSS_SIGNERS_PATH: path.join(directory, "signers.jsonl"),
-      AGBOSS_SIGNERS_MINIMUM_SEQUENCE: String(registry.records.length - 1),
-      AGBOSS_SIGNERS_HEAD: registryRecordHash(must(registry.records[registry.records.length - 1])),
+      AGBOSS_SIGNERS_CHECKPOINT: `${String(registry.records.length - 1)}:${registryRecordHash(must(registry.records[registry.records.length - 1]))}`,
     },
   };
 }

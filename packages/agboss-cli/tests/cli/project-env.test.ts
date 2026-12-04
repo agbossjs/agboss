@@ -79,7 +79,7 @@ describe("#863: loadProjectEnv and the trigger variables", () => {
 describe("#1467, #863: a .env is not a trust anchor, a tool path or a place the trust model reads", () => {
   const DENIED = [
     "AGBOSS_SIGNERS_ROOT",
-    "AGBOSS_SIGNERS_MINIMUM_SEQUENCE",
+    "AGBOSS_SIGNERS_CHECKPOINT",
     "AGBOSS_SSH_KEYGEN",
     "AGBOSS_VCR_MODE",
     "HOME",

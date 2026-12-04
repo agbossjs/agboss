@@ -163,10 +163,10 @@ export interface RegistryPin {
   readonly genesisHash?: string;
   /** CI: a registry with no pinned root is an error, not a warning. */
   readonly requirePin?: boolean;
-  /** `AGBOSS_SIGNERS_MINIMUM_SEQUENCE`: the registry must reach at least this sequence number. */
+  /** the sequence of `AGBOSS_SIGNERS_CHECKPOINT`: the registry must reach at least this sequence number. */
   readonly minimumSequence?: number;
   /**
-   * `AGBOSS_SIGNERS_HEAD`: the hash of the record at the minimum sequence (`registryRecordHash`). The sequence
+   * the record hash of `AGBOSS_SIGNERS_CHECKPOINT`: the hash of the record at the minimum sequence (`registryRecordHash`). The sequence
    * alone is no pin: a retired key can fork the chain and extend it to the same length.
    */
   readonly minimumHead?: string;

@@ -93,7 +93,7 @@ export async function signersInitCommand(context: CommandContext): Promise<Comma
   );
   context.say(`registry → ${file}`);
   context.say(
-    `pinned locally (${pinFile}); pin it in CI too: AGBOSS_SIGNERS_ROOT=${genesis} AGBOSS_SIGNERS_MINIMUM_SEQUENCE=0 AGBOSS_SIGNERS_HEAD=${registryRecordHash(written.record)}`,
+    `pinned locally (${pinFile}); pin it in CI too: AGBOSS_SIGNERS_ROOT=${genesis} AGBOSS_SIGNERS_CHECKPOINT=0:${registryRecordHash(written.record)}`,
   );
   context.warn(
     "with one approver nobody could sign the recovery of a lost key: add a second with `agboss signers add`",

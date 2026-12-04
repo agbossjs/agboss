@@ -113,7 +113,7 @@ describe("C2 project policy surface covers what the gate runs", () => {
 });
 
 describe("C3 pin", () => {
-  it("a malformed AGBOSS_SIGNERS_MINIMUM_SEQUENCE fails closed", () => {
+  it("a malformed AGBOSS_SIGNERS_CHECKPOINT fails closed", () => {
     const root = mkdtempSync(join(tmpdir(), "acc-"));
     const alice = hardwareSigner("alice");
     const registry = new TestRegistry(alice);
@@ -121,7 +121,7 @@ describe("C3 pin", () => {
     const t = readTrust(
       ctx(root, {
         AGBOSS_SIGNERS_ROOT: registry.genesisHash,
-        AGBOSS_SIGNERS_MINIMUM_SEQUENCE: "5x",
+        AGBOSS_SIGNERS_CHECKPOINT: "5x",
       }),
       root,
     );

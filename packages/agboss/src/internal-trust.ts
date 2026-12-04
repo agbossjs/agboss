@@ -68,7 +68,7 @@ export {
   type RegistrySigner,
   type VerifiedRegistry,
 } from "./trust/registry.js";
-export { registryNotExtendedFindings } from "./trust/registry-pin.js";
+export { checkpointOf, registryNotExtendedFindings } from "./trust/registry-pin.js";
 export { verifyRegistry } from "./trust/registry-verify.js";
 export {
   ChangeKind,

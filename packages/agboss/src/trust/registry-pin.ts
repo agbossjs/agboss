@@ -9,6 +9,21 @@ import {
 
 /** The pin of a registry (#1467): the first record is the pinned root, and the chain reaches the pinned sequence. */
 
+/**
+ * `AGBOSS_SIGNERS_CHECKPOINT=<seq>:<recordHash>` (decision 111): the sequence and the hash of the record at it, one value so the
+ * two can never be pinned apart. Text of another shape (an unset-looking empty value, `5x:...`, a short hash) is no checkpoint:
+ * the sequence is NaN and the head matches no record, so the registry fails closed instead of skipping the check.
+ */
+export function checkpointOf(text: string): {
+  readonly minimumSequence: number;
+  readonly minimumHead: string;
+} {
+  const found = /^(\d{1,15}):([0-9a-f]{64})$/.exec(text);
+  return found === null
+    ? { minimumSequence: Number.NaN, minimumHead: "malformed" }
+    : { minimumSequence: Number(found[1]), minimumHead: found[2] ?? "malformed" };
+}
+
 /** The root: pinned and the one the registry starts with. */
 function checkRoot(chain: Chain, pin: RegistryPin): void {
   if (pin.genesisHash === chain.genesisHash) return;
@@ -43,12 +58,12 @@ function checkNoMinimum(chain: Chain, pin: RegistryPin): void {
   if (pin.minimumHead !== undefined)
     rollback(
       chain,
-      "a pinned head (AGBOSS_SIGNERS_HEAD) names no minimum sequence: the rollback check cannot run, so no approval counts",
+      "a pinned head names no minimum sequence: the rollback check cannot run, so no approval counts",
     );
   else if (pin.requirePin === true && pin.genesisHash !== undefined)
     rollback(
       chain,
-      "the root is pinned without a minimum sequence (AGBOSS_SIGNERS_MINIMUM_SEQUENCE) and this run requires one: a rolled-back registry cannot be told, so no approval counts",
+      "the root is pinned without a checkpoint (AGBOSS_SIGNERS_CHECKPOINT=<seq>:<recordHash>) and this run requires one: a rolled-back registry cannot be told, so no approval counts",
     );
 }
 
@@ -60,12 +75,12 @@ function checkHead(chain: Chain, pin: RegistryPin, minimum: number): void {
     if (pin.requirePin === true)
       rollback(
         chain,
-        "the minimum sequence is pinned without the hash of its record (AGBOSS_SIGNERS_HEAD) and this run requires one: a forked registry cannot be told, so no approval counts",
+        "the minimum sequence is pinned without the hash of its record and this run requires one: a forked registry cannot be told, so no approval counts",
       );
   } else if (record === undefined || registryRecordHash(record) !== head)
     rollback(
       chain,
-      `the record at the pinned sequence ${String(minimum)} is not the pinned head (AGBOSS_SIGNERS_HEAD): the registry is a fork of the pinned one`,
+      `the record at the pinned sequence ${String(minimum)} is not the pinned head (AGBOSS_SIGNERS_CHECKPOINT): the registry is a fork of the pinned one`,
       minimum,
     );
 }
@@ -81,7 +96,7 @@ function checkMinimum(chain: Chain, pin: RegistryPin): void {
   if (!Number.isSafeInteger(minimum) || minimum < 0)
     rollback(
       chain,
-      "the pinned minimum sequence is not a whole number (AGBOSS_SIGNERS_MINIMUM_SEQUENCE): the rollback check cannot run, so no approval counts",
+      "the pinned checkpoint is not <seq>:<recordHash> (AGBOSS_SIGNERS_CHECKPOINT): the rollback check cannot run, so no approval counts",
     );
   else if ((last ?? -1) < minimum)
     rollback(

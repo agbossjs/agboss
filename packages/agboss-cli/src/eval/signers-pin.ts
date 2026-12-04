@@ -24,8 +24,7 @@ export async function signersPinCommand(context: CommandContext): Promise<Comman
   const last = lastRecord?.seq ?? 0;
   const head = lastRecord === undefined ? "" : registryRecordHash(lastRecord);
   context.say(`AGBOSS_SIGNERS_ROOT=${registry.genesisHash}`);
-  context.say(`AGBOSS_SIGNERS_MINIMUM_SEQUENCE=${String(last)}`);
-  context.say(`AGBOSS_SIGNERS_HEAD=${head}`);
+  context.say(`AGBOSS_SIGNERS_CHECKPOINT=${String(last)}:${head}`);
   if (context.values["save-local"] === true)
     context.say(
       `pinned locally → ${saveLocalPin(root, trustedEnvOf(context.io), registry.genesisHash, last, head)}`,
