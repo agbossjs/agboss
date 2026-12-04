@@ -45,7 +45,21 @@ async function reportOfJob(surface: EraseSurface, job: ErasureJob): Promise<Eras
 /** The final report a completed job kept (its `state`); `undefined` when the text is not one. */
 function storedReport(state: string): EraseReport | undefined {
   const parsed = parsedJson(state);
-  return isRecord(parsed) && "jobId" in parsed ? (parsed as unknown as EraseReport) : undefined;
+  return isStoredReport(parsed) ? parsed : undefined;
+}
+
+/** The fields a final report is read back by: its job, status, selector, trees, stores and the lists. */
+function isStoredReport(value: unknown): value is EraseReport {
+  return (
+    isRecord(value) &&
+    typeof value["jobId"] === "string" &&
+    typeof value["status"] === "string" &&
+    isRecord(value["selector"]) &&
+    isRecord(value["trees"]) &&
+    isRecord(value["stores"]) &&
+    Array.isArray(value["kept"]) &&
+    Array.isArray(value["unfinishedUndo"])
+  );
 }
 
 /** `app.erasureStatus`. */

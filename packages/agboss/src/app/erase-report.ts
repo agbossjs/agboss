@@ -22,7 +22,17 @@ export const EMPTY: Progress = { cancelled: 0, stores: {}, unfinishedUndo: [] };
 
 export function progressOf(state: string): Progress {
   const parsed = parsedJson(state);
-  return isRecord(parsed) && "stores" in parsed ? (parsed as unknown as Progress) : EMPTY;
+  return isProgress(parsed) ? parsed : EMPTY;
+}
+
+/** A progress record: its counter, its stores by name and its roots whose undo has not drained. */
+function isProgress(value: unknown): value is Progress {
+  return (
+    isRecord(value) &&
+    typeof value["cancelled"] === "number" &&
+    isRecord(value["stores"]) &&
+    Array.isArray(value["unfinishedUndo"])
+  );
 }
 
 export const reportOf = (store: StoreErasure): StoreReport => ({

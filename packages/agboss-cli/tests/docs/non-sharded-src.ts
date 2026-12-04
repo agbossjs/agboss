@@ -275,4 +275,25 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "`agboss skills sync | status` (#305, #999): the project's skills copied or linked into the project's folder, with a lock file for a concurrent sync; a developer's working tree, no money, lease, fence or approval",
     ["src/skills/**"],
   ),
+  ...reviewed(
+    "`agboss eval diff` and `agboss eval migrate-cases` (#1031): the boundary compare of two runs and the move of a `casesFrom` dataset to a new shape; the migration never signs and leaves every migrated case stale for a re-approval the core's `trust` shard code verifies, so no approval, spend, lease or fence decision is made here; a candidate shard `cli-evolve`, not scheduled; every change is read against tests/cli/eval-diff.test.ts and tests/cli/eval-migrate-cases.test.ts",
+    [
+      "src/cli/eval-diff-command.ts",
+      "src/cli/eval-migrate-command.ts",
+      "src/eval/diff-checkpoints.ts",
+      "src/eval/diff-cli.ts",
+      "src/eval/migrate-cases-cli.ts",
+      "src/eval/migrate-cases-files.ts",
+      "src/eval/migrate-cases-plan.ts",
+      "src/eval/migrate-cases-report.ts",
+      "src/eval/migrate-cases-seal.ts",
+      "src/eval/migrate-cases-select.ts",
+      "src/eval/migrate-cases-transform.ts",
+      "src/eval/migrate-cases-types.ts",
+    ],
+  ),
+  ...reviewed(
+    "the help and the failure codes of the evolve commands (#1031): `CommandSpec` documentation and the `cli-codes` list of `eval diff` and `eval migrate-cases`, text and tables that the completeness tests of tests/cli/command-completeness.test.ts and the codes test hold against the source; no decision of the trust model",
+    ["src/cli/cli-codes-evolve.ts", "src/cli/eval-evolve-docs.ts"],
+  ),
 ]);

@@ -27,7 +27,7 @@ export interface SourceContext extends SurfaceContext {
 function suiteClosuresOf(project: SourceProject): ReadonlyMap<string, string> {
   const components = componentsOf(project);
   const suites = components.filter((one) => one.decorator === "EvalSuite");
-  const { walk } = opaqueOf(components, new Set(suites.map((one) => one.file)));
+  const { walk } = opaqueOf(project, components, new Set(suites.map((one) => one.file)));
   const found = new Map<string, string>();
   const ambiguous = new Set<string>();
   for (const one of suites) {
