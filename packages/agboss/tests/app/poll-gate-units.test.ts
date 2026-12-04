@@ -3,7 +3,12 @@
  * compare), a tree resting under versions this build cannot continue is not, and the question asked is the resume gate's.
  */
 import { describe, expect, it, vi } from "vitest";
+import { OwnBuild } from "../../src/app/own-build.js";
 import { pollGateOf } from "../../src/app/poll-gate.js";
+import { TurnStoreRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
+import { VirtualClock } from "../../src/testing/clock.js";
+import { createSqliteTurnStore } from "../../src/turns/index.js";
+import { snapshotOf, type OfferOptions } from "../resume/offer-builds.js";
 import { ResumeDecision } from "../../src/run/resume-guard.js";
 import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
 import { asFixture } from "../helpers/as-fixture.js";
@@ -64,5 +69,61 @@ describe("#1492 pollGateOf", () => {
     expect(await gate(rested, other).check(pauseOf("p1"))).toBe(false);
     expect(await gate(rested, other, () => ResumeDecision.Resume).check(pauseOf("p1"))).toBe(true);
     expect(await gate(rested, other, () => ResumeDecision.Reject).check(pauseOf("p1"))).toBe(false);
+  });
+});
+
+describe("#1492 pollGateOf over a build store: the node the tree rests at is asked about", () => {
+  const POINT = { workflow: "offer-workflow", nodeId: "approve-offer-external-task" };
+
+  async function builds(options: OfferOptions) {
+    const clock = new VirtualClock();
+    const records = new TurnStoreRecordRepository(
+      createSqliteTurnStore(":memory:", () => clock.now()),
+    );
+    const own = async (buildId: string, offer: OfferOptions, instanceId: string) => {
+      const { snapshot, snapshotHash } = await snapshotOf(offer);
+      const build = new OwnBuild({
+        application: "offer-application",
+        instanceId,
+        buildId,
+        snapshot,
+        snapshotHash,
+        records: records.builds,
+        clock,
+        log: { info: () => undefined, warn: () => undefined, error: () => undefined },
+      });
+      await build.register();
+      return build;
+    };
+    const first = await own("build-1", {}, "pod-1");
+    await first.stamp("default", "run-1");
+    return { next: await own("build-2", options, "pod-2") };
+  }
+
+  const gateOf = (ownBuild: OwnBuild) =>
+    pollGateOf(
+      asFixture<Parts>({
+        paused: {
+          find: () =>
+            Promise.resolve({
+              run: { runId: "run-1" },
+              workflowVersion: VERSIONS.workflowVersion,
+              configHash: VERSIONS.configHash,
+            }),
+        },
+        ownBuild,
+        current: VERSIONS,
+        policy: undefined,
+        rootWorkflow: POINT.workflow,
+      }),
+    );
+
+  it("a build that cannot read what the execution rests at does not poll it; one that can, does", async () => {
+    const narrower = await builds({ reasonRequired: true });
+    const wider = await builds({ extraRoute: true });
+    const pause = { ...pauseOf("p1"), ...POINT };
+
+    expect(await gateOf(narrower.next)(pause)).toBe(false);
+    expect(await gateOf(wider.next)(pause)).toBe(true);
   });
 });

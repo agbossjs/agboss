@@ -6,6 +6,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { channelRuleViolations } from "../../src/channels/channel-rules.js";
+import { pollViolationsOf } from "../../src/channels/channel-poll-rules.js";
+import type { PauseChannel } from "../../src/flow/runtime/pause-channel.js";
 import {
   backoffOf,
   defaultMaxPollInterval,
@@ -103,6 +105,14 @@ describe("#1492 AC3: the diagnostics of a channel's polling", () => {
     expect(tooShort({ pollInterval: seconds(4) })).toEqual([
       "channel.poll-interval-too-short channel poll-rules-channel: pollInterval is not a duration of at least seconds(5) — a poll asks an external system, keep it to a pace it can bear",
     ]);
+    expect(found(channelOf({ pollInterval: seconds(4) }, true)).map(({ nodes }) => nodes)).toEqual([
+      ["poll-rules-channel"],
+    ]);
+    expect(
+      found(channelOf({ pollInterval: minutes(2), maxPollInterval: minutes(1) }, true)).map(
+        ({ nodes }) => nodes,
+      ),
+    ).toEqual([["poll-rules-channel"]]);
     expect(tooShort({ pollInterval: Number.NaN })).toHaveLength(1);
     expect(tooShort({ pollInterval: Number.POSITIVE_INFINITY })).toHaveLength(1);
     expect(tooShort({ pollInterval: "2m" })).toHaveLength(1);
@@ -110,6 +120,16 @@ describe("#1492 AC3: the diagnostics of a channel's polling", () => {
       "channel.poll-interval-too-short channel poll-rules-channel: maxPollInterval is shorter than pollInterval — the ceiling of the failure backoff cannot be below the interval",
     ]);
     expect(tooShort({ pollInterval: minutes(2), maxPollInterval: Number.NaN })).toHaveLength(1);
+  });
+
+  it("a class that is no @Channel has no polling to check", () => {
+    class Plain {
+      poll(): void {
+        return undefined;
+      }
+    }
+
+    expect(pollViolationsOf([Plain])).toEqual([]);
   });
 
   it("a channel that polls on a pace and a channel that never polls pass; the minimum itself passes", () => {
@@ -122,30 +142,59 @@ describe("#1492 AC3: the diagnostics of a channel's polling", () => {
 });
 
 describe("#1492 the pace of a poll", () => {
-  const channel = (poll: boolean, pollInterval?: Milliseconds, maxPollInterval?: Milliseconds) => ({
-    sender: poll
-      ? { send: () => Promise.resolve(), poll: () => Promise.resolve() }
-      : { send: () => Promise.resolve() },
-    pollInterval,
-    maxPollInterval,
-  });
+  const channel = (
+    poll: boolean,
+    pollInterval?: Milliseconds,
+    maxPollInterval?: Milliseconds,
+  ): PauseChannel =>
+    asFixture<PauseChannel>({
+      name: "ci-channel",
+      sender: poll
+        ? { send: () => Promise.resolve(), poll: () => Promise.resolve("polled") }
+        : { send: () => Promise.resolve() },
+      pollInterval,
+      maxPollInterval,
+    });
 
   it("a channel is polled when it has the method and the interval; its ceiling defaults to four intervals or ten minutes", () => {
     expect(pollingOf(channel(false, minutes(2)))).toBeUndefined();
     expect(pollingOf(channel(true))).toBeUndefined();
-    expect(pollingOf(channel(true, minutes(2)))).toEqual({
+    expect(pollingOf(undefined)).toBeUndefined();
+    expect(pollingOf(channel(true, minutes(2)))).toMatchObject({
       interval: minutes(2),
       max: minutes(10),
     });
-    expect(pollingOf(channel(true, minutes(5)))).toEqual({
+    expect(pollingOf(channel(true, minutes(5)))).toMatchObject({
       interval: minutes(5),
       max: minutes(20),
     });
-    expect(pollingOf(channel(true, minutes(2), minutes(3)))).toEqual({
+    expect(pollingOf(channel(true, minutes(2), minutes(3)))).toMatchObject({
       interval: minutes(2),
       max: minutes(3),
     });
     expect(defaultMaxPollInterval(seconds(5))).toBe(minutes(10));
+  });
+
+  it("a polled channel carries itself and its poll bound to its sender", async () => {
+    class Sender {
+      readonly mark = "the sender";
+      send = (): Promise<void> => Promise.resolve();
+      poll(): Promise<unknown> {
+        return Promise.resolve(this.mark);
+      }
+    }
+    const asked = asFixture<PauseChannel>({
+      name: "ci-channel",
+      sender: new Sender(),
+      pollInterval: minutes(2),
+    });
+
+    const polling = pollingOf(asked);
+
+    expect(polling?.channel).toBe(asked);
+    expect(
+      await polling?.poll(asFixture<Parameters<NonNullable<typeof polling>["poll"]>[0]>({})),
+    ).toBe("the sender");
   });
 
   it("a delay a channel names is held to [5 s, maxPollInterval]; only a finite positive number is a delay", () => {

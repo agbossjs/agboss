@@ -15,8 +15,7 @@ import { targetsOfUses, type ChannelUse } from "./discovery.js";
  */
 
 /** Whether `value` is a finite number of milliseconds. */
-const isFiniteNumber = (value: unknown): value is number =>
-  typeof value === "number" && Number.isFinite(value);
+const isFiniteNumber = (value: unknown): value is number => Number.isFinite(value);
 
 function hasPoll(channel: Class): boolean {
   return typeof Reflect.get(channel.prototype as object, "poll") === "function";
@@ -71,7 +70,7 @@ function paceViolation({ name, pollInterval, maxPollInterval }: Declared) {
   );
 }
 
-/** The violations of one channel class. */
+/** The violations of one channel class; none for a class that is no `@Channel`. */
 function channelViolations(channel: Class): RuleViolation[] {
   const component = componentOf(channel);
   if (component?.kind !== "channel") return [];
@@ -83,6 +82,10 @@ function channelViolations(channel: Class): RuleViolation[] {
   return paced === undefined ? [] : [paced];
 }
 
+/** The polling rules of each of `channels`. */
+export const pollViolationsOf = (channels: Iterable<Class>): RuleViolation[] =>
+  [...channels].flatMap(channelViolations);
+
 /** The polling rules of the channels that serve the pause targets of `uses`. */
 export function channelPollViolations(
   uses: readonly ChannelUse[],
@@ -91,5 +94,5 @@ export function channelPollViolations(
   const channels = new Set(
     targetsOfUses(uses).flatMap(({ target }) => channelsOf(target, modules)),
   );
-  return [...channels].flatMap(channelViolations);
+  return pollViolationsOf(channels);
 }

@@ -24,14 +24,11 @@ export abstract class InMemoryPausePollStore extends InMemoryPauseQueryRepositor
     after?: PauseScanAfter,
   ): Promise<readonly PauseRecord[]> {
     assertScanLimit(limit);
-    const due = this.pauses().flatMap((pause): Timed[] => {
-      const time = pause.nextPollAt;
-      return time !== undefined &&
-        isPollDueAt(pause, at) &&
-        (after === undefined || isPast(after, time, pause))
-        ? [{ time, pause }]
-        : [];
-    });
+    const due = this.pauses().flatMap((pause): Timed[] =>
+      isPollDueAt(pause, at) && (after === undefined || isPast(after, pause.nextPollAt, pause))
+        ? [{ time: pause.nextPollAt, pause }]
+        : [],
+    );
     return Promise.resolve(firstByTime(due, limit).map(copiedPause));
   }
 

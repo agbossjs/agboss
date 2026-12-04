@@ -103,7 +103,7 @@ describe("#1492 claimPollChange", () => {
   it("refuses an Invalid Date, naming the field, before anything is judged", () => {
     expect(() =>
       claimPollChange(polledPause(), new Date(Number.NaN), { token: "t", until: at(9) }),
-    ).toThrow(StoreError.UnreadableRecord);
+    ).toThrow(/Invalid Date was given for at of a pause/);
     expect(() =>
       claimPollChange(polledPause(), at(6), { token: "t", until: new Date(Number.NaN) }),
     ).toThrow(/until/);
@@ -146,7 +146,7 @@ describe("#1492 reschedulePollChange", () => {
     ).toThrow(/nextPollAt/);
     expect(() =>
       reschedulePollChange(claimed(), "mine", { ...schedule, at: new Date(Number.NaN) }),
-    ).toThrow(StoreError.UnreadableRecord);
+    ).toThrow(/Invalid Date was given for at of a pause/);
   });
 });
 
@@ -199,7 +199,7 @@ describe("#1492 resolveOnPollChange", () => {
   it("keeps no usage key when the answer had none", () => {
     const change = resolveOnPollChange(sent, "mine", DECIDED_ANSWER, at(7), NO_RECIPIENTS);
 
-    expect(change?.pause.answer).toEqual({ decision: { approved: true }, actor: undefined });
+    expect(change?.pause.answer).toStrictEqual({ decision: { approved: true }, actor: undefined });
   });
 
   it("is refused for another token, at or after the deadline, on a closed pause, and for an Invalid Date; an unsent pause writes no notice", () => {
@@ -235,7 +235,7 @@ describe("#1492 resolveOnPollChange", () => {
     ).toBeUndefined();
     expect(() =>
       resolveOnPollChange(sent, "mine", DECIDED_ANSWER, new Date(Number.NaN), NO_RECIPIENTS),
-    ).toThrow(StoreError.UnreadableRecord);
+    ).toThrow(/Invalid Date was given for at of a pause/);
     expect(
       resolveOnPollChange({ ...sent, isSent: false }, "mine", DECIDED_ANSWER, at(7), {
         channel: "c",

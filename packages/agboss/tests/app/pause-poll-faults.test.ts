@@ -23,6 +23,7 @@ import {
 } from "../flow/fixtures/pause-poll.fixture.js";
 import { span } from "../flow/fixtures/pause-extension.fixture.js";
 import { execute } from "../helpers/flow.js";
+import { logged, RecordingLogger, resetLogged } from "../helpers/log.js";
 
 const memory = testWith(PollApplication, { instances: 2 });
 const skewed = testWith(PollApplication, {
@@ -342,6 +343,39 @@ describe("#1492 clock skew", () => {
 
       expect(polls.asked).toHaveLength(1);
       expect(polls.recorded).toEqual(["o-1: passed"]);
+    },
+  );
+});
+
+const logging = testWith(PollApplication, { services: [RecordingLogger] });
+
+describe("#1492 what the log says of a poll that failed", () => {
+  beforeEach(resetLogged);
+
+  logging(
+    "an answer that fits no DTO is told as an invalid outcome, a throw as a failure — never with the message or the payload",
+    async ({ apps, clock }) => {
+      await started(apps);
+      polls.script = [
+        () => ChannelOutcome.decided({ approved: "yes" }),
+        () => {
+          throw new Error("the ci says: secret-token-123");
+        },
+      ];
+
+      await clock.advance(span(minutes(2), seconds(10)));
+      await until(() => polls.asked.length === 1);
+      await clock.advance(span(minutes(4), seconds(10)));
+      await until(() => polls.asked.length === 2);
+      await clock.advance(seconds(1));
+
+      const told = logged.filter((entry) => entry.code.startsWith("pause.poll-"));
+      expect(told.map((entry) => entry.code)).toEqual([
+        "pause.poll-invalid-outcome",
+        "pause.poll-failed",
+      ]);
+      expect(told.map((entry) => entry.message).join(" ")).not.toContain("secret-token-123");
+      expect(told.map((entry) => entry.message).join(" ")).not.toContain("approved");
     },
   );
 });

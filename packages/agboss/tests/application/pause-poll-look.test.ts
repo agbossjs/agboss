@@ -130,7 +130,7 @@ describe("#1492: the poll look", () => {
   });
 
   it("passes a pause of another application's tree, one with no record, and goes on to the ones behind them", async () => {
-    const { instance, polled, records } = look([
+    const { instance, polled, records, warn } = look([
       due("acme", "foreign-1", "p-1", 1),
       due("acme", "orphan", "p-2", 2),
       due("acme", "root-3", "p-3", 3),
@@ -141,6 +141,8 @@ describe("#1492: the poll look", () => {
 
     expect(polledIds(polled)).toEqual(["p-3"]);
     expect(records.findByTenantIdAndRunId).toHaveBeenCalledTimes(3);
+    // none of them is a failure: a pause that is not this instance's is passed in silence
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("starts a pause that is being polled here once, however many looks see it, and again when it ended", async () => {
@@ -261,8 +263,48 @@ describe("#1492: the poll look", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it("is a look of the timers named polls, with its own settled()", async () => {
-    const polled = vi.fn(() => Promise.resolve());
+  it("settled() waits for the polls in flight: a stop is not complete before they end", async () => {
+    let release: () => void = () => undefined;
+    const open = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { instance } = look([due("acme", "root-1", "p-1")], (_pause, _signal, onClaimed) => {
+      onClaimed();
+      return open;
+    });
+    await instance.run();
+    let isSettled = false;
+
+    const settled = instance.settled().then(() => {
+      isSettled = true;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(isSettled).toBe(false);
+    release();
+    await settled;
+
+    expect(isSettled).toBe(true);
+  });
+
+  it("a pause the scan returns with no poll time is a bug of the store: the look fails naming it, polls nothing", async () => {
+    const { instance } = look([
+      asFixture<ReturnType<typeof due>>({ ...due("acme", "root-1", "p-1"), nextPollAt: undefined }),
+    ]);
+
+    await expect(instance.run()).rejects.toThrow(
+      "unreachable: a pause the poll scan found has a poll due",
+    );
+  });
+
+  it("is a look of the timers named polls, whose settled() waits for its polls", async () => {
+    let release: () => void = () => undefined;
+    const open = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const polled = vi.fn((_pause: unknown, _signal: unknown, onClaimed: () => void) => {
+      onClaimed();
+      return open;
+    });
     const infrastructure = {
       pausedExecutions: { findDuePolls: scanOf([due("acme", "root-1", "p-1")]) },
       records: { findByTenantIdAndRunId: () => Promise.resolve({ workflow: "desk-workflow" }) },
@@ -276,7 +318,14 @@ describe("#1492: the poll look", () => {
     );
 
     await timer.run();
-    await timer.settled?.();
+    let isSettled = false;
+    const settled = (timer.settled?.() ?? Promise.resolve()).then(() => {
+      isSettled = true;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(isSettled).toBe(false);
+    release();
+    await settled;
 
     expect(timer.name).toBe("polls");
     expect(polled).toHaveBeenCalledTimes(1);

@@ -19,8 +19,10 @@ import { closing, isOpenAt, withExternalRef } from "./pause-transitions.js";
  */
 
 /** Whether the pause's poll is due at `at`: pending, sent, scheduled at or before `at`, unclaimed (or its claim over), open. */
-export const isPollDueAt = (pause: PauseRecord, at: Date): boolean =>
-  pause.status === PauseStatus.Pending &&
+export const isPollDueAt = (
+  pause: PauseRecord,
+  at: Date,
+): pause is PauseRecord & { readonly nextPollAt: Date } =>
   pause.nextPollAt !== undefined &&
   isAtOrBefore(pause.nextPollAt, at) &&
   (pause.pollClaimedUntil === undefined || isAtOrBefore(pause.pollClaimedUntil, at)) &&

@@ -1,5 +1,9 @@
 import { expect } from "vitest";
-import { PauseResolution, PauseStatus } from "../../infrastructure/paused-execution.repository.js";
+import {
+  PauseResolution,
+  PauseStatus,
+  type PauseRecord,
+} from "../../infrastructure/paused-execution.repository.js";
 import type { ContractCase } from "./define.js";
 import type { ContractInstances } from "./instance-context.js";
 import {
@@ -20,6 +24,22 @@ import {
 
 /** #1492: the poll state every close clears, and a reassignment's replacement starting afresh. */
 type Instances = ContractInstances<Store>;
+
+const NO_POLL = [
+  "nextPollAt",
+  "pollClaimedUntil",
+  "pollClaimToken",
+  "pollAttempts",
+  "pollConsecutiveFailures",
+  "lastPolledAt",
+];
+
+/** What a reassignment must have seen of a pause: its trail, whether it was sent and its deadline. */
+const seenOfPause = (pause: PauseRecord) => ({
+  trailLength: pause.trail.length,
+  isSent: pause.isSent,
+  ...(pause.expiresAt === undefined ? {} : { expiresAt: pause.expiresAt }),
+});
 
 export const POLL_CLOSE_CASES: readonly ContractCase<Store>[] = [
   {
@@ -73,13 +93,21 @@ export const POLL_CLOSE_CASES: readonly ContractCase<Store>[] = [
     run: async ({ first, second }: Instances): Promise<void> => {
       await polled(first, "inplace", 5, DEFAULT, "ref-1");
       await polled(first, "moved", 5, DEFAULT, "ref-2");
+      // a poll that failed once and is claimed again: every one of the six fields is set when it is moved
       await first.claimPoll(DEFAULT, "moved", minute(6), minute(9), "t");
+      await first.reschedulePoll(DEFAULT, "moved", "t", {
+        at: minute(6),
+        nextPollAt: minute(6),
+        failures: 2,
+      });
+      await first.claimPoll(DEFAULT, "moved", minute(6), minute(9), "t2");
       const moved = await read(first, "moved");
-      const seen = {
-        trailLength: moved.trail.length,
-        isSent: moved.isSent,
-        ...(moved.expiresAt === undefined ? {} : { expiresAt: moved.expiresAt }),
-      };
+      expect(moved).toMatchObject({
+        pollAttempts: 2,
+        pollConsecutiveFailures: 2,
+        lastPolledAt: minute(6),
+      });
+      const seen = seenOfPause(moved);
 
       const replacement = await second.reassignByTenantIdAndPauseId(
         DEFAULT,
@@ -94,20 +122,18 @@ export const POLL_CLOSE_CASES: readonly ContractCase<Store>[] = [
         "inplace",
         {
           assignees: ["someone"],
-          seen: {
-            trailLength: inPlace.trail.length,
-            isSent: inPlace.isSent,
-            ...(inPlace.expiresAt === undefined ? {} : { expiresAt: inPlace.expiresAt }),
-          },
+          seen: seenOfPause(inPlace),
         },
         minute(7),
         RECIPIENTS,
       );
 
       expect(replacement).toMatchObject({ pauseId: "moved-2", isSent: false });
-      expect(replacement?.nextPollAt).toBeUndefined();
-      expect(replacement?.pollAttempts).toBeUndefined();
-      expect((await read(first, "moved")).nextPollAt).toBeUndefined();
+      // neither the replacement nor the pause it replaced keeps any of the six
+      for (const key of NO_POLL) {
+        expect(replacement, key).not.toHaveProperty(key);
+        expect(await read(first, "moved"), key).not.toHaveProperty(key);
+      }
       expect(kept).toMatchObject({
         pauseId: "inplace",
         nextPollAt: minute(5),

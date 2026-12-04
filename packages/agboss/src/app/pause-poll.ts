@@ -11,7 +11,7 @@ import {
 } from "../channels/channel-polling.js";
 import { currentFrame } from "../flow/context/frame.js";
 import { checkedExternalRef } from "../flow/runtime/pause.js";
-import { DEFAULT_CHANNEL_TIMEOUT, type PauseChannel } from "../flow/runtime/pause-channel.js";
+import { DEFAULT_CHANNEL_TIMEOUT } from "../flow/runtime/pause-channel.js";
 import type { Clock } from "../infrastructure/clock.js";
 import { HoldReason } from "../infrastructure/execution-hold.js";
 import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
@@ -77,7 +77,6 @@ async function isFrozen(parts: PollParts, pause: PauseRecord): Promise<boolean> 
 interface Claimed {
   readonly pause: PauseRecord;
   readonly token: string;
-  readonly channel: PauseChannel;
   readonly polling: Polling;
   readonly signal: AbortSignal;
 }
@@ -85,7 +84,11 @@ interface Claimed {
 /** The poll gave the claim up, schedule untouched: the pause stays due for whoever can poll it. */
 async function released(parts: PollParts, claim: Claimed): Promise<void> {
   const { pause, token } = claim;
-  await parts.pauses.releasePoll(pause.tenantId, pause.pauseId, token).catch(() => false);
+  try {
+    await parts.pauses.releasePoll(pause.tenantId, pause.pauseId, token);
+  } catch {
+    // a release that fails leaves the claim to lapse: no other instance polls the pause until then, none is told of it
+  }
 }
 
 /** Why a poll counts as failed: told in the log, never with a message or a payload. */
@@ -132,15 +135,14 @@ async function held(parts: PollParts, claim: Claimed): Promise<void> {
 /** The channel's `poll(ask)`, called in the pause's frame under its `timeout`, read-only for effects. */
 async function polledOutcome(parts: PollParts, claim: Claimed): Promise<unknown> {
   const { deps, clock } = parts;
-  const { pause, channel, signal } = claim;
+  const { pause, polling, signal } = claim;
+  const { channel } = polling;
   const tree = await pauseTreeOf(deps, pause, await treeStateOf(deps, pause.rootExecutionId));
   const frame = pauseFrameOf(deps, pause, tree, signal);
   const timeout = channel.timeout ?? DEFAULT_CHANNEL_TIMEOUT;
-  return callInFrame({ frame, timeout, clock, interruption: signal }, () => {
-    const poll = channel.sender.poll?.bind(channel.sender);
-    if (poll === undefined) throw new TypeError(`channel ${channel.name} has no poll()`);
-    return inEffectScope("poll", channel.name, () =>
-      poll({
+  return callInFrame({ frame, timeout, clock, interruption: signal }, () =>
+    inEffectScope("poll", channel.name, () =>
+      polling.poll({
         pauseId: pause.pauseId,
         input: pause.input,
         ...(pause.toolCall === undefined ? {} : { toolCall: pause.toolCall }),
@@ -152,8 +154,8 @@ async function polledOutcome(parts: PollParts, claim: Claimed): Promise<unknown>
         // the frame's own signal: it aborts at the timeout and at the instance's stop
         signal: currentFrame()?.execution.signal ?? signal,
       }),
-    );
-  });
+    ),
+  );
 }
 
 /** The poll found no answer: the next one is scheduled where the channel said, and the reference it gave is kept. */
@@ -162,13 +164,13 @@ async function waitingOn(
   claim: Claimed,
   outcome: { readonly externalRef?: string | undefined; readonly nextPollIn?: unknown },
 ): Promise<void> {
-  const { pause, token, channel, polling } = claim;
+  const { pause, token, polling } = claim;
   const { nextPollIn } = outcome;
   if (nextPollIn !== undefined && !isPollDelay(nextPollIn))
     return failed(parts, claim, "invalid-outcome");
   let externalRef: string | undefined;
   try {
-    externalRef = checkedExternalRef(channel.name, outcome.externalRef);
+    externalRef = checkedExternalRef(polling.channel.name, outcome.externalRef);
   } catch {
     return failed(parts, claim, "invalid-outcome");
   }
@@ -228,19 +230,18 @@ export const pollOf =
   (parts: PollParts): PollPause =>
   async (pause, signal, onClaimed) => {
     const { pauses, clock, deps } = parts;
-    const channel = channelOf(deps, pause);
-    const polling = channel === undefined ? undefined : pollingOf(channel);
+    const polling = pollingOf(channelOf(deps, pause));
     // a pause opened under a build whose channel polled, polled by one whose channel does not (or the reverse): left to the webhook
-    if (channel === undefined || polling === undefined) return;
+    if (polling === undefined) return;
     if (await isFrozen(parts, pause)) return;
     if (!(await parts.canContinue(pause))) return;
     const token = randomBytes(16).toString("hex");
     const now = clock.now();
     const until = new Date(
-      now.getTime() + (channel.timeout ?? DEFAULT_CHANNEL_TIMEOUT) + POLL_CLAIM_GRACE,
+      now.getTime() + (polling.channel.timeout ?? DEFAULT_CHANNEL_TIMEOUT) + POLL_CLAIM_GRACE,
     );
     const claimed = await pauses.claimPoll(pause.tenantId, pause.pauseId, now, until, token);
     if (claimed === undefined) return;
     onClaimed();
-    await polled(parts, { pause: claimed, token, channel, polling, signal });
+    await polled(parts, { pause: claimed, token, polling, signal });
   };

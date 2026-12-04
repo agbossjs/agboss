@@ -19,6 +19,8 @@ export default defineConfig({
       "tests/config/workflow-limits-shelf.test.ts",
       "tests/units/timer-caps.test.ts",
       "tests/channels/{channel-rules-direct,pause-target-rules,pause-timing-rules,question-*,roles,discovery}.test.ts",
+      // #1492: the polling rules run with the channel rules
+      "tests/channels/channel-poll-rules.test.ts",
       "tests/calendar/working-calendar-rules.test.ts",
       "tests/graph/count-limit.test.ts",
       // what the shard's survivors asked for (#1356)

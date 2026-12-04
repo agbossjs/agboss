@@ -26,6 +26,9 @@ vi.mock("../../src/app/pause-frame.js", async () => {
     pauseFrameOf: () => ({}),
   };
 });
+vi.mock("../../src/run/versions.js", () => ({
+  executionVersions: () => ({ configHash: "hash-of-the-config" }),
+}));
 vi.mock("../../src/app/pause-notice-call.js", () => ({
   callInFrame: (_call: unknown, hook: () => Promise<unknown>) => hook(),
 }));
@@ -68,7 +71,9 @@ interface Setup {
   readonly pollFailed: ReturnType<typeof vi.fn>;
 }
 
-function setup(over: { channel?: object | null; pollInterval?: number } = {}): Setup {
+function setup(
+  over: { channel?: object | null; pollInterval?: number; hasBuild?: boolean } = {},
+): Setup {
   const poll = vi.fn(() => Promise.resolve(ChannelOutcome.awaitReply()));
   const channel =
     over.channel === null
@@ -100,7 +105,7 @@ function setup(over: { channel?: object | null; pollInterval?: number } = {}): S
     channelOf: () => channel,
     log: { warn },
     pause: { notices: { tally: { pollFailed } } },
-    build: { buildId: "build-7" },
+    build: over.hasBuild === false ? undefined : { buildId: "build-7" },
   };
   const parts = asFixture<PollParts>({
     pauses,
@@ -410,6 +415,18 @@ describe("#1492 a poll that fails", () => {
     });
 
     await expect(run(unit, stop.signal)).resolves.toEqual({ claims: 1 });
+  });
+
+  it("a hold of an instance with no build of its own names the workflow's config hash", async () => {
+    frames.unseal = true;
+    const unit = setup({ hasBuild: false });
+
+    await run(unit);
+
+    expect(unit.leasing.raiseFrameworkHold.mock.calls[0]?.[1]).toEqual({
+      reason: HoldReason.CheckpointUnreadable,
+      heldByBuildId: "hash-of-the-config",
+    });
   });
 
   it("a checkpoint no key opens holds the tree instead of backing off, and gives the claim back", async () => {

@@ -27,6 +27,10 @@ export const first = (): Date => T(7);
 export const deadline = (): Date => T(123);
 export const reminder = (): Date => T(45);
 export const cap = (): Date => new Date(Date.UTC(2026, 0, 5, 20, 0, 0, 999));
+/** The times of the poll the pause below records (#1492): when it is next due, until when it is claimed, when the last one ended. */
+export const nextPoll = (): Date => T(333);
+export const claimedUntil = (): Date => T(444);
+export const lastPolled = (): Date => T(222);
 
 /** A pending pause every time of which has milliseconds; the moments the cases act at are before 10:00. */
 export const preciseOf = (
@@ -40,6 +44,9 @@ export const preciseOf = (
   expiresAt: deadline(),
   remindAt: reminder(),
   boundAt: T(900),
+  nextPollAt: nextPoll(),
+  pollClaimedUntil: claimedUntil(),
+  lastPolledAt: lastPolled(),
   expiryBound: PauseExpiryBound.Pause,
   trail: [{ action: "opened", at: asked(), target: "refund-tool-approval", expiresAt: deadline() }],
 });
@@ -75,6 +82,9 @@ export const datesOf = (pause: PauseRecord | undefined): Date[] =>
         pause.expiresAt,
         pause.remindAt,
         pause.boundAt,
+        pause.nextPollAt,
+        pause.pollClaimedUntil,
+        pause.lastPolledAt,
         pause.closedFirst?.resolvedAt,
         ...pause.trail.flatMap((entry) => [entry.at, entry.expiresAt]),
       ].filter((at): at is Date => at !== undefined);

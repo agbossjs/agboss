@@ -35,6 +35,9 @@ const datesOf = (pause: PauseRecord): Record<string, Date> => {
     expiresAt: pause.expiresAt,
     remindAt: pause.remindAt,
     boundAt: pause.boundAt,
+    nextPollAt: pause.nextPollAt,
+    pollClaimedUntil: pause.pollClaimedUntil,
+    lastPolledAt: pause.lastPolledAt,
     "closedFirst.resolvedAt": pause.closedFirst?.resolvedAt,
   };
   pause.trail.forEach((entry, index) => {
