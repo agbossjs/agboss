@@ -118,7 +118,8 @@ describe("scripts/stryker-disables.mjs", () => {
       [
         "--input-type=module",
         "-e",
-        "const { defaultDirs } = await import(process.argv[1]);console.log(JSON.stringify(defaultDirs(process.argv[2])));",
+        "const { defaultDirs } = await import(process.argv[2]);console.log(JSON.stringify(defaultDirs(process.argv[3])));",
+        "inline", // argv[1] is not the script: importing it must not run its own check
         script,
         repo,
       ],
