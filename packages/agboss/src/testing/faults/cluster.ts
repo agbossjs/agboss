@@ -220,6 +220,8 @@ export class FaultCluster {
         ? [String(event.executionId)]
         : [],
     );
+    // neither the header row written before the first step (#1030) nor a pause's record is the end's
+    const open: readonly string[] = [ExecutionHistoryStatus.Paused, ExecutionHistoryStatus.Running];
     const saved = (root: string): boolean =>
       this.history.operations.some(
         ({ invoke, complete }) =>
@@ -227,8 +229,7 @@ export class FaultCluster {
           invoke.key === root &&
           complete?.error === undefined &&
           complete !== undefined &&
-          (invoke.input as { status?: string } | undefined)?.status !==
-            ExecutionHistoryStatus.Paused,
+          !open.includes(String((invoke.input as { status?: string } | undefined)?.status)),
       );
     await this.until("every ended root's kept record", () => ended.every(saved));
   }

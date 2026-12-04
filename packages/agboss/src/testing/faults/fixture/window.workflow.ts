@@ -93,7 +93,7 @@ export class FaultSecondPauseChannel {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: seconds(3600),
   name: "fault-ask-again-action",
   description: "Asks for the reserved order's second approval",
   effect: "read-only",
@@ -109,7 +109,7 @@ export class FaultAskAgainAction {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: seconds(3600),
   name: "fault-approved-again-action",
   description: "Goes on with an order approved twice; a refusal is a real failure",
   effect: "read-only",

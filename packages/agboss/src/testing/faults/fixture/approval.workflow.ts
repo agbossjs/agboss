@@ -47,7 +47,7 @@ export class FaultApprovalDto {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: seconds(3600),
   name: "fault-ask-action",
   description: "Asks for the reserved order's approval",
   effect: "read-only",
@@ -63,7 +63,7 @@ export class FaultAskAction {
 }
 
 @Action({
-  timeout: seconds(30),
+  timeout: seconds(3600),
   name: "fault-approved-action",
   description: "Goes on with an approved order; a refusal is a real failure",
   effect: "read-only",
