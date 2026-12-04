@@ -1,9 +1,10 @@
 import type { AssembledApplication } from "@agboss/core/internal";
-import { approvalProblems, isApprovalGated } from "./check-approvals.js";
+import { approvalDataProblems, approvalProblems, isApprovalGated } from "./check-approvals.js";
 import { assemble, modelProblem, problemBlock, type CheckProblem } from "./check-problems.js";
 import { cassetteProblems } from "./check-cassettes.js";
 import { environmentProblems } from "./check-environment.js";
 import { modelProblemsOf } from "./check-models.js";
+import { applicationPathOf } from "./application-path.js";
 import { assembleApplication, loadCliApplication } from "./cli-application.js";
 import { flagOption, textOption, type CommandContext } from "./context.js";
 import { gatesOf, runnerBoundaryWarningOf } from "../eval/project-policy.js";
@@ -19,12 +20,14 @@ import { GATES_FILE, type GatesPolicy, type Trigger } from "./gates-policy.js";
  * policy it reads.
  */
 
-/** What a gate check gets: the assembled application, the variables it reads, the policy. */
-export interface GateCheckTarget {
+/**
+ * What a gate check that loads no code gets: the variables it reads, the policy, the application's path (a
+ * name to read from, never to import). It is all `gate check --pr` has (#1467).
+ */
+export interface GateDataTarget {
   readonly context: CommandContext;
   /** The application's path as it was set: problems name it. */
   readonly file: string;
-  readonly assembled: AssembledApplication;
   /** The application module, absolute: the source the checks that read the project start from. */
   readonly applicationFile: string;
   readonly env: NodeJS.ProcessEnv;
@@ -33,6 +36,11 @@ export interface GateCheckTarget {
   readonly trigger: Trigger;
   /** The project's policy; undefined when it has no `gates.yaml` (it is ungated). */
   readonly policy: GatesPolicy | undefined;
+}
+
+/** What a gate check that loads the application gets: the assembled application besides. */
+export interface GateCheckTarget extends GateDataTarget {
+  readonly assembled: AssembledApplication;
 }
 
 /** The stage of `gate run` a failing check is reported as. */
@@ -53,8 +61,16 @@ export interface GateCheck {
    */
   readonly declaredBy?: (policy: GatesPolicy, trigger: Trigger) => boolean;
   /** Set = what the repository and the process say decides whether it applies; one that does not is not run, and not named. */
-  readonly isActive?: (target: GateCheckTarget) => boolean;
+  readonly isActive?: (target: GateDataTarget) => boolean;
   readonly run: (target: GateCheckTarget) => Promise<readonly CheckProblem[]>;
+  /**
+   * The part of the check that reads the tree as data and loads none of its code: what `--pr` runs. A check
+   * with none (it assembles or loads the application) is not run under `--pr`; it is named in `deferred`, to
+   * run in the pull request's own checkout after the trust checks.
+   */
+  readonly runAsData?: (target: GateDataTarget) => Promise<readonly CheckProblem[]>;
+  /** Set = what `runAsData` leaves undone (the part that needs the code), named in `deferred`. */
+  readonly leaves?: string;
 }
 
 /** Every check of the gate, in order. */
@@ -62,7 +78,14 @@ export const GATE_CHECKS: readonly GateCheck[] = [
   // the process's variables against what the application needs (#266, decision 43)
   { name: "environment", stage: "gate", run: environmentProblems },
   // the signers' registry, the approval ledger and every protected surface against its approval (#1466, #1467)
-  { name: "approvals", stage: "gate", isActive: isApprovalGated, run: approvalProblems },
+  {
+    name: "approvals",
+    stage: "gate",
+    isActive: isApprovalGated,
+    run: approvalProblems,
+    runAsData: approvalDataProblems,
+    leaves: "approvals: the surfaces of cases, suites and judges (hashing them loads the suites)",
+  },
   // the VCR cassettes against the components (#395 PR 4): no test is run, no key needed; a project
   // declares them with `cassettes:` — the cassettes of a repository of several applications belong to one —
   // or asks for one local run with `--cassettes`
@@ -75,7 +98,13 @@ export const GATE_CHECKS: readonly GateCheck[] = [
   },
   // every in-project component has a test that asserts something (#997): a project turns it on
   // with `tests: { required: true }`, or a trigger with `tests: required`; nothing is run
-  { name: "tests", stage: "gate", declaredBy: testsRequired, run: testPresenceProblems },
+  {
+    name: "tests",
+    stage: "gate",
+    declaredBy: testsRequired,
+    run: testPresenceProblems,
+    runAsData: testPresenceProblems,
+  },
   {
     // opt-in: it asks the providers what they serve, over the network (decision 74)
     name: "models",
@@ -98,13 +127,15 @@ export type GateCheckOutcome =
       readonly kind: "checked";
       readonly file: string;
       readonly checks: readonly string[];
+      /** Under `--pr`: the checks, and the parts of one, that load the application and so were not run here. */
+      readonly deferred: readonly string[];
       readonly problems: readonly CheckProblem[];
       /** The stage of the first check that found a problem. */
       readonly failedStage?: GateStage;
     };
 
 /** Whether a check runs: its flag asks for it, or the policy declares it, or it is one of every `gate check`. */
-function isSelected(
+export function isSelected(
   check: GateCheck,
   context: CommandContext,
   policy: GatesPolicy | undefined,
@@ -116,7 +147,25 @@ function isSelected(
   return check.flag === undefined;
 }
 
-/** Loads the application (with the project's `.env`, which the gate reads) and runs the checks. */
+/** The project the data checks read, without loading any module of it. */
+export function dataTargetOf(
+  context: CommandContext,
+  trigger: Trigger,
+  policy: GatesPolicy | undefined,
+): GateDataTarget {
+  const path = applicationPathOf(context);
+  return {
+    context,
+    file: path.shown,
+    applicationFile: path.file,
+    env: context.io.env,
+    needsSecrets: false,
+    trigger,
+    policy,
+  };
+}
+
+/** Loads the application (with the project's `.env`, which the gate reads) and runs the checks; under `--pr` it loads nothing. */
 export async function gateCheck(
   context: CommandContext,
   trigger: Trigger,
@@ -132,14 +181,11 @@ export async function gateCheck(
   const boundary = runnerBoundaryWarningOf(root, gatesOf(root));
   if (boundary !== undefined) context.say(`warning: ${boundary}`);
   const target: GateCheckTarget = {
-    context,
+    ...dataTargetOf(context, trigger, policy),
     file,
-    assembled: assembly.assembled,
     applicationFile: loaded.path.file,
-    env: context.io.env,
+    assembled: assembly.assembled,
     needsSecrets: flagOption(context.values, "models"),
-    trigger,
-    policy,
   };
   const selected = GATE_CHECKS.filter(
     (check) => isSelected(check, context, policy, trigger) && (check.isActive?.(target) ?? true),
@@ -155,6 +201,7 @@ export async function gateCheck(
     kind: "checked",
     file,
     checks: selected.map((check) => check.name),
+    deferred: [],
     problems,
     ...(failedStage === undefined ? {} : { failedStage }),
   };

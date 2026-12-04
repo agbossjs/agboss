@@ -4,7 +4,7 @@ import { openSourceProject } from "../analysis/source-project.js";
 import { coverageOf, type ComponentCoverage } from "../analysis/test-coverage.js";
 import { testFilesOf } from "../analysis/test-files.js";
 import type { CheckProblem } from "./check-problems.js";
-import type { GateCheckTarget } from "./gate-check.js";
+import type { GateDataTarget } from "./gate-check.js";
 import type { GatesPolicy, Trigger } from "./gates-policy.js";
 
 /**
@@ -55,7 +55,7 @@ export function projectCoverage(applicationFile: string): readonly ComponentCove
 export function testPresenceProblems({
   context,
   applicationFile,
-}: GateCheckTarget): Promise<readonly CheckProblem[]> {
+}: GateDataTarget): Promise<readonly CheckProblem[]> {
   const root = projectRootOf(applicationFile);
   const coverage = projectCoverage(applicationFile);
   const shown = (file: string): string =>

@@ -1,9 +1,9 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { textOption, type CommandContext } from "../cli/context.js";
 import { usageError } from "../cli/errors.js";
 import { DEFAULT_BASELINE_DIR } from "./baseline.js";
+import { runTrustedGit } from "./policy-git.js";
 
 /**
  * Whether the project has a baseline (#1467, #1466 decisions 39 and 93): once one exists — on disk, or on the
@@ -11,8 +11,7 @@ import { DEFAULT_BASELINE_DIR } from "./baseline.js";
  * from git, never from a file the branch under review could have edited.
  */
 
-const git = (cwd: string, args: readonly string[]): string =>
-  execFileSync("git", [...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const git = runTrustedGit;
 
 /** The ref `--base` names, checked to be a commit of this repository; none without the option. */
 export function baseRefOf(context: CommandContext, command: string): string | undefined {

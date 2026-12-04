@@ -1,0 +1,56 @@
+import type { CheckProblem } from "./check-problems.js";
+import type { CommandContext } from "./context.js";
+import {
+  dataTargetOf,
+  GATE_CHECKS,
+  isSelected,
+  type GateCheckOutcome,
+  type GateStage,
+} from "./gate-check.js";
+import { gatesOf, runnerBoundaryWarningOf } from "../eval/project-policy.js";
+import { rootOf } from "../eval/surfaces-cli.js";
+import type { GatesPolicy, Trigger } from "./gates-policy.js";
+
+/** What `--pr` did not run here: it needs the pull request's code, so it runs in its own checkout after the trust checks. */
+export const deferredWarning = (name: string): string =>
+  `[gate.stage-deferred] ${name} loads the pull request's code and is not run under --pr: it runs in the pull request's own checkout, after the trust checks`;
+
+/**
+ * `gate check --pr` (#1467): the checks that read the pull request's tree as data, with no module of it
+ * loaded; the checks that need the application are named in `deferred`, not passed.
+ */
+export async function gateCheckAsData(
+  context: CommandContext,
+  trigger: Trigger,
+  policy: GatesPolicy | undefined,
+): Promise<GateCheckOutcome> {
+  const target = dataTargetOf(context, trigger, policy);
+  const root = rootOf(context, target.applicationFile);
+  const boundary = runnerBoundaryWarningOf(root, gatesOf(root));
+  if (boundary !== undefined) context.say(`warning: ${boundary}`);
+  const selected = GATE_CHECKS.filter(
+    (check) => isSelected(check, context, policy, trigger) && (check.isActive?.(target) ?? true),
+  );
+  const ran = selected.filter((check) => check.runAsData !== undefined);
+  const problems: CheckProblem[] = [];
+  let failedStage: GateStage | undefined;
+  for (const check of ran) {
+    const found = (await check.runAsData?.(target)) ?? [];
+    if (found.length > 0 && failedStage === undefined) failedStage = check.stage;
+    problems.push(...found);
+  }
+  return {
+    kind: "checked",
+    file: target.file,
+    checks: ran.map((check) => check.name),
+    deferred: selected.flatMap((check) =>
+      check.runAsData === undefined
+        ? [check.name]
+        : check.leaves === undefined
+          ? []
+          : [check.leaves],
+    ),
+    problems,
+    ...(failedStage === undefined ? {} : { failedStage }),
+  };
+}

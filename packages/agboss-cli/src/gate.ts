@@ -2,8 +2,10 @@ import { resolve } from "node:path";
 import type { CommandContext, CommandHandler, CommandOutcome } from "./cli/context.js";
 import { didYouMean } from "./cli/did-you-mean.js";
 import { CliError, usageError } from "./cli/errors.js";
+import { deferredWarning, gateCheckAsData } from "./cli/gate-check-data.js";
 import { gateCheck, gateFailure, printGateProblems } from "./cli/gate-check.js";
 import { gateRun } from "./cli/gate-run.js";
+import { gateRunAsData } from "./cli/gate-run-data.js";
 import {
   GATES_FILE,
   isTrigger,
@@ -12,6 +14,7 @@ import {
   type GatesPolicy,
   type Trigger,
 } from "./cli/gates-policy.js";
+import { prCheckoutOf } from "./cli/pr-checkout.js";
 import { packageDirOf } from "./cli/project-env.js";
 
 /** The trigger the command line names: one of the four, and declared when the project has a policy. */
@@ -43,8 +46,9 @@ async function check(
   context: CommandContext,
   trigger: Trigger,
   policy: GatesPolicy | undefined,
+  asData: boolean,
 ): Promise<CommandOutcome> {
-  const found = await gateCheck(context, trigger, policy);
+  const found = await (asData ? gateCheckAsData : gateCheck)(context, trigger, policy);
   const base = { trigger, policy: policy === undefined ? null : GATES_FILE };
   if (found.kind === "unassembled") {
     found.problems.forEach((problem) => {
@@ -60,14 +64,21 @@ async function check(
     };
   }
   printGateProblems(context, found.problems);
-  const result = { ...base, checks: found.checks, problems: found.problems };
+  const result = {
+    ...base,
+    checks: found.checks,
+    ...(asData ? { deferred: found.deferred } : {}),
+    problems: found.problems,
+  };
+  const warnings = found.deferred.map(deferredWarning);
   if (found.problems.length === 0) {
     context.say(`ok: gate check ${trigger} — ${found.checks.join(", ")}`);
-    return { result };
+    return { result, warnings };
   }
   const stage = found.failedStage ?? "gate";
   return {
     result: { ...result, failedStage: stage },
+    warnings,
     failure: gateFailure(found.problems.length, stage),
   };
 }
@@ -77,6 +88,7 @@ function run(
   context: CommandContext,
   trigger: Trigger,
   policy: GatesPolicy | undefined,
+  asData: boolean,
 ): Promise<CommandOutcome> {
   if (policy === undefined)
     throw usageError(
@@ -84,14 +96,21 @@ function run(
       "gate.no-policy",
       `${GATES_FILE} not found: gate run runs the stages it declares`,
     );
-  return gateRun(context, trigger, policy);
+  return (asData ? gateRunAsData : gateRun)(context, trigger, policy);
 }
 
 /** `agboss gate check <trigger> | run <trigger>` (#1464): the project gate. */
-export const handle: CommandHandler = (context) => {
+export const handle: CommandHandler = (invoked) => {
+  // `--pr <dir>` (#1467): the tree under review is the project this call reads, as data; nothing of it is loaded
+  const pr = prCheckoutOf(invoked);
+  const context: CommandContext =
+    pr === undefined ? invoked : { ...invoked, io: { ...invoked.io, cwd: pr.dir } };
   const [sub, given] = context.positionals;
   const root = packageDirOf(context.io.cwd) ?? resolve(context.io.cwd);
   const policy = readGatesPolicy(root);
   const trigger = triggerOf(context, given, policy);
-  return sub === "run" ? run(context, trigger, policy) : check(context, trigger, policy);
+  const asData = pr !== undefined;
+  return sub === "run"
+    ? run(context, trigger, policy, asData)
+    : check(context, trigger, policy, asData);
 };

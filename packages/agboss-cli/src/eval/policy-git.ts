@@ -1,14 +1,28 @@
 import { execFileSync } from "node:child_process";
 import { accessSync, constants, readdirSync, statSync } from "node:fs";
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import { devNull } from "node:os";
 import { fail } from "./policy-area.js";
 
-/** `PATH` without a relative entry (the working directory) and without the folders a package installs executables into. */
+/** Trees whose code this process must never run: a pull request's checkout (`gate --pr`, #1467). */
+const untrustedRoots: string[] = [];
+
+/** From now on no executable under `dir` is run as `git`, whatever `PATH` says. */
+export function refuseCodeFrom(dir: string): void {
+  untrustedRoots.push(resolve(dir));
+}
+
+const isUnder = (dir: string, entry: string): boolean => {
+  const path = relative(dir, resolve(entry));
+  return path === "" || (!path.startsWith("..") && !isAbsolute(path));
+};
+
+/** `PATH` without a relative entry (the working directory), without the folders a package installs executables into and without a refused tree. */
 function trustedPathOf(path: string): string {
   return path
     .split(delimiter)
     .filter((entry) => isAbsolute(entry))
+    .filter((entry) => !untrustedRoots.some((dir) => isUnder(dir, entry)))
     .filter((entry) => !/(?:^|[\\/])node_modules[\\/]\.bin[\\/]?$/u.test(entry))
     .join(delimiter);
 }
@@ -124,4 +138,15 @@ export function walkOf(root: string, enters: (folder: string) => boolean): strin
   };
   visit(root, "");
   return found;
+}
+
+/**
+ * Runs git (the absolute one of `trustedGitOf`, the hardened options, the sanitised environment) in `cwd` and
+ * returns its output; throws when git is not installed or exits non-zero — never falls back to a `git` the
+ * `PATH` of a tree under review could name.
+ */
+export function runTrustedGit(cwd: string, args: readonly string[]): string {
+  const git = trustedGitOf();
+  if (git === undefined) throw new Error("git is not installed on a trusted PATH");
+  return gitRunnerOf(cwd, git)(args);
 }

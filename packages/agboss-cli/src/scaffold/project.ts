@@ -111,6 +111,11 @@ export function planProject(spec: WorkflowSpec): FileToWrite[] {
     // `npm run lint` (#388): typescript-eslint and the AGBoss rules (`@agboss/core/eslint`)
     { path: "eslint.config.js", content: render("project/eslint.config.js.tmpl", {}) },
     { path: "gates.yaml", content: render("project/gates.yaml.tmpl", {}) },
+    // the pull request's gate runs from a trusted checkout of the base branch; the pull request is data (#1467, ADR-0038)
+    {
+      path: ".github/workflows/agboss-gate.yml",
+      content: render("project/agboss-gate.yml.tmpl", {}),
+    },
     { path: ".env.example", content: render("project/env.example.tmpl", {}) },
     { path: ".gitignore", content: render("project/gitignore.tmpl", {}) },
     { path: "README.md", content: render("project/README.md.tmpl", variables) },

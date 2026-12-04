@@ -62,7 +62,7 @@ const failed = (stage: string, kind: CliErrorKind): StageReport => ({
 });
 
 /** `gate run`'s outcome: where it stopped and why. */
-function outcomeOf(
+export function outcomeOf(
   trigger: Trigger,
   stages: readonly StageReport[],
   pending: readonly string[],
@@ -120,17 +120,19 @@ function languageStop(
 }
 
 /** The gate stage: what the repository and the process say, after the earlier stages passed. */
-async function gateStop(
+export async function gateStop(
   context: CommandContext,
   trigger: Trigger,
   policy: GatesPolicy,
   before: readonly StageReport[],
+  check: typeof gateCheck = gateCheck,
 ): Promise<{
   readonly stages: readonly StageReport[];
   readonly stop?: Stop;
   readonly ok?: string;
+  readonly deferred?: readonly string[];
 }> {
-  const checked = await gateCheck(context, trigger, policy);
+  const checked = await check(context, trigger, policy);
   if (checked.kind === "unassembled")
     return {
       stages: [...before, failed("gate", "language")],
@@ -144,17 +146,22 @@ async function gateStop(
       },
     };
   if (checked.problems.length === 0)
-    return { stages: [...before, passed("gate")], ok: checked.checks.join(", ") };
+    return {
+      stages: [...before, passed("gate")],
+      ok: checked.checks.join(", "),
+      deferred: checked.deferred,
+    };
   printGateProblems(context, checked.problems);
   const stage = checked.failedStage ?? "gate";
   return {
     stages: [...before, failed(stage, "gate")],
     stop: { failure: gateFailure(checked.problems.length, stage), failedStage: stage },
+    deferred: checked.deferred,
   };
 }
 
 /** Whether the policy asks for the tests stage at this trigger. */
-const asksTests = (policy: GatesPolicy, trigger: Trigger): boolean =>
+export const asksTests = (policy: GatesPolicy, trigger: Trigger): boolean =>
   policy.tests !== undefined || policy.gates?.[trigger]?.tests !== undefined;
 
 /** The project's root: the folder of the nearest `package.json` from the working directory. */
