@@ -74,6 +74,7 @@ function tokensPerAttempt(use: ModelUse, provider: KeptModelProviderOptions): nu
   if (use.purpose === ModelKind.Decisions) return DECISIONS_MAX_OUTPUT_TOKENS;
   const maxTokens = use.settings?.maxTokens;
   if (maxTokens === undefined) return undefined;
+  // Stryker disable next-line OptionalChaining: equivalent: `maxTokens` was read from the settings above, so they are there
   const reasoning = use.settings?.reasoning ?? provider.reasoning;
   return maxTokens + (reasoning.kind === "on" ? (reasoning.budget?.tokens ?? 0) : 0);
 }

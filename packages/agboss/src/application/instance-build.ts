@@ -1,7 +1,7 @@
 import type { BuildOptions } from "../app/app-deps.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import { lazyLoad } from "../infrastructure/clock.js";
-import { BuildStatus, UNATTESTED_BUILD, type StartedBuild } from "../manifest/build-status.js";
+import { BuildStatus, type StartedBuild } from "../manifest/build-status.js";
 import type { AssembledApplication } from "./assemble.js";
 import type { InstanceSeams } from "./instance-seams.js";
 
@@ -28,7 +28,7 @@ export async function buildOf(
 
 /** What the start log says of the build: nothing for an unattested Day 0, a line for the others. */
 export function logBuild(log: FrameworkLog, build: StartedBuild): void {
-  if (build === UNATTESTED_BUILD || build.status === BuildStatus.Unattested) return;
+  if (build.status === BuildStatus.Unattested) return;
   if (build.status === BuildStatus.Attested)
     log.info("build.attested", `build ${build.buildId ?? ""} is attested`);
   else

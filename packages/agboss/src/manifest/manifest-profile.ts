@@ -1,5 +1,5 @@
 import { canonicalDigest, sha256Hex, withoutKey } from "../trust/canonical.js";
-import { modelIdentityDigest, type ModelHop } from "../trust/digests.js";
+import { modelIdentityDigest } from "../trust/digests.js";
 import { versionOf } from "../turns/index.js";
 import type { AssembledApplication } from "../application/assemble.js";
 import { describedApplicationOf } from "../describe/application.js";
@@ -42,48 +42,41 @@ export const snapshotKindOf = (model: string, modelSnapshot: string | undefined)
     ? SnapshotKind.Pinned
     : SnapshotKind.UnversionedAlias;
 
-interface ModelUse {
+export interface ModelUse {
   readonly model: string;
   readonly modelProvider?: string | undefined;
   readonly modelSnapshot?: string | undefined;
   readonly parameters: Readonly<Record<string, unknown>>;
 }
 
-const OWN_KEYS = new Set([
-  "model",
-  "modelProvider",
-  "modelSnapshot",
-  "price",
-  "unpriced",
-  "kind",
-  "tools",
-  "description",
-  "files",
-]);
+/** What `resolveSettings` returns of a model's identity and account: not a generation parameter. */
+const OWN_KEYS = new Set(["model", "modelProvider", "price", "unpriced"]);
 
 /** A model use's identity: no endpoint (it lives in the runtime configuration, decision 74). */
-function modelOf(use: ModelUse): ManifestModel {
-  const hop: ModelHop & { modelSnapshot?: string } = {
-    provider: use.modelProvider ?? "default",
-    model: use.model,
-    ...(use.modelSnapshot === undefined ? {} : { modelSnapshot: use.modelSnapshot }),
-    generationParameters: plainDataOf(use.parameters) as Record<string, unknown>,
-  };
+export function modelOf(use: ModelUse): ManifestModel {
+  const snapshot = use.modelSnapshot === undefined ? {} : { modelSnapshot: use.modelSnapshot };
+  const generationParameters = plainDataOf(use.parameters) as Record<string, unknown>;
+  const provider = use.modelProvider ?? "default";
   return {
-    provider: hop.provider,
-    model: hop.model,
-    ...(hop.modelSnapshot === undefined ? {} : { modelSnapshot: hop.modelSnapshot }),
-    snapshotKind: snapshotKindOf(hop.model, hop.modelSnapshot),
-    generationParameters: hop.generationParameters ?? {},
+    provider,
+    model: use.model,
+    ...snapshot,
+    snapshotKind: snapshotKindOf(use.model, use.modelSnapshot),
+    generationParameters,
     fallbackChain: [],
-    modelIdentityDigest: modelIdentityDigest(hop),
+    modelIdentityDigest: modelIdentityDigest({
+      provider,
+      model: use.model,
+      ...snapshot,
+      generationParameters,
+    }),
   };
 }
 
 type Settings = Parameters<typeof resolveSettings>[0];
 
 /** The settings of a chat model as they run: its own over the workflow's defaults, without the identity keys. */
-function chatUse(
+export function chatUse(
   settings: Settings & { modelSnapshot?: string },
   workflow: AssembledWorkflow,
 ): ModelUse {
@@ -99,7 +92,7 @@ function chatUse(
   };
 }
 
-type Slot = [string, ModelUse];
+export type Slot = [string, ModelUse];
 
 /** The models of the workflow's own config: its agents, judges and compactions. */
 function configSlotsOf(workflow: AssembledWorkflow): Slot[] {
@@ -133,7 +126,7 @@ function flowSlotsOf(workflow: AssembledWorkflow): Slot[] {
 }
 
 /** The model slots of one workflow, by slot key (`<workflow>/<kind>:<name>`). */
-const modelSlotsOf = (workflow: AssembledWorkflow): Slot[] => [
+export const modelSlotsOf = (workflow: AssembledWorkflow): Slot[] => [
   ...configSlotsOf(workflow),
   ...flowSlotsOf(workflow),
 ];
@@ -142,7 +135,7 @@ const modelSlotsOf = (workflow: AssembledWorkflow): Slot[] => [
 const textOf = (input: unknown): string => promptTextOf(input) ?? "";
 
 /** The prompt slots of one workflow: what each model reads, with its variables resolved. */
-function promptSlotsOf(workflow: AssembledWorkflow): [string, ManifestPrompt][] {
+export function promptSlotsOf(workflow: AssembledWorkflow): [string, ManifestPrompt][] {
   const name = workflow.config.name;
   const slots: [string, ManifestPrompt][] = [];
   for (const [agent, input] of Object.entries(workflow.prompts))
@@ -169,7 +162,7 @@ function promptSlotsOf(workflow: AssembledWorkflow): [string, ManifestPrompt][] 
 }
 
 /** The operational values `configHash` leaves out of a workflow, as data. */
-function operationalOf(workflow: AssembledWorkflow): unknown {
+export function operationalOf(workflow: AssembledWorkflow): unknown {
   const { defaults, agents } = workflow.config;
   const limits = withoutKey(
     withoutKey(withoutKey(describedLimitsOf(workflow), "worstCases"), "bounds"),
@@ -189,7 +182,7 @@ function operationalOf(workflow: AssembledWorkflow): unknown {
 }
 
 /** The model providers' driver settings (endpoint, timeout, policies, fallback, cost), by provider name. */
-function providersOf(assembled: AssembledApplication): Record<string, unknown> {
+export function providersOf(assembled: AssembledApplication): Record<string, unknown> {
   const listed = assembled.providers.filter(isModelProviderClass);
   const named = assembled.workflows.flatMap((workflow) => workflow.modelProviders);
   return Object.fromEntries(

@@ -74,7 +74,8 @@ export function beforeRatchetOf(
 ): ReadonlySet<string> {
   // by fingerprint, never by id: a batch that reuses an early batch's id is another batch
   const { hardwareSince, hardwareCutoffDigest } = registry;
-  if (hardwareSince === undefined || hardwareCutoffDigest === undefined) return new Set();
+  // no digest names no prefix: the loop below matches none, and the set is empty
+  if (hardwareSince === undefined) return new Set();
   let matched = 0;
   for (let at = 0; at <= verifiedAtPolicy.length; at += 1)
     if (

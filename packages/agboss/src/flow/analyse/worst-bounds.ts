@@ -1,6 +1,6 @@
 import type { ComponentName } from "../registry.js";
 import { reachableFrom, type FlowGraph, type FlowNode } from "./flow-graph.js";
-import { mostStepsFrom, weightOf } from "./steps.js";
+import { mostStepsFrom } from "./steps.js";
 import { boundedStepsFrom } from "./strongly-connected.js";
 
 /**
@@ -77,12 +77,12 @@ export function ownBoundsOf(
   const weighing =
     (measure: "time" | "tokens" | "rollback") =>
     (node: FlowNode | undefined): number =>
-      node === undefined ? 0 : (bounds.get(node.name)?.[measure] ?? 0);
+      node === undefined ? 0 : boundOf(node)[measure];
   // what the report names: the nodes this start can reach, not every node of the workflow
   const reachable = reachableFrom([start], graph.edges);
-  const reached = new Map([...bounds].filter(([name]) => name === start || reachable.has(name)));
-  const steps = mostStepsFrom(graph, start, weightOf);
-  const stepsCap = steps === undefined ? maxSteps : Math.min(steps, maxSteps);
+  const reached = new Map([...bounds].filter(([name]) => reachable.has(name)));
+  // the path's own weight is under `steps × heaviest` already: `maxSteps` caps only what the graph leaves unbounded
+  const stepsCap = maxSteps;
   return {
     start,
     time: mostWeighing(graph, start, stepsCap, weighing("time")),

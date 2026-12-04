@@ -852,6 +852,65 @@ describe("the pin", () => {
     expect(codes({ genesisHash: root, minimumSequence: 0 })).toEqual([]);
   });
 
+  it("each refusal of the pin says what is missing, in these words", () => {
+    const head = registryRecordHash(must(registry.records[0]));
+    const only = (pin: object) =>
+      verifyRegistry(registry.text, { genesisHash: root, ...pin }).findings;
+    const rollback = (message: string, seq?: number) => ({
+      code: RegistryCode.Rollback,
+      message: `[signers.rollback] ${message}`,
+      severity: "error",
+      ...(seq === undefined ? {} : { seq }),
+    });
+    expect(only({ minimumHead: head })).toStrictEqual([
+      rollback(
+        "a pinned head (AGBOSS_SIGNERS_HEAD) names no minimum sequence: the rollback check cannot run, so no approval counts",
+      ),
+    ]);
+    expect(only({ requirePin: true })).toStrictEqual([
+      rollback(
+        "the root is pinned without a minimum sequence (AGBOSS_SIGNERS_MINIMUM_SEQUENCE) and this run requires one: a rolled-back registry cannot be told, so no approval counts",
+      ),
+    ]);
+    expect(only({ minimumSequence: 0, requirePin: true })).toStrictEqual([
+      rollback(
+        "the minimum sequence is pinned without the hash of its record (AGBOSS_SIGNERS_HEAD) and this run requires one: a forked registry cannot be told, so no approval counts",
+      ),
+    ]);
+    expect(only({ minimumSequence: 1, minimumHead: "0".repeat(64) })).toStrictEqual([
+      rollback(
+        "the record at the pinned sequence 1 is not the pinned head (AGBOSS_SIGNERS_HEAD): the registry is a fork of the pinned one",
+        1,
+      ),
+    ]);
+  });
+
+  it("a chain that has no record at the pinned sequence has no head to match", () => {
+    const chain: Chain = {
+      records: [{ ...must(registry.records[0]), seq: 5 }],
+      genesisHash: root,
+      signers: new Map(),
+      byFingerprint: new Map(),
+      findings: [],
+      hardwareSince: undefined,
+    };
+    checkPin(chain, { genesisHash: root, minimumSequence: 3, minimumHead: "a".repeat(64) });
+    // not even the hash of a record that is not there makes it the pinned one
+    const emptyHash = registryRecordHash(undefined as never);
+    const again: Chain = { ...chain, findings: [] };
+    checkPin(again, { genesisHash: root, minimumSequence: 3, minimumHead: emptyHash });
+    expect(again.findings).toStrictEqual(chain.findings);
+    expect(chain.findings).toStrictEqual([
+      {
+        code: RegistryCode.Rollback,
+        message:
+          "[signers.rollback] the record at the pinned sequence 3 is not the pinned head (AGBOSS_SIGNERS_HEAD): the registry is a fork of the pinned one",
+        severity: "error",
+        seq: 3,
+      },
+    ]);
+  });
+
   it("a registry that reaches the minimum, or goes past it, is not rolled back; below it, it is, and says where it ends", () => {
     expect(rollbackOf(undefined)).toEqual([]);
     expect(rollbackOf(0)).toEqual([]);

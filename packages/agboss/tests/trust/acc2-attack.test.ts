@@ -131,6 +131,19 @@ describe("A1 the base branch's registry is a prefix of the branch's", () => {
         (f) => f.seq,
       ),
     ).toEqual([1]);
+    // line ends and the blanks around a line are no part of it
+    expect(registryNotExtendedFindings(lines.slice(0, 2).join("\r\n"), lines.join("\n"))).toEqual(
+      [],
+    );
+    expect(registryNotExtendedFindings(`  ${must(lines[0])} \t`, lines.join("\n"))).toEqual([]);
+    expect(registryNotExtendedFindings(base, lines.slice(0, 1).join("\n"))).toStrictEqual([
+      {
+        code: RegistryCode.NotAppended,
+        message: `[${RegistryCode.NotAppended}] the registry of the base branch is not a prefix of this branch's: its record 1 is missing or changed, a branch only appends`,
+        severity: "error",
+        seq: 1,
+      },
+    ]);
     // the same lines in another order are not a prefix
     expect(
       registryNotExtendedFindings(base, [lines[1], lines[0]].join("\n")).map((f) => f.code),

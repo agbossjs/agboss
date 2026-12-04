@@ -48,7 +48,14 @@ async function walk(root: string, directory: string, found: Record<string, strin
 export async function inventoryOf(directory: string): Promise<Record<string, string>> {
   const found: Record<string, string> = {};
   await walk(directory, directory, found);
-  return Object.fromEntries(Object.entries(found).sort(([a], [b]) => (a < b ? -1 : 1)));
+  const digestOf = (name: string): string =>
+    // Stryker disable next-line StringLiteral: equivalent: every key of `found` has its digest
+    found[name] ?? "";
+  return Object.fromEntries(
+    Object.keys(found)
+      .sort()
+      .map((name) => [name, digestOf(name)]),
+  );
 }
 
 /** How a directory differs from an inventory: the names only, never a content. */

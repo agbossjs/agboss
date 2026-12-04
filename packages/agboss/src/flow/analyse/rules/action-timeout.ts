@@ -2,6 +2,7 @@ import { ComponentKind } from "../../runtime/records.js";
 import { violation, type RuleViolation } from "../../../graph/rule-error.js";
 import { MAX_TIMEOUT, timerProblemOf } from "../../../units/timer-limits.js";
 import { arbiterOf, isCodeArbiter } from "../../decorators/arbiter.js";
+import type { Class } from "../../../components/injection.js";
 import { isCodeRouter } from "../../decorators/router.js";
 import type { AnalysisContext } from "./context.js";
 
@@ -43,9 +44,9 @@ function boundedNodes(
   });
   const arbiters = new Map<string, unknown>();
   for (const edge of context.graph.edges) {
-    const arbiter = edge.launch?.arbitratedBy;
-    const declaration = arbiter === undefined ? undefined : arbiterOf(arbiter);
-    if (arbiter !== undefined && declaration !== undefined && isCodeArbiter(declaration.options))
+    // no launch, no arbiter: `arbiterOf` answers `undefined` for no class, as for an undecorated one
+    const declaration = arbiterOf(edge.launch?.arbitratedBy as Class);
+    if (declaration !== undefined && isCodeArbiter(declaration.options))
       arbiters.set(declaration.options.name, declaration.options.timeout);
   }
   return [...nodes, ...[...arbiters].map(([name, own]) => ({ name, what: "code @Arbiter", own }))];

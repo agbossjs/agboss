@@ -37,10 +37,7 @@ const changedSlots = <T>(
   });
 
 const promptName = (slot: string): string =>
-  slot
-    .split("/")
-    .at(-1)
-    ?.replace(/^[a-z]+:/, "") ?? slot;
+  slot.slice(slot.lastIndexOf("/") + 1).replace(/^[a-z]+:/, "");
 
 /** What differs between a sealed profile and the one the running application resolves. */
 export function profileProblemsOf(
@@ -147,6 +144,7 @@ async function attestationProblemsOf(
       ...(isSet(env.AGBOSS_SIGNERS_HEAD) ? { minimumHead: env.AGBOSS_SIGNERS_HEAD } : {}),
       requirePin: isSet(env.AGBOSS_SIGNERS_ROOT),
     },
+    // Stryker disable next-line StringLiteral: equivalent: only "hardware" asks more of a registry's records than any other level
     "ssh-key",
   );
   const errors = registry.findings.filter((one) => one.severity === "error");

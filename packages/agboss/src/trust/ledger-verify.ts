@@ -167,6 +167,7 @@ function ratchetEarlyOf(
       "signer" in judge(batch, byFingerprint.get(batch.signer), registry, mode) &&
       forgedIds(batch).length === 0,
   );
+  // Stryker disable next-line ArrayDeclaration: equivalent: the findings of this call are dropped, only the refused set is read
   const refused = checkCutoffs(atPolicy, registry, []);
   return beforeRatchetOf(
     atPolicy.filter((batch) => !refused.has(batch.batchId)),

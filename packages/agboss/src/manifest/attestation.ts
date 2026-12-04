@@ -55,13 +55,11 @@ function sequenceProblemOf(
   const added = registry.records.find(
     (one) => (one.op === "add" || one.op === "genesis") && one.signer.id === signer.id,
   )?.seq;
-  const head = registry.records.at(-1)?.seq;
+  // a signer never added, or no record at all: no sequence lies between them
+  const first = added ?? Number.POSITIVE_INFINITY;
+  const last = registry.records.at(-1)?.seq ?? Number.NEGATIVE_INFINITY;
   const at = attestation.registrySequence;
-  return added !== undefined &&
-    head !== undefined &&
-    Number.isSafeInteger(at) &&
-    at >= added &&
-    at <= head
+  return Number.isSafeInteger(at) && at >= first && at <= last
     ? undefined
     : problem(
         BuildCode.AttestationInvalid,
@@ -79,7 +77,9 @@ function retiredProblemOf(
   const at = registry.records.find(
     (one) => one.op === "retire" && one.signer.id === signer.id,
   )?.seq;
-  return at !== undefined && attestation.registrySequence < at
+  // a key said to be retired by no record has no cutoff: none of its attestations count
+  const cutoff = at ?? Number.NEGATIVE_INFINITY;
+  return attestation.registrySequence < cutoff
     ? undefined
     : problem(
         BuildCode.AttestationInvalid,

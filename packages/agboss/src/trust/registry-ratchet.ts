@@ -21,7 +21,7 @@ export function hardwareFromOf(records: readonly RegistryRecord[]): number | und
 
 /** The level record `at` is signed at: from the ratchet on, hardware; before it, what the policy asks — a ratchet only raises. */
 export function levelOf(chain: Chain, at: number, mode: SigningMode): SigningMode {
-  return chain.hardwareSince !== undefined && at >= chain.hardwareSince ? "hardware" : mode;
+  return at >= (chain.hardwareSince ?? Number.POSITIVE_INFINITY) ? "hardware" : mode;
 }
 
 /** A software approver may not join a registry that requires hardware. */
