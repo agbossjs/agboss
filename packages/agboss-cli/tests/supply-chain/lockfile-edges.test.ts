@@ -432,11 +432,11 @@ describe("pnpm-lock.yaml: what an entry is", () => {
     expect(developmentOnly(devToo)).toEqual([true]);
   });
 
-  it("v9: an importer entry that is no mapping, or has no tables, says nothing", () => {
+  it("v9: an importer entry of a name of the scope that is no mapping is refused as an alias; tables of another shape say nothing", () => {
     const text = `lockfileVersion: '9.0'\nimporters:\n  a: 5\n  b:\n    dependencies: 7\n    devDependencies:\n      '@agboss/core': null\n      '@agboss/cli': text\npackages:\n${registered()}`;
-    // a name listed under devDependencies, whatever its entry, is a development name
     expect(pnpmLockPackages(text)).toEqual([
-      registryCopy("@agboss/core", { developmentOnly: true }),
+      placeholder("@agboss/core", "alias"),
+      placeholder("@agboss/cli", "alias"),
     ]);
     expect(
       pnpmLockPackages(`lockfileVersion: '9.0'\nimporters: 5\npackages:\n${registered()}`),
@@ -450,7 +450,11 @@ describe("pnpm-lock.yaml: what an entry is", () => {
     const text = v9(
       "    dependencies:\n      '@agboss/core':\n        specifier: link:../core\n        version: link:../core\n      '@agboss/cli':\n        specifier: file:../cli\n        version: file:../cli\n      left-pad:\n        specifier: link:../lp\n        version: link:../lp\n      '@agboss/redis':\n        specifier: ^0.1.1\n        version: 0.1.1\n      '@agboss/mongodb':\n        specifier: ^0.1.1\n        version: x-link:y\n      '@agboss/postgres':\n        specifier: ^0.1.1\n        version: x-file:y\n      '@agboss/langfuse':\n        specifier: ^0.1.1\n        version: ['link:../lf']\n",
     );
+    // a version that is neither a semver nor a path is no package of the scope at all: refused as an alias
     expect(pnpmLockPackages(text)).toEqual([
+      placeholder("@agboss/mongodb", "alias"),
+      placeholder("@agboss/postgres", "alias"),
+      placeholder("@agboss/langfuse", "alias"),
       placeholder("@agboss/core", "local"),
       placeholder("@agboss/cli", "local"),
     ]);
@@ -480,7 +484,7 @@ describe("pnpm-lock.yaml: what an entry is", () => {
 
   it("v9: a name that is another's, or another's resolution, is an alias; a peer suffix is no name", () => {
     const entry = (name: string, specifier: string, version: string): string =>
-      `      '${name}':\n        specifier: ${specifier}\n        version: '${version}'\n`;
+      `      '${name}':\n        specifier: ${specifier}\n        version: ${JSON.stringify(version)}\n`;
     const aliases = (body: string, packages = ""): readonly LockedPackage[] =>
       (pnpmLockPackages(v9(`    dependencies:\n${body}`, packages)) ?? []).filter(
         (one) => one.source === "alias",
@@ -512,31 +516,97 @@ describe("pnpm-lock.yaml: what an entry is", () => {
     expect(aliases(entry("harmless", "npm:@agboss/core", "link:../x"))).toEqual([
       placeholder("@agboss/core", "alias"),
     ]);
-    // a resolution that is not a text names nothing
+    // a resolution that is not a text is no semver: refused
     expect(
       aliases(
         "      '@agboss/core':\n        specifier: ^1.0.0\n        version: ['evil@1.0.0']\n",
       ),
-    ).toEqual([]);
-    // a registry version, with or without peers, names no other package
+    ).toEqual([placeholder("@agboss/core", "alias")]);
+    // a plain semver, with or without peers (that may nest, and name anything), is the package itself
     for (const version of [
       "0.1.1",
+      "0.1.1-rc.1",
+      "0.1.1+build.5",
+      "0.1.1-rc.1+build.5",
       "0.1.1(@agboss/core@0.1.1)",
       "0.1.1(zod@3.0.0)",
+      "0.1.1(zod@3.0.0)(react@18.0.0)",
+      "0.1.1(a@1(b@2))",
       "link:../a@b",
+      "file:../x",
+    ])
+      expect(aliases(entry("@agboss/postgres", "^0.1.1", version))).toEqual([]);
+    // anything else under a name of the scope is not that package: refused as an alias, whatever it looks like
+    for (const version of [
       "@agboss/core",
+      "@agboss/core@0.1.1",
       "evil",
+      "evil@1.0.0",
+      "Foo@1.0.0",
+      "a_b@1.0.0",
       "-x@1",
       "@/x@1",
       "@evil@1",
+      "npm:@agboss/core@0.1.1",
+      "npm:evil@1.0.0",
+      " 0.1.1",
+      "0.1.1 ",
+      "0.1.1 evil@1.0.0",
+      "0.1",
+      "latest",
+      "^0.1.1",
+      "01.1.1x",
+      "0.1.1(",
+      "0.1.1)",
+      "0.1.1(x)@evil@1.0.0",
+      "0.1.1(x))@evil",
+      "0.1.1\nevil@1",
+      "0.1.\u0661",
+      "lînk:../x",
+      "Link:../x",
+      "http://example.com/x.tgz",
+      "git+ssh://git@github.com/x/y.git",
+      "",
     ])
-      expect(aliases(entry("@agboss/postgres", "^0.1.1", version))).toEqual([]);
-    // an entry with no specifier and no version, or of another type
-    expect(aliases(entry("@agboss/core", "5", "5"))).toEqual([]);
+      expect(aliases(entry("@agboss/postgres", "^0.1.1", version))).toEqual([
+        placeholder("@agboss/postgres", "alias"),
+      ]);
+    // a name outside the scope that puts a package of the scope in its place: reported under the scope's name, in any case or spacing
+    for (const version of [
+      "@agboss/core@0.1.1",
+      "@Agboss/Core@0.1.1",
+      "@AGBOSS/core@0.1.1",
+      " @agboss/core@0.1.1",
+      "@agboss/core@0.1.1 ",
+      "@agboss/core",
+    ])
+      expect(aliases(entry("harmless", "^0.1.0", version))).toEqual([
+        placeholder("@agboss/core", "alias"),
+      ]);
+    // a name outside the scope under any other version is no concern of the scope's
+    for (const version of [
+      "0.1.1",
+      "Foo@1.0.0",
+      "evil@1",
+      "npm:evil@1",
+      "",
+      "@evil/pkg@1",
+      "@agb\u043ess/core@1",
+    ])
+      expect(aliases(entry("harmless", "^0.1.0", version))).toEqual([]);
+    // an entry with no version, or of another type, under a name of the scope
+    expect(aliases(entry("@agboss/core", "5", "5"))).toEqual([
+      placeholder("@agboss/core", "alias"),
+    ]);
     const loose = "      '@agboss/core':\n        specifier: 5\n        version: 7\n";
-    expect(aliases(loose)).toEqual([]);
-    expect(aliases("      '@agboss/core': null\n")).toEqual([]);
-    expect(aliases("      '@agboss/core': text\n")).toEqual([]);
+    expect(aliases(loose)).toEqual([placeholder("@agboss/core", "alias")]);
+    expect(aliases("      '@agboss/core': null\n")).toEqual([placeholder("@agboss/core", "alias")]);
+    expect(aliases("      '@agboss/core': text\n")).toEqual([placeholder("@agboss/core", "alias")]);
+    expect(aliases("      '@agboss/core':\n        specifier: ^1\n")).toEqual([
+      placeholder("@agboss/core", "alias"),
+    ]);
+    // and under a name outside it, nothing
+    expect(aliases("      harmless: null\n")).toEqual([]);
   });
 
   it("v9: an alias replaces the copy of its name in the packages and is one entry", () => {

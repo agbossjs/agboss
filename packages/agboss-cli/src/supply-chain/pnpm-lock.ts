@@ -48,28 +48,43 @@ function importerNames(importers: unknown): {
 const isLinked = (entry: unknown): boolean =>
   isRecord(entry) && typeof entry.version === "string" && /^(?:link|file):/u.test(entry.version);
 
-const NAMED = /^(@[a-z0-9][\w.-]*\/[a-z0-9][\w.-]*|[a-z0-9][\w.-]*)@[^(]/u;
+/** What pnpm writes as the version of a registry package: a plain semver, then peer suffixes `(…)` that may nest and name anything. */
+const DIRECT =
+  /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?(?:\((?:[^()]|\([^()]*\))*\))*$/u;
 
-/** The name an importer's entry really installs: an `npm:` specifier, or a `<name>@<version>` resolution of another name. */
-function installedNameOf(entry: unknown): string | undefined {
-  if (!isRecord(entry)) return undefined;
-  const target = typeof entry.specifier === "string" ? npmAliasTarget(entry.specifier) : undefined;
-  if (target !== undefined) return target;
-  // `<name>@<version>`, the name with its scope; a registry version is no name, and what follows `(` is peers
-  const named = typeof entry.version === "string" ? NAMED.exec(entry.version) : null;
-  return named?.[1];
+/**
+ * The name of the scope an importer's entry puts somewhere it is not, or undefined when it does not. A positive
+ * grammar that fails closed: an entry is the package it is named for only when its version is a plain semver (peers
+ * allowed) or a `link:` / `file:` path (`linkedNames` takes those); a package of the scope under any other version —
+ * `name@version`, `npm:…`, odd case, a space, another encoding, none — is not that package, whatever it looks like.
+ * A name outside the scope is reported only when its version names a package of the scope.
+ */
+function aliasOf(name: string, entry: unknown): string | undefined {
+  const specifier = isRecord(entry) && typeof entry.specifier === "string" ? entry.specifier : "";
+  const target = npmAliasTarget(specifier);
+  if (target !== undefined && isScopeAlias(name, target))
+    return name.startsWith("@agboss/") ? name : target;
+  const version = isRecord(entry) && typeof entry.version === "string" ? entry.version : "";
+  return DIRECT.test(version) || /^(?:link|file):/u.test(version)
+    ? undefined
+    : otherThan(name, version);
 }
 
-/** The names an importer lists under a name that is not the package's own, where either is in the scope. */
+/** The package of the scope a version that is not a semver or a path puts under `name`: `name` itself, or the one the version names. */
+function otherThan(name: string, version: string): string | undefined {
+  if (name.startsWith("@agboss/")) return name;
+  const text = version.trim().toLowerCase();
+  if (!text.startsWith("@agboss/")) return undefined;
+  const at = text.indexOf("@", 1);
+  return at === -1 ? text : text.slice(0, at);
+}
+
+/** The packages of the scope an importer lists under another name, or under a version that is not theirs. */
 const aliasedNames = (importers: unknown): string[] =>
-  FIELDS.flatMap((field) => entriesOf(importers, field))
-    .filter(([name, entry]) => {
-      const real = installedNameOf(entry);
-      return real !== undefined && isScopeAlias(name, real);
-    })
-    .map(([name, entry]) =>
-      name.startsWith("@agboss/") ? name : (installedNameOf(entry) ?? name),
-    );
+  FIELDS.flatMap((field) => entriesOf(importers, field)).flatMap(([name, entry]) => {
+    const alias = aliasOf(name, entry);
+    return alias === undefined ? [] : [alias];
+  });
 
 /** The `@agboss/*` links an importer names. */
 const linkedNames = (importers: unknown): string[] =>
