@@ -5,6 +5,7 @@
  */
 import { describe } from "vitest";
 import { storeConformance } from "../../src/testing/contracts/index.js";
+import { sqliteErasureTarget } from "./contracts/erasure-world.js";
 import { sqliteStores } from "./contracts/core-store-sets.js";
 import { storesOfShard } from "./contracts/mutation-subset.js";
 
@@ -14,5 +15,6 @@ describe("#526 AC2: the core's SQLite stores pass storeConformance", () => {
     name: "SQLite",
     stores: storesOfShard(sqliteStores()),
     interleavings: { depth: 5, walks: 50 },
+    erasure: sqliteErasureTarget(),
   });
 });

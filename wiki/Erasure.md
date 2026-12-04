@@ -114,3 +114,15 @@ pseudonym; the replacement becomes irreversible only once the key is rotated out
   first. A pause opened for the actor after the request began names the pseudonym and cannot be answered by the person.
 - **Not done.** The free text an actor wrote stays; so does the audit trail of an approval: a project that must
   keep or drop it decides, the report says what each action did.
+
+## How it is proved
+
+[Guarantees](Guarantees) P9 says an erased subject leaves no payload behind. `storeConformance({ …, erasure })` (#1472) runs
+`erasure (<name>)` over the stores of a set on one backing store, given as `{ name, reset?, world(context) → { stores, rawRows() } }` — a store
+package gives its own `rawRows()` (every row of every table, collection or key family, read from the backend, never through a store)
+and the stores it has. The contract plants a canary in every payload and identity field of every record, for two tenants, two owners each and
+two actors per tenant, erases one scope and reads the rows: the subject's canary is nowhere, every other canary is where it was, the tombstoned
+stores keep their keys. A collection a request cannot select (`notSelected` in the report) may keep a canary of a scope — but never a collection
+that holds an actor's identity. The fault cases freeze a writer inside each payload-writing store, finish an erasure another instance
+began, refuse a start meanwhile, ask twice and refuse an actor who is the one assignee of an open pause. A column the data map calls
+personal that no canary reaches fails by name, so a store that gains a field has to give it a case.

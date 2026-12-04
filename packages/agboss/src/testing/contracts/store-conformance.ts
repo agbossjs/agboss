@@ -37,6 +37,8 @@ import type { ContractTarget, StoreInstanceContext } from "./instance-context.js
 import { checkStoreSet, type LeftOutContract } from "./store-conformance-check.js";
 import { registerInterleavings, type InterleavingOptions } from "./explorer/register.js";
 import { registerInterleavingsOff } from "./explorer/floor.js";
+import { erasureContract } from "./erasure.contract.js";
+import type { ErasureTarget } from "./erasure-data.js";
 import { registerStoreSet } from "./store-set.cases.js";
 import type { StoreCapability } from "./store-capability.js";
 
@@ -110,6 +112,13 @@ export interface StoreConformanceOptions {
    * case — only a set of leases alone (`without` both) may turn it off.
    */
   readonly interleavings?: InterleavingOptions | false;
+  /**
+   * The erasure proof (#1472): the set's stores over one backing store, and a reader of its raw rows. A canary is planted in
+   * every field of every record they can hold, one scope is erased and the rows are read — registered as `erasure (<name>)`.
+   * Left out, the set proves nothing of its erasure (no case is registered: a set that backs an application which erases
+   * personal data gives it).
+   */
+  readonly erasure?: ErasureTarget;
 }
 
 /** The target `storeConformance` hands a contract: the set's name, the store's own reset or the set's. */
@@ -179,6 +188,7 @@ export function storeConformance(options: StoreConformanceOptions): void {
   });
   each(set, stores.pausedExecution, pausedExecutionContract);
   each(set, stores.rateLimit, rateLimitContract);
+  if (set.erasure !== undefined) erasureContract(set.erasure);
   const interleavings = executionLease === undefined ? undefined : (set.interleavings ?? {});
   registerStoreSet(
     set.name,

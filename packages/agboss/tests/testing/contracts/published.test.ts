@@ -104,6 +104,7 @@ describe("#481 AC1: the published entry", () => {
       "runConformanceSabotage",
       "executionLeaseClusterContract",
       "dataMapContract",
+      "erasureContract",
     ];
     expect(Object.keys(contracts).sort()).toEqual(
       [...named, ...kit, "ragSourceContract", "effectKeyForTesting"].sort(),
