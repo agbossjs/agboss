@@ -17,6 +17,9 @@ import { join } from "node:path";
 import process from "node:process";
 import { affectedShards, mutatedFilesOf, PACKAGE, readShards, ROOT } from "./mutation-shards.mjs";
 
+/** The folder of the package a shard belongs to (the core's, or the CLI's). */
+const packageOf = (shard) => join(ROOT, shard.package);
+
 /**
  * The files of one shard that no test ran. `coverage` is vitest's coverage-final.json (istanbul shape, keys are
  * absolute paths); `files` the shard's mutated files with their ranges (null: whole file).
@@ -87,7 +90,7 @@ function dryRun(name, shard, files, workers) {
     ];
     const started = Date.now();
     const run = spawnSync(join(ROOT, "node_modules/.bin/vitest"), args, {
-      cwd: PACKAGE,
+      cwd: packageOf(shard),
       encoding: "utf8",
       maxBuffer: 1 << 28,
     });
@@ -123,8 +126,8 @@ function checkShard(name, shard, workers, report) {
     report[name] = { seconds: run.seconds, error: true };
     return 2;
   }
-  const missed = unreached(run.coverage, files);
-  const rows = partial(run.coverage, files);
+  const missed = unreached(run.coverage, files, packageOf(shard));
+  const rows = partial(run.coverage, files, packageOf(shard));
   const strict = process.argv.includes("--strict") ? rows.map((row) => row.file) : [];
   report[name] = { seconds: run.seconds, files: files.size, unreached: missed, partial: rows };
   console.log(

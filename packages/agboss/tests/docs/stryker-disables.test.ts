@@ -111,4 +111,26 @@ describe("scripts/stryker-disables.mjs", () => {
     expect(run.said).toContain("a.ts:1");
     expect(run.said).toContain("b.ts:1");
   });
+
+  it("audits the source of every package by default, the CLI's included (#1485)", async () => {
+    const run = await runProcess(
+      "node",
+      [
+        "--input-type=module",
+        "-e",
+        "const { defaultDirs } = await import(process.argv[1]);console.log(JSON.stringify(defaultDirs(process.argv[2])));",
+        script,
+        repo,
+      ],
+      { cwd: repo },
+    );
+    const dirs = JSON.parse(run.stdout) as string[];
+
+    expect(dirs).toEqual(
+      expect.arrayContaining([
+        join(repo, "packages/agboss/src"),
+        join(repo, "packages/agboss-cli/src"),
+      ]),
+    );
+  });
 });

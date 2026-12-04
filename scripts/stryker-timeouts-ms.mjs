@@ -81,6 +81,10 @@ export const TIMEOUTS_MS = {
   "assembly-option-lists": 120_000,
   "assembly-bounds": 120_000,
   erasure: 120_000,
+  // the CLI's shards (packages/agboss-cli/stryker-shards.mjs), named `cli-<shard>` (#1048, #1485, #1467)
+  "cli-stream": 120_000,
+  "cli-supply-chain": 120_000,
+  "cli-source-digest": 120_000,
 };
 
 /**
