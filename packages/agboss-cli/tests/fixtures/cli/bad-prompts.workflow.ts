@@ -52,7 +52,10 @@ export class Main {}
   flow: [
     onStart(TestChat)
       .toRouter(Main)
-      .onRoute(toAgent(Scout).toFinish(TestAnswer))
+      .onRoute(
+        toAgent(Scout)
+          .toFinish(TestAnswer),
+      )
       .onRoute(toFinish(NoAnswer)),
   ],
   promptVariables: { boards: "LinkedIn, AllJobs" },
