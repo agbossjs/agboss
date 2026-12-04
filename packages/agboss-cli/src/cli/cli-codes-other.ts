@@ -1,0 +1,117 @@
+import type { CliCode } from "./cli-codes.js";
+import type { CliErrorKind } from "./errors.js";
+
+const of = (
+  kind: CliErrorKind,
+  rows: readonly (readonly [string, string, string?])[],
+): readonly CliCode[] =>
+  rows.map(([code, means, fix]) => ({ code, kind, means, ...(fix === undefined ? {} : { fix }) }));
+
+/** The failures that are not usage errors, by the exit code each gives (language 3 to internal 1). */
+export const OTHER_CODES: readonly CliCode[] = [
+  ...of("language", [
+    ["application.load", "the application module could not be loaded"],
+    ["application.package-json", "the project's package.json could not be read"],
+    ["application.path-invalid", "the application path is not a file the CLI can load"],
+    [
+      "application.path-not-set",
+      "no application is set",
+      'set "agboss": { "application" } in package.json, or pass --application',
+    ],
+    ["build.command-failed", "build.command of gates.yaml failed"],
+    ["build.no-core", "@agboss/core was not found, so no build manifest can be written"],
+    ["build.no-output", "the build left nothing in its output directory"],
+    [
+      "check.failed",
+      "agboss check found a problem in the source",
+      "agboss explain <code> for each problem",
+    ],
+    ["eval.case-invalid", "an eval case does not fit its start's input"],
+    ["eval.judge-fixtures-conflict", "two fixtures of a judge disagree"],
+    ["eval.judge-fixtures-invalid", "a judge's fixtures file is not valid"],
+    [
+      "eval.registry-invalid",
+      "the signers' registry does not verify",
+      "agboss signers list says why",
+    ],
+    [
+      "eval.signing-not-initialized",
+      "signing was asked for and the registry was never started",
+      "agboss signers init --key <path>",
+    ],
+    ["eval.surface-uncanonical", "a protected surface has no canonical form"],
+    ["graph.rules", "the workflow breaks graph rules"],
+    ["hub.duplicate-application", "two snapshots describe one application"],
+    ["hub.input-not-found", "a path given to agboss hub does not exist"],
+    ["hub.input-schema", "a file given to agboss hub is not a snapshot, a run or an export"],
+    ["model.configuration", "a model setting does not fit its model"],
+    ["profile.invalid", "a profile of src/config/ is not valid"],
+    ["records.not-found", "the execution record was not found"],
+    ["records.not-kept", "the execution's record was not kept (retention.executionRecords)"],
+    ["records.unreadable", "an executions export is not readable"],
+    ["scaffold.project", "the project the scaffold works on is not valid"],
+    ["skills.setting-invalid", '"agboss": { "skills" } in package.json is not a boolean'],
+    ["studio.application-export", "the application module does not export the application class"],
+    ["workflow.assembly", "a workflow or its components could not be assembled"],
+    ["workflow.load", "a workflow module could not be loaded"],
+    ["workflow.no-text-start", "the start takes no text: pass --input <json>"],
+  ]),
+  ...of("conflict", [
+    ["eval.fixtures-changed-after-review", "a judge's fixtures changed after they were reviewed"],
+    ["eval.surface-changed", "a protected surface changed under a signature in progress"],
+    ["holds.change-failed", "some held executions could not be changed: their holds stand"],
+    [
+      "scaffold.conflict",
+      "a file the command would write already exists",
+      "--force keeps its wiring, --reset drops it",
+    ],
+    ["signers.already-initialized", "the registry was already started"],
+    ["signers.pin-conflict", "the local pin and the registry's first record differ"],
+  ]),
+  ...of("quality", [
+    ["eval.baseline-broken", "a run with a case that did not pass every run is no baseline"],
+    ["eval.pareto-regressed", "a cost, token, latency or retry budget moved past its pareto limit"],
+    ["eval.regressed", "a case regressed against its baseline"],
+    ["eval.slice-regressed", "a cohort's pass rate dropped past sliceTolerance"],
+  ]),
+  ...of("compatibility", [
+    [
+      "check.incompatible",
+      "a declared contract no longer fits a snapshot of another build",
+      "agboss explain <federation code>",
+    ],
+  ]),
+  ...of("gate", [
+    [
+      "eval.baseline-loosened",
+      "a saved baseline loosens a metric past the ratchet and no signed waiver allows it",
+    ],
+    ["eval.baseline-unsigned", "the baseline was measured over cases nobody approved"],
+    ["eval.waiver-expired", "a waiver expired while its loosening is still in the baseline"],
+    ["gate.failed", "the project gate found a problem", "agboss explain <code> for each"],
+    [
+      "gate.warnings-promoted",
+      "gates.yaml makes a warning an error (language or compatibility: { warnings: error })",
+    ],
+    ["gates.invalid", "gates.yaml is not a gate policy: an unknown line, or a wrong value"],
+  ]),
+  ...of("eval-blocked", [
+    ["eval.budget-exceeded", "--max-spend or --max-tokens stopped the run; nothing was saved"],
+    ["eval.judge-fixtures-unsigned", "a judge's fixtures are not signed"],
+    [
+      "eval.judge-inconclusive",
+      "the Judge Gate could not tell whether a judge is reliable (too few fixtures, a spend limit)",
+    ],
+    ["eval.judge-unapproved-fixtures", "a judge's fixtures are drafts nobody approved"],
+    [
+      "eval.judge-unreliable",
+      "the Judge Gate found a judge unreliable: what it scores is not trusted",
+    ],
+  ]),
+  ...of("internal", [
+    ["create.npm-install", "npm install failed after the project was written"],
+    ["internal", "an unexpected error: a bug in agboss", "--debug prints the stack"],
+    ["rag.interrupted", "the knowledge base build was interrupted"],
+    ["studio.server", "the Studio server stopped"],
+  ]),
+];

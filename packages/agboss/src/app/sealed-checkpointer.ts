@@ -102,11 +102,11 @@ export class SealingCheckpointSaver extends BaseCheckpointSaver {
   ) {
     super(saver.serde);
     this.#current = purposeKeyOf(keys.key, PiiKeyPurpose.CheckpointSeal);
-    this.#previous =
-      keys.previousKey === undefined
-        ? // Stryker disable next-line ArrayDeclaration: a non-key entry fails to open a value as a wrong key does — a lost key either way
-          []
-        : [purposeKeyOf(keys.previousKey, PiiKeyPurpose.CheckpointSeal)];
+    // Stryker disable next-line ArrayDeclaration: a non-key entry fails to open a value as a wrong key does — a lost key either way
+    const previous: Buffer[] = [];
+    if (keys.previousKey !== undefined)
+      previous.push(purposeKeyOf(keys.previousKey, PiiKeyPurpose.CheckpointSeal));
+    this.#previous = previous;
   }
 
   async getTuple(config: RunnableConfig): Promise<CheckpointTuple | undefined> {
@@ -205,10 +205,11 @@ export class SealingCheckpointSaver extends BaseCheckpointSaver {
       values[channel] = await this.#open(config, channel, value);
     const writes = (tuple.metadata as { writes?: unknown } | undefined)?.writes;
     const metadata =
-      // Stryker disable next-line ConditionalExpression: redundant with `writes === undefined` (no metadata has no writes); kept so the spread below is typed
-      tuple.metadata === undefined || writes === undefined || writes === null
+      writes === undefined || writes === null
         ? tuple.metadata
-        : { ...tuple.metadata, writes: await this.#open(config, "@metadata.writes", writes) };
+        : Object.assign({}, tuple.metadata, {
+            writes: await this.#open(config, "@metadata.writes", writes),
+          });
     const pending = tuple.pendingWrites;
     const pendingWrites =
       pending === undefined

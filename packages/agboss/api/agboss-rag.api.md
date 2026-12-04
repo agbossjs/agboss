@@ -201,6 +201,7 @@ export interface SqliteFtsOptions {
 // @public
 export class SqliteFtsRagSource extends RagSource {
     constructor(options: SqliteFtsOptions);
+    static readonly dataMap: DataMap;
     protected index(input: RagIndexOptions): Promise<RagIndexReport>;
     onDestroy(): void;
     // (undocumented)

@@ -144,14 +144,21 @@ describe("#999: agboss skills sync | status", () => {
     ]);
   });
 
-  it("outside an AGBoss project: a usage error", async () => {
+  it("outside an AGBoss project: exit 2, usage.not-in-project, for sync and for status", async () => {
     const root = mkdtempSync(join(tmpdir(), "agboss-none-"));
     writeFileSync(join(root, "package.json"), '{ "name": "plain" }');
 
-    const call = await agboss(["skills", "sync"], root);
+    for (const sub of ["sync", "status"]) {
+      const call = await agboss(["skills", sub, "--json"], root);
 
-    expect(call.code).toBe(2);
-    expect(call.stderr).toContain("not an AGBoss project");
+      expect(call.code, sub).toBe(2);
+      expect(envelope(call), sub).toMatchObject({
+        ok: false,
+        error: { code: "usage.not-in-project" },
+      });
+    }
+    const text = await agboss(["skills", "sync"], root);
+    expect(text.stderr).toContain("not an AGBoss project");
   });
 
   it("an unknown subcommand is a usage error naming the known ones", async () => {

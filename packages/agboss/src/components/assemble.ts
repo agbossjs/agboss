@@ -228,7 +228,7 @@ export async function workflowOf(
     routers,
     prompts: patchedPrompts(await promptsOf(agents, loader), owner?.patch),
     tools: toolBuilder(bundle, tools),
-    ...(rags.length === 0 ? {} : ragParts(bundle, agents, rags)),
+    ...(rags.length === 0 ? {} : { ragClasses: rags, ...ragParts(bundle, agents, rags) }),
     ...judgePartsOf(bundle, judges),
     ...mcpPartsOf(mcp),
     toolDependencies: toolDependenciesOf(bundle, tools.local, names),

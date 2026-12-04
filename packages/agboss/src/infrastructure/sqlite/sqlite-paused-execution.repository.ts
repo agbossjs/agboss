@@ -1,3 +1,5 @@
+import type { DataMap } from "../data-map.js";
+import { PAUSED_EXECUTION_DATA_MAP } from "../store-data-maps.js";
 import type { PausedExecution } from "../../app/paused-runs.js";
 import { Injectable } from "../../components/decorators.js";
 import { Clock } from "../clock.js";
@@ -25,6 +27,9 @@ import { SqlitePauseStore } from "./sqlite-pause-store.js";
  */
 @Injectable({ deps: [SqliteConnection, Clock] })
 export class SqlitePausedExecutionRepository extends PausedExecutionRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = PAUSED_EXECUTION_DATA_MAP;
+
   readonly #store: SqlitePauseStore;
   // held for the file's mutex: every operation queues behind a runOnce transaction (#1317c)
   private readonly connection: SqliteConnection;

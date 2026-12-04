@@ -55,9 +55,14 @@ describe("pageOf", () => {
 
   it("a page ends where the cursor of the next begins; the last page has none", () => {
     const first = pageOf(items, 2, undefined);
-    const second = pageOf(items, 2, first.next ?? undefined);
+    const second = pageOf(items, 2, first.nextCursor);
 
-    expect([first.items.map((one) => one.itemId), first.next]).toEqual([["a", "b"], "b"]);
-    expect([second.items.map((one) => one.itemId), second.next]).toEqual([["c"], null]);
+    expect([first.items.map((one) => one.itemId), first.nextCursor]).toEqual([["a", "b"], "b"]);
+    expect([first.totalCount, first.truncated]).toEqual([3, true]);
+    expect([second.items.map((one) => one.itemId), second.nextCursor, second.truncated]).toEqual([
+      ["c"],
+      undefined,
+      false,
+    ]);
   });
 });

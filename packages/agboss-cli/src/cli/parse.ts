@@ -1,6 +1,8 @@
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
-import { optionsOf, type CommandSpec } from "./options.js";
-import { usageError } from "./errors.js";
+import type { CommandSpec } from "./command-spec.js";
+import { optionsOf, type OptionSpec } from "./options.js";
+import { closestName } from "./did-you-mean.js";
+import { CliError, usageError } from "./errors.js";
 import type { OptionValues } from "./context.js";
 
 export interface ParsedCommand {
@@ -29,11 +31,25 @@ const hasCode = (error: unknown): error is Error & { code: string } =>
 /** node:util's message names the flag in quotes: `Unknown option '--x'`. */
 const flagIn = (message: string): string => /'(-[^' ]+)/.exec(message)?.[1] ?? "?";
 
-function parseError(command: string, error: Error & { code: string }) {
+/** `unknown option --profle — see agboss help check. Did you mean "--profile"?`: the closest of the command's own. */
+function unknownOption(command: string, spec: CommandSpec, flag: string) {
+  const known = optionsOf(spec).map((option) => `--${option.name}`);
+  const closest = closestName(flag, known);
+  if (closest === undefined)
+    return usageError(command, "usage.unknown-option", `unknown option ${flag}`);
+  return new CliError(
+    "usage",
+    "usage.unknown-option",
+    `unknown option ${flag} — see agboss help ${command}. Did you mean "${closest}"?`,
+    { hint: `use ${closest}`, details: { closest } },
+  );
+}
+
+function parseError(command: string, spec: CommandSpec, error: Error & { code: string }) {
   const flag = flagIn(error.message);
   switch (error.code) {
     case "ERR_PARSE_ARGS_UNKNOWN_OPTION":
-      return usageError(command, "usage.unknown-option", `unknown option ${flag}`);
+      return unknownOption(command, spec, flag);
     case "ERR_PARSE_ARGS_INVALID_OPTION_VALUE":
       return usageError(command, "usage.option-value", `option ${flag} needs a value`);
     default:
@@ -81,8 +97,55 @@ function parseStrict(command: string, spec: CommandSpec, argv: readonly string[]
     }
     return { values: shaped, positionals };
   } catch (error) {
-    if (hasCode(error) && error.code.startsWith("ERR_PARSE_ARGS")) throw parseError(command, error);
+    if (hasCode(error) && error.code.startsWith("ERR_PARSE_ARGS"))
+      throw parseError(command, spec, error);
     throw error;
+  }
+}
+
+/** `core or full`, `a, b or c`. */
+const listOf = (choices: readonly string[]): string =>
+  choices.length < 2
+    ? choices.join("")
+    : `${choices.slice(0, -1).join(", ")} or ${choices.at(-1) ?? ""}`;
+
+/** The usage error of a value outside an option's `choices`, naming the closest. */
+function choiceError(
+  command: string,
+  option: OptionSpec,
+  choices: readonly string[],
+  value: string,
+) {
+  const closest = closestName(value, choices);
+  return usageError(
+    command,
+    "usage.option-value",
+    `option --${option.name} needs ${listOf(choices)}, got "${value}"${closest === undefined ? "" : ` (did you mean ${closest}?)`}`,
+    {
+      hint: `use one of: ${choices.join(", ")}`,
+      details: {
+        option: `--${option.name}`,
+        choices,
+        ...(closest === undefined ? {} : { closest }),
+      },
+    },
+  );
+}
+
+/** The values an option was given (an optional value given with none is the command's default). */
+function valuesOf(option: OptionSpec, given: ParsedCommand["values"][string]): readonly string[] {
+  if (given === undefined || typeof given === "boolean") return [];
+  const all = typeof given === "string" ? [given] : given;
+  return all.filter((value) => !(value === "" && option.optionalValue === true));
+}
+
+/** A value of an option with `choices` that is not one of them: `usage.option-value`. */
+function checkChoices(command: string, spec: CommandSpec, parsed: ParsedCommand): void {
+  for (const option of spec.options) {
+    const { choices } = option;
+    if (choices === undefined) continue;
+    for (const value of valuesOf(option, parsed.values[option.name]))
+      if (!choices.includes(value)) throw choiceError(command, option, choices, value);
   }
 }
 
@@ -93,6 +156,7 @@ export function parseCommand(
   argv: readonly string[],
 ): ParsedCommand {
   const parsed = parseStrict(command, spec, argv);
+  checkChoices(command, spec, parsed);
   const missing = spec.options.find(
     (option) => option.required === true && parsed.values[option.name] === undefined,
   );

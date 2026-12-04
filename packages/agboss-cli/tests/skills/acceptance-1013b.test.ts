@@ -1,7 +1,7 @@
 /**
  * #1013 re-acceptance fix-forward (#1105 #1106 #1107 #1108 and the guarantees no test protected):
  * a lock whose time lies in the future, a dead holder's lock with a stray entry, a link judged
- * by where the kernel leads it, a 0.1.x move refused for a linked `.claude`. Real files, real syncs.
+ * by where the kernel leads it. Real files, real syncs.
  */
 import {
   existsSync,
@@ -32,7 +32,6 @@ import { SEEN_MARKER } from "../../src/skills/lock-files.js";
 import { realClock } from "../../src/skills/lock-clock.js";
 import { fingerprintOf } from "../../src/skills/lock-watch.js";
 import { MANIFEST_FILE, readManifest } from "../../src/skills/manifest.js";
-import { carryOver } from "../../src/skills/migrate.js";
 import { SkillsSyncStatus, SkillsWarningCode } from "../../src/skills/status.js";
 import { syncAgboss as syncSkills } from "./agboss-skill.js";
 import { deadPid, lockOf, noHome, oldProject, thisHost, writeLock } from "./lock-helpers.js";
@@ -54,19 +53,6 @@ const markSeen = (root: string, ageMs: number): void => {
   writeFileSync(marker, `${print}\n${String(realClock.mono() - ageMs)}`);
   setTime(marker, -ageMs);
 };
-
-/** A project whose 0.1.0 skills stand at `.claude/skills/agboss/`, not yet moved. */
-function legacyProject(): string {
-  const root = mkdtempSync(join(tmpdir(), "agboss-1105-"));
-  syncSkills({ root, isEnabled: true }, "check", noHome);
-  const copy = join(root, ".agents/skills/agboss");
-  const legacy = join(root, ".claude/skills/agboss");
-  unlinkSync(legacy);
-  renameSync(copy, legacy);
-  const files = readManifest(legacy)?.files ?? {};
-  writeFileSync(join(legacy, MANIFEST_FILE), JSON.stringify({ version: "0.1.0", files }));
-  return root;
-}
 
 describe("#1105: a lock whose time is in the future ages out from when it was first seen, never at once", () => {
   const foreign = { host: "some-other-host" };
@@ -431,136 +417,4 @@ describe("#1107: a link is judged by where the kernel leads it", () => {
       /loop\.md is a link that leaves/,
     );
   });
-
-  it("the same trick in a link carried by a 0.1.x move is not carried", () => {
-    const root = legacyProject();
-    const outside = mkdtempSync(join(tmpdir(), "agboss-out-"));
-    mkdirSync(join(outside, "outdir"));
-    mkdirSync(join(root, "docs"));
-    symlinkSync(join(outside, "outdir"), join(root, "docs/symdir"), "dir");
-    symlinkSync(
-      "../../../docs/symdir/../outdir/o.md",
-      join(root, ".claude/skills/agboss/lexical-trick.md"),
-    );
-
-    syncQuick(root);
-
-    // moved: the old folder is now the link to the new one
-    expect(lstatSync(join(root, ".claude/skills/agboss")).isSymbolicLink()).toBe(true);
-    expect(
-      lstatSync(join(root, ".agents/skills/agboss/lexical-trick.md"), { throwIfNoEntry: false }),
-    ).toBeUndefined();
-  });
-});
-
-describe("#1013 guarantees no test protected: the new place of a carried link, and equal links", () => {
-  /** A project whose `.agents/skills` is a link to `a/`: the new folder is one level shallower. */
-  function shallowNewPlace(): string {
-    const root = legacyProject();
-    writeFileSync(join(root, "x"), "x");
-    // from `.claude/skills/agboss/` this is `<root>/x`; from `<root>/a/agboss/` it leaves the project
-    symlinkSync("../../../x", join(root, ".claude/skills/agboss/l.md"));
-    rmdirSync(join(root, ".agents/skills"));
-    mkdirSync(join(root, "a"));
-    symlinkSync("../a", join(root, ".agents/skills"), "dir");
-    return root;
-  }
-
-  it("a fresh 0.1.x move does not write a link that leaves the project from its new place", () => {
-    const root = shallowNewPlace();
-
-    const done = syncQuick(root);
-
-    expect(lstatSync(join(root, "a/agboss/l.md"), { throwIfNoEntry: false })).toBeUndefined();
-    expect(
-      done.warnings.some(
-        (w) => w.code === SkillsWarningCode.UnmanagedFile && w.message.includes("l.md"),
-      ),
-    ).toBe(true);
-  });
-
-  it("carryOver alone re-checks the new place: a link that leaves from there is not created, and named", () => {
-    const root = shallowNewPlace();
-    const target = join(root, "a/agboss");
-    mkdirSync(target);
-
-    const warnings = carryOver(root, "agboss", target, [
-      { from: join(root, ".claude/skills/agboss/l.md"), path: "l.md", isLink: true },
-    ]);
-
-    expect(lstatSync(join(target, "l.md"), { throwIfNoEntry: false })).toBeUndefined();
-    expect(warnings.map((w) => w.message).join("\n")).toMatch(
-      /l\.md is a link that leaves the project from its new place/,
-    );
-  });
-
-  it("two links of the same text are equal: no .legacy and no warning; other text gets .legacy", () => {
-    const root = legacyProject();
-    const target = join(root, ".agents/skills/agboss");
-    mkdirSync(target, { recursive: true });
-    const from = join(root, ".claude/skills/agboss");
-    writeFileSync(join(root, "x"), "x");
-    symlinkSync("../../../x", join(from, "same.md"));
-    symlinkSync("../../../x", join(target, "same.md"));
-    symlinkSync("../../../x", join(from, "other.md"));
-    symlinkSync("../../../y", join(target, "other.md"));
-    const kept = ["same.md", "other.md"].map((path) => ({
-      from: join(from, path),
-      path,
-      isLink: true,
-    }));
-
-    const warnings = carryOver(root, "agboss", target, kept);
-
-    expect(readdirSync(target).filter((name) => name.endsWith(".legacy"))).toEqual([
-      "other.md.legacy",
-    ]);
-    expect(warnings).toHaveLength(1);
-  });
-});
-
-describe("#1108: a 0.1.x folder behind a linked .claude or .claude/skills: only the move is refused", () => {
-  const variants: [string, (root: string) => void][] = [
-    [
-      ".claude",
-      (root) => {
-        mkdirSync(join(root, "inner"));
-        renameSync(join(root, ".claude"), join(root, "inner/dotclaude"));
-        symlinkSync("inner/dotclaude", join(root, ".claude"), "dir");
-      },
-    ],
-    [
-      ".claude/skills",
-      (root) => {
-        mkdirSync(join(root, "inner"));
-        renameSync(join(root, ".claude/skills"), join(root, "inner/skills"));
-        symlinkSync("../inner/skills", join(root, ".claude/skills"), "dir");
-      },
-    ],
-  ];
-
-  for (const [name, link] of variants) {
-    it(`${name} linked inside the project: the warning says what is refused, .agents is still synced, the folder is untouched`, () => {
-      const root = legacyProject();
-      writeFileSync(join(root, ".claude/skills/agboss/mine.md"), "mine");
-      link(root);
-
-      for (let run = 0; run < 2; run += 1) {
-        const done = syncQuick(root);
-
-        const text = done.warnings.map((w) => w.message).join("\n");
-        expect(text).toContain(`${name} is a link`);
-        expect(text).toContain(".claude/skills/agboss/ is not moved");
-        expect(text).not.toContain("inside the skills folder");
-        expect(done.warnings.filter((w) => w.code === SkillsWarningCode.SyncFailed)).toEqual([]);
-        expect(done.result.version).toBeDefined();
-        expect(readManifest(join(root, ".agents/skills/agboss"))?.version).toBe(
-          done.result.version,
-        );
-        expect(done.result.link).toBeUndefined();
-        expect(existsSync(join(root, ".claude/skills/agboss/mine.md"))).toBe(true);
-        expect(done.result.moved).toBeUndefined();
-      }
-    });
-  }
 });

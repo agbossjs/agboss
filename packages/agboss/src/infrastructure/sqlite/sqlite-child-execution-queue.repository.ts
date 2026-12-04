@@ -1,3 +1,5 @@
+import type { DataMap } from "../data-map.js";
+import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "../service-data-maps.js";
 import { childOf, dateOf, DepthRow } from "./sqlite-child-queue-rows.js";
 import { isolatedClaimOf, queuedIsolatedOf } from "./sqlite-isolated-claim.js";
 import { Injectable } from "../../components/decorators.js";
@@ -23,6 +25,9 @@ import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
  */
 @Injectable({ deps: [SqliteConnection, RUNTIME_CLOCK, ApplicationContext] })
 export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = CHILD_EXECUTION_QUEUE_DATA_MAP;
+
   constructor(
     private readonly connection: SqliteConnection,
     private readonly clock: Clock,

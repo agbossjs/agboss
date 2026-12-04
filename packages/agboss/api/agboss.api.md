@@ -2151,9 +2151,43 @@ export interface DatabaseStorageOverlay {
 }
 
 // @public
+export enum DataKey {
+    Execution = "execution",
+    // (undocumented)
+    Owner = "owner",
+    // (undocumented)
+    Tenant = "tenant",
+    // (undocumented)
+    Thread = "thread"
+}
+
+// @public
 type DataKeysOf<T> = {
     [K in keyof T]-?: T[K] extends (...args: never[]) => unknown ? never : K;
 }[keyof T];
+
+// @public
+export enum DataKind {
+    Amount = "amount",
+    Identity = "identity",
+    None = "none",
+    Payload = "payload"
+}
+
+// @public
+export interface DataMap {
+    // (undocumented)
+    readonly collections: Readonly<Record<string, DataMapCollection>>;
+}
+
+// @public
+export interface DataMapCollection {
+    readonly actorColumns?: readonly string[];
+    readonly columns: Readonly<Record<string, DataKind>>;
+    readonly erasure: ErasureAction;
+    readonly keyDescription?: string;
+    readonly keys: Readonly<Partial<Record<DataKey, string>>>;
+}
 
 // @public
 export enum DecidedBy {
@@ -2450,6 +2484,14 @@ export interface EnvTtlOptions {
 
 // @public
 export type EnvValue<TValue, TPlain> = TPlain & EnvRef<TValue>;
+
+// @public
+export enum ErasureAction {
+    ClearField = "clear-field",
+    Delete = "delete",
+    Keep = "keep",
+    PayloadTombstone = "payload-tombstone"
+}
 
 // @public
 export type ErrorClass<TError extends Error = Error> = abstract new (...args: never[]) => TError;
@@ -4821,6 +4863,7 @@ export class InMemoryDatabaseStorage {
 
 // @public
 export class InMemoryFencedEffectRepository extends FencedEffectRepository {
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(now: Date): Promise<number>;
     // (undocumented)
@@ -4836,6 +4879,7 @@ export function InMemoryObjectDriver(): ObjectDriver;
 
 // @public
 export class InMemoryOutboundCallRepository extends OutboundCallRepository {
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(now: Date): Promise<number>;
     // (undocumented)
@@ -6055,6 +6099,9 @@ export type NewTurn = Omit<Turn, "id" | "createdAt">;
 
 // @public
 type NextHead<THead extends PathHead, TInstance> = THead extends SideHead<infer TClaims, infer TStart> ? [TClaims] extends [never] ? SideHead<SideClaimsOf<TInstance>, TStart> : THead : THead;
+
+// @public
+export const NO_DATA: DataMap;
 
 // @public
 interface NoAnswerToJudge {
@@ -8166,7 +8213,7 @@ export type RouteStep<THead extends PathHead, TRemaining> = [TRemaining] extends
 };
 
 // @public
-export type RuleCode = "graph.not-a-node" | "graph.choose-from-non-router" | "graph.duplicate-node-name" | "graph.no-workflow-start" | "graph.unreachable-node" | "graph.dead-end" | "graph.next-after-workflow-finish" | "router.routes-mismatch" | "router.no-prompt" | "graph.wrong-kind" | "graph.cycle-without-max-visits" | "flow.shared-node-inline" | "flow.single-entry-own-path" | "flow.continuation-twice" | "flow.one-of-not-exhaustive" | "flow.one-of-ambiguous" | "flow.duplicate-error-handler" | "flow.path-too-deep" | "flow.analysis-too-large" | "flow.unused-output" | "flow.ambiguous-field" | "flow.text-agent-target" | "input.missing-on-path" | "input.never-produced" | "input.several-on-path" | "input.history-max-previous" | "input.outdated-on-path" | "router.duplicate-route" | "router.empty-input" | "launch.join-required" | "launch.item-not-read" | "launch.unjoinable-output" | "launch.branch-continued" | "launch.branch-outdates-sibling" | "flow.quorum-impossible" | "arbiter.not-an-arbiter" | "arbiter.unhandled-target" | "arbiter.unknown-target" | "arbiter.duplicate-target" | "arbiter.branch-has-no-output" | "arbiter.model-without-arbiter-model" | "arbiter.both-model-kinds" | "graph.no-matching-start" | "graph.ambiguous-start" | "graph.child-without-failure-finish" | "graph.limit-handler-uses-model" | "graph.recursion-without-depth" | "graph.recursion-without-exit" | "graph.mutual-recursion" | "limits.max-concurrent-executions-invalid" | "limits.child-concurrency-above-parent" | "action.compensator-not-an-action" | "action.committer-not-an-action" | "action.self-compensation" | "action.compensator-compensates" | "action.invalid-compensator-input" | "action.committer-without-compensator" | "flow.uncompensated-action" | "flow.uncommitted-action" | "flow.compensation-out-of-order" | "flow.committer-unreachable" | "limits.max-concurrent-steps-invalid" | "limits.max-mesh-hops-invalid" | "limits.timeout-invalid" | "limits.timeout-required" | "limits.max-tokens-required" | "limits.max-tokens-invalid" | "limits.reasoning-unbounded" | "limits.max-model-calls-required" | "limits.max-model-calls-invalid" | "application.store-backend-mismatch" | "application.store-backend-undeclared" | "application.store-descriptor-invalid" | "application.idempotency-key-required" | "a2a.endpoint-description-required" | "a2a.task-store-not-shared" | "a2a.message-store-not-shared" | "effect.undeclared" | "effect.invalid" | "effect.reason-required" | "effect.read-only-reaches-write" | "effect.idempotent-unprotected" | "effect.port-incompatible" | "effect.undo-not-idempotent" | "effect.read-only-with-undo" | "a2a.message-skill-pause" | "a2a.message-skill-effect" | "a2a.message-skill-tool" | "a2a.message-skill-compensation" | "a2a.message-skill-child" | "a2a.unknown-skill-option" | "a2a.file-options-invalid" | "a2a.file-store-required" | "a2a.file-store-not-shared" | "a2a.nested-file-field" | "a2a.unknown-finish" | "a2a.cost-per-call-invalid" | "a2a.unpriced-foreign-peer" | "application.retention-invalid" | "mesh.not-a-mesh" | "mesh.limit-invalid" | "mesh.peer-without-keys" | "mesh.unknown-endpoint" | "mesh.duplicate-peer" | "application.not-an-endpoint" | "application.duplicate-endpoint" | "application.endpoint-unknown-start" | "name.kind-suffix" | "name.not-kebab-case" | "dto.name" | "dto.duplicate-name" | "dto.cyclic" | "dto.ambiguous-one-of" | "tool.name-too-long" | "tool.name-invalid" | "tools.max-result-size-invalid" | "limits.max-steps-too-low" | "limits.max-steps-below-worst-case" | "limits.max-steps-above-0.1.0-default" | "limits.branch-exceeds-max-steps" | "limits.max-steps-unused" | "limits.count-invalid" | "agent.dynamic-options" | "agent.duplicate-rag" | "model.no-tool-calling" | "types.unexported-class" | "application.no-workflows" | "application.not-a-workflow" | "application.duplicate-workflow" | "application.ambiguous-start" | "budget.not-a-budget" | "health.not-a-health-check" | "health.duplicate-name" | "channel-listener.duplicate-name" | "budget.execution-budget-required" | "budget.duplicate-execution-budget" | "budget.duplicate-default-execution-budget" | "budget.tenant-budget-required" | "budget.missing-limit" | "budget.conflicting-limit" | "budget.application-budget-required" | "di.infrastructure-in-workflow" | "guardrail.not-a-guardrail" | "guardrail.exclude-not-inherited" | "guardrail.missing-refusal" | "guardrail.refusal-twice" | "guardrail.no-prompt" | "guardrail.threshold-invalid" | "guardrail.output-on-router" | "guardrail.no-model-call" | "rag.rerank-invalid" | "rag.scope-required" | "rag.custom-scope-missing-resolver" | "rag.not-a-reranker" | "guardrail.missing-handler" | "tool-interceptor.not-an-interceptor" | "tool-interceptor.exclude-not-inherited" | "tool-interceptor.missing-handler" | "tool-interceptor.target-not-a-tool" | "tool-interceptor.duplicate-hook" | "tool-interceptor.override-drops-target" | "tool-interceptor.unresolved-tool" | "tool-interceptor.duplicate-tool-name" | "tool-interceptor.unknown-hook" | "memory.not-a-memory" | "memory.invalid-setting" | "memory.uncompacted-turns-invalid" | "memory.conflicting-compaction" | "model.missing-provider" | "model.incompatible-provider" | "model.missing" | "model.price-invalid" | "model.duplicate-provider-name" | "model-provider.both-modes" | "context.prompt-unused" | "channel.wrong-tool" | "channel.shared-interpreter" | "pause.remind-before-invalid" | "pause.remind-before-below-tick" | "pause.remind-before-working-without-working-timeout" | "working-calendar.invalid" | "working-calendar.duplicate-name" | "di.ambiguous-implementation" | "judge.wrong-output" | "judge.same-model-family" | "judge.zero-retries" | "eval.unknown-start" | "eval.duplicate-case" | "eval.judge-wrong-output" | "application.isolated-worker-invalid" | ExtraRuleCode;
+export type RuleCode = "graph.not-a-node" | "graph.choose-from-non-router" | "graph.duplicate-node-name" | "graph.no-workflow-start" | "graph.unreachable-node" | "graph.dead-end" | "graph.next-after-workflow-finish" | "router.routes-mismatch" | "router.no-prompt" | "graph.wrong-kind" | "graph.cycle-without-max-visits" | "flow.shared-node-inline" | "flow.single-entry-own-path" | "flow.continuation-twice" | "flow.one-of-not-exhaustive" | "flow.one-of-ambiguous" | "flow.duplicate-error-handler" | "flow.path-too-deep" | "flow.analysis-too-large" | "flow.unused-output" | "flow.ambiguous-field" | "flow.text-agent-target" | "input.missing-on-path" | "input.never-produced" | "input.several-on-path" | "input.history-max-previous" | "input.outdated-on-path" | "router.duplicate-route" | "router.empty-input" | "launch.join-required" | "launch.item-not-read" | "launch.unjoinable-output" | "launch.branch-continued" | "launch.branch-outdates-sibling" | "flow.quorum-impossible" | "arbiter.not-an-arbiter" | "arbiter.unhandled-target" | "arbiter.unknown-target" | "arbiter.duplicate-target" | "arbiter.branch-has-no-output" | "arbiter.model-without-arbiter-model" | "arbiter.both-model-kinds" | "graph.no-matching-start" | "graph.ambiguous-start" | "graph.child-without-failure-finish" | "graph.limit-handler-uses-model" | "graph.recursion-without-depth" | "graph.recursion-without-exit" | "graph.mutual-recursion" | "limits.max-concurrent-executions-invalid" | "limits.child-concurrency-above-parent" | "action.compensator-not-an-action" | "action.committer-not-an-action" | "action.self-compensation" | "action.compensator-compensates" | "action.invalid-compensator-input" | "action.committer-without-compensator" | "flow.uncompensated-action" | "flow.uncommitted-action" | "flow.compensation-out-of-order" | "flow.committer-unreachable" | "limits.max-concurrent-steps-invalid" | "limits.max-mesh-hops-invalid" | "limits.timeout-invalid" | "limits.timeout-required" | "limits.max-tokens-required" | "limits.max-tokens-invalid" | "limits.reasoning-unbounded" | "limits.max-model-calls-required" | "limits.max-model-calls-invalid" | "application.store-backend-mismatch" | "application.store-backend-undeclared" | "application.store-descriptor-invalid" | "store.data-map-missing" | "application.idempotency-key-required" | "a2a.endpoint-description-required" | "a2a.task-store-not-shared" | "a2a.message-store-not-shared" | "effect.undeclared" | "effect.invalid" | "effect.reason-required" | "effect.read-only-reaches-write" | "effect.idempotent-unprotected" | "effect.port-incompatible" | "effect.undo-not-idempotent" | "effect.read-only-with-undo" | "a2a.message-skill-pause" | "a2a.message-skill-effect" | "a2a.message-skill-tool" | "a2a.message-skill-compensation" | "a2a.message-skill-child" | "a2a.unknown-skill-option" | "a2a.file-options-invalid" | "a2a.file-store-required" | "a2a.file-store-not-shared" | "a2a.nested-file-field" | "a2a.unknown-finish" | "a2a.cost-per-call-invalid" | "a2a.unpriced-foreign-peer" | "application.retention-invalid" | "mesh.not-a-mesh" | "mesh.limit-invalid" | "mesh.peer-without-keys" | "mesh.unknown-endpoint" | "mesh.duplicate-peer" | "application.not-an-endpoint" | "application.duplicate-endpoint" | "application.endpoint-unknown-start" | "name.kind-suffix" | "name.not-kebab-case" | "dto.name" | "dto.duplicate-name" | "dto.cyclic" | "dto.ambiguous-one-of" | "tool.name-too-long" | "tool.name-invalid" | "tools.max-result-size-invalid" | "limits.max-steps-too-low" | "limits.max-steps-below-worst-case" | "limits.max-steps-above-0.1.0-default" | "limits.branch-exceeds-max-steps" | "limits.max-steps-unused" | "limits.count-invalid" | "agent.dynamic-options" | "agent.duplicate-rag" | "model.no-tool-calling" | "types.unexported-class" | "application.no-workflows" | "application.not-a-workflow" | "application.duplicate-workflow" | "application.ambiguous-start" | "budget.not-a-budget" | "health.not-a-health-check" | "health.duplicate-name" | "channel-listener.duplicate-name" | "budget.execution-budget-required" | "budget.duplicate-execution-budget" | "budget.duplicate-default-execution-budget" | "budget.tenant-budget-required" | "budget.missing-limit" | "budget.conflicting-limit" | "budget.application-budget-required" | "di.infrastructure-in-workflow" | "guardrail.not-a-guardrail" | "guardrail.exclude-not-inherited" | "guardrail.missing-refusal" | "guardrail.refusal-twice" | "guardrail.no-prompt" | "guardrail.threshold-invalid" | "guardrail.output-on-router" | "guardrail.no-model-call" | "rag.rerank-invalid" | "rag.scope-required" | "rag.custom-scope-missing-resolver" | "rag.not-a-reranker" | "guardrail.missing-handler" | "tool-interceptor.not-an-interceptor" | "tool-interceptor.exclude-not-inherited" | "tool-interceptor.missing-handler" | "tool-interceptor.target-not-a-tool" | "tool-interceptor.duplicate-hook" | "tool-interceptor.override-drops-target" | "tool-interceptor.unresolved-tool" | "tool-interceptor.duplicate-tool-name" | "tool-interceptor.unknown-hook" | "memory.not-a-memory" | "memory.invalid-setting" | "memory.uncompacted-turns-invalid" | "memory.conflicting-compaction" | "model.missing-provider" | "model.incompatible-provider" | "model.missing" | "model.price-invalid" | "model.duplicate-provider-name" | "model-provider.both-modes" | "context.prompt-unused" | "channel.wrong-tool" | "channel.shared-interpreter" | "pause.remind-before-invalid" | "pause.remind-before-below-tick" | "pause.remind-before-working-without-working-timeout" | "working-calendar.invalid" | "working-calendar.duplicate-name" | "di.ambiguous-implementation" | "judge.wrong-output" | "judge.same-model-family" | "judge.zero-retries" | "eval.unknown-start" | "eval.duplicate-case" | "eval.judge-wrong-output" | "application.isolated-worker-invalid" | ExtraRuleCode;
 
 // @public
 export interface RuleViolation {
@@ -8397,6 +8444,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     // (undocumented)
     completeByTenantIdAndExecutionId(tenantId: string, executionId: string, end: ChildExecutionEnd): Promise<boolean>;
     countByStatus(): Promise<ChildExecutionQueueCounts>;
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteAllByTenantIdAndRootExecutionId(tenantId: string, rootExecutionId: string): Promise<void>;
     // (undocumented)
@@ -8414,6 +8462,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
 // @public
 export class SqliteCostLedgerRepository extends CostLedgerRepository {
     constructor(connection: SqliteConnection);
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteByMadeAtBefore(cutoff: Date): Promise<void>;
     // (undocumented)
@@ -8445,6 +8494,7 @@ export interface SqliteDriverOptions {
 // @public
 export class SqliteExecutionAuditLogRepository extends ExecutionAuditLogRepository {
     constructor(connection: SqliteConnection);
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(cutoff: Date, isEnded: EndedTree): Promise<number>;
     // (undocumented)
@@ -8460,6 +8510,7 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     constructor(connection: SqliteConnection);
     // (undocumented)
     appendFeedback(tenantId: string, executionId: string, entry: ExecutionFeedbackEntry): Promise<boolean>;
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(cutoff: Date): Promise<number>;
     // (undocumented)
@@ -8541,6 +8592,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     configSnapshots(workflow: string, version: string): Promise<ConfigSnapshot[]>;
     // (undocumented)
     createThread(thread: NewThread): Promise<string>;
+    static readonly dataMap: DataMap;
     deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number>;
     // (undocumented)
     findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>>;
@@ -8594,6 +8646,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
 // @public
 export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
     constructor(connection: SqliteConnection);
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteAllInTree(tree: ExecutionTree): Promise<void>;
     // (undocumented)
@@ -8607,6 +8660,7 @@ export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
 // @public
 export class SqliteFencedEffectRepository extends FencedEffectRepository {
     constructor(connection: SqliteConnection, clock: Pick<StoreClock, "now">);
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(now: Date): Promise<number>;
     // (undocumented)
@@ -8620,6 +8674,7 @@ export class SqliteFencedEffectRepository extends FencedEffectRepository {
 // @public
 export class SqliteMeshRequestRepository extends MeshRequestRepository {
     constructor(connection: SqliteConnection);
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteByKey(key: MeshRequestKey, attemptId: string): Promise<boolean>;
     // (undocumented)
@@ -8639,6 +8694,7 @@ export class SqliteMeshRequestRepository extends MeshRequestRepository {
 // @public
 export class SqliteOutboundCallRepository extends OutboundCallRepository {
     constructor(connection: SqliteConnection, clock: Pick<StoreClock, "now">);
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(now: Date): Promise<number>;
     // (undocumented)
@@ -8677,6 +8733,7 @@ export class SqlitePausedExecutionRepository extends PausedExecutionRepository {
     closeUntakenByTenantIdAndPauseId(...args: Parameters<PausedExecutionRepository["closeUntakenByTenantIdAndPauseId"]>): Promise<PauseRecord | undefined>;
     // (undocumented)
     countNotices(): Promise<PauseNoticeCounts>;
+    static readonly dataMap: DataMap;
     // (undocumented)
     decideByTenantIdAndPauseId(...args: Parameters<PausedExecutionRepository["decideByTenantIdAndPauseId"]>): Promise<boolean>;
     // (undocumented)
@@ -8747,6 +8804,7 @@ export class SqliteRateLimitRepository extends RateLimitRepository {
     addToWindow(key: string, amount: number, window: Milliseconds, limit?: number): Promise<number | undefined>;
     // (undocumented)
     clearWindow(key: string): Promise<void>;
+    static readonly dataMap: DataMap;
     // (undocumented)
     pausedUntil(key: string): Promise<Date | undefined>;
     // (undocumented)
@@ -9330,9 +9388,9 @@ type Thinking = "none" | {
 } | {
     kind: "on";
     effort?: ReasoningEffort | undefined;
-    budget: {
+    budget?: {
         tokens: number;
-    };
+    } | undefined;
 } | {
     kind: "off";
 };
@@ -11223,6 +11281,10 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "maxSpend".
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "maxTokens".
 // src/infrastructure/cost-ledger.repository.ts - (ae-undocumented) Missing documentation for "CostLedgerRepository".
+// src/infrastructure/data-map.ts - (ae-undocumented) Missing documentation for "Tenant".
+// src/infrastructure/data-map.ts - (ae-undocumented) Missing documentation for "Owner".
+// src/infrastructure/data-map.ts - (ae-undocumented) Missing documentation for "Thread".
+// src/infrastructure/data-map.ts - (ae-undocumented) Missing documentation for "collections".
 // src/infrastructure/effect-key.ts - (ae-undocumented) Missing documentation for "executionId".
 // src/infrastructure/effect-key.ts - (ae-undocumented) Missing documentation for "nodeId".
 // src/infrastructure/effect-key.ts - (ae-undocumented) Missing documentation for "visitNumber".

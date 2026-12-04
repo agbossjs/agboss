@@ -3,12 +3,15 @@ import { JUDGE_GATE_OPTIONS } from "./eval-judge-gate-options.js";
 import { AFFECTED, EVAL_PLAN_SUBCOMMANDS } from "./eval-plan-command.js";
 import { EVAL_MINE_SUBCOMMANDS } from "./eval-mine-command.js";
 import { EVAL_TRUST_SUBCOMMANDS } from "./eval-trust-commands.js";
-import { APPLICATION, flag, PROFILE, START, text, type CommandSpec } from "./options.js";
+import type { CommandSpec } from "./command-spec.js";
+import { EVAL_DOCS, EVAL_GROUP_DESCRIPTION } from "./eval-docs.js";
+import { APPLICATION, flag, PROFILE, START, text } from "./options.js";
 
-/** `--html <file>`: the run as one self-contained HTML page (#397). */
 const HTML = text("html", "<file>", "write the run as one self-contained HTML report to this file");
 
 export const EVAL_COMMAND: CommandSpec = {
+  category: "Testing & Eval",
+  description: EVAL_GROUP_DESCRIPTION,
   summary:
     "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), recorded runs scored with Jev (score), draft cases of a node suite seeded at $0 (seed), kept executions mined at $0 (mine-traces)",
   usage:
@@ -18,6 +21,7 @@ export const EVAL_COMMAND: CommandSpec = {
   options: [],
   subcommands: {
     run: {
+      ...EVAL_DOCS.run,
       summary:
         "run an eval suite: every case up to --runs times (a fast gate stops a case at its first failure; --mode stability runs them all), its checks under the cascade, pass@k / pass^k",
       usage:
@@ -37,6 +41,7 @@ export const EVAL_COMMAND: CommandSpec = {
           "tier",
           "<core|full>",
           "full (default) runs every case and writes both sections of the baseline; core runs the core cases and writes the core section only, leaving the full one as it is",
+          { choices: ["core", "full"] },
         ),
         text(
           "concurrency",
@@ -52,6 +57,7 @@ export const EVAL_COMMAND: CommandSpec = {
           "mode",
           "<fast-gate|stability>",
           "fast-gate (default) stops a case at its first failed run and variant — the runs left are skipped, pass@k unknown; stability runs every planned run and variant",
+          { choices: ["fast-gate", "stability"] },
         ),
         text("report", "<run.json>", "write the run artifact (agboss.eval-run) to this file"),
         text(
@@ -112,6 +118,7 @@ export const EVAL_COMMAND: CommandSpec = {
     },
     ...EVAL_PLAN_SUBCOMMANDS,
     score: {
+      ...EVAL_DOCS.score,
       summary: "score recent runs of a start's workflow with Jev",
       usage: "agboss eval score [--start <name>] [--version <v>] [--limit N] [--profile <list>]",
       options: [
@@ -123,12 +130,14 @@ export const EVAL_COMMAND: CommandSpec = {
       ],
     },
     show: {
+      ...EVAL_DOCS.show,
       summary: "a saved run artifact: its table, and with --html its HTML report — nothing runs",
       usage: "agboss eval show <run.json> [--html <file>]",
       positionals: "<run.json>",
       options: [HTML],
     },
     calibrate: {
+      ...EVAL_DOCS.calibrate,
       summary:
         "a saved run's judges against people's labels: Cohen's κ, confusion, disagreements by metric",
       usage: "agboss eval calibrate --report <run.json> [--labels <labels.jsonl>]",
@@ -144,6 +153,7 @@ export const EVAL_COMMAND: CommandSpec = {
       ],
     },
     ui: {
+      ...EVAL_DOCS.ui,
       summary:
         "a folder of run artifacts served on 127.0.0.1 behind a token: the runs, each run's report, labels and κ, a run saved as a golden case — nothing runs",
       usage:
@@ -164,6 +174,7 @@ export const EVAL_COMMAND: CommandSpec = {
       ],
     },
     seed: {
+      ...EVAL_DOCS.seed,
       summary:
         "draft cases of a suite of one node at $0, written beside the suite (<suite>.eval-drafts.json): what a VCR cassette observed (no expectation, no input — a cassette keeps request hashes) and inputs a DTO accepts at its bounds; a route no run reaches is listed as unresolved",
       usage:
@@ -192,5 +203,3 @@ export const EVAL_COMMAND: CommandSpec = {
     ...EVAL_MINE_SUBCOMMANDS,
   },
 };
-
-export { EVAL_CASE_OPTIONS } from "./eval-case-options.js";

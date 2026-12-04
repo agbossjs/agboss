@@ -506,6 +506,6 @@ describe("#1458: what the commands ask of the stores, exactly", () => {
       (error: unknown) => error,
     );
     expect(refused).toBeInstanceOf(AGBossError);
-    expect((refused as AGBossError).code).toBe("hold.call");
+    expect((refused as AGBossError).code).toBe("hold.invalid-argument");
   });
 });

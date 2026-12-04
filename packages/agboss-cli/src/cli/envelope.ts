@@ -1,5 +1,6 @@
 import type { CommandOutcome } from "./context.js";
-import type { CliError } from "./errors.js";
+import { isExplainable } from "./explainable.js";
+import { EXIT_CODES, type CliError } from "./errors.js";
 
 /** What `--json` prints on stdout — one object, the same shape for every command (#198). */
 export interface Envelope {
@@ -10,7 +11,23 @@ export interface Envelope {
   readonly created?: readonly string[];
   readonly modified?: readonly string[];
   readonly warnings: readonly string[];
-  readonly error?: { readonly code: string; readonly message: string };
+  readonly error?: EnvelopeError;
+}
+
+/**
+ * The failure of a command as an agent reads it (#1494, `schema` stays 1): the code, the exit code the
+ * process ends with, the message, and what to do about it — so it never regexes prose.
+ */
+export interface EnvelopeError {
+  readonly code: string;
+  readonly exitCode: number;
+  readonly message: string;
+  readonly hint?: string;
+  readonly nextCommand?: string;
+  readonly humanActionRequired?: boolean;
+  /** `agboss explain <code>`, when explain knows the code. */
+  readonly explainCommand?: string;
+  readonly details?: Readonly<Record<string, unknown>>;
 }
 
 /** The envelope of a command that ran (ok unless it reported a failure itself). */
@@ -36,9 +53,15 @@ export const failedEnvelope = (command: string, error: CliError): Envelope => ({
   error: errorOf(error),
 });
 
-const errorOf = (error: CliError): { code: string; message: string } => ({
+const errorOf = (error: CliError): EnvelopeError => ({
   code: error.code,
+  exitCode: EXIT_CODES[error.kind],
   message: oneLine(error.message),
+  ...(error.advice.hint === undefined ? {} : { hint: error.advice.hint }),
+  ...(error.advice.nextCommand === undefined ? {} : { nextCommand: error.advice.nextCommand }),
+  ...(error.advice.humanActionRequired === true ? { humanActionRequired: true } : {}),
+  ...(isExplainable(error.code) ? { explainCommand: `agboss explain ${error.code}` } : {}),
+  ...(error.advice.details === undefined ? {} : { details: error.advice.details }),
 });
 
 /** Messages are one line: multi-line ones (rule lists) are joined. */

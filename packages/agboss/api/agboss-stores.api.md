@@ -479,6 +479,7 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
     claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
     // (undocumented)
     clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+    static readonly dataMap: DataMap;
     // (undocumented)
     isCancelRequested(tree: ExecutionTree): Promise<boolean>;
     // (undocumented)
@@ -1440,6 +1441,7 @@ export function inFirstSendNotices(sent: PauseRecord, recipients: PauseRecipient
 export class InMemoryA2ADirectMessageRepository extends A2ADirectMessageRepository {
     // (undocumented)
     completeIfInFlight(key: A2ADirectMessageKey, attemptId: string, reply: A2ADirectMessageReply, completedAt: Date): Promise<A2ADirectMessageRecord | undefined>;
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(cutoffsByEndpoint: ReadonlyMap<string, Date>, limit: number): Promise<number>;
     // (undocumented)
@@ -1462,6 +1464,7 @@ export class InMemoryA2ADirectMessageRepository extends A2ADirectMessageReposito
 export class InMemoryA2ATaskRepository extends A2ATaskRepository {
     // (undocumented)
     compareAndSetStatus(key: A2ATaskKey, expectedVersion: number, status: A2ATaskStatus, statusAt: Date): Promise<A2ATaskRecord | undefined>;
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(cutoffsByEndpoint: ReadonlyMap<string, Date>): Promise<number>;
     // (undocumented)
@@ -2673,6 +2676,7 @@ export class SqliteA2ADirectMessageRepository extends A2ADirectMessageRepository
     constructor(connection: SqliteConnection);
     // (undocumented)
     completeIfInFlight(key: A2ADirectMessageKey, attemptId: string, reply: A2ADirectMessageReply, completedAt: Date): Promise<A2ADirectMessageRecord | undefined>;
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(cutoffsByEndpoint: ReadonlyMap<string, Date>, limit: number): Promise<number>;
     // (undocumented)
@@ -2696,6 +2700,7 @@ export class SqliteA2ATaskRepository extends A2ATaskRepository {
     constructor(connection: SqliteConnection);
     // (undocumented)
     compareAndSetStatus(key: A2ATaskKey, expectedVersion: number, status: A2ATaskStatus, statusAt: Date): Promise<A2ATaskRecord | undefined>;
+    static readonly dataMap: DataMap;
     // (undocumented)
     deleteExpired(cutoffsByEndpoint: ReadonlyMap<string, Date>): Promise<number>;
     // (undocumented)
@@ -2721,6 +2726,7 @@ export abstract class SqliteClusterMirror extends ExecutionLeaseRepository imple
     constructor(connection: SqliteConnection);
     // (undocumented)
     protected readonly connection: SqliteConnection;
+    static readonly dataMap: DataMap;
     // (undocumented)
     endClusterLease(lease: ExecutionLease, end: {
         readonly isRetired: boolean;

@@ -74,6 +74,9 @@ export { SqliteOutboundCallRepository } from "../infrastructure/sqlite/sqlite-ou
 export { SqliteChildExecutionQueueRepository } from "../infrastructure/sqlite/sqlite-child-execution-queue.repository.js";
 // what a store class declares (#526, #825): its backend and how it checks the lease
 export type { StoreDescriptor } from "../infrastructure/execution-lease.repository.js";
+// what a store class declares about personal data (#1470): the data map of its rows
+export { DataKey, DataKind, ErasureAction, NO_DATA } from "../infrastructure/data-map.js";
+export type { DataMap, DataMapCollection } from "../infrastructure/data-map.js";
 // the idempotent effect (#500, #1317): the service an app injects, the store's contract, its outcome
 // and the in-memory store (the key and its helpers are in `@agboss/core/stores`)
 export { Idempotency } from "../app/idempotency.js";

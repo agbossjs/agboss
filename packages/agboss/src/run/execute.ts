@@ -4,6 +4,7 @@ import { type Usd } from "../units/index.js";
 import { ExecutionCancelledError } from "../core/errors.js";
 import { ExecutionStoppedError, isPause } from "../app/lease-stopped.js";
 import { handedOverOf, isHandedOver } from "../app/handed-over.js";
+import { holdReasonOf } from "../app/hold-reason.js";
 import { drainRecordingUsage } from "../finops/record-stream.js";
 import { totalCost, type UsageRecord } from "../finops/usage.js";
 import type { ExecutionGraph } from "../flow/runtime/build.js";
@@ -75,8 +76,9 @@ export async function recordFailure(
   write: (ended: unknown) => Promise<unknown>,
   unwind?: RootUnwind,
 ): Promise<unknown> {
-  // an operator's pause parks the tree (#1341c): nothing undone, no record written — it stays `running` until the drain parks it
-  if (isHandedOver(error) || isPause(error)) return error;
+  // an operator's pause parks the tree (#1341c) and a framework hold freezes it (#1458): nothing undone, no record
+  // written — it stays `running` until the drain parks it, so a lift can continue it from where it was
+  if (isHandedOver(error) || isPause(error) || holdReasonOf(error) !== undefined) return error;
   const ended = unwind === undefined ? error : await unwind(error);
   await write(ended);
   return ended;

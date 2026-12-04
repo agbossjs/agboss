@@ -26,6 +26,59 @@ implementations
   OutboundCallRepository → SqliteOutboundCallRepository (provided by the storage's driver)
   FileTranscriber → ModelFileTranscriber (built-in default: none listed)
   FileRedactor → ModelImageRedactor (built-in default: none listed)
+data map
+  BaseCheckpointSaver → SqliteCheckpointSaver
+    checkpoints: holds payload; erasure delete; keys tenant=tenant_id, thread=thread_id, execution=root_id
+    checkpoint_writes: holds payload; erasure delete; keys tenant=tenant_id, thread=thread_id, execution=root_id
+  ExecutionRecordRepository → SqliteExecutionRecordRepository
+    threads: holds none; erasure delete; keys tenant=tenant_id, thread=id
+    thread_owners: holds none; erasure delete; keys tenant=tenant_id, thread=thread_id, owner=owner
+    terns: holds payload, amount; erasure delete; keys tenant=tenant_id, thread=thread_id, execution=run_id
+    scores: holds none; erasure delete; keys none
+    summaries: holds payload, amount; erasure delete; keys tenant=tenant_id, thread=thread_id
+    config_versions: holds none; erasure keep; keys none
+    pause_answers: holds payload; erasure delete; keys tenant=tenant_id, execution=root_execution_id; actor record
+    thread_status_transitions: holds payload, identity; erasure delete; keys tenant=tenant_id, thread=thread_id; actor actor
+  CostLedgerRepository → SqliteCostLedgerRepository
+    cost_ledger: holds amount; erasure keep; keys none
+    cost_ledger_max_spend: holds amount; erasure keep; keys none
+    cost_ledger_entries: holds none; erasure keep; keys none
+    cost_ledger_entries_pruned: holds none; erasure keep; keys none
+  PausedExecutionRepository → SqlitePausedExecutionRepository
+    paused_executions: holds payload; erasure delete; keys tenant=tenant_id, thread=thread_id, execution=run_id; actor run
+    pauses: holds payload; erasure delete; keys tenant=tenant_id, execution=root_execution_id; actor pause, answer, resolution
+    pause_assignees: holds identity; erasure delete; keys none; actor assignee
+    pause_notices: holds payload, identity; erasure delete; keys tenant=tenant_id; actor recipient
+  ExecutionLeaseRepository → SqliteExecutionLeaseRepository
+    execution_leases: holds none; erasure keep; keys tenant=tenant_id, execution=root_execution_id
+    agboss_tree_fences: holds payload; erasure clear-field; keys tenant=tenant_id, execution=root_execution_id
+    execution_ids: holds none; erasure keep; keys tenant=tenant_id, execution=execution_id
+  ExecutionTreeRepository → SqliteExecutionTreeRepository
+    execution_tree_keys: holds payload; erasure delete; keys tenant=tenant_id, execution=root_execution_id
+  RateLimitRepository → SqliteRateLimitRepository
+    rate_limit_slots: holds none; erasure keep; keys none
+    rate_limit_window_entries: holds amount; erasure keep; keys none
+    rate_limit_pauses: holds none; erasure keep; keys none
+  MeshRequestRepository → SqliteMeshRequestRepository
+    mesh_requests: holds payload; erasure delete; keys tenant=tenant_id
+  A2ATaskRepository → SqliteA2ATaskRepository
+    a2a_tasks: holds payload; erasure delete; keys tenant=tenant_id, owner=owner_id
+    a2a_messages: holds payload; erasure delete; keys tenant=tenant_id, owner=owner_id
+  FileRepository → InlineFileRepository
+  A2ADirectMessageRepository → SqliteA2ADirectMessageRepository
+    a2a_direct_messages: holds payload; erasure delete; keys tenant=tenant_id, owner=owner_id
+  ExecutionHistoryRepository → SqliteExecutionHistoryRepository
+    execution_history: holds payload; erasure delete; keys tenant=tenant_id, thread=thread_id, execution=execution_id; actor record
+  ChildExecutionQueueRepository → SqliteChildExecutionQueueRepository
+    child_execution_queue: holds payload; erasure delete; keys tenant=tenant_id, execution=root_execution_id
+  FencedEffectRepository → SqliteFencedEffectRepository
+    fenced_effect_marks: holds none; erasure keep; keys none
+    fenced_effect_results: holds payload; erasure payload-tombstone; keys none
+    fenced_effect_business_results: holds payload; erasure payload-tombstone; keys tenant=tenant_id
+  ExecutionAuditLogRepository → SqliteExecutionAuditLogRepository
+    execution_lease_events: holds none; erasure keep; keys tenant=tenant_id, execution=root_execution_id
+  OutboundCallRepository → SqliteOutboundCallRepository
+    outbound_calls: holds payload; erasure payload-tombstone; keys tenant=tenant_id, execution=root_execution_id
 model providers
   harness-model-provider → HarnessModelProvider (listed in @Application providers) · transport: HarnessModelProvider.complete()
 budgets
@@ -63,10 +116,13 @@ effects
 limits
   maxSteps 3 (default: (agents + routers + actions + external tasks) × 3) · steps 1–1
   Worst case of one desk-workflow-start call
-    workflow executions  1  1 desk-workflow
-    at the same time     1  1 desk-workflow
-    steps                1  1 in desk-workflow (longest path)
-    nesting depth        1  desk-workflow
+    workflow executions  1      1 desk-workflow
+    at the same time     1      1 desk-workflow
+    steps                1      1 in desk-workflow (longest path)
+    seconds              3690   1 h 1 min 30 s · desk-agent: 12 model calls (1 × 5 min) + 3 tool calls × 30 s
+    output tokens        98304  desk-agent: 12 model calls (1 × 5 min) + 3 tool calls × 30 s
+    nesting depth        1      desk-workflow
+  not counted in the seconds and output tokens: the model calls of judges, guardrails, memory compaction and PII detection; a tool's own timeout above 30 s; queue, slot, 429 and claim waits
 models
   agents.desk-agent  model: harness/desk → harness-model-provider
 agents

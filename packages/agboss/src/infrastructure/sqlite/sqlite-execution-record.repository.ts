@@ -1,3 +1,5 @@
+import type { DataMap } from "../data-map.js";
+import { EXECUTION_RECORD_DATA_MAP } from "../store-data-maps.js";
 import type { Page } from "../../app/page.js";
 import { Injectable } from "../../components/decorators.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
@@ -38,6 +40,9 @@ import { sqliteInterruptedOf } from "./sqlite-stop.js";
  */
 @Injectable({ deps: [SqliteConnection, Clock, ApplicationContext, IdGenerator] })
 export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_RECORD_DATA_MAP;
+
   private readonly connection: SqliteConnection;
   readonly #records: TurnStoreRecordRepository;
 

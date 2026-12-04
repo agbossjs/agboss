@@ -1,3 +1,5 @@
+import type { DataMap } from "./data-map.js";
+import { FILE_DATA_MAP } from "./service-data-maps.js";
 import { fileConflict } from "../files/file-errors.js";
 import { Injectable } from "../components/decorators.js";
 import {
@@ -26,6 +28,9 @@ const ownerRowOf = (owner: FileOwner): string => `${owner.tenantId}\u0000${owner
  */
 @Injectable({ deps: [IN_MEMORY_DATABASE] })
 export class InMemoryFileRepository extends FileRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = FILE_DATA_MAP;
+
   static override readonly store: StoreDescriptor = { backend: "in-memory" };
 
   /**

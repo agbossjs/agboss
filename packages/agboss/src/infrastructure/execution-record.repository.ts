@@ -1,3 +1,5 @@
+import type { DataMap } from "./data-map.js";
+import { EXECUTION_RECORD_DATA_MAP } from "./store-data-maps.js";
 import { assertPauseAnswerInstants } from "./pause-answer-instants.js";
 import { statusPageOf, type ExecutionRecordStatusQuery } from "./execution-record-status-page.js";
 import { ExecutionRecordRepository } from "./execution-record-contract.js";
@@ -42,6 +44,9 @@ const NO_MARKS = (): boolean => false;
 
 /** The records kept in a Turn store: what the built-in default and the SQLite ones build on. */
 export class TurnStoreRecordRepository extends ExecutionRecordRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_RECORD_DATA_MAP;
+
   /**
    * `isInterrupted` reads a tree's stop and cancel marks on the lease store's backend, inside the
    * Turn store's write (#1341b); a Turn store off that backend sees none (`NO_MARKS`).

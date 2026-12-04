@@ -20,7 +20,7 @@ describe("agboss help (#104)", () => {
       "Usage: agboss compare [--start <name>] --profiles base,<p>… [--golden <name> | --last N]",
     );
     expect(compare).toMatch(/--profiles <list>\s+comma-separated/);
-    expect(helpFor("help")).toContain("Usage: agboss help [<command>]");
+    expect(helpFor("help")).toContain("Usage: agboss help [<command> [<subcommand>]] [--json]");
     expect(helpFor("nope")).toBeUndefined();
   });
 

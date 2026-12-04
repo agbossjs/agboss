@@ -1,3 +1,5 @@
+import type { DataMap } from "../data-map.js";
+import { EXECUTION_LEASE_DATA_MAP } from "../store-data-maps.js";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import {
@@ -96,6 +98,9 @@ export abstract class SqliteClusterMirror
   extends ExecutionLeaseRepository
   implements ClusterLeaseMirror
 {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_LEASE_DATA_MAP;
+
   constructor(protected readonly connection: SqliteConnection) {
     super();
   }

@@ -315,6 +315,7 @@ export interface DescribedLaunch {
 
 // @public
 export interface DescribedLimits {
+    readonly bounds: readonly TreeBounds[];
     // (undocumented)
     readonly isMaxConcurrencySet: boolean;
     readonly isMaxStepsSet: boolean;
@@ -720,6 +721,19 @@ export interface ToolSchemaSnapshot {
 }
 
 // @public
+export interface TreeBounds {
+    readonly parts: readonly string[];
+    readonly pauses: readonly string[];
+    readonly rollback: number | undefined;
+    // (undocumented)
+    readonly start: string;
+    readonly time: number | undefined;
+    readonly tokenParts: readonly string[];
+    // (undocumented)
+    readonly tokens: number | undefined;
+}
+
+// @public
 export interface WorkflowSnapshot {
     // (undocumented)
     readonly configHash: string;
@@ -952,6 +966,8 @@ export interface WorstCaseChild {
 // src/describe/tree.ts - (ae-undocumented) Missing documentation for "children".
 // src/describe/tree.ts - (ae-undocumented) Missing documentation for "launch".
 // src/describe/tree.ts - (ae-undocumented) Missing documentation for "maxDepth".
+// src/describe/worst-bounds.ts - (ae-undocumented) Missing documentation for "start".
+// src/describe/worst-bounds.ts - (ae-undocumented) Missing documentation for "tokens".
 // src/flow/analyse/steps.ts - (ae-undocumented) Missing documentation for "least".
 // src/flow/analyse/steps.ts - (ae-undocumented) Missing documentation for "most".
 // src/flow/analyse/worst-case.ts - (ae-undocumented) Missing documentation for "executions".

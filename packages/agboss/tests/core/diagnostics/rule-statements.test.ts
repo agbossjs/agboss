@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -26,13 +26,20 @@ const CATALOG = readFileSync(
   "utf8",
 );
 
-/** The codes the `RuleCode` type lists, as the source writes them. */
+/** The files that declare a rule code's literal: every `*rule-codes.ts` beside its rules, and the prompt and DTO problem types. */
+const codeFiles = (): readonly string[] => [
+  ...readdirSync(join(repo, "packages/agboss/src"), { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith("rule-codes.ts"))
+    .map((file) => join("packages/agboss/src", file)),
+  "packages/agboss/src/components/prompt-problems.ts",
+  "packages/agboss/src/dto/errors.ts",
+];
+
+/** The codes the `RuleCode` type lists (and the problem types of prompts and DTOs), as the source writes them. */
 const ruleCodesOfType = (): readonly string[] =>
-  ["rule-codes.ts", "extra-rule-codes.ts"].flatMap((file) =>
+  codeFiles().flatMap((file) =>
     [
-      ...readFileSync(join(repo, "packages/agboss/src/graph", file), "utf8").matchAll(
-        /"([a-z0-9-]+\.[a-z0-9.-]*[a-z0-9])"/gu,
-      ),
+      ...readFileSync(join(repo, file), "utf8").matchAll(/"([a-z0-9-]+\.[a-z0-9.-]*[a-z0-9])"/gu),
     ].map((match) => match[1] ?? ""),
   );
 

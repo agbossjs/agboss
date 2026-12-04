@@ -1,3 +1,5 @@
+import type { DataMap } from "./data-map.js";
+import { RATE_LIMIT_DATA_MAP } from "./service-data-maps.js";
 import { randomUUID } from "node:crypto";
 import { Injectable } from "../components/decorators.js";
 import type { Milliseconds } from "../units/index.js";
@@ -88,6 +90,9 @@ const totalOf = (entries: readonly WindowEntry[]): number =>
  */
 @Injectable({ deps: [RUNTIME_CLOCK, ApplicationContext, IN_MEMORY_DATABASE] })
 export class InMemoryRateLimitRepository extends RateLimitRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = RATE_LIMIT_DATA_MAP;
+
   constructor(
     private readonly clock: Clock,
     private readonly applicationContext: ApplicationContext,

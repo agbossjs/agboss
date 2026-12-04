@@ -1,0 +1,170 @@
+import { OTHER_CODES } from "./cli-codes-other.js";
+import type { CliErrorKind } from "./errors.js";
+
+/**
+ * The codes a command ends with when it fails (#1494): every `CliError` the CLI throws, by code, with the
+ * kind that gives its exit code (#1464, #1480) and what it means. `agboss explain <code>` and
+ * `agboss explain --list --json` read them beside the rules of the language and the runtime errors, and
+ * `Envelope.error.explainCommand` names one only when it is here. A test holds this list against the
+ * codes the source throws.
+ */
+export interface CliCode {
+  readonly code: string;
+  readonly kind: CliErrorKind;
+  readonly means: string;
+  readonly fix?: string;
+}
+
+const usage = (code: string, means: string, fix?: string): CliCode => ({
+  code,
+  kind: "usage",
+  means,
+  ...(fix === undefined ? {} : { fix }),
+});
+
+/** Usage errors (exit 2): the command line is wrong. */
+export const USAGE_CODES: readonly CliCode[] = [
+  usage("usage.unknown-command", "no such command or subcommand", "agboss help lists them"),
+  usage(
+    "usage.unknown-option",
+    "an option the command does not take",
+    "agboss help <command> lists its options; the error names the closest",
+  ),
+  usage(
+    "usage.option-value",
+    "an option's value is missing or not one it takes",
+    "give a value from the list the error names (choices), or the form help shows",
+  ),
+  usage("usage.missing-option", "a required option is missing", "add the option the error names"),
+  usage(
+    "usage.option-missing",
+    "agboss build has nowhere to write: no --out and no build.outputDirectory in gates.yaml",
+    "pass --out <dir>, or set build.outputDirectory",
+  ),
+  usage(
+    "usage.missing-argument",
+    "a required argument is missing",
+    "agboss help <command> shows the arguments",
+  ),
+  usage(
+    "usage.unexpected-argument",
+    "an argument the command does not take",
+    "remove it; a snapshot path goes after --against",
+  ),
+  usage("usage.invalid", "the command line could not be read", "agboss help <command>"),
+  usage(
+    "usage.unknown-code",
+    "agboss explain does not know the code",
+    "agboss explain --list lists every code",
+  ),
+  usage(
+    "usage.unknown-migration",
+    "agboss migrate has no such step",
+    "agboss migrate imports or agboss migrate db",
+  ),
+  usage(
+    "usage.not-in-project",
+    'the command works only in an AGBoss project: no package.json with an "agboss" field here or above',
+    'run it in the project, or add "agboss": {} to its package.json',
+  ),
+  usage(
+    "usage.tty-required",
+    "the command is for a person at a terminal, and there is none",
+    "use the read-only form for a script (agboss eval review --list --json)",
+  ),
+  usage(
+    "usage.human-touch-required",
+    "the project requires a hardware key (signing.mode: hardware) and nobody can touch one here",
+    "hand the command in the error's nextCommand to a person at a terminal",
+  ),
+  usage(
+    "usage.confirmation-required",
+    "the command changes or removes data and nothing was confirmed where nobody can answer",
+    "run it with --dry-run to see what would change, then with the confirmation the error names (--yes, or --confirm <selector>)",
+  ),
+  usage(
+    "usage.signing-failed",
+    "ssh-keygen could not sign the record",
+    "check the key file and that the key is loaded",
+  ),
+  usage(
+    "usage.signing-rejected",
+    "the key is not an approver the registry holds, or the signature did not verify",
+    "agboss signers list shows who may approve",
+  ),
+  usage(
+    "usage.signing-unavailable",
+    "ssh-keygen could not run on this machine",
+    "install OpenSSH with FIDO2 support (brew install openssh)",
+  ),
+  usage(
+    "application.not-found",
+    "the module that exports the @Application was not found",
+    'set "agboss": { "application" } in package.json, or pass --application <path>',
+  ),
+  usage(
+    "compatibility.no-snapshots",
+    "the compatibility layer was asked for with no snapshot to compare with",
+    "agboss check --against <path>, or compatibility.against in gates.yaml",
+  ),
+  usage("eval.labels-invalid", "a labels file is not one JSON line per label"),
+  usage("eval.labels-not-found", "the labels file was not found", "pass --labels <labels.jsonl>"),
+  usage(
+    "eval.no-runs",
+    "the folder holds no eval run artifact",
+    "pass --dir <folder of run artifacts>",
+  ),
+  usage(
+    "eval.no-suites",
+    "the application has no eval suite",
+    "write an @EvalSuite under eval-suites/",
+  ),
+  usage(
+    "eval.report-too-large",
+    "the run is too large for one HTML page",
+    "show it as a table, or run fewer cases",
+  ),
+  usage("eval.run-invalid", "the file is not an eval run artifact", "pass the file --report wrote"),
+  usage("eval.run-not-found", "the eval run artifact was not found"),
+  usage(
+    "eval.taxonomy-invalid",
+    "the failure taxonomy file is not valid",
+    "fix the file named in the error",
+  ),
+  usage(
+    "eval.unknown-suite",
+    "the application has no suite of that name",
+    "agboss describe lists the suites",
+  ),
+  usage(
+    "gate.no-policy",
+    "agboss gate run needs a gates.yaml and the project has none",
+    "write gates.yaml (agboss create writes one)",
+  ),
+  usage(
+    "gate.trigger-not-declared",
+    "gates.yaml declares no gate for the trigger",
+    "declare it under gates:",
+  ),
+  usage("gate.unknown-trigger", "the trigger is not pull-request, protected, release or schedule"),
+  usage("hub.report-too-large", "the mesh is too large for one HTML page"),
+  usage("rag.not-found", "the application has no knowledge base of that name"),
+  usage("rag.scope-required", "an Owner or Custom knowledge base needs --scope"),
+  usage("rag.tenant-required", "a knowledge base that is not Shared needs --tenant"),
+  usage(
+    "records.ambiguous-execution",
+    "two tenants have an execution with that id",
+    "add --tenant <id>",
+  ),
+  usage("records.tenant-required", "the command needs --tenant <id> (or --all-tenants)"),
+  usage("scaffold.usage", "the scaffold was asked for something it cannot write"),
+  usage(
+    "start.not-found",
+    "the workflow has no start of that name",
+    "agboss describe lists the starts",
+  ),
+  usage("start.required", "the application has several starts: name one", "--start <full name>"),
+];
+
+/** Every code a command can end with. */
+export const CLI_CODES: readonly CliCode[] = [...USAGE_CODES, ...OTHER_CODES];

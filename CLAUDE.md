@@ -84,6 +84,21 @@ maxToolCalls, maxRetries }`.
 | `npm run studio`                       | LangGraph Studio on flow-patterns (`agboss studio`: no `studio.ts` / `langgraph.json`)   |
 | `scripts/langfuse.sh up\|down\|status` | local Langfuse for tracing; writes keys to `.env`                                        |
 
+Every command is a `CommandSpec` (#1494, `packages/agboss-cli/src/cli/command-spec.ts`) and TypeScript requires
+its documentation: a `category`, `description`, copyable `examples`, `layer`, `cost` (`free` | `llm`), `network`,
+`mutates`, `interactive` (`humanOnly` for a hardware-key touch), `exitCodes`, and `environmentVariables?` /
+`seeAlso?` — `agboss help` lists the commands by group, `agboss help <command>` prints all of it and
+`agboss help --json` (`result: { versions, commands }`) is the schema for an agent. A command added by any
+wave is a leaf `CommandSpec` or a `GroupCommandSpec` of them; `tests/cli/command-completeness.test.ts`
+runs every example through `parseCommand` and fails on a missing field or a flag the help names and the
+command does not take. `OptionSpec` has `multiple` (`--against a --against b`) and `choices` (checked, the
+closest named); `--quiet` is a common option; `Envelope.error` is `{ code, exitCode, message, hint?,
+nextCommand?, humanActionRequired?, explainCommand?, details? }` (a `CliError` takes the advice as its last
+argument), every failure code a command can end with is in `cli/cli-codes.ts` (`agboss explain --list --json`
+lists them with their layer and exit code; a test holds the list against the source), a hardware-key command
+stops at once where nobody can touch one (`humanTouchError`), and a bulk change needs `--dry-run` or `--yes`
+(`usage.confirmation-required`).
+
 The CLI works on one application (#268): its path is set once in the project's `package.json` —
 `"agboss": { "application": "src/flow-patterns.application.ts" }` — or given with `--application <path>`
 (neither → exit 3 saying where to set it; there is no `--workflow <path>`). `chat`, `run`, `eval score`,

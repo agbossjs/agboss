@@ -2,6 +2,7 @@ import { usd } from "../units/index.js";
 import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { SQLITE_FTS_DATA_MAP } from "./sqlite-fts-data-map.js";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { documentsIn, hashOf, keyOf, scopeOf } from "./sqlite-fts-key.js";
@@ -66,6 +67,9 @@ const FileRow = z.object({ source: z.string(), hash: z.string() });
  * too (#891): an interrupted run leaves the index it found.
  */
 export class SqliteFtsRagSource extends RagSource {
+  /** What the index file keeps (#1470, ADR-0037). */
+  static readonly dataMap = SQLITE_FTS_DATA_MAP;
+
   private db: DatabaseSync | undefined;
   /** The declared scope of each key seen on a retrieval: a lazy first build asks its folder with it. */
   private readonly declared = new Map<string, RagScope>();

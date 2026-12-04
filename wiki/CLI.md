@@ -216,9 +216,8 @@ skills: .agents/skills/agboss installed for agboss 0.2.0 (14 files) · linked .c
 $ npx agboss check                # a managed file edited by hand
 warning: [skills.local-edit] .agents/skills/agboss/references/02-flow-dsl-all-combinations.md was edited — replaced by agboss 0.2.0's; put project rules in AGENTS.md
 skills: .agents/skills/agboss repaired (1 file)
-$ npx agboss check                # a 0.1.x project: .claude/skills/agboss/ was a real folder
-warning: [skills.moved] .claude/skills/agboss/ moved to .agents/skills/agboss/ (one copy for every coding agent): commit .agents/skills/agboss/; …
-skills: .agents/skills/agboss updated 0.1.0 → 0.2.0 (14 files) · linked .claude/skills/agboss
+$ npx agboss skills status        # an old or broken .agboss-skills.json (no revision or files)
+skills: .agents/skills/agboss: needs-sync — its manifest is old or unreadable; a sync rewrites it as 0.2.0
 ```
 
 - **Every skill of the bundle (#999).** `skills/` of `@agboss/core` holds one folder per skill
@@ -229,12 +228,12 @@ skills: .agents/skills/agboss updated 0.1.0 → 0.2.0 (14 files) · linked .clau
 - **Versions and revisions.** The manifest holds the `agboss` version, its API line (`0.1`), the skills
   revision (`0` for what the package ships; an out-of-band update raises it, `0.1.2+r3`) and a sha256
   per file. Versions are compared as versions, not strings: a folder for an older `agboss`, another
-  API line, an older revision, or a manifest that is not a 0.1.2 manifest, is replaced from the bundle
-  (files of the old manifest the new version lacks are removed; files no manifest ever listed are the
+  API line or an older revision is replaced from the bundle; a manifest with no `revision` or `files`
+  (an older or a broken one, not read at all) is `needs-sync` in `agboss skills status` and rewritten by
+  `agboss skills sync` or `agboss check --sync-only` (files of the old manifest the new version lacks are removed; files no manifest ever listed are the
   project's, kept with `[skills.unmanaged-file]`); at the same version and revision a missing file or a
   sha256 mismatch repairs that file (`[skills.local-edit]`). A newer revision of the same version is
-  kept as it is: quietly when every file matches its hash, with `[skills.unverified]` when it is a
-  complete install that carries no hashes (one that lacks a file is replaced), with
+  kept as it is: quietly when every file matches its hash, with
   `[skills.corrupt-revision]` — the files named, and what to run (remove the folder, then
   `agboss skills sync`) — when a file no longer matches its hash; it is never overwritten on a guess. A
   folder for a newer `agboss` than the project's `@agboss/core` is kept with `[skills.newer-than-core]`,
@@ -281,18 +280,12 @@ skills: .agents/skills/agboss updated 0.1.0 → 0.2.0 (14 files) · linked .clau
   `.claude/skills/agboss` that is the project's (a folder without a manifest, a link elsewhere) is
   kept with `[skills.link-blocked]`; a link that cannot be made is `[skills.link-failed]` with the
   `ln -s` / `mklink /J` to run — never a second copy.
-- **A 0.1.x project.** A real, managed `.claude/skills/agboss/` is moved into `.agents/skills/agboss/`
-  (planned against its own manifest; the project's own files kept) and removed only after the new
-  folder is in place, so a crash leaves both and the next run finishes. One `[skills.moved]` warning:
-  commit `.agents/skills/agboss/`, and in `.gitignore` replace `.claude/skills/agboss/` with
-  `.claude/skills/agboss`. The CLI never edits `.gitignore`.
 - **Containment.** Before anything is written, moved, removed or linked, `.claude`, `.claude/skills`,
   `.agents`, `.agents/skills` and each `.agents/skills/<name>` must really be inside the project
   (`realpath`): one that is a link leaving it — a cloned repository may ship `.claude -> ~` — is
   `[skills.outside-project]`, nothing is touched, exit code unchanged. A link that stays inside is fine,
-  with one exception: a 0.1.x `.claude/skills/agboss/` behind a linked `.claude` or `.claude/skills` is not
-  moved through the link (`[skills.link-blocked]` names the link and what to do; `.agents/skills/agboss/`
-  is still synced and the folder stays where it is, on every run until the link is a real folder). An own
+  with one exception: a skills link is never replaced when `.claude/skills/<name>` is the project's own
+  (`[skills.link-blocked]`). An own
   link in the skills folder is judged by where it really leads, each link followed before the next `..`.
 - **Shadow.** A personal `~/.claude/skills/agboss` of another version, which Claude Code prefers over
   the project's, is `[skills.shadowed]` with `rm -rf ~/.claude/skills/agboss`; the home folder is
@@ -300,17 +293,16 @@ skills: .agents/skills/agboss updated 0.1.0 → 0.2.0 (14 files) · linked .clau
 - **CRLF.** Hashes are compared with CRLF read as LF, so a Windows checkout with `core.autocrlf` is no
   local edit.
 - Never an error: `[skills.sync-failed]` (the folder could not be written), `[skills.no-framework]`
-  (no `agboss` in `node_modules`, or one that ships no skills), `[skills.moved]`,
+  (no `agboss` in `node_modules`, or one that ships no skills),
   `[skills.link-blocked]`, `[skills.link-failed]`, `[skills.outside-project]`, `[skills.shadowed]`,
-  `[skills.unverified]`, `[skills.corrupt-revision]`, `[skills.newer-than-core]` and
+  `[skills.corrupt-revision]`, `[skills.newer-than-core]` and
   `[skills.cli-version-mismatch]` are warnings, the exit code is the
   check's.
 - `--json`: `result.skills` = `{ status, folder, skills }` — `status` `synced`, `off` or `failed`,
   `folder` `.agents/skills`, `skills` one entry per skill of the bundle: `{ name, status, version,
-  revision, previous, folder, written, removed, link?, moved? }` (`folder` `.agents/skills/<name>`,
-  `link` `{ path, status }` with `status` `linked`, `current`, `blocked` or `failed`, `moved` `{ from }`
-  on the run that moved a 0.1.x folder), `status` one of `current`, `installed`, `updated`,
-  `repaired`, `preserved` (a newer revision kept); the warnings in the envelope's `warnings`.
+  revision, previous, folder, written, removed, link? }` (`folder` `.agents/skills/<name>`,
+  `link` `{ path, status }` with `status` `linked`, `current`, `blocked` or `failed`), `status` one of `current`, `installed`, `updated`,
+  `repaired`, `preserved` (a newer revision kept), and in `skills status` `needs-sync`; the warnings in the envelope's `warnings`.
 - `"agboss": { "application": "src/support-desk.application.ts", "skills": false }` turns the sync
   off: nothing read, written or printed. The sync runs only in an AGBoss project — the nearest
   `package.json` has the `"agboss"` field.
@@ -386,7 +378,7 @@ and `; `.) `agboss chat` sends what is typed as a text, so its start takes `Work
 | `agboss run [--start <name>] "task"` | one execution, the answer to stdout (`--input <json>` / `--input-file <file>` for a start taking a DTO), on [`app`](App) |
 | `agboss check [--profile <list>]` | **the language** (layer 1, [#1464](https://github.com/agbossjs/agboss/issues/1464), [ADR-0039](ADR-0039-Three-layers-the-language-compatibility-and-the-project-gate)): a pure function of the source — the same verdict on every machine, no git, no network, no `process.env`, no `.env`, no skills written. It writes `.agboss/types.d.ts`, then assembles the whole application (every flow rule of every workflow at once), prints [the report](#the-check-report-268) — the worst case of one call of each start, the process variables the application's `defineEnv` references name (by name and use, never whether the process sets them) — all of `src/config/`'s profiles schema-only, the inactive ones too (`[profile.invalid]`) — the components every workflow's start creates, on placeholders — and the prompts. Exit 3 on an **error** — a types file not written is always one (`[types.unexported-class]`, `[dto.duplicate-name]` across workflows, `[types.not-written]`, #371; `[types.no-flow]` — no workflow found to type: an application module outside `src/` that does not export its workflows, fixed by `export { MyWorkflow }` from it or by keeping it in `src/` beside its `*.workflow.ts` files, #376), never `ok`; a DTO clash inside one workflow names both files (#376); `--application` naming an application other than the one `package.json` sets, outside its `src/`, writes its types to `.agboss/types.<module path>.d.ts` and leaves the project's `.agboss/types.d.ts` — the IDE's types for the project's own application — untouched (#468); no key ([Workflow](Workflow#generated-types)); a warning (`[flow.path-too-deep]`, `[graph.child-without-failure-finish]`, `[judge.same-model-family]`, `[limits.child-concurrency-above-parent]`, the application's assembly warnings `[application.in-memory-cost-ledger]` and `[application.in-memory-pauses]`, #261, #769: all of them, never a list of some) is printed as a `warning: …` line and listed in `--json`'s `result.warnings`, and never fails it. `[flow.committer-unreachable]`, `[limits.max-steps-below-worst-case]` and `[a2a.unpriced-foreign-peer]` are errors, not warnings (#1455). There is no `--strict`: whether a warning fails the project is `language: { warnings: error }` in the protected `gates.yaml`. `agboss check --sync-only` writes the project skills and the types and checks nothing |
 | `agboss build [--out <dir>] [--profile <list>] [--no-command]` | the build manifest (#1461, [ADR-0042](ADR-0042-A-build-is-a-manifest-that-start-verifies)): runs `build.command` of `gates.yaml` unless `--no-command`, then writes `agboss.manifest.json` into the output directory (`build.outputDirectory` or `--out`) — per-component source digests, the lockfile and runtime compiler-option digests, the executable files with their sha256, and per profile each workflow's `configHash`, the `runtimeConfigHash`, each model slot and each prompt's digest — and copies `signers.jsonl` beside it. It signs nothing: the gate's attester does; start verifies, offline, where `AGBOSS_SIGNERS_ROOT` is set (`AGBOSS_UNATTESTED_START_REASON=<reason>` starts an unattested build on purpose, recorded) |
-| `agboss describe` | [the whole application](#describe-268): its tree of workflows, starts and children, each contract's implementation and why, the model providers, the channels, the budgets, the profiles; then every workflow (the listed ones, then their child workflows) — no key. `--json`: `{ application: { name, version, tree, implementations, modelProviders, channels, budgets, executionBudgets, maxConcurrentSteps, … }, workflows: [ … ] }`, each workflow with its [declarative snapshot](#the-declarative-snapshot-268) |
+| `agboss describe [--output <file>]` | [the whole application](#describe-268): its tree of workflows, starts and children, each contract's implementation and why, the model providers, the channels, the budgets, the profiles; then every workflow (the listed ones, then their child workflows) — no key. `--json`: `{ application: { name, version, tree, implementations, modelProviders, channels, budgets, executionBudgets, maxConcurrentSteps, … }, workflows: [ … ] }`, each workflow with its [declarative snapshot](#the-declarative-snapshot-268). `--output <file>` writes that JSON to the file and prints only where and how big (a snapshot for `check --against`, never a flood in an agent's context) |
 | `agboss gate check <trigger> [--models] [--cassettes]` | **the project gate**, static (layer 3): what the repository, git and the process say, `$0`, offline, no test and no eval; `<trigger>` is `pull-request`, `protected`, `release` or `schedule`, as `gates.yaml` declares them. It creates every component the start creates on the process's variables (placeholders where none is set) and fails (exit 7) on a required `defineEnv` variable nothing sets (`[environment.missing-variable]`, naming it, never a value; a secret's only with `--models`) and on one set to a value its reference cannot read (`[environment.invalid-value]`); and, where `gates.yaml` declares `cassettes: {}` (or once, with the explicit opt-in `--cassettes`), it compares every VCR cassette under the working directory with the application's components (#395): a component whose prompt or schema hash changed since it was recorded, or one the application no longer has, is `[vcr.stale-cassette]` — fixed by `AGBOSS_VCR_MODE=record-stale npm test`, never by a hand edit; a version 1 cassette is a `hint:` line ([Testing](Testing#stale-cassettes-395)). `--models` (opt-in, over the network) checks every model setting against what its resolved provider says the model supports, and OpenRouter's pinned hosts and quantizations against each served model's endpoints (`[model.no-matching-endpoint]`, #395) — it connects, so the secrets must be set ([Model providers](Model-providers#fail-fast-settings-must-fit-their-models)). A project with no `gates.yaml` is ungated: only the environment check runs (a check a project declares no policy for tells it nothing) |
 | `agboss gate run <trigger>` | the single CI entry point: the stages the trigger declares, fail-fast in one process, each keeping its layer's exit code — `check` (3; a warning promoted by `language: { warnings: error }` is 7) → compatibility, where `compatibility: { against: [<path>…] }` names snapshots (`check --against`'s own function: 6; a warning promoted by `compatibility: { warnings: error }` is 7) → `gate check` (7). A stage this version does not run yet (`supply-chain`, `tests`, `eval`, `build`, `attest`) is named in `result.pending` and as a `[gate.stage-pending]` warning, never silently passed. Needs `gates.yaml` (exit 2 without it) |
 | `agboss check --against <path>` (repeatable) | **compatibility** (layer 2): also the application's declared contracts against the `agboss describe --json` snapshots of other builds — a neighbour's, or the live ones exported from the application's store; each `--against` names a file or a folder of them (repeat the option for more), read from disk, no store, no network (#398 PR 4): `[federation.missing-target]`, `[federation.incompatible-schema]` (structural, with the consumer's workflows and tools it affects), `[federation.snapshot-schema]`, `[federation.duplicate-application]`, and with the project's own earlier snapshot `[federation.version-not-bumped]` (a warning, an error under `compatibility: { warnings: error }`); exit 6 on a problem, 3 when the language found one first ([A2A](A2A#8-the-federation-check-398-pr-4)) |
@@ -438,6 +430,47 @@ and `compare` assemble the application and work on the start's workflow — a `-
 profile of the application (`src/config/<name>.config.ts|yaml`, layered `a,b` left to right over
 `base.config.*`; `compare` joins the layers of one entry with `+`). The project's `.env` is read from
 the folder of the `package.json` that holds the application, not the working directory.
+
+### The CLI an agent operates (#1494)
+
+Most calls to `agboss` are made by coding agents in a shell with no terminal. The CLI describes itself, so
+an agent needs no skill and no guess:
+
+- **`agboss help`** lists the commands under five groups (Scaffolding, Language & Verification, Testing &
+  Eval, Trust & Governance, Runtime & Operations); **`agboss help eval`** (any command made of subcommands)
+  lists its verbs by group (`eval`: Inspect & Plan, Run & Compare, Bootstrap & Review, Judges & Calibration,
+  Production Flywheel, Maintenance); **`agboss help <command> [<subcommand>]`** prints the layer, cost
+  (`free` or `llm`), network, what it mutates, whether it is headless, a terminal's or a person's (a
+  hardware-key touch), the description, every option (its choices, its default, whether it repeats),
+  copyable examples, the exit codes it can end with, its environment variables and related commands.
+  **`agboss help --json`** is all of it in one offline call: `result` is `{ versions, commands }`, each
+  command with every field; `agboss help <command> --json` one of them.
+- **Every option is checked.** A mistyped flag, command or subcommand is exit 2 naming the closest
+  (`did you mean --profile?`, `hint`, `details.closest`); an option with a closed list of values
+  (`--mode`, `--tier`, `--kind`, `--role`, `--reason`, `--trigger`) refuses another with the list;
+  `--against` and any option marked repeatable collect every occurrence.
+- **`--quiet`** (every command) drops the progress and diagnostic lines on stderr: under `--json`
+  stdout is the envelope and stderr is silent unless the command fails; a failure is still said.
+- **A failure is data.** Under `--json` the envelope's `error` is `{ code, exitCode, message, hint?,
+  nextCommand?, humanActionRequired?, explainCommand?, details? }` (`schema` stays 1): the code and the exit
+  code the process ends with, one sentence on what to do, the exact command that fixes or continues it,
+  whether a person must act, and `agboss explain <code>` where `explain` knows the code. No agent parses
+  prose. `agboss explain --list --json` lists every code a command can end with — language rules, runtime
+  errors and the failures of the commands themselves (`usage.*`, `eval.*`, `gate.*`, …) — each with its
+  `kind`, `layer` (`language`, `compatibility`, `project-gate`, `usage`, `conflict`, `quality`,
+  `eval-blocked`, `internal`, `runtime`) and `exitCode`.
+- **Nothing hangs on a person.** A command that signs with a hardware key (`eval approve`, `eval
+  deprecate`, `signers init|add|retire|revoke`) in a project that requires one stops at once where nobody
+  can touch it: exit 2, `usage.human-touch-required`, `humanActionRequired: true` and the command to hand
+  to a person in `nextCommand`. A bulk change (`holds lift`, `holds cancel`) needs `--dry-run` (shows which,
+  changes nothing) or `--yes`: without either, exit 2, `usage.confirmation-required` with the dry run as
+  `nextCommand`. `eval review` without `--list` is for a terminal: exit 2, `usage.tty-required`.
+- **Big outputs are bounded.** A list takes `--limit <n>` and `--cursor <token>` and its result says
+  `truncated` and `nextCursor` (`eval review --list` also `totalCount`; `holds list`); a large document
+  goes to a file: `agboss describe --output <file>`, `executions export --out`, `eval run --report`.
+- **CI holds it.** `tests/cli/command-completeness.test.ts` walks every command and subcommand: a
+  description, examples, exit codes and the agent fields are required by the type of `CommandSpec`, no
+  help prose names a flag the command does not take, and every example line goes through `parseCommand`.
 
 ### `agboss eval`: subcommands (#396)
 
@@ -622,11 +655,19 @@ $ agboss describe --json | jq '.result.workflows[0] | { configHash, node: .nodes
 
 ## The check report (#268)
 
-`agboss check` prints, after the assembly, what one call of each start may cost in counts — the same
-rule as the [start log](App#at-start-the-log-the-warnings-describe): only what the decorators say. Each number says how it is made up:
-`maxItems` and `maxConcurrency` of the launches on the way (multiplied out level by level), each
-workflow's `maxSteps` or its longest path, `maxDepth` of a workflow launching itself, and the tree's
-`maxConcurrency` when it is lower than the executions alive at once:
+`agboss check` prints, after the assembly, what one call of each start may cost in counts, seconds and
+output tokens — the same rule as the [start log](App#at-start-the-log-the-warnings-describe): only what the
+decorators say. Each number says how it is made up: `maxItems` and `maxConcurrency` of the launches on the
+way (multiplied out level by level), each workflow's `maxSteps` or its longest path, `maxDepth` of a
+workflow launching itself, and the tree's `maxConcurrency` when it is lower than the executions alive at
+once. `seconds` is the longest the steps can take (#1462): an action by its timeout, an agent by its
+model calls over every attempt of its provider's `retryPolicy` and its `fallback` chain (`timeout` or
+`maxStreamDuration`, the longer) and its tool calls, a child workflow once per launch. `output tokens` is
+`maxTokens` plus a reasoning budget per attempt of every model call. A pause is listed apart with its own
+timeout, and what the figures leave out is said once under the starts: queue, slot, 429 and claim waits
+have no declared bound, and the model calls of judges, guardrails, compaction and PII detection are not
+added yet. A start with undoable actions has a third row, `rollback seconds`: the sum of the undo
+actions' timeouts along its longest path, which `compensationTimeout` has to cover:
 
 ```
 flow-patterns-application 1.0.0, profiles base+prod
@@ -635,7 +676,11 @@ Worst case of one vendor-screening-workflow-start call
   workflow executions     21  1 vendor-screening-workflow + 20 vendor-check-workflow (maxItems 20)
   at the same time        4   1 vendor-screening-workflow + 3 vendor-check-workflow (maxConcurrency 3)
   steps  22  2 in vendor-screening-workflow (longest path) + 20 × 1 in vendor-check-workflow (longest path)
+  seconds                 …   1 h 10 min · screening-agent: 12 model calls (1 × 5 min) + 20 tool calls × 30 s; 20 × vendor-check-workflow
+  output tokens           …   screening-agent: 12 model calls (1 × 5 min) + 20 tool calls × 30 s; 20 × vendor-check-workflow
   nesting depth           2   vendor-screening-workflow → vendor-check-workflow
+
+not counted in the seconds and output tokens: the model calls of judges, guardrails, memory compaction and PII detection; a tool's own timeout above 30 s; queue, slot, 429 and claim waits
 
 the application needs 3 process variables:
   OPENROUTER_API_KEY   secret

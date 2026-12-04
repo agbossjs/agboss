@@ -1,8 +1,11 @@
-import { APPLICATION, flag, PROFILE, text, type CommandSpec } from "./options.js";
+import type { CommandSpec } from "./command-spec.js";
+import { EVAL_TRUST_DOCS } from "./eval-trust-docs.js";
+import { APPLICATION, flag, PROFILE, text } from "./options.js";
 
 /** `agboss eval mine-traces` (#1030): its schema. */
 export const EVAL_MINE_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
   "mine-traces": {
+    ...EVAL_TRUST_DOCS["mine-traces"],
     summary:
       "kept executions mined at $0 — live from the history or offline from an executions export — into five buckets (judge-human disagreements, negative feedback, tool-approval declines and edits, incidents, abandoned threads); structure only: counts, clusters, component names, codes and a sample's execution id, free text of production only with --show-text, in envelopes that name their origin",
     usage:

@@ -58,7 +58,8 @@ S8:
   model.missing-provider model.price-invalid pause.incompatible-escalation-target pii.not-a-policy
   pii.secret-required rag.not-a-reranker storage.cluster-needs-durable-lease-store
   storage.database-required storage.driver-invalid storage.not-a-storage storage.providers-conflict
-  storage.retention-conflict storage.secret-shared tool-interceptor.not-an-interceptor
+  storage.retention-conflict storage.secret-shared store.data-map-missing
+  tool-interceptor.not-an-interceptor
   tool-interceptor.target-not-a-tool tool-interceptor.unresolved-tool workflow.file-policy-required
 S9:
   a2a.message-skill-compensation a2a.message-skill-effect a2a.message-skill-tool effect.ambient-io
@@ -75,7 +76,12 @@ shape:
   channel-interpreter.decision-model channel-interpreter.no-interpret-method
   channel-listener.missing-handler channel-listener.unknown-hook channel-selector.no-select-method
   channel.ttl-invalid context.prompt-unused context.reserved-field decorator.unknown-option
-  dto.cyclic eval.judge-wrong-output file-policy.invalid file-policy.ttl-required-on-workflow
+  dto.cyclic dto.no-metadata dto.not-plain-data dto.undecorated-field eval.bad-retrieval
+  eval.expected-not-applicable eval.judge-missing-provider eval.judge-wrong-output
+  eval.live-repeats-effect eval.node-only-field eval.pareto-invalid eval.pareto-token-twin
+  eval.ratchet-floor-invalid eval.relation-not-applicable eval.runs-invalid eval.slice-empty
+  eval.slice-invalid eval.start-or-target eval.target-judges-unsupported eval.tier-invalid
+  eval.tolerance-invalid eval.tool-eval-mode-options eval.unknown-target file-policy.invalid file-policy.ttl-required-on-workflow
   files.invalid-setting flow.text-agent-target flow.unused-output graph.not-a-node graph.wrong-kind
   guardrail.exclude-not-inherited guardrail.missing-handler guardrail.missing-refusal
   guardrail.no-model-call guardrail.no-prompt guardrail.output-on-router guardrail.refusal-twice
@@ -88,8 +94,9 @@ shape:
   observer.unknown-hook pause.remind-before-invalid
   pause.remind-before-working-without-working-timeout pii.conflicting-rules pii.duplicate-target
   pii.exclude-not-inherited pii.kind-needs-model pii.missing-refusal pii.original-file
-  pii.redacted-needs-kinds pii.unused-refusal prompt.input-in-instructions prompt.invalid-variable
-  prompt.secret-in-instructions prompt.unknown-variable prompt.unused-variable
+  pii.redacted-needs-kinds pii.unused-refusal prompt.bare-text prompt.input-in-instructions
+  prompt.invalid-variable prompt.missing-file prompt.path-as-text prompt.secret-in-instructions
+  prompt.unknown-variable prompt.unused-variable
   rag.custom-scope-missing-resolver rag.rerank-invalid rag.scope-required router.empty-input
   router.no-prompt storage.ttl-invalid tool-interceptor.duplicate-hook
   tool-interceptor.duplicate-tool-name tool-interceptor.exclude-not-inherited
@@ -115,7 +122,7 @@ other-layer:
   environment.missing-variable federation.duplicate-application federation.incompatible-schema
   federation.missing-target federation.snapshot-schema federation.version-not-bumped
   http.not-an-authenticator model.no-matching-endpoint skills.link-blocked skills.link-failed
-  skills.local-edit skills.moved skills.no-framework skills.outside-project skills.setting-invalid
+  skills.local-edit skills.no-framework skills.outside-project skills.setting-invalid
   skills.shadowed skills.sync-failed skills.unmanaged-file spend.outside-step types.no-flow
   types.not-written vcr.record-in-ci vcr.stale-cassette
 `;

@@ -126,6 +126,7 @@ export interface ApplicationDescription {
 export interface ApplicationFacts {
     // (undocumented)
     readonly budgets: readonly DescribedBudget[];
+    readonly dataMap: readonly DescribedDataMap[];
     // (undocumented)
     readonly executionBudgets: readonly DescribedExecutionBudget[];
     // (undocumented)
@@ -271,6 +272,7 @@ export interface AssembledWorkflow<TName extends string = string> {
     readonly pii?: AssembledPii;
     // (undocumented)
     readonly prompts: AgentPrompts<TName>;
+    readonly ragClasses?: readonly Class[];
     readonly replyInterpreters?: readonly AssembledReplyInterpreter[];
     readonly rerankers?: readonly (RerankerModelUse & {
         readonly prompt?: string;
@@ -852,6 +854,7 @@ export interface DescribedLaunch {
 
 // @public
 export interface DescribedLimits {
+    readonly bounds: readonly TreeBounds[];
     // (undocumented)
     readonly isMaxConcurrencySet: boolean;
     readonly isMaxStepsSet: boolean;
@@ -869,8 +872,8 @@ export interface DescribedLimits {
     readonly worstCases: readonly WorstCase[];
 }
 
-// @public (undocumented)
-export function describedLimitsOf(bundle: AssembledWorkflow): DescribedLimits;
+// @public
+export function describedLimitsOf(bundle: AssembledWorkflow, siblings?: readonly AssembledWorkflow[]): DescribedLimits;
 
 // @public
 export interface DescribedModelProvider {
@@ -2120,6 +2123,9 @@ export interface NodeRunOptions extends EvalRunOptions {
 export function notAppendedFindings(baseText: string, currentText: string): readonly LedgerFinding[];
 
 // @public
+export const notCountedLine: () => string;
+
+// @public
 export interface ObservedExecution {
     // (undocumented)
     readonly execution: Readonly<Record<string, unknown>>;
@@ -2646,6 +2652,7 @@ export class SpendMeter {
 // @public
 export class SqliteCheckpointSaver extends BaseCheckpointSaver implements LatestByStepCheckpointSaver {
     constructor(connection: SqliteConnection);
+    static readonly dataMap: DataMap;
     deleteThread(threadId: string): Promise<void>;
     // (undocumented)
     getTuple(config: RunnableConfig): Promise<CheckpointTuple | undefined>;
@@ -3131,12 +3138,13 @@ export interface WorstCaseChild {
 
 // @public
 export interface WorstCaseLimits {
+    readonly bounds?: TreeBounds;
     readonly maxConcurrency: number;
     readonly maxDepth?: number;
 }
 
 // @public
-export const worstCaseLimitsOf: (limits: DescribedLimits) => WorstCaseLimits;
+export const worstCaseLimitsOf: (limits: DescribedLimits, worst?: WorstCase) => WorstCaseLimits;
 
 // @public
 export enum WorstCaseMeasure {
@@ -3146,8 +3154,11 @@ export enum WorstCaseMeasure {
     Depth = "nesting depth",
     // (undocumented)
     Executions = "workflow executions",
+    Rollback = "rollback seconds",
     // (undocumented)
-    Steps = "steps"
+    Steps = "steps",
+    Time = "seconds",
+    Tokens = "output tokens"
 }
 
 // @public
@@ -3305,7 +3316,6 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/describe/limits.ts - (ae-undocumented) Missing documentation for "steps".
 // src/describe/limits.ts - (ae-undocumented) Missing documentation for "worstCases".
 // src/describe/limits.ts - (ae-undocumented) Missing documentation for "isMaxConcurrencySet".
-// src/describe/limits.ts - (ae-undocumented) Missing documentation for "describedLimitsOf".
 // src/describe/model-providers.ts - (ae-undocumented) Missing documentation for "name".
 // src/describe/model-providers.ts - (ae-undocumented) Missing documentation for "className".
 // src/describe/model-providers.ts - (ae-undocumented) Missing documentation for "reason".

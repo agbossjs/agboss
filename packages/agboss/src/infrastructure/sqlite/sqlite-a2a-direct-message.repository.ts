@@ -1,3 +1,5 @@
+import type { DataMap } from "../data-map.js";
+import { A2A_DIRECT_MESSAGE_DATA_MAP } from "../service-data-maps.js";
 import { Injectable } from "../../components/decorators.js";
 import {
   A2ADirectMessageRepository,
@@ -37,6 +39,9 @@ import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
  */
 @Injectable({ deps: [SqliteConnection] })
 export class SqliteA2ADirectMessageRepository extends A2ADirectMessageRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = A2A_DIRECT_MESSAGE_DATA_MAP;
+
   static override readonly store: StoreDescriptor = { backend: "sqlite" };
 
   constructor(private readonly connection: SqliteConnection) {

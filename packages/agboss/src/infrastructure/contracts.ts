@@ -133,6 +133,19 @@ export const BOUNDED_CONTRACTS = new Set<Class>(
   ),
 );
 
+/**
+ * The contracts whose stores keep rows (#1470): every infrastructure contract but the time, the ids,
+ * the log and the two file transformers. A store class extending one declares its `static dataMap`.
+ */
+export const STORE_CONTRACTS: readonly Class[] = [...INFRASTRUCTURE_DEFAULTS.keys()].filter(
+  (contract) =>
+    contract !== Clock &&
+    contract !== IdGenerator &&
+    contract !== Logger &&
+    contract !== FileTranscriber &&
+    contract !== FileRedactor,
+);
+
 /** The contract of `cls` whose calls are bounded (#928); `undefined` for any other class. */
 export const boundedContractOf = (cls: Class): Class | undefined => {
   const contract = infrastructureContractOf(cls);

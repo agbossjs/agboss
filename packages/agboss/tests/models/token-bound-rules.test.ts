@@ -121,7 +121,9 @@ describe("#1462: [limits.max-tokens-invalid] and [limits.reasoning-unbounded]", 
       }).map(({ code }) => code);
 
     expect(reasoned({ kind: "model-decides" })).toEqual(["limits.reasoning-unbounded"]);
-    expect(reasoned({ kind: "on", effort: "low" })).toEqual(["limits.reasoning-unbounded"]);
+    // an effort alone is a bound (maxTokens holds completion and thinking together); neither is none
+    expect(reasoned({ kind: "on", effort: "low" })).toEqual([]);
+    expect(reasoned({ kind: "on" })).toEqual(["limits.reasoning-unbounded"]);
     expect(reasoned({ kind: "on", budget: { tokens: 1.5 } })).toEqual([
       "limits.reasoning-unbounded",
     ]);

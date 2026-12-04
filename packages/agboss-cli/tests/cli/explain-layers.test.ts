@@ -21,7 +21,20 @@ describe("#1464 AC3: every code has one layer", () => {
     expect(codes.length).toBeGreaterThan(300);
     expect(new Set(codes.map(({ code }) => code)).size).toBe(codes.length);
     for (const { code, layer, exitCode } of codes) {
-      expect(["language", "compatibility", "project-gate", "runtime"], code).toContain(layer);
+      expect(
+        [
+          "language",
+          "compatibility",
+          "project-gate",
+          "runtime",
+          "usage",
+          "conflict",
+          "quality",
+          "eval-blocked",
+          "internal",
+        ],
+        code,
+      ).toContain(layer);
       expect(exitCode, code).toBe(EXIT_CODE_OF_LAYER[layer]);
     }
   });
@@ -58,6 +71,11 @@ describe("#1464 AC3: every code has one layer", () => {
       compatibility: EXIT_CODES.compatibility,
       "project-gate": EXIT_CODES.gate,
       runtime: undefined,
+      usage: EXIT_CODES.usage,
+      conflict: EXIT_CODES.conflict,
+      quality: EXIT_CODES.quality,
+      "eval-blocked": EXIT_CODES["eval-blocked"],
+      internal: EXIT_CODES.internal,
     });
   });
 
@@ -65,9 +83,10 @@ describe("#1464 AC3: every code has one layer", () => {
     const rules = [...explanationsOf().values()].filter((one) => one.kind === "rule");
 
     expect(rules.map((one) => one.layer)).not.toContain("runtime");
-    expect(new Set(rules.map((one) => one.layer))).toEqual(
-      new Set(["language", "compatibility", "project-gate"]),
-    );
+    // a catalog row of a code a command also ends with is that failure's layer (usage, …)
+    expect(new Set(rules.map((one) => one.layer))).toContain("language");
+    expect(new Set(rules.map((one) => one.layer))).toContain("compatibility");
+    expect(new Set(rules.map((one) => one.layer))).toContain("project-gate");
     expect(ruleLayerOf("anything.new")).toBe("language");
   });
 });

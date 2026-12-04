@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { COMMANDS } from "../../src/cli/commands.js";
+import { specOf } from "./spec-of.js";
 import type { CliIo, CommandContext } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
 import { parseCommand } from "../../src/cli/parse.js";
 
-const RUN = COMMANDS.run ?? { summary: "", usage: "", options: [] };
+const RUN = specOf("run");
 const io: CliIo = { stdout: process.stdout, stderr: process.stderr, env: {}, cwd: process.cwd() };
 
 const runContext = (argv: readonly string[]): CommandContext => ({
@@ -48,7 +48,8 @@ describe('#268: agboss run --start <name> "task" | --input <json>', () => {
 });
 
 describe("#864: an option with an optional value (--save-baseline [<file.json>])", () => {
-  const EVAL = COMMANDS.eval?.subcommands?.run ?? { summary: "", usage: "", options: [] };
+  const EVAL = specOf("eval").subcommands?.run;
+  if (EVAL === undefined) throw new Error("no eval run");
 
   it("holds the file when one follows, the empty text when none does", () => {
     expect(
@@ -63,7 +64,7 @@ describe("#864: an option with an optional value (--save-baseline [<file.json>])
 });
 
 describe("#1464: --against is a repeatable string option (multiple: true)", () => {
-  const CHECK = COMMANDS.check ?? { summary: "", usage: "", options: [] };
+  const CHECK = specOf("check");
 
   it("collects each value in order; none given is no list at all", () => {
     expect(

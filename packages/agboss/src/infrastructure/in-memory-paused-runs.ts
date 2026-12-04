@@ -1,3 +1,5 @@
+import type { DataMap } from "./data-map.js";
+import { PAUSED_EXECUTION_DATA_MAP } from "./store-data-maps.js";
 import type { PausedExecution } from "../app/paused-runs.js";
 import { threadMapKeyOf } from "./in-memory-database.js";
 import { assertPausedRunInstants } from "./paused-run-instants.js";
@@ -8,6 +10,9 @@ import { PausedExecutionRepository } from "./paused-execution.repository.js";
  * and their notices are the layers above.
  */
 export abstract class InMemoryPausedRunRepository extends PausedExecutionRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = PAUSED_EXECUTION_DATA_MAP;
+
   readonly #paused = new Map<string, PausedExecution>();
 
   ping(): Promise<void> {

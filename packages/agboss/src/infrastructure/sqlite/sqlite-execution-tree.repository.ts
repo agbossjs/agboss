@@ -1,3 +1,5 @@
+import type { DataMap } from "../data-map.js";
+import { EXECUTION_TREE_DATA_MAP } from "../store-data-maps.js";
 import { z } from "zod";
 import { Injectable } from "../../components/decorators.js";
 import {
@@ -19,6 +21,9 @@ const ValueRow = z.object({ value: z.string() });
  */
 @Injectable({ deps: [SqliteConnection] })
 export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_TREE_DATA_MAP;
+
   constructor(private readonly connection: SqliteConnection) {
     super();
   }

@@ -6,7 +6,7 @@ import { violation, type RuleViolation } from "../../graph/rule-error.js";
 import type { ComponentName } from "../registry.js";
 import { EdgeKind, type FlowEdge, type FlowGraph, type FlowNode } from "./flow-graph.js";
 import type { AnalysisContext } from "./rules/context.js";
-import { mostRunning, stepsRules, weightOf } from "./steps.js";
+import { mostRunning, stepsRules, weightOf, type NodeWeight } from "./steps.js";
 
 /**
  * Tarjan's strongly connected components of a directed graph, given by its vertices and each
@@ -98,13 +98,14 @@ function longestAcyclic(
   graph: FlowGraph,
   nodes: ReadonlySet<ComponentName>,
   edges: readonly FlowEdge[],
+  weight: NodeWeight,
 ): number {
   const memo = new Map<ComponentName, number>();
   const from = (node: ComponentName): number => {
     const known = memo.get(node);
     if (known !== undefined) return known;
     const next = edges.filter((edge) => edge.from === node && nodes.has(edge.to));
-    const most = weightOf(graph.nodes.get(node)) + Math.max(0, ...next.map((e) => from(e.to)));
+    const most = weight(graph.nodes.get(node)) + Math.max(0, ...next.map((e) => from(e.to)));
     memo.set(node, most);
     return most;
   };
@@ -116,6 +117,7 @@ function componentOf(
   graph: FlowGraph,
   nodes: readonly ComponentName[],
   edges: readonly FlowEdge[],
+  weight: NodeWeight,
 ): Component {
   const members = new Set(nodes);
   const inner = edges.filter((edge) => members.has(edge.from) && members.has(edge.to));
@@ -124,7 +126,7 @@ function componentOf(
     return {
       nodes,
       // Stryker disable next-line StringLiteral: equivalent: the text only names the invariant of an error that cannot happen
-      most: weightOf(graph.nodes.get(definedOf(nodes[0], "a component has a node"))),
+      most: weight(graph.nodes.get(definedOf(nodes[0], "a component has a node"))),
       loop: [],
     };
   const bounded = nodes.flatMap((name) => {
@@ -132,7 +134,8 @@ function componentOf(
     return maxVisits === undefined ? [] : [{ name, maxVisits }];
   });
   const loop = bounded.map(({ name, maxVisits }) => `${name} (maxVisits ${String(maxVisits)})`);
-  if (inner.some((edge) => mostRunning(graph, edge) !== 0)) return { nodes, most: undefined, loop };
+  if (inner.some((edge) => mostRunning(graph, edge, weight) !== 0))
+    return { nodes, most: undefined, loop };
   const free = new Set(nodes.filter((name) => maxVisitsOf(graph.nodes.get(name)) === undefined));
   const freeEdges = inner.filter((edge) => free.has(edge.from) && free.has(edge.to));
   // a cycle no maxVisits stops: `[graph.cycle-without-max-visits]` reports it
@@ -144,10 +147,10 @@ function componentOf(
     return { nodes, most: undefined, loop };
   const visits = bounded.reduce((total, { maxVisits }) => total + maxVisits, 0);
   const own = bounded.reduce(
-    (total, { name, maxVisits }) => total + maxVisits * weightOf(graph.nodes.get(name)),
+    (total, { name, maxVisits }) => total + maxVisits * weight(graph.nodes.get(name)),
     0,
   );
-  return { nodes, most: own + (visits + 1) * longestAcyclic(graph, free, freeEdges), loop };
+  return { nodes, most: own + (visits + 1) * longestAcyclic(graph, free, freeEdges, weight), loop };
 }
 
 /** The most steps from `start`, every cycle bounded by `maxVisits`, and the loops it passes. */
@@ -161,11 +164,12 @@ interface Components {
   readonly graph: FlowGraph;
   readonly edges: readonly FlowEdge[];
   readonly owner: ReadonlyMap<ComponentName, Component>;
+  readonly weight: NodeWeight;
 }
 
 /** The longest way on from `part` to an end of the flow; `undefined` when one way is unbounded. */
 function longestOnward(
-  { graph, edges, owner }: Components,
+  { graph, edges, owner, weight }: Components,
   part: Component,
   from: (next: Component) => BoundedSteps | undefined,
 ): BoundedSteps | undefined {
@@ -176,7 +180,7 @@ function longestOnward(
     const target = definedOf(owner.get(edge.to), "every node an edge enters is in a component");
     if (target === part) continue;
     const after = from(target);
-    const running = mostRunning(graph, edge);
+    const running = mostRunning(graph, edge, weight);
     if (after === undefined || running === undefined) return undefined;
     if (after.most + running > best.most) best = { ...after, most: after.most + running };
   }
@@ -184,15 +188,19 @@ function longestOnward(
 }
 
 /** The bounded worst case from `start`; `undefined` when a cycle or a launch leaves it unbounded. */
-export function boundedStepsFrom(graph: FlowGraph, start: ComponentName): BoundedSteps | undefined {
+export function boundedStepsFrom(
+  graph: FlowGraph,
+  start: ComponentName,
+  weight: NodeWeight = weightOf,
+): BoundedSteps | undefined {
   const edges = stepEdgesOf(graph);
   const successors = (node: ComponentName): readonly ComponentName[] =>
     edges.filter((edge) => edge.from === node).map((edge) => edge.to);
   const parts = stronglyConnected([...graph.nodes.keys()], successors).map((nodes) =>
-    componentOf(graph, nodes, edges),
+    componentOf(graph, nodes, edges, weight),
   );
   const owner = new Map(parts.flatMap((part) => part.nodes.map((n) => [n, part] as const)));
-  const components: Components = { graph, edges, owner };
+  const components: Components = { graph, edges, owner, weight };
   // the components form a graph without cycles: each is reached once per way, memoized
   const memo = new Map<Component, BoundedSteps | undefined>();
   const from = (part: Component): BoundedSteps | undefined => {

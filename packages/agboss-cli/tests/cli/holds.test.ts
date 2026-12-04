@@ -87,7 +87,7 @@ describe("#1458 AC5: agboss holds", () => {
     expect(cancel.code).toBe(2);
     expect(envelope(cancel)).toMatchObject({
       ok: false,
-      error: { code: "usage.missing-argument" },
+      error: { code: "usage.confirmation-required" },
     });
   });
 
@@ -96,6 +96,9 @@ describe("#1458 AC5: agboss holds", () => {
     expect((await agboss(["holds", "list", ...BASE, "--limit", "0"], CWD, ENV)).code).toBe(2);
     expect(
       (await agboss(["holds", "list", ...BASE, "--tenant", "a", "--all-tenants"], CWD, ENV)).code,
+    ).toBe(2);
+    expect(
+      (await agboss(["holds", "list", ...BASE, "--thread", "t", "--all-tenants"], CWD, ENV)).code,
     ).toBe(2);
   });
 

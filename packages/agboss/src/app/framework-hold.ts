@@ -1,17 +1,16 @@
 import { CostReport } from "../finops/usage.js";
 import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
 import { HoldReason, type FrameworkHold } from "../infrastructure/execution-hold.js";
-import { HeldStepError } from "../flow/runtime/hold-errors.js";
 import { executionVersions } from "../run/versions.js";
 import { withChildPauses } from "../flow/runtime/child-records.js";
 import { compensationRecordsOf } from "../flow/compensation.js";
 import { traceUrlFieldOf } from "../tracing/trace-url.js";
 import type { AppDeps } from "./app-deps.js";
 import type { HeldExecutionLease } from "./execution-leases.js";
+import { holdReasonOf } from "./hold-reason.js";
 import { parkedRecord } from "./parked-output.js";
 import { executionEventAt } from "./run-events.js";
 import { checkpointOf } from "./cancelled-output.js";
-import { CheckpointUnsealError } from "./sealed-checkpointer.js";
 import { treeOf } from "./tree-ends.js";
 import type { TreeMoveParts, TreeState } from "./tree-move-types.js";
 import { ExecutionStatus, type ExecutionOutput, type PausedExecutionOutput } from "./types.js";
@@ -24,20 +23,6 @@ import { ExecutionStatus, type ExecutionOutput, type PausedExecutionOutput } fro
  * `ExecutionStatus.Paused` with `isHeld` and the reason. Counted (`onExecutionPause`'s `isHeld` → the
  * metrics) and logged with a stable code, the execution's ids and no value.
  */
-
-/** The `CheckpointUnsealError` an error is or is caused by (a graph may wrap what its saver throws). */
-export function unsealErrorOf(error: unknown): CheckpointUnsealError | undefined {
-  for (let current: unknown = error; current instanceof Error; current = current.cause)
-    if (current instanceof CheckpointUnsealError) return current;
-  return undefined;
-}
-
-/** The hold `cause` calls for: `undefined` when it is no reason to hold. */
-export function holdReasonOf(cause: unknown): HoldReason | undefined {
-  for (let current: unknown = cause; current instanceof Error; current = current.cause)
-    if (current instanceof HeldStepError) return current.reason;
-  return unsealErrorOf(cause) === undefined ? undefined : HoldReason.CheckpointUnreadable;
-}
 
 /** The history row of a hold: the thread is `Held`. */
 const holdTransitionOf = (state: TreeState, reason: HoldReason): NewStatusTransition => ({

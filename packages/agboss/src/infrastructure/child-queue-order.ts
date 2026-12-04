@@ -24,3 +24,10 @@ export function queueCountsOf(children: Iterable<QueuedChildExecution>): ChildEx
 /** The order of the claims: the deepest first, then the longest waiting. */
 export const claimOrder = (left: QueuedChildExecution, right: QueuedChildExecution): number =>
   right.depth - left.depth || left.queuedAt.getTime() - right.queuedAt.getTime();
+
+/** A `Paused` child (resumed) or a `Running` claim whose worker lost its lease may be queued again. */
+export const canRequeue = (stored: QueuedChildExecution, next: QueuedChildExecution): boolean =>
+  stored.status === ExecutionRecordStatus.Paused ||
+  (stored.status === ExecutionRecordStatus.Running &&
+    next.claimedAt !== undefined &&
+    stored.claimedAt?.getTime() === next.claimedAt.getTime());

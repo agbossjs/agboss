@@ -26,7 +26,8 @@ export const ReasoningValueSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("on"),
     effort: z.enum(ReasoningEffort).optional(),
-    budget: z.object({ tokens: z.number().int().positive() }),
+    // an effort alone is a model whose `maxTokens` already bounds completion and thinking together (#1462)
+    budget: z.object({ tokens: z.number().int().positive() }).optional(),
   }),
   z.object({ kind: z.literal("off") }),
 ]);

@@ -1,0 +1,103 @@
+/** The documentation of the eval verbs that review, sign, inspect and mine (#1494); the others are in `eval-docs.ts`. */
+import type { EvalVerbDoc } from "./eval-docs.js";
+import { SIGNING_EXITS } from "./eval-docs.js";
+import { EXIT } from "./command-spec.js";
+
+const EVAL_BASE = { layer: "eval", interactive: "headless" } as const;
+
+export const EVAL_TRUST_DOCS = {
+  review: {
+    ...EVAL_BASE,
+    interactive: "tty-optional",
+    category: "Bootstrap & Review",
+    description:
+      "What waits for a signature, each distinct change once with its count and since when. With --list it is the read-only structured view for a script or an agent (one page: use --limit and --cursor); without it the review is for a person at a terminal, and a shell with none exits 2 with usage.tty-required. Nothing is signed.",
+    examples: [
+      {
+        command: "agboss eval review --list --limit 20 --json",
+        description: "one page, for an agent",
+      },
+      {
+        command:
+          "agboss eval review --suite refunds-eval-suite --list --cursor case:refunds-eval-suite/a --json",
+      },
+    ],
+    cost: "free",
+    network: "offline",
+    mutates: "read-only",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
+    seeAlso: ["agboss eval approve", "agboss eval surfaces"],
+  },
+  approve: {
+    ...EVAL_BASE,
+    interactive: "tty-optional",
+    humanOnly: true,
+    category: "Bootstrap & Review",
+    description:
+      "Signs what waits: one batch, one touch of the key, appended to eval/approvals.jsonl after each distinct change is shown with its count. In a project that requires a hardware key it needs a person to touch it: in a shell with none it stops at once with usage.human-touch-required and the command to hand to a person.",
+    examples: [
+      {
+        command:
+          "agboss eval approve --key ~/.ssh/agboss_sk --suite refunds-eval-suite --case stale-refund-01",
+      },
+      {
+        command:
+          "agboss eval approve --key ~/.ssh/agboss_sk --kind calibration --reason relabelled",
+      },
+    ],
+    cost: "free",
+    network: "offline",
+    mutates: "writes-repo",
+    exitCodes: SIGNING_EXITS,
+    seeAlso: ["agboss eval review", "agboss signers list"],
+  },
+  deprecate: {
+    ...EVAL_BASE,
+    interactive: "tty-optional",
+    humanOnly: true,
+    category: "Bootstrap & Review",
+    description:
+      "Retires items on purpose with a signed retirement record, so a removed case, suite or judge is not reported as orphaned. Needs a person to touch the key where the project requires hardware (usage.human-touch-required elsewhere).",
+    examples: [
+      {
+        command:
+          "agboss eval deprecate --case refunds-eval-suite/stale-refund-01 --reason superseded --key ~/.ssh/agboss_sk",
+      },
+    ],
+    cost: "free",
+    network: "offline",
+    mutates: "writes-repo",
+    exitCodes: SIGNING_EXITS,
+    seeAlso: ["agboss eval review", "agboss eval approve"],
+  },
+  surfaces: {
+    ...EVAL_BASE,
+    category: "Inspect & Plan",
+    description:
+      "Every protected surface of the project, what a signature would cover: each case, suite policy, judge and the project's policy, with the parts of its surface and its hash. Nothing runs and no key is needed.",
+    examples: [
+      { command: "agboss eval surfaces --all --json" },
+      { command: "agboss eval surfaces --policy --json" },
+    ],
+    cost: "free",
+    network: "offline",
+    mutates: "read-only",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
+    seeAlso: ["agboss eval review", "agboss eval approve"],
+  },
+  "mine-traces": {
+    ...EVAL_BASE,
+    category: "Production Flywheel",
+    description:
+      "Mines the kept executions at $0, live from the history or offline from an executions export, into five buckets: judge-human disagreements, negative feedback, tool-approval declines and edits, incidents, abandoned threads. Structure only: counts, clusters, component names, codes; free text of production only with --show-text. --promote-drafts writes a draft per cluster, never an approved case.",
+    examples: [
+      { command: "agboss eval mine-traces --records exports/week-12.jsonl --json" },
+      { command: "agboss eval mine-traces --tenant acme --since 7d --limit 10 --json" },
+    ],
+    cost: "free",
+    network: "optional",
+    mutates: "writes-repo",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
+    seeAlso: ["agboss executions export", "agboss eval seed", "agboss eval review"],
+  },
+} as const satisfies Record<string, EvalVerbDoc>;

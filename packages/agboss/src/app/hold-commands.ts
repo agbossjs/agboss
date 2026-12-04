@@ -34,15 +34,15 @@ const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 1000;
 
 /** Why a call is refused: the call's own words, no value of a run. */
-class HeldCallError extends AGBossError {
-  static override readonly code: string = "hold.call";
+class HeldArgumentError extends AGBossError {
+  static override readonly code: string = "hold.invalid-argument";
 }
 
 /** The limit a call asks for: 1 to 1000, default 100. */
 export function limitOf(limit: number | undefined): number {
   if (limit === undefined) return DEFAULT_LIMIT;
   if (Number.isInteger(limit) && limit >= 1 && limit <= MAX_LIMIT) return limit;
-  throw new HeldCallError(`limit is a whole number from 1 to ${String(MAX_LIMIT)}`);
+  throw new HeldArgumentError(`limit is a whole number from 1 to ${String(MAX_LIMIT)}`);
 }
 
 /** A held tree as a caller sees it, its thread read from the root's record. */
@@ -103,7 +103,7 @@ export async function selectedPage(
     return { trees: await heldOfThread(surface, tenantId, selection.threadId) };
   // a selection by thread needs the tenant its records are in; one by execution is a filter of the listing
   if (selection.threadId !== undefined)
-    throw new HeldCallError("a thread is selected within one tenant, not with allTenants");
+    throw new HeldArgumentError("a thread is selected within one tenant, not with allTenants");
   const page = await surface.leases.listFrameworkHolds({
     limit,
     after: selection.cursor,

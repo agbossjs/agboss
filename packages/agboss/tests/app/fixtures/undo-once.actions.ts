@@ -1,3 +1,5 @@
+import type { DataMap } from "../../../src/infrastructure/data-map.js";
+import { CHECKPOINT_DATA_MAP } from "../../../src/infrastructure/store-data-maps.js";
 import { LimitError } from "../../../src/core/error-families/limit-errors.js";
 import { MemorySaver } from "@langchain/langgraph";
 import {
@@ -194,6 +196,8 @@ export class LevelItemAction {
 /** The checkpoints in shared memory: every instance resumes from the same ones. */
 @Injectable()
 export class SharedCheckpointSaver extends MemorySaver {
+  static readonly dataMap: DataMap = CHECKPOINT_DATA_MAP;
+
   constructor() {
     super();
     this.storage = shared.saver.storage;

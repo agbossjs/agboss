@@ -109,7 +109,7 @@ export abstract class OpenRouterProvider<
         return {
           reasoning: {
             ...(reasoning.effort === undefined ? {} : { effort: reasoning.effort }),
-            max_tokens: reasoning.budget.tokens,
+            ...(reasoning.budget === undefined ? {} : { max_tokens: reasoning.budget.tokens }),
             // thoughts are billed but not returned
             exclude: true,
           },

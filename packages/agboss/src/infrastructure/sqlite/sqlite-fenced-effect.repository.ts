@@ -1,3 +1,5 @@
+import type { DataMap } from "../data-map.js";
+import { FENCED_EFFECT_DATA_MAP } from "../service-data-maps.js";
 import { fencedRefusalOf } from "../../app/lease-lost.js";
 import { trustedOf } from "./sqlite-transaction.js";
 import type { StoreDescriptor } from "../execution-lease.repository.js";
@@ -103,6 +105,9 @@ export function raiseSqliteMark(database: DatabaseSync, key: EffectKey, now: num
  */
 @Injectable({ deps: [SqliteConnection, StoreClock] })
 export class SqliteFencedEffectRepository extends FencedEffectRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = FENCED_EFFECT_DATA_MAP;
+
   static override readonly store: StoreDescriptor = { backend: "sqlite" };
 
   constructor(

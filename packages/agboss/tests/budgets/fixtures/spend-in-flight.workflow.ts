@@ -1,3 +1,5 @@
+import type { DataMap } from "../../../src/infrastructure/data-map.js";
+import { CHECKPOINT_DATA_MAP } from "../../../src/infrastructure/store-data-maps.js";
 import {
   Action,
   ChildPlacement,
@@ -89,6 +91,8 @@ const watched = (kind: string, written: unknown): void => {
 /** The checkpoints in memory, every write of them watched for spend the ledger lacks (#727). */
 @Injectable()
 export class WatchedCheckpointSaver extends MemorySaver {
+  static readonly dataMap: DataMap = CHECKPOINT_DATA_MAP;
+
   override put(...written: Parameters<MemorySaver["put"]>): ReturnType<MemorySaver["put"]> {
     watched("put", written[1]);
     return super.put(...written);

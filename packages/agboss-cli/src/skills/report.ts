@@ -109,8 +109,8 @@ export function versionLines(versions: SkillsVersions): readonly string[] {
 
 /**
  * What a sync would do, read from disk and written nowhere: per skill the status of its plan
- * (`installed` — missing, `updated` — another version, `repaired` — a damaged file, `preserved` — a
- * newer revision kept, `current`) and the warnings a sync would give.
+ * (`installed` — missing, `needs-sync` — an old or broken manifest, `updated` — another version,
+ * `repaired` — a damaged file, `preserved` — a newer revision kept, `current`) and the warnings a sync would give.
  */
 export function statusSkills(
   project: SkillsProject,

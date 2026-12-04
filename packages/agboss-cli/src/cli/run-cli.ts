@@ -4,6 +4,7 @@ import { COMMANDS, commandName, type CommandSpec } from "./commands.js";
 import type { CliIo, CommandContext, CommandHandler, CommandOutcome } from "./context.js";
 import { envelopeOf, envelopeText, failedEnvelope, oneLine } from "./envelope.js";
 import { CliError, cliErrorOf, EXIT_CODES, usageError } from "./errors.js";
+import { closestName } from "./did-you-mean.js";
 import { asksForHelp, parseCommand } from "./parse.js";
 import { describeCommand, describeCommands, helpFor, usage } from "./usage.js";
 import { printVersion, versionsAt } from "./version.js";
@@ -38,11 +39,20 @@ interface Call {
   readonly command: string;
   readonly json: boolean;
   readonly debug: boolean;
+  /** `--quiet`: no progress or diagnostic line on stderr; the result and an error stay. */
+  readonly quiet: boolean;
   readonly io: CliIo;
 }
 
-const unknownCommand = (given: string): CliError =>
-  new CliError("usage", "usage.unknown-command", `unknown command "${given}" — see agboss help`);
+const unknownCommand = (given: string): CliError => {
+  const closest = closestName(given, Object.keys(COMMANDS));
+  return new CliError(
+    "usage",
+    "usage.unknown-command",
+    `unknown command "${given}" — see agboss help${closest === undefined ? "" : `. Did you mean "${closest}"?`}`,
+    closest === undefined ? {} : { hint: `use ${closest}`, details: { closest } },
+  );
+};
 
 /** `agboss help [<command> [<subcommand>]] [--json]`, `agboss <command> [<subcommand>] --help`. */
 function help(call: Call, topic: string | undefined, subtopic?: string): number {
@@ -78,11 +88,13 @@ function subcommandOf(
   if (spec?.subcommands === undefined) return undefined;
   const found = spec.subcommands[given];
   if (found !== undefined) return found;
-  const known = Object.keys(spec.subcommands).join(" | ");
+  const names = Object.keys(spec.subcommands);
+  const closest = closestName(given, names);
   throw new CliError(
     "usage",
     "usage.unknown-command",
-    `unknown subcommand "${command} ${given}" — expected ${command} ${known}; see agboss help ${command}`,
+    `unknown subcommand "${command} ${given}" — expected ${command} ${names.join(" | ")}${closest === undefined ? "" : `. Did you mean "${closest}"?`}; see agboss help ${command}`,
+    closest === undefined ? {} : { hint: `use ${command} ${closest}`, details: { closest } },
   );
 }
 
@@ -137,8 +149,13 @@ function contextOf(
     positionals,
     json: call.json,
     io: call.io,
-    say: (line: string) => human.write(`${line}\n`),
-    warn: (line: string) => call.io.stderr.write(`${line}\n`),
+    // under --json the human lines are on stderr: --quiet drops them, the envelope has everything
+    say: (line: string) => {
+      if (!(call.quiet && call.json)) human.write(`${line}\n`);
+    },
+    warn: (line: string) => {
+      if (!call.quiet) call.io.stderr.write(`${line}\n`);
+    },
   };
 }
 
@@ -191,6 +208,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     command: isHelp ? "help" : commandName(given),
     json: argv.includes("--json"),
     debug: argv.includes("--debug"),
+    quiet: argv.includes("--quiet"),
     io: { ...io, trustedEnv: io.trustedEnv ?? { ...io.env } },
   };
   try {

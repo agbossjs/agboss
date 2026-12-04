@@ -3,7 +3,7 @@ import { runConfig } from "../run/paused.js";
 import { readingGraphOf } from "../run/run-budgets.js";
 import type { AppDeps } from "./app-deps.js";
 import type { ObservedExecution } from "./run-events.js";
-import { unsealErrorOf } from "./framework-hold.js";
+import { unsealErrorOf } from "./hold-reason.js";
 
 /**
  * A trusted mesh request's origin on the later legs of its execution (#398 PR 2b, S5): a resume or a

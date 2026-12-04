@@ -108,16 +108,30 @@ export function reviewItemsOf(
     .sort((a, b) => (a.itemId < b.itemId ? -1 : 1));
 }
 
-/** One page: the items after `cursor` (the last id of the page before), at most `limit`; `next` is the cursor of the following page. */
+/**
+ * One page: the items after `cursor` (the last id of the page before), at most `limit`. `totalCount` is every
+ * waiting item, `truncated` says more follow, and `nextCursor` is what to pass back as `--cursor` (#1494).
+ */
 export function pageOf(
   items: readonly ReviewItem[],
   limit: number,
   cursor: string | undefined,
-): { readonly items: readonly ReviewItem[]; readonly next: string | null } {
+): {
+  readonly items: readonly ReviewItem[];
+  readonly totalCount: number;
+  readonly truncated: boolean;
+  readonly nextCursor?: string;
+} {
   const rest = cursor === undefined ? items : items.filter((one) => one.itemId > cursor);
   const page = rest.slice(0, limit);
   const last = page.at(-1);
-  return { items: page, next: rest.length > limit && last !== undefined ? last.itemId : null };
+  const isMore = rest.length > limit && last !== undefined;
+  return {
+    items: page,
+    totalCount: items.length,
+    truncated: isMore,
+    ...(isMore ? { nextCursor: last.itemId } : {}),
+  };
 }
 
 /** `--limit <n>`: a whole number from 1. */

@@ -1,3 +1,5 @@
+import type { DataMap } from "./data-map.js";
+import { A2A_TASK_DATA_MAP } from "./service-data-maps.js";
 import { Injectable } from "../components/decorators.js";
 import {
   A2ATaskRepository,
@@ -37,6 +39,9 @@ const asStored = (status: A2ATaskStatus): A2ATaskStatus => {
 /** The built-in default: the tasks in this instance's memory, a copy of each in and out. */
 @Injectable({ deps: [IN_MEMORY_DATABASE] })
 export class InMemoryA2ATaskRepository extends A2ATaskRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = A2A_TASK_DATA_MAP;
+
   static override readonly store: StoreDescriptor = { backend: "in-memory" };
 
   /**

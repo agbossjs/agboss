@@ -5,14 +5,11 @@ import { isCountLimit, shownLimit } from "../../graph/count-limit.js";
 import { violation, type RuleViolation } from "../../graph/rule-error.js";
 import type { ErrorClass } from "../ast.js";
 import type { ComponentName } from "../registry.js";
-import {
-  EdgeKind,
-  itemBoundOf,
-  type FlowEdge,
-  type FlowGraph,
-  type FlowNode,
-} from "./flow-graph.js";
+import { EdgeKind, type FlowEdge, type FlowGraph } from "./flow-graph.js";
 import type { AnalysisContext } from "./rules/context.js";
+import { longest, mostStepsFrom, weightOf } from "./most-steps.js";
+
+export { mostRunning, mostStepsFrom, weightOf, type NodeWeight } from "./most-steps.js";
 
 /**
  * `maxSteps` bounds at assembly (#261 AC17, two passes over the graph): for every node, the fewest
@@ -22,20 +19,6 @@ import type { AnalysisContext } from "./rules/context.js";
  * limit fails before it runs, into the handler. Only a hand-set
  * `maxSteps` is checked: the default always fits.
  */
-
-/**
- * What a node's visit counts toward `maxSteps` (#1278, D8): an agent, a router, an action and an
- * external task are 1; a start, a finish and a child workflow (it counts its own) are 0. At run
- * time an action that undoes or reacts to a limit on a side path is exempt (`isBudgeted`); the
- * analysis counts it, so a hand-set bound is never read lower than a run can need.
- */
-export const weightOf = (node: FlowNode | undefined): number =>
-  node?.kind === ComponentKind.Agent ||
-  node?.kind === ComponentKind.Router ||
-  node?.kind === ComponentKind.Action ||
-  node?.kind === ComponentKind.ExternalTask
-    ? 1
-    : 0;
 
 /** Whether `.onError(error, …)` catches the steps limit (`LimitError.Steps` or a parent class). */
 const catchesStepsLimit = (error: ErrorClass | undefined): boolean =>
@@ -205,54 +188,12 @@ export interface StepsRange {
   readonly most?: number;
 }
 
-/**
- * The most steps a join's branches can take (#273): every copy, a per-item launch `maxItems` times;
- * undefined for a per-item launch without `maxItems`.
- */
-export function mostRunning(graph: FlowGraph, edge: FlowEdge): number | undefined {
-  const launch = edge.kind === EdgeKind.Join ? edge.launch : undefined;
-  if (launch === undefined) return 0;
-  const width = launch.items === undefined ? 1 : itemBoundOf(launch);
-  if (width === undefined) return undefined;
-  return launch.branches.reduce(
-    (total, branch) => total + branch.copies * width * weightOf(graph.nodes.get(branch.node)),
-    0,
-  );
-}
-
-/** The longest weighted path from `node` to a finish; undefined on a cycle or an unbounded launch. */
-function longest(
-  graph: FlowGraph,
-  node: ComponentName,
-  onPath: ReadonlySet<ComponentName>,
-  memo: Map<ComponentName, number | undefined>,
-): number | undefined {
-  if (onPath.has(node)) return undefined;
-  if (memo.has(node)) return memo.get(node);
-  const next = new Set([...onPath, node]);
-  let most = 0;
-  for (const edge of graph.edges) {
-    if (edge.from !== node || edge.kind === EdgeKind.Launch) continue;
-    const after = longest(graph, edge.to, next, memo);
-    const branches = mostRunning(graph, edge);
-    if (after === undefined || branches === undefined) return undefined;
-    most = Math.max(most, after + branches);
-  }
-  const total = most + weightOf(graph.nodes.get(node));
-  memo.set(node, total);
-  return total;
-}
-
-/** The most steps of an execution from `start`: undefined when a cycle (or an unbounded launch) bounds it. */
-export const mostStepsFrom = (graph: FlowGraph, start: ComponentName): number | undefined =>
-  longest(graph, start, new Set(), new Map());
-
 /** The steps range of a workflow (`agboss describe`, #261): shortest way out, longest without cycles. */
 export function stepsRangeOf(graph: FlowGraph): StepsRange {
   const exits = toFinish(graph);
   const least = Math.min(...graph.starts.map((start) => exits.get(start) ?? Infinity));
   const memo = new Map<ComponentName, number | undefined>();
-  const lengths = graph.starts.map((start) => longest(graph, start, new Set(), memo));
+  const lengths = graph.starts.map((start) => longest(graph, start, new Set(), memo, weightOf));
   const most = lengths.some((length) => length === undefined)
     ? undefined
     : Math.max(0, ...lengths.map((length) => length ?? 0));

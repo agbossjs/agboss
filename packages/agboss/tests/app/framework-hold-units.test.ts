@@ -23,13 +23,8 @@ vi.mock("../../src/app/run-events.js", () => ({
   executionEventAt: (state: { runId: string }) => ({ at: `event-of-${state.runId}` }),
 }));
 
-import {
-  heldAtPlan,
-  heldOutputOf,
-  holdReasonOf,
-  raisedHold,
-  unsealErrorOf,
-} from "../../src/app/framework-hold.js";
+import { heldAtPlan, heldOutputOf, raisedHold } from "../../src/app/framework-hold.js";
+import { holdReasonOf, unsealErrorOf } from "../../src/app/hold-reason.js";
 import { CheckpointUnsealError, UnsealReason } from "../../src/app/sealed-checkpointer.js";
 import { ExecutionStatus } from "../../src/app/types.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";

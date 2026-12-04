@@ -826,12 +826,13 @@ export enum ReasoningEffort {
 }
 
 // @public
-export interface ReasoningOnOptions {
-    // (undocumented)
-    readonly budget: ReasoningBudget;
-    // (undocumented)
+export type ReasoningOnOptions = {
     readonly effort?: ReasoningEffort;
-}
+    readonly budget: ReasoningBudget;
+} | {
+    readonly effort: ReasoningEffort;
+    readonly budget?: undefined;
+};
 
 // @public
 export interface ReasoningSupport {
@@ -1152,8 +1153,6 @@ export interface WireTool {
 // src/models/reasoning.ts - (ae-undocumented) Missing documentation for "High".
 // src/models/reasoning.ts - (ae-undocumented) Missing documentation for "ExtraHigh".
 // src/models/reasoning.ts - (ae-undocumented) Missing documentation for "tokens".
-// src/models/reasoning.ts - (ae-undocumented) Missing documentation for "effort".
-// src/models/reasoning.ts - (ae-undocumented) Missing documentation for "budget".
 // src/models/reasoning.ts - (ae-undocumented) Missing documentation for "Reasoning".
 // src/models/retry-policy.ts - (ae-undocumented) Missing documentation for "Exponential".
 // src/models/retry-policy.ts - (ae-undocumented) Missing documentation for "Fixed".

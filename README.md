@@ -569,9 +569,7 @@ for agents:
 `AGENTS.md` and `CLAUDE.md` are written once and never rewritten. The skills folder is the
 framework's: `npx agboss skills sync` (and the project's `postinstall`, `npx agboss check`, `npx agboss dev` and
 `npx agboss generate …`) makes it match the `@agboss/core` the project resolves — `skills: .agents/skills/agboss updated 0.1.0 → 0.2.0 (14 files)` after an upgrade, `linked .claude/skills/agboss` on a fresh clone (the committed copy is current, only the link is made; `installed` when the folder is missing), `repaired` with
-`[skills.local-edit]` when a file was edited by hand. A newer compatible revision of the same version on disk (`0.1.2+r3`, hash-verified) is kept, not rewritten (`[skills.unverified]` without hashes, `[skills.corrupt-revision]` when a file no longer matches, `[skills.newer-than-core]` for a newer core); `npx agboss skills status` reads it all without writing and `npx agboss --version` prints `{ cliVersion, coreVersion, skills }`. A 0.1.x project's `.claude/skills/agboss/` folder is
-moved to `.agents/skills/agboss/` once (`[skills.moved]`: commit the folder, and in `.gitignore` replace
-`.claude/skills/agboss/` with `.claude/skills/agboss`, no trailing slash); the link is checked on every run
+`[skills.local-edit]` when a file was edited by hand. A newer compatible revision of the same version on disk (`0.1.2+r3`, hash-verified) is kept, not rewritten (`[skills.corrupt-revision]` when a file no longer matches, `[skills.newer-than-core]` for a newer core); `npx agboss skills status` reads it all without writing and `npx agboss --version` prints `{ cliVersion, coreVersion, skills }`. A manifest with no `revision` or `files` is `needs-sync` and rewritten; the link `.claude/skills/agboss` is checked on every run
 (`[skills.link-blocked]`, `[skills.link-failed]` say what to do), and a personal `~/.claude/skills/agboss`
 of another version, which Claude Code prefers, is `[skills.shadowed]`. A problem is a warning
 (`[skills.sync-failed]`, `[skills.no-framework]`) and never changes the exit code; `--json` carries

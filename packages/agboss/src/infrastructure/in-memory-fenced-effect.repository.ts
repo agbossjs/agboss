@@ -1,3 +1,5 @@
+import type { DataMap } from "./data-map.js";
+import { FENCED_EFFECT_DATA_MAP } from "./service-data-maps.js";
 import { fencedRefusalOf } from "../app/lease-lost.js";
 import { storeMismatch } from "./idempotency-errors.js";
 import { IdempotencyError } from "../core/error-families/effect-errors.js";
@@ -47,6 +49,9 @@ import { appliedEffectWrites, inEffectWrites } from "./in-memory-effect-writes.j
   deps: [StoreClock, IN_MEMORY_DATABASE, ExecutionLeaseRepository],
 })
 export class InMemoryFencedEffectRepository extends FencedEffectRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = FENCED_EFFECT_DATA_MAP;
+
   static override readonly store: StoreDescriptor = { backend: "in-memory" };
 
   /**

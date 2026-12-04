@@ -1,3 +1,5 @@
+import type { DataMap } from "../../../src/infrastructure/data-map.js";
+import { COST_LEDGER_DATA_MAP } from "../../../src/infrastructure/store-data-maps.js";
 import { Application } from "../../../src/application/application.js";
 import {
   Agent,
@@ -48,6 +50,8 @@ export class DeskDirectoryService implements OnInit {
 /** The application's cost ledger: every recorded spend kept, by the budgets it counts in. */
 @Injectable()
 export class RecordingCostLedgerRepository extends CostLedgerRepository {
+  static readonly dataMap: DataMap = COST_LEDGER_DATA_MAP;
+
   readonly saved: {
     readonly budgets: readonly string[];
     readonly records: readonly UsageRecord[];

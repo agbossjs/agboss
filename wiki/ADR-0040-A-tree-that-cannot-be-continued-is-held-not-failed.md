@@ -44,6 +44,17 @@ the end of the process. Temporal keeps a workflow open on a non-determinism erro
    hold goes with the tree's end.
 6. **Corrupt storage is not a hold.** A damaged row (malformed JSON/BSON) fails closed as
    `StoreError.UnreadableRecord`; only a value no key opens (`CheckpointUnsealError`) holds.
+7. **A lift is crash-safe and does not count the time held.** `app.liftHold` (and `agboss holds lift`) latches
+   `lift_at` on the tree's hold row first (a retry reuses the first instant, so downtime between attempts is nobody's),
+   then moves every open pause's `expiresAt`, `remindAt` and `maxExpiresAt` later by `liftAt - heldAt`, once per hold
+   epoch (`shiftedHoldEpoch`, checked and written in the pause's own compare-and-set), and only then clears the hold. The
+   shift is by wall-clock (the `BusinessClock`): the `WorkingCalendar` is not run again, as a pause's working-hours
+   deadline is computed once when it opens (ADR-0035). A pause that had expired before the hold began is only marked,
+   never revived; a shifted deadline never passes the run's or a quorum's (`boundAt`); a reminder the deadline overtakes
+   is cleared. No user code runs inside the store's step. The call returns counts: the unfrozen tree is continued by its
+   holders — the recovery sweep wakes a `paused` root with no open pause as a parked orphan, the answered-pause wake and
+   the pause timers do the rest — never by the lift itself. A step that must not run leaves no failed record and undoes
+   nothing, so the lift continues the tree from the step it was held at.
 
 ## Consequences
 

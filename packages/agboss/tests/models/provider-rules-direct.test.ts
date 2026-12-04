@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   ModelCost,
   ModelProvider,
+  DecisionsDriver,
   OpenAiCompatibleDriver,
   PromptCaching,
   Reasoning,
@@ -157,5 +158,47 @@ describe("#1366: providerModeViolations", () => {
     expect(providerModeViolations(APP, [Fine])).toEqual([]);
     expect(providerModeViolations(APP, [])).toEqual([]);
     expect(providerModeViolations(APP, undefined)).toEqual([]);
+  });
+});
+
+// plain JavaScript may leave it out: the types require it
+// @ts-expect-error -- a chat driver without maxStreamDuration
+@ModelProvider({ ...driven("trickle-model-provider"), maxStreamDuration: undefined })
+class NoStreamCeiling {}
+
+// @ts-expect-error -- a transport without maxStreamDuration
+@ModelProvider({ ...transport("trickle-transport-provider"), maxStreamDuration: undefined })
+class NoStreamCeilingTransport extends Handler {}
+
+@ModelProvider({
+  name: "decider-model-provider",
+  description: "A decisions server",
+  driver: DecisionsDriver({ baseUrl: "http://decide.test/v1" }),
+  timeout: seconds(5),
+})
+class Decides {}
+
+describe("#1462: maxStreamDuration is required of a chat driver and a transport, never of a decisions driver", () => {
+  const missing = (name: string, cls: string): string =>
+    `${name} (${cls}): no maxStreamDuration — a streamed answer needs a total wall-clock ceiling ` +
+    "(timeout bounds only the silence between two chunks): @ModelProvider({ …, maxStreamDuration: minutes(5) })";
+
+  it("names a chat driver and a transport that leave it out, as [limits.timeout-required]", () => {
+    expect(providerTimeoutViolations(APP, [NoStreamCeiling, NoStreamCeilingTransport])).toEqual([
+      {
+        code: "limits.timeout-required",
+        message: missing("trickle-model-provider", "NoStreamCeiling"),
+        nodes: [APP],
+      },
+      {
+        code: "limits.timeout-required",
+        message: missing("trickle-transport-provider", "NoStreamCeilingTransport"),
+        nodes: [APP],
+      },
+    ]);
+  });
+
+  it("asks nothing of a decisions driver, which does not stream", () => {
+    expect(providerTimeoutViolations(APP, [Decides])).toEqual([]);
   });
 });

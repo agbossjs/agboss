@@ -22,8 +22,8 @@ const offeredReasoning = (support: ReasoningSupport): string =>
 /** Whether `Reasoning.on({ effort?, budget? })` fits exactly — no nearby setting counts. */
 const fitsOn = (reasoning: ReasoningOnOptions, support: ReasoningSupport): boolean =>
   (reasoning.effort === undefined || support.efforts.includes(reasoning.effort)) &&
-  support.budget &&
-  (reasoning.effort === undefined || support.effortWithBudget);
+  (reasoning.budget === undefined || support.budget) &&
+  (reasoning.effort === undefined || reasoning.budget === undefined || support.effortWithBudget);
 
 function reasoningProblems(
   reasoning: Reasoning,

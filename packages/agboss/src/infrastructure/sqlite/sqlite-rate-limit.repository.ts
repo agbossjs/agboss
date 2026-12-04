@@ -1,3 +1,5 @@
+import type { DataMap } from "../data-map.js";
+import { RATE_LIMIT_DATA_MAP } from "../service-data-maps.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { Injectable } from "../../components/decorators.js";
@@ -20,6 +22,9 @@ const Pause = z.object({ paused_until: z.number() });
  */
 @Injectable({ deps: [SqliteConnection, RUNTIME_CLOCK, ApplicationContext] })
 export class SqliteRateLimitRepository extends RateLimitRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = RATE_LIMIT_DATA_MAP;
+
   constructor(
     private readonly connection: SqliteConnection,
     private readonly clock: Clock,
