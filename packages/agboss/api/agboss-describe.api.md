@@ -204,7 +204,18 @@ export interface DescribedAgent {
 }
 
 // @public
+export interface DescribedAllowance {
+    // (undocumented)
+    readonly component: string;
+    // (undocumented)
+    readonly kind: AllowanceKind;
+    // (undocumented)
+    readonly reason: string;
+}
+
+// @public
 export interface DescribedApplication {
+    readonly allowances: readonly DescribedAllowance[];
     // (undocumented)
     readonly budgets: readonly DescribedBudget[];
     // (undocumented)
@@ -784,6 +795,9 @@ export interface WorstCaseChild {
 
 // Warnings were encountered during analysis:
 //
+// src/describe/allowances.ts - (ae-undocumented) Missing documentation for "component".
+// src/describe/allowances.ts - (ae-undocumented) Missing documentation for "kind".
+// src/describe/allowances.ts - (ae-undocumented) Missing documentation for "reason".
 // src/describe/application.ts - (ae-undocumented) Missing documentation for "name".
 // src/describe/application.ts - (ae-undocumented) Missing documentation for "scope".
 // src/describe/application.ts - (ae-undocumented) Missing documentation for "period".

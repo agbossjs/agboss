@@ -76,6 +76,7 @@ export async function describeApplicationData(
   };
 }
 
+export type { DescribedAllowance } from "./allowances.js";
 export type {
   DescribedAgent,
   DescribedApplication,
