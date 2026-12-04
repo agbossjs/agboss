@@ -52,33 +52,22 @@ function boundSettingsOf(
       maxTokens: own.maxTokens,
       thinking: own.thinking,
     })),
-    ...Object.entries(config.memories ?? {}).flatMap(([memory, own]) =>
-      own.model === undefined
-        ? []
-        : [
-            {
-              where: `memories.${memory}`,
-              maxTokens: own.model.maxTokens,
-              thinking: own.model.thinking,
-            },
-          ],
-    ),
+    // a memory with no model of its own sets nothing: both are unset, and an unset setting breaks no rule
+    ...Object.entries(config.memories ?? {}).map(([memory, own]) => ({
+      where: `memories.${memory}`,
+      maxTokens: own.model?.maxTokens,
+      thinking: own.model?.thinking,
+    })),
     ...Object.entries(config.judges ?? {}).map(([judge, own]) => ({
       where: `judges.${judge}`,
       maxTokens: own.maxTokens,
       thinking: own.thinking,
     })),
-    ...Object.entries(config.agents).flatMap(([agent, own]) =>
-      own.files === undefined
-        ? []
-        : [
-            {
-              where: `agents.${agent}.files`,
-              maxTokens: own.files.transcriptionMaxTokens,
-              thinking: undefined,
-            },
-          ],
-    ),
+    ...Object.entries(config.agents).map(([agent, own]) => ({
+      where: `agents.${agent}.files`,
+      maxTokens: own.files?.transcriptionMaxTokens,
+      thinking: undefined,
+    })),
   ];
 }
 

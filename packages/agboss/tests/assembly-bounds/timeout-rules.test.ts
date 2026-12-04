@@ -86,7 +86,7 @@ describe("the bounded code of a flow", () => {
     node("pick-router", ComponentKind.Router, { decidedBy: "code" }),
     node("own-router", ComponentKind.Router, { decidedBy: "code", timeout: seconds(3) }),
     node("model-router", ComponentKind.Router, { decidedBy: "model" }),
-    node("an-agent", ComponentKind.Agent, {}),
+    node("an-agent", ComponentKind.Agent, { decidedBy: "code" }),
   ];
   const edges = [
     launching(CodeArbiter),
@@ -189,7 +189,11 @@ class PlainJudge {
     throw new Error("unused");
   }
 }
-class NotAComponent {}
+class NotAComponent {
+  assign(): string[] {
+    return [];
+  }
+}
 
 describe("the bounded code outside the flow", () => {
   it("names an own timeout that is no duration with the component, and the cascade's own value with no node", () => {
