@@ -21,6 +21,7 @@ import { kindSuffixProblem } from "../../flow/names.js";
 import { violation, type RuleViolation } from "../../graph/rule-error.js";
 import type { JudgeEvalCheck } from "./checks.js";
 import type { EvalSuiteMeta } from "./eval-suite.decorator.js";
+import { boundClassesOf } from "../../a2a/a2a-effect-reach.js";
 import { nodeSuiteViolations } from "./node-suite-rules.js";
 import { retrievalProblemOf } from "./retrieval-expectations.js";
 import { policyViolations } from "./policy-rules.js";
@@ -221,7 +222,7 @@ export function evalSuiteViolations(
   ];
   const { options } = requireApplication(application, "checkEvalSuite");
   const { start } = meta;
-  if (start === undefined) return [...found, ...nodeSuiteViolations(meta)];
+  if (start === undefined) return [...found, ...nodeSuiteViolations(meta, boundClassesOf(options))];
   const outputs = reachedOutputs(options.workflows, start);
   if (outputs === undefined) {
     const starts = startsOfApplication(application).map((start) => start.name);

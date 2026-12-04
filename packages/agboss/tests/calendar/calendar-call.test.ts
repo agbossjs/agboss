@@ -146,6 +146,31 @@ describe("#1310b: resolveSchedule", () => {
   });
 });
 
+describe("#884: the calendar's timeout is the runtime's, the time it counts from the business's", () => {
+  it("a site's timer, not its clock, runs the timeout: a business time that never moves does not hold a hung calendar", async () => {
+    const hang = resolving(() => new Promise<never>(() => undefined), seconds(5));
+    const timer = new VirtualClock(ASKED);
+    const site = siteOf(hang.calendar, { timer });
+    const pending = workingTimeAfter(site, ASKED, workHours(1)).catch((error: unknown) => error);
+
+    // the business clock jumps a day: nothing happens to the call
+    await site.clock.advance(seconds(86_400));
+    await timer.advance(seconds(6));
+
+    expect(await pending).toMatchObject({ problem: WorkingCalendarProblem.CalendarTimeout });
+  });
+
+  it("without a timer the clock is the timer: one clock in production", async () => {
+    const hang = resolving(() => new Promise<never>(() => undefined), seconds(5));
+    const site = siteOf(hang.calendar);
+    const pending = workingTimeAfter(site, ASKED, workHours(1)).catch((error: unknown) => error);
+
+    await site.clock.advance(seconds(6));
+
+    expect(await pending).toMatchObject({ problem: WorkingCalendarProblem.CalendarTimeout });
+  });
+});
+
 describe("#1310b: a declared week", () => {
   it("@WorkingCalendar({ week }) on an empty class is a grid: no instance is made, one grid per class", async () => {
     @WorkingCalendar({ name: "tel-aviv-office", week: TEL_AVIV })

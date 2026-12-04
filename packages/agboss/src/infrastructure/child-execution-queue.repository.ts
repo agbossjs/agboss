@@ -1,11 +1,10 @@
 import { ChildPlacement } from "../flow/child-placement.js";
 import { Injectable } from "../components/decorators.js";
-import { ApplicationContext } from "../flow/context/application-context.js";
+import { ApplicationContext, applicationContextAs } from "../flow/context/application-context.js";
 import { Clock, RUNTIME_CLOCK } from "./clock.js";
 import { ExecutionRecordStatus } from "./execution-record.repository.js";
 import { claimOrder, queueCountsOf } from "./child-queue-order.js";
-import { IN_MEMORY_DATABASE } from "./in-memory-database.js";
-import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
+import { IN_MEMORY_DATABASE, treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 
 /** One queued child execution, as the queue keeps it (#333 PR 2). */
 export interface QueuedChildExecution {
@@ -185,6 +184,12 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
     private readonly database: InMemoryDatabase,
   ) {
     super();
+  }
+
+  /** The same queue as another instance sees it: the virtual worker of an eval attempt (#884) claims through it. */
+  asWorker(instanceId: string): InMemoryChildExecutionQueueRepository {
+    const context = applicationContextAs(this.applicationContext, instanceId);
+    return new InMemoryChildExecutionQueueRepository(this.clock, context, this.database);
   }
 
   ping(): Promise<void> {

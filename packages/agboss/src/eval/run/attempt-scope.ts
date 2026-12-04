@@ -1,4 +1,5 @@
 import type { EvalAttempt } from "../suite/attempts.js";
+import { inOwnChildSignals } from "../../flow/runtime/remote/remote-child-signals.js";
 import { attemptChangeOf } from "./attempt-isolation.js";
 import type { SuiteRunParts } from "./case-run.js";
 
@@ -36,25 +37,27 @@ export async function withAttemptApp<T>(
   parts: SuiteRunParts,
   body: (own: SuiteRunParts) => Promise<T>,
 ): Promise<T> {
-  if (parts.isolation === undefined) return body(parts);
-  const built = await parts.isolation.built.rebuild(
-    attemptChangeOf(parts.isolation.built, parts.suite.name),
-  );
-  try {
-    const workflow = built.workflows.find(
-      (found) => found.deps.config.name === parts.start.workflow,
-    );
-    if (workflow === undefined)
-      throw new Error(`${parts.suite.name}: its start is not built in ${built.assembled.name}`);
-    const { idGenerator } = built.infrastructure;
-    return await body({
-      ...parts,
-      app: built.app,
-      deps: workflow.deps,
-      bundle: workflow.bundle,
-      newThreadId: () => idGenerator.newThreadId(),
-    });
-  } finally {
-    await built.app.close();
-  }
+  const { isolation } = parts;
+  if (isolation === undefined) return body(parts);
+  // the attempt's wake-up hints are its own: the instance, its virtual worker and its run are started inside them
+  return inOwnChildSignals(async () => {
+    const built = await isolation.built.rebuild(attemptChangeOf(isolation.built, parts.suite.name));
+    try {
+      const workflow = built.workflows.find(
+        (found) => found.deps.config.name === parts.start.workflow,
+      );
+      if (workflow === undefined)
+        throw new Error(`${parts.suite.name}: its start is not built in ${built.assembled.name}`);
+      const { idGenerator } = built.infrastructure;
+      return await body({
+        ...parts,
+        app: built.app,
+        deps: workflow.deps,
+        bundle: workflow.bundle,
+        newThreadId: () => idGenerator.newThreadId(),
+      });
+    } finally {
+      await built.app.close();
+    }
+  });
 }

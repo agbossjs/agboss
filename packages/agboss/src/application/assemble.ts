@@ -216,7 +216,7 @@ export async function applicationOf(
     assembly.withoutIdempotencyKeys === true,
   );
   // its A2A contracts and the files where every instance reads them (#859, #1320), as the profiles leave them
-  const files = carrierRuleViolations(options, applied.componentOptions);
+  const files = carrierRuleViolations(options, applied.componentOptions, assembly);
   throwIfAny([...own, ...crossWorkflowViolations(assembled), ...keys, ...files], errors);
   const result: AssembledApplication = {
     application,

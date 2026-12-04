@@ -12,6 +12,7 @@ import { SqliteDriver } from "../../src/storage/drivers.js";
 import { isolatedAssembledOf } from "../../src/eval/run/attempt-isolation.js";
 import { hours } from "../../src/units/index.js";
 import { Clock } from "../../src/infrastructure/clock.js";
+import { retentionSourcesOf } from "../../src/application/retention-sources.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -287,6 +288,22 @@ describe("#884: BusinessClock and RuntimeClock", () => {
       await business.advance(hours(2));
       expect(pinned.infrastructure.clock.now().getTime()).toBe(before);
       expect(business.now().toISOString()).toBe("2031-03-04T07:06:07.000Z");
+    } finally {
+      await pinned.app.close();
+    }
+  });
+
+  it("what the retention sweep removes is cut off by the business time its rows are stamped with, and idle threads' @Memory ttl with it", async () => {
+    const { built } = await evalApp();
+    const business = new VirtualClock(new Date("2031-03-04T05:06:07.000Z"));
+    const pinned = await built.rebuild({ seams: { businessClock: business } });
+    try {
+      const sources = retentionSourcesOf(pinned.infrastructure, pinned.assembled);
+
+      expect(sources.clock).toBe(business);
+      expect(sources.clock).not.toBe(pinned.infrastructure.clock);
+      const plain = retentionSourcesOf(built.infrastructure, built.assembled);
+      expect(plain.clock).toBe(built.infrastructure.clock);
     } finally {
       await pinned.app.close();
     }

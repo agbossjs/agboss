@@ -49,6 +49,11 @@ export interface InstanceSeams {
     readonly executionId: string;
     readonly onEnded: () => void;
   };
+  /**
+   * An eval attempt (#884, decisions 54 and 61): a virtual worker of its own claims what the instance's
+   * child queue holds for another worker and for isolated children, and no process is forked.
+   */
+  readonly virtualWorker?: boolean;
   /** Starts the process of an isolated child (#1286b): a test's recorder; absent = a child process. */
   readonly isolatedLauncher?: ForkLauncher;
   /** A test's gate over the instance's lease (#471, `leases.freeze`): its store and its timers. */

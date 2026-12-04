@@ -81,6 +81,7 @@ export function questionRunner(
       frame,
       signal: config?.signal,
       clock: deps.businessClock ?? deps.clock ?? systemClock,
+      timer: deps.clock,
       validate: answered,
       onSend,
       notices: pause.notices,

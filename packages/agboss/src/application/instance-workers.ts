@@ -26,6 +26,8 @@ import type { PauseTimers } from "./pause-timers.js";
 
 /** What an instance needs of `@Application({ isolatedWorker })` (#1286b). */
 export interface IsolatedParts {
+  /** An eval attempt (#884): a virtual worker claims the isolated children, and no process is forked. */
+  readonly isVirtual?: boolean | undefined;
   /** Set in the fork of an isolated child: the child it runs. */
   readonly child?: InstanceSeams["isolatedChild"] | undefined;
   /** How its supervisor starts a process; absent = a child process. */
@@ -34,10 +36,11 @@ export interface IsolatedParts {
 
 /** What an instance's seams and contexts give its isolated workers (#1286b). */
 export const isolatedPartsOf = (
-  seams: Pick<InstanceSeams, "isolatedChild" | "isolatedLauncher">,
+  seams: Pick<InstanceSeams, "isolatedChild" | "isolatedLauncher" | "virtualWorker">,
 ): IsolatedParts => ({
   child: seams.isolatedChild,
   launch: seams.isolatedLauncher,
+  isVirtual: seams.virtualWorker,
 });
 
 /** What the workers read of the instance. */
@@ -84,7 +87,8 @@ export function childWorkersOf(
     lazyLoad(import("../app/remote/child-workers.js")),
     lazyLoad(import("../app/remote/child-target-worker.js")),
     lazyLoad(import("../app/remote/child-registry.js")),
-  ]).then(([workers, targeted, registry]) => {
+    lazyLoad(import("../app/remote/virtual-worker.js")),
+  ]).then(([workers, targeted, registry, virtual]) => {
     const own = {
       queue: infrastructure.childQueue,
       leases: leasesOf(infrastructure, parts.auditLog),
@@ -96,9 +100,17 @@ export function childWorkersOf(
       registry: registry.childRegistryOf(workflows),
       serde: infrastructure.checkpointer.serde,
     };
-    return target === undefined
-      ? workers.startChildWorkers(own)
-      : targeted.startTargetWorker(own, target);
+    const general =
+      target === undefined
+        ? workers.startChildWorkers(own)
+        : targeted.startTargetWorker(own, target);
+    // an eval attempt (#884): a worker of another instance beside this one, so no child waits for a process that is not there
+    const other = parts.isolated?.isVirtual === true ? virtual.startVirtualWorker(own) : undefined;
+    return {
+      stop: async () => {
+        await Promise.all([general.stop(), other?.stop()]);
+      },
+    };
   });
   return { stop: async () => (await started).stop() };
 }
@@ -121,7 +133,13 @@ export function isolatedSupervisorOf(
   parts: WorkerParts,
 ): Stoppable {
   const entry = assembled.isolatedWorker?.entry;
-  if (entry === undefined || parts.isolated?.child !== undefined) return NONE;
+  // an eval attempt forks nothing: its virtual worker runs the isolated children in place (#884)
+  if (
+    entry === undefined ||
+    parts.isolated?.child !== undefined ||
+    parts.isolated?.isVirtual === true
+  )
+    return NONE;
   const { infrastructure, log } = parts;
   const started = Promise.all([
     lazyLoad(import("../app/remote/isolated-supervisor.js")),

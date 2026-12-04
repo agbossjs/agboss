@@ -1,6 +1,8 @@
 import { ComponentKind } from "../../flow/runtime/records.js";
 import { componentOf } from "../../components/metadata.js";
 import { declarationOf } from "../../flow/decorators/declaration.js";
+import { effectsOf } from "../../a2a/a2a-effect-reach.js";
+import type { Class } from "../../components/injection.js";
 import { violation, type RuleViolation } from "../../graph/rule-error.js";
 import type { EvalRuleCode } from "./eval-rule-codes.js";
 import type { EvalCase } from "./cases.js";
@@ -27,15 +29,19 @@ export function nodeKindOf(
   return kind === ComponentKind.Agent || kind === ComponentKind.Router ? kind : undefined;
 }
 
-/** The tools of an agent target that are not read-only, by name. */
-function effectfulToolsOf(meta: EvalSuiteMeta): readonly string[] {
+/**
+ * The tools of an agent target a repeat would repeat for real, by name (#884, #1459): one that is not
+ * `read-only`, and one that says it is and reaches — through its `deps` — a service, an MCP server or an
+ * A2A agent that writes or says nothing of what it does (an unstated one counts as `writes-external`).
+ */
+function effectfulToolsOf(meta: EvalSuiteMeta, bound: readonly Class[]): readonly string[] {
   const declaration = meta.target === undefined ? undefined : declarationOf(meta.target);
   if (declaration?.kind !== ComponentKind.Agent) return [];
   return (declaration.options.tools ?? []).flatMap((tool) => {
     const component = componentOf(tool);
     if (component?.kind !== "tool") return [];
     const { effect, name } = component.meta as { effect?: string; name: string };
-    return effect === "read-only" ? [] : [name];
+    return effect === "read-only" && effectsOf(tool, bound).length === 0 ? [] : [name];
   });
 }
 
@@ -72,20 +78,20 @@ function modeOptionProblems(meta: EvalSuiteMeta, mode: ToolEvalMode): readonly s
 }
 
 /** A live run that repeats (runs, variants) would repeat its effectful tools for real. */
-function liveRepeatViolations(meta: EvalSuiteMeta): RuleViolation[] {
+function liveRepeatViolations(meta: EvalSuiteMeta, bound: readonly Class[]): RuleViolation[] {
   const isRepeated = (meta.runs ?? 1) > 1 || meta.cases.some((c) => (c.variants?.length ?? 0) > 0);
-  const effectful = effectfulToolsOf(meta);
+  const effectful = effectfulToolsOf(meta, bound);
   if (!isRepeated || effectful.length === 0) return [];
-  const what = `ToolEvalMode.Live with repeated runs or variants would repeat ${effectful.join(", ")} for real — only read-only tools may be repeated live`;
+  const what = `ToolEvalMode.Live with repeated runs or variants would repeat ${effectful.join(", ")} for real — only read-only tools that reach no write (a service, an MCP server or an A2A agent that writes or says nothing of itself) may be repeated live`;
   return [bad(meta, "eval.live-repeats-effect", what)];
 }
 
-function modeViolations(meta: EvalSuiteMeta): RuleViolation[] {
+function modeViolations(meta: EvalSuiteMeta, bound: readonly Class[]): RuleViolation[] {
   const mode = meta.toolEvalMode ?? ToolEvalMode.Mock;
   const options = modeOptionProblems(meta, mode).map((text) =>
     bad(meta, "eval.tool-eval-mode-options", text),
   );
-  return [...options, ...(mode === ToolEvalMode.Live ? liveRepeatViolations(meta) : [])];
+  return [...options, ...(mode === ToolEvalMode.Live ? liveRepeatViolations(meta, bound) : [])];
 }
 
 /** What a variant's relation cannot show on this kind of node. */
@@ -145,7 +151,10 @@ function caseViolations(meta: EvalSuiteMeta, kind: ComponentKind): RuleViolation
 }
 
 /** Every rule violation of a node suite beyond the name and duplicate-case rules. */
-export function nodeSuiteViolations(meta: EvalSuiteMeta): RuleViolation[] {
+export function nodeSuiteViolations(
+  meta: EvalSuiteMeta,
+  bound: readonly Class[] = [],
+): RuleViolation[] {
   if (meta.target === undefined)
     return [
       bad(
@@ -174,5 +183,5 @@ export function nodeSuiteViolations(meta: EvalSuiteMeta): RuleViolation[] {
             "a suite of one node takes no judges yet: judge its output in a suite of the workflow",
           ),
         ];
-  return [...modeViolations(meta), ...caseViolations(meta, kind), ...refused];
+  return [...modeViolations(meta, bound), ...caseViolations(meta, kind), ...refused];
 }

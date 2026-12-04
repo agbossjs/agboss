@@ -22,6 +22,12 @@ export interface ApplicationAssembly {
    * `channels` replace them, never merged.
    */
   readonly replacements?: AssemblyReplacements | undefined;
+  /**
+   * The assembly is an eval attempt's (#884, decisions 54 and 61): a virtual worker runs the children of every
+   * placement in place, so an `IsolatedWorker` child needs no fork entry, no shared queue and no temporary
+   * database file (`[application.isolated-worker-invalid]` does not apply).
+   */
+  readonly hasVirtualWorker?: true | undefined;
 }
 
 /** The application's options a test replaces. */

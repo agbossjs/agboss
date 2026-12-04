@@ -1,5 +1,5 @@
 import { Ttl, type Milliseconds } from "../units/index.js";
-import type { Infrastructure } from "../infrastructure/contracts.js";
+import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
 import type { RetentionSources } from "../infrastructure/retention-sweep.js";
 import { fileExpiryOf } from "./file-expiry.js";
 import { a2aExpiriesOf } from "./a2a-expiries.js";
@@ -22,7 +22,9 @@ export const retentionSourcesOf = (
   infrastructure: Infrastructure,
   assembled: AssembledApplication,
 ): RetentionSources => ({
-  clock: infrastructure.clock,
+  // what is swept was stamped on the business clock (a thread's last turn, a pause's close, a history's end, an audit row): by it
+  // the retentions and the idle `@Memory({ ttl })` of a thread are counted (#884) — in production the one clock
+  clock: businessClockOf(infrastructure),
   answers: infrastructure.records,
   pauses: infrastructure.pausedExecutions,
   pauseRecordRetention: assembled.pauseRecordRetention,
@@ -39,7 +41,7 @@ export const retentionSourcesOf = (
     ...a2aExpiriesOf(infrastructure, assembled.endpoints, assembled.componentOptions),
     fileExpiryOf({
       files: infrastructure.a2aFiles,
-      clock: infrastructure.clock,
+      clock: businessClockOf(infrastructure),
       workflows: assembled.workflows.map((workflow) => workflow.graph.type),
       options: assembled.componentOptions,
       isLive: async ({ tenantId, ownerId }) =>

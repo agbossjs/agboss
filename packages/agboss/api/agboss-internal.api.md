@@ -2492,7 +2492,7 @@ export interface SuiteGateOptions {
 }
 
 // @public
-export function suitePolicySurfaceOf(meta: Pick<EvalSuiteMeta, "name" | "start" | "target" | "toolEvalMode" | "sandbox" | "modelProvider" | "beforeAttempt" | "afterAttempt" | "judges" | "tools" | "runs" | "cascade">, context?: SurfaceContext): Surface;
+export function suitePolicySurfaceOf(meta: Pick<EvalSuiteMeta, "name" | "start" | "target" | "toolEvalMode" | "sandbox" | "modelProvider" | "beforeAttempt" | "afterAttempt" | "judges" | "tools" | "runs" | "cascade" | "slices" | "sliceTolerance" | "pareto" | "ratchetNoiseFloor">, context?: SurfaceContext): Surface;
 
 // @public
 export function summaryOf(cases: readonly EvalCaseReport[]): EvalRunSummary;

@@ -35,10 +35,13 @@ import { databaseStorageOf } from "../../storage/storage-decorators.js";
  * the suite's (`sharedRateLimitsOf`), shared by every attempt on the same wall time, so a suite never
  * multiplies a provider's upstream quota.
  *
- * TODO #884: a virtual worker dispatcher for `OtherWorker` / `IsolatedWorker` children and the
- * per-attempt `remoteChildSignals` (decisions 54, 61), `fileFrom` fixtures for the object driver,
- * and the frozen MCP / A2A / `@Action` / `@Channel` boundaries of a workflow suite: they need
- * `--concurrency` (#864) and a multi-instance claim of one attempt's child queue.
+ * An attempt has a virtual worker of its own (`InstanceSeams.virtualWorker`): a second worker, claiming as
+ * another instance, runs the `OtherWorker` and `IsolatedWorker` children of the attempt in place — nothing
+ * is forked — and the attempt's wake-up hints (`remoteChildSignals`) are its own (`withAttemptApp`), so
+ * with `--concurrency` above 1 a child queued in one attempt never wakes another's workers.
+ *
+ * TODO #884: `fileFrom` fixtures for the object driver, and the frozen MCP / A2A / `@Action` / `@Channel`
+ * boundaries of a workflow suite (`toolEvalMode` is a node suite's option today; see the open question on #884).
  */
 
 /** The contracts of the infrastructure that are not stores of rows: they stay as the application listed them. */
@@ -130,6 +133,8 @@ export function attemptChangeOf(
       database: new InMemoryDatabase(),
       quiet: true,
       piiTestKey: evalPiiKeyOf(suite),
+      // a worker of another instance inside the attempt: an OtherWorker or IsolatedWorker child is run in place
+      virtualWorker: true,
       // ids of the attempt's own: `thread-1`, `execution-1`, … — the same on every run of the suite
       idGenerator: new SequentialIdGenerator(),
       // the business time pinned (a pause's deadline, a budget's day, a memory's ttl); the runtime's
@@ -150,7 +155,9 @@ export async function builtForEvalOf(
   options: BuildApplicationOptions = {},
   suite = "eval",
 ): Promise<BuiltApplication> {
-  const assembled = isolatedAssembledOf(await applicationOf(application, options));
+  const assembled = isolatedAssembledOf(
+    await applicationOf(application, { ...options, hasVirtualWorker: true }),
+  );
   return buildApplication(assembled, options, {
     database: new InMemoryDatabase(),
     piiTestKey: evalPiiKeyOf(suite),
