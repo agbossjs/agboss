@@ -8,7 +8,8 @@ import type { PauseRecord } from "./pause-record.js";
 export function guardedPause(guard: ActorGuard, pause: PauseRecord): PauseRecord {
   const kept = guard.value(pause.tenantId, ActorShape.Pause, pause);
   if (kept.answer === undefined) return kept;
-  return { ...kept, answer: guard.value(pause.tenantId, ActorShape.PauseAnswer, kept.answer) };
+  const answer = guard.value(pause.tenantId, ActorShape.PauseAnswer, kept.answer);
+  return answer === kept.answer ? kept : { ...kept, answer };
 }
 
 /** The actors a pause names: its assignees, its trail, and who answered it. */
