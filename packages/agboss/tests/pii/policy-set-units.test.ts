@@ -69,6 +69,8 @@ const policyOf = (
   const policy: RuntimePiiPolicy = {
     name,
     meta: { name, files: changes.files, action: kindAction, deps: [] },
+    key: "policy-key",
+    previousKey: undefined,
     actions: new Map(changes.actions ?? []),
     find,
     findNow,
