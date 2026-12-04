@@ -13,8 +13,8 @@ import {
   pageOfSearch,
   type ExecutionHistorySearch,
 } from "./execution-history-search.js";
-import { IN_MEMORY_DATABASE } from "./in-memory-database.js";
-import type { InMemoryDatabase } from "./in-memory-database.js";
+import { compactRecords, markedRecordOf } from "./execution-history-compaction.js";
+import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "./in-memory-database.js";
 
 /**
  * Infrastructure (#401 PR 1, S2 Q2 / Q3): the history of an application's root executions — one
@@ -125,6 +125,14 @@ export interface ExecutionHistoryRecord extends ExecutionRecord {
   readonly feedback: readonly ExecutionFeedbackEntry[];
   /** Its anomaly marks; a `save` keeps those the row already has. */
   readonly anomalies: readonly ExecutionAnomalyMark[];
+  /**
+   * `true` when a payload compaction (#865, `compactPayloadsBefore`) stripped its heavy payloads: the
+   * record is the header, the path, the spend, the error, the finish, `feedback` and `anomalies` only —
+   * no input or output, no scope, steps, tool calls, retrievals, children, pauses, contexts, audit rows
+   * or outbound calls. A trace promotion (`--from-execution`) and `mine-traces` refuse it.
+   * Absent otherwise.
+   */
+  readonly payloadCompacted?: true;
 }
 
 export abstract class ExecutionHistoryRepository {
@@ -172,6 +180,28 @@ export abstract class ExecutionHistoryRepository {
     executionId: string,
     entry: ExecutionFeedbackEntry,
   ): Promise<boolean>;
+
+  /**
+   * Adds one anomaly mark to the record of `(tenantId, executionId)` in one atomic step, whatever its
+   * status, so a payload compaction never strips it (#865); `false`, and nothing written, when the
+   * store has no such record. A mark with a `code` the record already has is kept once (the first
+   * `markedAt` stays): marking again is not an error.
+   */
+  abstract markAnomaly(
+    tenantId: string,
+    executionId: string,
+    mark: ExecutionAnomalyMark,
+  ): Promise<boolean>;
+
+  /**
+   * Strips the heavy payloads (`compactedRecordOf`, in `execution-history-compaction.ts`) of every record that ended before `cutoff`, has
+   * no feedback and no anomaly mark and is not compacted yet, each in one atomic step with its check,
+   * and gives the number compacted. A record with feedback or a mark is never stripped, whichever of
+   * the compaction and the `appendFeedback` or `markAnomaly` comes first: one that came first is seen
+   * by the check, one that comes after finds the record compacted and adds to it.
+   * (The recovery sweep, `now - fullPayloadGraceWindow`.)
+   */
+  abstract compactPayloadsBefore(cutoff: Date): Promise<number>;
 
   /**
    * Removes the header row of an execution that is still `Running` (the sweep reconciling a row a
@@ -244,6 +274,18 @@ export class InMemoryExecutionHistoryRepository extends ExecutionHistoryReposito
       feedback: [...stored.feedback, structuredClone(entry)],
     });
     return Promise.resolve(true);
+  }
+
+  markAnomaly(tenantId: string, executionId: string, mark: ExecutionAnomalyMark): Promise<boolean> {
+    const key = historyKeyOf(tenantId, executionId);
+    const stored = this.database.executionHistory.get(key);
+    if (stored === undefined) return Promise.resolve(false);
+    this.database.executionHistory.set(key, markedRecordOf(stored, structuredClone(mark)));
+    return Promise.resolve(true);
+  }
+
+  compactPayloadsBefore(cutoff: Date): Promise<number> {
+    return Promise.resolve(compactRecords(this.database.executionHistory, cutoff));
   }
 
   deleteRunning(tenantId: string, executionId: string): Promise<boolean> {

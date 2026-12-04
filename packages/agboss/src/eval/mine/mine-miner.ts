@@ -51,16 +51,25 @@ export class Miner {
   readonly #cohorts = new Cohorts();
   readonly #resting = new Map<string, ExecutionHistoryRecord>();
   #records = 0;
+  #compacted = 0;
 
   constructor(options: MiningOptions) {
     this.#options = options;
   }
 
-  /** Takes one record; its judge-human disagreements are handed to `onDisagreement`. */
+  /**
+   * Takes one record; its judge-human disagreements are handed to `onDisagreement`. A record whose
+   * payloads were compacted (#865) holds no steps, tool calls or contexts to read a signal from: it is
+   * skipped and counted (`skippedCompacted`), never read as a clean execution.
+   */
   add(
     record: ExecutionHistoryRecord,
     onDisagreement?: (record: ExecutionHistoryRecord, signal: Signal) => void,
   ): void {
+    if (record.payloadCompacted === true) {
+      this.#compacted += 1;
+      return;
+    }
     this.#records += 1;
     const signals = signalsOf(record);
     const buckets = new Set(signals.map((signal) => signal.bucket));
@@ -101,6 +110,7 @@ export class Miner {
       kind: MINE_REPORT_KIND,
       schemaVersion: MINE_REPORT_SCHEMA_VERSION,
       records: this.#records,
+      skippedCompacted: this.#compacted,
       buckets,
       intentChangeProposals: this.#cohorts.proposals(this.#options),
     };

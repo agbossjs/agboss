@@ -101,10 +101,11 @@ describe("#928 AC1 guard: every method of every bounded contract is bounded", ()
   it("MAINTENANCE_METHODS is exactly the sweeps (deleteExpired and the delete…Before not yet renamed), each of them bounded by 5 minutes", () => {
     const found = new Set(
       CONTRACTS.flatMap(([, names]) => names).filter((name) =>
-        /^delete\w*(Before|Expired)$/u.test(name),
+        /^(?:delete\w*(Before|Expired)|compact\w*Before)$/u.test(name),
       ),
     );
     expect([...found].sort()).toEqual([
+      "compactPayloadsBefore",
       "deleteByMadeAtBefore",
       "deleteByResolvedAtBefore",
       "deleteExpired",

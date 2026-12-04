@@ -161,7 +161,7 @@ export const EXECUTION_HISTORY_DATA_MAP: DataMap = {
       {
         [Payload]: "record",
         [None]:
-          "tenant_id, execution_id, thread_id, started_at, started_ms, ended_at, workflow, route, status, feedback_count, anomaly_count",
+          "tenant_id, execution_id, thread_id, started_at, started_ms, ended_at, workflow, route, status, feedback_count, anomaly_count, payload_compacted",
       },
       ["record"],
     ),

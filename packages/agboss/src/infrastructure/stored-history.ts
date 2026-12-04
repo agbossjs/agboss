@@ -187,6 +187,7 @@ const StoredHistoryRecord: z.ZodType<ExecutionHistoryRecord> = z.object({
   outboundCalls: z.array(StoredOutboundCall).optional(),
   feedback: z.array(StoredFeedback),
   anomalies: z.array(StoredAnomaly),
+  payloadCompacted: z.literal(true).optional(),
   children: z.array(Child),
 });
 

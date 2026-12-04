@@ -2,6 +2,10 @@ import { tenantOptionOf, usageError } from "../cli/errors.js";
 import { flagOption, textOption, type CommandContext } from "../cli/context.js";
 
 export const COMMAND = "eval mine-traces";
+
+/** The command a usage error names: `eval score-traces` reads the same history options as `eval mine-traces`. */
+export const commandOf = (context: CommandContext): string =>
+  context.positionals[0] === "score-traces" ? "eval score-traces" : COMMAND;
 const DAY = 24 * 60 * 60 * 1000;
 const DEFAULT_SINCE = 30 * DAY;
 const DEFAULT_LIMIT = 20;
@@ -18,7 +22,7 @@ export function sinceOf(context: CommandContext, now: Date): Date {
   const at = new Date(given);
   if (!Number.isNaN(at.getTime())) return at;
   throw usageError(
-    COMMAND,
+    commandOf(context),
     "usage.option-value",
     `option --since needs an ISO 8601 time or a duration such as 7d, 12h, 30m, 2w, got "${given}"`,
   );
@@ -31,7 +35,7 @@ export function untilOf(context: CommandContext): Date {
   const at = new Date(given);
   if (!Number.isNaN(at.getTime())) return at;
   throw usageError(
-    COMMAND,
+    commandOf(context),
     "usage.option-value",
     `option --until needs an ISO 8601 time, got "${given}"`,
   );
@@ -44,7 +48,7 @@ export function limitOf(context: CommandContext): number {
   const limit = Number(given);
   if (Number.isInteger(limit) && limit >= 1) return limit;
   throw usageError(
-    COMMAND,
+    commandOf(context),
     "usage.option-value",
     `option --limit needs a whole number from 1, got "${given}"`,
   );
@@ -52,12 +56,12 @@ export function limitOf(context: CommandContext): number {
 
 /** Whose records: `--tenant`, `--all-tenants` or a file. */
 export function tenantOf(context: CommandContext): string | undefined {
-  const tenant = tenantOptionOf(COMMAND, textOption(context.values, "tenant"));
+  const tenant = tenantOptionOf(commandOf(context), textOption(context.values, "tenant"));
   const isAll = flagOption(context.values, "all-tenants");
   const isFile = textOption(context.values, "records") !== undefined;
   if (isFile || (tenant === undefined) === isAll) return tenant;
   throw usageError(
-    COMMAND,
+    commandOf(context),
     "records.tenant-required",
     "name the tenant whose history to mine with --tenant <id>, or every tenant's with --all-tenants (one of them), or read an export with --records <export.jsonl>",
   );

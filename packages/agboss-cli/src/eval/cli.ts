@@ -14,6 +14,8 @@ const LOADED: Readonly<Record<string, (context: CommandContext) => Promise<Comma
     (await import("./prune-cache-cli.js")).evalPruneCacheCommand(context),
   surfaces: async (context) => (await import("./surfaces-cli.js")).evalSurfacesCommand(context),
   "mine-traces": async (context) => (await import("./mine-cli.js")).evalMineTracesCommand(context),
+  "score-traces": async (context) =>
+    (await import("./score-cli.js")).evalScoreTracesCommand(context),
   show: async (context) => (await import("./show-cli.js")).evalShowCommand(context),
   ui: async (context) => (await import("./ui-cli.js")).evalUiCommand(context),
   calibrate: async (context) => (await import("./calibrate-cli.js")).evalCalibrateCommand(context),

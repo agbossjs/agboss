@@ -7,7 +7,7 @@ import { BASELINE_TABLES } from "./sqlite-baseline-schema.js";
  * The schema version of a SQLite file (#1104), kept in the table `agboss_schema` — not in
  * `PRAGMA user_version`, which the turn store already counts its own migrations in on this very file
  * (`src/turns/schema.ts`). `102` is the 0.1.2 baseline (`100` was 0.1.1's, #1321c; #1336 moved the trees' marks onto their own
- * table `agboss_tree_fences`; #1030 changed `execution_history` in place, so the stamp moved once, `101` → `102`): the whole schema in one place
+ * table `agboss_tree_fences`; #1030 changed `execution_history` in place, so the stamp moved once, `101` → `102`; #865 added `execution_history.payload_compacted`, `102` → `103`): the whole schema in one place
  * (`sqlite-baseline-schema.ts`). It is above every number a 0.1.0 or development build ever wrote
  * (`1`, then `2` from #1117; `0` is "no stamp"), so no older stamp can pass for it. Only a file
  * with no table of the baseline is stamped; a 0.1.0 or development file (any older stamp, or
@@ -16,7 +16,7 @@ import { BASELINE_TABLES } from "./sqlite-baseline-schema.js";
  * refusal the PostgreSQL store makes with its own `PostgresSchemaTooNewError` (it takes this
  * variant when that store is ported to 0.1.1).
  */
-export const SQLITE_SCHEMA_VERSION = 102;
+export const SQLITE_SCHEMA_VERSION = 103;
 
 /**
  * The file was migrated by a newer build of `@agboss/core` than the one running: an application

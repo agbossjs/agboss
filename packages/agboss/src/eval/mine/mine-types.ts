@@ -104,6 +104,8 @@ export interface MiningReport {
   readonly kind: typeof MINE_REPORT_KIND;
   readonly schemaVersion: typeof MINE_REPORT_SCHEMA_VERSION;
   readonly records: number;
+  /** Records skipped because a payload compaction stripped them (#865): nothing is left to mine. */
+  readonly skippedCompacted: number;
   readonly buckets: Readonly<
     Record<
       MiningBucket,

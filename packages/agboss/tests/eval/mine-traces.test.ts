@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { bareRecordOf, ComponentKind } from "../../src/flow/runtime/records.js";
 import type { ExecutionStepRecord } from "../../src/flow/runtime/step-records.js";
 import { CostReport } from "../../src/finops/usage.js";
+import { compactedRecordOf } from "../../src/infrastructure/execution-history-compaction.js";
 import {
   ExecutionHistoryStatus,
   type ExecutionHistoryRecord,
@@ -377,5 +378,19 @@ describe("#1030: drafts of mined samples", () => {
       synthesizedPiiKinds: ["email"],
       surrogateSaltFingerprint: surrogateSaltFingerprint(SALT),
     });
+  });
+});
+
+describe("#865: a compacted record has nothing left to mine", () => {
+  it("is skipped and counted, never read as a clean execution; its readable neighbours are mined", () => {
+    const { report } = mined([
+      compactedRecordOf(
+        historyRecordOf("old", { status: ExecutionHistoryStatus.Failed, path: ["s", "x"] }),
+      ),
+      historyRecordOf("fresh", { status: ExecutionHistoryStatus.Failed, path: ["s", "x"] }),
+    ]);
+
+    expect(report.records).toBe(1);
+    expect(report.skippedCompacted).toBe(1);
   });
 });

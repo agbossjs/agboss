@@ -59,3 +59,15 @@ export {
 
 /** `agboss eval plan` (#863): what a run would do, counted at $0. */
 export { planOfSuite, type CasePlan, type PlanOptions, type SuitePlan } from "./run/plan.js";
+
+/** `agboss eval score-traces` (#865): kept executions scored against the checks of an `@EvalSuite`, no model re-run. */
+export {
+  SCORE_ANOMALY_CODE,
+  TRACE_SCORE_KIND,
+  TraceCheckSkip,
+  type TraceCheckScore,
+  type TraceScore,
+  type TraceScoresSummary,
+} from "./score/score-types.js";
+export { scoreTraces, type ScoreTracesOptions } from "./score/score-traces.js";
+export { traceScorerOf, type TraceScorer } from "./score/score-trace.js";

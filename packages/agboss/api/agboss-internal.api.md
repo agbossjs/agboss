@@ -2070,6 +2070,7 @@ export interface MiningReport {
     readonly records: number;
     // (undocumented)
     readonly schemaVersion: typeof MINE_REPORT_SCHEMA_VERSION;
+    readonly skippedCompacted: number;
 }
 
 // @public
@@ -2620,6 +2621,27 @@ export interface RuntimeContexts {
 }
 
 // @public
+export const SCORE_ANOMALY_CODE = "score-traces.failed";
+
+// @public (undocumented)
+export function scoreTraces(records: AsyncIterable<ExecutionHistoryRecord>, options: ScoreTracesOptions): Promise<TraceScoresSummary>;
+
+// @public
+export interface ScoreTracesOptions {
+    readonly concurrency?: number;
+    readonly markAnomaly?: (record: ExecutionHistoryRecord, code: string) => Promise<boolean>;
+    // (undocumented)
+    readonly meter: SpendMeter;
+    readonly modelJudges: boolean;
+    // (undocumented)
+    readonly onScore: (score: TraceScore) => void;
+    readonly sample: number;
+    readonly scorers: readonly TraceScorer[];
+    // (undocumented)
+    readonly showText: boolean;
+}
+
+// @public
 export const SEED_COUNTS: Readonly<Record<"strict" | "bootstrap", Readonly<Record<JudgeFixtureKind, number>>>>;
 
 // @public
@@ -2997,6 +3019,89 @@ export const textToSign: (payload: LedgerPayload) => string;
 export function toolOf<TInput, TOutput>(instance: {
     execute: (input: TInput) => TOutput | Promise<TOutput>;
 }): Tool<string, TInput, TOutput>;
+
+// @public
+export const TRACE_SCORE_KIND = "agboss.trace-score";
+
+// @public
+export interface TraceCheckScore {
+    // (undocumented)
+    readonly check: string;
+    // (undocumented)
+    readonly kind: EvalCheckKind;
+    readonly reason?: UntrustedText;
+    readonly skippedBecause?: TraceCheckSkip;
+    readonly spentUsd?: number;
+    // (undocumented)
+    readonly status: CheckStatus;
+}
+
+// @public
+export enum TraceCheckSkip {
+    BudgetExceeded = "budget-exceeded",
+    Cascade = "cascade",
+    ModelJudgesOff = "model-judges-off",
+    NoFinish = "no-finish",
+    SampledOut = "sampled-out"
+}
+
+// @public
+export interface TraceScore {
+    // (undocumented)
+    readonly checks: readonly TraceCheckScore[];
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly kind: typeof TRACE_SCORE_KIND;
+    readonly passed: boolean | undefined;
+    // (undocumented)
+    readonly schemaVersion: typeof TRACE_SCORE_SCHEMA_VERSION;
+    // (undocumented)
+    readonly spentTokens: number;
+    // (undocumented)
+    readonly spentUsd: number;
+    // (undocumented)
+    readonly startedAt: string;
+    // (undocumented)
+    readonly status: ExecutionHistoryStatus;
+    // (undocumented)
+    readonly suite: string;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export interface TraceScorer {
+    readonly criterionLoader: () => PromptLoader;
+    readonly deps: AppDeps;
+    readonly suite: Pick<EvalSuiteMeta, "name" | "judges" | "tools" | "cascade" | "modelProvider">;
+    readonly workflow: string;
+}
+
+// @public
+export function traceScorerOf(built: BuiltApplication, suite: Class): TraceScorer;
+
+// @public
+export interface TraceScoresSummary {
+    readonly budgetExceeded?: "spend" | "tokens";
+    // (undocumented)
+    readonly failed: number;
+    readonly marked: number;
+    // (undocumented)
+    readonly passed: number;
+    readonly scored: number;
+    readonly skipped: {
+        readonly payloadCompacted: number;
+        readonly noSuite: number;
+    };
+    // (undocumented)
+    readonly spentTokens: number;
+    // (undocumented)
+    readonly spentUsd: number;
+    readonly unchecked: number;
+}
 
 // @public
 export interface TreeResume {
@@ -3489,6 +3594,28 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/eval/run/run-suite.ts - (ae-undocumented) Missing documentation for "maxTokens".
 // src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "SpendMeter".
 // src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "report".
+// src/eval/score/score-traces.ts - (ae-undocumented) Missing documentation for "meter".
+// src/eval/score/score-traces.ts - (ae-undocumented) Missing documentation for "showText".
+// src/eval/score/score-traces.ts - (ae-undocumented) Missing documentation for "onScore".
+// src/eval/score/score-traces.ts - (ae-undocumented) Missing documentation for "scoreTraces".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "check".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "status".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "schemaVersion".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "startedAt".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "status".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "checks".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "spentUsd".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "spentTokens".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "passed".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "failed".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "spentUsd".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "spentTokens".
 // src/eval/seed/draft-of-run.ts - (ae-undocumented) Missing documentation for "code".
 // src/eval/seed/draft-of-run.ts - (ae-undocumented) Missing documentation for "code".
 // src/eval/seed/draft-of-run.ts - (ae-undocumented) Missing documentation for "name".

@@ -819,6 +819,8 @@ cluster of signal to the same kind of file (`source: "trace"`). Each draft carri
 production text of its input is left out unless `--show-text` is given, and then sits inside an
 envelope marked untrusted and as from production. A mined draft is never an approved case
 ([Execution history → Mining it](Execution-history#mining-it-agboss-eval-mine-traces)).
+`agboss eval score-traces` scores the same kept executions against a suite's checks with no model
+re-run ([Execution history → Scoring it](Execution-history#scoring-it-agboss-eval-score-traces)).
 
 
 ## Only what a change touched: `--affected` and `agboss eval plan`

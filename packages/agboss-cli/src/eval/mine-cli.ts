@@ -43,6 +43,10 @@ function shortened(report: MiningReport, limit: number): MiningReport {
 /** The lines a person reads: one per cluster, structure only. */
 function linesOf(report: MiningReport): string[] {
   const lines = [`mined ${String(report.records)} executions at $0`];
+  if (report.skippedCompacted > 0)
+    lines.push(
+      `skipped ${String(report.skippedCompacted)} executions whose payloads were compacted: nothing is left to mine`,
+    );
   for (const [bucket, one] of Object.entries(report.buckets)) {
     lines.push(
       `${bucket}: ${String(one.executions)} executions, ${String(one.clusters.length)} clusters`,

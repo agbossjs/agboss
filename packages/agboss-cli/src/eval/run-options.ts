@@ -8,9 +8,12 @@ import { CliError, usageError } from "../cli/errors.js";
 
 export const COMMAND = "eval run";
 
-/** The command a usage error names: `eval plan` reads the same options as `eval run`. */
-const commandOf = (context: CommandContext): string =>
-  context.positionals[0] === "plan" ? "eval plan" : COMMAND;
+/** The command a usage error names: `eval plan` and `eval score-traces` read the same options as `eval run`. */
+const commandOf = (context: CommandContext): string => {
+  const [verb] = context.positionals;
+  if (verb === "plan" || verb === "score-traces") return `eval ${verb}`;
+  return COMMAND;
+};
 
 /** `--runs <k>`: a whole number from 1; none without it (the suite's or the mode's k runs). */
 export function runsOf(context: CommandContext): number | undefined {
@@ -83,7 +86,7 @@ export function maxSpendOf(context: CommandContext): Usd | undefined {
 }
 
 /** `--max-tokens <n>`: a whole number from 0; none without it. */
-function maxTokensOf(context: CommandContext): number | undefined {
+export function maxTokensOf(context: CommandContext): number | undefined {
   const given = textOption(context.values, "max-tokens");
   if (given === undefined) return undefined;
   const limit = Number(given);

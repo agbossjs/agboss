@@ -7,6 +7,7 @@ import { pingOf, registerContract, type ContractCase } from "./define.js";
 import { nulCaseName, NUL_TEXT } from "./nul-text.js";
 import type { ContractTarget } from "./instance-context.js";
 import { idsOf, recordOf } from "./execution-history-data.js";
+import { HISTORY_COMPACTION_CASES } from "./execution-history-compaction.cases.js";
 import { HISTORY_FEEDBACK_CASES } from "./execution-history-feedback.cases.js";
 import { HISTORY_QUERY_CASES } from "./execution-history-query.cases.js";
 
@@ -75,7 +76,7 @@ const HISTORY_CASES: readonly ContractCase<ExecutionHistoryRepository>[] = [
  * already has; a record is found by its tenant and id, by its id alone, by its thread (oldest first),
  * and by a `query` of filters and a keyset cursor; `appendFeedback` adds to a running, resting or
  * ended record atomically (never lost to a save or to another append, in either order of the race);
- * the sweep removes only what ended before its cutoff.
+ * `markAnomaly` adds a mark the same way; `compactPayloadsBefore` strips the payloads of what ended before its cutoff with no feedback and no mark, never one that has either, in either order of the race; the sweep removes only what ended before its cutoff.
  */
 export function executionHistoryContract(target: ContractTarget<ExecutionHistoryRepository>): void {
   registerContract(
@@ -85,6 +86,7 @@ export function executionHistoryContract(target: ContractTarget<ExecutionHistory
       { cases: HISTORY_CASES },
       { title: "query", cases: HISTORY_QUERY_CASES },
       { title: "feedback", cases: HISTORY_FEEDBACK_CASES },
+      { title: "compaction", cases: HISTORY_COMPACTION_CASES },
     ],
     pingOf,
   );
