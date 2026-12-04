@@ -48,7 +48,7 @@ export async function preparedOf(
       ? undefined
       : hiddenSuiteOf(own.suite, cases.map((one) => one.record) as unknown as readonly EvalCase[]);
   if (own === undefined || hidden === undefined)
-    throw new HoldoutUnavailableError(HoldoutRefusal.RunFailed);
+    throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
   const meta = evalSuiteOf(own.suite);
   const folder = dirname(own.file);
   const cassettes = [
@@ -68,13 +68,13 @@ export async function passRateOfHidden(
   const shared: Shared = { meter: meterOf(options), workers: new EvalWorkers(1) };
   if (isNodeSuite(found)) {
     const report = await nodeRanOf(context, application, found, shared);
-    if (isCutShort(report)) throw new HoldoutUnavailableError(HoldoutRefusal.RunFailed);
+    if (isCutShort(report)) throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
     return passRateOf(report.summary);
   }
   const built = await buildOf(context, application, undefined);
   try {
     const report = await runSuiteOn(built, found.suite, runningOf(options, shared));
-    if (isCutShort(report)) throw new HoldoutUnavailableError(HoldoutRefusal.RunFailed);
+    if (isCutShort(report)) throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
     return passRateOf(report.summary);
   } finally {
     await built.app.close();

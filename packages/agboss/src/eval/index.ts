@@ -11,11 +11,7 @@ export {
   type EvalSuiteOptions,
 } from "./suite/eval-suite.decorator.js";
 export { createFilesystemHoldoutStore } from "./holdout/filesystem-store.js";
-export {
-  HoldoutStoreError,
-  type HoldoutStore,
-  type HoldoutStoreFailure,
-} from "./holdout/store.js";
+export { HoldoutStoreError, type HoldoutStore, type HoldoutStoreFailure } from "./holdout/store.js";
 export {
   ToolEvalMode,
   type EvalGiven,

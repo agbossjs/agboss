@@ -231,11 +231,11 @@ export {
 export { actorIdsOf, ActorShape } from "../core/actors/actor-shapes.js";
 export { PiiKeyPurpose } from "../pii/key-hierarchy.js";
 export { dataMapOf, dataMapProblemOf } from "../infrastructure/data-map.js";
-export { erasing } from "../infrastructure/in-memory-erase.js";
 export {
   erasedByMap,
   erasedOnSqlite,
   erasingOn,
+  type ScopeKeys,
 } from "../infrastructure/sqlite/sqlite-erase-by-map.js";
 export {
   ActorKeyMismatchError,
@@ -244,4 +244,4 @@ export {
   ErasureInProgressError,
 } from "../core/erasure-errors.js";
 export { StoreHoldPoint } from "../testing/faults/store-points.js";
-export type { OriginalsStore } from "../turns/types.js";
+export type { OriginalsStore } from "../turns/index.js";

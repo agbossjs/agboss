@@ -89,7 +89,21 @@ export interface ActorAnonymisation {
 // @public
 export interface ActorKeyBound {
     // (undocumented)
-    bindActorKeyring(keyring: ActorKeyring): void;
+    bindActorKeyring(keyring: ActorKeyring | undefined): void;
+}
+
+// @public
+export class ActorKeyMismatchError extends AGBossError {
+    constructor();
+    // (undocumented)
+    static readonly code: string;
+}
+
+// @public
+export class ActorKeyMissingError extends AGBossError {
+    constructor();
+    // (undocumented)
+    static readonly code: string;
 }
 
 // @public
@@ -2601,6 +2615,13 @@ export interface DynamicWorkingCalendarOptions<TDeps extends readonly Token[] = 
 }
 
 // @public
+export class EffectErasedError extends AGBossError {
+    constructor();
+    // (undocumented)
+    static readonly code: string;
+}
+
+// @public
 export interface EndedChildRecord {
     readonly children: readonly EndedChildRecord[];
     readonly depth: number;
@@ -2823,6 +2844,13 @@ export type ErasureCancelOutcome = {
 } | {
     readonly kind: "unknown";
 };
+
+// @public
+export class ErasureInProgressError extends AGBossError {
+    constructor();
+    // (undocumented)
+    static readonly code: string;
+}
 
 // @public
 export interface ErasureJob {
@@ -9128,7 +9156,7 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     // (undocumented)
     appendFeedback(tenantId: string, executionId: string, entry: ExecutionFeedbackEntry): Promise<boolean>;
     // (undocumented)
-    readonly bindActorKeyring: (keyring: ActorKeyring) => void;
+    readonly bindActorKeyring: (keyring: ActorKeyring | undefined) => void;
     // (undocumented)
     compactPayloadsBefore(cutoff: Date): Promise<number>;
     static readonly dataMap: DataMap;
@@ -9204,7 +9232,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
     // (undocumented)
     before(tenantId: string, threadId: string, turnId: string, limit: number): Promise<Turn[]>;
-    readonly bindActorKeyring: (keyring: ActorKeyring) => void;
+    readonly bindActorKeyring: (keyring: ActorKeyring | undefined) => void;
     // (undocumented)
     get builds(): BuildStore;
     // (undocumented)
@@ -9360,7 +9388,7 @@ export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
     // (undocumented)
     readonly anonymiseActor: (request: ActorAnonymisation) => Promise<Readonly<Record<string, number>>>;
     // (undocumented)
-    readonly bindActorKeyring: (keyring: ActorKeyring) => void;
+    readonly bindActorKeyring: (keyring: ActorKeyring | undefined) => void;
     // (undocumented)
     cancelByTenantIdAndPauseId(...args: Parameters<PausedExecutionRepository["cancelByTenantIdAndPauseId"]>): Promise<PauseRecord | undefined>;
     // (undocumented)
@@ -11418,6 +11446,10 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/core/diagnostics/source-span.ts - (ae-undocumented) Missing documentation for "endColumn".
 // src/core/diagnostics/source-span.ts - (ae-undocumented) Missing documentation for "span".
 // src/core/diagnostics/source-span.ts - (ae-undocumented) Missing documentation for "label".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "GraphRules".
 // src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "FlowSyntax".
 // src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "NotAWorkflowStart".

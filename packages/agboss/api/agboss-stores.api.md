@@ -239,6 +239,50 @@ export interface A2ATaskStatus {
 export type A2ATerminalTaskState = A2ATaskState.Completed | A2ATaskState.Failed | A2ATaskState.Cancelled | A2ATaskState.Rejected;
 
 // @public
+export class ActorGuard {
+    constructor(book: RewriteBook, keyring: () => ActorGuardKeys | undefined);
+    id(tenantId: string, id: string): string;
+    value<TValue>(tenantId: string, shape: ActorShape, value: TValue): TValue;
+}
+
+// @public
+export interface ActorGuardKeys {
+    keyChecks(): readonly string[];
+    // (undocumented)
+    lookupHashesOf(tenantId: string, actorId: string): readonly string[];
+    // (undocumented)
+    orgPseudonymOf(tenantId: string, orgId: string): string;
+}
+
+// @public
+export function actorIdsOf(shape: ActorShape, value: unknown): readonly string[];
+
+// @public
+export class ActorKeyMismatchError extends AGBossError {
+    constructor();
+    // (undocumented)
+    static readonly code: string;
+}
+
+// @public
+export class ActorKeyMissingError extends AGBossError {
+    constructor();
+    // (undocumented)
+    static readonly code: string;
+}
+
+// @public
+export enum ActorShape {
+    AnswerRecord = "answer-record",
+    History = "history",
+    Notices = "notices",
+    Pause = "pause",
+    PauseAnswer = "pause-answer",
+    PausedRun = "paused-run",
+    Transition = "transition"
+}
+
+// @public
 export class AGBossError extends Error {
     constructor(message: string, options?: AGBossErrorOptions);
     readonly chain: () => readonly Error[];
@@ -608,6 +652,9 @@ export interface Compacted {
 }
 
 // @public
+export const compactedRecordOf: (record: ExecutionHistoryRecord) => ExecutionHistoryRecord;
+
+// @public
 export function compareCodePoints(first: string, second: string): number;
 
 // @public
@@ -817,6 +864,12 @@ export const DATABASE_SETTINGS: InjectionToken<ResolvedSettings | undefined>;
 export type DatabaseDriver = StorageDriver<StorageRole.Database>;
 
 // @public
+export function dataMapOf(store: object): DataMap | undefined;
+
+// @public
+export function dataMapProblemOf(declared: unknown): string | undefined;
+
+// @public
 export function decideChange(pause: PauseRecord, answer: PauseAnswer, at: Date, seen: PauseSeen): PauseTransition | undefined;
 
 // @public
@@ -844,6 +897,13 @@ export interface DriverTimeouts {
     readonly commandTimeout?: Milliseconds;
     readonly idleInTransactionTimeout?: Milliseconds;
     readonly watchLiveness?: Milliseconds;
+}
+
+// @public
+export class EffectErasedError extends AGBossError {
+    constructor();
+    // (undocumented)
+    static readonly code: string;
 }
 
 // @public
@@ -923,7 +983,27 @@ export interface EndedChildRecord {
 export type EndedTree = (tree: ExecutionTree) => Promise<boolean>;
 
 // @public
+export function erasedByMap(database: DatabaseSync, map: DataMap, scope: ErasureScope, lists?: ScopeKeys): StoreErasure;
+
+// @public
 export const erasedFencedOf: (key: CancelFencedKey) => ExecutionError.Erased;
+
+// @public
+export const erasedOnSqlite: (connection: {
+    readonly database: DatabaseSync;
+    transaction<T>(work: () => T): T;
+    serve<T>(work: () => T): Promise<Awaited<T>>;
+}, map: DataMap, target: ErasureTarget) => Promise<StoreErasure>;
+
+// @public
+export const erasingOn: (connection: () => Parameters<typeof erasedOnSqlite>[0], map: DataMap) => (target: ErasureTarget) => Promise<StoreErasure>;
+
+// @public
+export class ErasureInProgressError extends AGBossError {
+    constructor();
+    // (undocumented)
+    static readonly code: string;
+}
 
 // @public
 export type ErrorDetails = Readonly<Record<string, unknown>>;
@@ -1432,6 +1512,16 @@ export interface HistoryPosition {
 export function historyPositionOf(cursor: string): HistoryPosition;
 
 // @public
+export interface HoldShift {
+    readonly delta: number;
+    readonly heldAt: Date;
+    readonly holdEpoch: number;
+}
+
+// @public
+export function holdShiftChange(pause: PauseRecord, shift: HoldShift): PauseTransition | undefined;
+
+// @public
 export enum IdempotencyRunEventOutcome {
     Cancelled = "cancelled",
     Joined = "joined",
@@ -1575,7 +1665,9 @@ export function isKeyFingerprint(key: Pick<EffectKeyFields, "fingerprint" | "pre
 export const isOpenAt: (pause: PauseRecord, at: Date) => boolean;
 
 // @public
-export const isPollDueAt: (pause: PauseRecord, at: Date) => boolean;
+export const isPollDueAt: (pause: PauseRecord, at: Date) => pause is PauseRecord & {
+    readonly nextPollAt: Date;
+};
 
 // @public
 export const isSeenAs: typeof isAsSeen;
@@ -1674,7 +1766,13 @@ export enum LedgerState {
 }
 
 // @public
+export const markedRecordOf: (record: ExecutionHistoryRecord, mark: ExecutionAnomalyMark) => ExecutionHistoryRecord;
+
+// @public
 export function markSentChange(pause: PauseRecord, recipients: PauseRecipients, externalRef?: string, nextPollAt?: Date): PauseTransition;
+
+// @public
+export function matchesSearch(record: ExecutionHistoryRecord, search: ExecutionHistorySearch): boolean;
 
 // @public
 export const MAX_STORED_JSON_DEPTH = 512;
@@ -1822,6 +1920,11 @@ export function onceNotices(pause: PauseRecord, kind: PauseNoticeKind, facts: Pa
 
 // @public
 export function openingNotices(pause: PauseRecord, sent: PauseRecord, recipients: PauseRecipients): readonly PlannedNotice[];
+
+// @public
+export interface OriginalsStore {
+    readonly recentOriginals: (bundle: string, limit: number) => Promise<Turn[]>;
+}
 
 // @public
 export const originalStepKeyOf: (pause: ReplacementKeyed) => string;
@@ -2557,6 +2660,18 @@ export interface PendingQuestion extends PendingPauseBase {
 }
 
 // @public
+export enum PiiKeyPurpose {
+    ActorAnonymisation = "agboss/pii/actor-anonymisation/v1",
+    CheckpointSeal = "agboss/pii/checkpoint-seal/v1",
+    ErasureJobSeal = "agboss/pii/erasure-job-seal/v1",
+    FileCache = "agboss/files/cache-key/v2",
+    KeyId = "agboss/pii/key-id/v2",
+    MaskCache = "agboss/pii/mask-cache/v2",
+    PolicyHash = "agboss/pii/policy-hash/v2",
+    Pseudonym = "agboss/pii/pseudonym/v2"
+}
+
+// @public
 export interface PlannedNotice {
     // (undocumented)
     readonly at: Date;
@@ -2723,6 +2838,21 @@ export interface ResumeVersions {
 }
 
 // @public
+export interface RewriteBook {
+    hasAny(tenantId: string): boolean;
+    hasUnreadable(tenantId: string, keyChecks: readonly string[]): boolean;
+    rewriteOf(tenantId: string, lookupHashes: readonly string[]): RewriteRow | undefined;
+}
+
+// @public
+export interface RewriteRow {
+    // (undocumented)
+    readonly anonymiseOrgId: boolean;
+    // (undocumented)
+    readonly pseudonym: string;
+}
+
+// @public
 export const routeSignatureOf: (path: readonly string[]) => string;
 
 // @public
@@ -2735,6 +2865,15 @@ export const sameInstant: (a: Date | undefined, b: Date | undefined) => boolean;
 export enum SchemaSetup {
     Check = "check",
     MigrateOnStart = "migrate-on-start"
+}
+
+// @public
+export interface ScopeKeys {
+    readonly executions: readonly string[];
+    // (undocumented)
+    readonly roots: readonly string[];
+    // (undocumented)
+    readonly threads: readonly string[];
 }
 
 // @public
@@ -3177,6 +3316,64 @@ export interface StoreErrorStatics {
 }
 
 // @public
+export enum StoreHoldPoint {
+    A2ATaskSaveIfAbsent = "a2aTask.saveIfAbsent",
+    A2ATaskStatusWrite = "a2aTask.compareAndSetStatus",
+    CheckpointPut = "checkpoint.put",
+    CheckpointPutWrites = "checkpoint.putWrites",
+    // (undocumented)
+    ChildClaim = "childQueue.claim",
+    // (undocumented)
+    ChildComplete = "childQueue.complete",
+    FencedEffectWrite = "fencedEffect.write",
+    HistoryAppendFeedback = "executionHistory.appendFeedback",
+    HistorySave = "executionHistory.save",
+    // (undocumented)
+    LeaseAcquire = "lease.acquire",
+    LeaseClaimExecutionId = "lease.claimExecutionId",
+    // (undocumented)
+    LeaseIsCancelRequested = "lease.isCancelRequested",
+    // (undocumented)
+    LeaseReclaim = "lease.reclaim",
+    // (undocumented)
+    LeaseRelease = "lease.release",
+    // (undocumented)
+    LeaseRenew = "lease.renew",
+    LeaseRequestCancel = "lease.requestCancel",
+    // (undocumented)
+    LeaseRetire = "lease.retire",
+    // (undocumented)
+    LeaseYield = "lease.yield",
+    // (undocumented)
+    OutboundFindByKey = "outboundCall.findByKey",
+    // (undocumented)
+    OutboundLeaseStateOf = "outboundCall.leaseStateOf",
+    // (undocumented)
+    OutboundMarkCompleted = "outboundCall.markCompleted",
+    // (undocumented)
+    OutboundMarkFailed = "outboundCall.markFailed",
+    // (undocumented)
+    OutboundMarkPending = "outboundCall.markPending",
+    // (undocumented)
+    OutboundSaveIfAbsent = "outboundCall.saveIfAbsent",
+    PauseCancel = "pause.cancel",
+    PauseCloseUntaken = "pause.closeUntaken",
+    PausedRunDelete = "pausedRun.delete",
+    PauseExpire = "pause.expire",
+    PauseFind = "pause.find",
+    PauseMarkSent = "pause.markSent",
+    PauseMarkTaken = "pause.markTaken",
+    PauseNoticeAck = "pauseNotice.ack",
+    PauseNoticeClaim = "pauseNotice.claim",
+    PauseNoticeOnce = "pause.noticeOnce",
+    PauseReassign = "pause.reassign",
+    PauseRemind = "pause.remind",
+    PauseResolve = "pause.resolve",
+    PauseSetTimeout = "pause.setTimeout",
+    TreeSaveIfAbsent = "executionTree.saveIfAbsent"
+}
+
+// @public
 export enum StoreOutcomeSource {
     Command = "command",
     Framework = "framework",
@@ -3209,6 +3406,9 @@ export interface Summary {
     // (undocumented)
     readonly workflow: string;
 }
+
+// @public
+export const takenChange: (pause: PauseRecord) => PauseTransition | undefined;
 
 // @public
 export interface ThreadStatusTransition {
@@ -3416,6 +3616,14 @@ export interface WrittenLedgerMark {
 // src/components/container/lifecycle.ts - (ae-undocumented) Missing documentation for "onAbandon".
 // src/components/policy-decorators.ts - (ae-undocumented) Missing documentation for "Input".
 // src/components/policy-decorators.ts - (ae-undocumented) Missing documentation for "Output".
+// src/core/actors/actor-guard.ts - (ae-undocumented) Missing documentation for "lookupHashesOf".
+// src/core/actors/actor-guard.ts - (ae-undocumented) Missing documentation for "orgPseudonymOf".
+// src/core/actors/actor-guard.ts - (ae-undocumented) Missing documentation for "pseudonym".
+// src/core/actors/actor-guard.ts - (ae-undocumented) Missing documentation for "anonymiseOrgId".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "OutcomeUnknown".
 // src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "CallTimeout".
 // src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "UnreadableRecord".
@@ -3766,6 +3974,8 @@ export interface WrittenLedgerMark {
 // src/infrastructure/sqlite/sqlite-cluster-mirror.ts - (ae-undocumented) Missing documentation for "syncClusterLease".
 // src/infrastructure/sqlite/sqlite-cluster-mirror.ts - (ae-undocumented) Missing documentation for "endClusterLease".
 // src/infrastructure/sqlite/sqlite-cluster-mirror.ts - (ae-undocumented) Missing documentation for "mirroredLeaseOf".
+// src/infrastructure/sqlite/sqlite-erase-select.ts - (ae-undocumented) Missing documentation for "roots".
+// src/infrastructure/sqlite/sqlite-erase-select.ts - (ae-undocumented) Missing documentation for "threads".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "openErasure".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "actorRewriteOf".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "erasureJobOf".
@@ -3811,6 +4021,21 @@ export interface WrittenLedgerMark {
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "[driverBrand]".
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "role".
 // src/storage/storage-driver.ts - (ae-undocumented) Missing documentation for "applied".
+// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseAcquire".
+// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRenew".
+// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRelease".
+// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseRetire".
+// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseYield".
+// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseReclaim".
+// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "LeaseIsCancelRequested".
+// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundFindByKey".
+// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundSaveIfAbsent".
+// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkPending".
+// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkCompleted".
+// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundMarkFailed".
+// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "OutboundLeaseStateOf".
+// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "ChildClaim".
+// src/testing/faults/store-points.ts - (ae-undocumented) Missing documentation for "ChildComplete".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "toStatus".

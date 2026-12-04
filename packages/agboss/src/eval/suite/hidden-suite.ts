@@ -63,7 +63,8 @@ const recordsCassette = (meta: EvalSuiteMeta): boolean =>
 export function hiddenSuiteOf(suite: Class, cases: readonly EvalCase[]): Class | undefined {
   const meta = evalSuiteOf(suite);
   if (meta === undefined) return undefined;
-  if (recordsCassette(meta)) throw new HoldoutUnavailableError(HoldoutRefusal.RecordsCassette);
+  if (recordsCassette(meta))
+    throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RecordsCassette });
   class HiddenSuite {
     readonly isHidden = true;
   }

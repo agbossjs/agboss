@@ -103,7 +103,8 @@ export async function withoutTrace<T>(
     if (removeLeft(places, before)) failed = true;
     rmSync(scratch, { recursive: true, force: true });
   }
-  if (failed || result === undefined) throw new HoldoutUnavailableError(HoldoutRefusal.RunFailed);
+  if (failed || result === undefined)
+    throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
   return result;
 }
 
@@ -140,7 +141,7 @@ function rateOf(text: string, total: number): PassRate {
   const isCount = (value: unknown): value is number =>
     Number.isInteger(value) && Number(value) >= 0;
   if (!isCount(read.passed) || !isCount(read.total) || read.total !== total || read.passed > total)
-    throw new HoldoutUnavailableError(HoldoutRefusal.RunFailed);
+    throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
   return { passed: read.passed, total: read.total };
 }
 
@@ -167,11 +168,13 @@ function runChild(
     run.on("error", fail);
     run.on("close", (code) => {
       try {
-        if (code !== 0) throw new HoldoutUnavailableError(HoldoutRefusal.RunFailed);
+        if (code !== 0) throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
         done(rateOf(out, total));
       } catch (error) {
         fail(
-          error instanceof Error ? error : new HoldoutUnavailableError(HoldoutRefusal.RunFailed),
+          error instanceof Error
+            ? error
+            : new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed }),
         );
       }
     });
@@ -199,7 +202,7 @@ export function hiddenRunnerOf(child: HiddenChild = {}): HiddenRunner {
         ),
       );
     } catch {
-      throw new HoldoutUnavailableError(HoldoutRefusal.RunFailed);
+      throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
     }
   };
 }

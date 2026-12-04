@@ -1898,6 +1898,9 @@ export const hasLatestByStep: (saver: BaseCheckpointSaver) => saver is LatestByS
 export function headsOf(records: ReadonlyMap<string, VerifiedRecord>): ReadonlyMap<string, readonly VerifiedRecord[]>;
 
 // @public
+export function hiddenSuiteOf(suite: Class, cases: readonly EvalCase[]): Class | undefined;
+
+// @public
 export interface HistoryExportQuery {
     // (undocumented)
     readonly from: Date;
@@ -2023,6 +2026,7 @@ export enum HoldoutRefusal {
     // (undocumented)
     NoStore = "no-store",
     NotProtected = "not-protected",
+    RecordsCassette = "records-cassette",
     ReferenceInvalid = "reference-invalid",
     RunFailed = "run-failed",
     Stale = "stale",
