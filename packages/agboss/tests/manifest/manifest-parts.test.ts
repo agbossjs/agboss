@@ -600,9 +600,13 @@ describe("the instance's build", () => {
     const assembled = await assembledHelp();
     const seam = { status: BuildStatus.Overridden, reason: "r" };
     expect(
-      await buildOf(assembled, { processEnv: { AGBOSS_SIGNERS_ROOT: "x" } }, {
-        build: seam,
-      } as InstanceSeams),
+      await buildOf(
+        assembled,
+        { processEnv: { AGBOSS_SIGNERS_ROOT: "x" } },
+        {
+          build: seam,
+        },
+      ),
     ).toBe(seam);
   });
 
@@ -611,10 +615,10 @@ describe("the instance's build", () => {
     const built = await builtDirectory(assembled);
     const entry = path.join(built.directory, "dist", "main.js");
     const env = { ...built.pin, AGBOSS_MANIFEST_PATH: path.join(built.directory, MANIFEST_FILE) };
-    const started = await buildOf(assembled, { processEnv: env }, { entry } as InstanceSeams);
+    const started = await buildOf(assembled, { processEnv: env }, { entry });
     expect(started.status).toBe(BuildStatus.Attested);
     await expect(
-      buildOf(assembled, { processEnv: { AGBOSS_SIGNERS_ROOT: "x" } }, { entry } as InstanceSeams),
+      buildOf(assembled, { processEnv: { AGBOSS_SIGNERS_ROOT: "x" } }, { entry }),
     ).rejects.toThrow(BuildCode.ManifestMissing);
   });
 });

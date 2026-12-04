@@ -210,14 +210,14 @@ describe("the prompt slots of a workflow", () => {
   });
 
   it("has no slot for a workflow with no prompt, router or arbiter", () => {
-    expect(promptSlotsOf(fakeWorkflow() as AssembledWorkflow)).toEqual([]);
+    expect(promptSlotsOf(fakeWorkflow())).toEqual([]);
   });
 });
 
 describe("what configHash leaves out, as data", () => {
   it("is the workflow's name, its limits less what the graph derives, its tool defaults and each agent's own limits", async () => {
     const [workflow] = (await assembledHelp()).workflows;
-    const real = operationalOf(workflow as AssembledWorkflow) as {
+    const real = operationalOf(asFixture<AssembledWorkflow>(workflow)) as {
       name: string;
       limits: Record<string, unknown>;
       tools: unknown;
@@ -264,7 +264,9 @@ class SecondProvider {
   }
 }
 
-class NotAProvider {}
+class NotAProvider {
+  readonly marker = "not-a-provider";
+}
 
 describe("the runtime configuration", () => {
   it("lists each model provider once, those the application lists and those its workflows name, by name", () => {

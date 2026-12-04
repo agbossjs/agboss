@@ -82,7 +82,9 @@ class PlainUndo {
 }
 @Agent({ name: "not-an-undo-agent", description: "An agent", prompt: "p", model: "m" } as never)
 class NotAnUndo {}
-class Undecorated {}
+class Undecorated {
+  readonly marker = "undecorated";
+}
 
 const bundleOf = (parts: {
   agents?: object;

@@ -33,7 +33,7 @@ const none = (label: string): VisitBound => ({ time: 0, tokens: 0, rollback: 0, 
 /** An undo action's own timeout, else the cascade's; 0 for an action that has no undo. */
 function undoTimeoutOf(compensator: Class | undefined, inherited: number | undefined): number {
   // no undo, no declaration: `declarationOf` answers `undefined` for no class, as for an undecorated one
-  const declaration = declarationOf(compensator as Class);
+  const declaration = declarationOf(compensator);
   return declaration?.kind === ComponentKind.Action
     ? (declaration.options.timeout ?? inherited ?? 0)
     : 0;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { asFixture } from "../helpers/as-fixture.js";
 import { readResumeSnapshots, snapshotFromJson } from "../../src/resume/resume-read.js";
 import {
   SNAPSHOT_FORMAT_VERSION,
@@ -10,11 +11,11 @@ import {
 
 const flow = { nodes: { start: { kind: "start" } }, edges: [] };
 const snapshot = (application = "shop"): ResumeSnapshot =>
-  ({
+  asFixture<ResumeSnapshot>({
     snapshotFormatVersion: SNAPSHOT_FORMAT_VERSION,
     application,
     workflows: { "order-workflow": flow },
-  }) as unknown as ResumeSnapshot;
+  });
 
 const described = (extra: Record<string, unknown> = {}) =>
   JSON.stringify({

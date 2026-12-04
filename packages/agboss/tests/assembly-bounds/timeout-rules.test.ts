@@ -64,7 +64,9 @@ class OwnArbiter {}
   criteria: [],
 } as never)
 class ModelArbiter {}
-class UndecoratedArbiter {}
+class UndecoratedArbiter {
+  readonly marker = "undecorated";
+}
 
 const node = (name: string, kind: ComponentKind, options: object) => [
   name,
