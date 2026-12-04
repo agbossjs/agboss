@@ -6,6 +6,8 @@ const LOADED: Readonly<Record<string, (context: CommandContext) => Promise<Comma
   seed: async (context) => (await import("./seed-cli.js")).evalSeedCommand(context),
   "seed-judge": async (context) =>
     (await import("./seed-judge-cli.js")).evalSeedJudgeCommand(context),
+  "extract-cases": async (context) =>
+    (await import("./extract-cases-cli.js")).evalExtractCasesCommand(context),
   review: async (context) => (await import("./review-cli.js")).evalReviewCommand(context),
   approve: async (context) => (await import("./approve-cli.js")).evalApproveCommand(context),
   deprecate: async (context) => (await import("./deprecate-cli.js")).evalDeprecateCommand(context),

@@ -4,7 +4,14 @@ export type { NodeRunOptions } from "./run/node-types.js";
 export { seedSuite, type EvalDraftsFile } from "./seed/seed.js";
 export { draftOfRun, EvalDraftNameTakenError, withDraft } from "./seed/draft-of-run.js";
 export { EVAL_DRAFTS_KIND, type EvalDraft } from "./seed/draft.js";
-export { evalSuiteOf } from "./suite/eval-suite.decorator.js";
+export { evalSuiteOf, writtenCasesOf } from "./suite/eval-suite.decorator.js";
+export { evalCasesSchemaOf } from "./suite/cases-schema.js";
+export {
+  MAX_DATASET_RECORDS,
+  parseDatasetRecords,
+  readDatasetRecords,
+  type DatasetRead,
+} from "./suite/dataset-records.js";
 export {
   surrogatedCaseDraft,
   surrogatedSeedDraft,

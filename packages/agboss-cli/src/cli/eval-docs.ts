@@ -152,6 +152,18 @@ export const EVAL_DOCS = {
     exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
     seeAlso: ["agboss eval review", "agboss eval approve"],
   },
+  "extract-cases": {
+    ...EVAL_BASE,
+    category: "Bootstrap & Review",
+    description:
+      "Writes the cases written in a suite's source as a JSONL dataset (one case a line, cases/<suite>.jsonl beside the suite) to graduate a suite that has grown: you then name it with casesFrom and drop the cases from the .ts, which this command never edits. A case that holds a class, a function or a hook stays in the source and is listed. Moving a case between source and dataset changes no signature.",
+    examples: [{ command: "agboss eval extract-cases --suite refunds-eval-suite --json" }],
+    cost: "free",
+    network: "offline",
+    mutates: "writes-repo",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
+    seeAlso: ["agboss eval seed", "agboss eval approve"],
+  },
   "seed-judge": {
     ...EVAL_BASE,
     category: "Bootstrap & Review",

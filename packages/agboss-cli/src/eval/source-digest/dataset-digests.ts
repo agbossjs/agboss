@@ -1,7 +1,6 @@
 import { dirname, resolve } from "node:path";
-import { parseDocument } from "yaml";
-import { canonicalJson, sha256Hex } from "@agboss/core/internal";
-import { dataFileOf, fileLine } from "./data-files.js";
+import { canonicalJson, readDatasetRecords, sha256Hex } from "@agboss/core/internal";
+import { fileLine } from "./data-files.js";
 import { stringOf, unwrapped } from "./suite-options.js";
 import { problemOf, type Run } from "./types.js";
 import ts from "typescript";
@@ -34,40 +33,6 @@ type Record_ = Readonly<Record<string, unknown>>;
 const isPlain = (value: unknown): value is Record_ =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** The records of a JSONL text: one JSON object a line, blank lines left out; any other line is an error. */
-function jsonlOf(text: string): readonly unknown[] | string {
-  const records: unknown[] = [];
-  const lines = text.split(/\r?\n/);
-  for (const [index, line] of lines.entries()) {
-    if (line.trim() === "") continue;
-    try {
-      records.push(JSON.parse(line));
-    } catch {
-      return `line ${String(index + 1)} is not JSON`;
-    }
-  }
-  return records;
-}
-
-const notPlain = "is not plain YAML (a syntax error, an alias, a tag or a duplicate key)";
-
-/** The records of a YAML text: one sequence of mappings, with no alias, no merge key and no duplicate key. */
-function yamlOf(text: string): readonly unknown[] | string {
-  const document = parseDocument(text, {
-    uniqueKeys: true,
-    merge: false,
-    schema: "core",
-  });
-  if (document.errors.length > 0 || document.warnings.length > 0) return notPlain;
-  let value: unknown;
-  try {
-    value = document.toJS({ maxAliasCount: 0 });
-  } catch {
-    return notPlain;
-  }
-  return Array.isArray(value) ? (value as readonly unknown[]) : "is not a sequence of records";
-}
-
 /** The paths a record gives to `fileFrom`, at any depth, and whether one of them is not a text. */
 function fileFromOf(value: unknown): {
   readonly paths: readonly string[];
@@ -88,16 +53,10 @@ function fileFromOf(value: unknown): {
   return { paths, dynamic };
 }
 
-/** What a dataset's file says as records, or why it cannot be read as data. */
-function recordsOf(run: Run, file: string, path: string): readonly unknown[] | string {
-  const data = dataFileOf(run, file);
-  if (data.kind !== "file") return data.kind === "absent" ? "is not there" : data.reason;
-  const text = data.bytes.toString("utf8");
-  const lower = path.toLowerCase();
-  if (lower.endsWith(".jsonl")) return jsonlOf(text);
-  return lower.endsWith(".yaml") || lower.endsWith(".yml")
-    ? yamlOf(text)
-    : "is neither JSONL nor YAML";
+/** What a dataset's file says as records, or why it cannot be read as data: by the loader's own reader. */
+function recordsOf(run: Run, file: string): readonly unknown[] | string {
+  const read = readDatasetRecords(file, run.project.root);
+  return "problem" in read ? read.problem : read.records;
 }
 
 /** The digest of one record, or why it cannot be vouched for. */
@@ -142,7 +101,7 @@ function addDataset(
   path: string,
   found: Map<string, DatasetCase>,
 ): string | undefined {
-  const records = recordsOf(run, resolve(dirname(input.suitePath), path), path);
+  const records = recordsOf(run, resolve(dirname(input.suitePath), path));
   if (typeof records === "string") return records;
   if (found.size + records.length > input.limit)
     return `has more than the ${String(input.limit)} records the gate reads`;

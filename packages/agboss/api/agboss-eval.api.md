@@ -504,7 +504,7 @@ export interface EvalNodeExpected {
 
 // @public
 export interface EvalNodeSuiteOptions<TTarget extends Class = Class> extends EvalSuiteCommon {
-    readonly cases: readonly EvalCase[];
+    readonly cases?: readonly EvalCase[];
     readonly modelCassette?: {
         readonly name?: string;
         readonly dir?: string;
@@ -906,6 +906,7 @@ export interface EvalSuiteCommon {
     readonly afterAttempt?: EvalAttemptHook;
     readonly beforeAttempt?: EvalAttemptHook;
     readonly cascade?: EvalCascade;
+    readonly casesFrom?: string | readonly string[];
     readonly description?: string;
     readonly execution?: unknown;
     readonly judges?: readonly Class<object>[];
@@ -934,8 +935,9 @@ export interface EvalSuiteComparison {
 export interface EvalSuiteMeta extends Omit<EvalSuiteCommon, "cascade" | "judges">, Pick<EvalNodeSuiteOptions, "toolEvalMode" | "toolCassette" | "sandbox" | "modelCassette"> {
     // (undocumented)
     readonly cascade: EvalCascade;
-    // (undocumented)
     readonly cases: readonly EvalCase[];
+    readonly casesFrom?: readonly string[];
+    readonly datasetProblem?: string;
     // (undocumented)
     readonly judges: readonly Class<object>[];
     readonly start?: Class;
@@ -944,7 +946,7 @@ export interface EvalSuiteMeta extends Omit<EvalSuiteCommon, "cascade" | "judges
 
 // @public
 export interface EvalSuiteOptions<TStart extends Class = Class> extends EvalSuiteCommon {
-    readonly cases: readonly EvalCaseOf<InstanceType<TStart>>[];
+    readonly cases?: readonly EvalCaseOf<InstanceType<TStart>>[];
     readonly start: TStart;
     // (undocumented)
     readonly target?: never;
@@ -1631,7 +1633,6 @@ export enum VariantRelationKind {
 // src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "start".
 // src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "cascade".
 // src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "judges".
-// src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "cases".
 // src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "EvalSuite".
 // src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "Cassette".
 // src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "Mock".

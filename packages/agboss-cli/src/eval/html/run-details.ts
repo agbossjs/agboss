@@ -63,10 +63,17 @@ function timelineViewOf(
   caseIndex: number,
   result: EvalRunResult,
   isTimelineShown: boolean,
+  timelineHref?: string,
 ): HtmlElement {
   if (result.trace === undefined)
     return element("p", { class: "muted" }, [
       "No timeline: the artifact holds none for this run (a version 1 artifact, or a turn that failed before its record).",
+    ]);
+  if (!isTimelineShown && timelineHref !== undefined)
+    return element("p", { class: "muted" }, [
+      "Timeline left out of this page to keep it under its size bound: ",
+      element("a", { href: timelineHref }, ["open it on its own"]),
+      ".",
     ]);
   if (!isTimelineShown)
     return element("p", { class: "muted" }, [
@@ -81,6 +88,7 @@ export function runDetails(
   result: EvalRunResult,
   isTimelineShown: boolean,
   extras?: HtmlElement,
+  timelineHref?: string,
 ): HtmlElement {
   const status = attemptStatusOf(result);
   const { error } = result;
@@ -102,6 +110,6 @@ export function runDetails(
       ]),
     checksTable(result),
     extras,
-    timelineViewOf(caseIndex, result, isTimelineShown),
+    timelineViewOf(caseIndex, result, isTimelineShown, timelineHref),
   ]);
 }

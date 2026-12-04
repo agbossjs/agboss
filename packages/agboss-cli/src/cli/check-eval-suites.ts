@@ -1,12 +1,15 @@
-import { relative } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { ConfigError, type Class } from "@agboss/core";
 import {
   checkEvalSuite,
+  evalCasesSchemaOf,
   evalSuiteWarningsOf,
   loadEvalSuites,
   type FoundEvalSuite,
 } from "@agboss/core/internal";
 import type { CheckProblem } from "./check-problems.js";
+import { projectRootOf } from "../eval/project-root.js";
 import { loadOptions, type CommandContext } from "./context.js";
 
 /**
@@ -65,8 +68,9 @@ function findingsOfSuite(
   // from the working directory when the suite is under it, else its absolute path
   const shown = relative(context.io.cwd, found.file);
   const file = shown.startsWith("..") ? found.file : shown;
+  let meta: ReturnType<typeof checkEvalSuite>;
   try {
-    checkEvalSuite(application, found.suite);
+    meta = checkEvalSuite(application, found.suite);
   } catch (error) {
     return { problems: problemsOf(file, error), warnings: [] };
   }
@@ -75,7 +79,46 @@ function findingsOfSuite(
     code: warning.code,
     message: warning.message,
   }));
-  return { problems: [], warnings };
+  const unwritten = writeCasesSchema(context, found, evalCasesSchemaOf(meta));
+  return {
+    problems: [],
+    warnings: unwritten === undefined ? warnings : [...warnings, { file, ...unwritten }],
+  };
+}
+
+/** The folder of the schemas of the datasets' records, in the project's git-ignored `.agboss/`. */
+export const SCHEMAS_FOLDER = join(".agboss", "schemas");
+
+/**
+ * Writes `.agboss/schemas/<suite>.eval-cases.schema.json` (#888): the schema an editor checks a `casesFrom` file with. Only a
+ * file that differs is written, so a check that changes nothing touches nothing; a folder that cannot be written is a warning.
+ */
+export function writeCasesSchema(
+  context: CommandContext,
+  found: FoundEvalSuite,
+  schema: Readonly<Record<string, unknown>>,
+): { readonly code: string; readonly message: string } | undefined {
+  const file = join(
+    projectRootOf(found.file, context.io.cwd),
+    SCHEMAS_FOLDER,
+    `${found.name}.eval-cases.schema.json`,
+  );
+  const text = `${JSON.stringify(schema, null, 2)}\n`;
+  try {
+    if (readFileSync(file, "utf8") === text) return undefined;
+  } catch {
+    // not there yet: written below
+  }
+  try {
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, text);
+    return undefined;
+  } catch {
+    return {
+      code: "eval.schema-not-written",
+      message: `${found.name}: ${file} could not be written`,
+    };
+  }
 }
 
 /** Every suite of the application, checked. */

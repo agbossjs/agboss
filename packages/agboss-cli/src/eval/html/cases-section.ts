@@ -114,6 +114,7 @@ function caseEntry(
             result,
             isTimelineShown(found, view.timelines),
             view.runExtrasOf?.(index, found, result),
+            view.timelineHrefOf?.(index, result.run),
           ),
         ),
       ]),

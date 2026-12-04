@@ -229,6 +229,26 @@ export class RefundsEvalSuite {}
 - **`judges`** — judges of this case only, after the suite's checks.
 - **`variants`** — the last turn reworded or changed, each with the relation its run must have to the case's own (`variant(input, relation)`), for metamorphic runs.
 
+## Cases from a dataset: `casesFrom` (#888)
+
+A suite that has grown past a few dozen cases keeps them in a file of data: `casesFrom: "./cases/refunds.jsonl"` (a string
+literal, or a list of them, relative to the suite's file) next to, or in place of, `cases`. A dataset is JSONL (one JSON
+object a line, blank lines left out) or YAML (one sequence of mappings, no alias, tag or duplicate key); each record is a
+case written as data, with a text `name` unique in the suite together with the names of `cases` (`[eval.duplicate-case]`).
+Data holds no class or function, so a case that needs `toolCall(Tool)`, an `agent: Refunds` or a hook keeps being written in
+the source; the suite's own `tools` and `judges` apply to every record. The loader reads the file when it loads the suite,
+a file that is absent, a link, outside the project or not data fails the load naming the suite and the file (never a value
+of it), and no more than 20000 records are read.
+
+The gate reads the same file with the same reader (ADR-0038): every record is a case with a signature of its own over its
+canonical text, the files it names with `fileFrom` and the suite's cassettes. A row changed, removed or added is seen by
+`agboss gate check --pr` with none of your code run; moving the file, reordering or reformatting its rows changes nothing,
+and two branches that add different rows leave every other case signed.
+
+`agboss eval extract-cases [--suite <name>] [--out <file>]` writes the cases written in the source as such a dataset
+(`cases/<suite>.jsonl` beside the suite, never overwritten); you then name it with `casesFrom` and drop those cases from
+the `.ts`. The command lists the cases it left in the source, with where they hold a class or a function.
+
 ## The cascade: cheapest check first
 
 The order is a declaration, never a convention: free trajectory invariants first, then code judges

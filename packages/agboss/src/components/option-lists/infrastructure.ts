@@ -200,4 +200,5 @@ export const EVAL_SUITE_KEYS = optionKeys<EvalSuiteOptions | EvalNodeSuiteOption
   "pareto",
   "ratchetNoiseFloor",
   "cases",
+  "casesFrom",
 ]);

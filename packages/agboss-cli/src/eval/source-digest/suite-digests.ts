@@ -1,6 +1,6 @@
 import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
-import { sha256Hex } from "@agboss/core/internal";
+import { MAX_DATASET_RECORDS, sha256Hex } from "@agboss/core/internal";
 import type { SourceComponent } from "../../analysis/components.js";
 import { closureOfNodes, closureOfStatement, type NodesClosure } from "../../analysis/closure.js";
 import { normalizedClosureText } from "../../analysis/closure-text.js";
@@ -168,7 +168,7 @@ function digestDataset(run: Run, suite: SuiteSource, cassettes: readonly string[
     suitePath: suite.path,
     paths,
     cassettes,
-    limit: MAX_CASES,
+    limit: MAX_DATASET_RECORDS,
   });
   for (const one of records ?? []) run.items.set(`case:${suite.name}/${one.name}`, one.digest);
   return records !== undefined;

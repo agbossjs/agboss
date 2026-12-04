@@ -82,6 +82,7 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
       "eval ui",
       "eval seed",
       "eval seed-judge",
+      "eval extract-cases",
       "eval review",
       "eval approve",
       "eval deprecate",

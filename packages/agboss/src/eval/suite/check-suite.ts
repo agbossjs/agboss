@@ -22,6 +22,8 @@ export function checkEvalSuite(application: Class, suite: Class): EvalSuiteMeta 
     throw new ConfigError.Component({
       message: `checkEvalSuite: ${suite.name || "(anonymous class)"} is not an @EvalSuite — decorate it with @EvalSuite({ name, start, judges, cases })`,
     });
+  if (meta.datasetProblem !== undefined)
+    throw new ConfigError.Component({ message: `[eval.dataset-invalid] ${meta.datasetProblem}` });
   throwIfViolated(evalSuiteViolations(application, suite, meta));
   const { options } = requireApplication(application, "checkEvalSuite");
   const contexts = {

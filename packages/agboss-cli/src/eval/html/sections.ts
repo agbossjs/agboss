@@ -18,6 +18,11 @@ export interface ReportView {
   /**
    * More of a run, after its checks: `agboss eval ui`'s label forms (#397 PR 4); none in a file.
    */
+  /**
+   * Where a run's timeline is served on its own, when the page leaves it out to stay within its bound: `agboss eval ui`
+   * reads the run artifact per request (#888), so a run of any size has its timeline one click away; none in a file.
+   */
+  readonly timelineHrefOf?: (caseIndex: number, run: number) => string;
   readonly runExtrasOf?: (
     caseIndex: number,
     found: EvalCaseReport,

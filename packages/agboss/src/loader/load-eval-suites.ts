@@ -5,6 +5,7 @@ import { applicationDeclarationOf } from "../application/application.js";
 import { startsOfApplication } from "../application/application-starts.js";
 import type { Class } from "../components/injection.js";
 import { evalSuiteOf } from "../eval/suite/eval-suite.decorator.js";
+import { loadDatasetCases } from "./eval-datasets.js";
 import { registerTypeScript } from "./typescript.js";
 import { lazyLoad } from "../infrastructure/clock.js";
 
@@ -54,8 +55,17 @@ async function suitesOf(file: string, starts: ReadonlySet<Class>): Promise<Found
     const meta = evalSuiteOf(value as Class);
     // a suite of one node has no start to tell its application by (#862): it is the application's whose folder holds it
     if (meta === undefined || (meta.start !== undefined && !starts.has(meta.start))) return [];
+    loadDatasetCases(value as Class, file, projectRootOf(dirname(file)));
     return [{ file, suite: value as Class, name: meta.name }];
   });
+}
+
+/** The nearest folder at or above `from` with a `package.json`: the project; `from` itself when there is none. */
+function projectRootOf(from: string): string {
+  for (let dir = from; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, "package.json"))) return dir;
+    if (dirname(dir) === dir) return from;
+  }
 }
 
 /** The suite files of the `eval-suites/` folder at the project's root, when it is not under the application's folder. */

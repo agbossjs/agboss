@@ -56,6 +56,13 @@ export interface EvalSuiteCommon {
   readonly pareto?: EvalPareto;
   /** The noise a baseline saved without a signature may take on over its last signed anchor; default 3 % cost, 3 % tokens, 15 % latency. */
   readonly ratchetNoiseFloor?: EvalRatchetNoiseFloor;
+  /**
+   * Cases read from datasets (#888): a path, or a list of paths, of JSONL or YAML files relative to the suite's file, written as
+   * string literals (the gate reads them without running your code). Each record is a case written as data; its `name` is
+   * unique together with the names of `cases` (`[eval.duplicate-case]`). The path and the order of the records are not part of
+   * any approval; every record is (#1466, #1467). The loader reads them when it loads the suite, never the decorator.
+   */
+  readonly casesFrom?: string | readonly string[];
 }
 
 /** A suite of a workflow: every case a thread of turns through one start. */
@@ -63,8 +70,8 @@ export interface EvalSuiteOptions<TStart extends Class = Class> extends EvalSuit
   /** The `@WorkflowStart` every turn goes through: a start of the application (`[eval.unknown-start]`). */
   readonly start: TStart;
   readonly target?: never;
-  /** The cases, each name unique (`[eval.duplicate-case]`); their turns typed by `start`'s input. */
-  readonly cases: readonly EvalCaseOf<InstanceType<TStart>>[];
+  /** The cases, each name unique (`[eval.duplicate-case]`); their turns typed by `start`'s input. With `casesFrom`, they may be none. */
+  readonly cases?: readonly EvalCaseOf<InstanceType<TStart>>[];
 }
 
 /**
@@ -94,8 +101,8 @@ export interface EvalNodeSuiteOptions<TTarget extends Class = Class> extends Eva
     readonly dir?: string;
     readonly mode?: "record" | "replay" | "auto" | "record-stale";
   };
-  /** The cases, each name unique; `input` is what the node reads (an agent's message or fields, a router's message). */
-  readonly cases: readonly EvalCase[];
+  /** The cases, each name unique; `input` is what the node reads (an agent's message or fields, a router's message). With `casesFrom`, they may be none. */
+  readonly cases?: readonly EvalCase[];
 }
 
 /** A suite as recorded: its options with the cases as written. */
@@ -109,13 +116,43 @@ export interface EvalSuiteMeta
   readonly target?: Class;
   readonly cascade: EvalCascade;
   readonly judges: readonly Class<object>[];
+  /** The cases written in the source plus, once the loader has read them, the records of the datasets. */
   readonly cases: readonly EvalCase[];
+  /** The dataset paths as written, in order; none for a suite with no `casesFrom`. */
+  readonly casesFrom?: readonly string[];
+  /** Why the loader could not read the datasets (a message with no value of the file); `checkEvalSuite` refuses the suite with it. */
+  readonly datasetProblem?: string;
 }
 
 const suites = new WeakMap<Class, EvalSuiteMeta>();
+/** The cases written in the source, by suite: the records of the datasets are added to them each time the loader reads. */
+const written = new WeakMap<Class, readonly EvalCase[]>();
 
 /** The `@EvalSuite` options of a class; `undefined` when it is not a suite. */
 export const evalSuiteOf = (cls: Class): EvalSuiteMeta | undefined => suites.get(cls);
+
+/** The cases of a suite as written in its source, without the records of its datasets; none for a class that is not a suite. */
+export const writtenCasesOf = (cls: Class): readonly EvalCase[] | undefined => written.get(cls);
+
+/**
+ * Sets the cases of a suite to the ones written in its source and `fromDatasets` (the loader's, #888); reading again replaces
+ * what an earlier read added. `undefined` for a class that is not a suite.
+ */
+export function withDatasetCases(
+  cls: Class,
+  fromDatasets: readonly EvalCase[],
+  datasetProblem?: string,
+): EvalSuiteMeta | undefined {
+  const meta = suites.get(cls);
+  if (meta === undefined) return undefined;
+  const complete = Object.freeze({
+    ...meta,
+    datasetProblem,
+    cases: Object.freeze([...(written.get(cls) ?? []), ...fromDatasets]),
+  });
+  suites.set(cls, complete);
+  return complete;
+}
 
 /** Declares an eval suite: its start, judges, tools, cascade and cases (`agboss eval run --suite <name>`). */
 export function EvalSuite<const TStart extends Class>(
@@ -129,10 +166,23 @@ export function EvalSuite(
 ): <C extends Class>(value: C) => C {
   return (value) => {
     recordOptionKeys(value, "EvalSuite", options, EVAL_SUITE_KEYS);
-    const cases: readonly EvalCase[] = options.cases;
+    const cases: readonly EvalCase[] = options.cases ?? [];
+    const { casesFrom: from, ...rest } = options;
+    const casesFrom =
+      from === undefined ? undefined : Object.freeze(typeof from === "string" ? [from] : [...from]);
+    written.set(value, cases);
     const cascade = options.cascade ?? EvalCascade.StopAtFirstFailure;
     const judges = Object.freeze([...(options.judges ?? [])]);
-    suites.set(value, Object.freeze({ ...options, cascade, judges, cases: Object.freeze(cases) }));
+    suites.set(
+      value,
+      Object.freeze({
+        ...rest,
+        cascade,
+        judges,
+        cases: Object.freeze(cases),
+        ...(casesFrom === undefined ? {} : { casesFrom }),
+      }),
+    );
     return value;
   };
 }

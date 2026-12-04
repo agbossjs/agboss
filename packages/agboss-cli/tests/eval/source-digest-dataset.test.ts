@@ -240,8 +240,17 @@ describe("what is not plain data in the dataset is a problem, never a quiet dige
   });
 
   it("a dataset bigger than the gate reads", () => {
-    const lines = Array.from({ length: 5001 }, (_, i) => `{"name":"n${String(i)}"}`).join("\n");
-    expect(refused({ "eval-suites/cases.jsonl": lines })[0]).toContain("more than the 5000");
+    const lines = Array.from({ length: 20_001 }, (_, i) => `{"name":"n${String(i)}"}`).join("\n");
+    expect(refused({ "eval-suites/cases.jsonl": lines })[0]).toContain("more than the 20000");
+  });
+
+  it("a dataset of 20000 records is digested, each its own, and the same on a second read", () => {
+    const rows = Array.from({ length: 20_000 }, (_, i) => row(`n${String(i)}`)).join("\n");
+    const big = digestsOf({ "eval-suites/cases.jsonl": rows });
+    expect(big.problems).toEqual([]);
+    expect(caseIds(big)).toHaveLength(20_000);
+    const again = digestsOf({ "eval-suites/cases.jsonl": rows });
+    expect([...again.items.values()].sort()).toEqual([...big.items.values()].sort());
   });
 
   it("a case of the same name in the dataset and in the source", () => {

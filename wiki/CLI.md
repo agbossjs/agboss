@@ -524,6 +524,12 @@ an agent needs no skill and no guess:
   that is no array, an output the finish does not accept or a task that is no `start …` line is listed as
   not taken, never invented; no call is made past `--max-spend`. Read the drafts with `eval review --judge <J>
   --list` and sign the right ones with `eval approve --judge <J> --fixture <ids>`.
+- `agboss eval extract-cases [--suite <name>] [--out <file>] [--json]` (#888) — the cases written in a suite's source
+  as a JSONL dataset, one case a line, in `cases/<suite>.jsonl` beside the suite's file (never overwritten), to graduate a
+  suite that has grown past what belongs in TypeScript ([Eval suites](Eval-Suites#cases-from-a-dataset-casesfrom-888)). It
+  does not edit the `.ts`: you name the file with `casesFrom` and drop the cases from `cases`. A case that holds a class,
+  a function or a hook (`toolCall(Tool)`, `agent: Refunds`, `beforeAttempt`) cannot be a line of data: it is listed
+  (`left`, with where) and stays in the source. Moving a case between the source and a dataset changes no signature.
 - `agboss eval calibrate --report <run.json> [--labels <labels.jsonl>]` (#396) — a saved run's
   judges against people's labels, `eval/labels/<suite>.jsonl` by default
   ([Eval suites](Eval-Suites#calibrating-a-judge-agboss-eval-calibrate)); it loads no application

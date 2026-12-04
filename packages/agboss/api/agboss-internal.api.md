@@ -794,6 +794,13 @@ export interface DatabaseMigrationRun extends StorageMigration {
 }
 
 // @public
+export type DatasetRead = {
+    readonly records: readonly unknown[];
+} | {
+    readonly problem: string;
+};
+
+// @public
 export enum DefaultsLevel {
     // (undocumented)
     Application = "application",
@@ -1132,6 +1139,9 @@ export interface EvalCaseDraft {
 
 // @public
 export function evalCaseDraftOf(name: string, observed: ObservedExecution): EvalCaseDraft;
+
+// @public
+export function evalCasesSchemaOf(meta: Pick<EvalSuiteMeta, "name" | "start">): Readonly<Record<string, unknown>>;
 
 // @public
 export interface EvalDraft {
@@ -2202,6 +2212,9 @@ export interface ManifestPrompt {
 }
 
 // @public
+export const MAX_DATASET_RECORDS = 20000;
+
+// @public
 export type McpConnect = (bundle: AssembledWorkflow, config: AgentsConfigOf<string>, env: NodeJS.ProcessEnv, identity: McpIdentity) => Promise<McpConnections>;
 
 // @public
@@ -2428,6 +2441,9 @@ export interface PackageProvenanceSummary {
 }
 
 // @public
+export function parseDatasetRecords(path: string, text: string): DatasetRead;
+
+// @public
 export type ParsedIntent = {
     readonly ok: true;
     readonly intent: IntentChange;
@@ -2581,6 +2597,9 @@ export type ProviderFetch = typeof fetch;
 
 // @public
 export function publicKeyOfLine(line: string): SshPublicKey | undefined;
+
+// @public
+export function readDatasetRecords(file: string, root: string): DatasetRead;
 
 // @public
 export function readResumeSnapshots(text: string): ResumeReading;
@@ -3616,6 +3635,9 @@ export function worstCaseRowsOf(worst: WorstCase, limits: WorstCaseLimits): read
 
 // @public
 export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult>;
+
+// @public
+export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 
 // Warnings were encountered during analysis:
 //

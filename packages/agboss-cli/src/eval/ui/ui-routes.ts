@@ -15,6 +15,7 @@ import { saveLabel } from "./save-label.js";
 import { isOwnHost, isOwnOrigin, isToken } from "./ui-guard.js";
 import { draftFormOf, saveDraft, type DraftSource } from "./draft-case.js";
 import { element } from "../html/html.js";
+import { timelineHrefOf, timelinePageOf } from "./timeline-page.js";
 import { htmlResponse, textResponse, type EvalUiResponse } from "./ui-responses.js";
 
 export type { EvalUiResponse } from "./ui-responses.js";
@@ -133,6 +134,7 @@ function runPage(settings: EvalUiSettings, file: string, saved: string | null): 
       : { notice: `Saved as the draft "${saved}" of ${report.suite} (it gates nothing).` }),
     sections: calibrationOf(report, labels),
     isPostingForms: true,
+    timelineHrefOf: (caseIndex, run) => timelineHrefOf(settings.token, file, caseIndex, run),
     runExtrasOf: (caseIndex, each, result) =>
       element("div", { class: "run-extras" }, [
         labelFormsOf(labelling, caseIndex, each, result),
@@ -179,6 +181,18 @@ function routeGet(settings: EvalUiSettings, url: URL): EvalUiResponse {
     );
   if (url.pathname === "/coverage") return coveragePage(settings);
   const run = /^\/runs\/([^/]+)$/u.exec(url.pathname);
+  const timeline = /^\/runs\/([^/]+)\/timeline\/(\d+)\/(\d+)$/u.exec(url.pathname);
+  if (timeline?.[1] !== undefined) {
+    const file = decodeURIComponent(timeline[1]);
+    const found = runOf(settings, file);
+    if (found.kind === "answer") return found.response;
+    return timelinePageOf(found.report, {
+      file,
+      token: settings.token,
+      caseIndex: Number(timeline[2]),
+      run: Number(timeline[3]),
+    });
+  }
   if (run?.[1] !== undefined)
     return runPage(settings, decodeURIComponent(run[1]), url.searchParams.get("saved"));
   return textResponse(404, `nothing at ${url.pathname}`);
