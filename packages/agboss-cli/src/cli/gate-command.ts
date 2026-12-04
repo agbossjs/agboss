@@ -19,13 +19,17 @@ export const GATE_COMMAND: CommandSpec = {
       summary:
         "the gate's static checks, $0 and offline: the process's variables, the cassettes (+ models, over the network) — reads the repository, git and process.env, runs no test and no eval",
       usage:
-        "agboss gate check <trigger> [--models] [--profile <list>] [--application <path>] [--json]",
+        "agboss gate check <trigger> [--models] [--cassettes] [--profile <list>] [--application <path>] [--json]",
       positionals: TRIGGER,
       options: [
         APPLICATION,
         flag(
           "models",
           "also check models against their providers (lists them over the network; secrets must be set)",
+        ),
+        flag(
+          "cassettes",
+          "also check the VCR cassettes now, once (gates.yaml's cassettes: {} makes every run check them)",
         ),
         PROFILE,
       ],

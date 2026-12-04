@@ -16,6 +16,7 @@ function configOf(spec: CommandSpec): ParseArgsOptionsConfig {
       {
         type: option.type,
         ...(option.short === undefined ? {} : { short: option.short }),
+        ...(option.multiple === true ? { multiple: true } : {}),
         ...(option.default === undefined ? {} : { default: option.default }),
       },
     ]),
@@ -58,6 +59,9 @@ function withOptionalValues(spec: CommandSpec, argv: readonly string[]): string[
   });
 }
 
+/** What node:util gives for an option given more than once. */
+const isList = (value: unknown): value is readonly (string | boolean)[] => Array.isArray(value);
+
 /** node:util's strict parse; its errors → usage errors naming the flag. */
 function parseStrict(command: string, spec: CommandSpec, argv: readonly string[]): ParsedCommand {
   try {
@@ -67,11 +71,15 @@ function parseStrict(command: string, spec: CommandSpec, argv: readonly string[]
       allowPositionals: true,
       strict: true,
     });
-    // no option is `multiple`: every value is a string or a boolean
-    const single = Object.entries(values).map(
-      ([name, value]) => [name, Array.isArray(value) ? undefined : value] as const,
-    );
-    return { values: Object.fromEntries(single), positionals };
+    // a `multiple` option is a list; every other is a string or a boolean
+    const multiple = new Set(spec.options.filter((o) => o.multiple === true).map((o) => o.name));
+    const shaped: Record<string, string | boolean | readonly string[] | undefined> = {};
+    for (const [name, value] of Object.entries(values)) {
+      if (!isList(value)) shaped[name] = value;
+      else if (multiple.has(name))
+        shaped[name] = value.filter((one): one is string => typeof one === "string");
+    }
+    return { values: shaped, positionals };
   } catch (error) {
     if (hasCode(error) && error.code.startsWith("ERR_PARSE_ARGS")) throw parseError(command, error);
     throw error;

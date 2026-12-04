@@ -15,7 +15,7 @@ function projectWith(yaml: string): string {
 /** Every line #726 and #1453 name, in one file. */
 const EVERYTHING = `
 language: { warnings: error }
-compatibility: { warnings: error }
+compatibility: { warnings: error, against: [snapshots/, ../neighbour/describe.json] }
 tests: { required: true, command: "npm test" }
 build: { command: "npm run build", outputDirectory: dist }
 eval: { judgeGateTtl: 24h, replayCacheTtl: 7d }

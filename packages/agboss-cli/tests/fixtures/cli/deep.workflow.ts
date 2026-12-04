@@ -1,5 +1,5 @@
-// `agboss check --strict` fixture (#263): a path nested past four levels — a warning, an error
-// under --strict ([flow.path-too-deep])
+// `agboss check` fixture (#263): a path nested past four levels — a warning, promoted by
+// `language: { warnings: error }` ([flow.path-too-deep])
 // the untyped builder: this package has no generated types for the framework's fixtures
 import { Application, Ttl } from "../../../../agboss/src/index.js";
 import { TEST_BUDGETS } from "../../../../agboss/tests/flow/fixtures/budgets.js";

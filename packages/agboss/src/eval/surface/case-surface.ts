@@ -69,7 +69,7 @@ export function caseSurfaceOf(
         input: one.input,
         pauses: one.pauses,
         // what the turn's own tool calls must be (#886)
-        tools: one.tools === undefined ? undefined : toolsOf(one),
+        tools: toolsOf(one),
       })),
       history: written.history,
       // the effective contexts: the case's own wins as a whole over the suite's defaults (#862)
@@ -84,7 +84,7 @@ export function caseSurfaceOf(
       // what it expects
       expected: written.expected,
       expectedStatus: written.expectedStatus ?? ExecutionStatus.Finished,
-      tools: written.tools === undefined ? undefined : toolsOf(written),
+      tools: toolsOf(written),
       retrieval: retrievalOf(written),
       judges: written.judges,
       hooks: hooksOf(written),

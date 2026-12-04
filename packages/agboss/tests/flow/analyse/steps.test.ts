@@ -203,10 +203,11 @@ describe("#1278b: [limits.max-steps-above-0.1.0-default]", () => {
     ]);
   });
 
-  it("is an error under --strict", () => {
-    expect(
-      checkWorkflow(reactingWith(), { strict: true }).errors.map((found) => found.code),
-    ).toContain("limits.max-steps-above-0.1.0-default");
+  it("is a warning of the language, not an error (#1464)", () => {
+    const { errors, warnings } = checkWorkflow(reactingWith());
+
+    expect(errors).toEqual([]);
+    expect(warnings.map((found) => found.code)).toContain("limits.max-steps-above-0.1.0-default");
   });
 
   it("a hand-set maxSteps chooses the bound: no warning", () => {

@@ -519,13 +519,13 @@ grows silently) —, `[limits.branch-exceeds-max-steps]`, `[limits.max-steps-unu
 more steps than 0.1.0's default — (agents + routers) × 3 — allowed: actions and external tasks count
 as steps now (an action that undoes an entry or reacts to a limit on a side path does not), the
 default grew with them, and a loop through actions is bounded by `maxSteps`, not only by
-`maxVisits`; set `@Workflow({ executionLimits: { maxSteps } })` to choose the bound. The warning
-`[limits.max-steps-below-worst-case]` (#643; an error under `language: { warnings: error }`): a hand-set `maxSteps` below
+`maxVisits`; set `@Workflow({ executionLimits: { maxSteps } })` to choose the bound. The error
+`[limits.max-steps-below-worst-case]` (#643; a warning before 0.1.2, an error since #1455: S5 rests on it): a hand-set `maxSteps` below
 the worst case of a flow whose every loop `maxVisits` bounds — each loop counted at its nodes'
 `maxVisits`, its other nodes between two of their visits — would end a run with
 `LimitError.Steps` before the loop's own `.onError(LimitError.Visits, …)` does; the
 message names the loop and the `maxSteps` that fits. A flow that takes the steps limit itself is not
-warned.
+reported.
 `agboss studio` runs the flow graphs with their steps and visits limited; budgets are opened per
 execution by the app, so Studio's own runs are not capped by them. Optional extra backstop outside
 the app: a spending limit on the OpenRouter key itself.

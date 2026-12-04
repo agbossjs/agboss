@@ -249,4 +249,18 @@ describe("freeVariablesOf: what a source declares", () => {
     expect(freeVariablesOf("function* () { return 1; }")).toEqual([]);
     expect(freeVariablesOf("() => { function* gen(a) { return a; } return gen; }")).toEqual([]);
   });
+
+  it("an element ending in a comma before a nested close does not end its pattern early", () => {
+    expect(freeVariablesOf("() => { const [[a,], c] = Math.min(); return a + c; }")).toEqual([]);
+    expect(freeVariablesOf("() => { const { k: { a, }, c } = Math; return a + c; }")).toEqual([]);
+    expect(freeVariablesOf("([[a,], c]) => a + c")).toEqual([]);
+  });
+
+  it("`catch (e) { … }` declares its parameter, a `catch { … }` nothing", () => {
+    expect(freeVariablesOf("() => { try { Math.abs(1); } catch (e) { return e; } }")).toEqual([]);
+    expect(freeVariablesOf("() => { try { Math.abs(1); } catch { return e; } }")).toEqual(["e"]);
+    expect(freeVariablesOf("() => { try { Math.abs(1); } catch (e) { return f; } }")).toEqual([
+      "f",
+    ]);
+  });
 });

@@ -1,6 +1,6 @@
 /**
  * #396 PR 5 (S2 Q9): `[judge.same-model-family]` — a model judge whose model's vendor prefix is the
- * judged agent's warns (an error under `--strict`); another vendor, a code judge or a model id
+ * judged agent's warns (promoted by `language: { warnings: error }`); another vendor, a code judge or a model id
  * without a vendor prefix does not.
  */
 import { describe, expect, it } from "vitest";
@@ -122,11 +122,11 @@ describe("[judge.same-model-family]", () => {
     expect(sameFamilyWarnings(PlainJudge, [{ name: "w", model: "gpt-6" }], "")).toEqual([]);
   });
 
-  it("is an error under --strict", () => {
-    const { errors, warnings } = checkWorkflow(JudgeFamilyWorkflow, { strict: true });
+  it("is a warning of the language, not an error (#1464)", () => {
+    const { errors, warnings } = checkWorkflow(JudgeFamilyWorkflow);
 
-    expect(warnings).toEqual([]);
-    expect(errors.map(({ code }) => code)).toEqual(["judge.same-model-family"]);
+    expect(errors).toEqual([]);
+    expect(warnings.map(({ code }) => code)).toEqual(["judge.same-model-family"]);
   });
 
   describe("[judge.zero-retries]", () => {
@@ -143,9 +143,10 @@ describe("[judge.same-model-family]", () => {
       expect(codes(JudgelessAgent)).toEqual([]);
     });
 
-    it("is an error under --strict", () => {
-      const { errors } = checkWorkflow(workflowOf(NoRetryAgent), { strict: true });
-      expect(errors.map(({ code }) => code)).toEqual(["judge.zero-retries"]);
+    it("is a warning of the language, not an error (#1464)", () => {
+      const { errors, warnings } = checkWorkflow(workflowOf(NoRetryAgent));
+      expect(errors).toEqual([]);
+      expect(warnings.map(({ code }) => code)).toEqual(["judge.zero-retries"]);
     });
   });
 });

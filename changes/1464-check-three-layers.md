@@ -10,8 +10,8 @@ issue: 1464
 | `agboss check --strict`                                                  | `agboss check`, and `language: { warnings: error }` in `gates.yaml` for `agboss gate run <trigger>` (a warning then ends with exit `7`) |
 | `agboss check --strict` for a required variable the process does not set | `agboss gate check <trigger>` (`[environment.missing-variable]`, exit `7`)                                                              |
 | `agboss check --models`                                                  | `agboss gate check <trigger> --models`                                                                                                  |
-| `agboss check --cassettes`                                               | `agboss gate check <trigger>` with `cassettes: {}` in `gates.yaml`                                                                      |
-| `agboss check --federation <snapshot…>`                                  | `agboss check --against <snapshot…>` (exit `6`, not `3`)                                                                                |
+| `agboss check --cassettes`                                               | `agboss gate check <trigger>` with `cassettes: {}` in `gates.yaml`, or `agboss gate check <trigger> --cassettes` once                   |
+| `agboss check --federation <snapshot…>`                                  | `agboss check --against <path>` (a repeatable string option: `--against a.json --against dir/`; exit `6`, not `3`)                      |
 | `agboss check --prompts`                                                 | `agboss check` (prompts were always checked)                                                                                            |
 | `agboss dev --strict`                                                    | `agboss dev`                                                                                                                            |
 | the skills synced by every `agboss check`                                | `agboss check --sync-only` (and `postinstall`)                                                                                          |

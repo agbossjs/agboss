@@ -61,3 +61,26 @@ describe("#864: an option with an optional value (--save-baseline [<file.json>])
     expect(parseCommand("eval run", EVAL, []).values["save-baseline"]).toBeUndefined();
   });
 });
+
+describe("#1464: --against is a repeatable string option (multiple: true)", () => {
+  const CHECK = COMMANDS.check ?? { summary: "", usage: "", options: [] };
+
+  it("collects each value in order; none given is no list at all", () => {
+    expect(
+      parseCommand("check", CHECK, ["--against", "a.json", "--against", "dir/"]).values,
+    ).toEqual({
+      against: ["a.json", "dir/"],
+    });
+    expect(parseCommand("check", CHECK, []).values.against).toBeUndefined();
+  });
+
+  it("a path after the value is a stray argument, never a second snapshot", () => {
+    expect(() => parseCommand("check", CHECK, ["--against", "a.json", "dir/"])).toThrow(
+      new CliError(
+        "usage",
+        "usage.unexpected-argument",
+        'unexpected argument "dir/" — see agboss help check',
+      ),
+    );
+  });
+});

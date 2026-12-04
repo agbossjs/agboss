@@ -105,9 +105,9 @@ npm test
   `desk-workflow-start` (`@A2AEndpoint` in `@Application({ endpoints })`; its `@HttpAuthenticator` takes the
   tenant from an `x-tenant-id` header, for callers on the same host only), and the helpline's
   `ask-desk-tool` calls it through `DeskA2AAgent`, an `@A2AAgent` contract with its own
-  `DeskCallDto`. `npm run check` runs `agboss check --against` twice, no network: the desk
-  against its checked-in `snapshots/desk-application.json` (a changed export without a new
-  `version` is `[federation.version-not-bumped]`), and the application against the desk's fresh
+  `DeskCallDto`. `npm run check` compares twice, no network: `gates.yaml`'s `compatibility: { against: [snapshots/] }`
+  holds the desk against its checked-in `snapshots/desk-application.json` (a changed export without a new
+  `version` is `[federation.version-not-bumped]`, exit 7 under `warnings: error`), and `agboss check --against` holds the application against the desk's fresh
   `agboss describe --json` — renaming a field of `DeskCallDto` gives
   `[federation.incompatible-schema] … — affects flow-patterns-application › helpline-workflow
   (ask-desk-tool)`. `npm run snapshot` rewrites the desk's snapshot. `tests/desk/a2a/desk.a2a-endpoint.test.ts` serves

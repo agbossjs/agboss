@@ -15,7 +15,7 @@
     "types": "agboss check",
     "check:models": "PII_PSEUDONYM_KEY=offline-only AGBOSS_IDEMPOTENCY_SECRET=offline-only OPENROUTER_API_KEY=offline-only agboss gate check pull-request --models",
     "answer": "tsx src/scripts/answer-pauses.ts",
-    "check": "agboss gate run pull-request --application src/desk.application.ts && agboss check --application src/desk.application.ts --against snapshots/ && agboss describe --json --application src/desk.application.ts > .agboss/desk-application.json && agboss check --against .agboss/desk-application.json && agboss gate run pull-request && npm run -s check:models && eslint . && npm run -s eval:check && npm run -s records:check",
+    "check": "agboss gate run pull-request --application src/desk.application.ts && agboss describe --json --application src/desk.application.ts > .agboss/desk-application.json && agboss check --against .agboss/desk-application.json && agboss gate run pull-request && npm run -s check:models && eslint . && npm run -s eval:check && npm run -s records:check",
     "typecheck": "npm run types && tsc --noEmit -p .",
     "test": "vitest run",
     "coverage": "vitest run --coverage",
