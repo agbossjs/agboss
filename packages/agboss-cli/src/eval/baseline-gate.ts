@@ -5,11 +5,13 @@ import {
   ledgerFinding,
   LedgerCode,
   findingsOfStatuses,
+  intentFindings,
   type LedgerFinding,
   type Surface,
   type VerifiedLedger,
 } from "@agboss/core/internal";
 import type { CommandContext } from "../cli/context.js";
+import { readIntentFiles } from "./intent-files.js";
 import { readTrust } from "./trust-store.js";
 
 /**
@@ -77,6 +79,20 @@ export function baselineItemFindings(ledger: VerifiedLedger, suite: string): Led
   ];
 }
 
+/** What the intent rules (#1449) find in the suite's own items: a change of what is right signed with no approved intent change over it holds the baseline like an unsigned item. */
+function intentFindingsOf(
+  ledger: VerifiedLedger,
+  root: string,
+  suite: string,
+): readonly LedgerFinding[] {
+  const own = (itemId: string | undefined): boolean =>
+    itemId !== undefined &&
+    (itemId === `suite-policy:${suite}` || itemId.startsWith(`case:${suite}/`));
+  return intentFindings({ ledger, intents: readIntentFiles(root).intents }).filter((one) =>
+    own(one.itemId),
+  );
+}
+
 /** The gate of a suite's surfaces, from the trust files of the project at `root`. */
 export function trustGateOf(
   context: CommandContext,
@@ -102,6 +118,7 @@ export function trustGateOf(
     ...trust.ledger.findings,
     ...baselineItemFindings(trust.ledger, suite.name),
     ...findingsOfStatuses(statuses, { hasBaseline: suite.hasBaseline }),
+    ...intentFindingsOf(trust.ledger, root, suite.name),
   ];
   return {
     blocking: found.filter((one) => one.severity === "error").map((one) => one.message),

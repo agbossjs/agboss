@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 
 /**
  * The tests Stryker runs on the trust files (#1466, #1467, shard `trust` of `stryker.config.mjs`): the approval
- * ledger and its states, the signers' registry, SSHSIG, the canonical form, the protected surfaces and what
+ * ledger and its states, the signers' registry, SSHSIG, the canonical form, the protected surfaces, the intent changes (#1449) and what
  * the policy walk accepts. One process, no sockets.
  */
 export default defineConfig({
@@ -11,6 +11,11 @@ export default defineConfig({
     hookTimeout: 20_000,
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts"],
-    include: ["tests/trust/*.test.ts", "tests/eval/surface*.test.ts"],
+    include: [
+      "tests/trust/*.test.ts",
+      "tests/eval/surface*.test.ts",
+      "tests/eval/intent-*.test.ts",
+      "tests/eval/failure-attribution.test.ts",
+    ],
   },
 });

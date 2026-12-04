@@ -14,18 +14,20 @@ import {
  * change the hash of an item that does not use it.
  */
 
-/** The four kinds of protected item. */
+/** The kinds of protected item. */
 export enum SurfaceKind {
   Case = "case",
   SuitePolicy = "suite-policy",
   Judge = "judge",
   ProjectPolicy = "project-policy",
+  /** An intent change (#1449): what the task means for some cohorts, signed like any item. */
+  IntentChange = "intent-change",
 }
 
 /** One protected item's surface. */
 export interface Surface {
   readonly kind: SurfaceKind;
-  /** The item: `case:<suite>/<case>`, `suite-policy:<suite>`, `judge:<judge>` or `project-policy`; not part of the hash. */
+  /** The item: `case:<suite>/<case>`, `suite-policy:<suite>`, `judge:<judge>`, `intent-change:<workflow>/<id>` or `project-policy`; not part of the hash. */
   readonly itemId: string;
   readonly formatVersion: number;
   /** Part name → the digest of that part's meaning, sorted by name. */
@@ -39,6 +41,7 @@ export const itemIdOf = {
   case: (suite: string, name: string): string => `case:${suite}/${name}`,
   suitePolicy: (suite: string): string => `suite-policy:${suite}`,
   judge: (judge: string): string => `judge:${judge}`,
+  intentChange: (workflow: string, id: string): string => `intent-change:${workflow}/${id}`,
   projectPolicy: "project-policy",
 } as const;
 

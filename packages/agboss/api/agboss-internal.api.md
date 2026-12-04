@@ -176,11 +176,10 @@ export const APPROVAL_NAMESPACE = "agboss.approval.v1";
 export interface ApprovalLedgerEntry {
     // (undocumented)
     readonly changeKind: ChangeKind;
+    readonly cohorts?: readonly string[];
     // (undocumented)
     readonly expiresAt?: string;
-    // (undocumented)
     readonly intentChangeId?: string;
-    // (undocumented)
     readonly isInvariant?: boolean;
     // (undocumented)
     readonly itemId: string;
@@ -326,6 +325,9 @@ export const attestationPayloadOf: (manifestHash: string, registryGenesisHash: s
 
 // @public
 export function attestationProblemOf(manifest: BuildManifest, registry: VerifiedRegistry): BuildProblem | undefined;
+
+// @public
+export function attributeFailure(facts: FailureFacts): CaseAttribution;
 
 // @public
 export type AuditLogHooks = Pick<ExecutionObserver, "onExecutionLeaseTakeover" | "onStepHandedOver" | "onIdempotencyRun" | "onOutboundCall">;
@@ -524,6 +526,13 @@ export interface CanonicalOptions {
 
 // @public
 export const canonicalProfileKeyOf: (selection: string) => string;
+
+// @public
+export interface CaseAttribution {
+    // (undocumented)
+    readonly intentDriftSuspected?: IntentDriftSuspected;
+    readonly kind?: FailureAttribution;
+}
 
 // @public
 export interface CaseEvidence {
@@ -751,6 +760,14 @@ export function createSurrogates(options: SurrogateOptions): Surrogates;
 export function createWorkflowDeps(bundle: AssembledWorkflow, options: BuildOptions, parts: WorkflowDepsParts): Promise<AppDeps>;
 
 // @public
+export interface CurrentIntent {
+    // (undocumented)
+    readonly hash: string;
+    // (undocumented)
+    readonly intent: IntentChange;
+}
+
+// @public
 export const cutoffDigestOf: (batchIds: readonly string[]) => string;
 
 // @public
@@ -976,6 +993,14 @@ export function disagreementLineOf(record: ExecutionHistoryRecord, signal: Signa
 
 // @public
 export const DRAFTED_BUCKETS: ReadonlySet<MiningBucket>;
+
+// @public
+export interface DraftIntent {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly intent: IntentChange;
+}
 
 // @public
 export function draftOfRun(report: EvalRunReport, result: EvalRunResult, name: string): EvalDraft;
@@ -1451,6 +1476,14 @@ export function executionVersions<TName extends string>(deps: AgentExecutionDeps
 };
 
 // @public
+export enum ExpectationChange {
+    RewrittenUnderIntent = "rewritten-under-intent",
+    RewrittenUnsigned = "rewritten-unsigned",
+    // (undocumented)
+    Unchanged = "unchanged"
+}
+
+// @public
 export const explainedRuleCodes: () => readonly string[];
 
 // @public
@@ -1458,6 +1491,30 @@ export const exportedRecordLine: (record: ExecutionHistoryRecord) => string;
 
 // @public
 export function failedStatusOf(error: Error): A2ATaskStatus;
+
+// @public
+export enum FailureAttribution {
+    AgainstRewrittenExpectation = "against-rewritten-expectation",
+    JudgeUnreliable = "judge-unreliable",
+    ProviderDrift = "provider-drift",
+    RegressionDetected = "RegressionDetected",
+    SimulatorInvalid = "eval.simulator-invalid",
+    UnsignedRewrite = "unsigned-rewrite"
+}
+
+// @public
+export interface FailureFacts {
+    readonly cohorts: readonly string[];
+    readonly drafts: readonly DraftIntent[];
+    // (undocumented)
+    readonly expectation: ExpectationChange;
+    // (undocumented)
+    readonly judgeUnreliable?: boolean;
+    readonly manifestChanged: boolean;
+    readonly providerDrift?: boolean;
+    // (undocumented)
+    readonly simulatorInvalid?: boolean;
+}
 
 // @public
 export const failureMessageOf: (code: string) => string;
@@ -1679,6 +1736,77 @@ export type HookResult = Promise<void> | void;
 export function inputLines(analysis: FlowAnalysis): readonly string[];
 
 // @public
+export const INTENT_CHANGES_DIR = "eval-suites/intent-changes";
+
+// @public
+export const INTENT_FILE_SUFFIX = ".intent.yaml";
+
+// @public
+export interface IntentChange {
+    // (undocumented)
+    readonly evidence?: readonly IntentEvidence[];
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly scope: {
+        readonly cohorts: readonly string[];
+        readonly nodes?: readonly string[];
+    };
+    readonly statement: string;
+    readonly supersedes?: string;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export interface IntentCheckInput {
+    readonly intents: ReadonlyMap<string, CurrentIntent>;
+    // (undocumented)
+    readonly ledger: VerifiedLedger;
+}
+
+// @public
+export function intentCovers(intent: IntentChange, cohorts: readonly string[]): boolean;
+
+// @public
+export function intentDraftOf(proposal: IntentChangeProposal, mineRunId: string): IntentChange;
+
+// @public
+export interface IntentDriftSuspected {
+    // (undocumented)
+    readonly evidence: readonly IntentEvidence[];
+    // (undocumented)
+    readonly intentChangeIds: readonly string[];
+}
+
+// @public
+export interface IntentEvidence {
+    // (undocumented)
+    readonly clusterId: string;
+    // (undocumented)
+    readonly executionIds: readonly string[];
+    // (undocumented)
+    readonly mineRunId: string;
+    // (undocumented)
+    readonly summary: string;
+}
+
+// @public
+export function intentFindings(input: IntentCheckInput): readonly LedgerFinding[];
+
+// @public
+export const intentItemIdOf: (intent: Pick<IntentChange, "workflow" | "id">) => string;
+
+// @public
+export const intentPathOf: (intent: Pick<IntentChange, "workflow" | "id">) => string;
+
+// @public
+export function intentSurfaceOf(intent: IntentChange): Surface;
+
+// @public
+export const intentTextOf: (intent: IntentChange) => string;
+
+// @public
 export const INTERNAL_FAILURE = "internal";
 
 // @public
@@ -1714,6 +1842,12 @@ export const isCacheBypassed: (ttlMs: number) => boolean;
 export const isExecutionCancelled: (error: unknown) => error is ExecutionCancelledError | ExecutionError.CancelFenced;
 
 // @public
+export const isIntentGuarded: (itemKind: string) => boolean;
+
+// @public
+export function isInvariantCohort(cohort: string): boolean;
+
+// @public
 export const isJudgeResult: (check: EvalCheckResult) => boolean;
 
 // @public (undocumented)
@@ -1727,6 +1861,7 @@ export const itemIdOf: {
     readonly case: (suite: string, name: string) => string;
     readonly suitePolicy: (suite: string) => string;
     readonly judge: (judge: string) => string;
+    readonly intentChange: (workflow: string, id: string) => string;
     readonly projectPolicy: "project-policy";
 };
 
@@ -1756,6 +1891,7 @@ export interface ItemStatus {
 export interface ItemToSign {
     // (undocumented)
     readonly changeKind: ChangeKind;
+    readonly cohorts?: readonly string[];
     readonly expiresAt?: string;
     // (undocumented)
     readonly intentChangeId?: string;
@@ -1918,6 +2054,13 @@ export enum LedgerCode {
     ChainBroken = "eval.approval-chain-broken",
     // (undocumented)
     Forked = "eval.approval-forked",
+    IntentChain = "eval.intent-chain",
+    IntentCoversInvariant = "eval.intent-covers-invariant",
+    IntentEdited = "eval.intent-edited",
+    IntentInvalid = "eval.intent-invalid",
+    IntentNotApproved = "eval.intent-not-approved",
+    IntentRequired = "eval.intent-required",
+    IntentScope = "eval.intent-scope",
     // (undocumented)
     Malformed = "eval.ledger-malformed",
     // (undocumented)
@@ -2237,6 +2380,21 @@ export interface PackageProvenance {
         readonly overrideReason?: string;
     }>>;
 }
+
+// @public
+export type ParsedIntent = {
+    readonly ok: true;
+    readonly intent: IntentChange;
+} | {
+    readonly ok: false;
+    readonly reason: string;
+};
+
+// @public
+export function parseIntentChange(text: string, where: {
+    readonly workflow: string;
+    readonly id: string;
+}): ParsedIntent;
 
 // @public
 export function parseLedger(text: string): {
@@ -2621,6 +2779,9 @@ export interface RuntimeContexts {
 }
 
 // @public
+export function scopeProblemsOf(intent: IntentChange): readonly string[];
+
+// @public
 export const SCORE_ANOMALY_CODE = "score-traces.failed";
 
 // @public (undocumented)
@@ -2666,6 +2827,9 @@ export function seedSuite(meta: EvalSuiteMeta, options?: SeedOptions): EvalDraft
 
 // @public
 export function seedWorldOf(built: BuiltApplication, judge: Class<object>, env: NodeJS.ProcessEnv): Promise<SeedWorld | undefined>;
+
+// @public
+export function semanticMovesOf(itemKind: string, before: Readonly<Record<string, string>> | undefined, after: Readonly<Record<string, string>> | undefined): readonly string[] | undefined;
 
 // @public
 export const sha256Hex: (text: string | Uint8Array) => string;
@@ -2925,6 +3089,7 @@ export class SurfaceError extends Error {
 export enum SurfaceKind {
     // (undocumented)
     Case = "case",
+    IntentChange = "intent-change",
     // (undocumented)
     Judge = "judge",
     // (undocumented)
@@ -3543,6 +3708,26 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "tenant".
 // src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "execution".
 // src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "draft".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "Unchanged".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "id".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intent".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "judgeUnreliable".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "simulatorInvalid".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "expectation".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentChangeIds".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "evidence".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentDriftSuspected".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "mineRunId".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "clusterId".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "executionIds".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "summary".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "id".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "scope".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "evidence".
+// src/eval/intent/intent-check-types.ts - (ae-undocumented) Missing documentation for "intent".
+// src/eval/intent/intent-check-types.ts - (ae-undocumented) Missing documentation for "hash".
+// src/eval/intent/intent-check-types.ts - (ae-undocumented) Missing documentation for "ledger".
 // src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "schema".
 // src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "itemId".
 // src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "surfaceHash".
@@ -3789,8 +3974,6 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "itemId".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "changeKind".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "reason".
-// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "intentChangeId".
-// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "isInvariant".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "expiresAt".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "signature".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "Stale".

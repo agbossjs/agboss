@@ -108,3 +108,31 @@ export {
 } from "./trust/batch.js";
 export { fingerprintOf, publicKeyOfLine, type SshPublicKey } from "./trust/ssh-key.js";
 export { signSshsig, verifySshsig } from "./trust/sshsig.js";
+export {
+  attributeFailure,
+  ExpectationChange,
+  FailureAttribution,
+  intentCovers,
+  intentDraftOf,
+  intentFindings,
+  intentItemIdOf,
+  intentPathOf,
+  intentSurfaceOf,
+  intentTextOf,
+  INTENT_CHANGES_DIR,
+  INTENT_FILE_SUFFIX,
+  isIntentGuarded,
+  isInvariantCohort,
+  parseIntentChange,
+  scopeProblemsOf,
+  semanticMovesOf,
+  type CaseAttribution,
+  type CurrentIntent,
+  type DraftIntent,
+  type FailureFacts,
+  type IntentChange,
+  type IntentCheckInput,
+  type IntentDriftSuspected,
+  type IntentEvidence,
+  type ParsedIntent,
+} from "./eval/intent/index.js";

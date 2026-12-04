@@ -33,13 +33,18 @@ export function effectGuardShard() {
 
 /**
  * The `trust` shard (#1466, #1467) of `stryker.config.mjs`: the approval ledger and the signers' registry with
- * their SSHSIG verification, the canonical form and what a signature covers — every protected surface. A forged
+ * their SSHSIG verification, the canonical form and what a signature covers — every protected surface — and the intent changes a change of what is right is signed under (#1449). A forged
  * approval or a hash that ignores a part of what the gate decides is a gate turned green: no mutant lives.
  */
 export function trustShard() {
   return {
     configFile: "vitest.mutation-trust.config.ts",
-    mutate: ["src/trust/*.ts", "src/eval/surface/*.ts", "src/internal-trust.ts"],
+    mutate: [
+      "src/trust/*.ts",
+      "src/eval/surface/*.ts",
+      "src/eval/intent/*.ts",
+      "src/internal-trust.ts",
+    ],
   };
 }
 

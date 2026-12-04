@@ -98,14 +98,11 @@ describe("a case's surface, part by part", () => {
       }),
     );
     const parts = caseSurfaceOf(suite, written, {}, { toolCassette: "t" }).parts;
-    expect(parts.turns).toBe(
-      digest([
-        { input: "one", pauses: [{ target: RefundTool, reply: "ok" }] },
-        {
-          input: "two",
-          tools: { required: undefined, forbidden: [RefundTool], invariants: undefined },
-        },
-      ]),
+    expect(parts.turns).toBe(digest([{ input: "one" }, { input: "two" }]));
+    // what a turn's pauses answer and what its own tool calls must be are parts of their own: they say what is right (#1449)
+    expect(parts.pauses).toBe(digest([[{ target: RefundTool, reply: "ok" }], undefined]));
+    expect(parts.turnTools).toBe(
+      digest([undefined, { required: undefined, forbidden: [RefundTool], invariants: undefined }]),
     );
     expect(parts.history).toBe(digest(written.history));
     expect(parts.contexts).toBe(digest({ tenant: { plan: "free" }, execution: { locale: "fr" } }));

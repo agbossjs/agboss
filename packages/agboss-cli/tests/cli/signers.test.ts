@@ -172,6 +172,46 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
       envelope(await agboss(["eval", "review", "--list", ...common, "--json"], dir)).result,
     ).toMatchObject({ waiting: 0, items: [] });
 
+    // retiring a case is a change of what is right (#1449): it needs an approved intent change that covers it
+    const intentDir = join(dir, "eval-suites", "intent-changes", "lookup");
+    mkdirSync(intentDir, { recursive: true });
+    writeFileSync(
+      join(intentDir, "retire-order-7.intent.yaml"),
+      "id: retire-order-7\nworkflow: lookup\nstatement: order 7 lookups are covered by order 8\nscope:\n  cohorts: ['*']\n",
+    );
+    const intentApproval = await agboss(
+      [
+        "eval",
+        "approve",
+        ...common,
+        "--key",
+        bob,
+        "--item",
+        "intent-change:lookup/retire-order-7",
+        "--json",
+      ],
+      dir,
+    );
+    expect(intentApproval.code).toBe(0);
+    expect(ledgerOf(dir)).toHaveLength(3);
+    const noIntent = await agboss(
+      [
+        "eval",
+        "deprecate",
+        "case:lookup-agent-eval-suite/looks-order-7-up",
+        "--reason",
+        "x",
+        "--key",
+        bob,
+        ...common,
+      ],
+      dir,
+    );
+    expect([noIntent.code, noIntent.stderr]).toEqual([
+      2,
+      expect.stringContaining("change what is right"),
+    ]);
+
     // a key the registry does not hold writes nothing
     const stranger = key("stranger");
     const refused = await agboss(
@@ -181,6 +221,8 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
         "case:lookup-agent-eval-suite/looks-order-7-up",
         "--reason",
         "x",
+        "--intent",
+        "lookup/retire-order-7",
         "--key",
         stranger,
         ...common,
@@ -188,7 +230,7 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
       dir,
     );
     expect([refused.code, refused.stderr]).toEqual([2, expect.stringContaining("does not verify")]);
-    expect(ledgerOf(dir)).toHaveLength(2);
+    expect(ledgerOf(dir)).toHaveLength(3);
 
     // retire the case on purpose, by its name in --suite
     const retire = await agboss(
@@ -201,6 +243,8 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
         "looks-order-8-up",
         "--reason",
         "covered elsewhere",
+        "--intent",
+        "lookup/retire-order-7",
         "--key",
         alice,
         ...common,
@@ -209,13 +253,14 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
       dir,
     );
     expect(retire.code).toBe(0);
-    expect(ledgerOf(dir)).toHaveLength(3);
-    expect(ledgerOf(dir)[2]).toContain("covered elsewhere (superseded by looks-order-8-up)");
+    expect(ledgerOf(dir)).toHaveLength(4);
+    expect(ledgerOf(dir)[3]).toContain("covered elsewhere (superseded by looks-order-8-up)");
+    expect(ledgerOf(dir)[3]).toContain('"intentChangeId":"intent-change:lookup/retire-order-7"');
     // retired is a state of its own, and no longer waits
     const retired = await agboss(["eval", "review", "--list", ...common, "--json"], dir);
     expect(envelope(retired).result).toMatchObject({
       waiting: 0,
-      states: { approved: 2, retired: 1 },
+      states: { approved: 3, retired: 1 },
     });
 
     // alice's key is compromised: bob revokes it, reaffirming nobody (alice added bob: bob stays)

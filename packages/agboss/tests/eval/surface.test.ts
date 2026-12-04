@@ -243,6 +243,23 @@ describe("a case's surface (AC1: no way round the gate leaves it unchanged)", ()
     );
   });
 
+  it("#1449: a turn's pauses and its own tool expectations are parts of their own, so a changed pause outcome is told from a migrated input", () => {
+    const turn = { input: { text: "refund order 7" } };
+    const before = caseSurfaceOf(suite, { ...base(), turns: [turn] }).parts;
+    const moved = (change: Partial<EvalCase>): readonly string[] => {
+      const after = caseSurfaceOf(suite, { ...base(), turns: [turn], ...change }).parts;
+      const diff = diffParts(before, after);
+      return [...diff.changed, ...diff.added, ...diff.removed];
+    };
+    expect(moved({ turns: [{ ...turn, pauses: [{ target: RefundTool, reply: "ok" }] }] })).toEqual([
+      "pauses",
+    ]);
+    expect(moved({ turns: [{ ...turn, tools: { forbidden: [RefundTool] } }] })).toEqual([
+      "turnTools",
+    ]);
+    expect(moved({ turns: [{ input: { text: "refund order 8" } }] })).toEqual(["turns"]);
+  });
+
   it("a rename is another item, not another content", () => {
     const renamed = caseSurfaceOf(suite, { ...base(), name: "refund-pro-2" });
     const original = caseSurfaceOf(suite, base());

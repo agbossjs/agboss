@@ -3,7 +3,9 @@ import type { EvalRunReport, EvalTier } from "@agboss/core/eval";
 import { textOption, type CommandContext, type CommandOutcome } from "../cli/context.js";
 import type { CliError } from "../cli/errors.js";
 import { writeOutputFile } from "./output-file.js";
+import type { CompactBaselineSection } from "./baseline-compact.js";
 import {
+  type Baseline,
   baselineOf,
   comparisonLines,
   environmentWarningsOf,
@@ -20,6 +22,7 @@ import { tierOf } from "./run-options.js";
 import { advisoriesOf } from "./baseline-advisory.js";
 import { chaosLine } from "./chaos-options.js";
 import { printRunTable } from "./run-report.js";
+import { attributedOf } from "./intent-attribution.js";
 
 /** What is done with a suite's run once it ran (#396, #864): its table, the baseline's verdicts, the files. */
 
@@ -46,6 +49,10 @@ async function reportsWrittenOf(
   return [path, html].filter((file) => file !== undefined);
 }
 
+/** The compact section of the baseline a run was compared with; none for a baseline that is a run artifact or no baseline. */
+const baselineSectionOf = (baseline: Baseline | undefined): CompactBaselineSection | undefined =>
+  baseline?.compact?.section;
+
 /** One suite's run once it was judged: its report with the baseline's verdicts, and what it says of the run. */
 export interface Settled {
   readonly report: EvalRunReport;
@@ -68,8 +75,12 @@ export async function settledOf(
   if (ran.chaos !== undefined) context.say(chaosLine(ran.chaos));
   const comparison =
     baseline === undefined ? undefined : compareEvalRuns(baseline.report, ran, baseline.file);
-  const report = comparison === undefined ? ran : { ...ran, baseline: comparison };
+  const compared = comparison === undefined ? ran : { ...ran, baseline: comparison };
   if (comparison !== undefined) comparisonLines(comparison).forEach(context.say);
+  // why each failed approved case failed (#1449): a note in the report, never a verdict
+  const attributed = await attributedOf(context, compared, baselineSectionOf(baseline));
+  attributed.lines.forEach(context.say);
+  const report = attributed.report;
   const regression = comparison === undefined ? undefined : regressionFailure(comparison);
   return {
     report,

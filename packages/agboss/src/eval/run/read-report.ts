@@ -13,6 +13,7 @@ import { ComponentKind } from "../../flow/runtime/records.js";
 import { CheckStatus, EvalCascade } from "../suite/checks.js";
 import { ChaosFailure } from "../chaos/chaos-failure.js";
 import { CaseComparison } from "./comparison.js";
+import { AttributionSchema } from "./read-report-attribution.js";
 import {
   EVAL_RUN_KIND,
   EVAL_RUN_SCHEMA_VERSION,
@@ -92,6 +93,7 @@ const CaseSchema = z.looseObject({
   cohorts: z.array(z.string()).optional(),
   isInvariant: z.boolean().optional(),
   metrics: MetricsSchema.optional(),
+  attribution: AttributionSchema.optional(),
 });
 
 const PassesSchema = z.looseObject({ passed: count, executed: count, planned: count });

@@ -871,13 +871,14 @@ agboss eval surfaces --suite desk-eval-suite      # every surface, its parts and
 agboss eval review --list --json                  # the same, read-only, for a script or an agent: items, what changed, the command that signs each
 agboss eval approve --key ~/.ssh/id_ed25519_sk    # one touch of the key signs everything that waits
 agboss eval approve --case refund-7,refund-9 --suite desk-eval-suite --key …   # or only the cases you name: never an "all"
-agboss eval deprecate --case old --suite desk-eval-suite --reason "covered by refund-pro" --key …
+agboss eval deprecate --case old --suite desk-eval-suite --reason "covered by refund-pro" --intent desk/old-is-covered --key …   # a retirement changes what is right: under an intent change
 ```
 
 | Item | Its parts |
 | --- | --- |
-| a case | `turns` (inputs and scripted pauses), `history`, `contexts` (the suite's defaults merged), `variants`, `world` (`given`) and the digests of the files it reads, `expected`, `expectedStatus`, `expectedError`, `tools`, `retrieval`, `judges`, `hooks`, and `tier`, `tags`, `cohorts`, `isInvariant`, `security` where it has them |
+| a case | `turns` (the inputs), `pauses` (what each turn's scripted pauses answer) and `turnTools` where it has them, `history`, `contexts` (the suite's defaults merged), `variants`, `world` (`given`) and the digests of the files it reads, `expected`, `expectedStatus`, `expectedError`, `tools`, `retrieval`, `judges`, `hooks`, and `tier`, `tags`, `cohorts`, `isInvariant`, `security` where it has them |
 | a suite's policy | the evaluated `target` or `start`, `toolEvalMode`, the `sandbox` stubs with their source digests, `modelProvider`, the suite's `judges`, `tools` and hooks, `runs`, `cascade`, and slices, tolerances, Pareto budgets and the holdout binding where it has them — **no** set of cases and no file path |
+| an intent change | everything its file says: `workflow`, `statement`, `scope`, `evidence`, `supersedes` (#1449) |
 | a judge | its prompt identity (template, variable slots, rendered prompt, the answer's `schemaHash`), its model identity (never an `endpoint`), threshold, fixtures, tolerances and — for a judge with code — the digest of its source |
 | the project's policy | `gates.yaml`, the signature level and the sha256 of every file of the project outside `src/`, `tests/`, the suites and the ephemeral (`node_modules`, build output, `.env`, cassettes): the runner's and bundler's config, `package.json`, the lockfile, `scripts/`, `.github/` — no JavaScript is parsed; `policy: { exclude, include }` in `gates.yaml` adjusts it (ADR-0038) |
 
@@ -894,6 +895,57 @@ one — `expectedError: StepError.PauseExpired` (`"step.pause-expired"`), `Guard
 named `expected-error`); ending any other way, or in another error, is `execution.error-mismatch`, told by
 codes only. It is exclusive with `expectedStatus` and belongs to a workflow suite
 (`[eval.expected-error-invalid]`).
+
+### An intended change is told from a regression: intent changes (#1449)
+
+The task drifts with its users: what was a good answer in month 1 is a wrong one in month 9, one cohort at a
+time. A red suite does not say whether the harness broke or the task moved, and a coding agent that "fixes" a
+red suite by rewriting fifty expectations needs only a person to click approve. So a change of **what is
+right** is never signed on its own: it is signed under an **intent change**, and an intent change is itself a
+signed item — one YAML file per change, `eval-suites/intent-changes/<workflow>/<id>.intent.yaml`:
+
+```yaml
+id: refunds-need-no-manager
+workflow: desk
+statement: refunds over 100 no longer need a manager's approval   # plain words a judge and a reviewer can read
+scope:
+  cohorts: [region:eu]          # the cohorts it covers; "*" is the whole suite; an invariant is never named
+  nodes: [desk-agent]           # optional
+evidence:                       # pseudonymized: ids and counts, never raw text
+  - { mineRunId: mine-2026-12-01, clusterId: desk/route-a, executionIds: [e1, e2], summary: 7 negative feedback }
+supersedes: refunds-need-manager   # optional: the chain of a workflow is the history of what the task means
+```
+
+It has **no `status`**: it is a draft until an approver signs it (`agboss eval approve --item
+intent-change:desk/refunds-need-no-manager`), and a signed one is never edited — a later meaning is a new file
+that `supersedes` it. What needs one is read from the **parts that moved**, never from what the signer calls the
+change:
+
+| Signed with a reason, no intent change (`--kind structural\|calibration`) | Signed under an approved intent change that covers the case (`--intent <workflow>/<id>`) |
+| --- | --- |
+| a schema-preserving migration of inputs, contexts, `given`, cassettes; a node rename; a judge's recalibration; `core` → `full`; a cassette refresh; a new case; a time-boxed baseline waiver | a rewrite of `expected`, `expectedStatus`, `expectedError`, `tools`, `pauses`, `retrieval`, `judges`, `variants`, `tags`/cohort membership, a suite's `runs`, Pareto budgets, slices, thresholds, `toolEvalMode`; **retiring a case or a suite** (`eval deprecate --intent`) |
+
+The scope is checked against the cohorts the case had **when the base branch signed it** — recorded in that
+signature (`cohorts`, `isInvariant`) — so moving a case out of a cohort in the same change gains nothing. An
+**invariant** (a case tagged `invariant`/`security`, `isInvariant: true`) is never rewritten or retired, and
+no intent change names one (`[eval.intent-covers-invariant]`); stripping the flag in a change that rewrites the
+case fails the same way. `agboss gate check` holds all of it, whatever the signature says it was:
+`[eval.intent-required]`, `[eval.intent-not-approved]`, `[eval.intent-scope]`, `[eval.intent-edited]`,
+`[eval.intent-chain]`, `[eval.intent-invalid]`.
+
+`eval mine-traces --propose-intents` writes a draft per cohort that agrees in direction (negative feedback and
+declined or edited approvals, over a minimum count and span; a judge-human disagreement is left out until the
+judge is recalibrated) — with its evidence by id and **no cohort and no statement**: a person fills them in and
+an approver signs it. Mining never approves its own proposal.
+
+**Which side moved, in the run report.** A failed *approved* case carries one attribution when the project signs
+(`attribution` on the case in `--report`): `judge-unreliable` and `eval.simulator-invalid` first; then, with the
+node's dependency manifest unchanged, `provider-drift`; with it changed, `RegressionDetected` when the case's
+expectation was not rewritten, `against-rewritten-expectation` when it was rewritten under an approved intent
+change in this change set, `unsigned-rewrite` when it was rewritten and not signed. A regression whose cohort
+carries a **draft** intent change is also annotated `intentDriftSuspected` with that change's evidence: the
+right next step may be an intent change rather than a fix. The annotation is a note — it never turns a failure
+into a pass, satisfies no gate, changes no exit code and is never written into a baseline.
 
 ### The lifecycle of a case, from the ledger (#870)
 
