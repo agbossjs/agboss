@@ -3,15 +3,16 @@
  * instance's own; the rotation's previous key goes with it.
  */
 import { MemorySaver } from "@langchain/langgraph";
+import { asFixture } from "../helpers/as-fixture.js";
 import { describe, expect, it } from "vitest";
 import { SealingCheckpointSaver } from "../../src/app/sealed-checkpointer.js";
 import { sealedInfrastructureOf } from "../../src/application/sealed-infrastructure.js";
 import type { Infrastructure } from "../../src/infrastructure/contracts.js";
 
-const infrastructure = {
+const infrastructure = asFixture<Infrastructure>({
   checkpointer: new MemorySaver(),
   other: "kept",
-} as unknown as Infrastructure;
+});
 const assembledWith = (piiSecret: string | undefined, hasDatabase = true) =>
   ({
     storage: hasDatabase ? { database: { meta: { piiSecret } } } : { database: undefined },
@@ -51,7 +52,7 @@ describe("#1401: sealedInfrastructureOf", () => {
 
     expect(out).not.toBe(infrastructure);
     expect(out.checkpointer).toBeInstanceOf(SealingCheckpointSaver);
-    expect((out as unknown as { other: string }).other).toBe("kept");
+    expect(asFixture<{ other: string }>(out).other).toBe("kept");
     expect(infrastructure.checkpointer).toBeInstanceOf(MemorySaver);
   });
 });

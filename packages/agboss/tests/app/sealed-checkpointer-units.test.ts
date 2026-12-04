@@ -4,6 +4,7 @@
  * tuple has no metadata, no writes or no pending writes.
  */
 import type { RunnableConfig } from "@langchain/core/runnables";
+import { asFixture } from "../helpers/as-fixture.js";
 import {
   BaseCheckpointSaver,
   emptyCheckpoint,
@@ -201,7 +202,7 @@ describe("#1401: a read gives back what the store's tuple has", () => {
 
     const tuple = await saver.getTuple(stored);
 
-    expect((tuple?.metadata as unknown as { writes: unknown }).writes).toEqual({ n: 5 });
+    expect(asFixture<{ writes: unknown }>(tuple?.metadata).writes).toEqual({ n: 5 });
     expect(tuple?.pendingWrites?.map(([task, channel, value]) => [task, channel, value])).toEqual([
       ["task-1", "v", { x: 1 }],
       ["task-1", "w", null],

@@ -5,6 +5,7 @@
  * class, the slot and the paths of the fields that fail, each once.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { asFixture } from "../../helpers/as-fixture.js";
 
 const mocks = vi.hoisted(() => ({ validate: vi.fn() }));
 vi.mock("../../../src/dto/schema.js", () => ({ validate: mocks.validate }));
@@ -239,7 +240,7 @@ describe("#1458: what a failure carries", () => {
     expect(failureOf(check).fields).toEqual([]);
 
     mocks.validate.mockImplementation(() => {
-      throw { issues: [{ path: "title" }] }; // eslint-disable-line @typescript-eslint/only-throw-error
+      throw asFixture<Error>({ issues: [{ path: "title" }] });
     });
     expect(failureOf(check).fields).toEqual([]);
   });

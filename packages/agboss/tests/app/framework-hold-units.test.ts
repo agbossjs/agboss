@@ -4,6 +4,7 @@
  * lease always released), and which errors are a reason to hold.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { asFixture } from "../helpers/as-fixture.js";
 
 const mocks = vi.hoisted(() => ({
   checkpoint: vi.fn(),
@@ -191,9 +192,9 @@ describe("#1458: the hold of a tree whose plan could not be read", () => {
       holdReason: HoldReason.CheckpointUnreadable,
     });
     expect(mocks.parked).toHaveBeenCalledWith(parts, state, out, lease);
-    expect(
-      (lease as unknown as { release: ReturnType<typeof vi.fn> }).release,
-    ).toHaveBeenCalledTimes(1);
+    expect(asFixture<{ release: ReturnType<typeof vi.fn> }>(lease).release).toHaveBeenCalledTimes(
+      1,
+    );
   });
 
   it("an error that is no reason to hold changes nothing and leaves the lease to the caller", async () => {
@@ -202,9 +203,7 @@ describe("#1458: the hold of a tree whose plan could not be read", () => {
 
     expect(await heldAtPlan(parts, state, lease, new Error("plain"))).toBeUndefined();
     expect(leases.raiseFrameworkHold).not.toHaveBeenCalled();
-    expect(
-      (lease as unknown as { release: ReturnType<typeof vi.fn> }).release,
-    ).not.toHaveBeenCalled();
+    expect(asFixture<{ release: ReturnType<typeof vi.fn> }>(lease).release).not.toHaveBeenCalled();
   });
 
   it("releases the lease even when raising the hold fails, and the failure is the caller's", async () => {
@@ -213,9 +212,9 @@ describe("#1458: the hold of a tree whose plan could not be read", () => {
     const lease = { release: vi.fn().mockResolvedValue(undefined) } as never;
 
     await expect(heldAtPlan(parts, state, lease, unseal())).rejects.toThrow("store down");
-    expect(
-      (lease as unknown as { release: ReturnType<typeof vi.fn> }).release,
-    ).toHaveBeenCalledTimes(1);
+    expect(asFixture<{ release: ReturnType<typeof vi.fn> }>(lease).release).toHaveBeenCalledTimes(
+      1,
+    );
     expect(mocks.parked).not.toHaveBeenCalled();
   });
 });
