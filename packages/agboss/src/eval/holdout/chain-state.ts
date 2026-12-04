@@ -38,6 +38,14 @@ export const finding = (code: HoldoutCode, message: string, seq?: number): Holdo
   ...(seq === undefined ? {} : { seq }),
 });
 
+/** A hidden run of a suite once it was closed: of which set, when, and how it ended. */
+export interface ClosedRun {
+  readonly reference: string;
+  /** The time of the `close` record, in ms. */
+  readonly at: number;
+  readonly verdict: "pass" | "fail" | undefined;
+}
+
 /** The state of one suite's set. */
 export interface SuiteState {
   /** The sets in force: every one published and not retired, by reference. */
@@ -53,6 +61,8 @@ export interface SuiteState {
   readonly burned: readonly string[];
   /** The runs by UTC month: the ids of the queries opened, which the budget counts. */
   readonly queries: ReadonlyMap<string, ReadonlySet<string>>;
+  /** The closed runs, oldest first. */
+  readonly runs: readonly ClosedRun[];
 }
 
 /** A suite's state while the replay runs. */
@@ -69,6 +79,7 @@ export interface Mutable {
   /** The queries opened and not closed yet, by id: the reference and month they were opened for. */
   open: Map<string, { readonly reference: string; readonly month: string }>;
   closed: Set<string>;
+  runs: ClosedRun[];
 }
 
 /** The suites' states, one per suite, the way replay builds them. */
@@ -77,6 +88,7 @@ export type Suites = Map<string, Mutable>;
 /** A suite that has just had its first record. */
 export const freshState = (at: string): Mutable => ({
   sets: new Map(),
+  // Stryker disable next-line StringLiteral: equivalent: the first custodian record of the suite sets its newest reference at once
   latestReference: "",
   changedAt: at,
   publishedAt: at,
@@ -86,6 +98,7 @@ export const freshState = (at: string): Mutable => ({
   queries: new Map(),
   open: new Map(),
   closed: new Set(),
+  runs: [],
 });
 
 /** The state of a suite as the module exposes it. */
@@ -97,4 +110,5 @@ export const frozen = (state: Mutable): SuiteState => ({
   owed: state.owed,
   burned: [...state.burned],
   queries: new Map([...state.queries].map(([month, ids]) => [month, new Set(ids)])),
+  runs: [...state.runs],
 });

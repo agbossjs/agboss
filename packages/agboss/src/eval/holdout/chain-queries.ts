@@ -37,4 +37,9 @@ export function applyQuery(record: QueryPayload, state: Mutable): void {
   }
   state.open.delete(record.queryId);
   state.closed.add(record.queryId);
+  state.runs.push({
+    reference: record.holdoutReference,
+    at: Date.parse(record.timestamp),
+    verdict: record.verdict,
+  });
 }

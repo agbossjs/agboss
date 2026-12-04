@@ -35,7 +35,11 @@ export const HOLDOUT_UNAVAILABLE = "eval.holdout-unavailable";
 export class HoldoutUnavailableError extends Error {
   override name = "HoldoutUnavailableError";
   readonly code = HOLDOUT_UNAVAILABLE;
-  constructor(readonly reason: HoldoutRefusal) {
-    super(`[${HOLDOUT_UNAVAILABLE}] the holdout is not available here (${reason})`);
+  readonly reason: HoldoutRefusal;
+  constructor(options: { readonly reason: HoldoutRefusal; readonly cause?: unknown }) {
+    super(`[${HOLDOUT_UNAVAILABLE}] the holdout is not available here (${options.reason})`, {
+      cause: options.cause,
+    });
+    this.reason = options.reason;
   }
 }

@@ -443,6 +443,9 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
       "ratchetNoiseFloor",
       "cases",
       "casesFrom",
+      "holdoutReference",
+      "holdoutMaxGap",
+      "holdoutBudget",
     ],
   },
   HTTP_AUTHENTICATOR_KEYS: {

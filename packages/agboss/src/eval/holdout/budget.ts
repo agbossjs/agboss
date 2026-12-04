@@ -16,11 +16,11 @@ export const utcMonthOf = (at: Date): string => monthOf(at.toISOString());
 
 /** Whether a budget is a whole number of queries, one or more. */
 export const isHoldoutBudget = (value: unknown): value is number =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+  Number.isSafeInteger(value) && Number(value) >= 1;
 
 /** Whether a gap threshold is a share from 0 to 1. */
 export const isHoldoutMaxGap = (value: unknown): value is number =>
-  typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+  Number.isFinite(value) && Number(value) >= 0 && Number(value) <= 1;
 
 /** The budget a suite has: its own, else the project's, else the default. */
 export const budgetOf = (own: number | undefined, project: number | undefined): number =>

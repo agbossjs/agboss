@@ -572,7 +572,10 @@ export const canonicalProfileKeyOf: (selection: string) => string;
 export const canRunHoldout: (trigger: string, env: NodeJS.ProcessEnv) => boolean;
 
 // @public
-export function carriesCanary(text: string | Uint8Array, markers: readonly string[]): boolean;
+export const carriesCanary: (text: string, markers: readonly string[]) => boolean;
+
+// @public
+export function carriesCanaryBytes(bytes: Uint8Array, markers: readonly string[]): boolean;
 
 // @public
 export interface CaseAttribution {
@@ -623,11 +626,11 @@ export interface ChainAccess {
     readonly mode: SigningMode;
     readonly now: () => Date;
     // (undocumented)
-    readonly pin?: HoldoutVerifyOptions["pin"];
+    readonly pin?: HoldoutVerifyOptions["pin"] | undefined;
     // (undocumented)
     readonly registry: VerifiedRegistry;
     // (undocumented)
-    readonly requirePin?: boolean;
+    readonly requirePin?: boolean | undefined;
     // (undocumented)
     readonly store: HoldoutStore;
 }
@@ -2101,7 +2104,12 @@ export interface HoldoutStore {
 
 // @public
 export class HoldoutStoreError extends Error {
-    constructor(reason: HoldoutStoreFailure);
+    constructor(options: {
+        readonly reason: HoldoutStoreFailure;
+        readonly cause?: unknown;
+    });
+    // (undocumented)
+    readonly code = "holdout.store-failed";
     // (undocumented)
     name: string;
     // (undocumented)
@@ -2113,7 +2121,10 @@ export const holdoutTextToSign: (payload: HoldoutPayload) => string;
 
 // @public
 export class HoldoutUnavailableError extends Error {
-    constructor(reason: HoldoutRefusal);
+    constructor(options: {
+        readonly reason: HoldoutRefusal;
+        readonly cause?: unknown;
+    });
     // (undocumented)
     readonly code = "eval.holdout-unavailable";
     // (undocumented)
@@ -2129,8 +2140,8 @@ export interface HoldoutVerifyOptions {
     readonly pin?: {
         readonly minimumSequence: number;
         readonly minimumHead: string;
-    };
-    readonly requirePin?: boolean;
+    } | undefined;
+    readonly requirePin?: boolean | undefined;
 }
 
 // @public
@@ -3457,7 +3468,7 @@ export interface SignedCase {
 }
 
 // @public
-export const signedCasesOf: (bundle: HoldoutBundle) => readonly SignedCase[];
+export function signedCasesOf(bundle: HoldoutBundle): readonly SignedCase[];
 
 // @public
 export enum SignerRole {
@@ -3670,6 +3681,7 @@ export interface SuiteState {
     // (undocumented)
     readonly publishedAt: string;
     readonly queries: ReadonlyMap<string, ReadonlySet<string>>;
+    readonly runs: readonly ClosedRun[];
     readonly sets: ReadonlyMap<string, readonly SignedCase[]>;
 }
 
@@ -4435,6 +4447,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/holdout/run.ts - (ae-undocumented) Missing documentation for "pin".
 // src/eval/holdout/run.ts - (ae-undocumented) Missing documentation for "holdoutMaxGap".
 // src/eval/holdout/store.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/holdout/store.ts - (ae-undocumented) Missing documentation for "code".
 // src/eval/holdout/store.ts - (ae-undocumented) Missing documentation for "reason".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "Unchanged".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "id".

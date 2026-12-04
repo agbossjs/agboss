@@ -63,8 +63,11 @@ export function bundleOfRecords(records: readonly unknown[]): BundleRead {
     cases.push({ name, record, surfaceHash, id: caseIdOf(surfaceHash) });
   }
   // by code point, so no locale decides which set a digest names
-  cases.sort((a, b) => (a.name < b.name ? -1 : 1));
-  const text = `${cases.map((one) => canonicalJson(one.record)).join("\n")}\n`;
+  // the records' canonical lines in the order of their code units: one order whatever the order or the format they came in
+  const text = `${cases
+    .map((one) => canonicalJson(one.record))
+    .sort()
+    .join("\n")}\n`;
   return { bundle: { cases, text, digest: sha256Hex(text) } };
 }
 

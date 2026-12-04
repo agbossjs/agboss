@@ -62,13 +62,13 @@ function attesterOf(context: CommandContext, root: string): HoldoutSigner {
   const env = trustedEnvOf(context.io);
   const path = textOption(context.values, "attest-key") ?? env.AGBOSS_ATTESTER_KEY_PATH;
   if (path === undefined || path === "")
-    throw new HoldoutUnavailableError(HoldoutRefusal.NoAttester);
+    throw new HoldoutUnavailableError({ reason: HoldoutRefusal.NoAttester });
   const fingerprint = publicKeyOfLine(publicKeyTextOf(path))?.fingerprint;
   const held = [...(readTrust(context, root).registry?.signers.values() ?? [])].find(
     (one) => one.key.fingerprint === fingerprint,
   );
   if (fingerprint === undefined || held?.role !== SignerRole.Attester)
-    throw new HoldoutUnavailableError(HoldoutRefusal.NoAttester);
+    throw new HoldoutUnavailableError({ reason: HoldoutRefusal.NoAttester });
   return { fingerprint, sign: (text) => signWithSshKeygen(path, HOLDOUT_NAMESPACE, text, env) };
 }
 
@@ -96,7 +96,8 @@ const budgetOfPolicy = (suite: HoldoutSuiteRun, policy: GatesPolicy): HoldoutRun
 function runOf(context: CommandContext, input: StageInput, suite: HoldoutSuiteRun): HoldoutRun {
   const env = trustedEnvOf(context.io);
   const { registry, mode } = readTrust(context, input.root);
-  if (registry === undefined) throw new HoldoutUnavailableError(HoldoutRefusal.StateInvalid);
+  if (registry === undefined)
+    throw new HoldoutUnavailableError({ reason: HoldoutRefusal.StateInvalid });
   const dir = storeDirOf(context);
   return {
     trigger: input.trigger,
@@ -126,7 +127,7 @@ export async function holdoutStage(
   try {
     // before the registry, the key or the store: a laptop, a pull request or an unprotected ref reads nothing
     if (!canRunHoldout(input.trigger, trustedEnvOf(context.io)))
-      throw new HoldoutUnavailableError(HoldoutRefusal.NotProtected);
+      throw new HoldoutUnavailableError({ reason: HoldoutRefusal.NotProtected });
     for (const suite of input.suites) {
       const report = await runHoldout(runOf(context, input, suite));
       reports.push(report);

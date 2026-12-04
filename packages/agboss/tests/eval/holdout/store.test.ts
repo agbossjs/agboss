@@ -13,6 +13,7 @@ import { sha256Hex } from "../../../src/trust/canonical.js";
 import {
   canarySweep,
   carriesCanary,
+  carriesCanaryBytes,
   createFilesystemHoldoutStore,
   HoldoutStoreError,
 } from "../../../src/eval/holdout/index.js";
@@ -168,8 +169,8 @@ describe("#1468: the canary sweep", () => {
 
   it("answers for a text and for bytes", () => {
     expect(carriesCanary("xx marker yy", ["marker"])).toBe(true);
-    expect(carriesCanary(Buffer.from("xx marker yy"), ["marker"])).toBe(true);
-    expect(carriesCanary(new Uint8Array(Buffer.from("marker")), ["marker"])).toBe(true);
+    expect(carriesCanaryBytes(Buffer.from("xx marker yy"), ["marker"])).toBe(true);
+    expect(carriesCanaryBytes(new Uint8Array(Buffer.from("marker")), ["marker"])).toBe(true);
     expect(carriesCanary("nothing", ["marker"])).toBe(false);
     expect(carriesCanary("nothing", [])).toBe(false);
   });

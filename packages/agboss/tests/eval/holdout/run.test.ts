@@ -196,7 +196,7 @@ describe("#1468 AC2: a run on a protected ref reports the gap and the verdict, a
         },
       }),
     );
-    expect(seen).toEqual(bundle.cases.map((one) => one.name));
+    expect([...seen].sort()).toEqual(bundle.cases.map((one) => one.name).sort());
   });
 
   it("never lets a hidden case leave: not in the report, not in the signed state, not in an error", async () => {
@@ -336,7 +336,7 @@ describe("#1468 AC3: the query budget of a UTC month", () => {
     expect(await refusal(runOf(world, reference))).toBe(HoldoutRefusal.StoreFailed);
     const { HoldoutStoreError } = await import("../../../src/eval/holdout/index.js");
     racing.appendChain = async () => {
-      throw new HoldoutStoreError("conflict");
+      throw new HoldoutStoreError({ reason: "conflict" });
     };
     expect(await refusal(runOf(world, reference))).toBe(HoldoutRefusal.Conflict);
     racing.appendChain = real;

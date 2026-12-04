@@ -28,7 +28,7 @@ export {
   queriesLeftOf,
   utcMonthOf,
 } from "./budget.js";
-export { canarySweep, carriesCanary } from "./canary.js";
+export { canarySweep, carriesCanary, carriesCanaryBytes } from "./canary.js";
 export {
   holdoutCheckpointOf,
   HoldoutCode,

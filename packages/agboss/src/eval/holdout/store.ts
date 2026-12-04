@@ -20,7 +20,10 @@ export type HoldoutStoreFailure = "unavailable" | "conflict" | "corrupt";
 /** A store call that failed: a reason and no text of the underlying error (a path or a message of a bucket is not a report). */
 export class HoldoutStoreError extends Error {
   override name = "HoldoutStoreError";
-  constructor(readonly reason: HoldoutStoreFailure) {
-    super(`the holdout store failed (${reason})`);
+  readonly code = "holdout.store-failed";
+  readonly reason: HoldoutStoreFailure;
+  constructor(options: { readonly reason: HoldoutStoreFailure; readonly cause?: unknown }) {
+    super(`the holdout store failed (${options.reason})`, { cause: options.cause });
+    this.reason = options.reason;
   }
 }

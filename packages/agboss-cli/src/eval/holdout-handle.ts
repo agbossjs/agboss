@@ -57,7 +57,7 @@ async function stateOf(access: ChainAccess): Promise<HoldoutState> {
   try {
     text = await access.store.readChain();
   } catch {
-    throw unavailableOf(new HoldoutUnavailableError(HoldoutRefusal.StoreFailed));
+    throw unavailableOf(new HoldoutUnavailableError({ reason: HoldoutRefusal.StoreFailed }));
   }
   const state = verifyHoldoutChain(text, access.registry, {
     mode: access.mode,

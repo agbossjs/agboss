@@ -39,9 +39,9 @@ export function holdoutCheckpointOf(text: string): {
   readonly minimumHead: string;
 } {
   const found = /^(\d{1,15}):(hr-[0-9a-f]{32})$/u.exec(text);
-  return found?.[1] === undefined || found[2] === undefined
+  return found === null
     ? { minimumSequence: Number.NaN, minimumHead: "malformed" }
-    : { minimumSequence: Number(found[1]), minimumHead: found[2] };
+    : { minimumSequence: Number(found[1]), minimumHead: String(found[2]) };
 }
 
 const failed = (
@@ -125,10 +125,7 @@ export function verifyHoldoutChain(
       ],
       parsed.records,
     );
-  if (
-    registry.findings.some((one) => one.severity === "error") ||
-    registry.genesisHash === undefined
-  )
+  if (registry.findings.some((one) => one.severity === "error"))
     return failed(
       [
         finding(

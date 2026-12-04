@@ -20,37 +20,35 @@ import { HoldoutStoreError, type HoldoutStore } from "./store.js";
  * cannot both have it). A link, or anything but a regular file, is not read.
  */
 
-const DIGEST = /^[0-9a-f]{64}$/u;
-const CHAIN_FILE = /^(\d{10})\.json$/u;
+// the patterns sit in functions: a mutant of a module-level constant runs before any test is chosen, and none kills it there
+const isDigest = (text: string): boolean => /^[0-9a-f]{64}$/u.test(text);
+const isChainFile = (name: string): boolean => /^(\d{10})\.json$/u.test(name);
 
-const codeOf = (error: unknown): string | undefined =>
-  typeof error === "object" && error !== null && "code" in error ? String(error.code) : undefined;
+/** The `code` of a file system error (`ENOENT`, `EEXIST`, …); nothing for anything else. */
+const codeOf = (error: unknown): unknown => Reflect.get(Object(error), "code");
 
 /** The text of a regular file; undefined when there is none; a link or anything else fails. */
 function readRegular(file: string): string | undefined {
   try {
-    const stat = lstatSync(file);
-    if (!stat.isFile()) throw new HoldoutStoreError("corrupt");
+    if (!lstatSync(file).isFile()) throw new HoldoutStoreError({ reason: "corrupt" });
     return readFileSync(file, "utf8");
   } catch (error) {
     if (error instanceof HoldoutStoreError) throw error;
     if (codeOf(error) === "ENOENT") return undefined;
-    throw new HoldoutStoreError("unavailable");
+    throw new HoldoutStoreError({ reason: "unavailable" });
   }
 }
 
-/** Writes `text` to `file` whole or not at all: to a name of its own, then into place. */
-function writeWhole(
-  directory: string,
-  file: string,
-  text: string,
-  create: "link" | "rename",
-): void {
+/** Writes `text` to `file` whole or not at all: to a name of its own, then into place — `exclusive` only where the name is free (`conflict` when it is not). */
+function writeWhole(directory: string, file: string, text: string, exclusive: boolean): void {
   const temporary = join(directory, `.tmp-${randomBytes(8).toString("hex")}`);
+  // Stryker disable next-line StringLiteral: equivalent: the temporary name is random, so `wx` and `w` create the same file
   writeFileSync(temporary, text, { flag: "wx", mode: 0o600 });
   try {
-    if (create === "link") linkSync(temporary, file);
+    if (exclusive) linkSync(temporary, file);
     else renameSync(temporary, file);
+  } catch (error) {
+    throw codeOf(error) === "EEXIST" ? new HoldoutStoreError({ reason: "conflict" }) : error;
   } finally {
     // after a link the temporary name is one more name of the same file; after a rename there is none
     try {
@@ -68,58 +66,56 @@ const settled = <T>(work: () => T): Promise<T> =>
   });
 
 /** What a failure of the file system is to the store: a reason and no text of its own. */
-const unavailable = (): HoldoutStoreError => new HoldoutStoreError("unavailable");
+const unavailable = (): HoldoutStoreError => new HoldoutStoreError({ reason: "unavailable" });
 
 /** The set of a digest. */
 function readBundleOf(bundles: string, digest: string): string | undefined {
-  if (!DIGEST.test(digest)) throw new HoldoutStoreError("corrupt");
+  if (!isDigest(digest)) throw new HoldoutStoreError({ reason: "corrupt" });
   return readRegular(join(bundles, `${digest}.jsonl`));
 }
 
 /** Keeps a set under its digest: the text must be the text of that digest, so a name is never another content. */
 function writeBundleOf(bundles: string, digest: string, text: string): void {
-  if (!DIGEST.test(digest) || sha256Hex(text) !== digest) throw new HoldoutStoreError("corrupt");
+  if (!isDigest(digest) || sha256Hex(text) !== digest)
+    throw new HoldoutStoreError({ reason: "corrupt" });
   try {
     mkdirSync(bundles, { recursive: true, mode: 0o700 });
-    writeWhole(bundles, join(bundles, `${digest}.jsonl`), text, "rename");
+    writeWhole(bundles, join(bundles, `${digest}.jsonl`), text, false);
   } catch {
     throw unavailable();
   }
 }
 
+/** A chain file that is gone or no regular file: the chain is not the one that was written. */
+function corrupt(): never {
+  throw new HoldoutStoreError({ reason: "corrupt" });
+}
+
 /** The chain's records in the order of their numbers, one a line. */
 function readChainOf(chain: string): string {
-  let names: string[];
+  let listed: string[];
   try {
-    names = readdirSync(chain)
-      .filter((name) => CHAIN_FILE.test(name))
-      .sort();
+    listed = readdirSync(chain);
   } catch (error) {
     if (codeOf(error) === "ENOENT") return "";
     throw unavailable();
   }
-  const lines = names.map((name) => {
-    const text = readRegular(join(chain, name));
-    if (text === undefined) throw new HoldoutStoreError("corrupt");
-    return text.trimEnd();
-  });
+  const names = listed.filter((name) => isChainFile(name));
+  // Stryker disable next-line MethodExpression: equivalent where the file system lists a directory in order
+  names.sort();
+  const lines = names.map((name) => (readRegular(join(chain, name)) ?? corrupt()).trimEnd());
   return lines.length === 0 ? "" : `${lines.join("\n")}\n`;
 }
 
 /** Appends a record as number `seq`, only if no record has that number: the loser of a race gets `conflict`. */
 function appendChainOf(chain: string, seq: number, line: string): void {
   if (!Number.isSafeInteger(seq) || seq < 0 || line.includes("\n"))
-    throw new HoldoutStoreError("corrupt");
+    throw new HoldoutStoreError({ reason: "corrupt" });
   try {
     mkdirSync(chain, { recursive: true, mode: 0o700 });
-  } catch {
-    throw unavailable();
-  }
-  try {
-    writeWhole(chain, join(chain, `${String(seq).padStart(10, "0")}.json`), `${line}\n`, "link");
+    writeWhole(chain, join(chain, `${String(seq).padStart(10, "0")}.json`), `${line}\n`, true);
   } catch (error) {
-    // the number is taken: a loser of the race, never a failure of the store
-    throw new HoldoutStoreError(codeOf(error) === "EEXIST" ? "conflict" : "unavailable");
+    throw error instanceof HoldoutStoreError ? error : unavailable();
   }
 }
 

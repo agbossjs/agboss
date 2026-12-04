@@ -21,8 +21,8 @@ export interface ChainAccess {
   readonly store: HoldoutStore;
   readonly registry: VerifiedRegistry;
   readonly mode: SigningMode;
-  readonly pin?: HoldoutVerifyOptions["pin"];
-  readonly requirePin?: boolean;
+  readonly pin?: HoldoutVerifyOptions["pin"] | undefined;
+  readonly requirePin?: boolean | undefined;
   /** The clock of the run: records are dated by it, and a record dated after it is refused. */
   readonly now: () => Date;
 }
@@ -45,15 +45,15 @@ export interface NextPlace {
 const verifyOptions = (access: ChainAccess): HoldoutVerifyOptions => ({
   mode: access.mode,
   now: access.now(),
-  ...(access.pin === undefined ? {} : { pin: access.pin }),
-  ...(access.requirePin === undefined ? {} : { requirePin: access.requirePin }),
+  pin: access.pin,
+  requirePin: access.requirePin,
 });
 
 async function chainText(store: HoldoutStore): Promise<string> {
   try {
     return await store.readChain();
   } catch {
-    throw new HoldoutUnavailableError(HoldoutRefusal.StoreFailed);
+    throw new HoldoutUnavailableError({ reason: HoldoutRefusal.StoreFailed });
   }
 }
 
@@ -63,7 +63,7 @@ async function verifiedChain(
 ): Promise<{ readonly text: string; readonly state: HoldoutState }> {
   const text = await chainText(access.store);
   const state = verifyHoldoutChain(text, access.registry, verifyOptions(access));
-  if (!state.ok) throw new HoldoutUnavailableError(HoldoutRefusal.StateInvalid);
+  if (!state.ok) throw new HoldoutUnavailableError({ reason: HoldoutRefusal.StateInvalid });
   return { text, state };
 }
 
@@ -79,6 +79,7 @@ const ATTEMPTS = 5;
 const placeOf = (access: ChainAccess, state: HoldoutState, signer: HoldoutSigner): NextPlace => ({
   seq: state.head === undefined ? 0 : state.head.seq + 1,
   previousRecordId: state.head?.recordId ?? null,
+  // Stryker disable next-line StringLiteral: equivalent: a chain that verified has its registry's genesis hash, so the fallback is never signed
   registryGenesisHash: access.registry.genesisHash ?? "",
   signer: signer.fingerprint,
   timestamp: access.now().toISOString(),
@@ -104,13 +105,14 @@ export async function appendHoldoutRecord(
     const record = holdoutRecordOf(payload, await signer.sign(holdoutTextToSign(payload)));
     const line = JSON.stringify(record);
     const after = verifyHoldoutChain(`${text}${line}\n`, access.registry, verifyOptions(access));
-    if (!after.ok) throw new HoldoutUnavailableError(HoldoutRefusal.StateInvalid);
+    if (!after.ok) throw new HoldoutUnavailableError({ reason: HoldoutRefusal.StateInvalid });
     try {
       await access.store.appendChain(place.seq, line);
       return { record, state: after };
     } catch (error) {
-      if (!isLostRace(error)) throw new HoldoutUnavailableError(HoldoutRefusal.StoreFailed);
+      if (!isLostRace(error))
+        throw new HoldoutUnavailableError({ reason: HoldoutRefusal.StoreFailed });
     }
   }
-  throw new HoldoutUnavailableError(HoldoutRefusal.Conflict);
+  throw new HoldoutUnavailableError({ reason: HoldoutRefusal.Conflict });
 }

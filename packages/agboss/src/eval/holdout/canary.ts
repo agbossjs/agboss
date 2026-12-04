@@ -20,14 +20,15 @@ function formsOf(marker: string): readonly string[] {
   ];
 }
 
-/** Whether `text` carries any of the markers in any of its forms. */
-export function carriesCanary(text: string | Uint8Array, markers: readonly string[]): boolean {
-  const buffer = typeof text === "string" ? Buffer.from(text) : Buffer.from(text);
-  const shown = buffer.toString("utf8");
-  return markers.some((marker) =>
-    formsOf(marker).some((form) => shown.includes(form) || buffer.includes(form)),
-  );
+/** Whether `bytes` carry any of the markers in any of their forms. */
+export function carriesCanaryBytes(bytes: Uint8Array, markers: readonly string[]): boolean {
+  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return markers.some((marker) => formsOf(marker).some((form) => buffer.includes(form)));
 }
+
+/** Whether `text` carries any of the markers in any of their forms. */
+export const carriesCanary = (text: string, markers: readonly string[]): boolean =>
+  carriesCanaryBytes(Buffer.from(text), markers);
 
 /** The files under `roots` (relative to `base`) that carry a marker; links are not followed. */
 export function canarySweep(
@@ -38,12 +39,11 @@ export function canarySweep(
   const found: string[] = [];
   const walk = (path: string): void => {
     const stat = lstatSync(path);
-    if (stat.isSymbolicLink()) return;
     if (stat.isDirectory()) {
       for (const name of readdirSync(path)) walk(join(path, name));
       return;
     }
-    if (stat.isFile() && carriesCanary(readFileSync(path), markers))
+    if (stat.isFile() && carriesCanaryBytes(readFileSync(path), markers))
       found.push(relative(base, path));
   };
   for (const root of roots) walk(root);

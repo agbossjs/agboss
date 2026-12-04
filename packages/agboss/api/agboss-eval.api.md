@@ -1181,7 +1181,12 @@ export interface HoldoutStore {
 
 // @public
 export class HoldoutStoreError extends Error {
-    constructor(reason: HoldoutStoreFailure);
+    constructor(options: {
+        readonly reason: HoldoutStoreFailure;
+        readonly cause?: unknown;
+    });
+    // (undocumented)
+    readonly code = "holdout.store-failed";
     // (undocumented)
     name: string;
     // (undocumented)
@@ -1545,6 +1550,7 @@ export enum VariantRelationKind {
 // src/eval/calibrate/calibration.ts - (ae-undocumented) Missing documentation for "matched".
 // src/eval/calibrate/calibration.ts - (ae-undocumented) Missing documentation for "judges".
 // src/eval/holdout/store.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/holdout/store.ts - (ae-undocumented) Missing documentation for "code".
 // src/eval/holdout/store.ts - (ae-undocumented) Missing documentation for "reason".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentChangeIds".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "evidence".

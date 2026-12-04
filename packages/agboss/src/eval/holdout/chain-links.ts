@@ -21,9 +21,9 @@ export interface HoldoutVerifyOptions {
   /** The signature level in force: under `hardware` a custodian's record needs a hardware key and its touch. */
   readonly mode: SigningMode;
   /** `AGBOSS_HOLDOUT_CHECKPOINT`: the chain must reach this sequence number with this record id. */
-  readonly pin?: { readonly minimumSequence: number; readonly minimumHead: string };
+  readonly pin?: { readonly minimumSequence: number; readonly minimumHead: string } | undefined;
   /** CI: a chain with no pin can be cut back to an older state (a budget reset), so it does not count. */
-  readonly requirePin?: boolean;
+  readonly requirePin?: boolean | undefined;
   /** The clock of the run: a record dated after it (and a little slack) is refused. */
   readonly now: Date;
 }
@@ -41,18 +41,12 @@ const isoOf = (text: string): number | undefined => {
 const signerOf = (registry: VerifiedRegistry, fingerprint: string): RegisteredSigner | undefined =>
   [...registry.signers.values()].find((one) => one.key.fingerprint === fingerprint);
 
-/** The finding for a signer that is unknown, in the wrong role or no longer one; undefined when it is the right signer. */
+/** The finding for a signer in the wrong role or no longer one; undefined when it is the right signer. */
 function signerProblem(
   record: HoldoutRecord,
-  signer: RegisteredSigner | undefined,
+  signer: RegisteredSigner,
   options: HoldoutVerifyOptions,
 ): HoldoutFinding | undefined {
-  if (signer === undefined)
-    return finding(
-      HoldoutCode.UnknownSigner,
-      "signed by a key no registered signer holds",
-      record.seq,
-    );
   const role = record.kind === "query" ? SignerRole.Attester : SignerRole.Custodian;
   if (signer.role !== role)
     return finding(
@@ -85,8 +79,14 @@ export function signatureProblem(
   options: HoldoutVerifyOptions,
 ): HoldoutFinding | undefined {
   const signer = signerOf(registry, record.signer);
+  if (signer === undefined)
+    return finding(
+      HoldoutCode.UnknownSigner,
+      "signed by a key no registered signer holds",
+      record.seq,
+    );
   const wrong = signerProblem(record, signer, options);
-  if (wrong !== undefined || signer === undefined) return wrong;
+  if (wrong !== undefined) return wrong;
   const isHardware = options.mode === "hardware" && record.kind !== "query";
   if (isHardware && !signer.key.hardware)
     return finding(
@@ -137,10 +137,9 @@ function timeProblem(
       "the time is not an ISO time, or is in the future",
       record.seq,
     );
-  const previous = before === undefined ? undefined : isoOf(before.timestamp);
-  return previous !== undefined && at < previous
-    ? finding(HoldoutCode.Time, "the time runs back", record.seq)
-    : undefined;
+  // the record before verified, so its time is an ISO time; with none before there is no time to run back from
+  const previous = before === undefined ? at : Date.parse(before.timestamp);
+  return at < previous ? finding(HoldoutCode.Time, "the time runs back", record.seq) : undefined;
 }
 
 /** What is wrong with a record's place and time in the chain. */

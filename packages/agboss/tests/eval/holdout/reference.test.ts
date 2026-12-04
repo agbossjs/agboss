@@ -121,8 +121,10 @@ describe("#1468: a set of hidden cases is pure data and one digest", () => {
       "cases.yaml",
       "- name: b\n  input: question of b\n- name: a\n  input: question of a\n  expected:\n    finish: x\n",
     );
-    expect(jsonl).toEqual({ bundle: one });
-    expect(yaml).toEqual({ bundle: one });
+    for (const read of [jsonl, yaml]) {
+      expect(read).toHaveProperty("bundle.digest", one.digest);
+      expect(read).toHaveProperty("bundle.text", one.text);
+    }
   });
 
   it("is another set when a case changes", () => {

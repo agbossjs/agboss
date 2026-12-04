@@ -28,12 +28,16 @@ import {
 } from "../../src/testing/gateway/fake-payment-gateway.js";
 import { ModelCallFailedError } from "../../src/testing/script.js";
 import { EvalDraftNameTakenError } from "../../src/eval/seed/draft-of-run.js";
+import { HoldoutRefusal, HoldoutUnavailableError } from "../../src/eval/holdout/refusal.js";
+import { HoldoutStoreError } from "../../src/eval/holdout/store.js";
 import { fx } from "./error-options.fx.js";
 
 const message = "it went wrong";
 export const plainFixtures: Readonly<Record<string, object>> = Object.fromEntries([
   fx(ProfileError, { message }),
   fx(EvalDraftNameTakenError, { message }),
+  fx(HoldoutStoreError, { reason: "conflict" }),
+  fx(HoldoutUnavailableError, { reason: HoldoutRefusal.NoStore }),
   fx(SurfaceError, { path: "judge:a", reason: "a value with no canonical form" }),
   fx(TestFailure, { code: "test.app-closed", message }),
   fx(LiveCallBlockedError, { message }),

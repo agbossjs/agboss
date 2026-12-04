@@ -64,6 +64,6 @@ export async function latestSetOf(access: ChainAccess, suite: SuiteState): Promi
       ? undefined
       : signedBundleOf(text, reference.digest, signed);
   if (bundle === undefined)
-    throw unavailableOf(new HoldoutUnavailableError(HoldoutRefusal.BundleInvalid));
+    throw unavailableOf(new HoldoutUnavailableError({ reason: HoldoutRefusal.BundleInvalid }));
   return bundle;
 }

@@ -21,6 +21,7 @@ export function owedAfter(
 ): number {
   if (kind === "burn") return state.owed + 1;
   if (kind === "publish") return state.owed;
+  // Stryker disable next-line ArrayDeclaration: equivalent: the newest reference is always among the sets in force
   const known = idsOf(state.sets.get(state.latestReference) ?? []);
   return Math.max(0, state.owed - items.filter((one) => !known.has(one.id)).length);
 }
@@ -56,8 +57,10 @@ function historyProblem(record: CustodianPayload, state: Mutable): string | unde
 
 /** What is wrong with a burn: it takes exactly the burned case out of the newest set and retires every set that held it. */
 function burnProblem(record: CustodianPayload, state: Mutable): string | undefined {
+  // Stryker disable next-line ArrayDeclaration: equivalent: the newest reference is always among the sets in force
   const before = idsOf(state.sets.get(state.latestReference) ?? []);
   const kept = idsOf(record.items);
+  // Stryker disable next-line StringLiteral: equivalent: a burn record always names its case (the parser requires it)
   const burned = record.burnedId ?? "";
   if (
     !before.has(burned) ||

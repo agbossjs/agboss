@@ -56,7 +56,7 @@ export interface HoldoutRun {
 }
 
 const refuse = (reason: HoldoutRefusal): never => {
-  throw new HoldoutUnavailableError(reason);
+  throw new HoldoutUnavailableError({ reason });
 };
 
 /** The attester of the registry whose fingerprint `signer` is: an active one, or the run is refused. */
@@ -132,14 +132,13 @@ const queryOf = (
  */
 async function openQuery(access: ChainAccess, run: HoldoutRun, queryId: string): Promise<string> {
   const budget = budgetOf(run.budget.suite, run.budget.project);
-  let month = "";
-  await appendHoldoutRecord(access, run.attester, (state, place) => {
-    month = monthOf(place.timestamp);
+  const { record } = await appendHoldoutRecord(access, run.attester, (state, place) => {
+    const month = monthOf(place.timestamp);
     if (queriesLeftOf(budget, queriesUsedOf(state.suites.get(run.suite), month)) === 0)
       return refuse(HoldoutRefusal.BudgetExhausted);
     return queryOf(run, queryId, place, { month });
   });
-  return month;
+  return monthOf(record.timestamp);
 }
 
 /**
@@ -154,7 +153,7 @@ export async function runHoldout(run: HoldoutRun): Promise<HoldoutReport> {
     mode: run.mode,
     // a chain cut back to an older state resets a budget: where a hidden case may run, the head is pinned
     requirePin: true,
-    ...(run.pin === undefined ? {} : { pin: run.pin }),
+    pin: run.pin,
     now: run.now,
   };
   const signed = (await readHoldoutState(access)).suites

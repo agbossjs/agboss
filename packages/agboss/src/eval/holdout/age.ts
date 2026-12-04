@@ -8,7 +8,7 @@ import type { HoldoutState } from "./chain.js";
 
 /**
  * Whether the pinned set of `suite` is fresh: the suite has the reference among its sets in force, and the newest closed
- * `query` of that reference — whatever its verdict — is a pass closed within `maxAgeMs` of `now`. Anything missing is stale.
+ * run of that reference — whatever its verdict — is a pass closed within `maxAgeMs` of `now`. Anything missing is stale.
  */
 export function isHoldoutFresh(
   state: HoldoutState,
@@ -16,19 +16,9 @@ export function isHoldoutFresh(
   maxAgeMs: number,
   now: Date,
 ): boolean {
-  if (state.suites.get(pinned.suite)?.sets.has(pinned.reference) !== true) return false;
-  const closed = state.records.filter(
-    (one) =>
-      one.kind === "query" &&
-      one.phase === "close" &&
-      one.suite === pinned.suite &&
-      one.holdoutReference === pinned.reference,
-  );
-  // the chain's times never run back: the last close is the newest
-  const newest = closed.at(-1);
-  return (
-    newest?.kind === "query" &&
-    newest.verdict === "pass" &&
-    now.getTime() - Date.parse(newest.timestamp) <= maxAgeMs
-  );
+  const suite = state.suites.get(pinned.suite);
+  if (!suite?.sets.has(pinned.reference)) return false;
+  // the chain's times never run back: the last close of the set is the newest
+  const newest = suite.runs.filter((run) => run.reference === pinned.reference).at(-1);
+  return newest?.verdict === "pass" && now.getTime() - newest.at <= maxAgeMs;
 }

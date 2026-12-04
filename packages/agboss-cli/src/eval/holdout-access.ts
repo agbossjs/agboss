@@ -42,7 +42,8 @@ export function storeDirOf(context: CommandContext): string | undefined {
 /** The store of the directory the command names. */
 export function storeOf(context: CommandContext): HoldoutStore {
   const dir = storeDirOf(context);
-  if (dir === undefined) throw unavailableOf(new HoldoutUnavailableError(HoldoutRefusal.NoStore));
+  if (dir === undefined)
+    throw unavailableOf(new HoldoutUnavailableError({ reason: HoldoutRefusal.NoStore }));
   return createFilesystemHoldoutStore(dir);
 }
 
@@ -67,7 +68,7 @@ export function accessOf(context: CommandContext, root: string, store: HoldoutSt
   const { registry } = trust;
   const broken = registry?.findings.find((one) => one.severity === "error");
   if (registry?.genesisHash === undefined || broken !== undefined)
-    throw unavailableOf(new HoldoutUnavailableError(HoldoutRefusal.StateInvalid));
+    throw unavailableOf(new HoldoutUnavailableError({ reason: HoldoutRefusal.StateInvalid }));
   return {
     store,
     registry,

@@ -39,7 +39,7 @@ export class MemoryStore implements HoldoutStore {
   }
   async writeBundle(digest: string, text: string): Promise<void> {
     if (createHash("sha256").update(text).digest("hex") !== digest)
-      throw new HoldoutStoreError("corrupt");
+      throw new HoldoutStoreError({ reason: "corrupt" });
     this.bundles.set(digest, text);
   }
   async readChain(): Promise<string> {
@@ -47,7 +47,7 @@ export class MemoryStore implements HoldoutStore {
     return this.chain.length === 0 ? "" : `${this.chain.join("\n")}\n`;
   }
   async appendChain(seq: number, line: string): Promise<void> {
-    if (seq !== this.chain.length) throw new HoldoutStoreError("conflict");
+    if (seq !== this.chain.length) throw new HoldoutStoreError({ reason: "conflict" });
     this.chain.push(line);
   }
 }

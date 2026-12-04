@@ -28,11 +28,11 @@ export type CustodianChange =
       readonly burnedId: string;
     };
 
-/** The cases of a set as signed: by opaque id, sorted. */
-export const signedCasesOf = (bundle: HoldoutBundle): readonly SignedCase[] =>
-  bundle.cases
-    .map((one) => ({ id: one.id, surfaceHash: one.surfaceHash }))
-    .sort((a, b) => (a.id < b.id ? -1 : 1));
+/** The cases of a set as signed: by opaque id, sorted by the code units of the ids. */
+export function signedCasesOf(bundle: HoldoutBundle): readonly SignedCase[] {
+  const hashes = new Map(bundle.cases.map((one) => [one.id, one.surfaceHash]));
+  return [...hashes.keys()].sort().map((id) => ({ id, surfaceHash: String(hashes.get(id)) }));
+}
 
 /** The payload of a custodian change on the state as it is; refuses (as unavailable) one that cannot follow it. */
 export function custodianPayloadOf(
@@ -44,7 +44,8 @@ export function custodianPayloadOf(
   const bundle = change.kind === "burn" ? change.remaining : change.bundle;
   const items = signedCasesOf(bundle);
   if (change.kind === "burn") {
-    if (suite === undefined) throw new HoldoutUnavailableError(HoldoutRefusal.StateInvalid);
+    if (suite === undefined)
+      throw new HoldoutUnavailableError({ reason: HoldoutRefusal.StateInvalid });
     // every set that still holds the opened case is out of use: it is no longer hidden
     const retires = [...suite.sets]
       .filter(([, held]) => held.some((one) => one.id === change.burnedId))
@@ -64,6 +65,7 @@ export function custodianPayloadOf(
   const base = suite ?? {
     owed: 0,
     sets: new Map<string, readonly SignedCase[]>(),
+    // Stryker disable next-line StringLiteral: equivalent: only a rotation reads it, and it finds no set under any name here
     latestReference: "",
   };
   return {

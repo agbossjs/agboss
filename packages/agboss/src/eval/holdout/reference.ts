@@ -18,30 +18,30 @@ export interface HoldoutReference {
 /** Longer than any address: a reference is read from git, never taken without a bound. */
 const MAX_LENGTH = 2048;
 
-const LOCAL = /^holdout:sha256:([0-9a-f]{64})$/u;
-const REMOTE = /^([a-z][a-z0-9+.-]*):\/\/(\S+)@sha256:([0-9a-f]{64})$/u;
+// the patterns sit in functions: a mutant of a module-level constant runs before any test is chosen, and none kills it there
+const localPattern = (): RegExp => /^holdout:sha256:([0-9a-f]{64})$/u;
+const remotePattern = (): RegExp => /^([a-z][a-z0-9+.-]*):\/\/(\S+)@sha256:([0-9a-f]{64})$/u;
 
 /** Whether `text` has a control character: a reference is read from git and never carries one. */
 function hasControl(text: string): boolean {
-  for (let at = 0; at < text.length; at += 1) {
-    const code = text.charCodeAt(at);
-    if (code < 0x20 || code === 0x7f) return true;
-  }
-  return false;
+  return Array.from(text).some((char) => {
+    const code = char.charCodeAt(0);
+    return code <= 0x1f || code === 0x7f;
+  });
 }
 
 /** The built-in store's reference a text is, if it is one. */
 function localOf(text: string): HoldoutReference | undefined {
-  const digest = LOCAL.exec(text)?.[1];
+  const digest = localPattern().exec(text)?.[1];
   return digest === undefined ? undefined : { scheme: "holdout", digest };
 }
 
 /** An adapter's reference a text is, if it is one: `holdout://…` would read as the built-in store's name, so it is not an adapter's. */
 function remoteOf(text: string): HoldoutReference | undefined {
-  const [, scheme, uri, digest] = REMOTE.exec(text) ?? [];
-  return scheme === undefined || uri === undefined || digest === undefined || scheme === "holdout"
+  const found = remotePattern().exec(text);
+  return found === null || found[1] === "holdout"
     ? undefined
-    : { scheme, uri, digest };
+    : { scheme: String(found[1]), uri: String(found[2]), digest: String(found[3]) };
 }
 
 /** The reference a text names; undefined when it is no reference (a mutable name, a short digest, an upper-case one). */

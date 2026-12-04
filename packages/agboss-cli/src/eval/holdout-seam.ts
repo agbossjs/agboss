@@ -85,7 +85,7 @@ async function pinnedSuitesOf(context: CommandContext) {
 async function admitted(context: CommandContext, ask: HoldoutSeamAsk): Promise<void> {
   // before the registry, the key or the store: a laptop, a pull request or an unprotected ref reads nothing
   if (ask.isRun && !canRunHoldout(ask.trigger, trustedEnvOf(context.io)))
-    throw new HoldoutUnavailableError(HoldoutRefusal.NotProtected);
+    throw new HoldoutUnavailableError({ reason: HoldoutRefusal.NotProtected });
   const root = rootOf(context, applicationPathOf(context).file);
   const state = await readHoldoutState(accessOf(context, root, storeOf(context)));
   if (ask.maxAgeMs === undefined || ask.isRun) return;
@@ -95,7 +95,7 @@ async function admitted(context: CommandContext, ask: HoldoutSeamAsk): Promise<v
     (one) =>
       !isHoldoutFresh(state, { suite: one.name, reference: one.holdoutReference }, maxAgeMs, now),
   );
-  if (stale) throw new HoldoutUnavailableError(HoldoutRefusal.Stale);
+  if (stale) throw new HoldoutUnavailableError({ reason: HoldoutRefusal.Stale });
 }
 
 /** The seam of the holdout, with the stage's way of running hidden cases (none: `run` refuses). */
@@ -113,11 +113,13 @@ export function holdoutSeamOf(hidden?: HiddenRunner): HoldoutSeam {
     run: async (context, ask, visible) => {
       if (!ask.isRun) return undefined;
       try {
-        if (hidden === undefined) throw new HoldoutUnavailableError(HoldoutRefusal.RunFailed);
+        if (hidden === undefined)
+          throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
         const pins = await pinnedSuitesOf(context);
         const runs: HoldoutSuiteRun[] = pins.map((pin) => {
           const report = visible.find((one) => one.suite === pin.name);
-          if (report === undefined) throw new HoldoutUnavailableError(HoldoutRefusal.RunFailed);
+          if (report === undefined)
+            throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
           return {
             suite: pin.name,
             holdoutReference: pin.holdoutReference,
