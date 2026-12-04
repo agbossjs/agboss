@@ -37,6 +37,8 @@ const evalLines = z.strictObject({
   replayCacheTtl: duration.optional(),
   replayCache: z.boolean().optional(),
   every: duration.optional(),
+  // executed runs, both sides, a regression needs before it may be read as a suspected provider drift (#866): a whole number from 5
+  driftMinSamples: z.number().int().min(5).optional(),
   // the gate fails while a node of the application is not verified by an approved case that ran it live (#867)
   noBlindNodes: z.boolean().optional(),
 });

@@ -18,11 +18,19 @@ function allTargetsOf(context: CommandContext, found: FoundEvalSuite): Targets {
   return { report: dir("report", ".run.json"), html: dir("html", ".html") };
 }
 
+/** The run under the gate's `driftMinSamples`: a suite's own minimum stands when it is higher (a gate never accepts less than its policy). */
+export function flooredOf(report: EvalRunReport, floor: number | undefined): EvalRunReport {
+  if (floor === undefined || report.policy === undefined) return report;
+  const own = report.policy.driftMinSamples ?? 0;
+  return { ...report, policy: { ...report.policy, driftMinSamples: Math.max(own, floor) } };
+}
+
 /** What is done with every suite's run: its table and baseline's verdicts, the files; one line of totals after them. */
 export async function settledAllOf(
   context: CommandContext,
   suites: readonly FoundEvalSuite[],
   ran: readonly EvalRunReport[],
+  driftFloor?: number,
 ): Promise<readonly Settled[]> {
   const settled: Settled[] = [];
   // the suites that regressed on one model together are the evidence that its provider moved (#866)
@@ -39,7 +47,7 @@ export async function settledAllOf(
       await settledOf(
         context,
         found,
-        report,
+        flooredOf(report, driftFloor),
         allTargetsOf(context, found),
         tierOf(context),
         correlationsOf(regressed, found.name),

@@ -1,5 +1,6 @@
 import { loadEvalSuites } from "@agboss/core/internal";
 import type { EvalRunReport } from "@agboss/core/eval";
+import { driftOfStage, type SuiteDrift } from "../eval/drift-cli.js";
 import { runAllOf } from "../eval/run-all.js";
 import { loadCliApplication } from "./cli-application.js";
 import {
@@ -40,6 +41,8 @@ export interface EvalStage {
   readonly warnings: readonly string[];
   /** What ran, for `result.eval`. */
   readonly summary?: EvalSummary;
+  /** What each suite's regression is told to be (#866), for `result.drift`: a suspicion at most, never a confirmed drift. */
+  readonly drift?: readonly SuiteDrift[];
 }
 
 /** What the stage ran: the suites and what they cost. */
@@ -128,6 +131,7 @@ async function ranOf(
   return runAllOf(run, loaded, undefined, {
     trigger: plan.judge,
     ...(only === undefined ? {} : { only }),
+    ...(plan.driftMinSamples === undefined ? {} : { driftMinSamples: plan.driftMinSamples }),
   });
 }
 
@@ -205,14 +209,16 @@ export async function evalStage(
     );
     const outcome = await ranOf(context, trigger, plan);
     const warnings = outcome.warnings ?? [];
-    if (outcome.failure !== undefined) return { ...stopOf(outcome.failure), warnings };
     const reports = reportsOf(outcome);
+    if (outcome.failure !== undefined)
+      return { ...stopOf(outcome.failure), warnings, drift: driftOfStage(reports) };
     const hidden = await holdoutRunOf(context, plan, holdout, reports);
     if (hidden !== undefined) return { ...stopOf(hidden), warnings };
     return {
       report: { stage: "eval", status: "passed", exitCode: 0 },
       warnings,
       summary: summaryOf(plan, outcome, reports),
+      drift: driftOfStage(reports),
     };
   } catch (error) {
     if (!(error instanceof CliError)) throw error;
@@ -227,6 +233,7 @@ export function withEval(outcome: CommandOutcome, said: EvalStage): CommandOutco
     result: {
       ...(outcome.result as object),
       ...(said.summary === undefined ? {} : { eval: said.summary }),
+      ...(said.drift === undefined || said.drift.length === 0 ? {} : { drift: said.drift }),
     },
     warnings: [...(outcome.warnings ?? []), ...said.warnings],
   };

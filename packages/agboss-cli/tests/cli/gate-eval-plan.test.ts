@@ -65,6 +65,15 @@ describe("#864: the eval stage's plan", () => {
     });
   });
 
+  it("passes driftMinSamples (#866) to the plan, and refuses one under 5 or no whole number like the suite's own option", () => {
+    expect(
+      evalPlanOf(evalOf("schedule", "{ driftMinSamples: 12 }"), "schedule").driftMinSamples,
+    ).toBe(12);
+    expect(evalPlanOf(evalOf("schedule", "{}"), "schedule")).not.toHaveProperty("driftMinSamples");
+    for (const bad of ["4", "0", "5.5", "many"])
+      expect(() => evalOf("schedule", `{ driftMinSamples: ${bad} }`)).toThrow();
+  });
+
   it("measures (stability) wherever the policy names no mode but a pull request, and runs every suite", () => {
     const modes = (["pull-request", "protected", "release", "schedule"] as const).map(
       (trigger) => evalPlanOf(evalOf(trigger, "{}"), trigger).mode,

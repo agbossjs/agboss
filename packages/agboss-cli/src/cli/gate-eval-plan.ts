@@ -34,6 +34,8 @@ export interface EvalPlan {
   /** The trigger the Judge Gate and `--affected` decide by: the gate's own, never one guessed from the environment. */
   readonly judge: JudgeGateTrigger;
   readonly holdout?: HoldoutAsk;
+  /** `driftMinSamples` (#866): the least executed runs a drift verdict reads from; a suite's own, when higher, stands. */
+  readonly driftMinSamples?: number;
   /** How long a replayed step may be reused, in ms: `0` is always live. Nothing replays on a schedule, a release or a holdout run. */
   readonly replayTtlMs: number;
 }
@@ -139,6 +141,7 @@ export function evalPlanOf(policy: GatesPolicy, trigger: Trigger): EvalPlan {
     ...limitsOf(trigger, lines),
     judge: JUDGE_TRIGGERS[trigger],
     ...(holdout === undefined ? {} : { holdout }),
+    ...(lines.driftMinSamples === undefined ? {} : { driftMinSamples: lines.driftMinSamples }),
     replayTtlMs: replayTtlOf(policy, trigger, lines),
   };
 }

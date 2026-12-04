@@ -67,6 +67,8 @@ export function checkAllOptions(context: CommandContext): void {
 export interface GatedRun {
   readonly trigger?: JudgeGateTrigger;
   readonly only?: readonly string[];
+  /** The policy's `driftMinSamples` (#866): a floor over each suite's own. */
+  readonly driftMinSamples?: number;
 }
 
 /** The suites `--all` runs, by name; an application with none is an error (a gate that runs nothing is no gate). */
@@ -167,7 +169,7 @@ export async function runAllOf(
       return runSuiteOn(built, found.suite, runningOf(options, shared));
     };
     const ran = await ranAllOf(suites, ranOf, concurrency === 1);
-    const settled = await settledAllOf(context, suites, ran);
+    const settled = await settledAllOf(context, suites, ran, gated.driftMinSamples);
     const saved = await savedAllOf(context, settled);
     const failure = allFailureOf(context, settled, saved.failure);
     const files = [...settled.flatMap((one) => one.files), ...saved.files];

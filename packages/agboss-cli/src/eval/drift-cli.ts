@@ -146,3 +146,14 @@ export function driftLines(drift: EvalDriftAssessment | undefined): string[] {
   );
   return [head, ...correlated, ...unpinned];
 }
+
+/** The findings of the run's suites that regressed, one each. */
+export interface SuiteDrift {
+  readonly suite: string;
+  readonly drift: EvalDriftAssessment;
+}
+
+export const driftOfStage = (reports: readonly EvalRunReport[]): readonly SuiteDrift[] =>
+  reports.flatMap((one) =>
+    one.baseline?.drift === undefined ? [] : [{ suite: one.suite, drift: one.baseline.drift }],
+  );

@@ -646,7 +646,7 @@ still open: a model named by an unversioned alias (`model-alias`), a knowledge b
 have; a changed, new or removed case is left out. The classification never changes an exit code: a regression stays
 **5**. With the project signing (below), a failed approved case with an unchanged manifest carries the same
 finding as its `attribution` (`suspected-provider-drift`, `inconclusive`). A suite may raise the minimum with
-`driftMinSamples` (a whole number from 5; part of its protected policy, since a lower one is a looser bar).
+`driftMinSamples` (a whole number from 5; part of its protected policy, since a lower one is a looser bar). In `agboss gate run`, `gates.<trigger>.eval.driftMinSamples` is a floor over it, and `--json`'s `result.drift` lists each regressed suite's finding.
 
 A run against a compact baseline also **tells**, without failing, when the baseline's section was measured
 against other surfaces than there are now — a case, the suite's policy or a judge changed since
