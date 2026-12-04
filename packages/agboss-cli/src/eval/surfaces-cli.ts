@@ -46,7 +46,7 @@ function projectRootOf(file: string, cwd: string): string {
  * The digest a context gives a class: the source closure of the component, by its class name — the
  * project opened from the application's file, and only when a surface asks for one.
  */
-function contextOf(root: string, application: string): SurfaceContext {
+export function contextOf(root: string, application: string): SurfaceContext {
   let digests: ReadonlyMap<string, { readonly digest: string }> | undefined;
   return {
     sourceDigestOf: (cls) => {
@@ -78,7 +78,7 @@ async function suiteSurfaces(
   loaded: CliApplication,
   known: SurfaceContext,
   suite: string | undefined,
-): Promise<readonly Surface[]> {
+): Promise<{ readonly surfaces: readonly Surface[]; readonly files: ReadonlyMap<string, string> }> {
   const found = await loadEvalSuites(loaded.application, loadOptions(context));
   if (suite !== undefined && !found.some((one) => one.name === suite))
     throw usageError(COMMAND, "usage.option-value", `no eval suite named "${suite}"`);
@@ -86,7 +86,8 @@ async function suiteSurfaces(
   // assembled once, and only when a suite names a judge
   let assembled: Awaited<ReturnType<typeof assembleApplication>> | undefined;
   const surfaces: Surface[] = [];
-  for (const one of found.filter((one) => suite === undefined || one.name === suite)) {
+  const chosen = found.filter((one) => suite === undefined || one.name === suite);
+  for (const one of chosen) {
     const meta = checkEvalSuite(loaded.application, one.suite);
     const hasJudges = meta.judges.length > 0 || meta.cases.some((c) => (c.judges ?? []).length > 0);
     let worlds: Awaited<ReturnType<typeof judgeWorldsOf>> | undefined;
@@ -106,14 +107,14 @@ async function suiteSurfaces(
       ),
     );
   }
-  return surfaces;
+  return { surfaces, files: new Map(chosen.map((one) => [one.name, one.file])) };
 }
 
 /** The project's root: `--project`, else the folder of the application's `package.json`. */
-function rootOf(context: CommandContext, loaded: CliApplication): string {
+export function rootOf(context: CommandContext, applicationFile: string): string {
   const given = textOption(context.values, "project");
   return given === undefined
-    ? projectRootOf(loaded.path.file, context.io.cwd)
+    ? projectRootOf(applicationFile, context.io.cwd)
     : resolve(context.io.cwd, given);
 }
 
@@ -121,21 +122,30 @@ function rootOf(context: CommandContext, loaded: CliApplication): string {
 export async function collectSurfaces(
   context: CommandContext,
   selection: Selection = {},
-): Promise<{ readonly surfaces: ReadonlyMap<string, Surface>; readonly root: string }> {
+): Promise<{
+  readonly surfaces: ReadonlyMap<string, Surface>;
+  readonly root: string;
+  /** Where each suite's file is, by the suite's name: the drafts of a suite are beside it. */
+  readonly suiteFiles: ReadonlyMap<string, string>;
+}> {
   const loaded = await loadCliApplication(context);
-  const root = rootOf(context, loaded);
+  const root = rootOf(context, loaded.path.file);
   const known = contextOf(root, loaded.path.file);
   const list: Surface[] = [];
+  let suiteFiles: ReadonlyMap<string, string> = new Map();
   try {
     if (wantsPolicy(selection)) list.push(policySurfaceOf(root, known));
-    if (selection.policyOnly !== true)
-      list.push(...(await suiteSurfaces(context, loaded, known, selection.suite)));
+    if (selection.policyOnly !== true) {
+      const suites = await suiteSurfaces(context, loaded, known, selection.suite);
+      list.push(...suites.surfaces);
+      suiteFiles = suites.files;
+    }
   } catch (error) {
     if (error instanceof SurfaceError)
       throw new CliError("project", "eval.surface-uncanonical", error.message);
     throw error;
   }
-  return { surfaces: new Map(list.map((one) => [one.itemId, one])), root };
+  return { surfaces: new Map(list.map((one) => [one.itemId, one])), root, suiteFiles };
 }
 
 const line = (one: Surface): string =>

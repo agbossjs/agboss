@@ -83,6 +83,8 @@ export async function evalUiCommand(context: CommandContext): Promise<CommandOut
   const labeler = textOption(context.values, "labeler") ?? userInfo().username;
   const { goldenSourceOf } = await import("./ui/golden-source.js");
   const golden = await goldenSourceOf(context);
+  const { reviewSummaryOf } = await import("./ui/review-summary.js");
+  const review = await reviewSummaryOf(context);
   try {
     return await served(
       context,
@@ -93,6 +95,7 @@ export async function evalUiCommand(context: CommandContext): Promise<CommandOut
         tags,
         labeler,
         golden: golden.source,
+        review,
       },
       `labels: ${labelsGiven} · taxonomy: ${tags === undefined ? `none (${taxonomyGiven} not found)` : `${taxonomyGiven} (${String(tags.length)} tags)`}`,
     );

@@ -14,6 +14,7 @@ import type { Class } from "@agboss/core";
 import type { EvalRunReport } from "@agboss/core/eval";
 import { textOption, type CommandContext } from "../cli/context.js";
 import { usageError, type CliError } from "../cli/errors.js";
+import { nodeDigestOptionOf } from "./node-digest.js";
 import { COMMAND, runOptionsOf, runsOf } from "./run-options.js";
 
 /** What a run of a suite — alone or of `--all` — is given and made of (#864): its limits' meter, its workers, its application. */
@@ -79,6 +80,7 @@ export async function nodeRanOf(
     workers: shared.workers,
     ...(shared.meter === undefined ? {} : { meter: shared.meter }),
     suiteDir: suiteDirOf(found.file),
+    ...nodeDigestOptionOf(context, found),
   });
 }
 

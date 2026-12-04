@@ -16,56 +16,20 @@ import {
   type CommandOutcome,
 } from "../cli/context.js";
 import { usageError } from "../cli/errors.js";
+import { itemIdsOf } from "./item-flags.js";
 import {
   analyse,
   describeGroup,
-  NEEDS_SIGNING,
   requireHuman,
   requireRegistry,
   signAndAppend,
 } from "./approve-analysis.js";
 
 /**
- * `agboss eval review | approve | deprecate` (#1467, #870): what waits for a signature, the signature
- * itself, and the retirement of an item on purpose. `approved` is derived from the ledger, never written
+ * `agboss eval approve | deprecate` (#1467, #870): the signature itself and the retirement of an item on purpose. `approved` is derived from the ledger, never written
  * next to the content: approving appends one signed batch to `eval/approvals.jsonl` — one touch, 1 or 800
  * items — after showing each distinct change once with its count.
  */
-
-/** `agboss eval review [--suite <name>] [--json]`: what waits for a signature, each distinct change once with its count. */
-export async function evalReviewCommand(context: CommandContext): Promise<CommandOutcome> {
-  if (textOption(context.values, "judge") !== undefined)
-    return (await import("./judge-fixtures-cli.js")).reviewJudgeCommand(context);
-  const found = await analyse(context);
-  const waiting = waitingOf(found.statuses, found.surfaces);
-  const groups = groupChanges(waiting);
-  const since = waiting.flatMap((one) => one.since ?? []).sort()[0];
-  if (found.trust.registry === undefined) context.warn(NEEDS_SIGNING);
-  if (waiting.length === 0) context.say("nothing waits for a signature");
-  else {
-    context.say(
-      `${String(waiting.length)} items wait for a signature${since === undefined ? "" : `, the oldest since ${since}`}:`,
-    );
-    for (const group of groups) {
-      context.say(`  ${describeGroup(group)}`);
-      for (const id of group.itemIds.slice(0, 5)) context.say(`    ${id}`);
-      if (group.itemIds.length > 5)
-        context.say(`    … and ${String(group.itemIds.length - 5)} more`);
-    }
-  }
-  const states: Record<string, number> = {};
-  for (const state of Object.values(ItemState))
-    states[state] = found.statuses.filter((one) => one.state === state).length;
-  return {
-    result: {
-      waiting: waiting.length,
-      since: since ?? null,
-      groups,
-      states,
-      signingInitialized: found.trust.registry !== undefined,
-    },
-  };
-}
 
 const KINDS: Readonly<Record<string, ChangeKind>> = {
   structural: ChangeKind.Structural,
@@ -109,9 +73,6 @@ export async function evalApproveCommand(context: CommandContext): Promise<Comma
   if (textOption(context.values, "judge") !== undefined)
     return (await import("./judge-fixtures-cli.js")).approveJudgeFixturesCommand(context);
   const suite = textOption(context.values, "suite");
-  const only = textOption(context.values, "item")
-    ?.split(",")
-    .filter((one) => one !== "");
   const kind = KINDS[textOption(context.values, "kind") ?? "structural"];
   if (kind === undefined)
     throw usageError(
@@ -120,6 +81,7 @@ export async function evalApproveCommand(context: CommandContext): Promise<Comma
       "--kind is structural or calibration (a semantic change is signed with its intent change, #1449)",
     );
   const found = await analyse(context);
+  const only = itemIdsOf(context, found, "eval approve");
   const registry = requireRegistry(found.trust, "eval approve");
   requireHuman(
     context,
@@ -178,21 +140,31 @@ function retirement(
 
 /** `agboss eval deprecate <item>… --reason <text> --key <path>`: the retirement record of an item that is gone or kept on purpose. */
 export async function evalDeprecateCommand(context: CommandContext): Promise<CommandOutcome> {
-  const ids = context.positionals.slice(1);
-  if (ids.length === 0)
+  const given = requiredText(context.values, "reason");
+  const named = ["item", "case", "judge"].some(
+    (flag) => textOption(context.values, flag) !== undefined,
+  );
+  if (context.positionals.length < 2 && !named)
     throw usageError(
       "eval deprecate",
       "usage.missing-argument",
-      "name the items to retire: agboss eval deprecate <item-id>… --reason <text>",
+      "name the items to retire: agboss eval deprecate <item-id>… (or --case <names>, --judge <names>) --reason <text>",
     );
-  const reason = requiredText(context.values, "reason");
-  if (reason === "")
+  if (given === "")
     throw usageError(
       "eval deprecate",
       "usage.missing-argument",
       "--reason <text> says why the item is retired",
     );
+  const successor = textOption(context.values, "superseded-by");
+  const reason = successor === undefined ? given : `${given} (superseded by ${successor})`;
   const found = await analyse(context);
+  const ids = [
+    ...new Set([
+      ...context.positionals.slice(1),
+      ...(itemIdsOf(context, found, "eval deprecate") ?? []),
+    ]),
+  ];
   const registry = requireRegistry(found.trust, "eval deprecate");
   requireHuman(
     context,

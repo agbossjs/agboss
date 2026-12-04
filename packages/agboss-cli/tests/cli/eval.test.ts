@@ -217,10 +217,13 @@ describe("#862: agboss eval run on a suite of one node", () => {
     const call = await agboss([...NODE, "--json"], CWD);
 
     const result = envelope(call).result as {
+      configHash: string;
       target: { kind: string; name: string };
       cases: { runResults: { passed: boolean; error?: { code: string } }[] }[];
     };
     expect(result.target).toEqual({ kind: "agent", name: "lookup-agent" });
+    // this fixture imports the framework by a relative path, which the analyzer does not read as a component: the kind-and-name hash
+    expect(result.configHash).toMatch(/^[0-9a-f]{16}$/);
     expect(result.cases[0]?.runResults[0]).toMatchObject({ passed: false });
     expect(result.cases[0]?.runResults[0]?.error?.code).toBeDefined();
   });

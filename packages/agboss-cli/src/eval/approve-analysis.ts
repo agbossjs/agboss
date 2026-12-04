@@ -38,12 +38,14 @@ export interface Analysis {
   readonly trust: TrustState;
   readonly statuses: readonly ItemStatus[];
   readonly findings: readonly LedgerFinding[];
+  /** Where each suite's file is, by its name: its drafts file (#870) is beside it. */
+  readonly suiteFiles: ReadonlyMap<string, string>;
 }
 
 /** The surfaces, the trust files and every item's derived state; with `--suite` only that suite's items and what it uses. */
 export async function analyse(context: CommandContext): Promise<Analysis> {
   const suite = textOption(context.values, "suite");
-  const { surfaces, root } = await collectSurfaces(context, {
+  const { surfaces, root, suiteFiles } = await collectSurfaces(context, {
     withPolicy: true,
     ...(suite === undefined ? {} : { suite }),
   });
@@ -63,6 +65,7 @@ export async function analyse(context: CommandContext): Promise<Analysis> {
     trust,
     statuses,
     findings: findingsOfStatuses(statuses, { hasBaseline: false }),
+    suiteFiles,
   };
 }
 

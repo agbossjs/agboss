@@ -37,8 +37,7 @@ export type { NodeRunOptions, NodeRunSeams, NodeScripts } from "./node-types.js"
  * through `testAgent` / `testModule`, the isolation `#995` / `#996` give — with no workflow around
  * it and no stores of the application, each run of each case in a module of its own, closed after.
  * Its model answers from the model cassette; what lies outside the process answers as the suite's
- * `ToolEvalMode` says. TODO #884: isolation across attempts is a module per run for now. TODO #1466
- * / #1467: surface hashes and the approval ledger.
+ * `ToolEvalMode` says. TODO #884: isolation across attempts is a module per run for now. The report's `configHash` is the node's component digest (#1466) the caller passes in.
  */
 
 /** The k each case plans: asked for, else the suite's, else the mode's default. */
@@ -129,8 +128,9 @@ function reportOf(
     suite: meta.name,
     application: { name, version },
     workflow: { name: nodeName, version },
-    // TODO #1466: the node's surface hash
-    configHash: createHash("sha256").update(`${kind}:${nodeName}`).digest("hex").slice(0, 16),
+    configHash:
+      ctx.componentDigest ??
+      createHash("sha256").update(`${kind}:${nodeName}`).digest("hex").slice(0, 16),
     start: nodeName,
     target: { kind, name: nodeName },
     runs: ran.planned,
@@ -170,6 +170,7 @@ export async function runNodeSuite(
     baseDir: options.suiteDir ?? process.cwd(),
     seams: options.seams,
     meter,
+    componentDigest: options.componentDigest,
   };
   const clock = new SystemClock();
   const startedAt = clock.now();
