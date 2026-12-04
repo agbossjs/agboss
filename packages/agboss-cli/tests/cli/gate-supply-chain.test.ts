@@ -148,6 +148,30 @@ describe.skipIf(!hasOpenSsh)("the supply-chain stage of gate run", () => {
     expect(existsSync(join(p.dir, "tests-ran.marker"))).toBe(true);
   }, 180_000);
 
+  it("the registry is npm_config_registry when it is an https URL, npm's otherwise", async () => {
+    for (const [named, base] of [
+      ["https://mirror.example/npm", "https://mirror.example/npm"],
+      ["http://mirror.example/npm", "https://registry.npmjs.org"],
+      ["mirror", "https://registry.npmjs.org"],
+    ] as const) {
+      const p = project();
+      await signers(p);
+      const world = recordedRegistry();
+      await run(p, "protected", world, { npm_config_registry: named });
+      expect(world.urls[0]?.startsWith(base), named).toBe(true);
+    }
+  }, 180_000);
+
+  it("explains its codes", async () => {
+    for (const code of [
+      "supply-chain.provenance-missing",
+      "supply-chain.provenance-mismatch",
+      "supply-chain.unverified-local-package",
+      "supply-chain.provenance-overridden",
+    ])
+      expect((await agboss(["explain", code, "--json"])).code, code).toBe(0);
+  });
+
   it("release verifies too", async () => {
     const p = project();
     await signers(p);
@@ -300,6 +324,20 @@ describe.skipIf(!hasOpenSsh)("the supply-chain stage of gate run", () => {
       const call = await run(p, "protected", stripped());
       expect(call.code).toBe(7);
       expect(call.stderr).toContain("its signed override has expired");
+    }, 180_000);
+
+    it("an unsigned edit of gates.yaml that adds the exception is stopped at the gate, before supply-chain excuses anything", async () => {
+      const p = project();
+      await signers(p);
+      writeFileSync(
+        join(p.dir, "gates.yaml"),
+        withException("{ packageName: '@agboss/core', reason: sneaked in }"),
+      );
+      const call = await run(p, "protected", stripped());
+      expect(call.code, call.stdout + call.stderr).toBe(7);
+      expect(resultOf(call).failedStage).toBe("gate");
+      expect(call.stderr + call.stdout).not.toContain("provenance-overridden");
+      expect(existsSync(join(p.dir, "dist", "agboss.manifest.json"))).toBe(false);
     }, 180_000);
 
     it("an exception for another package does not cover this one", async () => {

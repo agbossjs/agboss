@@ -387,3 +387,27 @@ describe("the installed tree is held to what was verified", () => {
     expect(result.problems).toEqual([]);
   });
 });
+
+describe("a signed exception for a workspace package seals the version start will compare", () => {
+  const local = (installed: string | undefined) => {
+    const dir = project(JSON.stringify({ lockfileVersion: 3, packages: {} }), {
+      dependencies: { "@agboss/core": "workspace:*" },
+    });
+    if (installed !== undefined)
+      installRecorded(dir, "@agboss/core", { version: installed, record: false });
+    return dir;
+  };
+
+  it("the installed version, not a placeholder", async () => {
+    const result = await run(local("0.1.2"), [{ packageName: "@agboss/core", reason: "ours" }]);
+    expect(result.provenance.packages["@agboss/core"]).toMatchObject({
+      status: "overridden",
+      version: "0.1.2",
+    });
+  });
+
+  it("a placeholder only where nothing is installed", async () => {
+    const result = await run(local(undefined), [{ packageName: "@agboss/core", reason: "ours" }]);
+    expect(result.provenance.packages["@agboss/core"]).toMatchObject({ version: "unresolved" });
+  });
+});

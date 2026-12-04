@@ -90,7 +90,7 @@ checked; here the source is compiled again at every start.
    `[supply-chain.unverified-local-package]`: exit 7, `failedStage: "supply-chain"`. An air-gapped mirror that
    strips the bundles declares `supplyChain: { allowUnverifiedPackages: [{ packageName, reason, expiresAt? }] }`
    in `gates.yaml` — a line of the policy, so it is signed with the rest of it (#1466) — and the package is sealed
-   `overridden` (an exception excuses a package with no provenance or a workspace link only: a bundle that verifies
+   `overridden`, with the installed version where the lockfile has none, and where `gates.yaml` names an exception the signature of the policy is checked as data first (decision 131, 132) (an exception excuses a package with no provenance or a workspace link only: a bundle that verifies
    for something else, other bytes than the lockfile pins or an `npm:` alias that puts one package under another's
    name is evidence of tampering and always stops the gate) with its reason, named in the start log and the health report
    (`[supply-chain.provenance-overridden]`, `Degraded`). **Start stays offline:** it compares the installed

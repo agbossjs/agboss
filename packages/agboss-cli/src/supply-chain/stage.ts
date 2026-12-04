@@ -1,5 +1,5 @@
 import type { PackageProvenance } from "@agboss/core/internal";
-import { installedProblems } from "./installed-check.js";
+import { installedProblems, installedVersionOf } from "./installed-check.js";
 import { originOf } from "./framework-provenance.js";
 import { readLockfile } from "./lockfile.js";
 import type { LockedPackage } from "./lockfile-types.js";
@@ -63,10 +63,16 @@ function overrideFor(
 }
 
 /** The entry of a package that runs on a signed override: what is known of it, and that nothing was verified. */
-function overriddenEntry(one: LockedPackage, reason: string, now: Date): ProvenanceEntry {
+function overriddenEntry(
+  one: LockedPackage,
+  reason: string,
+  now: Date,
+  installed: string | undefined,
+): ProvenanceEntry {
   const origin = originOf(one.name);
   return {
-    version: one.version === "" ? "unresolved" : one.version,
+    // a workspace or file: package has no version in the lockfile: start compares the installed one with this
+    version: one.version === "" ? (installed ?? "unresolved") : one.version,
     integrity: one.integrity ?? "none",
     developmentOnly: one.developmentOnly,
     status: "overridden",
@@ -96,6 +102,7 @@ function ambiguous(packages: readonly LockedPackage[]): ProvenanceFailure[] {
 async function accountFor(
   one: LockedPackage,
   input: SupplyChainInput,
+  lockFile: string,
 ): Promise<ProvenanceEntry | ProvenanceFailure> {
   const now = input.ports.now();
   const result =
@@ -108,7 +115,13 @@ async function accountFor(
   // positive evidence of tampering (the bundle verifies for something else, the bytes differ, an alias) is never excused
   if (result.code === "supply-chain.provenance-mismatch") return result;
   const override = overrideFor(input.allowed, one.name, now);
-  if (override.live !== undefined) return overriddenEntry(one, override.live.reason, now);
+  if (override.live !== undefined)
+    return overriddenEntry(
+      one,
+      override.live.reason,
+      now,
+      installedVersionOf(input.root, lockFile, one.name),
+    );
   return override.expired
     ? { ...result, message: `${result.message} (its signed override has expired)` }
     : result;
@@ -134,7 +147,7 @@ export async function supplyChainOf(input: SupplyChainInput): Promise<SupplyChai
   const conflicts = ambiguous(lock.packages);
   if (conflicts.length > 0) return { provenance: { packages: {} }, problems: conflicts };
   const results = await Promise.all(
-    lock.packages.map(async (one) => [one.name, await accountFor(one, input)] as const),
+    lock.packages.map(async (one) => [one.name, await accountFor(one, input, lock.file)] as const),
   );
   const entries: [string, ProvenanceEntry][] = [];
   const problems: ProvenanceFailure[] = [];

@@ -122,3 +122,19 @@ export function installedProblems(
     return why === undefined ? [] : [mismatch(`${name}@${entry.version}: ${why}`)];
   });
 }
+
+/** The version of `name` the application resolves, where it is installed and readable. */
+export function installedVersionOf(
+  appRoot: string,
+  lockFile: string,
+  name: string,
+): string | undefined {
+  for (const dir of searchedFolders(appRoot, dirname(lockFile))) {
+    const file = join(dir, "node_modules", name, "package.json");
+    if (existsSync(file)) {
+      const version = jsonOf(file)?.version;
+      return typeof version === "string" ? version : undefined;
+    }
+  }
+  return undefined;
+}

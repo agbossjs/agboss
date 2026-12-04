@@ -4,6 +4,7 @@ import type { CommandContext, CommandOutcome } from "./context.js";
 import { CliError, EXIT_CODES, type CliErrorKind } from "./errors.js";
 import type { PackageProvenance } from "@agboss/core/internal";
 import { buildStages } from "./gate-build.js";
+import { gateCheckAsData } from "./gate-check-data.js";
 import { gateCheck, gateFailure, printGateProblems } from "./gate-check.js";
 import { asksTests, testsStop } from "./gate-tests-stage.js";
 import { supplyChainStage } from "./gate-supply-chain.js";
@@ -159,6 +160,32 @@ async function loadedStages(
 }
 
 /**
+ * The first stage of a protected ref or a release (#1485, decision 132): `supply-chain`. Where `gates.yaml` names a
+ * signed exception, the trust checks that read the tree as data run first (the policy's signature, the registry,
+ * the approvals — no code loaded): an unsigned edit of the policy must not excuse a package.
+ */
+async function supplyFirst(
+  context: CommandContext,
+  trigger: Trigger,
+  policy: GatesPolicy,
+  pending: readonly string[],
+): Promise<
+  | { readonly outcome: CommandOutcome }
+  | { readonly lead: readonly StageReport[]; readonly provenance: PackageProvenance | undefined }
+> {
+  if (!isProtected(trigger)) return { lead: [], provenance: undefined };
+  if ((policy.supplyChain?.allowUnverifiedPackages?.length ?? 0) > 0) {
+    const trusted = await gateStop(context, trigger, policy, [], gateCheckAsData);
+    if (trusted.stop !== undefined)
+      return { outcome: outcomeOf(trigger, trusted.stages, pending, trusted.stop) };
+  }
+  const supplied = await supplyChainStage(context, policy);
+  if (supplied.stop !== undefined)
+    return { outcome: outcomeOf(trigger, [supplied.report], pending, supplied.stop) };
+  return { lead: [supplied.report], provenance: supplied.provenance };
+}
+
+/**
  * Runs the trigger's stages of the policy in order, stopping at the first that fails. On a protected ref or a
  * release `supply-chain` (#1485) is the first: it reads the lockfile and asks the network and loads nothing of the
  * project, while every stage after it loads the application — so a compromised `@agboss/*` package is never
@@ -170,10 +197,9 @@ export async function gateRun(
   policy: GatesPolicy,
 ): Promise<CommandOutcome> {
   const pending = pendingStagesOf(policy, trigger);
-  const supplied = isProtected(trigger) ? await supplyChainStage(context, policy) : undefined;
-  if (supplied?.stop !== undefined)
-    return outcomeOf(trigger, [supplied.report], pending, supplied.stop);
-  const lead = supplied === undefined ? [] : [supplied.report];
+  const first = await supplyFirst(context, trigger, policy, pending);
+  if ("outcome" in first) return first.outcome;
+  const { lead, provenance } = first;
   const loaded = await loadedStages(context, policy, lead);
   if ("stop" in loaded) return outcomeOf(trigger, loaded.stages, pending, loaded.stop);
   const { before } = loaded;
@@ -185,7 +211,7 @@ export async function gateRun(
     gated: gated.stages,
     ok: gated.ok,
     pending,
-    provenance: supplied?.provenance,
+    provenance,
   });
 }
 

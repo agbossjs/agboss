@@ -29,10 +29,19 @@ export interface SupplyChainStage {
   readonly said?: string;
 }
 
+/** Whether `text` is an https URL (parsed, not matched by its first characters). */
+function isHttps(text: string | undefined): boolean {
+  try {
+    return text !== undefined && new URL(text).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 /** The registry the attestations are asked of: npm's, or the one `npm_config_registry` names (https only). */
 function registryOf(context: CommandContext): string {
   const named = trustedEnvOf(context.io).npm_config_registry;
-  return named?.startsWith("https://") === true ? named : DEFAULT_REGISTRY;
+  return isHttps(named) ? (named ?? DEFAULT_REGISTRY) : DEFAULT_REGISTRY;
 }
 
 /** Runs the stage; the ports are the injected ones of a test, else the network's. */
