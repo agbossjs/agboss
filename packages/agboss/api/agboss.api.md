@@ -3363,7 +3363,7 @@ export interface ExecutionIds {
 }
 
 // @public
-export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "abandonActorErasure" | "treesOfScope" | "markErased"> & ClusterLeaseMirror;
+export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased"> & ClusterLeaseMirror;
 
 // @public
 export type ExecutionInputOf<TInstance> = WorkflowStartEntry<TInstance> extends {
@@ -3401,7 +3401,6 @@ export interface ExecutionLeaseLostErrorOptions {
 
 // @public
 export abstract class ExecutionLeaseRepository {
-    abstract abandonActorErasure(jobId: string): Promise<boolean>;
     abstract acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
     abstract actorRewriteOf(tenantId: string, lookupHashes: readonly string[]): Promise<ActorRewriteRecord | undefined>;
     abstract cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;

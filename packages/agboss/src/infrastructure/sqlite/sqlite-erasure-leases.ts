@@ -15,7 +15,7 @@ import type {
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import { sqliteImplementation } from "./sqlite-connection.js";
 import { SqliteHoldLeases } from "./sqlite-hold-leases.js";
-import { abandonedActorJob, actorRewriteById } from "./sqlite-erasure-actors.js";
+import { actorRewriteById } from "./sqlite-erasure-actors.js";
 import {
   cancelledErasure,
   claimedJob,
@@ -79,12 +79,6 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
   finishErasure(job: ErasureJob, report: string): Promise<boolean> {
     return Promise.resolve(
       this.connection.transaction(() => finishedJob(this.connection.database, job, report)),
-    );
-  }
-
-  abandonActorErasure(jobId: string): Promise<boolean> {
-    return Promise.resolve(
-      this.connection.transaction(() => abandonedActorJob(this.connection.database, jobId)),
     );
   }
 

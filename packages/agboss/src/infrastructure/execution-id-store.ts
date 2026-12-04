@@ -35,7 +35,6 @@ export type ExecutionIdStore = Pick<
   | "saveErasureState"
   | "finishErasure"
   | "cancelErasure"
-  | "abandonActorErasure"
   | "treesOfScope"
   | "markErased"
 > &

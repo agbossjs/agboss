@@ -410,13 +410,6 @@ export abstract class ExecutionLeaseRepository {
    */
   abstract cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
 
-  /**
-   * Ends an unfinished actor request that can never be finished (#1471, Decision 122: its rewrite is gone with an erased
-   * tenant and no key opens its seal), atomically: the job is `Cancelled`, its sealed actor id wiped, its epoch raised.
-   * `false` when there is no such unfinished actor request.
-   */
-  abstract abandonActorErasure(jobId: string): Promise<boolean>;
-
   /** One page of the trees a scope reaches, ordered by root execution id, from their fence rows. */
   abstract treesOfScope(
     scope: ErasureScope,

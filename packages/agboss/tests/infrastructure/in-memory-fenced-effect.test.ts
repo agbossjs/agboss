@@ -72,9 +72,6 @@ class ElsewhereExecutionLeaseRepository extends ExecutionLeaseRepository {
   clearFrameworkHold(): Promise<void> {
     return Promise.resolve();
   }
-  abandonActorErasure(): Promise<boolean> {
-    return Promise.resolve(false);
-  }
   cancelErasure(): Promise<never> {
     return Promise.reject(new Error("no erasure here"));
   }

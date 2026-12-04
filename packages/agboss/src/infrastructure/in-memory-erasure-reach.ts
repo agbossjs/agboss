@@ -43,23 +43,18 @@ export function refusedIfUnreadable(database: InMemoryDatabase, request: Erasure
     throw new ActorKeyMismatchError();
 }
 
-/** Ends an unfinished actor request (`Cancelled`, seal wiped, epoch raised); `false` when `jobId` is none. */
-export function abandonedInMemoryActorJob(database: InMemoryDatabase, jobId: string): boolean {
-  const row = database.erasureJobs.get(jobId);
-  if (row?.job.selector.kind !== ErasureKind.Actor || !isUnfinishedErasure(row.job.status))
-    return false;
-  database.erasureJobs.set(jobId, {
-    job: { ...withoutSeal(row.job), status: ErasureStatus.Cancelled, epoch: row.job.epoch + 1 },
-    leaseUntil: 0,
-  });
-  return true;
-}
-
 /** Ends every unfinished actor request of a tenant: its erasure takes their rewrites, and a seal must not outlive them. */
 export function abandonedInMemoryActorJobsOf(database: InMemoryDatabase, tenantId: string): void {
   for (const { job } of database.erasureJobs.values())
-    if (job.selector.kind === ErasureKind.Actor && job.selector.tenantId === tenantId)
-      abandonedInMemoryActorJob(database, job.jobId);
+    if (
+      job.selector.kind === ErasureKind.Actor &&
+      job.selector.tenantId === tenantId &&
+      isUnfinishedErasure(job.status)
+    )
+      database.erasureJobs.set(job.jobId, {
+        job: { ...withoutSeal(job), status: ErasureStatus.Cancelled, epoch: job.epoch + 1 },
+        leaseUntil: 0,
+      });
 }
 
 /** The tenant's roots no fence row names (a claim that carried no key): found by `execution_ids`, with no keys. */

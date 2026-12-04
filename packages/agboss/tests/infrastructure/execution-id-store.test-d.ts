@@ -37,7 +37,6 @@ describe("#1198: ExecutionIdStore asks for the cancel mark as well as the ids", 
         | "saveErasureState"
         | "finishErasure"
         | "cancelErasure"
-        | "abandonActorErasure"
         | "treesOfScope"
         | "markErased"
       > &

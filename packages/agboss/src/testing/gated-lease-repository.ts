@@ -189,11 +189,6 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
     return this.repository.finishErasure(job, report);
   }
 
-  async abandonActorErasure(jobId: string): Promise<boolean> {
-    await this.gate.passed();
-    return this.repository.abandonActorErasure(jobId);
-  }
-
   async cancelErasure(jobId: string): Promise<ErasureCancelOutcome> {
     await this.gate.passed();
     return this.repository.cancelErasure(jobId);
