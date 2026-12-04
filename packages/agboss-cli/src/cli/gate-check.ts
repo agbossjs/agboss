@@ -6,6 +6,8 @@ import { environmentProblems } from "./check-environment.js";
 import { modelProblemsOf } from "./check-models.js";
 import { assembleApplication, loadCliApplication } from "./cli-application.js";
 import { flagOption, textOption, type CommandContext } from "./context.js";
+import { gatesOf, runnerBoundaryWarningOf } from "../eval/project-policy.js";
+import { rootOf } from "../eval/surfaces-cli.js";
 import { CliError } from "./errors.js";
 import { testPresenceProblems, testsRequired } from "./gate-tests.js";
 import { GATES_FILE, type GatesPolicy, type Trigger } from "./gates-policy.js";
@@ -126,6 +128,9 @@ export async function gateCheck(
     assembleApplication(context, loaded, textOption(context.values, "profile")),
   );
   if (assembly.kind === "failed") return { kind: "unassembled", file, problems: assembly.problems };
+  const root = rootOf(context, loaded.path.file);
+  const boundary = runnerBoundaryWarningOf(root, gatesOf(root));
+  if (boundary !== undefined) context.say(`warning: ${boundary}`);
   const target: GateCheckTarget = {
     context,
     file,

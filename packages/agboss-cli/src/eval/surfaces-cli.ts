@@ -12,7 +12,7 @@ import { CliError, usageError } from "../cli/errors.js";
 import { contextOf } from "./source-context.js";
 import { applicationIdentityOf } from "./application-identity.js";
 import { suiteSurfaces } from "./suite-surfaces-cli.js";
-import { policyExclusionsOf, policySurfaceOf } from "./project-policy.js";
+import { gatesOf, policySurfaceOf, runnerBoundaryWarningOf } from "./project-policy.js";
 
 /**
  * `agboss eval surfaces [--suite <name> | --judge <name> | --policy | --all] [--json]` (#1466, #1480):
@@ -76,7 +76,7 @@ export async function collectSurfaces(
   let cohorts: ReadonlyMap<string, readonly string[]> = new Map();
   let projectPolicy = "";
   try {
-    const policy = policySurfaceOf(root, known, policyExclusionsOf(context, root));
+    const policy = policySurfaceOf(root, known);
     projectPolicy = policy.hash;
     if (wantsPolicy(selection)) list.push(policy);
     if (selection.policyOnly !== true) {
@@ -139,7 +139,9 @@ function selectionOf(context: CommandContext): Selection {
 
 export async function evalSurfacesCommand(context: CommandContext): Promise<CommandOutcome> {
   const selection = selectionOf(context);
-  const { surfaces } = await collectSurfaces(context, selection);
+  const { surfaces, root } = await collectSurfaces(context, selection);
+  const boundary = runnerBoundaryWarningOf(root, gatesOf(root));
+  if (boundary !== undefined && wantsPolicy(selection)) context.say(`warning: ${boundary}`);
   const judge = selection.judge;
   const listed = [...surfaces.values()]
     .filter((one) => judge === undefined || one.itemId === `judge:${judge}`)

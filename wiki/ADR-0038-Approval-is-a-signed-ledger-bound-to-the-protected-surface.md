@@ -183,13 +183,28 @@ A project adjusts the set in `gates.yaml` with `policy: { exclude?: string[], in
 names, `*` and `**` only; any other pattern is refused). `gates.yaml` and `gates.yml` can never be excluded, and
 any change of `policy.*` is a change of the project policy and needs its signature. The surface's parts are
 `policy` (the parsed `gates.yaml`), `signature` and one `file:<POSIX path>` part per file with the sha256 of its
-bytes (line endings of a text file read as `\n`), so `agboss eval review` and `agboss eval surfaces --policy`
+raw bytes (no normalisation; CRLF churn is `.gitattributes`' job), so `agboss eval review` and `agboss eval surfaces --policy`
 show the exact paths that changed. The runtime `compilerOptions` stay a separate digest for the build manifest
 and the cache key (#863, #1461).
 
-**The residual boundary:** code inside `src/**` and `tests/**` is not part of the project policy by default.
-A helper the runner loads (`setupFiles`, `globalSetup`) must live outside `tests/`, or be named in a signed
-`policy.include` (`include: ['tests/setup.ts']`).
+**The residual boundary:** code inside `src/**` and `tests/**` is not part of the project policy by default,
+with one exception: runner, bundler, linter and compiler configs (`vitest.config.*`, `vitest.workspace.*`,
+`vite.config.*`, `eslint.config.*`, `tsconfig*.json`) are in wherever they are and `policy.exclude` cannot take
+them out. A helper the runner loads (`setupFiles`, `globalSetup`) must live outside `tests/`, or be named in a
+signed `policy.include` (`include: ['tests/setup.ts']`); no config is parsed to find them, so
+`agboss eval surfaces --policy` and `agboss gate check` print a warning naming this boundary while a runner
+config exists and the project has no `policy.include`.
+
+**Out-of-root references.** Nothing is parsed to find what a config reaches above the project (a tsconfig
+`extends: "../tsconfig.base.json"`, a root `package.json`, lockfile or `.npmrc`). Inside git, every file
+directly in each folder from the project's parent up to the git top-level (not deeper) is in the area, as
+`file:../x`, with the same fail-closed rules (a link is refused). Outside git the scan stops at the project root.
+
+**Secrets and options.** A tracked `.env`, `.env.local` or `.env.*.local` fails closed (a leak and a policy
+input at once); an untracked one is left out. No command option excludes anything: `--ledger`, `--signers` and
+`--baseline-dir` do not take a path out of the area. Only the default locations are excluded; a non-default
+one is declared in the signed `policy.exclude`, which refuses any pattern that takes out `gates.yaml`, `.github`,
+`scripts`, `package.json` or a lockfile (so `**` and `*` are refused).
 
 ### What each part does not protect
 

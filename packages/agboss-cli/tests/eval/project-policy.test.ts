@@ -8,7 +8,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { SurfaceError } from "@agboss/core/internal";
-import { policySurfaceOf } from "../../src/eval/project-policy.js";
+import {
+  gatesOf,
+  policySurfaceOf,
+  runnerBoundaryWarningOf,
+} from "../../src/eval/project-policy.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -69,10 +73,34 @@ describe("what is in the policy area", () => {
     expect(filesOf(root)).toEqual(["package.json", "scripts/a/b.mjs", "vitest.config.ts"]);
   });
 
-  it("line endings of a text file do not move it, the bytes of a binary one do", () => {
+  it("the raw bytes are hashed: any line ending moves it (CRLF churn is .gitattributes' job)", () => {
     const root = project({ "a.txt": "one\ntwo\n", "b.bin": "x\0\r\ny" });
-    expect(moves(root, "a.txt", "one\r\ntwo\r\n")).toBe(false);
+    expect(moves(root, "a.txt", "one\r\ntwo\r\n")).toBe(true);
+    expect(moves(root, "a.txt", "one\rtwo\r")).toBe(true);
     expect(moves(root, "b.bin", "x\0\ny")).toBe(true);
+  });
+
+  it.each([
+    "src/vitest.config.ts",
+    "tests/vitest.workspace.ts",
+    "src/deep/vite.config.mjs",
+    "tests/eslint.config.js",
+    "src/tsconfig.json",
+    "tests/tsconfig.build.json",
+  ])("a runner or bundler config is in the area wherever it is: %s", (path) => {
+    const root = project({ [path]: "one" });
+    expect(filesOf(root)).toContain(path);
+    expect(moves(root, path, "two")).toBe(true);
+  });
+
+  it("a pinned config cannot be taken out by policy.exclude", () => {
+    const root = project({
+      "gates.yaml": "policy:\n  exclude: ['**/vitest.config.ts', 'src/**']\n",
+      "src/vitest.config.ts": "1",
+      "src/a.ts": "1",
+    });
+    expect(filesOf(root)).toContain("src/vitest.config.ts");
+    expect(filesOf(root)).not.toContain("src/a.ts");
   });
 });
 
@@ -89,9 +117,6 @@ describe("what is not", () => {
     ".agboss/types.d.ts",
     "dist/index.js",
     "coverage/lcov.info",
-    ".env",
-    ".env.local",
-    ".env.test.local",
     "__cassettes__/a.json",
     "tests/x/a.cassette.json",
     "deep/er/a.tool-cassette.json",
@@ -111,24 +136,11 @@ describe("what is not", () => {
     expect(moves(root, "dist/a.js", "2")).toBe(true);
   });
 
-  it("the ledger, the registry and the baselines the options name are outside it", () => {
-    const root = project({
-      "mine/ledger.jsonl": "1",
-      "mine/reg.jsonl": "1",
-      "mine/base/a.json": "1",
-    });
-    const options = {
-      excluded: [
-        join(root, "mine", "ledger.jsonl"),
-        join(root, "mine", "reg.jsonl"),
-        join(root, "mine", "base"),
-      ],
-    };
-    const before = policySurfaceOf(root, {}, options).hash;
-    for (const path of ["mine/ledger.jsonl", "mine/reg.jsonl", "mine/base/a.json"])
-      put(root, path, "2");
-    expect(policySurfaceOf(root, {}, options).hash).toBe(before);
-    expect(hashOf(root)).not.toBe(before);
+  it("an untracked .env, .env.local and .env.*.local are outside it", () => {
+    for (const path of [".env", ".env.local", ".env.test.local"]) {
+      const root = project({ [path]: "one" });
+      expect(moves(root, path, "two")).toBe(false);
+    }
   });
 });
 
@@ -154,17 +166,19 @@ describe("the signed settings of gates.yaml", () => {
 
   it("changing policy.* moves the hash", () => {
     const root = project({ "gates.yaml": "policy:\n  exclude: ['docs/**']\n" });
-    expect(moves(root, "gates.yaml", "policy:\n  exclude: ['docs/**', 'scripts/**']\n")).toBe(true);
+    expect(moves(root, "gates.yaml", "policy:\n  exclude: ['docs/**', 'tmp/**']\n")).toBe(true);
   });
 
-  it("gates.yaml and gates.yml cannot be excluded, nor can .git be included", () => {
+  it("gates.yaml and gates.yml cannot be excluded (refused), nor can .git be included", () => {
+    for (const pattern of ["gates.yaml", "gates.yml"])
+      expect(() =>
+        surfaceOf(project({ "gates.yaml": `policy:\n  exclude: ['${pattern}']\n` })),
+      ).toThrow(SurfaceError);
     const root = project({
-      "gates.yaml": "policy:\n  exclude: ['gates.yaml', 'gates.yml', '**']\n",
+      "gates.yaml": "policy:\n  include: ['.git/**']\n",
       "gates.yml": "a: 1\n",
     });
-    expect(filesOf(root)).toContain("gates.yaml");
-    expect(filesOf(root)).toContain("gates.yml");
-    expect(moves(root, "gates.yml", "a: 2\n")).toBe(true);
+    expect(filesOf(root).some((one) => one.startsWith(".git/"))).toBe(false);
   });
 
   it.each([
@@ -179,6 +193,58 @@ describe("the signed settings of gates.yaml", () => {
     ["a policy that is not YAML", "a: [\n"],
   ])("%s fails closed", (_name, gates) => {
     expect(() => surfaceOf(project({ "gates.yaml": gates }))).toThrow(SurfaceError);
+  });
+});
+
+describe("a path an option names is not left out", () => {
+  it("a file in the area stays in whatever --baseline-dir, --ledger or --signers say", () => {
+    // there is no option-based exclusion: only the default locations are out, a non-default one is declared in gates.yaml
+    const root = project({ ".github/workflows/ci.yml": "1", "mine/ledger.jsonl": "1" });
+    expect(moves(root, ".github/workflows/ci.yml", "2")).toBe(true);
+    expect(moves(root, "mine/ledger.jsonl", "2")).toBe(true);
+  });
+
+  it("policy.exclude takes a non-default ledger out", () => {
+    const root = project({
+      "gates.yaml": "policy:\n  exclude: ['mine/**']\n",
+      "mine/ledger.jsonl": "1",
+    });
+    expect(moves(root, "mine/ledger.jsonl", "2")).toBe(false);
+  });
+
+  it.each([
+    "**",
+    "*",
+    ".github",
+    ".github/**",
+    "scripts",
+    "scripts/**",
+    "package.json",
+    "*.json",
+    "package-lock.json",
+    "yarn.lock",
+    "gates.yaml",
+    "*.yaml",
+  ])("policy.exclude may not take out %s", (pattern) => {
+    const root = project({ "gates.yaml": `policy:\n  exclude: ['${pattern}']\n` });
+    expect(() => surfaceOf(root)).toThrow(SurfaceError);
+  });
+});
+
+describe("the boundary warning", () => {
+  it("a runner config and no policy.include: a warning naming the boundary", () => {
+    const root = project({ "vitest.config.ts": "1" });
+    expect(runnerBoundaryWarningOf(root, undefined)).toMatch(
+      /setup files.*tests\/.*policy\.include/u,
+    );
+  });
+  it("no runner config, or a policy.include: none", () => {
+    expect(runnerBoundaryWarningOf(project(), undefined)).toBeUndefined();
+    const root = project({
+      "vitest.config.ts": "1",
+      "gates.yaml": "policy:\n  include: ['tests/setup.ts']\n",
+    });
+    expect(runnerBoundaryWarningOf(root, gatesOf(root))).toBeUndefined();
   });
 });
 
@@ -242,6 +308,67 @@ describe("links and git", () => {
     put(root, "gates.yaml", `policy:\n  include: ['${path}']\n`);
     git(root, "add", "-f", "gates.yaml");
     expect(filesOf(root)).toContain(path);
+  });
+
+  it.each([".env", ".env.local", ".env.test.local"])(
+    "a tracked %s fails closed, an untracked one is left out",
+    (path) => {
+      const root = project({ [path]: "SECRET=1" });
+      git(root, "init", "-q");
+      expect(filesOf(root)).not.toContain(path);
+      git(root, "add", "-f", path);
+      expect(() => surfaceOf(root)).toThrow(/secrets file tracked in git/u);
+    },
+  );
+
+  describe("a monorepo: the ancestors up to the git top-level", () => {
+    const repo = (): string => {
+      const top = project({ "tsconfig.base.json": "1", ".npmrc": "a=1", "pkg/package.json": "{}" });
+      put(top, "package-lock.json", "1");
+      put(top, "other/x.json", "1");
+      put(top, "pkg/sub/package.json", "{}");
+      git(top, "init", "-q");
+      git(top, "add", "-A");
+      return top;
+    };
+
+    it("every file directly in each ancestor is in, by its path from the project", () => {
+      const top = repo();
+      expect(filesOf(join(top, "pkg", "sub"))).toEqual([
+        "../../.npmrc",
+        "../../package-lock.json",
+        "../../package.json",
+        "../../tsconfig.base.json",
+        "../package.json",
+        "package.json",
+      ]);
+      expect(filesOf(top).some((one) => one.startsWith(".."))).toBe(false);
+    });
+
+    it("a change in an ancestor file moves the hash, one in a sibling folder does not", () => {
+      const top = repo();
+      const sub = join(top, "pkg", "sub");
+      expect(moves(sub, "../../tsconfig.base.json", "2")).toBe(true);
+      expect(moves(sub, "../../other/x.json", "2")).toBe(false);
+    });
+
+    it("a symbolic link in an ancestor fails closed", () => {
+      const top = repo();
+      symlinkSync("tsconfig.base.json", join(top, "linked.json"));
+      expect(() => surfaceOf(join(top, "pkg", "sub"))).toThrow(SurfaceError);
+    });
+
+    it("a tracked .env in an ancestor fails closed", () => {
+      const top = repo();
+      put(top, ".env", "S=1");
+      git(top, "add", "-f", ".env");
+      expect(() => surfaceOf(join(top, "pkg", "sub"))).toThrow(/secrets file tracked/u);
+    });
+  });
+
+  it("outside git the scan stops at the project root", () => {
+    const top = project({ "tsconfig.base.json": "1", "pkg/package.json": "{}" });
+    expect(filesOf(join(top, "pkg"))).toEqual(["package.json"]);
   });
 
   it("an untracked install output is left out", () => {
