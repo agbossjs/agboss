@@ -21,11 +21,19 @@ const REFLECTIVE: ReadonlySet<string> = new Set([
   "__lookupSetter__",
 ]);
 
+/** The wrappers TypeScript lets stand around an expression and erases: they change nothing of what it is. */
+const isWrapper = (node: ts.Node): boolean =>
+  ts.isParenthesizedExpression(node) ||
+  ts.isAsExpression(node) ||
+  ts.isSatisfiesExpression(node) ||
+  ts.isNonNullExpression(node) ||
+  ts.isTypeAssertionExpression(node);
+
 /** Whether a node is one of the shapes that hold an assignment target inside a literal. */
 const isPatternPart = (parent: ts.Node, child: ts.Node): boolean =>
+  isWrapper(parent) ||
   ts.isObjectLiteralExpression(parent) ||
   ts.isArrayLiteralExpression(parent) ||
-  ts.isParenthesizedExpression(parent) ||
   ts.isSpreadAssignment(parent) ||
   ts.isSpreadElement(parent) ||
   ts.isShorthandPropertyAssignment(parent) ||
@@ -44,11 +52,14 @@ function isAssignmentTarget(literal: ts.Node): boolean {
   }
 }
 
-/** The key of a property of an assignment pattern `({ name } = x)`, `({ name: y } = x)`; none for any other node. */
+/**
+ * The key of a property of an object literal, fail closed: whether the literal is an assignment pattern (`({ name } = x)`) or a
+ * value cannot be told through every wrapper TypeScript lets stand around it, so a reflective key in any object literal is a read.
+ */
 function patternKeyOf(node: ts.Node): ts.Node | undefined {
-  const key =
-    ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node) ? node.name : undefined;
-  return key !== undefined && isAssignmentTarget(node.parent) ? key : undefined;
+  return ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)
+    ? node.name
+    : undefined;
 }
 
 /** The name a key says: an identifier, a string, a computed key that is a literal. */

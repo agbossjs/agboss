@@ -240,7 +240,8 @@ describe("reflection", () => {
         ),
       ),
     ).toBe("");
-    expect(value("({ constructor: 1, __proto__: null })")).toBe("");
+    // fail closed: a literal with a reflective key may be a pattern
+    expect(value("({ constructor: 1 })")).toContain("global#.constructor");
   });
 
   it("an assignment target is told wherever it stands: a nested pattern, a list, a for-of, a for-in, parentheses, a spread", () => {
@@ -253,8 +254,17 @@ describe("reflection", () => {
       "let F;\n({ ...{ constructor: F } } = {} as never);",
     ])
       expect(data(`${code}\nexport const ORDER = 1;\n`)).toContain("global#.constructor");
-    expect(data("let o = 1;\no += 1;\nexport const ORDER = { constructor: o };\n")).toBe("");
-    expect(data("let o;\no = { constructor: 1 };\nexport const ORDER = o;\n")).toBe("");
+    expect(data("let o = 1;\no += 1;\nexport const ORDER = { a: o };\n")).toBe("");
+    for (const wrapped of [
+      "({ constructor: F } as never)",
+      "({ constructor: F } satisfies object)",
+      "({ constructor: F })!",
+      "(<never>{ constructor: F })",
+    ])
+      expect(data(`let F;\n${wrapped} = {} as never;\nexport const ORDER = 1;\n`)).toContain(
+        "global#.constructor",
+      );
+    expect(data("let o;\no = { a: 1 };\nexport const ORDER = o;\n")).toBe("");
   });
 });
 

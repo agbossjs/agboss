@@ -620,8 +620,10 @@ describe("the fifth review: a structural allowlist", () => {
     );
   });
 
-  it("an object literal that is no assignment target reads nothing", () => {
-    expect(reaching("export const ORDER = { constructor: 1, a: { __proto__: null } };\n")).toBe("");
+  it("an object literal with a reflective key is told, whatever it is for", () => {
+    expect(
+      reaching("export const ORDER = { constructor: 1, a: { __proto__: null } };\n"),
+    ).toContain("global#.");
   });
 
   it("an instantiation expression of a global is a value, not a type", () => {

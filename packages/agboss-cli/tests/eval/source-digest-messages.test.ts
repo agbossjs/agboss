@@ -141,7 +141,7 @@ describe("the suites", () => {
     ).toEqual([
       [
         "eval-suites/desk.eval-suite.ts",
-        "desk-eval-suite reads its cases from a dataset (casesFrom): a dataset's records are not digested yet",
+        "the dataset ./cases.jsonl is not there: its records are not digested",
       ],
     ]);
     expect(
