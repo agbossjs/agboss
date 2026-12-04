@@ -7,6 +7,7 @@ import type { EvalCase, EvalCaseOf } from "./cases.js";
 import type { ToolEvalMode } from "./node-case.js";
 import { EvalCascade } from "./checks.js";
 import type { EvalToolExpectations } from "./tool-expectations.js";
+import type { EvalPareto, EvalRatchetNoiseFloor, EvalSlicePath } from "./policy.js";
 
 /**
  * `@EvalSuite` (#396, `@agboss/core/eval`): a named set of cases run through one start of an
@@ -44,6 +45,17 @@ export interface EvalSuiteCommon {
   readonly tenant?: unknown;
   /** The execution's values of every case that gives none of its own (#862). */
   readonly execution?: unknown;
+  /**
+   * Cohorts the report slices its pass rate by, besides the cases' `tags` (#864): a dimension and where it is
+   * read — `{ region: "input.region", plan: "tenant.plan" }`; a case with no such value is in `region:_unset`.
+   */
+  readonly slices?: Readonly<Record<string, EvalSlicePath>>;
+  /** How far a cohort's pass rate may fall against the baseline, from 0 (default) to 1; an invariant's is 0 (`eval.slice-regressed`, exit 5). */
+  readonly sliceTolerance?: number;
+  /** What a run may cost, take or retry more than its baseline (`eval.pareto-regressed`, exit 5); gates the run, never moves the baseline. */
+  readonly pareto?: EvalPareto;
+  /** The noise a baseline saved without a signature may take on over its last signed anchor; default 3 % cost, 3 % tokens, 15 % latency. */
+  readonly ratchetNoiseFloor?: EvalRatchetNoiseFloor;
 }
 
 /** A suite of a workflow: every case a thread of turns through one start. */

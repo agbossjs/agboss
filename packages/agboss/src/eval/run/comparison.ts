@@ -1,3 +1,4 @@
+import type { EvalParetoBreach, EvalSliceComparison } from "./compare-gates.js";
 /**
  * A run compared with a baseline (#396 PR 3): `agboss eval run --baseline <run.json>` reads each
  * case against the same case of an earlier run artifact (a run of `main`, kept with `--report`).
@@ -42,11 +43,15 @@ export interface EvalCaseComparison {
 export interface EvalRunComparison {
   /** The baseline file as given to `--baseline`. */
   readonly file: string;
-  /** What the baseline ran on and when. */
+  /** What the baseline ran on and when (a compact baseline keeps no time: `startedAt` is then absent). */
   readonly configHash: string;
-  readonly startedAt: Date;
+  readonly startedAt?: Date;
   readonly runs: number;
   readonly cases: readonly EvalCaseComparison[];
   /** The names of the cases that regressed. */
   readonly regressed: readonly string[];
+  /** The pass rate of each cohort over the cases both have, and the ones that fell past their tolerance (#864). */
+  readonly slices?: readonly EvalSliceComparison[];
+  /** The Pareto budgets the run is over (#864). */
+  readonly pareto?: readonly EvalParetoBreach[];
 }

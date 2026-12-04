@@ -6,7 +6,8 @@ import type { EvalPauseScript } from "./pauses.js";
 import type { EvalToolExpectations } from "./tool-expectations.js";
 import type { EvalGiven, EvalNodeExpected } from "./node-case.js";
 import type { VariantRelation } from "./variant-relation.js";
-import type { EvalRetrievalExpectations } from "./retrieval-expectations.js";
+import type { RetrievalExpectation } from "../../rag/retrieval-evaluation.js";
+import type { EvalTier } from "./tier.js";
 
 /**
  * The cases of an eval suite (#396): each one a thread of its own — `history` written into it
@@ -60,7 +61,7 @@ export interface EvalCase {
   /** What the run's tool calls must and must not be, checked before the judges. */
   readonly tools?: EvalToolExpectations;
   /** What the run's knowledge bases must and must not have found, checked at $0 after the tools (#887). */
-  readonly retrieval?: EvalRetrievalExpectations;
+  readonly retrieval?: RetrievalExpectation;
   /** `@Judge` classes of this case only, after the suite's. */
   readonly judges?: readonly Class<object>[];
   /** Variants of the last turn (`--metamorphic`), each with the relation its run must have to the case's. */
@@ -73,6 +74,12 @@ export interface EvalCase {
   readonly beforeAttempt?: EvalAttemptHook;
   /** After each run of this case, passed or not (before the suite's `afterAttempt`). */
   readonly afterAttempt?: EvalAttemptHook;
+  /** `EvalTier.Core` (default) runs in every gate, `EvalTier.Full` only in the wider runs; part of the case's protected surface (#864, #1466). */
+  readonly tier?: EvalTier;
+  /** The cohorts the case is in: `region:eu` as written, a bare word as `tag:<word>` (#864, #1480). */
+  readonly tags?: readonly string[];
+  /** The case guards an invariant: its cohort's pass rate may not fall at all (#864). */
+  readonly isInvariant?: boolean;
 }
 
 /**

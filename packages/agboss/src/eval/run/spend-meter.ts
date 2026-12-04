@@ -92,3 +92,34 @@ export const hasBudget = (options: {
   readonly maxSpendUsd?: Usd | undefined;
   readonly maxTokens?: number | undefined;
 }): boolean => options.maxSpendUsd !== undefined || options.maxTokens !== undefined;
+
+/** The meter of a run: the one a run of several suites shares, else one made of its own limits. */
+export const meterOfRun = (options: {
+  readonly meter?: SpendMeter | undefined;
+  readonly maxSpendUsd?: Usd | undefined;
+  readonly maxTokens?: number | undefined;
+}): SpendMeter => options.meter ?? new SpendMeter(budgetOf(options));
+
+/** The artifact's `budget` field: there when the run has a limit or shares a meter. */
+export function budgetFieldOf(
+  options: {
+    readonly meter?: SpendMeter | undefined;
+    readonly maxSpendUsd?: Usd | undefined;
+    readonly maxTokens?: number | undefined;
+  },
+  meter: SpendMeter,
+): { readonly budget?: EvalBudgetReport } {
+  const budget = budgetReportOf(options, meter);
+  return budget === undefined ? {} : { budget };
+}
+
+/** What the artifact says of the limits: absent when the run has none (and no shared meter). */
+export const budgetReportOf = (
+  options: {
+    readonly meter?: SpendMeter | undefined;
+    readonly maxSpendUsd?: Usd | undefined;
+    readonly maxTokens?: number | undefined;
+  },
+  meter: SpendMeter,
+): EvalBudgetReport | undefined =>
+  hasBudget(options) || options.meter !== undefined ? meter.report() : undefined;

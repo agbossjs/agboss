@@ -80,6 +80,8 @@
         "tests/fixtures/**/*.application.ts",
         // loaded by path: the profile files a test names with `--profile`
         "tests/fixtures/**/config/*.config.ts",
+        // loaded by path: the eval suites `agboss eval run --all` finds next to an application (#864)
+        "tests/fixtures/**/eval-suites/*.eval-suite.ts",
       ],
       "project": ["src/**/*.ts", "tests/**/*.ts"],
       // the version a generated project depends on (src/scaffold/project.ts), run by the e2e tests

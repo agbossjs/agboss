@@ -1,9 +1,7 @@
 import type { Class } from "../../components/injection.js";
 import type { EvalToolExpectations } from "./tool-expectations.js";
-import {
-  hasRetrievalExpectations,
-  type EvalRetrievalExpectations,
-} from "./retrieval-expectations.js";
+import type { RetrievalExpectation } from "../../rag/retrieval-evaluation.js";
+import { hasRetrievalExpectations } from "./retrieval-expectations.js";
 
 /**
  * The checks of an eval suite (#396): what decides whether one run of a case passed, in order — the
@@ -74,7 +72,7 @@ export function checksOf(
   written: {
     readonly judges?: readonly Class<object>[];
     readonly tools?: EvalToolExpectations;
-    readonly retrieval?: EvalRetrievalExpectations;
+    readonly retrieval?: RetrievalExpectation;
   },
 ): readonly EvalCheck[] {
   const tools: readonly EvalCheck[] =

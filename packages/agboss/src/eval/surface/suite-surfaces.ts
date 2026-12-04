@@ -7,6 +7,7 @@ import { canonicalDigest, SurfaceError, sha256Hex } from "../../trust/canonical.
 import { modelIdentityDigest } from "../../trust/digests.js";
 import type { Surface } from "../../trust/surface.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
+import { JUDGE_GATE_TOLERANCES } from "../judge-gate/gate.js";
 import { caseSurfaceOf, type CaseEvidence } from "./case-surface.js";
 import { classIdOf, type SurfaceContext } from "./context.js";
 import { judgeEvidenceOf } from "./judge-evidence.js";
@@ -70,7 +71,7 @@ function fixturesOf(files: SuiteFiles, name: string): unknown {
     .map((line) => JSON.parse(line) as unknown);
 }
 
-/** The model identity as the judge declares it; the profile-resolved snapshot is a follow-up (#871, #1461). */
+/** The model identity as the judge declares it, where the context resolves none (`judgeWorldOf`). */
 const declaredModelIdentity = (record: JudgeRecord): string =>
   modelIdentityDigest({
     provider: record.modelProvider === undefined ? "default" : classIdOf(record.modelProvider),
@@ -97,11 +98,13 @@ export function surfacesOfSuite(
       if (record === undefined) throw new TypeError(`${cls.name}: not a @Judge class`);
       const sourceDigest = context.sourceDigestOf?.(cls);
       const fixtures = fixturesOf(files, record.name);
+      const world = context.judgeWorldOf?.(cls);
       return judgeSurfaceOf(
         record,
         {
-          ...judgeEvidenceOf(record, readOf(files)),
-          modelIdentityDigest: declaredModelIdentity(record),
+          ...judgeEvidenceOf(record, readOf(files), world?.renderedPrompt),
+          modelIdentityDigest: world?.modelIdentityDigest ?? declaredModelIdentity(record),
+          tolerances: JUDGE_GATE_TOLERANCES,
           ...(fixtures === undefined ? {} : { fixtures: canonicalDigest(fixtures) }),
           ...(sourceDigest === undefined ? {} : { sourceDigest }),
         },

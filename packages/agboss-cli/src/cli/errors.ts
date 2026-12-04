@@ -4,11 +4,15 @@ import { ScaffoldConflictError, ScaffoldError, ScaffoldUsageError } from "../sca
 import { NoTextStartError } from "./text-start.js";
 
 /** What went wrong, as an agent tells it apart: by the exit code (#198). */
-export type CliErrorKind = "internal" | "usage" | "project" | "conflict" | "quality";
+export type CliErrorKind =
+  "internal" | "usage" | "project" | "conflict" | "quality" | "gate" | "blocked";
 
 /**
  * 0 ok · 1 internal · 2 usage · 3 invalid project · 4 conflict · 5 quality (#396: an eval case
- * regressed against its baseline — the agent got worse, the project still loads).
+ * regressed against its baseline — the agent got worse, the project still loads) · 7 project gate
+ * (a baseline that does not match the protected surfaces, #864) · 8 eval blocked (the eval could not
+ * decide: `eval.budget-exceeded`, #864; a model judge that is not reliable or has no approved
+ * fixtures: `eval.judge-unreliable`, `eval.judge-inconclusive`, `eval.judge-unapproved-fixtures`, #871). 6 (compatibility) belongs to `agboss check --against`.
  */
 export const EXIT_CODES: Readonly<Record<CliErrorKind, number>> = {
   internal: 1,
@@ -16,6 +20,8 @@ export const EXIT_CODES: Readonly<Record<CliErrorKind, number>> = {
   project: 3,
   conflict: 4,
   quality: 5,
+  gate: 7,
+  blocked: 8,
 };
 
 /** A failure the CLI reports in one line (and in the JSON envelope as `error: { code, message }`). */

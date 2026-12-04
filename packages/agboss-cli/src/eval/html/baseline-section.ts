@@ -67,7 +67,7 @@ function baselineOf(report: EvalRunReport, comparison: EvalRunComparison): HtmlE
     factsOf([
       ["Baseline", comparison.file],
       ["Its config", comparison.configHash],
-      ["Its start", comparison.startedAt.toISOString()],
+      ["Its start", comparison.startedAt?.toISOString() ?? "not kept"],
       ["Its runs per case", k],
       ["Regressed", comparison.regressed.join(", ") || "none"],
     ]),

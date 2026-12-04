@@ -359,7 +359,7 @@ and `; `.) `agboss chat` sends what is typed as a text, so its start takes `Work
 | `agboss check --models` | every model setting of every workflow of the application against what its resolved provider says the model supports, and OpenRouter's pinned hosts and quantizations against each served model's endpoints (`[model.no-matching-endpoint]`, #395) — all problems at once, exit 1 on any; no model call, but it connects, so the secrets of the application's `defineEnv` references must be set (with `--strict`, each unset one is `[environment.missing-variable]`) — a missing one names its variable ([Model providers](Model-providers#fail-fast-settings-must-fit-their-models)) |
 | `agboss check --cassettes` | also every VCR cassette under the working directory against the application's components (#395): a component whose prompt or schema hash changed since it was recorded, or one the application no longer has, is `[vcr.stale-cassette]` (exit 3) — fixed by `AGBOSS_VCR_MODE=record-stale npm test`, never by a hand edit; a version 1 cassette (no longer read) is `[test.cassette-missing]`, re-recorded by `AGBOSS_VCR_MODE=record npm test`; no test runs, no key ([Testing](Testing#stale-cassettes-395)) |
 | `agboss check --federation <snapshot…>` | also the application's declared contracts against its neighbours' `agboss describe --json` snapshots — files or folders of them, read from disk, no network (#398 PR 4): `[federation.missing-target]`, `[federation.incompatible-schema]` (structural, with the consumer's workflows and tools it affects), `[federation.snapshot-schema]`, `[federation.duplicate-application]`, and with the project's own earlier snapshot `[federation.version-not-bumped]` (a warning, an error under `--strict`); exit 3 on a problem ([A2A](A2A#8-the-federation-check-398-pr-4)) |
-| `agboss eval run [--suite <name>] [--runs <k>] [--mode <fast-gate|stability>] [--report <run.json>] [--html <file>] [--baseline <run.json> [--fail-on-regression]] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]] [--metamorphic | --no-metamorphic] [--profile <list>]` | run an `@EvalSuite` on the application: each case up to k times (the fast gate stops a case at its first failure, `--mode stability` runs them all, #864), its checks under the cascade, pass@k / pass^k per case, the run artifact ([Eval suites](Eval-Suites#running-a-suite-agboss-eval-run), #396), its HTML report (#397); each case against a baseline, exit 5 on a regression; failures injected into its model calls ([Eval suites](Eval-Suites#under-failures---chaos)) |
+| `agboss eval run [--suite <name> | --all] [--concurrency <n>] [--tier <core|full>] [--runs <k>] [--mode <fast-gate|stability>] [--report <run.json>] [--html <file>] [--baseline <file.json> | --no-baseline] [--baseline-dir <dir>] [--save-baseline [<file.json>]] [--max-spend <usd>] [--max-tokens <n>] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]] [--metamorphic | --no-metamorphic] [--skip-judge-gate] [--judge-gate-runs <k>] [--judge-gate-ttl <duration>] [--profile <list>]` | run an `@EvalSuite` on the application: each case up to k times (the fast gate stops a case at its first failure, `--mode stability` runs them all, #864), its checks under the cascade, pass@k / pass^k per case, the run artifact ([Eval suites](Eval-Suites#running-a-suite-agboss-eval-run), #396), its HTML report (#397); `--all` runs every suite of the application on one build of it, `--concurrency` cases at once; each suite against its own baseline when it has one (exit 5 on a regression), `--max-spend` / `--max-tokens` end the run when reached (exit 8); failures injected into its model calls ([Eval suites](Eval-Suites#under-failures---chaos)) |
 | `agboss eval show <run.json> [--html <file>]` | a saved run artifact: its table, and with `--html` its self-contained HTML report — nothing runs, no key ([Eval suites](Eval-Suites#the-html-report---html-and-agboss-eval-show-397), #397) |
 | `agboss eval ui [--dir <folder>] [--port N] [--labels-dir <folder>] [--taxonomy <file>] [--labeler <name>] [--application <path>]` | a folder of run artifacts served on 127.0.0.1 behind the token it prints — the runs, their attempts, each run's report, labels of judge verdicts into `eval/labels/<suite>.jsonl` and κ, a run's kept execution saved as a golden case of its suite — until Ctrl+C; nothing runs ([Eval suites](Eval-Suites#browsing-runs-agboss-eval-ui-397), #397) |
 | `agboss eval review [--suite <name>] [--json]` | what waits for a signature — items with no approval, items edited since, forks, removed items with no retirement — each distinct change once with its count, and since when; signs nothing (#1467) |
@@ -386,8 +386,11 @@ and `; `.) `agboss chat` sends what is typed as a text, so its start takes `Work
 Every command that loads the application takes `--application <path>` (and `--profile <list>` where it builds the application); exit codes
 are 0 ok · 1 internal · 2 usage (an unknown option, start or knowledge base, an input that does not
 fit) · 3 invalid project (no application path, a module without one `@Application`, an assembly
-problem) · 4 conflict · 5 quality (`agboss eval run --fail-on-regression`: a case regressed against its
-baseline, `eval.regressed`, #396).
+problem) · 4 conflict · 5 quality (`agboss eval run`: a case regressed against its baseline,
+`eval.regressed`, #396) · 7 project gate (`eval run --save-baseline` when the baseline would not match the
+protected surfaces, #864) · 8 eval blocked (`eval run`: `--max-spend` / `--max-tokens` reached,
+`eval.budget-exceeded`, #864; a model judge that is not reliable or has no approved fixtures:
+`eval.judge-unreliable`, `eval.judge-inconclusive`, `eval.judge-unapproved-fixtures`, #871).
 
 `agboss chat` and `agboss run` build the application with `createApp` (the profile applied), send the
 input to the chosen start, print the finish's output, ask in the terminal about each pause the
@@ -403,18 +406,21 @@ the folder of the `package.json` that holds the application, not the working dir
 `eval` is one command of five subcommands, each with its own options and help (`agboss help eval run`,
 `agboss eval run --help`; `agboss help eval --json` lists them under `subcommands`):
 
-- `agboss eval run [--suite <name>] [--runs <k>] [--mode <fast-gate|stability>] [--report <run.json>]
-  [--html <file>] [--baseline <run.json> [--fail-on-regression]] [--chaos <rate> --chaos-seed <n>
-  [--chaos-failures <list>]] [--metamorphic | --no-metamorphic] [--profile <list>]` — an eval suite on the
+- `agboss eval run [--suite <name> | --all] [--concurrency <n>] [--tier <core|full>] [--runs <k>] [--mode <fast-gate|stability>]
+  [--report <run.json>] [--html <file>] [--baseline <file.json> | --no-baseline] [--baseline-dir <dir>] [--save-baseline [<file.json>]] [--max-spend <usd>] [--max-tokens <n>] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]] [--metamorphic | --no-metamorphic] [--profile <list>]` — an eval suite (`--all`: every suite) on the
   application ([Eval suites](Eval-Suites#running-a-suite-agboss-eval-run)). Exit 0 when the suite
   ran, whatever its pass rates; 2 for `--runs` below 1, a `--mode` that is neither `fast-gate` nor `stability`, or `--metamorphic` with `--no-metamorphic` (`usage.option-value`), `eval.unknown-suite`,
   `eval.report-too-large` (the HTML page above 16 MB even without timelines; the artifact is written first), a `--baseline`
   that does not exist (`eval.run-not-found`) or is no run artifact of the suite (`eval.run-invalid`)
-  or `--fail-on-regression` without `--baseline`, `--chaos` without `--chaos-seed` or the other way
+  or `--baseline` with `--no-baseline`, a `--max-spend` that is no amount from 0, a `--max-tokens` or
+  `--concurrency` that is no whole number, `--all` with `--suite`, `--baseline <file>` or `--save-baseline <file>`,
+  `--chaos` with `--concurrency` above 1, `--chaos` without `--chaos-seed` or the other way
   round (`usage.missing-option`), a chaos rate outside (0, 1], a seed that is not a whole number or
   an unknown `--chaos-failures` name (`usage.option-value`); 3 when the suite does not assemble (`graph.rules`)
-  or its cases' values do not fit (`eval.case-invalid`); 5 with `--fail-on-regression` when a case
-  regressed (`eval.regressed`) — a case flaky on the baseline is quarantined
+  or its cases' values do not fit (`eval.case-invalid`); 5 when a case regressed against the suite's
+  baseline (`eval.regressed`; there is no flag for it: a suite that has a baseline is gated) or when
+  `--save-baseline` is refused for a case that did not pass every run (`eval.baseline-broken`); 8 when
+  `--max-spend` / `--max-tokens` ended the run (`eval.budget-exceeded`) — a case flaky on the baseline is quarantined
   ([Eval suites](Eval-Suites#against-a-baseline-baseline-runjson)).
 - `agboss eval show <run.json> [--html <file>]` (#397) — a saved run artifact read back: the table
   `eval run` prints and, with `--html`, the same self-contained HTML report

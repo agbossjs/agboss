@@ -113,10 +113,8 @@ export {
   type ToolInputPartialOf,
   type ToolInvariant,
 } from "./suite/tool-expectations.js";
-export type {
-  EvalRetrievalData,
-  EvalRetrievalExpectations,
-} from "./suite/retrieval-expectations.js";
+export type { EvalRetrievalData } from "./suite/retrieval-expectations.js";
+export type { RetrievalExpectation } from "../rag/retrieval-evaluation.js";
 /** @beta Type machinery of the eval cases: not a contract, names may change. */
 export type * as EvalTypes from "./eval-types.js";
 export { runEvalSuite, type RunEvalSuiteOptions } from "./run/public-run.js";
@@ -156,3 +154,18 @@ export {
   type RunJudgeGateOptions,
 } from "./judge-gate/run.js";
 export { EvalBudgetLimit, type EvalBudget, type EvalBudgetReport } from "./run/spend-meter.js";
+export { EvalTier } from "./suite/tier.js";
+export {
+  DEFAULT_RATCHET_NOISE_FLOOR,
+  type EvalPareto,
+  type EvalRatchetNoiseFloor,
+  type EvalRunPolicy,
+  type EvalSlicePath,
+} from "./suite/policy.js";
+export type { EvalCaseMetrics } from "./run/case-metrics.js";
+export {
+  EvalParetoMetric,
+  type EvalGateComparison,
+  type EvalParetoBreach,
+  type EvalSliceComparison,
+} from "./run/compare-gates.js";

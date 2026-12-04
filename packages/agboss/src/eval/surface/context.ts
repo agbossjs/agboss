@@ -18,8 +18,22 @@ export interface SurfaceContext {
    * the closure of the project symbols it uses. None: such a class is named only.
    */
   readonly sourceDigestOf?: (cls: Class) => string | undefined;
+  /**
+   * What a judge is in the workflow it is judged in (#871): its prompt rendered with that workflow's
+   * `promptVariables` and the model identity its profile resolves to. None: the template and the
+   * model as the judge declares them.
+   */
+  readonly judgeWorldOf?: (cls: Class) => JudgeWorld | undefined;
   /** The digest of an inline function (a hook, a predicate, a custom relation); default `functionSourceDigest`. */
   readonly functionDigest?: FunctionDigest;
+}
+
+/** A judge as the workflow and the profile it is judged in resolve it. */
+export interface JudgeWorld {
+  /** The criterion with `{{variables}}` filled in. */
+  readonly renderedPrompt?: string;
+  /** `modelIdentityDigest(…)` of the model it calls. */
+  readonly modelIdentityDigest?: string;
 }
 
 /** A component by its declared name; a class no decorator describes by its own `name`. */

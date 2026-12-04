@@ -10,6 +10,8 @@ import type {
 } from "../../src/eval/index.js";
 import type { EvalCasePasses } from "../../src/eval/run/comparison.js";
 import type { EvalRunOptions } from "../../src/eval/run/run-suite.js";
+import type { EvalWorkers } from "../../src/eval/run/eval-workers.js";
+import type { SpendMeter } from "../../src/eval/run/spend-meter.js";
 import type { RunEvalSuiteOptions } from "../../src/eval/run/public-run.js";
 
 /** #864: type pins of the fast gate, the stability measurement and the unknown pass@k. */
@@ -45,5 +47,11 @@ describe("#864: type pins", () => {
     expectTypeOf<EvalRunOptions["mode"]>().toEqualTypeOf<EvalRunMode | undefined>();
     expectTypeOf<RunEvalSuiteOptions["mode"]>().toEqualTypeOf<EvalRunMode | undefined>();
     expectTypeOf<EvalSuiteOptions["runs"]>().toEqualTypeOf<number | undefined>();
+  });
+
+  it("a run takes its concurrency, a pool of workers or a meter shared with other suites (#864 part 2)", () => {
+    expectTypeOf<EvalRunOptions["concurrency"]>().toEqualTypeOf<number | undefined>();
+    expectTypeOf<EvalRunOptions["workers"]>().toEqualTypeOf<EvalWorkers | undefined>();
+    expectTypeOf<EvalRunOptions["meter"]>().toEqualTypeOf<SpendMeter | undefined>();
   });
 });

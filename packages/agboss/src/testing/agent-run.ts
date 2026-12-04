@@ -5,7 +5,7 @@ import type { Class } from "../components/injection.js";
 import { JudgeVerdict } from "../components/judge-decorators.js";
 import { newRunContext } from "../core/run-context.js";
 import { CostReport, type UsageRecord } from "../finops/usage.js";
-import { runInFrame } from "../flow/context/frame.js";
+import { runInFrame, type FrameLease } from "../flow/context/frame.js";
 import { contextsOutsideExecution } from "../flow/context/runtime-contexts.js";
 import { answerReadingOf, loopPoliciesOf } from "../flow/runtime/loop-policies.js";
 import { inputMessageOf } from "../flow/runtime/input-message.js";
@@ -32,6 +32,8 @@ import type {
 } from "./agent-types.js";
 import { contextValuesOf, isMessage, replyOf, scopeOf, stateOf, TEST_RUN } from "./agent-state.js";
 import { TestSetupError } from "./errors.js";
+import { testFenceLeaseOf } from "./fence.js";
+import { holdTestLease } from "./test-lease.js";
 import { nodeNameOf } from "./failure-facts.js";
 import { judgeKeyOf } from "./scripted-gateway.js";
 
@@ -66,6 +68,8 @@ class AgentSite implements AgentSlice {
   readonly #definition: AgentDefinition;
   readonly #isScripted: (key: string) => boolean;
   readonly #isText: boolean;
+  /** The calls made so far: each holds a lease of its own. */
+  #calls = 0;
 
   constructor(built: BuiltApp, target: Class, isScripted: (key: string) => boolean) {
     const name = nodeNameOf(target);
@@ -135,8 +139,13 @@ class AgentSite implements AgentSlice {
   }
 
   /** The run's config: its context (the tenant, owner and stream of the call), the clock, the signal. */
-  #configOf(state: ExecutionStateType, options: AgentCallOptions): RunnableConfig {
+  #configOf(
+    state: ExecutionStateType,
+    options: AgentCallOptions,
+    lease: FrameLease,
+  ): RunnableConfig {
     const controller = new AbortController();
+    const clock = this.#built.deps.clock ?? systemClock;
     const run = {
       ...newRunContext({
         runId: TEST_RUN,
@@ -146,9 +155,10 @@ class AgentSite implements AgentSlice {
         tenantId: state.contexts.tenant.tenantId,
       }),
       fingerprintKeys: TEST_IDEMPOTENCY_KEYS,
+      // the call's held lease: an `Idempotency` tool fences its effects under it, as in a unit runner
+      lease,
       ...(options.onStream === undefined ? {} : { stream: new RunStream(options.onStream) }),
     };
-    const clock = this.#built.deps.clock ?? systemClock;
     return { configurable: { run, clock }, signal: controller.signal };
   }
 
@@ -159,7 +169,17 @@ class AgentSite implements AgentSlice {
   ): Promise<AgentRun> {
     const { deps } = this.#built;
     const state = this.#stateFor(input, tenant, options);
-    const config = this.#configOf(state, options);
+    const clock = deps.clock ?? systemClock;
+    this.#calls += 1;
+    const lease = testFenceLeaseOf(
+      {},
+      {
+        tenantId: state.contexts.tenant.tenantId,
+        executionId: `${TEST_RUN}-${String(this.#calls)}`,
+        clock,
+      },
+    );
+    const config = this.#configOf(state, options, lease);
     const spent: UsageRecord[] = [];
     const workflow = workflowIdentityOf(deps);
     const frame = stepFrameOf(this.#node, state, config, {
@@ -174,9 +194,10 @@ class AgentSite implements AgentSlice {
       },
     };
     const site = { node: this.#node, loops: this.#loops(), deps, state, config };
+    const release = await holdTestLease(deps.container, lease, clock);
     const visit = await runInFrame({ ...frame, services }, () =>
       agentVisit(site, this.#boundaryOf(state, input)),
-    );
+    ).finally(release);
     const { value, variant } = visit.value ?? { value: undefined, variant: undefined };
     return {
       output: replyOf(value, this.#isText),

@@ -444,8 +444,23 @@ unreliable judge cannot give a trusted green gate, and the agents it would have 
 Each rate carries its sample and the lower end of its 95 % Wilson interval; a judge is run `runs` times per
 fixture (`runJudgeGate`), each run a trial.
 
-This is the core of the gate. Fixtures signed through approval, the judge's surface hash, `agboss eval
-seed-judge`, the project gate's `[judge.unapproved-fixtures]` and the verdict cache are still to come.
+`agboss eval run` runs the gate before it scores: every model judge of the suite is run on its fixtures
+through the application's own judge (its models, its frame, its criterion rendered with the workflow's
+`promptVariables`), `--judge-gate-runs <k>` times per fixture. A judge that is not reliable stops the run with
+exit code 8 (`eval.judge-unreliable`, `eval.judge-inconclusive`, `eval.judge-unapproved-fixtures`); no agent is
+blamed. The fixtures are part of the judge's protected surface, so a project with a signers registry needs the
+judge signed (`agboss eval approve`) before the gate runs, and too few fixtures of a kind is
+`[judge.unapproved-fixtures]`. A reliable verdict is cached in `.agboss/eval-cache/` under the judge's surface
+hash and the profile, for `--judge-gate-ttl` (default: `judgeGateTtl` of `gates.yaml`, else no cache);
+`protected`, `release` and `schedule` gates use a ttl of 0. `--skip-judge-gate` runs without the gate: the run
+says it is unverified, and `--save-baseline` refuses it. A fixture carries the `tenant` and `execution` values
+the judge's injected contexts read, like an eval case. Drafts wait in `judges/<judge>.fixture-drafts.jsonl`, outside the judge's surface:
+`agboss eval review --judge <J> --list` shows them, `agboss eval approve --judge <J> --fixture <ids> --key <path>`
+moves the chosen ones into the fixtures file and signs the judge in the same batch — only the fixtures: the judge
+must already be approved, and a change of any other part of it stops the command (both files are put back if the
+signature fails). A fixture's `id` is `[A-Za-z0-9._-]+`, and what review prints of a draft has its control
+characters replaced. Still to come: `agboss eval seed-judge`, the project gate's own check, `eval calibrate --live`
+and `eval rescore-baseline`.
 
 ## `[judge.wrong-output]`
 

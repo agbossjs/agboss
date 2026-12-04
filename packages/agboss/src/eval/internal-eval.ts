@@ -18,3 +18,25 @@ export {
   type SurrogateStream,
   type Surrogates,
 } from "../pii/surrogate/index.js";
+
+/** The Judge Gate beyond its public core (#871): the application's judge as `judgeOnce`, the verdict cache, the coverage check. */
+export { fixtureJudgeOf } from "./judge-gate/fixture-judge.js";
+export {
+  effectiveTtlOf,
+  entryOf as judgeGateCacheEntryOf,
+  hitOf as judgeGateCacheHitOf,
+  isCacheBypassed,
+  JudgeGateTrigger,
+  judgeGateCacheKey,
+  ttlOf as judgeGateTtlOf,
+  type JudgeGateCacheEntry,
+} from "./judge-gate/cache.js";
+export { unapprovedFixtureProblems, type JudgeFixtureStanding } from "./judge-gate/coverage.js";
+export { judgeWorldsOf } from "./judge-gate/judge-world.js";
+export {
+  gateSuiteJudges,
+  modelJudgesOf,
+  type JudgeGateStore,
+  type JudgeGateVerdict,
+  type SuiteGateOptions,
+} from "./judge-gate/suite-gate.js";

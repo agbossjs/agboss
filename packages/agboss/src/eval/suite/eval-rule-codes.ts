@@ -10,4 +10,11 @@ export type EvalRuleCode =
   | "eval.live-repeats-effect"
   | "eval.relation-not-applicable"
   | "eval.expected-not-applicable"
-  | "eval.bad-retrieval";
+  | "eval.bad-retrieval"
+  | "eval.tier-invalid"
+  | "eval.slice-invalid"
+  | "eval.slice-empty"
+  | "eval.tolerance-invalid"
+  | "eval.pareto-invalid"
+  | "eval.pareto-token-twin"
+  | "eval.ratchet-floor-invalid";

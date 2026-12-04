@@ -8,6 +8,9 @@ import type { EvalCaseExpectation, EvalExecutionTrace } from "./trace.js";
 import type { EvalModelUse } from "./ran-on.js";
 import type { EvalObserved } from "../suite/variant-relation.js";
 import type { ComponentKind } from "../../flow/runtime/records.js";
+import type { EvalTier } from "../suite/tier.js";
+import type { EvalRunPolicy } from "../suite/policy.js";
+import { caseMetricsOf, type EvalCaseMetrics } from "./case-metrics.js";
 
 /**
  * The run artifact of `agboss eval run --report <run.json>` (#396 PR 2, S3): every case run `runs`
@@ -164,6 +167,14 @@ export interface EvalCaseReport {
   readonly runResults: readonly EvalRunResult[];
   /** What the case expects, as written (#397 PR 2, schemaVersion 2). */
   readonly expectation?: EvalCaseExpectation;
+  /** Its tier (#864): what a baseline section it belongs to is made of. */
+  readonly tier?: EvalTier;
+  /** `<dimension>:<value>` ids of the cohorts it is in, the suite's `*` always (#864). */
+  readonly cohorts?: readonly string[];
+  /** It guards an invariant: its cohort's tolerance is 0 (#864). */
+  readonly isInvariant?: boolean;
+  /** What it cost and how it went per executed run: a baseline keeps it for the ratchet and the Pareto budgets (#864). */
+  readonly metrics?: EvalCaseMetrics;
 }
 
 /** The suite's totals. */
@@ -231,6 +242,10 @@ export interface EvalRunReport {
   readonly cases: readonly EvalCaseReport[];
   readonly summary: EvalRunSummary;
   readonly spend: EvalRunSpend;
+  /** The tier the run covered: `core` ran the core cases only, `full` every case (#864); absent before it. */
+  readonly tier?: EvalTier;
+  /** What its suite says of the gate: the tolerance, the Pareto budgets and the noise floor a comparison reads (#864). */
+  readonly policy?: EvalRunPolicy;
   /** The profile it ran on (`--profile`, schemaVersion 3); absent for the workflow as written. */
   readonly profile?: string;
   /** The AGBoss version that ran it (schemaVersion 3). */
@@ -274,11 +289,18 @@ function passHatKOf(failed: number, planned: number, executed: number): EvalPass
  * `"unknown"` when none failed and some were skipped.
  */
 export function caseReportOf(
-  found: { readonly name: string; readonly caseHash: string; readonly planned: number },
+  found: {
+    readonly name: string;
+    readonly caseHash: string;
+    readonly planned: number;
+    /** The tier, cohorts and invariant flag the report carries (#864). */
+    readonly labels?: Pick<EvalCaseReport, "tier" | "cohorts" | "isInvariant">;
+  },
   runResults: readonly EvalRunResult[],
   stopReason?: EvalStopReason,
 ): EvalCaseReport {
   const { name, caseHash, planned } = found;
+  const metrics = caseMetricsOf(runResults);
   const executed = runResults.length;
   const passed = runResults.filter((result) => result.passed).length;
   const failed = executed - passed;
@@ -296,6 +318,8 @@ export function caseReportOf(
     passHatK: passHatKOf(failed, planned, executed),
     isUnstable: passed > 0 && failed > 0,
     runResults,
+    ...found.labels,
+    ...(metrics === undefined ? {} : { metrics }),
   };
 }
 

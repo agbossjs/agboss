@@ -18,6 +18,7 @@ import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import { type CaseContextValues } from "./case-frame.js";
 import { runTurns } from "./case-turns.js";
 import { writeCaseHistory } from "./case-history.js";
+import type { PromptLoader } from "../../components/prompt-render.js";
 import { runJudgeCheck, type JudgedTurn } from "./judge-check.js";
 import { judgedTurnOf } from "./judged-thread.js";
 import {
@@ -68,6 +69,10 @@ export interface SuiteRunParts {
   readonly isolation?: { readonly built: BuiltApplication };
   /** The suite's spend meter (#884). */
   readonly meter?: SpendMeter;
+  /** The worker the case runs on (`--concurrency`, #864); absent: the only one. */
+  readonly workerId?: string;
+  /** Renders a judge's criterion with the start's workflow's `promptVariables` (#871); absent: no variables. */
+  readonly criterionLoader?: () => PromptLoader;
 }
 
 /** The name of a check in reports. */
@@ -89,7 +94,13 @@ async function runCheck(
   turn: JudgedTurn,
 ): Promise<EvalCheckResult> {
   if (isJudgeCheck(check))
-    return runJudgeCheck(parts.deps, check.judge, turn, parts.suite.modelProvider);
+    return runJudgeCheck(
+      parts.deps,
+      check.judge,
+      turn,
+      parts.suite.modelProvider,
+      parts.criterionLoader?.(),
+    );
   if (isRetrievalCheck(check)) {
     const failures = retrievalFailures(written.retrieval, turn.retrievals);
     return deterministicResult(RETRIEVAL_CHECK, EvalCheckKind.Retrieval, failures);

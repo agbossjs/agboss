@@ -11,7 +11,11 @@ import type { EvalCase } from "../suite/cases.js";
 import { nodeKindOf } from "../suite/node-suite-rules.js";
 import { caseExpectationOf } from "./expectation.js";
 import { caseHashOf } from "./case-hash.js";
-import { SpendMeter, budgetOf, hasBudget, type EvalBudgetReport } from "./spend-meter.js";
+import { budgetReportOf, meterOfRun, type EvalBudgetReport } from "./spend-meter.js";
+import { onWorkers, workersOf } from "./eval-workers.js";
+import { casesOfTier, labelsOf } from "./case-labels.js";
+import { runPolicyOf } from "../suite/policy.js";
+import type { EvalTier } from "../suite/tier.js";
 import { runNodeCaseOnce, type NodeRunPlan } from "./node-case-run.js";
 import type { NodeContext, NodeRunOptions } from "./node-types.js";
 import {
@@ -79,7 +83,11 @@ async function caseReportFor(
   const caseHash = caseHashOf(written, meta, meta.cascade, run.plan.isMetamorphic);
   const expectation = await caseExpectationOf(written, meta, undefined, run.plan.isMetamorphic);
   return {
-    ...caseReportOf({ name: written.name, caseHash, planned: run.planned }, results, stopReason),
+    ...caseReportOf(
+      { name: written.name, caseHash, planned: run.planned, labels: labelsOf(meta, written) },
+      results,
+      stopReason,
+    ),
     expectation,
   };
 }
@@ -108,6 +116,7 @@ function reportOf(
     readonly endedAt: Date;
     readonly cases: readonly EvalCaseReport[];
     readonly budget: EvalBudgetReport | undefined;
+    readonly tier: EvalTier | undefined;
   },
 ): EvalRunReport {
   const { meta } = ctx;
@@ -127,6 +136,8 @@ function reportOf(
     runs: ran.planned,
     mode: ran.mode,
     cascade: meta.cascade,
+    ...(ran.tier === undefined ? {} : { tier: ran.tier }),
+    policy: runPolicyOf(meta),
     startedAt: ran.startedAt,
     endedAt: ran.endedAt,
     cases,
@@ -152,7 +163,7 @@ export async function runNodeSuite(
   const mode = options.mode ?? EvalRunMode.FastGate;
   const isMetamorphic = options.metamorphic ?? mode === EvalRunMode.StabilityMeasurement;
   const planned = plannedOf(options, meta.runs, mode);
-  const meter = new SpendMeter(budgetOf(options));
+  const meter = meterOfRun(options);
   const ctx: NodeContext = {
     application,
     meta,
@@ -162,15 +173,16 @@ export async function runNodeSuite(
   };
   const clock = new SystemClock();
   const startedAt = clock.now();
-  const cases: EvalCaseReport[] = [];
-  for (const written of meta.cases)
-    cases.push(
-      await caseReportFor(ctx, written, {
+  const cases = await onWorkers(
+    workersOf(options),
+    casesOfTier(meta.cases, options.tier),
+    (written, workerId) =>
+      caseReportFor({ ...ctx, workerId }, written, {
         planned,
         plan: { isMetamorphic, mode },
         onRun: options.onRun,
       }),
-    );
+  );
   return reportOf(ctx, {
     kind,
     planned,
@@ -179,7 +191,8 @@ export async function runNodeSuite(
     startedAt,
     endedAt: clock.now(),
     cases,
-    budget: hasBudget(options) ? meter.report() : undefined,
+    budget: budgetReportOf(options, meter),
+    tier: options.tier,
   });
 }
 

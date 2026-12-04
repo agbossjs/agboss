@@ -34,6 +34,8 @@ import {
 
 /** `agboss eval review [--suite <name>] [--json]`: what waits for a signature, each distinct change once with its count. */
 export async function evalReviewCommand(context: CommandContext): Promise<CommandOutcome> {
+  if (textOption(context.values, "judge") !== undefined)
+    return (await import("./judge-fixtures-cli.js")).reviewJudgeCommand(context);
   const found = await analyse(context);
   const waiting = waitingOf(found.statuses, found.surfaces);
   const groups = groupChanges(waiting);
@@ -104,6 +106,8 @@ function signableOf(
 
 /** `agboss eval approve --key <path> [--suite <name>] [--item <id,…>] [--kind structural|calibration] [--reason <text>]`. */
 export async function evalApproveCommand(context: CommandContext): Promise<CommandOutcome> {
+  if (textOption(context.values, "judge") !== undefined)
+    return (await import("./judge-fixtures-cli.js")).approveJudgeFixturesCommand(context);
   const suite = textOption(context.values, "suite");
   const only = textOption(context.values, "item")
     ?.split(",")

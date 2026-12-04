@@ -5,6 +5,7 @@ import {
   type EvalRunComparison,
 } from "./comparison.js";
 import type { EvalCaseReport, EvalRunReport } from "./report.js";
+import { compareGates } from "./compare-gates.js";
 
 /**
  * `--baseline` (#396 PR 3, S2 Q6–Q7): each case of a run read against the same case of a baseline
@@ -65,12 +66,15 @@ export function compareEvalRuns(
         baseline: passesOf(found),
       })),
   ];
+  const gates = compareGates(baseline, candidate, cases);
   return {
     file,
     configHash: baseline.configHash,
     startedAt: baseline.startedAt,
     runs: baseline.runs,
     cases,
+    slices: gates.slices,
+    pareto: gates.pareto,
     regressed: cases
       .filter((found) => found.comparison === CaseComparison.Regressed)
       .map((found) => found.name),

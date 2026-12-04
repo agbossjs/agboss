@@ -44,18 +44,24 @@ export interface JudgeFixture {
   readonly toolCalls?: readonly ToolCallRecord[];
   readonly retrievals?: readonly RagCallRecord[];
   readonly history?: readonly HistoryTurn[];
+  /** The tenant's and the execution's values the judge's injected contexts read, as an eval case gives them. */
+  readonly tenant?: unknown;
+  readonly execution?: unknown;
   /** Why this is the right verdict, for the person who reviews the fixture. */
   readonly note?: string;
 }
 
 const text = z.string().min(1);
 
+/** A fixture's id is printed and signed: a plain word, never a control character or a space. */
+const fixtureId = z.string().regex(/^[A-Za-z0-9._-]+$/);
+
 /** An object, as `z.looseObject({})` takes it: a tool call is checked as far as a gate reads it. */
 const isObject = (value: unknown): boolean =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const FixtureSchema = z.strictObject({
-  id: text,
+  id: fixtureId,
   kind: z.enum(JudgeFixtureKind),
   finish: text,
   output: z.unknown(),
@@ -74,6 +80,8 @@ const FixtureSchema = z.strictObject({
     )
     .optional(),
   history: z.array(z.strictObject({ start: z.string(), finish: z.string() })).optional(),
+  tenant: z.unknown().optional(),
+  execution: z.unknown().optional(),
   note: z.string().optional(),
 });
 

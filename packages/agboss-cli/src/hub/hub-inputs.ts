@@ -12,6 +12,8 @@ import type { EvalRunReport } from "@agboss/core/eval";
 export enum HubInputKind {
   Describe = "describe",
   EvalRun = "agboss.eval-run",
+  /** A compact baseline (#864): read, counted and left out of the mesh — it keeps no run, no time. */
+  EvalBaseline = "agboss.eval-baseline",
   ExecutionRecord = "agboss.execution-record",
 }
 

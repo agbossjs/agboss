@@ -6,6 +6,6 @@ export {
   RUNTIME_COMPILER_OPTIONS,
   type ProjectPolicyEvidence,
 } from "./project-surface.js";
-export { classIdOf, type SurfaceContext } from "./context.js";
+export { classIdOf, type JudgeWorld, type SurfaceContext } from "./context.js";
 export { judgeEvidenceOf } from "./judge-evidence.js";
 export { surfacesOfSuite, type SuiteFiles } from "./suite-surfaces.js";

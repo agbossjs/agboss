@@ -55,11 +55,11 @@ async function variantFailures(
 ): Promise<{ readonly failures: readonly string[]; readonly spentUsd: Usd }> {
   const label = `variant ${String(run.index + 1)}`;
   // a variant is an attempt of its own (#884): its hooks, its instance
-  const attempt = attemptOf(suiteParts.suite.name, {
-    case: written.name,
-    run: run.number,
-    variant: run.index + 1,
-  });
+  const attempt = attemptOf(
+    suiteParts.suite.name,
+    { case: written.name, run: run.number, variant: run.index + 1 },
+    suiteParts.workerId,
+  );
   const before = await runHooks(
     hooksOf(suiteParts, written, "beforeAttempt"),
     attempt,

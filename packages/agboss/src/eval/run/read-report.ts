@@ -1,4 +1,11 @@
 import { EvalBudgetLimit } from "./spend-meter.js";
+import { EvalTier } from "../suite/tier.js";
+import {
+  MetricsSchema,
+  ParetoBreachesSchema,
+  PolicySchema,
+  SlicesSchema,
+} from "./read-report-gates.js";
 import { storedUsd } from "../../finops/cost-report.js";
 import { z } from "zod";
 import { ExecutionStatus } from "../../app/types.js";
@@ -80,6 +87,10 @@ const CaseSchema = z.looseObject({
   isUnstable: z.boolean(),
   runResults: z.array(RunSchema),
   expectation: CaseExpectationSchema.optional(),
+  tier: z.enum(EvalTier).optional(),
+  cohorts: z.array(z.string()).optional(),
+  isInvariant: z.boolean().optional(),
+  metrics: MetricsSchema.optional(),
 });
 
 const PassesSchema = z.looseObject({ passed: count, executed: count, planned: count });
@@ -88,7 +99,7 @@ const PassesSchema = z.looseObject({ passed: count, executed: count, planned: co
 const ComparisonSchema = z.looseObject({
   file: z.string(),
   configHash: z.string(),
-  startedAt: DateSchema,
+  startedAt: DateSchema.optional(),
   runs: z.number().int().positive(),
   cases: z.array(
     z.looseObject({
@@ -99,6 +110,8 @@ const ComparisonSchema = z.looseObject({
     }),
   ),
   regressed: z.array(z.string()),
+  slices: SlicesSchema.optional(),
+  pareto: ParetoBreachesSchema.optional(),
 });
 
 /** `chaos` (#396 PR 6): what `--chaos` injected into the run's model calls. */
@@ -162,6 +175,8 @@ const ReportSchema: z.ZodType<EvalRunReport> = z.looseObject({
     skippedByCascade: count,
   }),
   spend: z.looseObject({ executionUsd: storedUsd, judgeUsd: storedUsd, totalUsd: storedUsd }),
+  tier: z.enum(EvalTier).optional(),
+  policy: PolicySchema.optional(),
   chaos: ChaosSchema.optional(),
   metamorphic: z.boolean().optional(),
   baseline: ComparisonSchema.optional(),

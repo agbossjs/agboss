@@ -23,6 +23,7 @@ import type { JudgeEvalCheck } from "./checks.js";
 import type { EvalSuiteMeta } from "./eval-suite.decorator.js";
 import { nodeSuiteViolations } from "./node-suite-rules.js";
 import { retrievalProblemOf } from "./retrieval-expectations.js";
+import { policyViolations } from "./policy-rules.js";
 
 /**
  * The assembly rules of an `@EvalSuite` (#396), against the application it runs on: its `name`
@@ -216,6 +217,7 @@ export function evalSuiteViolations(
     ...duplicateCases(meta),
     ...badRetrievals(meta),
     ...runsViolations(meta),
+    ...policyViolations(meta),
   ];
   const { options } = requireApplication(application, "checkEvalSuite");
   const { start } = meta;

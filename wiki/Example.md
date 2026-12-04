@@ -126,7 +126,7 @@ npm test
   The desk's [eval suite](Eval-Suites) (`src/desk/eval-suites/desk.eval-suite.ts`:
   the cases' `tools`, then the code `desk-answer-judge` on the finish's text) runs on the same
   transport: `npm run eval:check` is `agboss eval run --runs 2 --mode stability --baseline
-  eval/runs/desk-eval-suite.json --fail-on-regression` (no key, fake prices only), `agboss eval show
+  eval/runs/desk-eval-suite.json` (a regression is exit 5; no key, fake prices only), `agboss eval show
   --html` of the checked-in baseline and `agboss eval calibrate` on `eval/labels/desk-eval-suite.jsonl`
   — two labelers, one of whom fails the archived-order answers (`asks-instead-of-answering`, from
   `eval/failure-taxonomy.yaml`): κ, the confusion per labeler and the judge's `length` / `quotesTool`

@@ -96,7 +96,7 @@ describe("#401 PR 6: agboss hub ui's routes", () => {
   it("a file that stops reading is a 422 naming it, at the next request", () => {
     writeFileSync(
       join(settings.cwd, "hub", "broken.json"),
-      JSON.stringify({ kind: "agboss.nothing" }),
+      JSON.stringify({ kind: "agboss.eval-run", schemaVersion: 1 }),
     );
 
     const answer = get(`/?token=${TOKEN}`);

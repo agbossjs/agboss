@@ -6,14 +6,15 @@ import { canonicalDigest } from "../../trust/canonical.js";
 import { promptIdentityDigest } from "../../trust/digests.js";
 
 /**
- * A declarative judge's prompt identity as far as the judge alone says it (#1466): the criterion's files
- * read and its texts, the variable slots they name, and the DTO the model answers as. The rendered
- * prompt is the template until the workflow's `promptVariables` are resolved here (TODO #1466 follow-up
- * with #871's judge manifest: a judge is rendered in the context of the workflow it runs in).
+ * A declarative judge's prompt identity (#1466): the criterion's files read and its texts, the variable
+ * slots they name, and the DTO the model answers as. `renderedPrompt` is the criterion with the
+ * judged workflow's `promptVariables` filled in (#871): a variable's value changing changes the judge's
+ * surface. Without one the rendered prompt is the template.
  */
 export function judgeEvidenceOf(
   record: Pick<JudgeRecord, "prompt" | "source" | "output">,
   read: (path: string) => string,
+  renderedPrompt?: string,
 ): { readonly promptIdentityDigest: string } | undefined {
   if (!isDeclarativeJudge(record)) return undefined;
   const texts = promptPiecesOf(record.prompt).map((piece) =>
@@ -29,7 +30,8 @@ export function judgeEvidenceOf(
     promptIdentityDigest: promptIdentityDigest({
       templateDigest: template,
       variablesDigest: canonicalDigest(slots),
-      renderedPromptDigest: template,
+      renderedPromptDigest:
+        renderedPrompt === undefined ? template : canonicalDigest(renderedPrompt),
       schemaHash: schemaHashOf(record.output),
     }),
   };

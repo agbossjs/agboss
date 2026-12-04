@@ -9,6 +9,8 @@ export interface OptionSpec {
   readonly help: string;
   readonly required?: boolean;
   readonly default?: string;
+  /** `--name [<value>]` (#864 `--save-baseline`): given with no value it holds the empty text, the command's default. */
+  readonly optionalValue?: boolean;
 }
 
 export interface CommandSpec {

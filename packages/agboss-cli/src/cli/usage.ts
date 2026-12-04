@@ -24,7 +24,8 @@ Every command takes --json (one JSON envelope on stdout), --debug (stack traces)
 agboss help <command> — its options; agboss help <command> --json — the same, for a machine.
 
 Exit codes: 0 ok · 1 internal error · 2 usage · 3 invalid project · 4 conflict (already exists) ·
-5 quality (eval run --fail-on-regression: a case regressed against its baseline).
+5 quality (eval run: a case, a slice or a cost regressed against its baseline) · 7 project gate (eval run --save-baseline:
+the baseline does not match the protected surfaces) · 8 eval blocked (eval run: --max-spend / --max-tokens reached).
 
 Environment:
   AGBOSS_NO_STAR=1   hide the closing "Star us on GitHub" line on stderr; it is also

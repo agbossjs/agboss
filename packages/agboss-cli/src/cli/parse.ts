@@ -40,11 +40,29 @@ function parseError(command: string, error: Error & { code: string }) {
   }
 }
 
+/**
+ * `--name` of an option whose value is optional, followed by nothing or by another flag, becomes
+ * `--name=`: the empty value the parser accepts, which the command reads as "the default".
+ */
+function withOptionalValues(spec: CommandSpec, argv: readonly string[]): string[] {
+  const optional = new Set(
+    spec.options
+      .filter((option) => option.optionalValue === true)
+      .map((option) => `--${option.name}`),
+  );
+  return argv.map((token, at) => {
+    const next = argv[at + 1];
+    return optional.has(token) && (next === undefined || next.startsWith("-"))
+      ? `${token}=`
+      : token;
+  });
+}
+
 /** node:util's strict parse; its errors → usage errors naming the flag. */
 function parseStrict(command: string, spec: CommandSpec, argv: readonly string[]): ParsedCommand {
   try {
     const { values, positionals } = parseArgs({
-      args: [...argv],
+      args: withOptionalValues(spec, argv),
       options: configOf(spec),
       allowPositionals: true,
       strict: true,
