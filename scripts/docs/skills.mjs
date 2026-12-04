@@ -147,7 +147,7 @@ function headerProblems(doc, markdown, version) {
 
 /** `VcrMode`'s values, from the source: what `AGBOSS_VCR_MODE` may be set to. */
 function vcrModesOf(repo) {
-  const source = readFileSync(join(repo, "packages/agboss/src/testing/vcr.ts"), "utf8");
+  const source = readFileSync(join(repo, "packages/agboss/src/testing/vcr-mode.ts"), "utf8");
   const body = /export enum VcrMode \{([^}]+)\}/.exec(source)?.[1] ?? "";
   return new Set([...body.matchAll(/^\s*\w+ = "([^"]+)",/gm)].map((match) => match[1]));
 }
