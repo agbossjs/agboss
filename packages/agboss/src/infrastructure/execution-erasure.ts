@@ -158,6 +158,31 @@ export const isErasable = (store: unknown): store is ErasableStore =>
   store !== null &&
   typeof Reflect.get(store, "eraseData") === "function";
 
+/** A run the record store ties to a scope: its root execution id and the thread and owner its records name. */
+export interface ReachedRun {
+  readonly runId: string;
+  readonly threadId: string;
+  readonly ownerId?: string | undefined;
+}
+
+/**
+ * A record store that tells which runs a scope reaches through its own thread and execution tables
+ * (#1471): the trees whose fence row carries no owner or thread (a claim made before they were known) are
+ * found here, never dropped. A page of at most `limit` runs, ordered by run id, after the cursor.
+ */
+export interface ErasureReach {
+  reachOfScope(
+    scope: Exclude<ErasureScope, { kind: ErasureKind.Tenant }>,
+    page: { readonly after?: string | undefined; readonly limit: number },
+  ): Promise<{ readonly items: readonly ReachedRun[]; readonly next?: string | undefined }>;
+}
+
+/** Whether `store` tells which runs a scope reaches. */
+export const isReaching = (store: unknown): store is ErasureReach =>
+  typeof store === "object" &&
+  store !== null &&
+  typeof Reflect.get(store, "reachOfScope") === "function";
+
 /** The keys an execution id is claimed with (#1471): the tree's owner, thread and (a child's) root. */
 export interface TreeKeys {
   readonly ownerId?: string | undefined;

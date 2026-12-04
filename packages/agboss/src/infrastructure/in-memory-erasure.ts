@@ -1,3 +1,4 @@
+import { erasedFencedOf } from "../app/cancel-fenced.js";
 import { ErasureInProgressError } from "../core/erasure-errors.js";
 import {
   ErasureKind,
@@ -29,53 +30,53 @@ export function isStartBlockedInMemory(database: InMemoryDatabase, start: StartK
   return false;
 }
 
-/** The keys a claim carries; a child's missing ones are its root's, from the root's fence row. */
-function keysOf(database: InMemoryDatabase, identity: ExecutionIdentity): StartKeys {
-  const root = identity.rootExecutionId ?? identity.executionId;
-  const given = {
-    tenantId: identity.tenantId,
-    ownerId: identity.ownerId,
-    threadId: identity.threadId,
-  };
-  if (root === identity.executionId) return given;
-  const fence = database.treeFences.get(treeKeyOf(identity.tenantId, root));
-  return {
-    ...given,
-    ownerId: given.ownerId ?? fence?.ownerId,
-    threadId: given.threadId ?? fence?.threadId,
-  };
-}
-
 /** The owner and thread a claim names, kept on the root's fence row beside any it had. */
-function recordedKeys(
-  database: InMemoryDatabase,
-  identity: ExecutionIdentity,
-  keys: StartKeys,
-): void {
-  if (keys.ownerId === undefined && keys.threadId === undefined) return;
-  const rootKey = treeKeyOf(identity.tenantId, identity.rootExecutionId ?? identity.executionId);
+function recordedKeys(database: InMemoryDatabase, identity: ExecutionIdentity, root: string): void {
+  const isRoot = root === identity.executionId;
+  if (!isRoot && identity.ownerId === undefined && identity.threadId === undefined) return;
+  const rootKey = treeKeyOf(identity.tenantId, root);
   const fence = database.treeFences.get(rootKey);
   database.treeFences.set(rootKey, {
     ...fence,
-    ...(fence?.ownerId === undefined && keys.ownerId !== undefined
-      ? { ownerId: keys.ownerId }
+    ...(fence?.ownerId === undefined && identity.ownerId !== undefined
+      ? { ownerId: identity.ownerId }
       : {}),
-    ...(fence?.threadId === undefined && keys.threadId !== undefined
-      ? { threadId: keys.threadId }
+    ...(fence?.threadId === undefined && identity.threadId !== undefined
+      ? { threadId: identity.threadId }
       : {}),
   });
 }
 
-/** The claim: `true` when the id is new, `ErasureInProgressError` while its keys are blocked. */
+/** The claim: `true` when the id is new, `ErasureInProgressError` while its keys are blocked, `ExecutionError.Erased` for an erased tree. */
 export function claimedInMemoryWithKeys(
   database: InMemoryDatabase,
   identity: ExecutionIdentity,
 ): boolean {
-  const keys = keysOf(database, identity);
-  if (isStartBlockedInMemory(database, keys)) throw new ErasureInProgressError();
+  const root = identity.rootExecutionId ?? identity.executionId;
+  const { tenantId, ownerId, threadId } = identity;
+  const fence = database.treeFences.get(treeKeyOf(tenantId, root));
+  if (fence?.erasedAt !== undefined)
+    throw erasedFencedOf({
+      scopeKey: "claim",
+      tenantId,
+      leaseExecutionId: identity.executionId,
+      rootExecutionId: root,
+      token: 0,
+      name: "claimExecutionId",
+    });
+  if (
+    isStartBlockedInMemory(database, { tenantId, ownerId, threadId }) ||
+    (fence !== undefined &&
+      isStartBlockedInMemory(database, {
+        tenantId,
+        ownerId: fence.ownerId,
+        threadId: fence.threadId,
+      }))
+  )
+    throw new ErasureInProgressError();
   const isNew = !database.executionIds.has(identity.executionId);
-  database.executionIds.add(identity.executionId);
-  recordedKeys(database, identity, keys);
+  if (isNew) database.executionIds.set(identity.executionId, root);
+  recordedKeys(database, identity, root);
   return isNew;
 }
 
@@ -180,7 +181,12 @@ export function scopedInMemoryTrees(
 
 export function markedInMemoryErased(
   database: InMemoryDatabase,
-  tree: { readonly tenantId: string; readonly rootExecutionId: string },
+  tree: {
+    readonly tenantId: string;
+    readonly rootExecutionId: string;
+    readonly ownerId?: string | undefined;
+    readonly threadId?: string | undefined;
+  },
   now: number,
 ): boolean {
   const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
@@ -190,6 +196,10 @@ export function markedInMemoryErased(
   database.treeFences.set(key, {
     ...rest,
     ...(externalPause === undefined ? {} : { externalPause: { mode: externalPause.mode } }),
+    ...(rest.ownerId === undefined && tree.ownerId !== undefined ? { ownerId: tree.ownerId } : {}),
+    ...(rest.threadId === undefined && tree.threadId !== undefined
+      ? { threadId: tree.threadId }
+      : {}),
     erasedAt: stored?.erasedAt ?? now,
   });
   return !was;

@@ -4,6 +4,7 @@ import type {
   ErasureScope,
   ErasureStatus,
   ScopedTreePage,
+  TreeKeys,
 } from "./execution-erasure.js";
 import type { DataMap } from "./data-map.js";
 import { EXECUTION_LEASE_DATA_MAP } from "./store-data-maps.js";
@@ -234,7 +235,7 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
     return this.database.treesOfScope(scope, page);
   }
 
-  markErased(tree: ExecutionTree): Promise<boolean> {
+  markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {
     return this.database.markErased(tree);
   }
 

@@ -1,4 +1,10 @@
-import { ErasureKind, type ErasureTarget, type StoreErasure } from "./execution-erasure.js";
+import {
+  ErasureKind,
+  type ErasureReach,
+  type ErasureTarget,
+  type ReachedRun,
+  type StoreErasure,
+} from "./execution-erasure.js";
 import type { InMemoryDatabase } from "./in-memory-database.js";
 import { scopeKeysOf } from "./in-memory-erase.js";
 import { erasedByMap, type ScopeKeys } from "./sqlite/sqlite-erase-by-map.js";
@@ -18,22 +24,79 @@ export function erasedTurns(
   );
 }
 
-/** `done` with the thread status history of the scope's threads erased from the in-memory log. */
+/** The threads an owner holds in the store's thread-owner table (none for another selector): read before the erasure deletes them. */
+export function ownedThreadsOf(
+  store: Pick<TurnStore, "onDatabase">,
+  scope: ErasureTarget["scope"],
+): readonly string[] {
+  if (scope.kind !== ErasureKind.Owner || store.onDatabase === undefined) return [];
+  return store.onDatabase((database) =>
+    database
+      .prepare("SELECT thread_id AS thread FROM thread_owners WHERE tenant_id = ? AND owner = ?")
+      .all(scope.tenantId, scope.ownerId)
+      .flatMap((row) => (typeof row.thread === "string" ? [row.thread] : [])),
+  );
+}
+
+/** `done` with the thread status history of the scope's threads (and the `owned` ones) erased from the in-memory log. */
 export function withErasedHistory(
   database: InMemoryDatabase,
   target: ErasureTarget,
   done: StoreErasure,
+  owned: readonly string[] = [],
 ): StoreErasure {
   const { scope } = target;
   const { threads } = scopeKeysOf(database, scope);
-  const isThread = new Set(threads);
+  const isThread = new Set([...threads, ...owned]);
   let history = 0;
   for (const key of [...database.statusTransitions.keys()]) {
-    const [tenantId = "", threadId = ""] = JSON.parse(key) as string[];
+    const [tenantId = "", threadId = ""] = key.split("\u0000");
     const isIn =
       tenantId === scope.tenantId && (scope.kind === ErasureKind.Tenant || isThread.has(threadId));
     if (isIn && database.statusTransitions.delete(key)) history += 1;
   }
   const before = done.erased.thread_status_transitions ?? 0;
   return { ...done, erased: { ...done.erased, thread_status_transitions: before + history } };
+}
+
+const reachedRowOf = (row: Record<string, unknown>): ReachedRun | undefined =>
+  typeof row.run === "string" && typeof row.thread === "string"
+    ? {
+        runId: row.run,
+        threadId: row.thread,
+        ...(typeof row.owner === "string" ? { ownerId: row.owner } : {}),
+      }
+    : undefined;
+
+/** One page of the runs a scope reaches through a Turn store's thread-owner and turn tables, ordered by run id. */
+export function reachedRuns(
+  store: Pick<TurnStore, "onDatabase">,
+  ...[scope, page]: Parameters<ErasureReach["reachOfScope"]>
+): ReturnType<ErasureReach["reachOfScope"]> {
+  const { onDatabase } = store;
+  if (onDatabase === undefined) return Promise.resolve({ items: [] });
+  const owner = scope.kind === ErasureKind.Owner;
+  const rows = onDatabase((database) =>
+    database
+      .prepare(
+        `SELECT DISTINCT t.run_id AS run, t.thread_id AS thread, o.owner AS owner FROM terns t
+         ${owner ? "JOIN" : "LEFT JOIN"} thread_owners o ON o.tenant_id = t.tenant_id AND o.thread_id = t.thread_id
+         WHERE t.tenant_id = ? AND ${owner ? "o.owner" : "t.thread_id"} = ? AND t.run_id IS NOT NULL AND t.run_id > ?
+         ORDER BY t.run_id LIMIT ?`,
+      )
+      .all(
+        scope.tenantId,
+        owner ? scope.ownerId : scope.threadId,
+        page.after ?? "",
+        page.limit + 1,
+      ),
+  );
+  const runs = rows.flatMap((row) => reachedRowOf(row) ?? []);
+  const shown = runs.slice(0, page.limit);
+  const last = shown.at(-1);
+  return Promise.resolve(
+    runs.length > page.limit && last !== undefined
+      ? { items: shown, next: last.runId }
+      : { items: shown },
+  );
 }

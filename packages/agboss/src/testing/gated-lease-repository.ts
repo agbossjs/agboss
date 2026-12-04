@@ -4,6 +4,7 @@ import type {
   ErasureScope,
   ErasureStatus,
   ScopedTreePage,
+  TreeKeys,
 } from "../infrastructure/execution-erasure.js";
 import type { DataMap } from "../infrastructure/data-map.js";
 import { EXECUTION_LEASE_DATA_MAP } from "../infrastructure/store-data-maps.js";
@@ -186,7 +187,7 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
     return this.repository.treesOfScope(scope, page);
   }
 
-  async markErased(tree: ExecutionTree): Promise<boolean> {
+  async markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {
     await this.gate.passed();
     return this.repository.markErased(tree);
   }

@@ -1,4 +1,6 @@
 import { erasingOn } from "./sqlite-erase-by-map.js";
+import type { ErasureReach } from "../execution-erasure.js";
+import { reachedRuns } from "../turn-store-erase.js";
 import type { DataMap } from "../data-map.js";
 import { EXECUTION_RECORD_DATA_MAP } from "../store-data-maps.js";
 import type { Page } from "../../app/page.js";
@@ -215,6 +217,13 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, EXECUTION_RECORD_DATA_MAP);
+
+  /** The runs the scope reaches through the thread-owner and turn tables (#1471): trees whose fence row has no keys. */
+  reachOfScope(
+    ...args: Parameters<ErasureReach["reachOfScope"]>
+  ): ReturnType<ErasureReach["reachOfScope"]> {
+    return reachedRuns({ onDatabase: (work) => work(this.connection.database) }, ...args);
+  }
 }
 
 sqliteImplementation(SqliteExecutionRecordRepository);

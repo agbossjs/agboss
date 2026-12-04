@@ -2156,6 +2156,7 @@ export enum DataKey {
     Execution = "execution",
     // (undocumented)
     Owner = "owner",
+    Root = "root",
     // (undocumented)
     Tenant = "tenant",
     // (undocumented)
@@ -2541,6 +2542,7 @@ export interface EraseReport {
     readonly trees: {
         readonly total: number;
         readonly cancelled: number;
+        readonly notSelected: number;
     };
     readonly unfinishedUndo: readonly string[];
 }
@@ -2610,6 +2612,20 @@ export interface ErasureOpen {
     readonly options: string;
     // (undocumented)
     readonly selector: ErasureSelector;
+}
+
+// @public
+export interface ErasureReach {
+    // (undocumented)
+    reachOfScope(scope: Exclude<ErasureScope, {
+        kind: ErasureKind.Tenant;
+    }>, page: {
+        readonly after?: string | undefined;
+        readonly limit: number;
+    }): Promise<{
+        readonly items: readonly ReachedRun[];
+        readonly next?: string | undefined;
+    }>;
 }
 
 // @public
@@ -3181,7 +3197,7 @@ export abstract class ExecutionLeaseRepository {
     abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
-    abstract markErased(tree: ExecutionTree): Promise<boolean>;
+    abstract markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean>;
     abstract openErasure(request: ErasureOpen): Promise<ErasureJob>;
     abstract pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
     abstract ping(): Promise<void>;
@@ -7975,6 +7991,16 @@ export abstract class RateLimitRepository {
 }
 
 // @public
+export interface ReachedRun {
+    // (undocumented)
+    readonly ownerId?: string | undefined;
+    // (undocumented)
+    readonly runId: string;
+    // (undocumented)
+    readonly threadId: string;
+}
+
+// @public
 export interface ReassignExpiration {
     readonly assignees?: readonly string[];
     // (undocumented)
@@ -8794,6 +8820,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     meanScore(turnIds: readonly string[]): Promise<number | null>;
     // (undocumented)
     ping(): Promise<void>;
+    reachOfScope(...args: Parameters<ErasureReach["reachOfScope"]>): ReturnType<ErasureReach["reachOfScope"]>;
     // (undocumented)
     recentOriginals(workflow: string, limit: number): Promise<Turn[]>;
     // (undocumented)
@@ -11549,6 +11576,10 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "next".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "scope".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "eraseData".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "runId".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "threadId".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "ownerId".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "reachOfScope".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "ownerId".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "rootExecutionId".

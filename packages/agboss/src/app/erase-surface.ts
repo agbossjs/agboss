@@ -1,0 +1,81 @@
+import type { Clock } from "../infrastructure/clock.js";
+import { dataMapOf, ErasureAction } from "../infrastructure/data-map.js";
+import {
+  ErasureStatus,
+  isErasable,
+  isReaching,
+  type ErasableStore,
+  type ErasureJob,
+} from "../infrastructure/execution-erasure.js";
+import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
+import { seconds, type Milliseconds } from "../units/index.js";
+import { DurableExecutionStatus, type ExecutionControl } from "./execution-control.js";
+import type { Progress } from "./erase-report.js";
+import { ErasureError, type TreeSources } from "./erase-scope.js";
+import { targetOf } from "./store-call-bound.js";
+
+/** What `app.eraseData` reads and writes (#1471, ADR-0037), and the pieces every phase shares. */
+
+/** What the engine reads and writes. */
+export interface EraseSurface {
+  readonly leases: ExecutionLeaseRepository;
+  /** The stores that hold rows, by the infrastructure's name for them. */
+  readonly stores: Readonly<Record<string, object>>;
+  readonly control: ExecutionControl | undefined;
+  readonly clock: Pick<Clock, "now" | "sleep">;
+  readonly newJobId: () => string;
+}
+
+export const RUNNER_LEASE: Milliseconds = seconds(60);
+export const DEFAULT_DRAIN: Milliseconds = seconds(30);
+export const POLL: Milliseconds = seconds(1);
+export const TERMINAL = new Set<DurableExecutionStatus>([
+  DurableExecutionStatus.NotStarted,
+  DurableExecutionStatus.Finished,
+  DurableExecutionStatus.Failed,
+  DurableExecutionStatus.Cancelled,
+  DurableExecutionStatus.Stopped,
+]);
+
+/** The stores a request erases through; one that must erase and cannot fails the request before anything changes. */
+export function erasablesOf(surface: EraseSurface): readonly (readonly [string, ErasableStore])[] {
+  const found: (readonly [string, ErasableStore])[] = [];
+  for (const [name, store] of Object.entries(surface.stores)) {
+    const target = targetOf(store);
+    if (isErasable(target)) {
+      found.push([name, target]);
+      continue;
+    }
+    const map = dataMapOf(target.constructor);
+    const acts = Object.values(map?.collections ?? {}).some(
+      (c) => c.erasure !== ErasureAction.Keep,
+    );
+    if (acts)
+      throw new ErasureError(
+        `the ${name} store (${target.constructor.name}) holds personal data and cannot erase it: it has no eraseData`,
+      );
+  }
+  return found;
+}
+
+/** The trees' sources: the fence rows of the lease store, and the record store when it tells which runs a scope reaches. */
+export function sourcesOf(surface: EraseSurface): TreeSources {
+  const records = surface.stores.records;
+  const target = records === undefined ? undefined : targetOf(records);
+  return { leases: surface.leases, reach: isReaching(target) ? target : undefined };
+}
+
+export async function save(
+  surface: EraseSurface,
+  job: ErasureJob,
+  status: ErasureStatus,
+  progress: Progress,
+): Promise<void> {
+  const saved = await surface.leases.saveErasureState(
+    job,
+    { status, state: JSON.stringify(progress) },
+    RUNNER_LEASE,
+  );
+  if (!saved)
+    throw new ErasureError("another instance took this erasure over: call it again for its report");
+}

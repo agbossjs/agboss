@@ -38,7 +38,12 @@ export enum DataKey {
   Tenant = "tenant",
   Owner = "owner",
   Thread = "thread",
-  /** The root execution (the tree's id). */
+  /** The tree's root execution id: the column holds the root's id and nothing else. */
+  Root = "root",
+  /**
+   * Any execution of a tree — its root, a child, a recursion level or an attempt: the column holds the id of an
+   * execution that belongs to a tree, and an erasure resolves every execution id of the tree before it selects.
+   */
   Execution = "execution",
 }
 

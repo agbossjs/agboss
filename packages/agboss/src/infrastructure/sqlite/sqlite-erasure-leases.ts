@@ -7,6 +7,7 @@ import type {
   ErasureScope,
   ErasureStatus,
   ScopedTreePage,
+  TreeKeys,
 } from "../execution-erasure.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import { sqliteImplementation } from "./sqlite-connection.js";
@@ -76,7 +77,7 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     return Promise.resolve(scopedTrees(this.connection.database, scope, page));
   }
 
-  markErased(tree: ExecutionTree): Promise<boolean> {
+  markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {
     const now = this.clock.now().getTime();
     return Promise.resolve(
       this.connection.transaction(() => markedErased(this.connection.database, tree, now)),

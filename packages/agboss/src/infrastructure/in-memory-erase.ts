@@ -43,14 +43,18 @@ function reachedBy(database: InMemoryDatabase, scope: ErasureScope) {
   return { roots, threads };
 }
 
-/** The roots and threads of the scope's trees, as lists: what a store whose file has no fence rows selects by. */
+/** The roots, threads and executions of the scope's trees, as lists: what a store whose file has no fence rows selects by. */
 export function scopeKeysOf(
   database: InMemoryDatabase,
   scope: ErasureScope,
-): { readonly roots: string[]; readonly threads: string[] } {
+): { readonly roots: string[]; readonly threads: string[]; readonly executions: string[] } {
   const { roots, threads } = reachedBy(database, scope);
   if (scope.kind === ErasureKind.Thread) threads.add(scope.threadId);
-  return { roots: [...roots], threads: [...threads] };
+  const executions = [
+    ...roots,
+    ...[...database.executionIds].flatMap(([id, root]) => (roots.has(root) ? [id] : [])),
+  ];
+  return { roots: [...roots], threads: [...threads], executions: [...new Set(executions)] };
 }
 
 /** `row` is in the scope when its tenant is, and — below a tenant — one of its keys is the scope's or a tree's of it. */
@@ -172,11 +176,10 @@ export function tombstonedFencedEffects(
 }
 
 /** The record without its result. */
-const withoutResult = (record: OutboundCallRecord): OutboundCallRecord => {
-  const { result, ...rest } = record;
-  void result;
-  return rest;
-};
+const withoutResult = (record: OutboundCallRecord): OutboundCallRecord =>
+  Object.fromEntries(
+    Object.entries(record).filter(([name]) => name !== "result"),
+  ) as unknown as OutboundCallRecord;
 
 /** The outbound calls: the key and the mark stay, the request, the result and the failure's text go. */
 export function tombstonedOutboundCalls(

@@ -15,6 +15,7 @@ import {
   Tenant,
   Owner,
   Thread,
+  Root,
   Execution,
   collection,
 } from "./data-map-builders.js";
@@ -95,7 +96,7 @@ export const FENCED_EFFECT_DATA_MAP: DataMap = {
       PayloadTombstone,
       {
         [Tenant]: "tenant_id",
-        [Execution]: "root_execution_id",
+        [Root]: "root_execution_id",
         [Owner]: "owner_id",
         [Thread]: "thread_id",
       },
@@ -109,7 +110,7 @@ export const FENCED_EFFECT_DATA_MAP: DataMap = {
       PayloadTombstone,
       {
         [Tenant]: "tenant_id",
-        [Execution]: "root_execution_id",
+        [Root]: "root_execution_id",
         [Owner]: "owner_id",
         [Thread]: "thread_id",
       },
@@ -127,7 +128,7 @@ export const EXECUTION_AUDIT_LOG_DATA_MAP: DataMap = {
   collections: {
     execution_lease_events: collection(
       Keep,
-      { [Tenant]: "tenant_id", [Execution]: "root_execution_id" },
+      { [Tenant]: "tenant_id", [Root]: "root_execution_id" },
       { [None]: "id, tenant_id, root_execution_id, occurred_at, record" },
     ),
   },
@@ -140,7 +141,7 @@ export const OUTBOUND_CALL_DATA_MAP: DataMap = {
       PayloadTombstone,
       {
         [Tenant]: "tenant_id",
-        [Execution]: "root_execution_id",
+        [Root]: "root_execution_id",
         [Owner]: "owner_id",
         [Thread]: "thread_id",
       },
@@ -190,7 +191,7 @@ export const CHILD_EXECUTION_QUEUE_DATA_MAP: DataMap = {
   collections: {
     child_execution_queue: collection(
       Delete,
-      { [Tenant]: "tenant_id", [Execution]: "root_execution_id" },
+      { [Tenant]: "tenant_id", [Root]: "root_execution_id" },
       {
         [Payload]: "run, failure",
         [None]:

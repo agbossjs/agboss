@@ -1,6 +1,7 @@
 import { AGBossError } from "../core/errors.js";
 import {
   ErasureKind,
+  type ErasureReach,
   type ErasureScope,
   type ScopedTree,
 } from "../infrastructure/execution-erasure.js";
@@ -37,27 +38,60 @@ export const selectorText = (scope: ErasureScope): string =>
       ? `--tenant ${scope.tenantId} --thread ${scope.threadId}`
       : `--tenant ${scope.tenantId}`;
 
-/** Every tree of the scope, a page at a time. */
+/** What the trees of a scope are read from: the lease store's fence rows, and the record store's tables when it tells. */
+export interface TreeSources {
+  readonly leases: ExecutionLeaseRepository;
+  readonly reach?: ErasureReach | undefined;
+}
+
+/**
+ * Every tree of the scope, a page at a time: those whose fence row carries the scope's key, then — for an
+ * owner or a thread — the runs the record store ties to it whose fence row does not (a claim made before the
+ * owner or thread was known): they are trees of the scope all the same, with the keys the records name.
+ */
 export async function* treesOf(
-  leases: ExecutionLeaseRepository,
+  sources: TreeSources,
   scope: ErasureScope,
 ): AsyncGenerator<readonly ScopedTree[]> {
+  const seen = new Set<string>();
   let after: string | undefined;
   do {
-    const page = await leases.treesOfScope(scope, { after, limit: PAGE });
+    const page = await sources.leases.treesOfScope(scope, { after, limit: PAGE });
+    for (const tree of page.items) seen.add(tree.rootExecutionId);
     yield page.items;
     after = page.next;
   } while (after !== undefined);
+  if (scope.kind === ErasureKind.Tenant || sources.reach === undefined) return;
+  let from: string | undefined;
+  do {
+    const page = await sources.reach.reachOfScope(scope, { after: from, limit: PAGE });
+    const found: ScopedTree[] = page.items.flatMap((run) =>
+      seen.has(run.runId)
+        ? []
+        : [
+            {
+              tenantId: scope.tenantId,
+              rootExecutionId: run.runId,
+              threadId: run.threadId,
+              ...(run.ownerId === undefined ? {} : { ownerId: run.ownerId }),
+              isCancelRequested: false,
+              isErased: false,
+            },
+          ],
+    );
+    if (found.length > 0) yield found;
+    from = page.next;
+  } while (from !== undefined);
 }
 
-/** The roots and threads of the scope's trees, paged from the fence rows. */
+/** The roots and threads of the scope's trees, paged from the fence rows (every tree's row carries its keys once it is erased). */
 export async function keysOf(
-  leases: ExecutionLeaseRepository,
+  sources: TreeSources,
   scope: ErasureScope,
 ): Promise<{ readonly roots: string[]; readonly threads: string[] }> {
   const roots: string[] = [];
   const threads = new Set<string>(scope.kind === ErasureKind.Thread ? [scope.threadId] : []);
-  for await (const page of treesOf(leases, scope))
+  for await (const page of treesOf(sources, scope))
     for (const tree of page) {
       roots.push(tree.rootExecutionId);
       if (tree.threadId !== undefined) threads.add(tree.threadId);
@@ -67,20 +101,39 @@ export async function keysOf(
 
 export interface Census {
   total: number;
+  /** Trees of the tenant that carry no key the selector could name and that no record ties to it. */
+  notSelected: number;
   readonly executions: string[];
   readonly threads: Set<string>;
 }
 
-export async function census(
-  leases: ExecutionLeaseRepository,
-  scope: ErasureScope,
-): Promise<Census> {
-  const found: Census = { total: 0, executions: [], threads: new Set() };
-  for await (const page of treesOf(leases, scope))
+/** How many trees of the tenant the selector cannot name: no key of its kind on their fence row, and no record ties them to it. */
+async function notSelectedOf(
+  sources: TreeSources,
+  scope: Exclude<ErasureScope, { kind: ErasureKind.Tenant }>,
+  reached: ReadonlySet<string>,
+): Promise<number> {
+  let count = 0;
+  const everyone: ErasureScope = { kind: ErasureKind.Tenant, tenantId: scope.tenantId };
+  for await (const page of treesOf(sources, everyone))
+    for (const tree of page) {
+      const key = scope.kind === ErasureKind.Owner ? tree.ownerId : tree.threadId;
+      if (key === undefined && !reached.has(tree.rootExecutionId)) count += 1;
+    }
+  return count;
+}
+
+export async function census(sources: TreeSources, scope: ErasureScope): Promise<Census> {
+  const found: Census = { total: 0, notSelected: 0, executions: [], threads: new Set() };
+  const reached = new Set<string>();
+  for await (const page of treesOf(sources, scope))
     for (const tree of page) {
       found.total += 1;
+      reached.add(tree.rootExecutionId);
       if (found.executions.length < SAMPLE) found.executions.push(tree.rootExecutionId);
       if (tree.threadId !== undefined) found.threads.add(tree.threadId);
     }
+  if (scope.kind !== ErasureKind.Tenant)
+    found.notSelected = await notSelectedOf(sources, scope, reached);
   return found;
 }

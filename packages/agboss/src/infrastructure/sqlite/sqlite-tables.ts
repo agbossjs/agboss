@@ -113,7 +113,9 @@ CREATE INDEX IF NOT EXISTS fenced_effect_business_results_expiry
 
 /**
  * Every execution id handed out (#591), by the id alone, in the lease store's file: inserted once,
- * never removed.
+ * never removed. `root_execution_id` is the tree the id belongs to (a root's own, #1471): an erasure
+ * resolves every execution of a tree from it.
  */
 export const EXECUTION_IDS_SCHEMA = `CREATE TABLE IF NOT EXISTS execution_ids (
-  execution_id TEXT NOT NULL PRIMARY KEY, tenant_id TEXT NOT NULL);`;
+  execution_id TEXT NOT NULL PRIMARY KEY, tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS execution_ids_tree ON execution_ids (tenant_id, root_execution_id);`;

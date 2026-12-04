@@ -4,6 +4,7 @@ import type {
   ErasureScope,
   ErasureStatus,
   ScopedTreePage,
+  TreeKeys,
 } from "./execution-erasure.js";
 import type { Milliseconds } from "../units/index.js";
 import type { InterruptMode } from "../app/interrupt-types.js";
@@ -399,9 +400,13 @@ export abstract class ExecutionLeaseRepository {
 
   /**
    * Phase 2's mark (#1471): `erased_at` on the tree's fence row, irreversible, in a transaction of
-   * that row alone, with the free-text pause reason cleared; `true` when this call set it.
+   * that row alone, with the free-text pause reason cleared; `true` when this call set it. The owner and
+   * thread the tree is known by (a run the record store ties to the scope) are kept on the row where it has
+   * none, so a crashed erasure finds the tree again by its keys.
    */
-  abstract markErased(tree: ExecutionTree): Promise<boolean>;
+  abstract markErased(
+    tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">,
+  ): Promise<boolean>;
 
   /**
    * Both marks of the tree's lease row in one read (#1341b): what a take of the lease asks, so a

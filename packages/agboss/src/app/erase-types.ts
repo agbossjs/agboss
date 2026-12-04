@@ -77,8 +77,15 @@ export interface EraseReport {
     readonly ownerId?: string | undefined;
     readonly threadId?: string | undefined;
   };
-  /** The execution trees in scope, and how many were cancelled live. */
-  readonly trees: { readonly total: number; readonly cancelled: number };
+  /**
+   * The execution trees in scope, how many were cancelled live, and — for an owner or a thread — how many trees of
+   * the tenant no key and no record ties to the selector (`notSelected`, kept: only a tenant erasure reaches them).
+   */
+  readonly trees: {
+    readonly total: number;
+    readonly cancelled: number;
+    readonly notSelected: number;
+  };
   /** By store (the infrastructure's name for it): what it erased, tombstoned and cleared. */
   readonly stores: Readonly<Record<string, StoreReport>>;
   readonly kept: readonly KeptReport[];

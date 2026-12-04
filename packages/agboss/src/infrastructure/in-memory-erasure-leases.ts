@@ -1,6 +1,12 @@
 import type { Milliseconds } from "../units/index.js";
 import { ErasureStatus } from "./execution-erasure.js";
-import type { ErasureJob, ErasureOpen, ErasureScope, ScopedTreePage } from "./execution-erasure.js";
+import type {
+  ErasureJob,
+  ErasureOpen,
+  ErasureScope,
+  ScopedTreePage,
+  TreeKeys,
+} from "./execution-erasure.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import { InMemoryHoldLeases } from "./in-memory-hold-leases.js";
 import {
@@ -59,7 +65,7 @@ export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
     return Promise.resolve(scopedInMemoryTrees(this.database, scope, page));
   }
 
-  markErased(tree: ExecutionTree): Promise<boolean> {
+  markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {
     return Promise.resolve(markedInMemoryErased(this.database, tree, this.clock.now().getTime()));
   }
 }

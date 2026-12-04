@@ -3,7 +3,7 @@ import { DataKey, DataKind, ErasureAction, type DataMapCollection } from "./data
 /** Shorthand for writing the per-contract data maps (#1470): the kinds, actions and keys, and one collection read from its columns by kind. */
 export const { Payload, Identity, Amount, None } = DataKind;
 export const { Delete, PayloadTombstone, ClearField, Keep } = ErasureAction;
-export const { Tenant, Owner, Thread, Execution } = DataKey;
+export const { Tenant, Owner, Thread, Root, Execution } = DataKey;
 
 /** The columns of a collection by kind: `{ [DataKind.Payload]: "a, b" }`. */
 function columnsOf(

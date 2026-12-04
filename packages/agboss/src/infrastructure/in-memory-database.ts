@@ -46,8 +46,8 @@ export class InMemoryDatabase {
   readonly treeFences = new Map<string, TreeFenceRow>();
   /** The erasure requests by job id (#1471, `agboss_erasure_jobs`). */
   readonly erasureJobs = new Map<string, ErasureJobRow>();
-  /** Every execution id handed out (#591), by the id alone: never removed, never given twice. */
-  readonly executionIds = new Set<string>();
+  /** Every execution id handed out (#591), by the id alone, with the root of its tree (#1471): never removed, never given twice. */
+  readonly executionIds = new Map<string, string>();
   /** The status history of each thread (#1341d), by `tenantId` + `threadId`, oldest first. */
   readonly statusTransitions = new Map<string, ThreadStatusTransition[]>();
   /** The keys of each tree, by `tenantId` + `rootExecutionId`. */

@@ -18,6 +18,7 @@ import {
   Tenant,
   Owner,
   Thread,
+  Root,
   Execution,
   collection,
 } from "./data-map-builders.js";
@@ -63,7 +64,7 @@ export const EXECUTION_RECORD_DATA_MAP: DataMap = {
     ),
     pause_answers: collection(
       Delete,
-      { [Tenant]: "tenant_id", [Execution]: "root_execution_id" },
+      { [Tenant]: "tenant_id", [Root]: "root_execution_id" },
       { [Payload]: "record", [None]: "tenant_id, root_execution_id, step_key, asked_at" },
       ["record"],
     ),
@@ -112,7 +113,7 @@ export const PAUSED_EXECUTION_DATA_MAP: DataMap = {
     ),
     pauses: collection(
       Delete,
-      { [Tenant]: "tenant_id", [Execution]: "root_execution_id" },
+      { [Tenant]: "tenant_id", [Root]: "root_execution_id" },
       {
         [Payload]: "pause, answer, resolution",
         [None]:
@@ -142,7 +143,7 @@ export const EXECUTION_LEASE_DATA_MAP: DataMap = {
   collections: {
     execution_leases: collection(
       Keep,
-      { [Tenant]: "tenant_id", [Execution]: "root_execution_id" },
+      { [Tenant]: "tenant_id", [Root]: "root_execution_id" },
       {
         [None]:
           "tenant_id, root_execution_id, holder_instance_id, lease_epoch, expires_at, released, yielded",
@@ -152,7 +153,7 @@ export const EXECUTION_LEASE_DATA_MAP: DataMap = {
       ClearField,
       {
         [Tenant]: "tenant_id",
-        [Execution]: "root_execution_id",
+        [Root]: "root_execution_id",
         [Owner]: "owner_id",
         [Thread]: "thread_id",
       },
@@ -177,8 +178,8 @@ export const EXECUTION_LEASE_DATA_MAP: DataMap = {
     ),
     execution_ids: collection(
       Keep,
-      { [Tenant]: "tenant_id", [Execution]: "execution_id" },
-      { [None]: "execution_id, tenant_id" },
+      { [Tenant]: "tenant_id", [Execution]: "execution_id", [Root]: "root_execution_id" },
+      { [None]: "execution_id, tenant_id, root_execution_id" },
     ),
   },
 };
@@ -188,7 +189,7 @@ export const EXECUTION_TREE_DATA_MAP: DataMap = {
   collections: {
     execution_tree_keys: collection(
       Delete,
-      { [Tenant]: "tenant_id", [Execution]: "root_execution_id" },
+      { [Tenant]: "tenant_id", [Root]: "root_execution_id" },
       { [Payload]: "value", [None]: "tenant_id, root_execution_id, tree_key" },
     ),
   },
@@ -199,7 +200,7 @@ export const CHECKPOINT_DATA_MAP: DataMap = {
   collections: {
     checkpoints: collection(
       Delete,
-      { [Tenant]: "tenant_id", [Thread]: "thread_id", [Execution]: "root_id" },
+      { [Tenant]: "tenant_id", [Thread]: "thread_id", [Root]: "root_id" },
       {
         [Payload]: "checkpoint, metadata",
         [None]:
@@ -208,7 +209,7 @@ export const CHECKPOINT_DATA_MAP: DataMap = {
     ),
     checkpoint_writes: collection(
       Delete,
-      { [Tenant]: "tenant_id", [Thread]: "thread_id", [Execution]: "root_id" },
+      { [Tenant]: "tenant_id", [Thread]: "thread_id", [Root]: "root_id" },
       {
         [Payload]: "value",
         [None]:

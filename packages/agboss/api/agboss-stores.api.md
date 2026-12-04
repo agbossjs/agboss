@@ -495,7 +495,7 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
     // (undocumented)
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
     // (undocumented)
-    markErased(tree: ExecutionTree): Promise<boolean>;
+    markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean>;
     // (undocumented)
     openErasure(request: ErasureOpen): Promise<ErasureJob>;
     // (undocumented)
@@ -1150,7 +1150,7 @@ export abstract class ExecutionLeaseRepository {
     abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
     abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
     markedOf(tree: ExecutionTree): Promise<TreeMarks>;
-    abstract markErased(tree: ExecutionTree): Promise<boolean>;
+    abstract markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean>;
     abstract openErasure(request: ErasureOpen): Promise<ErasureJob>;
     abstract pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
     abstract ping(): Promise<void>;
@@ -2822,7 +2822,7 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     // (undocumented)
     finishErasure(job: ErasureJob, report: string): Promise<boolean>;
     // (undocumented)
-    markErased(tree: ExecutionTree): Promise<boolean>;
+    markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean>;
     // (undocumented)
     openErasure(request: ErasureOpen): Promise<ErasureJob>;
     // (undocumented)

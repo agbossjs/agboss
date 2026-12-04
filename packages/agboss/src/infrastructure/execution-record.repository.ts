@@ -1,6 +1,11 @@
-import { erasedTurns, withErasedHistory } from "./turn-store-erase.js";
+import { erasedTurns, ownedThreadsOf, reachedRuns, withErasedHistory } from "./turn-store-erase.js";
 import { scopeKeysOf } from "./in-memory-erase.js";
-import { type ErasureScope, type ErasureTarget, type StoreErasure } from "./execution-erasure.js";
+import {
+  type ErasureReach,
+  type ErasureScope,
+  type ErasureTarget,
+  type StoreErasure,
+} from "./execution-erasure.js";
 import type { ScopeKeys } from "./sqlite/sqlite-erase-by-map.js";
 import type { DataMap } from "./data-map.js";
 import { EXECUTION_RECORD_DATA_MAP } from "./store-data-maps.js";
@@ -56,7 +61,7 @@ export class TurnStoreRecordRepository extends ExecutionRecordRepository {
    * Turn store's write (#1341b); a Turn store off that backend sees none (`NO_MARKS`).
    */
   constructor(
-    private readonly store: TurnStore,
+    protected readonly store: TurnStore,
     private readonly isInterrupted: (tree: TurnTree) => boolean = NO_MARKS,
     private readonly scopeKeys?: (scope: ErasureScope) => ScopeKeys,
   ) {
@@ -66,6 +71,13 @@ export class TurnStoreRecordRepository extends ExecutionRecordRepository {
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   eraseData(target: ErasureTarget): Promise<StoreErasure> {
     return erasedTurns(this.store, target, this.scopeKeys?.(target.scope));
+  }
+
+  /** The runs the scope reaches through the thread-owner and turn tables (#1471): trees whose fence row has no keys. */
+  reachOfScope(
+    ...args: Parameters<ErasureReach["reachOfScope"]>
+  ): ReturnType<ErasureReach["reachOfScope"]> {
+    return reachedRuns(this.store, ...args);
   }
 
   ping(): Promise<void> {
@@ -203,6 +215,7 @@ export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository
 
   /** The turn tables' erasure, and the thread status history of the threads it reached. */
   override async eraseData(target: ErasureTarget): Promise<StoreErasure> {
-    return withErasedHistory(this.#database, target, await super.eraseData(target));
+    const owned = ownedThreadsOf(this.store, target.scope);
+    return withErasedHistory(this.#database, target, await super.eraseData(target), owned);
   }
 }

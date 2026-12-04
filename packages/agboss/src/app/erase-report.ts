@@ -60,6 +60,14 @@ export function keptOf(surface: {
 const NOTICE_OWNER =
   "identities recorded as actors in other owners' executions (who answered a pause, who was assigned, who gave a command) are not selected by an owner: anonymise each with the actor selector";
 
+/** The trees no key and no record reaches: said, so an owner's or a thread's erasure never reads as complete over them. */
+const noticeNotSelected = (scope: ErasureScope, count: number): string =>
+  `${String(count)} execution ${count === 1 ? "tree" : "trees"} of this tenant carry neither the ${
+    scope.kind === ErasureKind.Owner ? "owner" : "thread"
+  } this request names nor a record that ties them to one (they were started without it): ${
+    scope.kind === ErasureKind.Owner ? "an owner" : "a thread"
+  }'s erasure does not select them, a tenant erasure does`;
+
 export function reported(
   scope: ErasureScope,
   job: { readonly jobId: string; readonly status: EraseStatus },
@@ -78,11 +86,14 @@ export function reported(
       ...(scope.kind === ErasureKind.Owner ? { ownerId: scope.ownerId } : {}),
       ...(scope.kind === ErasureKind.Thread ? { threadId: scope.threadId } : {}),
     },
-    trees: { total: census.total, cancelled: progress.cancelled },
+    trees: { total: census.total, cancelled: progress.cancelled, notSelected: census.notSelected },
     stores: progress.stores,
     kept: parts.kept,
     unfinishedUndo: progress.unfinishedUndo,
-    notices: scope.kind === ErasureKind.Owner ? [NOTICE_OWNER] : [],
+    notices: [
+      ...(scope.kind === ErasureKind.Owner ? [NOTICE_OWNER] : []),
+      ...(census.notSelected > 0 ? [noticeNotSelected(scope, census.notSelected)] : []),
+    ],
     outOfReach: {
       tracingBackend: true,
       logs: true,

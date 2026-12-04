@@ -63,7 +63,12 @@ export function scopedTrees(
 /** `erased_at` on the tree's fence row (once) and its free-text pause reason cleared. */
 export function markedErased(
   database: DatabaseSync,
-  tree: { readonly tenantId: string; readonly rootExecutionId: string },
+  tree: {
+    readonly tenantId: string;
+    readonly rootExecutionId: string;
+    readonly ownerId?: string | undefined;
+    readonly threadId?: string | undefined;
+  },
   now: number,
 ): boolean {
   const was =
@@ -74,12 +79,14 @@ export function markedErased(
       .get(tree.tenantId, tree.rootExecutionId) !== undefined;
   database
     .prepare(
-      `INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, erased_at) VALUES (?, ?, ?)
+      `INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, erased_at, owner_id, thread_id)
+       VALUES (?, ?, ?, ?, ?)
        ON CONFLICT (tenant_id, root_execution_id) DO UPDATE SET
          erased_at = COALESCE(agboss_tree_fences.erased_at, excluded.erased_at),
-         external_pause_reason = NULL
-         `,
+         owner_id = COALESCE(agboss_tree_fences.owner_id, excluded.owner_id),
+         thread_id = COALESCE(agboss_tree_fences.thread_id, excluded.thread_id),
+         external_pause_reason = NULL`,
     )
-    .run(tree.tenantId, tree.rootExecutionId, now);
+    .run(tree.tenantId, tree.rootExecutionId, now, tree.ownerId ?? null, tree.threadId ?? null);
   return !was;
 }
