@@ -16,12 +16,14 @@ export default defineConfig({
       "tests/app/fence-observed-pass-units.test.ts",
       "tests/app/{ordered-checkpoint-saver,ordered-code-point,ordered-latest-edges,lease-scope-checkpoint}.test.ts",
       // #1401, #1458: the sealed checkpoint, and the hold of a tree whose checkpoint no key opens or whose input is missing
-      "tests/app/{sealed-checkpointer,framework-hold}.test.ts",
+      "tests/app/{sealed-checkpointer,sealed-checkpointer-units,checkpoint-readable,framework-hold}.test.ts",
       "tests/pii/held-checkpoint.test.ts",
       "tests/graph/agent-loop/approval-sealed.test.ts",
-      "tests/flow/runtime/{required-input-hold,restored-values}.test.ts",
+      "tests/flow/runtime/{required-input-hold,restored-values,restored-values-shapes,hold-errors}.test.ts",
       "tests/app/{lift-hold,hold-commands}.test.ts",
       "tests/pii/held-input.test.ts",
+      "tests/app/{restored-check,framework-hold-units}.test.ts",
+      "tests/application/sealed-infrastructure.test.ts",
     ],
   },
 });
