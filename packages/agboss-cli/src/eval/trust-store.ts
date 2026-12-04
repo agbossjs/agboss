@@ -75,7 +75,10 @@ export function pinOf(
   if (genesis !== undefined && genesis !== "")
     return {
       genesisHash: genesis,
-      ...(minimum === undefined ? {} : { minimumSequence: Number(minimum) }),
+      // strict: "5x" or "" is not 5 and not 0 — NaN makes the registry fail closed instead of skipping the check
+      ...(minimum === undefined
+        ? {}
+        : { minimumSequence: /^\d{1,15}$/.test(minimum) ? Number(minimum) : Number.NaN }),
       source: "env",
     };
   const file = pinFileOf(root, env);
@@ -136,17 +139,42 @@ export interface TrustState {
   readonly pin: ReturnType<typeof pinOf>;
 }
 
+/** CI has no local pin to fall back on: a registry whose root is pinned nowhere does not count there. */
+function pinFor(env: NodeJS.ProcessEnv, pin: ReturnType<typeof pinOf>): RegistryPin {
+  const inCi = env.CI !== undefined && !["", "false", "0"].includes(env.CI);
+  return inCi && pin.genesisHash === undefined ? { ...pin, requirePin: true } : pin;
+}
+
+/**
+ * The registry and the signature level in force: the approved level is walked from the declared one, and
+ * the registry it is read against is held to that level — a registry read at a weaker level than the one
+ * in force is read again at it.
+ */
+function levelAndRegistry(
+  registryText: string | undefined,
+  ledgerText: string,
+  pinned: RegistryPin,
+  declared: SigningMode,
+): { readonly mode: SigningMode; readonly registry: VerifiedRegistry | undefined } {
+  if (registryText === undefined) return { mode: declared, registry: undefined };
+  const base = verifyRegistry(registryText, pinned, declared);
+  const approved = approvedSigningLevelOf(ledgerText, base, declared);
+  const mode = approved === undefined ? declared : stricter(declared, approved);
+  return { mode, registry: mode === declared ? base : verifyRegistry(registryText, pinned, mode) };
+}
+
 /** Reads and verifies the registry and the ledger; with no registry nothing is signed yet (`registry` undefined). */
 export function readTrust(context: CommandContext, root: string): TrustState {
   const paths = trustPathsOf(context, root);
   const registryText = existsSync(paths.signers) ? readFileSync(paths.signers, "utf8") : undefined;
   const ledgerText = existsSync(paths.ledger) ? readFileSync(paths.ledger, "utf8") : "";
   const pin = pinOf(root, context.io.env);
-  const registry = registryText === undefined ? undefined : verifyRegistry(registryText, pin);
-  const approved =
-    registry === undefined ? undefined : approvedSigningLevelOf(ledgerText, registry);
-  const declared = signingModeOf(root);
-  const mode = approved === undefined ? declared : stricter(declared, approved);
+  const { mode, registry } = levelAndRegistry(
+    registryText,
+    ledgerText,
+    pinFor(context.io.env, pin),
+    signingModeOf(root),
+  );
   const ledger = registry === undefined ? undefined : verifyLedger(ledgerText, registry, mode);
   return { paths, registryText, ledgerText, registry, ledger, mode, pin };
 }

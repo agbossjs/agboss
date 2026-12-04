@@ -23,7 +23,7 @@ export enum ChangeKind {
 }
 
 /** One item signed in a batch. */
-export interface LedgerEntry {
+export interface ApprovalLedgerEntry {
   readonly recordId: string;
   readonly itemId: string;
   /** `case`, `suite-policy`, `judge`, `project-policy`, `baseline`, `intent-change`. */
@@ -50,7 +50,7 @@ export interface LedgerPayload {
   /** The fingerprint of the approver key that signed. */
   readonly signer: string;
   readonly timestamp: string;
-  readonly entries: readonly LedgerEntry[];
+  readonly entries: readonly ApprovalLedgerEntry[];
 }
 
 /** One line of the ledger. */
@@ -65,7 +65,7 @@ export const ledgerPayloadOf = (batch: LedgerPayload | LedgerBatch): string =>
 /** The id of a record: of its batch, item, surface, predecessors and kind — a forged id is caught by recomputing it. */
 export const recordIdOf = (
   batchId: string,
-  entry: Pick<LedgerEntry, "itemId" | "surfaceHash" | "previousRecordIds" | "changeKind">,
+  entry: Pick<ApprovalLedgerEntry, "itemId" | "surfaceHash" | "previousRecordIds" | "changeKind">,
 ): string =>
   `r-${sha256Hex(
     canonicalJson({
@@ -93,6 +93,7 @@ export enum LedgerCode {
   ChainBroken = "eval.approval-chain-broken",
   Retired = "eval.approval-signer-retired",
   SignatureLevel = "eval.approval-signature-level",
+  Revoked = "eval.approval-signer-revoked",
 }
 
 /** One thing a check found. */
@@ -117,7 +118,7 @@ export type SigningMode = "hardware" | "ssh-key" | "none";
 
 /** A record that passed verification. */
 export interface VerifiedRecord {
-  readonly entry: LedgerEntry;
+  readonly entry: ApprovalLedgerEntry;
   readonly batch: LedgerBatch;
   /** The signer's state in the registry now: a revoked key's head is stale. */
   readonly signer: RegisteredSigner;

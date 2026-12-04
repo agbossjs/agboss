@@ -29,7 +29,10 @@ function fileDigest(files: SuiteFiles, path: string, what: string): string {
   try {
     return sha256Hex(readOf(files)(path));
   } catch {
-    throw new SurfaceError(what, "a file the suite reads is missing or unreadable");
+    throw new SurfaceError({
+      path: what,
+      reason: "a file the suite reads is missing or unreadable",
+    });
   }
 }
 
@@ -47,10 +50,10 @@ function modelCassetteOf(meta: EvalSuiteMeta, files: SuiteFiles, dir: string): s
 export function suiteEvidenceOf(meta: EvalSuiteMeta, files: SuiteFiles): CaseEvidence {
   const needsDir = meta.toolCassette !== undefined || meta.modelCassette !== undefined;
   if (needsDir && files.dir === undefined)
-    throw new SurfaceError(
-      `suite:${meta.name}`,
-      "its cassettes cannot be found: no folder was given",
-    );
+    throw new SurfaceError({
+      path: `suite:${meta.name}`,
+      reason: "its cassettes cannot be found: no folder was given",
+    });
   const dir = files.dir ?? "";
   const tool =
     meta.toolCassette === undefined

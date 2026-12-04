@@ -107,4 +107,27 @@ describe("approvedSigningLevelOf", () => {
     p.sign(p.hw, "b", undefined, [p.head()]);
     expect(p.levelOf()).toBe("hardware");
   });
+
+  it("another item's record that names the policy head as its predecessor does not hide the head", () => {
+    const p = project();
+    p.sign(p.hw, "a", "hardware");
+    p.ledger.sign(p.hw, [itemOf("case:desk/x", hashOf("c"), [p.head()])]);
+    expect(p.levelOf()).toBe("hardware");
+  });
+
+  it("a policy record that names another item's record as its predecessor is not a clean head", () => {
+    const p = project();
+    p.ledger.sign(p.hw, [itemOf("case:desk/x", hashOf("c"))]);
+    const foreign = must(
+      [
+        ...verifyLedger(
+          p.ledger.text,
+          verifyRegistry(p.ledger.registry.text, { genesisHash: p.ledger.registry.genesisHash }),
+          "none",
+        ).records.values(),
+      ][0],
+    );
+    p.sign(p.hw, "a", "none", [foreign]);
+    expect(p.levelOf()).toBe("hardware");
+  });
 });

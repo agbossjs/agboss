@@ -171,7 +171,30 @@ export const applicationWarningsOf: (assembled: AssembledApplication) => readonl
 export const APPROVAL_NAMESPACE = "agboss.approval.v1";
 
 // @public
-export function approvedSigningLevelOf(ledgerText: string, registry: VerifiedRegistry): SigningMode | undefined;
+export interface ApprovalLedgerEntry {
+    // (undocumented)
+    readonly changeKind: ChangeKind;
+    // (undocumented)
+    readonly expiresAt?: string;
+    // (undocumented)
+    readonly intentChangeId?: string;
+    // (undocumented)
+    readonly isInvariant?: boolean;
+    // (undocumented)
+    readonly itemId: string;
+    readonly itemKind: string;
+    readonly parts?: Readonly<Record<string, string>>;
+    readonly preLooseningMetric?: unknown;
+    readonly previousRecordIds: readonly string[];
+    // (undocumented)
+    readonly reason?: string;
+    // (undocumented)
+    readonly recordId: string;
+    readonly surfaceHash: string;
+}
+
+// @public
+export function approvedSigningLevelOf(ledgerText: string, registry: VerifiedRegistry, start?: SigningMode): SigningMode | undefined;
 
 // @public
 export interface AssembledApplication extends StorageFields, P.ProfileFields {
@@ -1732,6 +1755,8 @@ export enum LedgerCode {
     // (undocumented)
     Retired = "eval.approval-signer-retired",
     // (undocumented)
+    Revoked = "eval.approval-signer-revoked",
+    // (undocumented)
     SignatureInvalid = "eval.approval-signature-invalid",
     // (undocumented)
     SignatureLevel = "eval.approval-signature-level",
@@ -1745,29 +1770,6 @@ export enum LedgerCode {
     WrongRegistry = "eval.approval-registry-mismatch",
     // (undocumented)
     WrongRole = "eval.approval-signer-role"
-}
-
-// @public
-export interface LedgerEntry {
-    // (undocumented)
-    readonly changeKind: ChangeKind;
-    // (undocumented)
-    readonly expiresAt?: string;
-    // (undocumented)
-    readonly intentChangeId?: string;
-    // (undocumented)
-    readonly isInvariant?: boolean;
-    // (undocumented)
-    readonly itemId: string;
-    readonly itemKind: string;
-    readonly parts?: Readonly<Record<string, string>>;
-    readonly preLooseningMetric?: unknown;
-    readonly previousRecordIds: readonly string[];
-    // (undocumented)
-    readonly reason?: string;
-    // (undocumented)
-    readonly recordId: string;
-    readonly surfaceHash: string;
 }
 
 // @public
@@ -2106,7 +2108,7 @@ export type ProviderFetch = typeof fetch;
 export function publicKeyOfLine(line: string): SshPublicKey | undefined;
 
 // @public
-export const recordIdOf: (batchId: string, entry: Pick<LedgerEntry, "itemId" | "surfaceHash" | "previousRecordIds" | "changeKind">) => string;
+export const recordIdOf: (batchId: string, entry: Pick<ApprovalLedgerEntry, "itemId" | "surfaceHash" | "previousRecordIds" | "changeKind">) => string;
 
 // @public
 export function referencedVariablesOf(assembled: AssembledApplication): readonly ProcessVariable[];
@@ -2119,6 +2121,7 @@ export interface RegisteredSigner {
     // (undocumented)
     readonly key: SshPublicKey;
     readonly ledgerCutoffDigest?: string;
+    readonly revokedAt?: string;
     // (undocumented)
     readonly role: SignerRole;
     // (undocumented)
@@ -2182,6 +2185,7 @@ export const registryPayloadOf: (record: RegistryPayload | RegistryRecord) => st
 export interface RegistryPin {
     readonly genesisHash?: string;
     readonly minimumSequence?: number;
+    readonly requirePin?: boolean;
 }
 
 // @public
@@ -2535,9 +2539,17 @@ export interface SurfaceContext {
 
 // @public
 export class SurfaceError extends Error {
-    constructor(path: string, reason: string);
+    constructor(options: {
+        readonly path: string;
+        readonly reason: string;
+        readonly cause?: unknown;
+    });
     // (undocumented)
-    readonly code = "eval.surface-uncanonical";
+    static readonly code: "eval.surface-uncanonical";
+    // (undocumented)
+    readonly code: "eval.surface-uncanonical";
+    readonly path: string;
+    readonly reason: string;
 }
 
 // @public
@@ -2694,7 +2706,7 @@ export interface VerifiedRecord {
     // (undocumented)
     readonly batch: LedgerBatch;
     // (undocumented)
-    readonly entry: LedgerEntry;
+    readonly entry: ApprovalLedgerEntry;
     readonly signer: RegisteredSigner;
 }
 
@@ -2714,7 +2726,7 @@ export interface VerifiedRegistry {
 export function verifyLedger(text: string, registry: VerifiedRegistry, mode?: SigningMode): VerifiedLedger;
 
 // @public
-export function verifyRegistry(text: string, pin?: RegistryPin): VerifiedRegistry;
+export function verifyRegistry(text: string, pin?: RegistryPin, mode?: SigningMode): VerifiedRegistry;
 
 // @public
 export function verifySshsig(armored: string, message: Buffer | string, options: VerifyOptions): SshsigResult;
@@ -3223,6 +3235,7 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/trust/batch.ts - (ae-undocumented) Missing documentation for "parts".
 // src/trust/batch.ts - (ae-undocumented) Missing documentation for "before".
 // src/trust/canonical.ts - (ae-undocumented) Missing documentation for "code".
+// src/trust/canonical.ts - (ae-undocumented) Missing documentation for "code".
 // src/trust/digests.ts - (ae-undocumented) Missing documentation for "provider".
 // src/trust/digests.ts - (ae-undocumented) Missing documentation for "dialect".
 // src/trust/digests.ts - (ae-undocumented) Missing documentation for "model".
@@ -3253,6 +3266,7 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "ChainBroken".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "Retired".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "SignatureLevel".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "Revoked".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "code".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "itemId".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "batchId".

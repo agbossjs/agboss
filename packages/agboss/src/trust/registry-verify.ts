@@ -1,6 +1,8 @@
 import { publicKeyOfLine, type SshPublicKey } from "./ssh-key.js";
 import { addSigner, holderOf, leaveSigner, report, type Chain } from "./registry-chain.js";
 import { verifySshsig } from "./sshsig.js";
+import { checkPin } from "./registry-pin.js";
+import type { SigningMode } from "./ledger.js";
 import {
   parseRegistry,
   registryFinding,
@@ -62,10 +64,53 @@ function approverProblem(record: RegistryRecord, at: number, chain: Chain, key: 
     : `record ${String(at)} is signed by a key that is not an active approver`;
 }
 
+/** Under a hardware policy a registry record needs a hardware key too. */
+function checkLevel(at: number, key: SshPublicKey, chain: Chain, mode: SigningMode): void {
+  if (mode === "hardware" && !key.hardware)
+    report(
+      chain,
+      RegistryCode.NotApprover,
+      `record ${String(at)}: the policy requires a hardware key, and its signer's is a software key`,
+      at,
+    );
+}
+
+/** Whether the signature is the signing key's own, with the touch the level asks for. */
+function checkSignature(
+  record: RegistryRecord,
+  at: number,
+  key: SshPublicKey,
+  chain: Chain,
+  mode: SigningMode,
+): void {
+  const checked = verifySshsig(record.signature, registryPayloadOf(record), {
+    namespace: SIGNERS_NAMESPACE,
+    requireUserPresence: mode === "hardware",
+  });
+  if (
+    checked.ok &&
+    checked.key.fingerprint === key.fingerprint &&
+    record.signedBy === key.fingerprint
+  )
+    return;
+  const why = checked.ok ? "another key" : checked.reason;
+  report(
+    chain,
+    RegistryCode.Signature,
+    `record ${String(at)}: the signature does not verify (${why})`,
+    at,
+  );
+}
+
 /** Who signed a record, whether they may, and whether the signature is theirs. */
-function checkSigner(record: RegistryRecord, at: number, subject: SshPublicKey, chain: Chain) {
-  const signedBy = holderOf(chain, record.signedBy)?.key;
-  const signingKey = at === 0 ? subject : signedBy;
+function checkSigner(
+  record: RegistryRecord,
+  at: number,
+  subject: SshPublicKey,
+  chain: Chain,
+  mode: SigningMode,
+) {
+  const signingKey = at === 0 ? subject : holderOf(chain, record.signedBy)?.key;
   if (signingKey === undefined) {
     const who = `record ${String(at)} is signed by a key no registered approver holds`;
     report(chain, RegistryCode.NotApprover, who, at);
@@ -73,25 +118,11 @@ function checkSigner(record: RegistryRecord, at: number, subject: SshPublicKey, 
   }
   const problem = approverProblem(record, at, chain, signingKey);
   if (problem !== undefined) report(chain, RegistryCode.NotApprover, problem, at);
-  const checked = verifySshsig(record.signature, registryPayloadOf(record), {
-    namespace: SIGNERS_NAMESPACE,
-  });
-  if (
-    !checked.ok ||
-    checked.key.fingerprint !== signingKey.fingerprint ||
-    record.signedBy !== signingKey.fingerprint
-  ) {
-    const why = checked.ok ? "another key" : checked.reason;
-    report(
-      chain,
-      RegistryCode.Signature,
-      `record ${String(at)}: the signature does not verify (${why})`,
-      at,
-    );
-  }
+  checkLevel(at, signingKey, chain, mode);
+  checkSignature(record, at, signingKey, chain, mode);
 }
 
-function verifyRecord(record: RegistryRecord, at: number, chain: Chain): void {
+function verifyRecord(record: RegistryRecord, at: number, chain: Chain, mode: SigningMode): void {
   const before = chain.findings.length;
   checkLinks(record, at, chain);
   const subject = publicKeyOfLine(record.signer.publicKey);
@@ -104,44 +135,19 @@ function verifyRecord(record: RegistryRecord, at: number, chain: Chain): void {
     );
     return;
   }
-  checkSigner(record, at, subject, chain);
+  checkSigner(record, at, subject, chain, mode);
   // a record whose link, signer or signature failed changes nobody's standing
   if (chain.findings.slice(before).some((one) => one.severity === "error")) return;
   if (record.op === "genesis" || record.op === "add") addSigner(record, at, subject, chain);
   else leaveSigner(record, at, subject, chain);
 }
 
-/** The pin: the first record is the pinned root, and the chain reaches the pinned sequence. */
-function checkPin(chain: Chain, pin: RegistryPin): void {
-  const last = chain.records.at(-1);
-  if (pin.genesisHash === undefined)
-    chain.findings.push(
-      registryFinding(
-        RegistryCode.Unpinned,
-        "the registry's first record is pinned nowhere (AGBOSS_SIGNERS_ROOT): a registry rewritten whole cannot be told from the original",
-        undefined,
-        "warning",
-      ),
-    );
-  else if (pin.genesisHash !== chain.genesisHash)
-    report(
-      chain,
-      RegistryCode.RootMismatch,
-      `the registry's first record (${chain.genesisHash}) is not the pinned root (${pin.genesisHash})`,
-      0,
-    );
-  if (pin.minimumSequence !== undefined && (last?.seq ?? -1) < pin.minimumSequence)
-    chain.findings.push(
-      registryFinding(
-        RegistryCode.Rollback,
-        `the registry ends at sequence ${String(last?.seq ?? -1)}, below the pinned minimum ${String(pin.minimumSequence)}`,
-        last?.seq,
-      ),
-    );
-}
-
 /** Verifies `signers.jsonl` offline: the chain, the signatures, the pin. */
-export function verifyRegistry(text: string, pin: RegistryPin = {}): VerifiedRegistry {
+export function verifyRegistry(
+  text: string,
+  pin: RegistryPin = {},
+  mode: SigningMode = "hardware",
+): VerifiedRegistry {
   const parsed = parseRegistry(text);
   const first = parsed.records[0];
   if (first === undefined)
@@ -163,7 +169,7 @@ export function verifyRegistry(text: string, pin: RegistryPin = {}): VerifiedReg
   };
   checkPin(chain, pin);
   parsed.records.forEach((record, at) => {
-    verifyRecord(record, at, chain);
+    verifyRecord(record, at, chain, mode);
   });
   return {
     records: chain.records,

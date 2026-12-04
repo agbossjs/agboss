@@ -2,7 +2,7 @@
  * #1466 decision 39: the project's scripts are protected whole, so no way a script can reach what the gate
  * runs (npx, node, other package managers, flags, `&&` chains, deep chains, workspaces) stays outside the hash.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -63,6 +63,28 @@ describe("the project policy's scripts", () => {
 
   it("a workspace pattern it cannot resolve fails closed", () => {
     const root = project(base, { workspaces: ["**/pkg-{a,b}"] });
+    expect(() => policySurfaceOf(root, {})).toThrow(/eval\.surface-uncanonical/);
+  });
+
+  it("a pnpm workspace's scripts are covered", () => {
+    const make = (body: string): string => {
+      const root = project(base, {}, { "packages/a": { test: body } });
+      writeFileSync(join(root, "pnpm-workspace.yaml"), "packages:\n  - 'packages/*'\n");
+      return root;
+    };
+    expect(hashOf(make("vitest"))).not.toBe(hashOf(make("true")));
+  });
+
+  it("a workspace manifest it cannot read fails closed", () => {
+    const root = project(base);
+    writeFileSync(join(root, "pnpm-workspace.yaml"), "catalog: {}\n");
+    expect(() => policySurfaceOf(root, {})).toThrow(/eval\.surface-uncanonical/);
+  });
+
+  it("a symbolic link among the workspaces fails closed", () => {
+    const root = project(base, { workspaces: ["packages/*"] }, { "elsewhere/a": { test: "x" } });
+    mkdirSync(join(root, "packages"), { recursive: true });
+    symlinkSync(join(root, "elsewhere", "a"), join(root, "packages", "a"));
     expect(() => policySurfaceOf(root, {})).toThrow(/eval\.surface-uncanonical/);
   });
 });

@@ -33,11 +33,20 @@ export function judgeSurfaceOf(
 ): Surface {
   const declarative = isDeclarativeJudge(record);
   if (declarative && evidence.promptIdentityDigest === undefined)
-    throw new SurfaceError(`judge:${record.name}`, "a declarative judge needs its prompt identity");
+    throw new SurfaceError({
+      path: `judge:${record.name}`,
+      reason: "a declarative judge needs its prompt identity",
+    });
   if (declarative && evidence.modelIdentityDigest === undefined)
-    throw new SurfaceError(`judge:${record.name}`, "a declarative judge needs its model identity");
+    throw new SurfaceError({
+      path: `judge:${record.name}`,
+      reason: "a declarative judge needs its model identity",
+    });
   if (!declarative && evidence.sourceDigest === undefined)
-    throw new SurfaceError(`judge:${record.name}`, "a judge with code needs its source digest");
+    throw new SurfaceError({
+      path: `judge:${record.name}`,
+      reason: "a judge with code needs its source digest",
+    });
   return surfaceOf(
     SurfaceKind.Judge,
     itemIdOf.judge(record.name),

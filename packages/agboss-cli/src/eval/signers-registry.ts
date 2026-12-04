@@ -15,7 +15,7 @@ import {
 import type { CommandContext } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { publicKeyTextOf, signWithSshKeygen } from "./ssh-sign.js";
-import { readTrust, signingModeOf, trustPathsOf } from "./trust-store.js";
+import { readTrust, trustPathsOf } from "./trust-store.js";
 
 /**
  * What the `signers` commands share (#1467): the refusal where nobody can touch a hardware key, a signer
@@ -25,7 +25,8 @@ import { readTrust, signingModeOf, trustPathsOf } from "./trust-store.js";
 
 /** What an agent in a shell cannot do: touch a hardware key. */
 export function requireHuman(context: CommandContext, command: string, next: string): void {
-  if (signingModeOf(context.io.cwd) !== "hardware" || context.io.stdinIsTTY === true) return;
+  if (readTrust(context, context.io.cwd).mode !== "hardware" || context.io.stdinIsTTY === true)
+    return;
   throw usageError(
     command,
     "usage.human-touch-required",
@@ -61,7 +62,8 @@ export function heldSigner(context: CommandContext, id: string, command: string)
 /** The records already in the registry file, verified; none when there is no file. */
 function recordsOf(context: CommandContext, file: string): readonly RegistryRecord[] {
   if (!existsSync(file)) return [];
-  return verifyRegistry(readTrust(context, context.io.cwd).registryText ?? "").records;
+  const trust = readTrust(context, context.io.cwd);
+  return verifyRegistry(trust.registryText ?? "", {}, trust.mode).records;
 }
 
 /** Signs and appends one record; the chain is verified with the record in it before anything is written. */
@@ -97,7 +99,11 @@ export function appendRecord(
     ),
   };
   const text = `${[...before, record].map((one) => JSON.stringify(one)).join("\n")}\n`;
-  const after = verifyRegistry(text, { genesisHash: genesisHashOf(first ?? record) });
+  const after = verifyRegistry(
+    text,
+    { genesisHash: genesisHashOf(first ?? record) },
+    readTrust(context, context.io.cwd).mode,
+  );
   const broken = after.findings.filter((one) => one.severity === "error");
   if (broken.length > 0)
     throw new CliError(

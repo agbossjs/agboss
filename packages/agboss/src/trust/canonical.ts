@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { freeVariablesOf } from "./free-variables.js";
+
 /**
  * The canonical form of a protected surface (#1466, ADR-0038): one byte string per meaning, the
  * same on every platform and in every release that keeps `SURFACE_FORMAT_VERSION`. A hash of it is
@@ -14,10 +16,24 @@ export const SURFACE_FORMAT_VERSION = 1;
 
 /** A value that cannot be put into the canonical form; its message names the path, never the value. */
 export class SurfaceError extends Error {
-  readonly code = "eval.surface-uncanonical";
-  constructor(path: string, reason: string) {
-    super(`[eval.surface-uncanonical] ${path || "(root)"}: ${reason}`);
+  static readonly code = "eval.surface-uncanonical" as const;
+  readonly code = SurfaceError.code;
+  /** Where in the surface the value is. */
+  readonly path: string;
+  /** What about it has no canonical form. */
+  readonly reason: string;
+  constructor(options: {
+    readonly path: string;
+    readonly reason: string;
+    readonly cause?: unknown;
+  }) {
+    super(
+      `[${SurfaceError.code}] ${options.path === "" ? "(root)" : options.path}: ${options.reason}`,
+      options.cause === undefined ? undefined : { cause: options.cause },
+    );
     this.name = "SurfaceError";
+    this.path = options.path;
+    this.reason = options.reason;
   }
 }
 
@@ -65,12 +81,13 @@ function encodeScalar(value: unknown, path: string): unknown {
     case "string":
       return textOf(value);
     case "number":
-      if (!Number.isFinite(value)) throw new SurfaceError(path, "a number that is not finite");
+      if (!Number.isFinite(value))
+        throw new SurfaceError({ path: path, reason: "a number that is not finite" });
       return Object.is(value, -0) ? 0 : value;
     case "bigint":
       return { $bigint: value.toString() };
     case "symbol":
-      throw new SurfaceError(path, "a symbol has no canonical form");
+      throw new SurfaceError({ path: path, reason: "a symbol has no canonical form" });
     default:
       return value;
   }
@@ -81,13 +98,26 @@ function encode(value: unknown, path: string, walk: Walk): unknown {
     const fn = value as (...args: never[]) => unknown;
     // a native or bound function prints as `[native code]`: its behaviour is not in its text
     if (String(fn).includes("[native code]"))
-      throw new SurfaceError(path, "a native or bound function has no source to digest");
-    return isClass(fn)
-      ? { $class: walk.options.classId(fn as never) }
-      : { $fn: walk.options.functionDigest(fn) };
+      throw new SurfaceError({
+        path: path,
+        reason: "a native or bound function has no source to digest",
+      });
+    if (isClass(fn)) return { $class: walk.options.classId(fn as never) };
+    // the text of an inline function does not hold what its free names hold (a closure constant, an import):
+    // with the source digest alone, a change of that value is invisible, so such a function fails closed
+    // (a digest that follows the closure — the analyzer's — is passed as `functionDigest`)
+    if (walk.options.functionDigest === functionSourceDigest) {
+      const free = freeVariablesOf(String(fn));
+      if (free.length > 0)
+        throw new SurfaceError({
+          path: path,
+          reason: `a function that reads ${free.slice(0, 3).join(", ")}${free.length > 3 ? ", …" : ""} from outside itself: its source does not say what they hold`,
+        });
+    }
+    return { $fn: walk.options.functionDigest(fn) };
   }
   if (value === null || typeof value !== "object") return encodeScalar(value, path);
-  if (walk.seen.has(value)) throw new SurfaceError(path, "a cycle");
+  if (walk.seen.has(value)) throw new SurfaceError({ path: path, reason: "a cycle" });
   walk.seen.add(value);
   try {
     return encodeObject(value, path, walk);
@@ -126,7 +156,8 @@ function encodeCollection(
 /** The data types the form has an encoding of its own for; undefined for any other object. */
 function encodeSpecial(object: object, path: string, walk: Walk): unknown {
   if (object instanceof Date) {
-    if (Number.isNaN(object.getTime())) throw new SurfaceError(path, "an invalid date");
+    if (Number.isNaN(object.getTime()))
+      throw new SurfaceError({ path: path, reason: "an invalid date" });
     return { $date: object.toISOString() };
   }
   if (object instanceof Uint8Array) return { $bytes: Buffer.from(object).toString("hex") };
@@ -141,10 +172,10 @@ function encodeObject(object: object, path: string, walk: Walk): unknown {
   if (special !== undefined) return special;
   const proto: unknown = Object.getPrototypeOf(object);
   if (proto !== Object.prototype && proto !== null)
-    throw new SurfaceError(
-      path,
-      "an object with a prototype of its own (a class instance) is not plain data",
-    );
+    throw new SurfaceError({
+      path: path,
+      reason: "an object with a prototype of its own (a class instance) is not plain data",
+    });
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(object).sort(byText)) {
     const one = encode((object as Record<string, unknown>)[key], `${path}.${key}`, walk);

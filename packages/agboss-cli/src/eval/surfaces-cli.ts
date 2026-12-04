@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import {
   checkEvalSuite,
+  functionSourceDigest,
   judgeWorldsOf,
   loadEvalSuites,
   SurfaceError,
@@ -9,6 +11,7 @@ import {
   type Surface,
   type SurfaceContext,
 } from "@agboss/core/internal";
+import type { Class } from "@agboss/core";
 import {
   assembleApplication,
   loadCliApplication,
@@ -35,6 +38,24 @@ import { policySurfaceOf } from "./project-policy.js";
  */
 
 const COMMAND = "eval surfaces";
+
+/**
+ * An inline function of a suite (a hook, a predicate) is digested with the closure of the suite class that
+ * holds it: the analyzer's digest covers the captured in-project bindings and the helpers it calls, imports
+ * stand as externals (decision 80). Where the suite has no digest the context keeps the default, which
+ * fails closed on a function that reads anything from outside itself.
+ */
+function withSuiteClosure(known: SurfaceContext, suite: Class): SurfaceContext {
+  const closure = known.sourceDigestOf?.(suite);
+  if (closure === undefined) return known;
+  return {
+    ...known,
+    functionDigest: (fn) =>
+      createHash("sha256")
+        .update(`${functionSourceDigest(fn)}\n${closure}`)
+        .digest("hex"),
+  };
+}
 
 /** The nearest folder above `file` with a `package.json`: the project the file is in; the working directory when none. */
 function projectRootOf(file: string, cwd: string): string {
@@ -103,7 +124,9 @@ async function suiteSurfaces(
     surfaces.push(
       ...surfacesOfSuite(
         meta,
-        worlds === undefined ? known : { ...known, judgeWorldOf: (cls) => worlds.get(cls) },
+        worlds === undefined
+          ? withSuiteClosure(known, one.suite)
+          : { ...withSuiteClosure(known, one.suite), judgeWorldOf: (cls) => worlds.get(cls) },
         { dir: dirname(one.file) },
       ),
     );

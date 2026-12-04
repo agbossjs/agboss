@@ -55,7 +55,7 @@ export function projectPolicySurfaceOf(
                 options[key],
               ]),
             ),
-      signature: evidence.signatureLevel ?? "none",
+      signature: evidence.signatureLevel ?? "hardware",
     },
     canonicalOptionsOf(context),
   );

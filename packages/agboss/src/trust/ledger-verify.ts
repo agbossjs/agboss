@@ -26,13 +26,16 @@ import {
  * of a retired key. A batch that does not verify counts for nothing: its items fall back to what they had.
  */
 
-/** Why a batch does not count; none when it does. */
-function batchProblem(
+interface BatchProblem {
+  code: LedgerCode;
+  message: string;
+}
+
+/** What is wrong with the signer itself: unknown, no approver, or revoked before this batch. */
+function signerProblem(
   batch: LedgerBatch,
   signer: RegisteredSigner | undefined,
-  registry: VerifiedRegistry,
-  mode: SigningMode,
-): { code: LedgerCode; message: string } | undefined {
+): BatchProblem | undefined {
   if (signer === undefined)
     return {
       code: LedgerCode.UnknownSigner,
@@ -43,6 +46,29 @@ function batchProblem(
       code: LedgerCode.WrongRole,
       message: `signed by ${signer.id}, who is not an approver`,
     };
+  // a revoked key may not sign anew (what it signed before stays in the chains, stale); the batch's own
+  // timestamp is the only clock there is, so an item's retirement by a revoked key is also refused in deriveStates
+  if (
+    signer.status === "revoked" &&
+    signer.revokedAt !== undefined &&
+    batch.timestamp > signer.revokedAt
+  )
+    return {
+      code: LedgerCode.Revoked,
+      message: `signed by ${signer.id}, whose key was revoked before this batch`,
+    };
+  return undefined;
+}
+
+/** Why a batch does not count; none when it does. */
+function batchProblem(
+  batch: LedgerBatch,
+  signer: RegisteredSigner | undefined,
+  registry: VerifiedRegistry,
+  mode: SigningMode,
+): BatchProblem | undefined {
+  const own = signerProblem(batch, signer);
+  if (own !== undefined || signer === undefined) return own;
   if (batch.registryGenesisHash !== registry.genesisHash)
     return { code: LedgerCode.WrongRegistry, message: "bound to another registry" };
   const checked = verifySshsig(batch.signature, ledgerPayloadOf(batch), {

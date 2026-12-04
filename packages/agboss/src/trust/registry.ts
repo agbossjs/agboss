@@ -129,6 +129,8 @@ export interface RegisteredSigner {
   readonly addedBy: string;
   /** `retired`: the cutoff the registry pinned. */
   readonly ledgerCutoffDigest?: string;
+  /** `revoked`: the timestamp of the revoking record. */
+  readonly revokedAt?: string;
 }
 
 /** The registry after its chain was verified. */
@@ -143,6 +145,8 @@ export interface VerifiedRegistry {
 export interface RegistryPin {
   /** `AGBOSS_SIGNERS_ROOT`: the first record's fingerprint, pinned outside the repository. */
   readonly genesisHash?: string;
+  /** CI: a registry with no pinned root is an error, not a warning. */
+  readonly requirePin?: boolean;
   /** `AGBOSS_SIGNERS_MINIMUM_SEQUENCE`: the registry must reach at least this sequence number. */
   readonly minimumSequence?: number;
 }

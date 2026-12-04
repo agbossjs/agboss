@@ -5,7 +5,7 @@ import {
   ledgerPayloadOf,
   recordIdOf,
   type LedgerBatch,
-  type LedgerEntry,
+  type ApprovalLedgerEntry,
   type LedgerPayload,
   type VerifiedRecord,
 } from "./ledger.js";
@@ -39,7 +39,7 @@ export function batchPayloadOf(
   items: readonly ItemToSign[],
   batchId: string = randomUUID(),
 ): LedgerPayload {
-  const entries: LedgerEntry[] = items.map((one) => {
+  const entries: ApprovalLedgerEntry[] = items.map((one) => {
     const base = {
       itemId: one.itemId,
       surfaceHash: one.surfaceHash,

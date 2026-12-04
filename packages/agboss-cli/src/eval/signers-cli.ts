@@ -1,4 +1,4 @@
-import { parseLedger, publicKeyOfLine, cutoffDigestOf, SignerRole } from "@agboss/core/internal";
+import { publicKeyOfLine, cutoffDigestOf, SignerRole } from "@agboss/core/internal";
 import {
   requiredText,
   textOption,
@@ -60,8 +60,10 @@ export async function signersRetireCommand(context: CommandContext): Promise<Com
   requireHuman(context, "signers retire", `agboss signers retire --key ${key} --id ${id}`);
   const who = heldSigner(context, id, "signers retire");
   const fingerprint = publicKeyOfLine(who.publicKey)?.fingerprint;
-  const signed = parseLedger(readTrust(context, context.io.cwd).ledgerText)
-    .batches.filter((batch) => batch.signer === fingerprint)
+  // the cutoff names what the key signed that VERIFIES: a line anyone appended in its name is not in it
+  const ledger = readTrust(context, context.io.cwd).ledger;
+  const signed = (ledger?.batches ?? [])
+    .filter((batch) => batch.signer === fingerprint)
     .map((batch) => batch.batchId);
   const written = appendRecord(context, "signers retire", key, {
     op: "retire",

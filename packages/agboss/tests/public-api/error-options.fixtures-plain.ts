@@ -4,6 +4,7 @@
  */
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { ProfileError } from "../../src/config/profile-error.js";
+import { SurfaceError } from "../../src/trust/canonical.js";
 import { ModelFailure } from "../../src/models/model-failure.js";
 import {
   AppCloseTimeoutError,
@@ -31,6 +32,7 @@ import { fx } from "./error-options.fx.js";
 const message = "it went wrong";
 export const plainFixtures: Readonly<Record<string, object>> = Object.fromEntries([
   fx(ProfileError, { message }),
+  fx(SurfaceError, { path: "judge:a", reason: "a value with no canonical form" }),
   fx(TestFailure, { code: "test.app-closed", message }),
   fx(LiveCallBlockedError, { message }),
   fx(CassetteMissingError, { message }),

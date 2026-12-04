@@ -64,10 +64,10 @@ function classIdWith(
  */
 export function runnableClassOf(cls: Class, context: SurfaceContext): Class {
   if (context.sourceDigestOf !== undefined && context.sourceDigestOf(cls) === undefined)
-    throw new SurfaceError(
-      classIdOf(cls),
-      "the class has no source digest: its code would be left out of the surface",
-    );
+    throw new SurfaceError({
+      path: classIdOf(cls),
+      reason: "the class has no source digest: its code would be left out of the surface",
+    });
   return cls;
 }
 

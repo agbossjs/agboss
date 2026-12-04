@@ -89,7 +89,10 @@ export function deriveStates(
   );
   for (const [itemId, own] of heads) {
     if (now.has(itemId)) continue;
-    const retired = own.every((one) => one.entry.changeKind === ChangeKind.Retire);
+    // a retirement a revoked key signed does not retire: an item deleted with such a record is still orphaned
+    const retired = own.every(
+      (one) => one.entry.changeKind === ChangeKind.Retire && one.signer.status !== "revoked",
+    );
     out.push({ itemId, state: retired ? ItemState.Retired : ItemState.Orphaned, heads: own });
   }
   return out.sort((a, b) => (a.itemId < b.itemId ? -1 : 1));

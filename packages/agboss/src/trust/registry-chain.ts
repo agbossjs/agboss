@@ -109,9 +109,10 @@ export function leaveSigner(
       `record ${String(at)} revokes a key that added ${missing.join(", ")}: co-revoke or reaffirm each`,
       at,
     );
-  chain.signers.set(held.id, { ...held, status: "revoked" });
+  chain.signers.set(held.id, { ...held, status: "revoked", revokedAt: record.timestamp });
   for (const co of record.coRevoke ?? []) {
     const other = chain.signers.get(co);
-    if (other !== undefined) chain.signers.set(co, { ...other, status: "revoked" });
+    if (other !== undefined)
+      chain.signers.set(co, { ...other, status: "revoked", revokedAt: record.timestamp });
   }
 }

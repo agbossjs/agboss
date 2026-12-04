@@ -74,7 +74,7 @@ export {
   parseLedger,
   recordIdOf,
   type LedgerBatch,
-  type LedgerEntry,
+  type ApprovalLedgerEntry,
   type LedgerFinding,
   type SigningMode,
   type VerifiedLedger,
