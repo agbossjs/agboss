@@ -32,6 +32,7 @@ import {
 import type { EndedTree } from "../execution-audit-log.repository.js";
 import type { StatusContext, ThreadStatusTransition } from "../../turns/index.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
+import { servedBuildStore } from "./sqlite-served-builds.js";
 import { sqliteInterruptedOf } from "./sqlite-stop.js";
 
 /**
@@ -53,6 +54,8 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
 
   private readonly connection: SqliteConnection;
   readonly #records: TurnStoreRecordRepository;
+  /** The build store, each call an operation of the connection: it waits for another process's lock (#1465). */
+  readonly #builds: BuildStore;
 
   constructor(
     connection: SqliteConnection,
@@ -73,6 +76,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
       // the lease rows of this file, read inside the finish's own `BEGIN IMMEDIATE` (#1341b)
       sqliteInterruptedOf(connection.database),
     );
+    this.#builds = servedBuildStore(this.#records.builds, connection);
   }
 
   ping(): Promise<void> {
@@ -168,7 +172,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   }
 
   get builds(): BuildStore {
-    return this.#records.builds;
+    return this.#builds;
   }
 
   recentOriginals(workflow: string, limit: number): Promise<Turn[]> {

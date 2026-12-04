@@ -1,30 +1,37 @@
 import { lazyLoad } from "../infrastructure/clock.js";
 import type { CancelThreadParts } from "./cancel-thread.js";
 import type { TreeMoves } from "./tree-move-types.js";
+import type { OwnBuild } from "./own-build.js";
 import type { WorkflowApp } from "./workflow-app.js";
 
 /**
  * The controls of an execution from outside — cancel, stop, pause, unpause —, each loaded on its
  * first call: a cancel on another instance's execution leaves it a request (#360), a stop is a
  * cancel that undoes nothing (#1341b), a pause freezes the execution where it stands and an
- * unpause continues it (#1341c).
+ * unpause continues it (#1341c). A cancel undoes what a paused run did and an unpause continues it: both run the code
+ * of a build, so an instance that registered none (#1465) refuses them; a stop and a pause only write marks.
  */
 export function interruptControlsOf(
   parts: CancelThreadParts,
   moves: TreeMoves,
+  ownBuild?: Pick<OwnBuild, "assertRegistered">,
 ): Pick<WorkflowApp, "cancel" | "stop" | "pause" | "unpause"> {
   return {
-    cancel: async (threadId, options = {}) =>
-      (await lazyLoad(import("./cancel-thread.js"))).cancelThread(parts, threadId, options),
+    cancel: async (threadId, options = {}) => {
+      ownBuild?.assertRegistered();
+      return (await lazyLoad(import("./cancel-thread.js"))).cancelThread(parts, threadId, options);
+    },
     stop: async (threadId, options = {}) =>
       (await lazyLoad(import("./stop-thread.js"))).stopThread(parts, threadId, options),
     pause: async (threadId, options = {}) =>
       (await lazyLoad(import("./pause-thread.js"))).pauseThread(parts, threadId, options),
-    unpause: async (threadId, options = {}) =>
-      (await lazyLoad(import("./unpause-thread.js"))).unpauseThread(
+    unpause: async (threadId, options = {}) => {
+      ownBuild?.assertRegistered();
+      return (await lazyLoad(import("./unpause-thread.js"))).unpauseThread(
         { ...parts, moves },
         threadId,
         options,
-      ),
+      );
+    },
   };
 }

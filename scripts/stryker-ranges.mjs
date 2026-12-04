@@ -117,6 +117,7 @@ export function resumeShard() {
       "src/app/{own-build,resume-gate,resting-point}.ts",
       "src/application/{build-look,build-calls}.ts",
       "src/turns/builds{,-executions,-rows}.ts",
+      "src/infrastructure/sqlite/sqlite-served-builds.ts",
     ],
   };
 }

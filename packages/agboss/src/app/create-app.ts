@@ -197,7 +197,7 @@ export async function buildApp(
       // the generated `WorkflowStarts` types the output; at run time it is the finish's validated DTO
       return result as ExecutionOutput<never>;
     },
-    ...interruptControlsOf(cancelParts, moves),
+    ...interruptControlsOf(cancelParts, moves, parts.ownBuild),
     resume: resumeOf(resuming),
     setPauseTimeout: setPauseTimeoutOf({ pauses, owned, clock: business, accepting, deps, leases }),
     reassignPause: reassignPauseOf({ ...resends, owned, accepting, leases }),

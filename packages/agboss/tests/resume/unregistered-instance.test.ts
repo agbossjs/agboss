@@ -111,6 +111,23 @@ describe("an unregistered instance continues no execution", () => {
     await operator.close();
   });
 
+  it("refuses cancel and unpause (they run the code of a build: the undo, the continuation) and leaves the pause as it was", async () => {
+    const { app: older, start } = await deploy();
+    const paused = await execute(older, start, { item: "a coat" });
+    await older.close();
+    const { app: operator } = await deploy({}, false);
+
+    await expect(operator.cancel(paused.threadId)).rejects.toThrow(/registers no build/);
+    await expect(operator.unpause(paused.threadId)).rejects.toThrow(/registers no build/);
+    const pauses = await operator.listPauses({});
+    await operator.close();
+    expect(pauses.items.map((one) => one.status)).toEqual([PauseStatus.Pending]);
+    const { app: next } = await deploy();
+    const done = await next.resume(answerOf(paused, APPROVED));
+    await next.close();
+    expect(done.status).toBe(ExecutionStatus.Finished);
+  });
+
   it("runs no recovery sweep: where a registered instance looks for running executions, it never does", async () => {
     const control = await deploy();
     const looked = vi.spyOn(control.built.infrastructure.records, "findByStatus");
