@@ -10,7 +10,7 @@ import { sha256Hex } from "../trust/canonical.js";
 const CREDENTIAL_KEY =
   /(secret|password|passphrase|authorization|bearer|api[-_]?key|^token$|access[-_]?token)/i;
 
-const byText = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
+// `sort()` of texts orders them by UTF-16 code unit: the same order on every machine and locale.
 
 /** A set or a map as sorted members, so its insertion order is no part of the data. */
 function plainCollection(
@@ -19,7 +19,7 @@ function plainCollection(
 ): unknown {
   const member = (one: unknown): string => JSON.stringify(plain(one, parents) ?? null);
   const sorted = (texts: string[]): unknown[] =>
-    texts.sort(byText).map((text) => JSON.parse(text) as unknown);
+    texts.sort().map((text) => JSON.parse(text) as unknown);
   return value instanceof Set
     ? { $set: sorted([...value].map(member)) }
     : {
@@ -37,7 +37,7 @@ function plainFields(value: object, parents: Set<object>): Record<string, unknow
   const proto: unknown = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null)
     out.$type = (value as { constructor?: { name?: string } }).constructor?.name ?? "";
-  for (const key of Object.keys(value).sort(byText)) {
+  for (const key of Object.keys(value).sort()) {
     const one = (value as Record<string, unknown>)[key];
     if (one !== undefined)
       out[key] = CREDENTIAL_KEY.test(key) ? { $set: true } : plain(one, parents);

@@ -71,12 +71,13 @@ function manifestPathOf(input: BuildCheckInput): string | undefined {
 async function manifestOf(file: string): Promise<BuildManifest> {
   let parsed: unknown;
   try {
+    // Stryker disable next-line StringLiteral: equivalent: `JSON.parse` reads a Buffer as its UTF-8 text
     parsed = JSON.parse(await readFile(file, "utf8"));
   } catch {
     throw new BuildError(BuildCode.ManifestInvalid, `${MANIFEST_FILE} is not readable JSON`);
   }
   const manifest = parsed as Partial<BuildManifest> | null;
-  if (typeof manifest !== "object" || manifest === null || typeof manifest.profiles !== "object")
+  if (manifest === null || typeof manifest.profiles !== "object")
     throw new BuildError(BuildCode.ManifestInvalid, `${MANIFEST_FILE} is not a build manifest`);
   if (manifest.formatVersion !== MANIFEST_FORMAT_VERSION)
     throw new BuildError(
@@ -144,6 +145,7 @@ async function checkedManifest(
   return {
     status: BuildStatus.Attested,
     buildId: manifestHashOf(manifest),
+    // Stryker disable next-line OptionalChaining: equivalent: `problemsOf` found no problem, so the manifest holds the profile
     models: manifest.profiles[key]?.models ?? {},
   };
 }
