@@ -33,13 +33,28 @@ export interface MigratedDataset {
   readonly written: boolean;
 }
 
+/** One rename and the files it moved a name in. */
+export interface MigratedRename {
+  readonly from: string;
+  readonly to: string;
+  readonly kind: "node" | "suite" | "judge";
+  readonly files: readonly { readonly file: string; readonly changes: number }[];
+}
+
 /** The result of `eval migrate-cases`. */
 export interface MigrateCasesResult {
   readonly dryRun: boolean;
   readonly datasets: readonly MigratedDataset[];
   readonly cases: readonly MigratedCase[];
   /** Suites with cases written in their source: not migrated; `eval extract-cases` makes them a dataset. */
-  readonly inlineSuites: readonly { readonly suite: string; readonly cases: number }[];
+  readonly inlineSuites: readonly {
+    readonly suite: string;
+    readonly cases: number;
+    /** The command that makes the written cases a dataset. */
+    readonly nextCommand: string;
+  }[];
+  /** The renames of the rename map, each with the files it rewrote (or would). */
+  readonly renames: readonly MigratedRename[];
   readonly needsSignature: number;
   /** Always true when the command ends: the ledger, the registry and the policy are what they were. */
   readonly approvalsUntouched: true;

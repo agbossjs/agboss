@@ -542,8 +542,11 @@ an agent needs no skill and no guess:
   (`expected`, `pauses`, `tools`, `judges`, cohorts, … — the list of #1449) is reported as `semantic` and is signed under an
   approved intent change. The report names cases and top-level fields, never a value. A transform that throws, returns
   something that is not data or a case with no name, or leaves a name twice, refuses the whole run and writes nothing
-  (`eval.migration-invalid`). Cases written in a suite's source are listed (`inlineSuites`) and not rewritten:
-  `eval extract-cases` makes them a dataset first. `--dry-run` writes nothing. The holdout set is kept by its custodian and
+  (`eval.migration-invalid`; on a visible dataset the report names the file, the case, the error's class and its message). Cases
+  written in a suite's source are listed (`inlineSuites`, with the `nextCommand`) and never rewritten: the CLI does not edit a
+  `.eval-suite.ts`, `eval extract-cases --suite <name>` makes them a dataset first. `--rename <old=new>` (repeatable) and
+  `--rename-map <file.json>` move a graph node's name in the suites' baselines (`nodes`, `branches`) and model cassettes;
+  the map is checked fail-closed (no empty name, no `a=a`, no name twice, no chain) and `--transform` is then optional. `--dry-run` writes nothing. The holdout set is kept by its custodian and
   is not migrated here ([#1468](https://github.com/agbossjs/agboss/issues/1468)).
 - `agboss eval diff <base.json> <candidate.json> [--base-snapshot <file> --candidate-snapshot <file>] [--json]` (#1031, #1465) —
   two saved runs or compact baselines of one suite compared at the workflow's boundary, so a refactoring that split or merged
@@ -552,8 +555,8 @@ an agent needs no skill and no guess:
   `eval.pareto-regressed`). With the base build's snapshots (`agboss describe --json`, or `agboss snapshots export`, which
   counts the executions resting at each point) and the candidate's it also lists, for each point where an execution of the
   base build rests, whether the candidate can continue it and why not, by node and field (the relation of
-  [ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)); that part reports, it does not
-  change the exit code. Reads files only: no application, no model.
+  [ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)); that part is `compatibility` in `--json` and a report only: it never changes the exit code (a
+  compatibility gate is `agboss check --against`, exit 6); the two flags come together (`usage.option-value`). Reads files only: no application, no model.
 - `agboss eval calibrate --report <run.json> [--labels <labels.jsonl>]` (#396) — a saved run's
   judges against people's labels, `eval/labels/<suite>.jsonl` by default
   ([Eval suites](Eval-Suites#calibrating-a-judge-agboss-eval-calibrate)); it loads no application

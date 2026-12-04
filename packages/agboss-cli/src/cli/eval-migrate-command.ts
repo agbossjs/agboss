@@ -12,7 +12,7 @@ export const EVAL_MIGRATE_SUBCOMMAND: Readonly<Record<string, CommandSpec>> = {
     summary:
       "rewrite the casesFrom datasets of a suite, a workflow or every suite with a script of yours; nothing is signed: every case whose surface changed is stale until a person signs the batch, a renamed one is a new draft, a dropped one orphaned",
     usage:
-      "agboss eval migrate-cases (--suite <name> | --workflow <name> | --all) --transform <script.ts> [--dry-run] [--application <path>] [--json]",
+      "agboss eval migrate-cases (--suite <name> | --workflow <name> | --all) --transform <script.ts> [--rename <old=new>…] [--rename-map <file.json>] [--dry-run] [--application <path>] [--json]",
     options: [
       text("suite", "<name>", "migrate the datasets of this @EvalSuite, by its full name"),
       text(
@@ -24,8 +24,23 @@ export const EVAL_MIGRATE_SUBCOMMAND: Readonly<Record<string, CommandSpec>> = {
       text(
         "transform",
         "<script.ts>",
-        "a module whose default export is (record, { suite, dataset, index }) => record | null: the case as data in, the migrated case out, null to drop it; it is run on each record, never given the ledger",
-        { required: true },
+        "a module whose default export is (record, { suite, dataset, index }) => record | null: the case as data in, the migrated case out, null to drop it; it is run on each record, never given the ledger; optional when --rename or --rename-map is given",
+      ),
+      text(
+        "rename",
+        "<old=new>",
+        "a name renamed in the source — a graph node, a suite or a judge: the nodes' names in the suites' baselines and model cassettes move with it; repeat it for more (never split at a comma); a name moves once",
+        { multiple: true },
+      ),
+      text(
+        "rename-map",
+        "<file.json>",
+        'the same as an object of old names to new ones ({ "old-name": "new-name" })',
+      ),
+      text(
+        "baseline-dir",
+        "<dir>",
+        "where the suites' baselines are (default eval-suites/baselines)",
       ),
       flag("dry-run", "say what would change and write nothing"),
       ...EVAL_LEDGER_FILES.filter((one) => one.name !== "base"),

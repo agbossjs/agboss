@@ -5,10 +5,12 @@
  * names cases and fields, never a value. Real `ssh-keygen` signatures, as the #1449 end-to-end test uses.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { EvalTier } from "@agboss/core/eval";
+import { baselineOf, caseOf, sectionOf } from "../eval/baseline-fixtures.js";
 import { agboss, envelope } from "./agboss.js";
 
 const FIXTURE = new URL("../fixtures/cli/eval-dataset", import.meta.url).pathname;
@@ -33,7 +35,8 @@ interface Result {
   dryRun: boolean;
   datasets: { dataset: string; records: number; unchanged: number; written: boolean }[];
   cases: Migrated[];
-  inlineSuites: { suite: string; cases: number }[];
+  inlineSuites: { suite: string; cases: number; nextCommand: string }[];
+  renames: { from: string; to: string; kind: string; files: { file: string; changes: number }[] }[];
   needsSignature: number;
   approvalsUntouched: boolean;
 }
@@ -59,15 +62,23 @@ async function signedProject() {
     dir,
     env,
   );
-  expect(first.code).toBe(0);
+  expect(first.stderr + first.stdout.slice(0, 300)).toContain("");
+  expect(first.code, first.stderr).toBe(0);
   const script = (name: string, body: string): string => {
     const file = join(dir, `${name}.ts`);
     writeFileSync(file, body);
     return file;
   };
-  const migrate = (transform: string, ...more: string[]) =>
+  const migrate = (transform: string | undefined, ...more: string[]) =>
     agboss(
-      ["eval", "migrate-cases", "--transform", transform, ...common, ...more, "--json"],
+      [
+        "eval",
+        "migrate-cases",
+        ...(transform === undefined ? [] : ["--transform", transform]),
+        ...common,
+        ...more,
+        "--json",
+      ],
       dir,
       env,
     );
@@ -194,14 +205,18 @@ describe.skipIf(!hasOpenSsh)("#1031: eval migrate-cases", () => {
     expect(p.read(...DATASET)).toBe(before);
   }, 240_000);
 
-  it("refuses, writing nothing, what is not data, a nameless case, a name twice, a throw; reports no value", async () => {
+  it("refuses, writing nothing, what is not data, a nameless case, a name twice, a throw; names the file, the case, the class and the message of a throw, never a value of the case", async () => {
     const p = await signedProject();
     const before = p.read(...DATASET);
     const cases: [string, string, string][] = [
       ["fn", "({ ...r, hook: () => 1 })", "not data"],
       ["nameless", "({ turns: [] })", "no text name"],
       ["twice", "({ ...r, name: 'same' })", "twice"],
-      ["throws", "(() => { throw new Error('secret-value-9') })()", "threw Error"],
+      [
+        "throws",
+        "(() => { throw new Error('boom-9') })()",
+        'threw Error: boom-9 on case "data-order-7" of',
+      ],
       ["undefined", "undefined", "returned no record"],
     ];
     for (const [name, body, why] of cases) {
@@ -209,16 +224,75 @@ describe.skipIf(!hasOpenSsh)("#1031: eval migrate-cases", () => {
       const call = await p.migrate(script, "--suite", SUITE);
       expect(call.code, name).toBe(2);
       expect(call.stderr, name).toContain(why);
-      expect(call.stderr + call.stdout, name).not.toContain("secret-value-9");
+      expect(call.stderr + call.stdout, name).not.toContain("Is order 7 on its way");
       expect(p.read(...DATASET), name).toBe(before);
     }
+  }, 240_000);
+
+  it("a node rename with no transform moves the node in the suite's baseline, nothing is signed", async () => {
+    const p = await signedProject();
+    const baseline = join(p.dir, "eval-suites", "baselines", `${SUITE}.baseline.json`);
+    mkdirSync(join(p.dir, "eval-suites", "baselines"), { recursive: true });
+    const figures = { visits: 1, replayed: 0, usd: 0, tokens: 0, assertions: {} };
+    writeFileSync(
+      baseline,
+      `${JSON.stringify(
+        baselineOf({
+          full: sectionOf([
+            caseOf("data-order-7", {
+              tier: EvalTier.Full,
+              nodes: { "search-agent": figures },
+              branches: ["search-router>search-agent"],
+            }),
+          ]),
+        }),
+        null,
+        2,
+      )}\n`,
+    );
+    const ledger = p.read(...approvals);
+    const rename = ["--suite", SUITE, "--rename", "search-agent=lookup-agent"];
+    const original = readFileSync(baseline, "utf8");
+    const dry = await p.migrate(undefined, ...rename, "--dry-run");
+    expect(dry.code, dry.stderr).toBe(0);
+    expect(readFileSync(baseline, "utf8")).toBe(original);
+    const call = await p.migrate(undefined, ...rename);
+    expect(call.code).toBe(0);
+    const result = envelope(call).result as Result;
+    expect(result.renames).toEqual([
+      {
+        from: "search-agent",
+        to: "lookup-agent",
+        kind: "node",
+        files: [{ file: `eval-suites/baselines/${SUITE}.baseline.json`, changes: 2 }],
+      },
+    ]);
+    const text = JSON.parse(readFileSync(baseline, "utf8")) as {
+      sections: { full: { cases: { nodes: object; branches: string[] }[] } };
+    };
+    const first = text.sections.full.cases[0];
+    expect(Object.keys(first?.nodes ?? {})).toEqual(["lookup-agent"]);
+    expect(first?.branches).toEqual(["search-router>lookup-agent"]);
+    expect(p.read(...approvals)).toBe(ledger);
+  }, 240_000);
+
+  it("a rename of a name the application does not have, of a suite or a judge, a bad map, are refused", async () => {
+    const p = await signedProject();
+    const before = p.read(...DATASET);
+    for (const rename of ["a=nowhere-agent", "a=quotes-lookup-judge", `a=${SUITE}`, "a=a", "a"]) {
+      const call = await p.migrate(undefined, "--suite", SUITE, "--rename", rename);
+      expect(call.code, rename).toBe(2);
+    }
+    expect(p.read(...DATASET)).toBe(before);
   }, 240_000);
 
   it("lists the cases written in a suite's source and does not rewrite them; usage errors", async () => {
     const p = await signedProject();
     const same = p.script("same", `export default (r: Record<string, any>) => r;`);
     const result = envelope(await p.migrate(same, "--suite", SUITE)).result as Result;
-    expect(result.inlineSuites).toEqual([{ suite: SUITE, cases: 1 }]);
+    expect(result.inlineSuites).toEqual([
+      { suite: SUITE, cases: 1, nextCommand: `agboss eval extract-cases --suite ${SUITE}` },
+    ]);
     expect(result.cases).toEqual([]);
     expect(result.needsSignature).toBe(0);
     expect((await p.migrate(same)).code).toBe(2);

@@ -72,6 +72,18 @@ function movedFields(before: Record<string, unknown>, after: Record<string, unkn
 
 const errorNameOf = (error: unknown): string => (error instanceof Error ? error.name : "a value");
 
+/**
+ * How much of a throw the report tells (Decision 134): on a visible dataset the file, the case's name, the error's class and its
+ * message (the person debugs their own script on files of the repository); for a custodian's secret holdout (#1468) the
+ * class alone — no message, no stack, no name, no index.
+ */
+export type ErrorDetail = "visible" | "class-only";
+
+const thrownText = (error: unknown, name: string, dataset: string, detail: ErrorDetail): string =>
+  detail === "class-only"
+    ? `the transform threw ${errorNameOf(error)}`
+    : `the transform threw ${errorNameOf(error)}${error instanceof Error && error.message !== "" ? `: ${error.message}` : ""} on case "${name}" of ${dataset}`;
+
 type Returned =
   | { readonly kind: "drop" }
   | { readonly kind: "record"; readonly record: Record<string, unknown> }
@@ -82,13 +94,17 @@ async function returnedBy(
   transform: CaseTransform,
   record: Record<string, unknown>,
   site: RecordSite,
+  detail: ErrorDetail,
 ): Promise<Returned> {
   const at = `record ${String(site.index + 1)} of ${site.dataset}`;
   let returned: unknown;
   try {
     returned = await transform(structuredClone(record), site);
   } catch (error) {
-    return { kind: "problem", problem: `the transform threw ${errorNameOf(error)} on ${at}` };
+    return {
+      kind: "problem",
+      problem: thrownText(error, nameOf(record) ?? "", site.dataset, detail),
+    };
   }
   if (returned === null) return { kind: "drop" };
   if (!isRecord(returned))
@@ -133,6 +149,7 @@ export async function migrateRecords(
   records: readonly unknown[],
   transform: CaseTransform,
   at: { readonly suite: string; readonly dataset: string },
+  detail: ErrorDetail = "visible",
 ): Promise<readonly RecordOutcome[] | TransformProblem> {
   const outcomes: RecordOutcome[] = [];
   for (const [index, record] of records.entries()) {
@@ -142,7 +159,7 @@ export async function migrateRecords(
         problem: `record ${String(index + 1)} of ${at.dataset} is not a case with a text name`,
       };
     const name = nameOf(record) ?? "";
-    const returned = await returnedBy(transform, record, site);
+    const returned = await returnedBy(transform, record, site, detail);
     if (returned.kind === "problem") return { problem: returned.problem };
     outcomes.push(
       returned.kind === "drop"

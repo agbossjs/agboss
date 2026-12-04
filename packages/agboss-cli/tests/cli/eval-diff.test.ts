@@ -28,7 +28,10 @@ interface Diff {
   base: { cases: number; usd: number; latencyP50Ms: number | null; latencyP95Ms: number | null };
   candidate: { usd: number; retryRate: number };
   comparison: { regressed: string[]; cases: { name: string; comparison: string }[] };
-  checkpoints?: { workflow: string; node: string; isContinuable: boolean; resting?: number }[];
+  compatibility?: {
+    gate: string;
+    points: { workflow: string; node: string; isContinuable: boolean; resting?: number }[];
+  };
 }
 
 describe("eval diff: the boundary", () => {
@@ -107,7 +110,7 @@ describe("eval diff: the resting points of the base build", () => {
     );
     expect(unchanged.code).toBe(0);
     expect(
-      (envelope(unchanged).result as Diff).checkpoints?.every((one) => one.isContinuable),
+      (envelope(unchanged).result as Diff).compatibility?.points.every((one) => one.isContinuable),
     ).toBe(true);
 
     const changed = await agboss(
@@ -115,15 +118,22 @@ describe("eval diff: the resting points of the base build", () => {
       dir,
     );
     expect(changed.code).toBe(0);
-    const stuck = (envelope(changed).result as Diff).checkpoints?.filter(
+    const stuck = (envelope(changed).result as Diff).compatibility?.points.filter(
       (one) => !one.isContinuable,
     );
     expect(stuck?.length).toBeGreaterThan(0);
     expect(stuck?.map((one) => one.node)).toContain("billing-desk-agent");
     expect(changed.stdout).toContain("resume.");
+    expect((envelope(changed).result as Diff).compatibility?.gate).toBe(
+      "agboss check --against <snapshot>",
+    );
 
     // one snapshot flag alone, or a file that is no snapshot, is a usage error
-    expect((await agboss([...args, "--base-snapshot", base], dir)).code).toBe(2);
+    const alone = await agboss([...args, "--base-snapshot", base], dir);
+    expect([alone.code, envelope(alone).error]).toEqual([
+      2,
+      expect.objectContaining({ code: "usage.option-value" }),
+    ]);
     expect(
       (await agboss([...args, "--base-snapshot", runs, "--candidate-snapshot", candidate], dir))
         .code,

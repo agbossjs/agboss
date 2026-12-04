@@ -35,7 +35,14 @@ export interface EvalDiffResult {
   readonly base: BoundaryFigures;
   readonly candidate: BoundaryFigures;
   readonly comparison: ReturnType<typeof compareEvalRuns>;
-  readonly checkpoints?: readonly CheckpointPoint[];
+  /**
+   * Which resting points of the base build the candidate can continue (#1465). A report only: it never changes the exit code of
+   * `eval diff` — a compatibility gate is `agboss check --against`, one layer, one code (6).
+   */
+  readonly compatibility?: {
+    readonly points: readonly CheckpointPoint[];
+    readonly gate: "agboss check --against <snapshot>";
+  };
 }
 
 /** The `p`th percentile by nearest rank. */
@@ -104,7 +111,7 @@ function checkpointsFor(context: CommandContext): readonly CheckpointPoint[] | u
   if (before === undefined || next === undefined)
     throw usageError(
       COMMAND,
-      "usage.missing-argument",
+      "usage.option-value",
       "--base-snapshot and --candidate-snapshot come together",
     );
   if (more.length > 0)
@@ -127,7 +134,9 @@ export function evalDiffCommand(context: CommandContext): Promise<CommandOutcome
     base: figuresOf(base),
     candidate: figuresOf(candidate),
     comparison,
-    ...(checkpoints === undefined ? {} : { checkpoints }),
+    ...(checkpoints === undefined
+      ? {}
+      : { compatibility: { points: checkpoints, gate: "agboss check --against <snapshot>" } }),
   };
   for (const line of comparisonLines(comparison)) context.say(line);
   context.say(figuresLine("base", result.base));

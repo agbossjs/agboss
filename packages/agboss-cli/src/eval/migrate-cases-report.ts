@@ -101,7 +101,11 @@ export function linesOf(result: MigrateCasesResult): readonly string[] {
     ...result.cases.map(caseLine),
     ...result.inlineSuites.map(
       (one) =>
-        `not migrated: ${one.suite} has ${String(one.cases)} cases written in its source (agboss eval extract-cases first)`,
+        `not migrated: ${one.suite} has ${String(one.cases)} cases written in its source (${one.nextCommand} first)`,
+    ),
+    ...result.renames.map(
+      (one) =>
+        `rename ${one.kind}: ${one.from} → ${one.to}: ${String(one.files.reduce((sum, file) => sum + file.changes, 0))} names in ${String(one.files.length)} files`,
     ),
     outcome,
   ];

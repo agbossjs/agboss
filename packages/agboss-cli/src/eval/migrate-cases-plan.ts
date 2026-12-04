@@ -55,7 +55,12 @@ export async function plan(
   const taken = new Map<string, string>();
   for (const found of suites) {
     const written = writtenCasesOf(found.suite) ?? [];
-    if (written.length > 0) inline.push({ suite: found.name, cases: written.length });
+    if (written.length > 0)
+      inline.push({
+        suite: found.name,
+        cases: written.length,
+        nextCommand: `agboss eval extract-cases --suite ${found.name}`,
+      });
     const own: PlannedDataset[] = [];
     for (const path of evalSuiteOf(found.suite)?.casesFrom ?? []) {
       const file = resolve(dirname(found.file), path);

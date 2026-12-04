@@ -17,6 +17,9 @@ import { plan, type PlannedDataset } from "./migrate-cases-plan.js";
 import { casesOf, linesOf } from "./migrate-cases-report.js";
 import { restoreSealed, seal } from "./migrate-cases-seal.js";
 import { selectedSuites } from "./migrate-cases-select.js";
+import { type PlannedFile } from "./migrate-cases-rename-plan.js";
+import { hasRenameFlags } from "./migrate-cases-renames.js";
+import { planRenames } from "./migrate-cases-renaming.js";
 import { MIGRATE_COMMAND, refused, type MigrateCasesResult } from "./migrate-cases-types.js";
 import { RecordChange, transformOf, type CaseTransform } from "./migrate-cases-transform.js";
 import { rootOf } from "./surfaces-cli.js";
@@ -59,12 +62,40 @@ const touchedApprovals = () =>
 const isChanged = (one: PlannedDataset): boolean =>
   one.outcomes.some((outcome) => outcome.change !== RecordChange.Unchanged);
 
+/** The transform the command runs: the script's, or none — a rename alone leaves every record as it is. */
+const transformOfCommand = (context: CommandContext): Promise<CaseTransform> | CaseTransform =>
+  textOption(context.values, "transform") === undefined
+    ? (record: Record<string, unknown>): unknown => record
+    : loadTransform(context);
+
+/** The datasets and the files of the rename map are written; nothing of the ledger is. */
+function writeAll(changed: readonly PlannedDataset[], files: readonly PlannedFile[]): void {
+  for (const one of changed) writeWhole(one.source.file, textAfter(one.source, one.outcomes));
+  for (const one of files) writeWhole(one.file, one.text);
+}
+
+const datasetsOf = (
+  planned: readonly PlannedDataset[],
+  changed: readonly PlannedDataset[],
+  dryRun: boolean,
+): MigrateCasesResult["datasets"] =>
+  planned.map((one) => ({
+    suite: one.suite,
+    dataset: one.path,
+    records: one.outcomes.length,
+    unchanged: one.outcomes.filter((outcome) => outcome.change === RecordChange.Unchanged).length,
+    written: !dryRun && changed.includes(one),
+  }));
+
+const analysedAfter = (context: CommandContext, wrote: boolean) =>
+  wrote ? analyse(context, MIGRATE_COMMAND) : Promise.resolve(undefined);
+
 export async function evalMigrateCasesCommand(context: CommandContext): Promise<CommandOutcome> {
-  if (textOption(context.values, "transform") === undefined)
+  if (textOption(context.values, "transform") === undefined && !hasRenameFlags(context))
     throw usageError(
       MIGRATE_COMMAND,
       "usage.missing-argument",
-      "option --transform <script.ts> is required",
+      "option --transform <script.ts> is required (or --rename / --rename-map)",
     );
   const dryRun = flagOption(context.values, "dry-run");
   const loaded = await loadCliApplication(context);
@@ -72,30 +103,29 @@ export async function evalMigrateCasesCommand(context: CommandContext): Promise<
   const suites = await selectedSuites(context, loaded, found);
   const root = rootOf(context, loaded.path.file);
   const sealed = seal(context, root);
-  const transform = await loadTransform(context);
+  const transform = await transformOfCommand(context);
   const before = await analyse(context, MIGRATE_COMMAND);
   const { planned, inline } = await plan(suites, root, transform);
   if (restoreSealed(sealed)) throw touchedApprovals();
   const changed = planned.filter(isChanged);
-  if (!dryRun)
-    for (const one of changed) writeWhole(one.source.file, textAfter(one.source, one.outcomes));
-  const after = !dryRun && changed.length > 0 ? await analyse(context, MIGRATE_COMMAND) : undefined;
+  const moved = await planRenames(context, loaded, found, suites, before);
+  if (!dryRun) writeAll(changed, moved.files);
+  const after = await analysedAfter(
+    context,
+    !dryRun && (changed.length > 0 || moved.files.length > 0),
+  );
   if (restoreSealed(sealed)) throw touchedApprovals();
   const cases = casesOf(planned, before, after);
   const result: MigrateCasesResult = {
     dryRun,
-    datasets: planned.map((one) => ({
-      suite: one.suite,
-      dataset: one.path,
-      records: one.outcomes.length,
-      unchanged: one.outcomes.filter((outcome) => outcome.change === RecordChange.Unchanged).length,
-      written: !dryRun && changed.includes(one),
-    })),
+    datasets: datasetsOf(planned, changed, dryRun),
     cases,
     inlineSuites: inline,
+    renames: moved.reports,
     needsSignature: cases.filter((one) => one.needsSignature).length,
     approvalsUntouched: true,
   };
   for (const line of linesOf(result)) context.say(line);
-  return { result, modified: dryRun ? [] : changed.map((one) => one.source.file) };
+  const written = [...changed.map((one) => one.source.file), ...moved.files.map((one) => one.file)];
+  return { result, modified: dryRun ? [] : written };
 }

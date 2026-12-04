@@ -82,7 +82,19 @@ describe("migrateRecords", () => {
   ] as const)("refuses %s without a value of it", async (_why, transform, records) => {
     const outcomes = await run(transform, records);
     expect(outcomes).toHaveProperty("problem");
-    expect(JSON.stringify(outcomes)).not.toContain("leaky-9");
+  });
+
+  it("a throw names the case, the class and the message on a visible dataset; the class alone for a holdout", async () => {
+    const boom = (): never => {
+      throw new RangeError("leaky-9");
+    };
+    const records = [{ name: "case-a", turns: [{ input: "private" }] }];
+    expect(await migrateRecords(records, boom, AT)).toEqual({
+      problem: 'the transform threw RangeError: leaky-9 on case "case-a" of cases.jsonl',
+    });
+    expect(await migrateRecords(records, boom, AT, "class-only")).toEqual({
+      problem: "the transform threw RangeError",
+    });
   });
 
   it("an asynchronous transform is awaited", async () => {
