@@ -321,6 +321,55 @@ describe("canonicalJson: functions and classes", () => {
   });
 });
 
+describe("canonicalJson: what is a class and what is not", () => {
+  const classId = { classId: () => "C" };
+  const fn = { functionDigest: () => "d" };
+
+  it("`class` followed by a space, a brace or a line break is a class, anything longer is not", () => {
+    expect(canonicalJson(fromSource("class{}"), classId)).toBe('{"$class":"C"}');
+    expect(canonicalJson(fromSource("class A{}"), classId)).toBe('{"$class":"C"}');
+    expect(canonicalJson(fromSource("class\nA{}"), classId)).toBe('{"$class":"C"}');
+    expect(canonicalJson(fromSource("class A extends Object {}"), classId)).toBe('{"$class":"C"}');
+  });
+
+  it("a method named like a class, a function with a class inside, are functions", () => {
+    const { classify } = { classify: () => 1 };
+    expect(canonicalJson(classify, { ...classId, ...fn })).toBe('{"$fn":"d"}');
+    const holder = fromSource("({ classify() { return 1; } })") as unknown as Record<
+      string,
+      () => number
+    >;
+    expect(canonicalJson(holder.classify, { ...classId, ...fn })).toBe('{"$fn":"d"}');
+    const inner = fromSource("() => { class Inner { x = 1; } return Inner; }");
+    expect(canonicalJson(inner, { ...classId, ...fn })).toBe('{"$fn":"d"}');
+  });
+});
+
+describe("canonicalJson: entries of a map with keys of one text keep their order", () => {
+  it("each order of the two, as it was put in", () => {
+    const first = new Map<unknown, unknown>([
+      [{ k: 1 }, "x"],
+      [{ k: 1 }, "y"],
+    ]);
+    const second = new Map<unknown, unknown>([
+      [{ k: 1 }, "y"],
+      [{ k: 1 }, "x"],
+    ]);
+    expect(canonicalJson(first)).toBe('{"$map":[[{"k":1},"x"],[{"k":1},"y"]]}');
+    expect(canonicalJson(second)).toBe('{"$map":[[{"k":1},"y"],[{"k":1},"x"]]}');
+  });
+
+  it("keys that are prefixes of each other sort by their text", () => {
+    const map = new Map([
+      ["ab", 1],
+      ["a", 2],
+      ["abc", 3],
+    ]);
+    expect(canonicalJson(map)).toBe('{"$map":[["a",2],["ab",1],["abc",3]]}');
+    expect(canonicalJson(new Set(["ab", "a", "abc", "b"]))).toBe('{"$set":["a","ab","abc","b"]}');
+  });
+});
+
 describe("digests", () => {
   it("sha256Hex of a text and of bytes", () => {
     expect(sha256Hex("")).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");

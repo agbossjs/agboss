@@ -83,7 +83,7 @@ function encodeScalar(value: unknown, path: string): unknown {
     case "number":
       if (!Number.isFinite(value))
         throw new SurfaceError({ path: path, reason: "a number that is not finite" });
-      return Object.is(value, -0) ? 0 : value;
+      return value === 0 ? 0 : value;
     case "bigint":
       return { $bigint: value.toString() };
     case "symbol":
