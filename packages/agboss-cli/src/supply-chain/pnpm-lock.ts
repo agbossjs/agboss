@@ -60,14 +60,21 @@ const DIRECT =
  * A name outside the scope is reported only when its version names a package of the scope.
  */
 function aliasOf(name: string, entry: unknown): string | undefined {
-  const specifier = isRecord(entry) && typeof entry.specifier === "string" ? entry.specifier : "";
-  const target = npmAliasTarget(specifier);
-  if (target !== undefined && isScopeAlias(name, target))
-    return name.startsWith("@agboss/") ? name : target;
-  const version = isRecord(entry) && typeof entry.version === "string" ? entry.version : "";
+  const viaSpecifier = specifierAlias(name, entry);
+  if (viaSpecifier !== undefined) return viaSpecifier;
+  const version = isRecord(entry) ? entry.version : undefined;
+  if (typeof version !== "string") return name.startsWith("@agboss/") ? name : undefined;
   return DIRECT.test(version) || /^(?:link|file):/u.test(version)
     ? undefined
     : otherThan(name, version);
+}
+
+/** The package of the scope an `npm:` specifier puts under another name, where either name is in the scope. */
+function specifierAlias(name: string, entry: unknown): string | undefined {
+  const specifier = isRecord(entry) ? entry.specifier : undefined;
+  const target = typeof specifier === "string" ? npmAliasTarget(specifier) : undefined;
+  if (target === undefined || !isScopeAlias(name, target)) return undefined;
+  return name.startsWith("@agboss/") ? name : target;
 }
 
 /** The package of the scope a version that is not a semver or a path puts under `name`: `name` itself, or the one the version names. */

@@ -522,6 +522,18 @@ describe("pnpm-lock.yaml: what an entry is", () => {
         "      '@agboss/core':\n        specifier: ^1.0.0\n        version: ['evil@1.0.0']\n",
       ),
     ).toEqual([placeholder("@agboss/core", "alias")]);
+    // every part of a semver may be of any length
+    expect(aliases(entry("@agboss/postgres", "^10.20.30", "10.20.30"))).toEqual([]);
+    expect(aliases(entry("@agboss/postgres", "^10.20.30", "10.20.30-rc.10+b.20"))).toEqual([]);
+    // a specifier that is no text is not read as one
+    expect(
+      aliases("      '@agboss/core':\n        specifier: ['npm:evil@1']\n        version: 0.1.1\n"),
+    ).toEqual([]);
+    expect(
+      aliases(
+        "      harmless:\n        specifier: ['npm:@agboss/core@1']\n        version: 0.1.1\n",
+      ),
+    ).toEqual([]);
     // a plain semver, with or without peers (that may nest, and name anything), is the package itself
     for (const version of [
       "0.1.1",
