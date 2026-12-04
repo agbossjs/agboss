@@ -71,6 +71,14 @@ const policy = z.strictObject({
   eval: evalLines.pick({ judgeGateTtl: true, replayCacheTtl: true }).optional(),
   cassettes: z.strictObject({ maxAge: duration.optional() }).optional(),
   skills: z.enum(["warn", "error", "off"]).optional(),
+  // the files of the project outside its code and tests that the project-policy signature covers (#1466, ADR-0038):
+  // `exclude` takes a path pattern out, `include` forces one in (a `tests/setup.ts` a runner loads); changing either needs the signature
+  policy: z
+    .strictObject({
+      exclude: z.array(z.string().min(1)).optional(),
+      include: z.array(z.string().min(1)).optional(),
+    })
+    .optional(),
   signing: z.strictObject({ mode: z.enum(["hardware", "ssh-key", "none"]) }).optional(),
   models: z.strictObject({ allowUnpinnedAliases: exemptions("model").optional() }).optional(),
   supplyChain: z

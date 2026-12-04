@@ -1,0 +1,154 @@
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import { SurfaceError } from "@agboss/core/internal";
+
+/**
+ * The files of the project's policy area (#1466, decision 113, ADR-0038): every file of the project
+ * outside a fixed set of working directories (code, tests, suites), ephemeral output and secrets — path to
+ * the sha256 of its bytes. No file is read as code: a config the test runner loads, a lockfile, a script,
+ * a CI definition are in the digest because they are files, not because anything understood them. A link
+ * in the area, a name the scan cannot say and a git that cannot list the files fail closed.
+ */
+
+/** Never in the policy area: the code and tests the other checks cover, the surfaces that are protected another way, and the ephemeral. */
+const DEFAULT_EXCLUDED = [
+  "src/**",
+  "tests/**",
+  "eval-suites/**",
+  "signers.jsonl",
+  "eval/approvals.jsonl",
+  "eval/labels/**",
+  ".git/**",
+  "node_modules/**",
+  ".agboss/**",
+  "coverage/**",
+  ".env",
+  ".env.local",
+  ".env.*.local",
+  "__cassettes__/**",
+  "**/*.cassette.json",
+  "**/*.tool-cassette.json",
+] as const;
+
+/** The default folder of a build's output, when `gates.yaml` names none. */
+const DEFAULT_OUTPUT_DIRECTORY = "dist";
+
+/** The gate policy file names: never excluded, whatever `policy.exclude` says. */
+const GATES_FILES: readonly string[] = ["gates.yaml", "gates.yml"];
+
+export const fail = (path: string, reason: string): SurfaceError =>
+  new SurfaceError({ path, reason });
+
+const SEGMENT = /^[^\\!?[\]{}()]+$/u;
+
+/** A pattern of `*` (inside one name) and `**` (any number of folders), as a matcher of a POSIX relative path; any other pattern fails closed. */
+export function globMatcherOf(pattern: unknown, where: string): (path: string) => boolean {
+  if (typeof pattern !== "string" || pattern === "")
+    throw fail(where, "a pattern that is not a non-empty text");
+  const segments = pattern.split("/");
+  if (
+    pattern.startsWith("/") ||
+    segments.some((one) => one === "" || one === "." || one === ".." || !SEGMENT.test(one))
+  )
+    throw fail(where, "a pattern the policy area cannot read (only names, * and ** are allowed)");
+  const literal = (text: string): string => text.replace(/[.+^$|]/gu, "\\$&");
+  const body = segments
+    .map((one, at) => {
+      if (one === "**") return at === segments.length - 1 ? ".+" : "(?:[^/]+/)*";
+      if (one.includes("**")) throw fail(where, "a pattern with ** inside a name");
+      return `${one.split("*").map(literal).join("[^/]*")}${at === segments.length - 1 ? "" : "/"}`;
+    })
+    .join("");
+  // a pattern that names a folder takes what is in it
+  const regex = new RegExp(`^${body}(?:/.+)?$`, "u");
+  return (path) => regex.test(path);
+}
+
+/** What `gates.yaml` says of the policy area: `policy.exclude`, `policy.include` and `build.outputDirectory`. */
+export interface PolicyAreaSettings {
+  readonly exclude?: unknown;
+  readonly include?: unknown;
+  readonly outputDirectory?: unknown;
+}
+
+const isMap = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The settings of a parsed `gates.yaml`; a block of another shape fails closed. */
+export function areaSettingsOf(gates: unknown): PolicyAreaSettings {
+  if (gates === undefined || gates === null) return {};
+  if (!isMap(gates)) throw fail("gates.yaml", "a policy that is not a map");
+  const outputDirectory = isMap(gates.build) ? gates.build.outputDirectory : undefined;
+  const block = gates.policy;
+  if (block === undefined || block === null) return { outputDirectory };
+  if (!isMap(block)) throw fail("policy", "a block that is not a map");
+  const { exclude, include, ...rest } = block;
+  if (Object.keys(rest).length > 0) throw fail("policy", "a line the policy area does not know");
+  return { exclude, include, outputDirectory };
+}
+
+const patternsOf = (value: unknown, where: string): ((path: string) => boolean)[] => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw fail(where, "a list that is not a list");
+  return (value as unknown[]).map((one) => globMatcherOf(one, where));
+};
+
+/** The path a folder or file named in a setting has below the project root, as POSIX text; none outside it. */
+function insideOf(root: string, name: string, where: string): string {
+  const path = relative(root, resolve(root, name)).split(sep).join("/");
+  if (path === "" || path.startsWith("..") || isAbsolute(path))
+    throw fail(where, "a path outside the project");
+  return path;
+}
+
+/** The files and folders the command's own options name (the ledger, the registry, the baselines): excluded, being protected another way. */
+export interface PolicyScanOptions {
+  /** Absolute paths of files or folders. */
+  readonly excluded?: readonly string[];
+}
+
+/** The decision of one path: whether it is in the policy area. */
+export function areaOf(
+  root: string,
+  gates: unknown,
+  options: PolicyScanOptions,
+): {
+  readonly isIn: (path: string) => boolean;
+  readonly hasInclude: boolean;
+  /** Install output, build output, coverage and the framework's folder: left out as output, so a tracked file there is not output. */
+  readonly isOutput: (path: string) => boolean;
+  readonly isForced: (path: string) => boolean;
+} {
+  const settings = areaSettingsOf(gates);
+  const out = settings.outputDirectory;
+  if (out !== undefined && typeof out !== "string")
+    throw fail("build.outputDirectory", "a directory that is not text");
+  const outputDirectory =
+    out === undefined ? DEFAULT_OUTPUT_DIRECTORY : insideOf(root, out, "build.outputDirectory");
+  const given = (options.excluded ?? []).flatMap((path) => {
+    const inner = relative(root, path).split(sep).join("/");
+    return inner === "" || inner.startsWith("..") || isAbsolute(inner) ? [] : [inner];
+  });
+  const defaults = [...DEFAULT_EXCLUDED, `${outputDirectory}/**`].map((one) =>
+    globMatcherOf(one, "the default exclusions"),
+  );
+  const asked = patternsOf(settings.exclude, "policy.exclude");
+  const forced = patternsOf(settings.include, "policy.include");
+  const isOptions = (path: string): boolean =>
+    given.some((one) => path === one || path.startsWith(`${one}/`));
+  const isExcluded = (path: string): boolean =>
+    [...defaults, ...asked].some((match) => match(path)) || isOptions(path);
+  return {
+    // the registry's and the ledger's own files and the gate's policy are never taken out by a setting
+    isIn: (path) =>
+      path === ".git" || path.startsWith(".git/")
+        ? false
+        : GATES_FILES.includes(path) || !isExcluded(path) || forced.some((match) => match(path)),
+    hasInclude: forced.length > 0,
+    isOutput: (path) =>
+      path.split("/").includes("node_modules") ||
+      [".agboss", "coverage", outputDirectory].some(
+        (dir) => path === dir || path.startsWith(`${dir}/`),
+      ),
+    isForced: (path) => forced.some((match) => match(path)),
+  };
+}

@@ -18,13 +18,15 @@ const hasOpenSsh = spawnSync("ssh-keygen", ["-?"]).error === undefined;
 function project(mode: string | undefined) {
   const dir = mkdtempSync(join(tmpdir(), "agboss-signers-"));
   if (mode !== undefined) writeFileSync(join(dir, "gates.yaml"), `signing:\n  mode: ${mode}\n`);
+  // the keys live beside the project: a key made later inside it would be a new file of its policy (#1466)
+  const keys = mkdtempSync(join(tmpdir(), "agboss-signers-keys-"));
   const key = (name: string): string => {
     execFileSync(
       "ssh-keygen",
-      ["-t", "ed25519", "-N", "", "-q", "-f", join(dir, name), "-C", name],
+      ["-t", "ed25519", "-N", "", "-q", "-f", join(keys, name), "-C", name],
       { stdio: "pipe" },
     );
-    return join(dir, name);
+    return join(keys, name);
   };
   return { dir, key };
 }

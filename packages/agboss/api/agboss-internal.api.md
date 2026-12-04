@@ -1102,6 +1102,11 @@ export interface EvalDraft {
 
 // @public
 export class EvalDraftNameTakenError extends Error {
+    constructor(options: PlainErrorOptions);
+    // (undocumented)
+    static readonly code: "eval.draft-name-taken";
+    // (undocumented)
+    readonly code: "eval.draft-name-taken";
     // (undocumented)
     name: string;
 }
@@ -2347,10 +2352,8 @@ export function profileProblemsOf(application: Class, where: string): Promise<re
 
 // @public
 export interface ProjectPolicyEvidence {
-    readonly compilerOptions?: Readonly<Record<string, unknown>>;
+    readonly files?: Readonly<Record<string, string>>;
     readonly policy?: unknown;
-    readonly runnerConfigDigest?: string;
-    readonly scripts?: Readonly<Record<string, Readonly<Record<string, string>>>>;
     readonly signatureLevel?: string;
 }
 
@@ -3486,6 +3489,8 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/eval/run/run-suite.ts - (ae-undocumented) Missing documentation for "maxTokens".
 // src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "SpendMeter".
 // src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "report".
+// src/eval/seed/draft-of-run.ts - (ae-undocumented) Missing documentation for "code".
+// src/eval/seed/draft-of-run.ts - (ae-undocumented) Missing documentation for "code".
 // src/eval/seed/draft-of-run.ts - (ae-undocumented) Missing documentation for "name".
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "name".
 // src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "source".

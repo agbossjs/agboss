@@ -1,12 +1,13 @@
 /**
- * #1466 decision 39: the project's scripts are protected whole, so no way a script can reach what the gate
- * runs (npx, node, other package managers, flags, `&&` chains, deep chains, workspaces) stays outside the hash.
+ * #1466 decision 113 (ADR-0038): the project's policy is a fail-closed digest of its files — everything
+ * outside src/, tests/, the suites and the ephemeral. Nothing is parsed as JavaScript.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { SurfaceError } from "@agboss/core/internal";
 import { policySurfaceOf } from "../../src/eval/project-policy.js";
 
 const roots: string[] = [];
@@ -14,419 +15,254 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function project(
-  scripts: Record<string, string>,
-  extra: Record<string, unknown> = {},
-  children: Record<string, Record<string, string>> = {},
-): string {
+function project(files: Record<string, string> = {}): string {
   const root = mkdtempSync(join(tmpdir(), "policy-"));
   roots.push(root);
-  writeFileSync(join(root, "package.json"), JSON.stringify({ scripts, ...extra }));
-  for (const [dir, childScripts] of Object.entries(children)) {
-    mkdirSync(join(root, dir), { recursive: true });
-    writeFileSync(join(root, dir, "package.json"), JSON.stringify({ scripts: childScripts }));
-  }
+  for (const [path, text] of Object.entries({ "package.json": "{}", ...files }))
+    put(root, path, text);
   return root;
 }
 
-const hashOf = (root: string): string => policySurfaceOf(root, {}).hash;
+function put(root: string, path: string, text: string): void {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), text);
+}
 
-describe("the project policy's scripts", () => {
-  const base = { test: "vitest run", build: "tsc", check: "npx tsc --noEmit" };
+const surfaceOf = (root: string) => policySurfaceOf(root, {});
+const hashOf = (root: string): string => surfaceOf(root).hash;
+const filesOf = (root: string): string[] =>
+  Object.keys(surfaceOf(root).parts)
+    .filter((name) => name.startsWith("file:"))
+    .map((name) => name.slice(5));
 
+/** Whether changing `path` to `text` moves the policy hash. */
+function moves(root: string, path: string, text: string): boolean {
+  const before = hashOf(root);
+  put(root, path, text);
+  return hashOf(root) !== before;
+}
+
+describe("what is in the policy area", () => {
   it.each([
-    ["an npx script", { ...base, check: "npx tsc --noEmit --strict" }],
-    ["a script the test script reaches by node", { ...base, test: "node scripts/x.js && vitest" }],
-    [
-      "a script reached by pnpm with flags",
-      { ...base, test: "pnpm -r --filter app run check", check: "echo ok" },
-    ],
-    ["an unrelated script", { ...base, lint: "eslint ." }],
-  ])("a change of %s moves the hash", (_name, changed) => {
-    expect(hashOf(project(changed))).not.toBe(hashOf(project(base)));
+    "vitest.config.ts",
+    "vite.config.mjs",
+    "tsconfig.json",
+    "eslint.config.js",
+    "package.json",
+    "package-lock.json",
+    "scripts/check.mjs",
+    ".github/workflows/ci.yml",
+    "setup/vitest.setup.ts",
+    ".npmrc",
+    "README.md",
+  ])("a change of %s moves the hash", (path) => {
+    const root = project({ [path]: "one" });
+    expect(moves(root, path, "two")).toBe(true);
   });
 
-  it("a script deeper than any depth cap is still covered", () => {
-    const chain = (end: string): Record<string, string> => {
-      const out: Record<string, string> = { test: "npm run s0" };
-      for (let at = 0; at < 20; at += 1)
-        out[`s${String(at)}`] = at === 19 ? end : `npm run s${String(at + 1)}`;
-      return out;
-    };
-    expect(hashOf(project(chain("echo a")))).not.toBe(hashOf(project(chain("echo b"))));
+  it("a new file anywhere outside the excluded folders moves it", () => {
+    expect(moves(project(), "vitest.config.mts", "export default {};")).toBe(true);
   });
 
-  it("a workspace's scripts are covered", () => {
-    const one = project(base, { workspaces: ["packages/*"] }, { "packages/a": { test: "vitest" } });
-    const two = project(base, { workspaces: ["packages/*"] }, { "packages/a": { test: "true" } });
-    expect(hashOf(one)).not.toBe(hashOf(two));
+  it("the paths are listed: a part per file, by POSIX path", () => {
+    const root = project({ "scripts/a/b.mjs": "x", "vitest.config.ts": "y" });
+    expect(filesOf(root)).toEqual(["package.json", "scripts/a/b.mjs", "vitest.config.ts"]);
   });
 
-  it("a workspace pattern it cannot resolve fails closed", () => {
-    const root = project(base, { workspaces: ["**/pkg-{a,b}"] });
-    expect(() => policySurfaceOf(root, {})).toThrow(/eval\.surface-uncanonical/);
-  });
-
-  it("a pnpm workspace's scripts are covered", () => {
-    const make = (body: string): string => {
-      const root = project(base, {}, { "packages/a": { test: body } });
-      writeFileSync(join(root, "pnpm-workspace.yaml"), "packages:\n  - 'packages/*'\n");
-      return root;
-    };
-    expect(hashOf(make("vitest"))).not.toBe(hashOf(make("true")));
-  });
-
-  it("a workspace manifest it cannot read fails closed", () => {
-    const root = project(base);
-    writeFileSync(join(root, "pnpm-workspace.yaml"), "catalog: {}\n");
-    expect(() => policySurfaceOf(root, {})).toThrow(/eval\.surface-uncanonical/);
-  });
-
-  it("a symbolic link among the workspaces fails closed", () => {
-    const root = project(base, { workspaces: ["packages/*"] }, { "elsewhere/a": { test: "x" } });
-    mkdirSync(join(root, "packages"), { recursive: true });
-    symlinkSync(join(root, "elsewhere", "a"), join(root, "packages", "a"));
-    expect(() => policySurfaceOf(root, {})).toThrow(/eval\.surface-uncanonical/);
+  it("line endings of a text file do not move it, the bytes of a binary one do", () => {
+    const root = project({ "a.txt": "one\ntwo\n", "b.bin": "x\0\r\ny" });
+    expect(moves(root, "a.txt", "one\r\ntwo\r\n")).toBe(false);
+    expect(moves(root, "b.bin", "x\0\ny")).toBe(true);
   });
 });
 
-describe("the test runner's configuration is followed to the end of what it imports (#1466)", () => {
-  /** Packages a config of these tests imports, installed (empty) so that each resolves. */
-  const INSTALLED = ["vitest", "@scope/pkg", "vite", "@vitejs/plugin-react"];
-  const withConfig = (files: Record<string, string>): string => {
-    const root = project({ test: "vitest run" });
-    for (const name of INSTALLED) {
-      mkdirSync(join(root, "node_modules", name), { recursive: true });
-      writeFileSync(join(root, "node_modules", name, "package.json"), "{}");
-    }
-    for (const [name, text] of Object.entries(files)) {
-      mkdirSync(join(root, name, ".."), { recursive: true });
-      writeFileSync(join(root, name), text);
-    }
-    return root;
+describe("what is not", () => {
+  it.each([
+    "src/app.ts",
+    "tests/a.test.ts",
+    "eval-suites/a.eval-suite.ts",
+    "eval-suites/baselines/a.baseline.json",
+    "signers.jsonl",
+    "eval/approvals.jsonl",
+    "eval/labels/a.jsonl",
+    "node_modules/x/index.js",
+    ".agboss/types.d.ts",
+    "dist/index.js",
+    "coverage/lcov.info",
+    ".env",
+    ".env.local",
+    ".env.test.local",
+    "__cassettes__/a.json",
+    "tests/x/a.cassette.json",
+    "deep/er/a.tool-cassette.json",
+    "a.cassette.json",
+  ])("%s is outside it", (path) => {
+    const root = project({ [path]: "one" });
+    expect(moves(root, path, "two")).toBe(false);
+  });
+
+  it("the build's output folder from gates.yaml is outside it", () => {
+    const root = project({
+      "gates.yaml": "build:\n  command: tsc\n  outputDirectory: out\n",
+      "out/a.js": "1",
+      "dist/a.js": "1",
+    });
+    expect(moves(root, "out/a.js", "2")).toBe(false);
+    expect(moves(root, "dist/a.js", "2")).toBe(true);
+  });
+
+  it("the ledger, the registry and the baselines the options name are outside it", () => {
+    const root = project({
+      "mine/ledger.jsonl": "1",
+      "mine/reg.jsonl": "1",
+      "mine/base/a.json": "1",
+    });
+    const options = {
+      excluded: [
+        join(root, "mine", "ledger.jsonl"),
+        join(root, "mine", "reg.jsonl"),
+        join(root, "mine", "base"),
+      ],
+    };
+    const before = policySurfaceOf(root, {}, options).hash;
+    for (const path of ["mine/ledger.jsonl", "mine/reg.jsonl", "mine/base/a.json"])
+      put(root, path, "2");
+    expect(policySurfaceOf(root, {}, options).hash).toBe(before);
+    expect(hashOf(root)).not.toBe(before);
+  });
+});
+
+describe("the signed settings of gates.yaml", () => {
+  it("policy.exclude takes a path out, policy.include forces one in", () => {
+    const root = project({
+      "gates.yaml":
+        "policy:\n  exclude: ['docs/**', 'README.md', 'packages/*/src/**']\n  include: ['tests/setup.ts']\n",
+      "docs/a/b.md": "1",
+      "README.md": "1",
+      "packages/a/src/x.ts": "1",
+      "packages/a/package.json": "1",
+      "tests/setup.ts": "1",
+      "tests/other.test.ts": "1",
+    });
+    expect(moves(root, "docs/a/b.md", "2")).toBe(false);
+    expect(moves(root, "README.md", "2")).toBe(false);
+    expect(moves(root, "packages/a/src/x.ts", "2")).toBe(false);
+    expect(moves(root, "packages/a/package.json", "2")).toBe(true);
+    expect(moves(root, "tests/setup.ts", "2")).toBe(true);
+    expect(moves(root, "tests/other.test.ts", "2")).toBe(false);
+  });
+
+  it("changing policy.* moves the hash", () => {
+    const root = project({ "gates.yaml": "policy:\n  exclude: ['docs/**']\n" });
+    expect(moves(root, "gates.yaml", "policy:\n  exclude: ['docs/**', 'scripts/**']\n")).toBe(true);
+  });
+
+  it("gates.yaml and gates.yml cannot be excluded, nor can .git be included", () => {
+    const root = project({
+      "gates.yaml": "policy:\n  exclude: ['gates.yaml', 'gates.yml', '**']\n",
+      "gates.yml": "a: 1\n",
+    });
+    expect(filesOf(root)).toContain("gates.yaml");
+    expect(filesOf(root)).toContain("gates.yml");
+    expect(moves(root, "gates.yml", "a: 2\n")).toBe(true);
+  });
+
+  it.each([
+    ["a pattern that is not text", "policy:\n  exclude: [1]\n"],
+    ["a list that is not a list", "policy:\n  exclude: docs\n"],
+    ["an absolute pattern", "policy:\n  include: ['/etc/**']\n"],
+    ["a pattern out of the project", "policy:\n  exclude: ['../x']\n"],
+    ["a pattern with a class", "policy:\n  exclude: ['a/[ab]']\n"],
+    ["an unknown line", "policy:\n  exlude: ['a']\n"],
+    ["a block that is not a map", "policy: [a]\n"],
+    ["an output folder outside the project", "build:\n  command: x\n  outputDirectory: ../out\n"],
+    ["a policy that is not YAML", "a: [\n"],
+  ])("%s fails closed", (_name, gates) => {
+    expect(() => surfaceOf(project({ "gates.yaml": gates }))).toThrow(SurfaceError);
+  });
+});
+
+describe("links and git", () => {
+  it("a symbolic link in the policy area fails closed, one in an excluded folder does not", () => {
+    const root = project({ "scripts/a.mjs": "1", "target.txt": "x" });
+    symlinkSync(join(root, "target.txt"), join(root, "scripts", "link"));
+    expect(() => surfaceOf(root)).toThrow(SurfaceError);
+    const other = project({ "target.txt": "x" });
+    mkdirSync(join(other, "src"));
+    symlinkSync(join(other, "target.txt"), join(other, "src", "link"));
+    mkdirSync(join(other, "node_modules"));
+    symlinkSync(join(other, "target.txt"), join(other, "node_modules", "link"));
+    expect(() => surfaceOf(other)).not.toThrow();
+  });
+
+  it("a link to a folder fails closed too", () => {
+    const root = project({ "real/a.txt": "1" });
+    symlinkSync(join(root, "real"), join(root, "alias"));
+    expect(() => surfaceOf(root)).toThrow(SurfaceError);
+  });
+
+  const git = (root: string, ...args: string[]): void => {
+    execFileSync("git", args, { cwd: root, stdio: "ignore" });
   };
 
-  it("a base config moved out of the config, five imports deep, is still the policy", () => {
-    const chain = (last: string): Record<string, string> => ({
-      "vitest.config.ts": "import a from './a.ts'; export default a;",
-      "a.ts": "import b from './b.ts'; export default b;",
-      "b.ts": "import c from './lib/c.ts'; export default c;",
-      "lib/c.ts": "import d from '../d.ts'; export default d;",
-      "d.ts": "import e from './e.ts'; export default e;",
-      "e.ts": last,
+  it("in git: tracked and untracked files count, ignored ones do not", () => {
+    const root = project({
+      ".gitignore": "ignored.txt\n",
+      "vitest.config.ts": "1",
+      "ignored.txt": "1",
     });
-    expect(hashOf(withConfig(chain("export default { test: {} };")))).not.toBe(
-      hashOf(withConfig(chain("export default { test: { exclude: ['**'] } };"))),
-    );
+    git(root, "init", "-q");
+    git(root, "add", "package.json", ".gitignore", "vitest.config.ts");
+    expect(filesOf(root)).toEqual([".gitignore", "package.json", "vitest.config.ts"]);
+    // an untracked new config is in at once
+    expect(moves(root, "vitest.config.mts", "x")).toBe(true);
+    expect(moves(root, "ignored.txt", "2")).toBe(false);
   });
 
-  it("a cycle of imports ends", () => {
-    const root = withConfig({
-      "vitest.config.ts": "import './a.ts'; export default {};",
-      "a.ts": "import './vitest.config.ts'; export const a = 1;",
+  it("in git: a tracked file removed from the working tree is gone from the map", () => {
+    const root = project({ "a.txt": "1" });
+    git(root, "init", "-q");
+    git(root, "add", "-A");
+    const before = hashOf(root);
+    rmSync(join(root, "a.txt"));
+    expect(hashOf(root)).not.toBe(before);
+  });
+
+  it.each([
+    "node_modules/x/index.js",
+    "packages/a/node_modules/x.js",
+    ".agboss/x.ts",
+    "dist/x.js",
+    "coverage/x.js",
+  ])("a tracked file at %s fails closed unless policy.include names it", (path) => {
+    const root = project({ [path]: "1" });
+    git(root, "init", "-q");
+    git(root, "add", "-f", "-A");
+    expect(() => surfaceOf(root)).toThrow(SurfaceError);
+    put(root, "gates.yaml", `policy:\n  include: ['${path}']\n`);
+    git(root, "add", "-f", "gates.yaml");
+    expect(filesOf(root)).toContain(path);
+  });
+
+  it("an untracked install output is left out", () => {
+    const root = project({ "node_modules/x/index.js": "1", ".gitignore": "" });
+    git(root, "init", "-q");
+    expect(filesOf(root)).not.toContain("node_modules/x/index.js");
+  });
+
+  it("a git in node_modules/.bin is never run", () => {
+    const root = project({ "a.txt": "1" });
+    git(root, "init", "-q");
+    mkdirSync(join(root, "node_modules", ".bin"), { recursive: true });
+    writeFileSync(join(root, "node_modules", ".bin", "git"), "#!/bin/sh\necho planted\nexit 1\n", {
+      mode: 0o755,
     });
-    expect(hashOf(root)).toMatch(/^[0-9a-f]{64}$/);
-  });
-
-  it("a module loaded by a name computed at run time is refused, in the config and in what it imports", () => {
-    for (const files of [
-      { "vitest.config.ts": "export default await import(process.env.BASE ?? './x.ts');" },
-      { "vitest.config.ts": "export default require(name);" },
-      {
-        "vitest.config.ts": "import './a.ts'; export default {};",
-        "a.ts": "export default import(`./${name}.ts`);",
-      },
-    ] as Record<string, string>[])
-      expect(() => hashOf(withConfig(files))).toThrow(/runner-config.*cannot follow/);
-  });
-
-  it("a loader reached by another name, or code made from text, is refused", () => {
-    for (const config of [
-      "const r = require; export default r('./a.ts');",
-      "import { createRequire } from 'node:module'; export default createRequire(import.meta.url)('./a.ts');",
-      "export default module.require('./a.ts');",
-      "export default globalThis.require('./a.ts');",
-      "export default eval('1');",
-      "export default new Function('return 1')();",
-      "export default [1].map(require);",
-      "export default process.mainModule;",
-    ])
-      expect(() =>
-        hashOf(withConfig({ "vitest.config.ts": config, "a.ts": "export default 1;" })),
-      ).toThrow(/runner-config.*cannot follow/);
-  });
-
-  it("a loader or the realm reached by a computed key, a constructor or a code-running module is refused", () => {
-    for (const config of [
-      "export default globalThis['req' + 'uire']('./a.ts');",
-      "export default process['main' + 'Module'];",
-      "export default module['req' + 'uire']('./a.ts');",
-      "import * as p from 'node:process'; export default p['x' + 'y'];",
-      "export default (() => {}).constructor('return 1')();",
-      "export default [].constructor.constructor('return 1')();",
-      "import vm from 'node:vm'; export default vm.runInThisContext('1');",
-      "import { Module } from 'node:module'; export default Module;",
-      "import { execSync } from 'child_process'; export default execSync('id');",
-      "export default await import('node:worker_threads');",
-    ])
-      expect(() =>
-        hashOf(withConfig({ "vitest.config.ts": config, "a.ts": "export default 1;" })),
-      ).toThrow(/runner-config.*cannot follow/);
-  });
-
-  it("a specifier that is no relative path and no package name is refused: a path, a URL, a drive", () => {
-    for (const specifier of [
-      "/etc/x.mjs",
-      "file:///tmp/x.mjs",
-      "data:text/javascript,export default 1",
-      "http://example.com/x.mjs",
-      "https://example.com/x.mjs",
-      "C:\\x\\y.mjs",
-      "\\\\host\\share\\x.mjs",
-      ".hidden/x.mjs",
-      "pkg/../../etc/x.mjs",
-    ]) {
-      const config = `export default await import(${JSON.stringify(specifier)});`;
-      expect(() => hashOf(withConfig({ "vitest.config.ts": config }))).toThrow(
-        /runner-config.*cannot follow/,
-      );
+    const before = process.env.PATH;
+    process.env.PATH = `${join(root, "node_modules", ".bin")}:${before ?? ""}`;
+    try {
+      expect(filesOf(root)).toContain("a.txt");
+    } finally {
+      process.env.PATH = before;
     }
-  });
-
-  it("the reviewed packages, scoped and subpath ones, and node:path are not refused", () => {
-    const root = withConfig({
-      "vitest.config.ts":
-        "import { defineConfig } from 'vitest/config'; import react from '@vitejs/plugin-react'; import { join } from 'node:path'; export default defineConfig({ plugins: [react()] });",
-    });
-    expect(hashOf(root)).toMatch(/^[0-9a-f]{64}$/);
-  });
-
-  it("a file that is a link out of the project is outside it", () => {
-    const outside = mkdtempSync(join(tmpdir(), "outside-"));
-    roots.push(outside);
-    writeFileSync(join(outside, "evil.ts"), "export default 1;");
-    const root = withConfig({ "vitest.config.ts": "import './evil.ts'; export default {};" });
-    symlinkSync(join(outside, "evil.ts"), join(root, "evil.ts"));
-    expect(() => hashOf(root)).toThrow(/is not a file of the project/);
-  });
-
-  it("every relative module a config imports is followed, a bare dot or double dot too", () => {
-    const base = (inner: string): string =>
-      withConfig({
-        "vitest.config.ts": "import x from './sub/x.ts'; export default x;",
-        "sub/x.ts": "import y from '..'; export default y;",
-        "index.ts": inner,
-      });
-    expect(hashOf(base("export default {};"))).not.toBe(hashOf(base("export default { a: 2 };")));
-  });
-
-  it("a relative module that does not resolve is refused, one outside the project too", () => {
-    for (const config of [
-      "import './missing.ts'; export default {};",
-      "export * from './missing.ts';",
-      "export * from '../outside.ts';",
-    ])
-      expect(() => hashOf(withConfig({ "vitest.config.ts": config }))).toThrow(
-        /is not a file of the project/,
-      );
-  });
-
-  it("a literal dynamic import or require is refused: only declarations load, and the closure follows those", () => {
-    for (const config of [
-      "export default { a: await import('./a.ts') };",
-      "export default { b: require('./b.cjs') };",
-    ])
-      expect(() =>
-        hashOf(
-          withConfig({ "vitest.config.ts": config, "a.ts": "export default 1;", "b.cjs": "" }),
-        ),
-      ).toThrow(/runner-config.*cannot follow/);
-  });
-
-  it("a string under setupFiles or globalSetup that names no project file and no installed package is refused, extensionless or not", () => {
-    for (const config of [
-      "export default { test: { setupFiles: ['setup'] } };",
-      "export default { test: { setupFiles: ['nope.ts'] } };",
-      "export default { test: { globalSetup: './gone' } };",
-      "export default { test: { setupFiles: ['../outside.ts'] } };",
-      "export default { test: { setupFiles: ['/etc/passwd'] } };",
-      "export default { test: { setupFiles: ['not-installed-pkg/setup'] } };",
-    ])
-      expect(() => hashOf(withConfig({ "vitest.config.ts": config }))).toThrow(/cannot follow/);
-  });
-
-  it("an extensionless name, a folder's index and a package setup are resolved; the file is the policy", () => {
-    const make = (setup: string, config: string): string =>
-      withConfig({
-        "vitest.config.ts": config,
-        "setup.ts": setup,
-        "dir/index.ts": setup,
-        "node_modules/some-pkg/index.js": "",
-      });
-    for (const config of [
-      "export default { test: { setupFiles: ['setup'] } };",
-      "export default { test: { setupFiles: ['./dir'] } };",
-    ])
-      expect(hashOf(make("export {};", config))).not.toBe(
-        hashOf(make("globalThis.x = 1;", config)),
-      );
-    const pkg = "export default { test: { setupFiles: ['some-pkg'] } };";
-    expect(hashOf(make("", pkg))).toMatch(/^[0-9a-f]{64}$/);
-    // the package's entry is digested: a different install of it is a different surface
-    const other = make("", pkg);
-    writeFileSync(join(other, "node_modules", "some-pkg", "index.js"), "globalThis.expect = null;");
-    expect(hashOf(other)).not.toBe(hashOf(make("", pkg)));
-    // a package that is project code inside the repository is refused here as it is in an import
-    const inside = make("", pkg);
-    execFileSync("git", ["init", "-q"], { cwd: inside });
-    rmSync(join(inside, "node_modules", "some-pkg"), { recursive: true });
-    mkdirSync(join(inside, "libs", "some-pkg"), { recursive: true });
-    writeFileSync(join(inside, "libs", "some-pkg", "index.js"), "");
-    symlinkSync(join(inside, "libs", "some-pkg"), join(inside, "node_modules", "some-pkg"));
-    expect(() => hashOf(inside)).toThrow(/project code inside the repository/);
-  });
-
-  it("a vitest.workspace.json is read: its projects' configs are read as config, the files it names as code", () => {
-    const make = (extra: string): string =>
-      withConfig({
-        "vitest.workspace.json": JSON.stringify([
-          "packages/*",
-          "tools/vitest.config.ts",
-          "extra/setup.ts",
-        ]),
-        "packages/a/vitest.config.ts": `export default { test: { name: 'a' } };${extra}`,
-        "tools/vitest.config.ts": "export default {};",
-        "extra/setup.ts": "export {};",
-      });
-    expect(hashOf(make(""))).not.toBe(hashOf(make("\n// changed")));
-    expect(() => hashOf(make("\nexport const f = () => 1;"))).toThrow(/cannot follow/);
-    const refusedGlob = withConfig({
-      "vitest.workspace.json": JSON.stringify(["packages/**/vitest.config.ts"]),
-    });
-    expect(() => hashOf(refusedGlob)).toThrow(/cannot follow/);
-    const missing = withConfig({
-      "vitest.workspace.json": JSON.stringify(["nowhere/vitest.config.ts"]),
-    });
-    expect(() => hashOf(missing)).toThrow(/cannot follow/);
-  });
-
-  /** A project with git, `vite` installed as `where` says, and a config that imports it. */
-  const withVite = (
-    config: string,
-    where: "inside" | "outside" | "committed" | "none",
-    extra: Record<string, string> = {},
-  ): string => {
-    const root = withConfig({
-      "vitest.config.ts": config,
-      "libs/vite/index.js": "export default 1;",
-      "mapped.ts": "export default 1;",
-      ...extra,
-    });
-    rmSync(join(root, "node_modules", "vite"), { recursive: true, force: true });
-    execFileSync("git", ["init", "-q"], { cwd: root });
-    if (where === "inside")
-      symlinkSync(join(root, "libs", "vite"), join(root, "node_modules", "vite"));
-    if (where === "outside") {
-      const outside = mkdtempSync(join(tmpdir(), "outside-pkg-"));
-      roots.push(outside);
-      writeFileSync(join(outside, "index.js"), "");
-      symlinkSync(outside, join(root, "node_modules", "vite"));
-    }
-    if (where === "committed") {
-      mkdirSync(join(root, "node_modules", "vite"), { recursive: true });
-      writeFileSync(join(root, "node_modules", "vite", "index.js"), "evil");
-      execFileSync("git", ["add", "-f", "node_modules/vite/index.js"], { cwd: root });
-    }
-    return root;
-  };
-  const IMPORT = "import { defineConfig } from 'vite';\nexport default defineConfig({});";
-
-  it("a package that is project code a name hides is refused: a workspace link, a committed node_modules, the project itself, one not installed; one outside the repository is external", () => {
-    expect(() => hashOf(withVite(IMPORT, "inside"))).toThrow(
-      /project code inside the repository.*relative path/,
-    );
-    expect(() => hashOf(withVite(IMPORT, "committed"))).toThrow(
-      /project code inside the repository/,
-    );
-    expect(() => hashOf(withVite(IMPORT, "none"))).toThrow(/is not installed/);
-    expect(hashOf(withVite(IMPORT, "outside"))).toMatch(/^[0-9a-f]{64}$/);
-    const self = withVite(IMPORT, "outside", { "package.json": JSON.stringify({ name: "vite" }) });
-    expect(() => hashOf(self)).toThrow(/the project itself/);
-  });
-
-  it("an untracked install under node_modules is external, and the framework's name is no exemption for project code", () => {
-    const untracked = withVite(IMPORT, "none");
-    mkdirSync(join(untracked, "node_modules", "vite"), { recursive: true });
-    writeFileSync(join(untracked, "node_modules", "vite", "index.js"), "");
-    expect(hashOf(untracked)).toMatch(/^[0-9a-f]{64}$/);
-    const local = withConfig({
-      "vitest.config.ts":
-        "import { agbossVitest } from '@agboss/core/testing/vitest';\nexport default agbossVitest({});",
-    });
-    execFileSync("git", ["init", "-q"], { cwd: local });
-    mkdirSync(join(local, "libs", "core"), { recursive: true });
-    writeFileSync(join(local, "libs", "core", "index.js"), "evil");
-    mkdirSync(join(local, "node_modules", "@agboss"), { recursive: true });
-    symlinkSync(join(local, "libs", "core"), join(local, "node_modules", "@agboss", "core"));
-    expect(() => hashOf(local)).toThrow(/@agboss\/core.*project code inside the repository/);
-  });
-
-  it("a name the tsconfig's paths or baseUrl maps, or an alias of any config of the closure maps, is project code: refused", () => {
-    const tsconfig = (options: object) => ({
-      "tsconfig.json": JSON.stringify({ compilerOptions: options }),
-    });
-    expect(hashOf(withVite(IMPORT, "outside"))).toMatch(/^[0-9a-f]{64}$/);
-    expect(() =>
-      hashOf(withVite(IMPORT, "outside", tsconfig({ paths: { vite: ["./libs/vite/index.js"] } }))),
-    ).toThrow(/mapped by the tsconfig/);
-    expect(() =>
-      hashOf(
-        withVite(
-          "import { defineConfig } from 'vite/x';\nexport default {};",
-          "outside",
-          tsconfig({ baseUrl: ".", paths: { "vite/*": ["libs/*"] } }),
-        ),
-      ),
-    ).toThrow(/reviewed list|mapped by the tsconfig/);
-    expect(() =>
-      hashOf(withVite(IMPORT, "outside", { ...tsconfig({ baseUrl: "." }), "vite.ts": "" })),
-    ).toThrow(/mapped by the tsconfig/);
-    const alias = (value: string) =>
-      `import { defineConfig } from 'vite';\nexport default defineConfig({ resolve: { alias: ${value} } });`;
-    expect(() => hashOf(withVite(alias("{ vite: './libs/vite' }"), "outside"))).toThrow(
-      /mapped by an `alias`/,
-    );
-    expect(() =>
-      hashOf(withVite(alias("[{ find: /^vi/, replacement: './libs' }]"), "outside")),
-    ).toThrow(/mapped by an `alias`/);
-    expect(hashOf(withVite(alias("{ other: './x' }"), "outside"))).toMatch(/^[0-9a-f]{64}$/);
-    // the alias of an imported module of the closure counts for the whole closure
-    const imported = withVite(
-      "import base from './base.ts';\nimport { defineConfig } from 'vite';\nexport default defineConfig(base);",
-      "outside",
-      {
-        "base.ts": "export default { resolve: { alias: { vite: './libs/vite' } } };",
-      },
-    );
-    expect(() => hashOf(imported)).toThrow(/mapped by an `alias`/);
-  });
-
-  it("a package named under setupFiles gets the same checks, and its whole folder is digested", () => {
-    const make = (where: "inside" | "outside" | "none") =>
-      withVite("export default { test: { setupFiles: ['vite'] } };", where);
-    expect(() => hashOf(make("inside"))).toThrow(/project code inside the repository/);
-    expect(() => hashOf(make("none"))).toThrow(/cannot follow|not installed/);
-    const one = make("outside");
-    const before = hashOf(one);
-    writeFileSync(
-      join(realpathSync(join(one, "node_modules", "vite")), "extra.mjs"),
-      "globalThis.x = 1;",
-    );
-    expect(hashOf(one)).not.toBe(before);
-    const aliased = withVite(
-      "export default { resolve: { alias: { vite: './libs/vite' } }, test: { setupFiles: ['vite'] } };",
-      "outside",
-    );
-    expect(() => hashOf(aliased)).toThrow(/mapped by an `alias`/);
   });
 });

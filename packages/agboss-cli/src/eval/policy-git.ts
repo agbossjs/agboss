@@ -1,0 +1,108 @@
+import { execFileSync } from "node:child_process";
+import { accessSync, constants, readdirSync, statSync } from "node:fs";
+import { delimiter, isAbsolute, join } from "node:path";
+import { devNull } from "node:os";
+import { fail } from "./policy-area.js";
+
+/** `PATH` without a relative entry (the working directory) and without the folders a package installs executables into. */
+function trustedPathOf(path: string): string {
+  return path
+    .split(delimiter)
+    .filter((entry) => isAbsolute(entry))
+    .filter((entry) => !/(?:^|[\\/])node_modules[\\/]\.bin[\\/]?$/u.test(entry))
+    .join(delimiter);
+}
+
+const isExecutable = (file: string): boolean => {
+  try {
+    accessSync(file, constants.X_OK);
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+};
+
+/** The git the process's own `PATH` holds, as an absolute file, with an environment a change under review cannot steer; none when git is not installed. */
+function trustedGitOf(): { readonly file: string; readonly env: NodeJS.ProcessEnv } | undefined {
+  const path = trustedPathOf(process.env.PATH ?? "");
+  const names = process.platform === "win32" ? ["git.exe", "git.cmd"] : ["git"];
+  const file = path
+    .split(delimiter)
+    .flatMap((dir) => names.map((name) => join(dir, name)))
+    .find(isExecutable);
+  if (file === undefined) return undefined;
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env))
+    if (!key.toUpperCase().startsWith("GIT_")) env[key] = value;
+  env.PATH = path;
+  env.GIT_OPTIONAL_LOCKS = "0";
+  env.GIT_TERMINAL_PROMPT = "0";
+  return { file, env };
+}
+
+/** The files git lists in `root`: tracked and not ignored untracked ones; none (not a work tree) when `root` is outside git. */
+export function gitListOf(root: string): { all: string[]; tracked: Set<string> } | undefined {
+  const git = trustedGitOf();
+  if (git === undefined) return undefined;
+  const run = (args: readonly string[]): string =>
+    execFileSync(
+      git.file,
+      [
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        `core.hooksPath=${devNull}`,
+        "-c",
+        "core.quotepath=off",
+        ...args,
+      ],
+      {
+        cwd: root,
+        env: git.env,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        maxBuffer: 1 << 28,
+      },
+    );
+  try {
+    if (run(["rev-parse", "--is-inside-work-tree"]).trim() !== "true") return undefined;
+  } catch {
+    return undefined;
+  }
+  try {
+    const listed = (...flags: string[]): string[] =>
+      run(["ls-files", "-z", ...flags])
+        .split("\0")
+        .filter((one) => one !== "");
+    const tracked = new Set(listed("--cached"));
+    return {
+      all: [...new Set([...tracked, ...listed("--others", "--exclude-standard")])],
+      tracked,
+    };
+  } catch {
+    throw fail("git ls-files", "a list of the project's files that git could not give");
+  }
+}
+
+/** Every path under `root` the walk may enter, as POSIX text; links and anything but files and folders are not skipped. */
+export function walkOf(
+  root: string,
+  isIn: (path: string) => boolean,
+  hasInclude: boolean,
+): string[] {
+  const found: string[] = [];
+  const visit = (dir: string, prefix: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = `${prefix}${entry.name}`;
+      // a repository's own folder and installed packages are never walked; the git list leaves them out too
+      if (entry.name === ".git" || entry.name === "node_modules") continue;
+      if (entry.isDirectory() && !entry.isSymbolicLink()) {
+        if (hasInclude || isIn(`${path}/x`) || isIn(path)) visit(join(dir, entry.name), `${path}/`);
+        continue;
+      }
+      found.push(path);
+    }
+  };
+  visit(root, "");
+  return found.filter((path) => isIn(path) || path.includes("/"));
+}

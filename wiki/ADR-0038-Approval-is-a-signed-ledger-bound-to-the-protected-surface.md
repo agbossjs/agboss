@@ -22,8 +22,8 @@ gate itself, offline, with no hosting service, years after a record was made.
 
 1. **Everything the gate decides is a protected surface.** Four kinds of item, each with a hash of its meaning,
    not of its file's bytes: a case, a suite policy, a judge, and the project's own policy (`gates.yaml`, the
-   resolved script bodies of `tests.command` and `build.command`, the test runner's config, the signature level
-   required — decisions 3, 11 and 39). Reformatting, renaming a file or moving a case changes nothing. The
+   signature level required and a digest of the project's files outside its code, tests and suites — decisions
+   3, 11, 39 and 113, see "The project policy is a digest of files"). Reformatting, renaming a file or moving a case changes nothing. The
    suite policy holds no set of cases, no case tier and no file path, and the project policy no set of suites:
    a deleted case, suite, judge or baseline is caught as `orphaned` by the ledger and by the base-branch diff,
    so parallel branches still merge (decision 37, #1467 AC12). A code digest is the normalised TypeScript AST
@@ -146,6 +146,50 @@ them nor read their secrets: protected refs and protected environments. A pull r
 nothing about them. The CI templates (#1003) set this up. An attester's key is a long-lived secret of CI:
 whoever reads it can attest a build. A workflow's own identity with no stored secret is the stronger form; the
 registry's format names the kind of signer and leaves room for it.
+
+### The project policy is a digest of files (decision 113, #1466)
+
+The first design read the test runner's config, the `package.json` scripts and the `tsconfig` and followed
+what they load. It is removed. A static reader of JavaScript is incomplete by construction (a computed
+`require`, an alias, a re-export, `tsconfig` `paths`, a workspace package, `setupFiles`, a script that calls a
+script, a CI workflow) and every hole it left was one more parser to grow. Three designs were weighed:
+
+- **(A) a fail-closed digest of the project's files — chosen.** About sixty lines, no JavaScript is parsed. By
+  default the policy covers every file of the project except a fixed set, so `gates.yaml`, `vitest.config.*`,
+  `vite.config.*`, `tsconfig*.json`, `eslint.config.*`, `package.json`, the lockfile, `scripts/**`, `.github/**`
+  and any config file added later are in without anything knowing they matter.
+- **(B) forbid a user's `vitest` / `vite` config and generate it** — rejected: it breaks real projects (plugins,
+  aliases, database containers, monorepos).
+- **(C) trace by loading the config** — rejected: it runs the pull request's untrusted code before it is
+  verified.
+- **A static JavaScript parser** (the former `runner-config-*`) — rejected for the reasons above and deleted.
+
+The files are those `git ls-files --cached --others --exclude-standard` lists (so a new untracked
+`vitest.config.mts` or `.npmrc` is covered), run with an absolute `git` found on a `PATH` without
+`node_modules/.bin` and relative entries, `GIT_*` removed from the environment, `core.fsmonitor=false` and
+`core.hooksPath` off (decision 111: an installed package must not be able to stand in for `git`). Outside git
+the same exclusions apply to a recursive walk. A symbolic link, an entry that is neither file nor folder, a
+`.gitignore`d list git cannot give and a tracked file inside install or build output (`node_modules` at any
+depth, `.agboss/`, the build's output folder, `coverage/`: a run could load it) are a `SurfaceError`, never
+skipped.
+
+Left out by default: `src/**`, `tests/**` (checked by `agboss check`, the tests command and the other gates);
+`eval-suites/**`, `signers.jsonl`, `eval/approvals.jsonl`, `eval/labels/**` and the paths of `--ledger`,
+`--signers` and `--baseline-dir` (protected another way, and a hash of them inside the policy would be a cycle);
+`.git/**`, `node_modules/**`, `.agboss/**`, `build.outputDirectory` (default `dist/**`), `coverage/**`, `.env`,
+`.env.local`, `.env.*.local`, `__cassettes__/**`, `**/*.cassette.json`, `**/*.tool-cassette.json`.
+
+A project adjusts the set in `gates.yaml` with `policy: { exclude?: string[], include?: string[] }` (patterns of
+names, `*` and `**` only; any other pattern is refused). `gates.yaml` and `gates.yml` can never be excluded, and
+any change of `policy.*` is a change of the project policy and needs its signature. The surface's parts are
+`policy` (the parsed `gates.yaml`), `signature` and one `file:<POSIX path>` part per file with the sha256 of its
+bytes (line endings of a text file read as `\n`), so `agboss eval review` and `agboss eval surfaces --policy`
+show the exact paths that changed. The runtime `compilerOptions` stay a separate digest for the build manifest
+and the cache key (#863, #1461).
+
+**The residual boundary:** code inside `src/**` and `tests/**` is not part of the project policy by default.
+A helper the runner loads (`setupFiles`, `globalSetup`) must live outside `tests/`, or be named in a signed
+`policy.include` (`include: ['tests/setup.ts']`).
 
 ### What each part does not protect
 

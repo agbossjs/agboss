@@ -156,7 +156,8 @@ describe("eval run --affected", () => {
     writeFileSync(join(one.root, "model.config.yaml"), "models: {}\n");
     const added = await planOf(one, "--affected");
     expect(added.map((found) => found.isAffected)).toEqual([true, true]);
-    expect(reasonCodes(added[0])).toEqual(["applicationDigest"]);
+    // any new file of the project is the policy too (#1466), and the closure cannot see this one
+    expect(reasonCodes(added[0])).toEqual(["projectPolicy", "applicationDigest"]);
   });
 
   it("--suite and --affected are exclusive: --affected chooses among every suite", async () => {
@@ -211,8 +212,8 @@ describe("what moves a suite into the plan (fail safe: the analyzer must prove a
     writeFileSync(join(one.root, "package-lock.json"), '{ "packages": { "a": "2" } }');
 
     expect((await planOf(one, "--affected")).map(reasonCodes)).toEqual([
-      ["lockfileDigest"],
-      ["lockfileDigest"],
+      ["lockfileDigest", "projectPolicy"],
+      ["lockfileDigest", "projectPolicy"],
     ]);
   });
 

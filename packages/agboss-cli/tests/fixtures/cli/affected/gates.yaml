@@ -1,0 +1,3 @@
+# the application sits at the project's root: its code is not the policy (#1466)
+policy:
+  exclude: ["*.ts"]

@@ -837,8 +837,8 @@ suite runs, with its reason. The analyzer must prove a suite unchanged — what 
 - the surfaces that section was measured against are exactly the surfaces now — the suite's policy together with the
   source closure of its target, its judges, its cases (`agboss eval surfaces`);
 - the baseline's `runtime` matches: the `@agboss/core` version, the digest of the lockfile (line ends read as one, so
-  every OS agrees), the hash of the project's policy surface — `gates.yaml`, scripts, the test runner's config and the
-  compiler options that change what runs, so **a tsconfig change invalidates every suite** — and, for a suite of a
+  every OS agrees), the hash of the project's policy surface — `gates.yaml` and every file of the project outside its code, tests and
+  suites (the runner's config, `package.json`, `tsconfig*.json`, scripts), so **a tsconfig change invalidates every suite** — and, for a suite of a
   workflow, the identity of the application it runs on: the source closure of the `@Application` class and the bytes of
   the files the closure cannot see (profiles `config/<name>.config.*`, prompt texts, yaml/json/markdown data). A suite of
   one node depends on its own target's closure only. A baseline saved by `--save-baseline` records all of it;
@@ -877,7 +877,7 @@ agboss eval deprecate --case old --suite desk-eval-suite --reason "covered by re
 | a case | `turns` (inputs and scripted pauses), `history`, `contexts` (the suite's defaults merged), `variants`, `world` (`given`) and the digests of the files it reads, `expected`, `expectedStatus`, `expectedError`, `tools`, `retrieval`, `judges`, `hooks`, and `tier`, `tags`, `cohorts`, `isInvariant`, `security` where it has them |
 | a suite's policy | the evaluated `target` or `start`, `toolEvalMode`, the `sandbox` stubs with their source digests, `modelProvider`, the suite's `judges`, `tools` and hooks, `runs`, `cascade`, and slices, tolerances, Pareto budgets and the holdout binding where it has them — **no** set of cases and no file path |
 | a judge | its prompt identity (template, variable slots, rendered prompt, the answer's `schemaHash`), its model identity (never an `endpoint`), threshold, fixtures, tolerances and — for a judge with code — the digest of its source |
-| the project's policy | `gates.yaml`, the resolved `test` and `build` script bodies, the test runner's config, the runtime-affecting `compilerOptions` of `tsconfig.json` (never per node) and the signature level |
+| the project's policy | `gates.yaml`, the signature level and the sha256 of every file of the project outside `src/`, `tests/`, the suites and the ephemeral (`node_modules`, build output, `.env`, cassettes): the runner's and bundler's config, `package.json`, the lockfile, `scripts/`, `.github/` — no JavaScript is parsed; `policy: { exclude, include }` in `gates.yaml` adjusts it (ADR-0038) |
 
 `approved` is **derived**, never stored: an item is approved when the head of its chain in
 `eval/approvals.jsonl` holds its current surface hash and an approver in `signers.jsonl` signed it.

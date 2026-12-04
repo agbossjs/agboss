@@ -138,7 +138,7 @@ describe("B1 a base that names no application and keeps trust files in two folde
   });
 });
 
-describe("B2 runner config: references the surface does not follow", () => {
+describe("B2 runner config: any file the runner could load is the policy, nothing is followed or parsed", () => {
   const project = (config: string, setupName = "setup.ts") => {
     const root = mkdtempSync(join(tmpdir(), "acc2-"));
     writeFileSync(join(root, "vitest.config.ts"), config);
@@ -153,39 +153,35 @@ describe("B2 runner config: references the surface does not follow", () => {
   it("setupFiles: ['setup.ts'] (root-relative, no ./) — editing setup.ts changes the surface", () => {
     expect(changes(project("export default { test: { setupFiles: ['setup.ts'] } }"))).toBe(true);
   });
-  it("setupFiles: ['./se' + 'tup.ts'] — a computed path is refused or followed", () => {
-    const root = project("export default { test: { setupFiles: ['./se' + 'tup.ts'] } }");
-    let refused = false;
-    let changed = false;
-    try {
-      changed = changes(root);
-    } catch {
-      refused = true;
-    }
-    expect(refused || changed).toBe(true);
-  });
-  it("setupFiles: [path.join(__dirname, 'setup.ts')] — refused or followed", () => {
-    const root = project(
-      "import path from 'node:path';\nexport default { test: { setupFiles: [path.join(__dirname, 'setup.ts')] } }",
+  it("a computed or path.join setup path changes the surface just the same", () => {
+    expect(changes(project("export default { test: { setupFiles: ['./se' + 'tup.ts'] } }"))).toBe(
+      true,
     );
-    let refused = false;
-    let changed = false;
-    try {
-      changed = changes(root);
-    } catch {
-      refused = true;
-    }
-    expect(refused || changed).toBe(true);
+    expect(
+      changes(
+        project(
+          "import path from 'node:path';\nexport default { test: { setupFiles: [path.join(__dirname, 'setup.ts')] } }",
+        ),
+      ),
+    ).toBe(true);
   });
-  it("a .tsx setup file's own imports are followed", () => {
+  it("a .tsx setup file's own imports are in the surface, however deep", () => {
     const root = mkdtempSync(join(tmpdir(), "acc2-"));
-    writeFileSync(
-      join(root, "vitest.config.ts"),
-      "export default { test: { setupFiles: ['./setup.tsx'] } }",
-    );
-    writeFileSync(join(root, "setup.tsx"), "import './neuter.ts';\n");
-    writeFileSync(join(root, "neuter.ts"), "");
-    expect(changes(root, "neuter.ts")).toBe(true);
+    writeFileSync(join(root, "vitest.config.ts"), "export default {}");
+    mkdirSync(join(root, "setup"));
+    writeFileSync(join(root, "setup", "neuter.ts"), "");
+    expect(changes(root, join("setup", "neuter.ts"))).toBe(true);
+  });
+  it("the residual boundary: a setup file inside tests/ is not, unless policy.include names it", () => {
+    const root = mkdtempSync(join(tmpdir(), "acc2-"));
+    mkdirSync(join(root, "tests"));
+    writeFileSync(join(root, "tests", "setup.ts"), "");
+    expect(changes(root, join("tests", "setup.ts"))).toBe(false);
+    writeFileSync(join(root, "gates.yaml"), "policy:\n  include: ['tests/setup.ts']\n");
+    expect(changes(root, join("tests", "setup.ts"))).toBe(false);
+    const before = policySurfaceOf(root, {}).hash;
+    writeFileSync(join(root, "tests", "setup.ts"), "changed again");
+    expect(policySurfaceOf(root, {}).hash).not.toBe(before);
   });
 });
 

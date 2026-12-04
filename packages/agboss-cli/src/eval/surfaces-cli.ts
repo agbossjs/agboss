@@ -12,7 +12,7 @@ import { CliError, usageError } from "../cli/errors.js";
 import { contextOf } from "./source-context.js";
 import { applicationIdentityOf } from "./application-identity.js";
 import { suiteSurfaces } from "./suite-surfaces-cli.js";
-import { policySurfaceOf } from "./project-policy.js";
+import { policyExclusionsOf, policySurfaceOf } from "./project-policy.js";
 
 /**
  * `agboss eval surfaces [--suite <name> | --judge <name> | --policy | --all] [--json]` (#1466, #1480):
@@ -76,7 +76,7 @@ export async function collectSurfaces(
   let cohorts: ReadonlyMap<string, readonly string[]> = new Map();
   let projectPolicy = "";
   try {
-    const policy = policySurfaceOf(root, known);
+    const policy = policySurfaceOf(root, known, policyExclusionsOf(context, root));
     projectPolicy = policy.hash;
     if (wantsPolicy(selection)) list.push(policy);
     if (selection.policyOnly !== true) {
@@ -102,8 +102,16 @@ export async function collectSurfaces(
   };
 }
 
+/** The parts of a surface in one line; the files of the project's policy are counted, `--json` lists each. */
+function partsLine(one: Surface): string {
+  const names = Object.keys(one.parts);
+  const files = names.filter((name) => name.startsWith("file:")).length;
+  const others = names.filter((name) => !name.startsWith("file:"));
+  return (files === 0 ? others : [...others, `${String(files)} files`]).join(", ");
+}
+
 const line = (one: Surface): string =>
-  `${one.hash.slice(0, 12)}  ${one.itemId}  [${Object.keys(one.parts).join(", ")}]`;
+  `${one.hash.slice(0, 12)}  ${one.itemId}  [${partsLine(one)}]`;
 
 /** The selection the options name; `--suite`, `--judge`, `--policy` and `--all` are exclusive. */
 function selectionOf(context: CommandContext): Selection {

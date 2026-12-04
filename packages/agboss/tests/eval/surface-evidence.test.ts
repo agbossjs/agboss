@@ -393,21 +393,18 @@ describe("the project policy's surface, part by part", () => {
     expect(bare.parts).toEqual({ policy: digest(null), signature: digest("hardware") });
     const full = projectPolicySurfaceOf({
       policy: { a: 1 },
-      scripts: { ".": { test: "vitest" } },
-      runnerConfigDigest: "r",
-      compilerOptions: { target: "ES2022", strict: true, module: "nodenext" },
+      files: { "vitest.config.ts": "a".repeat(64), "package-lock.json": "b".repeat(64) },
       signatureLevel: "none",
     });
     expect(full.parts).toEqual({
+      "file:package-lock.json": digest("b".repeat(64)),
+      "file:vitest.config.ts": digest("a".repeat(64)),
       policy: digest({ a: 1 }),
-      scripts: digest({ ".": { test: "vitest" } }),
-      runnerConfig: digest("r"),
-      compiler: digest({ target: "ES2022", module: "nodenext" }),
       signature: digest("none"),
     });
   });
 
-  it("the compiler options that count are the runtime ones, an empty set is still a part", () => {
+  it("the runtime compiler options are the ones the manifest records", () => {
     expect([...RUNTIME_COMPILER_OPTIONS]).toEqual([
       "target",
       "module",
@@ -417,12 +414,6 @@ describe("the project policy's surface, part by part", () => {
       "verbatimModuleSyntax",
       "jsx",
     ]);
-    const parts = (compilerOptions: Record<string, unknown>): Record<string, string> =>
-      projectPolicySurfaceOf({ compilerOptions }).parts;
-    for (const key of RUNTIME_COMPILER_OPTIONS)
-      expect(parts({ [key]: "x" }).compiler).toBe(digest({ [key]: "x" }));
-    expect(parts({ strict: true }).compiler).toBe(digest({}));
-    expect(projectPolicySurfaceOf({}).parts.compiler).toBeUndefined();
   });
 });
 

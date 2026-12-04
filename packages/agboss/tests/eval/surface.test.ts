@@ -343,7 +343,7 @@ describe("the project policy's surface (AC5)", () => {
   const policy = { signing: { mode: "hardware" }, tests: { command: "npm test" } };
   const same = projectPolicySurfaceOf({ policy, signatureLevel: "hardware" }).hash;
 
-  it("deleting the policy, lowering the signature level and gutting a script each change it", () => {
+  it("deleting the policy, lowering the signature level and changing a file each change it", () => {
     expect(projectPolicySurfaceOf({ signatureLevel: "hardware" }).hash).not.toBe(same);
     expect(
       projectPolicySurfaceOf({
@@ -351,39 +351,15 @@ describe("the project policy's surface (AC5)", () => {
         signatureLevel: "none",
       }).hash,
     ).not.toBe(same);
-    expect(
+    const withFile = (digest: string) =>
       projectPolicySurfaceOf({
         policy,
         signatureLevel: "hardware",
-        scripts: { ".": { test: "true" } },
-      }).hash,
-    ).not.toBe(
-      projectPolicySurfaceOf({
-        policy,
-        signatureLevel: "hardware",
-        scripts: { ".": { test: "vitest run" } },
-      }).hash,
-    );
-  });
-
-  it("takes only the runtime-affecting compiler options (decision 80); a lint option changes nothing", () => {
-    const one = projectPolicySurfaceOf({
-      policy,
-      signatureLevel: "hardware",
-      compilerOptions: { target: "ES2022", strict: true },
-    });
-    const two = projectPolicySurfaceOf({
-      policy,
-      signatureLevel: "hardware",
-      compilerOptions: { target: "ES2022", strict: false, noUnusedLocals: true },
-    });
-    const three = projectPolicySurfaceOf({
-      policy,
-      signatureLevel: "hardware",
-      compilerOptions: { target: "ES2017" },
-    });
-    expect(one.hash).toBe(two.hash);
-    expect(three.hash).not.toBe(one.hash);
+        files: { "vitest.config.ts": digest },
+      }).hash;
+    expect(withFile("a".repeat(64))).not.toBe(withFile("b".repeat(64)));
+    expect(withFile("a".repeat(64))).not.toBe(same);
+    expect(withFile("a".repeat(64))).toBe(withFile("a".repeat(64)));
   });
 });
 
