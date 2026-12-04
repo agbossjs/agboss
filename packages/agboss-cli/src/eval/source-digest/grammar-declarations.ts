@@ -13,12 +13,31 @@ function writtenKey(name: ts.Node | undefined): string | undefined {
     : undefined;
 }
 
-export const variableRule: Rule = (node) =>
-  ts.isVariableDeclarationList(node)
-    ? (node.flags & ts.NodeFlags.Using) === 0
-      ? undefined
-      : "a using declaration"
+export const variableRule: Rule = (node) => {
+  if (ts.isVariableDeclarationList(node))
+    return (node.flags & ts.NodeFlags.Using) === 0 ? undefined : "a using declaration";
+  // a binding pattern of a parameter reads what a call gives; one of a declaration may take apart a framework value
+  return ts.isVariableDeclaration(node) && !ts.isIdentifier(node.name)
+    ? "a declaration that destructures"
     : null;
+};
+
+/** A parameter or a member of a class with a type annotation. */
+const isTypedMember = (node: ts.Node): boolean =>
+  (ts.isParameter(node) ||
+    ts.isPropertyDeclaration(node) ||
+    ts.isMethodDeclaration(node) ||
+    ts.isAccessor(node)) &&
+  node.type !== undefined;
+
+/** Under `emitDecoratorMetadata` the type annotations of a decorated class are values at run time, not erased. */
+export const metadataRule: Rule = (node, cx) => {
+  if (cx.project.options.emitDecoratorMetadata !== true) return null;
+  const owner = isTypedMember(node) ? ts.findAncestor(node, ts.isClassDeclaration) : undefined;
+  return owner !== undefined && (ts.getDecorators(owner)?.length ?? 0) > 0
+    ? "a type annotation of a decorated class: emitDecoratorMetadata makes it a value at run time"
+    : null;
+};
 
 export const functionRule: Rule = (node) =>
   ts.isFunctionDeclaration(node)

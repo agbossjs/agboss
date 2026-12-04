@@ -217,20 +217,90 @@ describe("the declarative subset: each way out of it is a deferral that names th
     },
   );
 
-  it("the helpers of the framework's public eval API are in the subset, called or named", () => {
+  it("the helpers of the framework's public eval API are in the subset, by a named import, called or named", () => {
     const text = [
-      'import { EvalCascade, evalCase, toolCall, turn } from "@agboss/core/eval";',
-      'import * as evals from "@agboss/core/eval";',
+      'import { EvalCascade, evalCase, sameDecision, toolCall, turn } from "@agboss/core/eval";',
       "export const ORDER = {",
       '  a: evalCase({ name: "x", turns: [turn({ text: "a" })] }),',
       "  b: EvalCascade.StopAtFirstFailure,",
-      "  c: evals.sameDecision(),",
+      "  c: sameDecision(),",
       "};",
       "",
     ].join("\n");
     expect(reasonsOf(text)).toEqual([]);
-    expect(reasonsOf(text.replace("evals.sameDecision()", "evals.runEvalSuite"))[0]).toContain(
-      "runEvalSuite is not a helper of the framework's public eval API",
+  });
+
+  it.each([
+    [
+      "a namespace import of the framework",
+      'import * as evals from "@agboss/core/eval";\nexport const ORDER = evals.sameDecision();\n',
+      "Identifier at eval-suites/data.ts:2:22: evals is a namespace import",
+    ],
+    [
+      "a namespace import of a project file",
+      'import * as other from "./other.js";\nexport const ORDER = other.value;\n',
+      "Identifier at eval-suites/data.ts:2:22: other is a namespace import",
+    ],
+    [
+      "the internal entry of the framework",
+      'import { sha256Hex } from "@agboss/core/internal";\nexport const ORDER = sha256Hex("a");\n',
+      "import @agboss/core/internal#sha256Hex",
+    ],
+    [
+      "a default import of the framework",
+      'import core from "@agboss/core";\nexport const ORDER = core;\n',
+      "import @agboss/core#default",
+    ],
+    [
+      "a framework binding taken apart",
+      'import { EvalCascade } from "@agboss/core/eval";\nconst { StopAtFirstFailure } = EvalCascade;\nexport const ORDER = StopAtFirstFailure;\n',
+      "VariableDeclaration at eval-suites/data.ts:2:7: a declaration that destructures",
+    ],
+  ])("%s is outside the subset", (_name, text, reason) => {
+    expect(
+      reasonsOf(text, { "eval-suites/other.ts": "export const value = 1;\n" }).join("\n"),
+    ).toContain(reason);
+  });
+
+  it("a string-keyed element access is outside the subset; a written index is not", () => {
+    expect(value('({ a: 1 })["a"]').join("\n")).toContain("ElementAccessExpression");
+    expect(value("[1, 2][0]")).toEqual([]);
+  });
+
+  it.each([
+    ["a value the checker does not know", "JSON.parse('{}').map(1)"],
+    [
+      "a value of a type the project declares",
+      "(JSON.parse('{}') as { map(x: number): number }).map(1)",
+    ],
+  ])("a pure method on %s is outside the subset", (_name, code) => {
+    expect(value(code).join("\n")).toContain("CallExpression");
+  });
+
+  it("a pure method on a string, an array, a Map, a Set or a RegExp is in", () => {
+    expect(
+      value(
+        '[["a".toUpperCase(), [1].map((x) => x + 1), new Map([[1, 2]]).get(1), new Set([1]).has(1), /a/u.test("a"), (1).toFixed(2)]][0]',
+      ),
+    ).toEqual([]);
+  });
+
+  it("emitDecoratorMetadata makes the type annotations of a decorated class values: the item is outside", () => {
+    const options = { ...JSON.parse(TSCONFIG).compilerOptions, emitDecoratorMetadata: true };
+    const judge = [
+      'import { Judge } from "@agboss/core";',
+      '@Judge({ name: "quality-judge", threshold: 0.8, prompt: "./quality.prompt.md" })',
+      "export class QualityJudge { constructor(private readonly rate: number) {} }",
+      "",
+    ].join("\n");
+    const without = analysed({ "src/quality.judge.ts": judge });
+    expect(without.deferred.get("judge:quality-judge")).toBeUndefined();
+    const found = analysed({
+      "src/quality.judge.ts": judge,
+      "tsconfig.json": JSON.stringify({ compilerOptions: options }),
+    });
+    expect(found.deferred.get("judge:quality-judge")?.join("\n")).toContain(
+      "Parameter at src/quality.judge.ts:3:41: a type annotation of a decorated class",
     );
   });
 

@@ -44,7 +44,8 @@ export type { Closure, ClosureEntry, ClosureOptions, NodesClosure } from "./clos
 
 /** The top-level statement a declaration is part of. */
 const topLevelOf = (node: ts.Node): ts.Statement | undefined =>
-  ts.findAncestor(node, (one) => ts.isSourceFile(one.parent)) as ts.Statement | undefined;
+  ts.findAncestor(node, (one) => !ts.isSourceFile(one) && ts.isSourceFile(one.parent)) as
+    ts.Statement | undefined;
 
 /** The module an import alias names, when it is a file of the project. */
 function aliasModuleOf(walk: Walk, alias: ts.Declaration): string | undefined {

@@ -1,7 +1,7 @@
 import ts from "typescript";
 import { frameworkCalleeName } from "../../analysis/components.js";
 import { isNamedRoot, isOwnMember } from "./grammar-identifier.js";
-import { isOpaque, type Rule } from "./grammar-context.js";
+import { isBuiltInReceiver, isOpaque, type Rule } from "./grammar-context.js";
 import { OPERATORS, PREFIXES } from "./grammar-kinds.js";
 import { PURE_METHODS, RESERVED } from "./grammar-names.js";
 import { FRAMEWORK_NAMES } from "./framework-names.js";
@@ -33,7 +33,7 @@ export const callRule: Rule = (node, cx) => {
   if (callee.kind === ts.SyntaxKind.SuperKeyword || ts.isIdentifier(callee)) return undefined;
   const isMethod =
     ts.isPropertyAccessExpression(callee) &&
-    (PURE_METHODS.has(callee.name.text) ||
+    ((PURE_METHODS.has(callee.name.text) && isBuiltInReceiver(cx, callee.expression)) ||
       isNamedRoot(cx, callee.expression) ||
       callee.expression.kind === ts.SyntaxKind.ThisKeyword ||
       isOwnMember(cx, callee.name));
@@ -49,14 +49,13 @@ export const newRule: Rule = (node) =>
       : "only an own class or a global is made"
     : null;
 
-/** An element access by a number or a string that is written out and is no reserved name. */
-export const elementAccessRule: Rule = (node) => {
-  if (!ts.isElementAccessExpression(node)) return null;
-  const key = node.argumentExpression;
-  return ts.isNumericLiteral(key) || (ts.isStringLiteral(key) && !RESERVED.has(key.text))
-    ? undefined
-    : "the key is not a written number or string";
-};
+/** An element access by a number that is written out: an index of an array. A name is read as a property. */
+export const elementAccessRule: Rule = (node) =>
+  ts.isElementAccessExpression(node)
+    ? ts.isNumericLiteral(node.argumentExpression)
+      ? undefined
+      : "the key is not a written number"
+    : null;
 
 export const operatorRule: Rule = (node) => {
   if (ts.isBinaryExpression(node))

@@ -262,11 +262,15 @@ the closure of what it refers to, from the shared analyzer (#997), plus the byte
    written, non-reflective keys, `const`/`let`, `if`, `return`, `throw`, arrow functions and function declarations whose
    bodies are made of the same, classes with methods (no static block, no computed member, a decorator only
    `@EvalSuite`, `@Judge` or `@Injectable` of the framework with an object literal), references to own declarations,
-   parameters and `this`, property reads by a written name (never `constructor`, `__proto__`, `prototype`), operators that
-   assign nothing, and calls only to own functions, to the framework's builders and to pure methods (`map`, `filter`,
-   `join`, `includes`, `startsWith`, `test`…). Of the globals only `undefined`, `NaN`, `Infinity`, `JSON.stringify/parse`,
+   parameters and `this`, property reads by a written name (never `constructor`, `__proto__`, `prototype`), an index by a
+   written number, operators that assign nothing, and calls only to own functions, to the framework's builders and to pure
+   methods (`map`, `filter`, `join`, `includes`, `startsWith`, `test`…) of a receiver the checker proves is a built-in (a
+   string, a number, an array, a `Map`, a `Set`, a `RegExp`). No namespace import (`import * as x`), no destructuring
+   declaration, and a project whose `tsconfig.json` sets `emitDecoratorMetadata` has the type annotations of its decorated
+   classes as run-time values, so those items are outside. Of the globals only `undefined`, `NaN`, `Infinity`, `JSON.stringify/parse`,
    `Math`, `Number`, `String`, `Boolean`, `Array.isArray/from/of`, `Object.keys/values/entries/fromEntries/freeze` and
-   `new Map/Set/Error` are in. From outside the project only the framework's pure values may be imported: the builders of
+   `new Map/Set/Error` are in. From outside the project only the framework's pure values may be imported, by named imports from `@agboss/core`,
+   `@agboss/core/eval` and `@agboss/core/dto` (never `/internal`): the builders of
    `@agboss/core/eval` (`evalCase`, `turn`, `variant`, `toolCall`, `toolInvariant`, `answerPause`, …), the decorators and
    `JudgeVerdict`, and the DTO classes of `@agboss/core/dto` as names; a callee is a plain identifier or `ns.name`, never a call. Everything else —
    a loop, an assignment, `try`, `switch`, a generator, `await import`, `import.meta`, `with`, an enum, a namespace, a

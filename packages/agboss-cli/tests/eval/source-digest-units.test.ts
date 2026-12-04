@@ -236,6 +236,9 @@ describe("what a closure takes that no text holds", () => {
     "@agboss/core#runEvalSuite",
     "@agboss/core/eval#runJudgeGate",
     "@agboss/core/eval#readJudgeFixtures",
+    "@agboss/core/eval#*",
+    "@agboss/core/internal#sha256Hex",
+    "@agboss/core/dto#*",
     "@agboss/other#Judge",
     "@agboss/coreish#Judge",
     "#x",
@@ -248,7 +251,6 @@ describe("what a closure takes that no text holds", () => {
     "@agboss/core#JudgeVerdict",
     "@agboss/core/eval#evalCase",
     "@agboss/core/eval#toolCall",
-    "@agboss/core/eval#*",
     "@agboss/core/eval#(side-effect)",
     "@agboss/core/dto#WorkflowFinishTextDto",
   ])("%s is the framework's pure helper", (line) => {

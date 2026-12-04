@@ -45,20 +45,31 @@ const opaqueConcern = (
     ? `${id.text} is a component used as more than a name: its body is not in the digest`
     : undefined;
 
-/** An identifier that names a value: an import (held to the framework's helpers by the closure's externals), the project's own, or a global of the safe list. */
+/** The symbol an identifier stands for. */
+const symbolOf = (cx: Cx, node: ts.Identifier): ts.Symbol | undefined =>
+  ts.isShorthandPropertyAssignment(node.parent)
+    ? cx.project.checker.getShorthandAssignmentValueSymbol(node.parent)
+    : cx.project.checker.getSymbolAtLocation(node);
+
+/** What an import is: a name, held to the framework's helpers by the closure's externals; a namespace is outside. */
+function importConcern(cx: Cx, node: ts.Identifier, symbol: ts.Symbol): string | undefined {
+  if (symbol.declarations?.some((one) => ts.isNamespaceImport(one)) === true)
+    return `${node.text} is a namespace import: only named imports are in the subset`;
+  const target = cx.project.checker.getAliasedSymbol(symbol);
+  return opaqueConcern(cx, node, target.declarations ?? []);
+}
+
+/** An identifier that names a value: an import, the project's own, or a global of the safe list. */
 export const identifierRule: Rule = (node, cx) => {
   if (!ts.isIdentifier(node)) return null;
   if (isNamePosition(node)) return undefined;
-  const { checker } = cx.project;
-  const symbol = ts.isShorthandPropertyAssignment(node.parent)
-    ? checker.getShorthandAssignmentValueSymbol(node.parent)
-    : checker.getSymbolAtLocation(node);
-  const isAlias = symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0;
-  const target = isAlias ? checker.getAliasedSymbol(symbol) : symbol;
-  const declarations = target?.declarations ?? [];
-  if (isAlias || declarations.some((one) => bindsValue(cx.project, one)))
-    return opaqueConcern(cx, node, declarations);
-  return globalConcern(node);
+  const symbol = symbolOf(cx, node);
+  if (symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0)
+    return importConcern(cx, node, symbol);
+  const declarations = symbol?.declarations ?? [];
+  return declarations.some((one) => bindsValue(cx.project, one))
+    ? opaqueConcern(cx, node, declarations)
+    : globalConcern(node);
 };
 
 /** Whether an expression is a root whose members are policed by name: a global, or a name the framework gives. */

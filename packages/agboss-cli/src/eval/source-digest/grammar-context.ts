@@ -30,7 +30,40 @@ export function bindsValue(project: SourceProject, declaration: ts.Declaration):
 
 /** Whether a declaration is part of a component the walk does not enter: its body is not in the digest. */
 export function isOpaque(cx: Cx, declaration: ts.Declaration): boolean {
-  const top = ts.findAncestor(declaration, (node) => ts.isSourceFile(node.parent)) as
-    ts.Statement | undefined;
+  const top = ts.findAncestor(
+    declaration,
+    (node) => !ts.isSourceFile(node) && ts.isSourceFile(node.parent),
+  ) as ts.Statement | undefined;
   return top !== undefined && cx.opaque(top) !== undefined;
+}
+
+/** The built-ins whose pure methods a closure may call. */
+const BUILT_IN_RECEIVERS: ReadonlySet<string> = new Set([
+  "Array",
+  "ReadonlyArray",
+  "Map",
+  "ReadonlyMap",
+  "Set",
+  "ReadonlySet",
+  "RegExp",
+  "String",
+  "Number",
+]);
+
+/** Whether the checker proves a receiver is a built-in: a string, a number, an array, a Map, a Set, a RegExp — of the default library. */
+export function isBuiltInReceiver(cx: Cx, expression: ts.Expression): boolean {
+  const { checker, program } = cx.project;
+  const type = checker.getNonNullableType(checker.getTypeAtLocation(expression));
+  const parts = type.isUnion() ? type.types : [type];
+  return parts.every((part) => {
+    if ((part.flags & (ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike)) !== 0) return true;
+    const symbol = checker.getApparentType(part).getSymbol();
+    return (
+      symbol !== undefined &&
+      BUILT_IN_RECEIVERS.has(symbol.name) &&
+      (symbol.declarations ?? []).every((one) =>
+        program.isSourceFileDefaultLibrary(one.getSourceFile()),
+      )
+    );
+  });
 }

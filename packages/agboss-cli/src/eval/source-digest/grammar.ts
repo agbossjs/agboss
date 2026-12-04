@@ -9,6 +9,7 @@ import {
   heritageRule,
   keyedRule,
   plainDeclarationRule,
+  metadataRule,
   variableRule,
 } from "./grammar-declarations.js";
 import {
@@ -43,6 +44,7 @@ const RULES: readonly Rule[] = [
   elementAccessRule,
   operatorRule,
   selfRule,
+  metadataRule,
   variableRule,
   functionRule,
   heritageRule,
