@@ -37,6 +37,8 @@ export default defineConfig({
       "tests/app/cancel-x-pause-expiry-units.test.ts",
       "tests/infrastructure/pause-instants-labels-units.test.ts",
       "tests/infrastructure/pause-records-shapes-units.test.ts",
+      // #1471: the in-memory pause store anonymises an actor
+      "tests/infrastructure/pause-store-actors-units.test.ts",
       "tests/channels/pause-step{,-deadline,-working-time}.test.ts",
       // #1356: the answer permit
       "tests/channels/pause-permit-unresolved.test.ts",
