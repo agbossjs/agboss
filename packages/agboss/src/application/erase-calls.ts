@@ -52,7 +52,11 @@ export const ragTargetsOf =
   };
 
 /** What the engine erases through on an instance: its stores, its lease store the jobs' home, its execution control. */
-const eraseSurfaceOf = (surface: InstanceSurface, app: () => AnyTenantApp): EraseSurface => ({
+const eraseSurfaceOf = (
+  surface: InstanceSurface,
+  app: () => AnyTenantApp,
+  ofPause?: (pauseId: string, tenantId?: string) => Promise<BuiltApp>,
+): EraseSurface => ({
   leases: surface.executionLeases,
   stores: {
     records: surface.records,
@@ -74,24 +78,34 @@ const eraseSurfaceOf = (surface: InstanceSurface, app: () => AnyTenantApp): Eras
   clock: surface.clock,
   newJobId: () => surface.idGenerator.newExecutionId(),
   keyring: surface.actorKeyring,
-  reassign: async (tenantId, pauseId, assignee) => {
-    await app().reassignPause({ pauseId, assignees: [assignee] }, { tenantId });
-  },
+  // only a request made on this instance moves pauses (before its job is opened): a resumed job needs no reassignment
+  reassign:
+    ofPause === undefined
+      ? undefined
+      : async (tenantId, pauseId, assignee) => {
+          await (
+            await ofPause(pauseId, tenantId)
+          ).reassignForErasure({ tenantId, pauseId, assignee });
+        },
 });
 
 /** `app.eraseData` of an instance (#1471): over the instance's stores, its lease store the job's home. */
-export const eraseCallsOf = (surface: InstanceSurface, app: () => AnyTenantApp): EraseCommands => ({
+export const eraseCallsOf = (
+  surface: InstanceSurface,
+  app: () => AnyTenantApp,
+  ofPause: (pauseId: string, tenantId?: string) => Promise<BuiltApp>,
+): EraseCommands => ({
   eraseData: async (selection, options) => {
     const { eraseDataIn } = await lazyLoad(import("../app/erase-data.js"));
-    return eraseDataIn(eraseSurfaceOf(surface, app), selection, options);
+    return eraseDataIn(eraseSurfaceOf(surface, app, ofPause), selection, options);
   },
   cancelErasure: async (jobId) => {
     const { cancelErasureIn } = await lazyLoad(import("../app/erase-jobs.js"));
-    return cancelErasureIn(eraseSurfaceOf(surface, app), jobId);
+    return cancelErasureIn(eraseSurfaceOf(surface, app, ofPause), jobId);
   },
   erasureStatus: async (jobId) => {
     const { erasureStatusIn } = await lazyLoad(import("../app/erase-jobs.js"));
-    return erasureStatusIn(eraseSurfaceOf(surface, app), jobId);
+    return erasureStatusIn(eraseSurfaceOf(surface, app, ofPause), jobId);
   },
 });
 
@@ -106,6 +120,7 @@ export const erasureResumeOf = (
   // the jobs this instance could not finish, and when: asked again after a while, never in front of the others
   const failed = new Map<string, number>();
   return async (onFailure) => {
+    // Stryker disable next-line ConditionalExpression: equivalent — with no job left the engine finds none and answers 0 too; this only skips loading it
     if ((await surface.executionLeases.unfinishedErasures(1)).length === 0) return 0;
     const { resumedErasures } = await lazyLoad(import("../app/erase-data.js"));
     return resumedErasures(eraseSurfaceOf(surface, app), { failed, onFailure });

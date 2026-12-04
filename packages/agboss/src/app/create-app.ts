@@ -47,6 +47,7 @@ import { answerPartsOf } from "./answer-parts.js";
 import { setPauseTimeoutOf } from "./pause-timeout.js";
 import { reassignPauseOf, replacementSendsOf } from "./pause-reassignment.js";
 import { timerLooksOf, type TimerLooks } from "./workflow-poll.js";
+import { reassignForErasureOf, type ErasureMoves } from "./pause-reassign-erasure.js";
 import { meshContextValuesOf } from "../mesh/mesh-context-values.js";
 import { checkedCallerId } from "../flow/context/context-values.js";
 
@@ -60,7 +61,7 @@ const STOPPING = "the app is stopping: app.close() was called, no new execution 
  * the running ones, `interrupt(reason)` stops what still runs (the application's graceful stop),
  * `recover` continues one of its interrupted roots (the recovery sweep, #265 S30).
  */
-export interface BuiltApp extends TreeControl, OrphanEnds, TimerLooks {
+export interface BuiltApp extends TreeControl, OrphanEnds, TimerLooks, ErasureMoves {
   readonly app: WorkflowApp;
   readonly deps: AppDeps;
   readonly bundle: AssembledWorkflow;
@@ -227,6 +228,7 @@ export async function buildApp(
     ...orphanEndsOf({ deps, paused, trees, clock, leases }, log),
     expire: expireRootOf({ deps, moves, current, policy, ...gate }),
     ...timerLooksOf(resends, leasing.repository),
+    reassignForErasure: reassignForErasureOf({ ...resends, owned, accepting, leases }),
     ...byId,
   };
 }

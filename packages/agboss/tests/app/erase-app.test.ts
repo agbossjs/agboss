@@ -51,21 +51,6 @@ describe.each(applications)(
       const kept = await pauses.findByTenantIdAndPauseId("default", "p-after");
       expect(kept?.assignees).toStrictEqual([report.selector.actorPseudonym, "emp-8"]);
     });
-
-    test("hands the pauses the actor alone could answer to the application's reassignment, and says what it refuses", async ({
-      app,
-    }) => {
-      await app.ready();
-      await app.resolve(PausedExecutionRepository).findOrCreateByStepKey({
-        ...pauseOf("p-solo", "run-1:s:1:solo"),
-        assignees: [ACTOR],
-        status: PauseStatus.Pending,
-      });
-      // pinned until the actor of an operator's reassignment is decided: a channelled pause needs one (reported to #1471's owner)
-      await expect(
-        app.eraseData({ actorId: ACTOR }, { reassignOpenPausesTo: "emp-9" }),
-      ).rejects.toThrow("actor.id must name who answered");
-    });
   },
 );
 

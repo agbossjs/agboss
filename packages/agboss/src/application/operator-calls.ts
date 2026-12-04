@@ -9,11 +9,12 @@ import { heldCallsOf } from "./held-calls.js";
 export const operatorCallsOf = (
   surface: InstanceSurface,
   ofThread: (thread: string, tenantId?: string) => Promise<BuiltApp>,
+  ofPause: (pauseId: string, tenantId?: string) => Promise<BuiltApp>,
   app: () => AnyTenantApp,
 ): ReturnType<typeof heldCallsOf> &
   ReturnType<typeof eraseCallsOf> &
   ReturnType<typeof buildCallsOf> => ({
   ...heldCallsOf(surface, ofThread),
-  ...eraseCallsOf(surface, app),
+  ...eraseCallsOf(surface, app, ofPause),
   ...buildCallsOf({ build: surface.ownBuild, pauses: surface.pausedExecutions }),
 });

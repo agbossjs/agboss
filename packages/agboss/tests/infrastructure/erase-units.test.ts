@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { ActorKeyring } from "../../src/infrastructure/actor-keys.js";
+import { erasedPauses } from "../../src/infrastructure/in-memory-pause-erase.js";
 import { ACTOR_COLLECTIONS } from "../../src/infrastructure/actor-data-map.js";
 import { guardedPause, pauseActorIds } from "../../src/infrastructure/actor-pause.js";
 import { DataKey, ErasureAction } from "../../src/infrastructure/data-map.js";
@@ -129,6 +130,77 @@ describe("#1471: the actors a pause names", () => {
     const noAnswer = { ...pauseOf("p-4"), tenantId: "acme", assignees: ["emp-1"] };
     expect(guardedPause(database.actors.guard, noAnswer).assignees).toStrictEqual([pseudonym]);
     expect(guardedPause(database.actors.guard, plain)).toStrictEqual(plain);
+  });
+});
+
+describe("#1471: the in-memory pause store under an erasure", () => {
+  const pauses = [
+    { ...pauseOf("p-1", "k-1"), tenantId: "acme", rootExecutionId: "r-1" },
+    { ...pauseOf("p-2", "k-2"), tenantId: "acme", rootExecutionId: "r-2" },
+    { ...pauseOf("p-3", "k-3"), tenantId: "other", rootExecutionId: "r-1" },
+  ];
+  const parts = () => {
+    const removed: string[][] = [];
+    const asked: { tenantId: string; threads: string[] }[] = [];
+    return {
+      removed,
+      asked,
+      parts: {
+        pauses: () => pauses,
+        book: {
+          remove: (gone: readonly { pauseId: string }[]) =>
+            removed.push(gone.map((one) => one.pauseId)),
+        },
+        runs: (tenantId: string, isIn: (threadId: string) => boolean) => {
+          asked.push({ tenantId, threads: ["t-1", "t-2", "t-9"].filter(isIn) });
+          return 7;
+        },
+      },
+    };
+  };
+  const keys = (roots: string[], threads: string[]) => () => Promise.resolve({ roots, threads });
+
+  it("a tenant's erasure takes every pause and paused run of the tenant, without asking which trees", async () => {
+    const seen = parts();
+    const done = await erasedPauses(
+      {
+        scope: { kind: ErasureKind.Tenant, tenantId: "acme" },
+        keys: () => Promise.reject(new Error("a tenant needs no keys")),
+      },
+      seen.parts,
+    );
+    expect(done).toStrictEqual({
+      erased: { pauses: 2, pause_notices: 2, paused_executions: 7 },
+      tombstoned: {},
+      cleared: {},
+      notSelected: [],
+    });
+    expect(seen.removed).toStrictEqual([["p-1", "p-2"]]);
+    expect(seen.asked).toStrictEqual([{ tenantId: "acme", threads: ["t-1", "t-2", "t-9"] }]);
+  });
+
+  it("an owner's erasure takes the pauses of its trees and the paused runs of its threads only", async () => {
+    const seen = parts();
+    const done = await erasedPauses(
+      {
+        scope: { kind: ErasureKind.Owner, tenantId: "acme", ownerId: "u-1" },
+        keys: keys(["r-1"], ["t-2"]),
+      },
+      seen.parts,
+    );
+    expect(done.erased).toStrictEqual({ pauses: 1, pause_notices: 1, paused_executions: 7 });
+    expect(seen.removed).toStrictEqual([["p-1"]]);
+    expect(seen.asked).toStrictEqual([{ tenantId: "acme", threads: ["t-2"] }]);
+  });
+
+  it("an owner with no trees erases nothing", async () => {
+    const seen = parts();
+    await erasedPauses(
+      { scope: { kind: ErasureKind.Owner, tenantId: "acme", ownerId: "u-0" }, keys: keys([], []) },
+      seen.parts,
+    );
+    expect(seen.removed).toStrictEqual([[]]);
+    expect(seen.asked).toStrictEqual([{ tenantId: "acme", threads: [] }]);
   });
 });
 

@@ -10,7 +10,7 @@ import {
   refusedReassignment,
 } from "./pause-reassign-support.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
-import type { ReassignPauseRequest } from "./reassign-types.js";
+import type { PauseReassignment, ReassignPauseRequest } from "./reassign-types.js";
 import { checkedCallers } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import type { Clock } from "../infrastructure/clock.js";
@@ -87,29 +87,38 @@ export const reassignPauseOf =
     const from = ownTargetOf(parts.deps, pause);
     assertNotInFirstSend(pause, from);
     const plan = await permittedPlan(parts, { pause, request, actor }, from);
-    // the write is judged at this instant, after every read above (#1148)
-    const at = parts.clock.now();
-    const changed = await parts.pauses.reassignByTenantIdAndPauseId(
-      tenantId,
-      pause.pauseId,
-      plan.change,
-      at,
-      recipientsIn(parts.deps.pause, pause),
-    );
-    if (changed === undefined)
-      throw await refusedReassignment(parts, pause, plan.limits.maxReassignments);
-    noticesWritten(parts.deps.pause);
-    // counted once, by the call whose transaction won
-    if (!plan.isInPlace)
-      pauseTallyOf(parts.deps.pause)?.closed(reassignedPause(pause, changed.pauseId, at));
-    pauseTallyOf(parts.deps.pause)?.reassigned(changed);
-    await toldReassigned(parts.deps, pause, changed);
-    if (!plan.isInPlace) await sentAfter(parts, changed);
-    return reassignedAnswer(tenantId, changed);
+    return appliedReassignment(parts, { pause, plan });
   };
 
+/** The plan written in the store's one transaction and told to whoever listens; the replacement asked of its channel. */
+export async function appliedReassignment(
+  parts: ReassignParts,
+  planned: { readonly pause: PauseRecord; readonly plan: ReassignPlan },
+): Promise<PauseReassignment> {
+  const { pause, plan } = planned;
+  // the write is judged at this instant, after every read above (#1148)
+  const at = parts.clock.now();
+  const changed = await parts.pauses.reassignByTenantIdAndPauseId(
+    pause.tenantId,
+    pause.pauseId,
+    plan.change,
+    at,
+    recipientsIn(parts.deps.pause, pause),
+  );
+  if (changed === undefined)
+    throw await refusedReassignment(parts, pause, plan.limits.maxReassignments);
+  noticesWritten(parts.deps.pause);
+  // counted once, by the call whose transaction won
+  if (!plan.isInPlace)
+    pauseTallyOf(parts.deps.pause)?.closed(reassignedPause(pause, changed.pauseId, at));
+  pauseTallyOf(parts.deps.pause)?.reassigned(changed);
+  await toldReassigned(parts.deps, pause, changed);
+  if (!plan.isInPlace) await sentAfter(parts, changed);
+  return reassignedAnswer(pause.tenantId, changed);
+}
+
 /** What a reassignment tells its caller: where the pause waits now. */
-function reassignedAnswer(tenantId: string, changed: PauseRecord) {
+function reassignedAnswer(tenantId: string, changed: PauseRecord): PauseReassignment {
   return {
     pauseKey: pauseKeyOf(tenantId, changed.pauseId),
     target: changed.target,

@@ -40,7 +40,7 @@ import { BACKENDS, KEY, eraseActor, swept, type ActorBackend } from "./erase-act
 
 const ACTOR = "emp-7";
 const NOTICE_ACTOR =
-  "only the identity is replaced (actor.id and assignees, and the organisation when asked): the decisions, their times and the free text an actor wrote stay, and so does every other owner's data; an id that is also an owner's (thread owner, tree owner, a cancel's actor) is not an actor's here: erase it with the owner selector";
+  "only the identity is replaced (actor.id and assignees, and the organisation when asked): the decisions, their times and the free text an actor wrote stay, and so does every other owner's data; an id that is also an owner's (thread owner, tree owner, a cancel's actor) is not an actor's here: erase it with the owner selector. This is keyed pseudonymisation (GDPR Art. 4(5)): while an instance holds the anonymisationSecret / piiSecret, a low-entropy id (a staff number, an e-mail address) can be checked by brute force; it is irreversible only once the key is rotated out and destroyed (use a dedicated anonymisationSecret and high-entropy opaque actor ids)";
 const OTHER_KEY = new ActorKeyring({ key: "another-anonymisation-key" });
 
 /** A selection a caller outside the types could hand over. */
@@ -764,6 +764,48 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       };
       await eraseActor(backend, { tenantId: "acme", actorId: ACTOR });
       expect(opened).toStrictEqual([true]);
+    });
+
+    it("refuses naming the pauses it could not move, never what the refusal said, and keeps the ones it moved", async () => {
+      const backend = make();
+      await open(backend, "p-ok", [ACTOR]);
+      await open(backend, "p-held", [ACTOR]);
+      const moved: string[] = [];
+      const refusal = await eraseActor(
+        backend,
+        { tenantId: "acme", actorId: ACTOR },
+        { reassignOpenPausesTo: "emp-9" },
+        {
+          reassign: (_tenant, pauseId) => {
+            if (pauseId === "p-held") return Promise.reject(new Error(`secret detail of ${ACTOR}`));
+            moved.push(pauseId);
+            return Promise.resolve();
+          },
+        },
+      ).catch((error: unknown) => error);
+      expect(refusal).toBeInstanceOf(ErasureError);
+      expect(refusal).toHaveProperty(
+        "message",
+        "1 open pause could not be moved (p-held): the request was refused before anything was anonymised; the pauses already moved stay moved",
+      );
+      expect(moved).toStrictEqual(["p-ok"]);
+      expect(await backend.leases.unfinishedErasures(5)).toStrictEqual([]);
+    });
+
+    it("says in its report, as stored, how many pauses it moved", async () => {
+      const backend = make();
+      await open(backend, "p-1", [ACTOR]);
+      await open(backend, "p-2", [ACTOR]);
+      const report = await eraseActor(
+        backend,
+        { tenantId: "acme", actorId: ACTOR },
+        { reassignOpenPausesTo: "emp-9" },
+        { reassign: () => Promise.resolve() },
+      );
+      expect(report.notices).toContain(
+        "2 open pauses reassigned to reassignOpenPausesTo as system:erasure (the target's permitReassign was bypassed): the erased actor was their one assignee",
+      );
+      expect(await erasureStatusIn(backend.surface(), report.jobId)).toStrictEqual(report);
     });
 
     it("keeps the organisation flag once a request raised it", async () => {

@@ -5,7 +5,7 @@ import type { EraseSurface } from "./erase-surface.js";
 /** The report of an actor request (#1471): the stores' counts and the pseudonym, never the id. */
 
 const NOTICE_ACTOR =
-  "only the identity is replaced (actor.id and assignees, and the organisation when asked): the decisions, their times and the free text an actor wrote stay, and so does every other owner's data; an id that is also an owner's (thread owner, tree owner, a cancel's actor) is not an actor's here: erase it with the owner selector";
+  "only the identity is replaced (actor.id and assignees, and the organisation when asked): the decisions, their times and the free text an actor wrote stay, and so does every other owner's data; an id that is also an owner's (thread owner, tree owner, a cancel's actor) is not an actor's here: erase it with the owner selector. This is keyed pseudonymisation (GDPR Art. 4(5)): while an instance holds the anonymisationSecret / piiSecret, a low-entropy id (a staff number, an e-mail address) can be checked by brute force; it is irreversible only once the key is rotated out and destroyed (use a dedicated anonymisationSecret and high-entropy opaque actor ids)";
 
 /** What an actor report is about: the tenant and the pseudonym that replaced the actor. */
 export interface ActorAt {

@@ -28,7 +28,10 @@ export type EraseSelection =
 /**
  * Anonymises one actor of a tenant (#1471, #1453 decisions 46, 118, 122): `actorId` is who answered a pause, who was
  * assigned, who gave a command — a name the application gave, not an owner. Nothing is deleted and no start is
- * blocked: the identity becomes one deterministic, tenant-scoped, one-way pseudonym in every store that names it.
+ * blocked: the identity becomes one deterministic, tenant-scoped, one-way pseudonym in every store that names it. This
+ * is keyed pseudonymisation (GDPR Art. 4(5), Decision 129): while an instance holds the `anonymisationSecret` /
+ * `piiSecret`, a low-entropy id can be checked by brute force; it is irreversible only once the key is rotated out
+ * and destroyed.
  */
 export interface ActorSelection {
   readonly tenantId?: string | undefined;

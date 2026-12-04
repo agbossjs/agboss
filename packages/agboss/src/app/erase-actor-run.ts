@@ -12,6 +12,7 @@ import { ErasureError, ErasureNoKeyError } from "./erase-scope.js";
 import { latePausesNotice, openPausesOf } from "./erase-actor-pauses.js";
 import { residueOf, withResidue } from "./erase-scrub.js";
 import { EraseStatus, type EraseReport } from "./erase-types.js";
+import { SYSTEM_ERASURE_ACTOR } from "./erase-system-actor.js";
 import { RUNNER_LEASE, anonymisablesOf, save, type EraseSurface } from "./erase-surface.js";
 
 /** Running an actor job, and reading it back (#1471): any instance that holds the key can finish it. */
@@ -20,6 +21,23 @@ export const noKey = (): ErasureNoKeyError =>
   new ErasureNoKeyError(
     "an actor cannot be anonymised here: name @DatabaseStorage({ anonymisationSecret }) or piiSecret, the same on every instance",
   );
+
+/** How many open pauses the request moved before it was opened (its options, JSON without an id); none when unreadable. */
+export function movedPausesOf(options: string): number {
+  const parsed = parsedJson(options);
+  const moved = isRecord(parsed) ? parsed.reassignedPauses : undefined;
+  return typeof moved === "number" ? moved : 0;
+}
+
+/** The sentence a report says of the pauses the request moved: who moved them and that the target's permit was past. */
+const movedNotice = (count: number): string | undefined =>
+  count === 0
+    ? undefined
+    : `${String(count)} open ${count === 1 ? "pause" : "pauses"} reassigned to reassignOpenPausesTo as ${SYSTEM_ERASURE_ACTOR} (the target's permitReassign was bypassed): the erased actor was ${count === 1 ? "its" : "their"} one assignee`;
+
+/** What the run says besides the counts: the pauses it moved, then the pauses opened while it ran. */
+const noticesOf = (options: string, late: string | undefined): readonly string[] =>
+  [movedNotice(movedPausesOf(options)), late].filter((notice) => notice !== undefined);
 
 /** The organisation flag an actor job was opened with (its options, JSON without an id); anything unreadable is "no". */
 export function isOrgRequested(options: string): boolean {
@@ -102,7 +120,7 @@ export async function actorJobRun(surface: EraseSurface, opened: ErasureJob): Pr
     actorReported({ jobId: job.jobId, status: EraseStatus.Completed }, at, {
       progress,
       kept,
-      ...(late === undefined ? {} : { notices: [late] }),
+      notices: noticesOf(job.options, late),
     }),
     await residueOf(surface),
   );

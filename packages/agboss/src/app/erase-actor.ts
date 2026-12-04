@@ -17,8 +17,8 @@ import { anonymisablesOf, sourcesOf, type EraseSurface } from "./erase-surface.j
  */
 
 /** The options an actor job keeps (JSON, no id): what a resuming instance needs besides the rewrite row. */
-const optionsText = (options: EraseOptions): string =>
-  JSON.stringify({ anonymiseOrgId: options.anonymiseOrgId === true });
+const optionsText = (options: EraseOptions, moved: number): string =>
+  JSON.stringify({ anonymiseOrgId: options.anonymiseOrgId === true, reassignedPauses: moved });
 
 /** Every text an actor request names is a non-empty one; the tenant it is for. */
 function checked(selection: ActorSelection, options: EraseOptions): string {
@@ -84,18 +84,33 @@ const soleNoticeOf = (count: number, options: EraseOptions): string | undefined 
       ? `${String(count)} open ${count === 1 ? "pause names" : "pauses name"} this actor as the one assignee: the request is refused until they are reassigned or reassignOpenPausesTo is given`
       : `${String(count)} open ${count === 1 ? "pause" : "pauses"} would be reassigned to reassignOpenPausesTo`;
 
-/** Moves the pauses the actor is the one assignee of, or refuses the request naming them: before anything changes. */
+/**
+ * Moves the pauses the actor is the one assignee of (as the system actor, Decision 136), or refuses the request naming
+ * them: before anything is anonymised. How many moved; a pause that cannot be moved (its tree is held, it closed) refuses
+ * the request with its id — the ones already moved stay moved.
+ */
 async function movedOrRefused(
   surface: EraseSurface,
   at: { readonly tenantId: string; readonly sole: readonly OpenPause[] },
   to: string | undefined,
-): Promise<void> {
-  if (at.sole.length === 0) return;
+): Promise<number> {
+  if (at.sole.length === 0) return 0;
   if (to === undefined)
     throw new ErasureBlockedByPausesError(at.sole.map((pause) => pause.pauseId));
   if (surface.reassign === undefined)
     throw new ErasureError("this instance cannot reassign pauses");
-  for (const pause of at.sole) await surface.reassign(at.tenantId, pause.pauseId, to);
+  const refused: string[] = [];
+  for (const pause of at.sole)
+    try {
+      await surface.reassign(at.tenantId, pause.pauseId, to);
+    } catch {
+      refused.push(pause.pauseId);
+    }
+  if (refused.length > 0)
+    throw new ErasureError(
+      `${String(refused.length)} open ${refused.length === 1 ? "pause" : "pauses"} could not be moved (${refused.join(", ")}): the request was refused before anything was anonymised; the pauses already moved stay moved`,
+    );
+  return at.sole.length;
 }
 
 /**
@@ -121,12 +136,12 @@ export async function eraseActorIn(
       soleNoticeOf(sole.length, options),
       await ownerNoticeOf(surface, { tenantId, actorId }),
     ]);
-  await movedOrRefused(surface, { tenantId, sole }, options.reassignOpenPausesTo);
+  const moved = await movedOrRefused(surface, { tenantId, sole }, options.reassignOpenPausesTo);
   const jobId = surface.newJobId();
   const opened = await surface.leases.openErasure({
     jobId,
     selector: { kind: ErasureKind.Actor, tenantId, lookupHash: rewrite.lookupHash },
-    options: optionsText(options),
+    options: optionsText(options, moved),
     actor: { sealedActorId: ring.seal(actorId, jobId), rewrites },
   });
   // a request for the organisation made while the actor's job already runs without it is refused: its stores may be done
