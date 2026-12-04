@@ -2,7 +2,7 @@ import { dirname, relative } from "node:path";
 import { SurfaceError } from "@agboss/core/internal";
 import ts from "typescript";
 import { isComputed, isLiteral, isWrapper } from "./runner-config-shapes.js";
-import { aliasKeysOf } from "./runner-config-packages.js";
+import { aliasKeysOf } from "./runner-config-alias.js";
 import { Refused, kindOf, moduleOk, refuse, type ModuleReads } from "./runner-config-modules.js";
 
 /**

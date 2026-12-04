@@ -1,10 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { createRequire } from "node:module";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
 import { SurfaceError } from "@agboss/core/internal";
+import { aliased, mappedByTsconfig } from "./runner-config-alias.js";
 
 /** Where the packages a runner config imports resolve to: outside the repository, or project code hidden by a name. */
 
@@ -76,69 +75,6 @@ function isProjectCode(top: string, link: string, real: string, name: string): b
   );
 }
 
-/** The keys an `alias` declares: the names of an object, or the `find` of each entry of a list. */
-export function aliasKeysOf(node: ts.Expression, into: string[]): void {
-  const nameOf = (name: ts.PropertyName): string | undefined =>
-    ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : undefined;
-  const found = (entry: ts.ObjectLiteralElementLike): string | undefined => {
-    if (!ts.isPropertyAssignment(entry) || nameOf(entry.name) !== "find") return undefined;
-    const value = entry.initializer;
-    return ts.isStringLiteralLike(value) || ts.isRegularExpressionLiteral(value)
-      ? value.text
-      : undefined;
-  };
-  if (ts.isObjectLiteralExpression(node))
-    into.push(
-      ...node.properties.flatMap((entry) =>
-        ts.isPropertyAssignment(entry) ? (nameOf(entry.name) ?? []) : [],
-      ),
-    );
-  else if (ts.isArrayLiteralExpression(node))
-    for (const element of node.elements)
-      if (ts.isObjectLiteralExpression(element))
-        into.push(...element.properties.flatMap((entry) => found(entry) ?? []));
-}
-
-/** Whether an alias key of the config (a name, or a regular expression as `/source/flags`) maps the specifier. */
-function aliased(specifier: string, aliases: readonly string[]): boolean {
-  return aliases.some((key) => {
-    const match = /^\/(.*)\/([a-z]*)$/s.exec(key);
-    if (match === null) return specifier === key || specifier.startsWith(`${key}/`);
-    try {
-      return new RegExp(match[1] ?? "", match[2]).test(specifier);
-    } catch {
-      return true;
-    }
-  });
-}
-
-/** Whether the project's tsconfig maps the specifier: a `paths` pattern that matches it, or a file under `baseUrl`. */
-function mappedByTsconfig(root: string, specifier: string): boolean {
-  const file = join(root, "tsconfig.json");
-  if (!existsSync(file)) return false;
-  const read = ts.readConfigFile(file, (path) => ts.sys.readFile(path));
-  if (read.config === undefined) return true;
-  const { paths, baseUrl } = ts.parseJsonConfigFileContent(
-    read.config,
-    ts.sys,
-    root,
-    undefined,
-    file,
-  ).options;
-  const matches = (pattern: string): boolean => {
-    const star = pattern.indexOf("*");
-    return star < 0
-      ? pattern === specifier
-      : specifier.startsWith(pattern.slice(0, star)) && specifier.endsWith(pattern.slice(star + 1));
-  };
-  if (Object.keys(paths ?? {}).some(matches)) return true;
-  if (baseUrl === undefined) return false;
-  const base = join(baseUrl, specifier);
-  return [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}.json`].some((one) =>
-    existsSync(one),
-  );
-}
-
 /**
  * A bare specifier resolves as Node does: the project's own name (a self-reference through `exports`) and a package
  * that is project code (a workspace link, a committed `node_modules` folder, a package of the same name as the
@@ -174,24 +110,49 @@ export function bareOk(
   }
 }
 
-/** The file that stands for an installed package in the digest: its entry as Node resolves it, else its `package.json`, else its folder's `package.json` found by walking. */
-export function packageEntryOf(config: string, specifier: string): string {
-  const from = createRequire(config);
+/** The installed folder of a package as the config's folder sees it (real path); undefined when there is none. */
+function packageFolderOf(config: string, specifier: string): string | undefined {
   const name = packageNameOf(specifier);
-  for (const target of [specifier, `${name}/package.json`]) {
-    try {
-      return realpathSync(from.resolve(target));
-    } catch {
-      // the next way
-    }
-  }
   for (let dir = dirname(config); ; dir = dirname(dir)) {
-    const file = join(dir, "node_modules", name, "package.json");
-    if (existsSync(file)) return realpathSync(file);
-    if (dirname(dir) === dir)
-      throw new SurfaceError({
-        path: "runner-config",
-        reason: `the package "${specifier}" has no entry or package.json the policy surface can digest`,
-      });
+    const folder = join(dir, "node_modules", name);
+    if (existsSync(folder)) return realpathSync(folder);
+    if (dirname(dir) === dir) return undefined;
   }
+}
+
+/** Every file of a folder but nested `node_modules`, as `path\0text` lines in order: refused past `limit` files. */
+function folderText(folder: string, limit: number): string {
+  const lines: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    )) {
+      if (entry.name === "node_modules") continue;
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.isFile())
+        lines.push(`${relative(folder, path)}\0${readFileSync(path, "latin1")}`);
+      if (lines.length > limit)
+        throw new SurfaceError({
+          path: "runner-config",
+          reason: "a package that holds more files than the policy surface digests",
+        });
+    }
+  };
+  walk(folder);
+  return lines.join("\n");
+}
+
+/**
+ * What stands for an installed package in the digest: all of its files (its `exports` can name any of them, under
+ * `import` or `require` conditions alike), under the package's name, not its place on this machine.
+ */
+export function packageDigestOf(config: string, specifier: string): string {
+  const folder = packageFolderOf(config, specifier);
+  if (folder === undefined)
+    throw new SurfaceError({
+      path: "runner-config",
+      reason: `the package "${specifier}" is not installed, so the policy surface cannot digest it`,
+    });
+  return folderText(folder, 5000);
 }

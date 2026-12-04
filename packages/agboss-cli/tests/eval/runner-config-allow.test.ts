@@ -23,7 +23,7 @@ describe("a runner config holds only what the allowlist names (#1466)", () => {
        export * from './more.ts';
        const test = { setupFiles: ['setup.ts', \`./other.ts\`], include: ['src/**/*.test.ts'], retry: -1 };
        const plugins = [react(), dc({})];
-       export default mergeConfig(base, defineConfig({ test: { ...test, alias: { a: test['setupFiles'] } }, plugins }));`,
+       export default mergeConfig(base, defineConfig({ test: { ...test, alias: { a: './src' } }, plugins }));`,
     );
     expect(reads.imports).toEqual(["./base.config.ts", "./more.ts"]);
     expect(reads.strings).toEqual(
@@ -188,7 +188,7 @@ describe("a runner config holds only what the allowlist names (#1466)", () => {
       "import react from 'some-plugin';\nexport default react();",
       "import { defineConfig as d } from 'some-pkg';\nexport default d({});",
     ])
-      expect(refused(config), config).toMatch(/not one of the config helpers/);
+      expect(refused(config), config).toMatch(/not allowed in a runner config/);
   });
 
   it("holds a list of files under a file key written out: a name, a call or a member there is refused", () => {
@@ -206,6 +206,51 @@ describe("a runner config holds only what the allowlist names (#1466)", () => {
     expect(reads.named).toEqual([
       { key: "setupFiles", text: "a.ts" },
       { key: "projects", text: "packages/*" },
+    ]);
+  });
+
+  it("loads no package that is not on the reviewed list, whatever the clause: import {}, unused names, export-from, a side-effect import, a name of Object.prototype", () => {
+    for (const config of [
+      "import 'some-pkg';\nexport default {};",
+      "import {} from 'some-pkg';\nexport default {};",
+      "import x from 'some-pkg';\nexport default {};",
+      "import * as x from 'some-pkg';\nexport default {};",
+      "export * from 'some-pkg';\nexport default {};",
+      "export { a } from 'some-pkg';\nexport default {};",
+      "import 'constructor';\nexport default {};",
+      "import x from 'toString';\nexport default {};",
+      "import x from '__proto__';\nexport default {};",
+      "import x from 'hasOwnProperty';\nexport default {};",
+    ])
+      expect(refused(config), config).toMatch(/reviewed list/);
+    expect(refused("import 'vite';\nexport default {};")).toBe("");
+  });
+
+  it("reads an alias whole or refuses it: a spread, a computed key, a value that is not a literal, a name, a replacement that is not a string, an unknown property", () => {
+    const alias = (value: string): string => `export default { resolve: { alias: ${value} } };`;
+    for (const value of [
+      "{ ...other }",
+      "{ ['a' + 'b']: './x' }",
+      "{ a: path }",
+      "{ a() {} }",
+      "{ a }",
+      "base",
+      "[...list]",
+      "['a']",
+      "[{ replacement: './x' }]",
+      "[{ find: base, replacement: './x' }]",
+      "[{ find: 'a', replacement: base }]",
+      "[{ find: 'a', replacement: './x', customResolver: f }]",
+    ])
+      expect(refused(alias(value)), value).toMatch(/alias/);
+    for (const value of [
+      "{ a: './x', 'b/c': './y' }",
+      "[{ find: 'a', replacement: './x' }, { find: /^b/, replacement: './y' }]",
+    ])
+      expect(refused(alias(value)), value).toBe("");
+    expect(refuseUnallowed(FILE, alias("{ a: './x' }")).aliases).toEqual(["a"]);
+    expect(refuseUnallowed(FILE, alias("[{ find: /^b/i, replacement: './y' }]")).aliases).toEqual([
+      "^b",
     ]);
   });
 });

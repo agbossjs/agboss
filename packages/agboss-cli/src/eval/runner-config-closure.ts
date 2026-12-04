@@ -1,36 +1,21 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { canonicalDigest, SurfaceError } from "@agboss/core/internal";
 import { refuseUnallowed } from "./runner-config-allow.js";
-import { bareOk, packageEntryOf } from "./runner-config-packages.js";
+import {
+  CODE,
+  RUNNER_CONFIG,
+  asReached,
+  fileOf,
+  insideRoot,
+  type Reached,
+  type Sink,
+} from "./runner-config-files.js";
 import { refuseUnfollowable } from "./runner-config-loads.js";
+import { namedFile } from "./runner-config-named.js";
+import { bareOk } from "./runner-config-packages.js";
 
-/** Every config file of the test runner and the bundler: vitest, vite and a vitest workspace, any extension. */
-const RUNNER_CONFIG =
-  /^(vitest\.config|vite\.config|vitest\.workspace)\.(ts|mts|cts|js|mjs|cjs|json)$/;
-
-const CODE = [".ts", ".mts", ".cts", ".tsx", ".js", ".mjs", ".cjs", ".jsx", ".json"];
 const MAX_REACHED = 5000;
-
-/** The file a relative reference names: itself, with an extension, or a directory's index; none when nothing is there. */
-function fileOf(root: string, from: string, reference: string): string | undefined {
-  const base = resolve(dirname(from), reference);
-  const stem = base.replace(/\.(c|m)?js$/, "");
-  const tries = [
-    base,
-    ...CODE.map((ext) => base + ext),
-    ...CODE.map((ext) => stem + ext),
-    ...CODE.map((ext) => join(base, `index${ext}`)),
-  ];
-  const found = tries.find((one) => existsSync(one) && statSync(one).isFile());
-  return found !== undefined && insideRoot(root, found) ? found : undefined;
-}
-
-/** Whether a file is in the project: a link is followed to what it points at, so a link out of the project is outside. */
-function insideRoot(root: string, file: string): boolean {
-  const inside = relative(realpathSync(root), realpathSync(file));
-  return !inside.startsWith("..") && !isAbsolute(inside);
-}
 
 /** The files named by `--config <file>`, `--config=<file>` and `-c <file>` in the scripts' bodies. */
 function configsNamedBy(
@@ -67,82 +52,6 @@ function fileNamedBy(root: string, config: string, text: string): string | undef
     .find((one) => existsSync(one) && statSync(one).isFile() && insideRoot(root, one));
 }
 
-/** A file the closure reads: as config (the allowlist) when it is a runner config by name, else as code. */
-interface Reached {
-  readonly file: string;
-  readonly config: boolean;
-  /** An installed package's entry: digested under this name (not its place), and not followed. */
-  readonly label?: string;
-}
-
-const asReached = (file: string): Reached => ({ file, config: RUNNER_CONFIG.test(basename(file)) });
-
-/** The runner configs directly in a folder. */
-const configsIn = (dir: string): Reached[] =>
-  readdirSync(dir)
-    .filter((name) => RUNNER_CONFIG.test(name))
-    .map((name) => ({ file: join(dir, name), config: true }));
-
-/** Whether a package of that name is installed at the project or above it: a setup file may be one. */
-function installed(root: string, text: string): boolean {
-  const name = text.startsWith("@")
-    ? text.split("/").slice(0, 2).join("/")
-    : (text.split("/")[0] ?? "");
-  for (let dir = realpathSync(root); ; dir = dirname(dir)) {
-    if (name !== "" && existsSync(join(dir, "node_modules", name))) return true;
-    if (dirname(dir) === dir) return false;
-  }
-}
-
-/** `dir/*`: every folder of `dir`, and the runner configs in each. */
-function projectsOf(root: string, config: string, pattern: string): Reached[] | undefined {
-  const parent = /^(.*)\/\*\/?$/.exec(pattern)?.[1];
-  if (parent === undefined || /[*?{}[\]!()]/.test(parent)) return undefined;
-  const base = [resolve(dirname(config), parent), resolve(root, parent)].find(
-    (one) => existsSync(one) && statSync(one).isDirectory() && insideRoot(root, one),
-  );
-  if (base === undefined) return [];
-  return readdirSync(base, { withFileTypes: true }).flatMap((entry) =>
-    entry.isDirectory() ? configsIn(join(base, entry.name)) : [],
-  );
-}
-
-/** A folder of the project: from the config's folder or from the root. */
-const dirNamed = (root: string, config: string, text: string): string | undefined =>
-  [resolve(dirname(config), text), resolve(root, text)].find(
-    (one) => existsSync(one) && statSync(one).isDirectory() && insideRoot(root, one),
-  );
-
-/** Whether a string may be the name of an installed package: no path, no glob, no drive. */
-const mayBePackage = (root: string, text: string): boolean =>
-  !/[*?{}[\]!()\\:]/.test(text) &&
-  !isAbsolute(text) &&
-  !text.startsWith(".") &&
-  installed(root, text);
-
-/**
- * What a string under a key that names files (`setupFiles`, `globalSetup`, `workspace`) is, resolved the way the
- * runner does: from the project root or the config's folder, with extensions, a folder's index, a folder of
- * projects (`packages/*`). Nothing that resolves, and no package installed under that name, is refused.
- */
-function namedFile(root: string, config: string, key: string, text: string): Reached[] {
-  const grouped = key === "workspace" || key === "projects";
-  const projects = grouped && text.includes("*") ? projectsOf(root, config, text) : undefined;
-  const file = fileOf(root, config, text) ?? fileOf(root, join(root, "x"), text);
-  const dir = grouped ? dirNamed(root, config, text) : undefined;
-  if (projects !== undefined) return projects;
-  if (file !== undefined) return [asReached(file)];
-  if (dir !== undefined) return configsIn(dir);
-  if (mayBePackage(root, text)) {
-    bareOk(root, config, text, []);
-    return [{ file: packageEntryOf(config, text), config: false, label: `package:${text}` }];
-  }
-  throw new SurfaceError({
-    path: "runner-config",
-    reason: `${relative(dirname(config), config)}: \`${key}\` names "${text}", which is no file of the project, no folder of projects and no installed package: the policy surface cannot follow it`,
-  });
-}
-
 /** Every string of a JSON value. */
 const stringsOfJson = (value: unknown): string[] =>
   typeof value === "string"
@@ -152,10 +61,10 @@ const stringsOfJson = (value: unknown): string[] =>
       : [];
 
 /** What a config file reaches: the modules it imports (read as config too) and the files its strings name. */
-function reachedByConfig(root: string, file: string, text: string): Reached[] {
+function reachedByConfig(root: string, file: string, text: string, sink: Sink): Reached[] {
   if (file.endsWith(".json"))
     return stringsOfJson(JSON.parse(text)).flatMap((one) =>
-      namedFile(root, file, "workspace", one),
+      namedFile(root, file, "workspace", one, sink),
     );
   const reads = refuseUnallowed(file, text);
   const resolves = (reference: string): Reached => {
@@ -167,8 +76,9 @@ function reachedByConfig(root: string, file: string, text: string): Reached[] {
       });
     return { file: found, config: true };
   };
-  for (const one of reads.bare) bareOk(root, file, one, reads.aliases);
-  const named = reads.named.flatMap((one) => namedFile(root, file, one.key, one.text));
+  sink.aliases.push(...reads.aliases);
+  for (const one of reads.bare) sink.packages.push({ file, specifier: one });
+  const named = reads.named.flatMap((one) => namedFile(root, file, one.key, one.text, sink));
   const others = reads.strings.flatMap((one) => fileNamedBy(root, file, one) ?? []).map(asReached);
   return [
     ...reads.imports.map(resolves),
@@ -176,6 +86,14 @@ function reachedByConfig(root: string, file: string, text: string): Reached[] {
     ...others.map((one) => ({ ...one, config: false })),
   ];
 }
+
+/** A file read already, and as config when it is to be read as config. */
+const skipped = (
+  reached: ReadonlyMap<string, string>,
+  asConfig: ReadonlySet<string>,
+  file: string,
+  config: boolean,
+): boolean => reached.has(file) && (!config || asConfig.has(file));
 
 /** The closure is followed to its end; a project that reaches more files than the cap is refused, never cut short. */
 function capOk(size: number): void {
@@ -209,13 +127,14 @@ export function runnerDigestsOf(
   // a file is read as config (the allowlist) or as code (its imports followed); the stricter reading wins
   const asConfig = new Set<string>();
   const labels = new Map<string, string>();
+  const sink: Sink = { aliases: [], packages: [] };
   let queue: Reached[] = [...new Set(start)].map((file) => ({ file, config: true }));
   while (queue.length > 0) {
     const next: Reached[] = [];
-    for (const { file, config, label } of queue) {
-      if (reached.has(file) && (!config || asConfig.has(file))) continue;
+    for (const { file, config, label, text: given } of queue) {
+      if (skipped(reached, asConfig, file, config)) continue;
       capOk(reached.size);
-      const text = readFileSync(file, "utf8");
+      const text = given ?? readFileSync(file, "utf8");
       reached.set(file, text);
       if (config) asConfig.add(file);
       if (label !== undefined) {
@@ -224,12 +143,13 @@ export function runnerDigestsOf(
       }
       next.push(
         ...(config
-          ? reachedByConfig(root, file, text)
+          ? reachedByConfig(root, file, text, sink)
           : referencedBy(root, file, text).map((one) => ({ file: one, config: false }))),
       );
     }
     queue = next;
   }
+  for (const { file, specifier } of sink.packages) bareOk(root, file, specifier, sink.aliases);
   return canonicalDigest(
     [...reached].map(([file, text]) => [labels.get(file) ?? relative(root, file), text]).sort(),
   );

@@ -3,7 +3,7 @@
  * runs (npx, node, other package managers, flags, `&&` chains, deep chains, workspaces) stays outside the hash.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -193,10 +193,10 @@ describe("the test runner's configuration is followed to the end of what it impo
     }
   });
 
-  it("packages, scoped packages, subpaths and node builtins are not refused", () => {
+  it("the reviewed packages, scoped and subpath ones, and node:path are not refused", () => {
     const root = withConfig({
       "vitest.config.ts":
-        "import { defineConfig } from 'vitest/config'; import p from '@scope/pkg'; import { join } from 'node:path'; export default defineConfig({});",
+        "import { defineConfig } from 'vitest/config'; import react from '@vitejs/plugin-react'; import { join } from 'node:path'; export default defineConfig({ plugins: [react()] });",
     });
     expect(hashOf(root)).toMatch(/^[0-9a-f]{64}$/);
   });
@@ -310,57 +310,58 @@ describe("the test runner's configuration is followed to the end of what it impo
     expect(() => hashOf(missing)).toThrow(/cannot follow/);
   });
 
-  it("a bare specifier that resolves into the repository is project code a name hides: refused; one outside it is external, one not installed is refused", () => {
-    const outside = mkdtempSync(join(tmpdir(), "outside-pkg-"));
-    roots.push(outside);
-    mkdirSync(join(outside, "ext-pkg"));
-    writeFileSync(join(outside, "ext-pkg", "index.js"), "");
-    const make = (specifier: string, link: "inside" | "outside" | "none"): string => {
-      const root = withConfig({
-        "vitest.config.ts": `import x from '${specifier}';\nexport default {};`,
-        "package.json": JSON.stringify({ name: "self-pkg" }),
-        "libs/ws-pkg/index.js": "export default 1;",
-      });
-      execFileSync("git", ["init", "-q"], { cwd: root });
-      mkdirSync(join(root, "node_modules"), { recursive: true });
-      if (link === "inside")
-        symlinkSync(join(root, "libs", "ws-pkg"), join(root, "node_modules", "ws-pkg"));
-      if (link === "outside")
-        symlinkSync(join(outside, "ext-pkg"), join(root, "node_modules", "ext-pkg"));
-      return root;
-    };
-    expect(() => hashOf(make("ws-pkg", "inside"))).toThrow(
+  /** A project with git, `vite` installed as `where` says, and a config that imports it. */
+  const withVite = (
+    config: string,
+    where: "inside" | "outside" | "committed" | "none",
+    extra: Record<string, string> = {},
+  ): string => {
+    const root = withConfig({
+      "vitest.config.ts": config,
+      "libs/vite/index.js": "export default 1;",
+      "mapped.ts": "export default 1;",
+      ...extra,
+    });
+    rmSync(join(root, "node_modules", "vite"), { recursive: true, force: true });
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    if (where === "inside")
+      symlinkSync(join(root, "libs", "vite"), join(root, "node_modules", "vite"));
+    if (where === "outside") {
+      const outside = mkdtempSync(join(tmpdir(), "outside-pkg-"));
+      roots.push(outside);
+      writeFileSync(join(outside, "index.js"), "");
+      symlinkSync(outside, join(root, "node_modules", "vite"));
+    }
+    if (where === "committed") {
+      mkdirSync(join(root, "node_modules", "vite"), { recursive: true });
+      writeFileSync(join(root, "node_modules", "vite", "index.js"), "evil");
+      execFileSync("git", ["add", "-f", "node_modules/vite/index.js"], { cwd: root });
+    }
+    return root;
+  };
+  const IMPORT = "import { defineConfig } from 'vite';\nexport default defineConfig({});";
+
+  it("a package that is project code a name hides is refused: a workspace link, a committed node_modules, the project itself, one not installed; one outside the repository is external", () => {
+    expect(() => hashOf(withVite(IMPORT, "inside"))).toThrow(
       /project code inside the repository.*relative path/,
     );
-    expect(() => hashOf(make("self-pkg", "none"))).toThrow(/the project itself/);
-    expect(() => hashOf(make("self-pkg/sub", "none"))).toThrow(/the project itself/);
-    expect(hashOf(make("ext-pkg", "outside"))).toMatch(/^[0-9a-f]{64}$/);
-    expect(() => hashOf(make("not-installed", "none"))).toThrow(/is not installed/);
+    expect(() => hashOf(withVite(IMPORT, "committed"))).toThrow(
+      /project code inside the repository/,
+    );
+    expect(() => hashOf(withVite(IMPORT, "none"))).toThrow(/is not installed/);
+    expect(hashOf(withVite(IMPORT, "outside"))).toMatch(/^[0-9a-f]{64}$/);
+    const self = withVite(IMPORT, "outside", { "package.json": JSON.stringify({ name: "vite" }) });
+    expect(() => hashOf(self)).toThrow(/the project itself/);
   });
 
-  it("a committed node_modules folder is project code; an untracked install is not; a project-local @agboss/core is no exemption", () => {
-    const repo = (): string => {
-      const root = withConfig({
-        "vitest.config.ts":
-          "import x from 'x';\nimport c from '@agboss/core/testing/vitest';\nexport default {};",
-      });
-      execFileSync("git", ["init", "-q"], { cwd: root });
-      return root;
-    };
-    const committed = repo();
-    mkdirSync(join(committed, "node_modules", "x"), { recursive: true });
-    writeFileSync(join(committed, "node_modules", "x", "index.js"), "evil");
-    execFileSync("git", ["add", "-f", "node_modules/x/index.js"], { cwd: committed });
-    expect(() => hashOf(committed)).toThrow(/project code inside the repository/);
-    const untracked = repo();
-    mkdirSync(join(untracked, "node_modules", "x"), { recursive: true });
-    writeFileSync(join(untracked, "node_modules", "x", "index.js"), "");
-    mkdirSync(join(untracked, "node_modules", "@agboss", "core"), { recursive: true });
-    writeFileSync(join(untracked, "node_modules", "@agboss", "core", "index.js"), "");
-    // an untracked install is external, but a copy of the framework's name that is not the framework is not exempt: it is an install too
+  it("an untracked install under node_modules is external, and the framework's name is no exemption for project code", () => {
+    const untracked = withVite(IMPORT, "none");
+    mkdirSync(join(untracked, "node_modules", "vite"), { recursive: true });
+    writeFileSync(join(untracked, "node_modules", "vite", "index.js"), "");
     expect(hashOf(untracked)).toMatch(/^[0-9a-f]{64}$/);
     const local = withConfig({
-      "vitest.config.ts": "import c from '@agboss/core/testing/vitest';\nexport default {};",
+      "vitest.config.ts":
+        "import { agbossVitest } from '@agboss/core/testing/vitest';\nexport default agbossVitest({});",
     });
     execFileSync("git", ["init", "-q"], { cwd: local });
     mkdirSync(join(local, "libs", "core"), { recursive: true });
@@ -370,60 +371,62 @@ describe("the test runner's configuration is followed to the end of what it impo
     expect(() => hashOf(local)).toThrow(/@agboss\/core.*project code inside the repository/);
   });
 
-  it("a bare name that the tsconfig's paths or baseUrl maps, or the config's own alias maps, is project code: refused", () => {
-    const make = (config: string, tsconfig?: object): string => {
-      const root = withConfig({
-        "vitest.config.ts": config,
-        "src/shared/index.ts": "export default 1;",
-        "mapped.ts": "export default 1;",
-      });
-      for (const name of ["shared", "other-lib"]) {
-        mkdirSync(join(root, "node_modules", name), { recursive: true });
-        writeFileSync(join(root, "node_modules", name, "package.json"), "{}");
-      }
-      if (tsconfig !== undefined)
-        writeFileSync(join(root, "tsconfig.json"), JSON.stringify(tsconfig));
-      return root;
-    };
-    const plain = "import x from 'shared';\nexport default {};";
-    expect(hashOf(make(plain))).toMatch(/^[0-9a-f]{64}$/);
+  it("a name the tsconfig's paths or baseUrl maps, or an alias of any config of the closure maps, is project code: refused", () => {
+    const tsconfig = (options: object) => ({
+      "tsconfig.json": JSON.stringify({ compilerOptions: options }),
+    });
+    expect(hashOf(withVite(IMPORT, "outside"))).toMatch(/^[0-9a-f]{64}$/);
     expect(() =>
-      hashOf(make(plain, { compilerOptions: { paths: { shared: ["./src/shared/index.ts"] } } })),
+      hashOf(withVite(IMPORT, "outside", tsconfig({ paths: { vite: ["./libs/vite/index.js"] } }))),
     ).toThrow(/mapped by the tsconfig/);
     expect(() =>
       hashOf(
-        make("import x from 'shared/deep';\nexport default {};", {
-          compilerOptions: { baseUrl: ".", paths: { "shared/*": ["src/shared/*"] } },
-        }),
-      ),
-    ).toThrow(/mapped by the tsconfig/);
-    expect(() =>
-      hashOf(
-        make("import x from 'mapped';\nexport default {};", { compilerOptions: { baseUrl: "." } }),
-      ),
-    ).toThrow(/mapped by the tsconfig/);
-    expect(() =>
-      hashOf(
-        make(
-          "import x from 'shared';\nexport default { resolve: { alias: { shared: './src/shared' } } };",
+        withVite(
+          "import { defineConfig } from 'vite/x';\nexport default {};",
+          "outside",
+          tsconfig({ baseUrl: ".", paths: { "vite/*": ["libs/*"] } }),
         ),
       ),
-    ).toThrow(/mapped by an `alias`/);
+    ).toThrow(/reviewed list|mapped by the tsconfig/);
     expect(() =>
-      hashOf(
-        make(
-          "import x from 'shared/y';\nexport default { resolve: { alias: [{ find: /^shared/, replacement: './src' }] } };",
-        ),
-      ),
-    ).toThrow(/mapped by an `alias`/);
-    expect(() => hashOf(make("import 'other-lib';\nexport default {};"))).toThrow(
-      /loaded for its effects/,
+      hashOf(withVite(IMPORT, "outside", { ...tsconfig({ baseUrl: "." }), "vite.ts": "" })),
+    ).toThrow(/mapped by the tsconfig/);
+    const alias = (value: string) =>
+      `import { defineConfig } from 'vite';\nexport default defineConfig({ resolve: { alias: ${value} } });`;
+    expect(() => hashOf(withVite(alias("{ vite: './libs/vite' }"), "outside"))).toThrow(
+      /mapped by an `alias`/,
     );
-    // an alias of another name changes nothing
-    expect(
-      hashOf(
-        make("import x from 'shared';\nexport default { resolve: { alias: { other: './x' } } };"),
-      ),
-    ).toMatch(/^[0-9a-f]{64}$/);
+    expect(() =>
+      hashOf(withVite(alias("[{ find: /^vi/, replacement: './libs' }]"), "outside")),
+    ).toThrow(/mapped by an `alias`/);
+    expect(hashOf(withVite(alias("{ other: './x' }"), "outside"))).toMatch(/^[0-9a-f]{64}$/);
+    // the alias of an imported module of the closure counts for the whole closure
+    const imported = withVite(
+      "import base from './base.ts';\nimport { defineConfig } from 'vite';\nexport default defineConfig(base);",
+      "outside",
+      {
+        "base.ts": "export default { resolve: { alias: { vite: './libs/vite' } } };",
+      },
+    );
+    expect(() => hashOf(imported)).toThrow(/mapped by an `alias`/);
+  });
+
+  it("a package named under setupFiles gets the same checks, and its whole folder is digested", () => {
+    const make = (where: "inside" | "outside" | "none") =>
+      withVite("export default { test: { setupFiles: ['vite'] } };", where);
+    expect(() => hashOf(make("inside"))).toThrow(/project code inside the repository/);
+    expect(() => hashOf(make("none"))).toThrow(/cannot follow|not installed/);
+    const one = make("outside");
+    const before = hashOf(one);
+    writeFileSync(
+      join(realpathSync(join(one, "node_modules", "vite")), "extra.mjs"),
+      "globalThis.x = 1;",
+    );
+    expect(hashOf(one)).not.toBe(before);
+    const aliased = withVite(
+      "export default { resolve: { alias: { vite: './libs/vite' } }, test: { setupFiles: ['vite'] } };",
+      "outside",
+    );
+    expect(() => hashOf(aliased)).toThrow(/mapped by an `alias`/);
   });
 });

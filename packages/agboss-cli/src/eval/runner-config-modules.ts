@@ -67,21 +67,20 @@ const CALLABLE: Readonly<
   "@agboss/core/testing/vitest": { names: new Set(["agbossVitest"]), default: false },
 };
 
-/** `import "pkg"` runs a package for its effects: only a reviewed plugin may be. */
-function sideEffectOk(specifier: string): void {
-  if (!isRelative(specifier) && !BUILTINS.has(specifier) && !(specifier in CALLABLE))
-    refuse(
-      `\`import "${specifier}"\`, a package loaded for its effects that is not a reviewed plugin`,
-    );
-}
-
 /** The specifier of a module declaration: a relative file, a package, or `node:path` / `node:url`. */
 function specifierOk(specifier: string, reads: ModuleReads): void {
   if (isRelative(specifier)) {
     reads.imports.push(specifier);
     return;
   }
-  if (!BUILTINS.has(specifier)) reads.bare.push(specifier);
+  if (!BUILTINS.has(specifier)) {
+    // an import or an export-from, whatever its clause (none, `{}`, unused names), loads the package
+    if (!Object.hasOwn(CALLABLE, specifier))
+      refuse(
+        `the package "${specifier}", which is not on the reviewed list of packages a runner config loads`,
+      );
+    reads.bare.push(specifier);
+  }
   const refused =
     !BUILTINS.has(specifier) &&
     (specifier.startsWith("node:") ||
@@ -102,7 +101,7 @@ const isCallable = (
 function bindImport(statement: ts.ImportDeclaration, specifier: string, scope: Names): void {
   const bound = BUILTINS.has(specifier) ? scope.builtin : scope.imported;
   const clause = statement.importClause;
-  const callables = CALLABLE[specifier];
+  const callables = Object.hasOwn(CALLABLE, specifier) ? CALLABLE[specifier] : undefined;
   const bind = (name: string, callable: boolean): void => {
     bound.add(name);
     if (callable) scope.callable.add(name);
@@ -126,8 +125,6 @@ export function moduleOk(
     refuse(`${kindOf(statement)}, a module named by something that is not a literal`);
   else {
     specifierOk(specifier, reads);
-    if (ts.isImportDeclaration(statement) && statement.importClause === undefined)
-      sideEffectOk(specifier);
     if (ts.isImportDeclaration(statement)) bindImport(statement, specifier, scope);
   }
 }
