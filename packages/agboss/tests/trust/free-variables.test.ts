@@ -196,4 +196,57 @@ describe("freeVariablesOf: what a source declares", () => {
   it("a name a function declares anywhere in the source is declared everywhere in it (the scan errs only toward free)", () => {
     expect(freeVariablesOf("() => { a; { const a = 1; } }")).toEqual([]);
   });
+
+  it("holes and a trailing comma in a pattern declare what is there", () => {
+    expect(freeVariablesOf("() => { const [, b] = Math.min(); return b; }")).toEqual([]);
+    expect(freeVariablesOf("() => { const [a, , b] = Math.min(); return a + b; }")).toEqual([]);
+    expect(freeVariablesOf("() => { const { a, } = Math; return a; }")).toEqual([]);
+    expect(freeVariablesOf("() => { const [a, ] = Math.min(); return a; }")).toEqual([]);
+    expect(freeVariablesOf("() => { const { , a } = Math; return a; }")).toEqual([]);
+    expect(freeVariablesOf("() => { const { ...rest } = Math; return rest; }")).toEqual([]);
+    expect(freeVariablesOf("() => { const [...rest] = Math.min(); return rest; }")).toEqual([]);
+  });
+
+  it("a computed key and a string key in a pattern", () => {
+    expect(freeVariablesOf("() => { const { 'a-b': v } = Math; return v; }")).toEqual([]);
+    expect(freeVariablesOf("() => { const { [key]: v } = Math; return v; }")).toEqual(["key"]);
+    expect(freeVariablesOf("() => { const { [key] } = Math; return key; }")).toEqual(["key"]);
+  });
+
+  it("`var` declares later bindings as `const` and `let` do", () => {
+    expect(freeVariablesOf("() => { var a = 1, b = 2; return a + b; }")).toEqual([]);
+    expect(freeVariablesOf("() => { let a = 1, b = 2; return a + b; }")).toEqual([]);
+    expect(freeVariablesOf("() => { const a = 1, b = 2; return a + b; }")).toEqual([]);
+    expect(freeVariablesOf("() => { function a() {} , b; }")).toEqual(["b"]);
+  });
+
+  it("a later binding stops at the end of its statement and at the enclosing bracket", () => {
+    expect(freeVariablesOf("() => { const a = 1; x, y; }")).toEqual(["x", "y"]);
+    expect(freeVariablesOf("() => { { const a = 1 } [ , y ] }")).toEqual(["y"]);
+    expect(
+      freeVariablesOf("() => { const a = function () { Math.abs(1); }, b = 2; return a + b; }"),
+    ).toEqual([]);
+    expect(freeVariablesOf("() => { const a = f(1, x), b = 2; return a + b; }")).toEqual([
+      "f",
+      "x",
+    ]);
+  });
+
+  it("blocks in a row are no parameter lists, a parenthesis at the start of the source is none without an arrow", () => {
+    expect(freeVariablesOf("() => { {} { a } {} }")).toEqual(["a"]);
+    expect(freeVariablesOf("(a) { return a; }")).toEqual(["a"]);
+    expect(freeVariablesOf("(a) => a")).toEqual([]);
+  });
+
+  it("a name at the very start or very end of the source", () => {
+    expect(freeVariablesOf("limit")).toEqual(["limit"]);
+    expect(freeVariablesOf("() => limit")).toEqual(["limit"]);
+    expect(freeVariablesOf("limit.value")).toEqual(["limit"]);
+    expect(freeVariablesOf("")).toEqual([]);
+  });
+
+  it("a generator's star, a function without a name", () => {
+    expect(freeVariablesOf("function* () { return 1; }")).toEqual([]);
+    expect(freeVariablesOf("() => { function* gen(a) { return a; } return gen; }")).toEqual([]);
+  });
 });

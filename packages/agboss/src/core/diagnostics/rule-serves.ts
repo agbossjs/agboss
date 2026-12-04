@@ -22,6 +22,8 @@ S4:
   arbiter.duplicate-target arbiter.unhandled-target arbiter.unknown-target dto.ambiguous-one-of
   flow.one-of-ambiguous flow.one-of-not-exhaustive router.duplicate-route router.routes-mismatch
 S5:
+  limits.timeout-required limits.max-tokens-required limits.max-tokens-invalid
+  limits.reasoning-unbounded limits.max-model-calls-required limits.max-model-calls-invalid
   launch.max-items-handler-required limits.branch-exceeds-max-steps limits.count-invalid
   limits.max-concurrent-executions-invalid limits.max-concurrent-steps-invalid
   limits.max-mesh-hops-invalid limits.max-steps-below-worst-case limits.max-steps-too-low

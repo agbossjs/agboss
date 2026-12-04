@@ -1,9 +1,11 @@
+import { z } from "zod";
 import {
   invalidEffectName,
   invalidBusinessKey,
   businessKeyConflict,
 } from "./idempotency-errors.js";
 import { IdempotencyError } from "../core/error-families/effect-errors.js";
+import { StoreError } from "../core/error-families/store-errors.js";
 import type { ExecutionContext } from "../flow/context/execution-context.js";
 import { fenceOf } from "../flow/context/execution-fence.js";
 import { currentFrame } from "../flow/context/frame.js";
@@ -187,6 +189,12 @@ export interface StoredKeyFacts {
   readonly origin?: unknown;
 }
 
+/** The facts a row keeps of its key, as a store reads them (#1230): an object; `replayedFromOf` checks its fields. */
+export const StoredKeyFactsSchema: z.ZodType<StoredKeyFacts> = z.looseObject({
+  fingerprint: z.string().nullable().optional(),
+  origin: z.unknown().optional(),
+});
+
 /**
  * The facts of `key` a row keeps (#508, exported for stores outside the core, #526): its
  * fingerprint and its step, when it has them — stored with the row, read back for `replayedFromOf`.
@@ -203,7 +211,7 @@ const sameOrigin = (left: FencedEffectOrigin, right: FencedEffectOrigin | undefi
   left.nodeId === right.nodeId &&
   left.visitNumber === right.visitNumber;
 
-/** A stored step, checked: `undefined` for none, a `TypeError` for a value that is not one. */
+/** A stored step, checked: `undefined` for none, `StoreError.UnreadableRecord` for a value that is not one (#1230). */
 function storedOriginOf(value: unknown): FencedEffectOrigin | undefined {
   if (value === undefined || value === null) return undefined;
   const origin = value as Partial<Record<keyof FencedEffectOrigin, unknown>>;
@@ -213,9 +221,8 @@ function storedOriginOf(value: unknown): FencedEffectOrigin | undefined {
     Number.isInteger(origin.visitNumber)
   )
     return value as FencedEffectOrigin;
-  throw new TypeError(
-    "a stored fenced-effect row's origin is not a step ({ executionId, nodeId, visitNumber })",
-  );
+  // the fields name the origin, never its value; it must be a step ({ executionId, nodeId, visitNumber })
+  throw new StoreError.UnreadableRecord({ record: "fenced effect facts", fields: "origin" });
 }
 
 /**

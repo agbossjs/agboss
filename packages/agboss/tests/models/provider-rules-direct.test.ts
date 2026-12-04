@@ -38,6 +38,7 @@ const transport = (name: string): TransportModelProviderOptions => ({
   name,
   description: "A transport",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   circuitBreakerPolicy: breaker,
 });
@@ -47,6 +48,7 @@ const driven = (name: string): DriverModelProviderOptions => ({
   description: "An HTTP server",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://server.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   circuitBreakerPolicy: breaker,
   reasoning: Reasoning.off(),
@@ -93,7 +95,11 @@ class NeedsArguments extends Handler {
 
 const slow = seconds(MAX_TIMEOUT / 1000 + 1);
 
-@ModelProvider({ ...transport("slow-model-provider"), timeout: slow })
+@ModelProvider({
+  ...transport("slow-model-provider"),
+  timeout: slow,
+  maxStreamDuration: minutes(5),
+})
 class Slow extends Handler {}
 
 const priced = (name: string, cost: ModelCost): TransportModelProviderOptions => ({

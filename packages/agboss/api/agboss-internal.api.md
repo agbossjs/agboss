@@ -309,6 +309,21 @@ export enum AttemptDivergenceReason {
 }
 
 // @public
+export function attestationOf(manifest: BuildManifest | BuildManifestBody, key: {
+    readonly privateKey: KeyObject;
+    readonly publicKey: SshPublicKey;
+}, registry: {
+    readonly genesisHash: string;
+    readonly sequence: number;
+}): BuildAttestation;
+
+// @public
+export const attestationPayloadOf: (manifestHash: string, registryGenesisHash: string, registrySequence: number) => string;
+
+// @public
+export function attestationProblemOf(manifest: BuildManifest, registry: VerifiedRegistry): BuildProblem | undefined;
+
+// @public
 export type AuditLogHooks = Pick<ExecutionObserver, "onExecutionLeaseTakeover" | "onStepHandedOver" | "onIdempotencyRun" | "onOutboundCall">;
 
 // @public
@@ -326,6 +341,9 @@ export interface BlastRadiusEntry {
     // (undocumented)
     readonly workflow: string;
 }
+
+// @public
+export const bodyOf: (manifest: BuildManifest | BuildManifestBody) => BuildManifestBody;
 
 // @public
 export interface BoundFinding {
@@ -355,7 +373,85 @@ export interface BudgetListing extends OverlaidBudgets {
 }
 
 // @public
+export const BUILD_ATTESTATION_NAMESPACE = "agboss.build-attestation.v1";
+
+// @public
 export interface BuildApplicationOptions extends CreateAppOptions, BuildOptions {
+}
+
+// @public
+export interface BuildAttestation {
+    readonly registryGenesisHash: string;
+    readonly registrySequence: number;
+    readonly signature: string;
+    readonly signer: string;
+}
+
+// @public
+export interface BuildCheckInput {
+    // (undocumented)
+    readonly assembled: AssembledApplication;
+    // (undocumented)
+    readonly cwd?: string;
+    readonly entry?: string | undefined;
+    // (undocumented)
+    readonly env: NodeJS.ProcessEnv;
+}
+
+// @public
+export enum BuildCode {
+    // (undocumented)
+    AttestationInvalid = "build.attestation-invalid",
+    // (undocumented)
+    CoreVersion = "build.core-version",
+    // (undocumented)
+    EntryNotInBuild = "build.entry-not-in-build",
+    // (undocumented)
+    FilesDiffer = "build.files-differ",
+    // (undocumented)
+    FormatUnsupported = "build.format-unsupported",
+    // (undocumented)
+    ManifestInvalid = "build.manifest-invalid",
+    // (undocumented)
+    ManifestMissing = "build.manifest-missing",
+    // (undocumented)
+    NodeModulesInOutput = "build.node-modules-in-output",
+    // (undocumented)
+    NotAttested = "build.not-attested",
+    // (undocumented)
+    OverrideInvalid = "build.override-invalid",
+    // (undocumented)
+    ProfileDiffers = "build.profile-differs",
+    // (undocumented)
+    ProfileNotAttested = "build.profile-not-attested",
+    // (undocumented)
+    RegistryInvalid = "build.registry-invalid",
+    // (undocumented)
+    RegistryMissing = "build.registry-missing",
+    // (undocumented)
+    SymbolicLink = "build.symbolic-link"
+}
+
+// @public
+export interface BuildManifest extends BuildManifestBody {
+    // (undocumented)
+    readonly attestation?: BuildAttestation;
+}
+
+// @public
+export interface BuildManifestBody {
+    readonly coreVersion: string;
+    readonly files: Readonly<Record<string, string>>;
+    // (undocumented)
+    readonly formatVersion: number;
+    readonly lockfileDigest: string;
+    // (undocumented)
+    readonly packageProvenance: PackageProvenance | null;
+    readonly policyAttestedProfiles: readonly string[];
+    readonly profiles: Readonly<Record<string, ProfileManifest>>;
+    readonly runtimeArtifactDigest: string;
+    readonly sourceDigests: Readonly<Record<string, string>>;
+    readonly tsconfigDigest: string;
 }
 
 // @public
@@ -363,6 +459,21 @@ export interface BuildOptions extends AppDepsOptions {
     readonly chaos?: ChaosOptions;
     readonly envOverrides?: readonly EnvOverrides<EnvContract>[];
     readonly gatewayOverProviders?: (real: () => ModelGateway) => ModelGateway;
+}
+
+// @public
+export interface BuildProblem {
+    // (undocumented)
+    readonly code: BuildCode;
+    // (undocumented)
+    readonly message: string;
+}
+
+// @public
+export enum BuildStatus {
+    Attested = "attested",
+    Overridden = "overridden",
+    Unattested = "unattested"
 }
 
 // @public
@@ -466,6 +577,9 @@ export interface ChaosOptions {
     readonly rate: number;
     readonly seed: number;
 }
+
+// @public
+export function checkBuildAtStart(input: BuildCheckInput): Promise<StartedBuild>;
 
 // @public
 export function checkCassettes(files: readonly string[], workflows: readonly CassetteHashSource[]): CassetteCheck;
@@ -831,6 +945,9 @@ export interface Diagnostic {
 
 // @public
 export function diagnosticOfViolation(violation: RuleViolation): Diagnostic;
+
+// @public (undocumented)
+export const differenceOf: (sealed: Readonly<Record<string, string>>, live: Readonly<Record<string, string>>) => InventoryDifference;
 
 // @public
 export function diffParts(before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>): PartsDiff;
@@ -1458,6 +1575,7 @@ export interface GraphDeps<TName extends string> {
     readonly arbiters?: readonly ModelArbiterUse[];
     readonly branchErrors?: BranchErrors;
     readonly branchScheduler?: BranchScheduler;
+    readonly build?: StartedBuild | undefined;
     readonly businessClock?: Clock | undefined;
     readonly channelNames?: readonly string[];
     readonly channelOf?: (channelName: string) => PauseChannel;
@@ -1549,6 +1667,19 @@ export interface InvalidVariable {
 export function invalidVariablesOf(assembled: AssembledApplication, processEnv: NodeJS.ProcessEnv): readonly InvalidVariable[];
 
 // @public
+export interface InventoryDifference {
+    // (undocumented)
+    readonly missing: readonly string[];
+    // (undocumented)
+    readonly modified: readonly string[];
+    // (undocumented)
+    readonly unexpected: readonly string[];
+}
+
+// @public
+export function inventoryOf(directory: string): Promise<Record<string, string>>;
+
+// @public
 export const isCacheBypassed: (ttlMs: number) => boolean;
 
 // @public
@@ -1559,6 +1690,9 @@ export const isJudgeResult: (check: EvalCheckResult) => boolean;
 
 // @public (undocumented)
 export const isMcpFacade: (tool: Tool) => tool is McpFacade;
+
+// @public (undocumented)
+export const isSame: (difference: InventoryDifference) => boolean;
 
 // @public
 export const itemIdOf: {
@@ -1823,6 +1957,40 @@ export const loadWorkflow: (path: string, options?: {
 }) => Promise<AssembledWorkflow>;
 
 // @public
+export const MANIFEST_FILE = "agboss.manifest.json";
+
+// @public
+export const MANIFEST_FORMAT_VERSION = 1;
+
+// @public
+export const manifestHashOf: (manifest: BuildManifest | BuildManifestBody) => string;
+
+// @public
+export interface ManifestModel extends ManifestModelHop {
+    readonly fallbackChain: readonly ManifestModelHop[];
+    readonly generationParameters: Readonly<Record<string, unknown>>;
+    readonly modelIdentityDigest: string;
+}
+
+// @public
+export interface ManifestModelHop {
+    // (undocumented)
+    readonly model: string;
+    // (undocumented)
+    readonly modelSnapshot?: string;
+    // (undocumented)
+    readonly provider: string;
+    // (undocumented)
+    readonly snapshotKind: SnapshotKind;
+}
+
+// @public
+export interface ManifestPrompt {
+    // (undocumented)
+    readonly renderedPromptDigest: string;
+}
+
+// @public
 export type McpConnect = (bundle: AssembledWorkflow, config: AgentsConfigOf<string>, env: NodeJS.ProcessEnv, identity: McpIdentity) => Promise<McpConnections>;
 
 // @public
@@ -2007,6 +2175,29 @@ export function openExecutionHistory(application: Class, options?: Pick<BuildApp
 }): Promise<OpenedExecutionHistory>;
 
 // @public
+export const OVERRIDE_VARIABLE = "AGBOSS_UNATTESTED_START_REASON";
+
+// @public
+export function overrideReasonOf(env: NodeJS.ProcessEnv): string | undefined;
+
+// @public
+export interface PackageProvenance {
+    // (undocumented)
+    readonly packages: Readonly<Record<string, {
+        readonly version: string;
+        readonly integrity: string;
+        readonly developmentOnly: boolean;
+        readonly status: "verified" | "overridden";
+        readonly repository: string;
+        readonly workflow: string;
+        readonly commitHash: string;
+        readonly transparencyLogEntry: string;
+        readonly verifiedAt: string;
+        readonly overrideReason?: string;
+    }>>;
+}
+
+// @public
 export function parseLedger(text: string): {
     batches: LedgerBatch[];
     findings: LedgerFinding[];
@@ -2089,6 +2280,22 @@ export enum ProfileErrorReason {
     Invalid = "invalid",
     Unknown = "unknown"
 }
+
+// @public
+export const profileKeyOf: (assembled: Pick<AssembledApplication, "profileSelection">) => string;
+
+// @public
+export interface ProfileManifest {
+    // (undocumented)
+    readonly models: Readonly<Record<string, ManifestModel>>;
+    // (undocumented)
+    readonly prompts: Readonly<Record<string, ManifestPrompt>>;
+    readonly runtimeConfigHash: string;
+    readonly workflows: Readonly<Record<string, string>>;
+}
+
+// @public
+export function profileManifestOf(assembled: AssembledApplication): ProfileManifest;
 
 // @public
 export interface ProfileProblem {
@@ -2350,6 +2557,12 @@ export function runSuiteOn(built: BuiltApplication, suite: Class, options: EvalR
 export const RUNTIME_COMPILER_OPTIONS: readonly ["target", "module", "useDefineForClassFields", "experimentalDecorators", "emitDecoratorMetadata", "verbatimModuleSyntax", "jsx"];
 
 // @public
+export const runtimeArtifactDigestOf: (files: Readonly<Record<string, string>>) => string;
+
+// @public
+export function runtimeConfigHashOf(assembled: AssembledApplication): string;
+
+// @public
 export interface RuntimeContexts {
     // (undocumented)
     readonly application: ApplicationContext;
@@ -2398,6 +2611,16 @@ export type SigningMode = "hardware" | "ssh-key" | "none";
 
 // @public
 export function signSshsig(privateKey: KeyObject, publicKey: SshPublicKey, message: Buffer | string, namespace: string): string;
+
+// @public
+export enum SnapshotKind {
+    Observed = "observed",
+    Pinned = "pinned",
+    UnversionedAlias = "unversioned-alias"
+}
+
+// @public
+export const snapshotKindOf: (model: string, modelSnapshot: string | undefined) => SnapshotKind;
 
 // @public
 export type SnapshotReading = {
@@ -2455,6 +2678,16 @@ export interface StaleCassette {
     // (undocumented)
     readonly file: string;
     readonly message: string;
+}
+
+// @public
+export interface StartedBuild {
+    readonly buildId?: string;
+    readonly models?: ProfileManifest["models"];
+    readonly problems?: readonly string[];
+    readonly reason?: string;
+    // (undocumented)
+    readonly status: BuildStatus;
 }
 
 // @public
@@ -2712,6 +2945,9 @@ export interface TreeResume {
 export function unapprovedFixtureProblems(standing: JudgeFixtureStanding, profile: JudgeGateProfile): readonly JudgeGateProblem[];
 
 // @public
+export const UNATTESTED_BUILD: StartedBuild;
+
+// @public
 export interface UnknownCostTally {
     recorded(workflow: string, count: number): void;
     unrecorded(workflow: string): void;
@@ -2807,6 +3043,7 @@ export function workflowDataOf(bundle: AssembledWorkflow, profile?: string, chil
 export interface WorkflowDepsParts {
     readonly auditLog?: AuditLogWriter;
     readonly budgets?: BudgetListing;
+    readonly build?: StartedBuild;
     readonly childDepsOf?: (workflow: Class) => GraphDeps<string> | undefined;
     readonly compensation?: CompensationParts;
     readonly contexts?: RuntimeContexts;
@@ -3242,6 +3479,43 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/loader/load-eval-suites.ts - (ae-undocumented) Missing documentation for "file".
 // src/loader/load-eval-suites.ts - (ae-undocumented) Missing documentation for "suite".
 // src/loader/load-eval-suites.ts - (ae-undocumented) Missing documentation for "name".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "ManifestMissing".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "ManifestInvalid".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "FormatUnsupported".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "ProfileNotAttested".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "NotAttested".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "RegistryMissing".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "RegistryInvalid".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "AttestationInvalid".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "FilesDiffer".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "ProfileDiffers".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "CoreVersion".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "SymbolicLink".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "NodeModulesInOutput".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "EntryNotInBuild".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "OverrideInvalid".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "code".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "message".
+// src/manifest/build-status.ts - (ae-undocumented) Missing documentation for "status".
+// src/manifest/inventory.ts - (ae-undocumented) Missing documentation for "modified".
+// src/manifest/inventory.ts - (ae-undocumented) Missing documentation for "missing".
+// src/manifest/inventory.ts - (ae-undocumented) Missing documentation for "unexpected".
+// src/manifest/inventory.ts - (ae-undocumented) Missing documentation for "differenceOf".
+// src/manifest/inventory.ts - (ae-undocumented) Missing documentation for "isSame".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "provider".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "model".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "modelSnapshot".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "snapshotKind".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "renderedPromptDigest".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "models".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "prompts".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "packages".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "formatVersion".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "packageProvenance".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "attestation".
+// src/manifest/start-check.ts - (ae-undocumented) Missing documentation for "assembled".
+// src/manifest/start-check.ts - (ae-undocumented) Missing documentation for "env".
+// src/manifest/start-check.ts - (ae-undocumented) Missing documentation for "cwd".
 // src/models/problems.ts - (ae-undocumented) Missing documentation for "problemLine".
 // src/models/resolve.ts - (ae-undocumented) Missing documentation for "providers".
 // src/models/uses.ts - (ae-undocumented) Missing documentation for "model".

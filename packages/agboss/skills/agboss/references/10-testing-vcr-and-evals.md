@@ -533,6 +533,7 @@ import { minutes } from "@agboss/core/units";
   description: "OpenRouter — every chat model of the application",
   driver: OpenRouterDriver({ apiKey: secret("OPENROUTER_API_KEY") }),
   timeout: minutes(2),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
 })
 export class OpenRouterModelProvider {}
@@ -1216,6 +1217,7 @@ import { SdkClientService } from "../services/sdk-client.service.js";
   description: "A model behind an SDK",
   model: "sdk/claude", // the default of a component that names no model
   timeout: seconds(30),
+  maxStreamDuration: seconds(300),
   cost: ModelCost.fromResponse(),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({ failureThreshold: 5, failureWindow: minutes(1), openDuration: seconds(30) }),
   deps: [SdkClientService, TenantContext],

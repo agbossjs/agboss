@@ -12,7 +12,7 @@ import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { ModelFailure, RateLimitPolicy, RetryPolicy } from "../../src/models/index.js";
 import { resilientFetch, type ResilienceOptions } from "../../src/models/resilient-fetch.js";
 import { VirtualClock } from "../../src/testing/clock.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, minutes } from "../../src/units/index.js";
 import { ChatStart } from "../channels/approval.workflow.js";
 import { execute } from "../helpers/flow.js";
 import { LimitedApplication, LimitedModelProvider } from "./fixtures/limited.workflow.js";
@@ -42,6 +42,7 @@ function clientOf(
     {
       provider: "limited-model-provider",
       timeout: seconds(30),
+      maxStreamDuration: minutes(5),
       ...(gate === undefined ? {} : { gate }),
       clock,
       ...extra,

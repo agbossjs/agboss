@@ -13,7 +13,7 @@ import {
   Ttl,
 } from "../../../src/index.js";
 import { ModelProvider, OpenAiCompatibleDriver } from "../../../src/models/index.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, minutes } from "../../../src/units/index.js";
 import {
   PlainTextDto,
   WorkflowFinishTextDto,
@@ -93,6 +93,7 @@ export class JudgeFamilyWorkflow {}
   driver: OpenAiCompatibleDriver({ baseUrl: "http://alias.test/v1" }),
   models: { default: "gpt-6", fast: "gpt-6-mini" },
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
 })
 export class AliasProvider {}
 
@@ -130,6 +131,7 @@ export class AliasWriter {}
   driver: OpenAiCompatibleDriver({ baseUrl: "http://mirror.test/v1" }),
   model: "shared-model",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
 })
 export class MirrorProvider {}
 
@@ -138,6 +140,7 @@ export class MirrorProvider {}
   driver: OpenAiCompatibleDriver({ baseUrl: "http://other.test/v1" }),
   model: "shared-model",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
 })
 export class OtherProvider {}
 

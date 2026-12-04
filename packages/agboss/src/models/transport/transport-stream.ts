@@ -1,13 +1,12 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
-import { timeoutError, timeoutOn, type Clock } from "../../infrastructure/clock.js";
-import type { Milliseconds } from "../../units/index.js";
 import type { Attempt, AttemptCarrier } from "../calls/model-call.js";
-import type { CircuitBreaker } from "../circuit-breaker.js";
 import { ModelFailure } from "../model-failure.js";
+import { isProjectBug } from "./usage-shape.js";
 import { ModelProviderFailureError } from "./failure-error.js";
 import { withPartialSpend } from "./stream-partial.js";
 import { sourceOf } from "./transport-stream-source.js";
 import { failedAttempt, tokensOf, untilAborted } from "./transport-carrier.js";
+import { within, type StreamLimits } from "./transport-stream-limits.js";
 import type {
   ModelProviderRequest,
   ModelProviderResponse,
@@ -35,34 +34,9 @@ export interface StreamedAnswer {
   readonly withRelease: (release: (tokens: number) => Promise<void>) => StreamedAnswer;
 }
 
-/** What a streamed call's waits and end run under. */
-export interface StreamLimits {
-  readonly provider: string;
-  readonly clock: Clock;
-  /** The provider's `timeout`: the longest wait for a chunk, and for the result after the last one. */
-  readonly timeout: Milliseconds;
-  readonly breaker: Pick<CircuitBreaker, "recordSuccess" | "recordFailure"> | undefined;
-}
-
 const nothing = (): void => undefined;
 
 type Pull = IteratorResult<string>;
-
-/** `work`, ended by the provider's timeout on the clock and by `caller` (the call's own signal). */
-async function within<T>(
-  work: Promise<T>,
-  limits: StreamLimits,
-  caller: AbortSignal | undefined,
-): Promise<T> {
-  work.catch(nothing); // an already aborted caller never reads it: its late failure is not unhandled
-  const timer = timeoutOn(limits.clock, limits.timeout, timeoutError);
-  const signals = [timer.signal, ...(caller === undefined ? [] : [caller])];
-  try {
-    return await untilAborted(work, AbortSignal.any(signals));
-  } finally {
-    timer.release();
-  }
-}
 
 /** The stream's source closed (its generator told to stop); never throws, never awaited. */
 function closeQuietly(iterator: AsyncIterator<string>): void {
@@ -127,7 +101,7 @@ async function settledAfterFailure(
 
 /** How a failed read ends: a project's bug or the caller's abort is no failure of the provider. */
 function endOf(error: unknown, caller: AbortSignal | undefined): End {
-  return error instanceof ModelProvider || caller?.aborted === true ? "ignored" : "failed";
+  return isProjectBug(error) || caller?.aborted === true ? "ignored" : "failed";
 }
 
 /**
@@ -214,7 +188,8 @@ export function transportStreamCarrier(
   limits: StreamLimits,
 ): AttemptCarrier<StreamedAnswer> {
   return {
-    send: async (signal): Promise<Attempt<StreamedAnswer>> => {
+    send: async (signal, run): Promise<Attempt<StreamedAnswer>> => {
+      const attemptLimits: StreamLimits = { ...limits, startedAt: run.startedAt };
       let iterator: AsyncIterator<string> | undefined;
       try {
         const controller = new AbortController();
@@ -236,7 +211,7 @@ export function transportStreamCarrier(
             first,
             result: source.result,
             caller,
-            limits,
+            limits: attemptLimits,
             stop: (reason) => {
               controller.abort(reason);
             },

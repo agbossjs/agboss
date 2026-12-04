@@ -12,7 +12,7 @@ import {
 } from "../../src/models/calls/model-call.js";
 import { heldPass, type GatePass } from "../../src/models/calls/gate-pass.js";
 import { VirtualClock } from "../../src/testing/clock.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, minutes } from "../../src/units/index.js";
 
 const LEASE = { key: "k", slotId: "s", holderInstanceId: "i", expiresAt: new Date(0) } as never;
 
@@ -101,7 +101,12 @@ async function attempt(ended: Attempt<string> | Error) {
     drop: () => Promise.resolve(),
   };
   const gate = { enter: () => Promise.resolve(pass) } as never;
-  const limits = { gate, timeout: seconds(5), clock: new VirtualClock() };
+  const limits = {
+    gate,
+    timeout: seconds(5),
+    maxStreamDuration: minutes(5),
+    clock: new VirtualClock(),
+  };
   const result = await attemptOnce(carrier, limits, undefined).catch((error: unknown) => error);
   return { result, released, held };
 }

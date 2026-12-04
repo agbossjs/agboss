@@ -292,5 +292,7 @@ export class OnceLevelWorkflow {}
   budgets: TEST_BUDGETS,
   // each root's record kept: what its undos were, as the tree ended
   retention: { executionRecords: hours(1) },
+  // a frozen holder runs no timer: its undo's own bound (#1462) must not end the simulated freeze
+  executionLimits: { compensationTimeout: hours(1) },
 })
 export class UndoOnceApplication {}

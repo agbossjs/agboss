@@ -98,6 +98,7 @@ export class TransportChatModel extends BaseChatModel {
       provider,
       clock: resilience.clock ?? systemClock,
       timeout: resilience.timeout,
+      maxStreamDuration: resilience.maxStreamDuration,
       breaker: resilience.breaker,
     };
     const carrier = transportStreamCarrier(stream, this.requestOf(messages), signal, limits);

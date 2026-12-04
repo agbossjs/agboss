@@ -244,7 +244,8 @@ import { minutes, seconds } from "@agboss/core/units";
     routing: { ignore: ["Inceptron"] }, // the request fields OpenRouter reads
   }),
   model: "moonshotai/kimi-k2.6", // a component with no model of its own
-  timeout: minutes(2), // per attempt, from the moment it has room
+  timeout: minutes(2),
+  maxStreamDuration: minutes(5), // per attempt, from the moment it has room
   cost: ModelCost.fromResponse(),
   reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
@@ -1322,7 +1323,7 @@ import { Text } from "@agboss/core/dto";
 import { DecisionsDriver, ModelProvider } from "@agboss/core/models";
 import { secret } from "@agboss/core";
 import { seconds } from "@agboss/core/units";
-@ModelProvider({ driver: DecisionsDriver({ apiKey: secret("OPENROUTER_API_KEY"), baseUrl: "https://openrouter.ai/api/v1" }), timeout: seconds(30) })
+@ModelProvider({ driver: DecisionsDriver({ apiKey: secret("OPENROUTER_API_KEY"), baseUrl: "https://openrouter.ai/api/v1" }), timeout: seconds(30)})
 export class DecisionsModelProvider {}
 export class DepositReturnDto {
   @Text() leaseId!: string;

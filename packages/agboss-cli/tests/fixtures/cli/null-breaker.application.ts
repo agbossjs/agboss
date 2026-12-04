@@ -24,6 +24,7 @@ const complete: DriverModelProviderOptions = {
   description: "Every model, with no breaker",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://unguarded.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),

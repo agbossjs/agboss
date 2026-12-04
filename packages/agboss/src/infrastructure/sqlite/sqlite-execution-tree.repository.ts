@@ -7,18 +7,7 @@ import {
 } from "../execution-tree.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { parsedStoredJson } from "../stored-step.js";
-
-/** A stored value as JSON gives it back: what `saveIfAbsentInTree` wrote. */
-const TreeValue: z.ZodType<ExecutionTreeValue> = z.lazy(() =>
-  z.union([
-    z.string(),
-    z.number(),
-    z.boolean(),
-    z.null(),
-    z.array(TreeValue),
-    z.record(z.string(), TreeValue),
-  ]),
-);
+import { readStoredRow } from "../../core/stored-json.js";
 
 const ValueRow = z.object({ value: z.string() });
 
@@ -61,14 +50,18 @@ export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
       )
       .get(tree.tenantId, tree.rootExecutionId, key);
     if (row === undefined) return Promise.resolve(undefined);
+    // any JSON is a tree value: what `JSON.parse` gives is the type, a text nested too deep is unreadable
     return Promise.resolve(
-      TreeValue.parse(
-        parsedStoredJson({
+      parsedStoredJson({
+        what: "execution tree value",
+        text: readStoredRow({
           what: "execution tree value",
-          text: ValueRow.parse(row).value,
-          ids: { key },
-        }),
-      ),
+          row,
+          schema: ValueRow,
+          ids: () => ({ key }),
+        }).value,
+        ids: { key },
+      }) as ExecutionTreeValue,
     );
   }
 

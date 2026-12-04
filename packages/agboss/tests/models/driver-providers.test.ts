@@ -33,6 +33,7 @@ import {
   SingleModelProvider,
   UnlistedApplication,
 } from "./fixtures/driver-providers.workflow.js";
+import { minutes } from "../../src/units/index.js";
 
 async function violationsOf(application: Class): Promise<(readonly [string, string])[]> {
   const error: unknown = await applicationOf(application).then(
@@ -171,6 +172,7 @@ describe("#1313a: drivers and the directory", () => {
       ModelProvider({
         driver: literal,
         timeout: 1 as never,
+        maxStreamDuration: minutes(5),
         cost: undefined,
         retryPolicy: undefined,
         circuitBreakerPolicy: undefined,

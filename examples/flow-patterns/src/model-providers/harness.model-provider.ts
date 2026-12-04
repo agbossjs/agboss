@@ -21,6 +21,7 @@ const USAGE = { inputTokens: 1000, outputTokens: 100, cacheReadTokens: 0, cacheW
   name: "harness-model-provider",
   description: "Answers by the request, offline",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "harness/desk": { inputPerMillion: usd(1), outputPerMillion: usd(1) },
   }),

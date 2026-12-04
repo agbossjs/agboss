@@ -12,11 +12,12 @@ import {
   Reasoning,
   RetryPolicy,
 } from "../../src/models/index.js";
+import { ModelKind } from "../../src/models/model-kind.js";
 import { minutes, seconds, usd } from "../../src/units/index.js";
 import {
   isDriverOptions,
   modelProviderOf,
-  type DriverModelProviderOptions,
+  type ChatDriverModelProviderOptions,
 } from "../../src/models/model-provider.decorator.js";
 import { CircuitBreakerPolicy } from "../../src/models/circuit-breaker-policy.js";
 
@@ -35,6 +36,7 @@ const breaker = CircuitBreakerPolicy.fixed({
     apiKey: secret("BACKUP_KEY"),
   }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
@@ -55,6 +57,7 @@ export class BackupModelProvider {}
     routing: { ignore: ["Inceptron"] },
   }),
   timeout: minutes(2),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   reasoning: Reasoning.off(),
   promptCaching: PromptCaching.on({
@@ -82,6 +85,7 @@ export class TestOpenRouterProvider {}
   description: "A local OpenAI-compatible server",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://local.test/v1" }),
   timeout: seconds(10),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "local/llama": {
       inputPerMillion: usd(1),
@@ -110,6 +114,7 @@ export class LocalModelProvider {}
   description: "A mirror of the local server",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://mirror.test/v1" }),
   timeout: seconds(10),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
@@ -134,8 +139,9 @@ export class LocalMirrorModelProvider {}
 export class TestDecisionsProvider {}
 
 /** A driver provider's options, to build another provider from (`{ ...driverOptionsOf(X), … }`). */
-export function driverOptionsOf(cls: object): DriverModelProviderOptions {
+export function driverOptionsOf(cls: object): ChatDriverModelProviderOptions {
   const options = modelProviderOf(cls);
-  if (!isDriverOptions(options)) throw new Error(`${options.name} is not a driver provider`);
-  return options;
+  if (!isDriverOptions(options) || options.driver.kind !== ModelKind.Chat)
+    throw new Error(`${options.name} is not a chat driver provider`);
+  return options as ChatDriverModelProviderOptions;
 }

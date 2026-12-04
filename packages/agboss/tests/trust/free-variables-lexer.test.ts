@@ -196,6 +196,35 @@ describe("tokensOf", () => {
   });
 });
 
+describe("tokensOf: more", () => {
+  it("a regex and a template are values, a template's parts are punctuation", () => {
+    expect(kinds("= /a/")).toEqual(["punct", "value"]);
+    expect(kinds("`a${b}c`")).toEqual(["punct", "id", "punct", "value"]);
+  });
+
+  it("a quote's text holds `[` and `]` and they close nothing", () => {
+    expect(texts("'a[b' c")).toEqual(["'", "c"]);
+    expect(texts('"a]b" c')).toEqual(['"', "c"]);
+  });
+
+  it("only the `}` that closes a template part goes back to the template", () => {
+    expect(texts("`${a)b}`x")).toEqual(["(", "a", ")", "b", "}"]);
+    expect(texts("`${a]b}`x")).toEqual(["(", "a", "]", "b", "}"]);
+  });
+
+  it("a `/` that is no comment opening divides or starts a regex, and a lone `/*` or `//` opens a comment", () => {
+    expect(texts("a /x")).toEqual(["a", "/", "x"]);
+    expect(texts("a /* b")).toEqual(["a"]);
+    expect(texts("a // b")).toEqual(["a"]);
+    expect(texts("a /")).toEqual(["a", "/"]);
+  });
+
+  it("a line comment keeps the break after it: the next line is read", () => {
+    expect(texts("a // c\nb")).toEqual(["a", "b"]);
+    expect(texts("a /* c */b")).toEqual(["a", "b"]);
+  });
+});
+
 describe("closeOf", () => {
   const at = (source: string, open: number): number => closeOf(tokensOf(source), open);
 

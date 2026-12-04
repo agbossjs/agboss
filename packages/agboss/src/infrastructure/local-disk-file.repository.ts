@@ -21,6 +21,7 @@ import {
 } from "./file.repository.js";
 import type { StoreDescriptor } from "./execution-lease.repository.js";
 import { parsedStoredJson } from "./stored-step.js";
+import { StoredFileMetadata } from "./stored-file-schemas.js";
 import {
   COMPLETED_OWNERS,
   completionPathOf,
@@ -40,7 +41,13 @@ const isTaken = (error: unknown): boolean =>
   typeof error === "object" && error !== null && Reflect.get(error, "code") === "EEXIST";
 
 const parsedOf = (text: string): FileMetadata => {
-  const stored = parsedStoredJson({ what: "a2a file metadata", text }) as StoredMetadata;
+  // the fields a read needs are checked; the rest is what the store wrote
+  const checked: unknown = parsedStoredJson({
+    what: "a2a file metadata",
+    text,
+    schema: StoredFileMetadata,
+  });
+  const stored = checked as StoredMetadata;
   return metadataOf({ ...stored, createdAt: new Date(stored.createdAt) });
 };
 

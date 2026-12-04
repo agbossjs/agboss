@@ -32,7 +32,7 @@ import {
   OpenRouterDriver,
 } from "../../src/models/index.js";
 import { ModelProviderDirectory } from "../../src/models/resolve.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, minutes } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import { appWithKeys } from "./gateway.js";
@@ -42,6 +42,7 @@ import { completion, providerStub } from "./stub.js";
   name: "shared-model-provider",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://a.test/v1", apiKey: secret("A_KEY") }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
 })
 class ProviderA {}
@@ -50,6 +51,7 @@ class ProviderA {}
   name: "shared-model-provider",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://b.test/v1", apiKey: secret("B_KEY") }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
 })
 class ProviderB {}
@@ -153,7 +155,12 @@ describe("bughunt #1: two model providers of one name", () => {
 
 /** An application on a provider whose driver is `driver`. */
 function applicationOfDriver(driver: ReturnType<typeof OpenRouterDriver>): Class {
-  @ModelProvider({ name: "typo-model-provider", driver, timeout: seconds(5) })
+  @ModelProvider({
+    name: "typo-model-provider",
+    driver,
+    timeout: seconds(5),
+    maxStreamDuration: minutes(5),
+  })
   class TypoProvider {}
   return applicationOn(TypoProvider, [TypoProvider]);
 }

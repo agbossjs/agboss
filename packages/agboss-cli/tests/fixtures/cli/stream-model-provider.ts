@@ -19,6 +19,7 @@ import { minutes, seconds } from "../../../../agboss/src/units/index.js";
     baseUrl: env("OPENROUTER_BASE_URL", { default: "https://openrouter.ai/api/v1" }),
   }),
   timeout: seconds(30),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 5,

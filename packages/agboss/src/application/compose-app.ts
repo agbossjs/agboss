@@ -1,3 +1,5 @@
+import { logBuild } from "./instance-build.js";
+import type { StartedBuild } from "../manifest/build-status.js";
 import { ComponentKind } from "../flow/runtime/records.js";
 import { heldCallsOf } from "./held-calls.js";
 import { keptAlive, pauseCallsOf } from "./kept-alive-app.js";
@@ -169,6 +171,8 @@ export interface InstanceHealthParts {
   readonly infrastructure: Infrastructure;
   /** The instance's step slots (#332): readiness reports them when the application caps them. */
   readonly stepSlots?: StepCapacity | undefined;
+  /** The build the instance runs (#1461). */
+  readonly build?: StartedBuild | undefined;
 }
 
 /** The project's checks, each with its instance (created at start: its dependencies fail there). */
@@ -202,6 +206,7 @@ export function instanceHealthOf(
     healthChecks: projectChecksOf(assembled.healthChecks, workflows),
     storage: assembled.storage,
     stepSlots: parts.stepSlots,
+    build: parts.build,
   });
 }
 
@@ -216,6 +221,8 @@ export interface InstanceAppParts extends InstanceParts {
   readonly quiet: boolean | undefined;
   /** The process environment the instance reads its references from (the mesh's keys). */
   readonly processEnv: NodeJS.ProcessEnv;
+  /** The build the instance runs (#1461). */
+  readonly build?: StartedBuild | undefined;
 }
 
 /** The instance's stop and sweep started, its start logged, its app composed. */
@@ -224,9 +231,10 @@ export function instanceAppOf(
   workflows: readonly BuiltApp[],
   parts: InstanceAppParts,
 ): Pick<BuiltApplication, "app" | "infrastructure" | "closed" | "log"> {
-  const { infrastructure, log } = parts;
+  const { infrastructure, log, build } = parts;
   const { stop, sweep, timers } = stopOf(assembled, workflows, parts);
   const warnings = startupWarningsOf(assembled, workflows);
+  if (build !== undefined) logBuild(log, build);
   if (parts.quiet !== true)
     logStart(log, parts.contexts.application, assembled.workflows, warnings);
   const health = instanceHealthOf(assembled, workflows, { stop, sweep, timers, ...parts });

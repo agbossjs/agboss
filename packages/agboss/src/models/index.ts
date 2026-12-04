@@ -128,6 +128,9 @@ export {
   type TextSetting,
 } from "./model-driver.js";
 export {
+  type ChatDriverModelProviderOptions,
+  type DecisionsDriverModelProviderOptions,
+  type DriverModelProviderBase,
   type DriverModelProviderOptions,
   type DriverModelProviderType,
   type TransportModelProviderOptions,

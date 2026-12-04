@@ -12,6 +12,10 @@ const reviewed = (reason: string, names: readonly string[]): [string, string][] 
 
 export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntries([
   ...reviewed(
+    "the zod schemas of a stored file's metadata and completion record (#1230): a declaration read back by the file stores, a value of the wrong type or depth is StoreError.UnreadableRecord there; no spend, lease, fence or cancel decision, and nothing is written",
+    ["src/infrastructure/stored-file-schemas.ts"],
+  ),
+  ...reviewed(
     "the observer events of an arbiter's judging, a reranking, an interpreter's reading and an operator's change of a pause (#1343): each tells an observer what already happened — names, counts, an outcome and the spend the call already carries, never a value of a run — and a hook that throws is only a warning, so none decides a spend, a limit, a lease or a fence; covered by tests/core/observers/arbiter-hooks.test.ts, tests/core/observers/rerank-hooks.test.ts, tests/core/observers/interpreter-hooks.test.ts, tests/core/observers/pause-change-hooks.test.ts",
     [
       "src/flow/runtime/launch/arbiter-events.ts",
@@ -1863,5 +1867,23 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the type of one workflow's app (internal), moved out of `types.ts` as it was (#1458) to keep it under the line limit: a type alias, no logic; the compiler checks it",
     ["src/app/workflow-app.ts"],
+  ),
+  ...reviewed(
+    "the build manifest and its start check (#1461, ADR-0042): the format, the hashes, the file inventory, the attestation and the start's verification of a build against it, and the guard of a served model snapshot — no spend, limit, lease or fence of a run reads them, but they decide whether an instance may start or must hold a tree; NOT yet mutated: a shard of the verifier (fail-closed branches, the override, the composite-profile rule) is owed by the owner of #1461's acceptance; covered by tests/manifest/manifest.test.ts and tests/manifest/snapshot-guard.test.ts",
+    [
+      "src/application/instance-build.ts",
+      "src/internal-manifest.ts",
+      "src/manifest/attestation.ts",
+      "src/manifest/build-error.ts",
+      "src/manifest/build-problems.ts",
+      "src/manifest/inventory.ts",
+      "src/manifest/manifest-hash.ts",
+      "src/manifest/manifest-profile.ts",
+      "src/manifest/manifest-types.ts",
+      "src/manifest/plain-data.ts",
+      "src/manifest/start-check.ts",
+      "src/manifest/build-status.ts",
+      "src/run/snapshot-guard.ts",
+    ],
   ),
 ]);

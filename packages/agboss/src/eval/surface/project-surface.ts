@@ -49,12 +49,7 @@ export function projectPolicySurfaceOf(
       compiler:
         options === undefined
           ? undefined
-          : Object.fromEntries(
-              RUNTIME_COMPILER_OPTIONS.filter((key) => key in options).map((key) => [
-                key,
-                options[key],
-              ]),
-            ),
+          : Object.fromEntries(RUNTIME_COMPILER_OPTIONS.map((key) => [key, options[key]])),
       signature: evidence.signatureLevel ?? "hardware",
     },
     canonicalOptionsOf(context),

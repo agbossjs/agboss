@@ -18,11 +18,12 @@ import { directoryOf } from "../../src/models/workflow-models.js";
 import { ModelKind } from "../../src/models/model-kind.js";
 import { registeredOf, type RegisteredModelProvider } from "../../src/models/resolve.js";
 import type { ModelUse, ModelUseKey } from "../../src/models/uses.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, minutes } from "../../src/units/index.js";
 import { CircuitBreakerPolicy } from "../../src/models/circuit-breaker-policy.js";
 
 const common = {
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 5,
     failureWindow: seconds(60),
@@ -120,7 +121,9 @@ describe("#1356: a provider that is no driver, on one side only", () => {
     const driver = registeredOf(driverType);
     const transport: RegisteredModelProvider = {
       ...registeredOf(providerOf("d-other", {})),
-      options: (({ driver: _driver, ...rest }) => rest)(modelProviderOf(driverType)),
+      options: (({ driver: _driver, ...rest }) => ({ ...rest, maxStreamDuration: minutes(5) }))(
+        modelProviderOf(driverType),
+      ),
     };
 
     expect(

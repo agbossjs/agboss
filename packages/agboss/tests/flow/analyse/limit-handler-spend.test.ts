@@ -14,7 +14,7 @@ import { Action } from "../../../src/flow/decorators/action.js";
 import { Agent } from "../../../src/flow/decorators/agent.js";
 import { Workflow, type WorkflowOptions } from "../../../src/flow/decorators/workflow.js";
 import { inline, Ttl } from "../../../src/index.js";
-import { usd } from "../../../src/units/index.js";
+import { seconds, usd } from "../../../src/units/index.js";
 import {
   CompanyPickerAgent,
   CompanyReviewWorkflow,
@@ -108,6 +108,7 @@ function actionDependingOn(name: string, dep: abstract new (...args: never[]) =>
     name,
     description: "Reacts to the limit",
     effect: "read-only",
+    timeout: seconds(30),
     input: { message: WorkflowStartTextDto },
     deps: [dep],
   })

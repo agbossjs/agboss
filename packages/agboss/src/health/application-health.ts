@@ -1,3 +1,4 @@
+import { BuildStatus } from "../manifest/build-status.js";
 import { SWEEP_EVERY } from "../infrastructure/recovery.js";
 import { waitOf } from "../infrastructure/clock.js";
 import { PAUSE_TIMERS_EVERY } from "../application/pause-timers.js";
@@ -81,6 +82,7 @@ function pauseTimersOutcome(sources: HealthSources): ProbeOutcome {
 
 /** Liveness's components: no I/O, so each takes no time. */
 const livenessComponents = (sources: HealthSources): HealthComponentReport[] => [
+  ...buildComponentsOf(sources),
   componentReportOf(
     { name: sources.application, kind: HealthComponentKind.Application },
     applicationOutcome(sources),
@@ -97,6 +99,26 @@ const livenessComponents = (sources: HealthSources): HealthComponentReport[] => 
     waitOf(0),
   ),
 ];
+
+/** The build (#1461): its identity is the report's name; an unattested start on purpose is `Degraded`, with its reason. */
+function buildComponentsOf(sources: HealthSources): HealthComponentReport[] {
+  const { build } = sources;
+  if (build === undefined || build.status === BuildStatus.Unattested) return [];
+  const outcome: ProbeOutcome =
+    build.status === BuildStatus.Attested
+      ? HEALTHY
+      : {
+          status: HealthStatus.Degraded,
+          reason: `started unattested on purpose: ${build.reason ?? ""}`,
+        };
+  return [
+    componentReportOf(
+      { name: build.buildId ?? "unattested", kind: HealthComponentKind.Build },
+      outcome,
+      waitOf(0),
+    ),
+  ];
+}
 
 export function applicationHealthOf(sources: HealthSources): ApplicationHealth {
   return {

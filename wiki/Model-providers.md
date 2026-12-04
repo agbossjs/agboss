@@ -32,6 +32,7 @@ import { minutes, seconds } from "@agboss/core/units";
   }),
   model: "moonshotai/kimi-k2.6",                        // a component that names no model of its own
   timeout: minutes(2),                                  // per attempt, from the moment it has room
+  maxStreamDuration: minutes(5),                        // a streamed answer in total, whatever chunks keep coming
   cost: ModelCost.fromResponse(),                       // OpenRouter returns usage.cost
   reasoning: Reasoning.off(),                  // components may override
   promptCaching: PromptCaching.on({                     // components may override
@@ -80,6 +81,7 @@ import { minutes, seconds } from "@agboss/core/units";
   }),
   model: "moonshotai/kimi-k2.6",
   timeout: minutes(2),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
@@ -156,6 +158,7 @@ export class BedrockSdkClient {
   description: "AWS Bedrock through its SDK",
   model: "bedrock/claude",                             // the model of a component that names none
   timeout: minutes(2),                                  // per attempt: request.signal aborts at it
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "bedrock/claude": { inputPerMillion: usd(3), outputPerMillion: usd(15) },
   }),
@@ -317,6 +320,7 @@ import { minutes, seconds } from "@agboss/core/units";
     headers: { "x-tenant": "acme" }, // text, env(…) or secret(…)
   }),
   timeout: minutes(2),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({ failureThreshold: 5, failureWindow: minutes(1), openDuration: seconds(30) }),
   models: { default: "gpt-4.1", fast: "gpt-4.1-mini" }, // or model: "gpt-4.1"
@@ -424,6 +428,11 @@ no limit**, as before #266.
   is ended by the execution's signal — `app.cancel` (`ExecutionCancelledError`) or the caller's own
   `signal` — and the call never reaches the provider. Waiting never counts toward the attempt's
   `timeout`.
+- **A streamed answer has a ceiling in total** (#1462): `timeout` is only the longest silence between two
+  chunks, so a provider that trickles a chunk every few seconds would run for hours. `maxStreamDuration`
+  (required on a chat driver or a transport; a `DecisionsDriver` provider takes none, it does not stream) is the whole answer's wall-clock ceiling per attempt, counted from the request: past it the
+  stream fails as a `ModelFailure.Timeout` (text is already out, so it is not retried), the provider's
+  connection is closed and the breaker counts a failure. A transport provider's `stream()` is bound the same way.
 - **`perMinute`**: calls are counted when they start; tokens from the real usage after each call
   (`usage.total_tokens`), and a call starts only while the window's tokens are below the limit — calls
   already in flight may overshoot a little, like budgets.

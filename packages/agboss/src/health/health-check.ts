@@ -43,6 +43,8 @@ export enum HealthComponentKind {
   HealthCheck = "health-check",
   /** The executions the framework holds (#1458): `Degraded` while any is held, with how many and why. The count is expected to be zero. */
   HeldExecutions = "held-executions",
+  /** The build the instance runs (#1461): `Degraded` when it started unattested on purpose, with the reason. */
+  Build = "build",
 }
 
 /** One component of a report. */

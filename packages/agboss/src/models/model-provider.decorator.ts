@@ -6,7 +6,7 @@ import type { Milliseconds } from "../units/index.js";
 import type { CircuitBreakerPolicy } from "./circuit-breaker-policy.js";
 import type { ModelCost } from "./cost.js";
 import type { ModelProviderHandler } from "./handler.js";
-import { isModelDriver, type ModelDriver } from "./model-driver.js";
+import { isModelDriver, type ChatModelDriver, type DecisionsModelDriver } from "./model-driver.js";
 import { AUTO_PROMPT_CACHING, type PromptCaching } from "./prompt-caching.js";
 import type { RateLimitPolicy } from "./policies/rate-limit-policy.js";
 import { Reasoning } from "./reasoning.js";
@@ -46,6 +46,12 @@ export interface TransportModelProviderOptions<D extends readonly Token[] = read
    * it may be quiet between two chunks after its first content (#1125).
    */
   readonly timeout: Milliseconds;
+  /**
+   * A streamed answer's TOTAL wall-clock ceiling per attempt (#1462), counted from the request and
+   * whatever data keeps coming: `timeout` bounds only the silence between two chunks, so a trickle
+   * would run on for hours. Required: the worst case of a call in time is built from it.
+   */
+  readonly maxStreamDuration: Milliseconds;
   /** Omit: the calls are unpriced (`CostSource.Unpriced`, 0 USD, tokens counted) — a subscription or a local model. */
   readonly cost?: ModelCost;
   /** Retries one call: attempts and backoff (the only place backoff is set). Omit: no retry. */
@@ -79,12 +85,10 @@ export interface TransportModelProviderOptions<D extends readonly Token[] = read
  * map of role names (`default`, `fast`) to the vendor's model names. A component reaches it through
  * `modelProvider` (its own, its workflow's or its application's), never by a model's name.
  */
-export interface DriverModelProviderOptions {
+export interface DriverModelProviderBase {
   /** Identifies the provider (logs, overrides, the keys of its shared state); the class name in kebab-case when left out. */
   readonly name?: string;
   readonly description?: string;
-  /** The protocol and the connection: `OpenAiCompatibleDriver(…)`, `OpenRouterDriver(…)`, `DecisionsDriver(…)`. */
-  readonly driver: ModelDriver;
   /** Per attempt: the response head and a plain answer's body; between two chunks of a streamed one (#1125). */
   readonly timeout: Milliseconds;
   /** Omit: the calls are unpriced (`CostSource.Unpriced`, 0 USD, tokens counted) — a subscription or a local model. */
@@ -110,6 +114,31 @@ export interface DriverModelProviderOptions {
   readonly promptCaching?: PromptCaching;
   readonly deps?: never;
 }
+
+/** A chat driver provider: it streams, so its answer has a total ceiling. */
+export interface ChatDriverModelProviderOptions extends DriverModelProviderBase {
+  /** The protocol and the connection: `OpenAiCompatibleDriver(…)`, `OpenRouterDriver(…)`. */
+  readonly driver: ChatModelDriver;
+  /**
+   * A streamed answer's TOTAL wall-clock ceiling per attempt (#1462), counted from the request and
+   * whatever data keeps coming: `timeout` bounds only the silence between two chunks, so a trickle
+   * would run on for hours. Required: the worst case of a call in time is built from it.
+   */
+  readonly maxStreamDuration: Milliseconds;
+}
+
+/**
+ * A decisions driver provider (`DecisionsDriver(…)`): it does not stream text, so `timeout` bounds
+ * the whole call and there is no `maxStreamDuration` to set.
+ */
+export interface DecisionsDriverModelProviderOptions extends DriverModelProviderBase {
+  readonly driver: DecisionsModelDriver;
+  readonly maxStreamDuration?: undefined;
+}
+
+/** A driver provider's options: a chat driver names `maxStreamDuration`, a decisions driver has none. */
+export type DriverModelProviderOptions =
+  ChatDriverModelProviderOptions | DecisionsDriverModelProviderOptions;
 
 /** `@ModelProvider({ … })`: where models are served from and how calls to it behave (#266). */
 export type ModelProviderOptions = TransportModelProviderOptions | DriverModelProviderOptions;

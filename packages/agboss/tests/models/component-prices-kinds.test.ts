@@ -25,7 +25,7 @@ import {
   OpenAiCompatibleDriver,
 } from "../../src/models/index.js";
 import { modelPricingOf, directoryOf } from "../../src/models/workflow-models.js";
-import { seconds, usd } from "../../src/units/index.js";
+import { seconds, usd, minutes } from "../../src/units/index.js";
 import { instanceCalls } from "./gateway.js";
 import { providerStub } from "./stub.js";
 
@@ -33,6 +33,7 @@ import { providerStub } from "./stub.js";
   name: "priced-model-provider",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://priced.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "p/model": { inputPerMillion: usd(10), outputPerMillion: usd(20) },
   }),
@@ -44,6 +45,7 @@ class PricedProvider {}
   name: "other-model-provider",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://other.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "p/model": { inputPerMillion: usd(1000), outputPerMillion: usd(2000) },
   }),
@@ -54,6 +56,7 @@ class OtherProvider {}
   name: "bare-model-provider",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://bare.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
 })
 class BareProvider {}
 

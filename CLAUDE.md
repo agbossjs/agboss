@@ -418,7 +418,8 @@ import { minutes } from "@agboss/core/units";
     apiKey: secret("OPENROUTER_API_KEY"),
     baseUrl: env("OPENROUTER_BASE_URL", { default: "https://openrouter.ai/api/v1" }),
   }),
-  timeout: minutes(2), // per attempt
+  timeout: minutes(2),
+  maxStreamDuration: minutes(5), // per attempt
   cost: ModelCost.fromResponse(), // OpenRouter returns usage.cost; no cost → unpriced calls, no retry, no breaker
 })
 export class OpenRouterModelProvider {}

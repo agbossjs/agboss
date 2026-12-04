@@ -10,6 +10,7 @@ import { A2AClientOperation, A2ARemoteCallReason } from "./a2a-client-errors.js"
 import type { A2AMeshSigned } from "./a2a-mesh-seam.js";
 import { hasSafeIds, safeTaskIdOf } from "./a2a-task-errors.js";
 import { notSentOf, wireErrorOf } from "./a2a-wire-errors.js";
+import { z } from "zod";
 import { parsedStoredJson } from "../../infrastructure/stored-step.js";
 
 /**
@@ -222,7 +223,9 @@ export async function sentOf(
 
 /** The reply message a store kept as JSON text. */
 const replyOf = (text: string): Message =>
-  Message.fromJSON(parsedStoredJson({ what: "a2a call reply message", text }));
+  Message.fromJSON(
+    parsedStoredJson({ what: "a2a call reply message", text, schema: z.looseObject({}) }),
+  );
 
 /** An accepted answer from what was stored. */
 export function acceptedOf(

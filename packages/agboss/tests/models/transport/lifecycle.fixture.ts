@@ -29,6 +29,7 @@ export class LifecycleLog {
   name: "lifecycle-model-provider",
   description: "A transport with lifecycle hooks",
   timeout: seconds(30),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 100,
