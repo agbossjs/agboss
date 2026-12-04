@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { type Usd } from "../units/index.js";
+import type { BuildStore } from "./build-types.js";
 import type { StatusContext, ThreadStatusTransition } from "./status-transition.js";
 /** Terminology: a Turn is one question → replyWith round (one run). A thread is a client's sequence of Turns. */
 
@@ -195,7 +196,7 @@ export interface TurnTree {
 }
 
 /** Durable memory of runs: threads, Turns, their quality scores and conversation summaries. */
-export interface TurnStore extends MemoryStore, ConfigStore {
+export interface TurnStore extends MemoryStore, ConfigStore, BuildStore {
   /** Runs `work` on the store's own database (#1471: the erasure of its tables). */
   readonly onDatabase?: <T>(work: (database: DatabaseSync) => T) => T;
   /** A new thread (`NewThread`); its id. */
@@ -297,4 +298,6 @@ export type TurnRecords = Omit<
   | "markNotTaken"
   | "pauseAnswersOf"
   | "statusHistory"
+  // the build store is the repository's `builds` (#1465), not a method of every record call site
+  | keyof BuildStore
 >;

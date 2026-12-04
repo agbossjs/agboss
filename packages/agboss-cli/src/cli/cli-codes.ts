@@ -93,6 +93,26 @@ export const USAGE_CODES: readonly CliCode[] = [
     "agboss signers list shows who may approve",
   ),
   usage(
+    "eval.intent-required",
+    "a change of what is right (an expectation, a tool assertion, a pause outcome, a retirement, a threshold) is signed under an approved intent change, and none was named — the kind of the change is read from the parts that moved, never from --kind",
+    "write eval-suites/intent-changes/<workflow>/<id>.intent.yaml, have it signed (agboss eval approve --item intent-change:<workflow>/<id>), then pass --intent <workflow>/<id>",
+  ),
+  usage(
+    "eval.intent-not-approved",
+    "the intent change named is a draft nobody signed, was edited after it was signed, or its signer was revoked",
+    "agboss eval review shows its state; an intent change is signed by a person and never edited afterwards (a later meaning is a new one that supersedes it)",
+  ),
+  usage(
+    "eval.intent-scope",
+    "the intent change's scope does not cover the cohorts the case had when it was approved, names no cohort, or names an invariant",
+    "name the cohorts the change is for in scope.cohorts; an invariant (Path Scope, compensation, budgets, tenancy, PII, a security case) is in no scope",
+  ),
+  usage(
+    "eval.intent-covers-invariant",
+    "an invariant case is never rewritten or retired under an intent change",
+    "change the invariant with a person's review outside an intent change: a new case beside it, never a rewrite",
+  ),
+  usage(
     "usage.signing-unavailable",
     "ssh-keygen could not run on this machine",
     "install OpenSSH with FIDO2 support (brew install openssh)",

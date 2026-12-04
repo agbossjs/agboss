@@ -24,6 +24,7 @@ import { baseRefOf, hasBaselineOf } from "./baseline-presence.js";
 
 export { hasBaselineIn } from "./baseline-presence.js";
 import { collectSurfaces } from "./surfaces-cli.js";
+import type { IntentFiles } from "./intent-files.js";
 import { readTrust, type TrustState } from "./trust-store.js";
 
 /**
@@ -46,6 +47,11 @@ export interface Analysis {
   readonly suiteFiles: ReadonlyMap<string, string>;
   /** The cohorts of each case by its item id: what `--tag` selects by. */
   readonly cohorts: ReadonlyMap<string, readonly string[]>;
+  /** The intent change files (#1449): items of the ledger, and the problems of those that do not read. */
+  readonly intentFiles: IntentFiles;
+  /** What a baseline records of the project's policy and the application a workflow suite runs on (#863), for the attribution of a failed case (#1449). */
+  readonly projectPolicy: string;
+  readonly applicationDigestOf: () => string | undefined;
 }
 
 /**
@@ -59,10 +65,12 @@ export const projectHasBaseline = (context: CommandContext, command = "eval revi
 /** The surfaces, the trust files and every item's derived state; with `--suite` only that suite's items and what it uses. */
 export async function analyse(context: CommandContext, command = "eval review"): Promise<Analysis> {
   const suite = textOption(context.values, "suite");
-  const { surfaces, root, suiteFiles, cohorts } = await collectSurfaces(context, {
-    withPolicy: true,
-    ...(suite === undefined ? {} : { suite }),
-  });
+  const { surfaces, root, suiteFiles, cohorts, intentFiles, projectPolicy, applicationDigestOf } =
+    await collectSurfaces(context, {
+      withPolicy: true,
+      withIntents: true,
+      ...(suite === undefined ? {} : { suite }),
+    });
   const trust = readTrust(context, root);
   const none = verifyLedger(
     "",
@@ -81,6 +89,9 @@ export async function analyse(context: CommandContext, command = "eval review"):
     findings: findingsOfStatuses(statuses, { hasBaseline: projectHasBaseline(context, command) }),
     suiteFiles,
     cohorts,
+    intentFiles,
+    projectPolicy,
+    applicationDigestOf,
   };
 }
 

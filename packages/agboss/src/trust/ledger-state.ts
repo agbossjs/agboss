@@ -156,7 +156,10 @@ function findingOf(status: ItemStatus, hasBaseline: boolean): LedgerFinding | un
     case ItemState.Forked:
       return forkedFinding(status);
     case ItemState.Draft:
-      return draftFinding(status, hasBaseline);
+      // a proposed intent change decides nothing until it is signed (#1449): it is no unsigned item of the gate
+      return status.itemId.startsWith("intent-change:")
+        ? undefined
+        : draftFinding(status, hasBaseline);
   }
   return undefined;
 }

@@ -1,4 +1,5 @@
 import type { StartedBuild } from "../manifest/build-status.js";
+import { buildDepsOf, type OwnBuild } from "./own-build.js";
 import type { MeterProvider, TracerProvider } from "@opentelemetry/api";
 import { withChainedChildren } from "./pii-chain.js";
 import { type AssembledWorkflow } from "../workflow.js";
@@ -166,6 +167,7 @@ export interface BuildOptions extends AppDepsOptions {
 export interface WorkflowDepsParts {
   /** The instance's build (#1461), checked at start. */
   readonly build?: StartedBuild;
+  readonly ownBuild?: OwnBuild;
   readonly infrastructure: Infrastructure;
   /** The application's instances in creation order; absent = this workflow runs its own hooks. */
   readonly created?: unknown[];
@@ -276,7 +278,7 @@ export async function createWorkflowDeps(
     ...components,
     pii,
     budgets,
-    ...(parts.build === undefined ? {} : { build: parts.build }),
+    ...buildDepsOf(parts),
     turns,
     evaluation: evaluationFor(bundle, { turns, budgets }, gateway),
     tracing,

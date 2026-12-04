@@ -111,9 +111,23 @@ export { InMemoryFencedEffectRepository } from "../infrastructure/in-memory-fenc
 // every type an infrastructure contract's members name (#511 AC4, tests/public-api/contract-types):
 // a store outside the core implements the contract with these, never derives them from the class
 export type {
+  BuildBeat,
+  BuildRef,
+  BuildRegistration,
+  BuildStamp,
+  BuildStore,
   ConfigSnapshot,
+  ExecutionBuild,
+  LiveBuild,
   NewSummary,
   NewTurn,
+  RegisteredBuild,
+  RestingCount,
+  RestingRoot,
+  RestingRootPage,
+  StampOutcome,
+  StoredSnapshot,
+  StrandedQuery,
   Summary,
   Turn,
   TurnOutcome,

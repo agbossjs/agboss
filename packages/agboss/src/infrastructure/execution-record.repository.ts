@@ -18,6 +18,7 @@ export { ExecutionRecordRepository } from "./execution-record-contract.js";
 export type { ExecutionRecordStatusQuery } from "./execution-record-status-page.js";
 import {
   createSqliteTurnStore,
+  type BuildStore,
   memoryStatusLog,
   pauseAnswerEntryOf,
   type ConfigSnapshot,
@@ -150,6 +151,9 @@ export class TurnStoreRecordRepository extends ExecutionRecordRepository {
   }
   configSnapshots(workflow: string, version: string): Promise<ConfigSnapshot[]> {
     return this.store.configSnapshots(workflow, version);
+  }
+  get builds(): BuildStore {
+    return this.store;
   }
   recentOriginals(workflow: string, limit: number): Promise<Turn[]> {
     return this.store.recentOriginals(workflow, limit);

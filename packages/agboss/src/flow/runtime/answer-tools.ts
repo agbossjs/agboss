@@ -111,14 +111,14 @@ export interface AgentAnswer {
 }
 
 /**
- * A valid reading: the answer, and the position in the agent's answer tools of the tool each value
+ * A valid reading: the answer, and the name of the agent's answer tool each value
  * was answered with — one for a single answer, one per item of a list (#262 S125: a judge's
  * `variant` is that tool's class, never guessed from the value's shape).
  */
 export interface ValidAnswerReading {
   readonly kind: "valid";
   readonly answer: AgentAnswer;
-  readonly answeredWith: readonly number[];
+  readonly answeredWith: readonly string[];
   /** The answer as it may be shown to a guardrail or a record: its files as `redactedFileOf` shows them (#899 §0). */
   readonly shown: unknown;
   /** The files in the answer (#899 §8), in order. */
@@ -131,8 +131,8 @@ export type AnswerReading =
 const problemOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-/** The position of a call's answer tool among the agent's answer tools. */
-const positionOf = (tools: AnswerTools, call: AnswerCall): number => tools.tools.indexOf(call.tool);
+/** The name of a call's answer tool: the variant a value was answered with (#1465: a name, never a position, so a checkpoint survives a reordered or extended `oneOf`). */
+const variantOf = (call: AnswerCall): string => call.tool.name;
 
 /** One answer value: files picked by number when a picker is given, then validated; its files and its shown form. */
 function checkedValue(tool: AnswerTool, raw: unknown, picker: FilePicker | undefined) {
@@ -158,7 +158,7 @@ export function readAnswer(
       return {
         kind: "valid",
         answer: tools.hasVariants ? { value, variant: only.tool.dto.name } : { value },
-        answeredWith: [positionOf(tools, only)],
+        answeredWith: [variantOf(only)],
         shown,
         files,
       };
@@ -174,7 +174,7 @@ export function readAnswer(
     const shown = checked.map(({ call, shown: item }) =>
       tools.hasVariants ? { variant: call.tool.dto.name, value: item } : item,
     );
-    const answeredWith = items.map(({ call }) => positionOf(tools, call));
+    const answeredWith = items.map(({ call }) => variantOf(call));
     return {
       kind: "valid",
       answer: { value },

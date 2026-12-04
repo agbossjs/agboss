@@ -4,11 +4,16 @@
  * instruction arrives only with `--show-text`, inside an envelope marked untrusted and as from
  * production; drafts it writes carry their provenance.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ComponentKind, ExecutionHistoryStatus, type ExecutionHistoryRecord } from "@agboss/core";
+import {
+  ComponentKind,
+  ExecutionHistoryStatus,
+  PauseResolution,
+  type ExecutionHistoryRecord,
+} from "@agboss/core";
 import { openExecutionHistory } from "@agboss/core/internal";
 import { SqliteHistoryApplication } from "../../../agboss/tests/infrastructure/sqlite/fixtures/history.application.js";
 import { CostReport } from "../../../agboss/src/finops/usage.js";
@@ -194,6 +199,62 @@ describe("#1030: agboss eval mine-traces", () => {
     });
     expect(drafts).not.toContain("wire the money");
     expect(readFileSync(join(CWD, "labels.jsonl"), "utf8")).toBe("");
+  });
+
+  it("#1449: --propose-intents writes a draft intent change per cohort that agrees in direction — no cohort, no statement, evidence by id only, never over a file that is there, never signed", async () => {
+    const opened = await openExecutionHistory(SqliteHistoryApplication, { processEnv: ENV });
+    const correction = [
+      {
+        executionId: "x",
+        step: {
+          component: { name: "desk-agent", kind: ComponentKind.Agent },
+          nodeId: "n1",
+          visitNumber: 1,
+          idempotencyKey: "k-1",
+          copyNumber: 0,
+        },
+        respondent: "owner",
+        askedAt: "2026-10-02T09:00:00.000Z",
+        trail: [],
+        target: "refund-approval",
+        toolCall: {},
+        resolution: PauseResolution.Replied,
+        decision: { approved: false },
+      },
+    ] as never;
+    const day = (n: number): string => `2026-10-${String(n).padStart(2, "0")}T09:00:00.000Z`;
+    await opened.history.save(recordOf("b1", day(1), { tenantId: "beta", feedback: [negative] }));
+    await opened.history.save(recordOf("b2", day(3), { tenantId: "beta", feedback: [negative] }));
+    await opened.history.save(recordOf("b3", day(5), { tenantId: "beta", pauses: correction }));
+    await opened.history.save(recordOf("b4", day(12), { tenantId: "beta", pauses: correction }));
+    await opened.history.save(recordOf("b5", day(14), { tenantId: "beta", pauses: correction }));
+    await opened.close();
+    const mine = (...more: string[]) =>
+      agboss(
+        [...MINE, "--tenant", "beta", ...SINCE, "--propose-intents", "--json", ...more],
+        CWD,
+        ENV,
+      );
+
+    const call = await mine();
+    expect(call.code).toBe(0);
+    const [created] = (envelope(call) as { created: string[] }).created;
+    expect(created).toMatch(/^eval-suites\/intent-changes\/eval-desk-workflow\/.+\.intent\.yaml$/u);
+    const text = readFileSync(join(CWD, created ?? ""), "utf8");
+    expect(text).toContain("TODO");
+    expect(text).toContain("cohorts: []");
+    expect(text).toContain("executionIds");
+    expect(text).not.toContain("status");
+    expect(text).not.toContain("wire the money");
+    // a second mining keeps the file: a person's edits and a signed intent change stay
+    writeFileSync(join(CWD, created ?? ""), `${text}# edited\n`);
+    const again = await mine();
+    expect((envelope(again) as { created: string[] }).created).toEqual([]);
+    expect(readFileSync(join(CWD, created ?? ""), "utf8")).toContain("# edited");
+    // not asked: nothing is written
+    const quiet = await agboss([...MINE, "--tenant", "acme", ...SINCE, "--json"], CWD, ENV);
+    expect(existsSync(join(CWD, "eval-suites", "intent-changes", "other"))).toBe(false);
+    expect(quiet.code).toBe(0);
   });
 
   it("a tenant is named, or all of them, or an export — and a file that is no export is refused", async () => {

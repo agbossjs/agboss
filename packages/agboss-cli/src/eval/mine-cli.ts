@@ -5,6 +5,9 @@ import {
   disagreementLineOf,
   DRAFTED_BUCKETS,
   draftsOf,
+  intentDraftOf,
+  intentPathOf,
+  intentTextOf,
   Miner,
   perBucket,
   surrogateSaltOf,
@@ -63,6 +66,31 @@ function linesOf(report: MiningReport): string[] {
   return lines;
 }
 
+/**
+ * Writes the draft intent changes the mining proposes (#1449): one file per proposal under `eval-suites/intent-changes/`,
+ * never over a file that is there (a person's edits and a signed intent change stay), each a draft until an approver
+ * signs it. The cohorts and the statement are left for a person: the miner knows a route, not who the users are.
+ */
+function writeIntentDrafts(
+  context: CommandContext,
+  report: MiningReport,
+  now: Date,
+): readonly string[] {
+  const written: string[] = [];
+  for (const proposal of report.intentChangeProposals) {
+    const draft = intentDraftOf(proposal, `mine-${now.toISOString()}`);
+    const path = intentPathOf(draft);
+    if (existsSync(resolve(context.io.cwd, path))) {
+      context.say(`kept ${path}: a file is already there`);
+      continue;
+    }
+    writeOutputFile(context, path, intentTextOf(draft));
+    context.say(`draft intent change (a draft until a person signs it) → ${path}`);
+    written.push(path);
+  }
+  return written;
+}
+
 /** The project's committed salt (`eval/surrogate.salt`), when it has one (#885). */
 function surrogateSaltOverride(context: CommandContext): string | undefined {
   const file = resolve(context.io.cwd, "eval", "surrogate.salt");
@@ -109,7 +137,8 @@ export async function evalMineTracesCommand(context: CommandContext): Promise<Co
           lines.push(disagreementLineOf(found, signal));
         };
   for await (const record of recordsOf(context, reading)) miner.add(record, onDisagreement);
-  const report = shortened(miner.report(), limitOf(context));
+  const mined = miner.report();
+  const report = shortened(mined, limitOf(context));
   const created: string[] = [];
   if (labels !== undefined) {
     writeOutputFile(context, labels, lines.map((line) => `${line}\n`).join(""));
@@ -117,6 +146,8 @@ export async function evalMineTracesCommand(context: CommandContext): Promise<Co
   }
   if (flagOption(context.values, "promote-drafts"))
     created.push(writeDrafts(context, miner, reading));
+  if (flagOption(context.values, "propose-intents"))
+    created.push(...writeIntentDrafts(context, mined, now));
   for (const line of linesOf(report)) context.say(line);
   return { result: report, created };
 }

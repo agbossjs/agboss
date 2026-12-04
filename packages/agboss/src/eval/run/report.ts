@@ -11,6 +11,10 @@ import type { ComponentKind } from "../../flow/runtime/records.js";
 import type { EvalTier } from "../suite/tier.js";
 import type { EvalRunPolicy } from "../suite/policy.js";
 import { caseMetricsOf, type EvalCaseMetrics } from "./case-metrics.js";
+import type { CaseAttribution } from "../intent/failure-attribution.js";
+import { EvalRunMode, EvalStopReason } from "./report-modes.js";
+
+export { EvalRunMode, EvalStopReason };
 
 /**
  * The run artifact of `agboss eval run --report <run.json>` (#396 PR 2, S3): every case run `runs`
@@ -35,25 +39,6 @@ export const EVAL_RUN_SCHEMA_VERSION = 6;
 
 /** The version this agboss reads. */
 export type EvalRunSchemaVersion = typeof EVAL_RUN_SCHEMA_VERSION;
-
-/**
- * How a suite is run (#864). `FastGate` (the default of a local or pull-request run) stops a case as
- * soon as its gate is decisively violated: the first failed run ends its `1..k`, a failed variant
- * ends the variants, and a failed case runs no variants. `StabilityMeasurement` (`--mode stability`)
- * runs every planned repetition and every variant, so an intermittent failure shows as instability.
- */
-export enum EvalRunMode {
-  FastGate = "fast-gate",
-  StabilityMeasurement = "stability",
-}
-
-/** Why a case ran fewer runs than it planned. */
-export enum EvalStopReason {
-  /** A run failed: pass^k is decided (false); the runs left were not run. */
-  FastGateFailed = "fast-gate-failed",
-  /** The suite's `--max-spend` / `--max-tokens` was reached: the runs left were not run (`eval.budget-exceeded`). */
-  BudgetExceeded = "budget-exceeded",
-}
 
 /**
  * What a pass@k or a pass^k is (#864): known, or `"unknown"` when the runs that did not run could
@@ -177,6 +162,8 @@ export interface EvalCaseReport {
   readonly isInvariant?: boolean;
   /** What it cost and how it went per executed run: a baseline keeps it for the ratchet and the Pareto budgets (#864). */
   readonly metrics?: EvalCaseMetrics;
+  /** Why a failed approved case failed (#1449): a note, never a verdict; no gate reads it and a baseline never keeps it. */
+  readonly attribution?: CaseAttribution;
 }
 
 /** The suite's totals. */

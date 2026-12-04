@@ -1,6 +1,7 @@
 import type { Page } from "../app/page.js";
 import type { ExecutionRecordStatusQuery } from "./execution-record-status-page.js";
 import type {
+  BuildStore,
   ConfigSnapshot,
   NewSummary,
   NewTurn,
@@ -140,6 +141,12 @@ export abstract class ExecutionRecordRepository {
     snapshot: string,
   ): Promise<{ readonly drift: boolean }>;
   abstract configSnapshots(workflow: string, version: string): Promise<ConfigSnapshot[]>;
+  /**
+   * The build store (#1465, ADR-0043): a build saves its resume snapshot once under its hash and takes a monotonic rank
+   * per `buildId`; each root execution names the build that started it and the one that took it last; liveness rows
+   * say which builds are alive. One property, so a store of its own implements one object (`BuildStore`).
+   */
+  abstract readonly builds: BuildStore;
   /** The latest `limit` original answered records of a workflow, oldest first. */
   abstract recentOriginals(workflow: string, limit: number): Promise<Turn[]>;
   /** Records of the thread after the compaction's last summary, oldest first (#120 PR 3). */

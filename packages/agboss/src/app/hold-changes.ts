@@ -1,6 +1,6 @@
 import { AGBossError } from "../core/errors.js";
 import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/index.js";
-import type { HeldTree } from "../infrastructure/execution-hold.js";
+import { HoldReason, type HeldTree } from "../infrastructure/execution-hold.js";
 import { PauseStatus } from "../infrastructure/pause-record.js";
 import {
   HeldChangeOutcome,
@@ -9,7 +9,13 @@ import {
   type HeldCommand,
   type HeldExecution,
 } from "./hold-types.js";
-import { limitOf, selectedPage, shownOf, type HoldSurface } from "./hold-commands.js";
+import {
+  HoldLiftRefused,
+  limitOf,
+  selectedPage,
+  shownOf,
+  type HoldSurface,
+} from "./hold-commands.js";
 
 /**
  * The bulk changes over the executions the framework holds (#1458, ADR-0040): `app.liftHold` and `app.cancelHeld`.
@@ -41,6 +47,7 @@ export async function liftedTree(
   command: HeldCommand = {},
 ): Promise<boolean> {
   const tenantOfTree = { tenantId: tree.tenantId, rootExecutionId: tree.rootExecutionId };
+  await assertLiftingBuildRanksAbove(surface, tree);
   const latched = await surface.leases.latchHoldLift(tenantOfTree);
   if (latched === undefined) return false;
   const { liftAt } = latched;
@@ -65,6 +72,19 @@ export async function liftedTree(
       : liftTransitionOf({ tenantId: tree.tenantId, threadId: record.threadId }, command),
   );
   return true;
+}
+
+/**
+ * A hold raised because no build could continue the execution is lifted only by a build whose rank is not below the
+ * one that took it last: otherwise the lift would hand it to a build that refuses it again (ADR-0043, decision 69).
+ */
+async function assertLiftingBuildRanksAbove(surface: HoldSurface, tree: HeldTree): Promise<void> {
+  if (tree.hold.reason !== HoldReason.NoCompatibleBuild || surface.build === undefined) return;
+  const latest = await surface.build.latestRank(tree.tenantId, tree.rootExecutionId);
+  if (latest === undefined || (await surface.build.rank()) >= latest) return;
+  throw new HoldLiftRefused(
+    `no build alive has the rank of the one that took ${tree.rootExecutionId} last (${String(latest)}): run agboss snapshots activate --build <buildId> for the build that can continue it, then lift`,
+  );
 }
 
 const changeOf = (held: HeldExecution, outcome: HeldChangeOutcome, code?: string): HeldChange => ({

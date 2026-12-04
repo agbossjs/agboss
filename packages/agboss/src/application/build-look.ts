@@ -1,0 +1,158 @@
+import { OwnBuild, type OldSnapshot } from "../app/own-build.js";
+import { HoldReason } from "../infrastructure/execution-hold.js";
+import type { Infrastructure } from "../infrastructure/contracts.js";
+import { leasingOf } from "../infrastructure/contracts.js";
+import { PauseStatus } from "../infrastructure/pause-record.js";
+import type { FrameworkLog } from "../infrastructure/logger.js";
+import { restingProblems } from "../resume/resume-relation.js";
+import type { RestingPoint } from "../resume/resume-problems.js";
+import {
+  StatusTrigger,
+  ThreadStatus,
+  type BuildRef,
+  type LiveBuild,
+  type RestingRoot,
+} from "../turns/index.js";
+import { minutes } from "../units/index.js";
+import type { TimerLook } from "./pause-timers.js";
+
+/**
+ * The builds look of the pause timers (#1465, ADR-0043): each tick the instance renews its liveness row, and — while no
+ * build alive can continue an execution that rests under another — holds it, before its pause deadline can expire it.
+ * While one live build can continue it (a rolling deployment) nothing is held. Held, it is on the list of
+ * `app.listHeld` with `HoldReason.NoCompatibleBuild`, and a rollback's `agboss snapshots activate` and one lift bring it back.
+ */
+
+/** Roots one page of the stranded scan reads, and pages one tick goes through. */
+export const STRANDED_PAGE = 50;
+const STRANDED_PAGES_PER_TICK = 4;
+/** How often the snapshots nothing names are swept. */
+const SNAPSHOT_SWEEP_EVERY = minutes(10);
+
+/** The snapshot of a live build, as this instance can read it: its own, or the store's; `undefined` when it cannot be read. */
+async function snapshotOfLive(own: OwnBuild, live: LiveBuild): Promise<OldSnapshot> {
+  if (live.snapshotHash === own.ref?.snapshotHash)
+    return { kind: "snapshot", snapshot: own.snapshot };
+  return own.oldSnapshot(live.snapshotHash);
+}
+
+/** Whether a live build can continue an execution resting at `points` under the build `latest`. */
+async function canContinue(
+  own: OwnBuild,
+  live: LiveBuild,
+  held: { readonly latest: BuildRef; readonly points: readonly RestingPoint[] },
+): Promise<boolean> {
+  if (live.buildSequence < held.latest.buildSequence) return false;
+  if (live.snapshotHash === held.latest.snapshotHash) return true;
+  const old = await own.oldSnapshot(held.latest.snapshotHash);
+  // a snapshot nobody can read: not held on a guess (its absence is the resume's refusal, a missing one is for an operator)
+  if (old.kind !== "snapshot") return true;
+  const next = await snapshotOfLive(own, live);
+  // a newer build alive that this instance cannot read may well continue it: nothing is held for a build unseen
+  if (next.kind !== "snapshot") return true;
+  return held.points.every(
+    (point) => restingProblems(old.snapshot, next.snapshot, point).length === 0,
+  );
+}
+
+/** The pending pauses of a root, as the points it rests at. */
+async function pointsOf(
+  infrastructure: Infrastructure,
+  root: RestingRoot,
+): Promise<readonly RestingPoint[]> {
+  const pauses = await infrastructure.pausedExecutions.findAllByTenantIdAndRootExecutionId(
+    root.tenantId,
+    root.rootExecutionId,
+  );
+  return pauses
+    .filter((pause) => pause.status === PauseStatus.Pending)
+    .map((pause) => ({ workflow: pause.workflow, node: pause.nodeId }));
+}
+
+/** Holds one root: durable, fencing its lease token, its history row in the same step; logged once. */
+async function hold(
+  own: OwnBuild,
+  infrastructure: Infrastructure,
+  log: FrameworkLog,
+  root: RestingRoot,
+): Promise<void> {
+  const record = await infrastructure.records.findByTenantIdAndRunId(
+    root.tenantId,
+    root.rootExecutionId,
+  );
+  if (record === undefined) return;
+  const reason = HoldReason.NoCompatibleBuild;
+  const raised = await leasingOf(infrastructure).repository.raiseFrameworkHold(
+    { tenantId: root.tenantId, rootExecutionId: root.rootExecutionId },
+    { reason, heldByBuildId: own.ref?.buildId },
+    {
+      tenantId: root.tenantId,
+      threadId: record.threadId,
+      toStatus: ThreadStatus.Held,
+      trigger: StatusTrigger.Hold,
+      reason,
+    },
+  );
+  log.warn(
+    "execution.held",
+    `execution ${root.rootExecutionId} is held by the framework (${raised.reason}): no build alive can continue it — deploy one that can, or roll back (agboss snapshots activate), then lift the hold`,
+    { executionId: root.rootExecutionId, tenantId: root.tenantId },
+  );
+}
+
+/** One scan: the resting roots under another snapshot or a higher rank than any live build, held when none alive can continue them. */
+export async function holdStranded(
+  own: OwnBuild,
+  infrastructure: Infrastructure,
+  log: FrameworkLog,
+  from?: string,
+): Promise<{ readonly held: number; readonly next?: string | undefined }> {
+  const live = await own.records.liveBuilds(own.application, own.aliveSince());
+  if (live.length === 0) return { held: 0 };
+  const query = {
+    application: own.application,
+    liveSnapshotHashes: [...new Set(live.map((one) => one.snapshotHash))],
+    highestLiveSequence: Math.max(...live.map((one) => one.buildSequence)),
+    limit: STRANDED_PAGE,
+  };
+  let held = 0;
+  let after = from;
+  for (let page = 0; page < STRANDED_PAGES_PER_TICK; page += 1) {
+    const found = await own.records.strandedRoots({ ...query, after });
+    for (const root of found.items) {
+      const points = await pointsOf(infrastructure, root);
+      if (points.length === 0) continue;
+      const can = await Promise.all(
+        live.map((one) => canContinue(own, one, { latest: root.latest, points })),
+      );
+      if (can.some(Boolean)) continue;
+      await hold(own, infrastructure, log, root);
+      held += 1;
+    }
+    after = found.next;
+    if (after === undefined) break;
+  }
+  // a scan that did not reach the end goes on from here at the next tick: no root behind the first pages is never looked at
+  return { held, next: after };
+}
+
+/** The look: the beat, the stranded scan, now and then the sweep of the snapshots nothing names. */
+export function buildLookOf(
+  own: OwnBuild,
+  infrastructure: Infrastructure,
+  log: FrameworkLog,
+): TimerLook {
+  let sweptAt = Number.NEGATIVE_INFINITY;
+  let cursor: string | undefined;
+  return {
+    name: "builds",
+    run: async () => {
+      await own.beat();
+      cursor = (await holdStranded(own, infrastructure, log, cursor)).next;
+      const now = own.clock.now().getTime();
+      if (now - sweptAt < SNAPSHOT_SWEEP_EVERY) return;
+      sweptAt = now;
+      await own.records.sweepSnapshots(own.application, own.aliveSince());
+    },
+  };
+}

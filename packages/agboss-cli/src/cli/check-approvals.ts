@@ -3,16 +3,21 @@ import { relative } from "node:path";
 import {
   deriveStates,
   findingsOfStatuses,
+  intentFindings,
+  ledgerFinding,
+  LedgerCode,
   notAppendedFindings,
   registryNotExtendedFindings,
   verifyLedger,
   type LedgerFinding,
+  type VerifiedLedger,
 } from "@agboss/core/internal";
 import { analyse, NEEDS_SIGNING } from "../eval/approve-analysis.js";
 import { baseRefOf, hasBaselineOf, textAtRef } from "../eval/baseline-presence.js";
 import { rootOf } from "../eval/surfaces-cli.js";
 import { contextOf } from "../eval/source-context.js";
 import { policySurfaceOf } from "../eval/project-policy.js";
+import { readIntentFiles, type IntentFiles } from "../eval/intent-files.js";
 import { readTrust, trustPathsOf, type TrustState } from "../eval/trust-store.js";
 import { applicationPathOf } from "./application-path.js";
 import {
@@ -147,6 +152,19 @@ function trustProblems(
   ];
 }
 
+/** What the intent changes say (#1449): the files that do not read, and the intent rules over the verified ledger. */
+function intentFindingsOf(
+  files: IntentFiles,
+  ledger: VerifiedLedger | undefined,
+): readonly LedgerFinding[] {
+  const unread = files.problems.map((one) =>
+    ledgerFinding(LedgerCode.IntentInvalid, `${one.file} ${one.reason}`),
+  );
+  return ledger === undefined
+    ? unread
+    : [...unread, ...intentFindings({ ledger, intents: files.intents })];
+}
+
 /** The problems of the registry, the ledger and the surfaces against their approvals; the base branch's ledger when `--base` names one. */
 export async function approvalProblems(target: GateCheckTarget): Promise<readonly CheckProblem[]> {
   const { context } = target;
@@ -156,7 +174,10 @@ export async function approvalProblems(target: GateCheckTarget): Promise<readonl
   const moved = movedProjectProblems(context, ref, root, applicationPathOf(context).file);
   if (moved.length > 0) return moved;
   const found = await analyse(context, "gate check");
-  return trustProblems(context, ref, paths, found.trust, found.findings);
+  return trustProblems(context, ref, paths, found.trust, [
+    ...found.findings,
+    ...intentFindingsOf(found.intentFiles, found.trust.ledger),
+  ]);
 }
 
 /**
@@ -179,11 +200,20 @@ export function approvalDataProblems(target: GateDataTarget): Promise<readonly C
     { records: [], genesisHash: undefined, signers: new Map(), findings: [] },
     trust.mode,
   );
-  const statuses = deriveStates(trust.ledger ?? none, [
+  // the intent change files are YAML read as data, so the intent rules hold in this mode too (#1449)
+  const intents = readIntentFiles(root);
+  const current = [
     { itemId: policy.itemId, hash: policy.hash },
-  ]).filter((one) => one.itemId === policy.itemId);
+    ...[...intents.intents].map(([itemId, one]) => ({ itemId, hash: one.hash })),
+  ];
+  const statuses = deriveStates(trust.ledger ?? none, current).filter(
+    (one) => one.itemId === policy.itemId || one.itemId.startsWith("intent-change:"),
+  );
   const hasBaseline = hasBaselineOf(context, ref);
   return Promise.resolve(
-    trustProblems(context, ref, paths, trust, findingsOfStatuses(statuses, { hasBaseline })),
+    trustProblems(context, ref, paths, trust, [
+      ...findingsOfStatuses(statuses, { hasBaseline }),
+      ...intentFindingsOf(intents, trust.ledger),
+    ]),
   );
 }

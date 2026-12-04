@@ -33,13 +33,18 @@ export function effectGuardShard() {
 
 /**
  * The `trust` shard (#1466, #1467) of `stryker.config.mjs`: the approval ledger and the signers' registry with
- * their SSHSIG verification, the canonical form and what a signature covers — every protected surface. A forged
+ * their SSHSIG verification, the canonical form and what a signature covers — every protected surface — and the intent changes a change of what is right is signed under (#1449). A forged
  * approval or a hash that ignores a part of what the gate decides is a gate turned green: no mutant lives.
  */
 export function trustShard() {
   return {
     configFile: "vitest.mutation-trust.config.ts",
-    mutate: ["src/trust/*.ts", "src/eval/surface/*.ts", "src/internal-trust.ts"],
+    mutate: [
+      "src/trust/*.ts",
+      "src/eval/surface/*.ts",
+      "src/eval/intent/*.ts",
+      "src/internal-trust.ts",
+    ],
   };
 }
 
@@ -84,6 +89,25 @@ export function manifestShard() {
       "src/run/snapshot-guard.ts",
       "src/application/instance-build.ts",
       "src/internal-manifest.ts",
+    ],
+  };
+}
+
+/**
+ * The `resume` shard (#1465, ADR-0043): the relation between two snapshots — every channel, the walk of the new
+ * graph from a resting point — the build store (rank, liveness, the identity an execution is stamped with), the
+ * decision of who may continue an execution (the rank that never goes down, the relation, the project's policy), the
+ * look that holds what no live build can continue, and the lift that asks the rank. A resume the relation lets through
+ * wrongly continues an execution on state it cannot read: no mutant lives.
+ */
+export function resumeShard() {
+  return {
+    configFile: "vitest.mutation-resume.config.ts",
+    mutate: [
+      "src/resume/resume-{flow,other-checks,problems,read,relation,scope-checks,site}.ts",
+      "src/app/{own-build,resume-gate,resting-point}.ts",
+      "src/application/build-look.ts",
+      "src/turns/builds{,-executions,-rows}.ts",
     ],
   };
 }

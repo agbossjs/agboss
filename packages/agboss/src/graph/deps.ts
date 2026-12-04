@@ -31,11 +31,14 @@ import type { StepEntries } from "../flow/runtime/step-entries.js";
 import type { CompensationParts } from "../flow/runtime/compensation/registry.js";
 import type { RemoteChildren } from "../flow/runtime/remote/remote-child.js";
 import type { ExecutionLimitsOf } from "../flow/decorators/workflow.js";
+import type { ExecutionBuildStamp } from "../run/build-stamp.js";
 
 /** What the workflow's graph is built from: its analysed paths, its agents and their parts. */
 export interface GraphDeps<TName extends string> {
   /** The build the instance runs (#1461): what a served model snapshot is held to; absent = nothing sealed. */
   readonly build?: StartedBuild | undefined;
+  /** The instance's build, named on every root execution it starts (#1465); absent = no build record. */
+  readonly buildStamp?: ExecutionBuildStamp | undefined;
   readonly config: AgentsConfigOf<TName>;
   readonly registry: ModelRegistry;
   /** Each agent's instructions (static, #270 Q51). */

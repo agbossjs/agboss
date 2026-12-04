@@ -34,7 +34,7 @@ export const EVAL_TRUST_DOCS = {
     humanOnly: true,
     category: "Bootstrap & Review",
     description:
-      "Signs what waits: one batch, one touch of the key, appended to eval/approvals.jsonl after each distinct change is shown with its count; with --baseline <suite> --until <date> --reason it signs a time-boxed waiver of that suite's baseline instead, recorded at the anchor's metrics. In a project that requires a hardware key it needs a person to touch it: in a shell with none it stops at once with usage.human-touch-required and the command to hand to a person.",
+      "Signs what waits: one batch, one touch of the key, appended to eval/approvals.jsonl after each distinct change is shown with its count; a change of what is right (expected, expectedStatus, tools, pauses, retrieval, judges, variants, cohorts, a suite's runs and thresholds) is read from the parts that moved, never from --kind, and is signed only with --intent <workflow>/<id>, an approved intent change whose scope covers the cases and which names no invariant; with --baseline <suite> --until <date> --reason it signs a time-boxed waiver of that suite's baseline instead, recorded at the anchor's metrics. In a project that requires a hardware key it needs a person to touch it: in a shell with none it stops at once with usage.human-touch-required and the command to hand to a person.",
     examples: [
       {
         command:
@@ -43,6 +43,12 @@ export const EVAL_TRUST_DOCS = {
       {
         command:
           "agboss eval approve --key ~/.ssh/agboss_sk --kind calibration --reason relabelled",
+      },
+      {
+        command:
+          "agboss eval approve --key ~/.ssh/agboss_sk --item case:refunds-eval-suite/big-refund --intent refunds/no-manager-needed",
+        description:
+          "a change of what is right (an expectation, a tool assertion, a threshold) is signed under an intent change that is itself signed and covers the case",
       },
       {
         command:
@@ -63,7 +69,7 @@ export const EVAL_TRUST_DOCS = {
     humanOnly: true,
     category: "Bootstrap & Review",
     description:
-      "Retires items on purpose with a signed retirement record, so a removed case, suite or judge is not reported as orphaned. Needs a person to touch the key where the project requires hardware (usage.human-touch-required elsewhere).",
+      "Retires items on purpose with a signed retirement record, so a removed case, suite or judge is not reported as orphaned. A case or a suite's policy is retired under --intent <workflow>/<id> (an approved intent change that covers it, never over an invariant). Needs a person to touch the key where the project requires hardware (usage.human-touch-required elsewhere).",
     examples: [
       {
         command:
@@ -95,7 +101,7 @@ export const EVAL_TRUST_DOCS = {
     ...EVAL_BASE,
     category: "Production Flywheel",
     description:
-      "Mines the kept executions at $0, live from the history or offline from an executions export, into five buckets: judge-human disagreements, negative feedback, tool-approval declines and edits, incidents, abandoned threads. Structure only: counts, clusters, component names, codes; free text of production only with --show-text. --promote-drafts writes a draft per cluster, never an approved case.",
+      "Mines the kept executions at $0, live from the history or offline from an executions export, into five buckets: judge-human disagreements, negative feedback, tool-approval declines and edits, incidents, abandoned threads. Structure only: counts, clusters, component names, codes; free text of production only with --show-text. --promote-drafts writes a draft per cluster, never an approved case; --propose-intents writes a draft intent change per cohort that agrees in direction, never signed.",
     examples: [
       { command: "agboss eval mine-traces --records exports/week-12.jsonl --json" },
       { command: "agboss eval mine-traces --tenant acme --since 7d --limit 10 --json" },

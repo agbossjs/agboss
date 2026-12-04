@@ -65,13 +65,11 @@ export function caseSurfaceOf(
     SurfaceKind.Case,
     itemIdOf.case(suite.name, written.name),
     {
-      // what the case runs: the turns with their scripted pauses
-      turns: turnsOfCase(written).map((one) => ({
-        input: one.input,
-        pauses: one.pauses,
-        // what the turn's own tool calls must be (#886)
-        tools: toolsOf(one),
-      })),
+      // what the case runs: the turns' inputs; their scripted pauses and what their own tool calls must be (#886) are
+      // parts of their own, because rewriting them changes what is right (#1449: a semantic change), an input does not
+      turns: turnsOfCase(written).map((one) => ({ input: one.input })),
+      ...perTurn(written, "pauses", (one) => one.pauses),
+      ...perTurn(written, "turnTools", toolsOf),
       history: written.history,
       // the effective contexts: the case's own wins as a whole over the suite's defaults (#862)
       contexts: {
@@ -97,6 +95,16 @@ export function caseSurfaceOf(
     },
     canonicalOptionsOf(context),
   );
+}
+
+/** A part with one value per turn; present only when some turn has one, so a case with none keeps the surface it had. */
+function perTurn(
+  written: EvalCase,
+  name: string,
+  read: (turn: ReturnType<typeof turnsOfCase>[number]) => unknown,
+): Record<string, unknown> {
+  const values = turnsOfCase(written).map(read);
+  return values.some((value) => value !== undefined) ? { [name]: values } : {};
 }
 
 /** The tool expectations with each tool's source digest where the context knows one. */

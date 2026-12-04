@@ -177,3 +177,9 @@ export {
   type EvalParetoBreach,
   type EvalSliceComparison,
 } from "./run/compare-gates.js";
+export {
+  FailureAttribution,
+  type CaseAttribution,
+  type IntentDriftSuspected,
+} from "./intent/failure-attribution.js";
+export type { IntentEvidence } from "./intent/intent-change.js";

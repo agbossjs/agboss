@@ -18,6 +18,7 @@ import {
   type TurnOutcome,
   type VersionScore,
 } from "../../turns/index.js";
+import type { BuildStore } from "../../turns/index.js";
 import { Clock, IdGenerator, mintedThreadIdsOf } from "../clock.js";
 import {
   ExecutionRecordRepository,
@@ -160,6 +161,10 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
 
   configSnapshots(workflow: string, version: string): Promise<ConfigSnapshot[]> {
     return this.#records.configSnapshots(workflow, version);
+  }
+
+  get builds(): BuildStore {
+    return this.#records.builds;
   }
 
   recentOriginals(workflow: string, limit: number): Promise<Turn[]> {

@@ -36,8 +36,12 @@ export interface ApprovalLedgerEntry {
   /** The digests of the surface's parts: lets a later reviewer see which part changed (an extension of the entry). */
   readonly parts?: Readonly<Record<string, string>>;
   readonly reason?: string;
+  /** A semantic change or a retirement (#1449): the intent change (`intent-change:<workflow>/<id>`) it was signed under. */
   readonly intentChangeId?: string;
+  /** The item guards an invariant when it was signed (#1449): an invariant is never rewritten under an intent change, and a later record cannot drop the flag. */
   readonly isInvariant?: boolean;
+  /** A case's cohorts when it was signed (#1449): the base the scope of an intent change is checked against, so moving a case out of a cohort in the same change launders nothing. */
+  readonly cohorts?: readonly string[];
   /** A waiver: the baseline metric before the loosening. */
   readonly preLooseningMetric?: unknown;
   readonly expiresAt?: string;
@@ -108,6 +112,20 @@ export enum LedgerCode {
   SignatureLevel = "eval.approval-signature-level",
   Revoked = "eval.approval-signer-revoked",
   PartsMismatch = "eval.approval-parts-mismatch",
+  /** A change of what is right (or a retirement) was signed with no intent change (#1449). */
+  IntentRequired = "eval.intent-required",
+  /** The intent change a record cites is no approved item (a draft, edited since, retired, or no file). */
+  IntentNotApproved = "eval.intent-not-approved",
+  /** The cited intent change's scope does not cover the base cohorts of the case. */
+  IntentScope = "eval.intent-scope",
+  /** An intent change names an invariant, or an invariant was rewritten, retired or stripped of its flag. */
+  IntentCoversInvariant = "eval.intent-covers-invariant",
+  /** An intent change file does not read. */
+  IntentInvalid = "eval.intent-invalid",
+  /** `supersedes` names no intent change of the workflow, or loops. */
+  IntentChain = "eval.intent-chain",
+  /** A signed intent change was signed again with other content: a later meaning is a new intent change that supersedes it. */
+  IntentEdited = "eval.intent-edited",
 }
 
 /** One thing a check found. */

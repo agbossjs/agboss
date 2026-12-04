@@ -13,6 +13,7 @@ import { contextOf } from "./source-context.js";
 import { applicationIdentityOf } from "./application-identity.js";
 import { suiteSurfaces } from "./suite-surfaces-cli.js";
 import { gatesOf, policySurfaceOf, runnerBoundaryWarningOf } from "./project-policy.js";
+import { readIntentFiles, type IntentFiles } from "./intent-files.js";
 
 /**
  * `agboss eval surfaces [--suite <name> | --judge <name> | --policy | --all] [--json]` (#1466, #1480):
@@ -37,6 +38,8 @@ export interface Selection {
   readonly policyOnly?: boolean;
   /** The project's policy goes with a suite's: it is an item of the ledger too. */
   readonly withPolicy?: boolean;
+  /** The intent changes are items of the ledger (#1449) and go with the selection of `review`, `approve` and the gate, never with a baseline's surfaces. */
+  readonly withIntents?: boolean;
 }
 
 const wantsPolicy = (selection: Selection): boolean =>
@@ -67,6 +70,8 @@ export async function collectSurfaces(
   readonly projectPolicy: string;
   /** The identity of the application a workflow suite runs on, read on demand (#863); none when the analyzer holds no such class. */
   readonly applicationDigestOf: () => string | undefined;
+  /** The intent changes of the project (#1449): items of the ledger, read from `eval-suites/intent-changes/`. */
+  readonly intentFiles: IntentFiles;
 }> {
   const loaded = await loadCliApplication(context);
   const root = rootOf(context, loaded.path.file);
@@ -75,6 +80,7 @@ export async function collectSurfaces(
   let suiteFiles: ReadonlyMap<string, string> = new Map();
   let cohorts: ReadonlyMap<string, readonly string[]> = new Map();
   let projectPolicy = "";
+  const intentFiles = readIntentFiles(root);
   try {
     const policy = policySurfaceOf(root, known);
     projectPolicy = policy.hash;
@@ -84,7 +90,7 @@ export async function collectSurfaces(
       list.push(...suites.surfaces);
       suiteFiles = suites.files;
       cohorts = suites.cohorts;
-      cohorts = suites.cohorts;
+      if (selection.withIntents === true) list.push(...intentFiles.surfaces);
     }
   } catch (error) {
     if (error instanceof SurfaceError)
@@ -97,6 +103,7 @@ export async function collectSurfaces(
     suiteFiles,
     cohorts,
     projectPolicy,
+    intentFiles,
     applicationDigestOf: () =>
       applicationIdentityOf(root, loaded.path.file, loaded.application, known).digest,
   };

@@ -1054,12 +1054,14 @@ leaves a `running` root that recovery continues with that decision, never a `pau
    first (a `Resolved` pause). Every step that finished keeps its writes — every step is
    checkpointed before the next one starts — so **only the interrupted step runs again**; a
    side-effecting tool keeps its effect once through `executionContext.step.idempotencyKey`;
-4. checks compatibility as `app.resume` does: a root started under another config hash is not
-   continued unless the workflow's `onIncompatibleResume` says `ResumeDecision.Resume` — it is left to an
-   instance of a compatible version (a rolling deploy) and logged once. The root's hash covers its
-   child workflows, recursively (#336): a deploy that changes only a child — its prompt, model,
-   flow or version — makes the roots running or paused inside it incompatible too, though the
-   root's own `@Workflow({ version })` is the same.
+4. checks compatibility as `app.resume` does ([ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots),
+   #1465): a root whose last build is not this one is continued when the two builds' resume snapshots are the same or
+   the relation between them finds no problem at the node it rests at, and this build's `buildSequence` is not below that
+   of the build that took it last. Otherwise it is left to an instance that can (a rolling deploy) and logged once —
+   an older instance never takes what a newer one touched — and, once no live build can continue it, held
+   (`no-compatible-build`, [Guarantees](Guarantees) R11). A prompt, a model or a body of `execute` changes nothing the
+   snapshot holds: a deploy that only edits them strands nobody, a child's included; the workflow's `onIncompatibleResume`
+   decides only what the relation refuses.
 
 An instance that caps its steps (`@Application({ executionLimits: { maxConcurrentSteps } })`, #332) starts at most as
 many recoveries per look as it has free step slots, and none while it is full

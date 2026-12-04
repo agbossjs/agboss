@@ -57,7 +57,7 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
     summary:
       "sign what waits: one batch, one touch of the key, appended to eval/approvals.jsonl after each distinct change is shown once with its count; refuses where nobody can touch a hardware key",
     usage:
-      "agboss eval approve --key <path> [--suite <name>] [--item <id,…>] [--case <name,…>] [--kind structural|calibration] [--reason <text>] [--application <path>] | --judge <name> --fixture <id,…> --key <path> | --baseline <suite> --until <ISO date> --reason <text> [--tier core|full] [--baseline-dir <dir>] --key <path>",
+      "agboss eval approve --key <path> [--suite <name>] [--item <id,…>] [--case <name,…>] [--kind structural|calibration] [--intent <workflow>/<id>] [--reason <text>] [--application <path>] | --judge <name> --fixture <id,…> --key <path> | --baseline <suite> --until <ISO date> --reason <text> [--tier core|full] [--baseline-dir <dir>] --key <path>",
     options: [
       text("judge", "<name>", "with --fixture: approve drafts of this judge's fixtures"),
       text(
@@ -108,6 +108,11 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
       text("kind", "<kind>", "structural (default) or calibration", {
         choices: ["structural", "calibration"],
       }),
+      text(
+        "intent",
+        "<workflow>/<id>",
+        "the approved intent change a change of what is right is signed under (eval-suites/intent-changes/<workflow>/<id>.intent.yaml, signed itself); the kind of a change is read from the parts that moved, so --kind cannot stand in for it",
+      ),
       text("reason", "<text>", "why, kept in the record"),
       ...LEDGER_FILES,
       APPLICATION,
@@ -118,11 +123,16 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
     summary:
       "retire items on purpose: a signed retirement record, so a removed case, suite or judge is not reported as orphaned",
     usage:
-      "agboss eval deprecate (<item-id…> | --case <name,…> | --judge <name,…>) --reason <text> [--superseded-by <text>] --key <path> [--application <path>]",
+      "agboss eval deprecate (<item-id…> | --case <name,…> | --judge <name,…>) --reason <text> [--intent <workflow>/<id>] [--superseded-by <text>] --key <path> [--application <path>]",
     positionals: "<item-id…>",
     options: [
       text("key", "<path>", "the approver's key file (its .pub beside it)", { required: true }),
       text("reason", "<text>", "why the item is retired, kept in the record", { required: true }),
+      text(
+        "intent",
+        "<workflow>/<id>",
+        "the approved intent change a case or a suite's policy is retired under (it must cover the case's cohorts and name no invariant)",
+      ),
       text(
         "superseded-by",
         "<text>",

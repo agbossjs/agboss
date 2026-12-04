@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { idsOfColumns, parsedStoredJson, readStoredRow } from "../core/stored-json.js";
+import { BUILD_TABLES } from "./builds.js";
 import { TURN_STATUSES, type Turn } from "./types.js";
 
 /**
@@ -49,6 +50,8 @@ const MIGRATIONS: readonly string[] = [
      PRIMARY KEY (tenant_id, root_execution_id, step_key));
    CREATE INDEX IF NOT EXISTS pause_answers_by_root ON pause_answers(tenant_id, root_execution_id);
    ${STATUS_TRANSITIONS_SCHEMA}`,
+  // #1465: the build store — snapshots, builds with their rank, liveness, the identity each root rests under
+  BUILD_TABLES,
 ];
 
 const TurnRow = z.object({

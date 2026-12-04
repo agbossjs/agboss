@@ -5,11 +5,9 @@ import { answerValidatorOf, type AnswerChecks } from "../channels/decision.js";
 import { checkedCallers } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import { PauseStatus, type PauseRecord } from "../infrastructure/paused-execution.repository.js";
-import {
-  checkResume,
-  type IncompatibleResumePolicy,
-  type ResumeVersions,
-} from "../run/resume-guard.js";
+import { type IncompatibleResumePolicy, type ResumeVersions } from "../run/resume-guard.js";
+import { decideResume } from "./resume-gate.js";
+import type { OwnBuild } from "./own-build.js";
 import type { ThreadAccess } from "../run/thread.js";
 import type { AgentExecutionOutput } from "../run/types.js";
 import type { AnyTool } from "../tools/index.js";
@@ -96,6 +94,8 @@ export interface AnswerParts extends AnsweredRootParts {
   readonly questions?: AnswerChecks["questions"];
   readonly current: ResumeVersions;
   readonly policy: IncompatibleResumePolicy | undefined;
+  readonly ownBuild?: OwnBuild | undefined;
+  readonly rootWorkflow: string;
   /** Reads a free-text reply through the pause's role's interpreter (#267 PR 3). */
   readonly replies: ReplyAnswering;
   /** The application's clock: when the pause was resolved. */
@@ -127,15 +127,16 @@ async function restingRunOf(
   const stored = await parts.paused.find({ tenantId: pause.tenantId, threadId: pause.threadId });
   const run = stored?.run.runId === pause.rootExecutionId ? stored.run : undefined;
   if (stored !== undefined && run !== undefined) {
-    const { workflowVersion, configHash } = stored;
-    const paused = { workflowVersion, configHash };
-    const check = {
+    await decideResume(parts.ownBuild, {
+      tenantId: pause.tenantId,
+      rootExecutionId: pause.rootExecutionId,
       threadId: pause.threadId,
-      executionId: run.runId,
-      paused,
+      paused: { workflowVersion: stored.workflowVersion, configHash: stored.configHash },
       current: parts.current,
-    };
-    checkResume(check, parts.policy);
+      policy: parts.policy,
+      rootWorkflow: parts.rootWorkflow,
+      point: () => Promise.resolve({ workflow: pause.workflow, node: pause.nodeId }),
+    });
   }
   return run;
 }

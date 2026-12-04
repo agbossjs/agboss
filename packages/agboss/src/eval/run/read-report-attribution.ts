@@ -1,0 +1,20 @@
+import { z } from "zod";
+import { FailureAttribution } from "../intent/failure-attribution.js";
+
+/** `attribution` (#1449): why a failed approved case failed; an annotation a reader never trusts as a verdict. */
+export const AttributionSchema = z.looseObject({
+  kind: z.enum(FailureAttribution).optional(),
+  intentDriftSuspected: z
+    .looseObject({
+      intentChangeIds: z.array(z.string()),
+      evidence: z.array(
+        z.looseObject({
+          mineRunId: z.string(),
+          clusterId: z.string(),
+          executionIds: z.array(z.string()),
+          summary: z.string(),
+        }),
+      ),
+    })
+    .optional(),
+});

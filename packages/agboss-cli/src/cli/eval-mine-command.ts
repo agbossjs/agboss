@@ -10,7 +10,7 @@ export const EVAL_MINE_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
     summary:
       "kept executions mined at $0 — live from the history or offline from an executions export — into five buckets (judge-human disagreements, negative feedback, tool-approval declines and edits, incidents, abandoned threads); structure only: counts, clusters, component names, codes and a sample's execution id, free text of production only with --show-text, in envelopes that name their origin",
     usage:
-      "agboss eval mine-traces (--tenant <id> | --all-tenants | --records <export.jsonl>) [--workflow <name>] [--since <ISO|duration>] [--until <ISO>] [--limit <N>] [--include-running] [--show-text] [--promote-drafts [--suite <name>] [--out <file>]] [--export-judge-labels <labels.jsonl>] [--json]",
+      "agboss eval mine-traces (--tenant <id> | --all-tenants | --records <export.jsonl>) [--workflow <name>] [--since <ISO|duration>] [--until <ISO>] [--limit <N>] [--include-running] [--show-text] [--promote-drafts [--suite <name>] [--out <file>]] [--propose-intents] [--export-judge-labels <labels.jsonl>] [--json]",
     options: [
       text("tenant", "<id>", "the tenant whose history is read"),
       flag("all-tenants", "every tenant's history (instead of --tenant)"),
@@ -48,6 +48,10 @@ export const EVAL_MINE_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
         "out",
         "<file>",
         "with --promote-drafts: the drafts file (default <suite>.eval-drafts.json)",
+      ),
+      flag(
+        "propose-intents",
+        "write a draft intent change per cohort that agrees in direction (eval-suites/intent-changes/<workflow>/<id>.intent.yaml): a draft until a person gives it its cohorts and an approver signs it — never over a file that is there, never approved",
       ),
       text(
         "export-judge-labels",

@@ -11,6 +11,15 @@ const holdSurfaceOf = (surface: InstanceSurface): HoldSurface => ({
   pauses: surface.pausedExecutions,
   records: surface.records,
   clock: surface.clock,
+  build:
+    surface.ownBuild === undefined
+      ? undefined
+      : {
+          rank: () => surface.ownBuild?.refreshedRank(true) ?? Promise.resolve(0),
+          latestRank: async (tenantId, rootExecutionId) =>
+            (await surface.records.builds.executionBuild(tenantId, rootExecutionId))?.latest
+              .buildSequence,
+        },
 });
 
 /** The executions the framework holds (#1458): the stores' own, the thread's workflow only for a cancel. */

@@ -6,6 +6,8 @@ import type { PauseNoticeHub } from "./pause-notice-hub.js";
 import { reminderLookOf } from "./pause-reminder-look.js";
 import { resendLookOf, type ResendingWorkflow } from "./pause-resend-look.js";
 import { startPauseTimers, type PauseTimers } from "./pause-timers.js";
+import { buildLookOf } from "./build-look.js";
+import type { OwnBuild } from "../app/own-build.js";
 
 /**
  * The pause timers of an application instance (#940, #941, #942): one loop whose looks are the delivery
@@ -20,11 +22,13 @@ export function instanceTimersOf(
     readonly notices: PauseNoticeHub;
     /** The instance's step slots (#332): the expiries in flight are capped by them. */
     readonly stepSlots?: StepCapacity | undefined;
+    /** The instance's build (#1465): its liveness row, and the executions no live build can continue. */
+    readonly ownBuild?: OwnBuild | undefined;
   },
   workflows: readonly (ExpiringWorkflow & ResendingWorkflow)[],
   signal: AbortSignal,
 ): PauseTimers {
-  const { log, notices, stepSlots } = parts;
+  const { log, notices, stepSlots, ownBuild } = parts;
   // the loop ticks on the business time, as what its looks read as the time of a pause (a deadline, a
   // reminder, a resend) does: an eval's `passTime` (#886) moves both, and the due looks run at once. Their
   // leases stay on the runtime's (#884)
@@ -39,6 +43,8 @@ export function instanceTimersOf(
     log,
     signal,
     looks: [
+      // first: what no live build can continue is held before the expiry look can expire it (#1465)
+      ...(ownBuild === undefined ? [] : [buildLookOf(ownBuild, infrastructure, log)]),
       { name: "notices", run: () => notices.look() },
       expiryLookOf(infrastructure, log, workflows, signal, stepSlots),
       resendLookOf(infrastructure, log, workflows, signal),

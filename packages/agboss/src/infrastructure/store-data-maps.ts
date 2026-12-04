@@ -7,6 +7,7 @@
  */
 
 import type { DataMap } from "./data-map.js";
+import { BUILD_COLLECTIONS } from "./build-data-map.js";
 import {
   Payload,
   Identity,
@@ -57,11 +58,7 @@ export const EXECUTION_RECORD_DATA_MAP: DataMap = {
           "id, tenant_id, thread_id, bundle, from_tern, to_tern, from_seq, to_seq, turns, created_at, compaction",
       },
     ),
-    config_versions: collection(
-      Keep,
-      {},
-      { [None]: "bundle, version, hash, snapshot, first_seen" },
-    ),
+    ...BUILD_COLLECTIONS,
     pause_answers: collection(
       Delete,
       { [Tenant]: "tenant_id", [Root]: "root_execution_id" },

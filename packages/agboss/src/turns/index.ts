@@ -18,6 +18,22 @@ export {
 } from "./status-transition.js";
 export { memoryStatusLog, sqliteStatusLog, type StatusLog } from "./status-log.js";
 export { STATUS_TRANSITIONS_SCHEMA } from "./status-transition-schema.js";
+export type {
+  BuildBeat,
+  BuildRef,
+  BuildRegistration,
+  BuildStamp,
+  BuildStore,
+  ExecutionBuild,
+  LiveBuild,
+  RegisteredBuild,
+  RestingCount,
+  RestingRoot,
+  RestingRootPage,
+  StampOutcome,
+  StoredSnapshot,
+  StrandedQuery,
+} from "./build-types.js";
 export {
   TURN_STATUSES,
   type NewTurn,

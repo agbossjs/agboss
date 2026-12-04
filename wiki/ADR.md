@@ -46,3 +46,4 @@ One page per significant, hard-to-reverse decision: `ADR-NNNN-Title`, from
 | [0040 — A tree the framework cannot continue is held, not failed](ADR-0040-A-tree-that-cannot-be-continued-is-held-not-failed) | Accepted |
 | [0041 — A write is checked twice: by the source, and by a guard in the call](ADR-0041-A-write-is-checked-twice) | Accepted |
 | [0042 — A build is a manifest, and start verifies it](ADR-0042-A-build-is-a-manifest-that-start-verifies) | Accepted |
+| [0043 — Resume across a deployment is a proof between two snapshots](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots) | Accepted |

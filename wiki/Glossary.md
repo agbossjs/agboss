@@ -132,6 +132,13 @@ nothing from it (#870 AC4).
   A missing or `null` value maps to `<dimension>:_unset`; a slice that matches no approved case fails
   with `[eval.slice-empty]`; an intent change (#1449) is checked against the cohorts of the **base**
   branch, so a cohort cannot be redefined to launder a change.
+- **Intent change** (#1449) — one shift of what the task means for some cohorts: a statement, a scope of cohorts
+  and nodes, evidence, what it supersedes. One YAML file per change; it has no status — a draft until an
+  approver signs it, and never edited once signed. A change of what is right (`expected`, `tools`, `pauses`,
+  `retrieval`, `judges`, cohorts, a suite's bar, a retirement) is signed under one that covers the case's cohorts
+  as the base branch signed them, never over an invariant.
+- **`intentDriftSuspected`** — a note on a failed approved case whose cohort carries a draft intent change: the
+  next step may be an intent change rather than a fix. It never makes a failure pass and is never in a baseline.
 - **Slice tolerance** — `sliceTolerance`: how far a slice's pass rate may fall; `0` for an `invariant`.
 
 ```text

@@ -10,6 +10,13 @@ import type { TracerProvider } from '@opentelemetry/api';
 export function answerPause<const TTarget extends Class>(target: TTarget, decision: PauseOutputOf<InstanceType<TTarget>>, options?: EvalPauseOptions): EvalPauseScript;
 
 // @public
+export interface CaseAttribution {
+    // (undocumented)
+    readonly intentDriftSuspected?: IntentDriftSuspected;
+    readonly kind?: FailureAttribution;
+}
+
+// @public
 export enum CaseComparison {
     Changed = "changed",
     FlakyOnBaseline = "flaky-on-baseline",
@@ -214,6 +221,7 @@ export interface EvalCasePasses {
 
 // @public
 export interface EvalCaseReport {
+    readonly attribution?: CaseAttribution;
     readonly caseHash: string;
     readonly cohorts?: readonly string[];
     readonly executed: number;
@@ -1072,6 +1080,16 @@ export interface ExpectedToolCall<TTool extends Class<ToolHandler<never, unknown
 }
 
 // @public
+export enum FailureAttribution {
+    AgainstRewrittenExpectation = "against-rewritten-expectation",
+    JudgeUnreliable = "judge-unreliable",
+    ProviderDrift = "provider-drift",
+    RegressionDetected = "RegressionDetected",
+    SimulatorInvalid = "eval.simulator-invalid",
+    UnsignedRewrite = "unsigned-rewrite"
+}
+
+// @public
 export interface GivenA2A {
     // (undocumented)
     readonly agent: Class;
@@ -1103,6 +1121,26 @@ export interface GivenTool {
     readonly returns: readonly unknown[];
     // (undocumented)
     readonly tool: Class;
+}
+
+// @public
+export interface IntentDriftSuspected {
+    // (undocumented)
+    readonly evidence: readonly IntentEvidence[];
+    // (undocumented)
+    readonly intentChangeIds: readonly string[];
+}
+
+// @public
+export interface IntentEvidence {
+    // (undocumented)
+    readonly clusterId: string;
+    // (undocumented)
+    readonly executionIds: readonly string[];
+    // (undocumented)
+    readonly mineRunId: string;
+    // (undocumented)
+    readonly summary: string;
 }
 
 // @public
@@ -1422,6 +1460,13 @@ export enum VariantRelationKind {
 // src/eval/calibrate/calibration.ts - (ae-undocumented) Missing documentation for "suite".
 // src/eval/calibrate/calibration.ts - (ae-undocumented) Missing documentation for "matched".
 // src/eval/calibrate/calibration.ts - (ae-undocumented) Missing documentation for "judges".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentChangeIds".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "evidence".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentDriftSuspected".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "mineRunId".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "clusterId".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "executionIds".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "summary".
 // src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "kind".
 // src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "toolCalls".
 // src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "retrievals".
@@ -1475,8 +1520,8 @@ export enum VariantRelationKind {
 // src/eval/run/ran-on.ts - (ae-undocumented) Missing documentation for "kind".
 // src/eval/run/ran-on.ts - (ae-undocumented) Missing documentation for "model".
 // src/eval/run/ran-on.ts - (ae-undocumented) Missing documentation for "provider".
-// src/eval/run/report.ts - (ae-undocumented) Missing documentation for "FastGate".
-// src/eval/run/report.ts - (ae-undocumented) Missing documentation for "StabilityMeasurement".
+// src/eval/run/report-modes.ts - (ae-undocumented) Missing documentation for "FastGate".
+// src/eval/run/report-modes.ts - (ae-undocumented) Missing documentation for "StabilityMeasurement".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "Tools".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "Judge".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "Metamorphic".

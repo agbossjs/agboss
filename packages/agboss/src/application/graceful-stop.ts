@@ -19,6 +19,7 @@ import { retentionSourcesOf } from "./retention-sources.js";
 import type { PauseNoticeHub } from "./pause-notice-hub.js";
 import type { PauseTimers } from "./pause-timers.js";
 import { instanceTimersOf } from "./instance-timers.js";
+import type { OwnBuild } from "../app/own-build.js";
 import {
   childWorkersOf,
   idleLooks,
@@ -166,6 +167,8 @@ export interface InstanceParts {
   readonly log: FrameworkLog;
   /** The instance's step slots (#332): its sweep recovers only into free ones. */
   readonly stepSlots?: StepHolds | undefined;
+  /** The instance's build (#1465): its liveness and the executions no live build can continue. */
+  readonly ownBuild?: OwnBuild | undefined;
   /** What an isolated worker's fork and its supervisor need (#1286b). */
   readonly isolated?: IsolatedParts | undefined;
   /** The instance's running step bodies at its stop (#367). */
@@ -177,6 +180,18 @@ export interface InstanceParts {
   /** The application's observers: told of the retention sweep's looks (`onTtlSweep`). */
   readonly observer?: ExecutionObserverManager | undefined;
 }
+
+/** The timers' stop: the notices settled, then no beat — the build is dead the moment its last instance is (#1465). */
+const stoppedTimersOf =
+  (
+    timers: PauseTimers,
+    parts: Pick<InstanceParts, "ownBuild"> & { readonly notices: PauseNoticeHub },
+  ) =>
+  async (): Promise<void> => {
+    await timers.stop();
+    await parts.notices.settled();
+    await parts.ownBuild?.retire();
+  };
 
 /** The instance's recovery sweep and graceful stop. */
 export interface InstanceStop {
@@ -221,10 +236,7 @@ export function stopOf(
   const supervisor = isolatedSupervisorOf(assembled, parts);
   parts.notices.interruptedBy(interruption.signal);
   const timers = idle?.timers ?? instanceTimersOf(parts, workflows, interruption.signal);
-  const stopTimers = async (): Promise<void> => {
-    await timers.stop();
-    await parts.notices.settled();
-  };
+  const stopTimers = stoppedTimersOf(timers, parts);
   const stopping: RecoverySweep = {
     stop: () =>
       parts.stepsAtStop.within(
