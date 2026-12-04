@@ -67,6 +67,14 @@ const CALLABLE: Readonly<
   "@agboss/core/testing/vitest": { names: new Set(["agbossVitest"]), default: false },
 };
 
+/** `import "pkg"` runs a package for its effects: only a reviewed plugin may be. */
+function sideEffectOk(specifier: string): void {
+  if (!isRelative(specifier) && !BUILTINS.has(specifier) && !(specifier in CALLABLE))
+    refuse(
+      `\`import "${specifier}"\`, a package loaded for its effects that is not a reviewed plugin`,
+    );
+}
+
 /** The specifier of a module declaration: a relative file, a package, or `node:path` / `node:url`. */
 function specifierOk(specifier: string, reads: ModuleReads): void {
   if (isRelative(specifier)) {
@@ -118,6 +126,8 @@ export function moduleOk(
     refuse(`${kindOf(statement)}, a module named by something that is not a literal`);
   else {
     specifierOk(specifier, reads);
+    if (ts.isImportDeclaration(statement) && statement.importClause === undefined)
+      sideEffectOk(specifier);
     if (ts.isImportDeclaration(statement)) bindImport(statement, specifier, scope);
   }
 }

@@ -1,6 +1,8 @@
 import { dirname, relative } from "node:path";
 import { SurfaceError } from "@agboss/core/internal";
 import ts from "typescript";
+import { isComputed, isLiteral, isWrapper } from "./runner-config-shapes.js";
+import { aliasKeysOf } from "./runner-config-packages.js";
 import { Refused, kindOf, moduleOk, refuse, type ModuleReads } from "./runner-config-modules.js";
 
 /**
@@ -21,6 +23,8 @@ export interface ConfigReads {
   readonly imports: readonly string[];
   /** The bare packages it imports: each is held to resolve outside the repository. */
   readonly bare: readonly string[];
+  /** The names the config's own `alias` maps: a package of such a name is the project's, not a package. */
+  readonly aliases: readonly string[];
   readonly strings: readonly string[];
   /** The strings under a key that names files. */
   readonly named: readonly { readonly key: string; readonly text: string }[];
@@ -35,6 +39,8 @@ interface Scope {
   readonly named: { readonly key: string; readonly text: string }[];
   /** The keys of the properties being read, innermost last. */
   readonly keys: (string | undefined)[];
+  /** The alias keys the config declares (a string, or a regular expression as `/source/flags`). */
+  readonly aliases: string[];
   readonly local: Set<string>;
   readonly objects: Set<string>;
   readonly strings: string[];
@@ -110,29 +116,6 @@ function callOk(node: ts.CallExpression, scope: Scope): void {
   for (const argument of node.arguments) expressionOk(argument, scope);
 }
 
-const isLiteral = (node: ts.Expression): boolean =>
-  ts.isNumericLiteral(node) ||
-  ts.isRegularExpressionLiteral(node) ||
-  (ts.isPrefixUnaryExpression(node) && ts.isNumericLiteral(node.operand)) ||
-  [ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword, ts.SyntaxKind.NullKeyword].includes(
-    node.kind,
-  );
-
-const isComputed = (node: ts.Expression): boolean =>
-  ts.isIdentifier(node) ||
-  ts.isCallExpression(node) ||
-  ts.isPropertyAccessExpression(node) ||
-  ts.isElementAccessExpression(node);
-
-const isWrapper = (
-  node: ts.Expression,
-): node is
-  ts.ParenthesizedExpression | ts.AsExpression | ts.SatisfiesExpression | ts.NonNullExpression =>
-  ts.isParenthesizedExpression(node) ||
-  ts.isAsExpression(node) ||
-  ts.isSatisfiesExpression(node) ||
-  ts.isNonNullExpression(node);
-
 /** Keys whose values name files of the project, which the closure must find (`setupFiles: ["setup.ts"]`). */
 const FILE_KEYS: ReadonlySet<string> = new Set([
   "setupFiles",
@@ -148,6 +131,7 @@ const FILE_KEYS: ReadonlySet<string> = new Set([
 function keyedOk(property: ts.PropertyAssignment, scope: Scope): void {
   const { name } = property;
   const key = ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : "";
+  if (key === "alias") aliasKeysOf(property.initializer, scope.aliases);
   scope.keys.push(FILE_KEYS.has(key) ? key : undefined);
   try {
     expressionOk(property.initializer, scope);
@@ -235,6 +219,7 @@ export function refuseUnallowed(file: string, text: string): ConfigReads {
     callable: new Set(),
     named: [],
     keys: [],
+    aliases: [],
   };
   const reads: ModuleReads = { imports: [], bare: [] };
   try {
@@ -246,5 +231,5 @@ export function refuseUnallowed(file: string, text: string): ConfigReads {
       reason: `${relative(dirname(file), file)}: ${error.message} is not allowed in a runner config: the policy surface cannot follow it, it follows only literals, imports and calls of imported functions`,
     });
   }
-  return { ...reads, strings: scope.strings, named: scope.named };
+  return { ...reads, strings: scope.strings, named: scope.named, aliases: scope.aliases };
 }
