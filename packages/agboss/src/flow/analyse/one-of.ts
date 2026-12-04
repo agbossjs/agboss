@@ -46,9 +46,9 @@ function dtoOfField(shape: InputFieldShape): DtoClass | undefined {
       return dtoOfField(shape.inner);
     case Wrapper.History:
       return shape.dto;
-    default:
-      return undefined;
   }
+  // a list, or a oneOf, reads no single variant
+  return undefined;
 }
 
 const classesOf = (shapes: readonly InputFieldShape[]): readonly DtoClass[] =>
@@ -67,9 +67,9 @@ function fieldShapesOf(declaration: ComponentDeclaration): readonly InputFieldSh
     }
     case ComponentKind.WorkflowFinish:
       return [declaration.options.output];
-    default:
-      return undefined;
   }
+  // any other node reads nothing a branch could take
+  return undefined;
 }
 
 /** What a child workflow's starts read: every field of every start. */
@@ -102,46 +102,51 @@ function branchLabel(path: SubPath, index: number): string {
     : `branch ${String(index + 1)}`;
 }
 
+/** A branch of a `.toOneOf([…])`: how a message names it, and the variants its entry consumer reads. */
+interface Branch {
+  readonly label: string;
+  readonly claimed: readonly DtoClass[];
+}
+
 /** Decides every branch's variant of `step` after a step that gives `variants`. */
 export function resolveOneOf(variants: readonly DtoClass[], step: OneOfStep): OneOfResolution {
-  const claims = step.branches.map((path) => variants.filter((v) => entryReads(path).includes(v)));
+  const branches = step.branches.map((path, index): Branch => ({
+    label: branchLabel(path, index),
+    claimed: variants.filter((v) => entryReads(path).includes(v)),
+  }));
   const findings: OneOfFinding[] = [];
-  const taken = new Map<DtoClass, number[]>();
-  claims.forEach((claimed, index) => {
-    const label = branchLabel(step.branches[index] ?? { steps: [] }, index);
+  const taken = new Map<DtoClass, string[]>();
+  for (const { label, claimed } of branches) {
     if (claimed.length > 1) {
       const names = claimed.map(dtoLabel).join(" and ");
       const message = `${label} reads ${names}, variants of one oneOf — a branch takes exactly one`;
       findings.push({ problem: OneOfProblem.Ambiguous, message });
     }
-    for (const variant of claimed.length === 1 ? claimed : [])
-      taken.set(variant, [...(taken.get(variant) ?? []), index]);
-  });
-  for (const [variant, branches] of taken) {
-    if (branches.length < 2) continue;
-    const labels = branches.map((at) => branchLabel(step.branches[at] ?? { steps: [] }, at));
+    if (claimed.length === 1)
+      for (const variant of claimed) taken.set(variant, [...(taken.get(variant) ?? []), label]);
+  }
+  for (const [variant, labels] of taken) {
+    if (labels.length < 2) continue;
     const message = `${labels.join(" and ")} both read ${dtoLabel(variant)} — a variant has one branch`;
     findings.push({ problem: OneOfProblem.Ambiguous, message });
   }
   const unclaimed = variants.filter(
-    (variant) => !claims.some((claimed) => claimed.includes(variant)),
+    (variant) => !branches.some(({ claimed }) => claimed.includes(variant)),
   );
-  const loose = claims.flatMap((claimed, index) => (claimed.length === 0 ? [index] : []));
-  const [fallback] = loose;
-  const isEliminated = loose.length === 1 && unclaimed.length === 1 && fallback !== undefined;
-  if (!isEliminated) reportRest(step, unclaimed, loose, findings);
-  const assigned = claims.map((claimed, index): DtoClass | undefined => {
+  const loose = branches.filter(({ claimed }) => claimed.length === 0);
+  const isEliminated = loose.length === 1 && unclaimed.length === 1;
+  if (!isEliminated) reportRest(unclaimed, loose, findings);
+  const assigned = branches.map(({ claimed }): DtoClass | undefined => {
     if (claimed.length === 1) return claimed[0];
-    return isEliminated && index === fallback ? unclaimed[0] : undefined;
+    return isEliminated && claimed.length === 0 ? unclaimed[0] : undefined;
   });
   return { variants: assigned, findings };
 }
 
 /** What is left over when the branches do not fit the variants one to one. */
 function reportRest(
-  step: OneOfStep,
   unclaimed: readonly DtoClass[],
-  loose: readonly number[],
+  loose: readonly Branch[],
   findings: OneOfFinding[],
 ): void {
   if (loose.length === 0) {
@@ -153,8 +158,7 @@ function reportRest(
   }
   const names = unclaimed.map(dtoLabel).join(", ");
   const left = unclaimed.length === 0 ? "no variant is left" : `${names} are left`;
-  for (const at of loose) {
-    const label = branchLabel(step.branches[at] ?? { steps: [] }, at);
+  for (const { label } of loose) {
     const message =
       `${label} reads no variant and ${left} for it — one branch may read none (it takes the ` +
       "variant left), for condition-based routing use .toRouter(R).onRoute(…)";

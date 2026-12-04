@@ -219,3 +219,120 @@ describe("AC11: assembly reports all errors at once, before any model call", () 
     expect(() => analyseWorkflow(DraftKitAgent)).toThrow(ConfigError.GraphRules);
   });
 });
+
+describe("#1457 the nodes each graph rule names", () => {
+  it("what each broken workflow reports, and the nodes it names", () => {
+    const named = [
+      BrokenWorkflow,
+      UnboundedLoopWorkflow,
+      StartlessWorkflow,
+      WrongKindsWorkflow,
+      SameNameWorkflow,
+    ].map((workflow) => checkWorkflow(workflow).errors.map(({ code, nodes }) => ({ code, nodes })));
+
+    expect(named).toMatchInlineSnapshot(`
+      [
+        [
+          {
+            "code": "graph.cycle-without-max-visits",
+            "nodes": [
+              "polish-kit-agent",
+              "review-kit-agent",
+              "take-changes-kit-action",
+            ],
+          },
+          {
+            "code": "graph.dead-end",
+            "nodes": [
+              "send-kit-action",
+            ],
+          },
+          {
+            "code": "graph.next-after-workflow-finish",
+            "nodes": [
+              "draft-kit-workflow-finish",
+            ],
+          },
+          {
+            "code": "graph.unreachable-node",
+            "nodes": [
+              "draft-kit-workflow-finish",
+            ],
+          },
+          {
+            "code": "graph.unreachable-node",
+            "nodes": [
+              "edit-kit-agent",
+            ],
+          },
+        ],
+        [
+          {
+            "code": "graph.cycle-without-max-visits",
+            "nodes": [
+              "polish-kit-agent",
+              "review-kit-agent",
+              "take-changes-kit-action",
+            ],
+          },
+        ],
+        [
+          {
+            "code": "graph.no-workflow-start",
+            "nodes": [],
+          },
+        ],
+        [
+          {
+            "code": "graph.dead-end",
+            "nodes": [
+              "kit-workflow-start",
+            ],
+          },
+          {
+            "code": "graph.dead-end",
+            "nodes": [
+              "second-kit-workflow-start",
+            ],
+          },
+          {
+            "code": "graph.not-a-node",
+            "nodes": [],
+          },
+          {
+            "code": "graph.wrong-kind",
+            "nodes": [
+              "kit-router",
+            ],
+          },
+        ],
+        [
+          {
+            "code": "flow.shared-node-inline",
+            "nodes": [
+              "draft-kit-agent",
+            ],
+          },
+          {
+            "code": "flow.unused-output",
+            "nodes": [
+              "draft-kit-agent",
+            ],
+          },
+          {
+            "code": "graph.cycle-without-max-visits",
+            "nodes": [
+              "draft-kit-agent",
+            ],
+          },
+          {
+            "code": "graph.duplicate-node-name",
+            "nodes": [
+              "draft-kit-agent",
+            ],
+          },
+        ],
+      ]
+    `);
+  });
+});

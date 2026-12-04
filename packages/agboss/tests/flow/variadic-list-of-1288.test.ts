@@ -135,6 +135,15 @@ describe("#1288a: [dto.ambiguous-one-of]", () => {
 
     expect(found).toHaveLength(1);
     expect(found[0]?.message).toContain("ScoreDto and LooseScoreDto");
+    expect(found[0]?.nodes).toEqual(["ambiguous-one-action"]);
+    expect(found[0]?.message).toBe(
+      "ambiguous-one-workflow: ambiguous-one-action: ScoreDto and LooseScoreDto are not distinguishable by their fields — one plain value could be either; give them a field the other lacks (a kind field), or return one class",
+    );
+  });
+
+  it("an action whose output is one class, or none, has nothing to tell apart", () => {
+    expect(check(ScoreDto, "single-class")).toEqual([]);
+    expect(check(undefined, "no-output")).toEqual([]);
   });
 
   it("so does a polymorphic list", () => {

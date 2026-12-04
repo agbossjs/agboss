@@ -73,3 +73,35 @@ describe("AC11: answer tools of agents with output (S6)", () => {
     expect(checkWorkflow(OfferWorkflow, { canCallTools: () => true }).errors).toEqual([]);
   });
 });
+
+describe("#1457 the nodes of the model rules", () => {
+  it("a model that cannot call tools names the agent, with its message", () => {
+    const canCallTools = (model: string): boolean => model !== "moonshotai/kimi-k2.6";
+
+    expect(checkWorkflow(OfferWorkflow, { canCallTools }).errors).toMatchInlineSnapshot(`
+      [
+        {
+          "code": "model.no-tool-calling",
+          "message": "offer-workflow: draft-agent has output: OfferDraftDto, but moonshotai/kimi-k2.6 cannot call tools — pick a model that can",
+          "nodes": [
+            "draft-agent",
+          ],
+        },
+        {
+          "code": "model.no-tool-calling",
+          "message": "offer-workflow: editor-agent has output: OfferDraftDto, but moonshotai/kimi-k2.6 cannot call tools — pick a model that can",
+          "nodes": [
+            "editor-agent",
+          ],
+        },
+        {
+          "code": "model.no-tool-calling",
+          "message": "offer-workflow: reviewer-agent has output: oneOf(ChangesRequestedDto, DraftApprovedDto), but moonshotai/kimi-k2.6 cannot call tools — pick a model that can",
+          "nodes": [
+            "reviewer-agent",
+          ],
+        },
+      ]
+    `);
+  });
+});

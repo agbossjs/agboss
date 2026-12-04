@@ -1,6 +1,7 @@
 import type { FlowNodeKind } from "../ast.js";
 import { ComponentKind } from "../runtime/records.js";
 import type { Class } from "../../components/injection.js";
+import { definedOf } from "../../infrastructure/clock.js";
 import { violation, type RuleViolation } from "../../graph/rule-error.js";
 import { declarationOf, type ComponentDeclaration } from "../decorators/declaration.js";
 import { ComponentRegistry, type ComponentName } from "../registry.js";
@@ -45,7 +46,7 @@ export class NodeTable {
       this.reportOnce("graph.duplicate-node-name", name, message, name);
       return name;
     }
-    if (!this.byName.has(name)) this.byName.set(name, this.nodeOf(component, kind, declaration));
+    this.byName.set(name, this.nodeOf(component, kind, declaration));
     return name;
   }
 
@@ -68,14 +69,17 @@ export class NodeTable {
   }
 
   node(name: ComponentName): FlowNode {
-    const node = this.byName.get(name);
-    if (node === undefined) throw new RangeError(`no node named ${name}`);
-    return node;
+    return definedOf(
+      this.byName.get(name),
+      // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+      `a node named ${name} is in the table`,
+    );
   }
 
   private reportOnce(code: RuleViolation["code"], key: string, message: string, node?: string) {
-    if (this.reported.has(`${code}|${key}`)) return;
-    this.reported.add(`${code}|${key}`);
+    const reportedKey = JSON.stringify([code, key]);
+    if (this.reported.has(reportedKey)) return;
+    this.reported.add(reportedKey);
     this.violations.push(violation(code, message, node === undefined ? [] : [node]));
   }
 }

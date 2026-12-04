@@ -10,6 +10,7 @@ import {
   type KeptModelProviderOptions,
 } from "../../../models/model-provider.decorator.js";
 import { violation, type RuleViolation } from "../../../graph/rule-error.js";
+import type { AgentOptions } from "../../decorators/agent.js";
 import type { FlowGraph } from "../flow-graph.js";
 import type { AnalysisContext } from "./context.js";
 
@@ -57,6 +58,12 @@ export interface JudgedAgent {
   readonly modelProvider?: Class | undefined;
 }
 
+/** An agent of the graph and its options. */
+interface AgentNode {
+  readonly name: string;
+  readonly options: AgentOptions;
+}
+
 /** A model as it is served: the vendor's name (aliases of its provider resolved) and the endpoint. */
 interface ServedModel {
   readonly model: string | undefined;
@@ -72,19 +79,22 @@ function endpointOf(options: KeptModelProviderOptions): string | undefined {
 
 /** The model a component names, through its own provider's roles (`"fast"` → the vendor's name). */
 function servedBy(model: string | undefined, provider: Class | undefined): ServedModel {
-  if (provider === undefined || !isModelProviderClass(provider))
-    return { model, baseUrl: undefined };
+  if (!isModelProviderClass(provider)) return { model, baseUrl: undefined };
   const options = modelProviderOf(provider);
   return { model: modelNamedBy(options, model), baseUrl: endpointOf(options) };
 }
 
-/** Whether two served models are one family: the same vendor, or exactly the same endpoint and model. */
-function sameFamily(first: ServedModel, second: ServedModel): string | undefined {
-  if (first.model === undefined || second.model === undefined) return undefined;
-  const family = modelFamilyOf(first.model);
-  if (family !== undefined && family === modelFamilyOf(second.model)) return family;
+/** Whether two named models are one family: the same vendor, or exactly the same endpoint and model. */
+function sameFamily(
+  first: ServedModel,
+  firstModel: string,
+  second: ServedModel,
+  secondModel: string,
+): string | undefined {
+  const family = modelFamilyOf(firstModel);
+  if (family !== undefined && family === modelFamilyOf(secondModel)) return family;
   const sameEndpoint = first.baseUrl !== undefined && first.baseUrl === second.baseUrl;
-  return sameEndpoint && first.model === second.model ? first.model : undefined;
+  return sameEndpoint && firstModel === secondModel ? firstModel : undefined;
 }
 
 /** The judge's own model, when it is a model judge, through its own provider's roles. */
@@ -94,8 +104,7 @@ function judgeModelOf(
   const found = componentOf(judge);
   if (found?.kind !== "judge" || isCodeJudge(found.meta)) return undefined;
   const { model, modelProvider } = found.meta;
-  // no model and no provider named: the provider's role, whose vendor is not known before assembly
-  if (model === undefined && modelProvider === undefined) return undefined;
+  // no model and no provider named: no model is served, whose vendor is not known before assembly
   return { name: found.meta.name, served: servedBy(model, modelProvider) };
 }
 
@@ -110,44 +119,43 @@ export function sameFamilyWarnings(
   const ownModel = own.served.model;
   return agents.flatMap((agent) => {
     const served = servedBy(agent.model, agent.modelProvider);
-    const family = sameFamily(own.served, served);
-    if (family === undefined || served.model === undefined) return [];
+    const { model } = served;
+    if (model === undefined) return [];
+    const family = sameFamily(own.served, ownModel, served, model);
+    if (family === undefined) return [];
     const message =
-      `${where}${own.name} (${ownModel}) judges ${agent.name}, whose model ${served.model} is of ` +
+      `${where}${own.name} (${ownModel}) judges ${agent.name}, whose model ${model} is of ` +
       `the same family (${family}) — a judge grades its own family's answers too kindly: give ` +
       "the judge a model of another vendor";
     return [violation("judge.same-model-family", message, [own.name, agent.name])];
   });
 }
 
-/** Every agent of a walked workflow, with its model. */
-export function agentsOf(graph: FlowGraph): JudgedAgent[] {
+/** The agents of a walked workflow, with their options. */
+function agentNodes(graph: FlowGraph): readonly AgentNode[] {
   return [...graph.nodes.values()].flatMap((node) =>
     node.declaration.kind === ComponentKind.Agent
-      ? [
-          {
-            name: node.name,
-            model: node.declaration.options.model,
-            modelProvider: node.declaration.options.modelProvider,
-          },
-        ]
+      ? [{ name: node.name, options: node.declaration.options }]
       : [],
   );
 }
 
+/** Every agent of a walked workflow, with its model. */
+export function agentsOf(graph: FlowGraph): JudgedAgent[] {
+  return agentNodes(graph).map(({ name, options }) => ({
+    name,
+    model: options.model,
+    modelProvider: options.modelProvider,
+  }));
+}
+
 /** The workflow's agents' own judges, each against the agent it judges. */
 export function judgeFamilyWarnings(context: AnalysisContext): readonly RuleViolation[] {
-  return [...context.graph.nodes.values()].flatMap((node) => {
-    const { declaration } = node;
-    if (declaration.kind !== ComponentKind.Agent) return [];
-    const agent = {
-      name: node.name,
-      model: declaration.options.model,
-      modelProvider: declaration.options.modelProvider,
-    };
-    return (declaration.options.judges ?? []).flatMap((judge) =>
-      sameFamilyWarnings(judge, [agent], ""),
-    );
+  return agentNodes(context.graph).flatMap(({ name, options }) => {
+    const agent = { name, model: options.model, modelProvider: options.modelProvider };
+    const { judges } = options;
+    if (judges === undefined) return [];
+    return judges.flatMap((judge) => sameFamilyWarnings(judge, [agent], ""));
   });
 }
 
@@ -156,13 +164,11 @@ export function judgeFamilyWarnings(context: AnalysisContext): readonly RuleViol
  * the run at once — the judge's reason never reaches the model for a second try: set `executionLimits.maxRetries`.
  */
 export function judgeRetryWarnings(context: AnalysisContext): readonly RuleViolation[] {
-  return [...context.graph.nodes.values()].flatMap((node) => {
-    const { declaration } = node;
-    if (declaration.kind !== ComponentKind.Agent) return [];
-    const { judges, executionLimits } = declaration.options;
+  return agentNodes(context.graph).flatMap(({ name, options }) => {
+    const { judges, executionLimits } = options;
     const maxRetries = executionLimits?.maxRetries;
     if ((judges ?? []).length === 0 || (maxRetries ?? 0) > 0) return [];
-    const message = `${node.name}: has judges but no retries (executionLimits.maxRetries is ${maxRetries === undefined ? "not set" : "0"}) — a rejected answer fails the run, and the judge's reason never reaches the model: set executionLimits.maxRetries to give it another try`;
-    return [violation("judge.zero-retries", message, [node.name])];
+    const message = `${name}: has judges but no retries (executionLimits.maxRetries is ${maxRetries === undefined ? "not set" : "0"}) — a rejected answer fails the run, and the judge's reason never reaches the model: set executionLimits.maxRetries to give it another try`;
+    return [violation("judge.zero-retries", message, [name])];
   });
 }

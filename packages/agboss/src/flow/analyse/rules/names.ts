@@ -71,15 +71,13 @@ export function declaredDtos(declaration: ComponentDeclaration): readonly DtoCla
   }
 }
 
-/** Every DTO class the workflow uses, once each, in a canonical order. */
+/** Every DTO class the workflow uses, once each (the violations are put in order by the analyser). */
 function usedDtos(context: AnalysisContext): readonly DtoClass[] {
   const nodes = [...context.graph.nodes.values()].flatMap((node) => declaredDtos(node.declaration));
   const edges = context.graph.edges.flatMap((edge) =>
     edge.writes.flatMap((write) => dtosOf(write.shape)),
   );
-  return [...new Set([...nodes, ...edges])].sort((first, second) =>
-    first.name.localeCompare(second.name),
-  );
+  return [...new Set([...nodes, ...edges])];
 }
 
 /** The module a class is exported from, when the loader gave the modules. */

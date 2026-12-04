@@ -100,7 +100,7 @@ class BlindRouterWorkflow {}
 class ChooseAfterAgentWorkflow {}
 
 const errorsOf = (workflow: abstract new () => unknown) =>
-  checkWorkflow(workflow).errors.map(({ code, message }) => ({ code, message }));
+  checkWorkflow(workflow).errors.map(({ code, message, nodes }) => ({ code, message, nodes }));
 
 describe("AC6: routes mismatch as sets", () => {
   it("the flow's routes in another order than @Router({ routes }) pass", () => {
@@ -110,6 +110,7 @@ describe("AC6: routes mismatch as sets", () => {
   it("different targets fail, naming the missing and the extra ones", () => {
     expect(errorsOf(MismatchedRoutesWorkflow)).toContainEqual({
       code: "router.routes-mismatch",
+      nodes: ["kit-router"],
       message:
         "mismatched-routes-workflow: kit-router: the flow's routes and @Router({ routes }) differ — not in @Router({ routes }): sent-kit-workflow-finish; missing in .onRoute(…): draft-kit-workflow-finish",
     });
@@ -119,6 +120,7 @@ describe("AC6: routes mismatch as sets", () => {
     expect(errorsOf(DuplicateRouteWorkflow)).toEqual([
       {
         code: "router.duplicate-route",
+        nodes: ["kit-router"],
         message:
           "duplicate-route-workflow: kit-router: draft-kit-workflow-finish is listed twice in .onRoute(…) — list each target once",
       },
@@ -131,11 +133,13 @@ describe("AC11: router assembly rules — input and model (#270, #280)", () => {
     expect(errorsOf(BlindRouterWorkflow)).toEqual([
       {
         code: "router.duplicate-route",
+        nodes: ["blind-router"],
         message:
           "blind-router-workflow: blind-router: @Router({ routes }) lists draft-kit-workflow-finish twice — list each target once",
       },
       {
         code: "router.empty-input",
+        nodes: ["blind-router"],
         message:
           "blind-router-workflow: blind-router has an empty input — declare what it chooses by: input: { message: XDto }",
       },
@@ -145,6 +149,7 @@ describe("AC11: router assembly rules — input and model (#270, #280)", () => {
   it(".onRoute(…) only follows a router", () => {
     expect(errorsOf(ChooseAfterAgentWorkflow)).toContainEqual({
       code: "graph.choose-from-non-router",
+      nodes: ["draft-kit-agent"],
       message:
         "choose-after-agent-workflow: draft-kit-agent is not a router — .onRoute(…) follows .toRouter(…) or onRouter(…)",
     });
@@ -211,6 +216,7 @@ describe("#280: router rules for both kinds", () => {
     expect(errorsOf(BlindCodeRouterWorkflow)).toEqual([
       {
         code: "router.empty-input",
+        nodes: ["blind-code-router"],
         message:
           "blind-code-router-workflow: blind-code-router has an empty input — declare what it chooses by: input: { message: XDto }",
       },
@@ -225,8 +231,146 @@ describe("#280: router rules for both kinds", () => {
     expect(errorsOf(PromptlessRouterWorkflow)).toEqual([
       {
         code: "router.no-prompt",
+        nodes: ["promptless-router"],
         message:
           "promptless-router-workflow: promptless-router: the routes to draft-kit-workflow-finish have no prompt — the model decides each by its prompt; write one",
+      },
+    ]);
+  });
+});
+
+@Router({
+  name: "abc-router",
+  description: "Three routes",
+  decidedBy: DecidedBy.Model,
+  model: "typesafe/jev-1.13",
+  modelProvider: TestDecisionsModelProvider,
+  prompt: inline("Pick one."),
+  input: { draft: OfferDraftDto },
+  routes: [
+    { target: DraftKitWorkflowFinish, prompt: "Stop and send the answer: draft" },
+    { target: SentKitWorkflowFinish, prompt: "Stop and send the answer: sent" },
+    { target: EditKitAgent, prompt: "Edit it" },
+  ],
+})
+class AbcRouter {}
+
+@Router({
+  name: "one-route-router",
+  description: "One route",
+  decidedBy: DecidedBy.Model,
+  model: "typesafe/jev-1.13",
+  modelProvider: TestDecisionsModelProvider,
+  prompt: inline("Pick one."),
+  input: { draft: OfferDraftDto },
+  routes: [{ target: DraftKitWorkflowFinish, prompt: "Stop and send the answer: draft" }],
+})
+class OneRouteRouter {}
+
+class PlainTarget {
+  readonly note = "no decorator";
+}
+
+@Router({
+  name: "plain-target-router",
+  description: "Two routes without a prompt, one to a class that is no component",
+  decidedBy: DecidedBy.Model,
+  model: "typesafe/jev-1.13",
+  modelProvider: TestDecisionsModelProvider,
+  prompt: inline("Pick one."),
+  input: { draft: OfferDraftDto },
+  routes: [
+    { target: DraftKitWorkflowFinish, prompt: "" },
+    { target: PlainTarget, prompt: undefined as never },
+  ],
+})
+class PlainTargetRouter {}
+
+const routed = (router: abstract new () => unknown, name: string, ...routes: unknown[]) => {
+  @Workflow({
+    defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
+    name,
+    version: "1.0.0",
+    historyTtl: Ttl.Forever,
+    flow: [
+      (routes as never[]).reduce(
+        (path: ReturnType<typeof entry>, route) => path.onRoute(route),
+        onStart(SecondKitWorkflowStart).toRouter(router as never),
+      ),
+    ],
+  })
+  class RoutedWorkflow {}
+  return checkWorkflow(RoutedWorkflow)
+    .errors.filter(({ code }) => code.startsWith("router."))
+    .map(({ code, message, nodes }) => ({
+      code,
+      nodes,
+      message: message.replace(`${name}: `, ""),
+    }));
+};
+
+describe("#1457 the routes of the flow against those of the router, one side at a time", () => {
+  it("a route the flow lists and the router does not declare, alone, is named sorted", () => {
+    expect(
+      routed(
+        OneRouteRouter,
+        "extra-routes-workflow",
+        toFinish(SentKitWorkflowFinish),
+        toFinish(DraftKitWorkflowFinish),
+        toAgent(EditKitAgent),
+      ),
+    ).toEqual([
+      {
+        code: "router.routes-mismatch",
+        nodes: ["one-route-router"],
+        message:
+          "one-route-router: the flow's routes and @Router({ routes }) differ — not in @Router({ routes }): edit-kit-agent, sent-kit-workflow-finish",
+      },
+    ]);
+  });
+
+  it("a route the router declares and the flow lacks, alone, is named sorted", () => {
+    expect(routed(AbcRouter, "short-routes-workflow", toFinish(DraftKitWorkflowFinish))).toEqual([
+      {
+        code: "router.routes-mismatch",
+        nodes: ["abc-router"],
+        message:
+          "abc-router: the flow's routes and @Router({ routes }) differ — missing in .onRoute(…): edit-kit-agent, sent-kit-workflow-finish",
+      },
+    ]);
+  });
+
+  it("targets listed twice are named in order of name, each once", () => {
+    const found = routed(
+      AbcRouter,
+      "twice-routes-workflow",
+      toFinish(SentKitWorkflowFinish),
+      toFinish(DraftKitWorkflowFinish),
+      toFinish(SentKitWorkflowFinish),
+      toFinish(DraftKitWorkflowFinish),
+      toAgent(EditKitAgent),
+    );
+
+    expect(found.map(({ message }) => message)).toEqual([
+      "abc-router: draft-kit-workflow-finish is listed twice in .onRoute(…) — list each target once",
+      "abc-router: sent-kit-workflow-finish is listed twice in .onRoute(…) — list each target once",
+    ]);
+    expect(found.map(({ nodes }) => nodes)).toEqual([["abc-router"], ["abc-router"]]);
+  });
+
+  it("routes without a prompt are all named, a class that is no component by its class name", () => {
+    const found = routed(
+      PlainTargetRouter,
+      "promptless-routes-workflow",
+      toFinish(DraftKitWorkflowFinish),
+    ).filter(({ code }) => code === "router.no-prompt");
+
+    expect(found).toEqual([
+      {
+        code: "router.no-prompt",
+        nodes: ["plain-target-router"],
+        message:
+          "plain-target-router: the routes to draft-kit-workflow-finish, PlainTarget have no prompt — the model decides each by its prompt; write one",
       },
     ]);
   });

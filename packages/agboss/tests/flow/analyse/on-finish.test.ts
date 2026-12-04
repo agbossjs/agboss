@@ -65,6 +65,7 @@ describe("every finish of the child, once", () => {
     expect(check([some], "on-finish-missing-workflow").errors).toEqual([
       expect.objectContaining({
         code: "flow.one-of-not-exhaustive",
+        nodes: ["kyc-workflow"],
         message:
           "on-finish-missing-workflow: kyc-workflow can end at KycExpiredFinish — add .onFinish(KycExpiredFinish, …)",
       }),
@@ -80,7 +81,9 @@ describe("every finish of the child, once", () => {
     expect(check([twice], "on-finish-twice-workflow").errors).toContainEqual(
       expect.objectContaining({
         code: "flow.one-of-ambiguous",
-        message: expect.stringContaining(".onFinish(KycFraudFinish, …) is written twice"),
+        nodes: ["kyc-workflow"],
+        message:
+          "on-finish-twice-workflow: kyc-workflow: .onFinish(KycFraudFinish, …) is written twice — a finish has one path",
       }),
     );
   });
@@ -94,7 +97,9 @@ describe("every finish of the child, once", () => {
     expect(check([foreign], "on-finish-foreign-workflow").errors).toContainEqual(
       expect.objectContaining({
         code: "flow.one-of-ambiguous",
-        message: expect.stringContaining("OnboardedFinish is no finish of kyc-workflow"),
+        nodes: ["kyc-workflow"],
+        message:
+          "on-finish-foreign-workflow: kyc-workflow: .onFinish(OnboardedFinish, …) — OnboardedFinish is no finish of kyc-workflow",
       }),
     );
   });
@@ -106,7 +111,12 @@ describe("every finish of the child, once", () => {
       .onFinish(KycExpiredFinish, expired())
       .toFinish(TurnedAwayFinish);
     expect(check([mixed], "on-finish-mixed-workflow").errors).toContainEqual(
-      expect.objectContaining({ code: "flow.one-of-ambiguous" }),
+      expect.objectContaining({
+        code: "flow.one-of-ambiguous",
+        nodes: ["kyc-workflow"],
+        message:
+          "on-finish-mixed-workflow: kyc-workflow: .onFinish(F, …) and a transition after the same child — a child continues by its finishes or by one next step",
+      }),
     );
   });
 
@@ -117,7 +127,9 @@ describe("every finish of the child, once", () => {
     expect(check([wrong], "on-finish-wrong-workflow").errors).toContainEqual(
       expect.objectContaining({
         code: "flow.one-of-ambiguous",
-        message: expect.stringContaining(".onFinish(F, …) follows a child workflow"),
+        nodes: ["open-account-action"],
+        message:
+          "on-finish-wrong-workflow: open-account-action: .onFinish(F, …) follows a child workflow — .toWorkflow(W)",
       }),
     );
   });

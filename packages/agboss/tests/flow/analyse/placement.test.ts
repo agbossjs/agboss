@@ -191,3 +191,43 @@ describe("#263 AC4: child inline / own path", () => {
     expect(errorsOf(LinkOfferWorkflow)).toEqual([]);
   });
 });
+
+describe("#1457 the nodes a placement rule names", () => {
+  it("each workflow's violations and the nodes they name", () => {
+    const named = [InlineSharedWorkflow, SingleEntryOwnPathWorkflow, ContinuedTwiceWorkflow].map(
+      (workflow) =>
+        checkWorkflow(workflow)
+          .errors.filter(({ code }) => code.startsWith("flow."))
+          .map(({ code, nodes }) => ({ code, nodes })),
+    );
+
+    expect(named).toMatchInlineSnapshot(`
+      [
+        [
+          {
+            "code": "flow.shared-node-inline",
+            "nodes": [
+              "review-kit-agent",
+            ],
+          },
+        ],
+        [
+          {
+            "code": "flow.single-entry-own-path",
+            "nodes": [
+              "draft-kit-agent",
+            ],
+          },
+        ],
+        [
+          {
+            "code": "flow.continuation-twice",
+            "nodes": [
+              "draft-kit-agent",
+            ],
+          },
+        ],
+      ]
+    `);
+  });
+});

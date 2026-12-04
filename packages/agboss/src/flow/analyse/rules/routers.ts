@@ -1,5 +1,6 @@
 import { ComponentKind } from "../../runtime/records.js";
 import type { Class } from "../../../components/injection.js";
+import { definedOf } from "../../../infrastructure/clock.js";
 import { violation, type RuleViolation } from "../../../graph/rule-error.js";
 import type { ChooseOneStep } from "../../ast.js";
 import { declarationOf, type RouterDeclaration } from "../../decorators/declaration.js";
@@ -109,8 +110,11 @@ export function routerRules(context: AnalysisContext): readonly RuleViolation[] 
     node.declaration.kind === ComponentKind.Router ? [{ node, declaration: node.declaration }] : [],
   );
   const choices = context.walked.choices.flatMap((site): readonly RuleViolation[] => {
-    const node = context.graph.nodes.get(site.node);
-    if (node === undefined) return [];
+    const node = definedOf(
+      context.graph.nodes.get(site.node),
+      // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+      "a choice site is a node of the graph",
+    );
     if (node.declaration.kind === ComponentKind.Router)
       return choiceViolations(node, node.declaration, site);
     const message = `${node.name} is not a router — .onRoute(…) follows .toRouter(…) or onRouter(…)`;

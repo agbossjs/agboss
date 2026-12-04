@@ -392,3 +392,61 @@ describe("[judge.wrong-output]", () => {
     );
   });
 });
+
+describe("#1457 [judge.wrong-output] names the agent and every class its judge leaves out", () => {
+  it("each workflow's violations, with their nodes", () => {
+    const found = [
+      WrongReplyWorkflow,
+      WrongListReplyWorkflow,
+      WrongReportReplyWorkflow,
+      WrongValueReplyWorkflow,
+    ].map((workflow) =>
+      checkWorkflow(workflow)
+        .errors.filter(({ code }) => code === "judge.wrong-output")
+        .map(({ message, nodes }) => ({ message, nodes })),
+    );
+
+    expect(found).toMatchInlineSnapshot(`
+      [
+        [
+          {
+            "message": "wrong-reply-workflow: offer-judged-screener-agent answers oneOf(OfferDto, RefusalDto), but its judge OfferOnlyJudge judges OfferDto — it does not judge RefusalDto: set @Judge({ output }) to the agent's output (oneOf(…) for its variants, listOf(…) for a list, PlainTextDto for a text agent)",
+            "nodes": [
+              "offer-judged-screener-agent",
+            ],
+          },
+          {
+            "message": "wrong-reply-workflow: report-judged-writer-agent answers text (no output: PlainTextDto), but its judge AnswerGroundedJudge judges JobReportDto — it does not judge PlainTextDto: set @Judge({ output }) to the agent's output (oneOf(…) for its variants, listOf(…) for a list, PlainTextDto for a text agent)",
+            "nodes": [
+              "report-judged-writer-agent",
+            ],
+          },
+        ],
+        [
+          {
+            "message": "wrong-list-reply-workflow: list-judged-scout-agent answers listOf(JobDto), but its judge AnswerGroundedJudge judges JobReportDto — the agent answers a list: set @Judge({ output: listOf(…) })",
+            "nodes": [
+              "list-judged-scout-agent",
+            ],
+          },
+        ],
+        [
+          {
+            "message": "wrong-report-reply-workflow: text-judged-scout-agent answers JobReportDto, but its judge TextJudge judges PlainTextDto — it does not judge JobReportDto: set @Judge({ output }) to the agent's output (oneOf(…) for its variants, listOf(…) for a list, PlainTextDto for a text agent)",
+            "nodes": [
+              "text-judged-scout-agent",
+            ],
+          },
+        ],
+        [
+          {
+            "message": "wrong-value-reply-workflow: list-judged-reporter-agent answers JobReportDto, but its judge JobsJudge judges listOf(JobDto) — the judge judges a list, but the agent answers one value: set @Judge({ output }) to the agent's output",
+            "nodes": [
+              "list-judged-reporter-agent",
+            ],
+          },
+        ],
+      ]
+    `);
+  });
+});
