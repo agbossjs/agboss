@@ -1,9 +1,8 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
-import {
-  checkResume,
-  type IncompatibleResumePolicy,
-  type ResumeVersions,
-} from "../run/resume-guard.js";
+import { type IncompatibleResumePolicy, type ResumeVersions } from "../run/resume-guard.js";
+import { decideResume } from "./resume-gate.js";
+import type { OwnBuild } from "./own-build.js";
+import { restingPointOfRoot } from "./resting-point.js";
 import type { Turn } from "../turns/index.js";
 import type { AppDeps } from "./app-deps.js";
 import { withTreeOrigin } from "./tree-origin.js";
@@ -22,6 +21,8 @@ export interface RecoverRootParts {
   /** The workflow version and config hash this instance runs. */
   readonly current: ResumeVersions;
   readonly policy: IncompatibleResumePolicy | undefined;
+  /** The instance's build, for the relation with the one that wrote the checkpoint (#1465); absent: the 0.1.1 rule. */
+  readonly ownBuild?: OwnBuild | undefined;
 }
 
 /**
@@ -32,7 +33,7 @@ export interface RecoverRootParts {
  * thread's.
  */
 export const recoverRootOf =
-  ({ deps, moves, current, policy }: RecoverRootParts): RecoverRoot =>
+  ({ deps, moves, current, policy, ownBuild }: RecoverRootParts): RecoverRoot =>
   async (record, signal) => {
     const { runId, threadId, tenantId } = record;
     if (runId === null) return;
@@ -46,7 +47,16 @@ export const recoverRootOf =
       workflowVersion: record.configVersion ?? "",
       configHash: record.configHash ?? "",
     };
-    checkResume({ threadId, executionId: runId, paused: started, current }, policy);
+    await decideResume(ownBuild, {
+      tenantId,
+      rootExecutionId: runId,
+      threadId,
+      paused: started,
+      current,
+      policy,
+      rootWorkflow: deps.config.name,
+      point: () => restingPointOfRoot(deps, { tenantId, runId, workflow: deps.config.name }),
+    });
     const thread = await deps.turns.threadOwner(deps.config.name, tenantId, threadId);
     const ownerId = thread?.owner;
     await moves.recovered(interrupted, { signal, ownerId });

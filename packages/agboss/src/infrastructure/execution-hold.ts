@@ -15,6 +15,8 @@ export enum HoldReason {
   RequiredInputMissing = "required-input-missing",
   /** A value restored from a checkpoint written under another configuration fails its DTO. */
   RestoredValueInvalid = "restored-value-invalid",
+  /** No build alive can continue the execution (#1465, ADR-0043): deploy one that can, or `agboss snapshots activate` a rolled-back build, then lift. */
+  NoCompatibleBuild = "no-compatible-build",
   /** A provider served another model snapshot than the one the attested manifest sealed (#1461): `app.liftHold` never bypasses it. */
   ModelSnapshotMismatch = "model-snapshot-mismatch",
 }

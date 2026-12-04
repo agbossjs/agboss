@@ -16,8 +16,16 @@ import type { Page } from "./page.js";
  * and only then clears the hold — a lift that died anywhere is finished by calling it again.
  */
 
+/** The build that lifts: its rank, and the rank of the build that took an execution last (#1465). */
+export interface LiftBuild {
+  readonly rank: () => Promise<number>;
+  readonly latestRank: (tenantId: string, rootExecutionId: string) => Promise<number | undefined>;
+}
+
 /** What the commands read and write. */
 export interface HoldSurface {
+  /** The instance's build: a hold raised because no build could continue an execution is lifted only by a build that can take it (ADR-0043). */
+  readonly build?: LiftBuild | undefined;
   readonly leases: Pick<
     ExecutionLeaseRepository,
     "listFrameworkHolds" | "latchHoldLift" | "clearFrameworkHold" | "pauseOf"
@@ -32,6 +40,11 @@ export interface HoldSurface {
 
 const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 1000;
+
+/** A lift refused: the build lifting could not take what it lifts. */
+export class HoldLiftRefused extends AGBossError {
+  static override readonly code: string = "hold.lift-refused";
+}
 
 /** Why a call is refused: the call's own words, no value of a run. */
 class HeldArgumentError extends AGBossError {

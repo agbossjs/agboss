@@ -1209,6 +1209,7 @@ export abstract class ExecutionRecordRepository {
     abstract addSummary(summary: NewSummary): Promise<Summary>;
     abstract append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
     abstract before(tenantId: string, threadId: string, turnId: string, limit: number): Promise<Turn[]>;
+    abstract readonly builds: BuildStore;
     // (undocumented)
     abstract byIds(ids: readonly string[]): Promise<Turn[]>;
     abstract byVersion(workflow: string, promptVersion: string, limit: number): Promise<Turn[]>;

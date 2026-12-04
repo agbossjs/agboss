@@ -48,6 +48,8 @@ describe("#1324: @agboss/core/describe", () => {
       Promise<DescribedApplicationData>
     >();
     expectTypeOf<DescribedApplicationData>().toEqualTypeOf<{
+      readonly snapshotFormatVersion: 2;
+      readonly snapshotHash: string;
       readonly application: DescribedApplication;
       readonly workflows: readonly DescribedWorkflow[];
     }>();

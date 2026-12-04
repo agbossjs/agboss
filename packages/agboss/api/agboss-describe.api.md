@@ -248,6 +248,8 @@ export interface DescribedApplication {
 export interface DescribedApplicationData {
     // (undocumented)
     readonly application: DescribedApplication;
+    readonly snapshotFormatVersion: 2;
+    readonly snapshotHash: string;
     // (undocumented)
     readonly workflows: readonly DescribedWorkflow[];
 }
@@ -454,6 +456,7 @@ export interface DescribedWorkflow extends WorkflowSnapshot {
     // (undocumented)
     readonly piiPolicies: readonly DescribedPiiPolicy[];
     readonly profile: string;
+    readonly resumeContracts: WorkflowResumeContract;
     // (undocumented)
     readonly routers: readonly DescribedRouter[];
     // (undocumented)
@@ -668,12 +671,213 @@ export interface RagSnapshot {
 }
 
 // @public
+export function readResumeSnapshots(text: string): ResumeReading;
+
+// @public
+export interface ReadSnapshot {
+    readonly resting: readonly {
+        readonly workflow: string;
+        readonly node: string;
+        readonly count: number;
+    }[];
+    // (undocumented)
+    readonly snapshot: ResumeSnapshot;
+    // (undocumented)
+    readonly snapshotHash: string;
+}
+
+// @public
 export interface ResolvedModelUse {
     // (undocumented)
     readonly key: string;
     // (undocumented)
     readonly model: string;
     readonly provider: string;
+}
+
+// @public
+export interface RestingPoint {
+    // (undocumented)
+    readonly node: string;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export const restingPointsOf: (old: ResumeSnapshot) => readonly RestingPoint[];
+
+// @public
+export function restingProblems(old: ResumeSnapshot, next: ResumeSnapshot, point: RestingPoint, root?: string): readonly ResumeProblem[];
+
+// @public
+export interface RestingVerdict {
+    // (undocumented)
+    readonly point: RestingPoint;
+    // (undocumented)
+    readonly problems: readonly ResumeProblem[];
+}
+
+// @public
+export const restingVerdicts: (old: ResumeSnapshot, next: ResumeSnapshot) => readonly RestingVerdict[];
+
+// @public
+export interface ResumeAgentLoop {
+    readonly answerTools: readonly string[];
+    // (undocumented)
+    readonly maxModelCalls: number;
+    // (undocumented)
+    readonly maxToolCalls: number;
+    readonly tools: Readonly<Record<string, JsonSchema>>;
+}
+
+// @public
+export interface ResumeEdge {
+    readonly error?: string;
+    // (undocumented)
+    readonly from: string;
+    readonly joinWrites?: readonly ResumeWrite[];
+    // (undocumented)
+    readonly kind: string;
+    readonly settled?: readonly {
+        readonly slot: string;
+        readonly isSeveral: boolean;
+    }[];
+    // (undocumented)
+    readonly to: string;
+    // (undocumented)
+    readonly writes: readonly ResumeWrite[];
+}
+
+// @public
+export interface ResumeErrorHandler {
+    // (undocumented)
+    readonly at: string;
+    // (undocumented)
+    readonly by: string;
+    // (undocumented)
+    readonly error: string;
+    // (undocumented)
+    readonly kind: string;
+}
+
+// @public
+export interface ResumeLaunch {
+    // (undocumented)
+    readonly arbiter?: string;
+    // (undocumented)
+    readonly isPerItem: boolean;
+    // (undocumented)
+    readonly launcher: string;
+    readonly quorum?: string;
+    // (undocumented)
+    readonly targets: readonly string[];
+}
+
+// @public
+export interface ResumeNode {
+    // (undocumented)
+    readonly agent?: ResumeAgentLoop;
+    readonly answer?: readonly string[];
+    readonly child?: {
+        readonly workflow: string;
+        readonly outputs: readonly string[];
+    };
+    // (undocumented)
+    readonly isCollapsed?: true;
+    // (undocumented)
+    readonly kind: string;
+    // (undocumented)
+    readonly maxVisits?: number;
+    readonly piiFingerprint?: string;
+    // (undocumented)
+    readonly reads: readonly ResumeRead[];
+    readonly routes?: readonly string[];
+    readonly scopes: readonly ResumeScope[];
+    // (undocumented)
+    readonly undo?: ResumeUndo;
+}
+
+// @public
+export interface ResumeProblem {
+    // (undocumented)
+    readonly code: ResumeProblemCode;
+    readonly message: string;
+    readonly node: string;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export enum ResumeProblemCode {
+    AnalysisTooLarge = "resume.analysis-too-large",
+    IncompatibleAgentLoop = "resume.incompatible-agent-loop",
+    IncompatibleAnswer = "resume.incompatible-answer",
+    IncompatibleCompensation = "resume.incompatible-compensation",
+    IncompatibleContext = "resume.incompatible-context",
+    IncompatibleLaunch = "resume.incompatible-launch",
+    IncompatibleRouting = "resume.incompatible-routing",
+    IncompatibleScope = "resume.incompatible-scope",
+    MissingValue = "resume.missing-value",
+    NewerSnapshotFormat = "resume.newer-snapshot-format",
+    NodeChanged = "resume.node-changed",
+    NodeRemoved = "resume.node-removed",
+    NodeUnknown = "resume.node-unknown",
+    OlderBuild = "resume.older-build",
+    PiiPolicyChanged = "resume.pii-policy-changed",
+    SnapshotMissing = "resume.snapshot-missing",
+    TightenedLimit = "resume.tightened-limit",
+    WorkflowRemoved = "resume.workflow-removed"
+}
+
+// @public
+export interface ResumeRead {
+    readonly isHistory: boolean;
+    // (undocumented)
+    readonly isRequired: boolean;
+    // (undocumented)
+    readonly slot: string;
+}
+
+// @public
+export type ResumeReading = {
+    readonly kind: "snapshots";
+    readonly snapshots: readonly ReadSnapshot[];
+} | {
+    readonly kind: "none";
+} | {
+    readonly kind: "invalid";
+    readonly reason: string;
+    readonly isNewer?: true;
+};
+
+// @public
+export type ResumeScope = readonly SeenSlot[];
+
+// @public
+export interface ResumeSnapshot {
+    // (undocumented)
+    readonly application: string;
+    // (undocumented)
+    readonly snapshotFormatVersion: 2;
+    // (undocumented)
+    readonly workflows: Readonly<Record<string, WorkflowResumeContract>>;
+}
+
+// @public
+export interface ResumeUndo {
+    // (undocumented)
+    readonly committer?: string;
+    // (undocumented)
+    readonly compensator: string;
+    readonly reads: readonly string[];
+}
+
+// @public
+export interface ResumeWrite {
+    // (undocumented)
+    readonly isOptional: boolean;
+    // (undocumented)
+    readonly slot: string;
 }
 
 // @public
@@ -711,6 +915,23 @@ export interface SchemasSnapshot {
 }
 
 // @public
+export interface SeenSlot {
+    // (undocumented)
+    readonly slot: string;
+    // (undocumented)
+    readonly status: SeenStatus;
+}
+
+// @public
+export enum SeenStatus {
+    // (undocumented)
+    Current = "current",
+    Maybe = "maybe",
+    // (undocumented)
+    Outdated = "outdated"
+}
+
+// @public
 export interface StepsRange {
     // (undocumented)
     readonly least: number;
@@ -742,6 +963,30 @@ export interface TreeBounds {
     readonly tokenParts: readonly string[];
     // (undocumented)
     readonly tokens: number | undefined;
+}
+
+// @public
+export interface WorkflowResumeContract {
+    readonly contexts: {
+        readonly tenant: JsonSchema;
+        readonly execution: JsonSchema;
+    };
+    // (undocumented)
+    readonly edges: readonly ResumeEdge[];
+    // (undocumented)
+    readonly errorHandlers: readonly ResumeErrorHandler[];
+    // (undocumented)
+    readonly launches: readonly ResumeLaunch[];
+    readonly limits: {
+        readonly maxSteps: number;
+        readonly maxDepth?: number;
+    };
+    // (undocumented)
+    readonly nodes: Readonly<Record<string, ResumeNode>>;
+    readonly piiHandedDown: string;
+    readonly schemas: Readonly<Record<string, JsonSchema>>;
+    // (undocumented)
+    readonly starts: readonly string[];
 }
 
 // @public
@@ -988,6 +1233,52 @@ export interface WorstCaseChild {
 // src/flow/analyse/worst-case.ts - (ae-undocumented) Missing documentation for "concurrentExecutions".
 // src/models/resolution.ts - (ae-undocumented) Missing documentation for "key".
 // src/models/resolution.ts - (ae-undocumented) Missing documentation for "model".
+// src/resume/resume-problems.ts - (ae-undocumented) Missing documentation for "code".
+// src/resume/resume-problems.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/resume/resume-problems.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/resume/resume-problems.ts - (ae-undocumented) Missing documentation for "node".
+// src/resume/resume-read.ts - (ae-undocumented) Missing documentation for "snapshot".
+// src/resume/resume-read.ts - (ae-undocumented) Missing documentation for "snapshotHash".
+// src/resume/resume-relation.ts - (ae-undocumented) Missing documentation for "point".
+// src/resume/resume-relation.ts - (ae-undocumented) Missing documentation for "problems".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "Current".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "Outdated".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "slot".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "status".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "slot".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "isRequired".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "slot".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "isOptional".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "from".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "to".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "kind".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "writes".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "maxModelCalls".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "maxToolCalls".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "compensator".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "committer".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "kind".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "reads".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "isCollapsed".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "maxVisits".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "agent".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "undo".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "launcher".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "targets".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "isPerItem".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "arbiter".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "at".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "error".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "by".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "kind".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "starts".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "nodes".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "edges".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "launches".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "errorHandlers".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "snapshotFormatVersion".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "application".
+// src/resume/resume-snapshot.ts - (ae-undocumented) Missing documentation for "workflows".
 // src/storage/storage-assembly.ts - (ae-undocumented) Missing documentation for "role".
 // src/storage/storage-assembly.ts - (ae-undocumented) Missing documentation for "name".
 // src/storage/storage-assembly.ts - (ae-undocumented) Missing documentation for "backend".

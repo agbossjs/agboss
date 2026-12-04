@@ -31,6 +31,7 @@ import { lazyLoad } from "../infrastructure/clock.js";
 import { startWorkflows } from "./start-workflows.js";
 import { isolatedPartsOf } from "./instance-workers.js";
 import { buildOf } from "./instance-build.js";
+import { ownBuildOf } from "./instance-own-build.js";
 
 /** An application instance with the parts it was built from (the testing toolkit reads them). */
 export interface BuiltApplication {
@@ -146,7 +147,8 @@ async function builtOn(
   const workflows: BuiltApp[] = [];
   const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure, build };
   const { observer, auditLog } = await observersOf(seen, { ...container, onCreate }, options);
-  const common = { infrastructure, created, auditLog, processEnv, build, ...instance };
+  const ownBuild = ownBuildOf(assembled, build, { infrastructure, log, contexts });
+  const common = { infrastructure, created, auditLog, processEnv, build, ownBuild, ...instance };
   // #825: its business-key fingerprints' keys, a Secret of their own (a test's when unset)
   const keys = applicationIdempotencyKeysOf(assembled, processEnv, testKeys);
   const parts = { ...common, contexts, observer, piiKey, budgets: budgetsOf(assembled), ...keys };

@@ -1,0 +1,52 @@
+import { describedDataOf } from "../describe/describe-data.js";
+import { OwnBuild } from "../app/own-build.js";
+import type { StartedBuild } from "../manifest/build-status.js";
+import { resumeSnapshotOf } from "../resume/resume-contracts.js";
+import { snapshotHashOf } from "../resume/resume-snapshot.js";
+import { versionOf, type BuildStore } from "../turns/index.js";
+import type { Infrastructure } from "../infrastructure/contracts.js";
+import type { FrameworkLog } from "../infrastructure/logger.js";
+import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
+import type { AssembledApplication } from "./assemble.js";
+
+/**
+ * The instance's build for the store (#1465, ADR-0043): its resume snapshot read from the assembly — the same facts
+ * `agboss describe --json` carries — and the identity the executions it starts are named by. `buildId` is the
+ * manifest hash of an attested build (ADR-0042); without one (Day 0, a test, an unattested start) it is the hash of the
+ * snapshot and the workflows' config hashes, so an edit of a prompt or a body still ranks a new build. `undefined`
+ * when the records are a store written before the build store (an own `ExecutionRecordRepository` not yet ported).
+ */
+export function ownBuildOf(
+  assembled: AssembledApplication,
+  build: StartedBuild | undefined,
+  parts: {
+    readonly infrastructure: Infrastructure;
+    readonly log: FrameworkLog;
+    readonly contexts: Pick<RuntimeContexts, "application">;
+  },
+): OwnBuild | undefined {
+  const { records, clock } = parts.infrastructure;
+  // a store of its own written before the build store has none: the 0.1.1 rule applies to what it holds
+  if (typeof (records.builds as BuildStore | undefined)?.registerBuild !== "function")
+    return undefined;
+  const described = describedDataOf(assembled, "base");
+  const snapshot = resumeSnapshotOf(assembled.name, described.workflows);
+  const snapshotHash = snapshotHashOf(snapshot);
+  const buildId =
+    build?.buildId ??
+    versionOf({
+      snapshotHash,
+      workflows: Object.fromEntries(described.workflows.map((one) => [one.name, one.configHash])),
+    });
+  return new OwnBuild({
+    application: assembled.name,
+    instanceId: parts.contexts.application.instanceId,
+    buildId,
+    snapshot,
+    snapshotHash,
+    ...(build?.reason === undefined ? {} : { unattestedReason: build.reason }),
+    records: records.builds,
+    clock,
+    log: parts.log,
+  });
+}

@@ -841,6 +841,74 @@ export interface BudgetUsage {
 }
 
 // @public
+export interface BuildBeat {
+    // (undocumented)
+    readonly application: string;
+    readonly at: number;
+    // (undocumented)
+    readonly buildId: string;
+    // (undocumented)
+    readonly instanceId: string;
+    // (undocumented)
+    readonly snapshotHash: string;
+}
+
+// @public
+export interface BuildRef {
+    // (undocumented)
+    readonly buildId: string;
+    readonly buildSequence: number;
+    // (undocumented)
+    readonly snapshotHash: string;
+}
+
+// @public
+export interface BuildRegistration {
+    // (undocumented)
+    readonly application: string;
+    // (undocumented)
+    readonly buildId: string;
+    readonly payload: string;
+    // (undocumented)
+    readonly snapshotFormatVersion: number;
+    // (undocumented)
+    readonly snapshotHash: string;
+}
+
+// @public
+export interface BuildStamp {
+    // (undocumented)
+    readonly application: string;
+    // (undocumented)
+    readonly build: BuildRef;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly unattestedReason?: string | undefined;
+}
+
+// @public
+export interface BuildStore {
+    readonly activateBuild: (application: string, buildId: string) => Promise<BuildRef | undefined>;
+    readonly buildSequenceOf: (application: string, buildId: string) => Promise<number | undefined>;
+    // (undocumented)
+    readonly executionBuild: (tenantId: string, rootExecutionId: string) => Promise<ExecutionBuild | undefined>;
+    // (undocumented)
+    readonly findSnapshot: (application: string, snapshotHash: string) => Promise<StoredSnapshot | undefined>;
+    readonly heartbeatBuild: (beat: BuildBeat) => Promise<number>;
+    readonly listSnapshots: (application: string) => Promise<readonly StoredSnapshot[]>;
+    readonly liveBuilds: (application: string, since: number) => Promise<readonly LiveBuild[]>;
+    readonly registerBuild: (registration: BuildRegistration) => Promise<RegisteredBuild>;
+    readonly restingCounts: (application: string) => Promise<readonly RestingCount[]>;
+    readonly retireInstance: (application: string, instanceId: string) => Promise<void>;
+    readonly stampExecution: (stamp: BuildStamp) => Promise<StampOutcome>;
+    readonly strandedRoots: (query: StrandedQuery) => Promise<RestingRootPage>;
+    readonly sweepSnapshots: (application: string, since: number) => Promise<number>;
+}
+
+// @public
 export type BuiltPath<THead extends PathHead> = (THead extends SourceHead ? FlowPath : SubPath) & {
     readonly [pathHead]?: THead;
 };
@@ -2807,6 +2875,18 @@ export interface ExecutionBudgetOptions<TDeps extends readonly Token[]> extends 
 }
 
 // @public
+export interface ExecutionBuild {
+    // (undocumented)
+    readonly application: string;
+    // (undocumented)
+    readonly latest: BuildRef;
+    // (undocumented)
+    readonly started: BuildRef;
+    // (undocumented)
+    readonly unattestedReason?: string | undefined;
+}
+
+// @public
 export interface ExecutionCancelEvent extends ExecutionEvent {
     readonly compensations: readonly CompensationRecord[];
     readonly reason?: string | undefined;
@@ -2921,6 +3001,7 @@ export namespace ExecutionError {
         readonly executionId: string;
         readonly paused: ResumeVersions;
         readonly current: ResumeVersions;
+        readonly problems?: readonly string[];
     };
     export type InvalidMintedId = ErrorVariant<ExecutionErrorKind.InvalidMintedId, "execution.invalid-minted-id"> & {
         readonly generator: string;
@@ -3418,6 +3499,7 @@ export abstract class ExecutionRecordRepository {
     abstract addSummary(summary: NewSummary): Promise<Summary>;
     abstract append(turn: NewTurn, context?: StatusContext): Promise<Turn>;
     abstract before(tenantId: string, threadId: string, turnId: string, limit: number): Promise<Turn[]>;
+    abstract readonly builds: BuildStore;
     // (undocumented)
     abstract byIds(ids: readonly string[]): Promise<Turn[]>;
     abstract byVersion(workflow: string, promptVersion: string, limit: number): Promise<Turn[]>;
@@ -4609,6 +4691,7 @@ export interface HoldCommands<TApp> {
 export enum HoldReason {
     CheckpointUnreadable = "checkpoint-unreadable",
     ModelSnapshotMismatch = "model-snapshot-mismatch",
+    NoCompatibleBuild = "no-compatible-build",
     RequiredInputMissing = "required-input-missing",
     RestoredValueInvalid = "restored-value-invalid"
 }
@@ -4998,6 +5081,7 @@ export interface IncompatibleResume {
     // (undocumented)
     readonly executionId: string;
     readonly paused: ResumeVersions;
+    readonly problems?: readonly string[];
     // (undocumented)
     readonly threadId: string;
 }
@@ -5672,6 +5756,12 @@ export interface ListWrapper<TElement extends ListElementShape = ListElementShap
     // (undocumented)
     readonly kind: Wrapper.List;
     readonly variants: readonly [DtoClass, ...DtoClass[]];
+}
+
+// @public
+export interface LiveBuild extends BuildRef {
+    // (undocumented)
+    readonly instances: number;
 }
 
 // @public
@@ -8114,6 +8204,12 @@ export interface RedactOptions {
 }
 
 // @public
+export interface RegisteredBuild extends BuildRef {
+    // (undocumented)
+    readonly isNew: boolean;
+}
+
+// @public
 export interface RejectedHttpAuthResult {
     readonly [httpAuthResult]: true;
     readonly challenge?: string;
@@ -8209,6 +8305,34 @@ export interface ResolvedModelFiles {
     transcriptionModel: string;
     // (undocumented)
     views: FileView[];
+}
+
+// @public
+export interface RestingCount {
+    // (undocumented)
+    readonly count: number;
+    // (undocumented)
+    readonly snapshotHash: string;
+    // (undocumented)
+    readonly status: "paused" | "running";
+}
+
+// @public
+export interface RestingRoot {
+    // (undocumented)
+    readonly latest: BuildRef;
+    // (undocumented)
+    readonly rootExecutionId: string;
+    // (undocumented)
+    readonly tenantId: string;
+}
+
+// @public
+export interface RestingRootPage {
+    // (undocumented)
+    readonly items: readonly RestingRoot[];
+    // (undocumented)
+    readonly next?: string | undefined;
 }
 
 // @public
@@ -8784,6 +8908,8 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     // (undocumented)
     before(tenantId: string, threadId: string, turnId: string, limit: number): Promise<Turn[]>;
     // (undocumented)
+    get builds(): BuildStore;
+    // (undocumented)
     byIds(ids: readonly string[]): Promise<Turn[]>;
     // (undocumented)
     byVersion(workflow: string, promptVersion: string, limit: number): Promise<Turn[]>;
@@ -9027,6 +9153,14 @@ export class SqliteRateLimitRepository extends RateLimitRepository {
     release(rateLimitLease: RateLimitLease): Promise<void>;
     // (undocumented)
     renew(rateLimitLease: RateLimitLease, lease: Milliseconds): Promise<boolean>;
+}
+
+// @public
+export interface StampOutcome {
+    // (undocumented)
+    readonly isStamped: boolean;
+    // (undocumented)
+    readonly latest: BuildRef;
 }
 
 // @public
@@ -9417,6 +9551,16 @@ export type StoreDescriptor = {
 };
 
 // @public
+export interface StoredSnapshot {
+    // (undocumented)
+    readonly payload: string;
+    // (undocumented)
+    readonly snapshotFormatVersion: number;
+    // (undocumented)
+    readonly snapshotHash: string;
+}
+
+// @public
 export interface StoreErasure {
     readonly cleared: Readonly<Record<string, number>>;
     readonly erased: Readonly<Record<string, number>>;
@@ -9453,6 +9597,17 @@ export enum StoreTimeSource {
     Database = "database",
     Host = "host",
     Test = "test"
+}
+
+// @public
+export interface StrandedQuery {
+    readonly after?: string | undefined;
+    // (undocumented)
+    readonly application: string;
+    readonly highestLiveSequence: number;
+    // (undocumented)
+    readonly limit: number;
+    readonly liveSnapshotHashes: readonly string[];
 }
 
 // @public
@@ -11750,6 +11905,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "summary".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "rememberConfig".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "configSnapshots".
+// src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "builds".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "recentOriginals".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "uncovered".
 // src/infrastructure/sqlite/sqlite-execution-record.repository.ts - (ae-undocumented) Missing documentation for "before".
@@ -11999,6 +12155,44 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/tools/define-tool.ts - (ae-undocumented) Missing documentation for "code".
 // src/tools/define-tool.ts - (ae-undocumented) Missing documentation for "code".
 // src/tools/define-tool.ts - (ae-undocumented) Missing documentation for "name".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "buildId".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "snapshotHash".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "application".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "buildId".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "snapshotHash".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "snapshotFormatVersion".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "isNew".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "application".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "instanceId".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "buildId".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "snapshotHash".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "instances".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "snapshotHash".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "snapshotFormatVersion".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "payload".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "application".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "started".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "latest".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "unattestedReason".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "application".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "build".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "unattestedReason".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "isStamped".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "latest".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "application".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "limit".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "rootExecutionId".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "latest".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "items".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "next".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "snapshotHash".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "status".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "count".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "findSnapshot".
+// src/turns/build-types.ts - (ae-undocumented) Missing documentation for "executionBuild".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "tenantId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/turns/status-transition.ts - (ae-undocumented) Missing documentation for "toStatus".

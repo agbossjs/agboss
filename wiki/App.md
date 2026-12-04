@@ -313,10 +313,13 @@ recorded (`ValidationError.DtoInvalid`; the pause keeps waiting). The execution 
 it started with ([Context and Authorization](Context-And-Authorization#the-values-per-execution)),
 as the thread's owner; the result has the same shape — `threadId` and `executionId` included — and, when
 other pauses remain, `status: Paused` with the rest in `pending`. A pause that is closed (taken,
-withdrawn, expired, …) → `PauseError.Closed` with its `reason`. A run paused under another workflow version or config is checked by
-the workflow's `onIncompatibleResume` policy (`ExecutionError.IncompatibleResume`, `execution.incompatible-resume`, an
-`AGBossError`); the config hash covers the root's child workflows, recursively (#336), so a paused
-run whose child changed is incompatible too, its pause inside the child or not. The whole model:
+withdrawn, expired, …) → `PauseError.Closed` with its `reason`. A run paused under another build is continued when its state is provably compatible
+([ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots), #1465): the same snapshot — a prompt edit
+keeps it — or no problem in the relation between the two builds' `describe --json` snapshots at the node it rests at, and a
+`buildSequence` not below the build that took it last. Otherwise the answer is refused with
+`ExecutionError.IncompatibleResume` (`execution.incompatible-resume`, an `AGBossError`, its message the `[resume.*]` problems
+by node and field, never a value), the pause stays pending, and the workflow's `onIncompatibleResume` policy decides what
+the relation refuses. A child's pause is checked against the root's tree as well. The whole model:
 [Pauses](Pauses).
 
 A resume has two phases (#265, Q58): it records the decision — the pause goes `Pending → Resolved`

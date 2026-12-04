@@ -94,6 +94,25 @@ export function manifestShard() {
 }
 
 /**
+ * The `resume` shard (#1465, ADR-0043): the relation between two snapshots — every channel, the walk of the new
+ * graph from a resting point — the build store (rank, liveness, the identity an execution is stamped with), the
+ * decision of who may continue an execution (the rank that never goes down, the relation, the project's policy), the
+ * look that holds what no live build can continue, and the lift that asks the rank. A resume the relation lets through
+ * wrongly continues an execution on state it cannot read: no mutant lives.
+ */
+export function resumeShard() {
+  return {
+    configFile: "vitest.mutation-resume.config.ts",
+    mutate: [
+      "src/resume/resume-{flow,other-checks,problems,read,relation,scope-checks,site}.ts",
+      "src/app/{own-build,resume-gate,resting-point}.ts",
+      "src/application/build-look.ts",
+      "src/turns/builds{,-executions,-rows}.ts",
+    ],
+  };
+}
+
+/**
  * The `spend` shard (#1356) of `stryker.config.mjs`: what a call or a service cost and which usage counts — the
  * usage record and its multiset key (counted once), the cost of a call and of a service, the usage a checkpoint
  * restores and a response reports, the spend of a queued child, the budget's rules, periods and deadline, and

@@ -68,7 +68,7 @@ export async function startWorkflows(
   try {
     await buildWorkflows(assembled, build.options, build.parts, workflows, build.mask);
     createListed(assembled, workflows);
-    await startAll(build.created, workflows);
+    await startAll(build.created, workflows, build.parts.ownBuild);
   } catch (error) {
     await releaseAll(workflows);
     throw error;

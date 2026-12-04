@@ -1,0 +1,141 @@
+import type { DatabaseSync } from "node:sqlite";
+import { z } from "zod";
+import type { BuildStore, LiveBuild } from "./build-types.js";
+import { buildExecutionMethods } from "./builds-executions.js";
+import { BuildRow, buildOf, inTransaction, refOf } from "./builds-rows.js";
+
+/** The tables of the build store (turn migration 2): snapshots once per hash, builds with their rank, liveness, and each root's identity. */
+export const BUILD_TABLES = `
+  CREATE TABLE IF NOT EXISTS agboss_snapshots (application_name TEXT NOT NULL, snapshot_hash TEXT NOT NULL,
+    snapshot_format_version INTEGER NOT NULL, payload_json TEXT NOT NULL, created_at TEXT NOT NULL,
+    PRIMARY KEY (application_name, snapshot_hash));
+  CREATE TABLE IF NOT EXISTS agboss_builds (application_name TEXT NOT NULL, build_id TEXT NOT NULL,
+    snapshot_hash TEXT NOT NULL, build_sequence INTEGER NOT NULL, snapshot_format_version INTEGER NOT NULL,
+    registered_at TEXT NOT NULL, PRIMARY KEY (application_name, build_id),
+    UNIQUE (application_name, build_sequence));
+  CREATE TABLE IF NOT EXISTS agboss_build_instances (application_name TEXT NOT NULL, instance_id TEXT NOT NULL,
+    build_id TEXT NOT NULL, snapshot_hash TEXT NOT NULL, beat_at INTEGER NOT NULL,
+    PRIMARY KEY (application_name, instance_id));
+  CREATE TABLE IF NOT EXISTS agboss_execution_builds (tenant_id TEXT NOT NULL, root_execution_id TEXT NOT NULL,
+    application_name TEXT NOT NULL, started_build_id TEXT NOT NULL, started_snapshot_hash TEXT NOT NULL,
+    started_build_sequence INTEGER NOT NULL, latest_build_id TEXT NOT NULL, latest_snapshot_hash TEXT NOT NULL,
+    latest_build_sequence INTEGER NOT NULL, unattested_reason TEXT,
+    PRIMARY KEY (tenant_id, root_execution_id));
+  CREATE INDEX IF NOT EXISTS agboss_execution_builds_latest
+    ON agboss_execution_builds (application_name, latest_snapshot_hash, latest_build_sequence);`;
+
+const maxSequence = (db: DatabaseSync, application: string): number =>
+  z
+    .object({ top: z.number() })
+    .parse(
+      db
+        .prepare(
+          "SELECT COALESCE(MAX(build_sequence), 0) AS top FROM agboss_builds WHERE application_name = ?",
+        )
+        .get(application),
+    ).top;
+
+/** The snapshot, the build and its rank; the same build registered again keeps its rank. */
+function registrations(
+  db: DatabaseSync,
+  now: () => Date,
+): Pick<BuildStore, "registerBuild" | "activateBuild" | "buildSequenceOf"> {
+  return {
+    registerBuild: (registration) =>
+      Promise.resolve(
+        inTransaction(db, () => {
+          const at = now().toISOString();
+          db.prepare("INSERT OR IGNORE INTO agboss_snapshots VALUES (?, ?, ?, ?, ?)").run(
+            registration.application,
+            registration.snapshotHash,
+            registration.snapshotFormatVersion,
+            registration.payload,
+            at,
+          );
+          const known = buildOf(db, registration.application, registration.buildId);
+          if (known !== undefined) return { ...known, isNew: false };
+          const buildSequence = maxSequence(db, registration.application) + 1;
+          db.prepare("INSERT INTO agboss_builds VALUES (?, ?, ?, ?, ?, ?)").run(
+            registration.application,
+            registration.buildId,
+            registration.snapshotHash,
+            buildSequence,
+            registration.snapshotFormatVersion,
+            at,
+          );
+          return {
+            buildId: registration.buildId,
+            snapshotHash: registration.snapshotHash,
+            buildSequence,
+            isNew: true,
+          };
+        }),
+      ),
+    activateBuild: (application, buildId) =>
+      Promise.resolve(
+        inTransaction(db, () => {
+          if (buildOf(db, application, buildId) === undefined) return undefined;
+          db.prepare(
+            "UPDATE agboss_builds SET build_sequence = ? WHERE application_name = ? AND build_id = ?",
+          ).run(maxSequence(db, application) + 1, application, buildId);
+          return buildOf(db, application, buildId);
+        }),
+      ),
+    buildSequenceOf: (application, buildId) =>
+      Promise.resolve(buildOf(db, application, buildId)?.buildSequence),
+  };
+}
+
+const LIVE = `SELECT b.build_id, b.snapshot_hash, b.build_sequence, COUNT(*) AS instances
+  FROM agboss_build_instances i JOIN agboss_builds b
+    ON b.application_name = i.application_name AND b.build_id = i.build_id
+  WHERE i.application_name = ? AND i.beat_at >= ?
+  GROUP BY b.build_id, b.snapshot_hash, b.build_sequence ORDER BY b.build_sequence`;
+
+/** The liveness rows: an instance's beat, and the builds alive since an instant. */
+function liveness(
+  db: DatabaseSync,
+): Pick<BuildStore, "heartbeatBuild" | "liveBuilds" | "retireInstance"> {
+  return {
+    retireInstance: (application, instanceId) => {
+      db.prepare(
+        "DELETE FROM agboss_build_instances WHERE application_name = ? AND instance_id = ?",
+      ).run(application, instanceId);
+      return Promise.resolve();
+    },
+    heartbeatBuild: (beat) =>
+      Promise.resolve(
+        inTransaction(db, () => {
+          const own = buildOf(db, beat.application, beat.buildId);
+          if (own === undefined) throw new Error("a build beats only after it registered");
+          db.prepare("INSERT OR REPLACE INTO agboss_build_instances VALUES (?, ?, ?, ?, ?)").run(
+            beat.application,
+            beat.instanceId,
+            beat.buildId,
+            beat.snapshotHash,
+            beat.at,
+          );
+          return own.buildSequence;
+        }),
+      ),
+    liveBuilds: (application, since) =>
+      Promise.resolve(
+        db
+          .prepare(LIVE)
+          .all(application, since)
+          .map((row): LiveBuild => ({
+            ...refOf(BuildRow.parse(row)),
+            instances: z.object({ instances: z.number() }).parse(row).instances,
+          })),
+      ),
+  };
+}
+
+/** The build store on a Turn database. */
+export function buildMethods(db: DatabaseSync, now: () => Date): BuildStore {
+  return {
+    ...registrations(db, now),
+    ...liveness(db),
+    ...buildExecutionMethods(db),
+  };
+}

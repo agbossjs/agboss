@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { z } from "zod";
 import { migrateTurnDatabase, openTurnDatabase, placeholders, toTurn } from "./schema.js";
+import { buildMethods } from "./builds.js";
 import { configMethods } from "./configs.js";
 import { pauseAnswerWrites } from "./pause-answer-writes.js";
 import { interruptibleWrites, turnWrites } from "./writes.js";
@@ -187,6 +188,7 @@ function turnStoreOn(
     ...scoreMethods(db, now),
     ...memoryMethods(db, now),
     ...configMethods(db, now),
+    ...buildMethods(db, now),
     ...idleThreadMethods(db, log, served),
     onDatabase: (work) => work(db),
     statusHistory: (thread) => Promise.resolve(log.historyOf(thread)),

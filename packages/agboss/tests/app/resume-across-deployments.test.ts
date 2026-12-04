@@ -29,7 +29,6 @@ import {
   MailParentStart,
   MailParentV1Application,
   MailParentV2Application,
-  MailParentV2MigratingApplication,
 } from "./fixtures/mail-child.workflow.js";
 
 const approve = { approved: true };
@@ -192,7 +191,7 @@ describe("#246 AC3: an incompatible resume is the paused run's onError; the run 
   });
 });
 
-describe("#336 AC2: a child workflow's change makes its root incompatible", () => {
+describe("#336 AC2 with #1465: a child workflow's prompt change strands nobody", () => {
   /** Pauses a run inside the child on the first deployment, then builds `next` over the database. */
   async function pauseInChildThenDeploy(next: Class) {
     const book = scripted();
@@ -202,24 +201,17 @@ describe("#336 AC2: a child workflow's change makes its root incompatible", () =
     return { paused, next: await createTestAppWith(next, deploymentOf(book)) };
   }
 
-  it("a child's prompt change makes the root incompatible: ExecutionError.IncompatibleResume, nothing sent", async () => {
+  it("a child's prompt change keeps the snapshot: the paused child continues on the new deployment, no policy asked", async () => {
     const { paused, next } = await pauseInChildThenDeploy(MailParentV2Application);
 
-    const resumed = next.resume(answerOf(paused, approve));
+    const done = await next.resume(answerOf(paused, approve));
 
     expect(paused.status).toBe(ExecutionStatus.Paused);
     expect(paused.pending[0]?.childExecutionId).toBeDefined();
-    await expect(resumed).rejects.toBeInstanceOf(ExecutionError.IncompatibleResume);
-    // the parent is the same 1.0.0: only its config hash, which covers the child, differs
-    await expect(resumed).rejects.toMatchObject({
-      code: "execution.incompatible-resume",
-      paused: { workflowVersion: "1.0.0" },
-      current: { workflowVersion: "1.0.0" },
-    });
-    // an AGBossError with a static code (#336 Q5)
-    await expect(resumed).rejects.toBeInstanceOf(AGBossError);
-    expect(ExecutionError.IncompatibleResume.code).toBe("execution.incompatible-resume");
-    expect(sent).toEqual([]);
+    expect(done.status).toBe(ExecutionStatus.Finished);
+    expect(done.output).toEqual({ text: "Sent." });
+    expect(sent).toEqual(["boss@example.com"]);
+    expect(asked).toEqual([]);
     await next.close();
   });
 
@@ -234,20 +226,7 @@ describe("#336 AC2: a child workflow's change makes its root incompatible", () =
     await next.close();
   });
 
-  it("the policy resumes it: the paused child continues on the new deployment", async () => {
-    const { paused, next } = await pauseInChildThenDeploy(MailParentV2MigratingApplication);
-
-    const done = await next.resume(answerOf(paused, approve));
-
-    expect(done.status).toBe(ExecutionStatus.Finished);
-    expect(done.output).toEqual({ text: "Sent." });
-    expect(sent).toEqual(["boss@example.com"]);
-    expect(asked).toHaveLength(1);
-    expect(asked[0]?.paused.configHash).not.toBe(asked[0]?.current.configHash);
-    await next.close();
-  });
-
-  it("recovery leaves a running root whose child changed to a compatible instance", async () => {
+  it("recovery of a running root whose child's prompt changed continues it on the new deployment", async () => {
     const book = new ScriptBook();
     book
       .scriptOf("agent:mailer-agent")
@@ -260,14 +239,11 @@ describe("#336 AC2: a child workflow's change makes its root incompatible", () =
     await expect(running).rejects.toBeInstanceOf(ApplicationStoppingError);
 
     const v2 = await createTestAppWith(MailParentV2Application, deploymentOf(book));
-    await until(() => logged.some((entry) => entry.code === "recovery.incompatible"));
-    await v2.close();
-    expect(holds).toHaveLength(1);
-
-    const restarted = await createTestAppWith(MailParentV1Application, deploymentOf(book));
     await until(() => holds.length === 2);
-    await restarted.close();
+    await v2.close();
+
     expect(holds).toHaveLength(2);
+    expect(logged.some((entry) => entry.code === "recovery.incompatible")).toBe(false);
   });
 });
 

@@ -53,7 +53,8 @@ export interface InstanceSurface
       Infrastructure,
       "pausedExecutions" | "executionHistory" | "records" | "executionLeases" | "clock"
     >,
-    EraseStores {
+    EraseStores,
+    Pick<InstanceParts, "ownBuild"> {
   readonly stop: GracefulStop;
   /** The application's knowledge bases, for an erasure (#1471). */
   readonly rags?: () => readonly RagTarget[];
@@ -167,7 +168,7 @@ export function instanceAppOf(
     logStart(log, parts.contexts.application, assembled.workflows, warnings);
   const health = instanceHealthOf(assembled, workflows, { stop, sweep, timers, ...parts });
   const rags = ragTargetsOf(assembled, workflows);
-  const surface = { stop, warnings, health, rags, ...infrastructure };
+  const surface = { stop, warnings, health, rags, ownBuild: parts.ownBuild, ...infrastructure };
   const app = composeApp(assembled, workflows, surface, parts.processEnv);
   erasures.resume = erasureResumeOf(surface, () => app);
   return { app, infrastructure, closed: stop.closed, log };

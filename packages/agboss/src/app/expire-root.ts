@@ -1,5 +1,6 @@
 import { ExecutionError } from "../core/error-families/run-errors.js";
-import { checkResume } from "../run/resume-guard.js";
+import { decideResume } from "./resume-gate.js";
+import { restingPointOfRoot } from "./resting-point.js";
 import type { Turn } from "../turns/index.js";
 import type { RecoverRootParts } from "./recover-root.js";
 import { withTreeOrigin } from "./tree-origin.js";
@@ -18,7 +19,7 @@ export type ExpireRoot = (
 ) => Promise<void>;
 
 export const expireRootOf =
-  ({ deps, moves, current, policy }: RecoverRootParts): ExpireRoot =>
+  ({ deps, moves, current, policy, ownBuild }: RecoverRootParts): ExpireRoot =>
   async (record, signal, onTaken) => {
     const { runId, threadId, tenantId } = record;
     if (runId === null) return;
@@ -28,7 +29,16 @@ export const expireRootOf =
       configHash: record.configHash ?? "",
     };
     try {
-      checkResume({ threadId, executionId: runId, paused: started, current }, policy);
+      await decideResume(ownBuild, {
+        tenantId,
+        rootExecutionId: runId,
+        threadId,
+        paused: started,
+        current,
+        policy,
+        rootWorkflow: deps.config.name,
+        point: () => restingPointOfRoot(deps, { tenantId, runId, workflow: deps.config.name }),
+      });
     } catch (error) {
       if (error instanceof ExecutionError.IncompatibleResume) return;
       throw error;

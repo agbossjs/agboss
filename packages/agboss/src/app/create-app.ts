@@ -105,7 +105,8 @@ export async function buildApp(
   // a pause inside a child (#263) is validated against the child's tool
   const questions = treeQuestionAnswersOf(deps);
   const tools = treeToolsOf(deps);
-  const answers = { pauses, paused, owned, tools, questions, current, policy, ...marks };
+  const gate = { ownBuild: parts.ownBuild, rootWorkflow: deps.config.name };
+  const answers = { pauses, paused, owned, tools, questions, current, policy, ...gate, ...marks };
   const replies = answerPartsOf(deps, business, log);
   const ownerOf = async (tenantId: string, threadId: string): Promise<string | undefined> =>
     (await deps.turns.threadOwner(deps.config.name, tenantId, threadId))?.owner;
@@ -222,9 +223,9 @@ export async function buildApp(
     interrupt: (reason) => {
       live.interrupt(reason);
     },
-    recover: recoverRootOf({ deps, moves, current, policy }),
+    recover: recoverRootOf({ deps, moves, current, policy, ...gate }),
     ...orphanEndsOf({ deps, paused, trees, clock, leases }, log),
-    expire: expireRootOf({ deps, moves, current, policy }),
+    expire: expireRootOf({ deps, moves, current, policy, ...gate }),
     resend: resendOf(resends),
     ...byId,
   };

@@ -97,8 +97,15 @@ function nodeOf(
   return makeJudgeNode(deps as never);
 }
 
-const single = { tools: [{ dto: ADto }], isList: false, hasVariants: false };
-const many = { tools: [{ dto: ADto }, { dto: BDto }], isList: true, hasVariants: false };
+const single = { tools: [{ name: "answer-a", dto: ADto }], isList: false, hasVariants: false };
+const many = {
+  tools: [
+    { name: "answer-a", dto: ADto },
+    { name: "answer-b", dto: BDto },
+  ],
+  isList: true,
+  hasVariants: false,
+};
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -178,7 +185,7 @@ describe("#1366: what a judge reads of the answer", () => {
     const value = { a: { deep: 1 } };
 
     await nodeOf([first.judge, second.judge], single)(
-      stateOf({ answer: { value }, answeredWith: [0] }),
+      stateOf({ answer: { value }, answeredWith: ["answer-a"] }),
       undefined,
     );
 
@@ -190,12 +197,15 @@ describe("#1366: what a judge reads of the answer", () => {
     expect(two?.output).not.toBe(one?.output);
   });
 
-  it("an answer by a tool that is not among the agent's is refused, naming the position", async () => {
+  it("an answer by a tool that is not among the agent's is refused, naming it", async () => {
     const { judge } = judgeOf("j", ADto);
 
     await expect(
-      nodeOf([judge], single)(stateOf({ answer: { value: {} }, answeredWith: [4] }), undefined),
-    ).rejects.toThrow(new TypeError("alpha: no answer tool at position 4"));
+      nodeOf([judge], single)(
+        stateOf({ answer: { value: {} }, answeredWith: ["answer-z"] }),
+        undefined,
+      ),
+    ).rejects.toThrow(new TypeError("alpha: no answer tool named answer-z"));
   });
 
   it("an answer with no answer tool at all is refused", async () => {
@@ -208,10 +218,10 @@ describe("#1366: what a judge reads of the answer", () => {
 
   it("a list of one class is read as its items in that class", async () => {
     const { judge, asked } = judgeOf("j", listOf(ADto));
-    const tools = { tools: [{ dto: ADto }], isList: true, hasVariants: false };
+    const tools = { tools: [{ name: "answer-a", dto: ADto }], isList: true, hasVariants: false };
 
     await nodeOf([judge], tools)(
-      stateOf({ answer: { value: [{ n: 1 }, { n: 2 }] }, answeredWith: [0, 0] }),
+      stateOf({ answer: { value: [{ n: 1 }, { n: 2 }] }, answeredWith: ["answer-a", "answer-a"] }),
       undefined,
     );
 
@@ -220,7 +230,7 @@ describe("#1366: what a judge reads of the answer", () => {
 
   it("an answer that is no list has no items", async () => {
     const { judge, asked } = judgeOf("j", listOf(ADto));
-    const tools = { tools: [{ dto: ADto }], isList: true, hasVariants: false };
+    const tools = { tools: [{ name: "answer-a", dto: ADto }], isList: true, hasVariants: false };
 
     await nodeOf([judge], tools)(
       stateOf({ answer: { value: "text" }, answeredWith: [] }),
@@ -235,7 +245,7 @@ describe("#1366: what a judge reads of the answer", () => {
     const byClass = judgeOf("j2", ADto);
 
     await nodeOf([byList.judge, byClass.judge], many)(
-      stateOf({ answer: { value: [{ n: 1 }] }, answeredWith: [0] }),
+      stateOf({ answer: { value: [{ n: 1 }] }, answeredWith: ["answer-a"] }),
       undefined,
     );
 
@@ -261,7 +271,7 @@ describe("#1366: what a judge reads of the answer", () => {
     await nodeOf([judge], tools)(
       stateOf({
         answer: { value: [{ variant: "A", value: { n: 1 } }, 7, null] },
-        answeredWith: [0, 1, 1],
+        answeredWith: ["answer-a", "answer-b", "answer-b"],
       }),
       undefined,
     );
@@ -281,7 +291,7 @@ describe("#1366: what a judge reads of the answer", () => {
             { variant: "B", value: { n: 2 } },
           ],
         },
-        answeredWith: [0, 1],
+        answeredWith: ["answer-a", "answer-b"],
       }),
       undefined,
     );
@@ -297,7 +307,7 @@ describe("#1366: what a judge reads of the answer", () => {
 
     await expect(
       nodeOf([judge], tools)(
-        stateOf({ answer: { value: [{ value: 1 }, { value: 2 }] }, answeredWith: [0] }),
+        stateOf({ answer: { value: [{ value: 1 }, { value: 2 }] }, answeredWith: ["answer-a"] }),
         undefined,
       ),
     ).rejects.toThrow(new TypeError("no answer tool for item 1"));

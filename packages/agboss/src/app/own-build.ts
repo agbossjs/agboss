@@ -1,0 +1,192 @@
+import type { Clock } from "../infrastructure/clock.js";
+import type { StartedBuild } from "../manifest/build-status.js";
+import type { ExecutionBuildStamp } from "../run/build-stamp.js";
+import type { FrameworkLog } from "../infrastructure/logger.js";
+import { snapshotFromJson } from "../resume/resume-read.js";
+import { SNAPSHOT_FORMAT_VERSION, type ResumeSnapshot } from "../resume/resume-snapshot.js";
+import type { BuildRef, BuildStore, StampOutcome } from "../turns/index.js";
+import { seconds, type Milliseconds } from "../units/index.js";
+
+/**
+ * The build this instance runs, as the store knows it (#1465, ADR-0043): its resume snapshot saved once, its rank, its
+ * liveness row renewed, its identity stamped on the executions it starts or takes. Everything a decision to continue
+ * another build's execution reads of this instance — its snapshot, its rank — is here; the decision is `resume-gate.ts`.
+ */
+
+/** How often an instance renews its liveness row. */
+export const HEARTBEAT_EVERY: Milliseconds = seconds(30);
+/** How long a row counts as alive after its last beat: five intervals, so a long pause never reads as a death. */
+export const LIVENESS_TTL: Milliseconds = seconds(150);
+/** An older rank is re-read from the store at most this often before an execution is refused for it. */
+export const RANK_REFRESH_EVERY: Milliseconds = seconds(5);
+
+/** What an instance knows of its own build before it registers. */
+export interface OwnBuildSources {
+  readonly application: string;
+  readonly instanceId: string;
+  /** The manifest hash of an attested build, else the hash of the snapshot and the workflows' config hashes. */
+  readonly buildId: string;
+  readonly snapshot: ResumeSnapshot;
+  readonly snapshotHash: string;
+  /** Why an unattested build started (ADR-0042); kept on the executions it starts. */
+  readonly unattestedReason?: string | undefined;
+  readonly records: BuildStore;
+  readonly clock: Clock;
+  readonly log: FrameworkLog;
+}
+
+/** A stored snapshot as this build can read it. */
+export type OldSnapshot =
+  | { readonly kind: "snapshot"; readonly snapshot: ResumeSnapshot }
+  | { readonly kind: "newer-format"; readonly format: number }
+  | { readonly kind: "missing" };
+
+/** A stored payload as a snapshot; text that is none (a damaged row) is a missing one: the decision fails closed. */
+function readOld(format: number, payload: string): OldSnapshot {
+  if (format > SNAPSHOT_FORMAT_VERSION) return { kind: "newer-format", format };
+  try {
+    const read = snapshotFromJson(JSON.parse(payload));
+    return typeof read === "string" || "reason" in read
+      ? { kind: "missing" }
+      : { kind: "snapshot", snapshot: read };
+  } catch {
+    return { kind: "missing" };
+  }
+}
+
+/** What a workflow's deps keep of the build: its checked manifest (#1461) and the instance's build stamped on the executions it starts (#1465). */
+export const buildDepsOf = (parts: {
+  readonly build?: StartedBuild | undefined;
+  readonly ownBuild?: OwnBuild | undefined;
+}): { readonly build?: StartedBuild; readonly buildStamp?: ExecutionBuildStamp } => ({
+  ...(parts.build === undefined ? {} : { build: parts.build }),
+  ...(parts.ownBuild === undefined ? {} : { buildStamp: parts.ownBuild }),
+});
+
+/** The instance's own build. */
+export class OwnBuild {
+  #ref: BuildRef | undefined;
+  #beatAt = Number.NEGATIVE_INFINITY;
+  #refreshedAt = Number.NEGATIVE_INFINITY;
+  #isRetired = false;
+  readonly #olds = new Map<string, OldSnapshot>();
+
+  constructor(readonly sources: OwnBuildSources) {}
+
+  /** The build as registered: `undefined` before `register()` (an instance not started has no rank). */
+  get ref(): BuildRef | undefined {
+    return this.#ref;
+  }
+
+  get snapshot(): ResumeSnapshot {
+    return this.sources.snapshot;
+  }
+
+  get application(): string {
+    return this.sources.application;
+  }
+
+  get records(): BuildStore {
+    return this.sources.records;
+  }
+
+  get log(): FrameworkLog {
+    return this.sources.log;
+  }
+
+  get clock(): Clock {
+    return this.sources.clock;
+  }
+
+  /** Saves the snapshot once, takes the rank, and beats: from here the instance is alive under this build. */
+  async register(): Promise<void> {
+    const { sources } = this;
+    const registered = await sources.records.registerBuild({
+      application: sources.application,
+      buildId: sources.buildId,
+      snapshotHash: sources.snapshotHash,
+      snapshotFormatVersion: SNAPSHOT_FORMAT_VERSION,
+      payload: JSON.stringify(sources.snapshot),
+    });
+    this.#ref = {
+      buildId: registered.buildId,
+      snapshotHash: registered.snapshotHash,
+      buildSequence: registered.buildSequence,
+    };
+    await this.beat(true);
+  }
+
+  /** Renews the liveness row when it is due (or `force`d); a rollback's new rank arrives with it. */
+  async beat(force = false): Promise<void> {
+    const ref = this.#ref;
+    if (ref === undefined || this.#isRetired) return;
+    const now = this.sources.clock.now().getTime();
+    if (!force && now - this.#beatAt < HEARTBEAT_EVERY) return;
+    const rank = await this.sources.records.heartbeatBuild({
+      application: this.sources.application,
+      instanceId: this.sources.instanceId,
+      buildId: ref.buildId,
+      snapshotHash: ref.snapshotHash,
+      at: now,
+    });
+    this.#beatAt = now;
+    this.#rank(rank);
+  }
+
+  /** The instance stops: its liveness row goes, so the build is dead at once when no other instance of it is alive. */
+  async retire(): Promise<void> {
+    if (this.#ref === undefined || this.#isRetired) return;
+    this.#isRetired = true;
+    await this.sources.records.retireInstance(this.sources.application, this.sources.instanceId);
+  }
+
+  /** The rank now, re-read from the store at most every `RANK_REFRESH_EVERY` (a rollback takes effect before the next beat); `force` reads it now (an operator's lift). */
+  async refreshedRank(force = false): Promise<number> {
+    const ref = this.#ref;
+    if (ref === undefined) return 0;
+    const now = this.sources.clock.now().getTime();
+    if (force || now - this.#refreshedAt >= RANK_REFRESH_EVERY) {
+      this.#refreshedAt = now;
+      const rank = await this.sources.records.buildSequenceOf(
+        this.sources.application,
+        ref.buildId,
+      );
+      if (rank !== undefined) this.#rank(rank);
+    }
+    return this.#ref?.buildSequence ?? ref.buildSequence;
+  }
+
+  /** The instant after which a row is not alive. */
+  aliveSince(): number {
+    return this.sources.clock.now().getTime() - LIVENESS_TTL;
+  }
+
+  /** This build takes an execution: its start, a resume, a recovery. Refused (`isStamped: false`) for a lower rank. */
+  async stamp(tenantId: string, rootExecutionId: string): Promise<StampOutcome | undefined> {
+    const ref = this.#ref;
+    if (ref === undefined) return undefined;
+    return this.sources.records.stampExecution({
+      tenantId,
+      rootExecutionId,
+      application: this.sources.application,
+      build: ref,
+      unattestedReason: this.sources.unattestedReason,
+    });
+  }
+
+  /** The snapshot a build saved, read once per hash. */
+  async oldSnapshot(snapshotHash: string): Promise<OldSnapshot> {
+    const known = this.#olds.get(snapshotHash);
+    if (known !== undefined) return known;
+    const stored = await this.sources.records.findSnapshot(this.sources.application, snapshotHash);
+    if (stored === undefined) return { kind: "missing" };
+    const read = readOld(stored.snapshotFormatVersion, stored.payload);
+    this.#olds.set(snapshotHash, read);
+    return read;
+  }
+
+  #rank(rank: number): void {
+    const ref = this.#ref;
+    if (ref !== undefined && rank > ref.buildSequence) this.#ref = { ...ref, buildSequence: rank };
+  }
+}

@@ -36,14 +36,14 @@ import { AgentRetryReason, reportAgentRetry } from "./retry-event.js";
 
 /**
  * The class of each value of the answer (#262 S125): the class of the answer tool it was answered
- * with, by its position among the agent's answer tools — never by a name, never by the shape.
+ * with, by its name among the agent's answer tools (#1465) — never by a position, never by the shape.
  */
 function answeredClassesOf(state: AgentLoopStateType, deps: AgentLoopDeps): readonly DtoClass[] {
   const { tools } = deps.agent.answerTools;
-  return state.answeredWith.map((position) => {
-    const tool = tools[position];
+  return state.answeredWith.map((name) => {
+    const tool = tools.find((candidate) => candidate.name === name);
     if (tool === undefined) {
-      throw new TypeError(`${deps.agent.name}: no answer tool at position ${String(position)}`);
+      throw new TypeError(`${deps.agent.name}: no answer tool named ${name}`);
     }
     return tool.dto;
   });

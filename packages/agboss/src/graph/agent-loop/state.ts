@@ -235,10 +235,11 @@ export const AgentLoopState = Annotation.Root({
   /** A structured answer through an answer tool (S6); null for a text agent or while working. */
   answer: Annotation<AgentAnswer | null>({ reducer: replace, default: () => null }),
   /**
-   * The answer's classes (#262 S125): the position in the agent's answer tools of the tool each
-   * value was answered with — one for a single answer, one per item of a list; empty without one.
+   * The answer's classes (#262 S125): the name of the agent's answer tool each value was answered
+   * with — one for a single answer, one per item of a list; empty without one. A name, not a
+   * position (#1465): a checkpoint is read by a build whose `oneOf` lists its variants in another order.
    */
-  answeredWith: Annotation<number[]>({ reducer: replace, default: () => [] }),
+  answeredWith: Annotation<string[]>({ reducer: replace, default: () => [] }),
   /** Judge rejections retried so far. */
   retries: Annotation<number>({ reducer: add, default: () => 0 }),
   /** Invalid answers so far (S9: 2 retries, then `StepError.AgentAnswerInvalid`). */

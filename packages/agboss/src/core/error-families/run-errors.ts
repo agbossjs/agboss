@@ -109,6 +109,8 @@ export declare namespace ExecutionError {
     readonly paused: ResumeVersions;
     /** What this application runs. */
     readonly current: ResumeVersions;
+    /** Why the relation between the two builds' snapshots refuses it (#1465): `[resume.…]` lines by node and field, never a value. */
+    readonly problems?: readonly string[];
   };
   /** No such thread. */
   export type UnknownThread = ErrorVariant<

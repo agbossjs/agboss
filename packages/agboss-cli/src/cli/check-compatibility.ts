@@ -3,7 +3,11 @@ import path from "node:path";
 import {
   checkFederation,
   contractsOf,
+  describedDataOf,
   federationMemberOf,
+  readResumeSnapshots,
+  restingPointsOf,
+  restingProblems,
   FederationProblemCode,
   type FederationMember,
   type FederationProblem,
@@ -58,9 +62,12 @@ function membersOf(
     }
     for (const file of files) {
       const shown = path.relative(cwd, file) || file;
-      const reading = federationMemberOf(readFileSync(file, "utf8"), shown);
+      const text = readFileSync(file, "utf8");
+      const reading = federationMemberOf(text, shown);
       if (reading.kind === "member") members.push(reading.member);
-      else problems.push(unreadable(shown, reading.reason));
+      // a file of resume snapshots (an export of a store) is no federation member: the resume layer reads it
+      else if (readResumeSnapshots(text).kind === "none")
+        problems.push(unreadable(shown, reading.reason));
     }
   }
   return { members, problems };
@@ -88,6 +95,101 @@ const counted = (count: number, noun: string): string =>
 export interface CompatibilityFindings {
   readonly problems: readonly CheckProblem[];
   readonly warnings: readonly CheckProblem[];
+}
+
+/** What each file of the paths says of resume snapshots. */
+function resumeFilesOf(cwd: string, given: readonly string[]) {
+  return given.flatMap((entry) => {
+    let files: readonly string[];
+    try {
+      files = filesOf(path.resolve(cwd, entry));
+    } catch {
+      return [];
+    }
+    return files.map((file) => ({
+      file: path.relative(cwd, file) || file,
+      reading: readResumeSnapshots(readFileSync(file, "utf8")),
+    }));
+  });
+}
+
+type ResumeFile = ReturnType<typeof resumeFilesOf>[number];
+
+/** The files that claim to be resume snapshots and are not readable ones: a newer format is named by its own code, never guessed. */
+const unreadableSnapshots = (files: readonly ResumeFile[]): readonly CheckProblem[] =>
+  files.flatMap(({ file, reading }): CheckProblem[] =>
+    reading.kind === "invalid"
+      ? [
+          {
+            file,
+            code:
+              reading.isNewer === true ? "resume.newer-snapshot-format" : "resume.snapshot-invalid",
+            message: reading.reason,
+          },
+        ]
+      : [],
+  );
+
+/** The snapshots of this application the files hold, with the counts of an export. */
+const earlierSnapshots = (files: readonly ResumeFile[], application: string) =>
+  files.flatMap(({ file, reading }) =>
+    reading.kind === "snapshots"
+      ? reading.snapshots
+          .filter((one) => one.snapshot.application === application)
+          .map((one) => ({ file, ...one }))
+      : [],
+  );
+
+/** `1 execution rests here`, `14 executions rest here`; nothing when the snapshot carries no counts. */
+const restsText = (count: number | undefined): string =>
+  count === undefined
+    ? ""
+    : ` — ${String(count)} execution${count === 1 ? " rests" : "s rest"} here`;
+
+/**
+ * The resume layer (#1465, ADR-0043): for every point where an execution of an earlier build rests — its snapshot from
+ * a `describe --json` file, or from `agboss snapshots export`, which says how many rest at each — the new build must be
+ * able to continue it. Each point it cannot is a problem naming the node, the reason and how many executions rest there.
+ */
+function resumeProblems(
+  context: CommandContext,
+  file: string,
+  assembled: AssembledApplication,
+  given: readonly string[],
+): readonly CheckProblem[] {
+  const own = describedDataOf(assembled, "base");
+  const next = {
+    snapshotFormatVersion: own.snapshotFormatVersion,
+    application: assembled.name,
+    workflows: Object.fromEntries(own.workflows.map((one) => [one.name, one.resumeContracts])),
+  } as const;
+  const files = resumeFilesOf(context.io.cwd, given);
+  return [...unreadableSnapshots(files), ...resumeFindings(files, assembled.name, own, next)];
+}
+
+/** The points an execution of an earlier build cannot continue under the new one. */
+function resumeFindings(
+  files: readonly ResumeFile[],
+  application: string,
+  own: ReturnType<typeof describedDataOf>,
+  next: Parameters<typeof restingProblems>[1],
+): readonly CheckProblem[] {
+  return earlierSnapshots(files, application).flatMap((earlier) => {
+    if (earlier.snapshotHash === own.snapshotHash) return [];
+    const counts = new Map(
+      earlier.resting.map((one) => [`${one.workflow}\u0000${one.node}`, one.count] as const),
+    );
+    return restingPointsOf(earlier.snapshot).flatMap((point) => {
+      const count = counts.get(`${point.workflow}\u0000${point.node}`);
+      // an export lists only where executions rest: a point with none is no problem
+      if (earlier.resting.length > 0 && count === undefined) return [];
+      return restingProblems(earlier.snapshot, next, point).map((found): CheckProblem => ({
+        file: earlier.file,
+        code: found.code,
+        message: `${found.workflow} › ${found.node}: ${found.message}${restsText(count)}`,
+      }));
+    });
+  });
 }
 
 /** The application against the snapshots the command line names. */
@@ -118,8 +220,13 @@ export function compatibilityFindings(
     warning: problem.isWarning,
     problem: problemOf(problem),
   }));
+  const resume = resumeProblems(context, file, assembled, given);
   return {
-    problems: [...problems, ...found.filter((one) => !one.warning).map((one) => one.problem)],
+    problems: [
+      ...problems,
+      ...found.filter((one) => !one.warning).map((one) => one.problem),
+      ...resume,
+    ],
     warnings: found.filter((one) => one.warning).map((one) => one.problem),
   };
 }

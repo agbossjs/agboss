@@ -861,6 +861,9 @@ export interface DescribedChild {
 }
 
 // @public
+export function describedDataOf(assembled: AssembledApplication, profile: string): DescribedApplicationData;
+
+// @public
 export interface DescribedExecutionBudget {
     // (undocumented)
     readonly isOwn: boolean;
@@ -1661,6 +1664,7 @@ export interface GraphDeps<TName extends string> {
     readonly branchErrors?: BranchErrors;
     readonly branchScheduler?: BranchScheduler;
     readonly build?: StartedBuild | undefined;
+    readonly buildStamp?: ExecutionBuildStamp | undefined;
     readonly businessClock?: Clock | undefined;
     readonly channelNames?: readonly string[];
     readonly channelOf?: (channelName: string) => PauseChannel;
@@ -2537,6 +2541,9 @@ export type ProviderFetch = typeof fetch;
 export function publicKeyOfLine(line: string): SshPublicKey | undefined;
 
 // @public
+export function readResumeSnapshots(text: string): ResumeReading;
+
+// @public
 export const recordIdOf: (batchId: string, entry: Pick<ApprovalLedgerEntry, "itemId" | "surfaceHash" | "previousRecordIds" | "changeKind">) => string;
 
 // @public
@@ -2673,7 +2680,47 @@ export function resolvedModelUsesOf(workflow: WorkflowModels_2): readonly Resolv
 export const resolveTools: (bundle: AssembledWorkflow, services: WorkflowServices) => readonly AnyTool[];
 
 // @public
+export const restingPointsOf: (old: ResumeSnapshot) => readonly RestingPoint[];
+
+// @public
+export function restingProblems(old: ResumeSnapshot, next: ResumeSnapshot, point: RestingPoint, root?: string): readonly ResumeProblem[];
+
+// @public
 export function resumeAgent<TName extends string>(paused: AgentExecutionOutput, resume: TreeResume, deps: AgentExecutionDeps<TName>, options?: ContinueOptions): Promise<AgentExecutionOutput>;
+
+// @public
+export enum ResumeProblemCode {
+    AnalysisTooLarge = "resume.analysis-too-large",
+    IncompatibleAgentLoop = "resume.incompatible-agent-loop",
+    IncompatibleAnswer = "resume.incompatible-answer",
+    IncompatibleCompensation = "resume.incompatible-compensation",
+    IncompatibleContext = "resume.incompatible-context",
+    IncompatibleLaunch = "resume.incompatible-launch",
+    IncompatibleRouting = "resume.incompatible-routing",
+    IncompatibleScope = "resume.incompatible-scope",
+    MissingValue = "resume.missing-value",
+    NewerSnapshotFormat = "resume.newer-snapshot-format",
+    NodeChanged = "resume.node-changed",
+    NodeRemoved = "resume.node-removed",
+    NodeUnknown = "resume.node-unknown",
+    OlderBuild = "resume.older-build",
+    PiiPolicyChanged = "resume.pii-policy-changed",
+    SnapshotMissing = "resume.snapshot-missing",
+    TightenedLimit = "resume.tightened-limit",
+    WorkflowRemoved = "resume.workflow-removed"
+}
+
+// @public
+export type ResumeReading = {
+    readonly kind: "snapshots";
+    readonly snapshots: readonly ReadSnapshot[];
+} | {
+    readonly kind: "none";
+} | {
+    readonly kind: "invalid";
+    readonly reason: string;
+    readonly isNewer?: true;
+};
 
 // @public
 export interface RouteOption {
@@ -3381,7 +3428,7 @@ export function withDraft(existing: EvalDraftsFile | undefined, report: EvalRunR
 export function withReservedExecutionId<TOptions extends object>(options: TOptions, executionId: string): TOptions;
 
 // @public
-export function workflowDataOf(bundle: AssembledWorkflow, profile?: string, children?: ChildSnapshotSources): DescribedWorkflow;
+export function workflowDataOf(bundle: AssembledWorkflow, profile: string, children: ChildSnapshotSources | undefined, assembled: Pick<AssembledApplication, "tenantContext" | "executionContext">): DescribedWorkflow;
 
 // @public
 export interface WorkflowDepsParts {
@@ -3398,6 +3445,8 @@ export interface WorkflowDepsParts {
     readonly infrastructure: Infrastructure;
     readonly notices?: PauseNoticeHub;
     readonly observer?: ExecutionObserverManager;
+    // (undocumented)
+    readonly ownBuild?: OwnBuild;
     readonly piiKey?: ApplicationPiiKey;
     readonly remoteChildren?: RemoteChildren;
     readonly stepEntries?: StepEntries;
@@ -3525,6 +3574,7 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/a2a/tasks/a2a-task-repair.ts - (ae-undocumented) Missing documentation for "clock".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "evaluation".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "container".
+// src/app/app-deps.ts - (ae-undocumented) Missing documentation for "ownBuild".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "infrastructure".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "executionHistory".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "applicationName".
