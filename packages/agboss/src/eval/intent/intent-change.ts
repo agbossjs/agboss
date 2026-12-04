@@ -1,7 +1,7 @@
 import { parse } from "yaml";
 import { z } from "zod";
 import { surfaceOf, SurfaceKind, itemIdOf, type Surface } from "../../trust/surface.js";
-import { ALL_COHORT, INVARIANT_COHORT } from "../suite/cohorts.js";
+import { ALL_COHORT } from "../suite/cohorts.js";
 
 /**
  * An intent change (#1449): one shift of what the task means, for some cohorts — what changes in plain
@@ -85,7 +85,7 @@ export function parseIntentChange(
   try {
     value = parse(text, { schema: "core" }) as unknown;
   } catch (error) {
-    return { ok: false, reason: `is not YAML (${error instanceof Error ? error.name : "error"})` };
+    return { ok: false, reason: `is not YAML (${(error as Error).name})` };
   }
   const read = IntentSchema.safeParse(value);
   if (!read.success)
@@ -128,10 +128,9 @@ const INVARIANT_DIMENSIONS = [
 
 /** Whether a cohort id names an invariant: `invariant:true`, `security:…`, `tag:security`, `tag:invariant`, … */
 export function isInvariantCohort(cohort: string): boolean {
-  if (cohort === INVARIANT_COHORT) return true;
-  const [dimension = "", ...rest] = cohort.split(":");
-  const named = dimension === "tag" ? (rest[0] ?? "") : dimension;
-  return INVARIANT_DIMENSIONS.some((one) => one === named.toLowerCase());
+  const [dimension, ...rest] = cohort.split(":");
+  const named = dimension === "tag" ? rest[0] : dimension;
+  return INVARIANT_DIMENSIONS.some((one) => one === named?.toLowerCase());
 }
 
 /** The problems of an intent change's scope that make it unusable: none for a draft that is still being written. */
@@ -152,7 +151,5 @@ export function scopeProblemsOf(intent: IntentChange): readonly string[] {
  */
 export function intentCovers(intent: IntentChange, cohorts: readonly string[]): boolean {
   if (cohorts.some(isInvariantCohort)) return false;
-  return intent.scope.cohorts.some(
-    (one) => one === ALL_COHORT || cohorts.some((own) => own !== ALL_COHORT && own === one),
-  );
+  return intent.scope.cohorts.some((one) => one === ALL_COHORT || cohorts.includes(one));
 }

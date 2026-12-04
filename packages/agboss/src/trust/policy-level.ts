@@ -1,5 +1,5 @@
 import { canonicalDigest } from "./canonical.js";
-import { ChangeKind, type SigningMode, type VerifiedRecord } from "./ledger.js";
+import { isRetirement, type SigningMode, type VerifiedRecord } from "./ledger.js";
 import { verifyLedger } from "./ledger-verify.js";
 import type { VerifiedRegistry } from "./registry.js";
 
@@ -74,7 +74,7 @@ class PolicyWalk {
     if (known !== undefined) return known;
     const required = this.requiredBy(record);
     const accepted = required.accepted && this.holdsAt(required.level, record.entry.recordId);
-    const retire = record.entry.changeKind === ChangeKind.Retire;
+    const retire = isRetirement(record.entry.changeKind);
     const named = retire ? undefined : levelNamedBy(record);
     const result: Walked = {
       accepted,

@@ -1,6 +1,7 @@
 import {
   ChangeKind,
   isInvariantCohort,
+  isRetirement,
   type ItemStatus,
   type ItemToSign,
   SurfaceKind,
@@ -86,20 +87,21 @@ export function retirement(
   surfaces: ReadonlyMap<string, Surface>,
   reason: string,
   intentChangeId: string | undefined,
+  changeKind: ChangeKind,
 ): ItemToSign {
   const previous = heads.get(id) ?? [];
   const last = previous[0];
   if (last === undefined)
     throw usageError("eval deprecate", "usage.option-value", `${id} has no approval to retire`);
   const surface = surfaces.get(id);
-  const live = previous.filter((one) => one.entry.changeKind !== ChangeKind.Retire);
+  const live = previous.filter((one) => !isRetirement(one.entry.changeKind));
   const cohorts = baseCohortsOf(live);
   return {
     itemId: id,
     itemKind: surface?.kind ?? last.entry.itemKind,
     surfaceHash: surface?.hash ?? last.entry.surfaceHash,
     previous,
-    changeKind: ChangeKind.Retire,
+    changeKind,
     reason,
     ...(intentChangeId === undefined ? {} : { intentChangeId }),
     ...(live.some((one) => one.entry.cohorts !== undefined) ? { cohorts } : {}),

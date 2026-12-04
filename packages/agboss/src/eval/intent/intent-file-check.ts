@@ -55,9 +55,6 @@ export function intentFileFindings(context: IntentCheckContext): LedgerFinding[]
     const signed = context.all.some(
       (one) => one.entry.itemId === itemId && one.entry.surfaceHash === hash,
     );
-    return [
-      ...scopeFindings(itemId, intent, signed),
-      ...(intent.supersedes === undefined ? [] : chainFindings(intents, itemId, intent)),
-    ];
+    return [...scopeFindings(itemId, intent, signed), ...chainFindings(intents, itemId, intent)];
   });
 }

@@ -1,5 +1,5 @@
 import {
-  ChangeKind,
+  isRetirement,
   ledgerFinding,
   LedgerCode,
   type LedgerFinding,
@@ -83,7 +83,7 @@ function statusOf(
   if (head === undefined) return status(ItemState.Draft);
   if (heads.length > 1) return status(ItemState.Forked);
   if (head.signer.status === "revoked") return status(ItemState.Stale, "signer-revoked");
-  if (head.entry.changeKind === ChangeKind.Retire) return status(ItemState.Retired);
+  if (isRetirement(head.entry.changeKind)) return status(ItemState.Retired);
   // a record without a source digest, or an item with none now, never equals one that has it: it is stale
   if (compare === "both" && head.entry.surfaceHash !== item.hash)
     return status(ItemState.Stale, "surface-changed");
@@ -116,7 +116,7 @@ export function deriveStates(
     if (now.has(itemId) || isBaselineItem(itemId)) continue;
     // a retirement a revoked key signed does not retire: an item deleted with such a record is still orphaned
     const retired = own.every(
-      (one) => one.entry.changeKind === ChangeKind.Retire && one.signer.status !== "revoked",
+      (one) => isRetirement(one.entry.changeKind) && one.signer.status !== "revoked",
     );
     out.set(itemId, {
       itemId,

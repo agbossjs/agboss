@@ -69,7 +69,7 @@ export const EVAL_TRUST_DOCS = {
     humanOnly: true,
     category: "Bootstrap & Review",
     description:
-      "Retires items on purpose with a signed retirement record, so a removed case, suite or judge is not reported as orphaned. A case or a suite's policy is retired under --intent <workflow>/<id> (an approved intent change that covers it, never over an invariant). Needs a person to touch the key where the project requires hardware (usage.human-touch-required elsewhere).",
+      "Retires items on purpose with a signed retirement record, so a removed case, suite or judge is not reported as orphaned. A case or a suite's policy is retired under --intent <workflow>/<id> (an approved intent change that covers it, never over an invariant); an invariant is retired with --invariant --reason <why>, under no intent change. Needs a person to touch the key where the project requires hardware (usage.human-touch-required elsewhere).",
     examples: [
       {
         command:

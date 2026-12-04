@@ -583,6 +583,7 @@ export interface ChangeGroup {
 // @public
 export enum ChangeKind {
     Calibration = "calibration",
+    InvariantRetire = "invariant-retire",
     Retire = "retire",
     Semantic = "semantic",
     Structural = "structural",
@@ -1877,6 +1878,9 @@ export const isJudgeResult: (check: EvalCheckResult) => boolean;
 
 // @public (undocumented)
 export const isMcpFacade: (tool: Tool) => tool is McpFacade;
+
+// @public
+export const isRetirement: (kind: ChangeKind) => boolean;
 
 // @public (undocumented)
 export const isSame: (difference: InventoryDifference) => boolean;

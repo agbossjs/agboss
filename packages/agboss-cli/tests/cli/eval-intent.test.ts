@@ -369,6 +369,62 @@ describe.skipIf(!hasOpenSsh)(
       expect(held.stdout).toContain("eval.approval-signature-invalid");
     }, 240_000);
 
+    it("an invariant is retired only by deprecate --invariant: a case that guards one, under no intent change, with a reason; the record is an invariant-retire the gate accepts", async () => {
+      const { dir, key, entriesOf, run } = project();
+      const alice = key("alice");
+      expect((await agboss(["signers", "init", "--key", alice, "--id", "alice"], dir)).code).toBe(
+        0,
+      );
+      expect((await run("v1", "eval", "approve", "--key", alice, "--reason", "first")).code).toBe(
+        0,
+      );
+      const before = entriesOf().length;
+      const refuse = async (item: string, ...more: string[]) => {
+        const call = await run(
+          "v1",
+          "eval",
+          "deprecate",
+          item,
+          "--invariant",
+          "--key",
+          alice,
+          ...more,
+        );
+        expect([call.code, codeOf(call)]).toEqual([2, "usage.option-value"]);
+      };
+      await refuse(GUARD, "--reason", "withdrawn", "--intent", INTENT);
+      await refuse(LOOKS, "--reason", "withdrawn");
+      expect(entriesOf()).toHaveLength(before);
+      const silent = await run("v1", "eval", "deprecate", GUARD, "--invariant", "--key", alice);
+      expect(silent.code).not.toBe(0);
+      expect(entriesOf()).toHaveLength(before);
+      const retired = await run(
+        "v1",
+        "eval",
+        "deprecate",
+        GUARD,
+        "--invariant",
+        "--key",
+        alice,
+        "--reason",
+        "the rule was withdrawn",
+      );
+      expect(retired.code).toBe(0);
+      const last = entriesOf().at(-1);
+      expect(last).toMatchObject({
+        itemId: GUARD,
+        changeKind: ChangeKind.InvariantRetire,
+        reason: "the rule was withdrawn",
+        isInvariant: true,
+      });
+      expect(last).not.toHaveProperty("intentChangeId");
+      const gate = await agboss(
+        ["gate", "check", "protected", "--application", app("v1"), "--project", dir, "--json"],
+        dir,
+      );
+      expect(gate.stdout).not.toContain("eval.intent-");
+    }, 240_000);
+
     it("an invalid intent change file is a problem of the gate, and a draft is no unsigned item", async () => {
       const { dir, key, writeIntent, run } = project();
       const alice = key("alice");

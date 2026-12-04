@@ -1,7 +1,7 @@
 import {
-  ChangeKind,
   intentCovers,
   isInvariantCohort,
+  isRetirement,
   ItemState,
   scopeProblemsOf,
   semanticMovesOf,
@@ -33,7 +33,7 @@ export interface SemanticItem {
 }
 
 const liveHeadsOf = (status: ItemStatus): readonly VerifiedRecord[] =>
-  status.heads.filter((one) => one.entry.changeKind !== ChangeKind.Retire);
+  status.heads.filter((one) => !isRetirement(one.entry.changeKind));
 
 /** The cohorts an item had when it was last approved: what an intent change's scope is checked against. */
 export const baseCohortsOf = (heads: readonly VerifiedRecord[]): readonly string[] => [

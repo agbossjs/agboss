@@ -18,9 +18,15 @@ export enum ChangeKind {
   Semantic = "semantic",
   /** `eval deprecate`: the item is retired on purpose. */
   Retire = "retire",
+  /** `eval deprecate --invariant`: an invariant is retired on purpose, under no intent change (#1449). */
+  InvariantRetire = "invariant-retire",
   /** A time-boxed loosening of a baseline metric: an active waiver (#864). */
   Waiver = "waiver",
 }
+
+/** Whether a change retires the item, whichever way it was signed. */
+export const isRetirement = (kind: ChangeKind): boolean =>
+  kind === ChangeKind.Retire || kind === ChangeKind.InvariantRetire;
 
 /** One item signed in a batch. */
 export interface ApprovalLedgerEntry {

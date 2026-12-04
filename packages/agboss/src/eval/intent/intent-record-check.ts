@@ -6,18 +6,21 @@ import {
   type LedgerFinding,
   type VerifiedRecord,
 } from "../../trust/ledger.js";
-import type { IntentCheckContext } from "./intent-check-types.js";
+import type { CurrentIntent, IntentCheckContext } from "./intent-check-types.js";
 import { intentCovers } from "./intent-change.js";
+import { ALL_COHORT } from "../suite/cohorts.js";
 
 /**
  * What the ledger's records that rewrite or retire a guarded item must hold to (#1449): the cited intent change is a
  * signed item that is not retired, and its scope covers what the case was when the base signed it.
  */
 
-/** Whether the intent change the record cites was approved (at its current content, by a signer not revoked) and not retired before the record was signed; why not otherwise. */
-function citedProblem(context: IntentCheckContext, record: VerifiedRecord): string | undefined {
-  const itemId = record.entry.intentChangeId;
-  if (itemId === undefined) return "names no intent change";
+/** The intent change file the record cites when it was approved (at its current content, by a signer not revoked) and not retired before the record was signed; why not otherwise. */
+function citedOf(
+  context: IntentCheckContext,
+  record: VerifiedRecord,
+  itemId: string,
+): CurrentIntent | string {
   const current = context.input.intents.get(itemId);
   if (current === undefined) return `cites ${itemId}, which no intent change file holds`;
   const own = context.all.filter((one) => one.entry.itemId === itemId);
@@ -34,7 +37,7 @@ function citedProblem(context: IntentCheckContext, record: VerifiedRecord): stri
   );
   if (retired !== undefined && context.at(retired) <= context.at(record))
     return `cites ${itemId}, which was retired before this signature`;
-  return undefined;
+  return current;
 }
 
 const LABEL_PARTS: ReadonlySet<string> = new Set(["tags", "cohorts", "isInvariant", "security"]);
@@ -96,12 +99,43 @@ function invariantFinding(
   );
 }
 
-/** The finding of a record that does not say it is a change of what is right under an intent change, whatever else it is called. */
-function requiredFinding(record: VerifiedRecord, what: string): LedgerFinding | undefined {
+/**
+ * The finding of an `invariant-retire` record (#1449, decision 119), or none when it holds: it is the one way an
+ * invariant is retired, so it retires an item that guards one, says why, and names no intent change.
+ */
+export function invariantRetireFinding(
+  record: VerifiedRecord,
+  before: readonly VerifiedRecord[],
+): LedgerFinding | undefined {
+  const { entry } = record;
+  const head = `record ${entry.recordId} retires ${entry.itemId} as an invariant`;
+  if (!before.some((one) => one.entry.isInvariant === true))
+    return ledgerFinding(
+      LedgerCode.IntentRequired,
+      `${head}, which guards none: an ordinary case is retired under an approved intent change`,
+      whereOf(record),
+    );
+  if (entry.intentChangeId !== undefined)
+    return ledgerFinding(
+      LedgerCode.IntentCoversInvariant,
+      `${head} under ${entry.intentChangeId}: no intent change covers an invariant`,
+      whereOf(record),
+    );
+  if (entry.reason === undefined || entry.reason.trim() === "")
+    return ledgerFinding(
+      LedgerCode.IntentRequired,
+      `${head} with no reason: retiring an invariant says why`,
+      whereOf(record),
+    );
+  return undefined;
+}
+
+/** The intent change a record cites, or the finding of one that does not say it is a change of what is right under an intent change, whatever else it is called. */
+function citedIdOf(record: VerifiedRecord, what: string): string | LedgerFinding {
   const { entry } = record;
   const labelled =
     entry.changeKind === ChangeKind.Semantic || entry.changeKind === ChangeKind.Retire;
-  if (labelled && entry.intentChangeId !== undefined) return undefined;
+  if (labelled && entry.intentChangeId !== undefined) return entry.intentChangeId;
   return ledgerFinding(
     LedgerCode.IntentRequired,
     `record ${entry.recordId} ${what} of ${entry.itemId} and is signed as ${entry.changeKind} with no intent change: a change of what is right is signed under an approved intent change, whatever it is called`,
@@ -115,21 +149,21 @@ function citedFinding(
   record: VerifiedRecord,
   before: readonly VerifiedRecord[],
   what: string,
+  itemId: string,
 ): LedgerFinding | undefined {
   const { entry } = record;
-  const problem = citedProblem(context, record);
-  if (problem !== undefined)
+  const cited = citedOf(context, record, itemId);
+  if (typeof cited === "string")
     return ledgerFinding(
       LedgerCode.IntentNotApproved,
-      `record ${entry.recordId} ${problem}`,
+      `record ${entry.recordId} ${cited}`,
       whereOf(record),
     );
-  const cited = context.input.intents.get(entry.intentChangeId ?? "");
-  const base = before.flatMap((one) => one.entry.cohorts ?? ["*"]);
-  if (cited === undefined || intentCovers(cited.intent, base)) return undefined;
+  const base = before.flatMap((one) => one.entry.cohorts ?? [ALL_COHORT]);
+  if (intentCovers(cited.intent, base)) return undefined;
   return ledgerFinding(
     LedgerCode.IntentScope,
-    `record ${entry.recordId} ${what} of ${entry.itemId} under ${entry.intentChangeId ?? ""}, whose scope (${cited.intent.scope.cohorts.join(", ")}) does not cover the cohorts it had when it was approved (${[...new Set(base)].join(", ")})`,
+    `record ${entry.recordId} ${what} of ${entry.itemId} under ${itemId}, whose scope (${cited.intent.scope.cohorts.join(", ")}) does not cover the cohorts it had when it was approved (${[...new Set(base)].join(", ")})`,
     whereOf(record),
   );
 }
@@ -143,9 +177,8 @@ export function guardedFinding(
 ): LedgerFinding | undefined {
   if (becomesInvariant(record.entry, before, moves)) return undefined;
   const what = whatOf(record.entry, moves);
-  return (
-    invariantFinding(record, before, what) ??
-    requiredFinding(record, what) ??
-    citedFinding(context, record, before, what)
-  );
+  const invariant = invariantFinding(record, before, what);
+  if (invariant !== undefined) return invariant;
+  const cited = citedIdOf(record, what);
+  return typeof cited === "string" ? citedFinding(context, record, before, what, cited) : cited;
 }

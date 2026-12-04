@@ -123,7 +123,7 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
     summary:
       "retire items on purpose: a signed retirement record, so a removed case, suite or judge is not reported as orphaned",
     usage:
-      "agboss eval deprecate (<item-id…> | --case <name,…> | --judge <name,…>) --reason <text> [--intent <workflow>/<id>] [--superseded-by <text>] --key <path> [--application <path>]",
+      "agboss eval deprecate (<item-id…> | --case <name,…> | --judge <name,…>) --reason <text> [--intent <workflow>/<id> | --invariant] [--superseded-by <text>] --key <path> [--application <path>]",
     positionals: "<item-id…>",
     options: [
       text("key", "<path>", "the approver's key file (its .pub beside it)", { required: true }),
@@ -132,6 +132,10 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
         "intent",
         "<workflow>/<id>",
         "the approved intent change a case or a suite's policy is retired under (it must cover the case's cohorts and name no invariant)",
+      ),
+      flag(
+        "invariant",
+        "retire a case that guards an invariant, under no intent change: the reason is kept in an invariant-retire record and the touch of the key is asked for",
       ),
       text(
         "superseded-by",

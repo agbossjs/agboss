@@ -1,5 +1,6 @@
-import { ChangeKind, headsOf, type VerifiedRecord } from "@agboss/core/internal";
+import { ChangeKind, headsOf, isRetirement, type VerifiedRecord } from "@agboss/core/internal";
 import {
+  flagOption,
   requiredText,
   textOption,
   type CommandContext,
@@ -40,9 +41,7 @@ function retirementIntentOf(
   const guarded = guardedIds(ids);
   const intent = approvedIntentOf(context, found, "eval deprecate");
   const items: SemanticItem[] = guarded.map((itemId) => {
-    const live = (heads.get(itemId) ?? []).filter(
-      (one) => one.entry.changeKind !== ChangeKind.Retire,
-    );
+    const live = (heads.get(itemId) ?? []).filter((one) => !isRetirement(one.entry.changeKind));
     return {
       itemId,
       moves: ["retirement"],
@@ -65,6 +64,51 @@ function retirementIntentOf(
     );
   requireCovered("eval deprecate", intent, items);
   return intent.itemId;
+}
+
+/** The items an invariant retirement is asked for: each must be a case that guards an invariant, and no intent change stands behind it (decision 119). */
+function requireInvariants(
+  context: CommandContext,
+  found: Analysis,
+  ids: readonly string[],
+  heads: ReadonlyMap<string, readonly VerifiedRecord[]>,
+): void {
+  if (textOption(context.values, "intent") !== undefined)
+    throw usageError(
+      "eval deprecate",
+      "usage.option-value",
+      "--invariant retires an invariant under no intent change: drop --intent (no intent change covers an invariant)",
+    );
+  const others = ids.filter((id) => {
+    const live = (heads.get(id) ?? []).filter((one) => !isRetirement(one.entry.changeKind));
+    return !id.startsWith("case:") || !isInvariantItem(live, found.cohorts.get(id));
+  });
+  if (others.length > 0)
+    throw usageError(
+      "eval deprecate",
+      "usage.option-value",
+      `--invariant retires cases that guard an invariant; ${others.join(", ")} ${others.length === 1 ? "is" : "are"} not one: retire it without --invariant`,
+    );
+}
+
+/** How the items are retired: as invariants (`--invariant`: no intent change, a banner before the touch) or under the intent change they need. */
+function retirementOf(
+  context: CommandContext,
+  found: Analysis,
+  ids: readonly string[],
+  heads: ReadonlyMap<string, readonly VerifiedRecord[]>,
+  reason: string,
+): { readonly kind: ChangeKind; readonly intentChangeId: string | undefined } {
+  if (!flagOption(context.values, "invariant"))
+    return {
+      kind: ChangeKind.Retire,
+      intentChangeId: retirementIntentOf(context, found, ids, heads),
+    };
+  requireInvariants(context, found, ids, heads);
+  context.say(
+    `RETIRING AN INVARIANT: ${ids.join(", ")} stops guarding the suite for good, recorded as invariant-retire with the reason "${reason}"; touch the key only if that is meant`,
+  );
+  return { kind: ChangeKind.InvariantRetire, intentChangeId: undefined };
 }
 
 /** `agboss eval deprecate <item>… --reason <text> --key <path>`: the retirement record of an item that is gone or kept on purpose. */
@@ -100,14 +144,15 @@ export async function evalDeprecateCommand(context: CommandContext): Promise<Com
     `agboss eval deprecate ${ids.join(" ")} --reason "${reason}" --key <your hardware key>`,
   );
   const heads = headsOf(found.trust.ledger?.records ?? new Map());
-  const intentChangeId = retirementIntentOf(context, found, ids, heads);
+  const how = retirementOf(context, found, ids, heads, reason);
   const items = ids.map((id) =>
     retirement(
       id,
       heads,
       found.surfaces,
       reason,
-      guardedIds([id]).length > 0 ? intentChangeId : undefined,
+      guardedIds([id]).length > 0 ? how.intentChangeId : undefined,
+      how.kind,
     ),
   );
   const batchId = signAndAppend(context, found, registry, items, "eval deprecate");

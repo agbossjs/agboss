@@ -102,6 +102,13 @@ describe("approvedSigningLevelOf", () => {
     expect(p.levelOf()).toBe("hardware");
   });
 
+  it("a policy retired as an invariant is the strictest level too", () => {
+    const p = project();
+    p.sign(p.hw, "a", "none");
+    p.sign(p.hw, "a", undefined, [p.head()], { changeKind: ChangeKind.InvariantRetire });
+    expect(p.levelOf()).toBe("hardware");
+  });
+
   it("a head with no signature part is the strictest level, never the declared one", () => {
     const p = project();
     p.sign(p.hw, "a", "none");

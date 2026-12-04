@@ -72,6 +72,7 @@ export { checkpointOf, registryNotExtendedFindings } from "./trust/registry-pin.
 export { verifyRegistry } from "./trust/registry-verify.js";
 export {
   ChangeKind,
+  isRetirement,
   LedgerCode,
   parseLedger,
   recordIdOf,

@@ -1,5 +1,6 @@
 import {
   ChangeKind,
+  isRetirement,
   ledgerFinding,
   LedgerCode,
   type LedgerFinding,
@@ -8,7 +9,7 @@ import {
 } from "../../trust/ledger.js";
 import type { IntentCheckContext, IntentCheckInput } from "./intent-check-types.js";
 import { intentFileFindings } from "./intent-file-check.js";
-import { guardedFinding, whereOf } from "./intent-record-check.js";
+import { guardedFinding, invariantRetireFinding, whereOf } from "./intent-record-check.js";
 import { isIntentGuarded, semanticMovesOf } from "./intent-semantic.js";
 
 export type { CurrentIntent, IntentCheckInput } from "./intent-check-types.js";
@@ -22,7 +23,8 @@ export type { CurrentIntent, IntentCheckInput } from "./intent-check-types.js";
  *   scope covers the cohorts the case had when the base branch signed it (recorded in that signature, so moving the
  *   case out of a cohort in the same change gains nothing);
  * - the label on the signature does not matter: a semantic change signed as `structural` is found by the parts;
- * - an invariant is never rewritten, retired or stripped of its flag, and no intent change names one.
+ * - an invariant is never rewritten, retired under an intent change or stripped of its flag, and no intent change
+ *   names one; it is retired only by an `invariant-retire` record, which says why and names no intent change.
  */
 
 const INTENT_KIND = "intent-change";
@@ -95,8 +97,9 @@ function recordFinding(
   const before = entry.previousRecordIds.flatMap(
     (id) => context.input.ledger.records.get(id) ?? [],
   );
-  const live = before.filter((one) => one.entry.changeKind !== ChangeKind.Retire);
+  const live = before.filter((one) => !isRetirement(one.entry.changeKind));
   if (live.length === 0) return undefined;
+  if (entry.changeKind === ChangeKind.InvariantRetire) return invariantRetireFinding(record, live);
   if (entry.itemKind === INTENT_KIND) return editedFinding(record, live);
   if (!isIntentGuarded(entry.itemKind)) return undefined;
   const stripped = strippedFinding(record, live);

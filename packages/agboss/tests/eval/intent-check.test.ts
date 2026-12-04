@@ -447,6 +447,61 @@ describe("an invariant is never rewritten, retired or stripped, and no intent ch
     ]);
   });
 
+  it("an invariant-retire record retires an invariant with a reason and no intent change, and nothing else is accepted as one", () => {
+    const retire = (
+      made: Made,
+      guard: VerifiedRecord,
+      extra: Partial<ApprovalLedgerEntry>,
+    ): LedgerCode[] => {
+      sign(made, {
+        itemId: CASE,
+        previousRecordIds: [guard.entry.recordId],
+        changeKind: ChangeKind.InvariantRetire,
+        reason: "the rule was withdrawn",
+        isInvariant: true,
+        ...extra,
+      });
+      return codes(intentFindings({ ledger: ledgerOf(made), intents: new Map() }));
+    };
+    const held = fresh();
+    expect(
+      retire(held, approved(held, ["*", "invariant:true"], { isInvariant: true }), {}),
+    ).toEqual([]);
+    const named = fresh();
+    expect(
+      retire(named, approved(named, ["*", "invariant:true"], { isInvariant: true }), {
+        intentChangeId: "intent-change:desk/i1",
+      }),
+    ).toEqual([LedgerCode.IntentCoversInvariant]);
+    for (const reason of [undefined, "", "  "]) {
+      const silent = fresh();
+      expect(
+        retire(silent, approved(silent, ["*", "invariant:true"], { isInvariant: true }), {
+          reason,
+        }),
+      ).toEqual([LedgerCode.IntentRequired]);
+    }
+    const ordinary = fresh();
+    expect(retire(ordinary, approved(ordinary, ["*"]), { isInvariant: undefined })).toEqual([
+      LedgerCode.IntentRequired,
+    ]);
+  });
+
+  it("an ordinary retire record of an invariant is still refused", () => {
+    const made = fresh();
+    const guard = approved(made, ["*", "invariant:true"], { isInvariant: true });
+    sign(made, {
+      itemId: CASE,
+      previousRecordIds: [guard.entry.recordId],
+      changeKind: ChangeKind.Retire,
+      reason: "x",
+      isInvariant: true,
+    });
+    expect(codes(intentFindings({ ledger: ledgerOf(made), intents: new Map() }))).toContain(
+      LedgerCode.IntentCoversInvariant,
+    );
+  });
+
   it("signing an invariant case again without the flag (the tag stripped in the same pull request) is refused, even with no part that is semantic moving", () => {
     const made = fresh();
     const guard = approved(made, ["*", "invariant:true"], { isInvariant: true });
