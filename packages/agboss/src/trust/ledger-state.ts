@@ -77,6 +77,14 @@ function statusOf(itemId: string, hash: string, heads: readonly VerifiedRecord[]
     : status(ItemState.Stale, "surface-changed");
 }
 
+/**
+ * The id of the item a suite's baseline waivers are recorded under (#864): `baseline:<suite>`. A baseline is a file,
+ * not a surface — its records are waivers that expire, never an approval of a surface — so it has no state here.
+ */
+export const baselineItemIdOf = (suite: string): string => `baseline:${suite}`;
+
+const isBaselineItem = (itemId: string): boolean => itemId.startsWith("baseline:");
+
 /** Derives the state of every item that is, or was, in the project. */
 export function deriveStates(
   ledger: VerifiedLedger,
@@ -88,7 +96,7 @@ export function deriveStates(
     [...now].map(([itemId, hash]) => [itemId, statusOf(itemId, hash, heads.get(itemId) ?? [])]),
   );
   for (const [itemId, own] of heads) {
-    if (now.has(itemId)) continue;
+    if (now.has(itemId) || isBaselineItem(itemId)) continue;
     // a retirement a revoked key signed does not retire: an item deleted with such a record is still orphaned
     const retired = own.every(
       (one) => one.entry.changeKind === ChangeKind.Retire && one.signer.status !== "revoked",

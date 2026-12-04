@@ -46,6 +46,7 @@ const CheckSchema = z.looseObject({
   skippedBy: z.string().optional(),
   metrics: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])).optional(),
   spentUsd: storedUsd.optional(),
+  spentTokens: count.optional(),
 });
 
 const RunSchema = z.looseObject({

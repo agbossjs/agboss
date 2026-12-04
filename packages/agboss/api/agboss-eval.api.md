@@ -140,6 +140,9 @@ export interface EvalCase {
     readonly beforeAttempt?: EvalAttemptHook;
     readonly execution?: unknown;
     readonly expected?: EvalNodeExpected;
+    readonly expectedError?: string | {
+        readonly code: string;
+    };
     readonly expectedStatus?: ExecutionStatus;
     readonly given?: EvalGiven;
     readonly history?: readonly EvalPastTurn[];
@@ -250,6 +253,7 @@ export interface EvalCheckResult {
     readonly metrics?: JudgeMetrics;
     readonly reason?: string;
     readonly skippedBy?: string;
+    readonly spentTokens?: number;
     readonly spentUsd?: Usd;
     // (undocumented)
     readonly status: CheckStatus;
@@ -665,7 +669,7 @@ export interface EvalRetrievalData {
 }
 
 // @public
-export type EvalRuleCode = "eval.judge-missing-provider" | "eval.runs-invalid" | "eval.start-or-target" | "eval.unknown-target" | "eval.target-judges-unsupported" | "eval.node-only-field" | "eval.tool-eval-mode-options" | "eval.live-repeats-effect" | "eval.relation-not-applicable" | "eval.expected-not-applicable" | "eval.bad-retrieval" | "eval.tier-invalid" | "eval.slice-invalid" | "eval.slice-empty" | "eval.tolerance-invalid" | "eval.pareto-invalid" | "eval.pareto-token-twin" | "eval.ratchet-floor-invalid";
+export type EvalRuleCode = "eval.judge-missing-provider" | "eval.runs-invalid" | "eval.start-or-target" | "eval.unknown-target" | "eval.target-judges-unsupported" | "eval.node-only-field" | "eval.tool-eval-mode-options" | "eval.live-repeats-effect" | "eval.relation-not-applicable" | "eval.expected-not-applicable" | "eval.expected-error-invalid" | "eval.bad-retrieval" | "eval.tier-invalid" | "eval.slice-invalid" | "eval.slice-empty" | "eval.tolerance-invalid" | "eval.pareto-invalid" | "eval.pareto-token-twin" | "eval.ratchet-floor-invalid";
 
 // @public
 export interface EvalRunChaos {

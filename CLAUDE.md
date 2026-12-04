@@ -101,8 +101,7 @@ stops at once where nobody can touch one (`humanTouchError`), and a bulk change 
 
 The CLI works on one application (#268): its path is set once in the project's `package.json` —
 `"agboss": { "application": "src/flow-patterns.application.ts" }` — or given with `--application <path>`
-(neither → exit 3 saying where to set it; there is no `--workflow <path>`). `chat`, `run`, `eval score`,
-`replay`, `golden add` and `compare` run one workflow, chosen by its start's full name —
+(neither → exit 3 saying where to set it; there is no `--workflow <path>`). `chat` and `run` run one workflow, chosen by its start's full name —
 `--start chat-workflow-start` (optional with one start; with several and none given, or an unknown
 name, exit 2 with the starts listed and a `Did you mean "…"?`, nothing runs); `run` takes a text
 (`"<task>"`, a start taking `WorkflowStartTextDto`), `--input '<json>'` or `--input-file <file>`,
@@ -119,9 +118,8 @@ same case of an earlier artifact (`CaseComparison`: `Regressed` = pass^k there a
 `Improved`, `Unchanged`), and a suite that has a baseline (`eval-suites/baselines/<suite>.baseline.json`) is
 gated by it: a regression is exit 5 (`quality`, `eval.regressed`); `--all` runs every suite on one build,
 `--concurrency` cases at once, `--max-spend` / `--max-tokens` end the run (exit 8, `eval.budget-exceeded`); `--profile <name>` runs it on the application's profiles (`src/config/`); the case's history turns are kept
-`ExecutionRecordStatus.Written`, never scored by `eval score` nor saved by `golden add`; `agboss eval
-score` is the Jev scoring of recorded runs (the bare `agboss eval` before, which now lists both and
-exits 2); `agboss eval run … --html <file>` and `agboss eval show <run.json> [--html <file>]` (#397 PR 1)
+`ExecutionRecordStatus.Written`, never read as a production run; the bare `agboss eval` lists its subcommands and
+exits 2; `agboss eval run … --html <file>` and `agboss eval show <run.json> [--html <file>]` (#397 PR 1)
 render a run artifact — `show` reads a saved one, runs nothing — as its table and one self-contained
 HTML page (inline style and script, no request, a CSP by hash; header, summary, the baseline diff
 when the artifact has one, unstable cases with the node where their attempts part ways
@@ -144,10 +142,7 @@ line each, `eval/labels/<suite>.jsonl` by default: `runId` `<case>#<run>`, `exec
 `labeler`, `passed`, `score?` 1–4, `failureTags`, `note?`) — pairwise Cohen's κ (the judge with each
 labeler, the labelers with each other), a confusion matrix per labeler, the disagreements and the
 rubric (the judge's `metrics` keys over disagreements and agreements), `EvalCalibration` under
-`--json`; runs nothing (`eval.labels-not-found` / `eval.labels-invalid`); `agboss compare` (and
-`compareProfiles(Application, { start, profiles, tasks })`, on the workflow `start` opens) judges each
-task's pair of answers in both orders (#396 PR 5) — agreeing verdicts are a win or a loss, anything
-else a tie, a verdict for the same position both times also a `positionFlips`; `agboss eval run --chaos <rate> --chaos-seed <n> [--chaos-failures <list>]` (#396 PR 6) injects
+`--json`; runs nothing (`eval.labels-not-found` / `eval.labels-invalid`); `agboss eval run --chaos <rate> --chaos-seed <n> [--chaos-failures <list>]` (#396 PR 6) injects
 `ChaosFailure`s (`rate-limited`, `timeout`, `truncated-response`) into the run's model calls at the
 provider's HTTP client and a transport's `complete()`, under the retry policy, the rate limit and the
 breaker, on the real budgets — seeded, the rate and the seed together; the artifact's `chaos`
@@ -3247,8 +3242,8 @@ packages/agboss/        the framework (npm package `@agboss/core`; builds to dis
                     (federation.ts) and JSON Schemas compared structurally (schema-compat.ts), through @agboss/core/internal
     eval/           `@agboss/core/eval` (index.ts, #396): suite/ — @EvalSuite, the case and check builders, their
                     assembly (check-suite.ts, through @agboss/core/internal); run/ — `agboss eval run`'s
-                    runner (run-suite.ts) and its artifact (report.ts); eval.ts, golden, replay, compare —
-                    the CLI's eval, golden, replay and compare (through @agboss/core/internal)
+                    runner (run-suite.ts) and its artifact (report.ts); eval.ts — the evaluation
+                    dependencies of an app's parts (through @agboss/core/internal)
     eslint/         `@agboss/core/eslint` (#388): `agbossPlugin` (`agboss/no-component-state`,
                     `agboss/no-direct-time`) and `FLOW_CHAIN_RULE` — for the eslint.config.js `agboss
                     create` writes and for this repo's own config (so lint runs on the build)

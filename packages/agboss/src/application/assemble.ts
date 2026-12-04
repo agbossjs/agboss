@@ -80,6 +80,8 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields {
   readonly auditLogRetention?: Milliseconds | undefined;
   /** How long an entry of the cost ledger is kept (`retention.costLedgerEntries`, #771). */
   readonly ledgerEntryRetention?: Milliseconds | undefined;
+  /** How long a memory thread may sit idle when its workflow's `@Memory({ ttl })` says nothing (`retention.idleThreadTtl`, #1030); unset = kept. */
+  readonly idleThreadTtl?: Milliseconds | undefined;
   /** How long a trusted mesh request's answer is kept (`@Mesh({ deduplicationTtl })`, #398). */
   readonly meshAnswerRetention: Milliseconds;
   /** Each automatic undo action's bound (`@Application({ executionLimits: { compensationTimeout } })`, #340). */

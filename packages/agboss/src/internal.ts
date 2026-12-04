@@ -1,6 +1,6 @@
 /**
  * `@agboss/core/internal` — the framework internals the `agboss` CLI (packages/agboss-cli) is built
- * on (#205): environment and model checks, describe data, golden sets, replay, the template renderer.
+ * on (#205): environment and model checks, describe data, the template renderer.
  *
  * Not public API: no semver promise, and examples and projects may not import it — the
  * `agboss/no-internal-import` rule of `@agboss/core/eslint` refuses it (#818). Its API report (api/agboss-internal.api.md) shows the CLI's
@@ -82,9 +82,6 @@ export {
   type InvalidVariable,
 } from "./application/referenced-variables.js";
 export { VariableUse, type ProcessVariable } from "./environments/process-variable.js";
-export { compareBundleProfiles } from "./eval/compare-profiles.js";
-export { formatComparison } from "./eval/compare-report.js";
-export { evaluate } from "./eval/eval.js";
 export { checkEvalSuite, evalSuiteWarningsOf } from "./eval/suite/check-suite.js";
 export { cohortsOf } from "./eval/suite/cohorts.js";
 export { runSuiteOn, type EvalRunOptions } from "./eval/run/run-suite.js";
@@ -133,8 +130,6 @@ export {
   AttemptDivergenceReason,
   type AttemptDivergence,
 } from "./eval/run/divergence.js";
-export { goldenFile, goldenFromRecent, loadGolden, saveGolden } from "./eval/golden.js";
-export { replay } from "./eval/replay.js";
 export { CostCategory, CostSource, type CostLine, CostReport } from "./finops/usage.js";
 export { flowLines } from "./flow/print.js";
 export { childLines, inputLines } from "./describe/inputs.js";
@@ -179,7 +174,6 @@ export { startsOfApplication, type ApplicationStart } from "./application/applic
 export { startInputIssuesOf } from "./flow/runtime/start-input-issues.js";
 // public in `@agboss/core/testing` too (#818); the CLI's `agboss studio` takes it from here
 export { studioOf, studioOfWith, type StudioGraphs, type StudioOptions } from "./studio.js";
-export { compareProfilesWith } from "./eval/compare-profiles.js";
 export type { KnowledgeRetrieval, KnowledgeRetrieve, KnowledgeSource } from "./rag/types.js";
 export {
   cassetteFilesUnder,

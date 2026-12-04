@@ -66,6 +66,14 @@ export interface EvalCase {
   /** How the last turn must end; default `ExecutionStatus.Finished`. A mismatch fails the run. */
   readonly expectedStatus?: ExecutionStatus;
   /**
+   * The last turn must fail with this error (#886): its `code` (`"step.pause-expired"`) or the class that carries
+   * it (`StepError.PauseExpired`, `GuardrailError.Refused`, `LimitError.Budget`). The run passes when the last turn
+   * ends in an error with exactly this code; ending any other way, or in another error, is
+   * `execution.error-mismatch`. Never with `expectedStatus` (`[eval.expected-error-invalid]`); part of the case's
+   * protected surface.
+   */
+  readonly expectedError?: string | { readonly code: string };
+  /**
    * What the tool calls of every turn of the case must and must not be (#886), checked before the
    * judges: `required` is met by a call in any turn, `forbidden` and `invariants` hold in all of them.
    * A turn's own expectations are `turn(input, { tools })`.

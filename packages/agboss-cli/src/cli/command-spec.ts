@@ -77,7 +77,7 @@ export interface LeafCommandSpec extends CommandCore, CommandDoc {
 }
 
 /**
- * A command made of subcommands (#396: `agboss eval run | score`): each its own leaf schema, chosen by
+ * A command made of subcommands (#396: `agboss eval run | show`): each its own leaf schema, chosen by
  * the first argument; the command itself then takes no options of its own and has no handler of its own.
  */
 export interface GroupCommandSpec extends CommandCore {

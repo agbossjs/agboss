@@ -1,3 +1,4 @@
+import { runTokensOf } from "./case-result.js";
 import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 import { requireApplication } from "../../application/application.js";
@@ -61,7 +62,7 @@ async function caseReportFor(
     const result = await runNodeCaseOnce(ctx, written, { ...run.plan, number });
     run.onRun?.(written.name, result);
     results.push(result);
-    ctx.meter?.charge({ usd: result.totalUsd, tokens: result.executionTokens ?? 0 });
+    ctx.meter?.charge({ usd: result.totalUsd, tokens: runTokensOf(result) });
     if (!result.passed && run.plan.mode === EvalRunMode.FastGate) {
       stopReason = EvalStopReason.FastGateFailed;
       break;

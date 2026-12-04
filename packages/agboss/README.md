@@ -283,7 +283,7 @@ every atomic operation in `BEGIN IMMEDIATE`, time from the framework's clock. Th
 an assembly warning. The two secrets of the application — the PII key and the idempotency key — are fields
 of the storage (`piiSecret`, `idempotencySecret`, read as `secret(…)`; rotation by `previous…`), and
 `auditLogTtl` / `ledgerEntriesTtl` are required, like a workflow's `historyTtl`. With a file storage
-`--thread`, `agboss eval score` / `replay` / `golden` see what earlier processes wrote, a pause survives a
+`--thread` sees what earlier processes wrote, a pause survives a
 restart, and another instance on the file recovers a run whose process died; tests run on
 `SqliteDriver.inMemory()`. One file serves one machine (Wiki → Several-instances):
 

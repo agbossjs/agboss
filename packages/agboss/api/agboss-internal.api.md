@@ -214,6 +214,7 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields {
     readonly executionRecordRetention?: Milliseconds;
     readonly hasTenantContext: boolean;
     readonly healthChecks: readonly Class[];
+    readonly idleThreadTtl?: Milliseconds | undefined;
     readonly isolatedWorker?: IsolatedWorkerOptions;
     readonly ledgerEntryRetention?: Milliseconds | undefined;
     readonly maxConcurrentSteps?: number;
@@ -330,6 +331,9 @@ export type AuditLogHooks = Pick<ExecutionObserver, "onExecutionLeaseTakeover" |
 
 // @public
 export function backtraceModeOf(env?: NodeJS.ProcessEnv): BacktraceMode;
+
+// @public
+export const baselineItemIdOf: (suite: string) => string;
 
 // @public
 export function batchPayloadOf(registryGenesisHash: string, signerFingerprint: string, timestamp: string, items: readonly ItemToSign[], batchId?: string): LedgerPayload;
@@ -615,18 +619,10 @@ export function cohortsOf(suite: {
 }, written: EvalCase): readonly string[];
 
 // @public
-export function compareBundleProfiles(bundleOf: (profile: string) => Promise<AssembledWorkflow>, names: readonly string[], options: AppDepsOptions, tasksOf: (base: AppDeps) => Promise<readonly string[]>): Promise<ProfileComparison>;
-
-// @public
 export function compareEvalRuns(baseline: EvalRunReport, candidate: EvalRunReport, file: string): EvalRunComparison;
 
 // @public
 export function compareEvalSuiteWith(application: Class, suite: Class, options: CompareEvalSuiteOptions & Pick<NonNullable<CompareSeams>, "seams">): Promise<EvalSuiteComparison>;
-
-// @public
-export function compareProfilesWith<TApplication extends Class>(application: ApplicationClass<TApplication>, options: CompareProfilesOptions & {
-    readonly gateway?: ModelGateway;
-}): Promise<ProfileComparison>;
 
 // @public
 export const completedStatusOf: (finish: string, output: unknown, spentUsd: Usd, spentTokens?: number) => A2ATaskStatus;
@@ -1197,12 +1193,6 @@ export const evalSuiteOf: (cls: Class) => EvalSuiteMeta | undefined;
 // @public
 export function evalSuiteWarningsOf(application: Class, suite: Class): readonly RuleViolation[];
 
-// @public
-export function evaluate(deps: EvalDeps, bundle: string, options: {
-    readonly promptVersion?: string;
-    readonly limit: number;
-}): Promise<ScoringReport>;
-
 // @public (undocumented)
 export class EvalWorkers {
     constructor(size: number);
@@ -1568,9 +1558,6 @@ export interface FlowTypesWrite {
 }
 
 // @public
-export function formatComparison(tasks: number, rows: readonly ProfileReport[]): string[];
-
-// @public
 export interface FoundEvalSuite {
     // (undocumented)
     readonly file: string;
@@ -1597,12 +1584,6 @@ export const GENERATED_TYPES_FILE = ".agboss/types.d.ts";
 
 // @public
 export const genesisHashOf: (first: RegistryRecord) => string;
-
-// @public (undocumented)
-export const goldenFile: (root: string, bundle: string, name: string) => string;
-
-// @public
-export function goldenFromRecent(turns: TurnRecords, bundle: string, name: string, limit: number, now?: () => Date): Promise<GoldenSet>;
 
 // @public
 export interface GraphDeps<TName extends string> {
@@ -1763,6 +1744,7 @@ export interface ItemStatus {
 export interface ItemToSign {
     // (undocumented)
     readonly changeKind: ChangeKind;
+    readonly expiresAt?: string;
     // (undocumented)
     readonly intentChangeId?: string;
     // (undocumented)
@@ -1773,6 +1755,7 @@ export interface ItemToSign {
     readonly itemKind: string;
     // (undocumented)
     readonly parts?: Readonly<Record<string, string>>;
+    readonly preLooseningMetric?: Readonly<Record<string, number>>;
     // (undocumented)
     readonly previous: readonly VerifiedRecord[];
     // (undocumented)
@@ -1982,9 +1965,6 @@ export function loadApplicationClass(path: string, options?: {
 export function loadEvalSuites(application: Class, options?: {
     readonly typescript?: boolean;
 }): Promise<readonly FoundEvalSuite[]>;
-
-// @public (undocumented)
-export function loadGolden(file: string): Promise<GoldenSet>;
 
 // @public
 export const loadWorkflow: (path: string, options?: {
@@ -2490,12 +2470,6 @@ export function renderTemplate(text: string, variables: Readonly<Record<string, 
 export function repairedTask(parts: A2ATaskRepairParts, task: A2ATaskRecord): Promise<A2ATaskRecord>;
 
 // @public
-export function replay<TName extends string>(run: AgentExecutionDeps<TName>, evaluation: EvalDeps, options: {
-    readonly promptVersion: string;
-    readonly limit: number;
-}): Promise<ReplayReport>;
-
-// @public
 export const reservedExecutionIdOf: (options: object) => string | undefined;
 
 // @public
@@ -2609,9 +2583,6 @@ export interface RuntimeContexts {
     // (undocumented)
     readonly tenantContext: TenantContextClass;
 }
-
-// @public (undocumented)
-export function saveGolden(file: string, set: GoldenSet): Promise<void>;
 
 // @public
 export const SEED_COUNTS: Readonly<Record<"strict" | "bootstrap", Readonly<Record<JudgeFixtureKind, number>>>>;
@@ -3428,9 +3399,6 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "tenant".
 // src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "execution".
 // src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "draft".
-// src/eval/golden.ts - (ae-undocumented) Missing documentation for "goldenFile".
-// src/eval/golden.ts - (ae-undocumented) Missing documentation for "loadGolden".
-// src/eval/golden.ts - (ae-undocumented) Missing documentation for "saveGolden".
 // src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "schema".
 // src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "itemId".
 // src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "surfaceHash".

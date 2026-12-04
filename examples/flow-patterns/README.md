@@ -53,8 +53,8 @@ PII_PSEUDONYM_KEY=offline-only npx agboss run --application src/desk.application
 
 Its eval suite (`src/desk/eval-suites/desk.eval-suite.ts`: the cases' `tools`, then the code
 `desk-answer-judge`) runs the same way — `npm run eval:check` — and `npx agboss eval ui --dir
-.agboss/eval` serves its runs for labelling (`eval/failure-taxonomy.yaml` holds the tags). `agboss
-eval score` is not here: it scores with Jev, a decision model, which needs OpenRouter.
+.agboss/eval` serves its runs for labelling (`eval/failure-taxonomy.yaml` holds the tags). A suite whose
+judge is a model needs OpenRouter and is not here.
 
 The desk keeps each execution for 30 days (`@Application({ retention: { executionRecords } })`, #401) in
 `.agboss/desk-offline.sqlite`. `npm run records:check` (the last step of `npm run

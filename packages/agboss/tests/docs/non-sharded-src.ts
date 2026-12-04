@@ -652,13 +652,11 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     [
       "src/eval/case-from-execution.ts",
       "src/eval/case-surrogates.ts",
-      "src/eval/compare-profiles.ts",
-      "src/eval/compare-report.ts",
       "src/eval/eval-types.ts",
-      "src/eval/golden.ts",
       "src/eval/index.ts",
+      "src/eval/eval.ts",
       "src/eval/internal-eval.ts",
-      "src/eval/prompts.ts",
+      "src/eval/percentile.ts",
       "src/eval/calibrate/**",
       "src/eval/chaos/**",
       "src/eval/judge-gate/**",
@@ -1461,18 +1459,6 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "holds spend, rate-limit or deadline sites (accounted-router usage not reported) - not mutated: covered by tests/agent-tools.test.ts, each sabotage of it (1 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
     ["src/components/accounted-router.ts"],
-  ),
-  ...reviewed(
-    "holds spend, rate-limit or deadline sites (eval compare judge spend not recorded; eval compare cost not summed) - not mutated: covered by tests/eval/compare.test.ts, tests/eval/eval-cost-sums.test.ts, each sabotage of it (2 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/eval/compare.ts"],
-  ),
-  ...reviewed(
-    "holds spend, rate-limit or deadline sites (eval judge spend not recorded; eval judge cost not summed) - not mutated: covered by tests/eval/eval.test.ts, each sabotage of it (2 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/eval/eval.ts"],
-  ),
-  ...reviewed(
-    "holds spend, rate-limit or deadline sites (eval replay cost not summed) - not mutated: covered by tests/eval/eval-cost-sums.test.ts, each sabotage of it (1 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",
-    ["src/eval/replay.ts"],
   ),
   ...reviewed(
     "holds spend, rate-limit or deadline sites (case-run judged dropped; case-run turns dropped; case-run check spent 0) - not mutated: covered by tests/eval/eval-run-spend.test.ts, tests/eval/eval-run.test.ts, each sabotage of it (3 in the #1366 pattern sweep) fails one of them; listed for the reviewer (#1366)",

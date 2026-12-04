@@ -13,7 +13,8 @@ import type { AssembledApplication } from "./assemble.js";
 const threadTtlsOf = (assembled: AssembledApplication): ReadonlyMap<string, Milliseconds> =>
   new Map(
     assembled.workflows.flatMap((workflow): [string, Milliseconds][] => {
-      const ttl = workflow.memories?.threadTtl;
+      // the workflow's own `@Memory({ ttl })` wins, `Ttl.Forever` included; the application's fallback covers the rest (#1030)
+      const ttl = workflow.memories?.threadTtl ?? assembled.idleThreadTtl;
       return ttl === undefined || ttl === Ttl.Forever ? [] : [[workflow.config.name, ttl]];
     }),
   );

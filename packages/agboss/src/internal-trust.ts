@@ -83,6 +83,7 @@ export {
 export { verifyLedger } from "./trust/ledger-verify.js";
 export { approvedSigningLevelOf } from "./trust/policy-level.js";
 export {
+  baselineItemIdOf,
   deriveStates,
   findingsOfStatuses,
   headsOf,

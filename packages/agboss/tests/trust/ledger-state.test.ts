@@ -13,6 +13,7 @@ import {
 } from "../../src/trust/ledger.js";
 import {
   ItemState,
+  baselineItemIdOf,
   deriveStates,
   findingsOfStatuses,
   headsOf,
@@ -66,6 +67,24 @@ describe("headsOf", () => {
   it("two records that replace nothing and are replaced by nothing are both heads", () => {
     const heads = headsOf(ledgerOf(record("case:a", "r-1"), record("case:a", "r-2")).records);
     expect(heads.get("case:a")?.map((one) => one.entry.recordId)).toEqual(["r-1", "r-2"]);
+  });
+});
+
+describe("deriveStates and a suite's baseline waivers (#864)", () => {
+  it("baseline:<suite> is where waivers are recorded, not a surface: gone from the project it is never orphaned", () => {
+    const waiver = record("baseline:desk-eval-suite", "r-1", { kind: ChangeKind.Waiver });
+    const states = deriveStates(ledgerOf(waiver), []);
+
+    expect(states).toStrictEqual([]);
+    expect(findingsOfStatuses(states, { hasBaseline: true })).toStrictEqual([]);
+    // an item that only looks like one is still the state machine's: a case named baseline
+    expect(
+      deriveStates(ledgerOf(record("case:baseline:x", "r-2")), []).map((one) => one.state),
+    ).toEqual([ItemState.Orphaned]);
+  });
+
+  it("names the item of a suite's baseline", () => {
+    expect(baselineItemIdOf("desk-eval-suite")).toBe("baseline:desk-eval-suite");
   });
 });
 

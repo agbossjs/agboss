@@ -9,7 +9,7 @@ interface Described {
   readonly name: string;
   readonly options: readonly { readonly flag: string; readonly required: boolean }[];
   readonly commonOptions: readonly { readonly flag: string }[];
-  /** A command made of subcommands (#396: `eval run | score`): each one described the same way. */
+  /** A command made of subcommands (#396: `eval run | show`): each one described the same way. */
   readonly subcommands?: readonly Described[];
 }
 
@@ -55,7 +55,7 @@ describe("#198 AC1: every command has --help and a --json description", () => {
     const taking = (flag: string): string[] => all.filter((c) => takes(c, flag)).map((c) => c.name);
 
     expect(all.map((c) => c.name)).toEqual(Object.keys(COMMANDS));
-    expect(taking("--start")).toEqual(["chat", "run", "eval", "replay", "golden", "compare"]);
+    expect(taking("--start")).toEqual(["chat", "run"]);
     expect(
       all.map((c) => c.name).filter((name) => !taking("--application").includes(name)),
     ).toEqual(["hub", "signers", "explain", "skills", "create", "help"]); // the hub reads files, never a project (#401); signers reads the registry in the working directory (#1467); explain reads a catalog (#1325c); skills works on the project's folders (#999); migrate db takes one (#1321f)

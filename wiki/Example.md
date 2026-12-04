@@ -27,7 +27,7 @@ Every project in [`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss
 ## job-scout
 
 job-scout — the full example of a real agent (resume → search brief → Greenhouse jobs ranked by Jev
-→ company notes → an approved shortlist write; profiles, golden sets and comparisons) — is
+→ company notes → an approved shortlist write; profiles and eval suites) — is
 [`08-job-scout`](https://github.com/agbossjs/agboss-examples/tree/main/08-job-scout) of agbossjs/agboss-examples since #489: a standalone project on the published
 `@agboss/core`, its commit history kept, checked by that repository's CI offline (`smoke` on every
 push, `nightly` against the pinned framework commit) and run with real models by the maintainer

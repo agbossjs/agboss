@@ -506,7 +506,8 @@ describe("outside a person's own terminal run the baselines of the working tree 
         [true, true],
         [true, true],
       ]);
-      expect(call.stderr).toContain("GITHUB_EVENT_NAME is ignored");
+      // under CI the project's .env is not read at all (#863): nothing of it to be warned about
+      expect(call.stderr).not.toContain("is ignored");
       const run = await one.gate(env, "run", "--affected", "HEAD");
       expect(run.stdout).toContain("2 suites · spent $");
     }

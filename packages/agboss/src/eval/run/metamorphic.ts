@@ -27,6 +27,13 @@ export interface MetamorphicOutcome {
   readonly spentUsd: Usd;
 }
 
+/** What one variant's run found and spent: dollars and tokens (the budget counts both, #884). */
+interface VariantFound {
+  readonly failures: readonly string[];
+  readonly spentUsd: Usd;
+  readonly spentTokens: number;
+}
+
 /** A variant check's metrics (#864): the variants planned, run and skipped; a skipped one is neither passed nor failed. */
 export const variantCountsOf = (
   planned: number,
@@ -52,7 +59,7 @@ async function variantFailures(
     readonly number: number;
   },
   base: EvalObserved,
-): Promise<{ readonly failures: readonly string[]; readonly spentUsd: Usd }> {
+): Promise<VariantFound> {
   const label = `variant ${String(run.index + 1)}`;
   // a variant is an attempt of its own (#884): its hooks, its instance
   const attempt = attemptOf(
@@ -65,12 +72,12 @@ async function variantFailures(
     attempt,
     "beforeAttempt",
   );
-  let found: { readonly failures: readonly string[]; readonly spentUsd: Usd };
+  let found: VariantFound;
   try {
     found =
       before === undefined
         ? await withAttemptApp(suiteParts, written, (parts) => variantOn(parts, written, run, base))
-        : { failures: [`${label}: ${before.code}`], spentUsd: usd(0) };
+        : { failures: [`${label}: ${before.code}`], spentUsd: usd(0), spentTokens: 0 };
   } finally {
     await runHooks(hooksOf(suiteParts, written, "afterAttempt"), attempt, "afterAttempt");
   }
@@ -86,7 +93,7 @@ async function variantOn(
     readonly values: CaseContextValues;
   },
   base: EvalObserved,
-): Promise<{ readonly failures: readonly string[]; readonly spentUsd: Usd }> {
+): Promise<VariantFound> {
   const label = `variant ${String(run.index + 1)}`;
   const threadId = parts.newThreadId();
   await writeCaseHistory(
@@ -100,11 +107,13 @@ async function variantOn(
     return {
       failures: [`${label}: ${outcome.error.code}: ${outcome.error.message}`],
       spentUsd: outcome.spentUsd,
+      spentTokens: outcome.spentTokens,
     };
   const failure = relationFailure(run.variant.relation, base, observedOf(outcome.last));
   return {
     failures: failure === undefined ? [] : [`${label} ${failure}`],
     spentUsd: outcome.spentUsd,
+    spentTokens: outcome.spentTokens,
   };
 }
 
@@ -118,12 +127,14 @@ export async function runMetamorphicCheck(
 ): Promise<MetamorphicOutcome> {
   const failures: string[] = [];
   let spentUsd: Usd = usd(0);
+  let spentTokens = 0;
   let executed = 0;
   for (const [index, variant] of (written.variants ?? []).entries()) {
     const found = await variantFailures(parts, written, { variant, index, values, number }, base);
     executed += 1;
     failures.push(...found.failures);
     spentUsd = usd(spentUsd + found.spentUsd);
+    spentTokens += found.spentTokens;
     // FastGate: the first variant that breaks its relation decides the check; the stability measurement runs them all
     if (found.failures.length > 0 && parts.mode === EvalRunMode.FastGate) break;
   }
@@ -136,6 +147,7 @@ export async function runMetamorphicCheck(
           status: CheckStatus.Passed,
           metrics,
           spentUsd,
+          spentTokens,
         }
       : {
           check: METAMORPHIC_CHECK,
@@ -144,6 +156,7 @@ export async function runMetamorphicCheck(
           reason: failures.join("; "),
           metrics,
           spentUsd,
+          spentTokens,
         };
   return { result, spentUsd };
 }

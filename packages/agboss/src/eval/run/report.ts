@@ -85,6 +85,8 @@ export interface EvalCheckResult {
   readonly metrics?: JudgeMetrics;
   /** What a judge's model calls cost, in USD (a model judge only). */
   readonly spentUsd?: Usd;
+  /** What the same calls used, in tokens (input plus output): a model judge's, a variant's runs'. */
+  readonly spentTokens?: number;
 }
 
 /** Why a run has no checks: a turn failed or paused before the last one ended. */

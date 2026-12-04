@@ -1629,20 +1629,6 @@ export interface CompactionTurn {
 export type CompactMethod = (input: CompactionInput) => Promise<readonly string[]> | readonly string[];
 
 // @public
-export function compareProfiles<TApplication extends Class>(application: ApplicationClass<TApplication>, options: CompareProfilesOptions): Promise<ProfileComparison>;
-
-// @public
-export interface CompareProfilesOptions {
-    readonly meterProvider?: MeterProvider;
-    readonly processEnv?: NodeJS.ProcessEnv;
-    readonly profiles: readonly string[];
-    readonly providerFetch?: typeof fetch;
-    readonly start: Class;
-    // (undocumented)
-    readonly tasks: readonly string[];
-}
-
-// @public
 export interface CompensationEndEvent extends CompensationStartEvent {
     readonly error?: ErrorRecord;
     readonly status: CompensationStatus;
@@ -6725,17 +6711,6 @@ type PaidFacts<TVariant extends AGBossError> = TVariant extends {
     readonly usage?: readonly UsageRecord[];
 } : unknown;
 
-// @public (undocumented)
-export interface PairwiseResult {
-    // (undocumented)
-    readonly losses: number;
-    readonly positionFlips: number;
-    // (undocumented)
-    readonly ties: number;
-    // (undocumented)
-    readonly wins: number;
-}
-
 // @public
 export interface ParallelBranchStep {
     readonly chooses?: readonly ParallelBranchStep[];
@@ -7574,43 +7549,6 @@ export interface PreviousLeaseHolder {
 type ProducerOutputOf<TInstance> = GeneratedEntry<AGBossTypes.ProducerOutputs, TInstance>;
 
 // @public
-export interface ProfileComparison {
-    // (undocumented)
-    readonly profiles: readonly ProfileReport[];
-    // (undocumented)
-    readonly tasks: number;
-    readonly warnings: readonly string[];
-}
-
-// @public
-export interface ProfileReport {
-    // (undocumented)
-    readonly costPerTaskUsd: number;
-    // (undocumented)
-    readonly costUsd: Usd;
-    // (undocumented)
-    readonly diff: readonly string[];
-    // (undocumented)
-    readonly failed: number;
-    // (undocumented)
-    readonly latencyP50Ms: number | null;
-    // (undocumented)
-    readonly latencyP95Ms: number | null;
-    // (undocumented)
-    readonly meanScore: number | null;
-    // (undocumented)
-    readonly name: string;
-    // (undocumented)
-    readonly pairwise: PairwiseResult | null;
-    // (undocumented)
-    readonly scored: number;
-    // (undocumented)
-    readonly stoppedBy?: string;
-    // (undocumented)
-    readonly version: string;
-}
-
-// @public
 export type ProfileSelection = string | readonly string[];
 
 // @public
@@ -8108,6 +8046,7 @@ export interface RetentionOptions {
     readonly auditLog?: Milliseconds;
     readonly costLedgerEntries?: Milliseconds;
     readonly executionRecords?: Milliseconds;
+    readonly idleThreadTtl?: Milliseconds | Ttl.Forever;
     readonly pauseRecords?: Milliseconds;
 }
 
@@ -10914,25 +10853,6 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/environments/secret.ts - (ae-undocumented) Missing documentation for "[inspect.custom]".
 // src/environments/secret.ts - (ae-undocumented) Missing documentation for "__call".
 // src/environments/secret.ts - (ae-undocumented) Missing documentation for "optional".
-// src/eval/compare-profiles.ts - (ae-undocumented) Missing documentation for "tasks".
-// src/eval/compare-profiles.ts - (ae-undocumented) Missing documentation for "profiles".
-// src/eval/compare-profiles.ts - (ae-undocumented) Missing documentation for "tasks".
-// src/eval/compare-report.ts - (ae-undocumented) Missing documentation for "name".
-// src/eval/compare-report.ts - (ae-undocumented) Missing documentation for "version".
-// src/eval/compare-report.ts - (ae-undocumented) Missing documentation for "meanScore".
-// src/eval/compare-report.ts - (ae-undocumented) Missing documentation for "scored".
-// src/eval/compare-report.ts - (ae-undocumented) Missing documentation for "pairwise".
-// src/eval/compare-report.ts - (ae-undocumented) Missing documentation for "costUsd".
-// src/eval/compare-report.ts - (ae-undocumented) Missing documentation for "costPerTaskUsd".
-// src/eval/compare-report.ts - (ae-undocumented) Missing documentation for "latencyP50Ms".
-// src/eval/compare-report.ts - (ae-undocumented) Missing documentation for "latencyP95Ms".
-// src/eval/compare-report.ts - (ae-undocumented) Missing documentation for "failed".
-// src/eval/compare-report.ts - (ae-undocumented) Missing documentation for "diff".
-// src/eval/compare-report.ts - (ae-undocumented) Missing documentation for "stoppedBy".
-// src/eval/compare.ts - (ae-undocumented) Missing documentation for "PairwiseResult".
-// src/eval/compare.ts - (ae-undocumented) Missing documentation for "wins".
-// src/eval/compare.ts - (ae-undocumented) Missing documentation for "losses".
-// src/eval/compare.ts - (ae-undocumented) Missing documentation for "ties".
 // src/eval/suite/errors.ts - (ae-undocumented) Missing documentation for "reason".
 // src/files/file-bytes.ts - (ae-undocumented) Missing documentation for "mediaType".
 // src/files/file-bytes.ts - (ae-undocumented) Missing documentation for "filename".

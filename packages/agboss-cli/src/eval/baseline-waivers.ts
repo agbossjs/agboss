@@ -1,4 +1,9 @@
-import { ChangeKind, type ApprovalLedgerEntry, type VerifiedRecord } from "@agboss/core/internal";
+import {
+  baselineItemIdOf,
+  ChangeKind,
+  type ApprovalLedgerEntry,
+  type VerifiedRecord,
+} from "@agboss/core/internal";
 import type { CompactBaselineSection } from "./baseline-compact.js";
 import type { ActiveWaiver } from "./baseline-ratchet.js";
 
@@ -26,7 +31,7 @@ function headEntriesOf(ledger: WaiverLedger, itemId: string): readonly ApprovalL
 }
 
 /** The item id of a suite's baseline in the ledger. */
-export const baselineItemIdOf = (suite: string): string => `baseline:${suite}`;
+export { baselineItemIdOf };
 
 const isMetricRecord = (value: unknown): value is Readonly<Record<string, number>> =>
   typeof value === "object" &&

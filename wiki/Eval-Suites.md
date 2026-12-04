@@ -379,7 +379,7 @@ The exit code says whether the suite ran (0), never how well — unless the suit
 ([below](#against-a-baseline-baselines-all-and-the-limits)), which gates it by default.
 `--profile <name>` runs the suite on `profiles/<workflow>/<name>.yaml`. The history a case writes is
 kept `ExecutionRecordStatus.Written` (#396 S6): turns of their thread, which its memory reads, never
-runs `agboss eval score` scores or `agboss golden add` saves.
+a run that `agboss eval mine-traces` mines.
 
 ### The run artifact
 
@@ -629,6 +629,12 @@ item `baseline:<suite>`, with the metric as it was — `preLooseningMetric` — 
 in force the save is allowed and re-anchors; after it expires, any save is refused while the baseline is
 still worse than the waiver recorded (`eval.waiver-expired`, exit 7) until it is restored or signed again.
 
+A baseline that is meant to loosen for a while needs a signed waiver, and nobody can write a signature by hand:
+`agboss eval approve --baseline desk-eval-suite --until 2027-01-31 --reason "the model got dearer" --key …`
+records the metrics of the baseline's anchor as they stand and signs a time-boxed `waiver` for
+`baseline:desk-eval-suite` (`--tier core|full`, default full). The next one replaces it; once it has
+expired a baseline still worse than it recorded is a finding, every check, until it is restored or signed again.
+
 ### `--all` and `--concurrency <n>`
 
 `--all` runs every suite of the application (by name; none is `eval.no-suites`) on **one** build of it —
@@ -646,7 +652,8 @@ in an order of their own.
 One limit for the whole run — every suite, every worker — counted by one atomic meter (#884): once either is
 reached no attempt starts, the runs left are skipped (`stopReason: "budget-exceeded"`, their pass@k and pass^k
 `"unknown"`) and the run exits **8** (`eval.budget-exceeded`); attempts already running finish, so the
-overshoot is at most the attempts in flight. A regression found in what did run is still exit 5, and
+overshoot is at most the attempts in flight. `--max-tokens` counts what `--max-spend` counts: a run's own
+turns, each model judge's calls and each variant's turns (#884) — never the turns alone. A regression found in what did run is still exit 5, and
 nothing is saved as a baseline. An unpriced provider never reaches a spend limit: give the tokens' twin.
 
 ## Under failures: `--chaos`
@@ -867,7 +874,7 @@ agboss eval deprecate --case old --suite desk-eval-suite --reason "covered by re
 
 | Item | Its parts |
 | --- | --- |
-| a case | `turns` (inputs and scripted pauses), `history`, `contexts` (the suite's defaults merged), `variants`, `world` (`given`) and the digests of the files it reads, `expected`, `expectedStatus`, `tools`, `retrieval`, `judges`, `hooks`, and `tier`, `tags`, `cohorts`, `isInvariant`, `security` where it has them |
+| a case | `turns` (inputs and scripted pauses), `history`, `contexts` (the suite's defaults merged), `variants`, `world` (`given`) and the digests of the files it reads, `expected`, `expectedStatus`, `expectedError`, `tools`, `retrieval`, `judges`, `hooks`, and `tier`, `tags`, `cohorts`, `isInvariant`, `security` where it has them |
 | a suite's policy | the evaluated `target` or `start`, `toolEvalMode`, the `sandbox` stubs with their source digests, `modelProvider`, the suite's `judges`, `tools` and hooks, `runs`, `cascade`, and slices, tolerances, Pareto budgets and the holdout binding where it has them — **no** set of cases and no file path |
 | a judge | its prompt identity (template, variable slots, rendered prompt, the answer's `schemaHash`), its model identity (never an `endpoint`), threshold, fixtures, tolerances and — for a judge with code — the digest of its source |
 | the project's policy | `gates.yaml`, the resolved `test` and `build` script bodies, the test runner's config, the runtime-affecting `compilerOptions` of `tsconfig.json` (never per node) and the signature level |
@@ -878,6 +885,13 @@ An edit makes it `stale` by itself; an approved item removed with no retirement 
 branches that signed the same item leave a `forked` one, closed by one signature. A project whose
 `gates.yaml` requires a hardware key refuses `eval approve` in a shell nobody can touch the key in
 (`usage.human-touch-required`, exit 2) and prints the command a person runs.
+
+A case that is **meant to fail** says so with `expectedError` (#886): an error code or the class that carries
+one — `expectedError: StepError.PauseExpired` (`"step.pause-expired"`), `GuardrailError.Refused`,
+`LimitError.Budget`. The run passes when its last turn ends in an error with exactly that code (the check is
+named `expected-error`); ending any other way, or in another error, is `execution.error-mismatch`, told by
+codes only. It is exclusive with `expectedStatus` and belongs to a workflow suite
+(`[eval.expected-error-invalid]`).
 
 ### The lifecycle of a case, from the ledger (#870)
 

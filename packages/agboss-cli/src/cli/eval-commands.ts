@@ -1,4 +1,4 @@
-/** `agboss eval run | score | show | calibrate | ui` (#396 S4, #397): one command of subcommands, each its own schema. */
+/** `agboss eval run | show | calibrate | ui` (#396 S4, #397): one command of subcommands, each its own schema. */
 import { JUDGE_GATE_OPTIONS } from "./eval-judge-gate-options.js";
 import { AFFECTED, EVAL_PLAN_SUBCOMMANDS } from "./eval-plan-command.js";
 import { EVAL_MINE_SUBCOMMANDS } from "./eval-mine-command.js";
@@ -14,11 +14,11 @@ export const EVAL_COMMAND: CommandSpec = {
   category: "Testing & Eval",
   description: EVAL_GROUP_DESCRIPTION,
   summary:
-    "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), recorded runs scored with Jev (score), draft cases of a node suite seeded at $0 (seed), kept executions mined at $0 (mine-traces)",
+    "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), draft cases of a node suite seeded at $0 (seed), kept executions mined at $0 (mine-traces)",
   usage:
-    "agboss eval <run|plan|score|show|calibrate|ui|seed|seed-judge|mine-traces|surfaces|review|approve|deprecate> [options]",
+    "agboss eval <run|plan|show|calibrate|ui|seed|seed-judge|mine-traces|surfaces|review|approve|deprecate> [options]",
   positionals:
-    "run | plan | score | show | calibrate | ui | seed | seed-judge | mine-traces | surfaces | review | approve | deprecate",
+    "run | plan | show | calibrate | ui | seed | seed-judge | mine-traces | surfaces | review | approve | deprecate",
   options: [],
   subcommands: {
     run: {
@@ -118,18 +118,6 @@ export const EVAL_COMMAND: CommandSpec = {
       ],
     },
     ...EVAL_PLAN_SUBCOMMANDS,
-    score: {
-      ...EVAL_DOCS.score,
-      summary: "score recent runs of a start's workflow with Jev",
-      usage: "agboss eval score [--start <name>] [--version <v>] [--limit N] [--profile <list>]",
-      options: [
-        START,
-        APPLICATION,
-        text("version", "<v>", "only runs of this prompt version"),
-        text("limit", "N", "how many runs", { default: "100" }),
-        PROFILE,
-      ],
-    },
     show: {
       ...EVAL_DOCS.show,
       summary: "a saved run artifact: its table, and with --html its HTML report — nothing runs",

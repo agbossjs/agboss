@@ -151,9 +151,8 @@ npm test                                                           # scripted mo
   by the judge's metrics); `--chaos <rate> --chaos-seed <n>` injects 429s, timeouts and truncated
   answers into the run's model calls to show its retry policy, `.onError` paths and undos hold;
   `--metamorphic` runs each case's `variants` (its last turn reworded) and checks they call the same
-  tools with the same required calls (check `metamorphic`);
-  `npx agboss eval score`
-  scores recorded runs (the bare `npx agboss eval` lists both).
+  tools with the same required calls (check `metamorphic`); the bare `npx agboss eval` lists the
+  subcommands (`agboss eval score`, `replay`, `golden` and `compare` are gone).
 - A case that passes at least once in k runs but not every time (pass@k high, pass^k low — printed
   `unstable`): do not grow the prompt — propose deterministic code (a `@ToolInterceptor`, a code guardrail,
   `DecidedBy.Code` on a `@Router` / `@Arbiter`, an `@Action`).

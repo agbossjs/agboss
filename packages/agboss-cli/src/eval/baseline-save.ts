@@ -29,7 +29,7 @@ export interface SavePlan {
 }
 
 /** The compact baseline already at `file`; none when there is no file or it is a run artifact (which a baseline replaces). */
-function existingBaselineOf(
+export function existingBaselineOf(
   context: CommandContext,
   file: string,
 ): CompactEvalBaseline | undefined {

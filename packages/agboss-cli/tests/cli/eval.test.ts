@@ -39,8 +39,8 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
     expect(call.stdout).toContain(
       "agboss eval run [--suite <name> | --all | --affected [<base-ref>]]",
     );
-    expect(call.stdout).toContain("agboss eval score [--start <name>]");
-    expect(call.stderr).toContain("expected agboss eval run | plan | score | show");
+    expect(call.stdout).not.toContain("agboss eval score");
+    expect(call.stderr).toContain("expected agboss eval run | plan | prune-cache | show");
   });
 
   it("with --json: one envelope, usage.missing-argument", async () => {
@@ -59,7 +59,7 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
 
     expect(call.code).toBe(2);
     expect(call.stderr).toContain(
-      'unknown subcommand "eval rerun" — expected eval run | plan | score | show',
+      'unknown subcommand "eval rerun" — expected eval run | plan | prune-cache | show',
     );
   });
 
@@ -73,7 +73,7 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
     expect(described.subcommands.map((sub) => sub.name)).toEqual([
       "eval run",
       "eval plan",
-      "eval score",
+      "eval prune-cache",
       "eval show",
       "eval calibrate",
       "eval ui",
@@ -94,15 +94,12 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
     expect(call.stderr).toContain("unknown option --limit — see agboss help eval run");
   });
 
-  it("eval score is today's scoring of recorded runs", async () => {
-    const call = await agboss(["eval", "score", "--application", APPLICATION, "--json"], CWD);
+  it("the retired verbs are unknown: eval score, golden, replay and compare exit 2 (#863)", async () => {
+    for (const argv of [["eval", "score"], ["golden", "add"], ["replay"], ["compare"]]) {
+      const call = await agboss([...argv, "--application", APPLICATION, "--json"], CWD);
 
-    expect(call.code).toBe(0);
-    expect(envelope(call)).toMatchObject({
-      ok: true,
-      command: "eval",
-      result: { report: { scored: 0 }, summary: [] },
-    });
+      expect([argv.join(" "), call.code]).toEqual([argv.join(" "), 2]);
+    }
   });
 });
 

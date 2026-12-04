@@ -52,7 +52,7 @@ Every component reads the same way, top to bottom:
    node's `name` is kebab-case and ends with its kind — `support-agent`, `main-router`,
    `charge-action`, `chat-workflow-start`, `chat-workflow-finish`, `shop-workflow`
    (`[name.kind-suffix]`) — explicit, never derived from the class, and unique in the application:
-   it keys records, checkpoints, traces, golden sets and the generated types.
+   it keys records, checkpoints, traces and the generated types.
 2. **The constructor holds the dependencies** — `private readonly` parameters, each named after its
    type (`ordersService: OrdersService`); the execution comes the same way
    (`deps: [ExecutionContext]`, [below](#the-execution-context)).
