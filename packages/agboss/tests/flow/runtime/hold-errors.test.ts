@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { HoldReason } from "../../../src/infrastructure/execution-hold.js";
 import {
   HeldStepError,
+  ModelSnapshotMismatchError,
   RequiredInputMissingError,
   RestoredValueInvalidError,
 } from "../../../src/flow/runtime/hold-errors.js";
@@ -76,6 +77,23 @@ describe("#1458: the errors of a step that must not run", () => {
 
     expect(error.message).toBe(
       "the value of slot quote:1 restored from the checkpoint no longer fits Quote (its shape) — the execution is held",
+    );
+  });
+
+  it("ModelSnapshotMismatchError names the slot and the two snapshots", () => {
+    const error = new ModelSnapshotMismatchError({
+      slot: "agent:model",
+      sealed: "gpt-1",
+      served: "gpt-2",
+    });
+
+    expect(error).toBeInstanceOf(HeldStepError);
+    expect(error.reason).toBe(HoldReason.ModelSnapshotMismatch);
+    expect(error.code).toBe("model.snapshot-mismatch");
+    expect(ModelSnapshotMismatchError.code).toBe("model.snapshot-mismatch");
+    expect([error.slot, error.sealed, error.served]).toEqual(["agent:model", "gpt-1", "gpt-2"]);
+    expect(error.message).toBe(
+      "[model.snapshot-mismatch] agent:model: the provider served gpt-2, the attested build sealed gpt-1 — the reply was discarded and the execution is held; re-attest the build, roll the provider back, or start on purpose with the override",
     );
   });
 });
