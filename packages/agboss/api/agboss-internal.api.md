@@ -3125,6 +3125,7 @@ export const workflowOf: (workflow: Class, application?: readonly ProviderModule
 
 // @public
 export interface WorkflowServices {
+    readonly clock?: Clock;
     readonly container?: ContainerOptions;
     readonly contexts?: RuntimeContexts;
     readonly decide?: DecisionService;

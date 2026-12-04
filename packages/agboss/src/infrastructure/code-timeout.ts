@@ -16,9 +16,12 @@ import { timeoutOn, type Clock } from "./clock.js";
 export interface CodeSite {
   readonly name: string;
   readonly kind: CodeKind;
-  readonly timeout: Milliseconds | undefined;
-  readonly clock: Clock | undefined;
+  readonly timeout?: Milliseconds | undefined;
+  readonly clock?: Clock | undefined;
 }
+
+/** The bound of the code a component runs: the cascade's timeout and the clock that counts it; none of either, none applied. */
+export type CodeBound = Pick<CodeSite, "timeout" | "clock">;
 
 /** `work` against the site's timeout: its result, or a rejection with `StepError.CodeTimeout` the moment it fires. */
 export async function boundedCode<T>(
@@ -52,3 +55,11 @@ export async function boundedCode<T>(
     expired.release();
   }
 }
+
+/** The site of a component's code: the cascade's `bound`, its own `timeout` over it when it declares one. */
+export const codeSite = (
+  name: string,
+  kind: CodeKind,
+  bound: CodeBound,
+  own?: Milliseconds,
+): CodeSite => ({ name, kind, ...bound, ...(own === undefined ? {} : { timeout: own }) });

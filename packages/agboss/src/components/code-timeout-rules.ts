@@ -27,6 +27,8 @@ const HOOKS = [
 interface Bounded {
   readonly name: string;
   readonly what: string;
+  /** Its own `timeout`, over the cascade's; hooks have none (the pause target's `timeout` is its deadline). */
+  readonly own?: unknown;
 }
 
 /** A pause target with an async hook (`assign`, `permitAnswer`, …), by its decorator. */
@@ -45,13 +47,13 @@ function boundedKindOf(cls: Class): Bounded | undefined {
   if (component?.kind === "judge")
     return isDeclarativeJudge(component.meta)
       ? undefined
-      : { name: component.meta.name, what: "code @Judge" };
+      : { name: component.meta.name, what: "code @Judge", own: component.meta.timeout };
   if (component?.kind === "guardrail")
     return isCodeGuardrail(component.meta)
-      ? { name: component.meta.name, what: "code guardrail" }
+      ? { name: component.meta.name, what: "code guardrail", own: component.meta.timeout }
       : undefined;
   if (component?.kind === "channel-selector")
-    return { name: component.meta.name, what: "@ChannelSelector" };
+    return { name: component.meta.name, what: "@ChannelSelector", own: component.meta.timeout };
   return targetHooksOf(cls);
 }
 
@@ -59,14 +61,25 @@ export function codeTimeoutViolations(
   components: readonly Class[],
   inherited: number | undefined,
 ): readonly RuleViolation[] {
-  if (inherited !== undefined) {
-    const problem = timeoutProblemOf("defaults.actions.timeout", inherited);
-    return problem === undefined ? [] : [violation("limits.timeout-invalid", problem, [])];
-  }
-  return [...new Set(components)].flatMap((cls) => {
+  const inheritedProblem =
+    inherited === undefined ? undefined : timeoutProblemOf("defaults.actions.timeout", inherited);
+  const bounded = [...new Set(components)].flatMap((cls) => {
     const found = boundedKindOf(cls);
-    if (found === undefined) return [];
-    const message = timeoutRequiredMessage(`${tokenName(cls)} (${found.name})`, found.what, "");
-    return [violation("limits.timeout-required", message, [found.name])];
+    return found === undefined ? [] : [{ cls, ...found }];
   });
+  const found = bounded.flatMap(({ cls, name, what, own }) => {
+    if (own !== undefined) {
+      const problem = timeoutProblemOf("timeout", own);
+      return problem === undefined
+        ? []
+        : [violation("limits.timeout-invalid", `${name}: ${problem}`, [name])];
+    }
+    if (inherited !== undefined) return [];
+    const hasOwn = what.endsWith("hooks") ? "" : "set its own timeout, or ";
+    const message = timeoutRequiredMessage(`${tokenName(cls)} (${name})`, what, hasOwn);
+    return [violation("limits.timeout-required", message, [name])];
+  });
+  return inheritedProblem === undefined
+    ? found
+    : [violation("limits.timeout-invalid", inheritedProblem, []), ...found];
 }

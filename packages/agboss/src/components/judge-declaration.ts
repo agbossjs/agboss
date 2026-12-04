@@ -9,6 +9,8 @@ import type { PromptSource } from "./prompt-source.js";
  * `score >= threshold`.
  */
 export interface ModelJudgeOptions<TOutput extends JudgeOutputShape = JudgeOutputShape> {
+  /** A model decides within its provider's `timeout`: this bound is for code. */
+  readonly timeout?: never;
   /** Unique in the workflow; the class name in kebab-case when left out. */
   readonly name?: string;
   /** What it judges: the agent's answer as this DTO. */

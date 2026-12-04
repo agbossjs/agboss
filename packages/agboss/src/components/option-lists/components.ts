@@ -41,6 +41,7 @@ export const TOOL_INTERCEPTOR_KEYS = optionKeys<ToolInterceptorOptions>()([
 export const GUARDRAIL_KEYS = optionKeys<GuardrailOptions>()([
   "name",
   "description",
+  "timeout",
   "deps",
   "prompt",
   "promptVariables",
@@ -59,6 +60,7 @@ export const JUDGE_KEYS = optionKeys<ModelJudgeOptions | JudgeOptions>()([
   "model",
   "modelProvider",
   "maxModelCalls",
+  "timeout",
   "deps",
 ]);
 

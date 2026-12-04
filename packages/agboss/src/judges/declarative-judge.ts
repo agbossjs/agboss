@@ -1,3 +1,7 @@
+import { boundedCode, codeSite } from "../infrastructure/code-timeout.js";
+import { ComponentKind } from "../flow/runtime/records.js";
+import type { Clock } from "../infrastructure/clock.js";
+import type { Milliseconds } from "../units/index.js";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { boundedJudgeModel, runJudgeCall, type JudgeModelCalls } from "../components/judge-call.js";
@@ -204,6 +208,8 @@ export interface RunnableJudgeOf {
   readonly binding?: JudgeBinding | undefined;
   /** How many calls of its own model one `judge()` may make (#1462). */
   readonly maxModelCalls?: number | undefined;
+  /** A code judge's wall-clock bound (#1462): its own `timeout`, else the cascade's. */
+  readonly codeTimeout?: Milliseconds | undefined;
 }
 
 /**
@@ -215,12 +221,18 @@ export function verdictOfJudge(
   judge: RunnableJudgeOf,
   input: AnyJudgeInput,
   model: JudgeModelCalls,
+  clock?: Clock,
 ): Promise<JudgeVerdict> {
   const { declared, binding } = judge;
   if (declared === undefined) {
     const calls = judge.maxModelCalls;
     const bounded = calls === undefined ? model : boundedJudgeModel(model, judge.name, calls);
-    return runJudgeCall(bounded, () => judge.handler.judge(input));
+    // #1462: past the timeout the step fails as `StepError.CodeTimeout`
+    return boundedCode(
+      codeSite(judge.name, "judge", { clock }, judge.codeTimeout),
+      ComponentKind.Agent,
+      () => runJudgeCall(bounded, () => judge.handler.judge(input)),
+    );
   }
   if (binding === undefined) {
     return Promise.reject(new TypeError(`judge "${judge.name}": a declarative judge has a model`));

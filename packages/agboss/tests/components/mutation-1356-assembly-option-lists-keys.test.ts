@@ -188,6 +188,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
     keys: [
       "name",
       "description",
+      "timeout",
       "deps",
       "prompt",
       "promptVariables",
@@ -210,6 +211,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
       "model",
       "modelProvider",
       "maxModelCalls",
+      "timeout",
       "deps",
     ],
   },
@@ -332,6 +334,7 @@ const FLOW: Readonly<Record<string, Shape>> = {
       "prompt",
       "criteria",
       "maxModelCalls",
+      "timeout",
       "deps",
     ],
   },
@@ -347,6 +350,7 @@ const FLOW: Readonly<Record<string, Shape>> = {
       "modelProvider",
       "prompt",
       "promptVariables",
+      "timeout",
       "deps",
       "guardrails",
       "excludeGuardrails",
@@ -526,7 +530,7 @@ const PAUSES: Readonly<Record<string, Shape>> = {
     keys: ["name", "description", "deps", "includePauseIds"],
   },
   CHANNEL_SELECTOR_KEYS: {
-    keys: ["name", "description", "target", "deps"],
+    keys: ["name", "description", "target", "timeout", "deps"],
   },
   EXTERNAL_TASK_KEYS: {
     keys: [

@@ -1,3 +1,5 @@
+import { ComponentKind } from "../records.js";
+import { boundedCode, codeSite, type CodeBound } from "../../../infrastructure/code-timeout.js";
 import { StepError } from "../../../core/error-families/step-errors.js";
 import type { ModelReadingMask } from "../../../pii/model-boundary.js";
 import type { Class } from "../../../components/injection.js";
@@ -41,6 +43,8 @@ export interface ArbiterDeps {
   readonly modelOf?: (arbiter: ArbiterClass) => ArbiterModels | undefined;
   /** Checks the execution's budgets before a model call, with what the check spent so far. */
   readonly beforeModelCall: (spent: readonly UsageRecord[]) => Promise<void>;
+  /** The cascade's timeout and the clock that counts it, for a code arbiter's method (#1462); none: no cut. */
+  readonly codeBound?: CodeBound;
   /** The launch's signal: aborted once the quorum is decided. */
   readonly signal: AbortSignal;
   /** How a model arbiter's model reads the answer (#708): the answering target's PII policies. */
@@ -138,11 +142,17 @@ async function byCode(
   if (typeof judge !== "function") throw new TypeError(`${method.method} is not a method`);
   const answer = trackedAnswer(site.answer, target);
   const models = hasArbiterModel(options) ? deps.modelOf?.(arbiter) : undefined;
-  const run = (): unknown => Reflect.apply(judge, instance, [answer]);
+  // #1462: the method's code runs against the cascade's timeout: past it the branch fails as `StepError.CodeTimeout`
+  const bounded = (): Promise<unknown> =>
+    boundedCode(
+      codeSite(arbiterNameOf(arbiter), "arbiter", deps.codeBound ?? {}, options.timeout),
+      ComponentKind.Arbiter,
+      () => Reflect.apply(judge, instance, [answer]) as unknown,
+    );
   const passed =
     models === undefined
-      ? await untilDecided(Promise.resolve().then(run), deps.signal)
-      : await byCodeWithModel(models, run, spent, deps, modelCallBoundOf(arbiter, options));
+      ? await untilDecided(bounded(), deps.signal)
+      : await byCodeWithModel(models, bounded, spent, deps, modelCallBoundOf(arbiter, options));
   // Stryker disable next-line BooleanLiteral: equivalent: a launch decided meanwhile ends the check whatever this arbiter said (`judgeAnswer` reads the signal first)
   if (passed === ABANDONED) return false;
   return booleanOf(passed, method.method);
@@ -198,7 +208,12 @@ async function judgeOnce(
       ? await byCode(arbiter, options, site, spent, deps)
       : await byModel(arbiter, options, site, spent, deps);
   } catch (error) {
-    if (passesThrough(error) || error instanceof StepError.Arbiter) throw error;
+    if (
+      passesThrough(error) ||
+      error instanceof StepError.Arbiter ||
+      error instanceof StepError.CodeTimeout
+    )
+      throw error;
     throw new StepError.Arbiter({
       arbiter: arbiterNameOf(arbiter),
       cause: error,

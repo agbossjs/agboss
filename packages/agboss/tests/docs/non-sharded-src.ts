@@ -12,8 +12,8 @@ const reviewed = (reason: string, names: readonly string[]): [string, string][] 
 
 export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntries([
   ...reviewed(
-    "the type a code judge that injects its own model records (#1462): a declaration of three optional fields, no code; `maxModelCalls` is bounded where it is read — `components/model-call-bound.ts`, mutated by the shard `assembly-bounds`",
-    ["src/components/judge-model-fields.ts"],
+    "the types a code judge that injects its own model records and a judge instance carries (#1462): declarations of optional fields, no code; `maxModelCalls` is bounded where it is read — `components/model-call-bound.ts`, mutated by the shard `assembly-bounds`",
+    ["src/components/judge-model-fields.ts", "src/components/judge-instance.ts"],
   ),
   ...reviewed(
     "an arbiter's answer as its method reads it, moved out of `arbiters.ts` as it was (#1462): tracked by the agent that created it, a text agent's reply as its DTO class; no spend, limit, lease, fence or cancel decision, and nothing is written; covered by tests/flow/runtime/metadata.test.ts and the arbiter tests",

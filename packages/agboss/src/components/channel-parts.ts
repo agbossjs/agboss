@@ -1,4 +1,7 @@
 import { ComponentKind } from "../flow/runtime/records.js";
+import type { CodeBound } from "../infrastructure/code-timeout.js";
+import { hookOf, selectOf } from "./pause-code.js";
+import type { Milliseconds } from "../units/index.js";
 import { channelsOf, checkChannels } from "../channels/channel-rules.js";
 import { channelSelectorOf } from "../channels/channel-selector.js";
 import { pauseCalendarOf } from "../calendar/calendar-source.js";
@@ -86,21 +89,6 @@ const selectorsOf = (target: Class, modules: readonly ProviderModule[]): readonl
     ),
   );
 
-/**
- * The target's hook bound to a target instance (#1307c): the target class created by the
- * container's tokens, its `deps` — at app start, so a missing dependency fails there. `undefined`
- * for a hook the target does not have.
- */
-function hookOf(
-  cls: Class,
-  holder: unknown,
-  name: keyof PauseTarget,
-): ((ctx: never) => Promise<unknown>) | undefined {
-  const hook: unknown = Reflect.get(cls.prototype as object, name);
-  if (typeof hook !== "function") return undefined;
-  return async (ctx) => (await Reflect.apply(hook, holder, [ctx])) as unknown;
-}
-
 /** The one instance of a target class: its `deps` from the container. */
 function instanceOf(cls: Class, container: Container): unknown {
   const declaration = pauseTargetOf(cls);
@@ -161,15 +149,12 @@ function pauseTargetOfClass(
   const container = containerFor(bundle, services);
   const holder = instanceOf(cls, container);
   const [selector] = selectorsOf(cls, modules);
+  const bound: CodeBound = {
+    timeout: bundle.defaults.actions?.timeout as Milliseconds | undefined,
+    clock: services.clock,
+  };
   const select =
-    selector === undefined
-      ? undefined
-      : async (ctx: never): Promise<Class> => {
-          const instance = container.get(selector) as {
-            selectChannel(ctx: never): Class | Promise<Class>;
-          };
-          return instance.selectChannel(ctx);
-        };
+    selector === undefined ? undefined : selectOf(selector, (one) => container.get(one), bound);
   // a profile's deadline and reminder (`toolApprovals` / `externalTasks`) over the target's own
   const { timeout, remindBefore } = pauseTimesOf(options, bundle.pauseOverrides?.get(options.name));
   return {
@@ -183,13 +168,13 @@ function pauseTargetOfClass(
     remindBefore,
     calendar: pauseCalendarOf(options.calendar, (one) => container.get(one)),
     escalationLimits: options.escalationLimits,
-    permitAnswer: hookOf(cls, holder, "permitAnswer") as PermitAnswer | undefined,
-    permitTimeoutChange: hookOf(cls, holder, "permitTimeoutChange") as
+    permitAnswer: hookOf(cls, holder, "permitAnswer", bound) as PermitAnswer | undefined,
+    permitTimeoutChange: hookOf(cls, holder, "permitTimeoutChange", bound) as
       PermitTimeoutChange | undefined,
-    permitReassign: hookOf(cls, holder, "permitReassign") as PermitReassign | undefined,
-    assign: hookOf(cls, holder, "assign") as AssignHook | undefined,
-    resolveTimeout: hookOf(cls, holder, "resolveTimeout") as ResolveTimeoutHook | undefined,
-    onExpired: hookOf(cls, holder, "onExpired"),
+    permitReassign: hookOf(cls, holder, "permitReassign", bound) as PermitReassign | undefined,
+    assign: hookOf(cls, holder, "assign", bound) as AssignHook | undefined,
+    resolveTimeout: hookOf(cls, holder, "resolveTimeout", bound) as ResolveTimeoutHook | undefined,
+    onExpired: hookOf(cls, holder, "onExpired", bound),
     escalatesTo: (options.escalatesTo ?? []).map(targetNameOf),
   };
 }

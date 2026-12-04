@@ -1266,6 +1266,7 @@ export interface ChannelSelectorOptions<TDeps extends readonly Token[] = readonl
     readonly description?: string;
     readonly name?: string;
     readonly target: Class;
+    readonly timeout?: Milliseconds;
 }
 
 // @public
@@ -1487,6 +1488,7 @@ export interface CodeArbiterOptions<TDeps extends readonly Token[] = readonly To
     readonly name?: string;
     // (undocumented)
     readonly prompt?: never;
+    readonly timeout?: Milliseconds;
 }
 
 // @public
@@ -1523,6 +1525,7 @@ export interface CodeGuardrailTextOptions<D extends readonly Token[] = readonly 
     readonly refusal?: string;
     // (undocumented)
     readonly threshold?: never;
+    readonly timeout?: Milliseconds;
 }
 
 // @public
@@ -1533,6 +1536,7 @@ export interface CodeJudgeOptions<TOutput extends JudgeOutputShape = JudgeOutput
     readonly name?: string;
     readonly output: TOutput;
     readonly prompt?: never;
+    readonly timeout?: Milliseconds;
 }
 
 // @public
@@ -1572,6 +1576,7 @@ export interface CodeRouterOptions<TDeps extends readonly Token[] = readonly Tok
     // (undocumented)
     readonly promptVariables?: never;
     readonly routes: readonly [TargetRef, ...TargetRef[]];
+    readonly timeout?: Milliseconds;
 }
 
 // @public
@@ -3997,6 +4002,7 @@ export interface GuardrailComputedOptions<D extends readonly Token[] = readonly 
     // (undocumented)
     readonly refusal?: never;
     readonly threshold: number;
+    readonly timeout?: never;
 }
 
 // @public
@@ -4111,6 +4117,7 @@ export interface GuardrailTextOptions<D extends readonly Token[] = readonly Toke
     readonly promptVariables?: PromptVariables;
     readonly refusal: string;
     readonly threshold: number;
+    readonly timeout?: never;
 }
 
 // @public
@@ -5804,6 +5811,7 @@ export interface ModelArbiterOptions {
     readonly modelProvider?: Class;
     readonly name?: string;
     readonly prompt: PromptSource;
+    readonly timeout?: never;
 }
 
 // @public
@@ -5952,6 +5960,7 @@ export interface ModelJudgeOptions<TOutput extends JudgeOutputShape = JudgeOutpu
     readonly output: TOutput;
     readonly prompt: PromptSource;
     readonly threshold?: number;
+    readonly timeout?: never;
 }
 
 // @public
@@ -6004,6 +6013,7 @@ export interface ModelRouterOptions {
     readonly promptVariables?: PromptVariables;
     // (undocumented)
     readonly routes: readonly [ChosenRouterRoute, ...ChosenRouterRoute[]];
+    readonly timeout?: never;
 }
 
 // @public

@@ -68,6 +68,7 @@ export const ROUTER_KEYS = optionKeys<RouterOptions>()([
   "modelProvider",
   "prompt",
   "promptVariables",
+  "timeout",
   "deps",
   "guardrails",
   "excludeGuardrails",
@@ -96,5 +97,6 @@ export const ARBITER_KEYS = optionKeys<ArbiterOptions>()([
   "prompt",
   "criteria",
   "maxModelCalls",
+  "timeout",
   "deps",
 ]);

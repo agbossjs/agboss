@@ -188,6 +188,8 @@ export function assemblyBoundsShard() {
       "src/flow/analyse/worst-bounds.ts",
       "src/describe/worst-bounds.ts",
       "src/infrastructure/code-timeout.ts",
+      "src/components/pause-code.ts",
+      "src/graph/agent-loop/judge-failure.ts",
     ],
   };
 }

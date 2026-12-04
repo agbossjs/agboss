@@ -1,3 +1,4 @@
+import type { Milliseconds } from "../../units/index.js";
 import type { DeclaredCriterion } from "../../judges/declarative-judge.js";
 import { UNREADABLE_ARGUMENTS } from "../../prompts/agents.js";
 import type { BudgetCheck } from "../../budgets/execution-budgets.js";
@@ -54,6 +55,8 @@ export interface AgentJudge {
   readonly binding?: JudgeBinding;
   /** How many calls of its own model one `judge()` may make (#1462). */
   readonly maxModelCalls?: number;
+  /** A code judge's wall-clock bound: the cascade's `defaults.actions.timeout` (#1462); none: no cut. */
+  readonly codeTimeout?: Milliseconds;
   /** A declarative judge's criterion (#1290): its model decides it, its class has no code. */
   readonly declared?: DeclaredCriterion;
 }

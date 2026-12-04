@@ -91,7 +91,14 @@ export async function loadedGuardrailOf(
 ): Promise<LoadedGuardrail[]> {
   const meta = guardrailMetaOf(cls);
   if (meta === undefined) return [];
-  if (isCodeGuardrail(meta)) return [{ ...baseOf(cls, meta), kind: "code" }];
+  if (isCodeGuardrail(meta))
+    return [
+      {
+        ...baseOf(cls, meta),
+        kind: "code",
+        ...(meta.timeout === undefined ? {} : { timeout: meta.timeout }),
+      },
+    ];
   // a provider in the cascade names the model nothing else does (#1313)
   const hasProvider = resolver?.isInherited === true || meta.modelProvider !== undefined;
   if (guardrailModelOf(meta, defaultModel) === undefined && !hasProvider) return [];

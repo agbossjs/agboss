@@ -1,3 +1,4 @@
+import type { Milliseconds } from "../../units/index.js";
 import type { ComponentKind } from "../runtime/records.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { recordOptionKeys } from "../../components/option-keys.js";
@@ -37,6 +38,8 @@ export interface ArbiterCriterion {
 
 /** `@Arbiter({ criteria, prompt })`: one decision per answer, by its target's criterion. */
 export interface ModelArbiterOptions {
+  /** A model decides within its provider's `timeout`: this bound is for code. */
+  readonly timeout?: never;
   /** Kebab-case; the class name in kebab-case when left out (`ValidScore` → `valid-score`). */
   readonly name?: string;
   readonly description?: string;
@@ -137,6 +140,12 @@ export interface CodeArbiterOptions<TDeps extends readonly Token[] = readonly To
   readonly deps?: TDeps;
   readonly prompt?: never;
   readonly criteria?: never;
+  /**
+   * How long its code may run, with units: `timeout: seconds(5)`, above 0 and at most 24 hours. Left out: the
+   * cascade's `defaults.actions.timeout` (`[limits.timeout-required]` when neither is set, #1462). Past it the
+   * step fails as `StepError.CodeTimeout`: this code changes nothing, so nothing is unknown.
+   */
+  readonly timeout?: Milliseconds;
 }
 
 /** What `@Arbiter` records of a class its code decides. */

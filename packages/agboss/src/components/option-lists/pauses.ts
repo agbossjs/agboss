@@ -54,6 +54,7 @@ export const CHANNEL_SELECTOR_KEYS = optionKeys<ChannelSelectorOptions>()([
   "name",
   "description",
   "target",
+  "timeout",
   "deps",
 ]);
 

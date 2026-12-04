@@ -76,7 +76,7 @@ function actionBound(
 /** A model router makes one call; a code router takes the cascade's timeout. */
 function routerBound({ calls, actionTimeout }: Weighing, node: FlowNode): VisitBound {
   if (node.declaration.kind === ComponentKind.Router && isCodeRouter(node.declaration.options))
-    return timeoutBound(actionTimeout ?? 0);
+    return timeoutBound(node.declaration.options.timeout ?? actionTimeout ?? 0);
   const call = calls.get(`routers.${node.name}`);
   return call === undefined
     ? none("no bound")
