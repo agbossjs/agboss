@@ -1,14 +1,15 @@
 import { languageCheck, type LanguageCheck } from "./check-language.js";
-import { warningText, type CheckProblem } from "./check-problems.js";
 import type { CommandContext, CommandOutcome } from "./context.js";
 import { CliError, EXIT_CODES, type CliErrorKind } from "./errors.js";
 import { gateCheck, gateFailure, printGateProblems } from "./gate-check.js";
+import { compatibilityStop, promotedText, type Stop } from "./gate-stop.js";
 import type { GatesPolicy, Trigger } from "./gates-policy.js";
 
 /**
  * `agboss gate run <trigger>` (#1464, decision 26): the one CI entry point. It runs the stages the
- * trigger declares, fail-fast, in one process, in a fixed order — `check` (language) → `gate check`
- * today; compatibility, supply-chain, tests, eval and build & attest are stages later waves add —
+ * trigger declares, fail-fast, in one process, in a fixed order — `check` (language) → compatibility
+ * (`compatibility.against` of the policy, `check --against`'s own function) → `gate check` today;
+ * supply-chain, tests, eval and build & attest are stages later waves add —
  * and keeps each layer's own exit code, so CI tells from the code alone which layer failed (AC4):
  * 3 language · 6 compatibility · 7 gate · 5 and 8 eval. It accepts no report committed to the
  * repository as evidence: every stage is computed here.
@@ -59,10 +60,6 @@ const failed = (stage: string, kind: CliErrorKind): StageReport => ({
   exitCode: EXIT_CODES[kind],
 });
 
-/** A warning the policy promoted to an error, as a line. */
-const promotedText = (warning: CheckProblem): string =>
-  warningText(warning).replace("warning:", "error (warning promoted by gates.yaml):");
-
 /** `gate run`'s outcome: where it stopped and why. */
 function outcomeOf(
   trigger: Trigger,
@@ -85,13 +82,6 @@ function outcomeOf(
     warnings: pending.map((stage) => `[gate.stage-pending] ${stage} is not run by this version`),
     ...(stop === undefined ? {} : { failure: stop.failure }),
   };
-}
-
-/** Where `gate run` stopped and why. */
-interface Stop {
-  readonly failure: CliError;
-  readonly failedStage: string;
-  readonly promoted?: boolean;
 }
 
 /** The language stage: an error stops the run with exit 3, a warning the policy promotes with exit 7. */
@@ -128,11 +118,12 @@ function languageStop(
   };
 }
 
-/** The gate stage: what the repository and the process say, after the language passed. */
+/** The gate stage: what the repository and the process say, after the earlier stages passed. */
 async function gateStop(
   context: CommandContext,
   trigger: Trigger,
   policy: GatesPolicy,
+  before: readonly StageReport[],
 ): Promise<{
   readonly stages: readonly StageReport[];
   readonly stop?: Stop;
@@ -141,7 +132,7 @@ async function gateStop(
   const checked = await gateCheck(context, trigger, policy);
   if (checked.kind === "unassembled")
     return {
-      stages: [passed("language"), failed("gate", "language")],
+      stages: [...before, failed("gate", "language")],
       stop: {
         failure: new CliError(
           "language",
@@ -152,11 +143,11 @@ async function gateStop(
       },
     };
   if (checked.problems.length === 0)
-    return { stages: [passed("language"), passed("gate")], ok: checked.checks.join(", ") };
+    return { stages: [...before, passed("gate")], ok: checked.checks.join(", ") };
   printGateProblems(context, checked.problems);
   const stage = checked.failedStage ?? "gate";
   return {
-    stages: [passed("language"), failed(stage, "gate")],
+    stages: [...before, failed(stage, "gate")],
     stop: { failure: gateFailure(checked.problems.length, stage), failedStage: stage },
   };
 }
@@ -174,7 +165,17 @@ export async function gateRun(
     const kind = stopped.failure.kind;
     return outcomeOf(trigger, [failed("language", kind)], pending, stopped);
   }
-  const { stages, stop, ok } = await gateStop(context, trigger, policy);
-  if (ok !== undefined) context.say(`ok: gate run ${trigger} — language, ${ok}`);
+  const compatibility = compatibilityStop(context, language, policy);
+  if (compatibility.stop !== undefined)
+    return outcomeOf(
+      trigger,
+      [passed("language"), failed("compatibility", compatibility.stop.failure.kind)],
+      pending,
+      compatibility.stop,
+    );
+  const before = [passed("language"), ...(compatibility.ran ? [passed("compatibility")] : [])];
+  const { stages, stop, ok } = await gateStop(context, trigger, policy, before);
+  if (ok !== undefined)
+    context.say(`ok: gate run ${trigger} — ${[...before.map((one) => one.stage), ok].join(", ")}`);
   return outcomeOf(trigger, stages, pending, stop);
 }

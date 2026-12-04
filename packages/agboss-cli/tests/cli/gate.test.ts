@@ -68,6 +68,18 @@ describe("#1464: agboss gate check <trigger>", () => {
     });
   });
 
+  it("--cassettes is a one-off opt-in: an ungated project checks its cassettes once, and without the flag none", async () => {
+    const asked = await gate(["check", "pull-request", "--cassettes"], WORKFLOW, project());
+    const plain = await gate(["check", "pull-request"], WORKFLOW, project());
+
+    expect(asked.code, asked.stderr).toBe(0);
+    expect((envelope(asked).result as { checks: string[] }).checks).toEqual([
+      "environment",
+      "cassettes",
+    ]);
+    expect((envelope(plain).result as { checks: string[] }).checks).toEqual(["environment"]);
+  });
+
   it("runs no model call and no test: the opt-in --models is the only check that asks the network", async () => {
     const plain = await gate(["check", "pull-request"], WORKFLOW, project());
 

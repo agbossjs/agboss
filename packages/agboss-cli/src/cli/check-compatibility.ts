@@ -9,12 +9,12 @@ import {
   type FederationProblem,
 } from "@agboss/core/internal";
 import type { AssembledApplication } from "@agboss/core/internal";
-import { flagOption, type CommandContext } from "./context.js";
+import type { CommandContext } from "./context.js";
 import type { CheckProblem } from "./check-problems.js";
 import { CliError } from "./errors.js";
 
 /**
- * The compatibility layer, `agboss check --against <snapshot…>` (#398 PR 4, #1464): the application's
+ * The compatibility layer, `agboss check --against <path>…` (#398 PR 4, #1464; the option repeats), or the `compatibility.against` lines of `gates.yaml`: the application's
  * declared contracts against the `agboss describe --json` snapshots of other builds — a neighbour's,
  * or the project's own earlier one — files, or folders of `*.json`, read from disk only: the check
  * opens no store and no network. `[federation.incompatible-schema]` and `[federation.missing-target]`
@@ -95,13 +95,13 @@ export function compatibilityFindings(
   context: CommandContext,
   file: string,
   assembled: AssembledApplication,
+  given: readonly string[],
 ): CompatibilityFindings {
-  const given = context.positionals;
   if (given.length === 0)
     throw new CliError(
       "usage",
       "compatibility.no-snapshots",
-      "agboss check --against needs the snapshots to compare with: files or folders of agboss describe --json output",
+      "the compatibility layer needs the snapshots to compare with: files or folders of agboss describe --json output (agboss check --against <path>, or compatibility.against in gates.yaml)",
     );
   const { members, problems } = membersOf(context.io.cwd, given);
   const current = {
@@ -122,14 +122,4 @@ export function compatibilityFindings(
     problems: [...problems, ...found.filter((one) => !one.warning).map((one) => one.problem)],
     warnings: found.filter((one) => one.warning).map((one) => one.problem),
   };
-}
-
-/** Snapshots given without `--against`: a usage error, never silently ignored. */
-export function requireAgainstFlag(context: CommandContext): void {
-  if (context.positionals.length === 0 || flagOption(context.values, "against")) return;
-  throw new CliError(
-    "usage",
-    "check.unexpected-argument",
-    `agboss check takes no ${context.positionals.join(" ")} — snapshots go with --against`,
-  );
 }

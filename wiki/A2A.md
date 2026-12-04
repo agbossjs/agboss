@@ -900,9 +900,9 @@ snapshot).
 
 ## 8. The federation check (#398 PR 4)
 
-`agboss check --against <snapshot…>` compares the application's declared contracts with its
-neighbours' — each one's `agboss describe --json` output, saved as a file. It takes files and
-folders of them (every `*.json` under a folder), reads only the disk (no network, no neighbour
+`agboss check --against <path>` compares the application's declared contracts with its
+neighbours' — each one's `agboss describe --json` output, saved as a file. `--against` is repeatable (`--against a.json --against ../snapshots`) and takes a file or a
+folder (every `*.json` under it); reads only the disk (no network, no neighbour
 running), and runs after the assembly (layer 2 of the three, exit 6):
 
 ```sh
@@ -934,9 +934,9 @@ consumer's workflows and tools that use the contract (`usedBy`):
 snapshots/shop.json federation.incompatible-schema shop-application › billing-desk-a2a-agent → billing-application › billing-workflow-start: input StrictBillingQuestionDto: field "invoiceNumber" is now required; the sender does not send it — affects shop-application › quote-workflow (ask-billing-tool)
 ```
 
-A problem is exit 3, like every `check` problem; `--json` carries each one with its `blastRadius`
-(`{ application, workflow, tool }[]`). Snapshot paths without `--against`, or the flag without
-any, are a usage error (exit 2). The comparison is `checkFederation` in `@agboss/core/internal`.
+A problem is exit 6 (the compatibility layer's); `--json` carries each one with its `blastRadius`
+(`{ application, workflow, tool }[]`). A path with no `--against` before it, or the flag without
+a value, is a usage error (exit 2). `gates.yaml`'s `compatibility: { against: [../snapshots] }` runs the same comparison as a stage of `agboss gate run`. The comparison is `checkFederation` in `@agboss/core/internal`.
 
 **Standalone executable proof:** [`06-enterprise-agent-mesh`](https://github.com/agbossjs/agboss-examples/tree/main/06-enterprise-agent-mesh) (`apps/1-order-gateway`, `apps/2-billing-a2a`, `apps/3-catalog-mcp`, and `federation/`) in [`agbossjs/agboss-examples`](https://github.com/agbossjs/agboss-examples) — see [Example](Example#standalone-verified-applications-agbossjsagboss-examples).
 

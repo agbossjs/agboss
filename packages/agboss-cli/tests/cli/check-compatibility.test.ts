@@ -1,5 +1,5 @@
 /**
- * #398 PR 4, #1464: `agboss check --against <snapshot…>` — the compatibility layer: the application's
+ * #398 PR 4, #1464: `agboss check --against <path>` (repeatable) — the compatibility layer: the application's
  * declared contracts against the `describe --json` snapshots of other builds, read from disk: an
  * incompatible schema or a missing target with its blast radius (exit 6), a compatible neighbour passes, a file that is not a
  * snapshot is `federation.snapshot-schema`.
@@ -98,7 +98,16 @@ describe("agboss check --against (layer 2: compatibility)", () => {
       cwd,
     );
     const invalid = await agboss(
-      ["check", "--against", "notes.json", "missing", "--application", COMPATIBLE, "--json"],
+      [
+        "check",
+        "--against",
+        "notes.json",
+        "--against",
+        "missing",
+        "--application",
+        COMPATIBLE,
+        "--json",
+      ],
       cwd,
     );
 
@@ -111,15 +120,91 @@ describe("agboss check --against (layer 2: compatibility)", () => {
     ]);
   });
 
-  it("snapshots without the flag, or the flag without snapshots: a usage error, exit 2", async () => {
+  it("--against is a repeatable string option: a path after it is its value, a stray path is a usage error, exit 2", async () => {
     const cwd = await snapshotsDir();
 
     const stray = await agboss(["check", "snapshots", "--application", COMPATIBLE], cwd);
     const bare = await agboss(["check", "--against", "--application", COMPATIBLE], cwd);
+    const twice = await agboss(
+      [
+        "check",
+        "--against",
+        join("snapshots", "shop.json"),
+        "--against",
+        "snapshots",
+        "--application",
+        COMPATIBLE,
+        "--json",
+      ],
+      cwd,
+    );
 
     expect(stray.code).toBe(2);
-    expect(stray.stderr).toContain("snapshots go with --against");
+    expect(stray.stderr).toContain('unexpected argument "snapshots"');
     expect(bare.code).toBe(2);
-    expect(bare.stderr).toContain("needs the snapshots to compare with");
+    expect(bare.stderr).toContain("option --against needs a value");
+    expect(twice.code, twice.stderr).toBe(6);
+    expect((envelope(twice).result as CheckResult).problems).toEqual([
+      expect.objectContaining({ code: "federation.duplicate-application" }),
+    ]);
+  });
+});
+
+describe("agboss gate run: the compatibility stage of gates.yaml (#1464)", () => {
+  const POLICY = `compatibility: { warnings: error, against: [snapshots] }
+gates:
+  pull-request: {}
+`;
+  const stages = (call: Awaited<ReturnType<typeof agboss>>) =>
+    (
+      envelope(call).result as {
+        stages: readonly { stage: string; status: string; exitCode: number }[];
+      }
+    ).stages;
+
+  it("compares the source with compatibility.against after the language: an incompatibility is exit 6", async () => {
+    const cwd = await snapshotsDir();
+    writeFileSync(join(cwd, "gates.yaml"), POLICY);
+
+    const call = await agboss(
+      ["gate", "run", "pull-request", "--application", CHANGED, "--json"],
+      cwd,
+    );
+
+    expect(call.code, call.stderr).toBe(6);
+    expect(stages(call)).toEqual([
+      { stage: "language", status: "passed", exitCode: 0 },
+      { stage: "compatibility", status: "failed", exitCode: 6 },
+    ]);
+    expect(envelope(call)).toMatchObject({ error: { code: "check.incompatible" } });
+  });
+
+  it("a compatible neighbour passes the stage, and the gate goes on", async () => {
+    const cwd = await snapshotsDir();
+    writeFileSync(join(cwd, "gates.yaml"), POLICY);
+
+    const call = await agboss(
+      ["gate", "run", "pull-request", "--application", COMPATIBLE, "--json"],
+      cwd,
+    );
+
+    expect(call.code, call.stderr).toBe(0);
+    expect(stages(call).map((one) => one.stage)).toEqual(["language", "compatibility", "gate"]);
+  });
+
+  it("a policy with no against has no such stage", async () => {
+    const cwd = await snapshotsDir();
+    writeFileSync(
+      join(cwd, "gates.yaml"),
+      "compatibility: { warnings: error }\ngates:\n  pull-request: {}\n",
+    );
+
+    const call = await agboss(
+      ["gate", "run", "pull-request", "--application", COMPATIBLE, "--json"],
+      cwd,
+    );
+
+    expect(call.code, call.stderr).toBe(0);
+    expect(stages(call).map((one) => one.stage)).toEqual(["language", "gate"]);
   });
 });

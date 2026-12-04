@@ -438,8 +438,9 @@ side path runs the open undo actions newest first (`[flow.uncompensated-action]`
 undo (`[flow.uncommitted-action]`); `committedBy` without `compensateWith` has no effect
 (`[action.committer-without-compensator]`). A path nested more
 than 4 levels deep is a warning (`[flow.path-too-deep]`), as is a per-item child that cannot fail
-softly (`[graph.child-without-failure-finish]`) and a committer no path from its action reaches
-(`[flow.committer-unreachable]`) — errors under `language: { warnings: error }`.
+softly (`[graph.child-without-failure-finish]`) — errors where `gates.yaml` says `language: { warnings: error }`.
+A committer no path from its action reaches is an error (`[flow.committer-unreachable]`, a warning
+before 0.1.2: the guarantee S6 rests on it, [Guarantees](Guarantees)).
 
 ## Testing
 

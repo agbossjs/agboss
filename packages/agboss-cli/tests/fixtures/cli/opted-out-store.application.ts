@@ -25,7 +25,7 @@ export class OptedOutEffects extends InMemoryFencedEffectRepository {
 
 /**
  * `agboss check` fixture (#526 AC1, acceptance): the opt-out is not checked against the leases —
- * a warning, `[application.lease-check-not-atomic]`, an error under `--strict`.
+ * a warning, `[application.lease-check-not-atomic]`, promoted by `language: { warnings: error }`.
  */
 @Application({
   modelProvider: TestModelProvider,

@@ -210,7 +210,7 @@ In `examples/flow-patterns/` (#295, the zero-cost harness of the public surface,
 no model key): `npm run check` (`agboss gate run pull-request` on its offline `src/desk.application.ts` under its
 `gates.yaml` — `language: { warnings: error }`, its VCR cassette `tests/desk/workflows/desk/__snapshots__/desk-lookup.cassette.json` (recorded offline through the transport,
 #439; replayed by `tests/desk/workflows/desk/desk-cassette.test.ts`) against its prompts and schemas — then
-`agboss check --against snapshots/` (its A2A export against its checked-in `describe --json`), and on its
+the compatibility stage of its `gates.yaml` (`compatibility: { against: [snapshots/] }`: its A2A export against its checked-in `describe --json`), and on its
 application's workflows `agboss check --against` the desk's fresh `describe --json`, then
 `gate check --models`, then `eslint .` with `@agboss/core/eslint`, then `npm run eval:check` — the desk's
 eval suite run offline against its baseline `eval/runs/desk-eval-suite.json`
@@ -2038,7 +2038,7 @@ decision }` or a text reply; another task's pause `-32602`; a resume that loses 
 [A2A_MESH_EXTENSION].code`) and that code's fixed text, anything unexpected `-32603` "the request
   failed". `agboss describe --json` lists both sides
   under `application.contracts` (`exports`, `imports` with `usedBy`, each DTO's `schemaHash`, `schemas`);
-  `agboss check --against <snapshot…>` (#398 PR 4; files or folders of neighbours' `describe
+  `agboss check --against <path>` (repeatable; #398 PR 4; files or folders of neighbours' `describe
 --json`, no network; `checkFederation` in `@agboss/core/internal`) compares every consumed contract whose
   target is among them, structurally — `[federation.missing-target]`,
   `[federation.incompatible-schema]` with its blast radius (the consumer's workflows and tools),

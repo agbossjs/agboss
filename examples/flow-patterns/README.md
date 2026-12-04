@@ -27,9 +27,9 @@ npm install && npm run build          # repo root
 cd examples/flow-patterns
 npm run describe                      # every workflow: its paths, inputs, models, infrastructure
 npm run check                         # agboss gate run on both applications (gates.yaml: a warning fails it,
-                                      # the VCR cassettes are current): the desk against its snapshot
-                                      # (snapshots/, agboss check --against: a changed export needs a new
-                                      # version), the helpline's contract against the desk's describe --json
+                                      # the VCR cassettes are current; compatibility.against: the desk against its
+                                      # snapshot in snapshots/ — a changed export needs a new version),
+                                      # the helpline's contract against the desk's fresh describe --json
                                       # (--against, no network); gate check --models (no key), then
                                       # eslint with agboss/eslint (eslint.config.js), then eval:check
 npm run eval:check                    # the desk's eval suite offline against its baseline

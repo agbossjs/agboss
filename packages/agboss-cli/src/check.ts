@@ -1,13 +1,10 @@
-import {
-  compatibilityFindings,
-  requireAgainstFlag,
-  type CompatibilityFindings,
-} from "./cli/check-compatibility.js";
+import { compatibilityFindings, type CompatibilityFindings } from "./cli/check-compatibility.js";
 import { languageCheck, type LanguageCheck } from "./cli/check-language.js";
 import { jsonProblem, problemBlock, warningText, type CheckProblem } from "./cli/check-problems.js";
 import type { CheckReport } from "./cli/check-report.js";
 import {
   flagOption,
+  listOption,
   type CommandContext,
   type CommandHandler,
   type CommandOutcome,
@@ -79,9 +76,10 @@ function printFindings(
 /** The language's verdict with the compatibility layer's added, when `--against` is given. */
 function withCompatibility(context: CommandContext, checked: LanguageCheck) {
   const { assembly } = checked;
-  const ran = flagOption(context.values, "against") && assembly.kind === "ok";
+  const against = listOption(context.values, "against");
+  const ran = against.length > 0 && assembly.kind === "ok";
   const found: CompatibilityFindings = ran
-    ? compatibilityFindings(context, checked.file, assembly.assembled)
+    ? compatibilityFindings(context, checked.file, assembly.assembled, against)
     : { problems: [], warnings: [] };
   return {
     found,
@@ -106,7 +104,7 @@ function failureOf(checked: LanguageCheck, incompatible: number): CliError {
 }
 
 /**
- * `agboss check [--against <snapshot…>] [--sync-only] [--profile <p>] [--json]` — the language
+ * `agboss check [--against <path>]… [--sync-only] [--profile <p>] [--json]` — the language
  * (#1464): every workflow of the application, a pure function of the source, no API key. After the
  * assembly it prints the report (#268 AC5): the worst case of one call of each start and the process
  * variables its `defineEnv` references name. Exit 3 on an error, never on a warning. With
@@ -115,7 +113,6 @@ function failureOf(checked: LanguageCheck, incompatible: number): CliError {
  */
 export const handle: CommandHandler = async (context) => {
   if (flagOption(context.values, "sync-only")) return syncOnly(context);
-  requireAgainstFlag(context);
   const language = await languageCheck(context);
   const { found, checked } = withCompatibility(context, language);
   printFindings(context, checked.problems, found.warnings);

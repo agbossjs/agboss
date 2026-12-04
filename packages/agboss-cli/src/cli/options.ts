@@ -11,6 +11,8 @@ export interface OptionSpec {
   readonly default?: string;
   /** `--name [<value>]` (#864 `--save-baseline`): given with no value it holds the empty text, the command's default. */
   readonly optionalValue?: boolean;
+  /** A string option that may be given more than once (`--against a.json --against dir/`): its value is the list, in order. */
+  readonly multiple?: boolean;
 }
 
 export interface CommandSpec {

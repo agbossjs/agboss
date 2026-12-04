@@ -36,9 +36,15 @@ export type GateStage = "gate" | "models";
 export interface GateCheck {
   readonly name: string;
   readonly stage: GateStage;
-  /** Set = runs only with this flag (it needs the network); unset = runs on every `gate check`. */
+  /**
+   * Set = the flag asks for the check explicitly (`--models` needs the network; `--cassettes` is a one-off
+   * local run); with no `declaredBy` it runs only with the flag. Unset = runs on every `gate check`.
+   */
   readonly flag?: string;
-  /** Set = runs only where the project's policy declares it: a project that declared none is told nothing (AC2). */
+  /**
+   * Set = runs where the project's policy declares it — or where its flag is given: a project that declared
+   * none is told nothing (AC2).
+   */
   readonly declaredBy?: (policy: GatesPolicy) => boolean;
   readonly run: (target: GateCheckTarget) => Promise<readonly CheckProblem[]>;
 }
@@ -48,10 +54,12 @@ export const GATE_CHECKS: readonly GateCheck[] = [
   // the process's variables against what the application needs (#266, decision 43)
   { name: "environment", stage: "gate", run: environmentProblems },
   // the VCR cassettes against the components (#395 PR 4): no test is run, no key needed; a project
-  // declares them with `cassettes:` — the cassettes of a repository of several applications belong to one
+  // declares them with `cassettes:` — the cassettes of a repository of several applications belong to one —
+  // or asks for one local run with `--cassettes`
   {
     name: "cassettes",
     stage: "gate",
+    flag: "cassettes",
     declaredBy: (policy) => policy.cassettes !== undefined,
     run: cassetteProblems,
   },
@@ -82,6 +90,17 @@ export type GateCheckOutcome =
       readonly failedStage?: GateStage;
     };
 
+/** Whether a check runs: its flag asks for it, or the policy declares it, or it is one of every `gate check`. */
+function isSelected(
+  check: GateCheck,
+  context: CommandContext,
+  policy: GatesPolicy | undefined,
+): boolean {
+  if (check.flag !== undefined && flagOption(context.values, check.flag)) return true;
+  if (check.declaredBy !== undefined) return policy !== undefined && check.declaredBy(policy);
+  return check.flag === undefined;
+}
+
 /** Loads the application (with the project's `.env`, which the gate reads) and runs the checks. */
 export async function gateCheck(
   context: CommandContext,
@@ -103,11 +122,7 @@ export async function gateCheck(
     trigger,
     policy,
   };
-  const selected = GATE_CHECKS.filter(
-    (check) =>
-      (check.flag === undefined || flagOption(context.values, check.flag)) &&
-      (check.declaredBy === undefined || (policy !== undefined && check.declaredBy(policy))),
-  );
+  const selected = GATE_CHECKS.filter((check) => isSelected(check, context, policy));
   const problems: CheckProblem[] = [];
   let failedStage: GateStage | undefined;
   for (const check of selected) {

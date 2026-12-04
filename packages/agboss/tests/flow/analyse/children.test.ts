@@ -431,7 +431,7 @@ describe("#263 AC11: a per-item child with no way to fail softly", () => {
       .toAgent(GradeListAgent)
       .toFinish(GradedShortlistWorkflowFinish);
 
-  it("failure-finish warning, strict error", () => {
+  it("failure-finish is a warning of the language", () => {
     const parent = workflowWith([perItem(SoloGradeWorkflow)]);
     const warning = {
       code: "graph.child-without-failure-finish",
@@ -439,14 +439,9 @@ describe("#263 AC11: a per-item child with no way to fail softly", () => {
         "company-finder-agent → forEachItem(solo-grade-workflow): solo-grade-workflow has no finish reachable from an .onError side path — one failed item will cancel all the others (FailFast); to skip failed items, catch errors in the child and end at a finish",
     };
     const plain = checkWorkflow(parent);
-    const strict = checkWorkflow(parent, { strict: true });
     expect({ errors: plain.errors, warnings: plain.warnings.map(unnamed) }).toEqual({
       errors: [],
       warnings: [warning],
-    });
-    expect({ errors: strict.errors.map(unnamed), warnings: strict.warnings }).toEqual({
-      errors: [warning],
-      warnings: [],
     });
   });
 

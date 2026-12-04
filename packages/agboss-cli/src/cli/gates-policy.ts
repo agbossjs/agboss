@@ -54,7 +54,14 @@ const exemptions = (key: string) =>
 
 const policy = z.strictObject({
   language: warnings.optional(),
-  compatibility: warnings.optional(),
+  // `against`: the snapshots (files, or folders of `agboss describe --json` output) `gate run` compares
+  // the source with, the project's own earlier one among them (`[federation.version-not-bumped]`)
+  compatibility: z
+    .strictObject({
+      warnings: warnings.shape.warnings,
+      against: z.array(z.string().min(1)).min(1).optional(),
+    })
+    .optional(),
   tests: z
     .strictObject({ required: z.boolean().optional(), command: z.string().min(1).optional() })
     .optional(),

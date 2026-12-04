@@ -12,7 +12,7 @@ import { onStart, toAction } from "../fixtures/paths.js";
 import { Ttl } from "../../../src/index.js";
 import { seconds } from "../../../src/units/index.js";
 
-/** `[flow.path-too-deep]` (#272 AC10): a warning past 4 levels, an error under strict. */
+/** `[flow.path-too-deep]` (#272 AC10): a warning past 4 levels, an error where `gates.yaml` promotes warnings. */
 
 class DeliveryError extends Error {}
 
@@ -118,7 +118,7 @@ const tooDeep = {
   nodes: ["deep-5-action"],
 };
 
-describe("AC10: path too deep — warning, strict error", () => {
+describe("AC10: path too deep — a warning of the language", () => {
   it("a path exactly 4 levels deep passes", () => {
     expect(checkWorkflow(workflowNesting(fourLevels))).toMatchObject({ errors: [], warnings: [] });
   });
@@ -130,11 +130,11 @@ describe("AC10: path too deep — warning, strict error", () => {
     });
   });
 
-  it("under strict the warning is an error", () => {
-    expect(checkWorkflow(workflowNesting(fiveLevels), { strict: true })).toMatchObject({
-      errors: [tooDeep],
-      warnings: [],
-    });
+  it("the analyser takes no strict option: one verdict, a warning is never an error (#1464)", () => {
+    // @ts-expect-error `strict` is gone from AnalyseOptions: only the gate promotes a warning
+    const result = checkWorkflow(workflowNesting(fiveLevels), { strict: true });
+
+    expect(result).toMatchObject({ errors: [], warnings: [tooDeep] });
   });
 
   it("the limit is set in executionLimits.maxPathDepth", () => {

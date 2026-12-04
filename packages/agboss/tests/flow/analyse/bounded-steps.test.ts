@@ -110,10 +110,11 @@ describe("#643 AC1: a maxSteps below the bounded worst case of a loop is an erro
     ]);
   });
 
-  it("AC1: under --strict it is an error", () => {
-    expect(
-      checkWorkflow(reviewWith(7), { strict: true }).errors.map((found) => found.code),
-    ).toEqual(["limits.max-steps-below-worst-case"]);
+  it("AC1: it is an error of the language, no warning a policy has to promote (#1455)", () => {
+    const { errors, warnings } = checkWorkflow(reviewWith(7));
+
+    expect(errors.map((found) => found.code)).toEqual(["limits.max-steps-below-worst-case"]);
+    expect(warnings).toEqual([]);
   });
 });
 
