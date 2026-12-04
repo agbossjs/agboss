@@ -567,7 +567,7 @@ const { status, result } = await this.idempotency.runOnce({
   `leaseCheck: LeaseCheck.WithoutDoubleChargeProtection` in it names what it gives up — the lease
   is read outside the write's transaction, so a holder whose lease was taken over can still write —
   and is not checked; it passes no fencing case of `storeConformance` and must never back payments
-  ([Your own store](Your-own-store#an-opted-out-store-and-storeconformance-543), #543); the start warns `[application.lease-check-not-atomic]` (an error under
+  ([Your own store](Your-own-store#an-opted-out-store-and-storeconformance-543), #543); it must give a `leaseCheckReason` (without one assembly fails `[application.lease-check-not-atomic]`); the start warns it (an error under
   `language: { warnings: error }`). Rate limits, the child queue and the [audit log](#the-audit-log-501) are
   on any backend: a Redis layout keeps its leases, rate limits and queue in Redis, and a fenced
   write there only on Redis too. Nothing listed → the in-memory store, which needs the in-memory

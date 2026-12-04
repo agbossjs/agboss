@@ -106,8 +106,10 @@ export enum LeaseCheck {
   /**
    * The explicit opt-out: the lease is read outside the write's transaction, maybe on another
    * backend — so a holder whose lease was just taken over can still write. **No protection against
-   * a double charge or a second owner's write.** Not checked at assembly; the start warns
-   * `[application.lease-check-not-atomic]` (an error under `language: { warnings: error }`).
+   * a double charge or a second owner's write.** Not checked at assembly. It takes a `leaseCheckReason`
+   * (Decision 104): without one, assembly fails `[application.lease-check-not-atomic]` (exit 3); with
+   * one, the start warns it (an error under `language: { warnings: error }`) and `agboss describe`
+   * prints the reason — P2 and P3 do not hold on that store.
    */
   WithoutDoubleChargeProtection = "without-double-charge-protection",
 }
@@ -116,23 +118,32 @@ export enum LeaseCheck {
  * What a store class declares about its rows (#526, #825: `static store`, one descriptor in place of
  * separate statics) — read by assembly, `storeConformance` and the unit runners.
  */
-export interface StoreDescriptor {
-  /**
-   * The backend the store's rows live in: `"<kind>"` or `"<kind>:<database>"` — `"postgres"`,
-   * `"postgres:billing"` for a second database of one kind. Two stores share one transactional
-   * backend exactly when they declare the same text: a listed fenced-effect or outbound-call store
-   * checks the lease in its own transaction, so its `backend` must be its lease store's
-   * (`[application.store-backend-mismatch]`, `[application.store-backend-undeclared]`); a unit
-   * runner holds its lease in the lease store of that backend. `undefined`: undeclared.
-   */
-  readonly backend: string | undefined;
-  /**
-   * How a fenced-effect or an outbound-call store checks the lease against its write: `Atomic` (the
-   * default when absent, checked at assembly) or the opt-out `WithoutDoubleChargeProtection`, which
-   * names what is lost. A lease store has no lease to check: it leaves it out.
-   */
-  readonly leaseCheck?: LeaseCheck;
-}
+export type StoreDescriptor =
+  | {
+      /**
+       * The backend the store's rows live in: `"<kind>"` or `"<kind>:<database>"` — `"postgres"`,
+       * `"postgres:billing"` for a second database of one kind. Two stores share one transactional
+       * backend exactly when they declare the same text: a listed fenced-effect or outbound-call store
+       * checks the lease in its own transaction, so its `backend` must be its lease store's
+       * (`[application.store-backend-mismatch]`, `[application.store-backend-undeclared]`); a unit
+       * runner holds its lease in the lease store of that backend. `undefined`: undeclared.
+       */
+      readonly backend: string | undefined;
+      /**
+       * `Atomic`: the lease is checked in the write's own transaction (the default when absent, checked at
+       * assembly). A lease store has no lease to check: it leaves it out.
+       */
+      readonly leaseCheck?: LeaseCheck.Atomic;
+      readonly leaseCheckReason?: never;
+    }
+  | {
+      /** The backend, as in the atomic form. */
+      readonly backend: string | undefined;
+      /** The explicit opt-out: it names what is lost, and `leaseCheckReason` says why (Decision 104). */
+      readonly leaseCheck: LeaseCheck.WithoutDoubleChargeProtection;
+      /** Why this store checks the lease outside its write: required, non-empty, printed by `agboss describe`. */
+      readonly leaseCheckReason: string;
+    };
 
 /**
  * Infrastructure (#265, Q58): one lease per execution tree, keyed by `(tenantId,

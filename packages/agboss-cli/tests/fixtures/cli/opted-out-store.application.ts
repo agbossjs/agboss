@@ -20,6 +20,7 @@ export class OptedOutEffects extends InMemoryFencedEffectRepository {
   static override readonly store: StoreDescriptor = {
     backend: undefined,
     leaseCheck: LeaseCheck.WithoutDoubleChargeProtection,
+    leaseCheckReason: "a test fixture: the lease is read outside the write",
   };
 }
 

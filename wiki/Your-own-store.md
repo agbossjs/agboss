@@ -128,8 +128,10 @@ export class PostgresFencedEffectRepository extends FencedEffectRepository {
 
 - **The opt-out** is `leaseCheck: LeaseCheck.WithoutDoubleChargeProtection` in `static store`, and its name
   says what it gives up: the lease is read outside the write's transaction, so a holder whose lease
-  was just taken over can still write. Such a store is not checked. Every start warns
-  `[application.lease-check-not-atomic]`, which is an error under `language: { warnings: error }`. Such a
+  was just taken over can still write. Such a store is not checked, and it must say why: `leaseCheckReason: "…"` beside it in `static store` (non-empty) —
+  without one, assembly fails `[application.lease-check-not-atomic]` (exit 3). Every start then warns
+  `[application.lease-check-not-atomic]` with the reason, which is an error under `language: { warnings: error }`;
+  `agboss describe` prints it, and P2 and P3 do not hold on that store. Such a
   store is **not conformant for fencing**: it gives no double-charge protection and must never back
   payments. `storeConformance` proves only what it does not give up
   ([An opted-out store and `storeConformance`](#an-opted-out-store-and-storeconformance-543)).

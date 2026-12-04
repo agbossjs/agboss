@@ -24,7 +24,11 @@ import { workingCalendarNameViolations } from "../calendar/calendar-source.js";
 import { meshRuleViolations } from "../mesh/mesh-rules.js";
 import { providersOf } from "./listed-providers.js";
 import { storeBackendViolations } from "./implementations.js";
-import { storeDataMapViolations, storeDescriptorViolations } from "./store-descriptor-rule.js";
+import {
+  leaseCheckReasonViolations,
+  storeDataMapViolations,
+  storeDescriptorViolations,
+} from "./store-descriptor-rule.js";
 import { a2aMessageStoreViolations, a2aTaskStoreViolations } from "../a2a/a2a-task-store-rule.js";
 import { effectViolations } from "../components/effect-rules.js";
 import { messageSkillViolations } from "../a2a/a2a-message-skill-rule.js";
@@ -191,6 +195,8 @@ export function applicationRuleViolations(
     ...movedRetentionViolations(options.name, options),
     // one transactional backend (#526): each fencing store with its lease store, one of each (#539)
     ...storeDescriptorViolations(options.name, providersOf(options)),
+    // an opt-out of the atomic lease check says why, or it does not assemble (#1455, Decision 104)
+    ...leaseCheckReasonViolations(options.name, providersOf(options)),
     ...storeBackendViolations(options.name, providersOf(options)),
     // every listed store says where personal data lies in its rows (#1470)
     ...storeDataMapViolations(options.name, providersOf(options)),

@@ -13,6 +13,7 @@ export class OptedOutParentCalls extends InMemoryOutboundCallRepository {
   static override readonly store: StoreDescriptor = {
     backend: "redis",
     leaseCheck: LeaseCheck.WithoutDoubleChargeProtection,
+    leaseCheckReason: "a test fixture: the lease is read outside the write",
   };
 }
 

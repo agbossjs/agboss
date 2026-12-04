@@ -7,6 +7,7 @@ import {
 } from "../infrastructure/execution-lease.repository.js";
 import { STORE_CONTRACTS } from "../infrastructure/contracts.js";
 import { dataMapOf } from "../infrastructure/data-map.js";
+import { leaseCheckReasonOf, optsOutOfLeaseCheck } from "../infrastructure/store-descriptor.js";
 import { FencedEffectRepository } from "../infrastructure/fenced-effect.repository.js";
 import { OutboundCallRepository } from "../infrastructure/outbound-call.repository.js";
 
@@ -27,6 +28,20 @@ const DESCRIBED: readonly Class[] = [
 
 const LEASE_CHECKS: readonly unknown[] = Object.values(LeaseCheck);
 
+/** What is wrong with a declared `leaseCheck` and its `leaseCheckReason` (Decision 104); none when they are whole. */
+function leaseCheckProblemOf(declared: object): string | undefined {
+  const leaseCheck: unknown = Reflect.get(declared, "leaseCheck");
+  if (leaseCheck !== undefined && !LEASE_CHECKS.includes(leaseCheck))
+    return "names a leaseCheck that is no LeaseCheck";
+  const reason: unknown = Reflect.get(declared, "leaseCheckReason");
+  if (reason === undefined) return undefined;
+  if (typeof reason !== "string")
+    return `names a leaseCheckReason that is no text (${typeof reason})`;
+  return leaseCheck === LeaseCheck.WithoutDoubleChargeProtection
+    ? undefined
+    : "gives a leaseCheckReason without opting out of the lease check";
+}
+
 /** What is wrong with what `cls` declares as its `static store`; none when it is one, or absent. */
 function problemOf(cls: Class): string | undefined {
   try {
@@ -37,10 +52,7 @@ function problemOf(cls: Class): string | undefined {
     const backend: unknown = Reflect.get(declared, "backend");
     if (backend !== undefined && typeof backend !== "string")
       return `names a backend that is no text (${typeof backend})`;
-    const leaseCheck: unknown = Reflect.get(declared, "leaseCheck");
-    if (leaseCheck !== undefined && !LEASE_CHECKS.includes(leaseCheck))
-      return "names a leaseCheck that is no LeaseCheck";
-    return undefined;
+    return leaseCheckProblemOf(declared);
   } catch {
     return "throws when it is read";
   }
@@ -68,6 +80,32 @@ export function storeDescriptorViolations(
           ),
         ];
   });
+}
+
+/**
+ * `[application.lease-check-not-atomic]` as an error (#1455, Decision 104): a listed store that opts out of the
+ * atomic lease check with `LeaseCheck.WithoutDoubleChargeProtection` and gives no non-empty `leaseCheckReason`
+ * does not assemble — the opt-out stays possible, never silent. With a reason the start only warns.
+ */
+export function leaseCheckReasonViolations(
+  application: string,
+  providers: readonly Provider[],
+): RuleViolation[] {
+  const stores = providers.filter(
+    (provider): provider is Class =>
+      typeof provider === "function" &&
+      DESCRIBED.some((contract) => provider.prototype instanceof contract) &&
+      problemOf(provider) === undefined,
+  );
+  return [...new Set(stores)]
+    .filter((store) => optsOutOfLeaseCheck(store) && leaseCheckReasonOf(store) === undefined)
+    .map((store) =>
+      violation(
+        "application.lease-check-not-atomic",
+        `${store.name} declares LeaseCheck.WithoutDoubleChargeProtection without a leaseCheckReason: it checks the lease outside its write's transaction, so a holder whose lease was taken over can still write — no protection against a double charge or a second owner's write. Say why in static store = { backend, leaseCheck: LeaseCheck.WithoutDoubleChargeProtection, leaseCheckReason: "…" } (printed by agboss describe), or use LeaseCheck.Atomic`,
+        [application],
+      ),
+    );
 }
 
 /**

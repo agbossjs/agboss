@@ -91,8 +91,7 @@ No static guarantee rests on a warning. A rule a guarantee needs is an error and
 off; a warning is advice from the source and `agboss explain <code>` says so (`Grade: warning`, `Serves: advice`).
 Three warnings of 0.1.1 were promoted for this reason in 0.1.2: [flow.committer-unreachable] (S6),
 [limits.max-steps-below-worst-case] (S5) and [a2a.unpriced-foreign-peer] (S8; `costPerCall: usd(0)` says a peer is free).
-**Not yet promoted: [application.lease-check-not-atomic]**, which is a warning today — the ticket promotes it "unless explicitly
-opted out with a marked reason", and no such mark exists yet (see "What is not guaranteed yet" below).
+**[application.lease-check-not-atomic]** is an error unless the store opts out with a marked reason: `LeaseCheck.WithoutDoubleChargeProtection` without a non-empty `leaseCheckReason` in `static store` does not assemble (exit 3). With a reason it assembles, the start still warns, and `agboss describe` prints the reason; P2 and P3 do not hold on that store.
 
 ### What the guarantees assume
 
@@ -248,13 +247,13 @@ These are statements the ticket makes that the code on the train does not hold; 
 | Worst case in time and tokens, `maxStreamDuration` (S5) | Landed and stated. Not yet in the figures: the model calls of judges, guardrails, compaction and PII detection, and a tool's own timeout above 30 s (the report says so). A declared ceiling a start must stay under (#1462 AC3) has no pinned form: open question to the specification. |
 | Rollback bound `compensationTimeout >= worstCaseRollbackTime` (S6) | The figure is printed (`rollback seconds`); the rule is not wired: with the default `compensationTimeout` of 15 s it fails every undoable action whose timeout is longer, and the code bounds each undo, not the whole rollback. Open question to the specification. |
 | Hold on a rollback overrun (S6) | #1458, in progress. |
-| `[application.lease-check-not-atomic]` an error "unless opted out with a marked reason" | Still a warning. The opt-out is the store's `LeaseCheck.WithoutDoubleChargeProtection`; no *reason* field exists, so the rule cannot tell a marked opt-out from an unmarked one. Open question to the specification: add `leaseCheckReason`, or promote the warning for every store that is not atomic. |
+| `[application.lease-check-not-atomic]` an error "unless opted out with a marked reason" | Done (Decision 104). The opt-out is the store's `LeaseCheck.WithoutDoubleChargeProtection` with a required `leaseCheckReason`; without one it is an error, with one the start warns and `describe` prints it. |
 | Every code of the language layer says what it serves, in CI | Done for the catalog and the `RuleCode` type (`tests/core/diagnostics/rule-statements.test.ts`). The *layer* of a code is #1464's (ADR-0039): `agboss explain` prints it once that lands; today `other-layer` marks a code that is not a rule of the language. |
 | The "proof" cells of S1–S9 | Each names its generated programs (#1456), its sabotages (the kept list `tests/sabotage/registry.ts`: each breaks one place and a witness test must fail) and its mutation shard. A shard marked as owed is not registered yet: it joins `stryker.config.mjs` when its first cold run is at 100 % (#1457). Statelessness (#1460, `[state.instance-field]`, `[state.static-field]`, `[state.module-binding]`, in `agboss-cli`: `src/analysis/state.ts`) is proved by `tests/analysis/state.test.ts`; its sabotage and shard are owed with #1457. |
 
 ### A policy for the rule set
 
-- **A rule that rejects programs the last release passed is a breaking change.** It is added only in a minor release, with a changelog fragment under *Breaking* that names the code, the guarantee it serves and the line to write instead; `agboss explain` prints the release it appeared in (`Since:`).
+- **A rule that rejects programs the last release passed is a breaking change.** It is added only in a minor release during `0.x`, and only in a major release from `1.0` onward, with a changelog fragment under *Breaking* that names the code, the guarantee it serves and the line to write instead; `agboss explain` prints the release it appeared in (`Since:`).
 - **Tightening a rule** (a warning to an error, a wider check) is the same. A warning promoted to an error says so in `explain` (`Grade: error (a warning before 0.1.2)`) and in the changelog.
 - **A rule is never relaxed or removed while a guarantee rests on it.** A rule can leave only with the guarantee's statement: the page and the table `rule-statements.ts` change in the same commit, with a decision recorded (an ADR), and a changelog fragment under *Changed*. The test of AC3 fails for a code with no statement and for a warning a guarantee names.
 - **A new code is added with its statement**: the guarantee it serves, or an honest "shape", "naming" or "advice"; a code without one fails the test, so a rule cannot appear without saying what it is for.

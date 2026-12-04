@@ -36,6 +36,7 @@ S6:
 S7:
   graph.limit-handler-uses-model
 S8:
+  application.lease-check-not-atomic
   a2a.file-store-not-shared a2a.file-store-required a2a.message-skill-pause
   a2a.message-store-not-shared a2a.task-store-not-shared a2a.unpriced-foreign-peer
   application.ambiguous-start application.endpoint-unknown-start
@@ -113,7 +114,7 @@ naming:
 advice:
   a2a.inline-files-without-store a2a.skill-tags application.in-memory-child-queue
   application.in-memory-cost-ledger application.in-memory-execution-history
-  application.in-memory-pauses application.lease-check-not-atomic flow.path-too-deep
+  application.in-memory-pauses flow.path-too-deep
   graph.child-without-failure-finish judge.same-model-family judge.zero-retries
   limits.child-concurrency-above-parent limits.max-steps-above-0.1.0-default
   pause.remind-before-below-tick

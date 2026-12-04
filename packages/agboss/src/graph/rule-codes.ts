@@ -91,6 +91,8 @@ export type RuleCode =
   | "application.store-backend-undeclared"
   // a listed store's static store that is no StoreDescriptor (#825)
   | "application.store-descriptor-invalid"
+  // a listed store that opts out of the atomic lease check says no reason (#1455, Decision 104)
+  | "application.lease-check-not-atomic"
   // a listed store with no data map (#1470)
   | "store.data-map-missing"
   | "application.idempotency-key-required"

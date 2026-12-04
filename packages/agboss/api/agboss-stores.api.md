@@ -2889,10 +2889,15 @@ export enum StorageRole {
 }
 
 // @public
-export interface StoreDescriptor {
+export type StoreDescriptor = {
     readonly backend: string | undefined;
-    readonly leaseCheck?: LeaseCheck;
-}
+    readonly leaseCheck?: LeaseCheck.Atomic;
+    readonly leaseCheckReason?: never;
+} | {
+    readonly backend: string | undefined;
+    readonly leaseCheck: LeaseCheck.WithoutDoubleChargeProtection;
+    readonly leaseCheckReason: string;
+};
 
 // @public
 export interface StoredKeyFacts {

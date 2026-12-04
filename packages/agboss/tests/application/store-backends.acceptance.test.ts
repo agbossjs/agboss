@@ -82,7 +82,7 @@ class InheritedOptOut extends UncheckedEffects {}
 @Injectable(EFFECT_DEPS)
 class OptedBackIn extends UncheckedEffects {
   static override readonly store: StoreDescriptor = {
-    ...UncheckedEffects.store,
+    backend: UncheckedEffects.store.backend,
     leaseCheck: LeaseCheck.Atomic,
   };
 }

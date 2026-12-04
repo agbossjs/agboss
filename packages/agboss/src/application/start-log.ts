@@ -6,6 +6,7 @@ import { channelUsesOf } from "../channels/discovery.js";
 import { worstCaseLine } from "../flow/analyse/worst-case.js";
 import type { ApplicationContext } from "../flow/context/application-context.js";
 import { CostLedgerRepository } from "../infrastructure/cost-ledger.repository.js";
+import { leaseCheckReasonOf } from "../infrastructure/store-descriptor.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import { ExecutionHistoryRepository } from "../infrastructure/execution-history.repository.js";
@@ -86,7 +87,7 @@ const IN_MEMORY_CHILD_QUEUE: AssemblyWarning = {
 /** A listed fencing store that opts out of the atomic lease check (#526): what it gives up, and where to read why (#543). */
 const notAtomic = (store: Class): AssemblyWarning => ({
   code: "application.lease-check-not-atomic",
-  message: `${store.name} declares LeaseCheck.WithoutDoubleChargeProtection: it checks the lease outside its write's transaction, so a holder whose lease was taken over can still write — no protection against a double charge or a second owner's write; it passes no fencing case of storeConformance and must never back payments (Wiki → Your-own-store#an-opted-out-store-and-storeconformance-543)`,
+  message: `${store.name} declares LeaseCheck.WithoutDoubleChargeProtection: it checks the lease outside its write's transaction, so a holder whose lease was taken over can still write — no protection against a double charge or a second owner's write; it passes no fencing case of storeConformance and must never back payments; P2 and P3 do not hold on it. Its reason: ${leaseCheckReasonOf(store) ?? "(none)"} (Wiki → Your-own-store#an-opted-out-store-and-storeconformance-543)`,
 });
 
 /** The DTOs of a workflow's tools: an agent's `@Tool` input and output. */
