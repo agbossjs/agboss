@@ -63,6 +63,7 @@ function queryOf(context: CommandContext): HistoryExportQuery {
     tenantId: tenantOf(context),
     from: dateOption(context, "since", EARLIEST),
     to: dateOption(context, "until", LATEST),
+    includeRunning: flagOption(context.values, "include-running"),
   };
 }
 

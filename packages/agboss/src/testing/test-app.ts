@@ -47,6 +47,7 @@ export interface TestApp extends Pick<
   | "outboundCallsOf"
   | "pendingOutboundCallsOf"
   | "listPauses"
+  | "recordFeedback"
   | "resolve"
 > {
   readonly clock: VirtualClock;

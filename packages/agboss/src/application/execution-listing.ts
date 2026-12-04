@@ -1,5 +1,6 @@
 import type { ExecutionsQuery, AnyTenantApp } from "../app/types.js";
 import type { Page } from "../app/page.js";
+import type { ExecutionHistoryStatus } from "../infrastructure/execution-history.repository.js";
 import { INSTANT_REASON, instantOf } from "../app/instant.js";
 import { openedCursor, queryHashOf, sealedCursor } from "../app/query-cursor.js";
 import { refuseUnknownFields } from "../app/query-fields.js";
@@ -7,10 +8,10 @@ import { invalidDto } from "../dto/errors.js";
 import { tenantRead } from "../flow/context/context-values.js";
 import { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 import type {
-  ExecutionHistoryQuery,
   ExecutionHistoryRecord,
   ExecutionHistoryRepository,
 } from "../infrastructure/execution-history.repository.js";
+import type { ExecutionHistorySearch } from "../infrastructure/execution-history-search.js";
 
 /**
  * `app.getExecution` and `app.listExecutions` (#1324e): the root executions the application keeps
@@ -72,7 +73,7 @@ function positionOf({ cursor }: ExecutionsQuery, hash: string): string | undefin
 }
 
 /** The page window of a query, checked: its limit, cursor and time bounds. */
-function windowOf(query: ExecutionsQuery, hash: string): ExecutionHistoryQuery {
+function windowOf(query: ExecutionsQuery, hash: string): ExecutionHistorySearch {
   const { limit } = query;
   if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_LIMIT))
     refused("limit", `a page is a whole number of executions from 1 to ${String(MAX_LIMIT)}`);
@@ -85,45 +86,55 @@ function windowOf(query: ExecutionsQuery, hash: string): ExecutionHistoryQuery {
   };
 }
 
-/** Whether a record is one the query's workflow and status filters keep. */
-function keeps(record: ExecutionHistoryRecord, { workflow, status }: ExecutionsQuery): boolean {
-  const statuses = status === undefined ? undefined : ([] as unknown[]).concat(status);
-  return (
-    (workflow === undefined || record.workflow.name === workflow) &&
-    (statuses === undefined || statuses.includes(record.status))
-  );
+/** The filters of a query the store applies: its workflow and statuses (#1030). */
+function filtersOf({
+  workflow,
+  status,
+}: ExecutionsQuery): Pick<ExecutionHistorySearch, "workflow" | "status"> {
+  return {
+    ...(workflow === undefined ? {} : { workflow }),
+    ...(status === undefined ? {} : { status: ([] as ExecutionHistoryStatus[]).concat(status) }),
+  };
 }
 
-/** A page of the history (oldest start first), filtered by workflow and status after the store's page. */
+/** An instant of a query as the cursor's hash holds it: its ISO text, none when not given. */
+const instantTextOf = (value: Date | string | undefined): string | null | undefined =>
+  value === undefined ? null : instantOf(value)?.toISOString();
+
+/** The hash a page's cursor is sealed with: the scope, the window and the filters of the query. */
+const hashOf = (query: ExecutionsQuery, scope: string | null): string =>
+  queryHashOf({
+    scope,
+    from: instantTextOf(query.startedAfter),
+    to: instantTextOf(query.startedBefore),
+    workflow: query.workflow ?? null,
+    status: query.status === undefined ? null : ([] as unknown[]).concat(query.status),
+  });
+
+/** A page of the history (oldest start first), filtered by workflow and status in the store. */
 export async function listExecutionsIn(
   history: ExecutionHistoryRepository,
   query: ExecutionsQuery,
 ): Promise<Page<ExecutionHistoryRecord>> {
   refuseUnknownFields(QUERY, query, FIELDS);
   const { allTenants, tenantId = DEFAULT_TENANT_ID } = query as ExecutionListing;
-  const hash = queryHashOf({
-    scope: allTenants === true ? null : tenantId,
-    from: query.startedAfter === undefined ? null : instantOf(query.startedAfter)?.toISOString(),
-    to: query.startedBefore === undefined ? null : instantOf(query.startedBefore)?.toISOString(),
-    workflow: query.workflow ?? null,
-    status: query.status === undefined ? null : ([] as unknown[]).concat(query.status),
-  });
+  const hash = hashOf(query, allTenants === true ? null : tenantId);
   const paging = windowOf(query, hash);
+  const search: ExecutionHistorySearch = {
+    ...paging,
+    ...filtersOf(query),
+    ...(allTenants === true ? {} : { tenantId }),
+  };
   const read = async (): Promise<Page<ExecutionHistoryRecord>> =>
-    allTenants === true
-      ? history.findAllByStartedAtBetween(paging)
-      : tenantRead(tenantId, () =>
-          history.findAllByTenantIdAndStartedAtBetween({ ...paging, tenantId }),
-        );
+    allTenants === true ? history.query(search) : tenantRead(tenantId, () => history.query(search));
   const page = await read().catch((error: unknown) =>
     error instanceof RangeError
       ? refused("cursor", "a cursor is the nextCursor of a page before, as the store gave it")
       : Promise.reject(error as Error),
   );
-  const items = page.items.filter((record) => keeps(record, query));
   return page.nextCursor === undefined
-    ? { items }
-    : { items, nextCursor: sealedCursor(page.nextCursor, hash) };
+    ? { items: page.items }
+    : { items: page.items, nextCursor: sealedCursor(page.nextCursor, hash) };
 }
 
 /** `app.getExecution` and `app.listExecutions` of an instance over its history store. */

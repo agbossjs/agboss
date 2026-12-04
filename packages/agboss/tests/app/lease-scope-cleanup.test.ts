@@ -83,12 +83,22 @@ describe("#928 AC1 lease scopes: the cleanup after the terminal record stays out
   });
 
   two(`${name} (keepExecutionRecord)`, async ({ apps, clock, mockService }) => {
+    // the first save is the header row of the starting execution (#1030): let it through, hold the terminal record
+    let isHeaderPassed = false;
     const { run, b } = await heldCleanup(
       { apps, clock, mockService },
       () => {
         processHoldPoints.arm({ point: StoreHoldPoint.HistorySave });
       },
-      () => processHoldPoints.held.length > 0,
+      () => {
+        const [header] = processHoldPoints.held;
+        if (header === undefined) return false;
+        if (isHeaderPassed) return true;
+        isHeaderPassed = true;
+        processHoldPoints.release(header.holdId);
+        processHoldPoints.arm({ point: StoreHoldPoint.HistorySave });
+        return false;
+      },
     );
 
     // the kept record is best effort: the run ends with its own failure, not a hand-over, and the

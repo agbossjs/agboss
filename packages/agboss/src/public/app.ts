@@ -90,7 +90,9 @@ export {
   ExecutionHistoryRepository,
   ExecutionHistoryStatus,
   type ApplicationRecord,
+  type ExecutionAnomalyMark,
   type ExecutionContextRecord,
+  type ExecutionFeedbackEntry,
   type ExecutionHistoryRecord,
 } from "../infrastructure/execution-history.repository.js";
 export {
@@ -107,6 +109,7 @@ export type {
   TenantListArgs,
   TenantListScope,
   TenantPointArgs,
+  TenantRequestArgs,
 } from "../app/tenant-args.js";
 export type { Page, PageQuery } from "../app/page.js";
 export type * from "../app/execution-output.js";
@@ -124,6 +127,7 @@ export {
   type PauseCallerOptions,
   type PauseTimeoutChangeResult,
   type PausesQuery,
+  type ExecutionFeedbackRequest,
   type ExecutionsQuery,
   type AnyTenantApp,
   type PauseReassignment,

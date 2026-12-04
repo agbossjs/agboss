@@ -913,12 +913,23 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "matches the #1366 grep for money, limit or deadline words and is not mutated by a shard; the round-8 Stryker sweep mutated it whole over the unit project: 221 mutants, 209 killed in the final run; the 32 that had lived in the first run each got a test (22), an equivalence reason (6) or was classed message text (4); covered by tests/sweep-1366h/flow/analyse/data-inputs-1366h.test.ts, tests/flow/analyse/scope.test.ts, tests/flow/analyse/quorum.test.ts; survivors listed in the #1366 round-8 notes",
     ["src/flow/analyse/rules/data-inputs.ts"],
   ),
+  ...reviewed(
+    "the feedback and the listing of the execution history (#1030): `app.recordFeedback` validates a request and masks its free text by the workflow's policies before the store's atomic append, the listing's query types and the history's error family are declarations; no spend, lease, fence or cancel state; covered by tests/application/execution-feedback.test.ts, tests/application/mutation-1356-assembly-infra-execution-listing.test.ts and the history contract's feedback and query cases (src/testing/contracts/execution-history-feedback.cases.ts)",
+    [
+      "src/app/executions-query.ts",
+      "src/app/feedback-request.ts",
+      "src/application/execution-feedback.ts",
+      "src/core/error-families/history-errors.ts",
+    ],
+  ),
   ...reviewed("the exports", ["src/index.ts"]),
   ...reviewed(
     "the in-memory stores of history, audit and files, and their helpers: no spend, lease or cancel state",
     [
       "src/infrastructure/effect-key.ts",
       "src/infrastructure/execution-history-export.ts",
+      "src/infrastructure/execution-history-search.ts",
+      "src/infrastructure/running-headers.ts",
       "src/infrastructure/execution-history.repository.ts",
       "src/infrastructure/execution-record-status-page.ts",
       "src/infrastructure/execution-record-status.ts",

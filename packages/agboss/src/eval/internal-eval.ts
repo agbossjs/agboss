@@ -40,3 +40,15 @@ export {
   type JudgeGateVerdict,
   type SuiteGateOptions,
 } from "./judge-gate/suite-gate.js";
+// `agboss eval mine-traces` (#1030): kept executions clustered at $0
+export {
+  DISAGREEMENT_KIND,
+  DRAFTED_BUCKETS,
+  disagreementLineOf,
+  draftsOf,
+  Miner,
+  MiningBucket,
+  perBucket,
+  type MiningReport,
+  type Signal,
+} from "./mine/index.js";

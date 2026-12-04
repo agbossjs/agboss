@@ -55,7 +55,8 @@ describe("#198 AC1: every command has --help and a --json description", () => {
       all.map((c) => c.name).filter((name) => !taking("--application").includes(name)),
     ).toEqual(["hub", "signers", "explain", "skills", "create", "help"]); // the hub reads files, never a project (#401); signers reads the registry in the working directory (#1467); explain reads a catalog (#1325c); skills works on the project's folders (#999); migrate db takes one (#1321f)
     // generate's --workflow is a workflow's full name, found in the application (#268 AC8)
-    expect(taking("--workflow")).toEqual(["generate"]);
+    // and eval mine-traces' --workflow is the workflow whose kept executions are mined (#1030)
+    expect(taking("--workflow")).toEqual(["eval", "generate"]);
   });
 
   it("agboss describe --json: every workflow of the application as data, only the envelope on stdout", async () => {

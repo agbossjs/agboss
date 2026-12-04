@@ -18,6 +18,28 @@ export enum EvalDraftSource {
   Cassette = "cassette",
   /** A DTO's constraints: valid inputs at their bounds, nothing observed. */
   Structural = "structural",
+  /** A kept production execution `eval mine-traces` found worth a case (#1030): a draft, never an approved case. */
+  Trace = "trace",
+}
+
+/** Where a mined draft came from: the execution, and why it was picked. Production text is never here. */
+export interface EvalDraftProvenance {
+  readonly origin: "production-trace";
+  readonly tenantId: string;
+  readonly executionId: string;
+  readonly workflow: string;
+  /** The bucket of `eval mine-traces` that picked it (`negative-feedback`, `incident`, ...). */
+  readonly bucket: string;
+  /** The signal in the bucket: component names and codes. */
+  readonly signal: string;
+  /** The components the execution went through, in order. */
+  readonly path: readonly string[];
+  /** When it started (ISO 8601). */
+  readonly recordedAt: string;
+  /** The kinds of PII a surrogate was made for in the draft (#885), sorted. */
+  readonly synthesizedPiiKinds: readonly string[];
+  /** The fingerprint of the surrogate salt the draft was made under (#885): it names the salt, never reveals it. */
+  readonly surrogateSaltFingerprint: string;
 }
 
 /** One tool call the node made, as a cassette recorded it. */
@@ -46,6 +68,8 @@ export interface EvalDraft {
    */
   readonly input?: unknown;
   readonly observed?: EvalDraftObserved;
+  /** Where a mined draft came from (`source: Trace`); none for a draft of a cassette or a DTO. */
+  readonly provenance?: EvalDraftProvenance;
   /** What the draft still needs before it can be a case: `input`. */
   readonly needs: readonly "input"[];
 }

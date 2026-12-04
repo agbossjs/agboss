@@ -149,7 +149,10 @@ export const probesOf = (
   | "pendingOutboundCallsOf"
   | "listPauses"
   | "getStatusHistory"
+  | "recordFeedback"
 > => ({
+  recordFeedback: (request) =>
+    checked(environment, async () => (await probed()).app.recordFeedback(request)),
   getStatusHistory: (threadId, options) =>
     checked(environment, async () => (await probed()).app.getStatusHistory(threadId, options)),
   checkLiveness: () => checked(environment, async () => (await probed()).app.checkLiveness()),

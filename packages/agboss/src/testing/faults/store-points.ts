@@ -35,6 +35,8 @@ export enum StoreHoldPoint {
   ChildComplete = "childQueue.complete",
   /** A root's kept record saved (#401): what the invariants read once its tree ended. */
   HistorySave = "executionHistory.save",
+  /** Feedback appended to a root's kept record (#1030), keyed by its execution: the race with the save that ends it. */
+  HistoryAppendFeedback = "executionHistory.appendFeedback",
   /** A key of a tree saved (#607: an undo's done mark, `tree-points.ts`), keyed by its family. */
   TreeSaveIfAbsent = "executionTree.saveIfAbsent",
   /** An execution id kept (#591, #811: a starter's reserved A2A task id, or a sweep's fence of it). */

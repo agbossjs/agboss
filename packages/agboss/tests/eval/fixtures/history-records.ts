@@ -54,6 +54,8 @@ export function historyRecordOf(
     toolCalls: [],
     retrievals: [],
     steps: [],
+    feedback: [],
+    anomalies: [],
     executionId,
     rootExecutionId: executionId,
     threadId: "thread-1",

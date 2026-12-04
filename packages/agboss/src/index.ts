@@ -36,6 +36,7 @@ export * from "./errors.js";
 export * from "./core/error-families/config-errors.js";
 export * from "./core/error-families/decision-errors.js";
 export * from "./core/error-families/effect-errors.js";
+export * from "./core/error-families/history-errors.js";
 export type { UnprotectedWriteFacts } from "./core/error-families/effect-guard-facts.js";
 export * from "./core/error-families/limit-errors.js";
 export * from "./core/error-families/pause-errors.js";

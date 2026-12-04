@@ -1,7 +1,8 @@
 import type { Page } from "../app/page.js";
-import type {
-  ExecutionHistoryRecord,
-  ExecutionHistoryRepository,
+import {
+  ExecutionHistoryStatus,
+  type ExecutionHistoryRecord,
+  type ExecutionHistoryRepository,
 } from "./execution-history.repository.js";
 
 /**
@@ -23,7 +24,16 @@ export interface HistoryExportQuery {
   readonly tenantId: string | undefined;
   readonly from: Date;
   readonly to: Date;
+  /** Also the header rows of executions still running (#1030); none without it. */
+  readonly includeRunning?: boolean;
+  /** Only the executions of this workflow (#1030). */
+  readonly workflow?: string;
 }
+
+/** Every status but `Running`: what a reading of the history takes unless it asks for the running too. */
+const ENDED_OR_RESTING: readonly ExecutionHistoryStatus[] = Object.values(
+  ExecutionHistoryStatus,
+).filter((status) => status !== ExecutionHistoryStatus.Running);
 
 /** How many records one page reads. */
 const PAGE_SIZE = 500;
@@ -32,24 +42,23 @@ const PAGE_SIZE = 500;
 export const exportedRecordLine = (record: ExecutionHistoryRecord): string =>
   JSON.stringify({ kind: EXECUTION_RECORD_KIND, schema: EXECUTION_RECORD_SCHEMA, ...record });
 
-/** The records of `query`, oldest start first, read page by page. */
+/** The records of `query`, oldest start first, read page by page by the store's keyset. */
 export async function* historyRecordsOf(
   history: ExecutionHistoryRepository,
   query: HistoryExportQuery,
 ): AsyncGenerator<ExecutionHistoryRecord> {
   let cursor: string | undefined;
   do {
-    const { from, to } = query;
-    const page: Page<ExecutionHistoryRecord> =
-      query.tenantId === undefined
-        ? await history.findAllByStartedAtBetween({ from, to, limit: PAGE_SIZE, cursor })
-        : await history.findAllByTenantIdAndStartedAtBetween({
-            tenantId: query.tenantId,
-            from,
-            to,
-            limit: PAGE_SIZE,
-            cursor,
-          });
+    const { from, to, tenantId, workflow } = query;
+    const page: Page<ExecutionHistoryRecord> = await history.query({
+      from,
+      to,
+      tenantId,
+      workflow,
+      ...(query.includeRunning === true ? {} : { status: ENDED_OR_RESTING }),
+      limit: PAGE_SIZE,
+      cursor,
+    });
     yield* page.items;
     cursor = page.nextCursor;
   } while (cursor !== undefined);

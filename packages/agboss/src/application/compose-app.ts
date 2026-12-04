@@ -22,6 +22,7 @@ import type { Infrastructure } from "../infrastructure/contracts.js";
 import type { ExecutionAuditLogRepository } from "../infrastructure/execution-audit-log.repository.js";
 import type { OutboundCallRepository } from "../infrastructure/outbound-call.repository.js";
 import { instanceReadsOf, listPausesOf } from "./instance-reads.js";
+import { feedbackCallOf } from "./execution-feedback.js";
 import type { RecoverySweep } from "../infrastructure/recovery.js";
 import type { PauseTimers } from "./pause-timers.js";
 import { modelProvidersOf } from "../models/resolution.js";
@@ -124,6 +125,7 @@ export function composeApp(
     close: async (options) => stop.close(options),
     ...instanceReadsOf(surface),
     listPauses: async (query) => listPausesOf(workflows, ofThread, surface.pausedExecutions)(query),
+    ...feedbackCallOf({ history: surface.executionHistory, workflows }),
     resolve: (token) => first.app.resolve(token),
     hasTool: (name) => workflows.some((workflow) => workflow.app.hasTool(name)),
   });

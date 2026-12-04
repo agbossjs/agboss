@@ -21,10 +21,10 @@ export {
   type StepHandedOverRecord,
   type EndedTree,
 } from "../infrastructure/execution-audit-log.repository.js";
-export type {
-  ExecutionHistoryQuery,
-  TenantExecutionHistoryQuery,
-} from "../infrastructure/execution-history.repository.js";
+export {
+  routeSignatureOf,
+  type ExecutionHistorySearch,
+} from "../infrastructure/execution-history-search.js";
 // the status history of a thread (#1341d): `app.getStatusHistory`
 export {
   StatusTrigger,

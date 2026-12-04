@@ -41,6 +41,8 @@ const recordOf = (
   toolCalls: [],
   retrievals: [],
   steps: [],
+  feedback: [],
+  anomalies: [],
   executionId,
   rootExecutionId: executionId,
   threadId: `thread-${executionId}`,
@@ -70,6 +72,10 @@ beforeAll(async () => {
   await opened.history.save(recordOf("e1", "acme", "2026-10-16T09:00:00.000Z"));
   await opened.history.save(recordOf("e2", "acme", "2026-10-20T09:00:00.000Z"));
   await opened.history.save(recordOf("e3", "globex", "2026-10-18T09:00:00.000Z"));
+  await opened.history.save({
+    ...recordOf("e4", "acme", "2026-10-22T09:00:00.000Z"),
+    status: ExecutionHistoryStatus.Running,
+  });
   await opened.close();
 });
 
@@ -96,6 +102,19 @@ describe("#401 PR 1: agboss executions export", () => {
       ["agboss.execution-record", 1, "e2"],
     ]);
     expect(lines[0]).toMatchObject({ input: { text: "Refund order 7 for <email>" } });
+  });
+
+  it("a header row of an execution still running is left out, and exported with --include-running (#1030)", async () => {
+    const left = await agboss([...EXPORT, "--tenant", "acme", "--out", "left.jsonl"], CWD, ENV);
+    const shown = await agboss(
+      [...EXPORT, "--tenant", "acme", "--include-running", "--out", "shown.jsonl"],
+      CWD,
+      ENV,
+    );
+
+    expect([left.code, shown.code]).toEqual([0, 0]);
+    expect(linesOf("left.jsonl").map((line) => line.executionId)).toEqual(["e1", "e2"]);
+    expect(linesOf("shown.jsonl").map((line) => line.executionId)).toEqual(["e1", "e2", "e4"]);
   });
 
   it("every tenant's with --all-tenants, a period with --since / --until", async () => {

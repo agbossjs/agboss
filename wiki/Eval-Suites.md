@@ -791,6 +791,15 @@ cases** — a draft gates nothing. Two sources, both free and model-free:
 A route of a router no recorded run reaches is listed under `unresolved` and gets no draft: nothing
 is invented for a branch nothing specifies.
 
+### Drafts from production: `agboss eval mine-traces --promote-drafts`
+
+`agboss eval mine-traces` reads the kept executions at $0 and `--promote-drafts` writes a draft per
+cluster of signal to the same kind of file (`source: "trace"`). Each draft carries its `provenance`
+(the execution, the bucket, the signal, the route, when it started) and **no expectation**; the
+production text of its input is left out unless `--show-text` is given, and then sits inside an
+envelope marked untrusted and as from production. A mined draft is never an approved case
+([Execution history → Mining it](Execution-history#mining-it-agboss-eval-mine-traces)).
+
 
 ## What a signature covers: `agboss eval surfaces`, `review`, `approve`
 

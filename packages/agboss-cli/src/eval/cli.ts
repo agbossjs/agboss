@@ -43,23 +43,25 @@ async function scoreCommand(context: CommandContext): Promise<CommandOutcome> {
   }
 }
 
-/** `agboss eval run | score | show | calibrate | ui | seed` (#396 S4, #397, #870): the subcommand the CLI parsed, first of the positionals. */
+/** The subcommands loaded on use: each its module's handler (the others of `agboss eval` are below). */
+const LOADED: Readonly<Record<string, (context: CommandContext) => Promise<CommandOutcome>>> = {
+  run: async (context) => (await import("./run-cli.js")).evalRunCommand(context),
+  seed: async (context) => (await import("./seed-cli.js")).evalSeedCommand(context),
+  review: async (context) => (await import("./approve-cli.js")).evalReviewCommand(context),
+  approve: async (context) => (await import("./approve-cli.js")).evalApproveCommand(context),
+  deprecate: async (context) => (await import("./approve-cli.js")).evalDeprecateCommand(context),
+  surfaces: async (context) => (await import("./surfaces-cli.js")).evalSurfacesCommand(context),
+  "mine-traces": async (context) => (await import("./mine-cli.js")).evalMineTracesCommand(context),
+  show: async (context) => (await import("./show-cli.js")).evalShowCommand(context),
+  ui: async (context) => (await import("./ui-cli.js")).evalUiCommand(context),
+  calibrate: async (context) => (await import("./calibrate-cli.js")).evalCalibrateCommand(context),
+};
+
+/** `agboss eval run | score | show | calibrate | ui | seed | mine-traces | …` (#396 S4, #397, #870, #1030): the subcommand the CLI parsed, first of the positionals. */
 async function evalCommand(context: CommandContext): Promise<CommandOutcome> {
-  const [subcommand] = context.positionals;
-  if (subcommand === "run") return (await import("./run-cli.js")).evalRunCommand(context);
-  if (subcommand === "seed") return (await import("./seed-cli.js")).evalSeedCommand(context);
-  if (subcommand === "review") return (await import("./approve-cli.js")).evalReviewCommand(context);
-  if (subcommand === "approve")
-    return (await import("./approve-cli.js")).evalApproveCommand(context);
-  if (subcommand === "deprecate")
-    return (await import("./approve-cli.js")).evalDeprecateCommand(context);
-  if (subcommand === "surfaces")
-    return (await import("./surfaces-cli.js")).evalSurfacesCommand(context);
-  if (subcommand === "show") return (await import("./show-cli.js")).evalShowCommand(context);
-  if (subcommand === "ui") return (await import("./ui-cli.js")).evalUiCommand(context);
-  if (subcommand === "calibrate")
-    return (await import("./calibrate-cli.js")).evalCalibrateCommand(context);
-  return scoreCommand(context);
+  const [subcommand = ""] = context.positionals;
+  const loaded = Object.hasOwn(LOADED, subcommand) ? LOADED[subcommand] : undefined;
+  return loaded === undefined ? scoreCommand(context) : loaded(context);
 }
 
 async function goldenCommand(context: CommandContext): Promise<CommandOutcome> {

@@ -27,6 +27,7 @@ import { isUnwinding } from "../flow/runtime/compensation/unwinding-marks.js";
 import { unpausedMove } from "./unpause-move.js";
 import { drainTree } from "./tree-drain.js";
 import { heldAtPlan } from "./framework-hold.js";
+import { keepRunningHeader } from "./execution-history.js";
 
 /** Cancel requests (#360), loaded with the first pass. */
 const cancelRequests = () => lazyLoad(import("./cancel-requests.js"));
@@ -55,6 +56,8 @@ class TreeMover implements TreeMoves {
     // #860: a run no recovery continues says so before its first pass, in its tree's keys
     await markedIfWithoutRecovery(call, this.parts.trees, treeOf(state));
     const lease = await this.parts.leases.hold(treeOf(state));
+    // #1030: the history's header row, before the first step — feedback finds the execution from now on
+    await keepRunningHeader(this.parts.deps, state);
     return startedOrSaid(lease, this.drained(state, call, lease, { pass }));
   }
 
