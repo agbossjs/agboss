@@ -36,9 +36,11 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
 
     expect(call.code).toBe(2);
     expect(call.stdout).toContain("Subcommands:");
-    expect(call.stdout).toContain("agboss eval run [--suite <name> | --all]");
+    expect(call.stdout).toContain(
+      "agboss eval run [--suite <name> | --all | --affected [<base-ref>]]",
+    );
     expect(call.stdout).toContain("agboss eval score [--start <name>]");
-    expect(call.stderr).toContain("expected agboss eval run | score | show");
+    expect(call.stderr).toContain("expected agboss eval run | plan | score | show");
   });
 
   it("with --json: one envelope, usage.missing-argument", async () => {
@@ -57,7 +59,7 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
 
     expect(call.code).toBe(2);
     expect(call.stderr).toContain(
-      'unknown subcommand "eval rerun" — expected eval run | score | show',
+      'unknown subcommand "eval rerun" — expected eval run | plan | score | show',
     );
   });
 
@@ -70,6 +72,7 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
     const described = envelope(machine).result as { subcommands: { name: string }[] };
     expect(described.subcommands.map((sub) => sub.name)).toEqual([
       "eval run",
+      "eval plan",
       "eval score",
       "eval show",
       "eval calibrate",

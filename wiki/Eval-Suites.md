@@ -815,6 +815,41 @@ envelope marked untrusted and as from production. A mined draft is never an appr
 ([Execution history → Mining it](Execution-history#mining-it-agboss-eval-mine-traces)).
 
 
+## Only what a change touched: `--affected` and `agboss eval plan`
+
+```bash
+agboss eval run --affected                 # the suites whose baseline no longer holds; the others are not run
+agboss eval run --affected origin/main     # each baseline as origin/main has it: what this branch changed
+agboss eval plan --affected origin/main --json   # the same decision at $0, for a person or the coverage report
+```
+
+`--affected [<base-ref>]` chooses among every suite (it implies `--all`, and is refused with `--suite`). A suite is
+**unaffected** only when everything below holds, and the run says which baseline it was proven against; any other
+suite runs, with its reason. The analyzer must prove a suite unchanged — what it cannot prove, runs:
+
+- its baseline (on disk, or at `<base-ref>`) has a section for the tier of the run, readable, not waiting for a rescore;
+- the surfaces that section was measured against are exactly the surfaces now — the suite's policy together with the
+  source closure of its target, its judges, its cases (`agboss eval surfaces`);
+- the baseline's `runtime` matches: the `@agboss/core` version, the digest of the lockfile (line ends read as one, so
+  every OS agrees), the hash of the project's policy surface — `gates.yaml`, scripts, the test runner's config and the
+  compiler options that change what runs, so **a tsconfig change invalidates every suite** — and, for a suite of a
+  workflow, the identity of the application it runs on: the source closure of the `@Application` class and the bytes of
+  the files the closure cannot see (profiles `config/<name>.config.*`, prompt texts, yaml/json/markdown data). A suite of
+  one node depends on its own target's closure only. A baseline saved by `--save-baseline` records all of it;
+- the analyzer saw every symbol the code uses: a dynamic `import()` with a computed argument, or a component the
+  project's files do not reach, runs the suite (`closure-incomplete`, `closure-missing`); a surface that cannot be hashed
+  runs it too (`surface-unhashable`).
+
+A protected, release or schedule gate ignores `--affected` and runs every suite.
+
+`agboss eval plan [--suite <name> | --all | --affected [<base-ref>]] [--tier] [--mode] [--runs] [--metamorphic]` shows what
+`eval run` with the same options would do, at $0, with no key: per suite whether it is selected and why (`reasons`, a
+`code` each: `no-baseline`, `surface-changed`, `runtime-changed`, `closure-incomplete`, …), the cases the tier covers, k runs
+of each (and, with `--mode stability` or `--metamorphic`, each variant on each run), the model judge calls (a code judge
+makes none), and the price the baseline's per-case figures give — `null`, never zero, for a suite with no baseline. The
+counts are an upper bound: a fast gate stops a case at its first failure. `--json` is the `agboss.eval-plan` document
+(`schemaVersion`, `select`, `baseRef`, `options`, `suites[]`, `totals`).
+
 ## What a signature covers: `agboss eval surfaces`, `review`, `approve`
 
 Everything that can change a gate's verdict is a **protected surface** (#1466, [ADR-0038](ADR-0038-Approval-is-a-signed-ledger-bound-to-the-protected-surface)):

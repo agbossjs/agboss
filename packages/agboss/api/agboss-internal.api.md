@@ -409,6 +409,16 @@ export interface CaseEvidence {
 }
 
 // @public
+export interface CasePlan {
+    readonly executions: number;
+    readonly judgeCalls: number;
+    // (undocumented)
+    readonly name: string;
+    readonly runs: number;
+    readonly variants: number;
+}
+
+// @public
 export function caseSurfaceOf(suite: Pick<EvalSuiteMeta, "name" | "tenant" | "execution">, written: EvalCase, context?: SurfaceContext, evidence?: CaseEvidence): Surface;
 
 // @public
@@ -2025,6 +2035,21 @@ export function pausedStatusOf(pending: readonly PendingPause[]): A2ATaskStatus;
 export const perBucket: <T>(make: (bucket: MiningBucket) => T) => Readonly<Record<MiningBucket, T>>;
 
 // @public
+export function planOfSuite(meta: EvalSuiteMeta, options?: PlanOptions): SuitePlan;
+
+// @public
+export interface PlanOptions {
+    // (undocumented)
+    readonly metamorphic?: boolean;
+    // (undocumented)
+    readonly mode?: EvalRunMode;
+    // (undocumented)
+    readonly runs?: number;
+    // (undocumented)
+    readonly tier?: EvalTier;
+}
+
+// @public
 export const policyOfYaml: (text: string) => unknown;
 
 // @public (undocumented)
@@ -2508,6 +2533,26 @@ export interface SuiteGateOptions {
     // (undocumented)
     readonly store?: JudgeGateStore;
     readonly surfaceHashOf: (judge: string) => string;
+}
+
+// @public
+export interface SuitePlan {
+    // (undocumented)
+    readonly cases: readonly CasePlan[];
+    // (undocumented)
+    readonly executions: number;
+    // (undocumented)
+    readonly isMetamorphic: boolean;
+    readonly isUpperBound: true;
+    // (undocumented)
+    readonly judgeCalls: number;
+    // (undocumented)
+    readonly mode: EvalRunMode;
+    readonly runsPerCase: number;
+    // (undocumented)
+    readonly suite: string;
+    // (undocumented)
+    readonly tier: EvalTier | undefined;
 }
 
 // @public
@@ -3116,6 +3161,18 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "reason".
 // src/eval/run/eval-workers.ts - (ae-undocumented) Missing documentation for "EvalWorkers".
 // src/eval/run/eval-workers.ts - (ae-undocumented) Missing documentation for "size".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "mode".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "tier".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "runs".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "metamorphic".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "mode".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "tier".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "isMetamorphic".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "cases".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "executions".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "judgeCalls".
 // src/eval/run/run-suite.ts - (ae-undocumented) Missing documentation for "maxTokens".
 // src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "SpendMeter".
 // src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "report".

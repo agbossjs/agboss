@@ -6,6 +6,7 @@ import {
   compactCaseOf,
   EVAL_BASELINE_KIND,
   EVAL_BASELINE_SCHEMA_VERSION,
+  type BaselineRuntime,
   type BaselineWaiver,
   type CompactBaselineSection,
   type CompactEvalBaseline,
@@ -22,6 +23,8 @@ import {
 export interface SaveInputs {
   /** `item id → surface hash` of the suite's policy, its judges and every case in the run. */
   readonly surfaces: Readonly<Record<string, string>>;
+  /** What the run was made on besides the surfaces (#863). */
+  readonly runtime?: BaselineRuntime | undefined;
   /** The baseline file being replaced; none at the first save. */
   readonly existing?: CompactEvalBaseline | undefined;
   /** The waivers in force that allowed this save to loosen the baseline. */
@@ -69,6 +72,7 @@ function sectionOf(
   const anchor = inputs.anchors?.[tier] ?? anchorOf(compact);
   return {
     surfaces: surfacesOfSection(inputs.surfaces, cases, report.suite),
+    ...(inputs.runtime === undefined ? {} : { runtime: inputs.runtime }),
     workflow: report.workflow,
     start: report.start,
     configHash: report.configHash,

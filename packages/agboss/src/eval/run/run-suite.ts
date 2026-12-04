@@ -20,6 +20,7 @@ import { runPolicyOf } from "../suite/policy.js";
 import type { EvalTier } from "../suite/tier.js";
 import type { SuiteRunParts } from "./case-run.js";
 import { runCaseOnce } from "./case-once.js";
+import { plannedRunsOf } from "./plan.js";
 import {
   caseReportOf,
   EvalRunMode,
@@ -128,18 +129,6 @@ function partsOf(
     criterionLoader: criterionLoaderOf(built.assembled, workflow.deps.config.name, process.env),
     ...(how.isIsolated ? { isolation: { built } } : {}),
   };
-}
-
-/** The k a run plans for each case: asked for, else the suite's, else the mode's default. */
-function plannedRunsOf(
-  options: Pick<EvalRunOptions, "runs" | "mode">,
-  suite: { readonly runs?: number | undefined },
-): number {
-  const mode = options.mode ?? EvalRunMode.FastGate;
-  const planned = options.runs ?? suite.runs ?? (mode === EvalRunMode.StabilityMeasurement ? 3 : 1);
-  if (!Number.isInteger(planned) || planned < 1)
-    throw new RangeError(`runs: a whole number from 1, got ${String(planned)}`);
-  return planned;
 }
 
 async function caseReport(

@@ -75,6 +75,14 @@ const summary = z.looseObject({
 
 const section = z.looseObject({
   surfaces: z.record(z.string(), z.string()),
+  runtime: z
+    .looseObject({
+      coreVersion: z.string().optional(),
+      lockfileDigest: z.string().optional(),
+      projectPolicy: z.string().optional(),
+      applicationDigest: z.string().optional(),
+    })
+    .optional(),
   pendingRescore: z.literal(true).optional(),
   workflow: component,
   start: z.string(),

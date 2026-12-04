@@ -18,6 +18,7 @@ import { runPolicyOf } from "../suite/policy.js";
 import type { EvalTier } from "../suite/tier.js";
 import { runNodeCaseOnce, type NodeRunPlan } from "./node-case-run.js";
 import type { NodeContext, NodeRunOptions } from "./node-types.js";
+import { plannedRunsOf } from "./plan.js";
 import {
   caseReportOf,
   EvalRunMode,
@@ -39,18 +40,6 @@ export type { NodeRunOptions, NodeRunSeams, NodeScripts } from "./node-types.js"
  * Its model answers from the model cassette; what lies outside the process answers as the suite's
  * `ToolEvalMode` says. TODO #884: isolation across attempts is a module per run for now. The report's `configHash` is the node's component digest (#1466) the caller passes in.
  */
-
-/** The k each case plans: asked for, else the suite's, else the mode's default. */
-function plannedOf(
-  options: NodeRunOptions,
-  suiteRuns: number | undefined,
-  mode: EvalRunMode,
-): number {
-  const planned = options.runs ?? suiteRuns ?? (mode === EvalRunMode.StabilityMeasurement ? 3 : 1);
-  if (!Number.isInteger(planned) || planned < 1)
-    throw new RangeError(`runs: a whole number from 1, got ${String(planned)}`);
-  return planned;
-}
 
 /** One case over its planned runs; the fast gate stops at the first failed run. */
 async function caseReportFor(
@@ -162,7 +151,7 @@ export async function runNodeSuite(
     throw new Error(`${meta.name}: not a suite of one node`);
   const mode = options.mode ?? EvalRunMode.FastGate;
   const isMetamorphic = options.metamorphic ?? mode === EvalRunMode.StabilityMeasurement;
-  const planned = plannedOf(options, meta.runs, mode);
+  const planned = plannedRunsOf({ ...options, mode }, meta);
   const meter = meterOfRun(options);
   const ctx: NodeContext = {
     application,

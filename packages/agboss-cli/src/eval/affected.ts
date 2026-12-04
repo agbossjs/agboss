@@ -1,0 +1,130 @@
+import { JudgeGateTrigger, unmatchedSurfaces, type BoundMismatch } from "@agboss/core/internal";
+import type { BaselineRuntime, CompactBaselineSection } from "./baseline-compact.js";
+
+/**
+ * Which suites a change can have touched (#863): the decision of `eval run --affected` and `eval plan
+ * --affected`, made from what is on disk and nothing else — no model is called. A suite is UNAFFECTED only when
+ * every one of these holds, and a reason is given for each that does not (fail safe: what the analyzer cannot
+ * prove unchanged runs):
+ *
+ * - its baseline (at the ref asked, else on disk) has a section for the tier of the run;
+ * - the surfaces that section was measured against are exactly the surfaces now — the suite's policy with its
+ *   target's code, its judges, its cases;
+ * - the section is not waiting for a rescore, and was made on the `@agboss/core`, the lockfile and the project
+ *   policy (`gates.yaml`, scripts, test-runner config, the compiler options that change what runs: a tsconfig
+ *   change invalidates every suite, decision 80) the project has now;
+ * - the analyzer saw every symbol the code of those surfaces uses: no dynamic `import()` hides one, and no
+ *   component is a class the project's files do not reach.
+ */
+
+/** Why a suite is affected; a JSON-friendly union, `code` first (`eval plan --json`). */
+export type AffectedReason =
+  | { readonly code: "no-baseline"; readonly tier: string }
+  | { readonly code: "baseline-unreadable"; readonly message: string }
+  | { readonly code: "pending-rescore" }
+  | { readonly code: "surface-changed"; readonly itemId: string; readonly change: BoundMismatch }
+  | { readonly code: "surface-unhashable"; readonly message: string }
+  | { readonly code: "closure-incomplete"; readonly classes: readonly string[] }
+  | { readonly code: "closure-missing"; readonly classes: readonly string[] }
+  | { readonly code: "runtime-unrecorded" }
+  | {
+      readonly code: "runtime-changed";
+      readonly part: keyof BaselineRuntime;
+      readonly recorded: string | undefined;
+      readonly current: string | undefined;
+    };
+
+/** What the suite is NOW. */
+export interface SuiteStanding {
+  /** `item id → hash` of the suite's policy and judges, and the cases of the tier. */
+  readonly surfaces: Readonly<Record<string, string>>;
+  /** Set instead of `surfaces` when a surface cannot be hashed. */
+  readonly unhashable?: string;
+  /** The classes the surfaces asked a digest for, by how far the analyzer vouches for them. */
+  readonly incomplete: readonly string[];
+  readonly missing: readonly string[];
+  readonly runtime: BaselineRuntime;
+}
+
+/** What the baseline says of the suite. */
+export type BaselineStanding =
+  | { readonly kind: "none"; readonly tier: string }
+  | { readonly kind: "unreadable"; readonly message: string }
+  | { readonly kind: "found"; readonly section: CompactBaselineSection };
+
+/** Whether `--affected` selects at all for a trigger: protected, release and schedule runs are whole (decision 40 of #1453). */
+export const isAffectedIgnoredBy = (trigger: JudgeGateTrigger): boolean =>
+  trigger === JudgeGateTrigger.Protected ||
+  trigger === JudgeGateTrigger.Release ||
+  trigger === JudgeGateTrigger.Schedule;
+
+const RUNTIME_PARTS: readonly (keyof BaselineRuntime)[] = [
+  "coreVersion",
+  "lockfileDigest",
+  "projectPolicy",
+  "applicationDigest",
+];
+
+function runtimeReasonsOf(
+  recorded: BaselineRuntime | undefined,
+  current: BaselineRuntime,
+): readonly AffectedReason[] {
+  if (recorded === undefined) return [{ code: "runtime-unrecorded" }];
+  return RUNTIME_PARTS.filter((part) => recorded[part] !== current[part]).map((part) => ({
+    code: "runtime-changed",
+    part,
+    recorded: recorded[part],
+    current: current[part],
+  }));
+}
+
+/** The reasons a suite is affected; none = proven unchanged. */
+export function affectedReasonsOf(
+  now: SuiteStanding,
+  baseline: BaselineStanding,
+): readonly AffectedReason[] {
+  const reasons: AffectedReason[] = [];
+  if (now.unhashable !== undefined)
+    reasons.push({ code: "surface-unhashable", message: now.unhashable });
+  if (now.incomplete.length > 0)
+    reasons.push({ code: "closure-incomplete", classes: [...now.incomplete].sort() });
+  if (now.missing.length > 0)
+    reasons.push({ code: "closure-missing", classes: [...now.missing].sort() });
+  if (baseline.kind === "none") return [...reasons, { code: "no-baseline", tier: baseline.tier }];
+  if (baseline.kind === "unreadable")
+    return [...reasons, { code: "baseline-unreadable", message: baseline.message }];
+  const { section } = baseline;
+  if (section.pendingRescore === true) reasons.push({ code: "pending-rescore" });
+  if (now.unhashable === undefined)
+    for (const one of unmatchedSurfaces(section.surfaces, now.surfaces))
+      reasons.push({ code: "surface-changed", itemId: one.itemId, change: one.reason });
+  reasons.push(...runtimeReasonsOf(section.runtime, now.runtime));
+  return reasons;
+}
+
+const sentence = (reason: AffectedReason): string => {
+  switch (reason.code) {
+    case "no-baseline":
+      return `it has no ${reason.tier} baseline`;
+    case "baseline-unreadable":
+      return `its baseline cannot be read: ${reason.message}`;
+    case "pending-rescore":
+      return "its baseline waits for a rescore";
+    case "surface-changed":
+      return `${reason.itemId} ${reason.change}`;
+    case "surface-unhashable":
+      return `a surface cannot be hashed: ${reason.message}`;
+    case "closure-incomplete":
+      return `the analyzer cannot see all the code of ${reason.classes.join(", ")} (a dynamic import)`;
+    case "closure-missing":
+      return `the project's files do not reach ${reason.classes.join(", ")}`;
+    case "runtime-unrecorded":
+      return "its baseline records no core version or lockfile digest";
+    case "runtime-changed":
+      return `${reason.part} changed`;
+  }
+};
+
+/** One line of the reasons, for a person. */
+export const reasonsLineOf = (reasons: readonly AffectedReason[]): string =>
+  reasons.map(sentence).join("; ");

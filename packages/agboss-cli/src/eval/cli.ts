@@ -50,6 +50,7 @@ const LOADED: Readonly<Record<string, (context: CommandContext) => Promise<Comma
   review: async (context) => (await import("./review-cli.js")).evalReviewCommand(context),
   approve: async (context) => (await import("./approve-cli.js")).evalApproveCommand(context),
   deprecate: async (context) => (await import("./approve-cli.js")).evalDeprecateCommand(context),
+  plan: async (context) => (await import("./plan-cli.js")).evalPlanCommand(context),
   surfaces: async (context) => (await import("./surfaces-cli.js")).evalSurfacesCommand(context),
   "mine-traces": async (context) => (await import("./mine-cli.js")).evalMineTracesCommand(context),
   show: async (context) => (await import("./show-cli.js")).evalShowCommand(context),

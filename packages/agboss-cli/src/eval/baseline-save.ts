@@ -13,6 +13,7 @@ import { activeWaiversOf } from "./baseline-waivers.js";
 import { writeOutputFile } from "./output-file.js";
 import { isCompactBaseline } from "./baseline-read.js";
 import { runArtifactInvalid } from "./run-artifact.js";
+import { runtimeIdentityOf } from "./runtime-identity.js";
 import { collectSurfaces } from "./surfaces-cli.js";
 
 export { budgetFailure, isCutShort, saveFailureOf } from "./baseline-refusals.js";
@@ -50,6 +51,11 @@ function existingBaselineOf(
   return read.data;
 }
 
+const applicationDigestPart = (
+  digest: string | undefined,
+): { readonly applicationDigest?: string } =>
+  digest === undefined ? {} : { applicationDigest: digest };
+
 /**
  * What saving the run as the suite's baseline comes to (#864): the run must be whole and passing, the
  * surfaces it measured approved, the baseline no worse than the ratchet allows. `asked` is the file given to
@@ -63,7 +69,9 @@ export async function savePlanOf(
   const file = asked === "" ? defaultBaselinePathOf(context, report.suite) : asked;
   const refused = saveFailureOf(report);
   if (refused !== undefined) return { file, failure: refused, notes: [] };
-  const { surfaces, root } = await collectSurfaces(context, { suite: report.suite });
+  const { surfaces, root, projectPolicy, applicationDigestOf } = await collectSurfaces(context, {
+    suite: report.suite,
+  });
   const existing = existingBaselineOf(context, file);
   const gate = trustGateOf(context, root, {
     name: report.suite,
@@ -77,6 +85,12 @@ export async function savePlanOf(
     tier,
     existing,
     surfaces: Object.fromEntries([...surfaces.values()].map((one) => [one.itemId, one.hash])),
+    runtime: {
+      ...runtimeIdentityOf(root),
+      projectPolicy,
+      // a suite of one node runs the node alone: its target's surface is its code
+      ...(report.target === undefined ? applicationDigestPart(applicationDigestOf()) : {}),
+    },
     blocking: gate.blocking,
     ledger: gate.ledger,
     waivers: activeWaiversOf(gate.ledger, report.suite, now),

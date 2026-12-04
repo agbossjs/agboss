@@ -16,6 +16,7 @@ import {
 } from "../cli/context.js";
 import { baselineOf } from "./baseline.js";
 import { chaosOf } from "./chaos-options.js";
+import { affectedOptionOf } from "./affected-cli.js";
 import { checkAllOptions, runAllOf } from "./run-all.js";
 import { concurrencyOf, runOptionsOf, runsOf, suiteOf, tierOf } from "./run-options.js";
 import { finishedOf } from "./run-settle.js";
@@ -75,7 +76,8 @@ async function runOneOf(
 
 export async function evalRunCommand(context: CommandContext): Promise<CommandOutcome> {
   const chaos = chaosOf(context);
-  const isAll = flagOption(context.values, "all");
+  // --affected selects among every suite: it implies --all
+  const isAll = flagOption(context.values, "all") || affectedOptionOf(context) !== undefined;
   // every option is read before anything is loaded or built: a usage error costs nothing
   runOptionsOf(context, runsOf(context), chaos);
   concurrencyOf(context, chaos);

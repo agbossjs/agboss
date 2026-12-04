@@ -76,7 +76,7 @@ function runsOf(context: CommandContext): number {
 }
 
 /** `--trigger` accepts only `local`; the rest of the decision is `judgeGateTriggerOf`. */
-function triggerOf(context: CommandContext): JudgeGateTrigger {
+export function triggerOf(context: CommandContext): JudgeGateTrigger {
   const given = textOption(context.values, "trigger");
   if (given !== undefined && given !== "local")
     throw usageError(

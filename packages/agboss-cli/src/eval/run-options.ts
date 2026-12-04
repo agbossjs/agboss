@@ -8,6 +8,10 @@ import { CliError, usageError } from "../cli/errors.js";
 
 export const COMMAND = "eval run";
 
+/** The command a usage error names: `eval plan` reads the same options as `eval run`. */
+const commandOf = (context: CommandContext): string =>
+  context.positionals[0] === "plan" ? "eval plan" : COMMAND;
+
 /** `--runs <k>`: a whole number from 1; none without it (the suite's or the mode's k runs). */
 export function runsOf(context: CommandContext): number | undefined {
   const given = textOption(context.values, "runs");
@@ -15,14 +19,14 @@ export function runsOf(context: CommandContext): number | undefined {
   const runs = Number(given);
   if (Number.isInteger(runs) && runs >= 1) return runs;
   throw usageError(
-    COMMAND,
+    commandOf(context),
     "usage.option-value",
     `option --runs needs a whole number from 1, got "${given}"`,
   );
 }
 
 /** `--mode <fast-gate|stability>`: the fast gate by default. */
-function modeOf(context: CommandContext): EvalRunMode {
+export function modeOf(context: CommandContext): EvalRunMode {
   const given = textOption(context.values, "mode");
   if (given === undefined) return EvalRunMode.FastGate;
   const mode = new Map<string, EvalRunMode>(
@@ -30,19 +34,19 @@ function modeOf(context: CommandContext): EvalRunMode {
   ).get(given);
   if (mode !== undefined) return mode;
   throw usageError(
-    COMMAND,
+    commandOf(context),
     "usage.option-value",
     `option --mode needs ${Object.values(EvalRunMode).join(" or ")}, got "${given}"`,
   );
 }
 
 /** `--metamorphic` / `--no-metamorphic`: none without either (the mode decides). */
-function metamorphicOf(context: CommandContext): boolean | undefined {
+export function metamorphicOf(context: CommandContext): boolean | undefined {
   const on = flagOption(context.values, "metamorphic");
   const off = flagOption(context.values, "no-metamorphic");
   if (on && off)
     throw usageError(
-      COMMAND,
+      commandOf(context),
       "usage.option-value",
       "options --metamorphic and --no-metamorphic cannot be given together",
     );
@@ -59,7 +63,7 @@ export function tierOf(context: CommandContext): EvalTier {
   ).get(given);
   if (tier !== undefined) return tier;
   throw usageError(
-    COMMAND,
+    commandOf(context),
     "usage.option-value",
     `option --tier needs ${Object.values(EvalTier).join(" or ")}, got "${given}"`,
   );
@@ -72,7 +76,7 @@ function maxSpendOf(context: CommandContext): Usd | undefined {
   const limit = Number(given);
   if (given.trim() !== "" && Number.isFinite(limit) && limit >= 0) return usd(limit);
   throw usageError(
-    COMMAND,
+    commandOf(context),
     "usage.option-value",
     `option --max-spend needs an amount in USD from 0, got "${given}"`,
   );
@@ -85,7 +89,7 @@ function maxTokensOf(context: CommandContext): number | undefined {
   const limit = Number(given);
   if (given.trim() !== "" && Number.isInteger(limit) && limit >= 0) return limit;
   throw usageError(
-    COMMAND,
+    commandOf(context),
     "usage.option-value",
     `option --max-tokens needs a whole number from 0, got "${given}"`,
   );
@@ -98,14 +102,14 @@ export function concurrencyOf(context: CommandContext, chaos: ChaosOptions | und
   const count = Number(given);
   if (!Number.isInteger(count) || count < 1)
     throw usageError(
-      COMMAND,
+      commandOf(context),
       "usage.option-value",
       `option --concurrency needs a whole number from 1, got "${given}"`,
     );
   // the failures of a seed are drawn call by call: two cases at once would draw them in another order each run
   if (count > 1 && chaos !== undefined)
     throw usageError(
-      COMMAND,
+      commandOf(context),
       "usage.option-value",
       "option --chaos needs --concurrency 1: its seed draws the failures call by call, and cases at once would draw them in an order of their own",
     );

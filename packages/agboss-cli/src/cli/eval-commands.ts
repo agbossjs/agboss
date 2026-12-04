@@ -1,5 +1,6 @@
 /** `agboss eval run | score | show | calibrate | ui` (#396 S4, #397): one command of subcommands, each its own schema. */
 import { JUDGE_GATE_OPTIONS } from "./eval-judge-gate-options.js";
+import { AFFECTED, EVAL_PLAN_SUBCOMMANDS } from "./eval-plan-command.js";
 import { EVAL_MINE_SUBCOMMANDS } from "./eval-mine-command.js";
 import { EVAL_TRUST_SUBCOMMANDS } from "./eval-trust-commands.js";
 import { APPLICATION, flag, PROFILE, START, text, type CommandSpec } from "./options.js";
@@ -11,16 +12,16 @@ export const EVAL_COMMAND: CommandSpec = {
   summary:
     "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), recorded runs scored with Jev (score), draft cases of a node suite seeded at $0 (seed), kept executions mined at $0 (mine-traces)",
   usage:
-    "agboss eval <run|score|show|calibrate|ui|seed|mine-traces|surfaces|review|approve|deprecate> [options]",
+    "agboss eval <run|plan|score|show|calibrate|ui|seed|mine-traces|surfaces|review|approve|deprecate> [options]",
   positionals:
-    "run | score | show | calibrate | ui | seed | mine-traces | surfaces | review | approve | deprecate",
+    "run | plan | score | show | calibrate | ui | seed | mine-traces | surfaces | review | approve | deprecate",
   options: [],
   subcommands: {
     run: {
       summary:
         "run an eval suite: every case up to --runs times (a fast gate stops a case at its first failure; --mode stability runs them all), its checks under the cascade, pass@k / pass^k",
       usage:
-        "agboss eval run [--suite <name> | --all] [--concurrency <n>] [--tier <core|full>] [--runs <k>] [--mode <fast-gate|stability>] [--report <run.json>] [--save-baseline [<file.json>]] [--html <file>] [--baseline <file.json> | --no-baseline] [--baseline-dir <dir>] [--max-spend <usd>] [--max-tokens <n>] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]] [--metamorphic | --no-metamorphic] [--skip-judge-gate] [--judge-gate-runs <k>] [--judge-gate-ttl <duration>] [--trigger local] [--profile <list>]",
+        "agboss eval run [--suite <name> | --all | --affected [<base-ref>]] [--concurrency <n>] [--tier <core|full>] [--runs <k>] [--mode <fast-gate|stability>] [--report <run.json>] [--save-baseline [<file.json>]] [--html <file>] [--baseline <file.json> | --no-baseline] [--baseline-dir <dir>] [--max-spend <usd>] [--max-tokens <n>] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]] [--metamorphic | --no-metamorphic] [--skip-judge-gate] [--judge-gate-runs <k>] [--judge-gate-ttl <duration>] [--trigger local] [--profile <list>]",
       options: [
         text(
           "suite",
@@ -31,6 +32,7 @@ export const EVAL_COMMAND: CommandSpec = {
           "all",
           "every suite of the application, its app built once; each against its own baseline in --baseline-dir; --report and --html then name folders (one file per suite); --save-baseline saves every suite or none",
         ),
+        AFFECTED,
         text(
           "tier",
           "<core|full>",
@@ -108,6 +110,7 @@ export const EVAL_COMMAND: CommandSpec = {
         PROFILE,
       ],
     },
+    ...EVAL_PLAN_SUBCOMMANDS,
     score: {
       summary: "score recent runs of a start's workflow with Jev",
       usage: "agboss eval score [--start <name>] [--version <v>] [--limit N] [--profile <list>]",

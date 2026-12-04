@@ -15,7 +15,10 @@ import {
   type CommandContext,
   type CommandOutcome,
 } from "../cli/context.js";
+import type { CliApplication } from "../cli/cli-application.js";
 import { CliError, usageError } from "../cli/errors.js";
+import { affectedOptionOf } from "./affected-cli.js";
+import { affectedOf } from "./run-affected.js";
 import { baselineOf } from "./baseline.js";
 import {
   askedSaveOf,
@@ -47,7 +50,10 @@ export function checkAllOptions(context: CommandContext): void {
     throw usageError(COMMAND, "usage.option-value", `option --${option} ${why}`);
   };
   if (textOption(context.values, "suite") !== undefined)
-    refuse("all", "cannot be given with --suite: it runs every suite");
+    refuse(
+      affectedOptionOf(context) === undefined ? "all" : "affected",
+      "cannot be given with --suite: it chooses among every suite",
+    );
   if (textOption(context.values, "baseline") !== undefined)
     refuse(
       "baseline",
@@ -154,12 +160,13 @@ async function settledAllOf(
 /** `eval run --all`: every suite of the application, its app built once, at most `--concurrency` cases at once. */
 export async function runAllOf(
   context: CommandContext,
-  loaded: { readonly application: Class },
+  loaded: CliApplication,
   chaos: ChaosOptions | undefined,
 ): Promise<CommandOutcome> {
   const options = runOptionsOf(context, runsOf(context), chaos);
   const concurrency = concurrencyOf(context, chaos);
-  const suites = await allSuitesOf(context, loaded.application);
+  const every = await allSuitesOf(context, loaded.application);
+  const { suites, skipped } = await affectedOf(context, loaded, every);
   for (const found of suites) baselineOf(context, found.name, tierOf(context));
   const shared: Shared = { meter: meterOf(options), workers: new EvalWorkers(concurrency) };
   const built: BuiltApplication | undefined = suites.every(isNodeSuite)
@@ -179,7 +186,10 @@ export async function runAllOf(
     const failure = allFailureOf(context, settled, saved.failure);
     const files = [...settled.flatMap((one) => one.files), ...saved.files];
     return {
-      result: { suites: settled.map((one) => one.report) },
+      result: {
+        suites: settled.map((one) => one.report),
+        ...(skipped === undefined ? {} : { skipped }),
+      },
       ...(files.length === 0 ? {} : { created: files }),
       warnings: [
         ...(built?.app.warnings ?? []),

@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import type { Class } from "@agboss/core";
 import {
   checkEvalSuite,
   functionSourceDigest,
+  type FoundEvalSuite,
   judgeWorldsOf,
   loadEvalSuites,
   SurfaceError,
@@ -11,7 +13,6 @@ import {
   type Surface,
   type SurfaceContext,
 } from "@agboss/core/internal";
-import type { Class } from "@agboss/core";
 import {
   assembleApplication,
   loadCliApplication,
@@ -25,8 +26,9 @@ import {
   type CommandOutcome,
 } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
-import { componentDigestsOf } from "../analysis/source-digest.js";
+import { componentDigestsOf, type ComponentDigest } from "../analysis/source-digest.js";
 import { openSourceProject } from "../analysis/source-project.js";
+import { applicationIdentityOf } from "./application-identity.js";
 import { judgesWithConflictingFixtures } from "./judge-gate-trust.js";
 import { policySurfaceOf } from "./project-policy.js";
 
@@ -64,18 +66,30 @@ function projectRootOf(file: string, cwd: string): string {
   return cwd;
 }
 
+/** A context that also tells how far the analyzer could vouch for a class's digest (#863). */
+export interface SourceContext extends SurfaceContext {
+  /** `complete`: the closure holds every symbol; `incomplete`: a dynamic import may hide code; `unknown`: the project holds no such component. */
+  readonly closureOf: (cls: Class) => "complete" | "incomplete" | "unknown";
+}
+
 /**
  * The digest a context gives a class: the source closure of the component, by its class name — the
  * project opened from the application's file, and only when a surface asks for one.
  */
-export function contextOf(root: string, application: string): SurfaceContext {
-  let digests: ReadonlyMap<string, { readonly digest: string }> | undefined;
+export function contextOf(root: string, application: string): SourceContext {
+  let digests: ReadonlyMap<string, ComponentDigest> | undefined;
+  const digestsOf = (): ReadonlyMap<string, ComponentDigest> => {
+    digests ??= componentDigestsOf(
+      openSourceProject({ root, files: [relative(root, application)] }),
+    );
+    return digests;
+  };
   return {
-    sourceDigestOf: (cls) => {
-      digests ??= componentDigestsOf(
-        openSourceProject({ root, files: [relative(root, application)] }),
-      );
-      return digests.get(cls.name)?.digest;
+    sourceDigestOf: (cls) => digestsOf().get(cls.name)?.digest,
+    closureOf: (cls) => {
+      const found = digestsOf().get(cls.name);
+      if (found === undefined) return "unknown";
+      return found.complete ? "complete" : "incomplete";
     },
   };
 }
@@ -94,6 +108,40 @@ const wantsPolicy = (selection: Selection): boolean =>
   selection.withPolicy === true ||
   (selection.suite === undefined && selection.judge === undefined);
 
+/** What the surfaces of several suites share: the application, assembled once and only when a suite names a judge. */
+export interface SurfaceWork {
+  assembled?: Awaited<ReturnType<typeof assembleApplication>>;
+}
+
+/** The surfaces of one suite: its policy, its cases and the judges it or its cases name. */
+export async function surfacesOfFound(
+  context: CommandContext,
+  loaded: CliApplication,
+  known: SurfaceContext,
+  one: FoundEvalSuite,
+  work: SurfaceWork,
+): Promise<readonly Surface[]> {
+  const meta = checkEvalSuite(loaded.application, one.suite);
+  const hasJudges = meta.judges.length > 0 || meta.cases.some((c) => (c.judges ?? []).length > 0);
+  let worlds: Awaited<ReturnType<typeof judgeWorldsOf>> | undefined;
+  if (hasJudges) {
+    // a judge is what the workflow and the profile it is judged in resolve (#871)
+    work.assembled ??= await assembleApplication(
+      context,
+      loaded,
+      textOption(context.values, "profile"),
+    );
+    worlds = await judgeWorldsOf(work.assembled, meta, context.io.env);
+  }
+  return surfacesOfSuite(
+    meta,
+    worlds === undefined
+      ? withSuiteClosure(known, one.suite)
+      : { ...withSuiteClosure(known, one.suite), judgeWorldOf: (cls) => worlds.get(cls) },
+    { dir: dirname(one.file) },
+  );
+}
+
 /** The surfaces of the suites the selection names (every suite when it names none). */
 async function suiteSurfaces(
   context: CommandContext,
@@ -104,33 +152,11 @@ async function suiteSurfaces(
   const found = await loadEvalSuites(loaded.application, loadOptions(context));
   if (suite !== undefined && !found.some((one) => one.name === suite))
     throw usageError(COMMAND, "usage.option-value", `no eval suite named "${suite}"`);
-  // a judge is what the workflow and the profile it is judged in resolve (#871): the application is
-  // assembled once, and only when a suite names a judge
-  let assembled: Awaited<ReturnType<typeof assembleApplication>> | undefined;
+  const work: SurfaceWork = {};
   const surfaces: Surface[] = [];
   const chosen = found.filter((one) => suite === undefined || one.name === suite);
-  for (const one of chosen) {
-    const meta = checkEvalSuite(loaded.application, one.suite);
-    const hasJudges = meta.judges.length > 0 || meta.cases.some((c) => (c.judges ?? []).length > 0);
-    let worlds: Awaited<ReturnType<typeof judgeWorldsOf>> | undefined;
-    if (hasJudges) {
-      assembled ??= await assembleApplication(
-        context,
-        loaded,
-        textOption(context.values, "profile"),
-      );
-      worlds = await judgeWorldsOf(assembled, meta, context.io.env);
-    }
-    surfaces.push(
-      ...surfacesOfSuite(
-        meta,
-        worlds === undefined
-          ? withSuiteClosure(known, one.suite)
-          : { ...withSuiteClosure(known, one.suite), judgeWorldOf: (cls) => worlds.get(cls) },
-        { dir: dirname(one.file) },
-      ),
-    );
-  }
+  for (const one of chosen)
+    surfaces.push(...(await surfacesOfFound(context, loaded, known, one, work)));
   const conflicting = judgesWithConflictingFixtures(surfaces);
   if (conflicting.length > 0)
     throw new CliError(
@@ -158,14 +184,21 @@ export async function collectSurfaces(
   readonly root: string;
   /** Where each suite's file is, by the suite's name: the drafts of a suite are beside it. */
   readonly suiteFiles: ReadonlyMap<string, string>;
+  /** The hash of the project's policy surface, whether or not the selection lists it: a baseline records it (#863). */
+  readonly projectPolicy: string;
+  /** The identity of the application a workflow suite runs on, read on demand (#863); none when the analyzer holds no such class. */
+  readonly applicationDigestOf: () => string | undefined;
 }> {
   const loaded = await loadCliApplication(context);
   const root = rootOf(context, loaded.path.file);
   const known = contextOf(root, loaded.path.file);
   const list: Surface[] = [];
   let suiteFiles: ReadonlyMap<string, string> = new Map();
+  let projectPolicy = "";
   try {
-    if (wantsPolicy(selection)) list.push(policySurfaceOf(root, known));
+    const policy = policySurfaceOf(root, known);
+    projectPolicy = policy.hash;
+    if (wantsPolicy(selection)) list.push(policy);
     if (selection.policyOnly !== true) {
       const suites = await suiteSurfaces(context, loaded, known, selection.suite);
       list.push(...suites.surfaces);
@@ -176,7 +209,14 @@ export async function collectSurfaces(
       throw new CliError("language", "eval.surface-uncanonical", error.message);
     throw error;
   }
-  return { surfaces: new Map(list.map((one) => [one.itemId, one])), root, suiteFiles };
+  return {
+    surfaces: new Map(list.map((one) => [one.itemId, one])),
+    root,
+    suiteFiles,
+    projectPolicy,
+    applicationDigestOf: () =>
+      applicationIdentityOf(root, loaded.path.file, loaded.application, known).digest,
+  };
 }
 
 const line = (one: Surface): string =>

@@ -1,6 +1,10 @@
 import { DEFAULT_RATCHET_NOISE_FLOOR, EvalTier, type EvalRunReport } from "@agboss/core/eval";
 import { CliError } from "../cli/errors.js";
-import type { CompactBaselineSection, CompactEvalBaseline } from "./baseline-compact.js";
+import type {
+  BaselineRuntime,
+  CompactBaselineSection,
+  CompactEvalBaseline,
+} from "./baseline-compact.js";
 import { mergedBaselineOf } from "./baseline-merge.js";
 import {
   anchorAfter,
@@ -25,6 +29,8 @@ export interface SavePlanInput {
   readonly tier: EvalTier;
   readonly existing: CompactEvalBaseline | undefined;
   readonly surfaces: Readonly<Record<string, string>>;
+  /** What the run was made on besides the surfaces (#863). */
+  readonly runtime?: BaselineRuntime | undefined;
   /** What the ledger and the registry hold against the surfaces the run measured. */
   readonly blocking: readonly string[];
   readonly ledger: WaiverLedger | undefined;
@@ -102,6 +108,7 @@ export function planSaveOf(
     };
   const merged = mergedBaselineOf(input.report, input.tier, {
     surfaces: input.surfaces,
+    runtime: input.runtime,
     existing: input.existing,
   });
   const { findings, used } = ratchetOver(merged, input);

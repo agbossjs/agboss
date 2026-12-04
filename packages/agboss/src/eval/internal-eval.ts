@@ -52,3 +52,6 @@ export {
   type MiningReport,
   type Signal,
 } from "./mine/index.js";
+
+/** `agboss eval plan` (#863): what a run would do, counted at $0. */
+export { planOfSuite, type CasePlan, type PlanOptions, type SuitePlan } from "./run/plan.js";
