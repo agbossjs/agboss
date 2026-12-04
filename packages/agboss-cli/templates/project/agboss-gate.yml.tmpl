@@ -26,8 +26,12 @@ permissions:
 jobs:
   gate:
     runs-on: ubuntu-latest
+    # A pull request's own run is untrusted code: bound it, so that it cannot hold the runner without end.
+    timeout-minutes: 30
     env:
-      BASE_REF: ${{ github.base_ref }}
+      # The base commit itself, not the branch name: the branch may move while the job runs, and the commit is the one the
+      # trusted checkout is at.
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
       # The signers' registry is pinned outside the repository (public values, not secrets): set these two
       # repository variables once `agboss signers init` ran (it prints both; `agboss signers pin` prints them again).
       AGBOSS_SIGNERS_ROOT: ${{ vars.AGBOSS_SIGNERS_ROOT }}
@@ -49,12 +53,17 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          # The trusted checkout's lockfile alone is the cache's key: the pull request's is not.
+          cache-dependency-path: package-lock.json
       # Only the trusted checkout is installed here, and without install scripts.
       - run: npm ci --ignore-scripts
       # Step 1: the trust checks, from the trusted checkout; the pull request's tree is only read. The installed
       # binary is run by its path: `npx` could go to the network for a package that is not installed.
       - name: Gate, trust checks (the pull request is data)
-        run: ./node_modules/.bin/agboss gate run pull-request --pr ./pr --base "origin/$BASE_REF"
+        run: |
+          # The base commit is fetched into the pull request's repository from the trusted checkout (no network, no credential).
+          git -C pr fetch --no-tags "$GITHUB_WORKSPACE" "$BASE_SHA"
+          ./node_modules/.bin/agboss gate run pull-request --pr ./pr --base "$BASE_SHA"
       # Step 2: the pull request's own run, after step 1 passed. This runs untrusted code (its install scripts,
       # its tests, its build): no secret reaches it, and nothing it does reaches back into step 1.
       - name: Pull request's own run (untrusted code, after the trust checks)
@@ -63,4 +72,4 @@ jobs:
           # The lockfile was checked by step 1, and Node 24 has node:sqlite built in: no install script is needed. A project
           # whose dependencies build native code on install removes the flag on purpose.
           npm ci --ignore-scripts
-          npx agboss gate run pull-request --base "origin/$BASE_REF"
+          npx agboss gate run pull-request --base "$BASE_SHA"

@@ -1,3 +1,4 @@
+import type { SourceComponent } from "../../analysis/components.js";
 import type { SourceProject } from "../../analysis/source-project.js";
 import type { Opaque } from "./opaque.js";
 
@@ -40,6 +41,8 @@ export interface Run {
   readonly problems: SourceProblem[];
   readonly items: Map<string, string>;
   readonly dynamicSuites: Map<string, string>;
+  /** Every component class of the project, found once. */
+  readonly components: readonly SourceComponent[];
   readonly opaque: Opaque;
   /** The project files the digests read: their syntax is checked. */
   readonly files: Set<string>;
@@ -47,6 +50,8 @@ export interface Run {
   readonly judgeDirs: Map<string, Set<string>>;
 }
 
+/** Notes a problem once: a helper many cases read says the same thing to each of them. */
 export const problemOf = (run: Run, file: string, message: string): void => {
-  run.problems.push({ file, message });
+  if (!run.problems.some((one) => one.file === file && one.message === message))
+    run.problems.push({ file, message });
 };

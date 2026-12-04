@@ -1,7 +1,8 @@
-import { lstatSync, realpathSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { evalSuiteFilesOf } from "@agboss/core/internal";
 import { componentsOf } from "../../analysis/components.js";
+import { checkSuiteFiles } from "./suite-files.js";
 import { openSourceProject, type SourceProject } from "../../analysis/source-project.js";
 import { digestJudges } from "./judge-digests.js";
 import { opaqueOf } from "./opaque.js";
@@ -24,7 +25,7 @@ const posix = (path: string): string => path.split("\\").join("/");
 function suitesOf(run: Run, paths: ReadonlySet<string>): readonly SuiteSource[] {
   const found: SuiteSource[] = [];
   const names = new Set<string>();
-  for (const component of componentsOf(run.project)) {
+  for (const component of run.components) {
     if (component.decorator !== "EvalSuite" || !paths.has(component.file)) continue;
     const options = decoratorOptionsOf(component.decoratorNode);
     const name = options === undefined ? undefined : stringOf(valueOf(options, "name"));
@@ -67,34 +68,83 @@ function checkSyntax(run: Run): void {
   }
 }
 
-const runOf = (project: SourceProject): Run => ({
-  project,
-  realRoot: realpathSync(project.root),
-  problems: [],
+function runOf(project: SourceProject): Run {
+  const components = componentsOf(project);
+  return {
+    project,
+    realRoot: realpathSync(project.root),
+    problems: [],
+    items: new Map(),
+    dynamicSuites: new Map(),
+    components,
+    opaque: opaqueOf(components),
+    files: new Set(),
+    judgeDirs: new Map(),
+  };
+}
+
+/** What a project may be before it is read: bounds that no real project meets, so that a pull request cannot make the gate grind. */
+export const LIMITS = { suiteFiles: 500, closureFiles: 3000 } as const;
+
+const refusedOutright = (file: string, message: string): StaticDigests => ({
   items: new Map(),
   dynamicSuites: new Map(),
-  opaque: opaqueOf(project),
-  files: new Set(),
-  judgeDirs: new Map(),
+  problems: [{ file, message }],
 });
 
-/** The static digests of the project at `root` whose application is `applicationFile`. */
-export function staticDigestsOf(input: {
+function digestsOf(input: {
   readonly root: string;
   readonly applicationFile: string;
 }): StaticDigests {
   const files = evalSuiteFilesOf(dirname(input.applicationFile));
-  const empty: StaticDigests = { items: new Map(), dynamicSuites: new Map(), problems: [] };
-  if (files.length === 0) return empty;
+  if (files.length === 0) return { items: new Map(), dynamicSuites: new Map(), problems: [] };
+  if (files.length > LIMITS.suiteFiles)
+    return refusedOutright(
+      ".",
+      `the project has ${String(files.length)} suite files, more than the ${String(LIMITS.suiteFiles)} the gate reads`,
+    );
+  // the compiler options are the project's own: a tsconfig above the checkout is not the checkout's
+  if (!existsSync(join(input.root, "tsconfig.json")))
+    return refusedOutright(
+      "tsconfig.json",
+      "the project has no tsconfig.json at its root: the options its code is read with are not known",
+    );
   const project = openSourceProject({
     root: input.root,
+    tsconfig: "tsconfig.json",
     files: files.map((file) => relative(resolve(input.root), file)),
   });
   const run = runOf(project);
   const kept = refusedFiles(run, files);
-  const paths = new Set(kept.map((file) => posix(relative(project.root, file))));
-  for (const suite of suitesOf(run, paths)) digestSuite(run, suite);
+  const paths = kept.map((file) => posix(relative(project.root, file)));
+  checkSuiteFiles(run, paths);
+  for (const suite of suitesOf(run, new Set(paths))) digestSuite(run, suite);
   digestJudges(run);
-  checkSyntax(run);
+  if (run.files.size > LIMITS.closureFiles)
+    problemOf(
+      run,
+      ".",
+      `the suites reach ${String(run.files.size)} files, more than the ${String(LIMITS.closureFiles)} the gate reads`,
+    );
+  else checkSyntax(run);
   return { items: run.items, dynamicSuites: run.dynamicSuites, problems: run.problems };
+}
+
+/**
+ * The static digests of the project at `root` whose application is `applicationFile`. Whatever the analyzer cannot get through (a
+ * tree nested past what it can walk, a file it cannot read) is a problem of the result, never an exception: the gate says exit 7.
+ */
+export function staticDigestsOf(input: {
+  readonly root: string;
+  readonly applicationFile: string;
+}): StaticDigests {
+  try {
+    return digestsOf(input);
+  } catch (error) {
+    const kind = error instanceof Error ? error.name : "failure";
+    return refusedOutright(
+      ".",
+      `the analyzer failed (${kind}): the source of the suites cannot be digested`,
+    );
+  }
 }

@@ -1,5 +1,6 @@
 import ts from "typescript";
 import { aliasChainFiles, starPathFiles } from "./closure-barrels.js";
+import { guardOpaqueUse, networkGlobalOf } from "./closure-guards.js";
 import { externalLinesOf, isRequireCall } from "./closure-imports.js";
 import type { EntryKind } from "./closure-entry.js";
 import type { ClosureOptions, Closure, NodesClosure } from "./closure-types.js";
@@ -8,6 +9,7 @@ import {
   addModule,
   enterFile,
   followModule,
+  refuse,
   resultOf,
   walkOf,
   type Walk,
@@ -146,9 +148,16 @@ function declarationsOf(
 /** Follows one identifier to the declarations of the project it refers to. */
 function follow(walk: Walk, id: ts.Identifier): void {
   const symbol = symbolOf(walk, id);
-  if (symbol === undefined) return;
+  if (symbol === undefined) {
+    const global = networkGlobalOf(walk, id, []);
+    if (global !== undefined) walk.externals.add(global);
+    return;
+  }
   for (const line of externalLinesOf(walk.project, symbol)) walk.externals.add(line);
   const declarations = declarationsOf(walk, symbol, id);
+  const global = networkGlobalOf(walk, id, declarations);
+  if (global !== undefined) walk.externals.add(global);
+  guardOpaqueUse(walk, id, declarations);
   enterBarrels(walk, symbol, declarations);
   const asMember = ts.isPropertyAccessExpression(id.parent) && id.parent.expression === id;
   for (const declaration of declarations) takeDeclaration(walk, declaration, asMember);
@@ -162,7 +171,10 @@ function isDynamicImport(node: ts.Node): node is ts.CallExpression {
 function followModuleCall(walk: Walk, call: ts.CallExpression, name: string): void {
   const [argument] = call.arguments;
   if (argument === undefined || !ts.isStringLiteralLike(argument)) {
-    walk.complete = false;
+    refuse(
+      walk,
+      `${walk.project.pathOf(call.getSourceFile()) ?? "?"}: a dynamic import or require with a computed argument: it may miss code`,
+    );
     return;
   }
   followModule(walk, call.getSourceFile(), argument.text, name);

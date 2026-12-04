@@ -3,6 +3,7 @@ import { isTopLevelCode, kindOf, nameOf } from "./closure-entry.js";
 import { externalLine, isSideEffectImport } from "./closure-imports.js";
 import type { ClosureEntry, ClosureOptions, NodesClosure } from "./closure-types.js";
 import { canonicalOrder } from "./closure-text.js";
+import { enterWhole } from "./closure-whole.js";
 import { importTargetOf } from "./module-graph.js";
 import { normalizedTextOf } from "./normalize.js";
 import type { SourceProject } from "./source-project.js";
@@ -16,13 +17,21 @@ export interface Walk {
   readonly queue: ts.Statement[];
   readonly files: Set<string>;
   readonly externals: Set<string>;
-  complete: boolean;
+  /** Why the closure may not be vouched for: each once, in the order met (`refuse`). */
+  readonly reasons: Set<string>;
   readonly opaqueMarkers: Set<string>;
   /** The nodes a `closureOfNodes` walk started from: a declaration inside one is the node's own text, not another entry. */
   roots: readonly ts.Node[];
   readonly boundary?: (statement: ts.Statement) => boolean;
   readonly opaque?: (statement: ts.Statement) => string | undefined;
+  readonly opaqueUse?: ClosureOptions["opaqueUse"];
+  readonly wholeFiles?: ClosureOptions["wholeFiles"];
 }
+
+/** The closure cannot be vouched for: it is not complete, and says why. */
+export const refuse = (walk: Walk, reason: string): void => {
+  walk.reasons.add(reason);
+};
 
 export function add(walk: Walk, statement: ts.Statement, via: ClosureEntry["via"]): void {
   const file = walk.project.pathOf(statement.getSourceFile());
@@ -43,10 +52,14 @@ export function add(walk: Walk, statement: ts.Statement, via: ClosureEntry["via"
   enterFile(walk, statement.getSourceFile(), file);
 }
 
-/** A file's first entry brings its top-level code and its bare imports in with it. */
+/** A file's first entry brings its top-level code and its bare imports in with it; a whole-file walk brings the whole file. */
 export function enterFile(walk: Walk, source: ts.SourceFile, file: string): void {
   if (walk.files.has(file)) return;
   walk.files.add(file);
+  if (walk.wholeFiles !== undefined) {
+    enterWhole(walk, source, file);
+    return;
+  }
   for (const statement of source.statements) {
     if (isTopLevelCode(statement)) add(walk, statement, "toplevel");
     else if (isSideEffectImport(statement) && ts.isStringLiteral(statement.moduleSpecifier))
@@ -74,6 +87,11 @@ export function followModule(
  * is part of the text), then its top-level code in source order.
  */
 export const addModule = (walk: Walk, path: string): void => {
+  const source = walk.project.sourceFile(path);
+  if (walk.wholeFiles !== undefined) {
+    if (source !== undefined) enterFile(walk, source, path);
+    return;
+  }
   const statements = walk.project.sourceFile(path)?.statements ?? [];
   const declarations = statements
     .filter((one) => !isTopLevelCode(one))
@@ -89,7 +107,7 @@ export const walkOf = (project: SourceProject, options: ClosureOptions): Walk =>
   queue: [],
   files: new Set(),
   externals: new Set(),
-  complete: true,
+  reasons: new Set(),
   opaqueMarkers: new Set(),
   roots: [],
   ...options,
@@ -97,11 +115,16 @@ export const walkOf = (project: SourceProject, options: ClosureOptions): Walk =>
 
 /** What a walk found, in the canonical order. */
 export function resultOf(walk: Walk): NodesClosure {
-  const entries = canonicalOrder([...walk.entries.values()], [...walk.files]);
+  const entries = canonicalOrder(
+    [...walk.entries.values()],
+    [...walk.files],
+    walk.wholeFiles !== undefined,
+  );
   return {
     entries,
     files: [...new Set(entries.map((one) => one.file))].sort(),
-    complete: walk.complete,
+    complete: walk.reasons.size === 0,
+    reasons: [...walk.reasons],
     externals: [...walk.externals].sort(),
     opaque: [...walk.opaqueMarkers].sort(),
   };

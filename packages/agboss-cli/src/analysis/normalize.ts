@@ -148,9 +148,16 @@ function emit(node: ts.Node, file: ts.SourceFile, out: string[]): void {
   }
 }
 
+/** The text of every node asked for, by node: a statement is normalized once however many closures hold it. */
+const NORMALIZED = new WeakMap<ts.Node, string>();
+
 /** The normalized text of a node: tokens joined by single spaces. */
 export function normalizedTextOf(node: ts.Node): string {
+  const known = NORMALIZED.get(node);
+  if (known !== undefined) return known;
   const out: string[] = [];
   emit(node, node.getSourceFile(), out);
-  return out.join(" ");
+  const text = out.join(" ");
+  NORMALIZED.set(node, text);
+  return text;
 }

@@ -17,6 +17,8 @@ const hasOpenSsh = spawnSync("ssh-keygen", ["-?"]).error === undefined;
 
 function project(mode: string | undefined) {
   const dir = mkdtempSync(join(tmpdir(), "agboss-signers-"));
+  // the options the sources of the project's suites are read with (#1467): the project's own, never one above it
+  writeFileSync(join(dir, "tsconfig.json"), "{}");
   if (mode !== undefined) writeFileSync(join(dir, "gates.yaml"), `signing:\n  mode: ${mode}\n`);
   // the keys live beside the project: a key made later inside it would be a new file of its policy (#1466)
   const keys = mkdtempSync(join(tmpdir(), "agboss-signers-keys-"));

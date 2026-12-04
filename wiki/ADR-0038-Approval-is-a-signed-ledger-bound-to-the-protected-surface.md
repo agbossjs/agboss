@@ -213,8 +213,16 @@ the closure of what it refers to, from the shared analyzer (#997), plus the byte
    body, its helpers and its file's top-level code are not part of the digest. A fix in the code under test —
    what a pull request in `src/` is for — re-signs no suite. A stub (`@Injectable`), a plain class, a function, a
    constant or a helper in any file, a barrel's re-export and the top-level code of every file the digest reads
-   are followed in full: `process.exit(0)` or `import "./evil.js"` in the suite's file or in a helper changes every
-   item that reads it.
+   are followed in full. A component is a name and nothing more: a bare class in a slot (`start`, `agent`, `target`,
+   `tool`, `judges`…), as an argument of a framework helper (`toolCall(Tool, …)`) or in a type; `Tool.validate(x)`,
+   `Agent.EXPECTED` or `new Agent()` in a case, a judge or a suite's policy uses what the digest does not hold, and
+   is incomplete.
+   **A file that enters a closure enters whole.** Everything a file does when it loads is part of it, not only the
+   declarations that are reached: a variable's initialiser, a class with a decorator, a static block or a computed
+   member, an enum's initialiser, a namespace's body, and every module it loads (`export … from`, `export *`, a bare
+   import, an import none of whose names is used as a value). `process.exit(0)` or `import "./evil.js"` in the
+   suite's file or in a helper changes every item that reads it. The suites' own classes (each its own items) are the
+   one thing left out of a file's sweep.
 2. **Granularity.** A suite's policy is the class and every field of its decorator but `cases` and `casesFrom`,
    with the digests of its cassettes (`absent` while one is not recorded). A case written out in the source
    (`{ name: "…", … }` or `evalCase({ name: "…", … })`, no spread, no computed name) has a digest of its own, so a
@@ -227,10 +235,32 @@ the closure of what it refers to, from the shared analyzer (#997), plus the byte
    `judges/<judge>.fixtures.jsonl` (`absent`, or two suites with different files: a conflict).
 4. **Datasets** (`casesFrom`, #888) are data and are to be digested record by record; until #888 lands a suite
    that names one is incomplete and fails closed.
-5. **Fail closed.** The analyzer reads data files only if they are regular files inside the project (no symbolic
-   link, no path out of it). A syntax error in a file it reads, a dynamic `import()` or `require()` with a computed
-   argument, a suite or judge whose name is no literal, two suites or two judges of one name, are problems
-   (`eval.source-digest-incomplete`, exit 7), never a quiet digest.
+5. **Suite files are one strict shape.** The loader imports every `eval-suites/*.eval-suite.(ts|mts|js|mjs)` and
+   takes each exported value that is a suite; the analyzer reads the decorated classes it finds. A file the two read
+   differently is code nobody digested, so a suite file is TypeScript (`.js` and `.mjs` are incomplete), has at least
+   one `@EvalSuite` class, every suite class is exported where it is declared (the `export` is part of the policy
+   text), and nothing else is exported: no `export const`, no re-export, no `export *`, no `export default <expression>`
+   (types are fine). `EvalSuite(…)` called as a function, or taken by another name, is refused: it makes a class the
+   analyzer does not see.
+6. **What the compiler and the runtime may resolve differently is not vouched for.** The digest follows an import as
+   the compiler does (the `types` condition, `paths`, `.js` → `.ts`); the runtime resolves with its own. A closure
+   whose file has a `package.json` of its own under the project's root, a `#` import through an `imports` map that
+   has a `types` condition, a bare specifier that lands in the project's own source with no `paths` entry, a
+   `./x.js` that stands beside the `x.ts` it resolves to, a `./x.js` that is JavaScript only, or a URL specifier, is
+   incomplete. A relative import that leaves the project's root names a sibling package or a dependency: it is not
+   the project's source, is never opened, and is not vouched for either way (a residual the record names, not a
+   guarantee).
+7. **Code that reads outside the text is not vouched for.** What a helper reads from a file or the network is not in
+   the digest, so a closure that reaches `fs`, `fs/promises`, `http(s)`, `net`, `child_process`, `vm`, `module`, a
+   known HTTP client or the global `fetch`/`XMLHttpRequest`/`WebSocket` is incomplete (`ambient-io`). A file an item
+   names as data (a cassette, a prompt, a `fileFrom`, fixtures) is hashed on its own and is not read through code.
+8. **Fail closed.** The analyzer reads data files only if they are regular files inside the project (no symbolic
+   link, no path out of it), with the compiler options of the project's own `tsconfig.json` (none above the checkout
+   is searched; none at the root is incomplete). A syntax error in a file it reads, a dynamic `import()` or
+   `require()` with a computed argument, a suite or judge whose name is no literal, two suites or two judges of one
+   name, more than 500 suite files, 5000 cases of a suite or 3000 files in the closures, and a tree the analyzer
+   cannot get through (nested past what it can walk) are problems (`eval.source-digest-incomplete`, exit 7), never a
+   quiet digest and never a crash.
 
 What the source digest cannot see is what only running finds: the surface hash still holds a suite to what the
 loaded suite resolves, and a suite whose cases the ledger does not name (a dynamic suite's new case) is a draft only

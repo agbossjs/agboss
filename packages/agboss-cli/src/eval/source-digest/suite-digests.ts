@@ -17,6 +17,7 @@ import {
   type InlineCase,
 } from "./suite-options.js";
 import { problemOf, type Run } from "./types.js";
+import { noteUnvouched } from "./unvouched.js";
 
 /**
  * The source digest of a suite's policy and of its cases (#1467, rules 2 and 3). The policy is the suite class and the fields of
@@ -34,6 +35,9 @@ export interface SuiteSource {
   readonly path: string;
 }
 
+/** More cases than any suite has: a pull request cannot make the gate read a suite without end. */
+export const MAX_CASES = 5000;
+
 const digestOf = (prefix: string, parts: readonly string[]): string =>
   sha256Hex([prefix, ...parts].join("\n"));
 
@@ -45,12 +49,7 @@ function note(run: Run, suite: SuiteSource, closure: NodesClosure): NodesClosure
     if (run.opaque.ambiguous.has(marker))
       problemOf(run, suite.component.file, `${marker}: two classes of this name are referenced`);
   }
-  if (!closure.complete)
-    problemOf(
-      run,
-      suite.component.file,
-      `the code behind ${suite.name} has a dynamic import or require with a computed argument: it may miss code`,
-    );
+  noteUnvouched(run, suite.component.file, suite.name, closure);
   return closure;
 }
 
@@ -97,16 +96,20 @@ function policyNodes(suite: SuiteSource): readonly ts.Node[] {
     return !named;
   });
   const others = (ts.getDecorators(declaration) ?? []).filter((one) => one !== decoratorNode);
-  return [...fields, ...declaration.members, ...(declaration.heritageClauses ?? []), ...others];
+  // `export` is part of the policy: a class the loader takes for a suite is one that is exported
+  const modifiers = ts.getModifiers(declaration) ?? [];
+  return [
+    ...modifiers,
+    ...fields,
+    ...declaration.members,
+    ...(declaration.heritageClauses ?? []),
+    ...others,
+  ];
 }
 
 function policyDigest(run: Run, suite: SuiteSource, cassettes: readonly string[]): string {
   const nodes = policyNodes(suite);
-  const closure = note(
-    run,
-    suite,
-    closureOfNodes(run.project, nodes, { opaque: run.opaque.boundary }),
-  );
+  const closure = note(run, suite, closureOfNodes(run.project, nodes, run.opaque.walk));
   return digestOf("suite-policy", [
     ...nodes.map(normalizedTextOf),
     normalizedClosureText(closure),
@@ -121,11 +124,7 @@ function caseDigest(
   one: InlineCase,
   cassettes: readonly string[],
 ): string {
-  const closure = note(
-    run,
-    suite,
-    closureOfNodes(run.project, [one.node], { opaque: run.opaque.boundary }),
-  );
+  const closure = note(run, suite, closureOfNodes(run.project, [one.node], run.opaque.walk));
   const given = fileFromOf(one.node);
   if (given.dynamic)
     problemOf(
@@ -146,9 +145,7 @@ function caseDigest(
 
 /** Every case of a suite the source does not write out: the whole class, once. */
 function dynamicDigest(run: Run, suite: SuiteSource, cassettes: readonly string[]): string {
-  const closure = closureOfStatement(run.project, suite.component.declaration, {
-    opaque: run.opaque.boundary,
-  });
+  const closure = closureOfStatement(run.project, suite.component.declaration, run.opaque.walk);
   return digestOf("suite", [normalizedClosureText(note(run, suite, closure)), ...cassettes]);
 }
 
@@ -166,6 +163,14 @@ export function digestSuite(run: Run, suite: SuiteSource): void {
     return;
   }
   const cases = inlineCasesOf(suite.options);
+  if ((cases?.length ?? 0) > MAX_CASES) {
+    problemOf(
+      run,
+      suite.component.file,
+      `${suite.name} has ${String(cases?.length ?? 0)} cases written out, more than the ${String(MAX_CASES)} the gate reads`,
+    );
+    return;
+  }
   if (cases === undefined) run.dynamicSuites.set(suite.name, dynamicDigest(run, suite, cassettes));
   else
     for (const one of cases)

@@ -11,19 +11,21 @@ import { normalizedTextOf } from "./normalize.js";
 export function canonicalOrder(
   all: readonly ClosureEntry[],
   files: readonly string[],
+  whole = false,
 ): ClosureEntry[] {
+  // a whole-file walk (#1467): a variable's initialiser, an enum, a class with a static block run when the file loads, in the
+  // order the file has them: only a function is a declaration with no order
   const runs = (one: ClosureEntry): boolean =>
-    isTopLevelCode(one.statement) && one.via !== "root" && one.via !== "reference";
-  const order = files;
+    whole
+      ? one.via !== "root" && !ts.isFunctionDeclaration(one.statement)
+      : isTopLevelCode(one.statement) && one.via !== "root" && one.via !== "reference";
+  const order = new Map(files.map((file, index) => [file, index] as const));
+  const rank = (one: ClosureEntry): number => order.get(one.file) ?? -1;
   return [
     ...all.filter((one) => !runs(one)),
     ...all
       .filter(runs)
-      .sort(
-        (left, right) =>
-          order.indexOf(left.file) - order.indexOf(right.file) ||
-          left.statement.getStart() - right.statement.getStart(),
-      ),
+      .sort((left, right) => rank(left) - rank(right) || left.statement.pos - right.statement.pos),
   ];
 }
 

@@ -2,6 +2,19 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+/** The compiler options the analyzer would take as defaults: a project of the pull request has its own `tsconfig.json`. */
+export const TSCONFIG = JSON.stringify({
+  compilerOptions: {
+    target: "ES2022",
+    module: "NodeNext",
+    moduleResolution: "NodeNext",
+    experimentalDecorators: true,
+    skipLibCheck: true,
+    noEmit: true,
+    types: [],
+  },
+});
+
 /** A project of files (path → text) in a temporary folder: the suites under `eval-suites/`, the application in `src/`. */
 export function sourceProject(files: Readonly<Record<string, string>>): {
   readonly root: string;
@@ -10,6 +23,7 @@ export function sourceProject(files: Readonly<Record<string, string>>): {
   const root = mkdtempSync(join(tmpdir(), "agboss-1467-source-"));
   const all = {
     "package.json": '{"name":"desk"}',
+    "tsconfig.json": TSCONFIG,
     "src/desk.application.ts": "export const desk = 1;\n",
     ...files,
   };

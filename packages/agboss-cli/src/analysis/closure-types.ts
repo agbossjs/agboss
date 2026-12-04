@@ -20,8 +20,10 @@ export interface Closure {
   readonly entries: readonly ClosureEntry[];
   /** The files the entries are in, sorted. */
   readonly files: readonly string[];
-  /** False when a dynamic import with a computed argument was met: the closure may miss code. */
+  /** False when the closure may miss code or hold what no digest can vouch for: `reasons` says why. */
   readonly complete: boolean;
+  /** Why the closure is not complete, in the order met, each once: a dynamic import with a computed argument, a resolution the runtime may not share, a component used as more than a name… */
+  readonly reasons: readonly string[];
   /** What the closure's code takes from outside the project, sorted: `module#name` (`got#default`, `fs/promises#readFile`). */
   readonly externals: readonly string[];
   /** The components the walk met and did not enter (`opaque` of the options), by their markers, sorted. */
@@ -44,4 +46,17 @@ export interface ClosureOptions {
    * (`component:Agent:Refunds`). A statement it returns nothing for is walked as usual. The root is never opaque.
    */
   readonly opaque?: (statement: ts.Statement) => string | undefined;
+  /**
+   * Whether an identifier that names an opaque component may stand where it stands (a bare class in a slot of a suite or a case: a
+   * `start`, an `agent`, the `judges`). A component's body is not in the text, so what code does with a member of it
+   * (`Tool.validate(x)`, `Agent.EXPECTED`) is not either: that use makes the closure incomplete.
+   */
+  readonly opaqueUse?: (identifier: ts.Identifier) => boolean;
+  /**
+   * Enter every file of the walk whole (#1467): all of its statements — a variable's initialiser, a class with a static block or a
+   * decorator, an enum, a namespace run when the file loads, whether or not a name of them is used — and every module it loads
+   * (`export … from`, an import nothing uses), not only the declarations that are reached. `leave` names the statements of the
+   * file that are another item's own text (the suites' classes).
+   */
+  readonly wholeFiles?: { readonly leave?: (statement: ts.Statement) => boolean };
 }
