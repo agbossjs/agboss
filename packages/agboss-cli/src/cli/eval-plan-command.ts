@@ -53,4 +53,20 @@ export const EVAL_PLAN_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
       APPLICATION,
     ],
   },
+  "prune-cache": {
+    ...EVAL_DOCS["prune-cache"],
+    summary:
+      "remove old files of the derived caches — the judge gate's verdicts in .agboss/eval-cache/ and, when named, a replay cache's folder: flat, one level, at $0, no application and no key (--json: the files removed)",
+    usage:
+      "agboss eval prune-cache [--max-age <duration>] [--max-size <mb>] [--replay-cache <dir>] [--json]",
+    options: [
+      text("max-age", "<duration>", "remove files older than this: 30m, 24h, 7d, 2w (default 7d)"),
+      text(
+        "max-size",
+        "<mb>",
+        "then remove the oldest files of a folder until it holds at most this many megabytes",
+      ),
+      text("replay-cache", "<dir>", "also this folder, a replay cache"),
+    ],
+  },
 };

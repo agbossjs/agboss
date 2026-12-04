@@ -63,6 +63,24 @@ export const EVAL_DOCS = {
     exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
     seeAlso: ["agboss eval run", "agboss gate run <trigger>"],
   },
+  "prune-cache": {
+    ...EVAL_BASE,
+    category: "Maintenance",
+    description:
+      "The flat, one-level cleanup of the derived caches: the judge gate's verdicts in .agboss/eval-cache/ and a named replay-cache folder lose the files older than --max-age (default 7d), then the oldest until the folder fits --max-size. Regular files directly in the folder only: never a link, never a folder below, never anything outside. At $0: no application, no key.",
+    examples: [
+      { command: "agboss eval prune-cache --json" },
+      {
+        command:
+          "agboss eval prune-cache --max-age 3d --max-size 200 --replay-cache .agboss/replay",
+      },
+    ],
+    cost: "free",
+    network: "offline",
+    mutates: "writes-state",
+    exitCodes: [EXIT.ok, EXIT.usage],
+    seeAlso: ["agboss eval run", "agboss eval plan"],
+  },
   score: {
     ...EVAL_BASE,
     category: "Production Flywheel",
