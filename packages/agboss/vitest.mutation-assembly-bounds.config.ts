@@ -20,6 +20,7 @@ export default defineConfig({
       "tests/describe.test.ts",
       "tests/describe-application.test.ts",
       "tests/app/{code-timeout,action-timeout}.test.ts",
+      "tests/assembly-bounds/*.test.ts",
     ],
   },
 });

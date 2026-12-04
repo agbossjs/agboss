@@ -24,7 +24,7 @@ export function modelCallsProblemOf(
       message:
         "it asks its own model, so it needs maxModelCalls — a whole number from 1: the model calls one run of its code may make",
     };
-  if (typeof value === "number" && Number.isInteger(value) && value >= 1) return undefined;
+  if (Number.isInteger(value) && (value as number) >= 1) return undefined;
   return {
     code: "limits.max-model-calls-invalid",
     message: `maxModelCalls is ${shownLimit(value)}, not a whole number from 1`,

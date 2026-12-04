@@ -15,8 +15,7 @@ import { ModelKind } from "./model-kind.js";
  * (`[limits.reasoning-unbounded]`). A decisions model answers in a few tokens and has no `maxTokens`.
  */
 
-const isLimit = (value: unknown): boolean =>
-  typeof value === "number" && Number.isInteger(value) && value > 0;
+const isLimit = (value: unknown): boolean => Number.isInteger(value) && (value as number) > 0;
 
 /** `Reasoning.modelDecides()` is gone: a value that leaves the thinking to the model, or has no whole budget, is unbounded. */
 function reasoningProblemOf(reasoning: unknown): string | undefined {
@@ -28,11 +27,11 @@ function reasoningProblemOf(reasoning: unknown): string | undefined {
   };
   if (value.kind === "model-decides") return "leaves the thinking to the model";
   // an effort alone is a bound: `maxTokens` holds completion and thinking together
-  if (value.kind === "on" && value.budget === undefined && typeof value.effort === "string")
-    return undefined;
-  if (value.kind === "on" && !isLimit(value.budget?.tokens))
-    return "turns thinking on with no whole budget or effort";
-  return undefined;
+  if (value.kind !== "on") return undefined;
+  if (value.budget === undefined && typeof value.effort === "string") return undefined;
+  return isLimit(value.budget?.tokens)
+    ? undefined
+    : "turns thinking on with no whole budget or effort";
 }
 
 const unboundedMessage = (where: string, problem: string): string =>

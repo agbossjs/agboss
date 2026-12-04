@@ -1,7 +1,7 @@
 import { ComponentKind } from "../flow/runtime/records.js";
 import type { Class } from "../components/injection.js";
 import { declarationOf } from "../flow/decorators/declaration.js";
-import { isCodeRouter } from "../flow/decorators/router.js";
+import { isCodeRouter, type RouterOptions } from "../flow/decorators/router.js";
 import type { FlowNode } from "../flow/analyse/flow-graph.js";
 import { ownBoundsOf, type OwnBounds, type VisitBound } from "../flow/analyse/worst-bounds.js";
 import type { WorstCase } from "../flow/analyse/worst-case.js";
@@ -32,28 +32,23 @@ const none = (label: string): VisitBound => ({ time: 0, tokens: 0, rollback: 0, 
 
 /** An undo action's own timeout, else the cascade's; 0 for an action that has no undo. */
 function undoTimeoutOf(compensator: Class | undefined, inherited: number | undefined): number {
-  if (compensator === undefined) return 0;
-  const declaration = declarationOf(compensator);
+  // no undo, no declaration: `declarationOf` answers `undefined` for no class, as for an undecorated one
+  const declaration = declarationOf(compensator as Class);
   return declaration?.kind === ComponentKind.Action
     ? (declaration.options.timeout ?? inherited ?? 0)
     : 0;
 }
 
 /** The bound of one model call per `ModelUse` key (`agents.scout-agent`, `routers.main-router`). */
-function callBoundsOf(bundle: AssembledWorkflow): ReadonlyMap<string, CallBound> {
+function callBoundsOf(bundle: AssembledWorkflow): ReadonlyMap<string, CallBound | undefined> {
   const directory = directoryOf(bundle.modelProviders);
-  return new Map(
-    workflowModelUsesOf(bundle).flatMap((use) => {
-      const bound = callBoundOf(use, directory);
-      return bound === undefined ? [] : [[use.key, bound] as const];
-    }),
-  );
+  return new Map(workflowModelUsesOf(bundle).map((use) => [use.key, callBoundOf(use, directory)]));
 }
 
 /** What a workflow's nodes are weighed by: the cascade's timeout, each model call's bound by `ModelUse` key, its agents' limits. */
 interface Weighing {
   readonly bundle: AssembledWorkflow;
-  readonly calls: ReadonlyMap<string, CallBound>;
+  readonly calls: ReadonlyMap<string, CallBound | undefined>;
   readonly actionTimeout: number | undefined;
 }
 
@@ -74,10 +69,13 @@ function actionBound(
 }
 
 /** A model router makes one call; a code router takes the cascade's timeout. */
-function routerBound({ calls, actionTimeout }: Weighing, node: FlowNode): VisitBound {
-  if (node.declaration.kind === ComponentKind.Router && isCodeRouter(node.declaration.options))
-    return timeoutBound(node.declaration.options.timeout ?? actionTimeout ?? 0);
-  const call = calls.get(`routers.${node.name}`);
+function routerBound(
+  { calls, actionTimeout }: Weighing,
+  name: string,
+  options: RouterOptions,
+): VisitBound {
+  if (isCodeRouter(options)) return timeoutBound(options.timeout ?? actionTimeout ?? 0);
+  const call = calls.get(`routers.${name}`);
   return call === undefined
     ? none("no bound")
     : { time: call.time, tokens: call.tokens, rollback: 0, label: `1 model call: ${call.label}` };
@@ -111,7 +109,8 @@ export function visitBoundOfBundle(bundle: AssembledWorkflow): (node: FlowNode) 
   return (node) => {
     const { declaration } = node;
     if (declaration.kind === ComponentKind.Action) return actionBound(weighing, declaration);
-    if (declaration.kind === ComponentKind.Router) return routerBound(weighing, node);
+    if (declaration.kind === ComponentKind.Router)
+      return routerBound(weighing, node.name, declaration.options);
     if (declaration.kind === ComponentKind.Agent) return agentBound(weighing, node);
     return none("no work");
   };
@@ -182,7 +181,8 @@ function ownOf(
       heaviest === undefined
         ? one
         : {
-            ...(one.time > heaviest.time ? one : heaviest),
+            // the start, its parts and the rest are the first one's: only the three measures are read of a child
+            ...heaviest,
             time: Math.max(one.time, heaviest.time),
             tokens: Math.max(one.tokens, heaviest.tokens),
             rollback: Math.max(one.rollback, heaviest.rollback),
