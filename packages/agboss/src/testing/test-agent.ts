@@ -6,6 +6,7 @@ import { TestModelProvider } from "./test-model-provider.js";
 import { TEST_RUNNER_BUDGETS } from "./default-budgets.js";
 import { agentServicesOf } from "./agent-services.js";
 import { agentWorkflowOf } from "./agent-workflow.js";
+import { TEST_RUNNER_ACTION_TIMEOUT, TEST_RUNNER_MAX_TOKENS } from "./units/unit-models.js";
 import type { ModelScript } from "./script-book.js";
 import type { RecordedInputOf, TurnFor } from "./script-types.js";
 import type { UnitModelScript } from "./units/unit-types.js";
@@ -17,7 +18,9 @@ import { testModule, type TestModule, type TestModuleOptions } from "./test-modu
  * scripted models, at `$0`, with no `@Workflow` or `@Application` of the project. An agent's prompt,
  * model, tools and judges are its own declaration, so the test assembles the application around it:
  * a one-agent workflow of its own, the options and the `components` a test lists. Naming `workflow`
- * runs the agent as that workflow configures it (its defaults, its policies, its services).
+ * runs the agent as that workflow configures it (its defaults, its policies, its services); the
+ * application's `defaults` are not found from a workflow, so a test names the ones it needs in
+ * `defaults`, and `maxTokens` and the action `timeout` it leaves out are the test runner's.
  */
 
 /** What `testAgent` takes: the module's options, and optionally the workflow the agent is a node of. */
@@ -122,6 +125,13 @@ export async function testAgent<TAgent extends Class>(
   const module = await testModule({
     budgets: TEST_RUNNER_BUDGETS,
     ...rest,
+    // the bounds a workflow leaves to its application: a test holds no application, so a field the
+    // test and the workflow name nothing for is the test runner's (the lowest rung; the workflow's own wins)
+    defaults: {
+      ...rest.defaults,
+      models: { maxTokens: TEST_RUNNER_MAX_TOKENS, ...rest.defaults?.models },
+      actions: { timeout: TEST_RUNNER_ACTION_TIMEOUT, ...rest.defaults?.actions },
+    },
     modelProvider: provider,
     components: [...new Set([...own, provider, ...components])],
   });

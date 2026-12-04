@@ -64,6 +64,20 @@ interface AgentPath {
   toOneOf(branches: readonly unknown[]): FlowPath;
 }
 
+/**
+ * What the start gives the scope: the agent's fields, with a `historyOf(X)` field given as `X` —
+ * a start writes values, and the agent reads them with the history the run keeps.
+ */
+function startInputOf(input: AgentOptions["input"]): WorkflowStartInput {
+  if (input === undefined) return { message: WorkflowStartTextDto };
+  return Object.fromEntries(
+    Object.entries(input).map(([field, shape]) => [
+      field,
+      isWrapper(shape) && shape.kind === Wrapper.History ? shape.dto : shape,
+    ]),
+  );
+}
+
 /** A fresh workflow of one start, the agent and a finish for each class it answers with. */
 export function agentWorkflowOf(agent: Class): Class {
   const options = agentOptionsOf(agent);
@@ -71,7 +85,7 @@ export function agentWorkflowOf(agent: Class): Class {
     name: "agent-test-workflow-start",
     description: "The input of the agent under test",
     // a map of the agent's own fields: the start gives the scope everything the agent reads
-    input: (options.input ?? { message: WorkflowStartTextDto }) as WorkflowStartInput,
+    input: startInputOf(options.input),
   })
   class AgentTestStart {}
   const finishes = answerShapesOf(options.output).map(finishOf);
