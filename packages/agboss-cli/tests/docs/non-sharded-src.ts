@@ -231,4 +231,12 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "the help and the failure codes of the evolve commands (#1031): `CommandSpec` documentation and the `cli-codes` list of `eval diff` and `eval migrate-cases`, text and tables that the completeness tests of tests/cli/command-completeness.test.ts and the codes test hold against the source; no decision of the trust model",
     ["src/cli/cli-codes-evolve.ts", "src/cli/eval-evolve-docs.ts"],
   ),
+  ...reviewed(
+    "the gate's blind-node check (#867, decision 130): `eval.noBlindNodes` of `gates.yaml` reads the application's graph, the ledger and the committed baselines and fails `gate check` on a node no approved case ran live with a check on it; the coverage it reads is built by the shard-less `src/eval/node-coverage/**`, and a finding is advice on a project's coverage that decides no signature, spend, lease or fence; every change is read against tests/cli/eval-coverage.test.ts",
+    ["src/cli/check-coverage.ts"],
+  ),
+  ...reviewed(
+    "the failure codes of the supply-chain stage (#1485): `cli-codes` rows (a code, what it means, what to do) that the codes test holds against the source; the stage and the verification are mutated by the shard `supply-chain`, and these rows decide nothing",
+    ["src/cli/cli-codes-supply-chain.ts"],
+  ),
 ]);
