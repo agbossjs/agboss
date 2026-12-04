@@ -105,7 +105,7 @@ const KIND_OF_TYPE: Readonly<Record<string, MetricKind>> = {
 };
 
 /** Every label value the code can give, by key. */
-const BOUNDED: Readonly<Record<string, readonly string[]>> = {
+const BOUNDED: Readonly<Record<string, readonly (string | boolean)[]>> = {
   reason: [
     ...Object.values(LeaseTakeoverReason),
     ...Object.values(HandOverReason),
