@@ -1,8 +1,5 @@
 import { EvalSuite, evalCase, toolCall } from "@agboss/core/eval";
-import {
-  LookupAgent,
-  LookupTool,
-} from "@agboss/fixtures/evals.fixture.js";
+import { LookupAgent, LookupTool } from "@agboss/fixtures/evals.fixture.js";
 
 @EvalSuite({
   name: "lookup-agent-eval-suite",

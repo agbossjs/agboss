@@ -1,8 +1,5 @@
 import { EvalSuite, EvalTier, evalCase, toolCall, turn } from "@agboss/core/eval";
-import {
-  AskWorkflowStart,
-  LookupTool,
-} from "@agboss/fixtures/evals.fixture.js";
+import { AskWorkflowStart, LookupTool } from "@agboss/fixtures/evals.fixture.js";
 
 @EvalSuite({
   name: "steady-eval-suite",
