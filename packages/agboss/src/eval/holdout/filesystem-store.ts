@@ -81,14 +81,9 @@ function writeBundleOf(bundles: string, digest: string, text: string): void {
   try {
     mkdirSync(bundles, { recursive: true, mode: 0o700 });
     writeWhole(bundles, join(bundles, `${digest}.jsonl`), text, false);
-  } catch {
-    throw unavailable();
+  } catch (error) {
+    throw error instanceof HoldoutStoreError ? error : unavailable();
   }
-}
-
-/** A chain file that is gone or no regular file: the chain is not the one that was written. */
-function corrupt(): never {
-  throw new HoldoutStoreError({ reason: "corrupt" });
 }
 
 /** The chain's records in the order of their numbers, one a line. */
@@ -101,9 +96,10 @@ function readChainOf(chain: string): string {
     throw unavailable();
   }
   const names = listed.filter((name) => isChainFile(name));
-  // Stryker disable next-line MethodExpression: equivalent where the file system lists a directory in order
   names.sort();
-  const lines = names.map((name) => (readRegular(join(chain, name)) ?? corrupt()).trimEnd());
+  // a file that vanished between the listing and the read is an empty line, which is no record: the chain then does not verify
+  // Stryker disable next-line StringLiteral: equivalent: only that race reaches the fallback, and any text of it is no record either
+  const lines = names.map((name) => (readRegular(join(chain, name)) ?? "").trimEnd());
   return lines.length === 0 ? "" : `${lines.join("\n")}\n`;
 }
 

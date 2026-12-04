@@ -7,6 +7,7 @@ import { canonicalJson, sha256Hex, withoutKey } from "../../trust/canonical.js";
  * opaque ids and surface hashes, and a query only by its gap: no case name, input or per-case result is in it.
  */
 
+// Stryker disable next-line StringLiteral: equivalent: a module-level constant is changed before any test runs, and signer and verifier read the same one
 export const HOLDOUT_NAMESPACE = "agboss.holdout.v1";
 
 export type CustodianKind = "publish" | "burn" | "rotate";
@@ -157,20 +158,23 @@ function shapeOf(value: Record<string, unknown>): Readonly<Record<string, Check>
     ? {
         ...OPEN,
         phase: isOneOf("close"),
-        holdoutGap: (gap) => typeof gap === "number" && Number.isFinite(gap),
+        holdoutGap: (gap) => Number.isFinite(gap),
         verdict: isOneOf("pass", "fail"),
       }
     : OPEN;
 }
 
-/** The record a parsed line is, when it has exactly the keys of its kind and each is of its type: an extra key is a field nothing signed meaningfully. */
-export function holdoutRecordOfValue(value: unknown): HoldoutRecord | undefined {
-  if (!isObject(value)) return undefined;
-  const shape = shapeOf(value);
-  const fits =
+/** Whether a parsed line has exactly the keys of its kind, each of its type: an extra key is a field nothing signed meaningfully. */
+function fitsShape(value: object, shape: Readonly<Record<string, Check>>): value is HoldoutRecord {
+  return (
     Object.keys(value).every((key) => Object.hasOwn(shape, key)) &&
-    Object.entries(shape).every(([key, check]) => check(value[key]));
-  return fits ? (value as unknown as HoldoutRecord) : undefined;
+    Object.entries(shape).every(([key, check]) => check(Reflect.get(value, key)))
+  );
+}
+
+/** The record a parsed line is, when it has the shape of one. */
+export function holdoutRecordOfValue(value: unknown): HoldoutRecord | undefined {
+  return isObject(value) && fitsShape(value, shapeOf(value)) ? value : undefined;
 }
 
 /** The records of a chain's text, each line parsed: the first line that is no record ends it, reported by its number. */

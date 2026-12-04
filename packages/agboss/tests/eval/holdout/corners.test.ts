@@ -288,21 +288,17 @@ describe("#1468 corners: the burn and the rotation keep their records exact", ()
     expect(burned.record).toMatchObject({ retires: [refLow, refHigh] });
     // unsorted retires of a rotation are signed sorted
     const next = bundleOf(caseOf("y"));
+    const [low, high] = [
+      holdoutReferenceOf(other.digest),
+      holdoutReferenceOf(planned.remaining.digest),
+    ].sort();
     const rotated = await change(world, {
       kind: "rotate",
       suite: "s",
       bundle: next,
-      retires: [
-        holdoutReferenceOf(other.digest),
-        holdoutReferenceOf(planned.remaining.digest),
-      ].reverse(),
+      retires: [must(high), must(low)],
     });
-    expect(rotated.record).toMatchObject({
-      retires: [
-        holdoutReferenceOf(other.digest),
-        holdoutReferenceOf(planned.remaining.digest),
-      ].sort(),
-    });
+    expect(rotated.record).toMatchObject({ retires: [low, high] });
     // the items of a record are sorted by id
     const ids = (rotated.record as { items: { id: string }[] }).items.map((one) => one.id);
     expect(ids).toEqual([...ids].sort());
@@ -713,4 +709,36 @@ describe("#1468 corners: the canary sweep", () => {
     expect(canarySweep([one, two], ["marker"], base)).toEqual(["a/f.txt", "b/f.txt"]);
   });
   const dirOf = (): string => mkdtempSync(join(tmpdir(), "agboss-holdout-sweep-"));
+});
+
+describe("#1468 corners: errors and the state a fresh suite starts from", () => {
+  it("keep their cause and carry a literal code", () => {
+    const cause = new Error("under it");
+    expect(new HoldoutUnavailableError({ reason: HoldoutRefusal.NoStore, cause }).cause).toBe(
+      cause,
+    );
+    const store = new HoldoutStoreError({ reason: "corrupt", cause });
+    expect(store.cause).toBe(cause);
+    expect(store.code).toBe("holdout.store-failed");
+    expect(store.message).toBe("the holdout store failed (corrupt)");
+  });
+
+  it("starts a suite with no closed run, and records each close in order", async () => {
+    const world = worldOf();
+    const bundle = bundleOf(caseOf("a"));
+    const published = await change(world, { kind: "publish", suite: "s", bundle });
+    expect(must(published.state.suites.get("s")).runs).toEqual([]);
+  });
+
+  it("refuses a store whose rename onto a place that is a folder fails for another reason than a lost race", async () => {
+    const root = mkdtempSync(join(tmpdir(), "agboss-holdout-rename-"));
+    const text = '{"name":"a"}\n';
+    const digest = sha256Hex(text);
+    mkdirSync(join(root, "bundles", `${digest}.jsonl`), { recursive: true });
+    const error = await createFilesystemHoldoutStore(root)
+      .writeBundle(digest, text)
+      .catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(HoldoutStoreError);
+    expect((error as HoldoutStoreError).reason).toBe("unavailable");
+  });
 });

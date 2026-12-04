@@ -4,6 +4,7 @@
  */
 import type { EvalRunReport } from "@agboss/core/eval";
 import { describe, expect, it } from "vitest";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import { holdoutSeamOf, passRateOf, type HoldoutSeamAsk } from "../../src/eval/holdout-seam.js";
 import { hasOpenSsh, released, SUITE } from "./holdout-released.js";
 
@@ -14,9 +15,9 @@ describe("the pass rate the gate counts", () => {
 });
 
 const visible = (passHatK: number, cases = 10) =>
-  [
+  asFixture<readonly EvalRunReport[]>([
     { suite: SUITE, summary: { cases, passHatK }, judges: [{ provider: "p", model: "m" }] },
-  ] as unknown as readonly EvalRunReport[];
+  ]);
 const ask = (over: Partial<HoldoutSeamAsk> = {}): HoldoutSeamAsk => ({
   trigger: "release",
   isRun: true,

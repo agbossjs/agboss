@@ -12,12 +12,17 @@ import {
   type PassRate,
 } from "@agboss/core/internal";
 import type { EvalCase } from "@agboss/core/eval";
+
 import { loadCliApplication } from "../cli/cli-application.js";
 import { loadOptions, type CommandContext } from "../cli/context.js";
 import { isCutShort } from "./baseline-save.js";
 import { passRateOf } from "./holdout-seam.js";
 import { runOptionsOf } from "./run-options.js";
 import { buildOf, isNodeSuite, meterOf, nodeRanOf, runningOf, type Shared } from "./run-shared.js";
+
+/** A hidden record as a case: a record is the pure data of one, and its `name` was checked when the set was made (a record that is not is dropped, and the count of the run then no longer matches the set). */
+const isEvalCase = (record: object): record is EvalCase =>
+  typeof Reflect.get(record, "name") === "string";
 
 /**
  * The hidden evaluation itself (#1468, AC2), run only inside the child process of `holdout-child.ts`: the application and the
@@ -46,7 +51,7 @@ export async function preparedOf(
   const hidden =
     own === undefined
       ? undefined
-      : hiddenSuiteOf(own.suite, cases.map((one) => one.record) as unknown as readonly EvalCase[]);
+      : hiddenSuiteOf(own.suite, cases.map((one) => one.record).filter(isEvalCase));
   if (own === undefined || hidden === undefined)
     throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
   const meta = evalSuiteOf(own.suite);

@@ -1,3 +1,4 @@
+import { asFixture } from "../../helpers/as-fixture.js";
 import { createHash } from "node:crypto";
 import {
   appendHoldoutRecord,
@@ -190,7 +191,7 @@ export function lineOf(
           holdoutReference: reference,
           holdoutJudgeHash: "j",
         };
-  const payload = { ...body, ...patch } as unknown as HoldoutPayload;
+  const payload = asFixture<HoldoutPayload>({ ...body, ...patch });
   return JSON.stringify(
     holdoutRecordOf(
       payload,
