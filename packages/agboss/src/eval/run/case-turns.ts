@@ -33,6 +33,8 @@ export type TurnsOutcome =
       readonly error: EvalRunError;
       readonly spentUsd: Usd;
       readonly spentTokens: number;
+      /** The last turn itself threw: what `expectedError` of the case is matched against (#886). */
+      readonly isLastTurn?: boolean;
     };
 
 const errorOf = (error: unknown): EvalRunError =>
@@ -125,8 +127,8 @@ export async function runTurns(
         spentTokens,
       };
     }
+    const isLast = index === turns.length - 1;
     try {
-      const isLast = index === turns.length - 1;
       const ran = await runTurn(
         parts,
         { input: turn.input, isLast, script: turn.pauses ?? [] },
@@ -134,7 +136,7 @@ export async function runTurns(
       );
       last = ran.outputs.at(-1);
     } catch (error) {
-      return { kind: "failed", error: errorOf(error), spentUsd, spentTokens };
+      return { kind: "failed", error: errorOf(error), spentUsd, spentTokens, isLastTurn: isLast };
     }
     if (last === undefined) throw new Error(`case "${written.name}" ran a turn with no output`);
     outputs.push(last);

@@ -3,6 +3,7 @@ import { ExecutionStatus } from "../../app/types.js";
 import { nameOf } from "../../components/name-of.js";
 import { sortedJson } from "../../flow/runtime/json.js";
 import { turnsOfCase, type EvalCase } from "../suite/cases.js";
+import { expectedErrorCodeOf } from "../suite/expected-error.js";
 import { checksOf, toolsOf, type EvalCascade } from "../suite/checks.js";
 import { hasRetrievalExpectations, retrievalDataOf } from "../suite/retrieval-expectations.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
@@ -80,6 +81,8 @@ function caseDataOf(
       : {}),
     checks: checksOf(suite, written).map(checkNameOf),
     expectedStatus: written.expectedStatus ?? ExecutionStatus.Finished,
+    // present only for a case that expects its last turn to fail (#886): no other case's hash changes
+    ...(written.expectedError === undefined ? {} : { expectedError: expectedErrorCodeOf(written) }),
     cascade,
   };
 }

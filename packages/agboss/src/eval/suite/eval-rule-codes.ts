@@ -10,6 +10,7 @@ export type EvalRuleCode =
   | "eval.live-repeats-effect"
   | "eval.relation-not-applicable"
   | "eval.expected-not-applicable"
+  | "eval.expected-error-invalid"
   | "eval.bad-retrieval"
   | "eval.tier-invalid"
   | "eval.slice-invalid"

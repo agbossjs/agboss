@@ -18,6 +18,8 @@ import {
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import { type CaseContextValues } from "./case-frame.js";
 import { runTurns } from "./case-turns.js";
+import { expectedErrorCodeOf } from "../suite/expected-error.js";
+import { turnsStoppedRunOf } from "./case-expected-error.js";
 import { writeCaseHistory } from "./case-history.js";
 import type { PromptLoader } from "../../components/prompt-render.js";
 import { runJudgeCheck, type JudgedTurn } from "./judge-check.js";
@@ -176,8 +178,9 @@ export async function runAttempt(
     written.history ?? [],
   );
   const turns = await runTurns(parts, written, { threadId, values });
-  if (turns.kind === "failed")
-    return failedRunOf(ids, turns.error, turns.spentUsd, { tokens: turns.spentTokens });
+  const expectedError = expectedErrorCodeOf(written);
+  if (turns.kind === "failed" || expectedError !== undefined)
+    return turnsStoppedRunOf(ids, turns, expectedError);
   const { last } = turns;
   const turn = await judgedTurnOf(parts.deps, parts.start.name, { written, turns, values });
   const expected = written.expectedStatus ?? ExecutionStatus.Finished;

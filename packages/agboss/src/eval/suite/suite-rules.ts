@@ -1,3 +1,4 @@
+import { caseFieldViolations } from "./case-field-rules.js";
 import { ComponentKind } from "../../flow/runtime/records.js";
 import { isCodeJudge } from "../../components/judge-decorators.js";
 import { checkedJudgeOf } from "../../components/judge-parts.js";
@@ -23,7 +24,6 @@ import type { JudgeEvalCheck } from "./checks.js";
 import type { EvalSuiteMeta } from "./eval-suite.decorator.js";
 import { boundClassesOf } from "../../a2a/a2a-effect-reach.js";
 import { nodeSuiteViolations } from "./node-suite-rules.js";
-import { retrievalProblemOf } from "./retrieval-expectations.js";
 import { policyViolations } from "./policy-rules.js";
 
 /**
@@ -202,17 +202,6 @@ function startSuiteViolations(meta: EvalSuiteMeta): RuleViolation[] {
   return [...options.map(only), ...cases];
 }
 
-/** `[eval.bad-retrieval]`: a case's `retrieval` expectations that cannot be met or mean nothing (#887). */
-function badRetrievals(meta: EvalSuiteMeta): RuleViolation[] {
-  return meta.cases.flatMap((written) => {
-    if (written.retrieval === undefined) return [];
-    const problem = retrievalProblemOf(written.retrieval);
-    if (problem === undefined) return [];
-    const message = `${meta.name}: case "${written.name}" — retrieval: ${problem}`;
-    return [violation("eval.bad-retrieval", message, [meta.name])];
-  });
-}
-
 /** Every rule violation of a suite on its application. */
 export function evalSuiteViolations(
   application: Class,
@@ -222,7 +211,7 @@ export function evalSuiteViolations(
   const found = [
     ...nameViolations(suite, meta),
     ...duplicateCases(meta),
-    ...badRetrievals(meta),
+    ...caseFieldViolations(meta),
     ...runsViolations(meta),
     ...policyViolations(meta),
   ];

@@ -868,7 +868,7 @@ agboss eval deprecate --case old --suite desk-eval-suite --reason "covered by re
 
 | Item | Its parts |
 | --- | --- |
-| a case | `turns` (inputs and scripted pauses), `history`, `contexts` (the suite's defaults merged), `variants`, `world` (`given`) and the digests of the files it reads, `expected`, `expectedStatus`, `tools`, `retrieval`, `judges`, `hooks`, and `tier`, `tags`, `cohorts`, `isInvariant`, `security` where it has them |
+| a case | `turns` (inputs and scripted pauses), `history`, `contexts` (the suite's defaults merged), `variants`, `world` (`given`) and the digests of the files it reads, `expected`, `expectedStatus`, `expectedError`, `tools`, `retrieval`, `judges`, `hooks`, and `tier`, `tags`, `cohorts`, `isInvariant`, `security` where it has them |
 | a suite's policy | the evaluated `target` or `start`, `toolEvalMode`, the `sandbox` stubs with their source digests, `modelProvider`, the suite's `judges`, `tools` and hooks, `runs`, `cascade`, and slices, tolerances, Pareto budgets and the holdout binding where it has them — **no** set of cases and no file path |
 | a judge | its prompt identity (template, variable slots, rendered prompt, the answer's `schemaHash`), its model identity (never an `endpoint`), threshold, fixtures, tolerances and — for a judge with code — the digest of its source |
 | the project's policy | `gates.yaml`, the resolved `test` and `build` script bodies, the test runner's config, the runtime-affecting `compilerOptions` of `tsconfig.json` (never per node) and the signature level |
@@ -879,6 +879,13 @@ An edit makes it `stale` by itself; an approved item removed with no retirement 
 branches that signed the same item leave a `forked` one, closed by one signature. A project whose
 `gates.yaml` requires a hardware key refuses `eval approve` in a shell nobody can touch the key in
 (`usage.human-touch-required`, exit 2) and prints the command a person runs.
+
+A case that is **meant to fail** says so with `expectedError` (#886): an error code or the class that carries
+one — `expectedError: StepError.PauseExpired` (`"step.pause-expired"`), `GuardrailError.Refused`,
+`LimitError.Budget`. The run passes when its last turn ends in an error with exactly that code (the check is
+named `expected-error`); ending any other way, or in another error, is `execution.error-mismatch`, told by
+codes only. It is exclusive with `expectedStatus` and belongs to a workflow suite
+(`[eval.expected-error-invalid]`).
 
 ### The lifecycle of a case, from the ledger (#870)
 

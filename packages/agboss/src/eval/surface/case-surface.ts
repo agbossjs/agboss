@@ -1,6 +1,7 @@
 import { ExecutionStatus } from "../../app/types.js";
 import { surfaceOf, SurfaceKind, itemIdOf, type Surface } from "../../trust/surface.js";
 import { turnsOfCase, type EvalCase } from "../suite/cases.js";
+import { expectedErrorCodeOf } from "../suite/expected-error.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import { hasRetrievalExpectations, retrievalDataOf } from "../suite/retrieval-expectations.js";
 import type { EvalToolExpectations } from "../suite/tool-expectations.js";
@@ -84,6 +85,10 @@ export function caseSurfaceOf(
       // what it expects
       expected: written.expected,
       expectedStatus: written.expectedStatus ?? ExecutionStatus.Finished,
+      // present only for a case that expects its last turn to fail (#886): no other case's surface changes
+      ...(written.expectedError === undefined
+        ? {}
+        : { expectedError: expectedErrorCodeOf(written) }),
       tools: toolsOf(written),
       retrieval: retrievalOf(written),
       judges: written.judges,
