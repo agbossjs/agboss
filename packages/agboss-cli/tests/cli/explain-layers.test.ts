@@ -46,6 +46,8 @@ describe("#1464 AC3: every code has one layer", () => {
       ["federation.incompatible-schema", "compatibility", 6],
       ["federation.version-not-bumped", "compatibility", 6],
       ["vcr.stale-cassette", "project-gate", 7],
+      ["test.missing", "project-gate", 7],
+      ["test.agent-needs-test-agent", "project-gate", 7],
       ["environment.missing-variable", "project-gate", 7],
       ["model.no-matching-endpoint", "project-gate", 7],
       ["skills.local-edit", "project-gate", 7],

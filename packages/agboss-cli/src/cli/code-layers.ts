@@ -51,6 +51,13 @@ export const LAYER_OF_KIND: Readonly<Record<CliErrorKind, CodeLayer>> = {
 const GATE_PREFIXES: readonly string[] = ["vcr.", "environment.", "skills.", "gates.", "gate."];
 
 /** Model codes only `gate check --models` finds: they come from what a provider lists. */
+/** The test-presence codes of the gate (#997): `[test.*]` of a component without a test. */
+const GATE_TEST_CODES: ReadonlySet<string> = new Set([
+  "test.missing",
+  "test.incomplete",
+  "test.agent-needs-test-agent",
+]);
+
 const GATE_MODEL_CODES: ReadonlySet<string> = new Set([
   "model.no-matching-endpoint",
   "model.unknown-model",
@@ -67,7 +74,11 @@ const LANGUAGE_EXCEPTIONS: ReadonlySet<string> = new Set(["skills.setting-invali
 export function ruleLayerOf(code: string): CodeLayer {
   if (LANGUAGE_EXCEPTIONS.has(code)) return "language";
   if (code.startsWith("federation.")) return "compatibility";
-  if (GATE_MODEL_CODES.has(code) || GATE_PREFIXES.some((prefix) => code.startsWith(prefix)))
+  if (
+    GATE_MODEL_CODES.has(code) ||
+    GATE_TEST_CODES.has(code) ||
+    GATE_PREFIXES.some((prefix) => code.startsWith(prefix))
+  )
     return "project-gate";
   return "language";
 }

@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "n
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { canonicalDigest, SurfaceError } from "@agboss/core/internal";
 import { refuseUnallowed } from "./runner-config-allow.js";
-import { bareOk } from "./runner-config-packages.js";
+import { bareOk, packageEntryOf } from "./runner-config-packages.js";
 import { refuseUnfollowable } from "./runner-config-loads.js";
 
 /** Every config file of the test runner and the bundler: vitest, vite and a vitest workspace, any extension. */
@@ -71,6 +71,8 @@ function fileNamedBy(root: string, config: string, text: string): string | undef
 interface Reached {
   readonly file: string;
   readonly config: boolean;
+  /** An installed package's entry: digested under this name (not its place), and not followed. */
+  readonly label?: string;
 }
 
 const asReached = (file: string): Reached => ({ file, config: RUNNER_CONFIG.test(basename(file)) });
@@ -131,7 +133,10 @@ function namedFile(root: string, config: string, key: string, text: string): Rea
   if (projects !== undefined) return projects;
   if (file !== undefined) return [asReached(file)];
   if (dir !== undefined) return configsIn(dir);
-  if (mayBePackage(root, text)) return [];
+  if (mayBePackage(root, text)) {
+    bareOk(root, config, text, []);
+    return [{ file: packageEntryOf(config, text), config: false, label: `package:${text}` }];
+  }
   throw new SurfaceError({
     path: "runner-config",
     reason: `${relative(dirname(config), config)}: \`${key}\` names "${text}", which is no file of the project, no folder of projects and no installed package: the policy surface cannot follow it`,
@@ -162,7 +167,7 @@ function reachedByConfig(root: string, file: string, text: string): Reached[] {
       });
     return { file: found, config: true };
   };
-  for (const one of reads.bare) bareOk(root, file, one);
+  for (const one of reads.bare) bareOk(root, file, one, reads.aliases);
   const named = reads.named.flatMap((one) => namedFile(root, file, one.key, one.text));
   const others = reads.strings.flatMap((one) => fileNamedBy(root, file, one) ?? []).map(asReached);
   return [
@@ -170,6 +175,15 @@ function reachedByConfig(root: string, file: string, text: string): Reached[] {
     ...named,
     ...others.map((one) => ({ ...one, config: false })),
   ];
+}
+
+/** The closure is followed to its end; a project that reaches more files than the cap is refused, never cut short. */
+function capOk(size: number): void {
+  if (size >= MAX_REACHED)
+    throw new SurfaceError({
+      path: "runner-config",
+      reason: "reaches more files than the policy surface follows",
+    });
 }
 
 /**
@@ -194,19 +208,20 @@ export function runnerDigestsOf(
   const reached = new Map<string, string>();
   // a file is read as config (the allowlist) or as code (its imports followed); the stricter reading wins
   const asConfig = new Set<string>();
+  const labels = new Map<string, string>();
   let queue: Reached[] = [...new Set(start)].map((file) => ({ file, config: true }));
   while (queue.length > 0) {
     const next: Reached[] = [];
-    for (const { file, config } of queue) {
+    for (const { file, config, label } of queue) {
       if (reached.has(file) && (!config || asConfig.has(file))) continue;
-      if (reached.size >= MAX_REACHED)
-        throw new SurfaceError({
-          path: "runner-config",
-          reason: "reaches more files than the policy surface follows",
-        });
+      capOk(reached.size);
       const text = readFileSync(file, "utf8");
       reached.set(file, text);
       if (config) asConfig.add(file);
+      if (label !== undefined) {
+        labels.set(file, label);
+        continue;
+      }
       next.push(
         ...(config
           ? reachedByConfig(root, file, text)
@@ -215,5 +230,7 @@ export function runnerDigestsOf(
     }
     queue = next;
   }
-  return canonicalDigest([...reached].map(([file, text]) => [relative(root, file), text]).sort());
+  return canonicalDigest(
+    [...reached].map(([file, text]) => [labels.get(file) ?? relative(root, file), text]).sort(),
+  );
 }

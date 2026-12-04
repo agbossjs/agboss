@@ -9,12 +9,12 @@ const BROKEN = fixture("cli/broken.workflow.ts");
 const DEEP = fixture("cli/deep.workflow.ts");
 const NEEDS = fixture("cli/env-needs.application.ts");
 
-/** The four gates a lean Day-0 policy declares (#998, decision 49). */
+/** The four gates a lean Day-0 policy declares (#998, decision 49; the tests lines are in gate-tests.test.ts). */
 const GATES = `
 gates:
-  pull-request: { tests: required }
-  protected: { tests: required, attest: [staging] }
-  release: { tests: required, attest: [prod] }
+  pull-request: {}
+  protected: { attest: [staging] }
+  release: { attest: [prod] }
   schedule: {}
 `;
 
@@ -149,7 +149,7 @@ describe("#1464: agboss gate run <trigger>", () => {
         { stage: "language", status: "passed", exitCode: 0 },
         { stage: "gate", status: "passed", exitCode: 0 },
       ],
-      pending: ["supply-chain", "tests", "attest"],
+      pending: ["supply-chain", "attest"],
     });
     expect((envelope(call).warnings as string[]).join("\n")).toContain(
       "[gate.stage-pending] supply-chain",
@@ -159,7 +159,7 @@ describe("#1464: agboss gate run <trigger>", () => {
   it("a pull request declares no supply-chain or attestation stage", async () => {
     const call = await gate(["run", "pull-request"], WORKFLOW, project(GATES));
 
-    expect(runResult(call).pending).toEqual(["tests"]);
+    expect(runResult(call).pending).toEqual([]);
   });
 
   it("without a gates.yaml there is nothing to run: a usage error, exit 2", async () => {

@@ -7,6 +7,7 @@ language: { warnings: error }
 compatibility: { warnings: error, against: [snapshots/] }
 # every VCR cassette under the project against the components, no test run (#395)
 cassettes: {}
+tests: { required: true, command: "npm test" }
 gates:
   pull-request: {}
   protected: {}

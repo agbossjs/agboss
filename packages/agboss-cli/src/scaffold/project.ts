@@ -110,6 +110,7 @@ export function planProject(spec: WorkflowSpec): FileToWrite[] {
     { path: "vitest.config.ts", content: render("project/vitest.config.ts.tmpl", {}) },
     // `npm run lint` (#388): typescript-eslint and the AGBoss rules (`@agboss/core/eslint`)
     { path: "eslint.config.js", content: render("project/eslint.config.js.tmpl", {}) },
+    { path: "gates.yaml", content: render("project/gates.yaml.tmpl", {}) },
     { path: ".env.example", content: render("project/env.example.tmpl", {}) },
     { path: ".gitignore", content: render("project/gitignore.tmpl", {}) },
     { path: "README.md", content: render("project/README.md.tmpl", variables) },

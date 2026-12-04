@@ -37,11 +37,11 @@ export const SCAFFOLD_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   generate: {
     category: "Scaffolding",
     summary:
-      "add a workflow, agent, router, arbiter, tool, MCP server, knowledge base or OpenAPI tools, wired, or an eval case drafted from a kept execution (alias g)",
+      "add a workflow, agent, router, arbiter, tool, action, service, channel, guardrail, PII policy, judge, eval suite, MCP server, knowledge base or OpenAPI tools, or draft tests for what has none (alias g)",
     description:
-      "Adds one component and wires it into the project: the files it needs, the registration in the workflow and the application, and a test. An existing file is a conflict (exit 4) unless --force; --force keeps the wiring already in a file, --reset drops it. --dry-run shows the files and writes nothing.",
+      "Adds one component and wires it into the project: the files it needs, the registration in the workflow and the application, and a test (a draft of todos for a component with behaviour: the project gate reports it as [test.incomplete] until it asserts something). generate test <src-file>… or --missing writes those drafts for components that have no test. An existing file is a conflict (exit 4) unless --force; --force keeps the wiring already in a file, --reset drops it. --dry-run shows the files and writes nothing.",
     usage:
-      "agboss generate <workflow|agent|router|arbiter|tool|mcp|rag|openapi|eval-case> <name> [--workflow <name>] [options]",
+      "agboss generate <workflow|agent|router|arbiter|tool|action|service|channel|guardrail|pii-policy|judge|eval-suite|mcp|rag|openapi|eval-case> <name> [--workflow <name>] [options] | agboss generate test (<src-file>… | --missing) [--dry-run]",
     positionals: "<kind> <name> (the full name: billing-agent, refund-tool, policies-rag, …)",
     options: [
       text("workflow", "<name>", "the workflow to add to, by its full name (desk-workflow)"),
@@ -55,6 +55,11 @@ export const SCAFFOLD_COMMANDS: Readonly<Record<string, CommandSpec>> = {
       text("command", "<cmd>", "mcp: a server started with this command (with --tool <name>)"),
       text("tool", "<name>", "mcp: the server's tool"),
       text("folder", "<dir>", "rag: the folder of notes"),
+      text("target", "<class>", "channel: the @ToolApproval or @ExternalTask class it serves"),
+      flag(
+        "missing",
+        "test: a draft test for every component the application reaches that has none (never over a file that exists)",
+      ),
       text(
         "url",
         "<file|url>",
@@ -73,6 +78,7 @@ export const SCAFFOLD_COMMANDS: Readonly<Record<string, CommandSpec>> = {
     examples: [
       { command: "agboss generate agent billing-agent --workflow desk-workflow --dry-run --json" },
       { command: "agboss generate tool refund-tool --agent billing-agent --json" },
+      { command: "agboss generate test --missing --dry-run --json" },
       {
         command:
           "agboss generate eval-case refund-case --from-execution ex-123 --suite refunds-eval-suite",

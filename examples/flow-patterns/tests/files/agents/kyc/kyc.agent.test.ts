@@ -1,0 +1,21 @@
+import { testAgent } from "@agboss/core/testing";
+import { seconds } from "@agboss/core/units";
+import { describe, expect, it } from "vitest";
+import { KycAgent } from "../../../../src/files/agents/kyc/kyc.agent.js";
+import { KycWorkflow } from "../../../../src/files/workflows/kyc/kyc.workflow.js";
+
+describe("kyc-agent", () => {
+  it("reads the prompt it declares, with the message in it", async () => {
+    // the agent as its workflow configures it, on the application's defaults, as a workflow alone has none (its file policy, its history input) — no model call
+    const agent = await testAgent(KycAgent, {
+      workflow: KycWorkflow,
+      defaults: { models: { maxTokens: 8192 }, actions: { timeout: seconds(30) } },
+    });
+
+    const { instructions, message } = await agent.renderPrompt("Hello");
+
+    expect(instructions).not.toBe("");
+    expect(message).toContain("Hello");
+    await agent.close();
+  });
+});
