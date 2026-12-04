@@ -89,7 +89,7 @@ export const SINCE_TEXT = `
   pii.duplicate-target pii.original-file pii.redacted-needs-kinds pii.secret-required
   prompt.invalid-variable prompt.secret-in-instructions prompt.unused-variable
   rag.custom-scope-missing-resolver rag.not-a-reranker rag.rerank-invalid rag.scope-required
-  skills.link-blocked skills.link-failed skills.moved skills.outside-project skills.shadowed
+  skills.link-blocked skills.link-failed skills.outside-project skills.shadowed
   storage.cluster-needs-durable-lease-store storage.database-required storage.driver-invalid
   storage.not-a-storage storage.providers-conflict storage.retention-conflict storage.secret-shared
   storage.ttl-invalid tool-interceptor.duplicate-hook tool-interceptor.duplicate-tool-name

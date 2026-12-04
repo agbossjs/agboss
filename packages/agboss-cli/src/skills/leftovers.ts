@@ -17,7 +17,7 @@ import type { SkillsWarning } from "./status.js";
 
 /**
  * What a crashed swap leaves (#983 D1, #999): `.agents/.agboss-skills-<skill>-<random>` (the new
- * folder) and `-old` (the previous one) — and in `.claude/skills/` the names 0.1.x wrote. A crash
+ * folder) and `-old` (the previous one), in `.agents/` and in `.claude/skills/`. A crash
  * between the swap's two renames leaves no `.agents/skills/<skill>` at all and the project's own
  * files only here: the next sync restores the newest complete leftover of that skill first, and a
  * leftover is deleted only when nothing of the project's is lost with it.

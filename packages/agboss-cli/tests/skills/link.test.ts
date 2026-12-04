@@ -148,7 +148,10 @@ describe("#983 AC6: what is in the way, and a link that cannot be made", () => {
     symlinkSync(join(dangling, "nowhere"), linkOf(dangling), "dir");
     const managed = project();
     const old = root();
-    writeFileSync(join(old, MANIFEST_FILE), '{ "version": "0.0.1", "files": {} }');
+    writeFileSync(
+      join(old, MANIFEST_FILE),
+      '{ "version": "0.0.1", "apiLine": "0.0", "revision": 0, "files": {} }',
+    );
     mkdirSync(join(managed, ".claude/skills"), { recursive: true });
     symlinkSync(old, linkOf(managed), "dir");
 

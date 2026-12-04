@@ -12,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   symlinkSync,
   unlinkSync,
   utimesSync,
@@ -41,7 +42,12 @@ function projectWithOwnFile(): string {
   const manifest = readManifest(copyOf(root));
   writeFileSync(
     join(copyOf(root), MANIFEST_FILE),
-    JSON.stringify({ version: "0.1.0", files: manifest?.files ?? {} }),
+    JSON.stringify({
+      version: "0.1.0",
+      apiLine: "0.1",
+      revision: 0,
+      files: manifest?.files ?? {},
+    }),
   );
   mkdirSync(join(copyOf(root), "team"));
   writeFileSync(join(copyOf(root), "team/mine.md"), "the team's rules");
@@ -147,29 +153,18 @@ describe("#1013 acceptance: only a leftover with a valid manifest is restored", 
 });
 
 describe("#983 D2: no write through a link inside the managed folder", () => {
-  /** The crafted layout: a managed 0.1.x folder with `extra/planted.md`; the copy's `extra` is a link outside. */
-  function craftedMigration(): { root: string; outside: string } {
+  it("#983 D2: a symlinked subfolder in the copy is replaced by a real one, nothing written outside", () => {
     const root = mkdtempSync(join(tmpdir(), "agboss-link-"));
     const outside = mkdtempSync(join(tmpdir(), "agboss-outside-"));
     sync(root);
-    unlinkSync(join(root, ".claude/skills/agboss"));
-    cpSync(copyOf(root), join(root, ".claude/skills/agboss"), { recursive: true });
-    mkdirSync(join(root, ".claude/skills/agboss/extra"));
-    writeFileSync(join(root, ".claude/skills/agboss/extra/planted.md"), "planted");
-    symlinkSync(outside, join(copyOf(root), "extra"), "dir");
-    return { root, outside };
-  }
+    rmSync(join(copyOf(root), "references"), { recursive: true });
+    symlinkSync(outside, join(copyOf(root), "references"), "dir");
 
-  it("#983 D2: a symlinked subfolder in the copy: [skills.outside-project], nothing written outside", () => {
-    const { root, outside } = craftedMigration();
+    sync(root);
 
-    const done = sync(root);
-
-    expect(done.warnings.map((warning) => warning.code)).toContain(
-      SkillsWarningCode.OutsideProject,
-    );
     expect(readdirSync(outside)).toEqual([]);
-    expect(existsSync(join(root, ".claude/skills/agboss/extra/planted.md"))).toBe(true);
+    expect(lstatSync(join(copyOf(root), "references")).isSymbolicLink()).toBe(false);
+    expect(readdirSync(join(copyOf(root), "references")).length).toBeGreaterThan(0);
   });
 
   it("#983 D2: a symlinked file in the copy pointing outside is replaced, never written through", () => {

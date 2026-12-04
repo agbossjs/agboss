@@ -20,7 +20,10 @@ export function oldProject(): string {
   syncSkills({ root, isEnabled: true }, "check", noHome);
   const copy = join(root, ".agents/skills/agboss");
   const files = readManifest(copy)?.files ?? {};
-  writeFileSync(join(copy, MANIFEST_FILE), JSON.stringify({ version: "0.1.0", files }));
+  writeFileSync(
+    join(copy, MANIFEST_FILE),
+    JSON.stringify({ version: "0.1.0", apiLine: "0.1", revision: 0, files }),
+  );
   return root;
 }
 

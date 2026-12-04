@@ -9,8 +9,9 @@ import { apiLineOf } from "./versions.js";
  * The manifest of one skill folder (#305, #999): `.agboss-skills.json` — the `agboss` version the
  * files were written for, its API line (`0.1`), the skills revision (`0` for the bundle itself; an
  * out-of-band update raises it) and the sha256 of each file, so a sync tells an upgrade, a missing
- * file, a hand edit and a newer revision apart without the source at hand. A manifest without
- * `files` is an install no hashes vouch for.
+ * file, a hand edit and a newer revision apart without the source at hand. One format only: a
+ * manifest without `revision` or `files` (an older or a broken one) is not read — the folder is
+ * `needs-sync` and a sync rewrites it (#999, clean slate).
  */
 
 /** The manifest's file name inside the skills folder. */
@@ -22,19 +23,19 @@ export type SkillFileHashes = Readonly<Record<string, string>>;
 /** What `.agboss-skills.json` holds. */
 export interface SkillsManifest {
   readonly version: string;
-  /** `major.minor` of `version`: the manifest's own word, else derived from it. */
-  readonly apiLine: string | undefined;
+  /** `major.minor` of `version`. */
+  readonly apiLine: string;
   /** The skills revision on top of `version`. */
   readonly revision: number;
-  /** The hash of each file; undefined for an install that carries none. */
-  readonly files: SkillFileHashes | undefined;
+  /** The hash of each file. */
+  readonly files: SkillFileHashes;
 }
 
 const ManifestSchema = z.object({
   version: z.string().min(1),
-  apiLine: z.string().min(1).optional(),
-  revision: z.number().int().nonnegative().optional(),
-  files: z.record(z.string(), z.string()).optional(),
+  apiLine: z.string().min(1),
+  revision: z.number().int().nonnegative(),
+  files: z.record(z.string(), z.string()),
 });
 
 /** `sha256-<hex>` of a text. */
@@ -48,7 +49,7 @@ export const manifestOf = (
   revision = 0,
 ): SkillsManifest => ({
   version,
-  apiLine: apiLineOf(version),
+  apiLine: apiLineOf(version) ?? version,
   revision,
   files: Object.fromEntries(files.map((file) => [file.path, hashOf(file.content)])),
 });
@@ -57,15 +58,17 @@ export const manifestOf = (
 export const manifestText = (manifest: SkillsManifest): string =>
   `${JSON.stringify(manifest, null, 2)}\n`;
 
-/** The folder's manifest; undefined when it is missing or not a manifest (then nothing is managed). */
+/** Whether the folder has a manifest file, readable or not: one that `readManifest` cannot read is `needs-sync`. */
+export const hasManifestFile = (folder: string): boolean => existsSync(join(folder, MANIFEST_FILE));
+
+/** The folder's manifest; undefined when it is missing, old or broken (then nothing is managed). */
 export function readManifest(folder: string): SkillsManifest | undefined {
   const file = join(folder, MANIFEST_FILE);
   if (!existsSync(file)) return undefined;
   try {
     const parsed = ManifestSchema.safeParse(JSON.parse(readFileSync(file, "utf8")));
     if (!parsed.success) return undefined;
-    const { version, apiLine, revision, files } = parsed.data;
-    return { version, apiLine: apiLine ?? apiLineOf(version), revision: revision ?? 0, files };
+    return parsed.data;
   } catch {
     return undefined;
   }
