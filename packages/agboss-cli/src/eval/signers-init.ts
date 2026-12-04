@@ -19,7 +19,7 @@ import {
   trustedEnvOf,
 } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
-import { policyExclusionsOf, policySurfaceOf } from "./project-policy.js";
+import { policySurfaceOf } from "./project-policy.js";
 import { appendRecord, requireHuman, signerOf } from "./signers-registry.js";
 import { publicKeyTextOf, signWithSshKeygen } from "./ssh-sign.js";
 import { saveLocalPin, trustPathsOf } from "./trust-store.js";
@@ -32,7 +32,7 @@ function signPolicy(
   genesis: string,
 ): string | undefined {
   if (!["gates.yaml", "gates.yml"].some((name) => existsSync(join(root, name)))) return undefined;
-  const policy = policySurfaceOf(root, {}, policyExclusionsOf(context, root));
+  const policy = policySurfaceOf(root, {});
   const signing = publicKeyOfLine(publicKeyTextOf(key));
   if (signing === undefined) return undefined;
   const payload = batchPayloadOf(genesis, signing.fingerprint, new Date().toISOString(), [

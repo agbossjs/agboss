@@ -18,7 +18,7 @@ import {
 import { affectedTriggerOf } from "./judge-gate-trust.js";
 import { usageError } from "../cli/errors.js";
 import { baselineSourceOf, type BaselineSource } from "./affected-baseline.js";
-import { policyExclusionsOf, policySurfaceOf } from "./project-policy.js";
+import { policySurfaceOf } from "./project-policy.js";
 import { applicationIdentityOf } from "./application-identity.js";
 import { runtimeIdentityOf } from "./runtime-identity.js";
 import type { BaselineRuntime } from "./baseline-compact.js";
@@ -79,21 +79,16 @@ const hashesOf = (
 function policyOf(
   root: string,
   known: SourceContext,
-  context: CommandContext,
 ): { readonly surface?: Surface; readonly failure?: string; readonly touched: Touched } {
   const touched = new Touched();
   try {
-    const surface = policySurfaceOf(
-      root,
-      {
-        ...known,
-        sourceDigestOf: (cls) => {
-          touched.note(cls);
-          return known.sourceDigestOf?.(cls);
-        },
+    const surface = policySurfaceOf(root, {
+      ...known,
+      sourceDigestOf: (cls) => {
+        touched.note(cls);
+        return known.sourceDigestOf?.(cls);
       },
-      policyExclusionsOf(context, root),
-    );
+    });
     return { surface, touched };
   } catch (error) {
     if (!(error instanceof SurfaceError)) throw error;
@@ -178,7 +173,7 @@ export async function standingsOf(
     root,
     known,
     runtime: runtimeIdentityOf(root),
-    policy: policyOf(root, known, context),
+    policy: policyOf(root, known),
     work: {},
   };
   const standings = new Map<string, SuiteStanding>();

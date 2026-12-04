@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import {
   policyOfYaml,
   projectPolicySurfaceOf,
@@ -8,10 +8,7 @@ import {
   type SurfaceContext,
 } from "@agboss/core/internal";
 import ts from "typescript";
-import { textOption, type CommandContext } from "../cli/context.js";
-import { DEFAULT_BASELINE_DIR } from "./baseline.js";
-import { trustPathsOf } from "./trust-store.js";
-import { policyFilesOf, type PolicyScanOptions } from "./policy-files.js";
+import { policyFilesOf } from "./policy-files.js";
 
 /**
  * The project's own policy surface (#1466, decision 113, ADR-0038): `gates.yaml`, the signature level and
@@ -45,29 +42,31 @@ export function compilerOptionsOf(root: string): Readonly<Record<string, unknown
   return parsed.options;
 }
 
-/** The surface of the project's own policy at `root`; `options.excluded` are the files the command's own options name (the ledger, the registry, the baselines). */
-export function policySurfaceOf(
-  root: string,
-  context: SurfaceContext,
-  options: PolicyScanOptions = {},
-): Surface {
+/** The surface of the project's own policy at `root`. */
+export function policySurfaceOf(root: string, context: SurfaceContext): Surface {
   const gates = gatesOf(root);
   return projectPolicySurfaceOf(
     {
       policy: gates,
-      files: policyFilesOf(root, gates, options),
+      files: policyFilesOf(root, gates),
       ...(gates?.signing?.mode === undefined ? {} : { signatureLevel: gates.signing.mode }),
     },
     context,
   );
 }
 
-/** What the command's own options name and the policy area leaves out: the ledger, the registry and the baselines (each is protected another way, and a policy hash inside one would be a cycle). */
-export function policyExclusionsOf(context: CommandContext, root: string): PolicyScanOptions {
-  const paths = trustPathsOf(context, root);
-  const baselines = resolve(
-    context.io.cwd,
-    textOption(context.values, "baseline-dir") ?? join(root, DEFAULT_BASELINE_DIR),
-  );
-  return { excluded: [paths.ledger, paths.signers, baselines] };
+const RUNNER_CONFIG = /^(?:vitest\.(?:config|workspace)|vite\.config)\.[^/]+$/u;
+
+/** A runner config in the project and no `policy.include`: the residual boundary (ADR-0038) said out loud; none otherwise. */
+export function runnerBoundaryWarningOf(root: string, gates: unknown): string | undefined {
+  const policy = (gates as { policy?: { include?: unknown } } | undefined)?.policy;
+  if (Array.isArray(policy?.include) && policy.include.length > 0) return undefined;
+  let names: string[];
+  try {
+    names = readdirSync(root);
+  } catch {
+    return undefined;
+  }
+  if (!names.some((name) => RUNNER_CONFIG.test(name))) return undefined;
+  return "policy area: setup files a test runner loads from tests/ (setupFiles, globalSetup) are not protected unless named in policy.include (ADR-0038)";
 }

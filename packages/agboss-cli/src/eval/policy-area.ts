@@ -21,12 +21,33 @@ const DEFAULT_EXCLUDED = [
   "node_modules/**",
   ".agboss/**",
   "coverage/**",
-  ".env",
-  ".env.local",
-  ".env.*.local",
   "__cassettes__/**",
   "**/*.cassette.json",
   "**/*.tool-cassette.json",
+] as const;
+
+/** A secrets file: out of the area when untracked; tracked in git it fails closed (a leak and a policy input at once). */
+const SECRETS = [".env", ".env.local", ".env.*.local"] as const;
+
+/** Runner, bundler, linter and compiler configs: in the area wherever they are, even under `src/**` or `tests/**` and whatever `policy.exclude` says. */
+const PINNED_NAME =
+  /^(?:vitest\.(?:config|workspace)|vite\.config|eslint\.config)\.[^/]+$|^tsconfig(?:\.[^/]+)?\.json$/u;
+
+/** Paths a `policy.exclude` may never take out: the gate policy, CI, scripts, the manifest and the lockfiles. */
+const NEVER_EXCLUDED = [
+  "gates.yaml",
+  "gates.yml",
+  ".github",
+  ".github/workflows/ci.yml",
+  "scripts",
+  "scripts/check.mjs",
+  "package.json",
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "yarn.lock",
+  "pnpm-lock.yaml",
+  "bun.lockb",
+  "bun.lock",
 ] as const;
 
 /** The default folder of a build's output, when `gates.yaml` names none. */
@@ -100,23 +121,18 @@ function insideOf(root: string, name: string, where: string): string {
   return path;
 }
 
-/** The files and folders the command's own options name (the ledger, the registry, the baselines): excluded, being protected another way. */
-export interface PolicyScanOptions {
-  /** Absolute paths of files or folders. */
-  readonly excluded?: readonly string[];
-}
-
 /** The decision of one path: whether it is in the policy area. */
 export function areaOf(
   root: string,
   gates: unknown,
-  options: PolicyScanOptions,
 ): {
   readonly isIn: (path: string) => boolean;
   readonly hasInclude: boolean;
   /** Install output, build output, coverage and the framework's folder: left out as output, so a tracked file there is not output. */
   readonly isOutput: (path: string) => boolean;
   readonly isForced: (path: string) => boolean;
+  /** A secrets file name at the project root. */
+  readonly isSecret: (path: string) => boolean;
 } {
   const settings = areaSettingsOf(gates);
   const out = settings.outputDirectory;
@@ -124,31 +140,39 @@ export function areaOf(
     throw fail("build.outputDirectory", "a directory that is not text");
   const outputDirectory =
     out === undefined ? DEFAULT_OUTPUT_DIRECTORY : insideOf(root, out, "build.outputDirectory");
-  const given = (options.excluded ?? []).flatMap((path) => {
-    const inner = relative(root, path).split(sep).join("/");
-    return inner === "" || inner.startsWith("..") || isAbsolute(inner) ? [] : [inner];
-  });
+  const isOutputPath = (path: string): boolean =>
+    path.split("/").includes("node_modules") ||
+    [".agboss", "coverage", outputDirectory].some(
+      (dir) => path === dir || path.startsWith(`${dir}/`),
+    );
   const defaults = [...DEFAULT_EXCLUDED, `${outputDirectory}/**`].map((one) =>
     globMatcherOf(one, "the default exclusions"),
   );
   const asked = patternsOf(settings.exclude, "policy.exclude");
+  for (const match of asked)
+    if (NEVER_EXCLUDED.some((one) => match(one)))
+      throw fail(
+        "policy.exclude",
+        "a pattern that takes out the gate policy, CI, scripts, the manifest or a lockfile",
+      );
+  const secrets = SECRETS.map((one) => globMatcherOf(one, "the default exclusions"));
   const forced = patternsOf(settings.include, "policy.include");
-  const isOptions = (path: string): boolean =>
-    given.some((one) => path === one || path.startsWith(`${one}/`));
+  const isPinned = (path: string): boolean =>
+    PINNED_NAME.test(path.slice(path.lastIndexOf("/") + 1)) && !isOutputPath(path);
   const isExcluded = (path: string): boolean =>
-    [...defaults, ...asked].some((match) => match(path)) || isOptions(path);
+    [...defaults, ...secrets, ...asked].some((match) => match(path));
   return {
     // the registry's and the ledger's own files and the gate's policy are never taken out by a setting
     isIn: (path) =>
       path === ".git" || path.startsWith(".git/")
         ? false
-        : GATES_FILES.includes(path) || !isExcluded(path) || forced.some((match) => match(path)),
+        : GATES_FILES.includes(path) ||
+          isPinned(path) ||
+          !isExcluded(path) ||
+          forced.some((match) => match(path)),
     hasInclude: forced.length > 0,
-    isOutput: (path) =>
-      path.split("/").includes("node_modules") ||
-      [".agboss", "coverage", outputDirectory].some(
-        (dir) => path === dir || path.startsWith(`${dir}/`),
-      ),
+    isOutput: isOutputPath,
+    isSecret: (path) => secrets.some((match) => match(path)),
     isForced: (path) => forced.some((match) => match(path)),
   };
 }

@@ -41,7 +41,11 @@ function trustedGitOf(): { readonly file: string; readonly env: NodeJS.ProcessEn
 }
 
 /** The files git lists in `root`: tracked and not ignored untracked ones; none (not a work tree) when `root` is outside git. */
-export function gitListOf(root: string): { all: string[]; tracked: Set<string> } | undefined {
+export function gitListOf(
+  root: string,
+):
+  | { all: string[]; tracked: Set<string>; ancestors: string[]; trackedAncestors: Set<string> }
+  | undefined {
   const git = trustedGitOf();
   if (git === undefined) return undefined;
   const run = (args: readonly string[]): string =>
@@ -75,9 +79,20 @@ export function gitListOf(root: string): { all: string[]; tracked: Set<string> }
         .split("\0")
         .filter((one) => one !== "");
     const tracked = new Set(listed("--cached"));
+    // the files directly in each folder from the project's parent up to the git top-level (never deeper), as `../x`
+    const depth = run(["rev-parse", "--show-prefix"])
+      .trim()
+      .split("/")
+      .filter((one) => one !== "").length;
+    const specs = Array.from({ length: depth }, (_, at) => `:(glob)${"../".repeat(at + 1)}*`);
+    const ancestors =
+      depth === 0 ? [] : listed("--cached", "--others", "--exclude-standard", "--", ...specs);
+    const trackedAncestors = new Set(depth === 0 ? [] : listed("--cached", "--", ...specs));
     return {
       all: [...new Set([...tracked, ...listed("--others", "--exclude-standard")])],
       tracked,
+      ancestors: [...new Set(ancestors)],
+      trackedAncestors,
     };
   } catch {
     throw fail("git ls-files", "a list of the project's files that git could not give");
@@ -85,11 +100,7 @@ export function gitListOf(root: string): { all: string[]; tracked: Set<string> }
 }
 
 /** Every path under `root` the walk may enter, as POSIX text; links and anything but files and folders are not skipped. */
-export function walkOf(
-  root: string,
-  isIn: (path: string) => boolean,
-  hasInclude: boolean,
-): string[] {
+export function walkOf(root: string, enters: (folder: string) => boolean): string[] {
   const found: string[] = [];
   const visit = (dir: string, prefix: string): void => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -97,12 +108,12 @@ export function walkOf(
       // a repository's own folder and installed packages are never walked; the git list leaves them out too
       if (entry.name === ".git" || entry.name === "node_modules") continue;
       if (entry.isDirectory() && !entry.isSymbolicLink()) {
-        if (hasInclude || isIn(`${path}/x`) || isIn(path)) visit(join(dir, entry.name), `${path}/`);
+        if (enters(path)) visit(join(dir, entry.name), `${path}/`);
         continue;
       }
       found.push(path);
     }
   };
   visit(root, "");
-  return found.filter((path) => isIn(path) || path.includes("/"));
+  return found;
 }

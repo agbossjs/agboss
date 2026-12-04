@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
-import { areaOf, fail, type PolicyScanOptions } from "./policy-area.js";
+import { areaOf, fail } from "./policy-area.js";
 import { gitListOf, walkOf } from "./policy-git.js";
 
 /**
@@ -12,20 +12,20 @@ import { gitListOf, walkOf } from "./policy-git.js";
  * in the area, a name the scan cannot say and a git that cannot list the files fail closed.
  */
 
-export type { PolicyScanOptions } from "./policy-area.js";
-
-/** `\r\n` and `\r` as `\n` in a text file, byte for byte otherwise; a file with a zero byte is binary, kept as it is. */
-function digestOf(bytes: Buffer): string {
-  const text = bytes.includes(0)
-    ? bytes
-    : Buffer.from(bytes.toString("latin1").replace(/\r\n?/gu, "\n"), "latin1");
-  return createHash("sha256").update(text).digest("hex");
-}
+/** The sha256 of a file's raw bytes: no normalisation (a lone CR and an LF stay different; CRLF churn is `.gitattributes`' job). */
+const digestOf = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
 
 /** A tracked file in output the area leaves out is code a run could load: refused, unless `policy.include` takes it in. */
 function refuseTrackedOutput(area: ReturnType<typeof areaOf>, path: string): void {
   if (area.isOutput(path) && !area.isForced(path))
     throw fail(path, "a tracked file in a folder the policy area leaves out as output");
+}
+
+const secretFail = (path: string) => fail(path, "a secrets file tracked in git");
+
+/** A tracked `.env` is a leak and a policy input at once: refused, never silently left out. */
+function refuseTrackedSecret(area: ReturnType<typeof areaOf>, path: string): void {
+  if (area.isSecret(path)) throw secretFail(path);
 }
 
 /** The digest of one listed path; none for one removed from the working tree (absent from the map, which is the change). */
@@ -44,21 +44,30 @@ function fileDigestOf(root: string, path: string): string | undefined {
 
 /**
  * The path to the sha256 of every file of the policy area of `root`, sorted by path (decision 113). A link
- * or an entry that is neither file nor folder in the area is a `SurfaceError`, so is a git that cannot list.
+ * or an entry that is neither file nor folder in the area is a `SurfaceError`, so is a git that cannot list. In git, the files directly in each folder above the project up to the git top-level are in too, as `../x` (outside git the scan stops at the project root).
  */
-export function policyFilesOf(
-  root: string,
-  gates: unknown,
-  options: PolicyScanOptions = {},
-): Record<string, string> {
-  const area = areaOf(root, gates, options);
+export function policyFilesOf(root: string, gates: unknown): Record<string, string> {
+  const area = areaOf(root, gates);
   const git = gitListOf(root);
-  const listed = git?.all ?? walkOf(root, area.isIn, area.hasInclude);
+  const listed = git?.all ?? walkOf(root, (folder) => area.hasInclude || !area.isOutput(folder));
   const digests: Record<string, string> = {};
   for (const path of listed.map((one) => one.split(sep).join("/")).sort()) {
     // an untracked file there is output; a tracked one is code of the project that a run could load: never silently left out
-    if (git?.tracked.has(path) === true) refuseTrackedOutput(area, path);
+    if (git?.tracked.has(path) === true) {
+      refuseTrackedOutput(area, path);
+      refuseTrackedSecret(area, path);
+    }
     if (!area.isIn(path)) continue;
+    const digest = fileDigestOf(root, path);
+    if (digest !== undefined) digests[path] = digest;
+  }
+  // monorepo: what a config of the project can reach above it, not parsed — the files directly in each ancestor folder
+  for (const path of (git?.ancestors ?? []).sort()) {
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    if (area.isSecret(name)) {
+      if (git?.trackedAncestors.has(path) === true) throw secretFail(path);
+      continue;
+    }
     const digest = fileDigestOf(root, path);
     if (digest !== undefined) digests[path] = digest;
   }
