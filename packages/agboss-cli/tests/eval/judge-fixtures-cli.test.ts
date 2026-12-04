@@ -6,8 +6,7 @@ import { describe, expect, it } from "vitest";
 import { readJudgeFixtures } from "@agboss/core/eval";
 import { otherChangedParts, printable } from "../../src/eval/judge-fixtures-files.js";
 
-// eslint-disable-next-line no-control-regex -- the point is to match control characters
-const CONTROL = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]", "u");
+const CONTROL = /[\p{Cc}\u2028\u2029]/u;
 
 describe("what review prints of a draft", () => {
   it("never carries a control character: escape sequences, C1, line separators and NUL are `?`", () => {

@@ -11,9 +11,7 @@ import { CliError, usageError } from "../cli/errors.js";
 export const KINDS = Object.values(JudgeFixtureKind);
 
 /** A text safe to print: every control character (C0, DEL, C1, ESC included) is `?`, so a draft cannot steer the terminal. */
-export const printable = (text: string): string =>
-  // eslint-disable-next-line no-control-regex -- the point is to match control characters
-  text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/gu, "?");
+export const printable = (text: string): string => text.replace(/[\p{Cc}\u2028\u2029]/gu, "?");
 
 /** The parts of a judge's surface that differ, other than its fixtures: what a fixtures approval must not sign. */
 export function otherChangedParts(
