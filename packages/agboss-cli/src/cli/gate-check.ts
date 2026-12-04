@@ -7,6 +7,7 @@ import { modelProblemsOf } from "./check-models.js";
 import { assembleApplication, loadCliApplication } from "./cli-application.js";
 import { flagOption, textOption, type CommandContext } from "./context.js";
 import { CliError } from "./errors.js";
+import { testPresenceProblems, testsRequired } from "./gate-tests.js";
 import { GATES_FILE, type GatesPolicy, type Trigger } from "./gates-policy.js";
 
 /**
@@ -22,6 +23,8 @@ export interface GateCheckTarget {
   /** The application's path as it was set: problems name it. */
   readonly file: string;
   readonly assembled: AssembledApplication;
+  /** The application module, absolute: the source the checks that read the project start from. */
+  readonly applicationFile: string;
   readonly env: NodeJS.ProcessEnv;
   /** `--models`: the checks connect, so the secrets of the `defineEnv` references must be set (#266). */
   readonly needsSecrets: boolean;
@@ -46,7 +49,7 @@ export interface GateCheck {
    * Set = runs where the project's policy declares it — or where its flag is given: a project that declared
    * none is told nothing (AC2).
    */
-  readonly declaredBy?: (policy: GatesPolicy) => boolean;
+  readonly declaredBy?: (policy: GatesPolicy, trigger: Trigger) => boolean;
   /** Set = what the repository and the process say decides whether it applies; one that does not is not run, and not named. */
   readonly isActive?: (target: GateCheckTarget) => boolean;
   readonly run: (target: GateCheckTarget) => Promise<readonly CheckProblem[]>;
@@ -68,6 +71,9 @@ export const GATE_CHECKS: readonly GateCheck[] = [
     declaredBy: (policy) => policy.cassettes !== undefined,
     run: cassetteProblems,
   },
+  // every in-project component has a test that asserts something (#997): a project turns it on
+  // with `tests: { required: true }`, or a trigger with `tests: required`; nothing is run
+  { name: "tests", stage: "gate", declaredBy: testsRequired, run: testPresenceProblems },
   {
     // opt-in: it asks the providers what they serve, over the network (decision 74)
     name: "models",
@@ -100,9 +106,11 @@ function isSelected(
   check: GateCheck,
   context: CommandContext,
   policy: GatesPolicy | undefined,
+  trigger: Trigger,
 ): boolean {
   if (check.flag !== undefined && flagOption(context.values, check.flag)) return true;
-  if (check.declaredBy !== undefined) return policy !== undefined && check.declaredBy(policy);
+  if (check.declaredBy !== undefined)
+    return policy !== undefined && check.declaredBy(policy, trigger);
   return check.flag === undefined;
 }
 
@@ -122,13 +130,14 @@ export async function gateCheck(
     context,
     file,
     assembled: assembly.assembled,
+    applicationFile: loaded.path.file,
     env: context.io.env,
     needsSecrets: flagOption(context.values, "models"),
     trigger,
     policy,
   };
   const selected = GATE_CHECKS.filter(
-    (check) => isSelected(check, context, policy) && (check.isActive?.(target) ?? true),
+    (check) => isSelected(check, context, policy, trigger) && (check.isActive?.(target) ?? true),
   );
   const problems: CheckProblem[] = [];
   let failedStage: GateStage | undefined;

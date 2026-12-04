@@ -1,3 +1,6 @@
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { languageCheck, type LanguageCheck } from "./check-language.js";
 import type { CommandContext, CommandOutcome } from "./context.js";
 import { CliError, EXIT_CODES, type CliErrorKind } from "./errors.js";
@@ -9,9 +12,9 @@ import type { GatesPolicy, Trigger } from "./gates-policy.js";
 /**
  * `agboss gate run <trigger>` (#1464, decision 26): the one CI entry point. It runs the stages the
  * trigger declares, fail-fast, in one process, in a fixed order — `check` (language) → compatibility
- * (`compatibility.against` of the policy, `check --against`'s own function) → `gate check` → `build` and
- * `attest` (#1461: the manifest of the profiles the trigger attests, signed with CI's own attester key);
- * supply-chain, tests and eval are stages later waves add —
+ * (`compatibility.against` of the policy, `check --against`'s own function) → `gate check` → `tests`
+ * (`tests.command` of the policy, #997) → `build` and `attest` (#1461: the manifest of the profiles the trigger attests,
+ * signed with CI's own attester key); supply-chain and eval are stages later waves add —
  * and keeps each layer's own exit code, so CI tells from the code alone which layer failed (AC4):
  * 3 language · 6 compatibility · 7 gate · 5 and 8 eval. It accepts no report committed to the
  * repository as evidence: every stage is computed here.
@@ -30,11 +33,6 @@ const UNRUN_STAGES: readonly {
   readonly isAsked: (policy: GatesPolicy, trigger: Trigger) => boolean;
 }[] = [
   { stage: "supply-chain", isAsked: (_, trigger) => isProtected(trigger) },
-  {
-    stage: "tests",
-    isAsked: (policy, trigger) =>
-      policy.tests !== undefined || policy.gates?.[trigger]?.tests !== undefined,
-  },
   { stage: "eval", isAsked: (policy, trigger) => policy.gates?.[trigger]?.eval !== undefined },
   // an attestation needs the manifest of a build: with no `build:` in the policy there is none to sign
   {
@@ -49,7 +47,7 @@ const isProtected = (trigger: Trigger): boolean => trigger === "protected" || tr
 
 /**
  * The stages the policy and the trigger ask for that this version of the CLI does not run yet: each
- * lands with its wave (#997 tests, #864 eval, #1485 supply-chain) and is named
+ * lands with its wave (#864 eval, #1485 supply-chain) and is named
  * here, never silently passed.
  */
 export const pendingStagesOf = (policy: GatesPolicy, trigger: Trigger): readonly string[] =>
@@ -155,6 +153,53 @@ async function gateStop(
   };
 }
 
+/** Whether the policy asks for the tests stage at this trigger. */
+const asksTests = (policy: GatesPolicy, trigger: Trigger): boolean =>
+  policy.tests !== undefined || policy.gates?.[trigger]?.tests !== undefined;
+
+/** The project's root: the folder of the nearest `package.json` from the working directory. */
+function rootFrom(cwd: string): string {
+  for (let dir = resolve(cwd); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, "package.json"))) return dir;
+    if (dirname(dir) === dir) return resolve(cwd);
+  }
+}
+
+/**
+ * The tests stage (#997, #1464 decision 26): `tests.command` of the policy, run in the project's
+ * root with its output on stderr. It fails closed: a policy that asks for tests and names no command
+ * has nothing to run (`gate.tests-command-missing`), and a command that exits non-zero is
+ * `tests.command-failed`; both are exit 7. The command is the project's own (`npm test`), never a
+ * report committed to the repository.
+ */
+function testsStop(context: CommandContext, policy: GatesPolicy): Stop | undefined {
+  const command = policy.tests?.command;
+  if (command === undefined)
+    return {
+      failure: new CliError(
+        "gate",
+        "gate.tests-command-missing",
+        "gates.yaml requires tests and names no tests.command to run them",
+      ),
+      failedStage: "tests",
+    };
+  context.say(`running the tests: ${command}`);
+  const ran = spawnSync(command, {
+    shell: true,
+    cwd: rootFrom(context.io.cwd),
+    stdio: ["ignore", 2, 2],
+  });
+  if (ran.status === 0) return undefined;
+  return {
+    failure: new CliError(
+      "gate",
+      "tests.command-failed",
+      `tests.command exited ${String(ran.status)}`,
+    ),
+    failedStage: "tests",
+  };
+}
+
 /** Runs the trigger's stages of the policy in order, stopping at the first that fails. */
 export async function gateRun(
   context: CommandContext,
@@ -180,10 +225,14 @@ export async function gateRun(
   const gated = await gateStop(context, trigger, policy, before);
   if (gated.stop !== undefined || gated.ok === undefined)
     return outcomeOf(trigger, gated.stages, pending, gated.stop);
+  const testsFailure = asksTests(policy, trigger) ? testsStop(context, policy) : undefined;
+  if (testsFailure !== undefined)
+    return outcomeOf(trigger, [...gated.stages, failed("tests", "gate")], pending, testsFailure);
+  const tested = asksTests(policy, trigger) ? [passed("tests")] : [];
   const built = await buildStages(context, trigger, policy);
-  const stages = [...gated.stages, ...built.stages];
+  const stages = [...gated.stages, ...tested, ...built.stages];
   context.say(
-    `ok: gate run ${trigger} — ${[...before.map((one) => one.stage), gated.ok, ...built.stages.map((one) => one.stage)].join(", ")}${built.said === undefined ? "" : ` (${built.said})`}`,
+    `ok: gate run ${trigger} — ${[...before.map((one) => one.stage), gated.ok, ...tested.map((one) => one.stage), ...built.stages.map((one) => one.stage)].join(", ")}${built.said === undefined ? "" : ` (${built.said})`}`,
   );
   return outcomeOf(trigger, stages, pending, built.stop);
 }

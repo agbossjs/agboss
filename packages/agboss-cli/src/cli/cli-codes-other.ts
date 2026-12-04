@@ -98,6 +98,7 @@ export const OTHER_CODES: readonly CliCode[] = [
     ],
     ["eval.baseline-unsigned", "the baseline was measured over cases nobody approved"],
     ["eval.waiver-expired", "a waiver expired while its loosening is still in the baseline"],
+    ["tests.command-failed", "tests.command of gates.yaml exited non-zero in gate run"],
     ["gate.failed", "the project gate found a problem", "agboss explain <code> for each"],
     [
       "gate.warnings-promoted",
@@ -109,6 +110,10 @@ export const OTHER_CODES: readonly CliCode[] = [
     ],
     ["gate.attest-signer", "the attester's key is not an active attester of the registry"],
     ["gate.attest-invalid", "the attestation the gate made does not verify against the registry"],
+    [
+      "gate.tests-command-missing",
+      "gates.yaml requires tests and names no tests.command to run them",
+    ],
     ["gates.invalid", "gates.yaml is not a gate policy: an unknown line, or a wrong value"],
   ]),
   ...of("eval-blocked", [

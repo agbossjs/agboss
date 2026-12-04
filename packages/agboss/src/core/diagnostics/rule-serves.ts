@@ -125,5 +125,6 @@ other-layer:
   http.not-an-authenticator model.no-matching-endpoint skills.link-blocked skills.link-failed
   skills.local-edit skills.no-framework skills.outside-project skills.setting-invalid
   skills.shadowed skills.sync-failed skills.unmanaged-file spend.outside-step types.no-flow
-  types.not-written vcr.record-in-ci vcr.stale-cassette
+  test.agent-needs-test-agent test.incomplete test.missing types.not-written vcr.record-in-ci
+  vcr.stale-cassette
 `;
