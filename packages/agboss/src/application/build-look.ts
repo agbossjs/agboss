@@ -12,6 +12,7 @@ import {
   type BuildRef,
   type LiveBuild,
   type RestingRoot,
+  type Turn,
 } from "../turns/index.js";
 import { minutes } from "../units/index.js";
 import type { TimerLook } from "./pause-timers.js";
@@ -40,7 +41,12 @@ async function snapshotOfLive(own: OwnBuild, live: LiveBuild): Promise<OldSnapsh
 async function canContinue(
   own: OwnBuild,
   live: LiveBuild,
-  held: { readonly latest: BuildRef; readonly points: readonly RestingPoint[] },
+  held: {
+    readonly latest: BuildRef;
+    readonly points: readonly RestingPoint[];
+    /** The workflow of the tree's root: what it hands down to a child the execution rests inside of is part of the checkpoint. */
+    readonly rootWorkflow: string;
+  },
 ): Promise<boolean> {
   if (live.buildSequence < held.latest.buildSequence) return false;
   if (live.snapshotHash === held.latest.snapshotHash) return true;
@@ -51,7 +57,7 @@ async function canContinue(
   // a newer build alive that this instance cannot read may well continue it: nothing is held for a build unseen
   if (next.kind !== "snapshot") return true;
   return held.points.every(
-    (point) => restingProblems(old.snapshot, next.snapshot, point).length === 0,
+    (point) => restingProblems(old.snapshot, next.snapshot, point, held.rootWorkflow).length === 0,
   );
 }
 
@@ -75,12 +81,8 @@ async function hold(
   infrastructure: Infrastructure,
   log: FrameworkLog,
   root: RestingRoot,
+  record: Turn,
 ): Promise<void> {
-  const record = await infrastructure.records.findByTenantIdAndRunId(
-    root.tenantId,
-    root.rootExecutionId,
-  );
-  if (record === undefined) return;
   const reason = HoldReason.NoCompatibleBuild;
   const raised = await leasingOf(infrastructure).repository.raiseFrameworkHold(
     { tenantId: root.tenantId, rootExecutionId: root.rootExecutionId },
@@ -122,11 +124,18 @@ export async function holdStranded(
     for (const root of found.items) {
       const points = await pointsOf(infrastructure, root);
       if (points.length === 0) continue;
+      const record = await infrastructure.records.findByTenantIdAndRunId(
+        root.tenantId,
+        root.rootExecutionId,
+      );
+      if (record === undefined) continue;
       const can = await Promise.all(
-        live.map((one) => canContinue(own, one, { latest: root.latest, points })),
+        live.map((one) =>
+          canContinue(own, one, { latest: root.latest, points, rootWorkflow: record.workflow }),
+        ),
       );
       if (can.some(Boolean)) continue;
-      await hold(own, infrastructure, log, root);
+      await hold(own, infrastructure, log, root, record);
       held += 1;
     }
     after = found.next;

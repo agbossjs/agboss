@@ -153,6 +153,12 @@ export function resumeContractOf(
       ...(described.limits.maxDepth === undefined ? {} : { maxDepth: described.limits.maxDepth }),
     },
     piiHandedDown: versionOf(handedDownPiiOf(bundle.pii)),
+    fileProcessors: {
+      ...(bundle.ownFileRedactor === undefined ? {} : { redactor: bundle.ownFileRedactor.name }),
+      ...(bundle.ownFileTranscriber === undefined
+        ? {}
+        : { transcriber: bundle.ownFileTranscriber.name }),
+    },
   };
 }
 

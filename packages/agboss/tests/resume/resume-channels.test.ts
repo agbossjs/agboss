@@ -195,6 +195,30 @@ describe("#1465 channel 3 and 6: the contexts, the policies, the ceilings", () =
     ]);
   });
 
+  it("the application's own file redactor and transcriber are part of the policy, by class name", async () => {
+    const plain = await build();
+    const redacted = await build((flow) => ({ ...flow, fileProcessors: { redactor: "Presidio" } }));
+    const both = await build((flow) => ({
+      ...flow,
+      fileProcessors: { redactor: "Presidio", transcriber: "Ocr" },
+    }));
+
+    expect(restingProblems(plain, plain, APPROVAL)).toEqual([]);
+    expect(restingProblems(redacted, redacted, APPROVAL)).toEqual([]);
+    expect(restingProblems(plain, redacted, APPROVAL).map((one) => one.message)).toEqual([
+      "the file redactor is Presidio now, was none",
+    ]);
+    expect(restingProblems(redacted, plain, APPROVAL).map((one) => one.message)).toEqual([
+      "the file redactor is none now, was Presidio",
+    ]);
+    expect(restingProblems(redacted, both, APPROVAL).map((one) => one.message)).toEqual([
+      "the file transcriber is Ocr now, was none",
+    ]);
+    expect(restingProblems(plain, redacted, APPROVAL).map((one) => one.code)).toEqual([
+      ResumeProblemCode.PiiPolicyChanged,
+    ]);
+  });
+
   it("maxSteps, maxDepth and the calls of an agent are compared by their ceilings", async () => {
     const old = await build();
     const lower = await build((flow) => ({
@@ -417,6 +441,7 @@ describe("#1465 the mid-path data flow", () => {
     contexts: { tenant: {}, execution: {} },
     limits: { maxSteps: 1 },
     piiHandedDown: "",
+    fileProcessors: {},
   });
 
   it("an optional write is two scopes, a join writes on top of the launcher's values", () => {

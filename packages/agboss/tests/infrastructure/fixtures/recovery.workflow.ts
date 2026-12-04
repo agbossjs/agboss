@@ -32,7 +32,7 @@ import {
   type ExecutionRecordStatusQuery,
 } from "../../../src/infrastructure/execution-record.repository.js";
 import type { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
-import { createSqliteTurnStore, type Turn } from "../../../src/turns/index.js";
+import { createSqliteTurnStore, type BuildStore, type Turn } from "../../../src/turns/index.js";
 import { inMemoryInterruptedOf } from "../../../src/infrastructure/in-memory-tree-fence.js";
 import { hours, seconds, type Milliseconds } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
@@ -272,7 +272,8 @@ export class MortalExecutionLeaseRepository extends InMemoryExecutionLeaseReposi
 }
 
 /**
- * The records in memory; `levers.stampedHash` makes the running ones read as another deploy's. A
+ * The records in memory; `levers.stampedHash` makes the running ones read as another deploy's: by the 0.1.1 config
+ * hash of the record, and by the build that took the execution last (#1465), whose snapshot the store does not have. A
  * finish reads the in-memory lease store's marks, as the built-in records do (#1341b).
  */
 @Injectable({ deps: [IN_MEMORY_DATABASE] })
@@ -283,6 +284,19 @@ export class StampedExecutionRecordRepository extends TurnStoreRecordRepository 
       inMemoryInterruptedOf(database),
     );
     stores.records ??= this;
+  }
+
+  override get builds(): BuildStore {
+    const store = super.builds;
+    return {
+      ...store,
+      executionBuild: async (tenantId, rootExecutionId) => {
+        const row = await store.executionBuild(tenantId, rootExecutionId);
+        const snapshotHash = levers.stampedHash;
+        if (row === undefined || snapshotHash === undefined) return row;
+        return { ...row, latest: { ...row.latest, buildId: snapshotHash, snapshotHash } };
+      },
+    };
   }
 
   override async findByStatus(query: ExecutionRecordStatusQuery): Promise<Page<Turn>> {

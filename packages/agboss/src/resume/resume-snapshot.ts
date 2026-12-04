@@ -131,6 +131,8 @@ export interface WorkflowResumeContract {
   readonly limits: { readonly maxSteps: number; readonly maxDepth?: number };
   /** The hash of what the workflow hands down to the children it launches: the application's and its own policies (channel 6, #1150, #1401). */
   readonly piiHandedDown: string;
+  /** The classes of the application's own `FileRedactor` and `FileTranscriber`, by name: another one reads or hides another thing in the same file (channel 6, #1269). */
+  readonly fileProcessors: { readonly redactor?: string; readonly transcriber?: string };
 }
 
 /** The resume snapshot of one application's build. */

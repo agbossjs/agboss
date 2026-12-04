@@ -975,6 +975,10 @@ export interface WorkflowResumeContract {
     readonly edges: readonly ResumeEdge[];
     // (undocumented)
     readonly errorHandlers: readonly ResumeErrorHandler[];
+    readonly fileProcessors: {
+        readonly redactor?: string;
+        readonly transcriber?: string;
+    };
     // (undocumented)
     readonly launches: readonly ResumeLaunch[];
     readonly limits: {

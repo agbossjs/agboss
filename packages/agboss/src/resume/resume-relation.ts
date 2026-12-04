@@ -2,6 +2,7 @@ import { ResumeProblemCode, type RestingPoint, type ResumeProblem } from "./resu
 import {
   agentLoop,
   contexts,
+  fileProcessors,
   handedDown,
   launches,
   limits,
@@ -33,6 +34,7 @@ const CHECKS: readonly Check[] = [
   launches,
   routing,
   piiPolicies,
+  fileProcessors,
   handedDown,
   workflowLimits,
   limits,

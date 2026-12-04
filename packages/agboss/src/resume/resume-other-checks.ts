@@ -129,6 +129,19 @@ export const handedDown: Check = (site) =>
       : ["the PII policies the workflow hands down to its children changed"],
   );
 
+/** Channel 6: the application's own file redactor and transcriber (#1269): another class reads or hides another thing in the same file. */
+export const fileProcessors: Check = (site) =>
+  problemsOf(
+    site,
+    ResumeProblemCode.PiiPolicyChanged,
+    (["redactor", "transcriber"] as const)
+      .filter((kind) => site.old.fileProcessors[kind] !== site.next.fileProcessors[kind])
+      .map(
+        (kind) =>
+          `the file ${kind} is ${site.next.fileProcessors[kind] ?? "none"} now, was ${site.old.fileProcessors[kind] ?? "none"}`,
+      ),
+  );
+
 /** Channel 6: the PII policies at the model of the node or of a node after it. */
 export const piiPolicies: Check = (site) =>
   problemsOf(
