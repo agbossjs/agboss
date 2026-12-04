@@ -32,3 +32,4 @@ packages/agboss-cli/.stryker-tmp*/
 
 # a crashed changelog assemble (#981): the temp file beside CHANGELOG.md
 .CHANGELOG.md.*.tmp
+/packages/agboss-cli/tsconfig.base.json

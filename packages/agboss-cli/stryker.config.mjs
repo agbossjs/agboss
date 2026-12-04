@@ -45,6 +45,18 @@ function linkCoreBesideSandbox(tempDirName) {
   if (!isLink(link)) symlinkSync("../../agboss", link, "dir");
 }
 
+/**
+ * The fixtures' `tsconfig.json` files extend the repository's `tsconfig.base.json` by a path of the depth they have in
+ * the tree (`../../../../../../tsconfig.base.json` from `tests/fixtures/cli/<x>/`); in the sandbox, two folders deeper,
+ * the same path ends in this package's folder (#1467): a link there (git-ignored), else every spawned CLI run on a
+ * fixture project fails in the dry run with a tsconfig that cannot be parsed.
+ */
+function linkBaseTsconfig() {
+  const link = fileURLToPath(new URL("tsconfig.base.json", import.meta.url));
+  if (!isLink(link)) symlinkSync("../../tsconfig.base.json", link, "file");
+}
+
+linkBaseTsconfig();
 linkCoreBesideSandbox(TEMP_DIR);
 linkCoreBesideSandbox(`${TEMP_DIR}-rerun`);
 
