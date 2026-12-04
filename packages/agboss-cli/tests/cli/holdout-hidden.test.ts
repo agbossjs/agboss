@@ -25,15 +25,16 @@ import {
   withoutTrace,
 } from "../../src/eval/holdout-hidden.js";
 import { CHILD_OFF, childEnvOf } from "../../src/eval/holdout-hidden-env.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import { holdoutSeamOf } from "../../src/eval/holdout-seam.js";
 import { HIDDEN_CASES } from "../fixtures/cli/holdout/holdout-set.js";
 import { hasOpenSsh, released, SUITE } from "./holdout-released.js";
 
 const CANARY = "CANARY-5d1e77";
 
-const visible = [
+const visible = asFixture<readonly EvalRunReport[]>([
   { suite: SUITE, summary: { cases: 10, passHatK: 10 }, judges: [{ provider: "p", model: "m" }] },
-] as unknown as readonly EvalRunReport[];
+]);
 
 /** Every file under `dir`, its path and text. */
 function filesOf(dir: string): readonly { path: string; text: string }[] {

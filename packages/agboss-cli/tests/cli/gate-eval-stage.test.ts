@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { EvalRunReport } from "@agboss/core/eval";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import type { CommandContext } from "../../src/cli/context.js";
 import { agboss } from "./agboss.js";
 import { CliError } from "../../src/cli/errors.js";
@@ -210,7 +211,7 @@ describe("#864: a baseline gates the stage, a regression is exit 5", () => {
 
 describe("#1468: the limits the hidden run is left", () => {
   const spent = (spentUsd: number, spentTokens: number) =>
-    ({ budget: { spentUsd, spentTokens } }) as unknown as EvalRunReport;
+    asFixture<EvalRunReport>({ budget: { spentUsd, spentTokens } });
   const plan = (line: string) => {
     const { policy } = policyOf("schedule", line);
     return evalPlanOf(policy, "schedule");
