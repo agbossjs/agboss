@@ -133,6 +133,8 @@ export function streamShard() {
       "src/models/calls/event-stream-guard.ts",
       // #1462: the whole stream's ceiling of a transport's call
       "src/models/transport/transport-stream-limits.ts",
+      // #1298: a transport's settled usage checked before the breaker is told
+      "src/models/transport/usage-shape.ts",
       // #1399: what a stream that failed mid-way had spent — the record, the error's carrier, the counter
       "src/finops/partial-usage.ts",
       "src/models/transport/stream-partial.ts",

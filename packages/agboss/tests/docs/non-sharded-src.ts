@@ -12,6 +12,10 @@ const reviewed = (reason: string, names: readonly string[]): [string, string][] 
 
 export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntries([
   ...reviewed(
+    "the zod schemas of a stored file's metadata and completion record (#1230): a declaration read back by the file stores, a value of the wrong type or depth is StoreError.UnreadableRecord there; no spend, lease, fence or cancel decision, and nothing is written",
+    ["src/infrastructure/stored-file-schemas.ts"],
+  ),
+  ...reviewed(
     "the observer events of an arbiter's judging, a reranking, an interpreter's reading and an operator's change of a pause (#1343): each tells an observer what already happened — names, counts, an outcome and the spend the call already carries, never a value of a run — and a hook that throws is only a warning, so none decides a spend, a limit, a lease or a fence; covered by tests/core/observers/arbiter-hooks.test.ts, tests/core/observers/rerank-hooks.test.ts, tests/core/observers/interpreter-hooks.test.ts, tests/core/observers/pause-change-hooks.test.ts",
     [
       "src/flow/runtime/launch/arbiter-events.ts",

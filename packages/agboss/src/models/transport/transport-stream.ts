@@ -1,6 +1,7 @@
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { Attempt, AttemptCarrier } from "../calls/model-call.js";
 import { ModelFailure } from "../model-failure.js";
+import { isProjectBug } from "./usage-shape.js";
 import { ModelProviderFailureError } from "./failure-error.js";
 import { withPartialSpend } from "./stream-partial.js";
 import { sourceOf } from "./transport-stream-source.js";
@@ -100,7 +101,7 @@ async function settledAfterFailure(
 
 /** How a failed read ends: a project's bug or the caller's abort is no failure of the provider. */
 function endOf(error: unknown, caller: AbortSignal | undefined): End {
-  return error instanceof ModelProvider || caller?.aborted === true ? "ignored" : "failed";
+  return isProjectBug(error) || caller?.aborted === true ? "ignored" : "failed";
 }
 
 /**
