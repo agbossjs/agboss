@@ -157,7 +157,10 @@ const CALLS: readonly [string, (given: Fixture) => Promise<unknown>][] = [
         tenantId: "t",
         actorId: "emp-7",
         keyring: KEYRING,
-        rewrite: { pseudonym: KEYRING.pseudonymOf("t", "emp-7"), anonymiseOrgId: false },
+        rewrite: KEYRING.rewritesOf("t", "emp-7", {
+          pseudonym: KEYRING.pseudonymOf("t", "emp-7"),
+          anonymiseOrgId: false,
+        })[0],
       }),
   ],
   ["scrubStorage", ({ records }) => records.scrubStorage()],
