@@ -17,6 +17,8 @@ const KEYWORDS = new Set(
 );
 const DECLARERS = new Set(["const", "let", "var", "function", "class", "catch"]);
 const VARIABLE_KEYWORDS = new Set(["const", "let", "var"]);
+/** The words whose `( … ) { … }` is a condition, never a parameter list. */
+const CONDITIONS = new Set(["if", "while", "for", "switch", "with", "catch"]);
 const OPEN = new Set(["(", "{", "["]);
 const CLOSE = new Set([")", "}", "]"]);
 
@@ -26,17 +28,46 @@ const bracketDelta = (text: string): number => Number(OPEN.has(text)) - Number(C
 const isName = (token: Token | undefined): token is Token =>
   token?.kind === "id" && !KEYWORDS.has(token.text);
 
-/** The names of a binding pattern at `from`: a name, or what a `{ … }` / `[ … ]` declares (`{ key: name }` declares `name`). */
+/** The index of the top-level comma of a pattern's elements at or after `from`, or `end`. */
+function elementEnd(tokens: readonly Token[], from: number, end: number): number {
+  let level = 0;
+  for (let step = from; step < end; step += 1) {
+    const text = tokens[step]?.text ?? "";
+    level += bracketDelta(text);
+    if (level === 0 && text === ",") return step;
+  }
+  return end;
+}
+
+/** The names one element of a `{ … }` pattern declares: `key`, `key = value`, `key: target`, `[expr]: target`, `...rest`. */
+function objectElementNames(tokens: readonly Token[], from: number): string[] {
+  const first = tokens[from];
+  if (first === undefined) return [];
+  if (first.text === "...") return patternNames(tokens, from + 1);
+  const keyEnd = first.text === "[" ? closeOf(tokens, from) : from;
+  if (tokens[keyEnd + 1]?.text === ":") return patternNames(tokens, keyEnd + 2);
+  return first.kind === "id" ? [first.text] : [];
+}
+
+/**
+ * The names of a binding pattern at `from`: a name, or what a `{ … }` / `[ … ]` declares (`{ key: name }`
+ * declares `name`). A default value (`{ a = limit }`) and a computed key (`{ [key]: a }`) are read, never declared.
+ */
 function patternNames(tokens: readonly Token[], from: number): string[] {
   const first = tokens[from];
   if (first === undefined) return [];
   if (first.kind === "id") return [first.text];
-  if (!OPEN.has(first.text) || first.text === "(") return [];
+  if (first.text !== "{" && first.text !== "[") return [];
   const end = closeOf(tokens, from);
-  return tokens
-    .slice(from + 1, end)
-    .filter((one, at) => isName(one) && tokens[from + 1 + at + 1]?.text !== ":")
-    .map((one) => one.text);
+  const names: string[] = [];
+  for (let start = from + 1; start < end; start = elementEnd(tokens, start, end) + 1) {
+    names.push(
+      ...(first.text === "{"
+        ? objectElementNames(tokens, start)
+        : patternNames(tokens, tokens[start]?.text === "..." ? start + 1 : start)),
+    );
+  }
+  return names;
 }
 
 /** The index of the next top-level comma after `from`, stopping at the end of the statement or the enclosing bracket. */
@@ -62,7 +93,9 @@ function laterBindings(tokens: readonly Token[], at: number): string[] {
 /** The names after a declaring keyword at `at`. */
 function declaredAfter(tokens: readonly Token[], at: number): string[] {
   const word = tokens[at]?.text ?? "";
-  const skip = word === "catch" || (word === "function" && tokens[at + 1]?.text === "*") ? 2 : 1;
+  // `catch (e)` declares `e`; a `catch` with no parenthesis declares nothing (what follows it is its block)
+  if (word === "catch") return tokens[at + 1]?.text === "(" ? patternNames(tokens, at + 2) : [];
+  const skip = word === "function" && tokens[at + 1]?.text === "*" ? 2 : 1;
   const first = patternNames(tokens, at + skip);
   return VARIABLE_KEYWORDS.has(word) ? [...first, ...laterBindings(tokens, at)] : first;
 }
@@ -89,7 +122,8 @@ function parameterNames(tokens: readonly Token[], open: number): string[] {
 function opensParameters(tokens: readonly Token[], open: number): boolean {
   const after = tokens[closeOf(tokens, open) + 1]?.text;
   const before = tokens[open - 1];
-  return after === "=>" || (after === "{" && (before?.kind === "id" || before?.text === "}"));
+  const named = before?.kind === "id" && !CONDITIONS.has(before.text);
+  return after === "=>" || (after === "{" && (named || before?.text === "}"));
 }
 
 /** The names a source declares: after a declaring keyword, in parameter lists, and as a lone arrow parameter. */
