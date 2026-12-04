@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import { keyOf } from "./sqlite-fts-key.js";
 
 /** One document the write puts in its scope's index: its chunks are made when its turn comes. */
 export interface DocumentPut {
@@ -135,5 +136,27 @@ async function writeNow(
     }
   } finally {
     db.close();
+  }
+}
+
+/** The passages and files of one scope (or of every scope of a tenant) deleted in one transaction (#1471); how many passages went. */
+export function deletedScope(
+  db: DatabaseSync,
+  { tenantId, scopeId }: { readonly tenantId: string; readonly scopeId?: string | undefined },
+): number {
+  const where =
+    scopeId === undefined
+      ? "scope_id <> '' AND json_valid(scope_id) AND json_extract(scope_id, '$[0]') = ?"
+      : "scope_id = ?";
+  const key = scopeId === undefined ? tenantId : keyOf({ tenantId, scopeId });
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const { changes } = db.prepare(`DELETE FROM chunks WHERE ${where}`).run(key);
+    db.prepare(`DELETE FROM files WHERE ${where}`).run(key);
+    db.exec("COMMIT");
+    return Number(changes);
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
   }
 }

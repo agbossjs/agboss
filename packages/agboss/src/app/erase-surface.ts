@@ -13,6 +13,7 @@ import { DurableExecutionStatus, type ExecutionControl } from "./execution-contr
 import type { Progress } from "./erase-report.js";
 import { ErasureError, type TreeSources } from "./erase-scope.js";
 import { targetOf } from "./store-call-bound.js";
+import type { RagTarget } from "./erase-rags.js";
 
 /** What `app.eraseData` reads and writes (#1471, ADR-0037), and the pieces every phase shares. */
 
@@ -22,6 +23,8 @@ export interface EraseSurface {
   /** The stores that hold rows, by the infrastructure's name for them. */
   readonly stores: Readonly<Record<string, object>>;
   readonly control: ExecutionControl | undefined;
+  /** The application's knowledge bases (`@Rag`): erased by their scope (#1471). */
+  readonly rags?: readonly RagTarget[] | undefined;
   readonly clock: Pick<Clock, "now" | "sleep">;
   readonly newJobId: () => string;
 }

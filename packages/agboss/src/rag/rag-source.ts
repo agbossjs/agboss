@@ -7,6 +7,7 @@ import type { RagSearchResultsDto } from "./dto.js";
 import { retrievalRecordsOf } from "./retrieval-spend.js";
 import type {
   KnowledgeRetrieval,
+  RagDeleteOptions,
   RagIndexOptions,
   RagIndexReport,
   RagRetrieval,
@@ -81,6 +82,13 @@ export abstract class RagSource<TFilter = never> {
   /** Optional: build or update one scope's index (`agboss rag index --scope <id>`). */
   protected index?(options: RagIndexOptions): RagIndexReport | Promise<RagIndexReport>;
 
+  /**
+   * Optional: delete the passages of one scope of a tenant, or of every scope of it, and answer how many went
+   * (`app.eraseData`, #1471). A source of a `Tenant`, `Owner` or `Custom` scope that keeps passages and has
+   * none fails an erasure closed: the request is refused before anything changes.
+   */
+  protected deleteScope?(options: RagDeleteOptions): number | Promise<number>;
+
   /** The scope's id of the current call: required by a `@Rag` with `scope: RagScope.Custom`. */
   resolveScope?(context: ExecutionContext): string;
 
@@ -113,6 +121,7 @@ interface Sourced {
     options: RagRetrieveOptions<unknown>,
   ): RagRetrieval | Promise<RagRetrieval>;
   index?(options: RagIndexOptions): RagIndexReport | Promise<RagIndexReport>;
+  deleteScope?(options: RagDeleteOptions): number | Promise<number>;
 }
 
 /** The core's way into a source's protected `retrieve` (internal). */
@@ -131,6 +140,16 @@ export async function indexOf(
 ): Promise<RagIndexReport | undefined> {
   const sourced = source as Sourced;
   return sourced.index === undefined ? undefined : await sourced.index(options);
+}
+
+/** Whether the source can delete a scope's passages (internal). */
+export const canDeleteScope = (source: object): boolean =>
+  typeof Reflect.get(source, "deleteScope") === "function";
+
+/** The core's way into a source's protected `deleteScope` (internal): how many passages went. */
+export async function deleteScopeOf(source: object, options: RagDeleteOptions): Promise<number> {
+  const { deleteScope } = source as { deleteScope?: Sourced["deleteScope"] };
+  return deleteScope === undefined ? 0 : await deleteScope.call(source, options);
 }
 
 /** Whether `value` is a source (internal): what the container binds a pipeline to. */

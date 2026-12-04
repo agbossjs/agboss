@@ -6,6 +6,7 @@ import {
 } from "../infrastructure/execution-erasure.js";
 import type { Milliseconds } from "../units/index.js";
 import { reportOf, type Progress } from "./erase-report.js";
+import { erasedRag, notReachedRags, reachedRags } from "./erase-rags.js";
 import { keysOf, treesOf } from "./erase-scope.js";
 import type { EraseOptions } from "./erase-types.js";
 import {
@@ -88,6 +89,28 @@ export async function erasing(
   for (const [name, store] of erasablesOf(surface)) {
     if (name in progress.stores) continue;
     const done = await store.eraseData({ scope, keys: () => keysOf(sourcesOf(surface), scope) });
+    progress = { ...progress, stores: { ...progress.stores, [name]: reportOf(done) } };
+    await save(surface, job, ErasureStatus.Erasing, progress);
+  }
+  return ragsErased(surface, job, scope, progress);
+}
+
+/** Phase 2 for the knowledge bases (`@Rag`): the sources the selector reaches delete their passages, one saved step each; the ones it cannot reach by its key are named. */
+async function ragsErased(
+  surface: EraseSurface,
+  job: ErasureJob,
+  scope: ErasureScope,
+  start: Progress,
+): Promise<Progress> {
+  const rags = surface.rags ?? [];
+  const missed = new Set(notReachedRags(rags, scope));
+  let progress = start;
+  for (const rag of reachedRags(rags, scope).concat(rags.filter((one) => missed.has(one.name)))) {
+    const name = `rag:${rag.name}`;
+    if (name in progress.stores) continue;
+    const done = missed.has(rag.name)
+      ? { erased: {}, tombstoned: {}, cleared: {}, notSelected: [rag.name] }
+      : await erasedRag(rag, scope);
     progress = { ...progress, stores: { ...progress.stores, [name]: reportOf(done) } };
     await save(surface, job, ErasureStatus.Erasing, progress);
   }

@@ -14,6 +14,7 @@ export {
 export { RagSource } from "./rag-source.js";
 export { RagScope, RerankFailurePolicy } from "./types.js";
 export type {
+  RagDeleteOptions,
   RagIndexOptions,
   RagIndexReport,
   RagRetrieval,

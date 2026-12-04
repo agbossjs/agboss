@@ -17,6 +17,7 @@ import {
 } from "../file.repository.js";
 import { Clock } from "../clock.js";
 import type { StoreDescriptor } from "../execution-lease.repository.js";
+import { ErasureKind, type ErasureTarget, type StoreErasure } from "../execution-erasure.js";
 import { S3Client } from "./s3-client.js";
 import { S3FileSweeps } from "./s3-file-sweeps.js";
 import { locationOf } from "./s3-file-location.js";
@@ -105,6 +106,27 @@ export class S3FileRepository extends FileRepository {
   async deleteByOwner(owner: FileOwner): Promise<void> {
     await this.#sweeps.removedOwner({ ...owner, workflow: "", completedAt: new Date(0) }, false);
     await this.#client.delete(`${this.#prefix}${completionMarkKeyOf(owner)}`);
+  }
+
+  /**
+   * Executes the data map's erasure for the scope (#1471, ADR-0037): a tenant's files whole, else the files of
+   * the scope's trees (a file is owned by its root execution). An object an uploader still PUTs after this
+   * call is out of reach (the report says so).
+   */
+  async eraseData(target: ErasureTarget): Promise<StoreErasure> {
+    const { scope } = target;
+    let files = 0;
+    if (scope.kind === ErasureKind.Tenant) files = await this.#sweeps.erasedTenant(scope.tenantId);
+    else
+      for (const ownerId of (await target.keys()).roots) {
+        const owner = { tenantId: scope.tenantId, ownerId };
+        files += await this.#sweeps.removedOwner(
+          { ...owner, workflow: "", completedAt: new Date(0) },
+          false,
+        );
+        await this.#client.delete(`${this.#prefix}${completionMarkKeyOf(owner)}`);
+      }
+    return { erased: { files }, tombstoned: {}, cleared: {}, notSelected: [] };
   }
 
   #fileKey(key: FileKey): string {

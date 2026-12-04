@@ -1,4 +1,5 @@
 import { ErasureKind, type ErasureTarget, type StoreErasure } from "./execution-erasure.js";
+import { scopeKeysOf } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
 import { FILE_DATA_MAP } from "./service-data-maps.js";
 import { fileConflict } from "../files/file-errors.js";
@@ -121,13 +122,14 @@ export class InMemoryFileRepository extends FileRepository {
   /** Executes the data map's erasure for the scope (#1471, ADR-0037): the files of its trees, by their owner. */
   async eraseData(target: ErasureTarget): Promise<StoreErasure> {
     const { scope } = target;
-    const { roots } = scope.kind === ErasureKind.Tenant ? { roots: [] } : await target.keys();
-    const isRoot = new Set(roots);
+    const owners = new Set(
+      scope.kind === ErasureKind.Tenant ? [] : scopeKeysOf(this.database, scope).executions,
+    );
     let count = 0;
     for (const [row, file] of [...this.database.a2aFiles])
       if (
         file.tenantId === scope.tenantId &&
-        (scope.kind === ErasureKind.Tenant || isRoot.has(file.ownerId))
+        (scope.kind === ErasureKind.Tenant || owners.has(file.ownerId))
       ) {
         this.database.a2aFiles.delete(row);
         count += 1;

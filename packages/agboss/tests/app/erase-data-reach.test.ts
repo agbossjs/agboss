@@ -204,4 +204,40 @@ describe.each(applications)("#1471 review: what a selector reaches, %s", (_name,
     expect(await history.findAllByExecutionId("child-1")).toStrictEqual([]);
     expect(await history.findAllByExecutionId("child-2")).toHaveLength(1);
   });
+
+  test("a swept thread's owner tombstone goes with its owner, and the thread id is free again", async ({
+    app,
+  }) => {
+    await app.ready();
+    const records = app.resolve(ExecutionRecordRepository);
+    await records.createThread({
+      workflow: WORKFLOW,
+      tenantId: "default",
+      threadId: "t-swept",
+      ownerId: "u-9",
+    });
+    await records.append(turn("t-swept", "run-swept"));
+    // the idle sweep removes the thread's records and leaves its owner's tombstone
+    const swept = await records.deleteIdleThreads(
+      new Map([[WORKFLOW, new Date("2100-01-01T00:00:00Z")]]),
+      () => Promise.resolve(true),
+    );
+    expect(swept).toBe(1);
+    expect(await records.threadOwner(WORKFLOW, "default", "t-swept")).toMatchObject({
+      owner: "u-9",
+      isSwept: true,
+    });
+
+    await app.eraseData({ ownerId: "u-9" }, ABANDON);
+
+    expect(await records.threadOwner(WORKFLOW, "default", "t-swept")).toBeUndefined();
+    await expect(
+      records.createThread({
+        workflow: WORKFLOW,
+        tenantId: "default",
+        threadId: "t-swept",
+        ownerId: "someone-else",
+      }),
+    ).resolves.toBe("t-swept");
+  });
 });

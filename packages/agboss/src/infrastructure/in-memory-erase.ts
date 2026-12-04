@@ -176,10 +176,11 @@ export function tombstonedFencedEffects(
 }
 
 /** The record without its result. */
-const withoutResult = (record: OutboundCallRecord): OutboundCallRecord =>
-  Object.fromEntries(
-    Object.entries(record).filter(([name]) => name !== "result"),
-  ) as unknown as OutboundCallRecord;
+const withoutResult = (record: OutboundCallRecord): OutboundCallRecord => {
+  const copy = { ...record };
+  Reflect.deleteProperty(copy, "result");
+  return copy;
+};
 
 /** The outbound calls: the key and the mark stay, the request, the result and the failure's text go. */
 export function tombstonedOutboundCalls(

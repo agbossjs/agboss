@@ -11,9 +11,10 @@ import { RagSource } from "./rag-source.js";
 import { chunkMarkdown, ftsQuery } from "./sqlite-fts-chunks.js";
 import { openSchema, requireFts5 } from "./sqlite-fts-schema.js";
 import { folderOf, type SqliteFtsDirectory } from "./sqlite-fts-directory.js";
-import { writeScope } from "./sqlite-fts-write.js";
+import { deletedScope, writeScope } from "./sqlite-fts-write.js";
 import {
   type RagScope,
+  type RagDeleteOptions,
   type RagIndexOptions,
   type RagIndexReport,
   type RagRetrieval,
@@ -131,6 +132,11 @@ export class SqliteFtsRagSource extends RagSource {
       skipped: documents.length - changed.length,
       costUsd: usd(0),
     };
+  }
+
+  /** Deletes the scope's passages and files, or every scope of the tenant's (#1471): one transaction; how many passages went. */
+  protected override deleteScope(options: RagDeleteOptions): number {
+    return deletedScope(this.open(), options);
   }
 
   protected override async retrieve(

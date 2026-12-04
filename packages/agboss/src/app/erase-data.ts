@@ -5,6 +5,7 @@ import {
 } from "../infrastructure/execution-erasure.js";
 import type { Milliseconds } from "../units/index.js";
 import { EMPTY, keptOf, progressOf, reported } from "./erase-report.js";
+import { reachedRags } from "./erase-rags.js";
 import { census, scopeOf } from "./erase-scope.js";
 import {
   EraseStatus,
@@ -65,6 +66,7 @@ export async function eraseDataIn(
     );
   }
   erasablesOf(surface);
+  reachedRags(surface.rags ?? [], scope);
   const opened = await surface.leases.openErasure({
     jobId: surface.newJobId(),
     selector: scope,

@@ -183,6 +183,7 @@ export interface InstanceStop {
   readonly stop: GracefulStop;
   readonly sweep: RecoverySweep;
   readonly timers: PauseTimers;
+  readonly erasures: { resume: () => Promise<number> };
 }
 
 /** What the sweep's orphan look wakes, by workflow: a root beside an untaken answer (#1187), a parked root an unpause died on (#1341c). */
@@ -199,6 +200,8 @@ export function stopOf(
 ): InstanceStop {
   const { clock } = parts.infrastructure;
   const interruption = new AbortController();
+  /** The unfinished erasures the sweep takes (#1471): bound once the application exists (the sweep starts first). */
+  const erasures = { resume: (): Promise<number> => Promise.resolve(0) };
   const idle = parts.isolated?.child === undefined ? undefined : idleLooks(clock);
   const sweep =
     idle?.sweep ??
@@ -212,9 +215,8 @@ export function stopOf(
       orphans: new Map(workflows.map((one) => [one.deps.config.name, one.closeOrphan])),
       ...wakesOf(workflows),
       ...retentionSourcesOf(parts.infrastructure, assembled),
-      ...{ capacity: parts.stepSlots, observer: parts.observer },
+      ...{ capacity: parts.stepSlots, observer: parts.observer, erasures },
     });
-  const { shutdownTimeout } = assembled;
   const workers = childWorkersOf(workflows, parts, interruption.signal);
   const supervisor = isolatedSupervisorOf(assembled, parts);
   parts.notices.interruptedBy(interruption.signal);
@@ -237,8 +239,8 @@ export function stopOf(
     sweep: stopping,
     clock,
     interruption,
-    shutdownTimeout,
+    shutdownTimeout: assembled.shutdownTimeout,
     steps: parts.stepsAtStop,
   });
-  return { stop, sweep, timers };
+  return { stop, sweep, timers, erasures };
 }
