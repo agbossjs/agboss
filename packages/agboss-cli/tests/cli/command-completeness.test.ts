@@ -91,6 +91,8 @@ describe("#1494: every command documents itself", () => {
       "signers retire",
       "signers revoke",
       "signers require-hardware",
+      "holdout burn",
+      "holdout rotate",
     ]);
     for (const [name, leaf] of leaves())
       if (leaf.humanOnly === true) expect(leaf.interactive, name).not.toBe("headless");

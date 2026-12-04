@@ -26,6 +26,7 @@ const HANDLERS: Readonly<Record<string, () => Promise<CommandHandler>>> = {
   snapshots: async () => (await import("../snapshots.js")).handle,
   erase: async () => (await import("../erase.js")).handle,
   signers: async () => (await import("../eval/signers-handle.js")).handle,
+  holdout: async () => (await import("../eval/holdout-handle.js")).handle,
   dev: async () => (await import("../dev.js")).handle,
   studio: async () => (await import("../studio.js")).handle,
   eval: async () => (await import("../eval/cli.js")).handle,

@@ -111,3 +111,71 @@ describe("#1464: gates.yaml, the project gate's policy", () => {
     expect(isTrigger("nightly")).toBe(false);
   });
 });
+
+describe("#1468: the holdout lines of gates.yaml", () => {
+  it("takes the project's budget and threshold, and holdout: true on the release and schedule gates", () => {
+    const policy = readGatesPolicy(
+      projectWith(`
+eval: { holdoutBudget: 5, holdoutMaxGap: 0.2 }
+gates:
+  protected: { eval: { holdoutMaxAge: 30d } }
+  release: { eval: { holdout: true } }
+  schedule: { eval: { holdout: true, every: 24h } }
+`),
+    );
+    expect(policy).toMatchObject({
+      eval: { holdoutBudget: 5, holdoutMaxGap: 0.2 },
+      gates: {
+        protected: { eval: { holdoutMaxAge: "30d" } },
+        release: { eval: { holdout: true } },
+        schedule: { eval: { holdout: true } },
+      },
+    });
+  });
+
+  it.each(["pull-request", "protected"])(
+    "refuses holdout: true on the %s gate as gates.invalid, exit 7, naming where and never more",
+    (trigger) => {
+      const error = failureOf(`gates:\n  ${trigger}:\n    eval: { holdout: true }\n`);
+      expect([error.code, error.kind]).toEqual(["gates.invalid", "gate"]);
+      expect(error.message).toBe(
+        `gates.yaml is not a gate policy — gates.${trigger}.eval.holdout: the holdout runs only on the release and schedule gates`,
+      );
+    },
+  );
+
+  it("leaves holdout: false, and no holdout line, on every gate", () => {
+    const policy = readGatesPolicy(
+      projectWith(
+        "gates:\n  pull-request: { eval: { holdout: false } }\n  protected: { eval: { mode: stability } }\n",
+      ),
+    );
+    expect(policy?.gates?.["pull-request"]?.eval?.holdout).toBe(false);
+  });
+
+  it.each([
+    "eval: { holdoutBudget: 0 }",
+    "eval: { holdoutBudget: 1.5 }",
+    "eval: { holdoutBudget: ten }",
+    "eval: { holdoutMaxGap: 1.1 }",
+    "eval: { holdoutMaxGap: -0.1 }",
+    "eval: { holdoutMaxGap: low }",
+  ])("refuses %s", (line) => {
+    expect(failureOf(line).code).toBe("gates.invalid");
+  });
+
+  it("takes the smallest and the largest legal values", () => {
+    const policy = readGatesPolicy(projectWith("eval: { holdoutBudget: 1, holdoutMaxGap: 0 }"));
+    expect(policy?.eval).toEqual({ holdoutBudget: 1, holdoutMaxGap: 0 });
+    expect(readGatesPolicy(projectWith("eval: { holdoutMaxGap: 1 }"))?.eval?.holdoutMaxGap).toBe(1);
+  });
+
+  it("keeps the budget and the threshold off a single gate: they are the project's", () => {
+    expect(failureOf("gates:\n  release:\n    eval: { holdoutBudget: 3 }\n").code).toBe(
+      "gates.invalid",
+    );
+    expect(failureOf("gates:\n  release:\n    eval: { holdoutMaxGap: 0.1 }\n").code).toBe(
+      "gates.invalid",
+    );
+  });
+});

@@ -63,6 +63,16 @@ export interface EvalSuiteCommon {
    * any approval; every record is (#1466, #1467). The loader reads them when it loads the suite, never the decorator.
    */
   readonly casesFrom?: string | readonly string[];
+  /**
+   * The hidden set of this suite (#1468): an immutable, digest-pinned reference — `holdout:sha256:<hex>` for the built-in store
+   * (`AGBOSS_HOLDOUT_STORE`), or `<scheme>://<uri>@sha256:<hex>` for an adapter — pinned in git, its cases in the holdout store and
+   * never in the working tree. Run only by the `release` and `schedule` gates of a protected ref; part of the suite's protected policy.
+   */
+  readonly holdoutReference?: string;
+  /** How far the visible pass rate may exceed the hidden one, from 0 to 1 (`eval.holdoutMaxGap` of `gates.yaml`, else 0.10): over it is `eval.holdout-gap`, exit 5. */
+  readonly holdoutMaxGap?: number;
+  /** Holdout runs of this suite per UTC month, a whole number from 1 (`eval.holdoutBudget` of `gates.yaml`, else 10). */
+  readonly holdoutBudget?: number;
 }
 
 /** A suite of a workflow: every case a thread of turns through one start. */

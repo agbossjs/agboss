@@ -649,6 +649,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed("the environments of a run: configuration", ["src/environments/**"]),
   ...reviewed("re-exports the error classes of the public API", ["src/errors.ts"]),
+  ...reviewed(
+    "the holdout's two barrels (#1468): re-exports of the sharded `holdout` files, to the CLI through `@agboss/core/internal`; no code of their own",
+    ["src/eval/holdout/index.ts", "src/internal-holdout.ts"],
+  ),
   ...reviewed("the ESLint plugin: tooling", ["src/eslint/**"]),
   ...reviewed(
     "the evaluation harness (0.1.2): no spend, fencing or cancel decision; its spend, rate-limit and deadline sites are listed one by one below, each with its tests; the protected surface in src/eval/surface is sharded (trust)",

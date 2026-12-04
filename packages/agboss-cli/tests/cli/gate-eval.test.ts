@@ -208,11 +208,11 @@ describe("#1468: the holdout seam fails closed", () => {
     expect(call.stderr).not.toContain(TABLE);
   });
 
-  it("a pull request cannot reach the hidden set however its policy is written", async () => {
+  it("a pull request cannot ask for the hidden set at all: holdout: true there is gates.invalid (#1468)", async () => {
     const call = await gate(project(PR("{ holdout: true }")), "pull-request");
 
-    expect(call.code).toBe(8);
-    expect(errorOf(call).code).toBe("eval.holdout-unavailable");
+    expect(call.code).toBe(7);
+    expect(errorOf(call).code).toBe("gates.invalid");
     expect(call.stderr).not.toContain(TABLE);
   });
 

@@ -1,5 +1,7 @@
 import { violation, type RuleViolation } from "../../graph/rule-error.js";
 import { cohortsOf, isSlicePath } from "./cohorts.js";
+import { isHoldoutBudget, isHoldoutMaxGap } from "../holdout/budget.js";
+import { parseHoldoutReference } from "../holdout/reference.js";
 import { isEvalTier } from "./tier.js";
 import type { EvalRuleCode } from "./eval-rule-codes.js";
 import type { EvalSuiteMeta } from "./eval-suite.decorator.js";
@@ -12,6 +14,7 @@ import type { EvalSuiteMeta } from "./eval-suite.decorator.js";
  * budget is a share from 0 — the retry rate from 0 to 1 (`[eval.pareto-invalid]`) — and a cost budget
  * has its twin in tokens, which an unpriced provider never moves (`[eval.pareto-token-twin]`), and a
  * noise floor is a share from 0 (`[eval.ratchet-floor-invalid]`).
+ * The holdout a suite pins is a digest-pinned reference with a threshold and a budget in range (`[eval.holdout-invalid]`, #1468).
  */
 
 const bad = (meta: EvalSuiteMeta, code: EvalRuleCode, what: string): RuleViolation =>
@@ -118,12 +121,46 @@ function floorViolations(meta: EvalSuiteMeta): RuleViolation[] {
   return [...tolerance, ...floor];
 }
 
-/** Every violation of a suite's tiers, slices, tolerance, Pareto budgets and noise floor. */
+/** The holdout of a suite (#1468): a digest-pinned reference, a threshold from 0 to 1, a budget of whole queries from 1 (`[eval.holdout-invalid]`). */
+function holdoutViolations(meta: EvalSuiteMeta): RuleViolation[] {
+  const found: RuleViolation[] = [];
+  if (
+    meta.holdoutReference !== undefined &&
+    parseHoldoutReference(meta.holdoutReference) === undefined
+  )
+    found.push(
+      bad(
+        meta,
+        "eval.holdout-invalid",
+        "holdoutReference is holdout:sha256:<hex> or <scheme>://<uri>@sha256:<hex> — a content digest, never a name that can move",
+      ),
+    );
+  if (meta.holdoutMaxGap !== undefined && !isHoldoutMaxGap(meta.holdoutMaxGap))
+    found.push(
+      bad(
+        meta,
+        "eval.holdout-invalid",
+        `holdoutMaxGap is a share from 0 to 1, got ${String(meta.holdoutMaxGap)}`,
+      ),
+    );
+  if (meta.holdoutBudget !== undefined && !isHoldoutBudget(meta.holdoutBudget))
+    found.push(
+      bad(
+        meta,
+        "eval.holdout-invalid",
+        `holdoutBudget is a whole number from 1, got ${String(meta.holdoutBudget)}`,
+      ),
+    );
+  return found;
+}
+
+/** Every violation of a suite's tiers, slices, tolerance, Pareto budgets, noise floor and holdout. */
 export function policyViolations(meta: EvalSuiteMeta): RuleViolation[] {
   return [
     ...tierViolations(meta),
     ...sliceViolations(meta),
     ...paretoViolations(meta),
     ...floorViolations(meta),
+    ...holdoutViolations(meta),
   ];
 }

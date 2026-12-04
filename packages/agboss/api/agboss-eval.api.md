@@ -60,6 +60,9 @@ export interface CompareEvalSuiteOptions extends Pick<RunEvalSuiteOptions, "runs
 }
 
 // @public
+export function createFilesystemHoldoutStore(root: string): HoldoutStore;
+
+// @public
 export const customRelation: (check: CustomRelationCheck) => VariantRelation;
 
 // @public
@@ -677,7 +680,7 @@ export interface EvalRetrievalData {
 }
 
 // @public
-export type EvalRuleCode = "eval.judge-missing-provider" | "eval.runs-invalid" | "eval.start-or-target" | "eval.unknown-target" | "eval.target-judges-unsupported" | "eval.node-only-field" | "eval.tool-eval-mode-options" | "eval.live-repeats-effect" | "eval.relation-not-applicable" | "eval.expected-not-applicable" | "eval.expected-error-invalid" | "eval.bad-retrieval" | "eval.tier-invalid" | "eval.slice-invalid" | "eval.slice-empty" | "eval.tolerance-invalid" | "eval.pareto-invalid" | "eval.pareto-token-twin" | "eval.ratchet-floor-invalid";
+export type EvalRuleCode = "eval.judge-missing-provider" | "eval.runs-invalid" | "eval.start-or-target" | "eval.unknown-target" | "eval.target-judges-unsupported" | "eval.node-only-field" | "eval.tool-eval-mode-options" | "eval.live-repeats-effect" | "eval.relation-not-applicable" | "eval.expected-not-applicable" | "eval.expected-error-invalid" | "eval.bad-retrieval" | "eval.tier-invalid" | "eval.slice-invalid" | "eval.slice-empty" | "eval.tolerance-invalid" | "eval.pareto-invalid" | "eval.pareto-token-twin" | "eval.ratchet-floor-invalid" | "eval.holdout-invalid";
 
 // @public
 export interface EvalRunChaos {
@@ -911,6 +914,9 @@ export interface EvalSuiteCommon {
     readonly casesFrom?: string | readonly string[];
     readonly description?: string;
     readonly execution?: unknown;
+    readonly holdoutBudget?: number;
+    readonly holdoutMaxGap?: number;
+    readonly holdoutReference?: string;
     readonly judges?: readonly Class<object>[];
     readonly modelProvider?: Class;
     readonly name: string;
@@ -1126,6 +1132,26 @@ export interface GivenTool {
     // (undocumented)
     readonly tool: Class;
 }
+
+// @public
+export interface HoldoutStore {
+    appendChain(seq: number, line: string): Promise<void>;
+    readBundle(digest: string): Promise<string | undefined>;
+    readChain(): Promise<string>;
+    writeBundle(digest: string, text: string): Promise<void>;
+}
+
+// @public
+export class HoldoutStoreError extends Error {
+    constructor(reason: HoldoutStoreFailure);
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    readonly reason: HoldoutStoreFailure;
+}
+
+// @public
+export type HoldoutStoreFailure = "unavailable" | "conflict" | "corrupt";
 
 // @public
 export interface IntentDriftSuspected {
@@ -1464,6 +1490,8 @@ export enum VariantRelationKind {
 // src/eval/calibrate/calibration.ts - (ae-undocumented) Missing documentation for "suite".
 // src/eval/calibrate/calibration.ts - (ae-undocumented) Missing documentation for "matched".
 // src/eval/calibrate/calibration.ts - (ae-undocumented) Missing documentation for "judges".
+// src/eval/holdout/store.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/holdout/store.ts - (ae-undocumented) Missing documentation for "reason".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentChangeIds".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "evidence".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentDriftSuspected".

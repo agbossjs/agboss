@@ -68,4 +68,27 @@ describe("#864: policy rules", () => {
     expect(codes({ ratchetNoiseFloor: { cost: 0, latency: 0.5 } })).toEqual([]);
     expect(codes({ ratchetNoiseFloor: { tokens: -0.01 } })).toEqual(["eval.ratchet-floor-invalid"]);
   });
+
+  it("#1468: a holdout is a digest-pinned reference, a threshold from 0 to 1 and a budget of whole queries from 1", () => {
+    const hex = "ab".repeat(32);
+    expect(
+      codes({ holdoutReference: `holdout:sha256:${hex}`, holdoutMaxGap: 0, holdoutBudget: 1 }),
+    ).toEqual([]);
+    expect(codes({ holdoutReference: `s3://bucket/desk@sha256:${hex}`, holdoutMaxGap: 1 })).toEqual(
+      [],
+    );
+    expect(codes({ holdoutReference: "holdout:latest" })).toEqual(["eval.holdout-invalid"]);
+    expect(codes({ holdoutReference: "s3://bucket/desk@v3" })).toEqual(["eval.holdout-invalid"]);
+    expect(codes({ holdoutMaxGap: 1.1 })).toEqual(["eval.holdout-invalid"]);
+    expect(codes({ holdoutMaxGap: -0.1 })).toEqual(["eval.holdout-invalid"]);
+    expect(codes({ holdoutBudget: 0 })).toEqual(["eval.holdout-invalid"]);
+    expect(codes({ holdoutBudget: 1.5 })).toEqual(["eval.holdout-invalid"]);
+    expect(codes({ holdoutReference: "x", holdoutMaxGap: 2, holdoutBudget: 0 })).toEqual([
+      "eval.holdout-invalid",
+      "eval.holdout-invalid",
+      "eval.holdout-invalid",
+    ]);
+    const [one] = policyViolations(meta({ holdoutBudget: 0 }));
+    expect(one?.message).toBe("desk-eval-suite: holdoutBudget is a whole number from 1, got 0");
+  });
 });

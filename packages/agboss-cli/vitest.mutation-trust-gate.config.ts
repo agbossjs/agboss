@@ -25,6 +25,9 @@ export default defineConfig({
       "tests/cli/{approve-waiver,signers,trust-commands-inprocess}.test.ts",
       "tests/cli/gate-pr*.test.ts",
       "tests/cli/gate-eval*.test.ts",
+      // #1468: the holdout in custody, with real `ssh-keygen` signatures from keys made for the test
+      "tests/cli/holdout*.test.ts",
+      "tests/eval/holdout*.test.ts",
     ],
     // a hang of an async test is vitest's to end (the mutant is then Killed), never Stryker's Timeout (#1367)
     testTimeout: 30_000,

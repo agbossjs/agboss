@@ -101,6 +101,12 @@ export interface AppDepsOptions {
 }
 
 // @public
+export function appendHoldoutRecord(access: ChainAccess, signer: HoldoutSigner, build: (state: HoldoutState, place: NextPlace) => HoldoutPayload): Promise<{
+    readonly record: HoldoutRecord;
+    readonly state: HoldoutState;
+}>;
+
+// @public
 export interface ApplicationContracts {
     // (undocumented)
     readonly exports: readonly (A2AExportContract | McpExportContract)[];
@@ -388,6 +394,9 @@ export interface BudgetListing extends OverlaidBudgets {
 }
 
 // @public
+export const budgetOf: (own: number | undefined, project: number | undefined) => number;
+
+// @public
 export const BUILD_ATTESTATION_NAMESPACE = "agboss.build-attestation.v1";
 
 // @public
@@ -515,7 +524,34 @@ export function builtApplicationOf(application: Class, options?: BuildApplicatio
 export function builtForEvalOf(application: Class, options?: BuildApplicationOptions, suite?: string): Promise<BuiltApplication>;
 
 // @public
+export function bundleOfRecords(records: readonly unknown[]): BundleRead;
+
+// @public
+export enum BundleProblem {
+    // (undocumented)
+    DuplicateName = "duplicate-name",
+    // (undocumented)
+    Empty = "empty",
+    // (undocumented)
+    NoName = "no-name",
+    // (undocumented)
+    NotARecord = "not-a-record",
+    // (undocumented)
+    Unreadable = "unreadable"
+}
+
+// @public (undocumented)
+export type BundleRead = {
+    readonly bundle: HoldoutBundle;
+} | {
+    readonly problem: BundleProblem;
+};
+
+// @public
 export function calibrateJudges(report: EvalRunReport, labels: readonly EvalLabel[]): EvalCalibrationResult;
+
+// @public
+export function canarySweep(roots: readonly string[], markers: readonly string[], base?: string): readonly string[];
 
 // @public
 export const canonicalDigest: (value: unknown, options?: CanonicalOptions) => string;
@@ -533,6 +569,12 @@ export interface CanonicalOptions {
 export const canonicalProfileKeyOf: (selection: string) => string;
 
 // @public
+export const canRunHoldout: (trigger: string, env: NodeJS.ProcessEnv) => boolean;
+
+// @public
+export function carriesCanary(text: string | Uint8Array, markers: readonly string[]): boolean;
+
+// @public
 export interface CaseAttribution {
     // (undocumented)
     readonly intentDriftSuspected?: IntentDriftSuspected;
@@ -545,6 +587,9 @@ export interface CaseEvidence {
     readonly modelCassette?: string;
     readonly toolCassette?: string;
 }
+
+// @public
+export const caseIdOf: (surfaceHash: string) => string;
 
 // @public
 export interface CasePlan {
@@ -571,6 +616,21 @@ export interface CassetteCheck {
 
 // @public
 export function cassetteFilesUnder(root: string): string[];
+
+// @public
+export interface ChainAccess {
+    // (undocumented)
+    readonly mode: SigningMode;
+    readonly now: () => Date;
+    // (undocumented)
+    readonly pin?: HoldoutVerifyOptions["pin"];
+    // (undocumented)
+    readonly registry: VerifiedRegistry;
+    // (undocumented)
+    readonly requirePin?: boolean;
+    // (undocumented)
+    readonly store: HoldoutStore;
+}
 
 // @public
 export interface ChangeGroup {
@@ -764,6 +824,9 @@ export function createAppDeps(bundle: AssembledWorkflow, given?: AppDepsOptions)
 export function createAppWith(application: Class, options?: BuildApplicationOptions): Promise<AnyTenantApp>;
 
 // @public
+export function createFilesystemHoldoutStore(root: string): HoldoutStore;
+
+// @public
 export function createStartComponents(bundle: AssembledWorkflow, services: WorkflowServices): void;
 
 // @public
@@ -789,6 +852,36 @@ export interface CurrentItem {
 }
 
 // @public
+export type CustodianChange = {
+    readonly kind: "publish" | "rotate";
+    readonly suite: string;
+    readonly reference: string;
+    readonly bundle: HoldoutBundle;
+    readonly retires?: readonly string[];
+} | {
+    readonly kind: "burn";
+    readonly suite: string;
+    readonly reference: string;
+    readonly remaining: HoldoutBundle;
+    readonly burnedId: string;
+};
+
+// @public
+export interface CustodianPayload extends RecordBase {
+    readonly burnedId?: string;
+    // (undocumented)
+    readonly holdoutReference: string;
+    readonly items: readonly SignedCase[];
+    // (undocumented)
+    readonly kind: CustodianKind;
+    readonly owed: number;
+    readonly retires: readonly string[];
+}
+
+// @public
+export function custodianPayloadOf(state: HoldoutState, change: CustodianChange, place: NextPlace): CustodianPayload;
+
+// @public
 export const cutoffDigestOf: (batchIds: readonly string[]) => string;
 
 // @public
@@ -802,6 +895,12 @@ export type DatasetRead = {
 } | {
     readonly problem: string;
 };
+
+// @public
+export const DEFAULT_HOLDOUT_BUDGET = 10;
+
+// @public
+export const DEFAULT_HOLDOUT_MAX_GAP = 0.1;
 
 // @public
 export enum DefaultsLevel {
@@ -1686,6 +1785,9 @@ export type FunctionDigest = (fn: (...args: never[]) => unknown) => string;
 export const functionSourceDigest: (fn: (...args: never[]) => unknown) => string;
 
 // @public
+export const gapOf: (visible: PassRate, hidden: PassRate) => number;
+
+// @public
 export function gateSuiteJudges(built: BuiltApplication, meta: EvalSuiteMeta, options: SuiteGateOptions): Promise<readonly JudgeGateVerdict[]>;
 
 // @public
@@ -1769,6 +1871,229 @@ export interface HistoryExportQuery {
 
 // @public
 export function historyRecordsOf(history: ExecutionHistoryRepository, query: HistoryExportQuery): AsyncGenerator<ExecutionHistoryRecord>;
+
+// @public
+export const HOLDOUT_NAMESPACE = "agboss.holdout.v1";
+
+// @public
+export const HOLDOUT_UNAVAILABLE = "eval.holdout-unavailable";
+
+// @public
+export interface HoldoutBundle {
+    // (undocumented)
+    readonly cases: readonly HoldoutCase[];
+    // (undocumented)
+    readonly digest: string;
+    readonly text: string;
+}
+
+// @public
+export interface HoldoutCase {
+    readonly id: string;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly record: Readonly<Record<string, unknown>>;
+    readonly surfaceHash: string;
+}
+
+// @public
+export function holdoutCheckpointOf(text: string): {
+    readonly minimumSequence: number;
+    readonly minimumHead: string;
+};
+
+// @public
+export enum HoldoutCode {
+    // (undocumented)
+    Chain = "holdout.chain-broken",
+    // (undocumented)
+    Malformed = "holdout.record-malformed",
+    // (undocumented)
+    Query = "holdout.query-invalid",
+    // (undocumented)
+    RecordId = "holdout.record-id",
+    // (undocumented)
+    Registry = "holdout.registry-mismatch",
+    // (undocumented)
+    Rollback = "holdout.rollback",
+    // (undocumented)
+    Sequence = "holdout.sequence-broken",
+    // (undocumented)
+    Set = "holdout.set-invalid",
+    // (undocumented)
+    Signature = "holdout.signature-invalid",
+    // (undocumented)
+    SignatureLevel = "holdout.signature-level",
+    // (undocumented)
+    SignerInactive = "holdout.signer-inactive",
+    // (undocumented)
+    Time = "holdout.time-invalid",
+    // (undocumented)
+    UnknownSigner = "holdout.signer-unknown",
+    // (undocumented)
+    Unpinned = "holdout.unpinned",
+    // (undocumented)
+    WrongRole = "holdout.signer-role"
+}
+
+// @public
+export interface HoldoutFinding {
+    // (undocumented)
+    readonly code: HoldoutCode;
+    // (undocumented)
+    readonly message: string;
+    // (undocumented)
+    readonly seq?: number;
+}
+
+// @public
+export const holdoutGapMessage: (report: HoldoutReport) => string;
+
+// @public (undocumented)
+export type HoldoutPayload = CustodianPayload | QueryPayload;
+
+// @public
+export type HoldoutRecord<P extends HoldoutPayload = HoldoutPayload> = P & {
+    readonly recordId: string;
+    readonly signature: string;
+};
+
+// @public
+export const holdoutRecordOf: (payload: HoldoutPayload, signature: string) => HoldoutRecord;
+
+// @public
+export interface HoldoutReference {
+    readonly digest: string;
+    readonly scheme: string;
+    readonly uri?: string;
+}
+
+// @public
+export const holdoutReferenceOf: (digest: string) => string;
+
+// @public
+export enum HoldoutRefusal {
+    // (undocumented)
+    BudgetExhausted = "budget-exhausted",
+    BundleInvalid = "bundle-invalid",
+    Conflict = "conflict",
+    NoAttester = "no-attester",
+    // (undocumented)
+    NoStore = "no-store",
+    NotProtected = "not-protected",
+    ReferenceInvalid = "reference-invalid",
+    RunFailed = "run-failed",
+    Stale = "stale",
+    StateInvalid = "state-invalid",
+    StoreFailed = "store-failed"
+}
+
+// @public
+export interface HoldoutReport {
+    readonly gap: number;
+    // (undocumented)
+    readonly holdoutMaxGap: number;
+    // (undocumented)
+    readonly suite: string;
+    // (undocumented)
+    readonly verdict: "pass" | "fail";
+}
+
+// @public
+export function holdoutReportOf(suite: string, visible: PassRate, hidden: PassRate, holdoutMaxGap: number): HoldoutReport;
+
+// @public
+export interface HoldoutRun {
+    readonly attester: HoldoutSigner;
+    readonly budget: {
+        readonly suite?: number;
+        readonly project?: number;
+    };
+    readonly env: NodeJS.ProcessEnv;
+    readonly evaluate: (cases: readonly HoldoutCase[]) => Promise<PassRate>;
+    readonly holdoutJudgeHash: string;
+    // (undocumented)
+    readonly holdoutMaxGap: number;
+    readonly holdoutReference: string;
+    // (undocumented)
+    readonly mode: ChainAccess["mode"];
+    readonly now: () => Date;
+    // (undocumented)
+    readonly pin?: ChainAccess["pin"];
+    // (undocumented)
+    readonly registry: VerifiedRegistry;
+    readonly store: HoldoutStore | undefined;
+    // (undocumented)
+    readonly suite: string;
+    readonly trigger: string;
+    readonly visible: PassRate;
+}
+
+// @public
+export interface HoldoutSigner {
+    // (undocumented)
+    readonly fingerprint: string;
+    // (undocumented)
+    readonly sign: (text: string) => string | Promise<string>;
+}
+
+// @public
+export interface HoldoutState {
+    // (undocumented)
+    readonly findings: readonly HoldoutFinding[];
+    readonly head?: {
+        readonly seq: number;
+        readonly recordId: string;
+    };
+    readonly ok: boolean;
+    // (undocumented)
+    readonly records: readonly HoldoutRecord[];
+    // (undocumented)
+    readonly suites: ReadonlyMap<string, SuiteState>;
+}
+
+// @public
+export interface HoldoutStore {
+    appendChain(seq: number, line: string): Promise<void>;
+    readBundle(digest: string): Promise<string | undefined>;
+    readChain(): Promise<string>;
+    writeBundle(digest: string, text: string): Promise<void>;
+}
+
+// @public
+export class HoldoutStoreError extends Error {
+    constructor(reason: HoldoutStoreFailure);
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    readonly reason: HoldoutStoreFailure;
+}
+
+// @public
+export const holdoutTextToSign: (payload: HoldoutPayload) => string;
+
+// @public
+export class HoldoutUnavailableError extends Error {
+    constructor(reason: HoldoutRefusal);
+    // (undocumented)
+    readonly code = "eval.holdout-unavailable";
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    readonly reason: HoldoutRefusal;
+}
+
+// @public
+export interface HoldoutVerifyOptions {
+    readonly mode: SigningMode;
+    readonly now: Date;
+    readonly pin?: {
+        readonly minimumSequence: number;
+        readonly minimumHead: string;
+    };
+    readonly requirePin?: boolean;
+}
 
 // @public
 export type HookResult = Promise<void> | void;
@@ -1883,6 +2208,18 @@ export const isCacheBypassed: (ttlMs: number) => boolean;
 export const isExecutionCancelled: (error: unknown) => error is ExecutionCancelledError | ExecutionError.CancelFenced;
 
 // @public
+export const isHoldoutBudget: (value: unknown) => value is number;
+
+// @public
+export function isHoldoutFresh(state: HoldoutState, pinned: {
+    readonly suite: string;
+    readonly reference: string;
+}, maxAgeMs: number, now: Date): boolean;
+
+// @public
+export const isHoldoutMaxGap: (value: unknown) => value is number;
+
+// @public
 export const isIntentGuarded: (itemKind: string) => boolean;
 
 // @public
@@ -1893,6 +2230,9 @@ export const isJudgeResult: (check: EvalCheckResult) => boolean;
 
 // @public (undocumented)
 export const isMcpFacade: (tool: Tool) => tool is McpFacade;
+
+// @public
+export const isPassRate: (rate: PassRate) => boolean;
 
 // @public
 export const isRetirement: (kind: ChangeKind) => boolean;
@@ -2220,6 +2560,9 @@ export interface ManifestPrompt {
 export const MAX_DATASET_RECORDS = 20000;
 
 // @public
+export const maxGapOf: (own: number | undefined, project: number | undefined) => number;
+
+// @public
 export type McpConnect = (bundle: AssembledWorkflow, config: AgentsConfigOf<string>, env: NodeJS.ProcessEnv, identity: McpIdentity) => Promise<McpConnections>;
 
 // @public
@@ -2324,6 +2667,9 @@ export interface ModelUse {
 export function modelUsesOf(config: AgentsConfigOf<string>, routers: readonly ModelNamingRouter[], components?: ModelNamingComponents, kinds?: ProviderKinds): readonly ModelUse[];
 
 // @public
+export const monthOf: (timestamp: string) => string;
+
+// @public
 export interface NewRegistryRecord {
     readonly coRevoke?: readonly string[];
     readonly coRevokedCutoffs?: Readonly<Record<string, string>>;
@@ -2333,6 +2679,20 @@ export interface NewRegistryRecord {
     // (undocumented)
     readonly reaffirm?: readonly string[];
     readonly signer: RegistrySigner;
+    // (undocumented)
+    readonly timestamp: string;
+}
+
+// @public
+export interface NextPlace {
+    // (undocumented)
+    readonly previousRecordId: string | null;
+    // (undocumented)
+    readonly registryGenesisHash: string;
+    // (undocumented)
+    readonly seq: number;
+    // (undocumented)
+    readonly signer: string;
     // (undocumented)
     readonly timestamp: string;
 }
@@ -2458,6 +2818,15 @@ export type ParsedIntent = {
 };
 
 // @public
+export function parseHoldoutChain(text: string): {
+    readonly records: readonly HoldoutRecord[];
+    readonly badLine?: number;
+};
+
+// @public
+export function parseHoldoutReference(text: string): HoldoutReference | undefined;
+
+// @public
 export function parseIntentChange(text: string, where: {
     readonly workflow: string;
     readonly id: string;
@@ -2483,6 +2852,14 @@ export interface PartsDiff {
     readonly changed: readonly string[];
     // (undocumented)
     readonly removed: readonly string[];
+}
+
+// @public
+export interface PassRate {
+    // (undocumented)
+    readonly passed: number;
+    // (undocumented)
+    readonly total: number;
 }
 
 // @public
@@ -2604,10 +2981,41 @@ export type ProviderFetch = typeof fetch;
 export function publicKeyOfLine(line: string): SshPublicKey | undefined;
 
 // @public
+export const queriesLeftOf: (budget: number, used: number) => number;
+
+// @public
+export const queriesUsedOf: (state: SuiteState | undefined, month: string) => number;
+
+// @public
+export interface QueryPayload extends RecordBase {
+    readonly holdoutGap?: number;
+    readonly holdoutJudgeHash: string;
+    // (undocumented)
+    readonly holdoutReference: string;
+    // (undocumented)
+    readonly kind: "query";
+    readonly month: string;
+    // (undocumented)
+    readonly phase: "open" | "close";
+    readonly queryId: string;
+    // (undocumented)
+    readonly verdict?: "pass" | "fail";
+}
+
+// @public
+export function readBundle(path: string, text: string): BundleRead;
+
+// @public
 export function readDatasetRecords(file: string, root: string): DatasetRead;
 
 // @public
+export function readHoldoutState(access: ChainAccess): Promise<HoldoutState>;
+
+// @public
 export function readResumeSnapshots(text: string): ResumeReading;
+
+// @public
+export function readStoredBundle(text: string, digest: string): BundleRead;
 
 // @public
 export const recordIdOf: (batchId: string, entry: Pick<ApprovalLedgerEntry, "itemId" | "surfaceHash" | "sourceDigest" | "previousRecordIds" | "changeKind">) => string;
@@ -2876,6 +3284,9 @@ export function runEvalSuiteWith(application: Class, suite: Class, options?: Run
 }): Promise<EvalRunReport>;
 
 // @public
+export function runHoldout(run: HoldoutRun): Promise<HoldoutReport>;
+
+// @public
 export function runNodeSuite(application: Class, suite: Class, options?: NodeRunOptions): Promise<EvalRunReport>;
 
 // @public
@@ -2967,6 +3378,23 @@ export interface Signal {
     // (undocumented)
     readonly signal: string;
 }
+
+// @public
+export function signedBundleOf(text: string | undefined, digest: string, signed: readonly {
+    readonly id: string;
+    readonly surfaceHash: string;
+}[]): HoldoutBundle | undefined;
+
+// @public
+export interface SignedCase {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly surfaceHash: string;
+}
+
+// @public
+export const signedCasesOf: (bundle: HoldoutBundle) => readonly SignedCase[];
 
 // @public
 export enum SignerRole {
@@ -3168,7 +3596,19 @@ export interface SuitePlan {
 }
 
 // @public
-export function suitePolicySurfaceOf(meta: Pick<EvalSuiteMeta, "name" | "start" | "target" | "toolEvalMode" | "sandbox" | "modelProvider" | "beforeAttempt" | "afterAttempt" | "judges" | "tools" | "runs" | "cascade" | "slices" | "sliceTolerance" | "pareto" | "ratchetNoiseFloor">, context?: SurfaceContext): Surface;
+export function suitePolicySurfaceOf(meta: Pick<EvalSuiteMeta, "name" | "start" | "target" | "toolEvalMode" | "sandbox" | "modelProvider" | "beforeAttempt" | "afterAttempt" | "judges" | "tools" | "runs" | "cascade" | "slices" | "sliceTolerance" | "pareto" | "ratchetNoiseFloor" | "holdoutReference" | "holdoutMaxGap" | "holdoutBudget">, context?: SurfaceContext): Surface;
+
+// @public
+export interface SuiteState {
+    readonly burned: readonly string[];
+    readonly changedAt: string;
+    readonly latestReference: string;
+    readonly owed: number;
+    // (undocumented)
+    readonly publishedAt: string;
+    readonly queries: ReadonlyMap<string, ReadonlySet<string>>;
+    readonly sets: ReadonlyMap<string, readonly SignedCase[]>;
+}
 
 // @public
 export function summaryOf(cases: readonly EvalCaseReport[]): EvalRunSummary;
@@ -3430,6 +3870,9 @@ export function unmatchedSurfaces(recorded: Readonly<Record<string, string>>, cu
 export function unsetVariablesOf(assembled: AssembledApplication, processEnv: NodeJS.ProcessEnv): readonly ProcessVariable[];
 
 // @public
+export const utcMonthOf: (at: Date) => string;
+
+// @public
 export enum VariableUse {
     // (undocumented)
     Secret = "secret",
@@ -3470,6 +3913,9 @@ export interface VerifiedRegistry {
 }
 
 // @public
+export function verifyHoldoutChain(text: string, registry: VerifiedRegistry, options: HoldoutVerifyOptions): HoldoutState;
+
+// @public
 export function verifyLedger(text: string, registry: VerifiedRegistry, mode?: SigningMode): VerifiedLedger;
 
 // @public
@@ -3501,6 +3947,12 @@ export const waitingOf: (statuses: readonly ItemStatus[], surfaces: ReadonlyMap<
 
 // @public
 export function withDraft(existing: EvalDraftsFile | undefined, report: EvalRunReport, draft: EvalDraft): EvalDraftsFile;
+
+// @public
+export function withoutCase(bundle: HoldoutBundle, id: string): {
+    readonly burned: HoldoutCase;
+    readonly remaining: HoldoutBundle;
+} | undefined;
 
 // @public
 export function withReservedExecutionId<TOptions extends object>(options: TOptions, executionId: string): TOptions;
@@ -3839,6 +4291,76 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "tenant".
 // src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "execution".
 // src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "draft".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "store".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "registry".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "mode".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "pin".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "requirePin".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "fingerprint".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "sign".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "seq".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "previousRecordId".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "registryGenesisHash".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "signer".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "timestamp".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "record".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "cases".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "digest".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "Unreadable".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "Empty".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "NotARecord".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "NoName".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "DuplicateName".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "BundleRead".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Malformed".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Sequence".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Chain".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "RecordId".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Registry".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "UnknownSigner".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "WrongRole".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "SignerInactive".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Signature".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "SignatureLevel".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Time".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Set".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Query".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Rollback".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Unpinned".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "code".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "seq".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "message".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "publishedAt".
+// src/eval/holdout/chain.ts - (ae-undocumented) Missing documentation for "findings".
+// src/eval/holdout/chain.ts - (ae-undocumented) Missing documentation for "records".
+// src/eval/holdout/chain.ts - (ae-undocumented) Missing documentation for "suites".
+// src/eval/holdout/gap.ts - (ae-undocumented) Missing documentation for "passed".
+// src/eval/holdout/gap.ts - (ae-undocumented) Missing documentation for "total".
+// src/eval/holdout/gap.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/holdout/gap.ts - (ae-undocumented) Missing documentation for "holdoutMaxGap".
+// src/eval/holdout/gap.ts - (ae-undocumented) Missing documentation for "verdict".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "id".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "surfaceHash".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "holdoutReference".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "phase".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "holdoutReference".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "verdict".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "HoldoutPayload".
+// src/eval/holdout/refusal.ts - (ae-undocumented) Missing documentation for "NoStore".
+// src/eval/holdout/refusal.ts - (ae-undocumented) Missing documentation for "BudgetExhausted".
+// src/eval/holdout/refusal.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/holdout/refusal.ts - (ae-undocumented) Missing documentation for "code".
+// src/eval/holdout/refusal.ts - (ae-undocumented) Missing documentation for "reason".
+// src/eval/holdout/run.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/holdout/run.ts - (ae-undocumented) Missing documentation for "registry".
+// src/eval/holdout/run.ts - (ae-undocumented) Missing documentation for "mode".
+// src/eval/holdout/run.ts - (ae-undocumented) Missing documentation for "pin".
+// src/eval/holdout/run.ts - (ae-undocumented) Missing documentation for "holdoutMaxGap".
+// src/eval/holdout/store.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/holdout/store.ts - (ae-undocumented) Missing documentation for "reason".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "Unchanged".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "id".
 // src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intent".

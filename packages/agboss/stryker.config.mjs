@@ -118,6 +118,8 @@ export const SHARDS = {
   "assembly-bounds": ranges.assemblyBoundsShard(),
   // erasure by key (#1471, ADR-0037): the job and block state, the claim that refuses a blocked start, the data maps' executors and the tombstones
   erasure: ranges.erasureShard(),
+  // #1468: the holdout in custody — the digest-pinned reference, the signed state and its replay, the budget, the gap, the protected-ref predicate, the one run of a suite
+  holdout: ranges.holdoutShard(),
 };
 
 const shard = process.env.MUTATION_SHARD ?? "fencing";

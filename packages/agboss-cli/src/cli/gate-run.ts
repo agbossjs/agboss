@@ -6,7 +6,8 @@ import type { PackageProvenance } from "@agboss/core/internal";
 import { buildStages } from "./gate-build.js";
 import { gateCheckAsData } from "./gate-check-data.js";
 import { evalStage, withEval } from "./gate-eval-stage.js";
-import { NO_HOLDOUT, type HoldoutStage } from "./gate-eval-holdout.js";
+import type { HoldoutStage } from "./gate-eval-holdout.js";
+import { holdoutSeamOf } from "../eval/holdout-seam.js";
 import { asksEval } from "./gate-eval-plan.js";
 import { gateCheck, gateFailure, printGateProblems } from "./gate-check.js";
 import { asksTests, testsStop } from "./gate-tests-stage.js";
@@ -173,7 +174,7 @@ export async function gateRun(
   context: CommandContext,
   trigger: Trigger,
   policy: GatesPolicy,
-  holdout: HoldoutStage = NO_HOLDOUT,
+  holdout: HoldoutStage = holdoutSeamOf(),
 ): Promise<CommandOutcome> {
   const pending = pendingStagesOf(policy, trigger);
   const first = await supplyFirst(context, trigger, policy, pending);

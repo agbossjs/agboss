@@ -21,6 +21,8 @@ const OPTIONAL_PROTECTED = [
   "maxLatencyDelta",
   "maxRetryRate",
   "holdoutReference",
+  "holdoutMaxGap",
+  "holdoutBudget",
 ] as const;
 
 /** The surface of the policy of one suite. */
@@ -43,6 +45,9 @@ export function suitePolicySurfaceOf(
     | "sliceTolerance"
     | "pareto"
     | "ratchetNoiseFloor"
+    | "holdoutReference"
+    | "holdoutMaxGap"
+    | "holdoutBudget"
   >,
   context: SurfaceContext = {},
 ): Surface {

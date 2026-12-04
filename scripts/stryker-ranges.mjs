@@ -49,6 +49,20 @@ export function trustShard() {
 }
 
 /**
+ * The `holdout` shard (#1468, decision 127): the hidden cases in custody — the reference that names a set by its digest, the set and
+ * its surface hashes, the signed chain (`agboss.holdout.v1`) and its replay, the monthly budget, the gap and its verdict, the
+ * predicate that keeps a laptop and a pull request out, the store, the one run of a suite and the canary sweep. A record that
+ * verifies when it should not is a hidden case read by whoever iterates on a node; a budget that does not count is an
+ * unlimited query: no mutant lives.
+ */
+export function holdoutShard() {
+  return {
+    configFile: "vitest.mutation-holdout.config.ts",
+    mutate: ["src/eval/holdout/*.ts", "!src/eval/holdout/index.ts"],
+  };
+}
+
+/**
  * The `erasure` shard (#1471, ADR-0037): erasure by key — the lease store's job, block and tree state, the claim that
  * refuses a start an erasure blocks, the executors of the data maps (SQLite and in-memory), the tombstones that keep a
  * double-charge key and null its payload, and the engine behind `app.eraseData`, with an actor's anonymisation — its keys,

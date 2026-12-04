@@ -286,6 +286,7 @@ A suite is assembled on its application before anything runs — every rule viol
 | `[eval.pareto-invalid]`    | a Pareto budget is not a share from 0 (`maxRetryRate`: from 0 to 1)                |
 | `[eval.pareto-token-twin]` | `maxCostDelta` without `maxTokenDelta`: a provider with no prices never moves the cost |
 | `[eval.ratchet-floor-invalid]` | a `ratchetNoiseFloor` value is not a share from 0                            |
+| `[eval.holdout-invalid]`   | `holdoutReference` is not a digest-pinned reference, `holdoutMaxGap` is not a share from 0 to 1, or `holdoutBudget` is not a whole number from 1 |
 
 An eval judge judges the output of the finish the run ended at, so its `reply` is a finish's
 `output` the start reaches — one value; `oneOf(…)` for several finishes. A judge's own rules apply
@@ -786,6 +787,83 @@ gets no such check. The artifact says `metamorphic: true`; a case's `caseHash` c
 and their relations only with the flag, so a run with it is `Changed` against a baseline without it
 — never `Regressed`. The check is no judge: calibration and `summary.judgeCalls` leave it out. Each
 run also keeps what it `observed` (status, finish, route, tools) — history, never what a case expects.
+
+## The hidden set: the holdout in custody (#1468)
+
+A holdout exists to catch overfitting: a prompt tuned until the visible cases pass. It protects that only if nobody who iterates
+on a node can read it, and only if it cannot be asked about without limit. The **adversary** is whoever iterates on a node — a
+coding agent first of all; the **assets** are the content of every hidden case and the outcome of each single one. There is no
+protection against the custodian, and a holdout case is as much production data as any other (the PII rules apply).
+
+**Where it lives.** The cases are kept in a **holdout store** outside the working tree — a directory (`AGBOSS_HOLDOUT_STORE`, or
+`--holdout-store <dir>`) the built-in content-addressed filesystem store keeps, or any `HoldoutStore` (an interface of
+`@agboss/core/eval`: a bucket, an OCI registry, a private git tag plug in as adapters). The suite pins the set by an **immutable
+reference**, in git:
+
+```ts no-check: the fragment of a suite's decorator, its start class and the digest are the project's own
+@EvalSuite({
+  name: "desk-eval-suite",
+  start: DeskStart,
+  holdoutReference: "holdout:sha256:3a7bd3e2…", // or  s3://bucket/desk@sha256:3a7bd3e2…
+  holdoutMaxGap: 0.1, // optional: the project's `eval.holdoutMaxGap`, else 0.10
+  holdoutBudget: 10, // optional: the project's `eval.holdoutBudget`, else 10 a UTC month
+})
+```
+
+The digest is the SHA-256 of the canonical text of the set — its records sorted by name, canonical JSON — so a reference can name
+nothing but that content, and changing a case is a new reference. A set is the same pure data as `casesFrom` (JSONL or YAML,
+each record with a unique `name`; nothing in it is ever run as code). A set that migrates (#1031) or rotates is published as a
+**new** reference beside the old one: `main`'s pinned reference stays in force until a pull request pins the new one, so
+`main` never breaks while a hardware key waits to be touched.
+
+**Who may read it, and where it may run.** Only a protected `release` or `schedule` gate of a trusted CI, never a pull request
+and never a laptop (`holdout: true` on `pull-request` or `protected` is `gates.invalid`, exit 7). `canRunHoldout` — the trigger
+is `release` or `schedule`, the process's own `CI` is set, the event is no pull or merge request, and the ref is protected
+(`GITHUB_REF_PROTECTED=true`, a tag, GitLab's `CI_COMMIT_REF_PROTECTED=true`) — is evaluated **before the store is touched**; a run
+that fails it, or finds no store or key, or a state that does not verify, ends `[eval.holdout-unavailable]`, exit 8, with a reason
+word and nothing from the store.
+
+**The signed state** (`agboss.holdout.v1`) is an append-only chain in the store, outside git: one record a line, each with its
+`seq`, the `recordId` of the one before and the `registryGenesisHash`, verified with the same pure-`node:crypto` SSHSIG verifier
+as the approval ledger. The **custodian** (a hardware key in `signers.jsonl` with the role `custodian`) signs `publish`, `burn`
+and `rotate` — a set's reference, its cases by opaque id and surface hash, the references taken out of use, the replacements
+owed; CI's **attester** key signs `query` — one holdout run of one suite: its UTC month, the reference, the judges' hash, and
+when it closes the gap and the verdict. No record holds a case's name, input, expectation or result. The chain verifies whole
+or not at all; `AGBOSS_HOLDOUT_CHECKPOINT=<seq>:<recordId>` (printed by `agboss holdout verify`) pins its head, and CI requires
+it, so a chain cut back to an older state — a budget reset — is refused.
+
+**The budget.** A calendar UTC month (`YYYY-MM`), `eval.holdoutBudget` in `gates.yaml` (a whole number from 1, default 10), a
+suite's own `holdoutBudget` over it; **one query is one holdout run of one suite**, counted alone per suite. The query is signed
+and opened **before** the first hidden case runs, so a run that dies still counted; the eleventh run of a month with a budget of
+ten is refused.
+
+**The gap.** `gap = visiblePassRate − hiddenPassRate`, overall for the suite — no split by tier, which would give away one more
+bit per query. Over `holdoutMaxGap` (`eval.holdoutMaxGap`, default 0.10) is `[eval.holdout-gap]`, exit 5. What leaves is the
+suite's name, the gap, the threshold and the verdict: no case name, input, expectation or per-case result, and not the hidden
+pass rate itself.
+
+```yaml
+# gates.yaml
+eval: { holdoutBudget: 10, holdoutMaxGap: 0.1 }
+gates:
+  release: { eval: { holdout: true }, attest: [prod] }
+  schedule: { eval: { holdout: true, every: 7d } }
+```
+
+**The custodian's commands** — `agboss holdout status` (per suite: the pinned reference and whether it is in force, the age of
+the set, burned cases, replacements owed, the queries left this month) and `agboss holdout verify` (the chain, the pins, and that
+each stored set is the one the custodian signed) read and print no case and run without a terminal. `agboss holdout burn` — a
+case that had to be opened to debug a failure leaves the hidden set: it is appended to the visible dataset, a new reference
+without it is signed, every set that held it is retired and **one replacement is owed** — and `agboss holdout rotate` (a fresh
+reference: added cases settle what is owed, `--replace` makes them the whole set, `--retire-previous` takes the old sets out of
+use) are **human-only**: a terminal and the custodian's key, `usage.human-touch-required` (exit 2) in a shell with none. Pin the
+new reference in the suite in a pull request afterwards.
+
+| Code                         | Exit | Means                                                                                                  |
+| ---------------------------- | ---- | ------------------------------------------------------------------------------------------------------ |
+| `[eval.holdout-unavailable]` | 8    | not a protected release or schedule gate, no store or key, a spent budget, or a state or reference that does not verify |
+| `[eval.holdout-gap]`         | 5    | the visible set passes more than the hidden one by over `holdoutMaxGap`                                 |
+| `[eval.holdout-invalid]`     | 3    | a suite's `holdoutReference`, `holdoutMaxGap` or `holdoutBudget` is out of range                        |
 
 ## A suite of one node
 

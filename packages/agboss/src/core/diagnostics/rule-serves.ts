@@ -80,7 +80,7 @@ shape:
   dto.cyclic dto.no-metadata dto.not-plain-data dto.undecorated-field eval.bad-retrieval
   eval.expected-error-invalid eval.expected-not-applicable eval.judge-missing-provider eval.judge-wrong-output
   eval.live-repeats-effect eval.node-only-field eval.pareto-invalid eval.pareto-token-twin
-  eval.ratchet-floor-invalid eval.relation-not-applicable eval.runs-invalid eval.slice-empty
+  eval.holdout-invalid eval.ratchet-floor-invalid eval.relation-not-applicable eval.runs-invalid eval.slice-empty
   eval.slice-invalid eval.start-or-target eval.target-judges-unsupported eval.tier-invalid
   eval.tolerance-invalid eval.tool-eval-mode-options eval.unknown-target file-policy.invalid file-policy.ttl-required-on-workflow
   files.invalid-setting flow.text-agent-target flow.unused-output graph.not-a-node graph.wrong-kind

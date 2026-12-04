@@ -70,7 +70,16 @@ const policy = z.strictObject({
   build: z
     .strictObject({ command: z.string().min(1), outputDirectory: z.string().min(1) })
     .optional(),
-  eval: evalLines.pick({ judgeGateTtl: true, replayCacheTtl: true, noBlindNodes: true }).optional(),
+  // the project-wide lines of the eval: the judge gate's and the replay cache's time to live, the blind-node gate, and the
+  // holdout's query budget a UTC month (a whole number from 1, default 10; a suite may set its own) and its gap threshold
+  // (0 to 1, default 0.10; #1468)
+  eval: evalLines
+    .pick({ judgeGateTtl: true, replayCacheTtl: true, noBlindNodes: true })
+    .extend({
+      holdoutBudget: z.number().int().min(1).optional(),
+      holdoutMaxGap: z.number().min(0).max(1).optional(),
+    })
+    .optional(),
   cassettes: z.strictObject({ maxAge: duration.optional() }).optional(),
   skills: z.enum(["warn", "error", "off"]).optional(),
   // the files of the project outside its code and tests that the project-policy signature covers (#1466, ADR-0038):
@@ -107,6 +116,17 @@ const policy = z.strictObject({
       protected: gate.optional(),
       release: gate.optional(),
       schedule: gate.optional(),
+    })
+    .superRefine((gates, context) => {
+      // the hidden cases are read only by a dedicated gate of a protected ref (#1468, decision 127): a pull request or the
+      // per-merge `protected` gate never runs the holdout, so its monthly budget can never deadlock a merge
+      for (const trigger of ["pull-request", "protected"] as const)
+        if (gates[trigger]?.eval?.holdout === true)
+          context.addIssue({
+            code: "custom",
+            path: [trigger, "eval", "holdout"],
+            message: "the holdout runs only on the release and schedule gates",
+          });
     })
     .optional(),
 });

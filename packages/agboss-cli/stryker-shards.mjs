@@ -155,6 +155,10 @@ export const SHARDS = {
       "src/eval/migrate-cases-files.ts",
       "src/eval/migrate-cases-transform.ts",
       "src/eval/migrate-cases-seal.ts",
+      // #1468: the holdout in custody — the store and the level a verb reads under, the status and the checks of the pins, the
+      // custodian's burn and rotate, the gate's holdout step and the seam the eval stage asks it through: a check that is
+      // skipped is a hidden case run where it must not be, or a budget that is not spent
+      "src/eval/holdout-*.ts",
     ],
   },
 };

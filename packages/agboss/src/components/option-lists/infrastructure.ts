@@ -201,4 +201,7 @@ export const EVAL_SUITE_KEYS = optionKeys<EvalSuiteOptions | EvalNodeSuiteOption
   "ratchetNoiseFloor",
   "cases",
   "casesFrom",
+  "holdoutReference",
+  "holdoutMaxGap",
+  "holdoutBudget",
 ]);

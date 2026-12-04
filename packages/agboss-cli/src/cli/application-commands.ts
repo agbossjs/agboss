@@ -3,6 +3,7 @@ import { CHECK_COMMANDS } from "./check-command.js";
 import type { CommandSpec } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
 import { GATE_COMMAND } from "./gate-command.js";
+import { HOLDOUT_COMMAND } from "./holdout-commands.js";
 import { HOLDS_COMMAND } from "./holds-commands.js";
 import { SNAPSHOTS_COMMAND } from "./snapshots-commands.js";
 import { ERASE_COMMAND } from "./erase-commands.js";
@@ -136,6 +137,7 @@ export const APPLICATION_COMMANDS: Readonly<Record<string, CommandSpec>> = {
   },
   hub: HUB_COMMAND,
   signers: SIGNERS_COMMAND,
+  holdout: HOLDOUT_COMMAND,
   holds: HOLDS_COMMAND,
   snapshots: SNAPSHOTS_COMMAND,
   erase: ERASE_COMMAND,

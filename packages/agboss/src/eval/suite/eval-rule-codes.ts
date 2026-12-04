@@ -18,4 +18,5 @@ export type EvalRuleCode =
   | "eval.tolerance-invalid"
   | "eval.pareto-invalid"
   | "eval.pareto-token-twin"
-  | "eval.ratchet-floor-invalid";
+  | "eval.ratchet-floor-invalid"
+  | "eval.holdout-invalid";
