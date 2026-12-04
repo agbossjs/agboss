@@ -32,7 +32,7 @@ export default defineConfig({
       "tests/infrastructure/{reclaim-pause-fence,cluster-lease}.test.ts",
       "tests/infrastructure/sqlite/{sqlite-fenced-effect,sqlite-fencing-edges,sqlite-run-once-hold}.test.ts",
       // #1458: the framework's hold on both tree-fence rows, through the lease contract
-      "tests/infrastructure/{framework-hold-stores,execution-hold}.test.ts",
+      "tests/infrastructure/{framework-hold-stores,framework-hold-edges,execution-hold}.test.ts",
     ],
   },
 });

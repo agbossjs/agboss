@@ -26,6 +26,13 @@ interface Tree {
   readonly rootExecutionId: string;
 }
 
+/** The upsert of `raisedHold` leaves a hold on the row: its read finding none is a bug in the SQL, never a state. */
+// Stryker disable next-line BlockStatement: never called while the upsert holds
+function notOnItsRow(): never {
+  // Stryker disable next-line StringLiteral: the text of an error that is never thrown
+  throw new Error("the hold just raised is not on its fence row");
+}
+
 /** Raises the hold in the caller's transaction (see `ExecutionLeaseRepository.raiseFrameworkHold`). */
 function raisedHold(
   database: DatabaseSync,
@@ -68,9 +75,7 @@ function raisedHold(
     );
   if (!wasHeld && raise.transition !== undefined)
     sqliteStatusLog(database).appended(raise.transition, new Date(raise.now));
-  const { hold } = pauseMarksOf(database, tree);
-  if (hold === undefined) throw new Error("the hold just raised is not on its fence row");
-  return hold;
+  return pauseMarksOf(database, tree).hold ?? notOnItsRow();
 }
 
 /** `raisedHold` in a `BEGIN IMMEDIATE` of its own. */

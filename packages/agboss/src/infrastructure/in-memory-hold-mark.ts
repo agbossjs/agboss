@@ -114,7 +114,11 @@ function heldTreesIn(database: InMemoryDatabase): HeldTree[] {
   const found: HeldTree[] = [];
   for (const [key, row] of database.treeFences) {
     if (row.hold === undefined) continue;
-    const [tenantId = "", rootExecutionId = ""] = key.split("\u0000");
+    const parts = key.split("\u0000");
+    // Stryker disable next-line StringLiteral: the key is `treeKeyOf`'s, always two parts, so the default of the first is never read
+    const tenantId = parts[0] ?? "";
+    // Stryker disable next-line StringLiteral: the key is `treeKeyOf`'s, always two parts, so the default of the second is never read
+    const rootExecutionId = parts[1] ?? "";
     found.push({ tenantId, rootExecutionId, hold: shownOf(row, row.hold) });
   }
   return found;

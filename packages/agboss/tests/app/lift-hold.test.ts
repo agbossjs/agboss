@@ -130,7 +130,10 @@ describe("#1458 AC9: the time held does not count", () => {
       shift,
     )?.pause;
     const { expiresAt: _deadline, maxExpiresAt: _total, ...without } = pendingOf(5, 60, undefined);
-    const open = holdShiftChange(without, shift)?.pause;
+    const open = holdShiftChange(
+      { ...without, boundAt: new Date(T0 + 500 * MINUTE) },
+      shift,
+    )?.pause;
 
     expect(moved?.expiresAt?.getTime()).toBe(T0 + 220 * MINUTE);
     expect(open).toBeDefined();

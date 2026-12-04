@@ -18,5 +18,6 @@ describe("#1458: the held-tree cursor", () => {
     expect(heldCursorParsed('["a",2]')).toBeUndefined();
     expect(heldCursorParsed('{"tenantId":"a"}')).toBeUndefined();
     expect(heldCursorParsed("[1,2]")).toBeUndefined();
+    expect(heldCursorParsed('[1,"b"]')).toBeUndefined();
   });
 });

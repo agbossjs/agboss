@@ -70,9 +70,9 @@ export const heldCursorOf = (tree: Pick<HeldTree, "tenantId" | "rootExecutionId"
 export function heldCursorParsed(
   cursor: string | undefined,
 ): { readonly tenantId: string; readonly rootExecutionId: string } | undefined {
-  if (cursor === undefined) return undefined;
   try {
-    const parsed: unknown = JSON.parse(cursor);
+    // Stryker disable next-line StringLiteral: no cursor and an unreadable one both throw in the parse and start over
+    const parsed: unknown = JSON.parse(cursor ?? "");
     if (
       Array.isArray(parsed) &&
       parsed.length === 2 &&
