@@ -912,6 +912,15 @@ describe("#1471: what a request reads and does once it is taken over", () => {
 describe.each(BACKENDS.map((make) => [make().name, make] as const))(
   "#1471: the rest of the engine (%s)",
   (_name, make) => {
+    it("a store with no data map and no eraseData is neither refused nor asked", async () => {
+      const backend = make();
+      const report = await eraseDataIn(backend.surface({ stores: { plain: {} } }), {
+        tenantId: "acme",
+      });
+      expect(report.status).toBe(EraseStatus.Completed);
+      expect(report.stores).toStrictEqual({});
+    });
+
     it("stops at the store a request was taken over in, and tells the one that took it", async () => {
       const backend = make();
       const second = new Counting(1);
@@ -991,6 +1000,25 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       expect(control.cancelled).toHaveLength(25);
     });
 
+    it("keeps asking for jobs past the ones it is leaving, page after page of failures", async () => {
+      const backend = make();
+      const broken = new Counting(1, new Error("down"));
+      for (let i = 0; i < 45; i += 1)
+        await backend.leases.openErasure({
+          jobId: `job-${String(i).padStart(2, "0")}`,
+          selector: { kind: ErasureKind.Tenant, tenantId: `tenant-${String(i)}` },
+          options: "{}",
+        });
+      const told: string[] = [];
+      expect(
+        await resumedErasures(backend.surface({ stores: { broken } }), {
+          failed: new Map(),
+          onFailure: (text) => told.push(text),
+        }),
+      ).toBe(0);
+      expect(told).toHaveLength(45);
+    });
+
     it("a resumed request is not drained again, and a knowledge base already erased is not asked again", async () => {
       const backend = make();
       await seedTrees(backend, { a: "u-1" });
@@ -1002,9 +1030,10 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       await eraseDataIn(surface, {});
       expect(control.cancelled).toHaveLength(1);
       expect(docs.deleted).toHaveLength(1);
+      await seedTrees(backend, { b: "u-2" });
       const job = await backend.leases.openErasure({
         jobId: "job-resumed",
-        selector: { kind: ErasureKind.Tenant, tenantId: "acme" },
+        selector: { kind: ErasureKind.Tenant, tenantId: "default" },
         options: "{}",
       });
       const claimed = await backend.leases.claimErasure(job.jobId, seconds(60));
@@ -1019,7 +1048,6 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         seconds(60),
       );
       await backend.clock.advance(minutes(2));
-      await seedTrees(backend, { b: "u-2" });
       const before = control.cancelled.length;
       expect(
         await resumedErasures(surface, { failed: new Map(), onFailure: () => undefined }),

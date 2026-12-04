@@ -283,11 +283,21 @@ describe("#1471: the census of a request", () => {
     await claim(leases, "mine", { ownerId: "u-1", threadId: "t-1" });
     await claim(leases, "no-owner", { threadId: "t-2" });
     await claim(leases, "no-thread", { ownerId: "u-2" });
+    await claim(leases, "owner-only", { ownerId: "u-3" });
     await claim(leases, "nothing");
     await claim(leases, "elsewhere", { tenantId: "other" });
     expect((await census({ leases }, owner("u-1"))).notSelected).toBe(2);
-    expect((await census({ leases }, thread("t-1"))).notSelected).toBe(2);
+    expect((await census({ leases }, thread("t-1"))).notSelected).toBe(3);
     expect((await census({ leases }, tenant())).notSelected).toBe(0);
+  });
+
+  it("a tenant's census reads the trees once, an owner's twice: the second look is for the trees no key names", async () => {
+    const leases = leasesWith();
+    await claim(leases, "a", { ownerId: "u-1" });
+    await census({ leases }, tenant());
+    expect(leases.asked).toHaveLength(1);
+    await census({ leases }, owner("u-1"));
+    expect(leases.asked).toHaveLength(3);
   });
 
   it("a tree the record store ties to the selector is selected, not counted", async () => {

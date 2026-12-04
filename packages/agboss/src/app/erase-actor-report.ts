@@ -1,4 +1,4 @@
-import { keptOf, type Progress } from "./erase-report.js";
+import { EMPTY, keptOf, type Progress } from "./erase-report.js";
 import { EraseStatus, type EraseReport, type KeptReport } from "./erase-types.js";
 import type { EraseSurface } from "./erase-surface.js";
 
@@ -58,7 +58,7 @@ export function actorDryReport(
   notices: readonly (string | undefined)[],
 ): EraseReport {
   return actorReported({ jobId: "", status: EraseStatus.DryRun }, at, {
-    progress: { cancelled: 0, stores: {}, unfinishedUndo: [] },
+    progress: EMPTY,
     kept: keptOf(surface),
     notices: notices.filter((notice) => notice !== undefined),
   });

@@ -35,11 +35,13 @@ export function isOrgRequested(options: string): boolean {
 async function rewriteOfJob(
   surface: EraseSurface,
   ring: ActorKeyring,
-  job: ErasureJob,
+  job: {
+    readonly selector: { readonly tenantId: string; readonly lookupHash: string };
+    readonly options: string;
+  },
   actorId: string | undefined,
 ): Promise<ActorRewriteRecord> {
   const { selector } = job;
-  if (selector.kind !== ErasureKind.Actor) throw new ErasureError("not an actor request");
   const recorded = await surface.leases.actorRewriteOf(selector.tenantId, [selector.lookupHash]);
   if (recorded !== undefined) return recorded;
   // never ended from here: a wrong or missing key looks the same as a lost one, and ending the job would leave the raw id
@@ -69,7 +71,7 @@ export async function actorJobRun(surface: EraseSurface, opened: ErasureJob): Pr
     opened.sealedActorId === undefined
       ? undefined
       : ring.unseal(opened.sealedActorId, opened.jobId);
-  const rewrite = await rewriteOfJob(surface, ring, opened, actorId);
+  const rewrite = await rewriteOfJob(surface, ring, { selector, options: opened.options }, actorId);
   const at = { tenantId, pseudonym: rewrite.pseudonym };
   if (actorId === undefined)
     throw new ErasureError(

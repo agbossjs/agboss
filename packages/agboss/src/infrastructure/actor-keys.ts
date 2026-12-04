@@ -64,14 +64,14 @@ export class ActorKeyring {
     actorId: string,
     given: Pick<ActorRewriteRecord, "pseudonym" | "anonymiseOrgId">,
   ): readonly [ActorRewriteRecord, ...ActorRewriteRecord[]] {
+    const { key, previousKey } = this.#roots;
     const keyChecks = this.keyChecks();
-    const [first = "", ...rest] = this.lookupHashesOf(tenantId, actorId);
-    const record = (lookupHash: string): ActorRewriteRecord => ({
-      lookupHash,
+    const record = (root: string): ActorRewriteRecord => ({
+      lookupHash: digestOf(root, Domain.Lookup, tenantId, actorId),
       ...given,
       keyChecks,
     });
-    return [record(first), ...rest.map(record)];
+    return [record(key), ...(previousKey === undefined ? [] : [record(previousKey)])];
   }
 
   /** The pseudonym a new request gives an actor of a tenant: a prefix no application's id is likely to carry and a hash's head. */
@@ -93,7 +93,7 @@ export class ActorKeyring {
       iv,
     );
     cipher.setAAD(Buffer.from(jobId));
-    const body = Buffer.concat([cipher.update(actorId, "utf8"), cipher.final()]);
+    const body = Buffer.concat([cipher.update(actorId), cipher.final()]);
     return Buffer.concat([iv, body, cipher.getAuthTag()]).toString("base64");
   }
 
@@ -101,8 +101,8 @@ export class ActorKeyring {
   unseal(sealed: string, jobId: string): string | undefined {
     const raw = Buffer.from(sealed, "base64");
     if (raw.length < IV_BYTES + TAG_BYTES) return undefined;
-    for (const root of [this.#roots.key, this.#roots.previousKey]) {
-      if (root === undefined) continue;
+    const { key, previousKey } = this.#roots;
+    for (const root of previousKey === undefined ? [key] : [key, previousKey]) {
       try {
         const decipher = createDecipheriv(
           "aes-256-gcm",
@@ -116,7 +116,7 @@ export class ActorKeyring {
           decipher.final(),
         ]).toString("utf8");
       } catch {
-        continue;
+        // this root does not open it: the next one may
       }
     }
     return undefined;

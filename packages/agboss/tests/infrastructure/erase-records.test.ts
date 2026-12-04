@@ -113,6 +113,21 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       ).toStrictEqual([]);
     });
 
+    it("pages by the last run it shows, from the first run id there is, and shows none for no room", async () => {
+      const backend = make();
+      await seedThread(backend, "default", "t-1", "u-1", [
+        "1-first",
+        "A-second",
+        "r-third",
+        "s-fourth",
+      ]);
+      const page = await reaching(backend).reachOfScope(owner("u-1"), { limit: 3 });
+      expect(page.items.map((run) => run.runId)).toStrictEqual(["1-first", "A-second", "r-third"]);
+      expect(page.next).toBe("r-third");
+      const none = await reaching(backend).reachOfScope(owner("u-1"), { limit: 0 });
+      expect(none).toStrictEqual({ items: [] });
+    });
+
     it("tells the runs of a thread, with its owner when it has one", async () => {
       const backend = make();
       await seed(backend);

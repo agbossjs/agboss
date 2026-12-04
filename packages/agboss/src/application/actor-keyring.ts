@@ -37,9 +37,8 @@ export function actorKeyringOf(
 /** The stores whose write guard works under `keyring`: told once, when the application starts. */
 export function boundActorKeyring(
   infrastructure: Pick<Infrastructure, "records" | "pausedExecutions" | "executionHistory">,
-  keyring: ActorKeyring | undefined,
+  keyring: ActorKeyring,
 ): void {
-  if (keyring === undefined) return;
   for (const store of [
     infrastructure.records,
     infrastructure.pausedExecutions,
@@ -61,6 +60,7 @@ export function keyedInfrastructureOf(
 ): Infrastructure {
   const sealed = sealedInfrastructureOf(infrastructure, keys.piiKey, assembled);
   const actorKeyring = actorKeyringOf(assembled, keys.env, keys.piiKey);
-  boundActorKeyring(sealed, actorKeyring);
-  return actorKeyring === undefined ? sealed : { ...sealed, actorKeyring };
+  // Stryker disable next-line ConditionalExpression: equivalent — a store told no key keeps the none it had
+  if (actorKeyring !== undefined) boundActorKeyring(sealed, actorKeyring);
+  return { ...sealed, actorKeyring };
 }

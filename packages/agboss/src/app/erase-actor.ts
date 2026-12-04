@@ -1,3 +1,4 @@
+import type { ActorKeyring } from "../infrastructure/actor-keys.js";
 import { ErasureKind, type ActorRewriteRecord } from "../infrastructure/execution-erasure.js";
 import { actorDryReport } from "./erase-actor-report.js";
 import { openPausesOf, type OpenPause } from "./erase-actor-pauses.js";
@@ -43,11 +44,10 @@ function checked(selection: ActorSelection, options: EraseOptions): string {
  */
 async function rewriteOf(
   surface: EraseSurface,
+  ring: ActorKeyring,
   at: { readonly tenantId: string; readonly actorId: string },
   options: EraseOptions,
 ): Promise<readonly [ActorRewriteRecord, ...ActorRewriteRecord[]]> {
-  const ring = surface.keyring;
-  if (ring === undefined) throw noKey();
   const existing = await surface.leases.actorRewriteOf(
     at.tenantId,
     ring.lookupHashesOf(at.tenantId, at.actorId),
@@ -71,7 +71,7 @@ async function ownerNoticeOf(
     tenantId: at.tenantId,
     ownerId: at.actorId,
   });
-  return total === 0 && threads.size === 0
+  return total === 0
     ? undefined
     : `this id is also an owner: ${String(total)} execution ${total === 1 ? "tree" : "trees"} and ${String(threads.size)} ${threads.size === 1 ? "thread" : "threads"} keep it as their owner key (the thread owner, the tree's owner, the actor of a cancel) — this request does not replace it, the owner selector erases it`;
 }
@@ -112,7 +112,7 @@ export async function eraseActorIn(
   const ring = surface.keyring;
   if (ring === undefined) throw noKey();
   anonymisablesOf(surface);
-  const rewrites = await rewriteOf(surface, { tenantId, actorId }, options);
+  const rewrites = await rewriteOf(surface, ring, { tenantId, actorId }, options);
   const [rewrite] = rewrites;
   const open = await openPausesOf(surface, tenantId, actorId);
   const sole = open.filter((pause) => pause.isSoleAssignee);

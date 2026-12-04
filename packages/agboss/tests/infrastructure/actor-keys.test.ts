@@ -61,6 +61,17 @@ describe("#1471: ActorKeyring", () => {
     expect(ring.seal("emp-7", "job-1")).not.toBe(sealed);
   });
 
+  it("seals the shortest id there is, and only a seal as long as an iv and a tag is read", () => {
+    const empty = ring.seal("", "job-1");
+    expect(Buffer.from(empty, "base64")).toHaveLength(28);
+    expect(ring.unseal(empty, "job-1")).toBe("");
+    expect(ring.unseal(Buffer.alloc(27).toString("base64"), "job-1")).toBeUndefined();
+    expect(ring.unseal(Buffer.alloc(28).toString("base64"), "job-1")).toBeUndefined();
+    expect(
+      new ActorKeyring({ key: "k2" }).unseal(new ActorKeyring({ key: "k1" }).seal("a", "j"), "j"),
+    ).toBeUndefined();
+  });
+
   it("a key check is the HMAC of its own domain, one per root held (current first), the same for every tenant and actor", () => {
     expect(ring.keyChecks()).toStrictEqual([
       macOf("k2", ["actor-key-check", "", ""]),

@@ -59,14 +59,12 @@ export function withErasedHistory(
   return { ...done, erased: { ...done.erased, thread_status_transitions: before + history } };
 }
 
-const reachedRowOf = (row: Record<string, unknown>): ReachedRun | undefined =>
-  typeof row.run === "string" && typeof row.thread === "string"
-    ? {
-        runId: row.run,
-        threadId: row.thread,
-        ...(typeof row.owner === "string" ? { ownerId: row.owner } : {}),
-      }
-    : undefined;
+/** A run of the query below: its run and thread ids are never null (`run_id IS NOT NULL`, the thread's key), its owner may be. */
+const reachedRowOf = (row: Record<string, unknown>): ReachedRun => ({
+  runId: String(row.run),
+  threadId: String(row.thread),
+  ...(typeof row.owner === "string" ? { ownerId: row.owner } : {}),
+});
 
 /** One page of the runs a scope reaches through a Turn store's thread-owner and turn tables, ordered by run id. */
 export function reachedRuns(
@@ -91,7 +89,7 @@ export function reachedRuns(
         page.limit + 1,
       ),
   );
-  const runs = rows.flatMap((row) => reachedRowOf(row) ?? []);
+  const runs = rows.map(reachedRowOf);
   const shown = runs.slice(0, page.limit);
   const last = shown.at(-1);
   return Promise.resolve(

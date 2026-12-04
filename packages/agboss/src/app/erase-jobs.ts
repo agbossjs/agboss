@@ -20,10 +20,9 @@ import { actorJobReport } from "./erase-actor-run.js";
 async function reportOfJob(surface: EraseSurface, job: ErasureJob): Promise<EraseReport> {
   if (job.selector.kind === ErasureKind.Actor && job.status !== ErasureStatus.Completed)
     return actorJobReport(surface, job);
-  if (job.status === ErasureStatus.Completed) {
-    const stored = storedReport(job.state);
-    if (stored !== undefined) return stored;
-  }
+  // a final report is the only state with a job id: a progress never has one
+  const stored = storedReport(job.state);
+  if (stored !== undefined) return stored;
   const progress = progressOf(job.state);
   const status =
     job.status === ErasureStatus.Cancelled

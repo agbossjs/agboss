@@ -4,6 +4,7 @@
  * read back and finished by the recovery sweep (or left to an instance that holds its key).
  */
 import { describe, expect, it } from "vitest";
+import { actorJobReport, actorJobRun } from "../../src/app/erase-actor-run.js";
 import { eraseDataIn, resumedErasures } from "../../src/app/erase-data.js";
 import { latePausesNotice, openPausesOf } from "../../src/app/erase-actor-pauses.js";
 import { erasureStatusIn } from "../../src/app/erase-jobs.js";
@@ -16,10 +17,25 @@ import {
 import type { EraseSurface } from "../../src/app/erase-surface.js";
 import { EraseStatus, type EraseOptions, type EraseSelection } from "../../src/app/erase-types.js";
 import { ActorKeyring } from "../../src/infrastructure/actor-keys.js";
-import { ErasureKind, ErasureStatus } from "../../src/infrastructure/execution-erasure.js";
+import {
+  ErasureKind,
+  ErasureStatus,
+  type ErasureJob,
+} from "../../src/infrastructure/execution-erasure.js";
 import { PauseStatus } from "../../src/infrastructure/pause-record.js";
-import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
-import { minutes } from "../../src/units/index.js";
+import {
+  ALL_KEYS,
+  MID,
+  RECIPIENTS,
+  expiringPauseOf,
+  pauseOf,
+  withSeenNow,
+} from "../../src/testing/contracts/paused-execution-data.js";
+import { peeker } from "../../src/testing/contracts/paused-execution-mailboxes.js";
+import { minutes, seconds, usd } from "../../src/units/index.js";
+import type { NewTurn } from "../../src/turns/types.js";
+import { answerOf } from "../../src/testing/contracts/pause-answer-data.js";
+import { recordOf } from "../../src/testing/contracts/execution-history-data.js";
 import { BACKENDS, KEY, eraseActor, swept, type ActorBackend } from "./erase-actor.fixture.js";
 
 const ACTOR = "emp-7";
@@ -228,6 +244,77 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         "message",
         "an actor cannot be anonymised here: name @DatabaseStorage({ anonymisationSecret }) or piiSecret, the same on every instance",
       );
+    });
+
+    it("anonymises the notices of a pause's mailboxes in the tenant, and no other tenant's", async () => {
+      const backend = make();
+      for (const tenantId of ["default", "other"]) {
+        await backend.pauses.findOrCreateByStepKey({
+          ...expiringPauseOf("pause-a"),
+          tenantId,
+        });
+        await backend.pauses.markSentByTenantIdAndPauseId(tenantId, "pause-a", RECIPIENTS);
+        await backend.pauses.reassignByTenantIdAndPauseId(
+          tenantId,
+          "pause-a",
+          await withSeenNow(backend.pauses, "pause-a", {
+            pauseId: "pause-b",
+            assignees: [ACTOR, "emp-8"],
+          }),
+          MID,
+          RECIPIENTS,
+        );
+        await backend.pauses.markSentByTenantIdAndPauseId(tenantId, "pause-b", RECIPIENTS);
+      }
+      const noticesText = async () => JSON.stringify(await peeker(backend.pauses)([...ALL_KEYS]));
+      const before = await noticesText();
+      expect(before.split(ACTOR).length - 1).toBeGreaterThanOrEqual(2);
+      const report = await eraseActor(backend, { tenantId: "default", actorId: ACTOR }, undefined, {
+        stores: { pausedExecutions: backend.pauses },
+      });
+      expect(report.stores.pausedExecutions?.anonymised?.pause_notices).toBeGreaterThan(0);
+      const after = JSON.parse(await noticesText()) as {
+        mailbox: { tenantId: string; notices: unknown };
+      }[];
+      for (const claim of after) {
+        const text = JSON.stringify(claim.mailbox.notices);
+        expect(text.includes(ACTOR)).toBe(claim.mailbox.tenantId === "other");
+      }
+    });
+
+    it("anonymises the history and the status log of the tenant that asked, and no other tenant's", async () => {
+      const backend = make();
+      const threads = new Map<string, string>();
+      for (const tenantId of ["acme", "other"]) {
+        await backend.history.save(
+          recordOf(`h-${tenantId}`, { tenantId, pauses: [answerOf(ACTOR, true, `k-${tenantId}`)] }),
+        );
+        const thread = await backend.records.createThread({ workflow: "wf", tenantId });
+        threads.set(tenantId, thread);
+        await backend.records.append(logTurn(tenantId, thread), { actor: ACTOR, reason: "go" });
+      }
+      const pseudonym = KEY.pseudonymOf("acme", ACTOR);
+      const report = await eraseActor(backend, { tenantId: "acme", actorId: ACTOR });
+      expect(report.stores.executionHistory?.anonymised).toStrictEqual({ execution_history: 1 });
+      expect(report.stores.records?.anonymised?.thread_status_transitions).toBe(1);
+      const text = async (tenantId: string) =>
+        JSON.stringify([
+          await backend.history.findByTenantIdAndExecutionId(tenantId, `h-${tenantId}`),
+          await backend.records.statusHistory(tenantId, threads.get(tenantId) ?? ""),
+        ]);
+      expect(await text("acme")).not.toContain(ACTOR);
+      expect(await text("acme")).toContain(pseudonym);
+      expect(await text("other")).toContain(ACTOR);
+      const again = await eraseActor(backend, { tenantId: "acme", actorId: ACTOR });
+      expect(again.stores.executionHistory?.anonymised).toStrictEqual({ execution_history: 0 });
+      const org = await eraseActor(
+        backend,
+        { tenantId: "acme", actorId: ACTOR },
+        { anonymiseOrgId: true },
+      );
+      expect(org.stores.executionHistory?.anonymised).toStrictEqual({ execution_history: 0 });
+      expect(await text("acme")).not.toContain("holding-hq");
+      expect(await text("other")).toContain("holding-hq");
     });
 
     it("refuses a store that names actors and cannot anonymise them, before a job is opened", async () => {
@@ -515,3 +602,244 @@ describe("#1471: the open pauses of an actor", () => {
 function failed(): never {
   throw new Error("a backend");
 }
+
+/** An anonymisable store that counts and can steal the job from its runner while the scrub looks at it. */
+const countingStore = () => {
+  const state = { calls: 0 };
+  return {
+    state,
+    store: {
+      anonymiseActor: () => {
+        state.calls += 1;
+        return Promise.resolve({ rows: 1 });
+      },
+    },
+  };
+};
+
+describe.each(BACKENDS.map((make) => [make().name, make] as const))(
+  "#1471: the rest of the actor engine (%s)",
+  (_name, make) => {
+    const jobOf = async (backend: ActorBackend, over: Partial<ErasureJob> = {}) => {
+      const [rewrite] = KEY.rewritesOf("acme", ACTOR, {
+        pseudonym: KEY.pseudonymOf("acme", ACTOR),
+        anonymiseOrgId: false,
+      });
+      const job = await backend.leases.openErasure({
+        jobId: "job-actor",
+        selector: { kind: ErasureKind.Actor, tenantId: "acme", lookupHash: rewrite.lookupHash },
+        options: "{}",
+        actor: { sealedActorId: KEY.seal(ACTOR, "job-actor"), rewrites: [rewrite] },
+      });
+      return { ...job, ...over };
+    };
+
+    it("will not run, or report, a job that is not an actor's", async () => {
+      const backend = make();
+      const tenantJob = await backend.leases.openErasure({
+        jobId: "job-tenant",
+        selector: { kind: ErasureKind.Tenant, tenantId: "acme" },
+        options: "{}",
+      });
+      const surface = backend.surface();
+      await expect(actorJobRun(surface, tenantJob)).rejects.toThrow(
+        new ErasureError("not an actor request"),
+      );
+      await expect(actorJobReport(surface, tenantJob)).rejects.toThrow(
+        new ErasureError("not an actor request"),
+      );
+    });
+
+    it("will not run an actor job on an instance with no key", async () => {
+      const backend = make();
+      const job = await jobOf(backend);
+      await expect(actorJobRun(backend.surface({ keyring: undefined }), job)).rejects.toThrow(
+        ErasureNoKeyError,
+      );
+    });
+
+    it("will not run a job whose seal is gone, naming the key", async () => {
+      const backend = make();
+      const job = await jobOf(backend, { sealedActorId: undefined });
+      await expect(actorJobRun(backend.surface(), job)).rejects.toThrow(
+        new ErasureError(
+          "the actor of this request cannot be read: the key it was sealed under is not this instance's",
+        ),
+      );
+    });
+
+    it("tells the job's state with the pseudonym on record, or with none when the rewrite is gone", async () => {
+      const backend = make();
+      const job = await jobOf(backend);
+      const claimed = await backend.leases.claimErasure(job.jobId, seconds(60));
+      await backend.leases.finishErasure(claimed ?? failed(), "not a report");
+      const surface = backend.surface();
+      const done = await erasureStatusIn(surface, job.jobId);
+      expect(done?.status).toBe(EraseStatus.Completed);
+      expect(done?.selector).toStrictEqual({
+        tenantId: "acme",
+        actorPseudonym: KEY.pseudonymOf("acme", ACTOR),
+      });
+      expect(done?.trees).toStrictEqual({ total: 0, cancelled: 0, notSelected: 0 });
+      backend.dropRewrites("acme");
+      const lost = await actorJobReport(
+        surface,
+        (await backend.leases.erasureJobOf(job.jobId)) ?? failed(),
+      );
+      expect(lost.selector).toStrictEqual({ tenantId: "acme", actorPseudonym: "" });
+    });
+
+    it("skips the stores a resumed job has done, and a store with no data map is neither refused nor asked", async () => {
+      const backend = make();
+      const first = countingStore();
+      const { surface } = failing(backend, 1, {
+        stores: {
+          first: first.store,
+          plain: {},
+          bad: {
+            anonymiseActor: () => {
+              throw new Error("bad store is down");
+            },
+          },
+        },
+      });
+      await expect(eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR })).rejects.toThrow(
+        "bad store is down",
+      );
+      await backend.clock.advance(minutes(2));
+      await expect(eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR })).rejects.toThrow(
+        "bad store is down",
+      );
+      expect(first.state.calls).toBe(1);
+    });
+
+    it("says it was taken over in the scrub, after every store ran", async () => {
+      const backend = make();
+      const first = countingStore();
+      const scrub = {
+        scrubStorage: async () => {
+          await backend.clock.advance(minutes(2));
+          await backend.leases.claimErasure(
+            (await backend.leases.unfinishedErasures(1))[0]?.jobId ?? "",
+            seconds(60),
+          );
+          return { file: "/data/x.db", isClean: true };
+        },
+      };
+      await expect(
+        eraseDataIn(backend.surface({ stores: { first: first.store, scrub } }), {
+          tenantId: "acme",
+          actorId: ACTOR,
+        }),
+      ).rejects.toThrow(
+        new ErasureError("another instance took this erasure over: call it again for its report"),
+      );
+      expect(first.state.calls).toBe(1);
+    });
+
+    it("tells a completed request as it ended, the notice of a late pause included", async () => {
+      const backend = make();
+      const late = {
+        anonymiseActor: async () => {
+          await open(backend, "late-1", [KEY.pseudonymOf("acme", ACTOR)]);
+          return {};
+        },
+      };
+      const surface = backend.surface({
+        stores: { pausedExecutions: backend.pauses, late },
+      });
+      const report = await eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR });
+      expect(report.notices).toHaveLength(2);
+      expect(await erasureStatusIn(surface, report.jobId)).toStrictEqual(report);
+    });
+
+    it("hands the stores the organisation flag a request raised before, even when this one does not", async () => {
+      const backend = make();
+      await eraseActor(backend, { tenantId: "acme", actorId: ACTOR }, { anonymiseOrgId: true });
+      const opened: boolean[] = [];
+      const open_ = backend.leases.openErasure.bind(backend.leases);
+      backend.leases.openErasure = (request) => {
+        opened.push(request.actor?.rewrites[0].anonymiseOrgId ?? false);
+        return open_(request);
+      };
+      await eraseActor(backend, { tenantId: "acme", actorId: ACTOR });
+      expect(opened).toStrictEqual([true]);
+    });
+
+    it("keeps the organisation flag once a request raised it", async () => {
+      const backend = make();
+      await eraseActor(backend, { tenantId: "acme", actorId: ACTOR }, { anonymiseOrgId: true });
+      await eraseActor(backend, { tenantId: "acme", actorId: ACTOR });
+      const [rewrite] = KEY.lookupHashesOf("acme", ACTOR);
+      expect((await backend.leases.actorRewriteOf("acme", [rewrite ?? ""]))?.anonymiseOrgId).toBe(
+        true,
+      );
+    });
+
+    it.each([
+      ["names an actor column", { who: "payload", tenant_id: "none" }, ["who"]],
+      ["has an identity column", { who: "identity", tenant_id: "none" }, undefined],
+    ] as const)(
+      "refuses a store that %s and cannot anonymise it",
+      async (_what, columns, actors) => {
+        const backend = make();
+        const refusal = await eraseActor(backend, { actorId: ACTOR }, undefined, {
+          stores: { ledger: personal(columns, actors) },
+        }).catch((error: unknown) => error);
+        expect(refusal).toBeInstanceOf(ErasureError);
+      },
+    );
+
+    it("accepts a store whose collections hold neither, and one with no collections", async () => {
+      const backend = make();
+      const report = await eraseActor(backend, { actorId: ACTOR }, undefined, {
+        stores: {
+          kept: personal({ note: "payload", tenant_id: "none" }, undefined),
+          empty: emptyMap(),
+        },
+      });
+      expect(report.status).toBe(EraseStatus.Completed);
+    });
+  },
+);
+
+/** A store whose data map has the collections given. */
+const storeWith = (collections: Record<string, unknown>) => {
+  class Held {
+    readonly kind = "held";
+    static readonly dataMap = { collections };
+  }
+  return new Held();
+};
+
+/** A store with one kept collection whose columns are as given. */
+const personal = (columns: Record<string, string>, actorColumns: readonly string[] | undefined) =>
+  storeWith({
+    people: {
+      erasure: "keep",
+      keys: { tenant: "tenant_id" },
+      columns,
+      ...(actorColumns === undefined ? {} : { actorColumns }),
+    },
+  });
+
+const emptyMap = () => storeWith({});
+
+const logTurn = (tenantId: string, threadId: string): NewTurn => ({
+  runId: null,
+  threadId,
+  tenantId,
+  workflow: "wf",
+  task: "do",
+  replyWith: "r",
+  status: "running",
+  stopReason: "",
+  route: [],
+  steps: [],
+  costUsd: usd(0),
+  promptVersion: "v1",
+  modelVersion: "m",
+  replayOf: null,
+  configVersion: null,
+  configHash: null,
+});
