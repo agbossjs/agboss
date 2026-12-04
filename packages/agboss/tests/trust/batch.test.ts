@@ -123,6 +123,7 @@ describe("batchPayloadOf", () => {
       reason: "r",
       intentChangeId: "i",
       isInvariant: true,
+      renamedTo: "case:new/a",
       preLooseningMetric: { cost: 1.5 },
       expiresAt: "2027-01-31T00:00:00.000Z",
     };
@@ -131,6 +132,7 @@ describe("batchPayloadOf", () => {
       "reason",
       "intentChangeId",
       "isInvariant",
+      "renamedTo",
       "preLooseningMetric",
       "expiresAt",
     ] as const;
@@ -141,6 +143,18 @@ describe("batchPayloadOf", () => {
       for (const other of OPTIONAL)
         if (other !== key) expect(Object.keys(entry ?? {})).toContain(other);
     }
+  });
+
+  it("a rename's new id is in the entry the signature covers (#1031)", () => {
+    const payload = batchPayloadOf(
+      GENESIS,
+      "fp",
+      "t",
+      [{ ...base, changeKind: ChangeKind.Rename, renamedTo: "case:new/a", reason: "renamed" }],
+      "b",
+    );
+    expect(payload.entries[0]).toMatchObject({ changeKind: "rename", renamedTo: "case:new/a" });
+    expect(textToSign(payload)).toContain('"renamedTo":"case:new/a"');
   });
 
   it("a waiver's metrics and expiry are in the entry the signature covers (#864)", () => {

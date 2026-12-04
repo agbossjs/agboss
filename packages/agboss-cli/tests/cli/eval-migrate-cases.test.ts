@@ -4,93 +4,13 @@
  * surface changed is stale until a person signs it (#1466, #1467), a rename is an orphan beside a draft, and the report
  * names cases and fields, never a value. Real `ssh-keygen` signatures, as the #1449 end-to-end test uses.
  */
-import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { EvalTier } from "@agboss/core/eval";
 import { baselineOf, caseOf, sectionOf } from "../eval/baseline-fixtures.js";
-import { agboss, envelope } from "./agboss.js";
-
-const FIXTURE = new URL("../fixtures/cli/eval-dataset", import.meta.url).pathname;
-const hasOpenSsh = spawnSync("ssh-keygen", ["-?"]).error === undefined;
-const SUITE = "data-eval-suite";
-const copies: string[] = [];
-afterAll(() => {
-  for (const copy of copies) rmSync(copy, { recursive: true, force: true });
-});
-
-interface Migrated {
-  item: string;
-  change: string;
-  to?: string;
-  fields: string[];
-  before: string;
-  after?: string;
-  needsSignature: boolean;
-  semantic?: string[];
-}
-interface Result {
-  dryRun: boolean;
-  datasets: { dataset: string; records: number; unchanged: number; written: boolean }[];
-  cases: Migrated[];
-  inlineSuites: { suite: string; cases: number; nextCommand: string }[];
-  renames: { from: string; to: string; kind: string; files: { file: string; changes: number }[] }[];
-  needsSignature: number;
-  approvalsUntouched: boolean;
-}
-
-/** A project (a copy of the fixture beside it) whose cases a person signed, and the way to run the command in it. */
-async function signedProject() {
-  const dir = mkdtempSync(join(FIXTURE, "..", "eval-dataset-copy-"));
-  copies.push(dir);
-  cpSync(FIXTURE, dir, { recursive: true });
-  writeFileSync(join(dir, "gates.yaml"), "signing:\n  mode: ssh-key\n");
-  const keys = mkdtempSync(join(tmpdir(), "agboss-migrate-keys-"));
-  const key = join(keys, "alice");
-  execFileSync("ssh-keygen", ["-t", "ed25519", "-N", "", "-q", "-f", key, "-C", "alice"], {
-    stdio: "pipe",
-  });
-  // the registry's pin is per repository (the copy is inside this one): keep it in a folder of the test's own
-  const env = { XDG_CONFIG_HOME: mkdtempSync(join(tmpdir(), "agboss-migrate-pin-")) };
-  const application = join(dir, "eval-dataset.application.ts");
-  const common = ["--application", application, "--project", dir];
-  expect((await agboss(["signers", "init", "--key", key, "--id", "alice"], dir, env)).code).toBe(0);
-  const first = await agboss(
-    ["eval", "approve", "--key", key, "--reason", "first", ...common, "--json"],
-    dir,
-    env,
-  );
-  expect(first.stderr + first.stdout.slice(0, 300)).toContain("");
-  expect(first.code, first.stderr).toBe(0);
-  const script = (name: string, body: string): string => {
-    const file = join(dir, `${name}.ts`);
-    writeFileSync(file, body);
-    return file;
-  };
-  const migrate = (transform: string | undefined, ...more: string[]) =>
-    agboss(
-      [
-        "eval",
-        "migrate-cases",
-        ...(transform === undefined ? [] : ["--transform", transform]),
-        ...common,
-        ...more,
-        "--json",
-      ],
-      dir,
-      env,
-    );
-  const read = (...path: string[]): string => readFileSync(join(dir, ...path), "utf8");
-  const states = async (): Promise<Record<string, string>> => {
-    const listed = envelope(
-      await agboss(["eval", "review", "--list", ...common, "--json"], dir, env),
-    ).result as { items?: { itemId: string; state: string }[] };
-    return Object.fromEntries((listed.items ?? []).map((one) => [one.itemId, one.state]));
-  };
-  return { dir, script, migrate, read, states, key, common };
-}
+import { envelope } from "./agboss.js";
+import { hasOpenSsh, signedProject, SUITE, type Result } from "./eval-migrate-project.js";
 
 const DATASET = ["eval-suites", "data.cases.jsonl"] as const;
 const approvals = ["eval", "approvals.jsonl"] as const;
@@ -276,10 +196,10 @@ describe.skipIf(!hasOpenSsh)("#1031: eval migrate-cases", () => {
     expect(p.read(...approvals)).toBe(ledger);
   }, 240_000);
 
-  it("a rename of a name the application does not have, of a suite or a judge, a bad map, are refused", async () => {
+  it("a rename to a name the application does not have, and a bad rename, are refused", async () => {
     const p = await signedProject();
     const before = p.read(...DATASET);
-    for (const rename of ["a=nowhere-agent", "a=quotes-lookup-judge", `a=${SUITE}`, "a=a", "a"]) {
+    for (const rename of ["a=nowhere-agent", "a=a", "a"]) {
       const call = await p.migrate(undefined, "--suite", SUITE, "--rename", rename);
       expect(call.code, rename).toBe(2);
     }

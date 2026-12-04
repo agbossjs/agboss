@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadEvalSuites } from "@agboss/core/internal";
@@ -71,7 +71,10 @@ const transformOfCommand = (context: CommandContext): Promise<CaseTransform> | C
 /** The datasets and the files of the rename map are written; nothing of the ledger is. */
 function writeAll(changed: readonly PlannedDataset[], files: readonly PlannedFile[]): void {
   for (const one of changed) writeWhole(one.source.file, textAfter(one.source, one.outcomes));
-  for (const one of files) writeWhole(one.file, one.text);
+  for (const one of files) {
+    writeWhole(one.file, one.text);
+    if (one.from !== undefined) rmSync(one.from);
+  }
 }
 
 const datasetsOf = (

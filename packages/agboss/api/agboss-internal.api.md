@@ -191,6 +191,7 @@ export interface ApprovalLedgerEntry {
     readonly reason?: string;
     // (undocumented)
     readonly recordId: string;
+    readonly renamedTo?: string;
     readonly sourceDigest?: string;
     readonly surfaceHash: string;
 }
@@ -586,6 +587,7 @@ export interface ChangeGroup {
 export enum ChangeKind {
     Calibration = "calibration",
     InvariantRetire = "invariant-retire",
+    Rename = "rename",
     Retire = "retire",
     Semantic = "semantic",
     Structural = "structural",
@@ -1949,6 +1951,7 @@ export interface ItemToSign {
     readonly previous: readonly VerifiedRecord[];
     // (undocumented)
     readonly reason?: string;
+    readonly renamedTo?: string;
     readonly sourceDigest?: string;
     // (undocumented)
     readonly surfaceHash: string;
@@ -2113,6 +2116,7 @@ export enum LedgerCode {
     PartsMismatch = "eval.approval-parts-mismatch",
     // (undocumented)
     RecordId = "eval.approval-record-id",
+    RenameInvalid = "eval.rename-invalid",
     // (undocumented)
     Retired = "eval.approval-signer-retired",
     // (undocumented)
@@ -2714,6 +2718,9 @@ export interface RegistrySigner {
     // (undocumented)
     readonly role: SignerRole;
 }
+
+// @public
+export function renameMovedWhy(live: readonly Pick<ApprovalLedgerEntry, "isInvariant" | "cohorts" | "parts">[], renamed: Pick<ApprovalLedgerEntry, "itemId" | "itemKind" | "isInvariant" | "cohorts" | "parts">): string | undefined;
 
 // @public
 export function renderDiagnostic(diagnostic: Diagnostic, options?: RenderOptions): string;

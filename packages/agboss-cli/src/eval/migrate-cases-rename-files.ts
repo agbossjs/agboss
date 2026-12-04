@@ -97,3 +97,45 @@ export function cassetteRenamed(
     .filter((one) => interactionRenamed(one, renames)).length;
   return resultOf(text, parsed, changes);
 }
+
+/** The `suite` of a parsed baseline moved to its new name; whether it moved. */
+function suiteFieldRenamed(parsed: unknown, renames: Renames): number {
+  if (!isRecord(parsed) || typeof parsed.suite !== "string") return 0;
+  const to = renames.get(parsed.suite);
+  if (to === undefined) return 0;
+  parsed.suite = to;
+  return 1;
+}
+
+/** The ids of a section's `surfaces` of one kind of item renamed, and how many moved. */
+function surfacesRenamed(section: unknown, renames: Renames, prefix: string): number {
+  if (!isRecord(section) || !isRecord(section.surfaces)) return 0;
+  const entries = Object.entries(section.surfaces);
+  const own = (id: string): boolean =>
+    id.startsWith(prefix) && renames.has(id.slice(prefix.length));
+  const moved = entries.filter(([id]) => own(id)).length;
+  if (moved > 0)
+    section.surfaces = Object.fromEntries(
+      entries.map(([id, hash]) => [
+        id.startsWith(prefix) ? `${prefix}${renamed(renames, id.slice(prefix.length))}` : id,
+        hash,
+      ]),
+    );
+  return moved;
+}
+
+/** A baseline's text with a suite's or a judge's name moved: its `suite` and the ids of its `surfaces`. */
+export function baselineIdsRenamed(
+  text: string,
+  renames: Renames,
+  kind: "suite" | "judge",
+): { readonly text: string; readonly changes: number } {
+  const parsed: unknown = JSON.parse(text);
+  const prefix = kind === "suite" ? "suite-policy:" : "judge:";
+  const sections =
+    isRecord(parsed) && isRecord(parsed.sections) ? Object.values(parsed.sections) : [];
+  const changes =
+    (kind === "suite" ? suiteFieldRenamed(parsed, renames) : 0) +
+    sections.reduce<number>((sum, section) => sum + surfacesRenamed(section, renames, prefix), 0);
+  return resultOf(text, parsed, changes);
+}

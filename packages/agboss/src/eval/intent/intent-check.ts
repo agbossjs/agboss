@@ -10,6 +10,7 @@ import {
 import type { IntentCheckContext, IntentCheckInput } from "./intent-check-types.js";
 import { intentFileFindings } from "./intent-file-check.js";
 import { guardedFinding, invariantRetireFinding, whereOf } from "./intent-record-check.js";
+import { renameRecordFinding } from "./intent-rename-check.js";
 import { isIntentGuarded, semanticMovesOf } from "./intent-semantic.js";
 
 export type { CurrentIntent, IntentCheckInput } from "./intent-check-types.js";
@@ -98,6 +99,7 @@ function recordFinding(
     (id) => context.input.ledger.records.get(id) ?? [],
   );
   const live = before.filter((one) => !isRetirement(one.entry.changeKind));
+  if (entry.changeKind === ChangeKind.Rename) return renameRecordFinding(record, live);
   if (live.length === 0) return undefined;
   if (entry.changeKind === ChangeKind.InvariantRetire) return invariantRetireFinding(record, live);
   if (entry.itemKind === INTENT_KIND) return editedFinding(record, live);

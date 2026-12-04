@@ -172,6 +172,16 @@ describe("deriveStates", () => {
     expect(deriveStates(ledgerOf(head), [])[0]?.state).toBe(ItemState.Orphaned);
   });
 
+  it("a rename record retires the old id as a retire does (#1031), and a revoked key's does not", () => {
+    const head = record("case:a", "r-1", { kind: ChangeKind.Rename });
+    expect(deriveStates(ledgerOf(head), [])[0]?.state).toBe(ItemState.Retired);
+    expect(deriveStates(ledgerOf(head), [{ itemId: "case:a", hash: hashOf("b") }])[0]?.state).toBe(
+      ItemState.Retired,
+    );
+    const revoked = record("case:a", "r-2", { kind: ChangeKind.Rename, signer: "revoked" });
+    expect(deriveStates(ledgerOf(revoked), [])[0]?.state).toBe(ItemState.Orphaned);
+  });
+
   it("an invariant-retire record retires an item as a retire does, still existing or gone, and a revoked key's does not", () => {
     const head = record("case:a", "r-1", { kind: ChangeKind.InvariantRetire });
     expect(deriveStates(ledgerOf(head), [{ itemId: "case:a", hash: hashOf("b") }])[0]?.state).toBe(

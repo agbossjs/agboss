@@ -22,11 +22,13 @@ export enum ChangeKind {
   InvariantRetire = "invariant-retire",
   /** A time-boxed loosening of a baseline metric: an active waiver (#864). */
   Waiver = "waiver",
+  /** A suite or a judge was renamed (#1031): the old item is retired into `renamedTo`, signed in the batch that signs the new one. */
+  Rename = "rename",
 }
 
-/** Whether a change retires the item, whichever way it was signed. */
+/** Whether a change retires the item, whichever way it was signed (a rename retires the old id). */
 export const isRetirement = (kind: ChangeKind): boolean =>
-  kind === ChangeKind.Retire || kind === ChangeKind.InvariantRetire;
+  kind === ChangeKind.Retire || kind === ChangeKind.InvariantRetire || kind === ChangeKind.Rename;
 
 /** One item signed in a batch. */
 export interface ApprovalLedgerEntry {
@@ -55,6 +57,8 @@ export interface ApprovalLedgerEntry {
   readonly isInvariant?: boolean;
   /** A case's cohorts when it was signed (#1449): the base the scope of an intent change is checked against, so moving a case out of a cohort in the same change launders nothing. */
   readonly cohorts?: readonly string[];
+  /** A `rename`: the item id the old one became (#1031); the batch holds the new item's record, replacing nothing. */
+  readonly renamedTo?: string;
   /** A waiver: the baseline metric before the loosening. */
   readonly preLooseningMetric?: unknown;
   readonly expiresAt?: string;
@@ -138,6 +142,8 @@ export enum LedgerCode {
   IntentScope = "eval.intent-scope",
   /** An intent change names an invariant, or an invariant was rewritten, retired or stripped of its flag. */
   IntentCoversInvariant = "eval.intent-covers-invariant",
+  /** A rename record that does not hold: no new item beside it, an invariant or a cohort lost, a hidden semantic change (#1031). */
+  RenameInvalid = "eval.rename-invalid",
   /** An intent change file does not read. */
   IntentInvalid = "eval.intent-invalid",
   /** `supersedes` names no intent change of the workflow, or loops. */

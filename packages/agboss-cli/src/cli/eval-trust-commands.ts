@@ -57,7 +57,7 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
     summary:
       "sign what waits: one batch, one touch of the key, appended to eval/approvals.jsonl after each distinct change is shown once with its count; refuses where nobody can touch a hardware key",
     usage:
-      "agboss eval approve --key <path> [--suite <name>] [--item <id,…>] [--case <name,…>] [--kind structural|calibration] [--intent <workflow>/<id>] [--reason <text>] [--application <path>] | --judge <name> --fixture <id,…> --key <path> | --baseline <suite> --until <ISO date> --reason <text> [--tier core|full] [--baseline-dir <dir>] --key <path>",
+      "agboss eval approve --key <path> [--suite <name>] [--item <id,…>] [--case <name,…>] [--kind structural|calibration] [--intent <workflow>/<id>] [--reason <text>] [--rename <old=new>…] [--rename-map <file.json>] [--application <path>] | --judge <name> --fixture <id,…> --key <path> | --baseline <suite> --until <ISO date> --reason <text> [--tier core|full] [--baseline-dir <dir>] --key <path>",
     options: [
       text("judge", "<name>", "with --fixture: approve drafts of this judge's fixtures"),
       text(
@@ -114,6 +114,17 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
         "the approved intent change a change of what is right is signed under (eval-suites/intent-changes/<workflow>/<id>.intent.yaml, signed itself); the kind of a change is read from the parts that moved, so --kind cannot stand in for it",
       ),
       text("reason", "<text>", "why, kept in the record"),
+      text(
+        "rename",
+        "<old=new>",
+        "a suite or a judge renamed in the source (#1031): its signed items move to the new ids in this one batch, as `rename` records beside the new items' own; needs --reason; repeat it (never split at a comma)",
+        { multiple: true },
+      ),
+      text(
+        "rename-map",
+        "<file.json>",
+        'the same as an object of old names to new ones ({ "old-name": "new-name" })',
+      ),
       ...EVAL_LEDGER_FILES,
       APPLICATION,
     ],

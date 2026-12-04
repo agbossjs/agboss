@@ -12,6 +12,7 @@ export {
   type ParsedIntent,
 } from "./intent-change.js";
 export { isIntentGuarded, semanticMovesOf } from "./intent-semantic.js";
+export { renameMovedWhy } from "./intent-rename-check.js";
 export { intentFindings, type CurrentIntent, type IntentCheckInput } from "./intent-check.js";
 export {
   attributeFailure,

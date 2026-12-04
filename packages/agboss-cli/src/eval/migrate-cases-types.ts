@@ -39,6 +39,8 @@ export interface MigratedRename {
   readonly to: string;
   readonly kind: "node" | "suite" | "judge";
   readonly files: readonly { readonly file: string; readonly changes: number }[];
+  /** A suite's or a judge's rename moves signed items: the command that signs them in one batch. */
+  readonly nextCommand?: string;
 }
 
 /** The result of `eval migrate-cases`. */

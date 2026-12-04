@@ -1,9 +1,13 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { evalSuiteOf, type FoundEvalSuite } from "@agboss/core/internal";
 import type { CommandContext } from "../cli/context.js";
 import { defaultBaselinePathOf } from "./baseline.js";
-import { baselineRenamed, cassetteRenamed } from "./migrate-cases-rename-files.js";
+import {
+  baselineIdsRenamed,
+  baselineRenamed,
+  cassetteRenamed,
+} from "./migrate-cases-rename-files.js";
 import type { Renames } from "./migrate-cases-renames.js";
 import { refused } from "./migrate-cases-types.js";
 
@@ -30,6 +34,8 @@ export interface KnownNames {
 /** One file a rename rewrites. */
 export interface PlannedFile {
   readonly file: string;
+  /** The file this one replaces under a new name (a suite's baseline); it is removed once this is written. */
+  readonly from?: string;
   readonly text: string;
   readonly changes: number;
 }
@@ -110,5 +116,44 @@ export function nodeRenameFiles(
       );
     }
     return result.changes === 0 ? [] : [{ file, ...result }];
+  });
+}
+
+/** `<dir>/<suite>[.<profile>].baseline.json` under another suite's name. */
+const movedBaseline = (file: string, from: string, to: string): string => {
+  const name = basename(file);
+  return join(dirname(file), `${to}${name.slice(from.length)}`);
+};
+
+/** The baselines a suite or a judge rename rewrites: a suite's baseline moves to the new name, a judge's ids move inside the selected suites'. */
+export function idRenameFiles(
+  context: CommandContext,
+  suites: readonly FoundEvalSuite[],
+  renames: Renames,
+  kind: RenameKind.Suite | RenameKind.Judge,
+  root: string,
+): readonly PlannedFile[] {
+  const files =
+    kind === RenameKind.Suite
+      ? [...renames.keys()].flatMap((from) =>
+          baselinesOf(context, from).map((file) => ({ file, from })),
+        )
+      : suites.flatMap((found) =>
+          baselinesOf(context, found.name).map((file) => ({ file, from: "" })),
+        );
+  return files.flatMap(({ file, from }) => {
+    let result: { text: string; changes: number };
+    try {
+      result = baselineIdsRenamed(readFileSync(file, "utf8"), renames, kind);
+    } catch {
+      throw refused(
+        "eval.migration-invalid",
+        `${relative(root, file) || file} is not JSON: it is not renamed`,
+      );
+    }
+    if (result.changes === 0) return [];
+    const target =
+      kind === RenameKind.Suite ? movedBaseline(file, from, renames.get(from) ?? from) : file;
+    return [{ file: target, ...(target === file ? {} : { from: file }), ...result }];
   });
 }

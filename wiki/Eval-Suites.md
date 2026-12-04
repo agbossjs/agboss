@@ -1056,6 +1056,8 @@ case fails the same way. `agboss gate check` holds all of it, whatever the signa
 `[eval.intent-required]`, `[eval.intent-not-approved]`, `[eval.intent-scope]`, `[eval.intent-edited]`,
 `[eval.intent-chain]`, `[eval.intent-invalid]`.
 
+A **renamed suite or judge** keeps its approvals by one signature (#1031, decision 134): `agboss eval approve --rename <old=new> --reason <why>` signs, in one batch and one touch, a `rename` record for each old item beside the new item's own `structural` record (which replaces nothing); nothing in the ledger is edited, and the old item ends `retired`, not orphaned. `agboss gate check` holds each rename to the same item (`[eval.rename-invalid]`): it names the id it became and says why, its batch holds that item's record, the invariant flag and every cohort are kept, and no part that says what is right moved with the name (a change to be signed apart, under an intent change). A graph node renamed in the source is no ledger item: `eval migrate-cases --rename` moves its name in the suites' baselines and model cassettes and nothing is signed.
+
 `eval mine-traces --propose-intents` writes a draft per cohort that agrees in direction (negative feedback and
 declined or edited approvals, over a minimum count and span; a judge-human disagreement is left out until the
 judge is recalibrated) — with its evidence by id and **no cohort and no statement**: a person fills them in and

@@ -24,6 +24,7 @@ import {
   signAndAppend,
 } from "./approve-analysis.js";
 import { itemsToSign } from "./approve-items.js";
+import { renamePlanOf, type RenamePlan } from "./approve-rename.js";
 
 /**
  * `agboss eval approve` (#1467, #870, #1449): the signature itself. `approved` is derived from the ledger, never written
@@ -46,9 +47,12 @@ const SIGNABLE: ReadonlySet<ItemState> = new Set([
 function signableOf(
   statuses: readonly ItemStatus[],
   only: readonly string[] | undefined,
+  renamed: readonly string[] = [],
 ): ItemStatus[] {
   return statuses.filter(
-    (one) => SIGNABLE.has(one.state) && (only === undefined || only.includes(one.itemId)),
+    (one) =>
+      SIGNABLE.has(one.state) &&
+      (only === undefined || only.includes(one.itemId) || renamed.includes(one.itemId)),
   );
 }
 
@@ -94,6 +98,13 @@ function announce(
   return groups;
 }
 
+/** What a rename of the batch moves, said before the key is touched. */
+function sayRenames(context: CommandContext, rename: RenamePlan | undefined): void {
+  if (rename === undefined) return;
+  context.say(`${String(rename.entries.length)} signed items are renamed, in the same batch:`);
+  for (const [from, to] of rename.pairs) context.say(`  ${from} → ${to}`);
+}
+
 /** `agboss eval approve --key <path> [--suite <name>] [--item <id,…>] [--kind structural|calibration] [--intent <workflow>/<id>] [--reason <text>]`. */
 export async function evalApproveCommand(context: CommandContext): Promise<CommandOutcome> {
   if (textOption(context.values, "judge") !== undefined)
@@ -111,19 +122,24 @@ export async function evalApproveCommand(context: CommandContext): Promise<Comma
     "eval approve",
     `agboss eval approve${suite === undefined ? "" : ` --suite ${suite}`} --key <your hardware key>`,
   );
-  const chosen = signableOf(found.statuses, only);
-  if (chosen.length === 0) {
+  const rename = renamePlanOf(context, found);
+  const chosen = signableOf(found.statuses, only, rename?.newIds);
+  if (chosen.length === 0 && rename === undefined) {
     context.say("nothing waits for a signature");
     return { result: { signed: 0 } };
   }
   const ruled = intentRulesOf(context, found, chosen);
   const groups = announce(context, found, chosen, ruled);
-  const items = itemsToSign(found, chosen, {
-    kind,
-    reason: textOption(context.values, "reason"),
-    semanticIds: new Set(ruled.semantic.map((one) => one.itemId)),
-    intentChangeId: ruled.intent?.itemId,
-  });
+  const items = [
+    ...itemsToSign(found, chosen, {
+      kind,
+      reason: textOption(context.values, "reason"),
+      semanticIds: new Set(ruled.semantic.map((one) => one.itemId)),
+      intentChangeId: ruled.intent?.itemId,
+    }),
+    ...(rename?.entries ?? []),
+  ];
+  sayRenames(context, rename);
   const batchId = signAndAppend(context, found, registry, items, "eval approve");
   context.say(
     `signed ${String(items.length)} items in batch ${batchId} → ${found.trust.paths.ledger}`,

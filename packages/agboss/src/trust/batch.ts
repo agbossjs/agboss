@@ -33,6 +33,8 @@ export interface ItemToSign {
   readonly isInvariant?: boolean;
   /** A case's cohorts now (#1449). */
   readonly cohorts?: readonly string[];
+  /** A `ChangeKind.Rename` (#1031): the item id the old one became. */
+  readonly renamedTo?: string;
   /** A waiver (`ChangeKind.Waiver`, #864): the baseline's metrics as they were before the loosening, by metric. */
   readonly preLooseningMetric?: Readonly<Record<string, number>>;
   /** A waiver: when it stops, an ISO 8601 instant; a waiver with none is no waiver. */
@@ -64,6 +66,7 @@ export function batchPayloadOf(
       ...(one.intentChangeId === undefined ? {} : { intentChangeId: one.intentChangeId }),
       ...(one.isInvariant === undefined ? {} : { isInvariant: one.isInvariant }),
       ...(one.cohorts === undefined ? {} : { cohorts: one.cohorts }),
+      ...(one.renamedTo === undefined ? {} : { renamedTo: one.renamedTo }),
       ...(one.preLooseningMetric === undefined
         ? {}
         : { preLooseningMetric: one.preLooseningMetric }),

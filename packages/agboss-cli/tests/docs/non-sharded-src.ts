@@ -228,6 +228,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
+    "`agboss eval approve --rename` (#1031, decision 134): it builds the entries of one batch — a `rename` record of each removed signed item beside the new item's own record — from the ledger's states; what decides that a rename is one (the new item named and in the same batch, the invariant flag and every cohort kept, no semantic part moved) is the core's `trust` shard code (`intent-rename-check.ts`, `renameMovedWhy`) that the gate and this command both call, so no approval decision is made here; every change is read against tests/cli/eval-rename-approve.test.ts",
+    ["src/eval/approve-rename.ts"],
+  ),
+  ...reviewed(
     "the help and the failure codes of the evolve commands (#1031): `CommandSpec` documentation and the `cli-codes` list of `eval diff` and `eval migrate-cases`, text and tables that the completeness tests of tests/cli/command-completeness.test.ts and the codes test hold against the source; no decision of the trust model",
     ["src/cli/cli-codes-evolve.ts", "src/cli/eval-evolve-docs.ts"],
   ),

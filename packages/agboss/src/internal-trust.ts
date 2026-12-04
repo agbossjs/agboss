@@ -138,4 +138,5 @@ export {
   type IntentDriftSuspected,
   type IntentEvidence,
   type ParsedIntent,
+  renameMovedWhy,
 } from "./eval/intent/index.js";
