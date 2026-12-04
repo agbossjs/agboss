@@ -106,8 +106,10 @@ export function claimedWithKeys(database: DatabaseSync, identity: ExecutionIdent
        ON CONFLICT (execution_id) DO NOTHING`,
     )
     .run(identity.executionId, tenantId, root);
-  // a root's fence row is born with its id (ADR-0037, decision 1), keys or none; a child's keys go on its root's row
-  if (root === identity.executionId || ownerId !== undefined || threadId !== undefined)
+  // a root's fence row is born with its id (ADR-0037, decision 1), keys or none — unless its thread is
+  // still to be minted (the claim that names it births the row); a child's keys go on its root's row
+  const isBorn = root === identity.executionId && identity.isThreadPending !== true;
+  if (isBorn || ownerId !== undefined || threadId !== undefined)
     database
       .prepare(
         `INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, owner_id, thread_id)

@@ -80,6 +80,12 @@ export interface ExecutionIdentity {
   readonly ownerId?: string | undefined;
   readonly threadId?: string | undefined;
   readonly rootExecutionId?: string | undefined;
+  /**
+   * The root's thread id is minted after this claim and its keys are claimed again once it exists
+   * (#1471): this claim keeps the execution id and writes no fence row, so a refused or exhausted
+   * thread id leaves no tree behind. The row is born by the claim that names the thread.
+   */
+  readonly isThreadPending?: boolean | undefined;
 }
 
 /** Who held a lease that expired before another `acquire` took it over (#501). */

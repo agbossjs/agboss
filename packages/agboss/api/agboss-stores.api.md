@@ -1119,6 +1119,7 @@ export enum ExecutionHistoryStatus {
 // @public
 export interface ExecutionIdentity {
     readonly executionId: string;
+    readonly isThreadPending?: boolean | undefined;
     readonly ownerId?: string | undefined;
     // (undocumented)
     readonly rootExecutionId?: string | undefined;

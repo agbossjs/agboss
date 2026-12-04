@@ -188,4 +188,6 @@ export interface TreeKeys {
   readonly ownerId?: string | undefined;
   readonly threadId?: string | undefined;
   readonly rootExecutionId?: string | undefined;
+  /** The root's thread is minted after its id is claimed: no fence row until the claim that names it (see `ExecutionIdentity`). */
+  readonly isThreadPending?: boolean | undefined;
 }

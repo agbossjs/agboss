@@ -3216,6 +3216,7 @@ export type ExecutionId = string & {
 // @public
 export interface ExecutionIdentity {
     readonly executionId: string;
+    readonly isThreadPending?: boolean | undefined;
     readonly ownerId?: string | undefined;
     // (undocumented)
     readonly rootExecutionId?: string | undefined;
@@ -10173,6 +10174,7 @@ export interface Transitions<THead extends PathHead> {
 
 // @public
 export interface TreeKeys {
+    readonly isThreadPending?: boolean | undefined;
     // (undocumented)
     readonly ownerId?: string | undefined;
     // (undocumented)

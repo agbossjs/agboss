@@ -30,10 +30,15 @@ export function isStartBlockedInMemory(database: InMemoryDatabase, start: StartK
   return false;
 }
 
+/** Whether the claim writes the root's fence row: a root's is born with its id unless its thread is yet to be minted; keys always go on it. */
+const writesFenceRow = (identity: ExecutionIdentity, root: string): boolean =>
+  (root === identity.executionId && identity.isThreadPending !== true) ||
+  identity.ownerId !== undefined ||
+  identity.threadId !== undefined;
+
 /** The owner and thread a claim names, kept on the root's fence row beside any it had. */
 function recordedKeys(database: InMemoryDatabase, identity: ExecutionIdentity, root: string): void {
-  const isRoot = root === identity.executionId;
-  if (!isRoot && identity.ownerId === undefined && identity.threadId === undefined) return;
+  if (!writesFenceRow(identity, root)) return;
   const rootKey = treeKeyOf(identity.tenantId, root);
   const fence = database.treeFences.get(rootKey);
   database.treeFences.set(rootKey, {
