@@ -259,7 +259,7 @@ describe("#396 PR 2: the trajectory check and the cascade", () => {
         kind: EvalCheckKind.Tools,
         status: CheckStatus.Failed,
         reason:
-          'get-order-tool not called with {"orderId":"7"} (required; 0 call(s)); delete-order-tool called (forbidden); refund-tool: 1 call(s) break an invariant',
+          'get-order-tool not called with {"orderId":"7"} (required; 0 call(s)); delete-order-tool called (forbidden) in turn 1; refund-tool: 1 call(s) break an invariant in turn 1',
       },
       {
         check: "refund-recorded-judge",

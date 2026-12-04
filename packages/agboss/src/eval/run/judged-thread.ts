@@ -107,6 +107,10 @@ export async function judgedTurnOf(
     output: await storedJudgedOutput(deps, last.finish?.name, last.output),
     task: await storedStartLine(deps, start, caseTurns.at(-1)?.input),
     toolCalls: last.toolCalls,
+    toolCallsByTurn: [...turns.earlier, last].map((output, turn) => ({
+      turn,
+      calls: output.toolCalls,
+    })),
     ...thread,
   };
 }

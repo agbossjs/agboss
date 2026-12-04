@@ -36,6 +36,7 @@ export function fixtureJudgeOf(
       output: fixture.output,
       task: fixture.task,
       toolCalls: fixture.toolCalls ?? [],
+      toolCallsByTurn: [{ turn: 0, calls: fixture.toolCalls ?? [] }],
       retrievals: fixture.retrievals ?? [],
       history: fixture.history ?? [],
     };

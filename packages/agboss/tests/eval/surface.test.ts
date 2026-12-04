@@ -141,6 +141,22 @@ describe("a case's surface (AC1: no way round the gate leaves it unchanged)", ()
         tools: { invariants: [{ tool: RefundTool, holds: () => true }] },
       },
     ],
+    [
+      "a turn's own tool expectations (#886)",
+      {
+        ...base(),
+        turns: [{ input: { text: "refund order 7" }, tools: { forbidden: [RefundTool] } }],
+      },
+    ],
+    [
+      "a pause script of a turn (#886)",
+      {
+        ...base(),
+        turns: [
+          { input: { text: "refund order 7" }, pauses: [{ target: RefundTool, reply: "ok" }] },
+        ],
+      },
+    ],
     ["a retrieval assertion", { ...base(), retrieval: { requiredDocIds: ["doc-1"] } }],
     ["a hook", { ...base(), beforeAttempt: () => undefined }],
     ["its tenant", { ...base(), tenant: { plan: "free" } }],

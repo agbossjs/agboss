@@ -959,6 +959,7 @@ export interface EvalTurn<TInput = unknown> {
     // (undocumented)
     readonly input: TInput;
     readonly pauses?: readonly EvalPauseScript[];
+    readonly tools?: EvalToolExpectations;
 }
 
 // @public
@@ -990,7 +991,7 @@ export type EvalValueOf<TValue> = TValue extends readonly (infer TItem)[] ? read
 } : TValue;
 
 // @public
-export interface EvalVariant<TInput = unknown> extends EvalTurn<TInput> {
+export interface EvalVariant<TInput = unknown> extends Omit<EvalTurn<TInput>, "tools"> {
     readonly relation: VariantRelation;
 }
 
@@ -1287,6 +1288,7 @@ export const toolInvariant: <const TTool extends Class<ToolHandler<never, unknow
 // @public
 export const turn: <const TInput>(input: TInput, options?: {
     readonly pauses?: readonly EvalPauseScript[];
+    readonly tools?: EvalToolExpectations;
 }) => EvalTurn<TInput>;
 
 // @public

@@ -12,19 +12,26 @@ import type { EvalTier } from "./tier.js";
 /**
  * The cases of an eval suite (#396): each one a thread of its own — `history` written into it
  * without running (past turns the memory and its compaction read), then `turns` run on it in order
- * through the suite's start; the checks judge the last turn. `tenant` / `execution` are the
+ * through the suite's start; the output checks (`judges`, `expectedStatus`) judge the last turn, the
+ * tool checks every turn (#886). `tenant` / `execution` are the
  * execution's context values, typed and validated like `app.execute`'s (`config.eval-case`).
  */
 
 /** One turn a case runs: the input of the suite's start (`app.execute(Start, input)`). */
 export interface EvalTurn<TInput = unknown> {
   readonly input: TInput;
-  /** The pauses this turn meets, answered in this order (`answerPause`, `replyToPause`). */
+  /** The pauses this turn meets, scripted in this order (`answerPause`, `replyToPause`). */
   readonly pauses?: readonly EvalPauseScript[];
+  /**
+   * What this turn's own tool calls must and must not be (#886), on top of the case's `tools`, which
+   * judge the calls of every turn: `required` needs a call in this turn, `forbidden` and `invariants`
+   * bind this turn's calls only.
+   */
+  readonly tools?: EvalToolExpectations;
 }
 
 /** One variant of a case: its last turn reworded or changed, and the relation its run must have to the case's (#862). */
-export interface EvalVariant<TInput = unknown> extends EvalTurn<TInput> {
+export interface EvalVariant<TInput = unknown> extends Omit<EvalTurn<TInput>, "tools"> {
   /** What must hold between this variant's run and the case's own: written, never assumed. */
   readonly relation: VariantRelation;
 }
@@ -48,8 +55,8 @@ export interface EvalCase {
   /** Past turns written into the thread before the first turn, oldest first. */
   readonly history?: readonly EvalPastTurn[];
   /**
-   * The turns run on the thread, in order; at least one. The checks judge the last. Or, for one
-   * turn, `input` (and its `pauses`) instead.
+   * The turns run on the thread, in order; at least one. The judges and `expectedStatus` judge the last,
+   * `tools` all of them. Or, for one turn, `input` (and its `pauses`) instead.
    */
   readonly turns?: readonly EvalTurn[];
   /** A single turn's input: the shorthand of `turns: [turn(input, { pauses })]`. */
@@ -58,7 +65,11 @@ export interface EvalCase {
   readonly pauses?: readonly EvalPauseScript[];
   /** How the last turn must end; default `ExecutionStatus.Finished`. A mismatch fails the run. */
   readonly expectedStatus?: ExecutionStatus;
-  /** What the run's tool calls must and must not be, checked before the judges. */
+  /**
+   * What the tool calls of every turn of the case must and must not be (#886), checked before the
+   * judges: `required` is met by a call in any turn, `forbidden` and `invariants` hold in all of them.
+   * A turn's own expectations are `turn(input, { tools })`.
+   */
   readonly tools?: EvalToolExpectations;
   /** What the run's knowledge bases must and must not have found, checked at $0 after the tools (#887). */
   readonly retrieval?: RetrievalExpectation;
@@ -129,7 +140,10 @@ export type EvalCaseOf<TStart> = Omit<
 /** One turn of a case: the input of the suite's start, checked against it by the suite. */
 export const turn = <const TInput>(
   input: TInput,
-  options: { readonly pauses?: readonly EvalPauseScript[] } = {},
+  options: {
+    readonly pauses?: readonly EvalPauseScript[];
+    readonly tools?: EvalToolExpectations;
+  } = {},
 ): EvalTurn<TInput> => Object.freeze({ input, ...options });
 
 /** One variant of a case: the last turn's input and the relation its run must have to the case's own (#862). */

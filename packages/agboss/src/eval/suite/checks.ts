@@ -72,11 +72,15 @@ export function checksOf(
   written: {
     readonly judges?: readonly Class<object>[];
     readonly tools?: EvalToolExpectations;
+    readonly turns?: readonly { readonly tools?: EvalToolExpectations }[];
     readonly retrieval?: RetrievalExpectation;
   },
 ): readonly EvalCheck[] {
+  const isTurnsChecked = (written.turns ?? []).some(
+    (turn) => toolsOf(undefined, turn.tools) !== undefined,
+  );
   const tools: readonly EvalCheck[] =
-    toolsOf(suite.tools, written.tools) === undefined ? [] : [{ tools: true }];
+    toolsOf(suite.tools, written.tools) === undefined && !isTurnsChecked ? [] : [{ tools: true }];
   const judges = [...suite.judges, ...(written.judges ?? [])].map((judge): EvalCheck => ({
     judge,
   }));

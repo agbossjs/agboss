@@ -209,7 +209,9 @@ export class RefundsEvalSuite {}
 - **`tools`** — what the tool check reads: `required` (`toolCall(Tool, partial?)` — a deep
   partial of the tool's input; without it any call), `forbidden` (tool classes), `invariants`
   (`toolInvariant(Tool, (input) => boolean)` — every call of the tool, its input typed by the tool's
-  DTO).
+  DTO). They judge the calls of **every turn** of the case (#886): a `required` call may be in any
+  turn, a `forbidden` call or a broken invariant in any turn fails the run, the reason naming the turn.
+  `turn(input, { tools })` states what one turn's own calls must be, checked on that turn's calls alone.
 - **`retrieval`** (#887) — what the run's knowledge bases must and must not have found, a check at
   $0 after the tools: `requiredDocIds` (passages by `id`), `requiredSources` (documents by `source`),
   `forbiddenDocIds`, `minRecallAtK` (the share of `requiredDocIds` found, in (0, 1]; each search's
@@ -315,12 +317,13 @@ agboss eval run --suite refunds-eval-suite --runs 3 --mode stability --report .a
   own: the case's `history` is written into the thread (each past turn a finished turn of the
   workflow — `start <name>: <input>` / `finish <name>: <output>` — no model call), its `turns` run in
   order through `app.execute` with the case's `tenant` / `execution` (validated as there), then the
-  checks judge the last turn, in order, under the suite's cascade. A turn that fails, or an earlier
+  checks run in order under the suite's cascade: the tool check over every turn, the judges on the last. A turn that fails, or an earlier
   one that pauses, ends the run with its `error: { code, message }` and no checks.
-- **The tool check** reads the last turn's `result.toolCalls` ([Testing](Testing)): a `required`
-  tool needs a call the tool ran (`Succeeded`, `Failed` or `TimedOut`) whose input matches the
-  partial; a `forbidden` one fails on any call, even one that never ran; an invariant must hold on
-  every call with checked arguments (not `InvalidArguments`). Every broken expectation is named in
+- **The tool check** reads the `result.toolCalls` of every turn ([Testing](Testing), #886): a `required`
+  tool needs a call in any turn that the tool ran (`Succeeded`, `Failed` or `TimedOut`) whose input matches the
+  partial; a `forbidden` one fails on any call in any turn, even one that never ran; an invariant must hold on
+  every call of every turn with checked arguments (not `InvalidArguments`); a turn's own `tools`
+  (`turn(input, { tools })`) are read on its calls alone and named `turn N:`. Turns count from 0. Every broken expectation is named in
   the reason: `get-order-tool not called with {"orderId":"7"} (required; 0 call(s)); delete-order-tool
   called (forbidden)`.
 - **A judge** (one of `judges`, the suite's or the case's) is created by the application's container

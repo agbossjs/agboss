@@ -7,6 +7,8 @@ import { checksOf, toolsOf, type EvalCascade } from "../suite/checks.js";
 import { hasRetrievalExpectations, retrievalDataOf } from "../suite/retrieval-expectations.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import { checkNameOf } from "./case-run.js";
+import type { EvalToolExpectations } from "../suite/tool-expectations.js";
+import { pauseScriptDataOf } from "../suite/pauses.js";
 import { relationDataOf } from "../suite/variant-relation.js";
 
 /**
@@ -25,6 +27,28 @@ function metamorphicDataOf(written: EvalCase, isMetamorphic: boolean) {
       }))
     : [];
   return variants.length === 0 ? {} : { metamorphic: variants };
+}
+
+/** One tool expectations as plain data, every class by its `name`. */
+const toolsDataOf = (tools: EvalToolExpectations | undefined) => ({
+  required: (tools?.required ?? []).map((call) => ({ tool: nameOf(call.tool), input: call.input })),
+  forbidden: (tools?.forbidden ?? []).map((tool) => nameOf(tool)),
+  invariants: (tools?.invariants ?? []).map((invariant) => ({
+    tool: nameOf(invariant.tool),
+    holds: invariant.holds.toString(),
+  })),
+});
+
+/** What the turns of a case add to its hash: their pause scripts and their own tools' expectations (#886). */
+function turnScriptsOf(written: EvalCase): { readonly turnScripts?: readonly unknown[] } {
+  const turns = turnsOfCase(written);
+  if (turns.every((turn) => turn.pauses === undefined && turn.tools === undefined)) return {};
+  return {
+    turnScripts: turns.map((turn) => ({
+      pauses: (turn.pauses ?? []).map((script) => pauseScriptDataOf(script)),
+      ...(turn.tools === undefined ? {} : { tools: toolsDataOf(turn.tools) }),
+    })),
+  };
 }
 
 /** The case as plain data, every class by its `name`. */
@@ -47,17 +71,9 @@ function caseDataOf(
       output: past.output,
     })),
     turns: turnsOfCase(written).map((turn) => turn.input),
-    tools: {
-      required: (tools?.required ?? []).map((call) => ({
-        tool: nameOf(call.tool),
-        input: call.input,
-      })),
-      forbidden: (tools?.forbidden ?? []).map((tool) => nameOf(tool)),
-      invariants: (tools?.invariants ?? []).map((invariant) => ({
-        tool: nameOf(invariant.tool),
-        holds: invariant.holds.toString(),
-      })),
-    },
+    // present only for a case whose turns script pauses or state their own tools: no other case's hash changes (#886)
+    ...turnScriptsOf(written),
+    tools: toolsDataOf(tools),
     // present only for a case that expects something of its retrievals: no case's hash changes without it (#887)
     ...(hasRetrievalExpectations(written.retrieval)
       ? { retrieval: retrievalDataOf(written.retrieval) }

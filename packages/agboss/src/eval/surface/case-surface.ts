@@ -3,6 +3,7 @@ import { surfaceOf, SurfaceKind, itemIdOf, type Surface } from "../../trust/surf
 import { turnsOfCase, type EvalCase } from "../suite/cases.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import { hasRetrievalExpectations, retrievalDataOf } from "../suite/retrieval-expectations.js";
+import type { EvalToolExpectations } from "../suite/tool-expectations.js";
 import { canonicalOptionsOf, type SurfaceContext } from "./context.js";
 
 /**
@@ -64,7 +65,12 @@ export function caseSurfaceOf(
     itemIdOf.case(suite.name, written.name),
     {
       // what the case runs: the turns with their scripted pauses
-      turns: turnsOfCase(written).map((one) => ({ input: one.input, pauses: one.pauses })),
+      turns: turnsOfCase(written).map((one) => ({
+        input: one.input,
+        pauses: one.pauses,
+        // what the turn's own tool calls must be (#886)
+        tools: one.tools === undefined ? undefined : toolsOf(one),
+      })),
       history: written.history,
       // the effective contexts: the case's own wins as a whole over the suite's defaults (#862)
       contexts: {
@@ -89,7 +95,7 @@ export function caseSurfaceOf(
 }
 
 /** The tool expectations with each tool's source digest where the context knows one. */
-function toolsOf(written: EvalCase): unknown {
+function toolsOf(written: { readonly tools?: EvalToolExpectations }): unknown {
   const tools = written.tools;
   if (tools === undefined) return undefined;
   return {

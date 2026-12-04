@@ -4,7 +4,7 @@ import type { AppDeps } from "../../app/app-deps.js";
 import type { AssembledWorkflow } from "../../workflow.js";
 import { ExecutionStatus, type AnyTenantApp } from "../../app/types.js";
 import type { ApplicationStart } from "../../application/application-starts.js";
-import type { EvalCase } from "../suite/cases.js";
+import { turnsOfCase, type EvalCase } from "../suite/cases.js";
 import {
   CheckStatus,
   EvalCascade,
@@ -29,7 +29,7 @@ import {
   type EvalCheckResult,
   type EvalRunResult,
 } from "./report.js";
-import { trajectoryFailures } from "./trajectory.js";
+import { threadTrajectoryFailures } from "./trajectory.js";
 import { metamorphicResultOf } from "./metamorphic.js";
 import { observedOf } from "./observed.js";
 import type { EvalObserved } from "../suite/variant-relation.js";
@@ -41,7 +41,8 @@ import { nameOf } from "../../components/name-of.js";
 /**
  * One run of one case (#396 PR 2): a thread of its own — its `history` written, its `turns` run in
  * order through the application (`app.execute`, the case's `tenant` / `execution` validated as
- * there) — then the checks on the last turn, in order, under the suite's cascade.
+ * there) — then the checks, in order, under the suite's cascade: the tools' over every turn (#886),
+ * the judges' on the last.
  */
 
 /** Which run of a case, on which thread, for whom. */
@@ -105,7 +106,11 @@ async function runCheck(
     const failures = retrievalFailures(written.retrieval, turn.retrievals);
     return deterministicResult(RETRIEVAL_CHECK, EvalCheckKind.Retrieval, failures);
   }
-  const failures = trajectoryFailures(toolsOf(parts.suite.tools, written.tools), turn.toolCalls);
+  const failures = threadTrajectoryFailures(
+    toolsOf(parts.suite.tools, written.tools),
+    turn.toolCallsByTurn,
+    turnsOfCase(written).map((one) => one.tools),
+  );
   return deterministicResult(TRAJECTORY_CHECK, EvalCheckKind.Tools, failures);
 }
 

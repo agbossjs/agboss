@@ -30,6 +30,7 @@ import { CheckStatus } from "../suite/checks.js";
 
 import { judgeFrameOf, type JudgedExecution } from "./case-frame.js";
 import { EvalCheckKind, type EvalCheckResult } from "./report.js";
+import type { TurnToolCalls } from "./trajectory.js";
 
 /**
  * A `@Judge` at run time (#396 PR 2): the judge on the output of the finish the case's last
@@ -47,6 +48,8 @@ export interface JudgedTurn extends JudgedExecution {
   /** The last turn's start line (`start <name>: <input>`). */
   readonly task: string;
   readonly toolCalls: readonly ToolCallRecord[];
+  /** The tool calls of every turn of the case, each turn by its place in the case's `turns`, the last one's included (#886). */
+  readonly toolCallsByTurn: readonly TurnToolCalls[];
   /** What the knowledge bases gave every agent of the turn's execution tree, in the order the searches ran (#887). */
   readonly retrievals: readonly RagCallRecord[];
   /** The thread's turns before the last one (#887). */
