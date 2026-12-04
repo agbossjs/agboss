@@ -33,16 +33,16 @@ export interface HoldSurface {
 const DEFAULT_LIMIT = 100;
 const MAX_LIMIT = 1000;
 
-/** Why a call's limit is refused: the call's own words, no value of a run. */
-class HeldLimitError extends AGBossError {
-  static override readonly code: string = "hold.limit";
+/** Why a call is refused: the call's own words, no value of a run. */
+class HeldCallError extends AGBossError {
+  static override readonly code: string = "hold.call";
 }
 
 /** The limit a call asks for: 1 to 1000, default 100. */
 export function limitOf(limit: number | undefined): number {
   if (limit === undefined) return DEFAULT_LIMIT;
   if (Number.isInteger(limit) && limit >= 1 && limit <= MAX_LIMIT) return limit;
-  throw new HeldLimitError(`limit is a whole number from 1 to ${String(MAX_LIMIT)}`);
+  throw new HeldCallError(`limit is a whole number from 1 to ${String(MAX_LIMIT)}`);
 }
 
 /** A held tree as a caller sees it, its thread read from the root's record. */
@@ -101,6 +101,9 @@ export async function selectedPage(
   }
   if (selection.threadId !== undefined && tenantId !== undefined)
     return { trees: await heldOfThread(surface, tenantId, selection.threadId) };
+  // a selection by thread needs the tenant its records are in; one by execution is a filter of the listing
+  if (selection.threadId !== undefined)
+    throw new HeldCallError("a thread is selected within one tenant, not with allTenants");
   const page = await surface.leases.listFrameworkHolds({
     limit,
     after: selection.cursor,
@@ -108,7 +111,10 @@ export async function selectedPage(
     ...(selection.reason === undefined ? {} : { reason: selection.reason }),
     ...(selection.heldByBuildId === undefined ? {} : { heldByBuildId: selection.heldByBuildId }),
   });
-  return { trees: page.items, next: page.next };
+  const trees = page.items.filter(
+    (one) => selection.executionId === undefined || one.rootExecutionId === selection.executionId,
+  );
+  return { trees, next: page.next };
 }
 
 /** `app.listHeld`: the held executions a page at a time, by reason and build. */
