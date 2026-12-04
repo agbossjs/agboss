@@ -1,11 +1,7 @@
 import ts from "typescript";
 import { aliasChainFiles, starPathFiles } from "./closure-barrels.js";
-import {
-  ambientGlobalOf,
-  guardOpaqueUse,
-  reflectiveAccessOf,
-  structuralConcernOf,
-} from "./closure-guards.js";
+import { ambientGlobalOf, guardOpaqueUse } from "./closure-guards.js";
+import { reflectiveAccessOf, structuralConcernOf } from "./closure-reflect.js";
 import { externalLinesOf, isRequireCall } from "./closure-imports.js";
 import type { EntryKind } from "./closure-entry.js";
 import type { ClosureOptions, Closure, NodesClosure } from "./closure-types.js";

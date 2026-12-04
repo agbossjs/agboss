@@ -3,6 +3,10 @@ import type { ClosureEntry, NodesClosure } from "./closure-types.js";
 import { isTopLevelCode } from "./closure-entry.js";
 import { normalizedTextOf } from "./normalize.js";
 
+/** The order of two texts by their code units: the order a declaration is put in (no place in a file is part of the text). */
+export const compareText = (left: string, right: string): number =>
+  left < right ? -1 : left > right ? 1 : 0;
+
 /**
  * The canonical order of a closure's entries (decision 80 of #1453): declarations in the order the
  * walk met them from the root — by reference, not by place in a file — and then the top-level code
@@ -11,7 +15,7 @@ import { normalizedTextOf } from "./normalize.js";
 export function canonicalOrder(
   all: readonly ClosureEntry[],
   files: readonly string[],
-  whole = false,
+  whole: boolean,
 ): ClosureEntry[] {
   // a whole-file walk (#1467): a variable's initialiser, an enum, a class with a static block run when the file loads, in the
   // order the file has them: only a function is a declaration with no order
@@ -19,14 +23,11 @@ export function canonicalOrder(
     whole
       ? one.via !== "root" && !ts.isFunctionDeclaration(one.statement)
       : isTopLevelCode(one.statement) && one.via !== "root" && one.via !== "reference";
-  const order = new Map(files.map((file, index) => [file, index] as const));
-  const rank = (one: ClosureEntry): number => order.get(one.file) ?? -1;
-  return [
-    ...all.filter((one) => !runs(one)),
-    ...all
-      .filter(runs)
-      .sort((left, right) => rank(left) - rank(right) || left.statement.pos - right.statement.pos),
-  ];
+  const placed = all
+    .filter(runs)
+    .map((entry) => ({ entry, file: files.indexOf(entry.file), at: entry.statement.pos }))
+    .sort((left, right) => left.file - right.file || left.at - right.at);
+  return [...all.filter((one) => !runs(one)), ...placed.map((one) => one.entry)];
 }
 
 /** A statement that is no code of the closure's: an import, an export list, a type. */

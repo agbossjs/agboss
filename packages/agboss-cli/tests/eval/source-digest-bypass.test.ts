@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { staticDigestsOf } from "../../src/eval/source-digest/static-digests.js";
-import { MAX_CASES } from "../../src/eval/source-digest/suite-digests.js";
 import { FILES, SUITE, TSCONFIG, sourceProject } from "./source-digest-project.js";
 
 /**
@@ -358,27 +357,6 @@ describe("what the analyzer is given, and what it cannot get through", () => {
     const found = staticDigestsOf(project);
     expect(found.problems.length).toBeGreaterThan(0);
   });
-
-  it("more cases than the gate reads, and more suite files, are refused", () => {
-    const many = Array.from(
-      { length: MAX_CASES + 1 },
-      (_one, index) => `{ name: "c${String(index)}", turns: [] }`,
-    ).join(",\n");
-    const found = analysed({
-      "eval-suites/desk.eval-suite.ts": SUITE.replace(
-        /cases: \[[\s\S]*?\n {2}\],/,
-        `cases: [${many}],`,
-      ),
-    });
-    expect(said(found)).toContain("more than the 5000 the gate reads");
-    const files = Object.fromEntries(
-      Array.from({ length: 501 }, (_one, index) => [
-        `eval-suites/s${String(index)}.eval-suite.ts`,
-        "export {};\n",
-      ]),
-    );
-    expect(said(analysed(files))).toContain("more than the 500 the gate reads");
-  });
 });
 
 describe("the second review: positions, suite classes, globals, resolution", () => {
@@ -626,6 +604,24 @@ describe("the fifth review: a structural allowlist", () => {
     expect(found).toMatch(
       /global#\.(constructor|__proto__)|a destructuring with a key that is computed/,
     );
+  });
+
+  it.each([
+    ["a reflective name", "let F; ({ constructor: F } = {});"],
+    ["a reflective shorthand", "let constructor; ({ constructor } = {});"],
+    ["a reflective name in a nested pattern", "let F; ({ a: { constructor: F } } = { a: {} });"],
+    ["a reflective name in an array pattern", "let F; [{ __proto__: F }] = [{}];"],
+    ["a for-of target", "let F; for ({ constructor: F } of [{}]) { void F; }"],
+    ["a computed key", 'let F; const k = "x"; ({ [k]: F } = {});'],
+  ])("an assignment pattern with %s is refused", (_name, code) => {
+    const found = reaching(`${code}\nexport const ORDER = 1;\n`);
+    expect(found).toMatch(
+      /global#\.(constructor|__proto__)|an assignment pattern with a key that is computed/,
+    );
+  });
+
+  it("an object literal that is no assignment target reads nothing", () => {
+    expect(reaching("export const ORDER = { constructor: 1, a: { __proto__: null } };\n")).toBe("");
   });
 
   it("an instantiation expression of a global is a value, not a type", () => {

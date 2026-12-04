@@ -1,5 +1,6 @@
 import ts from "typescript";
 import { isErasedTypeNode } from "./closure-guards.js";
+import { compareText } from "./closure-text.js";
 import { add, followModule, refuse, type Walk } from "./closure-walk.js";
 import { importsOf } from "./module-graph.js";
 import { normalizedTextOf } from "./normalize.js";
@@ -50,7 +51,7 @@ function swept(walk: Walk, source: ts.SourceFile): readonly ts.Statement[] {
   const functions = kept
     .filter(ts.isFunctionDeclaration)
     .map((one) => [normalizedTextOf(one), one] as const)
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+    .sort(([left], [right]) => compareText(left, right));
   return [
     ...functions.map(([, one]) => one),
     ...kept.filter((one) => !ts.isFunctionDeclaration(one)),
@@ -70,6 +71,7 @@ function symbolOf(checker: ts.TypeChecker, node: ts.Identifier): ts.Symbol | und
 /** The symbols the file's code uses as values: an import none of them names is loaded for what it does. */
 function usedSymbols(project: SourceProject, source: ts.SourceFile): ReadonlySet<ts.Symbol> {
   const known = USED.get(project)?.get(source);
+  // Stryker disable next-line ConditionalExpression: a cache hit returns what the computation below it returns
   if (known !== undefined) return known;
   const used = new Set<ts.Symbol>();
   const visit = (node: ts.Node): void => {
@@ -81,6 +83,7 @@ function usedSymbols(project: SourceProject, source: ts.SourceFile): ReadonlySet
   };
   visit(source);
   const byFile = USED.get(project) ?? new Map<ts.SourceFile, ReadonlySet<ts.Symbol>>();
+  // Stryker disable next-line CallExpression: storing the result is the cache; without it the next call computes the same set again
   USED.set(project, byFile.set(source, used));
   return used;
 }
@@ -102,8 +105,6 @@ function isLoadedForEffect(project: SourceProject, declaration: ts.ImportDeclara
   const clause = declaration.importClause;
   if (clause === undefined) return true;
   if (clause.phaseModifier === ts.SyntaxKind.TypeKeyword) return false;
-  // `verbatimModuleSyntax` keeps every import that is not `import type`: the runtime loads it, used or not
-  if (project.options.verbatimModuleSyntax === true) return true;
   const used = usedSymbols(project, declaration.getSourceFile());
   return bindingsOf(declaration).every((name) => {
     const symbol = project.checker.getSymbolAtLocation(name);
@@ -141,6 +142,7 @@ const CONCERNS = new WeakMap<SourceProject, Map<string, readonly string[]>>();
 /** What the compiler may resolve differently from the runtime in a file: a reason per specifier. */
 function concernsOf(project: SourceProject, file: string): readonly string[] {
   const known = CONCERNS.get(project)?.get(file);
+  // Stryker disable next-line ConditionalExpression: a cache hit returns what the computation below it returns
   if (known !== undefined) return known;
   const found = [
     scopeConcern(project, file),
@@ -151,6 +153,7 @@ function concernsOf(project: SourceProject, file: string): readonly string[] {
     ),
   ].flatMap((one) => (one === undefined ? [] : [`${file}: ${one}`]));
   const byFile = CONCERNS.get(project) ?? new Map<string, readonly string[]>();
+  // Stryker disable next-line CallExpression: storing the result is the cache; without it the next call computes the same list again
   CONCERNS.set(project, byFile.set(file, found));
   return found;
 }

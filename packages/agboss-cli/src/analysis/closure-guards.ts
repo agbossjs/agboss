@@ -84,22 +84,6 @@ const SAFE_GLOBALS: ReadonlySet<string> = new Set([
 /** The objects that hold the globals: only a property of the safe list may be read through them, never by a computed name. */
 const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(["globalThis", "global", "window", "self"]);
 
-/** The properties that reach the prototype chain and the descriptors of what they are read from: reflection, which a text of code does not bound. */
-const REFLECTIVE: ReadonlySet<string> = new Set([
-  "constructor",
-  "__proto__",
-  "getPrototypeOf",
-  "setPrototypeOf",
-  "getOwnPropertyDescriptor",
-  "getOwnPropertyDescriptors",
-  "defineProperty",
-  "defineProperties",
-  "__defineGetter__",
-  "__defineSetter__",
-  "__lookupGetter__",
-  "__lookupSetter__",
-]);
-
 /** Whether an identifier is a member's name: `x.fetch`, `{ fetch: 1 }`, `const { fetch: f } = o`, a method, a property. */
 const isMemberName = (id: ts.Identifier): boolean =>
   (ts.isPropertyAccessExpression(id.parent) && id.parent.name === id) ||
@@ -181,52 +165,6 @@ export function ambientGlobalOf(
   if (symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0) return undefined;
   if (declarations.some((one) => bindsValue(walk, one))) return undefined;
   return isUnsafeFree(id) ? `global#${id.text}` : undefined;
-}
-
-/** `x.constructor`, `x["__proto__"]`, `Object.getPrototypeOf`…: a reflective read, as an external line. */
-export function reflectiveAccessOf(node: ts.Node): string | undefined {
-  const name = reflectiveNameOf(node);
-  return name !== undefined && REFLECTIVE.has(name) ? `global#.${name}` : undefined;
-}
-
-/** The name a node reads from an object: `x.name`, `x["name"]`, `{ name } = x`, `{ name: y } = x`. */
-function reflectiveNameOf(node: ts.Node): string | undefined {
-  if (ts.isPropertyAccessExpression(node)) return node.name.text;
-  if (ts.isElementAccessExpression(node))
-    return ts.isStringLiteralLike(node.argumentExpression)
-      ? node.argumentExpression.text
-      : undefined;
-  if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
-    const key = node.propertyName ?? node.name;
-    const written = ts.isComputedPropertyName(key) ? key.expression : key;
-    return ts.isIdentifier(written) || ts.isStringLiteralLike(written) ? written.text : undefined;
-  }
-  return undefined;
-}
-
-/** A key that is written out: a string, a number, a template with no hole. */
-const isLiteralKey = (key: ts.Node): boolean =>
-  ts.isStringLiteralLike(key) || ts.isNumericLiteral(key);
-
-/**
- * The forms of syntax whose meaning is not in their text, which a closure of a sourced item does not take: an element access or a
- * destructured key that is computed (`x[k]`, `{ [k]: y } = x` can name `constructor`), `import.meta` (where the file is), and
- * `with` (which rebinds every name).
- */
-export function structuralConcernOf(node: ts.Node): string | undefined {
-  if (ts.isElementAccessExpression(node) && !isLiteralKey(node.argumentExpression))
-    return "an element access with a key that is computed: the name it reads is not in the text";
-  if (
-    ts.isBindingElement(node) &&
-    ts.isObjectBindingPattern(node.parent) &&
-    node.propertyName !== undefined &&
-    ts.isComputedPropertyName(node.propertyName) &&
-    !isLiteralKey(node.propertyName.expression)
-  )
-    return "a destructuring with a key that is computed: the name it reads is not in the text";
-  if (ts.isMetaProperty(node)) return "import.meta: it says where the file is, not what it holds";
-  if (ts.isWithStatement(node)) return "a with statement: it rebinds every name that follows";
-  return undefined;
 }
 
 /** The component classes a walk met and did not enter, used as more than a bare name: what the code does with their members is not in the digest. */

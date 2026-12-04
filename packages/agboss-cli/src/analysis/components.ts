@@ -97,6 +97,11 @@ export function frameworkBaseOf(declaration: ts.ClassDeclaration): string | unde
     : frameworkNameOf(base, frameworkImportsOf(declaration.getSourceFile()));
 }
 
+/** The framework name a callee expression is (`toolCall`, `core.toolCall` through a namespace import), told by the import; undefined for any other. */
+export function frameworkCalleeName(expression: ts.Expression): string | undefined {
+  return frameworkNameOf(expression, frameworkImportsOf(expression.getSourceFile()));
+}
+
 /** What the file imports from the framework: the names a local identifier stands for. */
 export function frameworkImportOf(file: ts.SourceFile, local: string): string | undefined {
   return frameworkImportsOf(file).named.get(local);

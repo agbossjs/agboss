@@ -8,7 +8,7 @@ import { digestJudges } from "./judge-digests.js";
 import { opaqueOf } from "./opaque.js";
 import { decoratorOptionsOf, stringOf, valueOf } from "./suite-options.js";
 import { digestSuite, type SuiteSource } from "./suite-digests.js";
-import { problemOf, type Run, type StaticDigests } from "./types.js";
+import { LIMITS, problemOf, type Run, type StaticDigests } from "./types.js";
 
 export { sourceDigestOf, type SourceProblem, type StaticDigests } from "./types.js";
 
@@ -82,9 +82,6 @@ function runOf(project: SourceProject, suiteFiles: ReadonlySet<string>): Run {
     judgeDirs: new Map(),
   };
 }
-
-/** What a project may be before it is read: bounds that no real project meets, so that a pull request cannot make the gate grind. */
-export const LIMITS = { suiteFiles: 500, closureFiles: 3000 } as const;
 
 /** The options of a tsconfig that change how an import resolves: the runtime is not assumed to read them the same way. */
 const RESOLUTION_OPTIONS = [

@@ -17,7 +17,7 @@ import {
   valueOf,
   type InlineCase,
 } from "./suite-options.js";
-import { problemOf, type Run } from "./types.js";
+import { LIMITS, problemOf, type Run } from "./types.js";
 import { noteUnvouched } from "./unvouched.js";
 
 /**
@@ -35,9 +35,6 @@ export interface SuiteSource {
   /** The absolute path of the suite's file. */
   readonly path: string;
 }
-
-/** More cases than any suite has: a pull request cannot make the gate read a suite without end. */
-export const MAX_CASES = 5000;
 
 const digestOf = (prefix: string, parts: readonly string[]): string =>
   sha256Hex([prefix, ...parts].join("\n"));
@@ -181,11 +178,11 @@ export function digestSuite(run: Run, suite: SuiteSource): void {
   run.items.set(`suite-policy:${suite.name}`, policyDigest(run, suite, cassettes));
   if (!digestDataset(run, suite, cassettes)) return;
   const cases = inlineCasesOf(suite.options);
-  if ((cases?.length ?? 0) > MAX_CASES) {
+  if ((cases?.length ?? 0) > LIMITS.cases) {
     problemOf(
       run,
       suite.component.file,
-      `${suite.name} has ${String(cases?.length ?? 0)} cases written out, more than the ${String(MAX_CASES)} the gate reads`,
+      `${suite.name} has ${String(cases?.length ?? 0)} cases written out, more than the ${String(LIMITS.cases)} the gate reads`,
     );
     return;
   }

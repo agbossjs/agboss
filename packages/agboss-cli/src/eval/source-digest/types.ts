@@ -57,6 +57,12 @@ export type ProblemRun = Pick<Run, "problems">;
 export type DataRun = ProblemRun &
   Pick<Run, "realRoot"> & { readonly project: Pick<SourceProject, "root"> };
 
+/**
+ * What a project may be before it is read: bounds that no real project meets, so that a pull request cannot make the gate
+ * grind. Plain numbers, so that a test can lower them.
+ */
+export const LIMITS = { suiteFiles: 500, closureFiles: 3000, cases: 5000 };
+
 /** Notes a problem once: a helper many cases read says the same thing to each of them. */
 export const problemOf = (run: ProblemRun, file: string, message: string): void => {
   if (!run.problems.some((one) => one.file === file && one.message === message))

@@ -2,7 +2,7 @@ import ts from "typescript";
 import { isTopLevelCode, kindOf, nameOf } from "./closure-entry.js";
 import { externalLine, isSideEffectImport } from "./closure-imports.js";
 import type { ClosureEntry, ClosureOptions, NodesClosure } from "./closure-types.js";
-import { canonicalOrder } from "./closure-text.js";
+import { canonicalOrder, compareText } from "./closure-text.js";
 import { enterWhole } from "./closure-whole.js";
 import { importTargetOf } from "./module-graph.js";
 import { normalizedTextOf } from "./normalize.js";
@@ -96,7 +96,7 @@ export const addModule = (walk: Walk, path: string): void => {
   const declarations = statements
     .filter((one) => !isTopLevelCode(one))
     .map((one) => [normalizedTextOf(one), one] as const)
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+    .sort(([left], [right]) => compareText(left, right));
   for (const [, statement] of declarations) add(walk, statement, "module");
   for (const statement of statements.filter(isTopLevelCode)) add(walk, statement, "module");
 };

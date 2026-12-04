@@ -1,7 +1,7 @@
 import ts from "typescript";
 import type { ClosureOptions } from "../../analysis/closure-types.js";
 import { isErasedTypeNode } from "../../analysis/closure-guards.js";
-import { frameworkImportOf, type SourceComponent } from "../../analysis/components.js";
+import { frameworkCalleeName, type SourceComponent } from "../../analysis/components.js";
 
 /**
  * The opaque component boundary of the source digest (#1467, rule 1): a reference to a component class — an agent, a workflow, a
@@ -57,9 +57,7 @@ function placeOf(id: ts.Identifier): { readonly node: ts.Node; readonly inList: 
 
 /** Whether a call is one of the framework's (`toolCall(Tool, …)`, `answerPause(Target, …)`): its class arguments are names. */
 const isFrameworkCall = (node: ts.Node): boolean =>
-  ts.isCallExpression(node) &&
-  ts.isIdentifier(node.expression) &&
-  frameworkImportOf(node.getSourceFile(), node.expression.text) !== undefined;
+  ts.isCallExpression(node) && frameworkNameOf(node) !== undefined;
 
 const CONTAINERS = (node: ts.Node): boolean =>
   ts.isObjectLiteralExpression(node) ||
@@ -69,9 +67,7 @@ const CONTAINERS = (node: ts.Node): boolean =>
   isTransparent(node);
 
 const frameworkNameOf = (call: ts.CallExpression): string | undefined =>
-  ts.isIdentifier(call.expression)
-    ? frameworkImportOf(call.getSourceFile(), call.expression.text)
-    : undefined;
+  frameworkCalleeName(call.expression);
 
 /**
  * Whether a node sits, by its place in the tree, in the options of an `@EvalSuite` or `@Judge` decorator: through object
@@ -79,8 +75,8 @@ const frameworkNameOf = (call: ts.CallExpression): string | undefined =>
  * property called `agent` of any other object is a name like any other, not a slot.
  */
 function isAnchored(start: ts.Node): boolean {
-  let cur = start;
-  while (!ts.isSourceFile(cur)) {
+  // a statement is where the climb ends: the loop leaves by a return, never by running out of parents
+  for (let cur = start; ; cur = cur.parent) {
     const parent = cur.parent;
     if (ts.isDecorator(parent))
       return (
@@ -91,9 +87,7 @@ function isAnchored(start: ts.Node): boolean {
       parent.arguments.includes(cur as ts.Expression) &&
       frameworkNameOf(parent) !== undefined;
     if (!isHelperArgument && !CONTAINERS(parent)) return false;
-    cur = parent;
   }
-  return false;
 }
 
 /** The name of the property a bare class is the value of; none when it is the value of none. */
