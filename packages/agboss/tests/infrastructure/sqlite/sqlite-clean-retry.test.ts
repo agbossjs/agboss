@@ -250,6 +250,9 @@ const OUTSIDE_THE_GATE: Readonly<Record<string, string>> = {
   "rag/sqlite-fts.ts": "the RAG index's own file (see sqlite-fts-schema)",
   "testing/units/unit-rag-documents.ts":
     "a test's own in-memory index (`:memory:`, #996): no file, no other connection, so no lock to wait on",
+  "turns/builds-executions.ts": "the turns store's own file (see turns/configs)",
+  "turns/builds-rows.ts": "the turns store's own file (see turns/configs)",
+  "turns/builds.ts": "the turns store's own file (see turns/configs)",
   "turns/configs.ts":
     "the turns store is its own file with its own DatabaseSync, not the application's connection",
   "turns/idle-threads.ts": "the turns store's own file (see turns/configs)",
