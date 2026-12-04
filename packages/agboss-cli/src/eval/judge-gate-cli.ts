@@ -55,7 +55,7 @@ function policyTtlOf(root: string): number {
   return given === undefined ? DEFAULT_LOCAL_TTL_MS : (judgeGateTtlOf(given) ?? 0);
 }
 
-function ttlOf(context: CommandContext, root: string, trigger: JudgeGateTrigger): number {
+export function ttlOf(context: CommandContext, root: string, trigger: JudgeGateTrigger): number {
   const given = textOption(context.values, "judge-gate-ttl");
   const ttl = given === undefined ? policyTtlOf(root) : judgeGateTtlOf(given);
   if (ttl === undefined)
