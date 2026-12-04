@@ -8,14 +8,13 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { agboss, envelope } from "./agboss.js";
+import { agboss, envelope, type AgbossCall } from "./agboss.js";
 
 const APPLICATION = new URL("../fixtures/cli/score-traces/score.application.ts", import.meta.url)
   .pathname;
 const hasOpenSsh = spawnSync("ssh-keygen", ["-?"]).error === undefined;
 
-const errorOf = (call: { stdout: string }) =>
-  (envelope(call) as { error: { code: string } }).error.code;
+const errorOf = (call: AgbossCall) => (envelope(call) as { error: { code: string } }).error.code;
 
 describe("agboss signers pin", () => {
   it("names the way to start when no registry exists", async () => {

@@ -28,7 +28,7 @@ test("approval is derived: there is no `reviewed` state, and a status names its 
   expectTypeOf<"reviewed">().not.toExtend<`${ItemState}`>();
   expectTypeOf(deriveStates).returns.toEqualTypeOf<readonly ItemStatus[]>();
   expectTypeOf<`${ChangeKind}`>().toEqualTypeOf<
-    "structural" | "calibration" | "semantic" | "retire" | "invariant-retire" | "waiver"
+    "structural" | "calibration" | "semantic" | "retire" | "invariant-retire" | "waiver" | "rename"
   >();
 });
 
