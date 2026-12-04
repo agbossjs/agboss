@@ -27,7 +27,8 @@ describe("#1449: type pins of the attribution", () => {
     expectTypeOf<`${FailureAttribution}`>().toEqualTypeOf<
       | "judge-unreliable"
       | "eval.simulator-invalid"
-      | "provider-drift"
+      | "suspected-provider-drift"
+      | "inconclusive"
       | "RegressionDetected"
       | "against-rewritten-expectation"
       | "unsigned-rewrite"

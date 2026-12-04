@@ -16,6 +16,7 @@ export type EvalRuleCode =
   | "eval.slice-invalid"
   | "eval.slice-empty"
   | "eval.tolerance-invalid"
+  | "eval.drift-min-samples-invalid"
   | "eval.pareto-invalid"
   | "eval.pareto-token-twin"
   | "eval.ratchet-floor-invalid"

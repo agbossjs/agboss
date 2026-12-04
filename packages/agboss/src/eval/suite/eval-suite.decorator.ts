@@ -52,6 +52,12 @@ export interface EvalSuiteCommon {
   readonly slices?: Readonly<Record<string, EvalSlicePath>>;
   /** How far a cohort's pass rate may fall against the baseline, from 0 (default) to 1; an invariant's is 0 (`eval.slice-regressed`, exit 5). */
   readonly sliceTolerance?: number;
+  /**
+   * The executed runs, on both sides, a regression needs before it may be read as a suspected provider drift (#866):
+   * a whole number from 5, the default. Below it a regression with an unchanged manifest is `inconclusive`. A lower value
+   * is a looser bar, so it is part of the suite's protected policy.
+   */
+  readonly driftMinSamples?: number;
   /** What a run may cost, take or retry more than its baseline (`eval.pareto-regressed`, exit 5); gates the run, never moves the baseline. */
   readonly pareto?: EvalPareto;
   /** The noise a baseline saved without a signature may take on over its last signed anchor; default 3 % cost, 3 % tokens, 15 % latency. */

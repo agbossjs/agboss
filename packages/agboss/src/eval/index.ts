@@ -103,6 +103,15 @@ export type {
 } from "./run/trace.js";
 export { ChaosFailure, type EvalRunChaos } from "./chaos/chaos-failure.js";
 export {
+  DriftClassification,
+  type CorrelatedProvider,
+  type DriftReason,
+  type EvalDriftAssessment,
+  type PassRateInterval,
+  type UnpinnedDependency,
+  type UnpinnedKind,
+} from "./drift/index.js";
+export {
   CaseComparison,
   type EvalCaseComparison,
   type EvalCasePasses,

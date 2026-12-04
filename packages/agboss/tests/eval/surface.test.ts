@@ -302,6 +302,7 @@ describe("a suite policy's surface", () => {
     ["a suite tool expectation", { tools: { forbidden: [RefundTool] } }],
     ["a suite hook", { afterAttempt: () => undefined }],
     ["a slice threshold", { sliceTolerance: 0.2 }],
+    ["the drift minimum", { driftMinSamples: 20 }],
     ["a Pareto budget", { maxCostDelta: 0.5 }],
     ["the holdout binding", { holdoutReference: "holdout@2" }],
     ["slice extractors", { slices: { plan: "tenant.plan" } }],

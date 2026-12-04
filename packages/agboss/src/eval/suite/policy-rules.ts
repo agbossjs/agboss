@@ -3,6 +3,7 @@ import { cohortsOf, isSlicePath } from "./cohorts.js";
 import { isHoldoutBudget, isHoldoutMaxGap } from "../holdout/budget.js";
 import { parseHoldoutReference } from "../holdout/reference.js";
 import { isEvalTier } from "./tier.js";
+import { DEFAULT_DRIFT_MIN_SAMPLES } from "../drift/drift-types.js";
 import type { EvalRuleCode } from "./eval-rule-codes.js";
 import type { EvalSuiteMeta } from "./eval-suite.decorator.js";
 
@@ -118,7 +119,19 @@ function floorViolations(meta: EvalSuiteMeta): RuleViolation[] {
           ),
         ],
   );
-  return [...tolerance, ...floor];
+  const drift =
+    meta.driftMinSamples === undefined ||
+    (Number.isSafeInteger(meta.driftMinSamples) &&
+      meta.driftMinSamples >= DEFAULT_DRIFT_MIN_SAMPLES)
+      ? []
+      : [
+          bad(
+            meta,
+            "eval.drift-min-samples-invalid",
+            `driftMinSamples is a whole number from ${String(DEFAULT_DRIFT_MIN_SAMPLES)}, got ${String(meta.driftMinSamples)}`,
+          ),
+        ];
+  return [...tolerance, ...floor, ...drift];
 }
 
 /** The holdout of a suite (#1468): a digest-pinned reference, a threshold from 0 to 1, a budget of whole queries from 1 (`[eval.holdout-invalid]`). */
@@ -154,7 +167,7 @@ function holdoutViolations(meta: EvalSuiteMeta): RuleViolation[] {
   return found;
 }
 
-/** Every violation of a suite's tiers, slices, tolerance, Pareto budgets, noise floor and holdout. */
+/** Every violation of a suite's tiers, slices, tolerance, Pareto budgets, noise floor, drift minimum and holdout. */
 export function policyViolations(meta: EvalSuiteMeta): RuleViolation[] {
   return [
     ...tierViolations(meta),

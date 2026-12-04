@@ -10,11 +10,12 @@ const base = { name: "desk-eval-suite", judges: [], cascade: EvalCascade.StopAtF
 const hashOf = (over: object): string => suitePolicySurfaceOf({ ...base, ...over }).hash;
 
 describe("#864: the gate fields of a suite are protected", () => {
-  it("each of slices, sliceTolerance, pareto and ratchetNoiseFloor changes the policy's hash", () => {
+  it("each of slices, sliceTolerance, driftMinSamples, pareto and ratchetNoiseFloor changes the policy's hash", () => {
     const plain = hashOf({});
     const variants = [
       { slices: { region: "input.region" } },
       { sliceTolerance: 0.1 },
+      { driftMinSamples: 20 },
       { pareto: { maxCostDelta: 0.2, maxTokenDelta: 0.2 } },
       { ratchetNoiseFloor: { cost: 0.5 } },
     ];
@@ -22,6 +23,10 @@ describe("#864: the gate fields of a suite are protected", () => {
 
     expect(hashes.every((one) => one !== plain)).toBe(true);
     expect(new Set(hashes).size).toBe(variants.length);
+  });
+
+  it("loosening the drift minimum is a change: it lowers the bar of a verdict of drift (#866)", () => {
+    expect(hashOf({ driftMinSamples: 20 })).not.toBe(hashOf({ driftMinSamples: 5 }));
   });
 
   it("loosening a value is a change too", () => {

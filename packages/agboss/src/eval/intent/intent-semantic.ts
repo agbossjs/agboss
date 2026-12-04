@@ -32,6 +32,7 @@ const SUITE_SEMANTIC: ReadonlySet<string> = new Set([
   "toolEvalMode",
   "slices",
   "sliceTolerance",
+  "driftMinSamples",
   "ratchetNoiseFloor",
   "maxCostDelta",
   "maxTokenDelta",

@@ -50,6 +50,13 @@ describe("#864: policy rules", () => {
       expect(codes({ sliceTolerance: bad })).toEqual(["eval.tolerance-invalid"]);
   });
 
+  it("driftMinSamples is a whole number from 5 (#866)", () => {
+    expect(codes({ driftMinSamples: 5 })).toEqual([]);
+    expect(codes({ driftMinSamples: 30 })).toEqual([]);
+    for (const bad of [4, 0, -5, 5.5, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(codes({ driftMinSamples: bad })).toEqual(["eval.drift-min-samples-invalid"]);
+  });
+
   it("a Pareto budget is a share from 0 (the retry rate to 1), and a cost budget has its twin in tokens", () => {
     expect(
       codes({

@@ -1,3 +1,4 @@
+import type { EvalDriftAssessment } from "../drift/drift-types.js";
 import type { EvalParetoBreach, EvalSliceComparison } from "./compare-gates.js";
 /**
  * A run compared with a baseline (#396 PR 3): `agboss eval run --baseline <run.json>` reads each
@@ -54,4 +55,6 @@ export interface EvalRunComparison {
   readonly slices?: readonly EvalSliceComparison[];
   /** The Pareto budgets the run is over (#864). */
   readonly pareto?: readonly EvalParetoBreach[];
+  /** What the regression is told to be (#866): present only when a case regressed; a suspicion at most, never a confirmed provider drift. */
+  readonly drift?: EvalDriftAssessment;
 }

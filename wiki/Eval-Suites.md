@@ -283,6 +283,7 @@ A suite is assembled on its application before anything runs — every rule viol
 | `[eval.slice-invalid]`     | a `slices` dimension is not a word, or its path is not `input.` / `tenant.` / `execution.` and a dotted path of fields |
 | `[eval.slice-empty]`       | no case has a value at a slice's path: it would slice nothing, and never fail      |
 | `[eval.tolerance-invalid]` | `sliceTolerance` is not a share from 0 to 1                                        |
+| `[eval.drift-min-samples-invalid]` | `driftMinSamples` is not a whole number from 5                             |
 | `[eval.pareto-invalid]`    | a Pareto budget is not a share from 0 (`maxRetryRate`: from 0 to 1)                |
 | `[eval.pareto-token-twin]` | `maxCostDelta` without `maxTokenDelta`: a provider with no prices never moves the cost |
 | `[eval.ratchet-floor-invalid]` | a `ratchetNoiseFloor` value is not a share from 0                            |
@@ -317,6 +318,7 @@ A case is in **cohorts**, `<dimension>:<value>` ids a run reports its pass rate 
   // …start, judges
   slices: { region: "input.region", plan: "tenant.plan" }, // a case with no such value is in region:_unset
   sliceTolerance: 0.05, // how far a cohort's pass rate may fall; an invariant's is 0
+  driftMinSamples: 5, // executed runs, on both sides, a regression needs before it may be read as a suspected provider drift (default 5)
   pareto: { maxCostDelta: 0.2, maxTokenDelta: 0.2, maxLatencyDelta: 0.5, maxRetryRate: 0.1 },
   ratchetNoiseFloor: { cost: 0.03, tokens: 0.03, latency: 0.15 }, // the default
   cases: [
@@ -622,6 +624,29 @@ The exit code is **5** (`quality`, `eval.regressed`: "the agent got worse", told
 does not load"). The artifact (and `--json`'s `result`) gains `baseline` — `EvalRunComparison`: `file`, the
 baseline's `configHash`, `startedAt` and `runs`, `cases` (each `EvalCaseComparison`: `name`, `comparison`,
 `baseline` / `candidate` passes `{ passed, executed, planned }`) and `regressed` (the names).
+
+### A regression, a suspected provider drift, or inconclusive (#866)
+
+A dropped pass rate with the build unchanged does **not** prove the provider moved: ordinary variance, a live tool or
+a knowledge base that changed, or a judge that drifted give the same symptom. When a case regressed, the comparison
+carries `drift` (`EvalDriftAssessment`) with one of three findings — there is no "confirmed provider drift" (that needs
+fixed-input canaries, #1479):
+
+| `kind` | when |
+| ------ | ---- |
+| `suspected-provider-drift` | what the run ran on is unchanged (`configHash`, models, judges) and the candidate's pass rate is **beyond the baseline's variance** — its 95 % Wilson interval lies wholly under the baseline's — or two or more regressed suites of an `--all` run call the same `provider/model` |
+| `inconclusive` | too few executed runs (`min(baseline, candidate) <` `driftMinSamples`, default **5**), intervals that overlap, or a judge that is not reliable (`reason: judge-unreliable`) |
+| `RegressionDetected` | what the run ran on changed: the change is the first suspect |
+
+`drift` carries `sampleCount: { baseline, candidate }`, `confidenceLevel: 0.95`, the two `intervals`, the `reason`, the
+`correlatedProviders` when suites regressed together, and **`unpinnedDependencies`** — every other explanation that is
+still open: a model named by an unversioned alias (`model-alias`), a knowledge base with no version
+(`rag`), and the boundaries of a `ToolEvalMode.Live` run (`live-tool`, `live-mcp`, `live-a2a`, `live-action`,
+`live-channel`). The rates are those of the executed runs (`passed / executed`) summed over the cases both runs
+have; a changed, new or removed case is left out. The classification never changes an exit code: a regression stays
+**5**. With the project signing (below), a failed approved case with an unchanged manifest carries the same
+finding as its `attribution` (`suspected-provider-drift`, `inconclusive`). A suite may raise the minimum with
+`driftMinSamples` (a whole number from 5; part of its protected policy, since a lower one is a looser bar).
 
 A run against a compact baseline also **tells**, without failing, when the baseline's section was measured
 against other surfaces than there are now — a case, the suite's policy or a judge changed since
@@ -1143,7 +1168,8 @@ an approver signs it. Mining never approves its own proposal.
 
 **Which side moved, in the run report.** A failed *approved* case carries one attribution when the project signs
 (`attribution` on the case in `--report`): `judge-unreliable` and `eval.simulator-invalid` first; then, with the
-node's dependency manifest unchanged, `provider-drift`; with it changed, `RegressionDetected` when the case's
+node's dependency manifest unchanged, what the drift classifier says of the case's regression against its baseline
+(`suspected-provider-drift`, `inconclusive`; [#866](#a-regression-a-suspected-provider-drift-or-inconclusive-866)); with it changed, `RegressionDetected` when the case's
 expectation was not rewritten, `against-rewritten-expectation` when it was rewritten under an approved intent
 change in this change set, `unsigned-rewrite` when it was rewritten and not signed. A regression whose cohort
 carries a **draft** intent change is also annotated `intentDriftSuspected` with that change's evidence: the

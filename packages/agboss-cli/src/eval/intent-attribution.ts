@@ -13,13 +13,14 @@ import {
   type ItemStatus,
   type VerifiedRecord,
 } from "@agboss/core/internal";
-import type { EvalCaseReport, EvalRunReport } from "@agboss/core/eval";
+import type { CorrelatedProvider, EvalCaseReport, EvalRunReport } from "@agboss/core/eval";
 import type { CommandContext } from "../cli/context.js";
 import { CliError } from "../cli/errors.js";
 import { applicationPathOf } from "../cli/application-path.js";
 import { affectedReasonsOf } from "./affected.js";
 import { analyse, type Analysis } from "./approve-analysis.js";
 import { baseRefOf, textAtRef } from "./baseline-presence.js";
+import { driftOfFailed } from "./drift-cli.js";
 import type { CompactBaselineSection } from "./baseline-compact.js";
 import { runtimeIdentityOf } from "./runtime-identity.js";
 import { rootOf } from "./surfaces-cli.js";
@@ -140,6 +141,7 @@ function attributionsFor(
   report: EvalRunReport,
   section: CompactBaselineSection | undefined,
   baseBatches: ReadonlySet<string> | undefined,
+  correlated: readonly CorrelatedProvider[],
 ): ReadonlyMap<string, CaseAttribution> {
   const manifestChanged = manifestChangedOf(found, report, section);
   const drafts = draftsOf(found, report.workflow.name);
@@ -156,6 +158,7 @@ function attributionsFor(
       one.name,
       attributeFailure({
         manifestChanged,
+        drift: driftOfFailed(report, one.name, manifestChanged, correlated),
         expectation,
         cohorts: one.cohorts ?? found.cohorts.get(`case:${report.suite}/${one.name}`) ?? ["*"],
         drafts,
@@ -181,6 +184,7 @@ export async function attributedOf(
   context: CommandContext,
   report: EvalRunReport,
   section: CompactBaselineSection | undefined,
+  correlated: readonly CorrelatedProvider[] = [],
 ): Promise<{ readonly report: EvalRunReport; readonly lines: readonly string[] }> {
   if (!report.cases.some((one) => one.passHatK === false) || !isTold(context))
     return { report, lines: [] };
@@ -194,7 +198,13 @@ export async function attributedOf(
     throw error;
   }
   const ref = baseRefOf(context, "eval run");
-  const attributions = attributionsFor(found, report, section, baseBatchesOf(context, found, ref));
+  const attributions = attributionsFor(
+    found,
+    report,
+    section,
+    baseBatchesOf(context, found, ref),
+    correlated,
+  );
   if (attributions.size === 0) return { report, lines: [] };
   const cases = report.cases.map((one): EvalCaseReport => {
     const attribution = attributions.get(one.name);

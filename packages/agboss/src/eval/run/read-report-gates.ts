@@ -38,6 +38,7 @@ export const ParetoBreachesSchema = z.array(
 /** A run's `policy`: what its suite said of the gate, resolved. */
 export const PolicySchema = z.looseObject({
   sliceTolerance: z.number(),
+  driftMinSamples: z.number().optional(),
   pareto: z
     .looseObject({
       maxCostDelta: z.number().optional(),

@@ -701,6 +701,9 @@ export function childSourcesIn(workflows: readonly SnapshotSource[]): ChildSnaps
 export function classIdOf(cls: abstract new (...args: never[]) => unknown): string;
 
 // @public
+export function classifyRegression(facts: RegressionFacts): EvalDriftAssessment;
+
+// @public
 export function cohortsOf(suite: {
     readonly slices?: Readonly<Record<string, string>> | undefined;
     readonly tenant?: unknown;
@@ -739,6 +742,9 @@ export type ContinueOptions = Omit<AgentExecutionOptions, "replayOf" | "runId" |
 
 // @public
 export function contractsOf(assembled: AssembledApplication): ApplicationContracts;
+
+// @public
+export function correlatedProvidersOf(regressed: readonly RegressedSuite[]): readonly CorrelatedProvider[];
 
 // @public
 export enum CostCategory {
@@ -897,6 +903,9 @@ export type DatasetRead = {
 };
 
 // @public
+export const DEFAULT_DRIFT_MIN_SAMPLES = 5;
+
+// @public
 export const DEFAULT_HOLDOUT_BUDGET = 10;
 
 // @public
@@ -931,6 +940,23 @@ export function defaultSourceOf(levels: DefaultsLevels, section: Section, field:
 
 // @public
 export function deferredEnvResolverOf(overrides: readonly EnvOverrides<EnvContract>[], processEnv: NodeJS.ProcessEnv): (contract: EnvContract) => unknown;
+
+// @public
+export interface DependencyFacts {
+    readonly liveBoundaries?: readonly {
+        readonly kind: LiveBoundaryKind;
+        readonly name: string;
+    }[];
+    readonly models?: readonly {
+        readonly component: string;
+        readonly model: string;
+        readonly modelSnapshot?: string | undefined;
+    }[];
+    readonly rags?: readonly {
+        readonly name: string;
+        readonly isPinned: boolean;
+    }[];
+}
 
 // @public
 export function deriveStates(ledger: VerifiedLedger, current: readonly CurrentItem[], options?: DeriveOptions): readonly ItemStatus[];
@@ -1164,6 +1190,15 @@ export interface DraftTurn {
     // (undocumented)
     readonly pauses?: readonly DraftPause[];
 }
+
+// @public
+export type DriftContext = Pick<RegressionFacts, "manifestChanged" | "judgeUnreliable" | "minSampleCount" | "unpinnedDependencies" | "correlatedProviders">;
+
+// @public
+export function driftOfCase(one: EvalCaseComparison, context: DriftContext): EvalDriftAssessment | undefined;
+
+// @public
+export function driftOfComparison(comparison: Pick<EvalRunComparison, "cases" | "regressed">, context: DriftContext): EvalDriftAssessment | undefined;
 
 // @public (undocumented)
 export type DurableExecutionState = {
@@ -1631,10 +1666,11 @@ export function failedStatusOf(error: Error): A2ATaskStatus;
 // @public
 export enum FailureAttribution {
     AgainstRewrittenExpectation = "against-rewritten-expectation",
+    Inconclusive = "inconclusive",
     JudgeUnreliable = "judge-unreliable",
-    ProviderDrift = "provider-drift",
     RegressionDetected = "RegressionDetected",
     SimulatorInvalid = "eval.simulator-invalid",
+    SuspectedProviderDrift = "suspected-provider-drift",
     UnsignedRewrite = "unsigned-rewrite"
 }
 
@@ -1642,12 +1678,12 @@ export enum FailureAttribution {
 export interface FailureFacts {
     readonly cohorts: readonly string[];
     readonly drafts: readonly DraftIntent[];
+    readonly drift?: DriftClassification | undefined;
     // (undocumented)
     readonly expectation: ExpectationChange;
     // (undocumented)
     readonly judgeUnreliable?: boolean;
     readonly manifestChanged: boolean;
-    readonly providerDrift?: boolean;
     // (undocumented)
     readonly simulatorInvalid?: boolean;
 }
@@ -1927,6 +1963,8 @@ export enum HoldoutCode {
     SignatureLevel = "holdout.signature-level",
     // (undocumented)
     SignerInactive = "holdout.signer-inactive",
+    // (undocumented)
+    SignerRetired = "holdout.signer-retired",
     // (undocumented)
     Time = "holdout.time-invalid",
     // (undocumented)
@@ -3129,6 +3167,31 @@ export interface RegistrySigner {
 }
 
 // @public
+export interface RegressedSuite {
+    // (undocumented)
+    readonly models: readonly {
+        readonly provider: string;
+        readonly model: string;
+    }[];
+    // (undocumented)
+    readonly suite: string;
+}
+
+// @public
+export interface RegressionFacts {
+    // (undocumented)
+    readonly baseline: PassCounts;
+    // (undocumented)
+    readonly candidate: PassCounts;
+    readonly correlatedProviders: readonly CorrelatedProvider[];
+    readonly judgeUnreliable?: boolean;
+    readonly manifestChanged: boolean;
+    readonly minSampleCount?: number;
+    // (undocumented)
+    readonly unpinnedDependencies: readonly UnpinnedDependency[];
+}
+
+// @public
 export function renameMovedWhy(live: readonly Pick<ApprovalLedgerEntry, "isInvariant" | "cohorts" | "parts">[], renamed: Pick<ApprovalLedgerEntry, "itemId" | "itemKind" | "isInvariant" | "cohorts" | "parts">): string | undefined;
 
 // @public
@@ -3596,7 +3659,7 @@ export interface SuitePlan {
 }
 
 // @public
-export function suitePolicySurfaceOf(meta: Pick<EvalSuiteMeta, "name" | "start" | "target" | "toolEvalMode" | "sandbox" | "modelProvider" | "beforeAttempt" | "afterAttempt" | "judges" | "tools" | "runs" | "cascade" | "slices" | "sliceTolerance" | "pareto" | "ratchetNoiseFloor" | "holdoutReference" | "holdoutMaxGap" | "holdoutBudget">, context?: SurfaceContext): Surface;
+export function suitePolicySurfaceOf(meta: Pick<EvalSuiteMeta, "name" | "start" | "target" | "toolEvalMode" | "sandbox" | "modelProvider" | "beforeAttempt" | "afterAttempt" | "judges" | "tools" | "runs" | "cascade" | "slices" | "sliceTolerance" | "driftMinSamples" | "pareto" | "ratchetNoiseFloor" | "holdoutReference" | "holdoutMaxGap" | "holdoutBudget">, context?: SurfaceContext): Surface;
 
 // @public
 export interface SuiteState {
@@ -3867,6 +3930,9 @@ export const unmatchedMessageOf: (what: string, findings: readonly BoundFinding[
 export function unmatchedSurfaces(recorded: Readonly<Record<string, string>>, current: Readonly<Record<string, string>>): readonly BoundFinding[];
 
 // @public
+export function unpinnedDependenciesOf(facts: DependencyFacts): readonly UnpinnedDependency[];
+
+// @public
 export function unsetVariablesOf(assembled: AssembledApplication, processEnv: NodeJS.ProcessEnv): readonly ProcessVariable[];
 
 // @public
@@ -3944,6 +4010,9 @@ export interface Waiting {
 
 // @public
 export const waitingOf: (statuses: readonly ItemStatus[], surfaces: ReadonlyMap<string, SurfaceParts>) => readonly Waiting[];
+
+// @public
+export function wilsonInterval(counts: PassCounts): PassRateInterval;
 
 // @public
 export function withDraft(existing: EvalDraftsFile | undefined, report: EvalRunReport, draft: EvalDraft): EvalDraftsFile;
@@ -4291,6 +4360,11 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "tenant".
 // src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "execution".
 // src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "draft".
+// src/eval/drift/classify-regression.ts - (ae-undocumented) Missing documentation for "baseline".
+// src/eval/drift/classify-regression.ts - (ae-undocumented) Missing documentation for "candidate".
+// src/eval/drift/classify-regression.ts - (ae-undocumented) Missing documentation for "unpinnedDependencies".
+// src/eval/drift/correlation.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/drift/correlation.ts - (ae-undocumented) Missing documentation for "models".
 // src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "store".
 // src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "registry".
 // src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "mode".
@@ -4321,6 +4395,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "UnknownSigner".
 // src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "WrongRole".
 // src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "SignerInactive".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "SignerRetired".
 // src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Signature".
 // src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "SignatureLevel".
 // src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Time".

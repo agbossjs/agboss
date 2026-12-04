@@ -197,6 +197,7 @@ export const EVAL_SUITE_KEYS = optionKeys<EvalSuiteOptions | EvalNodeSuiteOption
   "cascade",
   "slices",
   "sliceTolerance",
+  "driftMinSamples",
   "pareto",
   "ratchetNoiseFloor",
   "cases",

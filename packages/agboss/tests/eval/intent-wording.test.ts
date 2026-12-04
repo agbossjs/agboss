@@ -905,6 +905,7 @@ describe("the parts that moved", () => {
       "toolEvalMode",
       "slices",
       "sliceTolerance",
+      "driftMinSamples",
       "judges",
       "tools",
     ])

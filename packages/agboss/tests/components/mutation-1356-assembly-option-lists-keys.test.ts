@@ -438,6 +438,7 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
       "cascade",
       "slices",
       "sliceTolerance",
+      "driftMinSamples",
       "pareto",
       "ratchetNoiseFloor",
       "cases",

@@ -139,6 +139,7 @@ describe("which changes are semantic", () => {
       "toolEvalMode",
       "slices",
       "sliceTolerance",
+      "driftMinSamples",
       "ratchetNoiseFloor",
       "maxCostDelta",
       "maxTokenDelta",

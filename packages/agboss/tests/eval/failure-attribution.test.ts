@@ -1,5 +1,6 @@
 /** #1449 AC2 — which of the harness and the task moved, per failed case, in a fixed order; an annotation, never a verdict. */
 import { describe, expect, it } from "vitest";
+import { DriftClassification } from "../../src/eval/drift/index.js";
 import {
   attributeFailure,
   ExpectationChange,
@@ -33,18 +34,51 @@ describe("per-case failure attribution", () => {
         facts({ judgeUnreliable: true, simulatorInvalid: true, manifestChanged: false }),
       ).kind,
     ).toBe(FailureAttribution.JudgeUnreliable);
-    expect(attributeFailure(facts({ simulatorInvalid: true, providerDrift: true })).kind).toBe(
-      FailureAttribution.SimulatorInvalid,
-    );
+    expect(
+      attributeFailure(
+        facts({ simulatorInvalid: true, drift: DriftClassification.SuspectedProviderDrift }),
+      ).kind,
+    ).toBe(FailureAttribution.SimulatorInvalid);
   });
 
-  it("with the manifest unchanged it is the provider's drift when #866 says so, and nothing is said otherwise", () => {
-    expect(attributeFailure(facts({ manifestChanged: false, providerDrift: true }))).toEqual({
-      kind: FailureAttribution.ProviderDrift,
+  it("with the manifest unchanged only what the drift classifier said is told: a suspicion, an open question, a regression; nothing without it (#866)", () => {
+    const unchanged = (drift?: DriftClassification): ReturnType<typeof attributeFailure> =>
+      attributeFailure(facts({ manifestChanged: false, drift }));
+    expect(unchanged(DriftClassification.SuspectedProviderDrift)).toEqual({
+      kind: FailureAttribution.SuspectedProviderDrift,
     });
-    expect(attributeFailure(facts({ manifestChanged: false }))).toEqual({});
+    expect(unchanged(DriftClassification.Inconclusive)).toEqual({
+      kind: FailureAttribution.Inconclusive,
+    });
+    expect(unchanged(DriftClassification.RegressionDetected)).toEqual({
+      kind: FailureAttribution.RegressionDetected,
+    });
+    expect(unchanged()).toEqual({});
     // a draft intent change never turns an unchanged manifest into an intent drift
     expect(attributeFailure(facts({ manifestChanged: false, drafts: [draft(["*"])] }))).toEqual({});
+  });
+
+  it("a judge that is not reliable still comes before a suspected drift, and a changed manifest ignores the classifier", () => {
+    expect(
+      attributeFailure(
+        facts({
+          judgeUnreliable: true,
+          manifestChanged: false,
+          drift: DriftClassification.SuspectedProviderDrift,
+        }),
+      ).kind,
+    ).toBe(FailureAttribution.JudgeUnreliable);
+    expect(
+      attributeFailure(facts({ drift: DriftClassification.SuspectedProviderDrift })).kind,
+    ).toBe(FailureAttribution.RegressionDetected);
+  });
+
+  it("the names of the attributions are the contract of the report", () => {
+    expect(FailureAttribution.SuspectedProviderDrift).toBe("suspected-provider-drift");
+    expect(FailureAttribution.Inconclusive).toBe("inconclusive");
+    expect(DriftClassification.SuspectedProviderDrift).toBe("suspected-provider-drift");
+    expect(DriftClassification.Inconclusive).toBe("inconclusive");
+    expect(DriftClassification.RegressionDetected).toBe("RegressionDetected");
   });
 
   it("the manifest changed and the expectation did not: RegressionDetected", () => {

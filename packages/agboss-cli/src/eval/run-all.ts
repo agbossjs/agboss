@@ -9,7 +9,6 @@ import {
 } from "@agboss/core/internal";
 import type { Class } from "@agboss/core";
 import type { EvalRunReport } from "@agboss/core/eval";
-import { join } from "node:path";
 import {
   loadOptions,
   textOption,
@@ -30,20 +29,12 @@ import {
   type SavePlan,
 } from "./baseline-save.js";
 import { COMMAND, concurrencyOf, runOptionsOf, runsOf, tierOf } from "./run-options.js";
-import { settledOf, type Settled, type Targets } from "./run-settle.js";
+import type { Settled } from "./run-settle.js";
+import { settledAllOf } from "./run-all-settle.js";
 import { gateWarningsOf } from "./judge-gate-cli.js";
 import { buildOf, isNodeSuite, meterOf, nodeRanOf, runningOf, type Shared } from "./run-shared.js";
 
 /** `agboss eval run --all` (#864): every suite of the application on one build of it, at most `--concurrency` cases at once. */
-
-/** The folder `--report` / `--html` name under `--all`: one file per suite in it. */
-function allTargetsOf(context: CommandContext, found: FoundEvalSuite): Targets {
-  const dir = (option: string, tail: string): string | undefined => {
-    const given = textOption(context.values, option);
-    return given === undefined ? undefined : join(given, `${found.name}${tail}`);
-  };
-  return { report: dir("report", ".run.json"), html: dir("html", ".html") };
-}
 
 /** What `--all` cannot be given with, and what it reads differently: a usage error before anything is loaded. */
 export function checkAllOptions(context: CommandContext): void {
@@ -147,26 +138,6 @@ async function ranAllOf(
   const ran: EvalRunReport[] = [];
   for (const found of suites) ran.push(await ranOf(found));
   return ran;
-}
-
-/** What is done with every suite's run: its table and baseline's verdicts, the files; one line of totals after them. */
-async function settledAllOf(
-  context: CommandContext,
-  suites: readonly FoundEvalSuite[],
-  ran: readonly EvalRunReport[],
-): Promise<readonly Settled[]> {
-  const settled: Settled[] = [];
-  for (const [at, report] of ran.entries()) {
-    const found = suites[at];
-    if (found === undefined) continue;
-    if (at > 0) context.say("");
-    settled.push(
-      await settledOf(context, found, report, allTargetsOf(context, found), tierOf(context)),
-    );
-  }
-  const spent = settled.reduce((sum, one) => sum + one.report.spend.totalUsd, 0);
-  context.say(`\n${String(settled.length)} suites · spent $${spent.toFixed(4)}`);
-  return settled;
 }
 
 /** `eval run --all`: every suite of the application, its app built once, at most `--concurrency` cases at once. */

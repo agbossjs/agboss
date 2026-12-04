@@ -60,6 +60,13 @@ export interface CompareEvalSuiteOptions extends Pick<RunEvalSuiteOptions, "runs
 }
 
 // @public
+export interface CorrelatedProvider {
+    readonly model: string;
+    readonly provider: string;
+    readonly suites: readonly string[];
+}
+
+// @public
 export function createFilesystemHoldoutStore(root: string): HoldoutStore;
 
 // @public
@@ -77,6 +84,16 @@ export const DEFAULT_RATCHET_NOISE_FLOOR: Readonly<{
     tokens: 0.03;
     latency: 0.15;
 }>;
+
+// @public
+export enum DriftClassification {
+    Inconclusive = "inconclusive",
+    RegressionDetected = "RegressionDetected",
+    SuspectedProviderDrift = "suspected-provider-drift"
+}
+
+// @public
+export type DriftReason = "judge-unreliable" | "manifest-changed" | "insufficient-samples" | "intervals-disjoint" | "correlated-regression" | "intervals-overlap";
 
 // @public
 export const EVAL_RUN_KIND = "agboss.eval-run";
@@ -340,6 +357,23 @@ export interface EvalDisagreement {
     readonly runId: string;
     // (undocumented)
     readonly score?: number;
+}
+
+// @public
+export interface EvalDriftAssessment {
+    readonly confidenceLevel: 0.95;
+    readonly correlatedProviders?: readonly CorrelatedProvider[];
+    readonly intervals: {
+        readonly baseline: PassRateInterval;
+        readonly candidate: PassRateInterval;
+    };
+    readonly kind: DriftClassification;
+    readonly reason: DriftReason;
+    readonly sampleCount: {
+        readonly baseline: number;
+        readonly candidate: number;
+    };
+    readonly unpinnedDependencies: readonly UnpinnedDependency[];
 }
 
 // @public
@@ -680,7 +714,7 @@ export interface EvalRetrievalData {
 }
 
 // @public
-export type EvalRuleCode = "eval.judge-missing-provider" | "eval.runs-invalid" | "eval.start-or-target" | "eval.unknown-target" | "eval.target-judges-unsupported" | "eval.node-only-field" | "eval.tool-eval-mode-options" | "eval.live-repeats-effect" | "eval.relation-not-applicable" | "eval.expected-not-applicable" | "eval.expected-error-invalid" | "eval.bad-retrieval" | "eval.tier-invalid" | "eval.slice-invalid" | "eval.slice-empty" | "eval.tolerance-invalid" | "eval.pareto-invalid" | "eval.pareto-token-twin" | "eval.ratchet-floor-invalid" | "eval.holdout-invalid";
+export type EvalRuleCode = "eval.judge-missing-provider" | "eval.runs-invalid" | "eval.start-or-target" | "eval.unknown-target" | "eval.target-judges-unsupported" | "eval.node-only-field" | "eval.tool-eval-mode-options" | "eval.live-repeats-effect" | "eval.relation-not-applicable" | "eval.expected-not-applicable" | "eval.expected-error-invalid" | "eval.bad-retrieval" | "eval.tier-invalid" | "eval.slice-invalid" | "eval.slice-empty" | "eval.tolerance-invalid" | "eval.drift-min-samples-invalid" | "eval.pareto-invalid" | "eval.pareto-token-twin" | "eval.ratchet-floor-invalid" | "eval.holdout-invalid";
 
 // @public
 export interface EvalRunChaos {
@@ -696,6 +730,7 @@ export interface EvalRunComparison {
     // (undocumented)
     readonly cases: readonly EvalCaseComparison[];
     readonly configHash: string;
+    readonly drift?: EvalDriftAssessment;
     readonly file: string;
     readonly pareto?: readonly EvalParetoBreach[];
     readonly regressed: readonly string[];
@@ -732,6 +767,7 @@ export enum EvalRunMode {
 
 // @public
 export interface EvalRunPolicy {
+    readonly driftMinSamples?: number;
     // (undocumented)
     readonly pareto?: EvalPareto;
     // (undocumented)
@@ -913,6 +949,7 @@ export interface EvalSuiteCommon {
     readonly cascade?: EvalCascade;
     readonly casesFrom?: string | readonly string[];
     readonly description?: string;
+    readonly driftMinSamples?: number;
     readonly execution?: unknown;
     readonly holdoutBudget?: number;
     readonly holdoutMaxGap?: number;
@@ -1092,10 +1129,11 @@ export interface ExpectedToolCall<TTool extends Class<ToolHandler<never, unknown
 // @public
 export enum FailureAttribution {
     AgainstRewrittenExpectation = "against-rewritten-expectation",
+    Inconclusive = "inconclusive",
     JudgeUnreliable = "judge-unreliable",
-    ProviderDrift = "provider-drift",
     RegressionDetected = "RegressionDetected",
     SimulatorInvalid = "eval.simulator-invalid",
+    SuspectedProviderDrift = "suspected-provider-drift",
     UnsignedRewrite = "unsigned-rewrite"
 }
 
@@ -1304,6 +1342,12 @@ export interface JudgeTrial {
 export const mustClarify: () => VariantRelation;
 
 // @public
+export interface PassRateInterval {
+    readonly lower: number;
+    readonly upper: number;
+}
+
+// @public
 export const passTime: (duration: ClockDuration | Milliseconds) => EvalPassTime;
 
 // @public
@@ -1414,6 +1458,16 @@ export const turn: <const TInput>(input: TInput, options?: {
     readonly pauses?: readonly EvalPauseStep[];
     readonly tools?: EvalToolExpectations;
 }) => EvalTurn<TInput>;
+
+// @public
+export interface UnpinnedDependency {
+    readonly detail: string;
+    readonly kind: UnpinnedKind;
+    readonly name: string;
+}
+
+// @public
+export type UnpinnedKind = "model-alias" | "rag" | "live-tool" | "live-mcp" | "live-a2a" | "live-action" | "live-channel";
 
 // @public
 export const variant: <const TInput>(input: TInput, relation: VariantRelation, options?: {

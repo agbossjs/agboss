@@ -16,6 +16,7 @@ export default defineConfig({
       "tests/eval/surface*.test.ts",
       "tests/eval/intent-*.test.ts",
       "tests/eval/failure-attribution.test.ts",
+      "tests/eval/drift-*.test.ts",
     ],
   },
 });

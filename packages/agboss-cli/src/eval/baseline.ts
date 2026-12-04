@@ -14,6 +14,7 @@ import { flagOption, textOption, type CommandContext } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { readBaselineOrRun, type BaselineRead } from "./baseline-read.js";
 import { runArtifactInvalid } from "./run-artifact.js";
+import { driftLines } from "./drift-cli.js";
 
 /** The baseline `--baseline` names, read and checked; undefined without the option. */
 export interface Baseline extends BaselineRead {
@@ -97,7 +98,12 @@ export function comparisonLines(comparison: EvalRunComparison): string[] {
   const table = [header, ...rows].map((row) =>
     row.map((cell, column) => (column === 3 ? cell : cell.padEnd(widths[column] ?? 0))).join("  "),
   );
-  return [...table, countsLine(comparison), ...gateLines(comparison)];
+  return [
+    ...table,
+    countsLine(comparison),
+    ...gateLines(comparison),
+    ...driftLines(comparison.drift),
+  ];
 }
 
 const rateText = (rate: number): string => rate.toFixed(2);

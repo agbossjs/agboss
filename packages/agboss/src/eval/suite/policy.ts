@@ -47,6 +47,8 @@ export const DEFAULT_RATCHET_NOISE_FLOOR = Object.freeze({
 export interface EvalRunPolicy {
   /** How far a cohort's pass rate may fall, from 0 to 1; 0 for the cohort `invariant:true`, whatever this says. */
   readonly sliceTolerance: number;
+  /** `driftMinSamples` of the suite when it says one (#866); the classifier's default otherwise. */
+  readonly driftMinSamples?: number;
   readonly pareto?: EvalPareto;
   readonly ratchetNoiseFloor: Required<EvalRatchetNoiseFloor>;
 }
@@ -54,11 +56,13 @@ export interface EvalRunPolicy {
 /** The policy of a suite as it runs: its own values over the defaults. */
 export function runPolicyOf(suite: {
   readonly sliceTolerance?: number | undefined;
+  readonly driftMinSamples?: number | undefined;
   readonly pareto?: EvalPareto | undefined;
   readonly ratchetNoiseFloor?: EvalRatchetNoiseFloor | undefined;
 }): EvalRunPolicy {
   return {
     sliceTolerance: suite.sliceTolerance ?? 0,
+    ...(suite.driftMinSamples === undefined ? {} : { driftMinSamples: suite.driftMinSamples }),
     ...(suite.pareto === undefined ? {} : { pareto: suite.pareto }),
     ratchetNoiseFloor: { ...DEFAULT_RATCHET_NOISE_FLOOR, ...suite.ratchetNoiseFloor },
   };

@@ -1,9 +1,10 @@
+import { DriftClassification } from "../drift/drift-types.js";
 import { intentCovers, type IntentChange, type IntentEvidence } from "./intent-change.js";
 
 /**
  * Why an approved case failed, layered over the run's outcomes (#1449): the report says whether the harness
  * broke or the task moved — and never decides it. The order is fixed: a judge that is not reliable, an invalid
- * simulator, then — when the node's dependency manifest is unchanged — the provider's drift; when it changed, the
+ * simulator, then — when the node's dependency manifest is unchanged — what the drift classifier says (#866: a suspicion or an open question, never a proof); when it changed, the
  * case's expectation decides. The annotation `intentDriftSuspected` never turns a failure into a pass, never
  * satisfies a gate and is never written into a baseline.
  */
@@ -12,8 +13,10 @@ export enum FailureAttribution {
   JudgeUnreliable = "judge-unreliable",
   /** The simulator that drove it is invalid (#1474). */
   SimulatorInvalid = "eval.simulator-invalid",
-  /** The manifest of the node is unchanged: what moved is the provider (#866). */
-  ProviderDrift = "provider-drift",
+  /** The manifest of the node is unchanged and the drop is beyond the baseline's variance, or shows in suites that share a model: the provider may have moved — a suspicion, never a proof (#866). */
+  SuspectedProviderDrift = "suspected-provider-drift",
+  /** The manifest of the node is unchanged and the samples do not decide: too few, or intervals that overlap (#866). */
+  Inconclusive = "inconclusive",
   /** The manifest changed and the expectation did not: the change broke behaviour it did not claim to change. */
   RegressionDetected = "RegressionDetected",
   /** The expectation was rewritten under an approved intent change: judged against the new one like any case. */
@@ -41,8 +44,8 @@ export interface DraftIntent {
 export interface FailureFacts {
   readonly judgeUnreliable?: boolean;
   readonly simulatorInvalid?: boolean;
-  /** The provider-drift findings of #866 say the provider moved (nothing sets it before #866 lands). */
-  readonly providerDrift?: boolean;
+  /** What the drift classifier (#866) says of this case's regression against its baseline; none when it did not regress against one. */
+  readonly drift?: DriftClassification | undefined;
   /** The node's dependency manifest (#863) changed since the case last held. */
   readonly manifestChanged: boolean;
   readonly expectation: ExpectationChange;
@@ -70,12 +73,21 @@ function agreeingDrafts(facts: FailureFacts): readonly DraftIntent[] {
   return facts.drafts.filter((one) => intentCovers(one.intent, facts.cohorts));
 }
 
+/** The attribution of a failed case whose node's manifest is unchanged: only what the classifier said, and nothing without it. */
+function unchangedManifestAttribution(drift: DriftClassification | undefined): CaseAttribution {
+  if (drift === DriftClassification.SuspectedProviderDrift)
+    return { kind: FailureAttribution.SuspectedProviderDrift };
+  if (drift === DriftClassification.Inconclusive) return { kind: FailureAttribution.Inconclusive };
+  if (drift === DriftClassification.RegressionDetected)
+    return { kind: FailureAttribution.RegressionDetected };
+  return {};
+}
+
 /** Decides the attribution of one failed `approved` case. */
 export function attributeFailure(facts: FailureFacts): CaseAttribution {
   if (facts.judgeUnreliable === true) return { kind: FailureAttribution.JudgeUnreliable };
   if (facts.simulatorInvalid === true) return { kind: FailureAttribution.SimulatorInvalid };
-  if (!facts.manifestChanged)
-    return facts.providerDrift === true ? { kind: FailureAttribution.ProviderDrift } : {};
+  if (!facts.manifestChanged) return unchangedManifestAttribution(facts.drift);
   if (facts.expectation === ExpectationChange.RewrittenUnderIntent)
     return { kind: FailureAttribution.AgainstRewrittenExpectation };
   if (facts.expectation === ExpectationChange.RewrittenUnsigned)

@@ -77,7 +77,7 @@ shape:
   channel-interpreter.decision-model channel-interpreter.no-interpret-method
   channel-listener.missing-handler channel-listener.unknown-hook channel-selector.no-select-method
   channel.ttl-invalid context.prompt-unused context.reserved-field decorator.unknown-option
-  dto.cyclic dto.no-metadata dto.not-plain-data dto.undecorated-field eval.bad-retrieval
+  dto.cyclic dto.no-metadata dto.not-plain-data dto.undecorated-field eval.bad-retrieval eval.drift-min-samples-invalid
   eval.expected-error-invalid eval.expected-not-applicable eval.judge-missing-provider eval.judge-wrong-output
   eval.live-repeats-effect eval.node-only-field eval.pareto-invalid eval.pareto-token-twin
   eval.holdout-invalid eval.ratchet-floor-invalid eval.relation-not-applicable eval.runs-invalid eval.slice-empty
