@@ -1581,16 +1581,6 @@ export interface CodeRouterOptions<TDeps extends readonly Token[] = readonly Tok
 
 // @public
 export interface CodeTimeoutFacts extends StepCoordinates {
-    // (undocumented)
-    readonly codeKind: CodeKind;
-    // (undocumented)
-    readonly codeName: string;
-    // (undocumented)
-    readonly timeout: Milliseconds;
-}
-
-// @public
-export interface CodeTimeoutFacts extends StepCoordinates {
     readonly codeKind: CodeKind;
     readonly codeName: string;
     readonly timeout: Milliseconds;
@@ -10770,9 +10760,6 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "stepKind".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "target".
 // src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "channel".
-// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "codeName".
-// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "codeKind".
-// src/core/error-families/step-error-specs.ts - (ae-undocumented) Missing documentation for "timeout".
 // src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "Agent".
 // src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "AgentAnswerInvalid".
 // src/core/error-families/step-errors.ts - (ae-undocumented) Missing documentation for "QualityGate".
