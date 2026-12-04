@@ -259,14 +259,14 @@ export function actorIdsOf(shape: ActorShape, value: unknown): readonly string[]
 
 // @public
 export class ActorKeyMismatchError extends AGBossError {
-    constructor();
+    constructor(options?: AGBossErrorOptions);
     // (undocumented)
     static readonly code: string;
 }
 
 // @public
 export class ActorKeyMissingError extends AGBossError {
-    constructor();
+    constructor(options?: AGBossErrorOptions);
     // (undocumented)
     static readonly code: string;
 }
@@ -901,7 +901,7 @@ export interface DriverTimeouts {
 
 // @public
 export class EffectErasedError extends AGBossError {
-    constructor();
+    constructor(options?: AGBossErrorOptions);
     // (undocumented)
     static readonly code: string;
 }
@@ -1000,7 +1000,7 @@ export const erasingOn: (connection: () => Parameters<typeof erasedOnSqlite>[0],
 
 // @public
 export class ErasureInProgressError extends AGBossError {
-    constructor();
+    constructor(options?: AGBossErrorOptions);
     // (undocumented)
     static readonly code: string;
 }

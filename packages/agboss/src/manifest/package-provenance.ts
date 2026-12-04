@@ -121,7 +121,8 @@ export function provenanceSummaryOf(
 ): readonly PackageProvenanceSummary[] {
   if (provenance === null) return [];
   const entries = Object.entries(provenance.packages);
-  entries.sort(([left], [right]) => left.localeCompare(right));
+  // code units, not the locale: the sealed and the reported order are the same on every machine
+  entries.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
   return entries.map(([name, entry]) => ({
     name,
     version: entry.version,

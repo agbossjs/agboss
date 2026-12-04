@@ -135,6 +135,8 @@ export default {
   coverageAnalysis: "perTest",
   concurrency: 3,
   incremental: true,
+  // FORCE=1 is `--force`: every mutant runs again, a reused incremental file cannot report a false 100 %
+  force: process.env.FORCE === "1",
   incrementalFile: `reports/stryker-incremental-${shard}.json`,
   reporters: ["clear-text", "progress", "json"],
   jsonReporter: { fileName: `reports/mutation/${shard}.json` },

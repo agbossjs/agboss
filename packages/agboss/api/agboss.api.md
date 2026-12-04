@@ -94,14 +94,14 @@ export interface ActorKeyBound {
 
 // @public
 export class ActorKeyMismatchError extends AGBossError {
-    constructor();
+    constructor(options?: AGBossErrorOptions);
     // (undocumented)
     static readonly code: string;
 }
 
 // @public
 export class ActorKeyMissingError extends AGBossError {
-    constructor();
+    constructor(options?: AGBossErrorOptions);
     // (undocumented)
     static readonly code: string;
 }
@@ -2616,7 +2616,7 @@ export interface DynamicWorkingCalendarOptions<TDeps extends readonly Token[] = 
 
 // @public
 export class EffectErasedError extends AGBossError {
-    constructor();
+    constructor(options?: AGBossErrorOptions);
     // (undocumented)
     static readonly code: string;
 }
@@ -2847,7 +2847,7 @@ export type ErasureCancelOutcome = {
 
 // @public
 export class ErasureInProgressError extends AGBossError {
-    constructor();
+    constructor(options?: AGBossErrorOptions);
     // (undocumented)
     static readonly code: string;
 }

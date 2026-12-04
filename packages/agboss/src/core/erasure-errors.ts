@@ -1,4 +1,4 @@
-import { AGBossError } from "./errors.js";
+import { AGBossError, type AGBossErrorOptions } from "./errors.js";
 
 /**
  * An erasure (#1471, ADR-0037) blocks the tenant, owner or thread this start is for: nothing was started or
@@ -8,8 +8,8 @@ import { AGBossError } from "./errors.js";
 export class ErasureInProgressError extends AGBossError {
   static override readonly code: string = "execution.erasure-in-progress";
 
-  constructor() {
-    super("an erasure blocks this start: nothing was started");
+  constructor(options: AGBossErrorOptions = {}) {
+    super("an erasure blocks this start: nothing was started", options);
   }
 }
 
@@ -21,9 +21,10 @@ export class ErasureInProgressError extends AGBossError {
 export class EffectErasedError extends AGBossError {
   static override readonly code: string = "idempotency.erased";
 
-  constructor() {
+  constructor(options: AGBossErrorOptions = {}) {
     super(
       "the effect's stored result was erased: it is not run again, and there is no result to replay",
+      options,
     );
   }
 }
@@ -37,9 +38,10 @@ export class EffectErasedError extends AGBossError {
 export class ActorKeyMismatchError extends AGBossError {
   static override readonly code: string = "erasure.actor-key-mismatch";
 
-  constructor() {
+  constructor(options: AGBossErrorOptions = {}) {
     super(
       "an actor of this tenant was anonymised under a key this instance does not hold: restore it (as previousPiiSecret) or re-key before writing or anonymising again",
+      options,
     );
   }
 }
@@ -52,9 +54,10 @@ export class ActorKeyMismatchError extends AGBossError {
 export class ActorKeyMissingError extends AGBossError {
   static override readonly code: string = "erasure.actor-key-missing";
 
-  constructor() {
+  constructor(options: AGBossErrorOptions = {}) {
     super(
       "an actor of this tenant was anonymised and this instance has no anonymisation key to check a write against it: name @DatabaseStorage({ anonymisationSecret }) or piiSecret",
+      options,
     );
   }
 }
