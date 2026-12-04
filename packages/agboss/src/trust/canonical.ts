@@ -176,7 +176,8 @@ function encodeObject(object: object, path: string, walk: Walk): unknown {
       path: path,
       reason: "an object with a prototype of its own (a class instance) is not plain data",
     });
-  const out: Record<string, unknown> = {};
+  // no prototype: a key `__proto__` is a key like any other, never the prototype setter
+  const out = Object.create(null) as Record<string, unknown>;
   for (const key of Object.keys(object).sort(byText)) {
     const one = encode((object as Record<string, unknown>)[key], `${path}.${key}`, walk);
     if (one === undefined) continue;

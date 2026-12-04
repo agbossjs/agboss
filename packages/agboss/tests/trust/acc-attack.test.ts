@@ -140,7 +140,8 @@ describe("A4 canonical form", () => {
   it("keys that differ only by Unicode normalisation do not silently merge", () => {
     const nfc = "é";
     const nfd = "é";
-    expect(canonicalJson({ [nfc]: 1, [nfd]: 2 })).not.toBe(canonicalJson({ [nfc]: 2 }));
+    // never one hash for both: the form refuses an object holding the two (#1466)
+    expect(() => canonicalJson({ [nfc]: 1, [nfd]: 2 })).toThrow(/two keys/);
   });
 
   it("[undefined] vs [null] (JSON semantics: documented collapse)", () => {

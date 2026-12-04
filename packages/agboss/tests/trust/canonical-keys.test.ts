@@ -35,4 +35,13 @@ describe("canonicalJson: keys that normalise to one text", () => {
     ]);
     expect(canonicalJson(map)).toBe(`{"$map":[["${ONE}",1],["${ONE}",2]]}`);
   });
+
+  it("a key __proto__ is a key: it changes the text and never vanishes", () => {
+    const own = JSON.parse('{"__proto__":1}') as object;
+    expect(canonicalJson(own)).toBe('{"__proto__":1}');
+    expect(canonicalJson(own)).not.toBe(canonicalJson({}));
+    const nested = JSON.parse('{"__proto__":{"a":1}}') as object;
+    expect(canonicalJson(nested)).toBe('{"__proto__":{"a":1}}');
+    expect(canonicalJson(nested)).not.toBe(canonicalJson({ a: 1 }));
+  });
 });
