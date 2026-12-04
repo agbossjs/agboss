@@ -1,5 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import {
+  isBusy,
+  startupLockTimeout,
+  whileBusy,
+} from "../infrastructure/sqlite/sqlite-lock-wait.js";
+import { BUSY_TIMEOUT } from "../infrastructure/sqlite/sqlite-open.js";
 import { keyOf } from "./sqlite-fts-key.js";
 
 /** One document the write puts in its scope's index: its chunks are made when its turn comes. */
@@ -105,15 +111,18 @@ async function writeNow(
   signal.throwIfAborted();
   const db = new DatabaseSync(sqlitePath);
   try {
-    // another process may hold the file: SQLite waits for it here (the wait blocks this process,
-    // which is why this process's own writers queue instead: none of them could go on meanwhile)
-    db.exec("PRAGMA busy_timeout = 5000");
+    // another process may hold the file: the lock is waited for asynchronously, never by SQLite's own
+    // blocking wait (`whileBusy`: tried again with a jittered pause up to the lock deadline, then
+    // `StoreError.LockTimeout`; nothing ran before the lock was taken, so the write runs once)
+    db.exec("PRAGMA busy_timeout = 0");
     try {
       db.exec("PRAGMA journal_mode = WAL"); // readers keep the committed index meanwhile
     } catch {
       // the file is held just now: the index stays in its journal mode, which works too
     }
-    db.exec("BEGIN IMMEDIATE");
+    await whileBusy(db, () => {
+      db.exec("BEGIN IMMEDIATE");
+    });
     try {
       const held = db.prepare("SELECT COUNT(*) AS n FROM files WHERE scope_id = ?");
       if (change.onlyIfEmpty === true && Count.parse(held.get(change.scopeId)).n > 0) {
@@ -149,7 +158,12 @@ export function deletedScope(
       ? "scope_id <> '' AND json_valid(scope_id) AND json_extract(scope_id, '$[0]') = ?"
       : "scope_id = ?";
   const key = scopeId === undefined ? tenantId : keyOf({ tenantId, scopeId });
-  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec("BEGIN IMMEDIATE");
+  } catch (error) {
+    // the open's wait (`busy_timeout`) is over: a typed refusal, nothing was deleted
+    throw isBusy(error) ? startupLockTimeout(BUSY_TIMEOUT, error) : error;
+  }
   try {
     const { changes } = db.prepare(`DELETE FROM chunks WHERE ${where}`).run(key);
     db.prepare(`DELETE FROM files WHERE ${where}`).run(key);

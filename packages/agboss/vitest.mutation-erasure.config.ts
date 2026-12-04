@@ -18,6 +18,8 @@ export default defineConfig({
       "tests/infrastructure/actor-*.test.ts",
       "tests/infrastructure/erase*.test.ts",
       "tests/infrastructure/erasure-*.test.ts",
+      // a store's erasure waits for another process's lock, then runs once (served, never `database is locked`)
+      "tests/infrastructure/sqlite/sqlite-write-lock-wait.test.ts",
       "tests/run/new-run-id.test.ts",
     ],
   },

@@ -115,13 +115,21 @@ export function erasedByMap(
   return { erased, tombstoned, cleared, notSelected };
 }
 
-/** A store's `eraseData` on its connection: the map's actions for the target's scope, in one transaction. */
+/**
+ * A store's `eraseData` on its connection: the map's actions for the target's scope, in one transaction, served by
+ * the connection like every operation of the file — another process's lock is waited for asynchronously and the
+ * erasure then runs once, or `StoreError.LockTimeout` (never `database is locked`).
+ */
 export const erasedOnSqlite = (
-  connection: { readonly database: DatabaseSync; transaction<T>(work: () => T): T },
+  connection: {
+    readonly database: DatabaseSync;
+    transaction<T>(work: () => T): T;
+    serve<T>(work: () => T): Promise<Awaited<T>>;
+  },
   map: DataMap,
   target: ErasureTarget,
 ): Promise<StoreErasure> =>
-  Promise.resolve(
+  connection.serve(() =>
     connection.transaction(() => erasedByMap(connection.database, map, target.scope)),
   );
 
