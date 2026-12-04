@@ -7,9 +7,10 @@ import type { Program } from "./program.js";
  */
 
 /**
- * F1 (open, S5): the worst case of one call counts a launch's branches on the join edge only
- * (`mostRunning`, `src/flow/analyse/steps.ts`; #1366 pins "not on a join-error edge"). Here the main path
- * takes 3 steps (a1, a2, a5), the launch's failure path 4 (a1, a2, a3, a4): `check` says the worst case is 3.
+ * F1 (fixed, S5; Decision 98): the worst case of one call counted a launch's branches on the join edge only, so a
+ * run that failed the launch and took its side path took more steps than `check` said. `mostRunning`
+ * (`src/flow/analyse/steps.ts`) now counts them on the join-error edge too. The main path takes 3 steps (a1, a2,
+ * a5), the launch's failure path 4 (a1, a2, a3, a4): the worst case is 4.
  */
 const JOIN_FAILURE_PATH: Program = {
   name: "f1",
@@ -52,14 +53,9 @@ const JOIN_FAILURE_PATH: Program = {
 };
 
 describe("#1456 findings", () => {
-  it("F1 (open): a run that fails a launch takes more steps than the worst case", async () => {
-    const strict = await evaluate(JOIN_FAILURE_PATH, {
-      runtimeScripts: 0,
-      strictJoinErrorSteps: true,
-    });
-    expect(strict.verdict).toBe("accepted");
-    expect(strict.problems.join("\n")).toContain("S5): 4 steps above the worst case 3");
-    const lenient = await evaluate(JOIN_FAILURE_PATH, { runtimeScripts: 2 });
-    expect(lenient.problems).toEqual([]);
+  it("F1 (fixed): a run that fails a launch stays within the worst case", async () => {
+    const result = await evaluate(JOIN_FAILURE_PATH, { runtimeScripts: 2 });
+    expect(result.verdict).toBe("accepted");
+    expect(result.problems).toEqual([]);
   });
 });

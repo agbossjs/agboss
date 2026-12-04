@@ -12,7 +12,6 @@ import { CONSTRUCTS, type Construct, type Program } from "./program.js";
  *   SOUNDNESS_RUNS    programs per seed        (default 60; the nightly run takes 1000 and a fresh seed)
  *   SOUNDNESS_RUNTIME scripts of an accepted program the real runtime also runs (default 2)
  *   SOUNDNESS_ONLY    replay: only the program of this index of the seed
- *   SOUNDNESS_STRICT  1: also check the worst case on a join's failure path (open finding F1, see evaluate.ts)
  *
  * A failing program is shrunk and printed with the command that replays it.
  */
@@ -25,7 +24,6 @@ const ONLY =
 
 const OPTIONS: EvaluateOptions = {
   runtimeScripts: RUNTIME,
-  strictJoinErrorSteps: process.env.SOUNDNESS_STRICT === "1",
 };
 
 /** The kind of a problem: its text up to the first colon-separated detail, so a shrunk program fails the same way. */

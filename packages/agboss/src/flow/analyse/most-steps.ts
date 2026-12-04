@@ -33,14 +33,18 @@ export const weightOf: NodeWeight = (node) =>
 
 /**
  * The most steps a join's branches can take (#273): every copy, a per-item launch `maxItems` times;
- * undefined for a per-item launch without `maxItems`.
+ * undefined for a per-item launch without `maxItems`. The join-error side path counts too (#1456, Decision 98):
+ * before the handler runs every branch may have run, so the upper bound takes them (the lower bound,
+ * `alwaysRunning` in `steps.ts`, does not: a fail-fast join can end before the branches finish). The worst case in
+ * seconds and tokens reads this one weight-by-weight (#1462).
  */
 export function mostRunning(
   graph: FlowGraph,
   edge: FlowEdge,
   weight: NodeWeight = weightOf,
 ): number | undefined {
-  const launch = edge.kind === EdgeKind.Join ? edge.launch : undefined;
+  const launch =
+    edge.kind === EdgeKind.Join || edge.kind === EdgeKind.JoinError ? edge.launch : undefined;
   if (launch === undefined) return 0;
   const width = launch.items === undefined ? 1 : itemBoundOf(launch);
   if (width === undefined) return undefined;

@@ -52,13 +52,6 @@ export interface EvaluateOptions {
   readonly check?: (workflow: Class) => FlowCheck;
   /** The interpreter's meanings; a test that changes one passes its own. */
   readonly semantics?: Semantics;
-  /**
-   * Also hold the analyser to the worst case on a join's failure path. Off by default: `mostRunning`
-   * (`src/flow/analyse/steps.ts`) counts a launch's branches on a join edge only — pinned by #1366
-   * ("not on a join-error edge") — so a run that fails the launch and takes its side path takes more steps
-   * than the worst case says (finding F1 of #1456, awaiting the maintainer). `SOUNDNESS_STRICT=1` turns it on.
-   */
-  readonly strictJoinErrorSteps?: boolean;
 }
 
 const describeScript = (script: Script): string =>
@@ -106,10 +99,7 @@ function acceptedProblems(
   program: Program,
   executions: readonly { script: Script; execution: Execution }[],
   worstSteps: number,
-  options: EvaluateOptions,
 ): readonly string[] {
-  const hasJoinHandler = constructsOf(program).has("join-on-error");
-  const checksSteps = options.strictJoinErrorSteps === true || !hasJoinHandler;
   return executions.flatMap(({ script, execution }) => {
     const at = describeScript(script);
     const [fault] = execution.faults;
@@ -118,7 +108,7 @@ function acceptedProblems(
         `accepted ⇒ safe (S2/S3): ${fault.at} reads ${fault.fault} ${slotName(fault.slot)} under ${at}`,
       ];
     const over =
-      checksSteps && execution.steps > worstSteps
+      execution.steps > worstSteps
         ? [
             `accepted ⇒ safe (S5): ${String(execution.steps)} steps above the worst case ${String(worstSteps)} under ${at}`,
           ]
@@ -261,7 +251,7 @@ export async function evaluate(program: Program, options: EvaluateOptions): Prom
   let runtimeRuns = 0;
   if (check.errors.length === 0) {
     const worst = check.analysis?.worstCases[0]?.steps ?? Number.MAX_SAFE_INTEGER;
-    problems.push(...acceptedProblems(program, executions, worst, options));
+    problems.push(...acceptedProblems(program, executions, worst));
     if (options.runtimeScripts > 0) {
       const app = await createTestAppWith(built.application);
       try {
