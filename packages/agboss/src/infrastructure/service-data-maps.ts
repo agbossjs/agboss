@@ -38,15 +38,17 @@ export const MESH_REQUEST_DATA_MAP: DataMap = {
 /** A2A tasks and their messages (`A2ATaskRepository`). */
 export const A2A_TASK_DATA_MAP: DataMap = {
   collections: {
+    // the context of a task is the thread it was started for, its id the tree's root (D139)
     a2a_tasks: collection(
       Delete,
-      { [Tenant]: "tenant_id", [Owner]: "owner_id" },
+      { [Tenant]: "tenant_id", [Owner]: "owner_id", [Thread]: "context_id", [Root]: "task_id" },
       {
         [Payload]: "status",
         [None]:
           "endpoint, tenant_id, task_id, owner_id, context_id, skill, state, version, accepted_at, status_at, caller_peer, mesh_body_hash",
       },
     ),
+    // a thread's erasure reaches them through their task, by (tenant_id, task_id) (D139)
     a2a_messages: collection(
       Delete,
       { [Tenant]: "tenant_id", [Owner]: "owner_id" },
@@ -63,7 +65,7 @@ export const A2A_DIRECT_MESSAGE_DATA_MAP: DataMap = {
   collections: {
     a2a_direct_messages: collection(
       Delete,
-      { [Tenant]: "tenant_id", [Owner]: "owner_id" },
+      { [Tenant]: "tenant_id", [Owner]: "owner_id", [Thread]: "context_id" },
       {
         [Payload]: "reply",
         [None]:

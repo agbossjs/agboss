@@ -160,10 +160,30 @@ export function whereOf(
   return belowTenant(collection, selection, tenant);
 }
 
-/** Collections with no key of their own, selected through the parent row they hang on: [column, parent, parent column]. */
-export const CHILDREN: Readonly<Record<string, readonly [string, string, string]>> = {
-  pause_assignees: ["seq", "pauses", "seq"],
-  scores: ["tern_id", "terns", "id"],
+/** How a collection hangs on a parent row: its columns, the parent collection and the parent's columns they equal, in the same order. */
+interface ChildLink {
+  readonly columns: readonly string[];
+  readonly parent: string;
+  readonly parentColumns: readonly string[];
+}
+
+/**
+ * Collections the scope's keys cannot select (or not all the ways), selected through the parent row they hang on. A link
+ * by a composite key names every column of it — never one of them alone: a pause id is unique within a tenant, not across.
+ */
+export const CHILDREN: Readonly<Record<string, ChildLink>> = {
+  pause_assignees: { columns: ["seq"], parent: "pauses", parentColumns: ["seq"] },
+  pause_notices: {
+    columns: ["tenant_id", "pause_id"],
+    parent: "pauses",
+    parentColumns: ["tenant_id", "pause_id"],
+  },
+  a2a_messages: {
+    columns: ["tenant_id", "task_id"],
+    parent: "a2a_tasks",
+    parentColumns: ["tenant_id", "task_id"],
+  },
+  scores: { columns: ["tern_id"], parent: "terns", parentColumns: ["id"] },
 };
 
 /** The rows of a child collection: those of the parent rows the scope selects. */
@@ -175,11 +195,10 @@ export function childWhereOf(
 ): readonly Where[] | undefined {
   const link = CHILDREN[name];
   if (link === undefined) return undefined;
-  const [column, parentName, parentColumn] = link;
-  const parent = map.collections[parentName];
+  const parent = map.collections[link.parent];
   if (parent === undefined) return undefined;
   return whereOf(parent, scope, selection)?.map((where) => ({
-    sql: `${column} IN (SELECT ${parentColumn} FROM ${parentName} WHERE ${where.sql})`,
+    sql: `(${link.columns.join(", ")}) IN (SELECT ${link.parentColumns.join(", ")} FROM ${link.parent} WHERE ${where.sql})`,
     values: where.values,
   }));
 }

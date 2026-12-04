@@ -122,6 +122,7 @@ export const PAUSED_EXECUTION_DATA_MAP: DataMap = {
     pause_assignees: collection(Delete, {}, { [Identity]: "assignee", [None]: "seq" }, [
       "assignee",
     ]),
+    // an owner's or a thread's erasure reaches them through their pause, by (tenant_id, pause_id) (D139)
     pause_notices: collection(
       Delete,
       { [Tenant]: "tenant_id" },

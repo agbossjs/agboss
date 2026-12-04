@@ -4,6 +4,7 @@ import {
   type ErasureTarget,
   type StoreErasure,
 } from "./execution-erasure.js";
+import type { A2ATaskRecord } from "./a2a-task.repository.js";
 import type { OutboundCallRecord } from "./outbound-call-record.js";
 import { treeOfKey, type InMemoryDatabase } from "./in-memory-database.js";
 
@@ -79,15 +80,20 @@ export function inScopeOf(database: InMemoryDatabase, scope: ErasureScope): InSc
 
 const none = (): StoreErasure => ({ erased: {}, tombstoned: {}, cleared: {}, notSelected: [] });
 
-/** Deletes the entries of `map` whose row is in scope; how many. */
-function deleted<K, V>(map: Map<K, V>, keysOf: (key: K, row: V) => RowKeys, isIn: InScope): number {
+/** Deletes the entries of `map` whose row `isGone` says goes; how many. */
+function deletedWhere<K, V>(map: Map<K, V>, isGone: (key: K, row: V) => boolean): number {
   let count = 0;
   for (const [key, row] of [...map])
-    if (isIn(keysOf(key, row))) {
+    if (isGone(key, row)) {
       map.delete(key);
       count += 1;
     }
   return count;
+}
+
+/** Deletes the entries of `map` whose row is in scope; how many. */
+function deleted<K, V>(map: Map<K, V>, keysOf: (key: K, row: V) => RowKeys, isIn: InScope): number {
+  return deletedWhere(map, (key, row) => isIn(keysOf(key, row)));
 }
 
 /** The tree keys. */
@@ -128,19 +134,29 @@ export function erasedMeshRequests(database: InMemoryDatabase, scope: ErasureSco
   };
 }
 
-/** The A2A tasks and their messages: by owner, and by the thread (the task's context). */
+/** The A2A tasks and their messages: by owner, by the thread (the task's context) and the task's id; a message also with its task. */
 export function erasedA2aTasks(database: InMemoryDatabase, scope: ErasureScope): StoreErasure {
   const isIn = inScopeOf(database, scope);
-  const tasks = deleted(
-    database.a2aTasks,
-    (_key, row) => ({ tenantId: row.tenantId, ownerId: row.ownerId, threadId: row.contextId }),
-    isIn,
+  const taskIsIn = (row: A2ATaskRecord): boolean =>
+    isIn({
+      tenantId: row.tenantId,
+      ownerId: row.ownerId,
+      threadId: row.contextId,
+      rootExecutionId: row.taskId,
+    });
+  // read before the tasks go: a thread's erasure reaches a message only through its task
+  const goneTasks = new Set(
+    [...database.a2aTasks.values()]
+      .filter(taskIsIn)
+      .map((row) => JSON.stringify([row.tenantId, row.taskId])),
   );
-  const messages = deleted(
+  const messages = deletedWhere(
     database.a2aMessages,
-    (_key, row) => ({ tenantId: row.tenantId, ownerId: row.ownerId }),
-    isIn,
+    (_key, row) =>
+      isIn({ tenantId: row.tenantId, ownerId: row.ownerId }) ||
+      goneTasks.has(JSON.stringify([row.tenantId, row.taskId])),
   );
+  const tasks = deletedWhere(database.a2aTasks, (_key, row) => taskIsIn(row));
   return { ...none(), erased: { a2a_tasks: tasks, a2a_messages: messages } };
 }
 

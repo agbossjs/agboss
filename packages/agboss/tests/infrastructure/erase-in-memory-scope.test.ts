@@ -186,19 +186,36 @@ describe("what each deleter takes", () => {
     expect([...database.meshRequests.keys()]).toEqual(["m2"]);
   });
 
-  it("the A2A tasks by owner and by context, their messages by owner", () => {
+  it("the A2A tasks by owner, by context and by id, their messages by owner and with their task", () => {
     const database = seeded();
-    database.a2aTasks.set("k1", { tenantId: "a", ownerId: "o1", contextId: "c" } as never);
-    database.a2aTasks.set("k2", { tenantId: "a", ownerId: "o2", contextId: "t1" } as never);
-    database.a2aTasks.set("k3", { tenantId: "a", ownerId: "o2", contextId: "c" } as never);
-    database.a2aMessages.set("n1", { tenantId: "a", ownerId: "o1" } as never);
-    database.a2aMessages.set("n2", { tenantId: "a", ownerId: "o2" } as never);
+    const task = (taskId: string, ownerId: string, contextId: string, tenantId = "a") =>
+      ({ tenantId, taskId, ownerId, contextId }) as never;
+    database.a2aTasks.set("k1", task("t1", "o1", "c"));
+    database.a2aTasks.set("k2", task("t2", "o2", "th1"));
+    database.a2aTasks.set("k3", task("t3", "o2", "c"));
+    database.a2aTasks.set("k4", task("r1", "o9", "x"));
+    database.a2aTasks.set("k5", task("t1", "o1", "c", "b"));
+    const message = (taskId: string, ownerId: string, tenantId = "a") =>
+      ({ tenantId, taskId, ownerId }) as never;
+    database.a2aMessages.set("n1", message("t1", "o1"));
+    database.a2aMessages.set("n2", message("t3", "o2"));
+    database.a2aMessages.set("n3", message("r1", "o9"));
+    database.a2aMessages.set("n4", message("t2", "o2"));
+    database.a2aMessages.set("n5", message("t1", "o1", "b"));
+    // an owner's erasure: its own tasks and the tasks of its trees, never another owner's task of the same thread
     expect(erasedA2aTasks(database, owner("a", "o1"))).toEqual({
       ...empty,
-      erased: { a2a_tasks: 2, a2a_messages: 1 },
+      erased: { a2a_tasks: 2, a2a_messages: 2 },
     });
-    expect([...database.a2aTasks.keys()]).toEqual(["k3"]);
-    expect([...database.a2aMessages.keys()]).toEqual(["n2"]);
+    expect([...database.a2aTasks.keys()]).toEqual(["k2", "k3", "k5"]);
+    expect([...database.a2aMessages.keys()]).toEqual(["n2", "n4", "n5"]);
+    // a thread's erasure: its context, and the messages of those tasks whoever owns them
+    expect(erasedA2aTasks(database, thread("a", "th1"))).toEqual({
+      ...empty,
+      erased: { a2a_tasks: 1, a2a_messages: 1 },
+    });
+    expect([...database.a2aTasks.keys()]).toEqual(["k3", "k5"]);
+    expect([...database.a2aMessages.keys()]).toEqual(["n2", "n5"]);
   });
 
   it("the direct A2A messages by owner and by context", () => {
