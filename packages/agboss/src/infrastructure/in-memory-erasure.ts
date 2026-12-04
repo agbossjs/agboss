@@ -4,6 +4,7 @@ import {
   ErasureKind,
   ErasureStatus,
   blocksStart,
+  isUnfinishedErasure,
   selectorKeyOf,
   type ErasureJob,
   type ErasureOpen,
@@ -13,6 +14,7 @@ import {
 } from "./execution-erasure.js";
 import type { ExecutionIdentity } from "./execution-lease-contract.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
+import { unkeyedTrees } from "./in-memory-erasure-reach.js";
 
 /**
  * The erasure state of the in-memory lease store (#1471, ADR-0037): jobs and their blocks (a block
@@ -21,7 +23,7 @@ import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
  */
 
 const isBlocking = (job: ErasureJob): boolean =>
-  job.status !== ErasureStatus.Completed && job.selector.kind !== ErasureKind.Actor;
+  isUnfinishedErasure(job.status) && job.selector.kind !== ErasureKind.Actor;
 
 /** Whether an unfinished erasure blocks a start with these keys. */
 export function isStartBlockedInMemory(database: InMemoryDatabase, start: StartKeys): boolean {
@@ -30,15 +32,16 @@ export function isStartBlockedInMemory(database: InMemoryDatabase, start: StartK
   return false;
 }
 
-/** Whether the claim writes the root's fence row: a root's is born with its id unless its thread is yet to be minted; keys always go on it. */
-const writesFenceRow = (identity: ExecutionIdentity, root: string): boolean =>
-  (root === identity.executionId && identity.isThreadPending !== true) ||
-  identity.ownerId !== undefined ||
-  identity.threadId !== undefined;
+/**
+ * Whether the claim writes the root's fence row: only a claim that carries a key does. A tree claimed with none
+ * (a thread minted afterwards, whose claim is refused or exhausted) has no row — it is found by `execution_ids`.
+ */
+const writesFenceRow = (identity: ExecutionIdentity): boolean =>
+  identity.ownerId !== undefined || identity.threadId !== undefined;
 
 /** The owner and thread a claim names, kept on the root's fence row beside any it had. */
 function recordedKeys(database: InMemoryDatabase, identity: ExecutionIdentity, root: string): void {
-  if (!writesFenceRow(identity, root)) return;
+  if (!writesFenceRow(identity)) return;
   const rootKey = treeKeyOf(identity.tenantId, root);
   const fence = database.treeFences.get(rootKey);
   database.treeFences.set(rootKey, {
@@ -81,6 +84,7 @@ export function claimedInMemoryWithKeys(
     throw new ErasureInProgressError();
   const isNew = !database.executionIds.has(identity.executionId);
   if (isNew) database.executionIds.set(identity.executionId, root);
+  if (!database.rootTenants.has(root)) database.rootTenants.set(root, tenantId);
   recordedKeys(database, identity, root);
   return isNew;
 }
@@ -92,7 +96,7 @@ export function openedInMemoryErasure(
 ): ErasureJob {
   const key = selectorKeyOf(request.selector);
   for (const { job } of database.erasureJobs.values())
-    if (job.status !== ErasureStatus.Completed && selectorKeyOf(job.selector) === key) return job;
+    if (isUnfinishedErasure(job.status) && selectorKeyOf(job.selector) === key) return job;
   const job: ErasureJob = {
     jobId: request.jobId,
     selector: request.selector,
@@ -112,7 +116,7 @@ export function claimedInMemoryJob(
   until: { readonly now: number; readonly duration: number },
 ): ErasureJob | undefined {
   const row = database.erasureJobs.get(jobId);
-  if (row === undefined || row.job.status === ErasureStatus.Completed) return undefined;
+  if (row === undefined || !isUnfinishedErasure(row.job.status)) return undefined;
   if (row.leaseUntil > until.now) return undefined;
   const job = { ...row.job, epoch: row.job.epoch + 1 };
   database.erasureJobs.set(jobId, { job, leaseUntil: until.now + until.duration });
@@ -126,7 +130,7 @@ export function savedInMemoryJobState(
   until: { readonly now: number; readonly duration: number },
 ): boolean {
   const row = database.erasureJobs.get(job.jobId);
-  if (row === undefined || row.job.status === ErasureStatus.Completed) return false;
+  if (row === undefined || !isUnfinishedErasure(row.job.status)) return false;
   if (row.job.epoch !== job.epoch || row.leaseUntil <= until.now) return false;
   database.erasureJobs.set(job.jobId, {
     job: { ...row.job, ...next },
@@ -141,7 +145,7 @@ export function finishedInMemoryJob(
   report: string,
 ): boolean {
   const row = database.erasureJobs.get(job.jobId);
-  if (row === undefined || row.job.status === ErasureStatus.Completed) return false;
+  if (row === undefined || !isUnfinishedErasure(row.job.status)) return false;
   if (row.job.epoch !== job.epoch) return false;
   database.erasureJobs.set(job.jobId, {
     job: { ...row.job, status: ErasureStatus.Completed, state: report },
@@ -176,6 +180,9 @@ export function scopedInMemoryTrees(
           ]
         : [];
     })
+    .concat(
+      scope.kind === ErasureKind.Tenant ? unkeyedTrees(database, scope.tenantId, page.after) : [],
+    )
     .sort((a, b) => (a.rootExecutionId < b.rootExecutionId ? -1 : 1));
   const items = found.slice(0, page.limit);
   const last = items.at(-1);

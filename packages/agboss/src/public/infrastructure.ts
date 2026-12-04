@@ -38,6 +38,7 @@ export {
   ErasureKind,
   ErasureStatus,
   type ErasableStore,
+  type ErasureCancelOutcome,
   type ErasureJob,
   type ErasureOpen,
   type ErasureReach,

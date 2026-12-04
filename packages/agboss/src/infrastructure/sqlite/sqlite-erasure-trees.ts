@@ -18,12 +18,8 @@ const TreeRow = z.object({
   is_erased: z.number(),
 });
 
-/** One page of the trees whose fence rows carry the scope's keys. */
-export function scopedTrees(
-  database: DatabaseSync,
-  scope: ErasureScope,
-  page: { readonly after?: string | undefined; readonly limit: number },
-): ScopedTreePage {
+/** The SQL and parameters that list the trees of a scope: its fence rows, and for a tenant the roots no fence row names. */
+function sourceOf(scope: ErasureScope): { readonly sql: string; readonly parameters: string[] } {
   const column =
     scope.kind === ErasureKind.Owner
       ? "owner_id = ?"
@@ -36,14 +32,37 @@ export function scopedTrees(
       : scope.kind === ErasureKind.Thread
         ? [scope.threadId]
         : [];
+  const fences = `SELECT tenant_id, root_execution_id, owner_id, thread_id,
+         cancel_requested_at IS NOT NULL AS is_cancelled, erased_at IS NOT NULL AS is_erased
+       FROM agboss_tree_fences WHERE tenant_id = ? AND ${column}`;
+  // a tenant's trees are also the roots of `execution_ids` that no fence row names: a claim carried no key (its
+  // thread was minted afterwards, and the crash came before the claim that names it), so nothing else knows them
+  const unkeyed = `SELECT e.tenant_id, e.root_execution_id, NULL AS owner_id, NULL AS thread_id,
+         0 AS is_cancelled, 0 AS is_erased
+       FROM execution_ids e WHERE e.tenant_id = ? AND NOT EXISTS (
+         SELECT 1 FROM agboss_tree_fences f
+         WHERE f.tenant_id = e.tenant_id AND f.root_execution_id = e.root_execution_id)
+       GROUP BY e.tenant_id, e.root_execution_id`;
+  return scope.kind === ErasureKind.Tenant
+    ? {
+        sql: `${fences} UNION ALL ${unkeyed}`,
+        parameters: [scope.tenantId, ...key, scope.tenantId],
+      }
+    : { sql: fences, parameters: [scope.tenantId, ...key] };
+}
+
+/** One page of the trees whose fence rows carry the scope's keys. */
+export function scopedTrees(
+  database: DatabaseSync,
+  scope: ErasureScope,
+  page: { readonly after?: string | undefined; readonly limit: number },
+): ScopedTreePage {
+  const source = sourceOf(scope);
   const rows = database
     .prepare(
-      `SELECT tenant_id, root_execution_id, owner_id, thread_id,
-         cancel_requested_at IS NOT NULL AS is_cancelled, erased_at IS NOT NULL AS is_erased
-       FROM agboss_tree_fences WHERE tenant_id = ? AND ${column} AND root_execution_id > ?
-       ORDER BY root_execution_id LIMIT ?`,
+      `SELECT * FROM (${source.sql}) WHERE root_execution_id > ? ORDER BY root_execution_id LIMIT ?`,
     )
-    .all(scope.tenantId, ...key, page.after ?? "", page.limit + 1)
+    .all(...source.parameters, page.after ?? "", page.limit + 1)
     .map((row) => TreeRow.parse(row));
   const shown = rows.slice(0, page.limit);
   const items: ScopedTree[] = shown.map((row) => ({

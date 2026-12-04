@@ -50,7 +50,7 @@ export const ERASURE_SCHEMA = `CREATE TABLE IF NOT EXISTS agboss_erasure_jobs (
   state TEXT NOT NULL, created_at INTEGER NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
   lease_until INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX IF NOT EXISTS agboss_erasure_jobs_active
-  ON agboss_erasure_jobs (selector_key) WHERE status <> 'completed';
+  ON agboss_erasure_jobs (selector_key) WHERE status NOT IN ('completed', 'cancelled');
 CREATE TABLE IF NOT EXISTS agboss_erasure_blocks (
   job_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, kind TEXT NOT NULL,
   owner_id TEXT NOT NULL DEFAULT '', thread_id TEXT NOT NULL DEFAULT '');

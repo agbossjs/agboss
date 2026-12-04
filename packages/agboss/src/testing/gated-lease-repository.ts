@@ -1,4 +1,5 @@
 import type {
+  ErasureCancelOutcome,
   ErasureJob,
   ErasureOpen,
   ErasureScope,
@@ -178,6 +179,11 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
   async finishErasure(job: ErasureJob, report: string): Promise<boolean> {
     await this.gate.passed();
     return this.repository.finishErasure(job, report);
+  }
+
+  async cancelErasure(jobId: string): Promise<ErasureCancelOutcome> {
+    await this.gate.passed();
+    return this.repository.cancelErasure(jobId);
   }
 
   treesOfScope(

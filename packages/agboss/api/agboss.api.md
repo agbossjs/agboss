@@ -2563,7 +2563,9 @@ export interface ErasableStore {
 
 // @public
 export interface EraseCommands {
+    cancelErasure(jobId: string): Promise<EraseReport>;
     eraseData(selection: EraseSelection, options?: EraseOptions): Promise<EraseReport>;
+    erasureStatus(jobId: string): Promise<EraseReport | undefined>;
 }
 
 // @public
@@ -2633,6 +2635,7 @@ export type EraseSelection = {
 // @public
 export enum EraseStatus {
     BlockedByUndo = "blocked-by-undo",
+    Cancelled = "cancelled",
     Completed = "completed",
     DryRun = "dry-run",
     Running = "running"
@@ -2645,6 +2648,17 @@ export enum ErasureAction {
     Keep = "keep",
     PayloadTombstone = "payload-tombstone"
 }
+
+// @public
+export type ErasureCancelOutcome = {
+    readonly kind: "cancelled";
+    readonly job: ErasureJob;
+} | {
+    readonly kind: "refused";
+    readonly status: ErasureStatus;
+} | {
+    readonly kind: "unknown";
+};
 
 // @public
 export interface ErasureJob {
@@ -2720,6 +2734,7 @@ export type ErasureSelector = ErasureScope | {
 // @public
 export enum ErasureStatus {
     Blocked = "blocked",
+    Cancelled = "cancelled",
     Completed = "completed",
     Erasing = "erasing"
 }
@@ -3216,7 +3231,6 @@ export type ExecutionId = string & {
 // @public
 export interface ExecutionIdentity {
     readonly executionId: string;
-    readonly isThreadPending?: boolean | undefined;
     readonly ownerId?: string | undefined;
     // (undocumented)
     readonly rootExecutionId?: string | undefined;
@@ -3231,7 +3245,7 @@ export interface ExecutionIds {
 }
 
 // @public
-export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "markedOf" | "openErasure" | "erasureJobOf" | "unfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "treesOfScope" | "markErased"> & ClusterLeaseMirror;
+export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "markedOf" | "openErasure" | "erasureJobOf" | "unfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased"> & ClusterLeaseMirror;
 
 // @public
 export type ExecutionInputOf<TInstance> = WorkflowStartEntry<TInstance> extends {
@@ -3270,6 +3284,7 @@ export interface ExecutionLeaseLostErrorOptions {
 // @public
 export abstract class ExecutionLeaseRepository {
     abstract acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
+    abstract cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
     abstract claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
     abstract claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
@@ -10174,7 +10189,6 @@ export interface Transitions<THead extends PathHead> {
 
 // @public
 export interface TreeKeys {
-    readonly isThreadPending?: boolean | undefined;
     // (undocumented)
     readonly ownerId?: string | undefined;
     // (undocumented)

@@ -476,6 +476,8 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
     // (undocumented)
     acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
     // (undocumented)
+    readonly cancelErasure: ExecutionIdStore["cancelErasure"];
+    // (undocumented)
     claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
     // (undocumented)
     claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
@@ -1119,7 +1121,6 @@ export enum ExecutionHistoryStatus {
 // @public
 export interface ExecutionIdentity {
     readonly executionId: string;
-    readonly isThreadPending?: boolean | undefined;
     readonly ownerId?: string | undefined;
     // (undocumented)
     readonly rootExecutionId?: string | undefined;
@@ -1142,6 +1143,7 @@ export interface ExecutionLease {
 // @public
 export abstract class ExecutionLeaseRepository {
     abstract acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
+    abstract cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
     abstract claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
     abstract claimExecutionId(identity: ExecutionIdentity): Promise<boolean>;
     abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
@@ -2817,6 +2819,8 @@ export class SqliteConnection implements OnDestroy {
 // @public
 export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     // (undocumented)
+    cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
+    // (undocumented)
     claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
     readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
@@ -3516,6 +3520,7 @@ export interface WrittenLedgerMark {
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "claimErasure".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "saveErasureState".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "finishErasure".
+// src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "cancelErasure".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "treesOfScope".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "markErased".
 // src/infrastructure/cluster-lease.ts - (ae-undocumented) Missing documentation for "markedOf".
@@ -3713,6 +3718,7 @@ export interface WrittenLedgerMark {
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "claimErasure".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "saveErasureState".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "finishErasure".
+// src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "cancelErasure".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "treesOfScope".
 // src/infrastructure/sqlite/sqlite-erasure-leases.ts - (ae-undocumented) Missing documentation for "markErased".
 // src/infrastructure/sqlite/sqlite-hold-leases.ts - (ae-undocumented) Missing documentation for "clock".

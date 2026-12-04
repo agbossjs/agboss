@@ -28,7 +28,7 @@ export type ErasureSelector =
   | ErasureScope
   | { readonly kind: ErasureKind.Actor; readonly tenantId: string; readonly lookupHash: string };
 
-/** Where a request is: blocked and cancelling, erasing by the data map, done. */
+/** Where a request is: blocked and cancelling, erasing by the data map, done, or called off while still blocked. */
 export enum ErasureStatus {
   /** The block is set; live trees are cancelled and their undos drain (phase 1). */
   Blocked = "blocked",
@@ -36,7 +36,23 @@ export enum ErasureStatus {
   Erasing = "erasing",
   /** Everything ran; the block is released and the report is final. */
   Completed = "completed",
+  /** Called off in phase 1 (`cancelErasure`): the block is released, nothing was erased, the job is over. */
+  Cancelled = "cancelled",
 }
+
+/** Whether a request still has work (and holds its block): neither completed nor called off. */
+export const isUnfinishedErasure = (status: ErasureStatus): boolean =>
+  status !== ErasureStatus.Completed && status !== ErasureStatus.Cancelled;
+
+/**
+ * What `cancelErasure` found (#1453 decision 116): a request still in phase 1 is cancelled; one in phase 2
+ * or completed is refused (its status says which); an id nobody opened is unknown. Asking again for a
+ * cancelled request is the same `cancelled`.
+ */
+export type ErasureCancelOutcome =
+  | { readonly kind: "cancelled"; readonly job: ErasureJob }
+  | { readonly kind: "refused"; readonly status: ErasureStatus }
+  | { readonly kind: "unknown" };
 
 /** One request, as its row says. */
 export interface ErasureJob {
@@ -188,6 +204,4 @@ export interface TreeKeys {
   readonly ownerId?: string | undefined;
   readonly threadId?: string | undefined;
   readonly rootExecutionId?: string | undefined;
-  /** The root's thread is minted after its id is claimed: no fence row until the claim that names it (see `ExecutionIdentity`). */
-  readonly isThreadPending?: boolean | undefined;
 }

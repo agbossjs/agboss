@@ -48,6 +48,8 @@ export class InMemoryDatabase {
   readonly erasureJobs = new Map<string, ErasureJobRow>();
   /** Every execution id handed out (#591), by the id alone, with the root of its tree (#1471): never removed, never given twice. */
   readonly executionIds = new Map<string, string>();
+  /** The tenant of each tree whose root an id was claimed for (#1471): what a tenant erasure reads where a tree has no fence row. */
+  readonly rootTenants = new Map<string, string>();
   /** The status history of each thread (#1341d), by `tenantId` + `threadId`, oldest first. */
   readonly statusTransitions = new Map<string, ThreadStatusTransition[]>();
   /** The keys of each tree, by `tenantId` + `rootExecutionId`. */

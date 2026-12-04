@@ -140,8 +140,9 @@ export interface AgentToolCall {
 export interface ApprovalRecord extends AgentToolCall {
   readonly approved: boolean;
   /**
-   * Who or what decided: the `answeredBy` of a `Channel` pause's resume, the thread's owner, or the
-   * channel that decided at once.
+   * Who or what decided, as a label that names no person (#1471): `"an approver"` for a delegate's answer,
+   * the thread's owner for an owner's pause, or the channel that decided at once. The actor's id is never here:
+   * it lives in the pause's own records, where an anonymisation reaches it.
    */
   readonly by: string;
   readonly reason?: string;

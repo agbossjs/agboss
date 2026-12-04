@@ -16,7 +16,7 @@ import {
 import { DEFAULT_CHANNEL_TIMEOUT, type PauseChannel, type PauseTarget } from "./pause-channel.js";
 import { callInFrame, NoticeTimeoutError, type NoticeCall } from "../../app/pause-notice-call.js";
 import { PauseExpirySignal } from "./pause-expiry-failure.js";
-import { askOfPause, assertSameQuestion, livePauseAfter } from "./pause-chain.js";
+import { askOfPause, assertSameQuestion, deciderOf, livePauseAfter } from "./pause-chain.js";
 import { noticesWritten, recipientsIn } from "../../pause/index.js";
 import { openedPause, type PauseStepSite } from "./pause-open.js";
 import { markAsked } from "./pause-asked.js";
@@ -197,7 +197,7 @@ async function settledAnswer(
   // channel's decision, its spend counted already
   if (isDecidedByChannel(pause))
     return { decision: answer.decision, by: pause.channel ?? pause.target, usage: [] };
-  const by = answer.actor?.id ?? THREAD_OWNER;
+  const by = deciderOf(pause, answer.actor, THREAD_OWNER);
   return { decision: answer.decision, by, usage: answer.usage ?? [] };
 }
 

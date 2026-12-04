@@ -107,8 +107,9 @@ export function runIdOf(
 ): Promise<string> {
   const executionId = reservedExecutionIdOf(call);
   const { ownerId, threadId } = call as { ownerId?: string; threadId?: string };
-  // a thread minted after this claim is claimed again once it exists (`threadBoundTo`): until then no fence row
-  const keys = { ownerId, threadId, isThreadPending: threadId === undefined };
+  // a thread minted after this claim is claimed again once it exists (`threadBoundTo`): the fence row is born
+  // only by a claim that carries a key, and a tenant erasure finds a tree with none through `execution_ids`
+  const keys = { ownerId, threadId };
   return executionId === undefined
     ? (minted ?? unkeptExecutionIds).newExecutionId(tenantId, keys)
     : reserved.keep({ executionId, tenantId, ...keys });

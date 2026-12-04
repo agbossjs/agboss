@@ -2,6 +2,7 @@ import { EXECUTION_LEASE_DATA_MAP } from "../store-data-maps.js";
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { Milliseconds } from "../../units/index.js";
 import type {
+  ErasureCancelOutcome,
   ErasureJob,
   ErasureOpen,
   ErasureScope,
@@ -13,6 +14,7 @@ import type { ExecutionTree } from "../execution-tree.repository.js";
 import { sqliteImplementation } from "./sqlite-connection.js";
 import { SqliteHoldLeases } from "./sqlite-hold-leases.js";
 import {
+  cancelledErasure,
   claimedJob,
   erasureJobById,
   finishedJob,
@@ -67,6 +69,12 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
   finishErasure(job: ErasureJob, report: string): Promise<boolean> {
     return Promise.resolve(
       this.connection.transaction(() => finishedJob(this.connection.database, job, report)),
+    );
+  }
+
+  cancelErasure(jobId: string): Promise<ErasureCancelOutcome> {
+    return Promise.resolve(
+      this.connection.transaction(() => cancelledErasure(this.connection.database, jobId)),
     );
   }
 

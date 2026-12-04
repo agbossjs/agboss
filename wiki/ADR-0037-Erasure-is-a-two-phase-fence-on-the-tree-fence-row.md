@@ -201,3 +201,19 @@ The framework gives the means and the report, not a compliance certification.
   (decision 61 supersedes the three tables of decision 46).
 - This ADR is the one ADR of #1469: the data map, the selectors, actor anonymisation and what stays are added
   to it before #1470 and #1471.
+
+### Amendment: calling a request off, and the tree with no fence row (#1471; #1453 decision 116)
+
+- **A request in phase 1 can be called off.** `ErasureStatus.Cancelled` is a terminal status of a job: the lease store's
+  `cancelErasure(jobId)` is one conditional update (`WHERE status = 'blocked'`) that sets it, deletes the block's row and
+  raises the runner's epoch, so of a cancel and a runner that moves the job to phase 2 exactly one wins; a runner
+  that was draining finds its next save refused. In phase 2 and after completion it is refused (`erasure.cannot-cancel`):
+  `erased_at` is irreversible. A completed or cancelled job no longer counts as the unfinished job of its selector, so a
+  repeated request opens a new one. `app.cancelErasure`, `app.erasureStatus`, `agboss erase cancel|status`.
+- **A fence row is born by a claim that carries a key**, never by a keyless one. A root whose thread id is minted after
+  its first claim leaves no fence row if the mint is refused or the process dies before the claim that names the thread;
+  a tenant erasure finds such a tree through `execution_ids` (its root, no fence row), marks it (`markErased` creates the
+  row) and so refuses every later claim of it. An owner's or a thread's erasure does not select it (no key names it), and
+  the report counts it in `trees.notSelected`.
+- **`ApprovalRecord.by` is a label, not an id** (decision 118): `"an approver"` for a delegate's answer. The actor's id
+  stays in the pause's own records.

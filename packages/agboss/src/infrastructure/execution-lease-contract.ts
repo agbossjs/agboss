@@ -1,4 +1,5 @@
 import type {
+  ErasureCancelOutcome,
   ErasureJob,
   ErasureOpen,
   ErasureScope,
@@ -80,12 +81,6 @@ export interface ExecutionIdentity {
   readonly ownerId?: string | undefined;
   readonly threadId?: string | undefined;
   readonly rootExecutionId?: string | undefined;
-  /**
-   * The root's thread id is minted after this claim and its keys are claimed again once it exists
-   * (#1471): this claim keeps the execution id and writes no fence row, so a refused or exhausted
-   * thread id leaves no tree behind. The row is born by the claim that names the thread.
-   */
-  readonly isThreadPending?: boolean | undefined;
 }
 
 /** Who held a lease that expired before another `acquire` took it over (#501). */
@@ -397,6 +392,13 @@ export abstract class ExecutionLeaseRepository {
 
   /** Completes the request and releases its block in one transaction, if the runner's epoch is current; `false` otherwise. */
   abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
+
+  /**
+   * Calls a request off (#1453 decision 116), atomically: only a request still in phase 1 (`Blocked`) becomes
+   * `Cancelled` and releases its block; in phase 2 (`Erasing`) or completed it is refused, an unknown id says so.
+   * The runner's epoch is raised, so a runner still draining finds its next save refused.
+   */
+  abstract cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
 
   /** One page of the trees a scope reaches, ordered by root execution id, from their fence rows. */
   abstract treesOfScope(

@@ -1,6 +1,7 @@
 import type { Milliseconds } from "../units/index.js";
-import { ErasureStatus } from "./execution-erasure.js";
+import { ErasureStatus, isUnfinishedErasure } from "./execution-erasure.js";
 import type {
+  ErasureCancelOutcome,
   ErasureJob,
   ErasureOpen,
   ErasureScope,
@@ -9,6 +10,7 @@ import type {
 } from "./execution-erasure.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import { InMemoryHoldLeases } from "./in-memory-hold-leases.js";
+import { cancelledInMemoryErasure } from "./in-memory-erasure-reach.js";
 import {
   claimedInMemoryJob,
   finishedInMemoryJob,
@@ -34,7 +36,7 @@ export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
     return Promise.resolve(
       [...this.database.erasureJobs.values()]
         .map((row) => row.job)
-        .filter((job) => job.status !== ErasureStatus.Completed)
+        .filter((job) => isUnfinishedErasure(job.status))
         .sort((a, b) => a.createdAt - b.createdAt || (a.jobId < b.jobId ? -1 : 1))
         .slice(0, limit),
     );
@@ -56,6 +58,10 @@ export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
 
   finishErasure(job: ErasureJob, report: string): Promise<boolean> {
     return Promise.resolve(finishedInMemoryJob(this.database, job, report));
+  }
+
+  cancelErasure(jobId: string): Promise<ErasureCancelOutcome> {
+    return Promise.resolve(cancelledInMemoryErasure(this.database, jobId));
   }
 
   treesOfScope(

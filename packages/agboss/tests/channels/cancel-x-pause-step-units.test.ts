@@ -236,7 +236,7 @@ describe("#1366: a step that waits", () => {
 
     expect(await pauseStep(site, question)).toEqual({
       decision: { approved: true },
-      by: "manager-17",
+      by: "an approver",
       usage: [],
     });
     expect(mocks.interrupt).not.toHaveBeenCalled();
@@ -301,7 +301,7 @@ describe("#1366: a pause that is no longer pending", () => {
 
   it("an answer no step took yet: marked taken, durably, before the step acts; who answered, or the thread's owner, and what reading it cost", async () => {
     for (const [answer, by] of [
-      [{ ...answered, usage: [{ costUsd: usd(1) }] }, "manager-17"],
+      [{ ...answered, usage: [{ costUsd: usd(1) }] }, "an approver"],
       [{ decision: { approved: true }, actor: undefined }, THREAD_OWNER],
     ] as const) {
       const { site, pauses } = setup();
@@ -362,7 +362,7 @@ describe("#1366: a pause that is no longer pending", () => {
 
     expect(await pauseStep(site, question)).toEqual({
       decision: { approved: true },
-      by: "manager-17",
+      by: "an approver",
       usage: [],
     });
     expect(mark).not.toHaveBeenCalled();
@@ -638,7 +638,7 @@ describe("#1356: a pause that is not this step's target's to send", () => {
 
     expect(await pauseStep(site, question)).toEqual({
       decision: { approved: false },
-      by: "ann",
+      by: "an approver",
       usage: [],
     });
   });

@@ -26,13 +26,20 @@ const CONFIRM: readonly OptionSpec[] = [
 ];
 
 /** What an erasure ends with. */
+const USAGE_EXIT: ExitCodeDoc = {
+  code: 2,
+  meaning:
+    "usage, or an erasure with neither --dry-run nor --confirm/--yes (usage.confirmation-required)",
+};
+
+const UNKNOWN_JOB_EXIT: ExitCodeDoc = {
+  code: 3,
+  meaning: "no erasure request has this id (erase.unknown-job)",
+};
+
 const EXITS: readonly [ExitCodeDoc, ...ExitCodeDoc[]] = [
   EXIT.ok,
-  {
-    code: 2,
-    meaning:
-      "usage, or an erasure with neither --dry-run nor --confirm/--yes (usage.confirmation-required)",
-  },
+  USAGE_EXIT,
   {
     code: 4,
     meaning:
@@ -51,16 +58,61 @@ const LEAF = {
   seeAlso: ["agboss holds list"],
 } as const;
 
+const JOB = {
+  ...LEAF,
+  options: [] as OptionSpec[],
+};
+
 export const ERASE_COMMAND: CommandSpec = {
   category: "Runtime & Operations",
   description:
     "Erases a person's data by key behind the cancel fence: a whole tenant, one owner of a tenant, or one thread of a tenant. Every request is a durable job: new starts for the selector are refused, live executions are cancelled and their undo drained, every tree is marked erased for good (no instance writes for it afterwards) and then every store executes its data map. The report says what was erased by store, what was kept and why, and what is out of reach (the tracing backend, logs, backups, eval cases in git). An owner's erasure does not select the traces the owner left as an actor in other owners' executions: the report says so.",
   summary:
     "erase a tenant's, an owner's or a thread's data behind the cancel fence, and report what was erased, kept and out of reach (tenant, owner, thread)",
-  usage: "agboss erase <tenant|owner|thread> [options]",
-  positionals: "tenant | owner | thread",
+  usage: "agboss erase <tenant|owner|thread|status|cancel> [options]",
+  positionals: "tenant | owner | thread | status <jobId> | cancel <jobId>",
   options: [],
   subcommands: {
+    status: {
+      ...JOB,
+      mutates: "read-only",
+      positionals: "<jobId>",
+      summary: "show where an erasure request is, by its job id",
+      usage: "agboss erase status <jobId> [--profile <list>] [--application <path>]",
+      options: [APPLICATION, ...PROFILE_OPTIONS],
+      description:
+        "Shows an erasure request by the id its report carried: the final report once it completed, its progress otherwise (blocked, erasing, cancelled). Changes nothing. An id no request has is erase.unknown-job.",
+      examples: [{ command: "agboss erase status 0c1f2e --json" }],
+      exitCodes: [EXIT.ok, USAGE_EXIT, UNKNOWN_JOB_EXIT],
+    },
+    cancel: {
+      ...JOB,
+      positionals: "<jobId>",
+      summary: "call off an erasure request that is still in phase 1 (blocked)",
+      usage:
+        "agboss erase cancel <jobId> (--dry-run | --yes) [--profile <list>] [--application <path>]",
+      options: [
+        flag("dry-run", "show the request and change nothing"),
+        flag("yes", "cancel without asking: required where stdin is not a terminal"),
+        APPLICATION,
+        ...PROFILE_OPTIONS,
+      ],
+      description:
+        "Atomically cancels a request that is still blocked (for instance blocked-by-undo, or made by mistake) and releases its block, so new starts for the selector are accepted again; the trees it already cancelled stay cancelled. Once phase 2 began (erased_at is irreversible) or after completion it fails closed: erase.cannot-cancel.",
+      examples: [
+        { command: "agboss erase cancel 0c1f2e --dry-run --json" },
+        { command: "agboss erase cancel 0c1f2e --yes --json" },
+      ],
+      exitCodes: [
+        EXIT.ok,
+        USAGE_EXIT,
+        UNKNOWN_JOB_EXIT,
+        {
+          code: 4,
+          meaning: "conflict: the request is past phase 1 (erase.cannot-cancel); nothing changed",
+        },
+      ],
+    },
     tenant: {
       ...LEAF,
       summary: "erase everything a tenant holds",

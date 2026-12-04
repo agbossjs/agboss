@@ -57,6 +57,7 @@ export const OTHER_CODES: readonly CliCode[] = [
     ["model.configuration", "a model setting does not fit its model"],
     ["profile.invalid", "a profile of src/config/ is not valid"],
     ["records.not-found", "the execution record was not found"],
+    ["erase.unknown-job", "no erasure request has this id"],
     ["records.not-kept", "the execution's record was not kept (retention.executionRecords)"],
     ["records.unreadable", "an executions export is not readable"],
     ["scaffold.project", "the project the scaffold works on is not valid"],
@@ -70,6 +71,10 @@ export const OTHER_CODES: readonly CliCode[] = [
     ["eval.fixtures-changed-after-review", "a judge's fixtures changed after they were reviewed"],
     ["eval.surface-changed", "a protected surface changed under a signature in progress"],
     ["holds.change-failed", "some held executions could not be changed: their holds stand"],
+    [
+      "erase.cannot-cancel",
+      "an erasure past phase 1 (erasing or completed) is not called off: erased_at is irreversible",
+    ],
     [
       "erase.blocked-by-undo",
       "an erasure waits: an execution has not drained its undo, nothing was erased and the block stays",

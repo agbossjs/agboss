@@ -4,6 +4,7 @@ import {
   ErasureKind,
   ErasureStatus,
   selectorKeyOf,
+  type ErasureCancelOutcome,
   type ErasureJob,
   type ErasureOpen,
   type ErasureSelector,
@@ -63,7 +64,9 @@ export function openedErasure(
   const { selector } = request;
   const key = selectorKeyOf(selector);
   const existing = database
-    .prepare("SELECT * FROM agboss_erasure_jobs WHERE selector_key = ? AND status <> 'completed'")
+    .prepare(
+      "SELECT * FROM agboss_erasure_jobs WHERE selector_key = ? AND status NOT IN ('completed', 'cancelled')",
+    )
     .get(key);
   if (existing !== undefined) return jobOf(existing);
   const owner = selector.kind === ErasureKind.Owner ? selector.ownerId : null;
@@ -98,7 +101,7 @@ export function erasureJobById(database: DatabaseSync, jobId: string): ErasureJo
 export function unfinishedJobs(database: DatabaseSync, limit: number): readonly ErasureJob[] {
   return database
     .prepare(
-      "SELECT * FROM agboss_erasure_jobs WHERE status <> 'completed' ORDER BY created_at, job_id LIMIT ?",
+      "SELECT * FROM agboss_erasure_jobs WHERE status NOT IN ('completed', 'cancelled') ORDER BY created_at, job_id LIMIT ?",
     )
     .all(limit)
     .map(jobOf);
@@ -113,7 +116,7 @@ export function claimedJob(
   const { changes } = database
     .prepare(
       `UPDATE agboss_erasure_jobs SET epoch = epoch + 1, lease_until = ?
-       WHERE job_id = ? AND status <> 'completed' AND lease_until <= ?`,
+       WHERE job_id = ? AND status NOT IN ('completed', 'cancelled') AND lease_until <= ?`,
     )
     .run(until.now + until.duration, jobId, until.now);
   return Number(changes) === 1 ? erasureJobById(database, jobId) : undefined;
@@ -129,7 +132,7 @@ export function savedJobState(
   const { changes } = database
     .prepare(
       `UPDATE agboss_erasure_jobs SET status = ?, state = ?, lease_until = ?
-       WHERE job_id = ? AND epoch = ? AND status <> 'completed' AND lease_until > ?`,
+       WHERE job_id = ? AND epoch = ? AND status NOT IN ('completed', 'cancelled') AND lease_until > ?`,
     )
     .run(next.status, next.state, until.now + until.duration, job.jobId, job.epoch, until.now);
   return Number(changes) === 1;
@@ -140,10 +143,30 @@ export function finishedJob(database: DatabaseSync, job: ErasureJob, report: str
   const { changes } = database
     .prepare(
       `UPDATE agboss_erasure_jobs SET status = 'completed', state = ?, lease_until = 0
-       WHERE job_id = ? AND epoch = ? AND status <> 'completed'`,
+       WHERE job_id = ? AND epoch = ? AND status NOT IN ('completed', 'cancelled')`,
     )
     .run(report, job.jobId, job.epoch);
   if (Number(changes) !== 1) return false;
   database.prepare("DELETE FROM agboss_erasure_blocks WHERE job_id = ?").run(job.jobId);
   return true;
+}
+
+/**
+ * Calls a request off while it is in phase 1: one conditional `UPDATE … WHERE status = 'blocked'`, so of a cancel
+ * and a runner that moves it to phase 2 exactly one wins; the block's row is deleted with it and the epoch raised.
+ */
+export function cancelledErasure(database: DatabaseSync, jobId: string): ErasureCancelOutcome {
+  const { changes } = database
+    .prepare(
+      `UPDATE agboss_erasure_jobs SET status = 'cancelled', epoch = epoch + 1, lease_until = 0
+       WHERE job_id = ? AND status = 'blocked'`,
+    )
+    .run(jobId);
+  if (Number(changes) === 1)
+    database.prepare("DELETE FROM agboss_erasure_blocks WHERE job_id = ?").run(jobId);
+  const job = erasureJobById(database, jobId);
+  if (job === undefined) return { kind: "unknown" };
+  return job.status === ErasureStatus.Cancelled
+    ? { kind: "cancelled", job }
+    : { kind: "refused", status: job.status };
 }

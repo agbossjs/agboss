@@ -14,6 +14,16 @@ export class ErasureError extends AGBossError {
   static override readonly code: string = "erasure.refused";
 }
 
+/** `cancelErasure` of a request past phase 1 (its `Erasing` began or it completed): the irreversible mark is set, nothing is called off. */
+export class ErasureCannotCancelError extends ErasureError {
+  static override readonly code: string = "erasure.cannot-cancel";
+}
+
+/** An erasure request id nobody opened (`cancelErasure`, `erasureStatus`). */
+export class ErasureUnknownJobError extends ErasureError {
+  static override readonly code: string = "erasure.unknown-job";
+}
+
 export const SAMPLE = 100;
 const PAGE = 500;
 

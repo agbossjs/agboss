@@ -115,7 +115,7 @@ describe("pause seam", () => {
     expect(done.output).toEqual({ text: "Understood, not sending." });
     expect(sent).toEqual([]);
     expect(alpha.sent[1]?.at(-1)?.text).toBe(
-      "Tool error: the call was rejected by tester: not now",
+      "Tool error: the call was rejected by the thread's owner: not now",
     );
   });
 
@@ -137,7 +137,9 @@ describe("pause seam", () => {
 
     await resumeWith(paused, { approved: false }, deps);
 
-    expect(alpha.sent[1]?.at(-1)?.text).toBe("Tool error: the call was rejected by tester");
+    expect(alpha.sent[1]?.at(-1)?.text).toBe(
+      "Tool error: the call was rejected by the thread's owner",
+    );
   });
 
   it("keeps FinOps consistent: no spend recorded twice across pause and resume", async () => {

@@ -12,6 +12,7 @@ import { testWith } from "../../src/testing/index.js";
 import { execute } from "../helpers/flow.js";
 import { ExecutionRecordRepository } from "../../src/infrastructure/execution-record.repository.js";
 import { replyWith } from "../../src/testing/index.js";
+import { hours } from "../../src/units/index.js";
 import {
   AnswerDto,
   ApplicationsApplication,
@@ -128,5 +129,39 @@ describe("#1471: app.eraseData", () => {
       (await execute(app, OrderWorkflowStart, { text: "b" }, { threadId: "t-2", ownerId: "u-2" }))
         .status,
     ).toBeDefined();
+  });
+  test("a request still blocked is called off, reported, and the start it blocked goes through", async ({
+    app,
+    mockModel,
+  }) => {
+    mockModel(Clerk).thenReturn(replyWith(AnswerDto, { text: "ok" }));
+    await app.ready();
+    const leases = app.resolve(ExecutionLeaseRepository);
+    await leases.openErasure({
+      jobId: "mistaken",
+      selector: { kind: "owner" as never, tenantId: "default", ownerId: "u-1" },
+      options: "{}",
+    });
+    // another instance's runner holds it (the recovery sweep leaves a held job alone)
+    await leases.claimErasure("mistaken", hours(1));
+    const status = await app.erasureStatus("mistaken");
+    expect(status?.status).toBe(EraseStatus.Running);
+
+    const report = await app.cancelErasure("mistaken");
+    expect(report.status).toBe(EraseStatus.Cancelled);
+    expect((await app.erasureStatus("mistaken"))?.status).toBe(EraseStatus.Cancelled);
+    await execute(app, OrderWorkflowStart, { text: "a" }, { threadId: "t-1", ownerId: "u-1" });
+  });
+
+  test("a completed request is not called off, and an unknown id is refused", async ({ app }) => {
+    const done = await app.eraseData({ ownerId: "u-9" });
+    await expect(app.cancelErasure(done.jobId)).rejects.toMatchObject({
+      code: "erasure.cannot-cancel",
+    });
+    await expect(app.cancelErasure("nobody")).rejects.toMatchObject({
+      code: "erasure.unknown-job",
+    });
+    expect((await app.erasureStatus(done.jobId))?.status).toBe(EraseStatus.Completed);
+    expect(await app.erasureStatus("nobody")).toBeUndefined();
   });
 });

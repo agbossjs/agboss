@@ -47,6 +47,8 @@ export enum EraseStatus {
   Running = "running",
   /** Everything ran; the report is final. */
   Completed = "completed",
+  /** Called off in phase 1 (`app.cancelErasure`): nothing was erased and the block is released. */
+  Cancelled = "cancelled",
 }
 
 /** Rows by collection of a store. */
@@ -119,4 +121,19 @@ export interface EraseCommands {
    * returns the same report. An unknown owner returns a report of zeros. The report says what is out of reach.
    */
   eraseData(selection: EraseSelection, options?: EraseOptions): Promise<EraseReport>;
+
+  /**
+   * Calls a request off while it is in phase 1 (its status `blocked-by-undo`: an undo that does not drain, or a
+   * request made by mistake): atomically sets the job `cancelled` and releases its block, so new starts for the
+   * selector are accepted again. The trees it already cancelled stay cancelled. Once phase 2 began (`erased_at`
+   * is irreversible) or after completion it fails closed: `ErasureCannotCancelError` (`erasure.cannot-cancel`);
+   * an id no request has: `ErasureError`. Asking for a request already cancelled returns its report again.
+   */
+  cancelErasure(jobId: string): Promise<EraseReport>;
+
+  /**
+   * Where a request is, by its id (what `agboss erase status <jobId>` shows): the final report once completed,
+   * the progress so far otherwise; `undefined` for an id no request has.
+   */
+  erasureStatus(jobId: string): Promise<EraseReport | undefined>;
 }

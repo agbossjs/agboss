@@ -174,7 +174,6 @@ export const probesOf = (
   | "listHeld"
   | "liftHold"
   | "cancelHeld"
-  | "eraseData"
   | "getStatusHistory"
   | "recordFeedback"
 > => ({
@@ -184,7 +183,6 @@ export const probesOf = (
   liftHold: (command) => checked(environment, async () => (await probed()).app.liftHold(command)),
   cancelHeld: (command) =>
     checked(environment, async () => (await probed()).app.cancelHeld(command)),
-  eraseData: (a, b) => checked(environment, async () => (await probed()).app.eraseData(a, b)),
   getStatusHistory: (threadId, options) =>
     checked(environment, async () => (await probed()).app.getStatusHistory(threadId, options)),
   checkLiveness: () => checked(environment, async () => (await probed()).app.checkLiveness()),

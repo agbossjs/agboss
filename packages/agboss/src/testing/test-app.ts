@@ -15,6 +15,7 @@ import type { ToolOutput } from "../tools/index.js";
 import { isListedProvider, rememberListedProviders } from "../application/listed-providers.js";
 import { meshSettingsOf, rememberMeshSettings } from "../mesh/mesh-settings.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import { erasureProbesOf } from "./test-app-erase.js";
 import {
   checked,
   forwardedControlOf,
@@ -53,6 +54,8 @@ export interface TestApp extends Pick<
   | "liftHold"
   | "cancelHeld"
   | "eraseData"
+  | "cancelErasure"
+  | "erasureStatus"
   | "resolve"
 > {
   readonly clock: VirtualClock;
@@ -183,6 +186,7 @@ export function createTestApp(environment: TestEnvironment): TestApp {
     ...runsOf(environment, built),
     ...controlsOf(environment, built),
     ...probesOf(environment, probed),
+    ...erasureProbesOf((work) => checked(environment, work), probed),
     ready: () =>
       checked(environment, async () => {
         await built();

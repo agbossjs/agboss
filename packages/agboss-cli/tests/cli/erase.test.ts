@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ExecutionLeaseRepository, ExecutionTreeRepository } from "@agboss/core";
 import { createAppWith } from "@agboss/core/internal";
+import { hours } from "@agboss/core/units";
 import { SqliteCheckoutApplication } from "../../../agboss/tests/infrastructure/sqlite/fixtures/checkout.application.js";
 import { agboss, envelope } from "./agboss.js";
 
@@ -118,5 +119,59 @@ describe("#1471: agboss erase", () => {
     const all = await agboss(["erase", "tenant", ...BASE, "--yes", "--json"], CWD, ENV);
     expect(envelope(all).result as Report).toMatchObject({ status: "completed" });
     expect(await left()).toEqual([]);
+  });
+  it("status shows a completed request by its job id; an id nobody opened is erase.unknown-job (exit 3)", async () => {
+    const done = envelope(
+      await agboss(["erase", "owner", ...BASE, "--owner", "u-3", "--yes", "--json"], CWD, ENV),
+    ).result as Report & { readonly jobId: string };
+    const shown = envelope(
+      await agboss(["erase", "status", done.jobId, ...BASE, "--json"], CWD, ENV),
+    );
+    expect(shown.result as Report).toMatchObject({ status: "completed", jobId: done.jobId });
+    const unknown = await agboss(["erase", "status", "nobody", ...BASE, "--json"], CWD, ENV);
+    expect(unknown.code).toBe(3);
+    expect(envelope(unknown)).toMatchObject({ ok: false, error: { code: "erase.unknown-job" } });
+  });
+
+  it("cancel needs --yes or --dry-run, refuses a completed request (exit 4), and calls off a blocked one", async () => {
+    const done = envelope(
+      await agboss(["erase", "owner", ...BASE, "--owner", "u-4", "--yes", "--json"], CWD, ENV),
+    ).result as Report & { readonly jobId: string };
+    const unconfirmed = await agboss(["erase", "cancel", done.jobId, ...BASE, "--json"], CWD, ENV);
+    expect(unconfirmed.code).toBe(2);
+    expect(envelope(unconfirmed)).toMatchObject({ error: { code: "usage.confirmation-required" } });
+    const refused = await agboss(
+      ["erase", "cancel", done.jobId, ...BASE, "--yes", "--json"],
+      CWD,
+      ENV,
+    );
+    expect(refused.code).toBe(4);
+    expect(envelope(refused)).toMatchObject({ error: { code: "erase.cannot-cancel" } });
+
+    const app = await createAppWith(SqliteCheckoutApplication, { processEnv: ENV });
+    try {
+      const leases = app.resolve(ExecutionLeaseRepository);
+      await leases.openErasure({
+        jobId: "blocked-job",
+        selector: { kind: "owner" as never, tenantId: "default", ownerId: "u-5" },
+        options: "{}",
+      });
+      // a runner of another instance holds it: the CLI's own recovery sweep leaves a held job alone
+      await leases.claimErasure("blocked-job", hours(1));
+    } finally {
+      await app.close();
+    }
+    const dry = envelope(
+      await agboss(["erase", "cancel", "blocked-job", ...BASE, "--dry-run", "--json"], CWD, ENV),
+    );
+    expect(dry.result as Report).toMatchObject({ status: "running" });
+    const cancelled = envelope(
+      await agboss(["erase", "cancel", "blocked-job", ...BASE, "--yes", "--json"], CWD, ENV),
+    );
+    expect(cancelled.result as Report).toMatchObject({ status: "cancelled" });
+    const after = envelope(
+      await agboss(["erase", "status", "blocked-job", ...BASE, "--json"], CWD, ENV),
+    );
+    expect(after.result as Report).toMatchObject({ status: "cancelled" });
   });
 });

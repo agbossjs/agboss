@@ -79,6 +79,14 @@ export const eraseCallsOf = (surface: InstanceSurface, app: () => AnyTenantApp):
     const { eraseDataIn } = await lazyLoad(import("../app/erase-data.js"));
     return eraseDataIn(eraseSurfaceOf(surface, app), selection, options);
   },
+  cancelErasure: async (jobId) => {
+    const { cancelErasureIn } = await lazyLoad(import("../app/erase-jobs.js"));
+    return cancelErasureIn(eraseSurfaceOf(surface, app), jobId);
+  },
+  erasureStatus: async (jobId) => {
+    const { erasureStatusIn } = await lazyLoad(import("../app/erase-jobs.js"));
+    return erasureStatusIn(eraseSurfaceOf(surface, app), jobId);
+  },
 });
 
 /**

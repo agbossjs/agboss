@@ -80,7 +80,7 @@ describe("#946: a record found by a step key is reused only for its own question
 
     const answer = await pauseStep(siteOf(pauses), question);
 
-    expect(answer).toMatchObject({ decision: { approved: true }, by: "someone" });
+    expect(answer).toMatchObject({ decision: { approved: true }, by: "an approver" });
   });
 
   it("another question under the same key is refused, never answered; the message names the key, not the id", async () => {

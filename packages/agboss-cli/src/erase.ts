@@ -18,6 +18,7 @@ import { CliError, tenantOptionOf, usageError } from "./cli/errors.js";
 
 const COMMAND = "erase";
 type Subcommand = "tenant" | "owner" | "thread";
+type JobCommand = "status" | "cancel";
 
 interface Selection {
   readonly subcommand: Subcommand;
@@ -99,13 +100,70 @@ const lines = (context: CommandContext, report: EraseReport): void => {
     context.say(`undo unfinished: ${report.unfinishedUndo.join(", ")}`);
 };
 
+/** Calls the request off; one past phase 1 is `erase.cannot-cancel` (exit 4). */
+async function cancelled(
+  context: CommandContext,
+  app: Awaited<ReturnType<typeof createAppWith>>,
+  known: EraseReport,
+): Promise<CommandOutcome> {
+  try {
+    const report = await app.cancelErasure(known.jobId);
+    context.say(`request ${known.jobId}: ${report.status}`);
+    return { result: report };
+  } catch (error) {
+    if ((error as { code?: unknown }).code !== "erasure.cannot-cancel") throw error;
+    throw new CliError(
+      "conflict",
+      "erase.cannot-cancel",
+      `request ${known.jobId} is ${known.status}: only a request still in phase 1 (blocked) is called off`,
+    );
+  }
+}
+
+/** `agboss erase status|cancel <jobId>`: a request by its id. */
+async function handleJob(context: CommandContext, subcommand: JobCommand): Promise<CommandOutcome> {
+  const jobId = context.positionals[1];
+  if (jobId === undefined || jobId === "")
+    throw usageError(
+      COMMAND,
+      "usage.missing-argument",
+      `agboss erase ${subcommand} needs the job id the erasure's report carried`,
+    );
+  const dryRun = subcommand === "cancel" && flagOption(context.values, "dry-run");
+  if (subcommand === "cancel" && !dryRun && !flagOption(context.values, "yes"))
+    throw usageError(
+      COMMAND,
+      "usage.confirmation-required",
+      `agboss erase cancel releases the block of request ${jobId}: add --dry-run to see it, or --yes`,
+      { nextCommand: `agboss erase cancel ${jobId} --dry-run` },
+    );
+  const { application } = await loadCliApplication(context);
+  const app = await createAppWith(application, {
+    profile: textOption(context.values, "profile"),
+    processEnv: context.io.env,
+  });
+  try {
+    const known = await app.erasureStatus(jobId);
+    if (known === undefined)
+      throw new CliError("language", "erase.unknown-job", "no erasure request has this id");
+    if (subcommand === "status" || dryRun) {
+      context.say(`request ${jobId}: ${known.status}`);
+      return { result: known };
+    }
+    return await cancelled(context, app, known);
+  } finally {
+    await app.close();
+  }
+}
+
 export const handle: CommandHandler = async (context) => {
   const [subcommand] = context.positionals;
+  if (subcommand === "status" || subcommand === "cancel") return handleJob(context, subcommand);
   if (subcommand !== "tenant" && subcommand !== "owner" && subcommand !== "thread")
     throw usageError(
       COMMAND,
       "usage.missing-argument",
-      'expected "agboss erase tenant|owner|thread …"',
+      'expected "agboss erase tenant|owner|thread|status|cancel …"',
     );
   const selection = selectionOf(context, subcommand);
   assertConfirmed(context, selection);
