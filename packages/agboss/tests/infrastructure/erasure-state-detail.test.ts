@@ -468,6 +468,32 @@ describe.each([
     expect((await leases.erasureJobOf("a"))?.status).toBe(ErasureStatus.Erasing);
   });
 
+  it("the rewrite of an actor is the first of its hashes that has one", async () => {
+    const { leases } = make();
+    const rewrite = (lookupHash: string) => ({
+      lookupHash,
+      pseudonym: `anon:${lookupHash}`,
+      anonymiseOrgId: lookupHash === "h2",
+      keyChecks: ["k"],
+    });
+    const selector = { kind: ErasureKind.Actor as const, tenantId: "default", lookupHash: "h1" };
+    await leases.openErasure({
+      jobId: "a",
+      selector,
+      options: "{}",
+      actor: { sealedActorId: "s", rewrites: [rewrite("h1"), rewrite("h2")] },
+    });
+    const pseudonymOf = async (...hashes: string[]) =>
+      (await leases.actorRewriteOf("default", hashes))?.pseudonym;
+    expect(await pseudonymOf("h1", "h2")).toBe("anon:h1");
+    expect(await pseudonymOf("h2", "h1")).toBe("anon:h2");
+    expect(await pseudonymOf("zz", "h2")).toBe("anon:h2");
+    expect(await pseudonymOf("h1", "zz")).toBe("anon:h1");
+    expect(await pseudonymOf("zz")).toBeUndefined();
+    expect(await leases.actorRewriteOf("other", ["h1"])).toBeUndefined();
+    expect(await leases.actorRewriteOf("default", ["h2"])).toStrictEqual(rewrite("h2"));
+  });
+
   it("markErased keeps the mode of an external pause", async () => {
     const { leases } = make();
     const tree = { tenantId: "default", rootExecutionId: "r" };

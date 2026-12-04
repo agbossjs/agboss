@@ -301,6 +301,12 @@ export interface TreeFenceRow {
 export const treeKeyOf = (tenantId: string, rootExecutionId: string): string =>
   `${tenantId}\u0000${rootExecutionId}`;
 
+/** The tenant and the thread a status log's key names: made as a tree's key is. */
+export const threadOfStatusKey = (key: string): { tenantId: string; threadId: string } => {
+  const { tenantId, rootExecutionId } = treeOfKey(key);
+  return { tenantId, threadId: rootExecutionId };
+};
+
 /** The tenant and the root execution a tree's row key names (the inverse of `treeKeyOf`). */
 export const treeOfKey = (key: string): { tenantId: string; rootExecutionId: string } => {
   const at = key.indexOf("\u0000");

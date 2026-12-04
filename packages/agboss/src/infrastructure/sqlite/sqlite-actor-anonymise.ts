@@ -144,14 +144,10 @@ export interface ActorConnection {
 }
 
 /** The raw id, drained; then — when the organisation is asked for — the pseudonym, once through (the raw id may be gone already). */
-const passesOf = (request: ActorRequest): readonly { id: string; drain: boolean }[] => [
-  { id: request.actorId, drain: true },
-  ...(request.anonymiseOrgId ? [{ id: request.pseudonym, drain: false }] : []),
-];
-
-/** Whether a pass has no rows left: a drained one found none, a single one found less than a page. */
-const isPassOver = (pass: { drain: boolean }, done: number): boolean =>
-  done === 0 || (!pass.drain && done < BATCH);
+const passesOf = (request: ActorRequest): readonly { id: string; drain: boolean }[] => {
+  const raw = { id: request.actorId, drain: true };
+  return request.anonymiseOrgId ? [raw, { id: request.pseudonym, drain: false }] : [raw];
+};
 
 /**
  * A store's `anonymiseActor` on its connection: the rewrite recorded, then each table in batches of one transaction
@@ -190,7 +186,7 @@ export async function anonymisedOnSqlite(
           ),
         );
         if (pass.drain) counts[table.store] = (counts[table.store] ?? 0) + done;
-        if (isPassOver(pass, done)) break;
+        if (done === 0) break;
       }
   }
   return counts;

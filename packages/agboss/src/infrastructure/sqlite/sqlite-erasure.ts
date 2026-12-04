@@ -72,7 +72,7 @@ function unfinishedOf(database: DatabaseSync, request: ErasureOpen): ErasureJob 
   const unfinished = "status NOT IN ('completed', 'cancelled')";
   const hashes = request.actor === undefined ? undefined : lookupHashesOfOpen(request.actor);
   const existing =
-    selector.kind === ErasureKind.Actor && hashes !== undefined
+    hashes !== undefined
       ? database
           .prepare(
             `SELECT * FROM agboss_erasure_jobs WHERE tenant_id = ? AND kind = 'actor' AND ${unfinished}

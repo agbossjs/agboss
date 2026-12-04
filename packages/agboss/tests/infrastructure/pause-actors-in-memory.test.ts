@@ -37,8 +37,10 @@ describe("#1471: the in-memory pauses and mailboxes of an actor", () => {
       ["e", pause("t", { assignees: [], answer: { actor: { id: "emp-8" } } })],
     ]);
     const kept = pauses.get("c");
+    const unchanged = [pauses.get("b"), pauses.get("e")];
     expect(anonymised(pauses as never, new Map(), at, map)).toEqual({ pauses: 2, mailboxes: 0 });
-    expect(pauses.get("a")).toEqual(pause("t", { assignees: ["anon:1"] }));
+    expect(pauses.get("b")).toBe(unchanged[0]);
+    expect(pauses.get("a")).toStrictEqual(pause("t", { assignees: ["anon:1"] }));
     expect(pauses.get("c")).toBe(kept);
     expect(pauses.get("d")).toEqual(
       pause("t", { assignees: [], answer: { actor: { id: "anon:1" } } }),
@@ -71,10 +73,27 @@ describe("#1471: the in-memory pauses and mailboxes of an actor", () => {
       ["d", box("t", "p4", [{ assignees: ["emp-7", "emp-7"] }])],
     ]);
     const untouched = mailboxes.get("c");
+    const plain = mailboxes.get("b");
     expect(anonymised(new Map(), mailboxes as never, at, map)).toEqual({ pauses: 0, mailboxes: 2 });
     expect(mailboxes.get("a")).toEqual(box("t", "p1", [{ actor: { id: "anon:1" } }]));
     expect(mailboxes.get("d")).toEqual(box("t", "p4", [{ assignees: ["anon:1", "anon:1"] }]));
     expect(mailboxes.get("c")).toBe(untouched);
+    expect(mailboxes.get("b")).toBe(plain);
+  });
+
+  it("an organisation-only pass changes a mailbox and counts none", () => {
+    const mailboxes = new Map<string, unknown>([
+      ["a", box("t", "p1", [{ actor: { id: "anon:1", orgId: "acme" } }])],
+    ]);
+    const orgMap = anonymisingMap(ring, "t", {
+      id: "emp-7",
+      pseudonym: "anon:1",
+      anonymiseOrgId: true,
+    });
+    expect(anonymised(new Map(), mailboxes as never, at, orgMap).mailboxes).toBe(0);
+    expect(mailboxes.get("a")).toEqual(
+      box("t", "p1", [{ actor: { id: "anon:1", orgId: "anon-org:acme" } }]),
+    );
   });
 
   it("finds the mailboxes of one pause of one tenant", () => {

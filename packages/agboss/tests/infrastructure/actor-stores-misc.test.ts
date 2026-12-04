@@ -58,7 +58,13 @@ describe("#1471: the in-memory history's anonymisation", () => {
     database.executionHistory.set("b", history("t", "emp-8"));
     database.executionHistory.set("c", history("other", "emp-7"));
     database.executionHistory.set("d", { tenantId: "t", pauses: [], children: [] } as never);
+    const untouched = [database.executionHistory.get("b"), database.executionHistory.get("d")];
     expect(anonymised(database, request())).toEqual({ execution_history: 1 });
+    expect([database.executionHistory.get("b"), database.executionHistory.get("d")]).toEqual(
+      untouched,
+    );
+    expect(database.executionHistory.get("b")).toBe(untouched[0]);
+    expect(database.executionHistory.get("d")).toBe(untouched[1]);
     expect(database.executionHistory.get("a")).toEqual(history("t", pseudonym));
     expect(database.executionHistory.get("b")).toEqual(history("t", "emp-8"));
     expect(database.executionHistory.get("c")).toEqual(history("other", "emp-7"));
@@ -70,8 +76,13 @@ describe("#1471: the in-memory history's anonymisation", () => {
   it("a record that names the pseudonym only is rewritten when the organisation is asked for, and counts none", () => {
     const database = new InMemoryDatabase();
     database.executionHistory.set("a", history("t", pseudonym));
+    const named = database.executionHistory.get("a");
     expect(anonymised(database, request(false))).toEqual({ execution_history: 0 });
-    expect(database.executionHistory.get("a")).toEqual(history("t", pseudonym));
+    expect(database.executionHistory.get("a")).toBe(named);
+    database.executionHistory.set("e", history("t", "emp-8"));
+    const other = database.executionHistory.get("e");
+    anonymised(database, request(true));
+    expect(database.executionHistory.get("e")).toBe(other);
     expect(anonymised(database, request(true))).toEqual({ execution_history: 0 });
     expect(database.executionHistory.get("a")).toEqual({
       tenantId: "t",

@@ -144,6 +144,25 @@ describe("#1471: the walkers keep what is not an actor", () => {
     });
   });
 
+  it("a pause answer names its actor only: assignees and a trail beside it are not read", () => {
+    const answer = {
+      actor: { id: "emp-7" },
+      assignees: ["emp-7"],
+      trail: [{ actor: { id: "emp-7" } }],
+    };
+    expect(rewrittenActors(ActorShape.PauseAnswer, answer, map)).toStrictEqual({
+      ...answer,
+      actor: { id: "<emp-7>" },
+    });
+    expect(actorIdsOf(ActorShape.PauseAnswer, answer)).toStrictEqual(["emp-7"]);
+  });
+
+  it("a text or a number where an object is read is kept as it is, never spread into one", () => {
+    expect(rewrittenActors(ActorShape.Pause, "emp-7", map)).toBe("emp-7");
+    expect(rewrittenActors(ActorShape.Pause, 7, map)).toBe(7);
+    expect(rewrittenActors(ActorShape.Pause, true, map)).toBe(true);
+  });
+
   it("a transition's actor is one id: text mapped, anything else kept", () => {
     expect(rewrittenActors(ActorShape.Transition, "emp-7", map)).toBe("<emp-7>");
     expect(rewrittenActors(ActorShape.Transition, 5, map)).toBe(5);

@@ -42,6 +42,12 @@ const actorsOfRows = (db: DatabaseSync, sql: string): string[] =>
     .all()
     .map((row) => String(row.v));
 
+const allIndexRows = (db: DatabaseSync): [string, string, string][] =>
+  db
+    .prepare("SELECT actor_id, store, ref FROM agboss_actor_index ORDER BY actor_id, ref")
+    .all()
+    .map((row) => [String(row.actor_id), String(row.store), String(row.ref)]);
+
 describe("#1471: a batch of the anonymisation", () => {
   it("rewrites the rows the index names by an integer key, re-indexes them, and the delete trigger still finds them", () => {
     const { db } = file();
@@ -62,6 +68,12 @@ describe("#1471: a batch of the anonymisation", () => {
       ["th1", 1],
       ["th1", 2],
       ["th1", 3],
+    ]);
+    expect(allIndexRows(db)).toEqual([
+      [pseudonym, "thread_status_transitions", '["th1",1]'],
+      [pseudonym, "thread_status_transitions", '["th1",2]'],
+      [pseudonym, "thread_status_transitions", '["th1",3]'],
+      ["emp-8", "thread_status_transitions", '["th2",1]'],
     ]);
     expect(anonymisedBatch(db, TRANSITIONS_ACTORS, given)).toBe(0);
     db.exec("DELETE FROM thread_status_transitions WHERE thread_id = 'th1'");
@@ -105,6 +117,29 @@ describe("#1471: a batch of the anonymisation", () => {
     expect(() => anonymisedBatch(db, TRANSITIONS_ACTORS, given)).toThrow(
       "the thread_status_transitions row of an anonymised actor could not be written",
     );
+  });
+
+  it("a row whose two columns change is written in one statement, and indexed by every id it names", () => {
+    const { db } = file();
+    db.prepare(
+      `INSERT INTO pauses (tenant_id, pause_id, step_key, root_execution_id, status, is_sent, pause, answer)
+       VALUES ('t', 'p1', 's', 'r', 'resolved', 1, ?, ?)`,
+    ).run(
+      JSON.stringify({ assignees: ["emp-7", "emp-9"] }),
+      JSON.stringify({ actor: { id: "emp-7" } }),
+    );
+    actorsOf(db).index(PAUSES_ACTORS, "t", ["p1"], ["emp-7", "emp-9"]);
+    expect(anonymisedBatch(db, PAUSES_ACTORS, given)).toBe(1);
+    expect(db.prepare("SELECT pause, answer FROM pauses").all()).toEqual([
+      {
+        pause: JSON.stringify({ assignees: [pseudonym, "emp-9"] }),
+        answer: JSON.stringify({ actor: { id: pseudonym } }),
+      },
+    ]);
+    expect(allIndexRows(db)).toEqual([
+      [pseudonym, "pauses", '["p1"]'],
+      ["emp-9", "pauses", '["p1"]'],
+    ]);
   });
 
   const notice = (db: DatabaseSync, pause: string, recipient: string, actor: string): void => {

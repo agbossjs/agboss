@@ -61,7 +61,7 @@ function walked(
   if (!isObject(value)) return value;
   const next: Json = { ...value };
   for (const [name, walk] of Object.entries(fields))
-    if (name in value && value[name] !== undefined) next[name] = walk(value[name]);
+    if (value[name] !== undefined) next[name] = walk(value[name]);
   return next;
 }
 

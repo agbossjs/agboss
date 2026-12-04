@@ -3,7 +3,11 @@
  * block rows, the job rows it refuses to read when corrupt, the claim's refusal of another owner's thread, the
  * lease store's own data map executed, and the checkpoint that scrubs the log.
  */
-import { describe, expect, it } from "vitest";
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it, vi } from "vitest";
+import { StoreError } from "../../src/core/error-families/store-errors.js";
+import { systemClock } from "../../src/infrastructure/clock.js";
+import { seconds } from "../../src/units/index.js";
 import { ErasureInProgressError } from "../../src/core/erasure-errors.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
@@ -226,6 +230,66 @@ describe("#1471: the lease store's data map, executed", () => {
     expect(await erase(thread("th"))).toEqual(done(1));
     expect(await erase(tenant)).toEqual(done(2));
   });
+});
+
+describe("#1471: every erasure write of the lease store waits for another process's lock", () => {
+  const writes: readonly [
+    string,
+    (leases: ReturnType<typeof make>["leases"]) => Promise<unknown>,
+  ][] = [
+    [
+      "openErasure",
+      (leases) => leases.openErasure({ jobId: "j", selector: tenant, options: "{}" }),
+    ],
+    ["claimErasure", (leases) => leases.claimErasure("j", seconds(30))],
+    ["cancelErasure", (leases) => leases.cancelErasure("j")],
+    ["markErased", (leases) => leases.markErased({ tenantId: "t", rootExecutionId: "r" })],
+    [
+      "eraseData",
+      (leases) =>
+        leases.eraseData({
+          scope: tenant,
+          keys: () => Promise.resolve({ roots: [], threads: [] }),
+        }),
+    ],
+  ];
+
+  it.each(writes)(
+    "%s held past the deadline is StoreError.LockTimeout, never `database is locked`",
+    async (_name, write) => {
+      const path = temporarySqlitePath();
+      const connection = connectionTo(path);
+      const leases = new SqliteExecutionLeaseRepository(
+        connection,
+        storeClockOf(new VirtualClock()),
+        applicationContextOf({
+          name: "a",
+          version: "1.0.0",
+          instanceId: "i",
+          startedAt: new Date(0),
+          profiles: ["test"],
+        }),
+      );
+      const holder = new DatabaseSync(path);
+      holder.exec("PRAGMA busy_timeout = 0");
+      holder.exec("BEGIN IMMEDIATE");
+      let looks = 0;
+      const spy = vi
+        .spyOn(systemClock, "monotonicNow")
+        .mockImplementation(() => (looks += 3_600_000));
+      try {
+        const failed = await (async () => write(leases))().then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+        expect(failed).toBeInstanceOf(StoreError.LockTimeout);
+      } finally {
+        spy.mockRestore();
+        holder.exec("ROLLBACK");
+        holder.close();
+      }
+    },
+  );
 });
 
 describe("#1471: the checkpoint that scrubs the log", () => {

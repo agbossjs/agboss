@@ -5,7 +5,7 @@ import {
   type ReachedRun,
   type StoreErasure,
 } from "./execution-erasure.js";
-import type { InMemoryDatabase } from "./in-memory-database.js";
+import { threadOfStatusKey, type InMemoryDatabase } from "./in-memory-database.js";
 import { scopeKeysOf } from "./in-memory-erase.js";
 import { erasedByMap, type ScopeKeys } from "./sqlite/sqlite-erase-by-map.js";
 import { EXECUTION_RECORD_DATA_MAP } from "./store-data-maps.js";
@@ -34,7 +34,7 @@ export function ownedThreadsOf(
     database
       .prepare("SELECT thread_id AS thread FROM thread_owners WHERE tenant_id = ? AND owner = ?")
       .all(scope.tenantId, scope.ownerId)
-      .flatMap((row) => (typeof row.thread === "string" ? [row.thread] : [])),
+      .map((row) => String(row.thread)),
   );
 }
 
@@ -43,6 +43,7 @@ export function withErasedHistory(
   database: InMemoryDatabase,
   target: ErasureTarget,
   done: StoreErasure,
+  // Stryker disable next-line ArrayDeclaration: equivalent: no thread is named by the text the mutant puts there, nor by any other that no thread has
   owned: readonly string[] = [],
 ): StoreErasure {
   const { scope } = target;
@@ -50,7 +51,7 @@ export function withErasedHistory(
   const isThread = new Set([...threads, ...owned]);
   let history = 0;
   for (const key of [...database.statusTransitions.keys()]) {
-    const [tenantId = "", threadId = ""] = key.split("\u0000");
+    const { tenantId, threadId } = threadOfStatusKey(key);
     const isIn =
       tenantId === scope.tenantId && (scope.kind === ErasureKind.Tenant || isThread.has(threadId));
     if (isIn && database.statusTransitions.delete(key)) history += 1;

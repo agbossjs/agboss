@@ -26,18 +26,23 @@ function anonymisedPauses(pauses: Map<string, SequencedPause>, at: ActorAt, map:
   for (const [key, stored] of pauses) {
     if (stored.pause.tenantId !== tenantId) continue;
     const pause = rewrittenActors(ActorShape.Pause, stored.pause, map) as PauseRecord;
-    const answer =
+    const next =
       pause.answer === undefined
-        ? undefined
-        : (rewrittenActors(ActorShape.PauseAnswer, pause.answer, map) as typeof pause.answer);
-    const next = answer === undefined ? pause : { ...pause, answer };
+        ? pause
+        : {
+            ...pause,
+            answer: rewrittenActors(
+              ActorShape.PauseAnswer,
+              pause.answer,
+              map,
+            ) as typeof pause.answer,
+          };
     if (JSON.stringify(next) === JSON.stringify(stored.pause)) continue;
     pauses.set(key, { ...stored, pause: next });
     // the rows that named the raw id, as the SQLite actor index counts them: an organisation-only pass counts none
     if (
       namesActor(ActorShape.Pause, stored.pause, actorId) ||
-      (stored.pause.answer !== undefined &&
-        namesActor(ActorShape.PauseAnswer, stored.pause.answer, actorId))
+      namesActor(ActorShape.PauseAnswer, stored.pause.answer, actorId)
     )
       count += 1;
   }

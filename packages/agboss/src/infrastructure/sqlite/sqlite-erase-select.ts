@@ -31,6 +31,9 @@ export interface IdSet {
   readonly values: readonly string[];
 }
 
+/** The empty set. */
+const NO_IDS: IdSet = { sql: "SELECT value FROM json_each('[]')", values: [] };
+
 const jsonList = (list: readonly string[]): IdSet => ({
   sql: "SELECT value FROM json_each(?)",
   values: [JSON.stringify(list)],
@@ -59,18 +62,21 @@ function ownedThreads(
   tenantId: string,
   ownerId: string,
 ): readonly string[] {
-  return Object.entries(map.collections).flatMap(([name, { keys }]) => {
-    const tenant = keys[DataKey.Tenant];
-    const owner = keys[DataKey.Owner];
-    const thread = keys[DataKey.Thread];
-    if (tenant === undefined || owner === undefined || thread === undefined) return [];
-    return database
-      .prepare(
-        `SELECT ${thread} AS thread FROM ${name} WHERE ${tenant} = ? AND ${owner} = ? AND ${thread} IS NOT NULL`,
-      )
-      .all(tenantId, ownerId)
-      .map((row) => String(row.thread));
-  });
+  return Object.entries(map.collections)
+    .filter(([, { keys }]) =>
+      [DataKey.Tenant, DataKey.Owner, DataKey.Thread].every((key) => keys[key] !== undefined),
+    )
+    .flatMap(([name, { keys }]) => {
+      const tenant = String(keys[DataKey.Tenant]);
+      const owner = String(keys[DataKey.Owner]);
+      const thread = String(keys[DataKey.Thread]);
+      return database
+        .prepare(
+          `SELECT ${thread} AS thread FROM ${name} WHERE ${tenant} = ? AND ${owner} = ? AND ${thread} IS NOT NULL`,
+        )
+        .all(tenantId, ownerId)
+        .map((row) => String(row.thread));
+    });
 }
 
 /** The sets a selection reads: from the fence rows of the same file, or from the lists the caller gives. */
@@ -82,11 +88,10 @@ export function selectionOf(
 ): Selection {
   const { key, column } = scopeKeyOf(scope);
   // the threads an owner holds are the ones the records say it owns: a thread id a claim wrote on a fence row proves nothing
-  const owned = jsonList(
+  const owned =
     scope.kind === ErasureKind.Owner
-      ? ownedThreads(database, map, scope.tenantId, scope.ownerId)
-      : [],
-  );
+      ? jsonList(ownedThreads(database, map, scope.tenantId, scope.ownerId))
+      : NO_IDS;
   if (lists !== undefined)
     return {
       scope,

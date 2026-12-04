@@ -84,13 +84,19 @@ export function withoutSeal(job: ErasureJob): ErasureJob {
 
 /** Whether an unfinished job is the request's: the same selector (an actor's: under any of its lookup hashes). */
 export function isRequestedJob(job: ErasureJob, request: ErasureOpen): boolean {
-  const { selector } = job;
-  if (selector.kind === ErasureKind.Actor && request.actor !== undefined)
-    return (
-      selector.tenantId === request.selector.tenantId &&
-      lookupHashesOfOpen(request.actor).includes(selector.lookupHash)
-    );
-  return selectorKeyOf(selector) === selectorKeyOf(request.selector);
+  const { actor } = request;
+  // an actor's request is the job of any of its hashes (the key may have rotated); another's, the job of its selector
+  const keys =
+    actor === undefined
+      ? [selectorKeyOf(request.selector)]
+      : lookupHashesOfOpen(actor).map((lookupHash) =>
+          selectorKeyOf({
+            kind: ErasureKind.Actor,
+            tenantId: request.selector.tenantId,
+            lookupHash,
+          }),
+        );
+  return keys.includes(selectorKeyOf(job.selector));
 }
 
 /** An anonymised actor of a tenant, as the rewrite table keeps it: by the one-way lookup hash, never by the id. */

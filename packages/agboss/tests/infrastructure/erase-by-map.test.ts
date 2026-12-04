@@ -103,6 +103,12 @@ const MAP: DataMap = {
       { [DataKey.Tenant]: "tenant_id" },
       { tenant_id: DataKind.None },
     ),
+    // owner and thread but no tenant: no tenant, no selection, and no read of its threads either
+    loose: collection(
+      ErasureAction.Delete,
+      { [DataKey.Owner]: "owner_id", [DataKey.Thread]: "thread_id" },
+      { owner_id: DataKind.None, thread_id: DataKind.None },
+    ),
     // no key at all: never selected
     keyless: collection(ErasureAction.Delete, {}, { x: DataKind.None }),
     agboss_actor_index: collection(
@@ -146,6 +152,7 @@ function database(): DatabaseSync {
     CREATE TABLE fenced_effect_results (tenant_id TEXT, root_id TEXT, result TEXT, erased INTEGER DEFAULT 0);
     CREATE TABLE kept (tenant_id TEXT, owner_id TEXT, secret TEXT);
     CREATE TABLE tenant_only (tenant_id TEXT);
+    CREATE TABLE loose (owner_id TEXT, thread_id TEXT);
     CREATE TABLE keyless (x TEXT);
     CREATE TABLE agboss_actor_index (tenant_id TEXT);
     CREATE TABLE agboss_actor_rewrites (tenant_id TEXT);
@@ -170,6 +177,7 @@ function database(): DatabaseSync {
     INSERT INTO fenced_effect_results VALUES ('t', 'r1', 'p', 0), ('t', 'r2', 'p', 0);
     INSERT INTO kept VALUES ('t', 'u1', 'secret');
     INSERT INTO tenant_only VALUES ('t'), ('o');
+    INSERT INTO loose VALUES ('u1', 'th5');
     INSERT INTO keyless VALUES ('x');
     INSERT INTO agboss_actor_index VALUES ('t'), ('o');
     INSERT INTO agboss_actor_rewrites VALUES ('t'), ('o');
@@ -195,7 +203,7 @@ describe("#1471: a data map executed on a SQLite file", () => {
       erased: { things: 5, events: 2, pauses: 1, pause_assignees: 2, terns: 1, scores: 2 },
       tombstoned: { tombs: 1, fenced_effect_results: 1 },
       cleared: { notes: 1 },
-      notSelected: ["tenant_only", "keyless"],
+      notSelected: ["tenant_only", "loose", "keyless"],
     });
     expect(tags(db, "things")).toEqual(["thread-th1", "other", "other-tenant"]);
     expect(tags(db, "events")).toEqual(["th2", "null", "o-th5"]);
@@ -235,6 +243,7 @@ describe("#1471: a data map executed on a SQLite file", () => {
       "pause_assignees",
       "notes",
       "tenant_only",
+      "loose",
       "keyless",
       "pauses",
     ]);
@@ -260,7 +269,7 @@ describe("#1471: a data map executed on a SQLite file", () => {
     });
     expect(report.tombstoned).toEqual({ tombs: 2, fenced_effect_results: 2 });
     expect(report.cleared).toEqual({ notes: 2 });
-    expect(report.notSelected).toEqual(["keyless"]);
+    expect(report.notSelected).toEqual(["loose", "keyless"]);
     expect(tags(db, "things")).toEqual(["other-tenant"]);
     expect(tags(db, "scores", "v")).toEqual(["s4"]);
   });

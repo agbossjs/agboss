@@ -19,9 +19,9 @@ export async function erasedPauses(
 ): Promise<StoreErasure> {
   const { scope } = target;
   const everything = scope.kind === ErasureKind.Tenant;
-  const { roots, threads } = everything ? { roots: [], threads: [] } : await target.keys();
-  const isRoot = new Set(roots);
-  const isThread = new Set(threads);
+  const keys = everything ? undefined : await target.keys();
+  const isRoot = new Set(keys?.roots);
+  const isThread = new Set(keys?.threads);
   const pauses = parts
     .pauses()
     .filter(
