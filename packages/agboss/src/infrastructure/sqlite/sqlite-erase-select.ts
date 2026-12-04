@@ -31,9 +31,6 @@ export interface IdSet {
   readonly values: readonly string[];
 }
 
-/** The empty set. */
-const NO_IDS: IdSet = { sql: "SELECT value FROM json_each('[]')", values: [] };
-
 const jsonList = (list: readonly string[]): IdSet => ({
   sql: "SELECT value FROM json_each(?)",
   values: [JSON.stringify(list)],
@@ -51,7 +48,8 @@ const scopeKeyOf = (
 export interface Selection {
   readonly scope: Exclude<ErasureScope, { kind: ErasureKind.Tenant }>;
   readonly roots: IdSet;
-  readonly threads: IdSet;
+  /** The threads an owner's records say it holds; none for a thread's scope, which reaches its own rows by its key. */
+  readonly threads: IdSet | undefined;
   readonly executions: IdSet;
 }
 
@@ -91,7 +89,7 @@ export function selectionOf(
   const owned =
     scope.kind === ErasureKind.Owner
       ? jsonList(ownedThreads(database, map, scope.tenantId, scope.ownerId))
-      : NO_IDS;
+      : undefined;
   if (lists !== undefined)
     return {
       scope,
@@ -138,8 +136,9 @@ function belowTenant(
   if (direct !== undefined) alternatives.push({ sql: `${direct} = ?`, values: [key] });
   const thread = keys[DataKey.Thread];
   // a collection that carries the owner is selected by it (and by root and execution), never by a thread id another claim named;
-  // a thread's scope reaches its own rows through `direct` already, so its set of threads is empty
-  if (thread !== undefined && keys[DataKey.Owner] === undefined) within(thread, selection.threads);
+  // a thread's scope reaches its own rows through `direct` already, and has no set of threads
+  if (thread !== undefined && keys[DataKey.Owner] === undefined && selection.threads !== undefined)
+    within(thread, selection.threads);
   if (alternatives.length === 0) return undefined;
   return [
     {
