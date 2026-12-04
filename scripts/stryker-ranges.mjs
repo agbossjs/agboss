@@ -20,6 +20,18 @@ export function filesPiiShard() {
 }
 
 /**
+ * The `trust` shard (#1466, #1467) of `stryker.config.mjs`: the approval ledger and the signers' registry with
+ * their SSHSIG verification, the canonical form and what a signature covers — every protected surface. A forged
+ * approval or a hash that ignores a part of what the gate decides is a gate turned green: no mutant lives.
+ */
+export function trustShard() {
+  return {
+    configFile: "vitest.mutation-trust.config.ts",
+    mutate: ["src/trust/*.ts", "src/eval/surface/*.ts", "src/internal-trust.ts"],
+  };
+}
+
+/**
  * The `spend` shard (#1356) of `stryker.config.mjs`: what a call or a service cost and which usage counts — the
  * usage record and its multiset key (counted once), the cost of a call and of a service, the usage a checkpoint
  * restores and a response reports, the spend of a queued child, the budget's rules, periods and deadline, and

@@ -58,6 +58,8 @@ export const SHARDS = {
   // regions, answer and tool files, the start rules — and the PII key hierarchy: tokens, the policy set's
   // hash, the redaction and mask cache keys
   "files-pii": ranges.filesPiiShard(),
+  // #1466, #1467: the approval ledger, the signers' registry, SSHSIG and the protected surfaces: a forged approval is a gate turned green
+  trust: ranges.trustShard(),
   // the money, fence and cancel rules the completeness test of #1356 found in no shard (#1356)
   "money-runtime": ranges.moneyRuntimeShard(),
   "cancel-stores": ranges.cancelStoresShard(),
