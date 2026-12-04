@@ -1,4 +1,6 @@
 import type { PackageProvenance } from "@agboss/core/internal";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { originOf } from "./framework-provenance.js";
 import { readLockfile } from "./lockfile.js";
 import type { LockedPackage } from "./lockfile-types.js";
@@ -113,6 +115,50 @@ async function accountFor(
     : result;
 }
 
+/** The text of a JSON file as a record; undefined where it is not one. */
+function jsonOf(file: string): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What is installed against what was verified: the lockfile is what `npm ci` should have installed, the
+ * `node_modules` tree is what runs. A package of another version than the verified one, or one npm's own record of the
+ * install (`node_modules/.package-lock.json`) pins to other bytes, is not the package that was attested.
+ */
+function installedProblems(
+  root: string,
+  verified: ReadonlyMap<string, ProvenanceEntry>,
+): ProvenanceFailure[] {
+  const hidden = jsonOf(join(root, "node_modules", ".package-lock.json"));
+  const record = hidden?.packages as
+    Record<string, { integrity?: unknown } | undefined> | undefined;
+  return [...verified].flatMap(([name, entry]) => {
+    if (entry.status !== "verified") return [];
+    const installed = jsonOf(join(root, "node_modules", name, "package.json"))?.version;
+    const pinned = record?.[`node_modules/${name}`]?.integrity;
+    const label = `${name}@${entry.version}`;
+    if (typeof installed === "string" && installed !== entry.version)
+      return [
+        mismatch(`${label}: ${installed} is what is installed, not the version that was verified`),
+      ];
+    return typeof pinned === "string" && pinned !== entry.integrity
+      ? [mismatch(`${label}: the install pins other bytes than the lockfile and the attestation`)]
+      : [];
+  });
+}
+
+const mismatch = (message: string): ProvenanceFailure => ({
+  code: "supply-chain.provenance-mismatch",
+  message,
+});
+
 /** Runs the stage over the lockfile of the project at `input.root`. */
 export async function supplyChainOf(input: SupplyChainInput): Promise<SupplyChainResult> {
   const none = (problem: ProvenanceFailure): SupplyChainResult => ({
@@ -142,5 +188,6 @@ export async function supplyChainOf(input: SupplyChainInput): Promise<SupplyChai
     else entries.push([name, result]);
   }
   entries.sort(([left], [right]) => (left < right ? -1 : 1));
+  problems.push(...installedProblems(dirname(lock.file), new Map(entries)));
   return { provenance: { packages: Object.fromEntries(entries) }, problems };
 }

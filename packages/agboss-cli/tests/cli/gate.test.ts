@@ -143,7 +143,7 @@ describe("#1464: agboss gate check <trigger>", () => {
 });
 
 describe("#1464: agboss gate run <trigger>", () => {
-  it("runs the stages in order, supply-chain after the gate, and names what this version does not run yet", async () => {
+  it("runs the stages in order, supply-chain first, and names what this version does not run yet", async () => {
     const root = project(GATES);
     const call = await gate(["run", "protected", "--project", root], WORKFLOW, root);
 
@@ -151,9 +151,9 @@ describe("#1464: agboss gate run <trigger>", () => {
     expect(runResult(call)).toEqual({
       trigger: "protected",
       stages: [
+        { stage: "supply-chain", status: "passed", exitCode: 0 },
         { stage: "language", status: "passed", exitCode: 0 },
         { stage: "gate", status: "passed", exitCode: 0 },
-        { stage: "supply-chain", status: "passed", exitCode: 0 },
       ],
       pending: ["attest"],
     });

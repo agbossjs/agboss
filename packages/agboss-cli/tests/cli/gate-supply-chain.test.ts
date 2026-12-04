@@ -135,9 +135,9 @@ describe.skipIf(!hasOpenSsh)("the supply-chain stage of gate run", () => {
     const call = await run(p, "protected");
     expect(call.code, call.stdout + call.stderr).toBe(0);
     expect(resultOf(call).stages.map((one) => one.stage)).toEqual([
+      "supply-chain",
       "language",
       "gate",
-      "supply-chain",
       "tests",
       "build",
       "attest",
@@ -173,15 +173,11 @@ describe.skipIf(!hasOpenSsh)("the supply-chain stage of gate run", () => {
     expect(world.urls).toEqual([]);
   }, 180_000);
 
-  describe("fail closed: exit 7 at supply-chain, before any test, eval or build", () => {
+  describe("fail closed: exit 7 at supply-chain, first of all: nothing of the project is loaded", () => {
     const stoppedAt = (call: AgbossCall, p: Project, code: string) => {
       expect(call.code, call.stdout + call.stderr).toBe(7);
       expect(resultOf(call).failedStage).toBe("supply-chain");
-      expect(resultOf(call).stages.map((one) => one.stage)).toEqual([
-        "language",
-        "gate",
-        "supply-chain",
-      ]);
+      expect(resultOf(call).stages.map((one) => one.stage)).toEqual(["supply-chain"]);
       expect(call.stderr).toContain(`[${code}]`);
       expect(existsSync(join(p.dir, "tests-ran.marker"))).toBe(false);
       expect(existsSync(join(p.dir, "dist", "agboss.manifest.json"))).toBe(false);
@@ -240,6 +236,29 @@ describe.skipIf(!hasOpenSsh)("the supply-chain stage of gate run", () => {
       writeFileSync(join(p.dir, "package-lock.json"), "");
       await signers(p);
       expect((await run(p, "protected")).code).toBe(7);
+    }, 180_000);
+
+    it("before the application is loaded: a project the language rejects is still stopped at supply-chain first", async () => {
+      const p = project();
+      await signers(p);
+      const call = await agboss(
+        [
+          "gate",
+          "run",
+          "protected",
+          "--application",
+          fixture("cli/broken.workflow.ts"),
+          "--project",
+          p.dir,
+          "--json",
+        ],
+        p.dir,
+        {},
+        false,
+        { supplyChain: ports(() => ({ kind: "absent" })) },
+      );
+      expect(call.code).toBe(7);
+      expect(resultOf(call).failedStage).toBe("supply-chain");
     }, 180_000);
 
     it("the same on release", async () => {

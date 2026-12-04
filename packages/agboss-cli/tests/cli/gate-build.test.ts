@@ -92,9 +92,9 @@ describe.skipIf(!hasOpenSsh)("gate run builds and attests", () => {
     expect(call.code, call.stdout + call.stderr).toBe(0);
     const stages = (envelope(call).result as { stages: { stage: string }[] }).stages;
     expect(stages.map((one) => one.stage)).toEqual([
+      "supply-chain",
       "language",
       "gate",
-      "supply-chain",
       "build",
       "attest",
     ]);

@@ -68,3 +68,37 @@ export function compatibilityStop(
     },
   };
 }
+
+/** The language stage: an error stops the run with exit 3, a warning the policy promotes with exit 7. */
+export function languageStop(
+  context: CommandContext,
+  language: LanguageCheck,
+  policy: GatesPolicy,
+): Stop | undefined {
+  if (language.problems.length > 0) {
+    language.problems.forEach((problem) => {
+      context.say(`${problem.file} ${problem.code} ${problem.message}`);
+    });
+    return {
+      failure: new CliError(
+        "language",
+        "check.failed",
+        `${String(language.problems.length)} problem(s) in ${language.file}`,
+      ),
+      failedStage: "language",
+    };
+  }
+  if (language.warnings.length === 0 || policy.language?.warnings !== "error") return undefined;
+  language.warnings.forEach((warning) => {
+    context.say(promotedText(warning));
+  });
+  return {
+    failure: new CliError(
+      "gate",
+      "gate.warnings-promoted",
+      `${String(language.warnings.length)} warning(s) of the language, an error under language: { warnings: error } in gates.yaml`,
+    ),
+    failedStage: "language",
+    promoted: true,
+  };
+}

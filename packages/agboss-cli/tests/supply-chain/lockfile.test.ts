@@ -306,6 +306,18 @@ packages:
     }
   });
 
+  it("a link is local even where a registry copy of the same name is in the lockfile", () => {
+    const text = v9
+      .replace("'@agboss/postgres':", "'@agboss/redis':")
+      .replace("link:../postgres", "link:../redis");
+    const found = packagesOf(project({ "package.json": {}, "pnpm-lock.yaml": text }));
+    expect(
+      byName(found, "@agboss/redis")
+        .map((one) => one.source)
+        .sort(),
+    ).toEqual(["local", "registry"]);
+  });
+
   it("v6 keys, peer suffixes and the per-package dev flag", () => {
     const text = `lockfileVersion: '6.0'
 packages:
@@ -503,6 +515,18 @@ describe("what package.json says of the project's own packages", () => {
 });
 
 describe("which lockfile", () => {
+  it("two formats side by side are not read: which one the install used is not known", () => {
+    const dir = project({
+      "package.json": {},
+      "package-lock.json": { lockfileVersion: 3, packages: {} },
+      "yarn.lock": "# yarn lockfile v1\n",
+    });
+    expect(readLockfile(dir)).toMatchObject({
+      kind: "unsupported",
+      reason: expect.stringContaining("more than one lockfile"),
+    });
+  });
+
   it("none: the project has none", () => {
     expect(readLockfile(mkdtempSync(join(tmpdir(), "agboss-nolock-")))).toEqual({ kind: "none" });
   });

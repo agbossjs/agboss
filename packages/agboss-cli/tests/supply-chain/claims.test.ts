@@ -30,6 +30,7 @@ const claimed: Claimed = {
   origin: {
     repository: "https://github.com/agbossjs/agboss",
     workflow: ".github/workflows/release.yml",
+    ref: /^refs\/tags\/v\d+\.\d+\.\d+$/u,
   },
 };
 
@@ -83,6 +84,90 @@ describe("the identity of the signer", () => {
     expect(claimsOf(statement, identity, claimed)).toBe(
       "the signer is not the release workflow the statement names",
     );
+  });
+});
+
+describe("where and how the release was built", () => {
+  const withRef = (ref: string): [Record<string, unknown>, string] => [
+    edited((s) => {
+      s.predicate.buildDefinition.externalParameters.workflow.ref = ref;
+    }),
+    `https://github.com/agbossjs/agboss/.github/workflows/release.yml@${ref}`,
+  ];
+  const NOT_A_TAG = "the package was not built from a release tag of its repository";
+
+  it.each([
+    "refs/heads/main",
+    "refs/heads/v0.1.1",
+    "refs/pull/1/merge",
+    "refs/tags/langfuse-v0.1.1",
+    "refs/tags/v1",
+    "refs/tags/v0.1.1/evil",
+    "refs/tags/vX.1.1",
+  ])("%s is no release of this package, even where the certificate says the same", (ref) => {
+    const [statement, san] = withRef(ref);
+    expect(claimsOf(statement, san, claimed)).toBe(NOT_A_TAG);
+  });
+
+  it("a version tag is", () => {
+    const [statement, san] = withRef("refs/tags/v0.2.0");
+    expect(claimsOf(statement, san, claimed)).toEqual({
+      commitHash: "af1db00aa9bcb0b5d2b8046f51ae83ad05c6a3fe",
+    });
+  });
+
+  it("a build on a runner that is not GitHub-hosted is refused", () => {
+    for (const id of ["https://example.com/self-hosted", undefined])
+      expect(
+        claimsOf(
+          edited((s) => {
+            s.predicate.runDetails.builder.id = id;
+          }),
+          SAN,
+          claimed,
+        ),
+      ).toBe("the package was not built on a GitHub-hosted runner");
+  });
+
+  it("an event a release is not made by is refused; one the bundle does not carry is not", () => {
+    expect(
+      claimsOf(
+        edited((s) => {
+          s.predicate.buildDefinition.internalParameters.github.event_name = "pull_request_target";
+        }),
+        SAN,
+        claimed,
+      ),
+    ).toBe("the release workflow was started by an event a release is not made by");
+    for (const event of ["push", "release", "workflow_dispatch"])
+      expect(
+        claimsOf(
+          edited((s) => {
+            s.predicate.buildDefinition.internalParameters.github.event_name = event;
+          }),
+          SAN,
+          claimed,
+        ),
+      ).toMatchObject({ commitHash: expect.any(String) });
+    expect(
+      claimsOf(
+        edited((s) => {
+          delete s.predicate.buildDefinition.internalParameters;
+        }),
+        SAN,
+        claimed,
+      ),
+    ).toMatchObject({ commitHash: expect.any(String) });
+  });
+
+  it("each package of the table names its own tag: the core's v, the stores' <name>-v", async () => {
+    const { originOf } = await import("../../src/supply-chain/framework-provenance.js");
+    expect(originOf("@agboss/core")?.ref.test("refs/tags/v0.1.1")).toBe(true);
+    expect(originOf("@agboss/core")?.ref.test("refs/tags/postgres-v0.1.1")).toBe(false);
+    expect(originOf("@agboss/postgres")?.ref.test("refs/tags/postgres-v0.1.1")).toBe(true);
+    expect(originOf("@agboss/postgres")?.ref.test("refs/tags/v0.1.1")).toBe(false);
+    expect(originOf("@agboss/langfuse")?.ref.test("refs/tags/langfuse-v0.1.1")).toBe(true);
+    expect(originOf("@agboss/langfuse")?.ref.test("refs/tags/langfuse-v0.1.1-rc.1")).toBe(true);
   });
 });
 

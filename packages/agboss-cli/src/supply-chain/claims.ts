@@ -24,6 +24,8 @@ export interface ProvenClaims {
 
 const STATEMENT = "https://in-toto.io/Statement/v1";
 const SLSA = "https://slsa.dev/provenance/v1";
+const GITHUB_HOSTED = "https://github.com/actions/runner/github-hosted";
+const RELEASE_EVENTS = new Set(["push", "release", "workflow_dispatch"]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -61,10 +63,25 @@ function workflowProblem(
   const workflow = at(statement, "predicate", "buildDefinition", "externalParameters", "workflow");
   const ref = at(workflow, "ref");
   if (typeof ref !== "string" || ref === "") return "the statement names no ref of the workflow";
+  if (!origin.ref.test(ref))
+    return "the package was not built from a release tag of its repository";
   if (at(workflow, "repository") !== origin.repository)
     return `the package was not built from ${origin.repository}`;
   if (at(workflow, "path") !== origin.workflow)
     return `the package was not built by ${origin.workflow}`;
+  // a build on a runner the repository's owner does not control, or one a branch push or a comment started
+  if (at(statement, "predicate", "runDetails", "builder", "id") !== GITHUB_HOSTED)
+    return "the package was not built on a GitHub-hosted runner";
+  const event = at(
+    statement,
+    "predicate",
+    "buildDefinition",
+    "internalParameters",
+    "github",
+    "event_name",
+  );
+  if (typeof event === "string" && !RELEASE_EVENTS.has(event))
+    return "the release workflow was started by an event a release is not made by";
   // the certificate's identity is what the signature proves; the statement must say the same
   if (identity !== `${origin.repository}/${origin.workflow}@${ref}`)
     return "the signer is not the release workflow the statement names";

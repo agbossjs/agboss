@@ -21,16 +21,21 @@ import { isBerryLock, yarnLockPackages } from "./yarn-lock.js";
 /** The lockfile names `agboss build` and the supply-chain stage both look for, in order. */
 export const LOCKFILES = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock"] as const;
 
-/** The nearest lockfile from `root` up; undefined for a project with none. */
-export function nearestLockfile(root: string): string | undefined {
+/** The lockfiles of every format that `dir` holds. */
+export const lockfilesIn = (dir: string): string[] =>
+  LOCKFILES.map((name) => join(dir, name)).filter((file) => existsSync(file));
+
+/** The nearest folder from `root` up that holds a lockfile, and the lockfiles it holds; undefined for a project with none. */
+function nearestLockfiles(root: string): string[] | undefined {
   for (let dir = root; ; dir = dirname(dir)) {
-    for (const name of LOCKFILES) {
-      const file = join(dir, name);
-      if (existsSync(file)) return file;
-    }
+    const found = lockfilesIn(dir);
+    if (found.length > 0) return found;
     if (dirname(dir) === dir) return undefined;
   }
 }
+
+/** The nearest lockfile from `root` up; undefined for a project with none. */
+export const nearestLockfile = (root: string): string | undefined => nearestLockfiles(root)?.[0];
 
 const tableOf = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -110,8 +115,17 @@ const refined = (
 
 /** The `@agboss/*` packages of the project's lockfile at `root`, or why none can be read. */
 export function readLockfile(root: string): LockfileRead {
-  const file = nearestLockfile(root);
-  if (file === undefined) return { kind: "none" };
+  const files = nearestLockfiles(root);
+  const [file] = files ?? [];
+  if (files === undefined || file === undefined) return { kind: "none" };
+  // two formats side by side: which one the package manager installed from is not known, so neither is trusted
+  if (files.length > 1)
+    return {
+      kind: "unsupported",
+      file,
+      reason:
+        "more than one lockfile format is in the project's folder, and the one the install used is not known",
+    };
   const text = readFileSync(file, "utf8");
   const declared = declaredDependenciesOf(dirname(file));
   const unsupported = (reason: string): LockfileRead => ({ kind: "unsupported", file, reason });

@@ -3,7 +3,7 @@
  * recorded releases) or covered by a signed, unexpired exception, and what it found sealed as
  * `packageProvenance`. Everything else is a problem and stops the gate.
  */
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -302,5 +302,66 @@ describe("a signed exception for an air-gapped mirror", () => {
       repository: "none",
       workflow: "none",
     });
+  });
+});
+
+describe("the installed tree against what was verified", () => {
+  const install = (root: string, name: string, version: string): void => {
+    const dir = join(root, "node_modules", name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version }));
+  };
+
+  it("an installed version that is not the verified one is refused", async () => {
+    const dir = project(lock(["@agboss/core"]));
+    install(dir, "@agboss/core", "0.1.2");
+    const result = await run(dir);
+    expect(result.problems).toEqual([
+      expect.objectContaining({
+        code: "supply-chain.provenance-mismatch",
+        message: expect.stringContaining("0.1.2 is what is installed"),
+      }),
+    ]);
+  });
+
+  it("the install's own record pinning other bytes is refused", async () => {
+    const dir = project(lock(["@agboss/core"]));
+    install(dir, "@agboss/core", "0.1.1");
+    writeFileSync(
+      join(dir, "node_modules", ".package-lock.json"),
+      JSON.stringify({
+        packages: {
+          "node_modules/@agboss/core": { integrity: recorded.packages["@agboss/cli"]?.integrity },
+        },
+      }),
+    );
+    const result = await run(dir);
+    expect(result.problems[0]?.message).toContain("pins other bytes");
+  });
+
+  it("the verified version and bytes installed, or nothing installed yet, pass", async () => {
+    const dir = project(lock(["@agboss/core"]));
+    expect((await run(dir)).problems).toEqual([]);
+    install(dir, "@agboss/core", "0.1.1");
+    writeFileSync(
+      join(dir, "node_modules", ".package-lock.json"),
+      JSON.stringify({
+        packages: {
+          "node_modules/@agboss/core": { integrity: recorded.packages["@agboss/core"]?.integrity },
+        },
+      }),
+    );
+    expect((await run(dir)).problems).toEqual([]);
+  });
+
+  it("an overridden package is not held to a version it never verified", async () => {
+    const dir = project(lock(["@agboss/core"]));
+    install(dir, "@agboss/core", "9.9.9");
+    const result = await run(
+      dir,
+      [{ packageName: "@agboss/core", reason: "r" }],
+      ports(() => ({ kind: "absent" })),
+    );
+    expect(result.problems).toEqual([]);
   });
 });

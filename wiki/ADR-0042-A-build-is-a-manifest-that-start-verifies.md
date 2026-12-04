@@ -76,7 +76,9 @@ checked; here the source is compiled again at every start.
    this version, of the very bytes the lockfile's `sha512` integrity pins, built by the release workflow of the
    package's canonical repository (a table built into the CLI: `@agboss/core` and `cli`, `langfuse`, `skills`
    from `agbossjs/agboss`; `postgres`, `mongodb`, `redis` from their own repositories), the certificate's identity
-   being that workflow. A bundle that is genuine and for another package, version, bytes, repository or workflow
+   being that workflow, the ref a version tag of that package (never a branch), the runner GitHub-hosted and the
+   event a push, a release or a dispatch. A project folder holding two lockfile formats is refused, and an installed
+   version or an install record (`node_modules/.package-lock.json`) that differs from what was verified is a mismatch. A bundle that is genuine and for another package, version, bytes, repository or workflow
    is a replay and is refused. The entries sealed are `version`, `integrity`, `developmentOnly`, `status`,
    `repository`, `workflow`, `commitHash`, `transparencyLogEntry`, `verifiedAt` (and `overrideReason`);
    `developmentOnly` is `true` only where the lockfile and `package.json` agree the package is a development

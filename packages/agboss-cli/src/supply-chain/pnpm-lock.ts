@@ -131,8 +131,9 @@ export function pnpmLockPackages(text: string): readonly LockedPackage[] | undef
   const locked = Object.entries(table).flatMap(([key, entry]) =>
     lockedOf(key, entry, major, names),
   );
-  const have = new Set(locked.map((one) => one.name));
-  const links = [...new Set(linkedNames(parsed.importers))].filter((name) => !have.has(name));
+  // a link is the project's own code whatever else of that name the lockfile holds: only a local copy already reported covers it
+  const haveLocal = new Set(locked.filter((one) => one.source === "local").map((one) => one.name));
+  const links = [...new Set(linkedNames(parsed.importers))].filter((name) => !haveLocal.has(name));
   const aliases = [...new Set(aliasedNames(parsed.importers))];
   return [
     ...locked.filter((one) => !aliases.includes(one.name)),
