@@ -10,6 +10,17 @@
 const reviewed = (reason: string, names: readonly string[]): [string, string][] =>
   names.map((name) => [name, reason]);
 
+/** `dir/{a,b}.ts` as `dir/a.ts`, `dir/b.ts`: the reviewed set names files, never a pattern. */
+const expandBraces = (glob: string): string[] => {
+  const open = glob.indexOf("{");
+  if (open === -1) return [glob];
+  const close = glob.indexOf("}", open);
+  return glob
+    .slice(open + 1, close)
+    .split(",")
+    .map((part) => `${glob.slice(0, open)}${part}${glob.slice(close + 1)}`);
+};
+
 export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntries([
   ...reviewed(
     "the types a code judge that injects its own model records and a judge instance carries (#1462): declarations of optional fields, no code; `maxModelCalls` is bounded where it is read — `components/model-call-bound.ts`, mutated by the shard `assembly-bounds`",
@@ -1345,7 +1356,32 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed("tracing: read-only", ["src/tracing/**"]),
-  ...reviewed("the turns' store: no money decision", ["src/turns/**"]),
+  ...reviewed(
+    "the turns' store: no money decision (the build store, `builds*.ts`, is mutated by the shard `resume`)",
+    [
+      "src/turns/{configs,idle-threads,index,pause-answer-writes,schema,sqlite-store,status-log,status-transition-schema,status-transition,summaries,threads,types,versions,writes}.ts",
+    ].flatMap((glob) => expandBraces(glob)),
+  ),
+  ...reviewed(
+    "the types of the build store (#1465): declarations, no code; its rules are mutated in `builds*.ts` by the shard `resume`",
+    ["src/turns/build-types.ts"],
+  ),
+  ...reviewed(
+    "an interface an execution's start asks of the instance's build (#1465): a declaration, no code; the stamp itself is `own-build.ts`, mutated by the shard `resume`",
+    ["src/run/build-stamp.ts"],
+  ),
+  ...reviewed(
+    "the build store's tables in the records' data map (#1465): a declaration of what is kept and what is erased; checked by the data-map tests, no rule of its own",
+    ["src/infrastructure/build-data-map.ts"],
+  ),
+  ...reviewed(
+    "wires the instance's own build and its health report to the parts that decide (#1465): `own-build.ts` and `build-look.ts` are mutated by the shard `resume`",
+    ["src/application/instance-own-build.ts", "src/application/instance-health.ts"],
+  ),
+  ...reviewed(
+    "the claim of an A2A task's id before its execution begins (#1471): wraps `claimExecutionId`, whose fence rules the fence shards mutate; open: a shard of its own",
+    ["src/a2a/tasks/a2a-task-claim.ts"],
+  ),
   ...reviewed("the branded and defined types: declarations, no runtime guarantee", [
     "src/types/**",
   ]),

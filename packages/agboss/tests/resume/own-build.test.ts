@@ -1,0 +1,260 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  buildDepsOf,
+  HEARTBEAT_EVERY,
+  LIVENESS_TTL,
+  OwnBuild,
+  RANK_REFRESH_EVERY,
+} from "../../src/app/own-build.js";
+import { SNAPSHOT_FORMAT_VERSION, type ResumeSnapshot } from "../../src/resume/resume-snapshot.js";
+import { VirtualClock } from "../../src/testing/clock.js";
+import type { BuildBeat, BuildStamp, BuildStore } from "../../src/turns/index.js";
+import { seconds } from "../../src/units/index.js";
+
+/** #1465: what an instance knows of its own build — its rank, its beat, the snapshots it reads, what it stamps. */
+
+const SNAPSHOT: ResumeSnapshot = {
+  snapshotFormatVersion: SNAPSHOT_FORMAT_VERSION,
+  application: "shop",
+  workflows: {},
+};
+
+let clock: VirtualClock;
+let beats: BuildBeat[];
+let retired: [string, string][];
+let stamps: BuildStamp[];
+let reads: string[];
+let rankOnBeat: number;
+let rankStored: number | undefined;
+let rankReads: number;
+let rows: Record<string, { format: number; payload: string }>;
+
+beforeEach(() => {
+  clock = new VirtualClock();
+  beats = [];
+  retired = [];
+  stamps = [];
+  reads = [];
+  rankOnBeat = 3;
+  rankStored = undefined;
+  rankReads = 0;
+  rows = {};
+});
+
+const store = (): BuildStore => ({
+  registerBuild: () =>
+    Promise.resolve({ buildId: "b-1", snapshotHash: "h-1", buildSequence: 3, isNew: true }),
+  activateBuild: () => Promise.resolve(undefined),
+  heartbeatBuild: (beat) => {
+    beats.push(beat);
+    return Promise.resolve(rankOnBeat);
+  },
+  retireInstance: (application, instance) => {
+    retired.push([application, instance]);
+    return Promise.resolve();
+  },
+  buildSequenceOf: () => {
+    rankReads += 1;
+    return Promise.resolve(rankStored);
+  },
+  liveBuilds: () => Promise.resolve([]),
+  findSnapshot: (_, hash) => {
+    reads.push(hash);
+    const row = rows[hash];
+    return Promise.resolve(
+      row === undefined
+        ? undefined
+        : { snapshotHash: hash, snapshotFormatVersion: row.format, payload: row.payload },
+    );
+  },
+  listSnapshots: () => Promise.resolve([]),
+  stampExecution: (stamp) => {
+    stamps.push(stamp);
+    return Promise.resolve({ isStamped: true, latest: stamp.build });
+  },
+  executionBuild: () => Promise.resolve(undefined),
+  strandedRoots: () => Promise.resolve({ items: [] }),
+  restingCounts: () => Promise.resolve([]),
+  sweepSnapshots: () => Promise.resolve(0),
+});
+
+const build = (unattestedReason?: string): OwnBuild =>
+  new OwnBuild({
+    application: "shop",
+    instanceId: "pod-1",
+    buildId: "b-1",
+    snapshot: SNAPSHOT,
+    snapshotHash: "h-1",
+    unattestedReason,
+    records: store(),
+    clock,
+    log: { info: () => undefined, warn: () => undefined, error: () => undefined },
+  });
+
+describe("an instance's own build", () => {
+  it("has no rank before it registers, beats nothing, stamps nothing and refreshes to rank 0", async () => {
+    const own = build();
+
+    await own.beat(true);
+    expect(own.ref).toBeUndefined();
+    expect(beats).toEqual([]);
+    expect(await own.stamp("t", "r")).toBeUndefined();
+    expect(await own.refreshedRank(true)).toBe(0);
+    expect(rankReads).toBe(0);
+    await own.retire();
+    expect(retired).toEqual([]);
+  });
+
+  it("registers: its ref names the registered build and a beat is forced", async () => {
+    const own = build();
+
+    await own.register();
+
+    expect(own.ref).toEqual({ buildId: "b-1", snapshotHash: "h-1", buildSequence: 3 });
+    expect(beats).toEqual([
+      {
+        application: "shop",
+        instanceId: "pod-1",
+        buildId: "b-1",
+        snapshotHash: "h-1",
+        at: clock.now().getTime(),
+      },
+    ]);
+    expect(own.snapshot).toBe(SNAPSHOT);
+    expect(own.application).toBe("shop");
+  });
+
+  it("beats when due: not before the interval, at it, and not after a retirement", async () => {
+    const own = build();
+    await own.register();
+
+    await own.beat();
+    await clock.advance("29999ms");
+    await own.beat();
+    expect(beats).toHaveLength(1);
+
+    await clock.advance("1ms");
+    await own.beat();
+    expect(beats).toHaveLength(2);
+
+    await own.beat(true);
+    expect(beats).toHaveLength(3);
+
+    await own.retire();
+    await own.beat(true);
+    expect(beats).toHaveLength(3);
+  });
+
+  it("takes the rank a beat brings only when it is higher", async () => {
+    const own = build();
+    await own.register();
+
+    rankOnBeat = 3;
+    await own.beat(true);
+    expect(own.ref?.buildSequence).toBe(3);
+    rankOnBeat = 2;
+    await own.beat(true);
+    expect(own.ref?.buildSequence).toBe(3);
+    rankOnBeat = 9;
+    await own.beat(true);
+    expect(own.ref?.buildSequence).toBe(9);
+    expect(own.ref?.buildId).toBe("b-1");
+  });
+
+  it("retires once: its liveness row goes", async () => {
+    const own = build();
+    await own.register();
+
+    await own.retire();
+    await own.retire();
+
+    expect(retired).toEqual([["shop", "pod-1"]]);
+  });
+
+  it("re-reads its rank at most every few seconds, at once when forced, and never lowers it", async () => {
+    const own = build();
+    await own.register();
+    rankStored = 8;
+
+    expect(await own.refreshedRank()).toBe(8);
+    expect(rankReads).toBe(1);
+    rankStored = 12;
+    await clock.advance("4999ms");
+    expect(await own.refreshedRank()).toBe(8);
+    expect(rankReads).toBe(1);
+    await clock.advance("1ms");
+    expect(await own.refreshedRank()).toBe(12);
+    expect(rankReads).toBe(2);
+    rankStored = 20;
+    expect(await own.refreshedRank(true)).toBe(20);
+    rankStored = 5;
+    expect(await own.refreshedRank(true)).toBe(20);
+    rankStored = undefined;
+    expect(await own.refreshedRank(true)).toBe(20);
+  });
+
+  it("is alive for the liveness window after its last beat", () => {
+    expect(build().aliveSince()).toBe(clock.now().getTime() - LIVENESS_TTL);
+    expect(LIVENESS_TTL).toBe(seconds(150));
+  });
+
+  it("stamps the executions it takes with its ref and why it is unattested", async () => {
+    const own = build("no manifest");
+    await own.register();
+
+    const outcome = await own.stamp("t1", "r1");
+
+    expect(outcome).toEqual({ isStamped: true, latest: own.ref });
+    expect(stamps).toEqual([
+      {
+        tenantId: "t1",
+        rootExecutionId: "r1",
+        application: "shop",
+        build: own.ref,
+        unattestedReason: "no manifest",
+      },
+    ]);
+  });
+
+  it("reads a snapshot of the store once, and reads what it cannot as a missing one", async () => {
+    const own = build();
+    rows.good = { format: SNAPSHOT_FORMAT_VERSION, payload: JSON.stringify(SNAPSHOT) };
+    rows.newer = { format: SNAPSHOT_FORMAT_VERSION + 1, payload: "{}" };
+    rows.broken = { format: SNAPSHOT_FORMAT_VERSION, payload: "{" };
+    rows.notsnapshot = { format: SNAPSHOT_FORMAT_VERSION, payload: "[]" };
+    rows.futureInside = {
+      format: SNAPSHOT_FORMAT_VERSION,
+      payload: JSON.stringify({ ...SNAPSHOT, snapshotFormatVersion: SNAPSHOT_FORMAT_VERSION + 1 }),
+    };
+
+    expect(await own.oldSnapshot("good")).toEqual({ kind: "snapshot", snapshot: SNAPSHOT });
+    expect(await own.oldSnapshot("good")).toEqual({ kind: "snapshot", snapshot: SNAPSHOT });
+    expect(reads).toEqual(["good"]);
+    expect(await own.oldSnapshot("newer")).toEqual({
+      kind: "newer-format",
+      format: SNAPSHOT_FORMAT_VERSION + 1,
+    });
+    expect(await own.oldSnapshot("broken")).toEqual({ kind: "missing" });
+    expect(await own.oldSnapshot("notsnapshot")).toEqual({ kind: "missing" });
+    expect(await own.oldSnapshot("futureInside")).toEqual({ kind: "missing" });
+    expect(await own.oldSnapshot("nobody")).toEqual({ kind: "missing" });
+    await own.oldSnapshot("nobody");
+    expect(reads.filter((hash) => hash === "nobody")).toHaveLength(2);
+    await own.oldSnapshot("newer");
+    await own.oldSnapshot("broken");
+    expect(reads.filter((hash) => hash === "broken")).toHaveLength(1);
+  });
+
+  it("is named in the deps of a workflow only when it has one", async () => {
+    const own = build();
+
+    expect(buildDepsOf({})).toEqual({});
+    expect(buildDepsOf({ ownBuild: own })).toEqual({ buildStamp: own });
+    const started = { manifestHash: "m" } as never;
+    expect(buildDepsOf({ build: started })).toEqual({ build: started });
+    expect(buildDepsOf({ build: started, ownBuild: own })).toEqual({
+      build: started,
+      buildStamp: own,
+    });
+  });
+});

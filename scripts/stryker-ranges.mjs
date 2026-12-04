@@ -104,7 +104,7 @@ export function resumeShard() {
   return {
     configFile: "vitest.mutation-resume.config.ts",
     mutate: [
-      "src/resume/resume-{flow,other-checks,problems,read,relation,scope-checks,site}.ts",
+      "src/resume/resume-{contracts,flow,flow-facts,other-checks,problems,read,relation,scope-checks,site,snapshot}.ts",
       "src/app/{own-build,resume-gate,resting-point}.ts",
       "src/application/build-look.ts",
       "src/turns/builds{,-executions,-rows}.ts",
