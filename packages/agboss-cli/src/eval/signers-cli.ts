@@ -4,6 +4,7 @@ import {
   textOption,
   type CommandContext,
   type CommandOutcome,
+  trustedEnvOf,
 } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { appendRecord, heldSigner, requireHuman, signerOf } from "./signers-registry.js";
@@ -160,7 +161,7 @@ export async function signersPinCommand(context: CommandContext): Promise<Comman
   context.say(`AGBOSS_SIGNERS_MINIMUM_SEQUENCE=${String(last)}`);
   if (context.values["save-local"] === true)
     context.say(
-      `pinned locally → ${saveLocalPin(root, context.io.env, registry.genesisHash, last)}`,
+      `pinned locally → ${saveLocalPin(root, trustedEnvOf(context.io), registry.genesisHash, last)}`,
     );
   return { result: { registryGenesisHash: registry.genesisHash, minimumSequence: last } };
 }

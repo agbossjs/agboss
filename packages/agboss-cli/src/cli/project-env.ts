@@ -18,18 +18,22 @@ export function packageDirOf(from: string): string | undefined {
 }
 
 /**
- * The variables that say which CI runs the command, and why: a `.env` is written by the change under review,
- * so it never sets them (a committed `GITHUB_EVENT_NAME=pull_request` would talk a protected gate into
- * skipping suites). The trigger is read from the process's own environment (`CliIo.trustedEnv`).
+ * What a project's `.env` may never set: the variables that say which CI runs the command and why (a committed
+ * `GITHUB_EVENT_NAME=pull_request` would talk a protected gate into skipping suites), the framework's own
+ * (`AGBOSS_*`: the registry pin `AGBOSS_SIGNERS_ROOT`, `AGBOSS_SSH_KEYGEN`, the VCR mode), and the places and
+ * programs the trust model reads from (`HOME`, `XDG_*`, `APPDATA`, `PATH`, `SSH_*`, `GIT_*`, the loaders'
+ * `NODE_*`, `LD_*`, `DYLD_*`). A `.env` is written by the change under review. What the application declares
+ * with `defineEnv` and its provider keys still come from it; the trust and trigger code reads the process's own
+ * environment only (`CliIo.trustedEnv`).
  */
 const TRIGGER_VARIABLE =
-  /^(?:CI|GITHUB_.*|GITLAB_.*|BUILDKITE.*|CIRCLECI|CIRCLE_.*|TF_BUILD|JENKINS_URL|TEAMCITY_VERSION|DRONE.*|TRAVIS.*|AGBOSS_TRIGGER.*|AGBOSS_.*TRIGGER.*)$/i;
+  /^(?:AGBOSS_.*|XDG_.*|APPDATA|LOCALAPPDATA|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|PATH|PATHEXT|SSH_.*|GIT_.*|NODE_.*|LD_.*|DYLD_.*|CI|GITHUB_.*|GITLAB_.*|BUILDKITE.*|CIRCLECI|CIRCLE_.*|TF_BUILD|JENKINS_URL|TEAMCITY_VERSION|DRONE.*|TRAVIS.*)$/i;
 
 /** Whether the project's `.env` may not set a variable of this name. */
 export const isTriggerVariable = (name: string): boolean => TRIGGER_VARIABLE.test(name);
 
 /**
- * Adds the variables of `<package dir>/.env` that `env` lacks, except the CI and trigger ones (`warn` names
+ * Adds the variables of `<package dir>/.env` that `env` lacks, except the denied ones (`warn` names
  * each); returns the file read, if any.
  */
 export function loadProjectEnv(
@@ -44,7 +48,7 @@ export function loadProjectEnv(
   for (const [key, value] of Object.entries(parse(readFileSync(file)))) {
     if (isTriggerVariable(key)) {
       warn?.(
-        `${file}: ${key} is ignored — a CI or trigger variable is read from the process's environment only`,
+        `${file}: ${key} is ignored — this variable is read from the process's own environment only`,
       );
       continue;
     }

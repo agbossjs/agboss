@@ -13,7 +13,7 @@ import {
   type VerifiedLedger,
   type VerifiedRegistry,
 } from "@agboss/core/internal";
-import { textOption, type CommandContext } from "../cli/context.js";
+import { textOption, type CommandContext, trustedEnvOf } from "../cli/context.js";
 import { CliError } from "../cli/errors.js";
 
 /**
@@ -168,11 +168,11 @@ export function readTrust(context: CommandContext, root: string): TrustState {
   const paths = trustPathsOf(context, root);
   const registryText = existsSync(paths.signers) ? readFileSync(paths.signers, "utf8") : undefined;
   const ledgerText = existsSync(paths.ledger) ? readFileSync(paths.ledger, "utf8") : "";
-  const pin = pinOf(root, context.io.env);
+  const pin = pinOf(root, trustedEnvOf(context.io));
   const { mode, registry } = levelAndRegistry(
     registryText,
     ledgerText,
-    pinFor(context.io.env, pin),
+    pinFor(trustedEnvOf(context.io), pin),
     signingModeOf(root),
   );
   const ledger = registry === undefined ? undefined : verifyLedger(ledgerText, registry, mode);

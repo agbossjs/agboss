@@ -15,6 +15,7 @@ import {
   textOption,
   type CommandContext,
   type CommandOutcome,
+  trustedEnvOf,
 } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { policySurfaceOf } from "./project-policy.js";
@@ -44,7 +45,12 @@ function signPolicy(
       reason: "signers init: the initial project policy",
     },
   ]);
-  const signature = signWithSshKeygen(key, APPROVAL_NAMESPACE, textToSign(payload), context.io.env);
+  const signature = signWithSshKeygen(
+    key,
+    APPROVAL_NAMESPACE,
+    textToSign(payload),
+    trustedEnvOf(context.io),
+  );
   const { ledger } = trustPathsOf(context, root);
   mkdirSync(dirname(ledger), { recursive: true });
   appendFileSync(ledger, `${lineOfBatch(payload, signature)}\n`);
@@ -77,7 +83,7 @@ export async function signersInitCommand(context: CommandContext): Promise<Comma
     timestamp: new Date().toISOString(),
   });
   const genesis = genesisHashOf(written.record);
-  const pinFile = saveLocalPin(root, context.io.env, genesis, 0);
+  const pinFile = saveLocalPin(root, trustedEnvOf(context.io), genesis, 0);
   context.say(`registry → ${file}`);
   context.say(`pinned locally (${pinFile}); pin it in CI too: AGBOSS_SIGNERS_ROOT=${genesis}`);
   context.warn(

@@ -3,7 +3,10 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { trustedEnvOf } from "../../src/cli/context.js";
 import { isTriggerVariable, loadProjectEnv, packageDirOf } from "../../src/cli/project-env.js";
+import { sshKeygenOf } from "../../src/eval/ssh-sign.js";
+import { pinOf } from "../../src/eval/trust-store.js";
 
 function project(): { readonly dir: string; readonly application: string } {
   const dir = mkdtempSync(join(tmpdir(), "project-env-"));
@@ -69,5 +72,55 @@ describe("#863: loadProjectEnv and the trigger variables", () => {
 
   it.each(["OPENROUTER_API_KEY", "DATABASE_URL", "CIRCUS", "MYCI"])("%s is not", (name) => {
     expect(isTriggerVariable(name)).toBe(false);
+  });
+});
+
+describe("#1467, #863: a .env is not a trust anchor, a tool path or a place the trust model reads", () => {
+  const DENIED = [
+    "AGBOSS_SIGNERS_ROOT",
+    "AGBOSS_SIGNERS_MINIMUM_SEQUENCE",
+    "AGBOSS_SSH_KEYGEN",
+    "AGBOSS_VCR_MODE",
+    "HOME",
+    "USERPROFILE",
+    "XDG_CONFIG_HOME",
+    "APPDATA",
+    "PATH",
+    "SSH_AUTH_SOCK",
+    "GIT_DIR",
+    "NODE_OPTIONS",
+    "LD_PRELOAD",
+    "DYLD_INSERT_LIBRARIES",
+    "GITHUB_EVENT_NAME",
+  ];
+
+  it.each(DENIED)("%s set by the .env has no effect and is warned about", (name) => {
+    const { dir, application } = project();
+    writeFileSync(join(dir, ".env"), `${name}=from-file\nSHOP_KEY=ok\n`);
+    const env: NodeJS.ProcessEnv = {};
+    const warned: string[] = [];
+    loadProjectEnv(env, application, (line) => warned.push(line));
+
+    expect(env).toEqual({ SHOP_KEY: "ok" });
+    expect(warned).toEqual([expect.stringContaining(`${name} is ignored`)]);
+    expect(isTriggerVariable(name)).toBe(true);
+  });
+
+  it("the trust code reads the process's own environment: a .env merged into the working one never reaches the pin or the signing tool", () => {
+    const merged: NodeJS.ProcessEnv = {
+      AGBOSS_SIGNERS_ROOT: "forged",
+      AGBOSS_SSH_KEYGEN: "/tmp/evil",
+    };
+    const io = {
+      env: merged,
+      trustedEnv: {},
+      cwd: "/",
+      stdout: { write: () => 0 },
+      stderr: { write: () => 0 },
+    };
+
+    expect(trustedEnvOf(io)).toEqual({});
+    expect(pinOf(project().dir, trustedEnvOf(io)).source).not.toBe("env");
+    expect(sshKeygenOf(trustedEnvOf(io))).not.toBe("/tmp/evil");
   });
 });

@@ -16,7 +16,7 @@ import {
   type Surface,
   type VerifiedRegistry,
 } from "@agboss/core/internal";
-import { requiredText, textOption, type CommandContext } from "../cli/context.js";
+import { requiredText, textOption, type CommandContext, trustedEnvOf } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { publicKeyTextOf, signWithSshKeygen } from "./ssh-sign.js";
 import { collectSurfaces } from "./surfaces-cli.js";
@@ -132,7 +132,7 @@ export function signAndAppend(
     keyPath,
     APPROVAL_NAMESPACE,
     textToSign(payload),
-    context.io.env,
+    trustedEnvOf(context.io),
   );
   const line = `${withNewline(found.trust.ledgerText)}${lineOfBatch(payload, signature)}\n`;
   const after = verifyLedger(`${found.trust.ledgerText}${line}`, registry, found.trust.mode);

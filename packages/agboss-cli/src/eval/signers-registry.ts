@@ -12,7 +12,7 @@ import {
   type RegistrySigner,
   type SignerRole,
 } from "@agboss/core/internal";
-import type { CommandContext } from "../cli/context.js";
+import { trustedEnvOf, type CommandContext } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { publicKeyTextOf, signWithSshKeygen } from "./ssh-sign.js";
 import { readTrust, trustPathsOf } from "./trust-store.js";
@@ -95,7 +95,7 @@ export function appendRecord(
       signerKey,
       SIGNERS_NAMESPACE,
       registryPayloadOf(payload),
-      context.io.env,
+      trustedEnvOf(context.io),
     ),
   };
   const text = `${[...before, record].map((one) => JSON.stringify(one)).join("\n")}\n`;
