@@ -6,6 +6,7 @@ import { closureOfNodes, closureOfStatement, type NodesClosure } from "../../ana
 import { normalizedClosureText } from "../../analysis/closure-text.js";
 import { normalizedTextOf } from "../../analysis/normalize.js";
 import { fileLine } from "./data-files.js";
+import { datasetCasesOf, datasetPathsOf } from "./dataset-digests.js";
 import {
   fileFromOf,
   hasUnwrittenKeys,
@@ -149,19 +150,36 @@ function dynamicDigest(run: Run, suite: SuiteSource, cassettes: readonly string[
   return digestOf("suite", [normalizedClosureText(note(run, suite, closure)), ...cassettes]);
 }
 
+/** Records the digests of the records of the datasets a suite names (`casesFrom`); false when they cannot be vouched for. */
+function digestDataset(run: Run, suite: SuiteSource, cassettes: readonly string[]): boolean {
+  const written = valueOf(suite.options, "casesFrom");
+  if (propertyOf(suite.options, "casesFrom") === undefined) return true;
+  const paths = written === undefined ? undefined : datasetPathsOf(written);
+  if (paths === undefined) {
+    problemOf(
+      run,
+      suite.component.file,
+      `${suite.name}: casesFrom is not a string literal or a list of them`,
+    );
+    return false;
+  }
+  const records = datasetCasesOf(run, {
+    file: suite.component.file,
+    suitePath: suite.path,
+    paths,
+    cassettes,
+    limit: MAX_CASES,
+  });
+  for (const one of records ?? []) run.items.set(`case:${suite.name}/${one.name}`, one.digest);
+  return records !== undefined;
+}
+
 /** Records the digests of one suite: its policy, and its cases. */
 export function digestSuite(run: Run, suite: SuiteSource): void {
   run.files.add(suite.component.file);
   const cassettes = cassetteLines(run, suite);
   run.items.set(`suite-policy:${suite.name}`, policyDigest(run, suite, cassettes));
-  if (propertyOf(suite.options, "casesFrom") !== undefined) {
-    problemOf(
-      run,
-      suite.component.file,
-      `${suite.name} reads its cases from a dataset (casesFrom): a dataset's records are not digested yet`,
-    );
-    return;
-  }
+  if (!digestDataset(run, suite, cassettes)) return;
   const cases = inlineCasesOf(suite.options);
   if ((cases?.length ?? 0) > MAX_CASES) {
     problemOf(
@@ -173,6 +191,14 @@ export function digestSuite(run: Run, suite: SuiteSource): void {
   }
   if (cases === undefined) run.dynamicSuites.set(suite.name, dynamicDigest(run, suite, cassettes));
   else
-    for (const one of cases)
-      run.items.set(`case:${suite.name}/${one.name}`, caseDigest(run, suite, one, cassettes));
+    for (const one of cases) {
+      const id = `case:${suite.name}/${one.name}`;
+      if (run.items.has(id))
+        problemOf(
+          run,
+          suite.component.file,
+          `${suite.name} has a case ${one.name} in its dataset and in its source`,
+        );
+      run.items.set(id, caseDigest(run, suite, one, cassettes));
+    }
 }

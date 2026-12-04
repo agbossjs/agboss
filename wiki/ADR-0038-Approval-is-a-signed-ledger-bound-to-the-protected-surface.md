@@ -232,7 +232,9 @@ the closure of what it refers to, from the shared analyzer (#997), plus the byte
    case added on a branch, or two branches that add different cases, change no other item (#1467 AC12). Any other
    `cases` (a call, a spread, a name that is no literal, two of one name) is **dynamic**: every case of the suite
    gets the digest of the whole class, and a change to the function that builds them, in any file, is caught.
-   There is no interpreter.
+   There is no interpreter. A dataset (`casesFrom`, a literal path, JSONL or YAML) is data: each record is a case with
+   a digest of its own (its canonical JSON, the files it names with `fileFrom`, the suite's cassettes), so the file's
+   path and the order of its rows change nothing, and a row added on a branch changes no other item (#888, #1466 AC2).
 3. **Judges** are found statically as the `@Judge` classes the suites' closures reach: the class with its closure,
    the prompt files its `prompt` names (paths and `inline(…)` texts; anything else is incomplete) and
    `judges/<judge>.fixtures.jsonl` (`absent`, or two suites with different files: a conflict).

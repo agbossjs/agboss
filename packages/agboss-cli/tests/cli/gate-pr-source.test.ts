@@ -168,19 +168,6 @@ describe("cases that are not written out: fail closed", () => {
     expect(run.code).toBe(7);
     expect(found(run.problems)).toEqual(["eval.approval-stale case:desk-eval-suite/c"]);
   });
-
-  it("a dataset (casesFrom) is refused: its records are not digested yet", async () => {
-    const w = workspace({
-      "eval-suites/desk.eval-suite.ts": SUITE.replace(
-        "  cases: [",
-        '  casesFrom: "./cases.jsonl",\n  cases: [',
-      ),
-    });
-    approve(w);
-    const run = await check(w);
-    expect(run.code).toBe(7);
-    expect(run.problems.map((one) => one.code)).toContain("eval.source-digest-incomplete");
-  });
 });
 
 describe("what an approval without a source digest, a fork and a forged digest do", () => {

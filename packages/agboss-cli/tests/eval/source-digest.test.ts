@@ -239,17 +239,6 @@ describe("what the analyzer cannot vouch for is a problem, never a quiet digest"
   const problems = (files: Readonly<Record<string, string>>) =>
     digestsOf(files).problems.map((one) => one.message);
 
-  it("a dataset (casesFrom)", () => {
-    expect(
-      problems({
-        "eval-suites/desk.eval-suite.ts": SUITE.replace(
-          "  cases: [",
-          '  casesFrom: "./cases.jsonl",\n  cases: [',
-        ),
-      }),
-    ).toEqual([expect.stringContaining("reads its cases from a dataset (casesFrom)")]);
-  });
-
   it("a suite whose name is not a literal, or whose options are not an object literal", () => {
     expect(
       problems({
