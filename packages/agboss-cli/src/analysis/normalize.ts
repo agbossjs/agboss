@@ -153,9 +153,10 @@ const NORMALIZED = new WeakMap<ts.Node, string>();
 
 /** The normalized text of a node: tokens joined by single spaces. */
 export function normalizedTextOf(node: ts.Node): string {
-  const known = NORMALIZED.get(node);
-  // Stryker disable next-line ConditionalExpression: a cache hit returns what the computation below it returns
-  if (known !== undefined) return known;
+  return NORMALIZED.get(node) ?? computedText(node);
+}
+
+function computedText(node: ts.Node): string {
   const out: string[] = [];
   emit(node, node.getSourceFile(), out);
   const text = out.join(" ");

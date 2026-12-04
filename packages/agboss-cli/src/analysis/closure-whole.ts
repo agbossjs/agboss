@@ -70,9 +70,13 @@ function symbolOf(checker: ts.TypeChecker, node: ts.Identifier): ts.Symbol | und
 
 /** The symbols the file's code uses as values: an import none of them names is loaded for what it does. */
 function usedSymbols(project: SourceProject, source: ts.SourceFile): ReadonlySet<ts.Symbol> {
-  const known = USED.get(project)?.get(source);
-  // Stryker disable next-line ConditionalExpression: a cache hit returns what the computation below it returns
-  if (known !== undefined) return known;
+  return USED.get(project)?.get(source) ?? computedUsedSymbols(project, source);
+}
+
+function computedUsedSymbols(
+  project: SourceProject,
+  source: ts.SourceFile,
+): ReadonlySet<ts.Symbol> {
   const used = new Set<ts.Symbol>();
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
@@ -141,9 +145,10 @@ const CONCERNS = new WeakMap<SourceProject, Map<string, readonly string[]>>();
 
 /** What the compiler may resolve differently from the runtime in a file: a reason per specifier. */
 function concernsOf(project: SourceProject, file: string): readonly string[] {
-  const known = CONCERNS.get(project)?.get(file);
-  // Stryker disable next-line ConditionalExpression: a cache hit returns what the computation below it returns
-  if (known !== undefined) return known;
+  return CONCERNS.get(project)?.get(file) ?? computedConcerns(project, file);
+}
+
+function computedConcerns(project: SourceProject, file: string): readonly string[] {
   const found = [
     scopeConcern(project, file),
     ...importsOf(project, file).map((edge) =>

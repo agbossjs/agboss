@@ -407,7 +407,7 @@ describe("where a component's name may stand", () => {
     const helper =
       'import { RefundTool } from "../src/refund.tool.js";\nexport const holder = { agent: RefundTool };\nexport const list = { judges: [RefundTool] };\n';
     const found = said(analysed({ ...suite("x: 1"), "eval-suites/data.ts": helper }));
-    expect(found.split(NAME).length - 1).toBeGreaterThanOrEqual(1);
+    expect(found.split(NAME).length).toBeGreaterThan(1);
     const inJudge = said(
       analysed({
         "src/refund.tool.ts": tool,
