@@ -103,30 +103,26 @@ export function affectedReasonsOf(
   return reasons;
 }
 
-const sentence = (reason: AffectedReason): string => {
-  switch (reason.code) {
-    case "no-baseline":
-      return `it has no ${reason.tier} baseline`;
-    case "baseline-unreadable":
-      return `its baseline cannot be read: ${reason.message}`;
-    case "baseline-modified":
-      return "its baseline in the working tree is not the one at the base ref";
-    case "pending-rescore":
-      return "its baseline waits for a rescore";
-    case "surface-changed":
-      return `${reason.itemId} ${reason.change}`;
-    case "surface-unhashable":
-      return `a surface cannot be hashed: ${reason.message}`;
-    case "closure-incomplete":
-      return `the analyzer cannot see all the code of ${reason.classes.join(", ")} (a dynamic import)`;
-    case "closure-missing":
-      return `the project's files do not reach ${reason.classes.join(", ")}`;
-    case "runtime-unrecorded":
-      return "its baseline records no core version or lockfile digest";
-    case "runtime-changed":
-      return `${reason.part} changed`;
-  }
+type Sentences = {
+  readonly [K in AffectedReason["code"]]: (reason: Extract<AffectedReason, { code: K }>) => string;
 };
+
+const SENTENCES: Sentences = {
+  "no-baseline": (reason) => `it has no ${reason.tier} baseline`,
+  "baseline-unreadable": (reason) => `its baseline cannot be read: ${reason.message}`,
+  "baseline-modified": () => "its baseline in the working tree is not the one at the base ref",
+  "pending-rescore": () => "its baseline waits for a rescore",
+  "surface-changed": (reason) => `${reason.itemId} ${reason.change}`,
+  "surface-unhashable": (reason) => `a surface cannot be hashed: ${reason.message}`,
+  "closure-incomplete": (reason) =>
+    `the analyzer cannot see all the code of ${reason.classes.join(", ")} (a dynamic import)`,
+  "closure-missing": (reason) => `the project's files do not reach ${reason.classes.join(", ")}`,
+  "runtime-unrecorded": () => "its baseline records no core version or lockfile digest",
+  "runtime-changed": (reason) => `${reason.part} changed`,
+};
+
+const sentence = (reason: AffectedReason): string =>
+  (SENTENCES[reason.code] as (found: AffectedReason) => string)(reason);
 
 /** One line of the reasons, for a person. */
 export const reasonsLineOf = (reasons: readonly AffectedReason[]): string =>

@@ -190,7 +190,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     command: isHelp ? "help" : commandName(given),
     json: argv.includes("--json"),
     debug: argv.includes("--debug"),
-    io,
+    io: { ...io, trustedEnv: io.trustedEnv ?? { ...io.env } },
   };
   try {
     return await dispatch(call, isHelp ? argv.slice(1) : rest);

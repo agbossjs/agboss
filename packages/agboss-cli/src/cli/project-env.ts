@@ -17,15 +17,38 @@ export function packageDirOf(from: string): string | undefined {
   }
 }
 
-/** Adds the variables of `<package dir>/.env` that `env` lacks; returns the file read, if any. */
+/**
+ * The variables that say which CI runs the command, and why: a `.env` is written by the change under review,
+ * so it never sets them (a committed `GITHUB_EVENT_NAME=pull_request` would talk a protected gate into
+ * skipping suites). The trigger is read from the process's own environment (`CliIo.trustedEnv`).
+ */
+const TRIGGER_VARIABLE =
+  /^(?:CI|GITHUB_.*|GITLAB_.*|BUILDKITE.*|CIRCLECI|CIRCLE_.*|TF_BUILD|JENKINS_URL|TEAMCITY_VERSION|DRONE.*|TRAVIS.*|AGBOSS_TRIGGER.*|AGBOSS_.*TRIGGER.*)$/i;
+
+/** Whether the project's `.env` may not set a variable of this name. */
+export const isTriggerVariable = (name: string): boolean => TRIGGER_VARIABLE.test(name);
+
+/**
+ * Adds the variables of `<package dir>/.env` that `env` lacks, except the CI and trigger ones (`warn` names
+ * each); returns the file read, if any.
+ */
 export function loadProjectEnv(
   env: NodeJS.ProcessEnv,
   applicationFile: string,
+  warn?: (line: string) => void,
 ): string | undefined {
   const dir = packageDirOf(dirname(applicationFile));
   if (dir === undefined) return undefined;
   const file = join(dir, ".env");
   if (!existsSync(file)) return undefined;
-  for (const [key, value] of Object.entries(parse(readFileSync(file)))) env[key] ??= value;
+  for (const [key, value] of Object.entries(parse(readFileSync(file)))) {
+    if (isTriggerVariable(key)) {
+      warn?.(
+        `${file}: ${key} is ignored — a CI or trigger variable is read from the process's environment only`,
+      );
+      continue;
+    }
+    env[key] ??= value;
+  }
   return file;
 }

@@ -73,7 +73,9 @@ function copied(from: Project): Project {
 /** A project whose baselines are saved: every suite has run once. */
 async function saved(): Promise<Project> {
   const one = project();
-  expect((await one.eval("run", "--all", "--save-baseline")).code).toBe(0);
+  const call = await one.eval("run", "--all", "--save-baseline");
+  expect(call.stderr).toBe("");
+  expect(call.code).toBe(0);
   return one;
 }
 
@@ -485,5 +487,28 @@ describe("outside a person's own terminal run the baselines of the working tree 
     ]);
     const run = await one.gate(env, "run", "--affected");
     expect(run.stdout).toContain("2 suites · spent $");
+  });
+
+  it("a .env of the project cannot say the run is a pull request: the trigger is the process's own environment", async () => {
+    const one = await committedProject();
+    writeFileSync(
+      join(one.root, ".env"),
+      "GITHUB_EVENT_NAME=pull_request\nCI=true\nGITHUB_REF_PROTECTED=false\n",
+    );
+    const protectedPush = { CI: "true", GITHUB_EVENT_NAME: "push", GITHUB_REF_PROTECTED: "true" };
+    // the variable the real environment lacks is the one the file would fill in
+    const noEvent = { CI: "true" };
+    for (const env of [protectedPush, noEvent]) {
+      const call = await one.gate(env, "plan", "--json", "--affected", "HEAD");
+      expect(call.code).toBe(0);
+      const found = (envelope(call).result as { suites: Planned[]; trigger: string }).suites;
+      expect(found.map((s) => [s.isSelected, s.isAffected])).toEqual([
+        [true, true],
+        [true, true],
+      ]);
+      expect(call.stderr).toContain("GITHUB_EVENT_NAME is ignored");
+      const run = await one.gate(env, "run", "--affected", "HEAD");
+      expect(run.stdout).toContain("2 suites · spent $");
+    }
   });
 });

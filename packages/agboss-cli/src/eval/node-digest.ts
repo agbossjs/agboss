@@ -2,7 +2,8 @@ import { evalSuiteOf, type FoundEvalSuite } from "@agboss/core/internal";
 import type { Class } from "@agboss/core";
 import { applicationPathOf } from "../cli/application-path.js";
 import type { CommandContext } from "../cli/context.js";
-import { contextOf, rootOf } from "./surfaces-cli.js";
+import { contextOf } from "./source-context.js";
+import { rootOf } from "./surfaces-cli.js";
 
 /**
  * The digest of a suite's target with the closure of its source (#1466), the report's `configHash`: the

@@ -16,7 +16,7 @@ import {
 } from "@agboss/core/internal";
 import type { Class } from "@agboss/core";
 import { JudgeGateOutcome, JudgeGateProfile } from "@agboss/core/eval";
-import { textOption, flagOption, type CommandContext } from "../cli/context.js";
+import { textOption, flagOption, trustedEnvOf, type CommandContext } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { analyse } from "./approve-analysis.js";
 import { fixturesFileOf, requireSignedFixtures } from "./judge-gate-fixtures.js";
@@ -85,7 +85,7 @@ export function triggerOf(context: CommandContext): JudgeGateTrigger {
       `option --trigger accepts only "local", got "${given}"`,
     );
   return judgeGateTriggerOf({
-    env: context.io.env,
+    env: trustedEnvOf(context.io),
     stdinIsTTY: context.io.stdinIsTTY,
     trigger: given,
   });

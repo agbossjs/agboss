@@ -30,7 +30,7 @@ export async function loadCliApplication(
 ): Promise<CliApplication> {
   const path = applicationPathOf(context);
   // the language layer reads the source alone: no `.env` of the machine (#1464)
-  if (projectEnv) loadProjectEnv(context.io.env, path.file);
+  if (projectEnv) loadProjectEnv(context.io.env, path.file, context.warn);
   const application = await loadApplicationClass(path.file, loadOptions(context));
   return {
     path,

@@ -108,6 +108,7 @@ export class LookupWorkflow {}
   version: "1.0.0",
   workflows: [LookupWorkflow],
   budgets: TEST_BUDGETS,
+  defaults: { models: { maxTokens: 4096 } },
   providers: [ScriptedModelProvider],
 })
 export class AffectedApplication {}

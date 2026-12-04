@@ -8,7 +8,7 @@ import {
 import { EvalTier } from "@agboss/core/eval";
 import type { Class } from "@agboss/core";
 import type { CliApplication } from "../cli/cli-application.js";
-import { textOption, type CommandContext } from "../cli/context.js";
+import { textOption, trustedEnvOf, type CommandContext } from "../cli/context.js";
 import {
   affectedReasonsOf,
   isAffectedIgnoredBy,
@@ -22,13 +22,8 @@ import { policySurfaceOf } from "./project-policy.js";
 import { applicationIdentityOf } from "./application-identity.js";
 import { runtimeIdentityOf } from "./runtime-identity.js";
 import type { BaselineRuntime } from "./baseline-compact.js";
-import {
-  contextOf,
-  rootOf,
-  surfacesOfFound,
-  type SourceContext,
-  type SurfaceWork,
-} from "./surfaces-cli.js";
+import { contextOf, type SourceContext } from "./source-context.js";
+import { rootOf, surfacesOfFound, type SurfaceWork } from "./surfaces-cli.js";
 
 /**
  * The reading half of `--affected` (#863): the surfaces, code closures and runtime identity the project has
@@ -109,6 +104,18 @@ interface Shared {
   readonly work: SurfaceWork;
 }
 
+/** The surfaces a collection makes, or why they cannot be hashed. */
+async function hashedOf(
+  collect: () => Promise<readonly Surface[]>,
+): Promise<{ readonly surfaces: readonly Surface[]; readonly failure?: string }> {
+  try {
+    return { surfaces: await collect() };
+  } catch (error) {
+    if (!(error instanceof SurfaceError)) throw error;
+    return { surfaces: [], failure: error.message };
+  }
+}
+
 /** What one suite is now: its surfaces of the tier, how far the analyzer vouches for the code behind them, the runtime. */
 async function standingOf(
   context: CommandContext,
@@ -125,14 +132,9 @@ async function standingOf(
       return known.sourceDigestOf?.(cls);
     },
   };
-  let surfaces: readonly Surface[] = [];
-  let unhashable = policy.failure;
-  try {
-    surfaces = await surfacesOfFound(context, loaded, tracked, found, work);
-  } catch (error) {
-    if (!(error instanceof SurfaceError)) throw error;
-    unhashable ??= error.message;
-  }
+  const hashed = await hashedOf(() => surfacesOfFound(context, loaded, tracked, found, work));
+  const unhashable = policy.failure ?? hashed.failure;
+  const surfaces = hashed.surfaces;
   // a suite's file is not reached from the application: its class needs no digest, only a closure that is incomplete is a finding
   if (known.closureOf(found.suite) === "unknown") touched.classes.delete(found.suite.name);
   const cases = caseIdsOf(loaded.application, found, how.tier);
@@ -186,7 +188,10 @@ export async function selectionOf(
   suites: readonly FoundEvalSuite[],
   how: { readonly tier: EvalTier; readonly ref: string; readonly trigger?: JudgeGateTrigger },
 ): Promise<readonly SuiteSelection[]> {
-  const trigger = affectedTriggerOf(context.io.env, how.trigger ?? JudgeGateTrigger.Local);
+  const trigger = affectedTriggerOf(
+    trustedEnvOf(context.io),
+    how.trigger ?? JudgeGateTrigger.Local,
+  );
   const isWhole = isAffectedIgnoredBy(trigger);
   // outside a person's own local run a baseline in the working tree is not trusted: a change under review can write it
   const isTrusted = trigger === JudgeGateTrigger.Local;

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { Class } from "@agboss/core";
 import { canonicalDigest } from "@agboss/core/internal";
-import type { SourceContext } from "./surfaces-cli.js";
+import type { SourceContext } from "./source-context.js";
 
 /**
  * What a suite of a WORKFLOW runs on (#863): the whole application. A workflow's code reaches agents, tools,

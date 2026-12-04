@@ -5,11 +5,20 @@ export interface CliIo {
   readonly stdout: { readonly write: (text: string) => unknown };
   readonly stderr: { readonly write: (text: string) => unknown };
   readonly env: NodeJS.ProcessEnv;
+  /**
+   * The process environment as the CLI was started with, a copy taken before any `.env` is merged into `env`:
+   * what says which CI runs the command and why (`triggerOf`, `--affected`). The project's `.env` is a file a
+   * change under review can write, so it never speaks for the trigger.
+   */
+  readonly trustedEnv?: NodeJS.ProcessEnv;
   readonly cwd: string;
   readonly stdinIsTTY?: boolean;
   /** false where TypeScript is already compiled (tests); the CLI registers tsx itself by default. */
   readonly registerTypeScript?: boolean;
 }
+
+/** The environment the trigger of a run is read from: the process's own, never the project's `.env`. */
+export const trustedEnvOf = (io: CliIo): NodeJS.ProcessEnv => io.trustedEnv ?? io.env;
 
 /** Parsed option values: strings and booleans, by long name. */
 export type OptionValues = Readonly<Record<string, string | boolean | undefined>>;
