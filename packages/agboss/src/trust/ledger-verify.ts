@@ -1,10 +1,10 @@
 import {
-  cutoffDigestOf,
   APPROVAL_NAMESPACE,
   SignerRole,
   type RegisteredSigner,
   type VerifiedRegistry,
 } from "./registry.js";
+import { checkCutoffs } from "./ledger-cutoffs.js";
 import { verifySshsig } from "./sshsig.js";
 import {
   ledgerFinding,
@@ -32,27 +32,15 @@ interface BatchProblem {
 }
 
 /** What is wrong with the signer itself: unknown, no approver, or revoked before this batch. */
-function signerProblem(
-  batch: LedgerBatch,
-  signer: RegisteredSigner | undefined,
-): BatchProblem | undefined {
-  if (signer === undefined)
-    return {
-      code: LedgerCode.UnknownSigner,
-      message: "signed by a key no registered signer holds",
-    };
+function signerProblem(batch: LedgerBatch, signer: RegisteredSigner): BatchProblem | undefined {
   if (signer.role !== SignerRole.Approver)
     return {
       code: LedgerCode.WrongRole,
       message: `signed by ${signer.id}, who is not an approver`,
     };
-  // a revoked key may not sign anew (what it signed before stays in the chains, stale); the batch's own
-  // timestamp is the only clock there is, so an item's retirement by a revoked key is also refused in deriveStates
-  if (
-    signer.status === "revoked" &&
-    signer.revokedAt !== undefined &&
-    batch.timestamp > signer.revokedAt
-  )
+  // a revoked key may not sign anew (what it signed before stays in the chains, stale); the batch's own timestamp
+  // is the only clock there is, and a revoked signer with no revocation time is refused for every batch
+  if (signer.status === "revoked" && batch.timestamp > (signer.revokedAt ?? ""))
     return {
       code: LedgerCode.Revoked,
       message: `signed by ${signer.id}, whose key was revoked before this batch`,
@@ -63,12 +51,12 @@ function signerProblem(
 /** Why a batch does not count; none when it does. */
 function batchProblem(
   batch: LedgerBatch,
-  signer: RegisteredSigner | undefined,
+  signer: RegisteredSigner,
   registry: VerifiedRegistry,
   mode: SigningMode,
 ): BatchProblem | undefined {
   const own = signerProblem(batch, signer);
-  if (own !== undefined || signer === undefined) return own;
+  if (own !== undefined) return own;
   if (batch.registryGenesisHash !== registry.genesisHash)
     return { code: LedgerCode.WrongRegistry, message: "bound to another registry" };
   const checked = verifySshsig(batch.signature, ledgerPayloadOf(batch), {
@@ -103,53 +91,6 @@ function forgedIds(batch: LedgerBatch): LedgerFinding[] {
     );
 }
 
-/** The batches a retired key signed after its retirement: they are refused. */
-function checkCutoffs(
-  batches: readonly LedgerBatch[],
-  registry: VerifiedRegistry,
-  findings: LedgerFinding[],
-): ReadonlySet<string> {
-  const refused = new Set<string>();
-  for (const signer of registry.signers.values()) {
-    if (signer.status !== "retired") continue;
-    // no cutoff recorded: nothing says which batches were there first, so none of the key's counts
-    if (signer.ledgerCutoffDigest === undefined) {
-      for (const batch of batches.filter((one) => one.signer === signer.key.fingerprint)) {
-        refused.add(batch.batchId);
-        findings.push(
-          ledgerFinding(
-            LedgerCode.Retired,
-            `batch ${batch.batchId}: ${signer.id}'s key was retired with no ledgerCutoffDigest`,
-            { batchId: batch.batchId },
-          ),
-        );
-      }
-      continue;
-    }
-    // in file order: a line added later stands later, whatever its timestamp says
-    const signed = batches.filter((batch) => batch.signer === signer.key.fingerprint);
-    // the digest does not say which batch is new, so the batches past the longest file-order prefix
-    // that matches it are refused — and all of the key's, when no prefix does
-    let matched = -1;
-    for (let at = 0; at <= signed.length; at += 1)
-      if (
-        cutoffDigestOf(signed.slice(0, at).map((one) => one.batchId)) === signer.ledgerCutoffDigest
-      )
-        matched = at;
-    for (const batch of matched < 0 ? signed : signed.slice(matched)) {
-      refused.add(batch.batchId);
-      findings.push(
-        ledgerFinding(
-          LedgerCode.Retired,
-          `batch ${batch.batchId}: signed by ${signer.id}'s key, retired by the registry before it`,
-          { batchId: batch.batchId },
-        ),
-      );
-    }
-  }
-  return refused;
-}
-
 function checkChains(
   records: ReadonlyMap<string, VerifiedRecord>,
   findings: LedgerFinding[],
@@ -166,6 +107,46 @@ function checkChains(
         ),
       );
     }
+}
+
+/** The signer of a batch when it counts; what is wrong with it otherwise. */
+function judge(
+  batch: LedgerBatch,
+  signer: RegisteredSigner | undefined,
+  registry: VerifiedRegistry,
+  mode: SigningMode,
+): { readonly problem: BatchProblem } | { readonly signer: RegisteredSigner } {
+  if (signer === undefined)
+    return {
+      problem: {
+        code: LedgerCode.UnknownSigner,
+        message: "signed by a key no registered signer holds",
+      },
+    };
+  const problem = batchProblem(batch, signer, registry, mode);
+  return problem === undefined ? { signer } : { problem };
+}
+
+/** The signer of a batch that counts; none for one that does not, with its findings left in `findings`. */
+function admit(
+  batch: LedgerBatch,
+  signer: RegisteredSigner | undefined,
+  registry: VerifiedRegistry,
+  mode: SigningMode,
+  findings: LedgerFinding[],
+): RegisteredSigner | undefined {
+  const verdict = judge(batch, signer, registry, mode);
+  if ("problem" in verdict) {
+    findings.push(
+      ledgerFinding(verdict.problem.code, `batch ${batch.batchId}: ${verdict.problem.message}`, {
+        batchId: batch.batchId,
+      }),
+    );
+    return undefined;
+  }
+  const forged = forgedIds(batch);
+  findings.push(...forged);
+  return forged.length > 0 ? undefined : verdict.signer;
 }
 
 /** Verifies `approvals.jsonl` against the registry under the policy's signature level. */
@@ -195,17 +176,8 @@ export function verifyLedger(
   const good: LedgerBatch[] = [];
   const records = new Map<string, VerifiedRecord>();
   for (const batch of parsed.batches) {
-    const signer = byFingerprint.get(batch.signer);
-    const problem = batchProblem(batch, signer, registry, mode);
-    const forged = problem === undefined ? forgedIds(batch) : [];
-    if (problem !== undefined)
-      findings.push(
-        ledgerFinding(problem.code, `batch ${batch.batchId}: ${problem.message}`, {
-          batchId: batch.batchId,
-        }),
-      );
-    findings.push(...forged);
-    if (problem !== undefined || forged.length > 0 || signer === undefined) continue;
+    const signer = admit(batch, byFingerprint.get(batch.signer), registry, mode, findings);
+    if (signer === undefined) continue;
     good.push(batch);
     for (const entry of batch.entries) records.set(entry.recordId, { entry, batch, signer });
   }

@@ -26,8 +26,7 @@ export const report = (chain: Chain, code: RegistryCode, message: string, at: nu
 };
 
 export const holderOf = (chain: Chain, fingerprint: string): RegisteredSigner | undefined => {
-  const id = chain.byFingerprint.get(fingerprint);
-  return id === undefined ? undefined : chain.signers.get(id);
+  return [...chain.signers.values()].find((one) => one.key.fingerprint === fingerprint);
 };
 
 /** `genesis` and `add`: a signer the registry does not hold yet. */
@@ -59,7 +58,7 @@ export function addSigner(
 
 /** Every signer `held`'s key added that the revoking record neither revokes nor keeps. */
 function undealtWith(record: RegistryRecord, held: RegisteredSigner, chain: Chain): string[] {
-  const dealt = new Set([...(record.coRevoke ?? []), ...(record.reaffirm ?? [])]);
+  const dealt = new Set([record.coRevoke, record.reaffirm].flatMap((list) => list ?? []));
   return [...chain.signers.values()]
     .filter((one) => one.addedBy === held.key.fingerprint && one.id !== held.id)
     .filter((one) => one.status !== "revoked" && !dealt.has(one.id))

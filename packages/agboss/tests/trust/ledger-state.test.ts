@@ -303,6 +303,9 @@ describe("a branch only appends", () => {
     expect(linesMissingFrom("  one \n\ntwo\nthree\n", "three\n")).toEqual(["one", "two"]);
     expect(linesMissingFrom("one\ntwo\n", "  two  \n\n  one")).toEqual([]);
     expect(linesMissingFrom("\n \n", "")).toEqual([]);
+    // blank lines of the base are no lines to miss, though the branch has none of its own
+    expect(linesMissingFrom("one\n\n  \n", "one")).toEqual([]);
+    expect(linesMissingFrom("one\n\ntwo", "one")).toEqual(["two"]);
   });
 
   it("names the batch of each missing line, or says it is unreadable", () => {

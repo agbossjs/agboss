@@ -67,7 +67,8 @@ export const uint32 = (value: number): Buffer => {
 
 /** A wire string: its length, then its bytes. */
 export const wireString = (value: Buffer | string): Buffer => {
-  const bytes = typeof value === "string" ? Buffer.from(value, "utf8") : value;
+  // a string is read as UTF-8 and a buffer is copied as it is
+  const bytes = Buffer.from(value as string);
   return Buffer.concat([uint32(bytes.length), bytes]);
 };
 
@@ -75,7 +76,7 @@ export const sha256 = (data: Buffer | string): Buffer => createHash("sha256").up
 
 /** The fingerprint of a key blob. */
 export const fingerprintOf = (blob: Buffer): string =>
-  `SHA256:${sha256(blob).toString("base64").replace(/=+$/, "")}`;
+  `SHA256:${sha256(blob).toString("base64").replaceAll("=", "")}`;
 
 /** The strings after the type in a key's blob. */
 export function fieldsOf(key: SshPublicKey): readonly Buffer[] {
@@ -99,14 +100,14 @@ export function publicKeyOfBlob(blob: Buffer): SshPublicKey | undefined {
       hardware: type === SK_ED25519 || type === SK_ECDSA,
     };
   } catch {
-    return undefined;
+    // a blob that is short for what it says is no key: the answer below
   }
+  return undefined;
 }
 
 /** Reads an OpenSSH public key line (`ssh-ed25519 AAAA… comment`). */
 export function publicKeyOfLine(line: string): SshPublicKey | undefined {
-  const [type, base64] = line.trim().split(/\s+/);
-  if (type === undefined || base64 === undefined) return undefined;
+  const [type, base64 = ""] = line.trim().split(/\s+/);
   const key = publicKeyOfBlob(Buffer.from(base64, "base64"));
   return key?.type === type ? key : undefined;
 }
@@ -144,8 +145,8 @@ export const applicationOf = (key: SshPublicKey): Buffer => fieldsOf(key).at(-1)
 /** The wire blob of an Ed25519 or ECDSA P-256 public key held as a `KeyObject`. */
 export function publicKeyOfNode(key: KeyObject): SshPublicKey {
   const jwk = key.export({ format: "jwk" });
-  const isEd = jwk.kty === "OKP" && jwk.crv === "Ed25519";
-  if (!isEd && !(jwk.kty === "EC" && jwk.crv === "P-256"))
+  const isEd = jwk.crv === "Ed25519";
+  if (!isEd && jwk.crv !== "P-256")
     throw new TypeError("publicKeyOfNode: an Ed25519 or ECDSA P-256 key");
   const wire = isEd
     ? Buffer.concat([wireString(ED25519), wireString(Buffer.from(String(jwk.x), "base64url"))])

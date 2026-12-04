@@ -287,6 +287,15 @@ describe("a signer revoked", () => {
     }
   });
 
+  it("a revoked signer that carries no revocation time is refused for every batch: no clock, no trust", () => {
+    const signers = new Map<string, RegisteredSigner>(registry.signers);
+    const { revokedAt: _dropped, ...rest } = must(signers.get("bob"));
+    signers.set("bob", rest);
+    const result = verifyLedger(at("2026-01-01T00:00:00Z", "early"), { ...registry, signers });
+    expect(result.findings.map((one) => one.code)).toEqual([LedgerCode.Revoked]);
+    expect(result.records.size).toBe(0);
+  });
+
   it("only a revoked signer is refused for lateness: an active one with a later batch counts, though it carries a revokedAt", () => {
     const signers = new Map<string, RegisteredSigner>(registry.signers);
     signers.set("bob", {
