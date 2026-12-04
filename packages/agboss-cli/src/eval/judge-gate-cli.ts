@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import {
   checkEvalSuite,
   effectiveTtlOf,
@@ -15,15 +15,12 @@ import {
   type JudgeGateVerdict,
 } from "@agboss/core/internal";
 import type { Class } from "@agboss/core";
-import {
-  JudgeGateOutcome,
-  JudgeGateProfile,
-  readJudgeFixtures,
-  type JudgeFixture,
-} from "@agboss/core/eval";
+import { JudgeGateOutcome, JudgeGateProfile } from "@agboss/core/eval";
 import { textOption, flagOption, type CommandContext } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { analyse } from "./approve-analysis.js";
+import { fixturesFileOf, requireSignedFixtures } from "./judge-gate-fixtures.js";
+import { judgeGateTriggerOf } from "./judge-gate-trust.js";
 
 /**
  * The Judge Gate before `eval run` (#871): every model judge of the suite is verified on its approved
@@ -31,8 +28,13 @@ import { analyse } from "./approve-analysis.js";
  * (`eval.judge-unreliable`, `eval.judge-inconclusive`, `eval.judge-unapproved-fixtures`) — the agents
  * are never blamed. A reliable verdict is cached in `.agboss/eval-cache/` for `judgeGateTtl`
  * (`gates.yaml`, or `--judge-gate-ttl`); `protected`, `release` and `schedule` gates ask for a ttl of `0`.
- * TODO #1464: `gate run <trigger>` passes its trigger; here every run is `Local` or the trigger named
- * by the caller.
+ * The cache lives in the working tree, which a change under review can write: only a person's own run
+ * (no CI variable set) reads it, and every entry is bound to the judge's surface hash, the digest of the
+ * fixtures and the profile. Locally an agent can still write an entry that carries all three — it skips
+ * one local gate run and nothing else (CI never reads the cache; a ledger signature is what a gate trusts).
+ * The fixtures a judge is gated on are checked against the `fixtures` part of the surface the ledger
+ * signed. TODO #1464: `gate run <trigger>` passes its trigger; until then it is read from the CI
+ * environment (`judgeGateTriggerOf`).
  */
 
 const COMMAND = "eval run";
@@ -73,20 +75,6 @@ function runsOf(context: CommandContext): number {
   );
 }
 
-/** The held-out fixtures of a judge: `judges/<judge>.fixtures.jsonl` beside the suite's file; none without the file. */
-function fixturesFileOf(suiteFile: string, judge: string): readonly JudgeFixture[] {
-  const file = join(dirname(suiteFile), "judges", `${judge}.fixtures.jsonl`);
-  if (!existsSync(file)) return [];
-  const read = readJudgeFixtures(readFileSync(file, "utf8"));
-  if (read.kind === "invalid")
-    throw new CliError(
-      "project",
-      "eval.judge-fixtures-invalid",
-      `${file} is not a fixtures file: line ${String(read.line)}: ${read.reason}`,
-    );
-  return read.fixtures;
-}
-
 /** What the gate says of the suite's judges: warnings to print; a block is thrown. */
 export interface JudgeGateResult {
   readonly warnings: readonly string[];
@@ -125,7 +113,7 @@ function coverageProblemsOf(
             ? undefined
             : analysed.statuses.find((one) => one.itemId === `judge:${record.name}`)?.state ===
               ItemState.Approved,
-        fixtures: fixturesFileOf(found.file, record.name),
+        fixtures: fixturesFileOf(found.file, record.name).fixtures,
       },
       profile,
     ),
@@ -174,7 +162,7 @@ export async function judgeGateOf(
   built: BuiltApplication,
   found: FoundEvalSuite,
   application: Class,
-  trigger: JudgeGateTrigger = JudgeGateTrigger.Local,
+  trigger: JudgeGateTrigger = judgeGateTriggerOf(context.io.env),
 ): Promise<JudgeGateResult> {
   const meta = checkEvalSuite(application, found.suite);
   const judges = modelJudgesOf(meta);
@@ -184,6 +172,11 @@ export async function judgeGateOf(
       ? JudgeGateProfile.Strict
       : JudgeGateProfile.Bootstrap;
   const analysed = await analyse(context);
+  requireSignedFixtures(
+    found.file,
+    judges.map((one) => one.meta.name),
+    analysed.surfaces,
+  );
   const problems = coverageProblemsOf(analysed, found, judges, profile);
   if (problems.length > 0)
     throw new CliError(
@@ -194,7 +187,7 @@ export async function judgeGateOf(
   const verdicts = await gateSuiteJudges(built, meta, {
     profile,
     runs: runsOf(context),
-    fixturesOf: (judge) => fixturesFileOf(found.file, judge),
+    fixturesOf: (judge) => fixturesFileOf(found.file, judge).fixtures,
     surfaceHashOf: (judge) => {
       const surface = analysed.surfaces.get(`judge:${judge}`);
       if (surface === undefined) throw new Error(`no surface for judge ${judge}`);

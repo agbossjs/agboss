@@ -17,6 +17,8 @@ export interface JudgeGateCacheEntry {
   readonly schema: typeof JUDGE_GATE_CACHE_SCHEMA;
   readonly itemId: string;
   readonly surfaceHash: string;
+  /** The digest of the fixtures the verdict was reached on: an entry for other content is no hit. */
+  readonly fixturesDigest: string;
   readonly profile: JudgeGateProfile;
   /** ISO 8601 instant the gate reached its verdict. */
   readonly at: string;
@@ -27,8 +29,18 @@ export interface JudgeGateCacheEntry {
 export const judgeGateCacheKey = (
   itemId: string,
   surfaceHash: string,
+  fixturesDigest: string,
   profile: JudgeGateProfile,
-): string => `judge-gate-${canonicalDigest({ itemId, surfaceHash, profile }).slice(0, 32)}.json`;
+): string =>
+  `judge-gate-${canonicalDigest({ itemId, surfaceHash, fixturesDigest, profile }).slice(0, 32)}.json`;
+
+/** What an entry must be bound to: the judge, its surface, the fixtures it was verified on and the profile. */
+export interface JudgeGateCacheWant {
+  readonly itemId: string;
+  readonly surfaceHash: string;
+  readonly fixturesDigest: string;
+  readonly profile: JudgeGateProfile;
+}
 
 /** Whether the ttl asks for no cache at all. */
 export const isCacheBypassed = (ttlMs: number): boolean => !(ttlMs > 0);
@@ -37,6 +49,7 @@ export const isCacheBypassed = (ttlMs: number): boolean => !(ttlMs > 0);
 export function entryOf(
   itemId: string,
   surfaceHash: string,
+  fixturesDigest: string,
   report: JudgeGateReport,
   now: Date,
 ): JudgeGateCacheEntry | undefined {
@@ -45,6 +58,7 @@ export function entryOf(
         schema: JUDGE_GATE_CACHE_SCHEMA,
         itemId,
         surfaceHash,
+        fixturesDigest,
         profile: report.profile,
         at: now.toISOString(),
         report,
@@ -53,18 +67,12 @@ export function entryOf(
 }
 
 /** Whether an entry is for this surface and profile, and a reliable verdict. */
-function isEntryFor(
-  found: Partial<JudgeGateCacheEntry>,
-  want: {
-    readonly itemId: string;
-    readonly surfaceHash: string;
-    readonly profile: JudgeGateProfile;
-  },
-): boolean {
+function isEntryFor(found: Partial<JudgeGateCacheEntry>, want: JudgeGateCacheWant): boolean {
   return (
     found.schema === JUDGE_GATE_CACHE_SCHEMA &&
     found.itemId === want.itemId &&
     found.surfaceHash === want.surfaceHash &&
+    found.fixturesDigest === want.fixturesDigest &&
     found.profile === want.profile &&
     found.report?.outcome === JudgeGateOutcome.Reliable
   );
@@ -76,11 +84,7 @@ function isEntryFor(
  */
 export function hitOf(
   entry: unknown,
-  want: {
-    readonly itemId: string;
-    readonly surfaceHash: string;
-    readonly profile: JudgeGateProfile;
-  },
+  want: JudgeGateCacheWant,
   now: Date,
   ttlMs: number,
 ): JudgeGateReport | undefined {
@@ -116,8 +120,13 @@ export enum JudgeGateTrigger {
   Local = "local",
 }
 
-/** The ttl a trigger allows: `0` on `protected`, `release` and `schedule`, else the policy's. */
+/**
+ * The ttl a trigger allows: `0` on `pull-request`, `protected`, `release` and `schedule`, else the
+ * policy's. The cache is read from the working tree, which a change under review can write: only a
+ * person's own `local` run may trust it.
+ */
 export const effectiveTtlOf = (trigger: JudgeGateTrigger, policyTtlMs: number): number =>
+  trigger === JudgeGateTrigger.PullRequest ||
   trigger === JudgeGateTrigger.Protected ||
   trigger === JudgeGateTrigger.Release ||
   trigger === JudgeGateTrigger.Schedule

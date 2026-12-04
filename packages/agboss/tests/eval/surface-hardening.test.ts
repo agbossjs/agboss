@@ -7,6 +7,7 @@ import {
   SurfaceError,
   canonicalJson,
   caseSurfaceOf,
+  judgeFixturesPartOf,
   judgeSurfaceOf,
   suitePolicySurfaceOf,
   surfacesOfSuite,
@@ -15,7 +16,11 @@ import { evalCase } from "../../src/eval/suite/cases.js";
 import { ToolEvalMode } from "../../src/eval/suite/node-case.js";
 import { EvalCascade } from "../../src/eval/suite/checks.js";
 import type { EvalSuiteMeta } from "../../src/eval/suite/eval-suite.decorator.js";
-import { DeskAgent, GetOrderTool } from "../flow/fixtures/eval-desk.fixture.js";
+import {
+  AnswerGroundedJudge,
+  DeskAgent,
+  GetOrderTool,
+} from "../flow/fixtures/eval-desk.fixture.js";
 
 const suiteWith = (extra: Partial<EvalSuiteMeta>): EvalSuiteMeta => ({
   name: "s-eval-suite",
@@ -83,5 +88,23 @@ describe("classes with code in a case's world and a sandbox (finding 5)", () => 
       SurfaceError,
     );
     expect(() => suitePolicySurfaceOf(meta, { sourceDigestOf: () => "v1" })).not.toThrow();
+  });
+});
+
+describe("a judge's fixtures part (#871)", () => {
+  it("is what the gate computes of the fixtures file it runs: the same text, the same part", () => {
+    const dir = mkdtempSync(join(tmpdir(), "agboss-fixt-"));
+    mkdirSync(join(dir, "judges"));
+    const text = '{"id":"a","kind":"mustPass"}\n\n{"id":"b","kind":"mustFail"}\n';
+    writeFileSync(join(dir, "judges", "answer-grounded-judge.fixtures.jsonl"), text);
+    writeFileSync(join(dir, "c.tool-cassette.json"), "{}");
+    const meta = suiteWith({ judges: [AnswerGroundedJudge] });
+
+    const surface = surfacesOfSuite(meta, { sourceDigestOf: () => "d" }, { dir }).find(
+      (one) => one.itemId === "judge:answer-grounded-judge",
+    );
+
+    expect(surface?.parts.fixtures).toBe(judgeFixturesPartOf(text));
+    expect(judgeFixturesPartOf(text.replace('"b"', '"c"'))).not.toBe(judgeFixturesPartOf(text));
   });
 });

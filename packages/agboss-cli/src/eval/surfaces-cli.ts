@@ -24,6 +24,7 @@ import {
 import { CliError, usageError } from "../cli/errors.js";
 import { componentDigestsOf } from "../analysis/source-digest.js";
 import { openSourceProject } from "../analysis/source-project.js";
+import { judgesWithConflictingFixtures } from "./judge-gate-trust.js";
 import { policySurfaceOf } from "./project-policy.js";
 
 /**
@@ -107,6 +108,13 @@ async function suiteSurfaces(
       ),
     );
   }
+  const conflicting = judgesWithConflictingFixtures(surfaces);
+  if (conflicting.length > 0)
+    throw new CliError(
+      "project",
+      "eval.judge-fixtures-conflict",
+      `judge ${conflicting.join(", ")} has different fixtures files in different suites — a judge is one signed item with one set of fixtures: keep one judges/<judge>.fixtures.jsonl for it`,
+    );
   return { surfaces, files: new Map(chosen.map((one) => [one.name, one.file])) };
 }
 

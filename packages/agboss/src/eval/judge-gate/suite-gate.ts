@@ -3,6 +3,7 @@ import type { BuiltApplication } from "../../application/create-app.js";
 import type { Class } from "../../components/injection.js";
 import { isCodeJudge, type JudgeRecord } from "../../components/judge-decorators.js";
 import { checkedJudgeOf } from "../../components/judge-parts.js";
+import { canonicalDigest } from "../../trust/canonical.js";
 import { itemIdOf } from "../../trust/surface.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import { entryOf, hitOf, isCacheBypassed, judgeGateCacheKey } from "./cache.js";
@@ -76,22 +77,25 @@ export async function gateSuiteJudges(
     const itemId = itemIdOf.judge(record.name);
     const hash = options.surfaceHashOf(record.name);
     const { store, profile } = options;
-    const key = judgeGateCacheKey(itemId, hash, profile);
+    const fixtures = options.fixturesOf(record.name);
+    const fixturesDigest = canonicalDigest(fixtures);
+    const want = { itemId, surfaceHash: hash, fixturesDigest, profile };
+    const key = judgeGateCacheKey(itemId, hash, fixturesDigest, profile);
     const useStore = store !== undefined && !isCacheBypassed(store.ttlMs);
-    const cached = useStore
-      ? hitOf(store.read(key), { itemId, surfaceHash: hash, profile }, store.now, store.ttlMs)
-      : undefined;
+    const cached = useStore ? hitOf(store.read(key), want, store.now, store.ttlMs) : undefined;
     if (cached !== undefined) {
       verdicts.push({ judge: record.name, itemId, report: cached, source: "cache", spentUsd: 0 });
       continue;
     }
     const ran = await runJudgeGate({
-      fixtures: options.fixturesOf(record.name),
+      fixtures,
       profile,
       ...(options.runs === undefined ? {} : { runs: options.runs }),
       judgeOnce: fixtureJudgeOf(built, cls, provider),
     });
-    const entry = useStore ? entryOf(itemId, hash, ran.report, store.now) : undefined;
+    const entry = useStore
+      ? entryOf(itemId, hash, fixturesDigest, ran.report, store.now)
+      : undefined;
     if (entry !== undefined) store?.write(key, entry);
     verdicts.push({
       judge: record.name,

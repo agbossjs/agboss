@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { ChangeKind, ItemState, type ItemToSign } from "@agboss/core/internal";
+import { ChangeKind, ItemState, judgeFixturesPartOf, type ItemToSign } from "@agboss/core/internal";
 import {
   flagOption,
   textOption,
@@ -12,6 +12,8 @@ import { analyse, requireHuman, requireRegistry, signAndAppend } from "./approve
 import {
   chosenOf,
   countsOf,
+  describeDraft,
+  digestOfLines,
   filesOf,
   otherChangedParts,
   printable,
@@ -71,14 +73,22 @@ async function signJudge(
     readonly registry: ReturnType<typeof requireRegistry>;
     readonly files: JudgeFiles;
     readonly before: Readonly<Record<string, string>>;
+    /** The `fixtures` part of the file this command wrote — the text the approver was shown. */
+    readonly writtenPart: string;
   },
 ): Promise<CommandOutcome> {
-  const { judge, ids, registry, files, before } = what;
+  const { judge, ids, registry, files, before, writtenPart } = what;
   const found = await analyse(context);
   const surface = found.surfaces.get(`judge:${judge}`);
   const status = found.statuses.find((one) => one.itemId === `judge:${judge}`);
   if (surface === undefined || status === undefined)
     throw new CliError("project", "eval.surface-uncanonical", `no surface for judge ${judge}`);
+  if (surface.parts.fixtures !== writtenPart)
+    throw new CliError(
+      "conflict",
+      "eval.fixtures-changed-after-review",
+      `the fixtures of judge ${printable(judge)} are not what was shown for approval: the file changed while the approval was prepared — nothing was signed`,
+    );
   const others = otherChangedParts(before, surface.parts);
   if (others.length > 0)
     throw new CliError(
@@ -123,6 +133,33 @@ function requireApprovedJudge(
   return found.surfaces.get(`judge:${judge}`)?.parts ?? {};
 }
 
+/**
+ * The approver reads every chosen draft in full before any key touch, and the approval is bound to what
+ * was shown: the drafts are read again after the display and a changed byte stops the command.
+ */
+function showAndBind(
+  context: CommandContext,
+  what: {
+    readonly judge: string;
+    readonly ids: readonly string[];
+    readonly files: JudgeFiles;
+    readonly chosen: readonly ReturnType<typeof readLines>[number][];
+  },
+): void {
+  const { judge, ids, files, chosen } = what;
+  context.say(`${String(chosen.length)} drafts of ${printable(judge)} to approve, shown in full:`);
+  for (const one of chosen)
+    for (const row of describeDraft(one.fixture, one.line)) context.say(row);
+  const shown = digestOfLines(chosen.map((one) => one.line));
+  const again = chosenOf(judge, ids, files, readLines(files.drafts)).chosen;
+  if (digestOfLines(again.map((one) => one.line)) !== shown)
+    throw new CliError(
+      "conflict",
+      "eval.fixtures-changed-after-review",
+      `the drafts of judge ${printable(judge)} changed after they were shown — nothing was signed; run the command again to read them`,
+    );
+}
+
 /** `agboss eval approve --judge <J> --fixture <id,…> --key <path>`: the chosen drafts become fixtures, signed with the judge. */
 export async function approveJudgeFixturesCommand(
   context: CommandContext,
@@ -148,12 +185,21 @@ export async function approveJudgeFixturesCommand(
   const drafts = readLines(files.drafts);
   const { chosen, kept } = chosenOf(judge, ids, files, drafts);
   const before = { fixtures: textOfFile(files.fixtures), drafts: textOfFile(files.drafts) };
+  showAndBind(context, { judge, ids, files, chosen });
   const existed = existsSync(files.fixtures);
   mkdirSync(dirname(files.fixtures), { recursive: true });
-  writeFileSync(files.fixtures, linesOf([...kept, ...chosen]));
+  const written = linesOf([...kept, ...chosen]);
+  writeFileSync(files.fixtures, written);
   writeFileSync(files.drafts, linesOf(drafts.filter((one) => !ids.includes(one.fixture.id))));
   try {
-    return await signJudge(context, { judge, ids, registry, files, before: partsBefore });
+    return await signJudge(context, {
+      judge,
+      ids,
+      registry,
+      files,
+      before: partsBefore,
+      writtenPart: judgeFixturesPartOf(written),
+    });
   } catch (error) {
     writeFileSync(files.drafts, before.drafts);
     restore(files.fixtures, before.fixtures, existed);

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { checkEvalSuite, loadEvalSuites, modelJudgesOf } from "@agboss/core/internal";
@@ -99,4 +100,32 @@ export function chosenOf(
       `a fixture ${clash.fixture.id} is already approved for ${judge}`,
     );
   return { chosen, kept };
+}
+
+/** The digest of the draft lines as the file keeps them: what is shown is what is signed, byte for byte. */
+export const digestOfLines = (lines: readonly string[]): string =>
+  createHash("sha256").update(JSON.stringify(lines)).digest("hex");
+
+/**
+ * Every field of a draft, each escaped with `printable()`: what an approver reads before a key touch.
+ * Nothing is cut short and nothing is left out — the signature covers all of it.
+ */
+export function describeDraft(fixture: JudgeFixture, line: string): readonly string[] {
+  const field = (name: string, value: unknown): string => {
+    const json = typeof value === "string" ? value : (JSON.stringify(value) as string | undefined);
+    return `    ${name}: ${printable(json ?? "undefined")}`;
+  };
+  return [
+    `  fixture ${printable(fixture.id)}  (sha256 ${digestOfLines([line]).slice(0, 16)})`,
+    field("kind", fixture.kind),
+    field("finish", fixture.finish),
+    field("task", fixture.task),
+    field("output", fixture.output),
+    field("toolCalls", fixture.toolCalls ?? []),
+    field("retrievals", fixture.retrievals ?? []),
+    field("history", fixture.history ?? []),
+    field("tenant", fixture.tenant ?? null),
+    field("execution", fixture.execution ?? null),
+    field("note", fixture.note ?? ""),
+  ];
 }

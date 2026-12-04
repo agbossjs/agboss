@@ -60,15 +60,25 @@ export function suiteEvidenceOf(meta: EvalSuiteMeta, files: SuiteFiles): CaseEvi
   return model === undefined ? tool : { ...tool, modelCassette: model };
 }
 
+const linesOfFixtures = (text: string): unknown[] =>
+  text
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => JSON.parse(line) as unknown);
+
+/**
+ * The `fixtures` part a judge's surface holds for a fixtures file of this text (#871): what a
+ * signature over the judge covers of its fixtures. The gate checks the file it runs against it.
+ */
+export const judgeFixturesPartOf = (text: string): string =>
+  canonicalDigest(canonicalDigest(linesOfFixtures(text)));
+
 /** A judge's fixtures as `judges/<judge>.fixtures.jsonl` keeps them; none when there is no file. */
 function fixturesOf(files: SuiteFiles, name: string): unknown {
   if (files.dir === undefined) return undefined;
   const path = join(files.dir, "judges", `${name}.fixtures.jsonl`);
   if (files.read === undefined && !existsSync(path)) return undefined;
-  return readOf(files)(path)
-    .split("\n")
-    .filter((line) => line.trim() !== "")
-    .map((line) => JSON.parse(line) as unknown);
+  return linesOfFixtures(readOf(files)(path));
 }
 
 /** The model identity as the judge declares it, where the context resolves none (`judgeWorldOf`). */

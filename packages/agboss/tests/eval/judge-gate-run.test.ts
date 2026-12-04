@@ -17,6 +17,7 @@ import {
   effectiveTtlOf,
   entryOf,
   hitOf,
+  type JudgeGateCacheEntry,
   judgeGateCacheKey,
   JudgeGateTrigger,
   ttlOf,
@@ -129,23 +130,29 @@ describe("the verdict cache", () => {
     ],
     JudgeGateProfile.Bootstrap,
   );
-  const want = { itemId: "judge:j", surfaceHash: "h1", profile: JudgeGateProfile.Bootstrap };
+  const want = {
+    itemId: "judge:j",
+    surfaceHash: "h1",
+    fixturesDigest: "f1",
+    profile: JudgeGateProfile.Bootstrap,
+  };
   const at = new Date("2026-12-04T10:00:00Z");
   const hour = 3_600_000;
 
   it("keeps only a reliable verdict", () => {
     const unreliable = { ...reliable, outcome: JudgeGateOutcome.Unreliable };
-    expect(entryOf("judge:j", "h1", reliable, at)).toBeDefined();
-    expect(entryOf("judge:j", "h1", unreliable, at)).toBeUndefined();
+    expect(entryOf("judge:j", "h1", "f1", reliable, at)).toBeDefined();
+    expect(entryOf("judge:j", "h1", "f1", unreliable, at)).toBeUndefined();
   });
 
   it("is a hit within the ttl for the same surface and profile only", () => {
-    const entry = entryOf("judge:j", "h1", reliable, at);
+    const entry = entryOf("judge:j", "h1", "f1", reliable, at);
     const later = new Date(at.getTime() + hour);
 
     expect(hitOf(entry, want, later, 2 * hour)).toBeDefined();
     expect(hitOf(entry, want, new Date(at.getTime() + 3 * hour), 2 * hour)).toBeUndefined();
     expect(hitOf(entry, { ...want, surfaceHash: "h2" }, later, 2 * hour)).toBeUndefined();
+    expect(hitOf(entry, { ...want, fixturesDigest: "f2" }, later, 2 * hour)).toBeUndefined();
     expect(
       hitOf(entry, { ...want, profile: JudgeGateProfile.Strict }, later, 2 * hour),
     ).toBeUndefined();
@@ -153,7 +160,7 @@ describe("the verdict cache", () => {
   });
 
   it("is never a hit under a ttl of 0, and a damaged entry is no hit", () => {
-    const entry = entryOf("judge:j", "h1", reliable, at);
+    const entry = entryOf("judge:j", "h1", "f1", reliable, at);
 
     expect(hitOf(entry, want, at, 0)).toBeUndefined();
     expect(hitOf({ at: "x" }, want, at, hour)).toBeUndefined();
@@ -161,10 +168,11 @@ describe("the verdict cache", () => {
   });
 
   it("keys by judge, surface and profile", () => {
-    const base = judgeGateCacheKey("judge:j", "h1", JudgeGateProfile.Bootstrap);
-    expect(judgeGateCacheKey("judge:j", "h2", JudgeGateProfile.Bootstrap)).not.toBe(base);
-    expect(judgeGateCacheKey("judge:k", "h1", JudgeGateProfile.Bootstrap)).not.toBe(base);
-    expect(judgeGateCacheKey("judge:j", "h1", JudgeGateProfile.Strict)).not.toBe(base);
+    const base = judgeGateCacheKey("judge:j", "h1", "f1", JudgeGateProfile.Bootstrap);
+    expect(judgeGateCacheKey("judge:j", "h2", "f1", JudgeGateProfile.Bootstrap)).not.toBe(base);
+    expect(judgeGateCacheKey("judge:j", "h1", "f2", JudgeGateProfile.Bootstrap)).not.toBe(base);
+    expect(judgeGateCacheKey("judge:k", "h1", "f1", JudgeGateProfile.Bootstrap)).not.toBe(base);
+    expect(judgeGateCacheKey("judge:j", "h1", "f1", JudgeGateProfile.Strict)).not.toBe(base);
   });
 
   it("reads judgeGateTtl, and protected, release and schedule gates bypass it", () => {
@@ -177,10 +185,10 @@ describe("the verdict cache", () => {
       JudgeGateTrigger.Protected,
       JudgeGateTrigger.Release,
       JudgeGateTrigger.Schedule,
+      JudgeGateTrigger.PullRequest,
     ])
       expect(effectiveTtlOf(trigger, 24 * hour)).toBe(0);
-    for (const trigger of [JudgeGateTrigger.PullRequest, JudgeGateTrigger.Local])
-      expect(effectiveTtlOf(trigger, 24 * hour)).toBe(24 * hour);
+    expect(effectiveTtlOf(JudgeGateTrigger.Local, 24 * hour)).toBe(24 * hour);
   });
 });
 
@@ -303,5 +311,46 @@ describe("gateSuiteJudges", () => {
     // the script is spent: a bypassed cache runs the judge again, which now has no answers left to give
     expect(bypassed[0]?.source).toBe("run");
     expect(bypassed[0]?.report.outcome).not.toBe(JudgeGateOutcome.Reliable);
+  });
+
+  it("ignores an entry written for other fixtures: a forged Reliable verdict under this key is no hit", async () => {
+    const env = await TestEnvironment.of(EvalDeskApplication);
+    environment = env;
+    const key = judgeKeyOf("answer-grounded-judge");
+    env.book.name(key, AnswerGroundedJudge.name);
+    env.book.scriptOf(key).thenReturn(replyWith("yes"));
+    const built = await env.newApp();
+    const meta = checkEvalSuite(EvalDeskApplication, GroundedEvalSuite);
+    const forged: JudgeGateCacheEntry[] = [];
+    const reliableReport = evaluateJudgeGate(
+      fixtures.map((one) => ({
+        fixtureId: one.id,
+        kind: one.kind,
+        passed: one.kind === JudgeFixtureKind.MustPass,
+      })),
+      JudgeGateProfile.Bootstrap,
+    );
+    const store = {
+      ttlMs: 3_600_000,
+      now: new Date("2026-12-04T10:00:00Z"),
+      read: (_key: string) =>
+        entryOf(
+          "judge:answer-grounded-judge",
+          "h1",
+          "some-other-fixtures",
+          reliableReport,
+          new Date("2026-12-04T09:30:00Z"),
+        ),
+      write: (_key: string, entry: unknown) => void forged.push(entry as JudgeGateCacheEntry),
+    };
+
+    const [verdict] = await gateSuiteJudges(built, meta, {
+      profile: JudgeGateProfile.Bootstrap,
+      fixturesOf: () => fixtures,
+      surfaceHashOf: () => "h1",
+      store,
+    });
+
+    expect(verdict?.source).toBe("run");
   });
 });

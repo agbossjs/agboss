@@ -35,6 +35,7 @@ export {
   caseSurfaceOf,
   classIdOf,
   judgeEvidenceOf,
+  judgeFixturesPartOf,
   judgeSurfaceOf,
   projectPolicySurfaceOf,
   RUNTIME_COMPILER_OPTIONS,

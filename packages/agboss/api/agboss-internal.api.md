@@ -1592,6 +1592,9 @@ export function judgeEvidenceOf(record: Pick<JudgeRecord, "prompt" | "source" | 
 } | undefined;
 
 // @public
+export const judgeFixturesPartOf: (text: string) => string;
+
+// @public
 export interface JudgeFixtureStanding {
     // (undocumented)
     readonly fixtures: readonly JudgeFixture[];
@@ -1603,6 +1606,7 @@ export interface JudgeFixtureStanding {
 // @public
 export interface JudgeGateCacheEntry {
     readonly at: string;
+    readonly fixturesDigest: string;
     // (undocumented)
     readonly itemId: string;
     // (undocumented)
@@ -1616,17 +1620,13 @@ export interface JudgeGateCacheEntry {
 }
 
 // @public
-export function judgeGateCacheEntryOf(itemId: string, surfaceHash: string, report: JudgeGateReport, now: Date): JudgeGateCacheEntry | undefined;
+export function judgeGateCacheEntryOf(itemId: string, surfaceHash: string, fixturesDigest: string, report: JudgeGateReport, now: Date): JudgeGateCacheEntry | undefined;
 
 // @public
-export function judgeGateCacheHitOf(entry: unknown, want: {
-    readonly itemId: string;
-    readonly surfaceHash: string;
-    readonly profile: JudgeGateProfile;
-}, now: Date, ttlMs: number): JudgeGateReport | undefined;
+export function judgeGateCacheHitOf(entry: unknown, want: JudgeGateCacheWant, now: Date, ttlMs: number): JudgeGateReport | undefined;
 
 // @public
-export const judgeGateCacheKey: (itemId: string, surfaceHash: string, profile: JudgeGateProfile) => string;
+export const judgeGateCacheKey: (itemId: string, surfaceHash: string, fixturesDigest: string, profile: JudgeGateProfile) => string;
 
 // @public
 export interface JudgeGateStore {
