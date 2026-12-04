@@ -32,7 +32,12 @@ export interface RagCallRecord {
   readonly agent: string;
   /** The tool call that searched (`RagCallMode.Tool`); `undefined` for a context retrieval. */
   readonly callId?: string;
-  /** The turn of the thread it ran in: its place among the turns the execution loaded, from 0. */
+  /**
+   * The turn of the thread it ran in, from 0: the index of the current turn relative to the
+   * `history[]` window the judge or the agent is handed (`history.length` for a live run; turns
+   * the memory window dropped do not count). Searches of earlier turns are kept in a run's trace
+   * and in the execution history, not in the thread's turn records.
+   */
   readonly turnIndex: number;
 }
 

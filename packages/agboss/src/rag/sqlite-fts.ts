@@ -51,7 +51,7 @@ interface ReadDocument {
   readonly hash: string;
 }
 
-const Hit = z.object({ source: z.string(), text: z.string(), rank: z.number() });
+const Hit = z.object({ id: z.string(), source: z.string(), text: z.string(), rank: z.number() });
 const Count = z.object({ n: z.number() });
 const FileRow = z.object({ source: z.string(), hash: z.string() });
 
@@ -151,12 +151,17 @@ export class SqliteFtsRagSource extends RagSource {
     if (match === undefined) return { results: [], costUsd: usd(0) };
     const hits = db
       .prepare(
-        "SELECT source, text, bm25(chunks) AS rank FROM chunks WHERE chunks MATCH ? AND scope_id = ? ORDER BY rank LIMIT ?",
+        "SELECT id, source, text, bm25(chunks) AS rank FROM chunks WHERE chunks MATCH ? AND scope_id = ? ORDER BY rank LIMIT ?",
       )
       .all(match, key, options.topK)
       .map((row) => Hit.parse(row));
     return {
-      results: hits.map((hit) => ({ source: hit.source, text: hit.text, score: -hit.rank })),
+      results: hits.map((hit) => ({
+        id: hit.id,
+        source: hit.source,
+        text: hit.text,
+        score: -hit.rank,
+      })),
       costUsd: usd(0),
     };
   }

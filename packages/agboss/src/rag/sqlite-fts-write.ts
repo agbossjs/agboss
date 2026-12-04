@@ -58,12 +58,14 @@ function* stepsOf(db: DatabaseSync, change: ScopeChange): Generator<() => number
     );
     return stale.length;
   };
-  const insert = db.prepare("INSERT INTO chunks (scope_id, source, text) VALUES (?, ?, ?)");
+  const insert = db.prepare("INSERT INTO chunks (scope_id, id, source, text) VALUES (?, ?, ?, ?)");
   const mark2 = db.prepare("INSERT INTO files VALUES (?, ?, ?)");
   for (const { source, hash, chunks } of change.put)
     yield () => {
       const made = chunks();
-      for (const chunk of made) insert.run(scopeId, source, chunk);
+      made.forEach((chunk, index) =>
+        insert.run(scopeId, `${source}#${String(index)}`, source, chunk),
+      );
       mark2.run(scopeId, source, hash);
       return made.length + 1;
     };

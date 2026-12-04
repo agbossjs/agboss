@@ -383,5 +383,7 @@ export class TenantDocs extends SqliteFtsRagSource {
 The index is derived data: a file of an older version is dropped and rebuilt from the documents,
 never migrated; a file of a later version is refused, never rewritten. It finds words, not meanings
 (no synonyms): for semantic search write another source (e.g. `sqlite-vec` + an embeddings model).
+Each passage it returns carries a deterministic `id`, `<source>#<chunkIndex>` (the chunk's index in its document, from 0) —
+so an eval case's `requiredDocIds` / `forbiddenDocIds` work on it as it is.
 
 `npm run describe` shows each agent's bases: `rag: company_docs (k 4, shared)`.
