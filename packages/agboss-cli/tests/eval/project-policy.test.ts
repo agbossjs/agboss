@@ -130,7 +130,7 @@ describe("the test runner's configuration is followed to the end of what it impo
         "a.ts": "export default import(`./${name}.ts`);",
       },
     ] as Record<string, string>[])
-      expect(() => hashOf(withConfig(files))).toThrow(/runner-config.*computed at run time/);
+      expect(() => hashOf(withConfig(files))).toThrow(/runner-config.*cannot follow/);
   });
 
   it("a loader reached by another name, or code made from text, is refused", () => {
@@ -189,7 +189,7 @@ describe("the test runner's configuration is followed to the end of what it impo
   it("packages, scoped packages, subpaths and node builtins are not refused", () => {
     const root = withConfig({
       "vitest.config.ts":
-        "import { defineConfig } from 'vitest/config'; import p from '@scope/pkg'; import { join } from 'node:path'; import fs from 'fs'; export default defineConfig({});",
+        "import { defineConfig } from 'vitest/config'; import p from '@scope/pkg'; import { join } from 'node:path'; export default defineConfig({});",
     });
     expect(hashOf(root)).toMatch(/^[0-9a-f]{64}$/);
   });
@@ -203,33 +203,36 @@ describe("the test runner's configuration is followed to the end of what it impo
     expect(() => hashOf(root)).toThrow(/is not a file of the project/);
   });
 
-  it("every literal specifier a config loads is followed, a bare dot or double dot too", () => {
+  it("every relative module a config imports is followed, a bare dot or double dot too", () => {
     const base = (inner: string): string =>
       withConfig({
-        "vitest.config.ts": "export default await import('./sub/x.ts');",
-        "sub/x.ts": "export default require('..');",
+        "vitest.config.ts": "import x from './sub/x.ts'; export default x;",
+        "sub/x.ts": "import y from '..'; export default y;",
         "index.ts": inner,
       });
-    expect(hashOf(base("export default 1;"))).not.toBe(hashOf(base("export default 2;")));
+    expect(hashOf(base("export default {};"))).not.toBe(hashOf(base("export default { a: 2 };")));
   });
 
   it("a relative module that does not resolve is refused, one outside the project too", () => {
     for (const config of [
       "import './missing.ts'; export default {};",
       "export * from './missing.ts';",
-      "export default require('../outside.ts');",
+      "export * from '../outside.ts';",
     ])
       expect(() => hashOf(withConfig({ "vitest.config.ts": config }))).toThrow(
         /is not a file of the project/,
       );
   });
 
-  it("a literal dynamic import or require is followed, not refused", () => {
-    const root = withConfig({
-      "vitest.config.ts": "export default { a: await import('./a.ts'), b: require('./b.cjs') };",
-      "a.ts": "export default 1;",
-      "b.cjs": "module.exports = 2;",
-    });
-    expect(hashOf(root)).toMatch(/^[0-9a-f]{64}$/);
+  it("a literal dynamic import or require is refused: only declarations load, and the closure follows those", () => {
+    for (const config of [
+      "export default { a: await import('./a.ts') };",
+      "export default { b: require('./b.cjs') };",
+    ])
+      expect(() =>
+        hashOf(
+          withConfig({ "vitest.config.ts": config, "a.ts": "export default 1;", "b.cjs": "" }),
+        ),
+      ).toThrow(/runner-config.*cannot follow/);
   });
 });

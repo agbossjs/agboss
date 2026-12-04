@@ -1,7 +1,6 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
-  canonicalDigest,
   policyOfYaml,
   projectPolicySurfaceOf,
   SurfaceError,
@@ -9,7 +8,7 @@ import {
   type SurfaceContext,
 } from "@agboss/core/internal";
 import ts from "typescript";
-import { refuseUnfollowable } from "./runner-config-loads.js";
+import { runnerDigestsOf } from "./runner-config-closure.js";
 
 /**
  * The project's own policy surface, read from the files at its root (#1466, decisions 11, 39 and 80):
@@ -22,10 +21,6 @@ const first = (root: string, names: readonly string[]): string | undefined =>
   names.map((name) => join(root, name)).find((path) => existsSync(path));
 
 const GATES = ["gates.yaml", "gates.yml"];
-/** Every config file of the test runner and the bundler: vitest, vite and a vitest workspace, any extension. */
-const RUNNER_CONFIG =
-  /^(vitest\.config|vite\.config|vitest\.workspace)\.(ts|mts|cts|js|mjs|cjs|json)$/;
-
 /** The parsed `gates.yaml` of a project; none when it has none. */
 export function gatesOf(root: string): { signing?: { mode?: string } } | undefined {
   const file = first(root, GATES);
@@ -133,93 +128,6 @@ export function compilerOptionsOf(root: string): Readonly<Record<string, unknown
   if (read.config === undefined) return undefined;
   const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, root, undefined, file);
   return parsed.options;
-}
-
-const CODE = [".ts", ".mts", ".cts", ".js", ".mjs", ".cjs", ".json"];
-const MAX_REACHED = 5000;
-
-/** The file a relative reference names: itself, with an extension, or a directory's index; none when nothing is there. */
-function fileOf(root: string, from: string, reference: string): string | undefined {
-  const base = resolve(dirname(from), reference);
-  const stem = base.replace(/\.(c|m)?js$/, "");
-  const tries = [
-    base,
-    ...CODE.map((ext) => base + ext),
-    ...CODE.map((ext) => stem + ext),
-    ...CODE.map((ext) => join(base, `index${ext}`)),
-  ];
-  const found = tries.find((one) => existsSync(one) && statSync(one).isFile());
-  if (found === undefined) return undefined;
-  // a link is followed to what it points at: a file of the project that is a link out of it is outside
-  const real = realpathSync(found);
-  const inside = relative(realpathSync(root), real);
-  return inside.startsWith("..") || isAbsolute(inside) ? undefined : found;
-}
-
-/** The files named by `--config <file>`, `--config=<file>` and `-c <file>` in the scripts' bodies. */
-function configsNamedBy(
-  scripts: Readonly<Record<string, Readonly<Record<string, string>>>> | undefined,
-): string[] {
-  return Object.values(scripts ?? {}).flatMap((one) =>
-    Object.values(one).flatMap((body) =>
-      [...body.matchAll(/(?:--config[=\s]|\s-c\s)\s*["']?([^\s"'&|;]+)/g)].flatMap(
-        (m) => m[1] ?? [],
-      ),
-    ),
-  );
-}
-
-/** The files one file refers to by a relative path. */
-function referencedBy(root: string, file: string, text: string): string[] {
-  if (!CODE.some((ext) => file.endsWith(ext))) return [];
-  const loaded = file.endsWith(".json")
-    ? []
-    : refuseUnfollowable(file, text, (reference) => fileOf(root, file, reference) !== undefined);
-  // every module the config loads, and every path-like string it holds (`setupFiles: ["./setup.ts"]`)
-  const named = [...text.matchAll(/["'`](\.{1,2}\/[^"'`\s]*)["'`]/g)].map(
-    (match) => match[1] ?? "",
-  );
-  return [...new Set([...loaded, ...named])].flatMap(
-    (reference) => fileOf(root, file, reference) ?? [],
-  );
-}
-
-/**
- * The test runner's and the bundler's configuration, with every file it reaches by a relative reference —
- * `setupFiles`, `globalSetup`, an imported config module — and every config a script names with `--config`:
- * a setup file that neuters `expect` is the policy, as the config is. By content, by path. A config, what it
- * names, what those import: the framework's own sources an alias points at are beyond that, which is the
- * project's code, not its runner's policy.
- */
-function runnerDigestsOf(
-  root: string,
-  scripts: Readonly<Record<string, Readonly<Record<string, string>>>> | undefined,
-): string | undefined {
-  const start = [
-    ...readdirSync(root)
-      .filter((name) => RUNNER_CONFIG.test(name))
-      .map((name) => join(root, name)),
-    ...configsNamedBy(scripts).flatMap((name) => fileOf(root, join(root, "x"), name) ?? []),
-  ];
-  if (start.length === 0) return undefined;
-  const reached = new Map<string, string>();
-  let queue = [...new Set(start)];
-  // the closure is followed to its end; a project that reaches more files than the cap is refused, never cut short
-  while (queue.length > 0) {
-    const next: string[] = [];
-    for (const file of queue.filter((one) => !reached.has(one))) {
-      if (reached.size >= MAX_REACHED)
-        throw new SurfaceError({
-          path: "runner-config",
-          reason: "reaches more files than the policy surface follows",
-        });
-      const text = readFileSync(file, "utf8");
-      reached.set(file, text);
-      next.push(...referencedBy(root, file, text).filter((one) => !reached.has(one)));
-    }
-    queue = next;
-  }
-  return canonicalDigest([...reached].map(([file, text]) => [relative(root, file), text]).sort());
 }
 
 /** The surface of the project's own policy at `root`. */

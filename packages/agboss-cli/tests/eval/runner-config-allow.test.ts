@@ -1,0 +1,156 @@
+import { describe, expect, it } from "vitest";
+import { refuseUnallowed } from "../../src/eval/runner-config-allow.js";
+
+const FILE = "/project/vitest.config.ts";
+const refused = (config: string): string => {
+  try {
+    refuseUnallowed(FILE, config);
+  } catch (error) {
+    return (error as Error).message;
+  }
+  return "";
+};
+
+describe("a runner config holds only what the allowlist names (#1466)", () => {
+  it("admits imports, literals, consts of them, and calls of imported functions", () => {
+    const reads = refuseUnallowed(
+      FILE,
+      `import { defineConfig, mergeConfig } from 'vitest/config';
+       import react from '@vitejs/plugin-react';
+       import base from './base.config.ts';
+       import { join } from 'node:path';
+       export * from './more.ts';
+       const test = { setupFiles: ['setup.ts', \`./other.ts\`], include: ['src/**/*.test.ts'], retry: -1 };
+       const plugins = [react(), react.default()];
+       export default mergeConfig(base, defineConfig({ test: { ...test, alias: { a: test['setupFiles'] } }, plugins }));`,
+    );
+    expect(reads.imports).toEqual(["./base.config.ts", "./more.ts"]);
+    expect(reads.strings).toEqual(
+      expect.arrayContaining(["setup.ts", "./other.ts", "src/**/*.test.ts"]),
+    );
+  });
+
+  it("refuses what runs or builds code: functions, classes, new, await, templates with holes, concatenation", () => {
+    for (const config of [
+      "export default (() => ({}))();",
+      "export default { a() { return 1; } };",
+      "export default { get a() { return 1; } };",
+      "export default new Map();",
+      "export default await 1;",
+      "export default `${1}`;",
+      "export default { a: 'x' + 'y' };",
+      "export default { a: 1 ? 2 : 3 };",
+      "export default { a: typeof 1 };",
+      "class A {}\nexport default A;",
+      "function f() {}\nexport default f;",
+      "let a = 1;\nexport default a;",
+      "const { a } = { a: 1 };\nexport default a;",
+      "import.meta.x;\nexport default {};",
+      "export default import.meta.url;",
+      "export = {};",
+      "module.exports = {};",
+      "if (1) {}\nexport default {};",
+      "export default { [1 + 1]: 1 };",
+      "export default { a: defineConfig?.({}) };",
+    ])
+      expect(refused(config), config).toMatch(/not allowed in a runner config.*cannot follow/);
+  });
+
+  it("refuses the realm and what leads to it: globals, aliases, process, Reflect, Proxy, require", () => {
+    for (const config of [
+      "export default globalThis;",
+      "const g = globalThis;\nexport default g;",
+      "const p = process;\nexport default p;",
+      "export default process.getBuiltinModule('fs');",
+      "export default process.dlopen({}, 'x');",
+      "export default process.binding('fs');",
+      "export default Reflect.get(globalThis, 'x');",
+      "export default new Proxy({}, {});",
+      "export default Function('return 1')();",
+      "export default eval('1');",
+      "export default require('./a.ts');",
+      "export default await import('./a.ts');",
+      "export default __dirname;",
+      "export default __filename;",
+      "export default Symbol.iterator;",
+      "export default Object.keys({});",
+      "export default JSON.parse('{}');",
+    ])
+      expect(refused(config), config).toMatch(/not allowed in a runner config/);
+  });
+
+  it("refuses element access that is not a literal key of an object the file declares, and any road to Function or a prototype", () => {
+    for (const config of [
+      "const o = { a: 1 };\nconst k = 'a';\nexport default o[k];",
+      "const o = { a: 1 };\nexport default o['a' + ''];",
+      "import x from 'pkg';\nexport default x['a'];",
+      "const o = { a: 1 };\nexport default o['constructor'];",
+      "const o = { a: 1 };\nexport default o['__proto__'];",
+      "const o = { a: 1 };\nexport default o.constructor;",
+      "const o = { a: 1 };\nexport default o.prototype;",
+      "import x from 'pkg';\nexport default x.constructor('return 1')();",
+      "import x from 'pkg';\nexport default x['constructor'];",
+      "export default [].constructor;",
+      "export default ''.constructor.constructor('return 1')();",
+      "export default { a: 1 }['a'];",
+    ])
+      expect(refused(config), config).toMatch(/not allowed in a runner config/);
+  });
+
+  it("refuses a call that is not of an imported function, and a builtin's binding used in an expression", () => {
+    for (const config of [
+      "const o = { a: 1 };\nexport default o();",
+      "const f = { a: 1 };\nexport default f.a();",
+      "import path from 'node:path';\nexport default path.join('a', 'b');",
+      "import { fileURLToPath } from 'node:url';\nexport default fileURLToPath('file:///x');",
+      "import path from 'node:path';\nexport default { a: path.constructor };",
+    ])
+      expect(refused(config), config).toMatch(/not allowed in a runner config/);
+  });
+
+  it("refuses every module that is not a relative file, a package, node:path or node:url: builtins by any name", () => {
+    for (const specifier of [
+      "fs",
+      "node:fs",
+      "os",
+      "net",
+      "http",
+      "https",
+      "dns",
+      "tls",
+      "crypto",
+      "zlib",
+      "stream",
+      "readline",
+      "process",
+      "node:process",
+      "module",
+      "node:module",
+      "vm",
+      "child_process",
+      "node:child_process",
+      "worker_threads",
+      "fs/promises",
+      "node:fs/promises",
+      "node:test",
+      "node:sea",
+      "node:sqlite",
+      "v8",
+      "inspector",
+      "cluster",
+      "/etc/x.mjs",
+      "file:///tmp/x.mjs",
+      "data:text/javascript,1",
+      "http://example.com/x.mjs",
+      "C:\\x.mjs",
+      ".hidden/x",
+      "pkg/../../etc/x",
+    ])
+      expect(
+        refused(`import x from ${JSON.stringify(specifier)};\nexport default x;`),
+        specifier,
+      ).toMatch(/not allowed in a runner config/);
+    expect(refused("import x from 'pkg/' + 'sub';\nexport default x;")).not.toBe("");
+    expect(refused("export * from `./a${1}`;")).not.toBe("");
+  });
+});
