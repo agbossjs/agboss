@@ -45,6 +45,28 @@ describe("B1 the gate stays on when the base has a registry", () => {
   });
 });
 
+describe("B1 a base that names no application", () => {
+  it("is refused when its tree holds a registry or a ledger, and says nothing when it holds none", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "acc2-"));
+    git(repo, "init", "-q", "-b", "main");
+    git(repo, "config", "user.email", "a@b");
+    git(repo, "config", "user.name", "a");
+    writeFileSync(join(repo, "package.json"), "{}");
+    mkdirSync(join(repo, "eval"));
+    writeFileSync(join(repo, "eval", "approvals.jsonl"), "");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-qm", "base");
+    mkdirSync(join(repo, "src"));
+    writeFileSync(join(repo, "src", "app.ts"), "export {};\n");
+    writeFileSync(join(repo, "package.json"), JSON.stringify({ agboss: { application: "src/app.ts" } }));
+    const context = { values: { base: "main" }, io: { cwd: repo, env: {} } } as never;
+    expect(isApprovalGated({ context, env: {} } as never)).toBe(true);
+    const problems = await approvalProblems({ context, env: {} } as never);
+    expect(problems.map((one) => one.code)).toEqual(["eval.application-moved"]);
+    expect(problems[0]?.message).toContain("cannot determine the base branch's project");
+  });
+});
+
 describe("B2 runner config: references the surface does not follow", () => {
   const project = (config: string, setupName = "setup.ts") => {
     const root = mkdtempSync(join(tmpdir(), "acc2-"));

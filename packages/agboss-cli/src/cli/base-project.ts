@@ -36,19 +36,47 @@ export interface BaseProject {
 
 const posix = (path: string): string => path.split("\\").join("/");
 
-/** The base branch's `package.json` nearest to `cwd` that names an application; none when the base names none. */
-export function baseProjectOf(cwd: string, ref: string): BaseProject | undefined {
+/** What the head's command line fixes: `--application` and `--project` hold for the base as they are given. */
+export interface ProjectOptions {
+  readonly application?: string;
+  readonly project?: string;
+}
+
+/** The nearest folder above `file` that holds a `package.json` at `ref`; `fallback` when none (as the head's `projectRootOf`). */
+function rootAtRef(cwd: string, ref: string, top: string, file: string, fallback: string): string {
+  for (let dir = dirname(file); dirname(dir) !== dir; dir = dirname(dir)) {
+    if (git(cwd, ["cat-file", "-e", `${ref}:${posix(relative(top, join(dir, "package.json")))}`]) !== undefined)
+      return dir;
+    if (dir === top) break;
+  }
+  return fallback;
+}
+
+/**
+ * The base branch's project, found the way the head's is: `--application` if given, else the nearest `package.json`
+ * from `cwd` that names an application, both read at `ref`. Undefined when the base names none.
+ */
+export function baseProjectOf(
+  cwd: string,
+  ref: string,
+  options: ProjectOptions = {},
+): BaseProject | undefined {
   const top = git(cwd, ["rev-parse", "--show-toplevel"])?.trim();
   if (top === undefined) return undefined;
+  const found = (application: string, root: string): BaseProject => ({
+    application: posix(relative(top, application)),
+    root: posix(relative(top, options.project === undefined ? root : resolve(cwd, options.project))),
+  });
+  if (options.application !== undefined) {
+    const file = resolve(cwd, options.application);
+    return found(file, rootAtRef(cwd, ref, top, file, cwd));
+  }
   for (let dir = resolve(cwd); ; dir = dirname(dir)) {
     const text = git(cwd, ["show", `${ref}:${posix(relative(top, join(dir, "package.json")))}`]);
-    if (text !== undefined) {
-      const application = applicationOf(text);
-      if (application !== undefined)
-        return {
-          application: posix(relative(top, resolve(dir, application))),
-          root: posix(relative(top, dir)),
-        };
+    const application = text === undefined ? undefined : applicationOf(text);
+    if (application !== undefined) {
+      const file = resolve(dir, application);
+      return found(file, rootAtRef(cwd, ref, top, file, cwd));
     }
     if (dir === top || dirname(dir) === dir) return undefined;
   }

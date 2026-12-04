@@ -3,6 +3,7 @@ import { relative } from "node:path";
 import { notAppendedFindings, registryNotExtendedFindings } from "@agboss/core/internal";
 import { analyse, NEEDS_SIGNING } from "../eval/approve-analysis.js";
 import { baseRefOf, hasBaselineOf, textAtRef } from "../eval/baseline-presence.js";
+import { textOption } from "./context.js";
 import { rootOf } from "../eval/surfaces-cli.js";
 import { trustPathsOf } from "../eval/trust-store.js";
 import { applicationPathOf } from "./application-path.js";
@@ -55,8 +56,21 @@ function movedProjectProblems(
   application: string,
 ): readonly CheckProblem[] {
   if (ref === undefined) return [];
-  const base = baseProjectOf(context.io.cwd, ref);
-  if (base === undefined) return [];
+  const base = baseProjectOf(context.io.cwd, ref, {
+    ...(textOption(context.values, "application") === undefined ? {} : { application: textOption(context.values, "application")! }),
+    ...(textOption(context.values, "project") === undefined ? {} : { project: textOption(context.values, "project")! }),
+  });
+  if (base === undefined)
+    return baseTreeHasTrustFiles(context.io.cwd, ref)
+      ? [
+          {
+            file: "package.json",
+            code: "eval.application-moved",
+            message:
+              "cannot determine the base branch's project (it names no application) while its tree holds a registry or a ledger; refusing",
+          },
+        ]
+      : [];
   const now = { application: fromTop(context.io.cwd, application), root: fromTop(context.io.cwd, root) };
   if (base.application === now.application && base.root === now.root) return [];
   return [
