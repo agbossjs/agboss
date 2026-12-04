@@ -1,6 +1,6 @@
 import { builtinModules } from "node:module";
 import type { NodesClosure } from "../../analysis/closure-types.js";
-import { problemOf, type Run } from "./types.js";
+import { problemOf, type ProblemRun } from "./types.js";
 
 /**
  * What the code behind a signed item reaches that no digest of text can vouch for (#1467): a module that reads a file or the
@@ -73,7 +73,7 @@ export function unvouchedOf(
 
 /** Notes every reason a closure is not to be vouched for as a problem of `file`, named by `item`. */
 export function noteUnvouched(
-  run: Run,
+  run: ProblemRun,
   file: string,
   item: string,
   closure: Pick<NodesClosure, "reasons" | "externals">,

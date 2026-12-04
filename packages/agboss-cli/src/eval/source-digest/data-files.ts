@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, relative } from "node:path";
-import { problemOf, type Run } from "./types.js";
+import { problemOf, type DataRun } from "./types.js";
 
 /**
  * The data files a digest reads (cassettes, prompts, fixtures, attachments): read as bytes and never loaded. A symbolic link, or
@@ -23,7 +23,7 @@ const codeOf = (error: unknown): string | undefined =>
   typeof error === "object" && error !== null && "code" in error ? String(error.code) : undefined;
 
 /** The file at the absolute path `path`, read as data; a path outside the project is refused whether or not anything is there. */
-export function dataFileOf(run: Run, path: string): DataFile {
+export function dataFileOf(run: DataRun, path: string): DataFile {
   const { realRoot } = run;
   if (!isWithin(run.project.root, path) && !isWithin(realRoot, path))
     return { kind: "unsafe", reason: "is outside the project" };
@@ -42,7 +42,7 @@ export function dataFileOf(run: Run, path: string): DataFile {
 }
 
 /** The digest line of a file a digest names: `<label>:<sha256>`, `<label>:absent` for one that is not there yet; an unsafe one is a problem. */
-export function fileLine(run: Run, file: string, label: string, path: string): string {
+export function fileLine(run: DataRun, file: string, label: string, path: string): string {
   const found = dataFileOf(run, path);
   if (found.kind === "unsafe") {
     problemOf(run, file, `${label} ${found.reason}: it is not read, so it cannot be digested`);

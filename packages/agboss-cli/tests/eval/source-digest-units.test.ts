@@ -15,7 +15,7 @@ import {
 import {
   problemOf,
   sourceDigestOf,
-  type Run,
+  type DataRun,
   type StaticDigests,
 } from "../../src/eval/source-digest/types.js";
 import { noteUnvouched, unvouchedOf } from "../../src/eval/source-digest/unvouched.js";
@@ -126,8 +126,11 @@ describe("the digest a signature carries", () => {
   });
 });
 
-const runOf = (root: string): Run =>
-  ({ project: { root }, realRoot: realpathSync(root), problems: [] }) as unknown as Run;
+const runOf = (root: string): DataRun => ({
+  project: { root },
+  realRoot: realpathSync(root),
+  problems: [],
+});
 
 describe("a problem is told once", () => {
   it("the same file and message are one; a different file or message is another", () => {

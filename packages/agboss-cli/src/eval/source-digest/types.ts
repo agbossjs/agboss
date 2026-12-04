@@ -50,8 +50,15 @@ export interface Run {
   readonly judgeDirs: Map<string, Set<string>>;
 }
 
+/** What noting a problem needs of a run. */
+export type ProblemRun = Pick<Run, "problems">;
+
+/** What reading a data file needs of a run: where the project lies, and where a problem is noted. */
+export type DataRun = ProblemRun &
+  Pick<Run, "realRoot"> & { readonly project: Pick<SourceProject, "root"> };
+
 /** Notes a problem once: a helper many cases read says the same thing to each of them. */
-export const problemOf = (run: Run, file: string, message: string): void => {
+export const problemOf = (run: ProblemRun, file: string, message: string): void => {
   if (!run.problems.some((one) => one.file === file && one.message === message))
     run.problems.push({ file, message });
 };
