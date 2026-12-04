@@ -63,6 +63,22 @@ export const EVAL_DOCS = {
     exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
     seeAlso: ["agboss eval run", "agboss gate run <trigger>"],
   },
+  coverage: {
+    ...EVAL_BASE,
+    category: "Inspect & Plan",
+    description:
+      "Which nodes of the workflow graph an approved case ran live and checked, by the union of the workflow suites and the suites of one node. Declared, live, asserted and replayed visits are told apart: a draft, a stale item, a retired case or a replayed visit is never coverage. Per node: spend, tokens, latency percentiles, retries and the pass rate of each cohort; per router: the branches nothing resolves. --no-blind-nodes is the gate. Reads the project, the approval ledger and the suites' baselines (or --reports): nothing runs and no key is needed.",
+    examples: [
+      { command: "agboss eval coverage --all --no-blind-nodes --json" },
+      { command: "agboss eval coverage --workflow refunds-workflow --html coverage.html" },
+      { command: "agboss eval coverage --reports 'runs/*.json' --json" },
+    ],
+    cost: "free",
+    network: "offline",
+    mutates: "writes-repo",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language, EXIT.gate],
+    seeAlso: ["agboss eval review", "agboss eval plan", "agboss eval ui"],
+  },
   "prune-cache": {
     ...EVAL_BASE,
     category: "Maintenance",

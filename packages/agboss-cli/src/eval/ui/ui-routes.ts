@@ -6,6 +6,8 @@ import { sizeText } from "../html/format.js";
 import { calibrationSectionOf } from "./calibration-section.js";
 import { indexPageOf } from "./index-page.js";
 import type { ReviewSummary } from "./review-section.js";
+import type { CoverageSummary } from "./coverage-section.js";
+import { coveragePageOf } from "../node-coverage/html.js";
 import { labelFormsOf } from "./label-forms.js";
 import { suiteLabelsOf, type SuiteLabels } from "./labels-file.js";
 import { runFilesOf } from "./run-folder.js";
@@ -50,6 +52,8 @@ export interface EvalUiSettings {
   readonly drafts: DraftSource;
   /** The lifecycle of the project's items from the approval ledger, as the server started (#870); none without a project. */
   readonly review?: ReviewSummary;
+  /** The node-by-node coverage of the project (#867), as the server started; none without a project. */
+  readonly coverage?: CoverageSummary;
 }
 
 /** A run of the folder by its file name, or the answer when there is none. */
@@ -88,6 +92,19 @@ const runHrefOf =
   (settings: EvalUiSettings) =>
   (file: string, fragment?: string, saved?: string): string =>
     `/runs/${encodeURIComponent(file)}?token=${settings.token}${saved === undefined ? "" : `&saved=${encodeURIComponent(saved)}`}${fragment === undefined ? "" : `#${fragment}`}`;
+
+const coverageHrefOf = (settings: EvalUiSettings): string => `/coverage?token=${settings.token}`;
+
+function coveragePage(settings: EvalUiSettings): EvalUiResponse {
+  if (settings.coverage?.kind !== "report")
+    return textResponse(404, "no coverage: the project could not be read when the server started");
+  return htmlResponse(
+    coveragePageOf(settings.coverage.report, {
+      href: `/?token=${settings.token}`,
+      label: "← All runs",
+    }),
+  );
+}
 
 function runPage(settings: EvalUiSettings, file: string, saved: string | null): EvalUiResponse {
   const found = runOf(settings, file);
@@ -155,8 +172,12 @@ function routeGet(settings: EvalUiSettings, url: URL): EvalUiResponse {
         runFilesOf(settings.folder),
         runHrefOf(settings),
         settings.review,
+        settings.coverage === undefined
+          ? undefined
+          : { coverage: settings.coverage, href: coverageHrefOf(settings) },
       ),
     );
+  if (url.pathname === "/coverage") return coveragePage(settings);
   const run = /^\/runs\/([^/]+)$/u.exec(url.pathname);
   if (run?.[1] !== undefined)
     return runPage(settings, decodeURIComponent(run[1]), url.searchParams.get("saved"));

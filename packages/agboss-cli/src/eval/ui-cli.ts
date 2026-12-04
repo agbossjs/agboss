@@ -79,6 +79,8 @@ export async function evalUiCommand(context: CommandContext): Promise<CommandOut
   const drafts = draftSourceOf(context, textOption(context.values, "application"));
   const { reviewSummaryOf } = await import("./ui/review-summary.js");
   const review = await reviewSummaryOf(context);
+  const { coverageSummaryOf } = await import("./ui/coverage-summary.js");
+  const coverage = await coverageSummaryOf(context, folder);
   return served(
     context,
     {
@@ -89,6 +91,7 @@ export async function evalUiCommand(context: CommandContext): Promise<CommandOut
       labeler,
       drafts,
       review,
+      coverage,
     },
     `labels: ${labelsGiven} · taxonomy: ${tags === undefined ? `none (${taxonomyGiven} not found)` : `${taxonomyGiven} (${String(tags.length)} tags)`}`,
   );

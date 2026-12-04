@@ -152,6 +152,11 @@ export const USAGE_CODES: readonly CliCode[] = [
   usage("eval.run-invalid", "the file is not an eval run artifact", "pass the file --report wrote"),
   usage("eval.run-not-found", "the eval run artifact was not found"),
   usage(
+    "eval.run-ambiguous",
+    "two run artifacts are runs of one suite, so coverage cannot tell which to read",
+    "name one file",
+  ),
+  usage(
     "eval.taxonomy-invalid",
     "the failure taxonomy file is not valid",
     "fix the file named in the error",

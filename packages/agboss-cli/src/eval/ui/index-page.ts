@@ -4,6 +4,7 @@ import { htmlDocumentOf } from "../html/document.js";
 import { shareText } from "../html/format.js";
 import { element, renderHtml, type HtmlElement } from "../html/html.js";
 import { factsOf, runAnchor, sectionOf } from "../html/sections.js";
+import { coverageSectionOf, type CoverageSummary } from "./coverage-section.js";
 import { reviewSectionOf, type ReviewSummary } from "./review-section.js";
 import type { RunFile } from "./run-folder.js";
 
@@ -83,6 +84,7 @@ export function indexPageOf(
   files: readonly RunFile[],
   runHref: RunHref,
   review?: ReviewSummary,
+  coverage?: { readonly coverage: CoverageSummary; readonly href: string },
 ): string {
   const runs = files.filter((found) => found.kind === "run");
   const invalid = files.filter((found) => found.kind === "invalid");
@@ -93,6 +95,7 @@ export function indexPageOf(
   ]);
   const main = element("main", {}, [
     review !== undefined && reviewSectionOf(review),
+    coverage !== undefined && coverageSectionOf(coverage.coverage, coverage.href),
     sectionOf("runs", "Runs", [
       runs.length === 0
         ? element("p", { class: "muted" }, [

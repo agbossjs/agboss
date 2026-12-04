@@ -10,6 +10,7 @@ const LOADED: Readonly<Record<string, (context: CommandContext) => Promise<Comma
   approve: async (context) => (await import("./approve-cli.js")).evalApproveCommand(context),
   deprecate: async (context) => (await import("./deprecate-cli.js")).evalDeprecateCommand(context),
   plan: async (context) => (await import("./plan-cli.js")).evalPlanCommand(context),
+  coverage: async (context) => (await import("./coverage-cli.js")).evalCoverageCommand(context),
   "prune-cache": async (context) =>
     (await import("./prune-cache-cli.js")).evalPruneCacheCommand(context),
   surfaces: async (context) => (await import("./surfaces-cli.js")).evalSurfacesCommand(context),

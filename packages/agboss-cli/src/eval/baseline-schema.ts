@@ -29,6 +29,19 @@ const metrics = z.looseObject({
   retryRate: z.number(),
 });
 
+const nodeFigures = z.looseObject({
+  visits: count,
+  replayed: count,
+  usd: z.number().nonnegative(),
+  tokens: count,
+  inputTokens: count.optional(),
+  outputTokens: count.optional(),
+  latencyMs: z.number().nonnegative().optional(),
+  retries: count.optional(),
+  judgeRetries: count.optional(),
+  assertions: z.record(z.string(), count),
+});
+
 const caseSchema = z.looseObject({
   caseId: z.string(),
   caseHash: z.string(),
@@ -47,6 +60,8 @@ const caseSchema = z.looseObject({
   avgSpendUsd: z.number(),
   metrics: metrics.optional(),
   verdictSummary: z.string(),
+  nodes: z.record(z.string(), nodeFigures).optional(),
+  branches: z.array(z.string()).optional(),
 });
 
 const component = z.looseObject({ name: z.string(), version: z.string() });

@@ -68,7 +68,7 @@ function sectionOf(
   inputs: SaveInputs,
   tier: EvalTier,
 ): CompactBaselineSection {
-  const compact = cases.map(compactCaseOf);
+  const compact = cases.map((found) => compactCaseOf(found, report.target?.name));
   const anchor = inputs.anchors?.[tier] ?? anchorOf(compact);
   return {
     surfaces: surfacesOfSection(inputs.surfaces, cases, report.suite),

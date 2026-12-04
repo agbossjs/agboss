@@ -131,6 +131,11 @@ export const OTHER_CODES: readonly CliCode[] = [
       "a saved baseline loosens a metric past the ratchet and no signed waiver allows it",
     ],
     ["eval.baseline-unsigned", "the baseline was measured over cases nobody approved"],
+    [
+      "eval.blind-nodes",
+      "a node of the selection has no approved case that ran it live with a check on it (--no-blind-nodes)",
+      "agboss eval coverage --json lists each node's state; approve a case that runs it, or save the suites' baselines again",
+    ],
     ["eval.waiver-expired", "a waiver expired while its loosening is still in the baseline"],
     ["tests.command-failed", "tests.command of gates.yaml exited non-zero in gate run"],
     ["gate.failed", "the project gate found a problem", "agboss explain <code> for each"],

@@ -4,7 +4,7 @@ import { EVAL_TRUST_DOCS } from "./eval-trust-docs.js";
 import { APPLICATION, flag, PROFILE, text, type OptionSpec } from "./options.js";
 
 /** Where the ledger and the registry are, when not at the project's own places. */
-const LEDGER_FILES: readonly OptionSpec[] = [
+export const EVAL_LEDGER_FILES: readonly OptionSpec[] = [
   PROFILE,
   text(
     "project",
@@ -48,7 +48,7 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
         "<id>",
         "with --list: continue after this item id (the `next` of the page before)",
       ),
-      ...LEDGER_FILES,
+      ...EVAL_LEDGER_FILES,
       APPLICATION,
     ],
   },
@@ -114,7 +114,7 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
         "the approved intent change a change of what is right is signed under (eval-suites/intent-changes/<workflow>/<id>.intent.yaml, signed itself); the kind of a change is read from the parts that moved, so --kind cannot stand in for it",
       ),
       text("reason", "<text>", "why, kept in the record"),
-      ...LEDGER_FILES,
+      ...EVAL_LEDGER_FILES,
       APPLICATION,
     ],
   },
@@ -158,7 +158,7 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
         },
       ),
       text("suite", "<name>", "read only this suite (default: every suite of the application)"),
-      ...LEDGER_FILES,
+      ...EVAL_LEDGER_FILES,
       APPLICATION,
     ],
   },

@@ -908,6 +908,52 @@ makes none), and the price the baseline's per-case figures give — `null`, neve
 counts are an upper bound: a fast gate stops a case at its first failure. `--json` is the `agboss.eval-plan` document
 (`schemaVersion`, `select`, `baseRef`, `options`, `suites[]`, `totals`).
 
+## Which nodes a case checked: `agboss eval coverage`
+
+```bash
+agboss eval coverage --all --no-blind-nodes --json          # every node of the application, the union of every suite
+agboss eval coverage --workflow refunds-workflow --html coverage.html
+agboss eval coverage --reports '.agboss/eval/*.run.json'   # the run artifacts you name, compared with the baselines
+```
+
+A graph is evaluated by two kinds of suite: the workflow suites (`@EvalSuite({ start })`) that run it end to end, and the
+suites of one node (`@EvalSuite({ target })`, [Evaluating one node](#a-suite-of-one-node)). Looking at one suite at a time
+marks a node blind that an approved suite of its own checks thoroughly; counting a replayed visit or an unsigned draft as
+covered hides a node nothing checked. `agboss eval coverage` reads the project, the approval ledger and what the suites
+already showed — their baselines (`eval-suites/baselines/`, or `--baseline-dir`), or the run artifacts `--reports` names
+(a glob inside the working directory: `*` and `?` in a name, `**` for any depth, no link followed out of it; two runs of one suite are refused) — and unions them. Nothing runs, no model is called, no key is needed.
+
+Four things are told apart for every node, and a fifth is the verdict:
+
+| Dimension    | What it counts                                                                                                                                                                                                                                                                                                                              |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Declared** | cases of suites that exercise the node, by what they are: approved, draft, stale, retired. A suite of one node declares its target; a suite of a workflow declares every node of that workflow. Only approved cases count — and, before the project's first baseline, an unsigned hand-written case (said in a note)                        |
+| **Live**     | approved cases with a visit of the node that ran live, and those visits                                                                                                                                                                                                                                                                     |
+| **Asserted** | approved cases whose live visit had a check that ran attributed to the node: a suite of one node attributes every check that ran (route and tool, retrieval, judges) to its target; a workflow suite attributes its tool expectations to the nodes that made the calls — its judges and retrieval judge the whole run and belong to no node |
+| **Replayed** | visits a replay satisfied ([#863](Eval-Suites#only-what-a-change-touched---affected-and-agboss-eval-plan)): never live execution, never an assertion                                                                                                                                                                                        |
+
+A node is **`verified`** only by an approved case that ran it live with a check on it. The others say why it is blind:
+`live, nothing asserted`, `replay only`, `declared, not run` (no evidence shows a visit) and `undeclared` (no approved case
+declares it: a draft, a stale item or a retired case never does). A node that an approved isolated suite verifies is not blind under
+`--workflow` or `--all`; under `--suite` only that suite's own evidence counts. `--no-blind-nodes` is the check of the
+project gate ([the three layers](ADR-0039-Three-layers-the-language-compatibility-and-the-project-gate)): **exit 7, `eval.blind-nodes`** while a node of the selection is not verified.
+
+Beside the states, per node: spend, tokens, the p50 and p95 of the visit time (over the cases' mean visit time, nearest
+rank), the share of visits asked again for a DTO or a tool's arguments and the share a judge sent back; the pass rate of the executed runs
+of its approved cases by cohort (`tag:…`, `region:…`, the suite's `*`) with the change against the baseline when `--reports` is
+compared with one; and the runs `planned / executed / skipped`, with `pass@k` counted as **unknown** (never as passed or failed) for a case
+the budget or the fast gate cut short and the stability figures marked incomplete. Latency and retries are measured only where a run kept a
+trace: a suite of one node keeps none, and says `—`, not zero.
+
+For every router, each branch is **resolved** only when an approved case of its suite expects the route (`expected.route`) and an approved run took
+it; any other is listed **unresolved**, with why, and no passing case is made for it
+([#870](Eval-Suites#a-suite-of-one-node)). `eval seed` lists the same routes beside the drafts it writes.
+
+`--json` is the `agboss.eval-coverage` document (`schemaVersion` 1: `selection`, `denominators` — what each figure counts, in words —
+`nodes[]`, `branches[]`, `suites[]`, `summary`, `notes[]`); `--html <file>` writes it as one self-contained page, and `agboss eval ui`
+serves it beside the runs (`/coverage`). A baseline saved by `--save-baseline` keeps each case's per-node figures
+(`nodes`, `branches`); one saved before says so in a note and shows no visit until its suite is run and saved again.
+
 ## What a signature covers: `agboss eval surfaces`, `review`, `approve`
 
 Everything that can change a gate's verdict is a **protected surface** (#1466, [ADR-0038](ADR-0038-Approval-is-a-signed-ledger-bound-to-the-protected-surface)):

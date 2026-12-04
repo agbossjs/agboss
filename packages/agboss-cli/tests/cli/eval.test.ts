@@ -40,7 +40,9 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
       "agboss eval run [--suite <name> | --all | --affected [<base-ref>]]",
     );
     expect(call.stdout).not.toMatch(/agboss eval score(?![-\w])/u);
-    expect(call.stderr).toContain("expected agboss eval run | plan | prune-cache | show");
+    expect(call.stderr).toContain(
+      "expected agboss eval run | plan | prune-cache | coverage | show",
+    );
   });
 
   it("with --json: one envelope, usage.missing-argument", async () => {
@@ -59,7 +61,7 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
 
     expect(call.code).toBe(2);
     expect(call.stderr).toContain(
-      'unknown subcommand "eval rerun" — expected eval run | plan | prune-cache | show',
+      'unknown subcommand "eval rerun" — expected eval run | plan | prune-cache | coverage | show',
     );
   });
 
@@ -74,6 +76,7 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
       "eval run",
       "eval plan",
       "eval prune-cache",
+      "eval coverage",
       "eval show",
       "eval calibrate",
       "eval ui",
@@ -83,6 +86,7 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
       "eval approve",
       "eval deprecate",
       "eval surfaces",
+      "eval find-provenance",
       "eval mine-traces",
       "eval score-traces",
     ]);

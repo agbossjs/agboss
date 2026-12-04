@@ -10,6 +10,7 @@ import {
   type EvalRunSummary,
   type EvalStopReason,
 } from "@agboss/core/eval";
+import { caseNodesOf, type CaseEvidence } from "./node-coverage/evidence.js";
 
 /** Compact baseline snapshot kind (`--save-baseline`). */
 export const EVAL_BASELINE_KIND = "agboss.eval-baseline";
@@ -42,6 +43,10 @@ export interface CompactBaselineCase {
   /** What a Pareto budget and the ratchet read: the case's mean per executed run. */
   readonly metrics?: EvalCaseMetrics;
   readonly verdictSummary: string;
+  /** What the case's runs saw of each node (#867): the figures `eval coverage` unions; none for a case that ran no node. */
+  readonly nodes?: CaseEvidence["nodes"];
+  /** The branches its runs took, `<router>><target>` (#867). */
+  readonly branches?: CaseEvidence["branches"];
 }
 
 /**
@@ -131,7 +136,8 @@ function verdictSummaryOf(found: EvalCaseReport): string {
 }
 
 /** One case of a run as a baseline keeps it. */
-export function compactCaseOf(found: EvalCaseReport): CompactBaselineCase {
+export function compactCaseOf(found: EvalCaseReport, target?: string): CompactBaselineCase {
+  const seen = caseNodesOf(found, target);
   // the candidate's own spend only: a judge's calls are not what a baseline compares
   const totalSpend = found.runResults.reduce((sum, r) => sum + r.executionUsd, 0);
   const avgSpendUsd =
@@ -154,6 +160,8 @@ export function compactCaseOf(found: EvalCaseReport): CompactBaselineCase {
     avgSpendUsd,
     ...(found.metrics === undefined ? {} : { metrics: rounded(found.metrics) }),
     verdictSummary: verdictSummaryOf(found),
+    ...(Object.keys(seen.nodes).length === 0 ? {} : { nodes: seen.nodes }),
+    ...(seen.branches.length === 0 ? {} : { branches: seen.branches }),
   };
 }
 
