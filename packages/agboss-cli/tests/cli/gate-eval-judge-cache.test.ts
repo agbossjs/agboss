@@ -10,13 +10,13 @@ import {
   JudgeGateTrigger,
   judgeGateCacheEntryOf,
   judgeGateCacheHitOf,
-  type JudgeGateReport,
 } from "@agboss/core/internal";
 import { JudgeGateOutcome, JudgeGateProfile } from "@agboss/core/eval";
 import { describe, expect, it } from "vitest";
 import type { CommandContext } from "../../src/cli/context.js";
 import { ttlOf } from "../../src/eval/judge-gate-cli.js";
 
+type JudgeGateReport = Parameters<typeof judgeGateCacheEntryOf>[3];
 const DAY = 24 * 3600 * 1000;
 const GATE_TRIGGERS = [
   JudgeGateTrigger.PullRequest,

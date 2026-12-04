@@ -24,6 +24,8 @@ export enum HoldoutRefusal {
   Stale = "stale",
   /** The hidden cases could not be run: the budget of the query stays spent. */
   RunFailed = "run-failed",
+  /** The suite records a cassette (a model cassette that is not replay-only): its hidden prompts and answers would be written to disk. */
+  RecordsCassette = "records-cassette",
 }
 
 /** The code and the exit kind of the refusal (`eval-blocked`, exit 8). */
