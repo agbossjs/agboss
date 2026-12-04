@@ -23,8 +23,6 @@ export interface CheckpointPoint {
   readonly problems: readonly { readonly code: string; readonly message: string }[];
 }
 
-type ReadSnapshot = Extract<ResumeReading, { readonly kind: "snapshots" }>["snapshots"][number];
-
 /** The snapshots a file holds, or why it holds none. */
 export function snapshotsOf(
   context: CommandContext,
