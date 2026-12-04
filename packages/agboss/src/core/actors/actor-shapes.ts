@@ -107,6 +107,7 @@ export function rewrittenActors(shape: ActorShape, value: unknown, map: ActorMap
 export const namesActor = (shape: ActorShape, value: unknown, actorId: string): boolean =>
   actorIdsOf(shape, value).includes(actorId);
 
+/** The actor ids a value of `shape` names: what its row is indexed by. */
 export function actorIdsOf(shape: ActorShape, value: unknown): readonly string[] {
   const found = new Set<string>();
   rewrittenActors(shape, value, {

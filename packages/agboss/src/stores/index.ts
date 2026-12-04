@@ -208,3 +208,40 @@ export {
   replacementPause,
   type PauseReplacementInput,
 } from "../infrastructure/pause-replacement.js";
+
+// the erasure and anonymisation rules every store keeps the same (#1471): the pause's hold shift, the
+// compaction and search of kept history, the actor write guard with its walkers and key purposes, the
+// erasure executors of the in-core stores and the errors a store raises or reads
+export {
+  holdShiftChange,
+  takenChange,
+  type HoldShift,
+} from "../infrastructure/pause-hold-shift.js";
+export {
+  compactedRecordOf,
+  markedRecordOf,
+} from "../infrastructure/execution-history-compaction.js";
+export { matchesSearch } from "../infrastructure/execution-history-search.js";
+export {
+  ActorGuard,
+  type ActorGuardKeys,
+  type RewriteBook,
+  type RewriteRow,
+} from "../core/actors/actor-guard.js";
+export { actorIdsOf, ActorShape } from "../core/actors/actor-shapes.js";
+export { PiiKeyPurpose } from "../pii/key-hierarchy.js";
+export { dataMapOf, dataMapProblemOf } from "../infrastructure/data-map.js";
+export { erasing } from "../infrastructure/in-memory-erase.js";
+export {
+  erasedByMap,
+  erasedOnSqlite,
+  erasingOn,
+} from "../infrastructure/sqlite/sqlite-erase-by-map.js";
+export {
+  ActorKeyMismatchError,
+  ActorKeyMissingError,
+  EffectErasedError,
+  ErasureInProgressError,
+} from "../core/erasure-errors.js";
+export { StoreHoldPoint } from "../testing/faults/store-points.js";
+export type { OriginalsStore } from "../turns/types.js";

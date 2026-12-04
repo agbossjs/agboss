@@ -65,3 +65,11 @@ export {
   type ExecutionLeaseLostErrorOptions,
   type FencedWriteRefusal,
 } from "./app/lease-lost.js";
+
+// an erasure (#1471): the start it refuses, the effect whose result it erased, the actor key a guard is missing or sees changed
+export {
+  ActorKeyMismatchError,
+  ActorKeyMissingError,
+  EffectErasedError,
+  ErasureInProgressError,
+} from "./core/erasure-errors.js";
