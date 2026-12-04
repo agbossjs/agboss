@@ -1,14 +1,10 @@
-import {
-  ErasureKind,
-  isActorPauseSource,
-  type ActorRewriteRecord,
-} from "../infrastructure/execution-erasure.js";
+import { ErasureKind, type ActorRewriteRecord } from "../infrastructure/execution-erasure.js";
 import { actorDryReport } from "./erase-actor-report.js";
-import { actorJobRun, noKey } from "./erase-actor-run.js";
-import { ErasureBlockedByPausesError, ErasureError } from "./erase-scope.js";
+import { openPausesOf, type OpenPause } from "./erase-actor-pauses.js";
+import { actorJobRun, isOrgRequested, noKey } from "./erase-actor-run.js";
+import { census, ErasureBlockedByPausesError, ErasureError } from "./erase-scope.js";
 import type { ActorSelection, EraseOptions, EraseReport } from "./erase-types.js";
-import { anonymisablesOf, type EraseSurface } from "./erase-surface.js";
-import { targetOf } from "./store-call-bound.js";
+import { anonymisablesOf, sourcesOf, type EraseSurface } from "./erase-surface.js";
 
 /**
  * An actor request (#1471, ADR-0037, #1453 decisions 46, 118 and 122): the actor's identity — who answered a pause, who
@@ -22,26 +18,6 @@ import { targetOf } from "./store-call-bound.js";
 /** The options an actor job keeps (JSON, no id): what a resuming instance needs besides the rewrite row. */
 const optionsText = (options: EraseOptions): string =>
   JSON.stringify({ anonymiseOrgId: options.anonymiseOrgId === true });
-
-/** An open pause of the tenant that names the actor, and whether it is the one assignee. */
-interface OpenPause {
-  readonly pauseId: string;
-  readonly isSoleAssignee: boolean;
-}
-
-/** The pending pauses the actor is assigned to, over the stores that tell. */
-async function openPausesOf(
-  surface: EraseSurface,
-  tenantId: string,
-  actorId: string,
-): Promise<readonly OpenPause[]> {
-  const found: OpenPause[] = [];
-  for (const store of Object.values(surface.stores)) {
-    const target = targetOf(store);
-    if (isActorPauseSource(target)) found.push(...(await target.openPausesOf(tenantId, actorId)));
-  }
-  return found;
-}
 
 /** Every text an actor request names is a non-empty one; the tenant it is for. */
 function checked(selection: ActorSelection, options: EraseOptions): string {
@@ -61,24 +37,43 @@ function checked(selection: ActorSelection, options: EraseOptions): string {
   return tenantId;
 }
 
-/** What the rewrite of the actor is: a pseudonym once given is kept (under either key), the organisation's flag only rises. */
+/**
+ * What the rewrite of the actor is, under every key the instance holds: a pseudonym once given is kept (under either
+ * key), the organisation's flag only rises. The first record is the current key's.
+ */
 async function rewriteOf(
   surface: EraseSurface,
   at: { readonly tenantId: string; readonly actorId: string },
   options: EraseOptions,
-): Promise<{ readonly rewrite: ActorRewriteRecord; readonly hashes: readonly string[] }> {
+): Promise<readonly [ActorRewriteRecord, ...ActorRewriteRecord[]]> {
   const ring = surface.keyring;
   if (ring === undefined) throw noKey();
-  const hashes = ring.lookupHashesOf(at.tenantId, at.actorId);
-  const existing = await surface.leases.actorRewriteOf(at.tenantId, hashes);
-  return {
-    hashes,
-    rewrite: {
-      lookupHash: hashes[0] ?? "",
-      pseudonym: existing?.pseudonym ?? ring.pseudonymOf(at.tenantId, at.actorId),
-      anonymiseOrgId: options.anonymiseOrgId === true || existing?.anonymiseOrgId === true,
-    },
-  };
+  const existing = await surface.leases.actorRewriteOf(
+    at.tenantId,
+    ring.lookupHashesOf(at.tenantId, at.actorId),
+  );
+  return ring.rewritesOf(at.tenantId, at.actorId, {
+    pseudonym: existing?.pseudonym ?? ring.pseudonymOf(at.tenantId, at.actorId),
+    anonymiseOrgId: options.anonymiseOrgId === true || existing?.anonymiseOrgId === true,
+  });
+}
+
+/**
+ * The sentence a dry run adds about the executions the actor's id is an owner of: an owner key is not an actor's, the
+ * request leaves it (the owner selector erases it). None when there are none.
+ */
+async function ownerNoticeOf(
+  surface: EraseSurface,
+  at: { readonly tenantId: string; readonly actorId: string },
+): Promise<string | undefined> {
+  const { total, threads } = await census(sourcesOf(surface), {
+    kind: ErasureKind.Owner,
+    tenantId: at.tenantId,
+    ownerId: at.actorId,
+  });
+  return total === 0 && threads.size === 0
+    ? undefined
+    : `this id is also an owner: ${String(total)} execution ${total === 1 ? "tree" : "trees"} and ${String(threads.size)} ${threads.size === 1 ? "thread" : "threads"} keep it as their owner key (the thread owner, the tree's owner, the actor of a cancel) — this request does not replace it, the owner selector erases it`;
 }
 
 /** The sentence a dry run adds about the pauses the actor is the one assignee of; none when there are none. */
@@ -117,22 +112,27 @@ export async function eraseActorIn(
   const ring = surface.keyring;
   if (ring === undefined) throw noKey();
   anonymisablesOf(surface);
-  const { rewrite, hashes } = await rewriteOf(surface, { tenantId, actorId }, options);
+  const rewrites = await rewriteOf(surface, { tenantId, actorId }, options);
+  const [rewrite] = rewrites;
   const open = await openPausesOf(surface, tenantId, actorId);
   const sole = open.filter((pause) => pause.isSoleAssignee);
   if (options.dryRun === true)
-    return actorDryReport(
-      surface,
-      { tenantId, pseudonym: rewrite.pseudonym },
+    return actorDryReport(surface, { tenantId, pseudonym: rewrite.pseudonym }, [
       soleNoticeOf(sole.length, options),
-    );
+      await ownerNoticeOf(surface, { tenantId, actorId }),
+    ]);
   await movedOrRefused(surface, { tenantId, sole }, options.reassignOpenPausesTo);
   const jobId = surface.newJobId();
   const opened = await surface.leases.openErasure({
     jobId,
     selector: { kind: ErasureKind.Actor, tenantId, lookupHash: rewrite.lookupHash },
     options: optionsText(options),
-    actor: { sealedActorId: ring.seal(actorId, jobId), rewrite, lookupHashes: hashes },
+    actor: { sealedActorId: ring.seal(actorId, jobId), rewrites },
   });
+  // a request for the organisation made while the actor's job already runs without it is refused: its stores may be done
+  if (options.anonymiseOrgId === true && !isOrgRequested(opened.options))
+    throw new ErasureError(
+      "a request for this actor is already running without its organisation: ask again for the organisation once it has completed",
+    );
   return actorJobRun(surface, opened);
 }

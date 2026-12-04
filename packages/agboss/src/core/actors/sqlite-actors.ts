@@ -30,6 +30,17 @@ class SqliteRewrites implements RewriteBook {
     );
   }
 
+  hasUnreadable(tenantId: string, keyChecks: readonly string[]): boolean {
+    return (
+      this.database
+        .prepare(
+          `SELECT 1 AS found FROM ${ACTOR_REWRITES_TABLE} r WHERE r.tenant_id = ? AND NOT EXISTS
+             (SELECT 1 FROM json_each(r.key_checks) WHERE value IN (${keyChecks.map(() => "?").join(", ")})) LIMIT 1`,
+        )
+        .get(tenantId, ...keyChecks) !== undefined
+    );
+  }
+
   rewriteOf(tenantId: string, lookupHashes: readonly string[]): RewriteRow | undefined {
     const row = this.database
       .prepare(

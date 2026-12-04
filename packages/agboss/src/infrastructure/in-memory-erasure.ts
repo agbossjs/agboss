@@ -15,7 +15,11 @@ import {
 } from "./execution-erasure.js";
 import type { ExecutionIdentity } from "./execution-lease-contract.js";
 import { treeKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
-import { unkeyedTrees } from "./in-memory-erasure-reach.js";
+import {
+  abandonedInMemoryActorJobsOf,
+  refusedIfUnreadable,
+  unkeyedTrees,
+} from "./in-memory-erasure-reach.js";
 
 /**
  * The erasure state of the in-memory lease store (#1471, ADR-0037): jobs and their blocks (a block
@@ -95,8 +99,11 @@ export function openedInMemoryErasure(
   request: ErasureOpen,
   now: number,
 ): ErasureJob {
+  refusedIfUnreadable(database, request);
   for (const { job } of database.erasureJobs.values())
     if (isUnfinishedErasure(job.status) && isRequestedJob(job, request)) return job;
+  if (request.selector.kind === ErasureKind.Tenant)
+    abandonedInMemoryActorJobsOf(database, request.selector.tenantId);
   const job: ErasureJob = {
     jobId: request.jobId,
     selector: request.selector,
@@ -110,7 +117,7 @@ export function openedInMemoryErasure(
     ...(request.actor === undefined ? {} : { sealedActorId: request.actor.sealedActorId }),
   };
   if (request.actor !== undefined)
-    database.actors.record(request.selector.tenantId, request.actor.rewrite);
+    database.actors.record(request.selector.tenantId, request.actor.rewrites);
   database.erasureJobs.set(job.jobId, { job, leaseUntil: 0 });
   return job;
 }
@@ -194,30 +201,4 @@ export function scopedInMemoryTrees(
   return found.length > page.limit && last !== undefined
     ? { items, next: last.rootExecutionId }
     : { items };
-}
-
-export function markedInMemoryErased(
-  database: InMemoryDatabase,
-  tree: {
-    readonly tenantId: string;
-    readonly rootExecutionId: string;
-    readonly ownerId?: string | undefined;
-    readonly threadId?: string | undefined;
-  },
-  now: number,
-): boolean {
-  const key = treeKeyOf(tree.tenantId, tree.rootExecutionId);
-  const stored = database.treeFences.get(key);
-  const was = stored?.erasedAt !== undefined;
-  const { externalPause, ...rest } = stored ?? {};
-  database.treeFences.set(key, {
-    ...rest,
-    ...(externalPause === undefined ? {} : { externalPause: { mode: externalPause.mode } }),
-    ...(rest.ownerId === undefined && tree.ownerId !== undefined ? { ownerId: tree.ownerId } : {}),
-    ...(rest.threadId === undefined && tree.threadId !== undefined
-      ? { threadId: tree.threadId }
-      : {}),
-    erasedAt: stored?.erasedAt ?? now,
-  });
-  return !was;
 }

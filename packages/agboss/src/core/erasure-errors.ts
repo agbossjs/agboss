@@ -29,6 +29,22 @@ export class EffectErasedError extends AGBossError {
 }
 
 /**
+ * An actor was anonymised in this tenant under a key this instance does not hold any more (the `piiSecret` was
+ * rotated away, or `anonymisationSecret` was named instead of it, without the old key kept as `previousPiiSecret`): a
+ * write cannot be checked against that rewrite — a second pseudonym or the raw id would follow — so it is refused,
+ * and so is a new actor request, until the key is back (fail closed, Decision 122).
+ */
+export class ActorKeyMismatchError extends AGBossError {
+  static override readonly code: string = "erasure.actor-key-mismatch";
+
+  constructor() {
+    super(
+      "an actor of this tenant was anonymised under a key this instance does not hold: restore it (as previousPiiSecret) or re-key before writing or anonymising again",
+    );
+  }
+}
+
+/**
  * An actor was anonymised in this tenant (a rewrite is on record) and this instance has no key to look an id up by
  * (neither `@DatabaseStorage({ anonymisationSecret })` nor `piiSecret` is set): a write that names an actor cannot be
  * checked against the rewrites, so it is refused — never written with a raw id that may belong to an erased person.

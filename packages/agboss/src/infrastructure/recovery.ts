@@ -12,6 +12,7 @@ import {
 import type { FrameworkLog } from "./logger.js";
 import type { ExecutionObserverManager } from "../core/observer-manager.js";
 import type { StepCapacity } from "../app/step-slots.js";
+import type { ErasureResume } from "./execution-erasure.js";
 import { removeExpired, type RetentionSources } from "./retention-sweep.js";
 
 export { removeExpired, type RetentionSources } from "./retention-sweep.js";
@@ -72,7 +73,7 @@ export interface RecoverySources extends RetentionSources {
   /** The application's observers: told of each look that removed or failed to remove rows (`onTtlSweep`). */
   readonly observer?: Pick<ExecutionObserverManager, "onTtlSweep"> | undefined;
   /** The erasures nobody runs (#1471): each look takes and finishes the unfinished ones, as the number it took. */
-  readonly erasures?: { readonly resume: () => Promise<number> } | undefined;
+  readonly erasures?: { readonly resume: ErasureResume } | undefined;
 }
 
 /** One instance's sweep: its look-ups, the recoveries it started, the problems it logged. */
@@ -147,7 +148,9 @@ class Sweeper implements RecoverySweep {
   async #resumeErasures(): Promise<void> {
     if (this.sources.erasures === undefined || this.#stopped.signal.aborted) return;
     try {
-      await this.sources.erasures.resume();
+      await this.sources.erasures.resume((text) => {
+        this.#log({ code: "recovery.failed", text, isBroken: true });
+      });
     } catch (error) {
       this.#log({
         code: "recovery.failed",

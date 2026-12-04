@@ -16,6 +16,12 @@ export class InMemoryActors implements RewriteBook {
     return (this.#rewrites.get(tenantId)?.size ?? 0) > 0;
   }
 
+  hasUnreadable(tenantId: string, keyChecks: readonly string[]): boolean {
+    return [...(this.#rewrites.get(tenantId)?.values() ?? [])].some(
+      (rewrite) => !rewrite.keyChecks.some((check) => keyChecks.includes(check)),
+    );
+  }
+
   rewriteOf(tenantId: string, lookupHashes: readonly string[]): RewriteRow | undefined {
     return this.recordOf(tenantId, lookupHashes);
   }
@@ -30,15 +36,20 @@ export class InMemoryActors implements RewriteBook {
     return undefined;
   }
 
-  /** Records a rewrite: a pseudonym once given is kept, and the organisation's flag only ever rises. */
-  record(tenantId: string, rewrite: ActorRewriteRecord): void {
+  /**
+   * Records an actor's rewrite under every key the writer holds: a pseudonym once given is kept, the organisation's
+   * flag only ever rises, the key checks are the writer's latest.
+   */
+  record(tenantId: string, rewrites: readonly ActorRewriteRecord[]): void {
     const book = this.#rewrites.get(tenantId) ?? new Map<string, ActorRewriteRecord>();
-    const kept = book.get(rewrite.lookupHash);
-    book.set(rewrite.lookupHash, {
-      ...rewrite,
-      pseudonym: kept?.pseudonym ?? rewrite.pseudonym,
-      anonymiseOrgId: (kept?.anonymiseOrgId ?? false) || rewrite.anonymiseOrgId,
-    });
+    for (const rewrite of rewrites) {
+      const kept = book.get(rewrite.lookupHash);
+      book.set(rewrite.lookupHash, {
+        ...rewrite,
+        pseudonym: kept?.pseudonym ?? rewrite.pseudonym,
+        anonymiseOrgId: (kept?.anonymiseOrgId ?? false) || rewrite.anonymiseOrgId,
+      });
+    }
     this.#rewrites.set(tenantId, book);
   }
 

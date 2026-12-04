@@ -5,13 +5,12 @@
  * pseudonym everywhere, no sealed id left in the job, no raw id left in the file.
  */
 import { describe, expect, it } from "vitest";
-import { resumedErasures } from "../../src/app/erase-data.js";
 import { EraseStatus } from "../../src/app/erase-types.js";
 import { type EraseSurface } from "../../src/app/erase-surface.js";
 import { ActorKeyring } from "../../src/infrastructure/actor-keys.js";
 import type { AnonymisableStore } from "../../src/infrastructure/execution-erasure.js";
 import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
-import { BACKENDS, KEY, eraseActor, type ActorBackend } from "./erase-actor.fixture.js";
+import { BACKENDS, KEY, eraseActor, swept, type ActorBackend } from "./erase-actor.fixture.js";
 
 const ACTOR = "emp-7";
 
@@ -83,7 +82,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
 
         // the dead runner's lease runs out; the sweep of another instance takes the job
         await backend.clock.advance("61s");
-        expect(await resumedErasures(backend.surface())).toBe(1);
+        expect(await swept(backend.surface())).toBe(1);
 
         const job = await backend.leases.erasureJobOf(unfinished?.jobId ?? "");
         expect(job?.status).toBe("completed");
@@ -99,7 +98,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         ]);
         // nothing is left unfinished, and the sweep has nothing more to take
         expect(await backend.leases.unfinishedErasures(5)).toStrictEqual([]);
-        expect(await resumedErasures(backend.surface())).toBe(0);
+        expect(await swept(backend.surface())).toBe(0);
       },
     );
 
@@ -184,13 +183,13 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       ).rejects.toThrow("the instance died");
       await backend.clock.advance("61s");
       const stranger = new ActorKeyring({ key: "another-applications-key" });
-      expect(await resumedErasures(backend.surface({ keyring: stranger }))).toBe(0);
+      expect(await swept(backend.surface({ keyring: stranger }))).toBe(0);
       expect(await backend.leases.unfinishedErasures(5)).toHaveLength(1);
       // a sweep with no key at all skips it too
       await backend.clock.advance("61s");
-      expect(await resumedErasures(backend.surface({ keyring: undefined }))).toBe(0);
+      expect(await swept(backend.surface({ keyring: undefined }))).toBe(0);
       await backend.clock.advance("61s");
-      expect(await resumedErasures(backend.surface())).toBe(1);
+      expect(await swept(backend.surface())).toBe(1);
       expect(await holdsActor(backend)).not.toContain(ACTOR);
     });
 

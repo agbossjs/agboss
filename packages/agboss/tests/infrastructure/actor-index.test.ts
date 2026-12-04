@@ -5,6 +5,7 @@
  * rewrites while an owner's or a thread's leaves the rewrites (and says nothing of the index).
  */
 import { describe, expect, it } from "vitest";
+import { ActorKeyring } from "../../src/infrastructure/actor-keys.js";
 import { usd } from "../../src/units/index.js";
 import { ErasureKind, type ErasureTarget } from "../../src/infrastructure/execution-erasure.js";
 import { PauseStatus } from "../../src/infrastructure/pause-record.js";
@@ -190,8 +191,29 @@ describe("#1471: the actor index of a SQLite file", () => {
         lookup_hash: KEY.lookupHashesOf("acme", "emp-7")[0],
         pseudonym: KEY.pseudonymOf("acme", "emp-7"),
         anonymise_org_id: 1,
+        key_checks: JSON.stringify(KEY.keyChecks()),
       },
     ]);
+  });
+
+  it("a rewrite is on record under every key of the instance, each with the checks of them all, never the id or a key", async () => {
+    const backend = sqliteBackend();
+    const rotated = new ActorKeyring({ key: "the-next-key", previousKey: "anonymisation-key" });
+    await eraseActor(backend, { tenantId: "acme", actorId: "emp-7" }, undefined, {
+      keyring: rotated,
+    });
+    const rows = (
+      backend.connection?.database
+        .prepare("SELECT lookup_hash, key_checks FROM agboss_actor_rewrites ORDER BY lookup_hash")
+        .all() ?? []
+    ).map((row) => ({ ...row }));
+    expect(rows).toStrictEqual(
+      [...rotated.lookupHashesOf("acme", "emp-7")].sort().map((lookup_hash) => ({
+        lookup_hash,
+        key_checks: JSON.stringify(rotated.keyChecks()),
+      })),
+    );
+    expect(JSON.stringify(rows)).not.toContain("the-next-key");
   });
 
   it("a tenant's erasure takes the index and the rewrites; an owner's leaves the rewrites and names no collection it cannot select", async () => {

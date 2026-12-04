@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import type { ActorRewriteRecord } from "./execution-erasure.js";
 import { PiiKeyPurpose, purposeDigestOf, purposeKeyOf } from "../pii/key-hierarchy.js";
 
 /**
@@ -26,6 +27,8 @@ enum Domain {
   Lookup = "actor-lookup",
   Pseudonym = "actor-pseudonym",
   Org = "actor-org",
+  /** What says a root is held, whoever asks: the same for every tenant and actor. */
+  KeyCheck = "actor-key-check",
 }
 
 const digestOf = (root: string, domain: Domain, tenantId: string, text: string): string =>
@@ -45,6 +48,30 @@ export class ActorKeyring {
     return [key, ...(previousKey === undefined ? [] : [previousKey])].map((root) =>
       digestOf(root, Domain.Lookup, tenantId, actorId),
     );
+  }
+
+  /** The key check of each root held (the current one's first): a value that says a root is the one a rewrite was written under. */
+  keyChecks(): readonly string[] {
+    const { key, previousKey } = this.#roots;
+    return [key, ...(previousKey === undefined ? [] : [previousKey])].map((root) =>
+      digestOf(root, Domain.KeyCheck, "", ""),
+    );
+  }
+
+  /** The rewrite of an actor under every root held: the same pseudonym and flag, each under its own lookup hash. */
+  rewritesOf(
+    tenantId: string,
+    actorId: string,
+    given: Pick<ActorRewriteRecord, "pseudonym" | "anonymiseOrgId">,
+  ): readonly [ActorRewriteRecord, ...ActorRewriteRecord[]] {
+    const keyChecks = this.keyChecks();
+    const [first = "", ...rest] = this.lookupHashesOf(tenantId, actorId);
+    const record = (lookupHash: string): ActorRewriteRecord => ({
+      lookupHash,
+      ...given,
+      keyChecks,
+    });
+    return [record(first), ...rest.map(record)];
   }
 
   /** The pseudonym a new request gives an actor of a tenant: a prefix no application's id is likely to carry and a hash's head. */

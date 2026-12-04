@@ -1,3 +1,4 @@
+import { scrubbingOn } from "./sqlite-scrub.js";
 import { EXECUTION_LEASE_DATA_MAP } from "../store-data-maps.js";
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { Milliseconds } from "../../units/index.js";
@@ -14,8 +15,8 @@ import type {
 import type { ExecutionTree } from "../execution-tree.repository.js";
 import { sqliteImplementation } from "./sqlite-connection.js";
 import { SqliteHoldLeases } from "./sqlite-hold-leases.js";
+import { abandonedActorJob, actorRewriteById } from "./sqlite-erasure-actors.js";
 import {
-  actorRewriteById,
   cancelledErasure,
   claimedJob,
   erasureJobById,
@@ -81,6 +82,12 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
     );
   }
 
+  abandonActorErasure(jobId: string): Promise<boolean> {
+    return Promise.resolve(
+      this.connection.transaction(() => abandonedActorJob(this.connection.database, jobId)),
+    );
+  }
+
   cancelErasure(jobId: string): Promise<ErasureCancelOutcome> {
     return Promise.resolve(
       this.connection.transaction(() => cancelledErasure(this.connection.database, jobId)),
@@ -103,6 +110,9 @@ export abstract class SqliteErasureLeases extends SqliteHoldLeases {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, EXECUTION_LEASE_DATA_MAP);
+
+  /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
+  readonly scrubStorage = scrubbingOn(() => this.connection);
 }
 
 sqliteImplementation(SqliteErasureLeases);

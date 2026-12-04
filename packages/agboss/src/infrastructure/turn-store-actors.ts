@@ -28,6 +28,9 @@ export async function anonymisedTurns(
   memory?: InMemoryDatabase,
 ): Promise<Readonly<Record<string, number>>> {
   const { onDatabase } = store;
+  // a Turn store that tells neither its database nor an in-memory one cannot be proven free of the actor: fail closed
+  if (onDatabase === undefined && memory === undefined)
+    throw new Error("this Turn store cannot anonymise an actor");
   const answers =
     onDatabase === undefined
       ? {}
@@ -50,7 +53,7 @@ export async function anonymisedTurns(
 /** The actor replaced in the in-memory thread status history of the tenant; how many rows changed. */
 function anonymisedMemoryLog(database: InMemoryDatabase, request: ActorAnonymisation): number {
   const { tenantId, actorId, keyring, rewrite } = request;
-  database.actors.record(tenantId, rewrite);
+  database.actors.record(tenantId, keyring.rewritesOf(tenantId, actorId, rewrite));
   const map = anonymisingMap(keyring, tenantId, { id: actorId, ...rewrite });
   let changed = 0;
   for (const [key, rows] of database.statusTransitions) {

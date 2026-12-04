@@ -229,6 +229,9 @@ export class ClusterExecutionLeaseRepository extends ExecutionLeaseRepository {
 
   readonly cancelErasure: ExecutionIdStore["cancelErasure"] = (j) => this.database.cancelErasure(j);
 
+  readonly abandonActorErasure: ExecutionIdStore["abandonActorErasure"] = (j) =>
+    this.database.abandonActorErasure(j);
+
   treesOfScope(
     scope: ErasureScope,
     page: { readonly after?: string | undefined; readonly limit: number },

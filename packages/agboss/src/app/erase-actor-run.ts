@@ -1,11 +1,15 @@
+import type { ActorKeyring } from "../infrastructure/actor-keys.js";
 import {
   ErasureKind,
   ErasureStatus,
+  type ActorRewriteRecord,
   type ErasureJob,
 } from "../infrastructure/execution-erasure.js";
 import { actorReported } from "./erase-actor-report.js";
 import { keptOf, progressOf } from "./erase-report.js";
 import { ErasureError, ErasureNoKeyError } from "./erase-scope.js";
+import { latePausesNotice, openPausesOf } from "./erase-actor-pauses.js";
+import { residueOf, withResidue } from "./erase-scrub.js";
 import { EraseStatus, type EraseReport } from "./erase-types.js";
 import { RUNNER_LEASE, anonymisablesOf, save, type EraseSurface } from "./erase-surface.js";
 
@@ -16,6 +20,48 @@ export const noKey = (): ErasureNoKeyError =>
     "an actor cannot be anonymised here: name @DatabaseStorage({ anonymisationSecret }) or piiSecret, the same on every instance",
   );
 
+/** The organisation flag an actor job was opened with (its options, JSON without an id); anything unreadable is "no". */
+export function isOrgRequested(options: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(options);
+    return (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      Reflect.get(parsed, "anonymiseOrgId") === true
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The rewrite an actor job runs with. Normally the one on record. When it is gone (a tenant erasure took the rewrites
+ * of its actors) the job is rebuilt from the id its seal holds and the current key; with no key that opens the seal,
+ * nothing can finish the job and it is ended (cancelled, the seal wiped) instead of keeping the id for ever.
+ */
+async function rewriteOfJob(
+  surface: EraseSurface,
+  ring: ActorKeyring,
+  job: ErasureJob,
+  actorId: string | undefined,
+): Promise<ActorRewriteRecord> {
+  const { selector } = job;
+  if (selector.kind !== ErasureKind.Actor) throw new ErasureError("not an actor request");
+  const recorded = await surface.leases.actorRewriteOf(selector.tenantId, [selector.lookupHash]);
+  if (recorded !== undefined) return recorded;
+  if (actorId === undefined) {
+    await surface.leases.abandonActorErasure(job.jobId);
+    throw new ErasureError(
+      "this actor request has no rewrite on record and its actor cannot be read: it was ended",
+    );
+  }
+  const [rebuilt] = ring.rewritesOf(selector.tenantId, actorId, {
+    pseudonym: ring.pseudonymOf(selector.tenantId, actorId),
+    anonymiseOrgId: isOrgRequested(job.options),
+  });
+  return rebuilt;
+}
+
 /** Runs the actor job if this instance can take it (its runner lease is free), else says another instance runs it. */
 export async function actorJobRun(surface: EraseSurface, opened: ErasureJob): Promise<EraseReport> {
   const { selector } = opened;
@@ -24,22 +70,24 @@ export async function actorJobRun(surface: EraseSurface, opened: ErasureJob): Pr
   if (ring === undefined) throw noKey();
   const { tenantId } = selector;
   const kept = keptOf(surface);
-  const rewrite = await surface.leases.actorRewriteOf(tenantId, [selector.lookupHash]);
-  if (rewrite === undefined)
-    throw new ErasureError("this actor request has no rewrite on record: it cannot be finished");
+  // the seal is read before the runner's lease is taken: an instance whose key cannot open it never holds the lease
+  // against one whose key can
+  const actorId =
+    opened.sealedActorId === undefined
+      ? undefined
+      : ring.unseal(opened.sealedActorId, opened.jobId);
+  const rewrite = await rewriteOfJob(surface, ring, opened, actorId);
   const at = { tenantId, pseudonym: rewrite.pseudonym };
+  if (actorId === undefined)
+    throw new ErasureError(
+      "the actor of this request cannot be read: the key it was sealed under is not this instance's",
+    );
   const job = await surface.leases.claimErasure(opened.jobId, RUNNER_LEASE);
   if (job === undefined)
     return actorReported({ jobId: opened.jobId, status: EraseStatus.Running }, at, {
       progress: progressOf(opened.state),
       kept,
     });
-  const actorId =
-    job.sealedActorId === undefined ? undefined : ring.unseal(job.sealedActorId, job.jobId);
-  if (actorId === undefined)
-    throw new ErasureError(
-      "the actor of this request cannot be read: the key it was sealed under is not this instance's",
-    );
   let progress = progressOf(job.state);
   for (const [name, store] of anonymisablesOf(surface)) {
     if (name in progress.stores) continue;
@@ -53,10 +101,16 @@ export async function actorJobRun(surface: EraseSurface, opened: ErasureJob): Pr
     };
     await save(surface, job, ErasureStatus.Erasing, progress);
   }
-  const report = actorReported({ jobId: job.jobId, status: EraseStatus.Completed }, at, {
-    progress,
-    kept,
-  });
+  // a pause opened by a run in flight after the pauses were looked at: only the pseudonym can answer it
+  const late = latePausesNotice(await openPausesOf(surface, tenantId, rewrite.pseudonym));
+  const report = withResidue(
+    actorReported({ jobId: job.jobId, status: EraseStatus.Completed }, at, {
+      progress,
+      kept,
+      ...(late === undefined ? {} : { notices: [late] }),
+    }),
+    await residueOf(surface),
+  );
   if (!(await surface.leases.finishErasure(job, JSON.stringify(report))))
     throw new ErasureError("another instance took this erasure over: call it again for its report");
   return report;

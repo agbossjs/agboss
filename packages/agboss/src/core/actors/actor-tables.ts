@@ -9,8 +9,9 @@ import { ActorShape } from "./actor-shapes.js";
  * build it the same way). A store writes the index in the statement group that writes the row — the same
  * transaction, so a crash leaves both or neither — and an `AFTER DELETE` trigger on each table drops what a
  * deleted row indexed (a retention sweep, an erasure by owner or thread, a cancel). `agboss_actor_rewrites
- * (tenant_id, lookup_hash, pseudonym, anonymise_org_id)` records each anonymised actor by the one-way lookup
- * hash: what the write guard reads so a run that was in flight never writes a raw id back.
+ * (tenant_id, lookup_hash, pseudonym, anonymise_org_id, key_checks)` records each anonymised actor by the one-way
+ * lookup hash — under every key the writer held — and the key checks of those keys: what the write guard reads so a
+ * run that was in flight never writes a raw id back, and refuses when no key it holds can read a rewrite.
  */
 
 export const ACTOR_INDEX_TABLE = "agboss_actor_index";
@@ -24,7 +25,7 @@ CREATE INDEX IF NOT EXISTS ${ACTOR_INDEX_TABLE}_by_actor ON ${ACTOR_INDEX_TABLE}
 CREATE INDEX IF NOT EXISTS ${ACTOR_INDEX_TABLE}_by_ref ON ${ACTOR_INDEX_TABLE} (tenant_id, store, ref);
 CREATE TABLE IF NOT EXISTS ${ACTOR_REWRITES_TABLE} (
   tenant_id TEXT NOT NULL, lookup_hash TEXT NOT NULL, pseudonym TEXT NOT NULL,
-  anonymise_org_id INTEGER NOT NULL, PRIMARY KEY (tenant_id, lookup_hash)) WITHOUT ROWID;`;
+  anonymise_org_id INTEGER NOT NULL, key_checks TEXT NOT NULL, PRIMARY KEY (tenant_id, lookup_hash)) WITHOUT ROWID;`;
 
 /** A table that names actors: how its rows are keyed, and the JSON columns that hold the actor ids. */
 export interface ActorTable {

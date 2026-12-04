@@ -1,3 +1,4 @@
+import { scrubbingOn } from "./sqlite-scrub.js";
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { EXECUTION_HISTORY_DATA_MAP } from "../service-data-maps.js";
@@ -220,6 +221,9 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, EXECUTION_HISTORY_DATA_MAP);
+
+  /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
+  readonly scrubStorage = scrubbingOn(() => this.connection);
 
   readonly bindActorKeyring = bindingKeyring(() => this.connection);
   readonly anonymiseActor = anonymisingHistory(() => this.connection);

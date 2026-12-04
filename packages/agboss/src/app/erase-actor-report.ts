@@ -5,7 +5,7 @@ import type { EraseSurface } from "./erase-surface.js";
 /** The report of an actor request (#1471): the stores' counts and the pseudonym, never the id. */
 
 const NOTICE_ACTOR =
-  "only the identity is replaced (actor.id and assignees, and the organisation when asked): the decisions, their times and the free text an actor wrote stay, and so does every other owner's data";
+  "only the identity is replaced (actor.id and assignees, and the organisation when asked): the decisions, their times and the free text an actor wrote stay, and so does every other owner's data; an id that is also an owner's (thread owner, tree owner, a cancel's actor) is not an actor's here: erase it with the owner selector";
 
 /** What an actor report is about: the tenant and the pseudonym that replaced the actor. */
 export interface ActorAt {
@@ -17,7 +17,12 @@ export interface ActorAt {
 export function actorReported(
   job: { readonly jobId: string; readonly status: EraseStatus },
   at: ActorAt,
-  parts: { readonly progress: Progress; readonly kept: readonly KeptReport[] },
+  parts: {
+    readonly progress: Progress;
+    readonly kept: readonly KeptReport[];
+    /** What the run found besides the counts. */
+    readonly notices?: readonly string[];
+  },
 ): EraseReport {
   return {
     jobId: job.jobId,
@@ -27,14 +32,15 @@ export function actorReported(
     stores: parts.progress.stores,
     kept: parts.kept,
     unfinishedUndo: [],
-    notices: [NOTICE_ACTOR],
+    notices: [NOTICE_ACTOR, ...(parts.notices ?? [])],
     outOfReach: {
       tracingBackend: true,
       logs: true,
       backups: true,
       inFlightObjectStoragePuts: true,
       gitEvalCases: {
-        selector: `--tenant ${at.tenantId} --actor ${at.pseudonym}`,
+        // the files of a project name a tenant, never an actor by the pseudonym: `agboss eval find-provenance --tenant`
+        selector: `--tenant ${at.tenantId}`,
         erasedExecutionCount: 0,
         erasedThreadCount: 0,
         sampleExecutionIds: [],
@@ -49,11 +55,11 @@ export function actorReported(
 export function actorDryReport(
   surface: EraseSurface,
   at: ActorAt,
-  notice: string | undefined,
+  notices: readonly (string | undefined)[],
 ): EraseReport {
-  const report = actorReported({ jobId: "", status: EraseStatus.DryRun }, at, {
+  return actorReported({ jobId: "", status: EraseStatus.DryRun }, at, {
     progress: { cancelled: 0, stores: {}, unfinishedUndo: [] },
     kept: keptOf(surface),
+    notices: notices.filter((notice) => notice !== undefined),
   });
-  return notice === undefined ? report : { ...report, notices: [...report.notices, notice] };
 }

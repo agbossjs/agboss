@@ -1,3 +1,4 @@
+import { scrubbingOn } from "./sqlite-scrub.js";
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
 import { anonymisingPauses, bindingKeyring, openingPauses } from "./sqlite-actor-stores.js";
@@ -239,6 +240,9 @@ export class SqlitePausedExecutionRepository extends PausedExecutionRepository {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, PAUSED_EXECUTION_DATA_MAP);
+
+  /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
+  readonly scrubStorage = scrubbingOn(() => this.connection);
 
   readonly bindActorKeyring = bindingKeyring(() => this.connection);
   readonly openPausesOf = openingPauses(() => this.connection);

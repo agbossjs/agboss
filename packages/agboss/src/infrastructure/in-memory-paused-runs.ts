@@ -5,7 +5,12 @@ import { threadMapKeyOf } from "./in-memory-database.js";
 import { assertPausedRunInstants } from "./paused-run-instants.js";
 import { PausedExecutionRepository } from "./paused-execution.repository.js";
 import { InMemoryActors } from "./in-memory-actors.js";
-import { ActorShape, rewrittenActors, type ActorMap } from "../core/actors/actor-shapes.js";
+import {
+  ActorShape,
+  namesActor,
+  rewrittenActors,
+  type ActorMap,
+} from "../core/actors/actor-shapes.js";
 
 /**
  * The paused runs of the in-memory store (one per thread of a tenant): its first layer; the pauses
@@ -49,14 +54,18 @@ export abstract class InMemoryPausedRunRepository extends PausedExecutionReposit
   }
 
   /** The tenant's paused runs with `map` applied to the actors of their pending pauses; how many changed. */
-  protected anonymisedRuns(tenantId: string, map: ActorMap): number {
+  protected anonymisedRuns(
+    at: { readonly tenantId: string; readonly actorId: string },
+    map: ActorMap,
+  ): number {
+    const { tenantId, actorId } = at;
     let count = 0;
     for (const [key, paused] of this.#paused) {
       if (paused.run.tenantId !== tenantId) continue;
       const run = rewrittenActors(ActorShape.PausedRun, paused.run, map) as typeof paused.run;
       if (JSON.stringify(run.pending) === JSON.stringify(paused.run.pending)) continue;
       this.#paused.set(key, { ...paused, run });
-      count += 1;
+      if (namesActor(ActorShape.PausedRun, paused.run, actorId)) count += 1;
     }
     return count;
   }

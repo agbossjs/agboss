@@ -88,7 +88,7 @@ export function isRequestedJob(job: ErasureJob, request: ErasureOpen): boolean {
   if (selector.kind === ErasureKind.Actor && request.actor !== undefined)
     return (
       selector.tenantId === request.selector.tenantId &&
-      request.actor.lookupHashes.includes(selector.lookupHash)
+      lookupHashesOfOpen(request.actor).includes(selector.lookupHash)
     );
   return selectorKeyOf(selector) === selectorKeyOf(request.selector);
 }
@@ -99,17 +99,29 @@ export interface ActorRewriteRecord {
   readonly pseudonym: string;
   /** Whether the actor's organisation is replaced too (`anonymiseOrgId`). */
   readonly anonymiseOrgId: boolean;
+  /**
+   * The key checks of every key the writer held (the current root's and the previous one's): what a later instance
+   * tells by whether any key it holds is one of them (#1471, Decision 122). A rewrite none of whose checks is
+   * among an instance's keys is one that instance cannot look an actor up by.
+   */
+  readonly keyChecks: readonly string[];
 }
 
-/** What an actor request records when it opens: the actor sealed for the job, and its rewrite. */
+/**
+ * What an actor request records when it opens: the actor sealed for the job, and its rewrite under every key the
+ * instance holds (the current root's lookup hash first, then the previous one's, #1471): an instance still on the old
+ * key reads the same rewrite, so a rotation never leaves it guarding blind.
+ */
 export interface ActorOpen {
   /** The actor id, sealed under the job's id. */
   readonly sealedActorId: string;
-  /** What the write guard replaces the actor with from now on. */
-  readonly rewrite: ActorRewriteRecord;
-  /** The lookup hashes of the actor under the current and the previous key: an unfinished job under any is the same job. */
-  readonly lookupHashes: readonly string[];
+  /** What the write guard replaces the actor with from now on: one record per key, the same pseudonym in each. */
+  readonly rewrites: readonly [ActorRewriteRecord, ...ActorRewriteRecord[]];
 }
+
+/** The lookup hashes of an actor request: an unfinished job under any is the same job. */
+export const lookupHashesOfOpen = (actor: ActorOpen): readonly string[] =>
+  actor.rewrites.map((rewrite) => rewrite.lookupHash);
 
 /** What a new erasure request is made of. */
 export interface ErasureOpen {
@@ -261,6 +273,26 @@ export const isActorPauseSource = (store: unknown): store is ActorPauseSource =>
   store !== null &&
   typeof Reflect.get(store, "openPausesOf") === "function";
 
+/** What a try to clear a file's write-ahead log of erased bytes found: the file, and whether it is now clean. */
+export interface StorageScrub {
+  readonly file: string;
+  readonly isClean: boolean;
+}
+
+/**
+ * A store whose file keeps a write-ahead log (#1471 AC7): `scrubStorage` checkpoints and truncates it, so an erased or
+ * anonymised value is gone from the log as well as from the file. One try; the engine retries while it is not clean.
+ */
+export interface ScrubbableStore {
+  scrubStorage(): Promise<StorageScrub>;
+}
+
+/** Whether `store` scrubs its file. */
+export const isScrubbable = (store: unknown): store is ScrubbableStore =>
+  typeof store === "object" &&
+  store !== null &&
+  typeof Reflect.get(store, "scrubStorage") === "function";
+
 /** A store whose write guard works under the application's key ring, bound when the application starts. */
 export interface ActorKeyBound {
   bindActorKeyring(keyring: ActorKeyring): void;
@@ -271,6 +303,9 @@ export const isActorKeyBound = (store: unknown): store is ActorKeyBound =>
   typeof store === "object" &&
   store !== null &&
   typeof Reflect.get(store, "bindActorKeyring") === "function";
+
+/** What the recovery sweep calls to finish the erasures nobody runs: told, per job it could not finish, in words; the number it took. */
+export type ErasureResume = (onFailure: (text: string) => void) => Promise<number>;
 
 /** A run the record store ties to a scope: its root execution id and the thread and owner its records name. */
 export interface ReachedRun {

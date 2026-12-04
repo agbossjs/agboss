@@ -1,3 +1,4 @@
+import { scrubbingOn } from "./sqlite-scrub.js";
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { ActorKeyring } from "../actor-keys.js";
 import type { ActorAnonymisation, ErasureReach } from "../execution-erasure.js";
@@ -225,6 +226,9 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
   readonly eraseData = erasingOn(() => this.connection, EXECUTION_RECORD_DATA_MAP);
+
+  /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
+  readonly scrubStorage = scrubbingOn(() => this.connection);
 
   /** The key the write guard works under (#1471). */
   readonly bindActorKeyring = (keyring: ActorKeyring): void => {

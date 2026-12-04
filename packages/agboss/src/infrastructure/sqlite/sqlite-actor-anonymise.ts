@@ -1,5 +1,6 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { anonymisingMap } from "../../core/actors/actor-guard.js";
+import { ActorKeyMismatchError } from "../../core/erasure-errors.js";
 import type { ActorKeyring } from "../actor-keys.js";
 import { actorIdsOf, rewrittenActors } from "../../core/actors/actor-shapes.js";
 import type {
@@ -101,20 +102,43 @@ function rewrittenRow(
   return ids;
 }
 
-/** Records an actor's rewrite; a pseudonym once given is kept, and the organisation's flag only ever rises. */
+/**
+ * Records an actor's rewrite under every key the writer holds; a pseudonym once given is kept, the organisation's flag
+ * only ever rises, and the key checks are the writer's latest.
+ */
 export function recordedRewrite(
   database: DatabaseSync,
   tenantId: string,
-  rewrite: ActorRewriteRecord,
+  rewrites: readonly ActorRewriteRecord[],
 ): void {
-  database
-    .prepare(
-      `INSERT INTO ${ACTOR_REWRITES_TABLE} (tenant_id, lookup_hash, pseudonym, anonymise_org_id)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT (tenant_id, lookup_hash) DO UPDATE SET
-         anonymise_org_id = MAX(anonymise_org_id, excluded.anonymise_org_id)`,
-    )
-    .run(tenantId, rewrite.lookupHash, rewrite.pseudonym, rewrite.anonymiseOrgId ? 1 : 0);
+  const statement = database.prepare(
+    `INSERT INTO ${ACTOR_REWRITES_TABLE} (tenant_id, lookup_hash, pseudonym, anonymise_org_id, key_checks)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (tenant_id, lookup_hash) DO UPDATE SET
+       anonymise_org_id = MAX(anonymise_org_id, excluded.anonymise_org_id),
+       key_checks = excluded.key_checks`,
+  );
+  for (const rewrite of rewrites)
+    statement.run(
+      tenantId,
+      rewrite.lookupHash,
+      rewrite.pseudonym,
+      rewrite.anonymiseOrgId ? 1 : 0,
+      JSON.stringify(rewrite.keyChecks),
+    );
+}
+
+/**
+ * Refuses (fail closed) a rewrite of a tenant that has one this key ring cannot read: an actor request opened under a
+ * key that none of the instance's keys matches would mint a second pseudonym for an actor already anonymised.
+ */
+export function assertReadable(
+  database: DatabaseSync,
+  tenantId: string,
+  keyChecks: readonly string[],
+): void {
+  if (actorsOf(database).rewrites.hasUnreadable(tenantId, keyChecks))
+    throw new ActorKeyMismatchError();
 }
 
 /** What a store's actor operations run on: its connection, or a Turn store's own database with a `serve` of its own. */
@@ -147,7 +171,11 @@ export async function anonymisedOnSqlite(
   const counts: Record<string, number> = {};
   await connection.serve(() => {
     connection.transaction(() => {
-      recordedRewrite(connection.database, request.tenantId, request.rewrite);
+      recordedRewrite(
+        connection.database,
+        request.tenantId,
+        request.keyring.rewritesOf(request.tenantId, request.actorId, request.rewrite),
+      );
     });
   });
   const given: ActorRequest = {

@@ -59,7 +59,7 @@ export class InMemoryPausedExecutionRepository
         pause.tenantId === tenantId &&
         pause.status === PauseStatus.Pending &&
         (pause.assignees ?? []).includes(actorId)
-          ? [{ pauseId: pause.pauseId, isSoleAssignee: pause.assignees?.length === 1 }]
+          ? [{ pauseId: pause.pauseId, isSoleAssignee: new Set(pause.assignees).size === 1 }]
           : [],
       ),
     );
@@ -68,13 +68,13 @@ export class InMemoryPausedExecutionRepository
   /** Replaces the actor in the pauses, their notices and the paused runs of the tenant (#1471): the rewrite recorded first. */
   anonymiseActor(request: ActorAnonymisation): Promise<Readonly<Record<string, number>>> {
     const { tenantId, actorId, keyring, rewrite } = request;
-    this.actors.record(tenantId, rewrite);
+    this.actors.record(tenantId, keyring.rewritesOf(tenantId, actorId, rewrite));
     const map = anonymisingMap(keyring, tenantId, { id: actorId, ...rewrite });
-    const book = this.book.anonymised(tenantId, map);
+    const book = this.book.anonymised({ tenantId, actorId }, map);
     return Promise.resolve({
       pauses: book.pauses,
       pause_notices: book.mailboxes,
-      paused_executions: this.anonymisedRuns(tenantId, map),
+      paused_executions: this.anonymisedRuns({ tenantId, actorId }, map),
     });
   }
 

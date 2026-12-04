@@ -11,10 +11,10 @@ export const ACTOR_COLLECTIONS: Readonly<Record<string, DataMapCollection>> = {
     { [Identity]: "actor_id", [None]: "tenant_id, store, ref" },
     ["actor_id"],
   ),
-  // #1471: the anonymised actors of a tenant, by one-way lookup hash: pseudonyms, never an id
+  // #1471: the anonymised actors of a tenant, by one-way lookup hash: pseudonyms and key checks, never an id
   agboss_actor_rewrites: collection(
     Delete,
     { [Tenant]: "tenant_id" },
-    { [None]: "tenant_id, lookup_hash, pseudonym, anonymise_org_id" },
+    { [None]: "tenant_id, lookup_hash, pseudonym, anonymise_org_id, key_checks" },
   ),
 };

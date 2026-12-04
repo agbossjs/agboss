@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { resumedErasures, type SweepState } from "../../src/app/erase-data.js";
 import { eraseActorIn } from "../../src/app/erase-actor.js";
 import type { EraseSurface } from "../../src/app/erase-surface.js";
 import type { EraseOptions, EraseReport } from "../../src/app/erase-types.js";
@@ -54,6 +55,8 @@ export interface ActorBackend {
   readonly fileHolds: (text: string) => boolean | undefined;
   /** The same stores over the same data, as another instance of the application would have them. */
   readonly connection: SqliteConnection | undefined;
+  /** Drops the tenant's rewrites as they are stored (what a tenant's erasure of 0.1.2's first build left behind). */
+  readonly dropRewrites: (tenantId: string) => void;
 }
 
 const context = (instanceId: string) =>
@@ -105,6 +108,9 @@ export function inMemoryBackend(): ActorBackend {
     surface: surfaceOf(stores),
     fileHolds: () => undefined,
     connection: undefined,
+    dropRewrites: (tenantId) => {
+      database.actors.forgetTenant(tenantId);
+    },
   };
 }
 
@@ -136,8 +142,13 @@ export function sqliteBackend(): ActorBackend {
     ...stores,
     surface: surfaceOf(stores),
     connection,
+    dropRewrites: (tenantId) => {
+      connection.database
+        .prepare("DELETE FROM agboss_actor_rewrites WHERE tenant_id = ?")
+        .run(tenantId);
+    },
     fileHolds: (text) => {
-      connection.database.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      // no checkpoint here: what the engine leaves in the file and its journal is what a search finds
       const needle = Buffer.from(text);
       return [path, `${path}-wal`].some((file) => {
         try {
@@ -159,3 +170,7 @@ export const eraseActor = (
   options?: EraseOptions,
   over?: Partial<EraseSurface>,
 ): Promise<EraseReport> => eraseActorIn(backend.surface(over), selection, options);
+
+/** One look of the recovery sweep over the backend's surface; its failures told to `told`. */
+export const swept = (surface: EraseSurface, state: Partial<SweepState> = {}): Promise<number> =>
+  resumedErasures(surface, { failed: new Map(), onFailure: () => undefined, ...state });

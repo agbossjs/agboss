@@ -58,6 +58,8 @@ export {
   type ReachedRun,
   type ScopedTree,
   type ScopedTreePage,
+  type ScrubbableStore,
+  type StorageScrub,
   type StoreErasure,
   type TreeKeys,
 } from "../infrastructure/execution-erasure.js";

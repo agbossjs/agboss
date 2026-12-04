@@ -1,5 +1,6 @@
 import { EraseStatus, type EraseReport } from "@agboss/core";
 import { createAppWith } from "@agboss/core/internal";
+import { ms } from "@agboss/core/units";
 import { loadCliApplication } from "./cli/cli-application.js";
 import {
   flagOption,
@@ -33,6 +34,15 @@ const selectorText = (selection: Selection): string =>
     ? `tenant:${selection.tenantId}`
     : `${selection.subcommand}:${selection.tenantId}/${selection.key ?? ""}`;
 
+/**
+ * The selector as a message may show it (#1471 L7): an actor's id is the very identity the request erases, so
+ * it is never echoed to a terminal, a log or the JSON envelope — a placeholder stands for it.
+ */
+const shownSelector = (selection: Selection): string =>
+  selection.subcommand === "actor"
+    ? `actor:${selection.tenantId}/<actor-id>`
+    : selectorText(selection);
+
 function selectionOf(context: CommandContext, subcommand: Subcommand): Selection {
   const tenantId = tenantOptionOf(COMMAND, textOption(context.values, "tenant")) ?? "default";
   if (subcommand === "tenant") return { subcommand, tenantId, key: undefined };
@@ -55,13 +65,13 @@ function assertConfirmed(context: CommandContext, selection: Selection): void {
     throw usageError(
       COMMAND,
       "usage.option-value",
-      `--confirm names "${confirmed}", the selector is "${selector}"`,
+      `--confirm does not name the selector "${shownSelector(selection)}"`,
     );
   if (confirmed === selector || flagOption(context.values, "yes")) return;
   throw usageError(
     COMMAND,
     "usage.confirmation-required",
-    `agboss erase ${selection.subcommand} erases data for good: add --dry-run to see what it reaches, or --confirm ${selector}${context.io.stdinIsTTY === true ? "" : " (stdin is not a terminal: nothing is asked)"}`,
+    `agboss erase ${selection.subcommand} erases data for good: add --dry-run to see what it reaches, or --confirm ${shownSelector(selection)}${context.io.stdinIsTTY === true ? "" : " (stdin is not a terminal: nothing is asked)"}`,
     {
       hint: "run it with --dry-run first, then with --confirm once the selector is the one meant",
       nextCommand: `agboss erase ${selection.subcommand} ${selectionFlags(selection)} --dry-run`,
@@ -70,7 +80,7 @@ function assertConfirmed(context: CommandContext, selection: Selection): void {
 }
 
 const selectionFlags = (selection: Selection): string =>
-  `--tenant ${selection.tenantId}${selection.key === undefined ? "" : ` --${selection.subcommand} ${selection.key}`}`;
+  `--tenant ${selection.tenantId}${selection.key === undefined ? "" : ` --${selection.subcommand} ${selection.subcommand === "actor" ? "<actor-id>" : selection.key}`}`;
 
 /** `--undo-drain-timeout <seconds>`: a positive whole number. */
 function drainOf(context: CommandContext): number {
@@ -152,7 +162,7 @@ async function run(
         {
           dryRun: flagOption(context.values, "dry-run"),
           abandonUndo: flagOption(context.values, "abandon-undo"),
-          undoDrainTimeout: drainOf(context) as never,
+          undoDrainTimeout: ms(drainOf(context)),
           anonymiseOrgId: flagOption(context.values, "anonymise-org-id"),
           reassignOpenPausesTo: textOption(context.values, "reassign-open-pauses-to"),
           ...(manifest === undefined ? {} : { provenanceManifest: manifest.sink }),
@@ -168,7 +178,10 @@ async function run(
 }
 
 function finished(context: CommandContext, report: EraseReport): CommandOutcome {
-  lines(context, report);
+  // another instance runs it: not a success, and nothing is said as done
+  if (report.status === EraseStatus.Running)
+    context.say(`running (job ${report.jobId}) — check with agboss erase status ${report.jobId}`);
+  else lines(context, report);
   if (report.status === EraseStatus.BlockedByUndo)
     return {
       result: report,
@@ -176,6 +189,29 @@ function finished(context: CommandContext, report: EraseReport): CommandOutcome 
         "conflict",
         "erase.blocked-by-undo",
         `${String(report.unfinishedUndo.length)} execution(s) have not drained their undo: nothing was erased and the block stays (${report.unfinishedUndo.join(", ")}); call again with --abandon-undo to go on`,
+      ),
+    };
+  if (report.status === EraseStatus.Running)
+    return {
+      result: report,
+      failure: new CliError(
+        "conflict",
+        "erase.running",
+        `running (job ${report.jobId}) — another instance runs this request: check with agboss erase status ${report.jobId}`,
+        { nextCommand: `agboss erase status ${report.jobId}` },
+      ),
+    };
+  if (report.status === EraseStatus.CompletedWithResidue)
+    return {
+      result: report,
+      failure: new CliError(
+        "conflict",
+        "erase.completed-with-residue",
+        `completed with residue: the write-ahead log of ${(report.residue ?? []).join(", ")} could not be truncated (another connection holds it)`,
+        {
+          hint: "close the other connections and run PRAGMA wal_checkpoint(TRUNCATE) on the file",
+          nextCommand: `agboss erase status ${report.jobId}`,
+        },
       ),
     };
   return { result: report };

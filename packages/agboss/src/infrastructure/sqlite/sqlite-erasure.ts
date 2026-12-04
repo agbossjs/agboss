@@ -1,12 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { ACTOR_REWRITES_TABLE } from "../../core/actors/sqlite-actors.js";
-import { recordedRewrite } from "./sqlite-actor-anonymise.js";
+import { assertReadable, recordedRewrite } from "./sqlite-actor-anonymise.js";
+import { ENDED_ACTOR_JOBS } from "./sqlite-erasure-actors.js";
 import {
   ErasureKind,
   ErasureStatus,
+  lookupHashesOfOpen,
   selectorKeyOf,
-  type ActorRewriteRecord,
   type ErasureCancelOutcome,
   type ErasureJob,
   type ErasureOpen,
@@ -64,7 +64,7 @@ const jobOf = (raw: unknown): ErasureJob => {
 function unfinishedOf(database: DatabaseSync, request: ErasureOpen): ErasureJob | undefined {
   const { selector } = request;
   const unfinished = "status NOT IN ('completed', 'cancelled')";
-  const hashes = request.actor?.lookupHashes;
+  const hashes = request.actor === undefined ? undefined : lookupHashesOfOpen(request.actor);
   const existing =
     selector.kind === ErasureKind.Actor && hashes !== undefined
       ? database
@@ -110,6 +110,13 @@ export function openedErasure(
   now: number,
 ): ErasureJob {
   const { selector } = request;
+  // a tenant's erasure ends the actor requests of the tenant in the same transaction: their rewrites go with the tenant,
+  // and a job left behind would keep the actor's sealed id for ever
+  if (selector.kind === ErasureKind.Tenant && unfinishedOf(database, request) === undefined)
+    database.prepare(`${ENDED_ACTOR_JOBS} AND tenant_id = ?`).run(selector.tenantId);
+  // a tenant that has a rewrite this instance's keys cannot read refuses a new actor request (fail closed)
+  if (request.actor !== undefined)
+    assertReadable(database, selector.tenantId, request.actor.rewrites[0].keyChecks);
   const found = unfinishedOf(database, request);
   if (found !== undefined) return found;
   const { owner, thread, actor } = keysOf(selector);
@@ -126,33 +133,11 @@ export function openedErasure(
       ...[status, request.options, now],
     );
   if (request.actor !== undefined)
-    recordedRewrite(database, selector.tenantId, request.actor.rewrite);
+    recordedRewrite(database, selector.tenantId, request.actor.rewrites);
   blockedFor(database, request);
   return jobOf(
     database.prepare("SELECT * FROM agboss_erasure_jobs WHERE job_id = ?").get(request.jobId),
   );
-}
-
-/** The rewrite of the tenant's actor under one of the lookup hashes: the first hash's row first. */
-export function actorRewriteById(
-  database: DatabaseSync,
-  tenantId: string,
-  lookupHashes: readonly string[],
-): ActorRewriteRecord | undefined {
-  const row = database
-    .prepare(
-      `SELECT lookup_hash, pseudonym, anonymise_org_id FROM ${ACTOR_REWRITES_TABLE}
-       WHERE tenant_id = ? AND lookup_hash IN (${lookupHashes.map(() => "?").join(", ")})
-       ORDER BY lookup_hash = ? DESC LIMIT 1`,
-    )
-    .get(tenantId, ...lookupHashes, lookupHashes[0] ?? "");
-  return row === undefined
-    ? undefined
-    : {
-        lookupHash: String(row.lookup_hash),
-        pseudonym: String(row.pseudonym),
-        anonymiseOrgId: row.anonymise_org_id === 1,
-      };
 }
 
 export function erasureJobById(database: DatabaseSync, jobId: string): ErasureJob | undefined {

@@ -20,6 +20,7 @@ import type { PauseNoticeHub } from "./pause-notice-hub.js";
 import type { PauseTimers } from "./pause-timers.js";
 import { instanceTimersOf } from "./instance-timers.js";
 import type { OwnBuild } from "../app/own-build.js";
+import type { ErasureResume } from "../infrastructure/execution-erasure.js";
 import { continuesNothing, workersOf, idleLooks, type IsolatedParts } from "./instance-workers.js";
 /**
  * The graceful stop of an application instance (#261, #265 S30 / S51): no new executions anywhere,
@@ -193,7 +194,7 @@ export interface InstanceStop {
   readonly stop: GracefulStop;
   readonly sweep: RecoverySweep;
   readonly timers: PauseTimers;
-  readonly erasures: { resume: () => Promise<number> };
+  readonly erasures: { resume: ErasureResume };
 }
 
 /** What the sweep's orphan look wakes, by workflow: a root beside an untaken answer (#1187), a parked root an unpause died on (#1341c). */
@@ -211,7 +212,7 @@ export function stopOf(
   const { clock } = parts.infrastructure;
   const interruption = new AbortController();
   /** The unfinished erasures the sweep takes (#1471): bound once the application exists (the sweep starts first). */
-  const erasures = { resume: (): Promise<number> => Promise.resolve(0) };
+  const erasures: { resume: ErasureResume } = { resume: () => Promise.resolve(0) };
   const idle = continuesNothing(parts) ? idleLooks(clock) : undefined;
   const sweep =
     idle?.sweep ??

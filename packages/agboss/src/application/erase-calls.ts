@@ -2,6 +2,7 @@ import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import { OrderedCheckpointSaver } from "../app/leased-checkpointer.js";
 import { SealingCheckpointSaver } from "../app/sealed-checkpointer.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import type { ErasureResume } from "../infrastructure/execution-erasure.js";
 import type { EraseCommands } from "../app/erase-types.js";
 import { executionControlOf } from "../app/execution-control.js";
 import type { EraseSurface } from "../app/erase-surface.js";
@@ -98,10 +99,15 @@ export const eraseCallsOf = (surface: InstanceSurface, app: () => AnyTenantApp):
  * What the recovery sweep calls (#1471): the erasures no instance runs are taken and finished here. It does
  * nothing until the application exists (the sweep starts first), and loads the engine only when a job is left.
  */
-export const erasureResumeOf =
-  (surface: InstanceSurface, app: () => AnyTenantApp): (() => Promise<number>) =>
-  async () => {
+export const erasureResumeOf = (
+  surface: InstanceSurface,
+  app: () => AnyTenantApp,
+): ErasureResume => {
+  // the jobs this instance could not finish, and when: asked again after a while, never in front of the others
+  const failed = new Map<string, number>();
+  return async (onFailure) => {
     if ((await surface.executionLeases.unfinishedErasures(1)).length === 0) return 0;
     const { resumedErasures } = await lazyLoad(import("../app/erase-data.js"));
-    return resumedErasures(eraseSurfaceOf(surface, app));
+    return resumedErasures(eraseSurfaceOf(surface, app), { failed, onFailure });
   };
+};

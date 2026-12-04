@@ -86,6 +86,11 @@ export enum EraseStatus {
   Running = "running",
   /** Everything ran; the report is final. */
   Completed = "completed",
+  /**
+   * Everything ran and the report is final, but the write-ahead log of a file could not be truncated (a reader of
+   * another connection held it): an erased value may remain in it until it is checkpointed. `residue` names the files.
+   */
+  CompletedWithResidue = "completed-with-residue",
   /** Called off in phase 1 (`app.cancelErasure`): nothing was erased and the block is released. */
   Cancelled = "cancelled",
 }
@@ -134,6 +139,8 @@ export interface EraseReport {
   /** By store (the infrastructure's name for it): what it erased, tombstoned and cleared. */
   readonly stores: Readonly<Record<string, StoreReport>>;
   readonly kept: readonly KeptReport[];
+  /** Status `completed-with-residue`: the files whose write-ahead log still may hold erased bytes. */
+  readonly residue?: readonly string[] | undefined;
   /** Roots whose undo was abandoned (`abandonUndo`), or — status `blocked-by-undo` — that have not drained. */
   readonly unfinishedUndo: readonly string[];
   /** Said when an owner is erased: an actor's traces in other owners' executions are another selector's. */

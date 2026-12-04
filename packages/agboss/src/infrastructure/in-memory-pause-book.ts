@@ -144,8 +144,8 @@ export class InMemoryPauseBook {
   }
 
   /** The tenant's pauses and mailboxes with `map` applied to their actors; the rows changed, by kind. */
-  anonymised(tenantId: string, map: rows.ActorMap): { pauses: number; mailboxes: number } {
-    return rows.anonymised(this.#pauses, this.#mailboxes, tenantId, map);
+  anonymised(at: rows.ActorAt, map: rows.ActorMap): { pauses: number; mailboxes: number } {
+    return rows.anonymised(this.#pauses, this.#mailboxes, at, map);
   }
 
   /** Removes pauses and their mailboxes. */

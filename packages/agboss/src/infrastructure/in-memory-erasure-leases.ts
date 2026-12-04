@@ -11,11 +11,14 @@ import type {
 } from "./execution-erasure.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import { InMemoryHoldLeases } from "./in-memory-hold-leases.js";
-import { cancelledInMemoryErasure } from "./in-memory-erasure-reach.js";
+import {
+  abandonedInMemoryActorJob,
+  cancelledInMemoryErasure,
+  markedInMemoryErased,
+} from "./in-memory-erasure-reach.js";
 import {
   claimedInMemoryJob,
   finishedInMemoryJob,
-  markedInMemoryErased,
   openedInMemoryErasure,
   savedInMemoryJobState,
   scopedInMemoryTrees,
@@ -66,6 +69,10 @@ export abstract class InMemoryErasureLeases extends InMemoryHoldLeases {
 
   finishErasure(job: ErasureJob, report: string): Promise<boolean> {
     return Promise.resolve(finishedInMemoryJob(this.database, job, report));
+  }
+
+  abandonActorErasure(jobId: string): Promise<boolean> {
+    return Promise.resolve(abandonedInMemoryActorJob(this.database, jobId));
   }
 
   cancelErasure(jobId: string): Promise<ErasureCancelOutcome> {

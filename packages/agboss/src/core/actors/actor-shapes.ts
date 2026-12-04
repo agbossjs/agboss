@@ -103,6 +103,10 @@ export function rewrittenActors(shape: ActorShape, value: unknown, map: ActorMap
 }
 
 /** The distinct actor ids a value of the shape names, in the order met. */
+/** Whether `value` of a stored shape names the actor `actorId` (what the SQLite actor index answers by the id). */
+export const namesActor = (shape: ActorShape, value: unknown, actorId: string): boolean =>
+  actorIdsOf(shape, value).includes(actorId);
+
 export function actorIdsOf(shape: ActorShape, value: unknown): readonly string[] {
   const found = new Set<string>();
   rewrittenActors(shape, value, {

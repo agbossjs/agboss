@@ -3,9 +3,10 @@ import {
   type ErasureJob,
   type ErasureScope,
 } from "../infrastructure/execution-erasure.js";
-import type { Milliseconds } from "../units/index.js";
+import { minutes, type Milliseconds } from "../units/index.js";
 import { EMPTY, keptOf, progressOf, reported } from "./erase-report.js";
 import { reachedRags } from "./erase-rags.js";
+import { residueOf, withResidue } from "./erase-scrub.js";
 import { census, scopeOf } from "./erase-scope.js";
 import {
   EraseStatus,
@@ -105,40 +106,72 @@ async function jobRun(
       { progress: blocked.progress, census: found, kept },
     );
   const progress = await erasing(surface, job, scope, blocked.progress);
-  const report = reported(
-    scope,
-    { jobId: job.jobId, status: EraseStatus.Completed },
-    { progress, census: found, kept },
+  const report = withResidue(
+    reported(
+      scope,
+      { jobId: job.jobId, status: EraseStatus.Completed },
+      { progress, census: found, kept },
+    ),
+    await residueOf(surface),
   );
   if (!(await surface.leases.finishErasure(job, JSON.stringify(report))))
     throw new ErasureError("another instance took this erasure over: call it again for its report");
   return report;
 }
 
+/** How many unfinished jobs one look takes, and how long a job this instance could not finish is left alone. */
+const SWEEP_PAGE = 20;
+const RETRY_FAILED_AFTER: Milliseconds = minutes(5);
+
+/** What a sweep remembers between its looks, and where it tells what it could not finish. */
+export interface SweepState {
+  /** The jobs this instance failed on, by the time of the failure. */
+  readonly failed: Map<string, number>;
+  readonly onFailure: (text: string) => void;
+}
+
+/** One job taken and finished; `true` when it is no longer running. */
+async function resumed(surface: EraseSurface, job: ErasureJob): Promise<boolean> {
+  if (job.selector.kind === ErasureKind.Actor)
+    return (await actorJobRun(surface, job)).status !== EraseStatus.Running;
+  // one look at the undos, never a wait: the sweep goes on, and the next look finds them drained
+  const options = { ...optionsOfJob(job.options), undoDrainTimeout: 0 as Milliseconds };
+  return (await jobRun(surface, job, job.selector, options)).status !== EraseStatus.Running;
+}
+
 /**
  * The recovery sweep's look at the erasures nobody runs (#1471): every unfinished job whose runner's lease is
  * over is taken and finished with the options it was opened with, from the progress it saved — the same report
- * as if the first instance had finished it. A job of another selector kind that this build does not run is left.
- * The number of jobs this call took.
+ * as if the first instance had finished it. One job that fails (its key is not this instance's, a store is down) is
+ * told and left for a while, and never stops the others: a look asks for as many jobs as it is to take besides the
+ * ones it is leaving. The number of jobs this call took.
  */
-export async function resumedErasures(surface: EraseSurface, limit = 20): Promise<number> {
+export async function resumedErasures(surface: EraseSurface, state: SweepState): Promise<number> {
+  const now = surface.clock.now().getTime();
+  for (const [jobId, at] of state.failed)
+    if (now - at >= RETRY_FAILED_AFTER) state.failed.delete(jobId);
+  const looked = new Set<string>();
   let taken = 0;
-  for (const job of await surface.leases.unfinishedErasures(limit)) {
-    if (job.selector.kind === ErasureKind.Actor) {
+  // a page is the oldest jobs, so one that fails would hold the next ones back: ask again past the failed ones
+  for (let more = true; more;) {
+    const skipped = new Set([...looked, ...state.failed.keys()]);
+    const page = await surface.leases.unfinishedErasures(SWEEP_PAGE + skipped.size);
+    const fresh = page.filter((job) => !skipped.has(job.jobId));
+    more = fresh.length > 0 && page.length === SWEEP_PAGE + skipped.size;
+    for (const job of fresh) {
+      looked.add(job.jobId);
       // an actor request is finished by an instance that holds the key it was sealed under; the others leave it
-      if (surface.keyring === undefined) continue;
-      try {
-        if ((await actorJobRun(surface, job)).status !== EraseStatus.Running) taken += 1;
-      } catch (error) {
-        // a job this instance's key cannot open is left to one whose key can: it never stops the others
-        if (!(error instanceof ErasureError)) throw error;
+      if (job.selector.kind === ErasureKind.Actor && surface.keyring === undefined) {
+        state.failed.set(job.jobId, now);
+        continue;
       }
-      continue;
+      try {
+        if (await resumed(surface, job)) taken += 1;
+      } catch (error) {
+        state.failed.set(job.jobId, now);
+        state.onFailure(`recovery could not finish erasure ${job.jobId}: ${String(error)}`);
+      }
     }
-    // one look at the undos, never a wait: the sweep goes on, and the next look finds them drained
-    const options = { ...optionsOfJob(job.options), undoDrainTimeout: 0 as Milliseconds };
-    const report = await jobRun(surface, job, job.selector, options);
-    if (report.status !== EraseStatus.Running) taken += 1;
   }
   return taken;
 }

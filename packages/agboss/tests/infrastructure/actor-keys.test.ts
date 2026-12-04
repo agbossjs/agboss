@@ -60,4 +60,25 @@ describe("#1471: ActorKeyring", () => {
     expect(ring.unseal("short", "job-1")).toBeUndefined();
     expect(ring.seal("emp-7", "job-1")).not.toBe(sealed);
   });
+
+  it("a key check is the HMAC of its own domain, one per root held (current first), the same for every tenant and actor", () => {
+    expect(ring.keyChecks()).toStrictEqual([
+      macOf("k2", ["actor-key-check", "", ""]),
+      macOf("k1", ["actor-key-check", "", ""]),
+    ]);
+    expect(new ActorKeyring({ key: "k2" }).keyChecks()).toStrictEqual([ring.keyChecks()[0]]);
+    expect(ring.keyChecks().join()).not.toContain("k2");
+  });
+
+  it("a rewrite is made under every root: one lookup hash each, the same pseudonym and flag, every key check", () => {
+    const given = { pseudonym: ring.pseudonymOf("t1", "emp-7"), anonymiseOrgId: true };
+    const [first, second] = ring.rewritesOf("t1", "emp-7", given);
+    expect([first.lookupHash, second?.lookupHash]).toStrictEqual(
+      ring.lookupHashesOf("t1", "emp-7"),
+    );
+    for (const rewrite of [first, second])
+      expect(rewrite).toMatchObject({ ...given, keyChecks: ring.keyChecks() });
+    expect(ring.rewritesOf("t1", "emp-7", given)).toHaveLength(2);
+    expect(new ActorKeyring({ key: "k2" }).rewritesOf("t1", "emp-7", given)).toHaveLength(1);
+  });
 });

@@ -79,17 +79,27 @@ owner. An owner's erasure does not select it (the report says so); `app.eraseDat
   `@DatabaseStorage({ anonymisationSecret })` when the storage names one (never rotated), else derived from `piiSecret`
   (a `previousPiiSecret` is probed too, so a pseudonym once given is reused). With neither the request fails closed
   (`erasure.no-anonymisation-key`, `erase.no-anonymisation-key` exit 3).
-- **No raw id comes back.** The request records `{ tenantId, lookupHash, pseudonym, anonymiseOrgId }` in
-  `agboss_actor_rewrites` in the transaction that opens its job; every write to an actor-bearing store reads it, so an
-  execution that finishes while the request runs cannot write the id back. A tenant that has a rewrite and an
-  instance with no key refuses the write (`erasure.actor-key-missing`).
+- **No raw id comes back.** The request records `{ tenantId, lookupHash, pseudonym, anonymiseOrgId, keyChecks }` in
+  `agboss_actor_rewrites` in the transaction that opens its job, once under the lookup hash of every key the instance
+  holds (the current root's and the previous one's), so an instance still on the old key during a rotation reads it
+  too; every write to an actor-bearing store reads it, so an execution that finishes while the request runs cannot
+  write the id back. A tenant that has a rewrite and an instance with no key refuses the write
+  (`erasure.actor-key-missing`).
+- **A lost key fails closed.** Each rewrite carries the key checks (an HMAC of a constant) of the keys it was written
+  under. A tenant that has a rewrite none of the instance's keys can read (the old `piiSecret` was retired without
+  `previousPiiSecret`, or `anonymisationSecret` was named instead of `piiSecret`) refuses its writes and any new actor
+  request (`erasure.actor-key-mismatch`): a second pseudonym or a raw id would follow. Keep the old key as
+  `previousPiiSecret` (or restore it) until no rewrite depends on it.
 - **The index.** `agboss_actor_index (tenant_id, actor_id, store, ref)` says which rows name which actor, so the request
   reads one actor's rows by an index and never scans a table. A store writes it in the transaction that writes the row;
   an `AFTER DELETE` trigger drops what a deleted row indexed (a retention sweep, an owner's or a thread's erasure); a
   tenant's erasure deletes it and the rewrites. In memory the rows are scanned.
 - **The job.** An actor job starts in phase 2 (nothing to block or drain). It keeps the lookup hash and, for as long as
   it runs, the actor's id sealed (AES-256-GCM under the job, `PiiKeyPurpose.ErasureJobSeal`) so any instance can finish
-  it after a crash; the sealed id is wiped in the transaction that completes the job. A repeated request under a
+  it after a crash; the sealed id is wiped in the transaction that completes the job, or ends it (a tenant's erasure ends
+  the tenant's unfinished actor jobs in its own transaction). Before any erasure completes, every SQLite file of its
+  stores is checkpointed and its write-ahead log truncated; a log a reader holds ends the request as
+  `completed-with-residue` (`agboss erase` exit 4, `erase.completed-with-residue`), never as plain `completed`. A repeated request under a
   rotated key finds the unfinished job by either key's hash. After the file is checkpointed no byte of it holds the
   id (SQLite runs with `secure_delete`).
 - **Open pauses.** An actor that is the one assignee of an open pause could never be asked again: the request is refused

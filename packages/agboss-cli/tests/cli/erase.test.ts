@@ -15,6 +15,8 @@ import { agboss, envelope } from "./agboss.js";
 import { PausedExecutionRepository } from "@agboss/core";
 import { SqliteActorApplication } from "../../../agboss/tests/infrastructure/sqlite/fixtures/actor.application.js";
 import { pauseOf } from "../../../agboss/src/testing/contracts/paused-execution-data.js";
+import { ErasureKind } from "../../../agboss/src/infrastructure/execution-erasure.js";
+import { ActorKeyring } from "../../../agboss/src/infrastructure/actor-keys.js";
 
 const APPLICATION = new URL(
   "../../../agboss/tests/infrastructure/sqlite/fixtures/checkout.application.ts",
@@ -285,5 +287,77 @@ describe("#1471: agboss erase actor", () => {
     expect(report.selector.actorPseudonym).toMatch(/^anon:[0-9a-f]{32}$/);
     expect(done.stdout).not.toContain("emp-8");
     expect(await assigneesOf("p-1")).toStrictEqual(["emp-7", report.selector.actorPseudonym]);
+  });
+
+  it("L7: the id of an actor is never echoed: not in a refusal, a wrong --confirm or the next command", async () => {
+    const refused = await agboss(
+      ["erase", "actor", ...KEYED, "--actor", "emp-secret-1", "--json"],
+      ACTOR_CWD,
+      ACTOR_ENV,
+    );
+    const wrong = await agboss(
+      [
+        "erase",
+        "actor",
+        ...KEYED,
+        "--actor",
+        "emp-secret-1",
+        "--confirm",
+        "actor:default/emp-secret-2",
+        "--json",
+      ],
+      ACTOR_CWD,
+      ACTOR_ENV,
+    );
+    for (const call of [refused, wrong]) {
+      expect(call.code).toBe(2);
+      expect(call.stdout + call.stderr).not.toContain("emp-secret");
+    }
+    expect((envelope(refused) as { error: { nextCommand: string } }).error.nextCommand).toContain(
+      "--actor <actor-id>",
+    );
+  });
+
+  it("M5: a request another instance runs is not a success: it says running with its job id and exits 4", async () => {
+    const keyring = new ActorKeyring({ key: ACTOR_ENV.AGBOSS_SQLITE_TEST_ANONYMISATION });
+    const app = await createAppWith(SqliteActorApplication, { processEnv: ACTOR_ENV });
+    try {
+      const leases = app.resolve(ExecutionLeaseRepository);
+      const rewrites = keyring.rewritesOf("default", "emp-5", {
+        pseudonym: keyring.pseudonymOf("default", "emp-5"),
+        anonymiseOrgId: false,
+      });
+      await leases.openErasure({
+        jobId: "held-actor-job",
+        selector: {
+          kind: ErasureKind.Actor,
+          tenantId: "default",
+          lookupHash: rewrites[0].lookupHash,
+        },
+        options: "{}",
+        actor: { sealedActorId: keyring.seal("emp-5", "held-actor-job"), rewrites },
+      });
+      // a runner of another instance holds it
+      await leases.claimErasure("held-actor-job", hours(1));
+    } finally {
+      await app.close();
+    }
+    const call = await agboss(
+      ["erase", "actor", ...KEYED, "--actor", "emp-5", "--yes", "--json"],
+      ACTOR_CWD,
+      ACTOR_ENV,
+    );
+    expect(call.code).toBe(4);
+    expect(envelope(call)).toMatchObject({
+      ok: false,
+      error: {
+        code: "erase.running",
+        nextCommand: "agboss erase status held-actor-job",
+      },
+    });
+    expect((envelope(call) as { error: { message: string } }).error.message).toContain(
+      "running (job held-actor-job)",
+    );
+    expect(call.stdout + call.stderr).not.toContain("emp-5");
   });
 });

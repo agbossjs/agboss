@@ -1,5 +1,10 @@
 import type { ActorGuard } from "../core/actors/actor-guard.js";
-import { ActorShape, rewrittenActors, type ActorMap } from "../core/actors/actor-shapes.js";
+import {
+  ActorShape,
+  namesActor,
+  rewrittenActors,
+  type ActorMap,
+} from "../core/actors/actor-shapes.js";
 
 export type { ActorMap };
 import type { StoredMailbox } from "./pause-mailboxes.js";
@@ -8,12 +13,15 @@ import type { SequencedPause } from "./pause-scans.js";
 
 /** The anonymisation of the in-memory pause book's rows (#1471): scanned, in memory nothing indexes them. */
 
+/** The actor of a tenant an anonymisation is for. */
+export interface ActorAt {
+  readonly tenantId: string;
+  readonly actorId: string;
+}
+
 /** The tenant's pauses in `pauses` with `map` applied to their assignees, trails and answers; how many changed. */
-function anonymisedPauses(
-  pauses: Map<string, SequencedPause>,
-  tenantId: string,
-  map: ActorMap,
-): number {
+function anonymisedPauses(pauses: Map<string, SequencedPause>, at: ActorAt, map: ActorMap): number {
+  const { tenantId, actorId } = at;
   let count = 0;
   for (const [key, stored] of pauses) {
     if (stored.pause.tenantId !== tenantId) continue;
@@ -25,7 +33,13 @@ function anonymisedPauses(
     const next = answer === undefined ? pause : { ...pause, answer };
     if (JSON.stringify(next) === JSON.stringify(stored.pause)) continue;
     pauses.set(key, { ...stored, pause: next });
-    count += 1;
+    // the rows that named the raw id, as the SQLite actor index counts them: an organisation-only pass counts none
+    if (
+      namesActor(ActorShape.Pause, stored.pause, actorId) ||
+      (stored.pause.answer !== undefined &&
+        namesActor(ActorShape.PauseAnswer, stored.pause.answer, actorId))
+    )
+      count += 1;
   }
   return count;
 }
@@ -33,16 +47,17 @@ function anonymisedPauses(
 /** The tenant's mailboxes in `mailboxes` with `map` applied to their notices; how many changed. */
 function anonymisedMailboxes(
   mailboxes: Map<string, StoredMailbox>,
-  tenantId: string,
+  at: ActorAt,
   map: ActorMap,
 ): number {
+  const { tenantId, actorId } = at;
   let count = 0;
   for (const [key, box] of mailboxes) {
     if (box.tenantId !== tenantId) continue;
     const notices = rewrittenActors(ActorShape.Notices, box.notices, map) as typeof box.notices;
     if (JSON.stringify(notices) === JSON.stringify(box.notices)) continue;
     mailboxes.set(key, { ...box, notices });
-    count += 1;
+    if (namesActor(ActorShape.Notices, box.notices, actorId)) count += 1;
   }
   return count;
 }
@@ -56,12 +71,12 @@ export function guarded(guard: ActorGuard, box: StoredMailbox): StoredMailbox {
 export function anonymised(
   pauses: Map<string, SequencedPause>,
   mailboxes: Map<string, StoredMailbox>,
-  tenantId: string,
+  at: ActorAt,
   map: ActorMap,
 ): { pauses: number; mailboxes: number } {
   return {
-    pauses: anonymisedPauses(pauses, tenantId, map),
-    mailboxes: anonymisedMailboxes(mailboxes, tenantId, map),
+    pauses: anonymisedPauses(pauses, at, map),
+    mailboxes: anonymisedMailboxes(mailboxes, at, map),
   };
 }
 

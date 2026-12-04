@@ -5,14 +5,13 @@
  * phases goes with its tree, and the other owner's data is never touched.
  */
 import { describe, expect, it } from "vitest";
-import { resumedErasures } from "../../src/app/erase-data.js";
 import { eraseDataIn } from "../../src/app/erase-data.js";
 import { EraseStatus } from "../../src/app/erase-types.js";
 import type { EraseSurface } from "../../src/app/erase-surface.js";
 import { ErasureInProgressError } from "../../src/core/erasure-errors.js";
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
-import { BACKENDS, type ActorBackend } from "./erase-actor.fixture.js";
+import { BACKENDS, swept, type ActorBackend } from "./erase-actor.fixture.js";
 
 const TREES = [
   ["run-a", "u-1", "t-1"],
@@ -75,7 +74,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         const [job] = await backend.leases.unfinishedErasures(5);
         expect(job?.status).toBe("blocked");
         await backend.clock.advance("61s");
-        expect(await resumedErasures(backend.surface())).toBe(1);
+        expect(await swept(backend.surface())).toBe(1);
         expect(await backend.leases.unfinishedErasures(5)).toStrictEqual([]);
         expect(await pausesLeft(backend)).toStrictEqual(["run-c"]);
         const done = await backend.leases.erasureJobOf(job?.jobId ?? "");
@@ -103,12 +102,12 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         const [job] = await backend.leases.unfinishedErasures(5);
         expect(job?.status).toBe("erasing");
         await backend.clock.advance("61s");
-        expect(await resumedErasures(backend.surface())).toBe(1);
+        expect(await swept(backend.surface())).toBe(1);
         expect(await pausesLeft(backend)).toStrictEqual(["run-c"]);
         const done = await backend.leases.erasureJobOf(job?.jobId ?? "");
         expect(done?.status).toBe("completed");
         // one report, however many instances worked on it
-        expect(await resumedErasures(backend.surface())).toBe(0);
+        expect(await swept(backend.surface())).toBe(0);
       },
     );
 
@@ -134,7 +133,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       await expect(claim("run-new", "u-1")).rejects.toThrow(ErasureInProgressError);
       await expect(claim("run-other", "u-2")).resolves.toBe(true);
       await backend.clock.advance("61s");
-      await resumedErasures(backend.surface());
+      await swept(backend.surface());
       await expect(claim("run-new", "u-1")).resolves.toBe(true);
       // the erased tree itself never comes back
       await expect(
@@ -165,7 +164,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
         executionId: "run-a",
       });
       await backend.clock.advance("61s");
-      await resumedErasures(backend.surface());
+      await swept(backend.surface());
       expect(await backend.pauses.findByTenantIdAndPauseId("default", "p-late")).toBeUndefined();
       expect(await pausesLeft(backend)).toStrictEqual(["run-c"]);
     });

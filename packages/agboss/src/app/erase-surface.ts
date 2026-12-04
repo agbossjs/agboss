@@ -1,6 +1,6 @@
 import type { ActorKeyring } from "../infrastructure/actor-keys.js";
 import type { Clock } from "../infrastructure/clock.js";
-import { dataMapOf, ErasureAction } from "../infrastructure/data-map.js";
+import { DataKind, dataMapOf, ErasureAction } from "../infrastructure/data-map.js";
 import {
   ErasureStatus,
   isAnonymisable,
@@ -106,8 +106,10 @@ export function anonymisablesOf(
       continue;
     }
     const map = dataMapOf(target.constructor);
+    // a collection with an Identity column names actors even when it declares no `actorColumns`: never skipped
     const names = Object.values(map?.collections ?? {}).some(
-      (c) => (c.actorColumns ?? []).length > 0,
+      (c) =>
+        (c.actorColumns ?? []).length > 0 || Object.values(c.columns).includes(DataKind.Identity),
     );
     if (names)
       throw new ErasureError(

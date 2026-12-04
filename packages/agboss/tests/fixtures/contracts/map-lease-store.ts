@@ -168,6 +168,9 @@ export class MapExecutionLeaseRepository extends ExecutionLeaseRepository {
   finishErasure(): Promise<boolean> {
     return Promise.resolve(false);
   }
+  abandonActorErasure(): Promise<boolean> {
+    return Promise.resolve(false);
+  }
   cancelErasure(): Promise<{ readonly kind: "unknown" }> {
     return Promise.resolve({ kind: "unknown" });
   }

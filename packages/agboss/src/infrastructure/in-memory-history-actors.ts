@@ -11,7 +11,7 @@ export function anonymised(
   request: ActorAnonymisation,
 ): Readonly<Record<string, number>> {
   const { tenantId, actorId, keyring, rewrite } = request;
-  database.actors.record(tenantId, rewrite);
+  database.actors.record(tenantId, keyring.rewritesOf(tenantId, actorId, rewrite));
   const map = anonymisingMap(keyring, tenantId, { id: actorId, ...rewrite });
   let changed = 0;
   for (const [key, stored] of database.executionHistory) {
@@ -21,7 +21,8 @@ export function anonymised(
     if (stored.tenantId !== tenantId || !isNamed) continue;
     const next = rewrittenActors(ActorShape.History, stored, map) as ExecutionHistoryRecord;
     database.executionHistory.set(key, next);
-    changed += 1;
+    // the rows that named the raw id, as the SQLite actor index counts them: an organisation-only pass counts none
+    if (named.includes(actorId)) changed += 1;
   }
   return { execution_history: changed };
 }

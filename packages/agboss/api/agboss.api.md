@@ -95,9 +95,11 @@ export interface ActorKeyBound {
 // @public
 export class ActorKeyring {
     constructor(roots: ActorKeyRoots);
+    keyChecks(): readonly string[];
     lookupHashesOf(tenantId: string, actorId: string): readonly string[];
     orgPseudonymOf(tenantId: string, orgId: string): string;
     pseudonymOf(tenantId: string, actorId: string): string;
+    rewritesOf(tenantId: string, actorId: string, given: Pick<ActorRewriteRecord, "pseudonym" | "anonymiseOrgId">): readonly [ActorRewriteRecord, ...ActorRewriteRecord[]];
     seal(actorId: string, jobId: string): string;
     unseal(sealed: string, jobId: string): string | undefined;
 }
@@ -112,8 +114,7 @@ export interface ActorKeyRoots {
 
 // @public
 export interface ActorOpen {
-    readonly lookupHashes: readonly string[];
-    readonly rewrite: ActorRewriteRecord;
+    readonly rewrites: readonly [ActorRewriteRecord, ...ActorRewriteRecord[]];
     readonly sealedActorId: string;
 }
 
@@ -134,6 +135,7 @@ export interface ActorPauseSource {
 // @public
 export interface ActorRewriteRecord {
     readonly anonymiseOrgId: boolean;
+    readonly keyChecks: readonly string[];
     // (undocumented)
     readonly lookupHash: string;
     // (undocumented)
@@ -2711,6 +2713,7 @@ export interface EraseReport {
             readonly truncated: boolean;
         };
     };
+    readonly residue?: readonly string[] | undefined;
     // (undocumented)
     readonly selector: {
         readonly tenantId: string;
@@ -2749,6 +2752,7 @@ export enum EraseStatus {
     BlockedByUndo = "blocked-by-undo",
     Cancelled = "cancelled",
     Completed = "completed",
+    CompletedWithResidue = "completed-with-residue",
     DryRun = "dry-run",
     Running = "running"
 }
@@ -3359,7 +3363,7 @@ export interface ExecutionIds {
 }
 
 // @public
-export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "treesOfScope" | "markErased"> & ClusterLeaseMirror;
+export type ExecutionIdStore = Pick<ExecutionLeaseRepository, "claimExecutionId" | "requestCancel" | "isCancelRequested" | "requestStop" | "stopOf" | "requestPause" | "unpause" | "pauseOf" | "raiseFrameworkHold" | "latchHoldLift" | "clearFrameworkHold" | "listFrameworkHolds" | "markedOf" | "openErasure" | "actorRewriteOf" | "erasureJobOf" | "unfinishedErasures" | "claimErasure" | "saveErasureState" | "finishErasure" | "cancelErasure" | "abandonActorErasure" | "treesOfScope" | "markErased"> & ClusterLeaseMirror;
 
 // @public
 export type ExecutionInputOf<TInstance> = WorkflowStartEntry<TInstance> extends {
@@ -3397,6 +3401,7 @@ export interface ExecutionLeaseLostErrorOptions {
 
 // @public
 export abstract class ExecutionLeaseRepository {
+    abstract abandonActorErasure(jobId: string): Promise<boolean>;
     abstract acquire(tenantId: string, rootExecutionId: string, duration: Milliseconds): Promise<ExecutionLease | undefined>;
     abstract actorRewriteOf(tenantId: string, lookupHashes: readonly string[]): Promise<ActorRewriteRecord | undefined>;
     abstract cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
@@ -8797,6 +8802,12 @@ export interface ScoreQuestion {
 }
 
 // @public
+export interface ScrubbableStore {
+    // (undocumented)
+    scrubStorage(): Promise<StorageScrub>;
+}
+
+// @public
 export class Secret {
     // (undocumented)
     [inspect.custom](): string;
@@ -8967,6 +8978,7 @@ export class SqliteChildExecutionQueueRepository extends ChildExecutionQueueRepo
     ping(): Promise<void>;
     // (undocumented)
     saveIfAbsent(child: QueuedChildExecution): Promise<boolean>;
+    readonly scrubStorage: () => Promise<StorageScrub>;
     // (undocumented)
     withdrawByTenantIdAndExecutionIdIfQueued(tenantId: string, executionId: string): Promise<boolean>;
 }
@@ -9048,6 +9060,7 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
     query(search: ExecutionHistorySearch): Promise<Page<ExecutionHistoryRecord>>;
     // (undocumented)
     save(record: ExecutionHistoryRecord): Promise<void>;
+    readonly scrubStorage: () => Promise<StorageScrub>;
 }
 
 // @public
@@ -9151,6 +9164,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     savePauseAnswer(...args: Parameters<ExecutionRecordRepository["savePauseAnswer"]>): Promise<void>;
     // (undocumented)
     saveScore(turnId: string, judge: string, score: number): Promise<void>;
+    readonly scrubStorage: () => Promise<StorageScrub>;
     // (undocumented)
     statusHistory(tenantId: string, threadId: string): Promise<readonly ThreadStatusTransition[]>;
     // (undocumented)
@@ -9183,6 +9197,7 @@ export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
     ping(): Promise<void>;
     // (undocumented)
     saveIfAbsentInTree(tree: ExecutionTree, key: string, value: ExecutionTreeValue): Promise<boolean>;
+    readonly scrubStorage: () => Promise<StorageScrub>;
 }
 
 // @public
@@ -9196,6 +9211,7 @@ export class SqliteFencedEffectRepository extends FencedEffectRepository {
     ping(): Promise<void>;
     // (undocumented)
     protected runInTransaction<TResult>(key: EffectKey, work: FencedEffectWork<TResult>): Promise<IdempotencyRunOutcome<TResult>>;
+    readonly scrubStorage: () => Promise<StorageScrub>;
     // (undocumented)
     static readonly store: StoreDescriptor;
 }
@@ -9219,6 +9235,7 @@ export class SqliteMeshRequestRepository extends MeshRequestRepository {
     saveIfAbsent(record: MeshRequestRecord): Promise<boolean>;
     // (undocumented)
     saveResponse(key: MeshRequestKey, attemptId: string, response: unknown): Promise<boolean>;
+    readonly scrubStorage: () => Promise<StorageScrub>;
 }
 
 // @public
@@ -9245,6 +9262,7 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
     ping(): Promise<void>;
     // (undocumented)
     saveIfAbsent(key: EffectKey, intent: OutboundCallIntent): Promise<boolean>;
+    readonly scrubStorage: () => Promise<StorageScrub>;
     // (undocumented)
     static readonly store: StoreDescriptor;
 }
@@ -9325,6 +9343,7 @@ export class SqlitePausedExecutionRepository extends PausedExecutionRepository {
     retryNotice(claim: PauseNoticeClaim, nextAttemptAt: Date, problem: string): Promise<boolean>;
     // (undocumented)
     save(paused: PausedExecution): Promise<void>;
+    readonly scrubStorage: () => Promise<StorageScrub>;
     // (undocumented)
     setAsideNotices(claim: PauseNoticeClaim, at: Date, problem: string): Promise<boolean>;
     // (undocumented)
@@ -9730,6 +9749,14 @@ export enum StopRequestState {
 
 // @public
 export type StorageRuleCode = "storage.not-a-storage" | "storage.driver-invalid" | "storage.database-required" | "storage.cluster-needs-durable-lease-store" | "storage.providers-conflict" | "storage.retention-conflict" | "storage.secret-shared" | "storage.ttl-invalid";
+
+// @public
+export interface StorageScrub {
+    // (undocumented)
+    readonly file: string;
+    // (undocumented)
+    readonly isClean: boolean;
+}
 
 // @public
 export class StoreClock {
@@ -11958,6 +11985,9 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "pauseId".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "isSoleAssignee".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "openPausesOf".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "file".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "isClean".
+// src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "scrubStorage".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "bindActorKeyring".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "runId".
 // src/infrastructure/execution-erasure.ts - (ae-undocumented) Missing documentation for "threadId".

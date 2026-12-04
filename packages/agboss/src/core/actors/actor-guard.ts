@@ -1,4 +1,4 @@
-import { ActorKeyMissingError } from "../erasure-errors.js";
+import { ActorKeyMismatchError, ActorKeyMissingError } from "../erasure-errors.js";
 import { ActorShape, rewrittenActors, type ActorMap } from "./actor-shapes.js";
 
 /**
@@ -13,6 +13,8 @@ import { ActorShape, rewrittenActors, type ActorMap } from "./actor-shapes.js";
 export interface ActorGuardKeys {
   lookupHashesOf(tenantId: string, actorId: string): readonly string[];
   orgPseudonymOf(tenantId: string, orgId: string): string;
+  /** The key checks of the roots held: what tells a rewrite was written under a key this instance has. */
+  keyChecks(): readonly string[];
 }
 
 /** What the rewrite table keeps of one anonymised actor of a tenant. */
@@ -25,6 +27,8 @@ export interface RewriteRow {
 export interface RewriteBook {
   /** Whether the tenant has any rewrite: a tenant that has none is never hashed for. */
   hasAny(tenantId: string): boolean;
+  /** Whether a rewrite of the tenant was written without any of these key checks: this instance cannot look its actor up. */
+  hasUnreadable(tenantId: string, keyChecks: readonly string[]): boolean;
   /** The rewrite under one of the hashes (the current key's first, then the previous one's). */
   rewriteOf(tenantId: string, lookupHashes: readonly string[]): RewriteRow | undefined;
 }
@@ -73,6 +77,7 @@ export class ActorGuard {
     if (!this.book.hasAny(tenantId)) return value;
     const ring = this.keyring();
     if (ring === undefined) throw new ActorKeyMissingError();
+    if (this.book.hasUnreadable(tenantId, ring.keyChecks())) throw new ActorKeyMismatchError();
     return rewrittenActors(shape, value, guardMap(ring, tenantId, this.book)) as TValue;
   }
 
