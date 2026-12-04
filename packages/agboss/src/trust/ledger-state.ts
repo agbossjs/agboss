@@ -158,15 +158,15 @@ const forkedFinding = (status: Pick<ItemStatus, "itemId" | "heads">): LedgerFind
 
 /**
  * The fork of every item that has two heads, whatever the item is — a baseline's waivers included, which `deriveStates` leaves out
- * (#1467): the gate of a pull request holds each of them, since a fork is two branches that both signed.
+ * (#1467): the gate of a pull request holds each of them, since a fork is two branches that both signed. In the order the ledger
+ * has the items.
  */
 export const forkFindingsOf = (
   records: ReadonlyMap<string, VerifiedRecord>,
 ): readonly LedgerFinding[] =>
   [...headsOf(records)]
     .filter(([, own]) => own.length > 1)
-    .map(([itemId, own]) => forkedFinding({ itemId, heads: own }))
-    .sort((a, b) => ((a.itemId ?? "") < (b.itemId ?? "") ? -1 : 1));
+    .map(([itemId, own]) => forkedFinding({ itemId, heads: own }));
 
 const draftFinding = (status: ItemStatus, hasBaseline: boolean): LedgerFinding =>
   ledgerFinding(

@@ -93,8 +93,8 @@ export const recordIdOf = (
       batchId,
       itemId: entry.itemId,
       surfaceHash: entry.surfaceHash,
-      // absent for the kinds that have none: their ids are the ones they had
-      ...(entry.sourceDigest === undefined ? {} : { sourceDigest: entry.sourceDigest }),
+      // absent (canonicalJson leaves `undefined` out) for the kinds that have none: their ids are the ones they had
+      sourceDigest: entry.sourceDigest,
       previousRecordIds: [...entry.previousRecordIds].sort(),
       changeKind: entry.changeKind,
     }),

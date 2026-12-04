@@ -21,7 +21,7 @@ export function checkpointOf(text: string): {
   const found = /^(\d{1,15}):([0-9a-f]{64})$/.exec(text);
   return found === null
     ? { minimumSequence: Number.NaN, minimumHead: "malformed" }
-    : { minimumSequence: Number(found[1]), minimumHead: found[2] ?? "malformed" };
+    : { minimumSequence: Number(found[1]), minimumHead: String(found[2]) };
 }
 
 /** The root: pinned and the one the registry starts with. */

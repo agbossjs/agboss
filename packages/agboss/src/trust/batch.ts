@@ -150,6 +150,7 @@ function describe(one: Waiting): {
   const moves = [...diff.changed, ...diff.added, ...diff.removed].sort();
   // the parts are the same and the item is stale: its source digest moved (a helper, an import, top-level code)
   if (moves.length === 0)
+    // Stryker disable next-line BooleanLiteral: equivalent: every source-only item carries the same value, and only a key that differs between kinds of change separates groups
     return { kind: "changed: source code", parts: ["(source)"], key: { source: true } };
   return {
     kind: `changed: ${moves.join(", ")}`,

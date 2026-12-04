@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { asFixture } from "../helpers/as-fixture.js";
+import { canonicalJson, sha256Hex } from "../../src/trust/canonical.js";
 import { batchPayloadOf, groupChanges, waitingOf } from "../../src/trust/batch.js";
 import {
   ChangeKind,
@@ -34,6 +35,16 @@ const base = {
 };
 
 describe("the record id covers the source digest", () => {
+  const idOf = (extra: object): string =>
+    `r-${sha256Hex(canonicalJson({ batchId: "b-1", itemId: base.itemId, surfaceHash: base.surfaceHash, ...extra, previousRecordIds: [], changeKind: base.changeKind })).slice(0, 32)}`;
+
+  it("is the hash of the canonical text of the batch, the item, both hashes, the predecessors and the kind", () => {
+    expect(recordIdOf("b-1", base)).toBe(idOf({}));
+    expect(recordIdOf("b-1", { ...base, sourceDigest: hashOf("1") })).toBe(
+      idOf({ sourceDigest: hashOf("1") }),
+    );
+  });
+
   it("another source digest is another id, and none is the id the record had before there was one", () => {
     const none = recordIdOf("b-1", base);
     const one = recordIdOf("b-1", { ...base, sourceDigest: hashOf("1") });
@@ -54,6 +65,23 @@ describe("batchPayloadOf and the signature", () => {
     expect(entry.sourceDigest).toBe(hashOf("1"));
     expect(entry.recordId).toBe(recordIdOf("b-1", entry));
     expect(ledgerPayloadOf(payload)).toContain(`"sourceDigest":"${hashOf("1")}"`);
+  });
+
+  it("a case's cohorts are in the entry when the item has them, and no key when it has none", () => {
+    const some = must(
+      batchPayloadOf(
+        "g",
+        "fp",
+        "2026-01-01T00:00:00Z",
+        [itemOf("case:desk/refund", hashOf("a"), [], { cohorts: ["tag:refund"] })],
+        "b-1",
+      ).entries[0],
+    );
+    expect(some.cohorts).toStrictEqual(["tag:refund"]);
+    expect(
+      "cohorts" in
+        must(batchPayloadOf("g", "fp", "2026-01-01T00:00:00Z", [item()], "b-1").entries[0]),
+    ).toBe(false);
   });
 
   it("an item with none has no field, so the kinds that are data already are signed as they were", () => {
@@ -139,10 +167,11 @@ describe("deriveStates holds an item to both hashes", () => {
     options?: Parameters<typeof deriveStates>[2],
   ) => must(deriveStates(signed, [{ itemId: "case:a", ...current }], options)[0]);
 
-  it("is approved when both match", () => {
-    expect(stateOf({ hash: hashOf("a"), sourceDigest: hashOf("1") }).state).toBe(
-      ItemState.Approved,
-    );
+  it("is approved when both match, and says the surface it was approved over", () => {
+    const status = stateOf({ hash: hashOf("a"), sourceDigest: hashOf("1") });
+    expect(status.state).toBe(ItemState.Approved);
+    expect(status.current).toBe(hashOf("a"));
+    expect(status.why).toBeUndefined();
   });
 
   it("is stale for a source that moved with the surface the same, and says why", () => {
@@ -217,7 +246,7 @@ describe("deriveStates holds an item to both hashes", () => {
 });
 
 describe("forkFindingsOf", () => {
-  it("names every item with two heads, a baseline's waivers included, in item order; nothing for a single head", () => {
+  it("names every item with two heads, a baseline's waivers included, in ledger order; nothing for a single head", () => {
     const ledger = ledgerOf(
       record("case:b", "r-1"),
       record("case:b", "r-2"),
@@ -227,10 +256,10 @@ describe("forkFindingsOf", () => {
     );
     const found = forkFindingsOf(ledger.records);
     expect(found.map((one) => [one.code, one.itemId, one.severity])).toStrictEqual([
-      [LedgerCode.Forked, "baseline:desk-eval-suite", "error"],
       [LedgerCode.Forked, "case:b", "error"],
+      [LedgerCode.Forked, "baseline:desk-eval-suite", "error"],
     ]);
-    expect(found[1]?.message).toBe(
+    expect(found[0]?.message).toBe(
       "[eval.approval-forked] case:b has 2 approval heads (r-1, r-2): one signature over its current surface that names both closes it",
     );
     expect(forkFindingsOf(new Map())).toStrictEqual([]);
@@ -273,6 +302,20 @@ describe("what a reviewer reads when only the source moved", () => {
     );
     expect(groupChanges(waiting).map((one) => [one.kind, one.parts, one.count])).toStrictEqual([
       ["changed: source code", ["(source)"], 2],
+    ]);
+  });
+});
+
+describe("a source-only change is a group of its own", () => {
+  it("is not the group of an item whose approved parts are not recorded", () => {
+    const parts = { turns: "x" };
+    const groups = groupChanges([
+      { itemId: "case:a", itemKind: "case", state: ItemState.Stale, parts, before: parts },
+      { itemId: "case:b", itemKind: "case", state: ItemState.Stale },
+    ]);
+    expect(groups.map((one) => [one.kind, one.itemIds])).toStrictEqual([
+      ["changed (the approved parts are not recorded)", ["case:b"]],
+      ["changed: source code", ["case:a"]],
     ]);
   });
 });
