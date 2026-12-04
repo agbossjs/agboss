@@ -83,3 +83,25 @@ export function beforeRatchetOf(
       matched = at;
   return new Set(verifiedAtPolicy.slice(0, matched).map(batchFingerprintOf));
 }
+
+/** The ids held by more than one line: such an id is refused whole, whoever signed the lines. */
+export function duplicatedIdsOf(
+  batches: readonly LedgerBatch[],
+  findings: LedgerFinding[],
+): ReadonlySet<string> {
+  const counts = new Map<string, number>();
+  for (const batch of batches) counts.set(batch.batchId, (counts.get(batch.batchId) ?? 0) + 1);
+  const duplicated = new Set<string>();
+  for (const [batchId, count] of counts) {
+    if (count < 2) continue;
+    duplicated.add(batchId);
+    findings.push(
+      ledgerFinding(
+        LedgerCode.Malformed,
+        `batch ${batchId}: ${String(count)} lines of the ledger hold this id`,
+        { batchId },
+      ),
+    );
+  }
+  return duplicated;
+}

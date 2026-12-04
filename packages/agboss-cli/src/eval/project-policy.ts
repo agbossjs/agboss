@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   canonicalDigest,
   policyOfYaml,
@@ -149,7 +149,11 @@ function fileOf(root: string, from: string, reference: string): string | undefin
     ...CODE.map((ext) => join(base, `index${ext}`)),
   ];
   const found = tries.find((one) => existsSync(one) && statSync(one).isFile());
-  return found !== undefined && !relative(root, found).startsWith("..") ? found : undefined;
+  if (found === undefined) return undefined;
+  // a link is followed to what it points at: a file of the project that is a link out of it is outside
+  const real = realpathSync(found);
+  const inside = relative(realpathSync(root), real);
+  return inside.startsWith("..") || isAbsolute(inside) ? undefined : found;
 }
 
 /** The files named by `--config <file>`, `--config=<file>` and `-c <file>` in the scripts' bodies. */
@@ -168,10 +172,15 @@ function configsNamedBy(
 /** The files one file refers to by a relative path. */
 function referencedBy(root: string, file: string, text: string): string[] {
   if (!CODE.some((ext) => file.endsWith(ext))) return [];
-  if (!file.endsWith(".json"))
-    refuseUnfollowable(file, text, (reference) => fileOf(root, file, reference) !== undefined);
-  return [...text.matchAll(/["'`](\.{1,2}\/[^"'`\s]*)["'`]/g)].flatMap(
-    (match) => fileOf(root, file, match[1] ?? "") ?? [],
+  const loaded = file.endsWith(".json")
+    ? []
+    : refuseUnfollowable(file, text, (reference) => fileOf(root, file, reference) !== undefined);
+  // every module the config loads, and every path-like string it holds (`setupFiles: ["./setup.ts"]`)
+  const named = [...text.matchAll(/["'`](\.{1,2}\/[^"'`\s]*)["'`]/g)].map(
+    (match) => match[1] ?? "",
+  );
+  return [...new Set([...loaded, ...named])].flatMap(
+    (reference) => fileOf(root, file, reference) ?? [],
   );
 }
 

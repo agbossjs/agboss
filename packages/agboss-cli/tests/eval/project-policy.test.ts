@@ -149,6 +149,70 @@ describe("the test runner's configuration is followed to the end of what it impo
       ).toThrow(/runner-config.*cannot follow/);
   });
 
+  it("a loader or the realm reached by a computed key, a constructor or a code-running module is refused", () => {
+    for (const config of [
+      "export default globalThis['req' + 'uire']('./a.ts');",
+      "export default process['main' + 'Module'];",
+      "export default module['req' + 'uire']('./a.ts');",
+      "import * as p from 'node:process'; export default p['x' + 'y'];",
+      "export default (() => {}).constructor('return 1')();",
+      "export default [].constructor.constructor('return 1')();",
+      "import vm from 'node:vm'; export default vm.runInThisContext('1');",
+      "import { Module } from 'node:module'; export default Module;",
+      "import { execSync } from 'child_process'; export default execSync('id');",
+      "export default await import('node:worker_threads');",
+    ])
+      expect(() =>
+        hashOf(withConfig({ "vitest.config.ts": config, "a.ts": "export default 1;" })),
+      ).toThrow(/runner-config.*cannot follow/);
+  });
+
+  it("a specifier that is no relative path and no package name is refused: a path, a URL, a drive", () => {
+    for (const specifier of [
+      "/etc/x.mjs",
+      "file:///tmp/x.mjs",
+      "data:text/javascript,export default 1",
+      "http://example.com/x.mjs",
+      "https://example.com/x.mjs",
+      "C:\\x\\y.mjs",
+      "\\\\host\\share\\x.mjs",
+      ".hidden/x.mjs",
+      "pkg/../../etc/x.mjs",
+    ]) {
+      const config = `export default await import(${JSON.stringify(specifier)});`;
+      expect(() => hashOf(withConfig({ "vitest.config.ts": config }))).toThrow(
+        /runner-config.*cannot follow/,
+      );
+    }
+  });
+
+  it("packages, scoped packages, subpaths and node builtins are not refused", () => {
+    const root = withConfig({
+      "vitest.config.ts":
+        "import { defineConfig } from 'vitest/config'; import p from '@scope/pkg'; import { join } from 'node:path'; import fs from 'fs'; export default defineConfig({});",
+    });
+    expect(hashOf(root)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("a file that is a link out of the project is outside it", () => {
+    const outside = mkdtempSync(join(tmpdir(), "outside-"));
+    roots.push(outside);
+    writeFileSync(join(outside, "evil.ts"), "export default 1;");
+    const root = withConfig({ "vitest.config.ts": "import './evil.ts'; export default {};" });
+    symlinkSync(join(outside, "evil.ts"), join(root, "evil.ts"));
+    expect(() => hashOf(root)).toThrow(/is not a file of the project/);
+  });
+
+  it("every literal specifier a config loads is followed, a bare dot or double dot too", () => {
+    const base = (inner: string): string =>
+      withConfig({
+        "vitest.config.ts": "export default await import('./sub/x.ts');",
+        "sub/x.ts": "export default require('..');",
+        "index.ts": inner,
+      });
+    expect(hashOf(base("export default 1;"))).not.toBe(hashOf(base("export default 2;")));
+  });
+
   it("a relative module that does not resolve is refused, one outside the project too", () => {
     for (const config of [
       "import './missing.ts'; export default {};",

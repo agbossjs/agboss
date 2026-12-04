@@ -4,7 +4,7 @@ import {
   type RegisteredSigner,
   type VerifiedRegistry,
 } from "./registry.js";
-import { beforeRatchetOf, checkCutoffs } from "./ledger-cutoffs.js";
+import { beforeRatchetOf, checkCutoffs, duplicatedIdsOf } from "./ledger-cutoffs.js";
 import { verifySshsig } from "./sshsig.js";
 import {
   ledgerFinding,
@@ -186,23 +186,9 @@ export function verifyLedger(
     ),
     registry,
   );
-  // one id, one batch: an id held by two lines is refused whole, whoever signed them
-  const counts = new Map<string, number>();
-  for (const batch of parsed.batches)
-    counts.set(batch.batchId, (counts.get(batch.batchId) ?? 0) + 1);
-  for (const [batchId, count] of counts)
-    if (count > 1)
-      findings.push(
-        ledgerFinding(
-          LedgerCode.Malformed,
-          `batch ${batchId}: ${String(count)} lines of the ledger hold this id`,
-          {
-            batchId,
-          },
-        ),
-      );
+  const duplicated = duplicatedIdsOf(parsed.batches, findings);
   for (const batch of parsed.batches) {
-    if ((counts.get(batch.batchId) ?? 0) > 1) continue;
+    if (duplicated.has(batch.batchId)) continue;
     const level: SigningMode =
       registry.hardwareSince === undefined || early.has(batchFingerprintOf(batch))
         ? mode
