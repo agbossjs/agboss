@@ -29,12 +29,12 @@ import { judgeGateTriggerOf } from "./judge-gate-trust.js";
  * are never blamed. A reliable verdict is cached in `.agboss/eval-cache/` for `judgeGateTtl`
  * (`gates.yaml`, or `--judge-gate-ttl`); `protected`, `release` and `schedule` gates ask for a ttl of `0`.
  * The cache lives in the working tree, which a change under review can write: only a person's own run
- * (no CI variable set) reads it, and every entry is bound to the judge's surface hash, the digest of the
+ * on a terminal that asked for it (`--trigger local`, `AGBOSS_LOCAL_CACHE=1`) reads it, and every entry is bound to the judge's surface hash, the digest of the
  * fixtures and the profile. Locally an agent can still write an entry that carries all three — it skips
  * one local gate run and nothing else (CI never reads the cache; a ledger signature is what a gate trusts).
  * The fixtures a judge is gated on are checked against the `fixtures` part of the surface the ledger
- * signed. TODO #1464: `gate run <trigger>` passes its trigger; until then it is read from the CI
- * environment (`judgeGateTriggerOf`).
+ * signed. TODO #1464: `gate run <trigger>` passes its trigger; until then it is read from the
+ * options and the terminal (`judgeGateTriggerOf`).
  */
 
 const COMMAND = "eval run";
@@ -73,6 +73,22 @@ function runsOf(context: CommandContext): number {
     "usage.option-value",
     `option --judge-gate-runs needs a whole number from 1, got "${given}"`,
   );
+}
+
+/** `--trigger` accepts only `local`; the rest of the decision is `judgeGateTriggerOf`. */
+function triggerOf(context: CommandContext): JudgeGateTrigger {
+  const given = textOption(context.values, "trigger");
+  if (given !== undefined && given !== "local")
+    throw usageError(
+      COMMAND,
+      "usage.option-value",
+      `option --trigger accepts only "local", got "${given}"`,
+    );
+  return judgeGateTriggerOf({
+    env: context.io.env,
+    stdinIsTTY: context.io.stdinIsTTY,
+    trigger: given,
+  });
 }
 
 /** What the gate says of the suite's judges: warnings to print; a block is thrown. */
@@ -162,7 +178,7 @@ export async function judgeGateOf(
   built: BuiltApplication,
   found: FoundEvalSuite,
   application: Class,
-  trigger: JudgeGateTrigger = judgeGateTriggerOf(context.io.env),
+  trigger: JudgeGateTrigger = triggerOf(context),
 ): Promise<JudgeGateResult> {
   const meta = checkEvalSuite(application, found.suite);
   const judges = modelJudgesOf(meta);

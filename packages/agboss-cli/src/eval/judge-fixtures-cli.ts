@@ -15,6 +15,7 @@ import {
   describeDraft,
   digestOfLines,
   filesOf,
+  keptMatchesSigned,
   otherChangedParts,
   printable,
   readLines,
@@ -133,6 +134,16 @@ function requireApprovedJudge(
   return found.surfaces.get(`judge:${judge}`)?.parts ?? {};
 }
 
+/** The fixtures already approved are written and signed again: they must be the signed ones. */
+function requireKeptSigned(judge: string, keptText: string, signedPart: string | undefined): void {
+  if (!keptMatchesSigned(keptText, signedPart))
+    throw new CliError(
+      "conflict",
+      "eval.fixtures-changed-after-review",
+      `the approved fixtures of judge ${printable(judge)} are not the ones its signature covers — the file was edited after it was signed: nothing was written or signed`,
+    );
+}
+
 /**
  * The approver reads every chosen draft in full before any key touch, and the approval is bound to what
  * was shown: the drafts are read again after the display and a changed byte stops the command.
@@ -186,6 +197,7 @@ export async function approveJudgeFixturesCommand(
   const { chosen, kept } = chosenOf(judge, ids, files, drafts);
   const before = { fixtures: textOfFile(files.fixtures), drafts: textOfFile(files.drafts) };
   showAndBind(context, { judge, ids, files, chosen });
+  requireKeptSigned(judge, linesOf(kept), partsBefore.fixtures);
   const existed = existsSync(files.fixtures);
   mkdirSync(dirname(files.fixtures), { recursive: true });
   const written = linesOf([...kept, ...chosen]);

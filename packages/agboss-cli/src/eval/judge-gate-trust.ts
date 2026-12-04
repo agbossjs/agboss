@@ -5,36 +5,23 @@ import { JudgeGateTrigger, type Surface } from "@agboss/core/internal";
  * verdict the working tree could have written (#871): pure, so each rule is tested on its own.
  */
 
-/** The variables a CI system sets; any of them truthy means the run is not a person's own machine. */
-const CI_VARIABLES = [
-  "CI",
-  "GITHUB_ACTIONS",
-  "GITLAB_CI",
-  "BUILDKITE",
-  "CIRCLECI",
-  "TF_BUILD",
-  "JENKINS_URL",
-  "TEAMCITY_VERSION",
-  "DRONE",
-  "TRAVIS",
-];
-
-const isSet = (value: string | undefined): boolean =>
-  value !== undefined && value !== "" && value !== "0" && value.toLowerCase() !== "false";
-
 /**
- * The trigger of this run. Outside CI it is the person's own `Local` run, the only one that may reuse
- * a cached verdict. In CI it is never `Local`: GitHub's `schedule` and `release` events map to their
- * gates, and any other CI run is taken for a pull request — a change under review can write the cache
- * files, so none of them reads or writes the cache (`effectiveTtlOf` gives these a ttl of `0`).
+ * The trigger of this run, failing closed. Only a person's own run is `Local` — the one trigger that
+ * may reuse a cached verdict — and only when they ask for it (`--trigger local` or `AGBOSS_LOCAL_CACHE=1`)
+ * on a terminal (stdin is a TTY). Anything else, an unknown CI included, is `PullRequest`: no cache is
+ * read or written (`effectiveTtlOf` gives it a ttl of `0`). GitHub's `schedule` and `release` events map
+ * to their gates. The cache lives in the working tree, which a change under review can write.
  */
-export function judgeGateTriggerOf(
-  env: Readonly<Record<string, string | undefined>>,
-): JudgeGateTrigger {
-  if (!CI_VARIABLES.some((name) => isSet(env[name]))) return JudgeGateTrigger.Local;
+export function judgeGateTriggerOf(run: {
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly stdinIsTTY: boolean | undefined;
+  readonly trigger: string | undefined;
+}): JudgeGateTrigger {
+  const { env } = run;
   if (env.GITHUB_EVENT_NAME === "schedule") return JudgeGateTrigger.Schedule;
   if (env.GITHUB_EVENT_NAME === "release") return JudgeGateTrigger.Release;
-  return JudgeGateTrigger.PullRequest;
+  const asked = run.trigger === "local" || env.AGBOSS_LOCAL_CACHE === "1";
+  return asked && run.stdinIsTTY === true ? JudgeGateTrigger.Local : JudgeGateTrigger.PullRequest;
 }
 
 /** The part of a judge's surface that the fixtures are: absent when the judge has no fixtures file. */

@@ -31,9 +31,6 @@ export class ApprovalsWorkflowFinish {}
   name: "approvals-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
-  flow: [
-    onStart(ApprovalsWorkflowStart)
-      .toFinish(ApprovalsWorkflowFinish),
-  ],
+  flow: [onStart(ApprovalsWorkflowStart).toFinish(ApprovalsWorkflowFinish)],
 })
 export class ApprovalsWorkflow {}

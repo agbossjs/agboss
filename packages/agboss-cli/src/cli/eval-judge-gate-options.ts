@@ -16,4 +16,9 @@ export const JUDGE_GATE_OPTIONS: readonly OptionSpec[] = [
     "<duration>",
     "reuse a reliable Judge Gate verdict of the same judge surface for this long (30m, 24h, 7d; 0: never); default judgeGateTtl of gates.yaml",
   ),
+  text(
+    "trigger",
+    "<local>",
+    "only `local` is accepted: a person's own run on a terminal may reuse a cached Judge Gate verdict (also AGBOSS_LOCAL_CACHE=1); every other run reads and writes no cache",
+  ),
 ];

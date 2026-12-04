@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { checkEvalSuite, loadEvalSuites, modelJudgesOf } from "@agboss/core/internal";
+import {
+  checkEvalSuite,
+  judgeFixturesPartOf,
+  loadEvalSuites,
+  modelJudgesOf,
+} from "@agboss/core/internal";
 import { JudgeFixtureKind, readJudgeFixtures, type JudgeFixture } from "@agboss/core/eval";
 import { loadCliApplication } from "../cli/cli-application.js";
 import { loadOptions, type CommandContext } from "../cli/context.js";
@@ -11,8 +16,16 @@ import { CliError, usageError } from "../cli/errors.js";
 
 export const KINDS = Object.values(JudgeFixtureKind);
 
-/** A text safe to print: every control character (C0, DEL, C1, ESC included) is `?`, so a draft cannot steer the terminal. */
-export const printable = (text: string): string => text.replace(/[\p{Cc}\u2028\u2029]/gu, "?");
+/**
+ * A text safe to print: every control (`Cc`), format (`Cf`: bidi overrides U+202A–202E and U+2066–2069,
+ * zero-width U+200B–200F, U+FEFF, U+061C, …) and line or paragraph separator (`Zl`, `Zp`) character is
+ * shown as a visible `\u{…}`, so a draft can neither steer the terminal nor hide or reorder what it says.
+ */
+export const printable = (text: string): string =>
+  text.replace(
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
+    (char) => `\\u{${(char.codePointAt(0) ?? 0).toString(16)}}`,
+  );
 
 /** The parts of a judge's surface that differ, other than its fixtures: what a fixtures approval must not sign. */
 export function otherChangedParts(
@@ -128,4 +141,15 @@ export function describeDraft(fixture: JudgeFixture, line: string): readonly str
     field("execution", fixture.execution ?? null),
     field("note", fixture.note ?? ""),
   ];
+}
+
+/**
+ * Whether the fixtures already in the file are the ones the judge's signature covers: their `fixtures`
+ * part equals the signed one — or, for a judge with no fixtures file yet, there are none. What is kept is
+ * written and signed again with the new drafts, so it must not have changed since it was signed.
+ */
+export function keptMatchesSigned(keptText: string, signedPart: string | undefined): boolean {
+  return keptText === ""
+    ? signedPart === undefined || signedPart === judgeFixturesPartOf("")
+    : judgeFixturesPartOf(keptText) === signedPart;
 }

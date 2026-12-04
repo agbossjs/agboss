@@ -86,23 +86,39 @@ describe("a project where suites disagree on a judge's fixtures", () => {
   });
 });
 
-describe("which runs may reuse a cached verdict", () => {
-  it("only a local run outside CI", () => {
-    expect(judgeGateTriggerOf({})).toBe(JudgeGateTrigger.Local);
-    expect(judgeGateTriggerOf({ CI: "false" })).toBe(JudgeGateTrigger.Local);
-    expect(judgeGateTriggerOf({ CI: "0" })).toBe(JudgeGateTrigger.Local);
+describe("which runs may reuse a cached verdict: only a person who asked, on a terminal", () => {
+  const run = (over: {
+    env?: Record<string, string>;
+    stdinIsTTY?: boolean | undefined;
+    trigger?: string;
+  }) => judgeGateTriggerOf({ env: {}, stdinIsTTY: undefined, trigger: undefined, ...over });
+
+  it("is local with --trigger local or AGBOSS_LOCAL_CACHE=1 and a TTY", () => {
+    expect(run({ trigger: "local", stdinIsTTY: true })).toBe(JudgeGateTrigger.Local);
+    expect(run({ env: { AGBOSS_LOCAL_CACHE: "1" }, stdinIsTTY: true })).toBe(
+      JudgeGateTrigger.Local,
+    );
   });
 
-  it("never in CI: pull-request by default, schedule and release by the event", () => {
-    expect(judgeGateTriggerOf({ CI: "true" })).toBe(JudgeGateTrigger.PullRequest);
-    expect(judgeGateTriggerOf({ GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "push" })).toBe(
+  it("fails closed: no opt-in, no terminal, or an unknown CI is never local", () => {
+    expect(run({ stdinIsTTY: true })).toBe(JudgeGateTrigger.PullRequest);
+    expect(run({ trigger: "local" })).toBe(JudgeGateTrigger.PullRequest);
+    expect(run({ trigger: "local", stdinIsTTY: false })).toBe(JudgeGateTrigger.PullRequest);
+    expect(run({ env: { AGBOSS_LOCAL_CACHE: "yes" }, stdinIsTTY: true })).toBe(
       JudgeGateTrigger.PullRequest,
     );
-    expect(judgeGateTriggerOf({ GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "schedule" })).toBe(
+    expect(run({ env: { SOME_NEW_CI: "1" } })).toBe(JudgeGateTrigger.PullRequest);
+  });
+
+  it("maps GitHub's schedule and release events, and none reads the cache", () => {
+    expect(run({ env: { GITHUB_EVENT_NAME: "schedule" }, stdinIsTTY: true })).toBe(
       JudgeGateTrigger.Schedule,
     );
-    expect(judgeGateTriggerOf({ GITLAB_CI: "true" })).toBe(JudgeGateTrigger.PullRequest);
-    for (const env of [{ CI: "true" }, { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "release" }])
-      expect(effectiveTtlOf(judgeGateTriggerOf(env), 86_400_000)).toBe(0);
+    expect(run({ env: { GITHUB_EVENT_NAME: "release" } })).toBe(JudgeGateTrigger.Release);
+    for (const t of [run({}), run({ env: { GITHUB_EVENT_NAME: "release" } })])
+      expect(effectiveTtlOf(t, 86_400_000)).toBe(0);
+    expect(effectiveTtlOf(run({ trigger: "local", stdinIsTTY: true }), 86_400_000)).toBe(
+      86_400_000,
+    );
   });
 });

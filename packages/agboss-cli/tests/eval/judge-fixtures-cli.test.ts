@@ -4,17 +4,19 @@
  */
 import { describe, expect, it } from "vitest";
 import { readJudgeFixtures } from "@agboss/core/eval";
+import { judgeFixturesPartOf } from "@agboss/core/internal";
 import {
   describeDraft,
+  keptMatchesSigned,
   digestOfLines,
   otherChangedParts,
   printable,
 } from "../../src/eval/judge-fixtures-files.js";
 
-const CONTROL = /[\p{Cc}\u2028\u2029]/u;
+const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
 describe("what review prints of a draft", () => {
-  it("never carries a control character: escape sequences, C1, line separators and NUL are `?`", () => {
+  it("never carries a control character: escape sequences, C1, format characters, line separators and NUL are shown as \\u{…}", () => {
     const hostile = [
       "ok",
       "\u001b[2J",
@@ -27,6 +29,13 @@ describe("what review prints of a draft", () => {
 
     expect(printable(hostile.join(" "))).not.toMatch(CONTROL);
     expect(printable("a plain note — é")).toBe("a plain note — é");
+  });
+
+  it("makes bidi overrides, zero-width and byte-order characters visible", () => {
+    const hidden = "a\u202Eb\u2066c\u200Bd\uFEFFe\u061Cf\u200F";
+
+    expect(printable(hidden)).not.toMatch(CONTROL);
+    expect(printable(hidden)).toBe("a\\u{202e}b\\u{2066}c\\u{200b}d\\u{feff}e\\u{61c}f\\u{200f}");
   });
 });
 
@@ -88,7 +97,7 @@ describe("what the approver is shown of a draft before a key touch", () => {
       "note",
     ])
       expect(shown).toContain(`${name}: `);
-    expect(shown).toContain("start x: ?[2J?31m");
+    expect(shown).toContain("start x: \\u{1b}[2J\\u{9b}31m");
     expect(shown).not.toContain("\u001b");
     expect(shown.replace(/\n/g, "")).not.toMatch(CONTROL);
   });
@@ -97,5 +106,24 @@ describe("what the approver is shown of a draft before a key touch", () => {
     expect(digestOfLines([line])).toBe(digestOfLines([line]));
     expect(digestOfLines([line])).not.toBe(digestOfLines([line.replace("mustPass", "mustFail")]));
     expect(digestOfLines([line, line])).not.toBe(digestOfLines([line]));
+  });
+});
+
+describe("the fixtures kept by a fixtures approval", () => {
+  const line = (id: string) =>
+    JSON.stringify({ id, kind: "mustPass", finish: "f", output: {}, task: "t" });
+  const text = `${line("a")}\n`;
+
+  it("must be the ones the judge's signature covers", () => {
+    expect(keptMatchesSigned(text, judgeFixturesPartOf(text))).toBe(true);
+    expect(keptMatchesSigned(`${text}${line("b")}\n`, judgeFixturesPartOf(text))).toBe(false);
+    expect(keptMatchesSigned(text.replace('"a"', '"z"'), judgeFixturesPartOf(text))).toBe(false);
+  });
+
+  it("with no file yet: nothing is kept and nothing was signed; fixtures appearing unsigned is refused", () => {
+    expect(keptMatchesSigned("", undefined)).toBe(true);
+    expect(keptMatchesSigned("", judgeFixturesPartOf(""))).toBe(true);
+    expect(keptMatchesSigned("", judgeFixturesPartOf(text))).toBe(false);
+    expect(keptMatchesSigned(text, undefined)).toBe(false);
   });
 });
