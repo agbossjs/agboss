@@ -30,7 +30,10 @@ const SELECTION: readonly OptionSpec[] = [
 const CHANGE: readonly OptionSpec[] = [
   ...SELECTION,
   flag("dry-run", "show which executions would be changed and change nothing"),
-  flag("yes", "change them without asking: required when stdin is not a terminal (and no --dry-run)"),
+  flag(
+    "yes",
+    "change them without asking: required when stdin is not a terminal (and no --dry-run)",
+  ),
   text("limit", "N", "the most executions one call changes (1 to 1000)", { default: "100" }),
   text("note", "<text>", "why, as the thread's status history keeps it"),
   APPLICATION,

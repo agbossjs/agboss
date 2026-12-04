@@ -182,7 +182,11 @@ export class OpenAuthenticator {
   flow: [onStart(QuoteWorkflowStart)
     .toAgent(QuoteDeskAgent)
     .toFinish(QuoteWorkflowFinish)],
-  defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000, temperature: 0 }, tools: { maxToolCalls: 2 } },
+  defaults: {
+    actions: { timeout: seconds(30) },
+    models: { maxTokens: 1000, temperature: 0 },
+    tools: { maxToolCalls: 2 },
+  },
   providers: [BillingDeskA2AAgent, WeatherA2AAgent, OracleA2AAgent, OpenAuthenticator],
 })
 export class QuoteWorkflow {}
@@ -204,7 +208,11 @@ export class RefundWorkflow {}
   flow: [onStart(KbWorkflowStart)
     .toAgent(KbDeskAgent)
     .toFinish(KbWorkflowFinish)],
-  defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000, temperature: 0 }, tools: { maxToolCalls: 2 } },
+  defaults: {
+    actions: { timeout: seconds(30) },
+    models: { maxTokens: 1000, temperature: 0 },
+    tools: { maxToolCalls: 2 },
+  },
 })
 export class KbWorkflow {}
 

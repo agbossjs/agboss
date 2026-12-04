@@ -33,14 +33,11 @@ function reasoningProblemOf(reasoning: unknown): string | undefined {
 const unboundedMessage = (where: string, problem: string): string =>
   `${where}: its reasoning ${problem} — Reasoning.off() or Reasoning.on({ budget: { tokens: 2048 } }): thinking is paid in tokens and has a bound`;
 
-/**
- * What is wrong in the config before anything reads it: an own or default `maxTokens` that is no whole
- * number from 1 (`[limits.max-tokens-invalid]`), a reasoning with no bound (`[limits.reasoning-unbounded]`).
- * Each names the setting and the value's kind, never a model's text.
- */
-export function configBoundViolations(config: AgentsConfigOf<string>): readonly RuleViolation[] {
-  const name = config.name;
-  const settings: readonly { where: string; maxTokens: unknown; thinking: unknown }[] = [
+/** Every place a config sets a `maxTokens` or a reasoning: the defaults, an agent, a memory, a judge, an agent's files. */
+function boundSettingsOf(
+  config: AgentsConfigOf<string>,
+): readonly { where: string; maxTokens: unknown; thinking: unknown }[] {
+  return [
     {
       where: "defaults.models",
       maxTokens: config.defaults.models.maxTokens,
@@ -79,6 +76,16 @@ export function configBoundViolations(config: AgentsConfigOf<string>): readonly 
           ],
     ),
   ];
+}
+
+/**
+ * What is wrong in the config before anything reads it: an own or default `maxTokens` that is no whole
+ * number from 1 (`[limits.max-tokens-invalid]`), a reasoning with no bound (`[limits.reasoning-unbounded]`).
+ * Each names the setting and the value's kind, never a model's text.
+ */
+export function configBoundViolations(config: AgentsConfigOf<string>): readonly RuleViolation[] {
+  const name = config.name;
+  const settings = boundSettingsOf(config);
   return settings.flatMap(({ where, maxTokens, thinking }) => [
     ...(maxTokens === undefined || isLimit(maxTokens)
       ? []

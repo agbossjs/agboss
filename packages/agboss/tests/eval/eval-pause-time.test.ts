@@ -110,7 +110,6 @@ describe("#886: pause scenarios beyond an answer", () => {
     const env = await TestEnvironment.of(ExpiryApplication);
     environment = env;
     const built = await env.newApp();
-    const started = Date.now();
     // the third case's handler decides the order goes on
     expiry.ownerBehavior = (ask) =>
       ask.input.orderId === "o-3"
@@ -134,8 +133,7 @@ describe("#886: pause scenarios beyond an answer", () => {
     });
     // a minute passed no deadline: the execution is still paused, as the case expects
     expect(run("no-deadline-passed")).toMatchObject({ passed: true });
-    expect(Date.now() - started).toBeLessThan(20_000);
-  });
+  }, 20_000); // the deadlines pass on a business clock: a run that really waited would time out here
 
   it("a pause is reassigned, then answered; or reassigned with a deadline that passes", async () => {
     const env = await TestEnvironment.of(MovableApplication);

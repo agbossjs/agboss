@@ -148,7 +148,10 @@ export class ReminderLook {
 
 /** The reminder look as a look of the pause timers (`pause-timers.ts`): its name, and one look. */
 export const reminderLookOf = (
-  infrastructure: Pick<Infrastructure, "pausedExecutions" | "records" | "clock" | "executionLeases">,
+  infrastructure: Pick<
+    Infrastructure,
+    "pausedExecutions" | "records" | "clock" | "executionLeases"
+  >,
   log: FrameworkLog,
   notices: Pick<ReminderSources, "bundles" | "recipientsOf" | "delivered">,
   signal: AbortSignal,
