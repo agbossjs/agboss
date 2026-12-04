@@ -17,6 +17,8 @@ export interface EvalAttempt {
   readonly workerId: string;
   /** `<suite>/<case>/<run>` (`/v<variant>`): the same on every run of the suite, so a hook names its own resources by it (#884). */
   readonly attemptId: string;
+  /** The case's `given.seed` — the initial world a `ToolEvalMode.Sandbox` run fills its services with (#862); absent when the case has none. */
+  readonly seed?: Readonly<Record<string, unknown>>;
 }
 
 /** A hook around one run of a case: the suite's first before, last after. */

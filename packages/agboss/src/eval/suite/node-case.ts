@@ -58,6 +58,14 @@ export interface EvalGiven {
   readonly a2a?: readonly GivenA2A[];
   /** The node's clock starts at this instant (an ISO 8601 text or a `Date`); default: the virtual clock's own. */
   readonly now?: Date | string;
+  /**
+   * The initial world of a `ToolEvalMode.Sandbox` run (#862, decision 88): plain serializable data —
+   * `{ orders: [{ id: "ORD-8841", status: "paid" }] }` — that the suite's `beforeAttempt` receives as
+   * `attempt.seed` to fill the sandbox services or database with. It is part of the case's surface hash
+   * and fits YAML / JSONL (`casesFrom`). Only a Sandbox suite takes it (`[eval.tool-eval-mode-options]`);
+   * ids a run makes derive from `(case, attempt)`, with no seed of their own.
+   */
+  readonly seed?: Readonly<Record<string, unknown>>;
 }
 
 /** What a node case expects of its node (`expected` of #1453 decision 52, as far as a node has them). */

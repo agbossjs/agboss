@@ -71,6 +71,10 @@ function modeOptionProblems(meta: EvalSuiteMeta, mode: ToolEvalMode): readonly s
       `sandbox is read only in ToolEvalMode.Sandbox, this suite runs ${mode}`,
     ),
     ...needs(
+      !isSandbox && meta.cases.some((c) => c.given?.seed !== undefined),
+      `a case's given.seed is the initial world of ToolEvalMode.Sandbox, this suite runs ${mode}`,
+    ),
+    ...needs(
       mode === ToolEvalMode.Live && meta.cases.some((c) => c.given !== undefined),
       "a case's given has nothing to answer in ToolEvalMode.Live: the real tools run",
     ),

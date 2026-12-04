@@ -3,6 +3,7 @@ import { LeaseGate, rememberLeaseGate } from "./leases.js";
 import type { BuiltApplication } from "../application/create-app.js";
 import type { AnyTenantApp } from "../app/types.js";
 import type { Class, Resolved, Token } from "../components/injection.js";
+import type { ArbiterAnswerOf } from "../flow/decorators/arbiter.js";
 import type { AgentsConfigOf } from "../config/types.js";
 import type { VirtualClock } from "./clock.js";
 import type { TestEnvironment } from "./environment.js";
@@ -82,6 +83,16 @@ export interface TestApp extends Pick<
   ): Promise<RenderedPrompt>;
   /** One router of the app on its own: an input message in, the component it chooses out. */
   runRouter(router: Class, input: string, options?: TestRunOptions): Promise<UnitRun<Class>>;
+  /**
+   * One `@Arbiter` of the app on one answer of `target` (the node it arbitrates), as a launch's
+   * quorum judges it: `output` is whether the answer counts (#862).
+   */
+  runArbiter<TTarget extends Class>(
+    arbiter: Class,
+    target: TTarget,
+    answer: ArbiterAnswerOf<TTarget>,
+    options?: TestRunOptions,
+  ): Promise<UnitRun<boolean>>;
   /** One tool of the app, as the agents get it (validation, timeout, errors as results). */
   runTool<TInput, TOutput>(
     tool: ToolClassOf<TInput, TOutput>,

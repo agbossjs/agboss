@@ -28,9 +28,10 @@ export enum TenantOperation {
   AuditLogOf = "auditLogOf",
   OutboundCallsOf = "outboundCallsOf",
   PendingOutboundCallsOf = "pendingOutboundCallsOf",
-  /** `app.runAction` / `runAgent` / `runRouter` / `runTool` of a test app (#1328). */
+  /** `app.runAction` / `runAgent` / `runArbiter` / `runRouter` / `runTool` of a test app (#1328). */
   RunAction = "runAction",
   RunAgent = "runAgent",
+  RunArbiter = "runArbiter",
   RunRouter = "runRouter",
   RunTool = "runTool",
 }

@@ -7,9 +7,11 @@ import { definedOf } from "../infrastructure/clock.js";
 import type { TestEnvironment } from "./environment.js";
 import { withBlockedNetwork } from "./network-guard.js";
 import { agentSlice } from "./agent-run.js";
+import { arbiterSlice, isArbiterOf } from "./arbiter-slice.js";
 import { TestSetupError } from "./errors.js";
 import { toolNameOf } from "./script.js";
 import { TenantOperation } from "../app/tenant-gate.js";
+import type { TenantContext } from "../flow/context/tenant-context.js";
 import {
   actionSlice,
   routerSlice,
@@ -79,33 +81,22 @@ export function workflowWithTool(built: BuiltApplication, tool: Class): BuiltApp
   );
 }
 
-/** One component on its own (`app.runAgent(X, …)`, `app.runRouter(R, …)`, `app.runTool(T, …)`). */
-export const slicesOf = (
+/** The tenant check of a component's call (the call's, else the suite's). */
+type TenantCall = [BuiltApp, TenantOperation, TestRunOptions | undefined];
+type TenantCheck = (...call: TenantCall) => TenantContext;
+
+/** The agent on its own: its reply to an input, and its prompt. */
+const agentRunsOf = (
   environment: TestEnvironment,
   built: () => Promise<BuiltApplication>,
-): Pick<TestApp, "runAction" | "runAgent" | "renderAgentPrompt" | "runRouter" | "runTool"> => {
-  const tenantFor = (
-    app: BuiltApp,
-    operation: TenantOperation,
-    options: TestRunOptions | undefined,
-  ) =>
-    sliceTenantOf(app, environment.assembled.hasTenantContext, operation, {
-      call: options?.tenant,
-      suite: environment.tenant,
-    });
-  /** The agent's slice, once the tenant of the call is checked. */
+  tenantFor: TenantCheck,
+): Pick<TestApp, "runAgent" | "renderAgentPrompt"> => {
   const agentOf = async (agent: Class, options: TestRunOptions | undefined) => {
     const app = workflowWith(await built(), agent);
     tenantFor(app, TenantOperation.RunAgent, options);
     return agentSlice(app, agent, (key) => environment.book.isScripted(key));
   };
   return {
-    runAction: (action, input, options) =>
-      checked(environment, async () => {
-        const app = workflowWith(await built(), action);
-        const tenant = tenantFor(app, TenantOperation.RunAction, options);
-        return actionSlice(app, action).run(input, tenant);
-      }),
     runAgent: (agent, task, options) =>
       checked(environment, async () =>
         (await agentOf(agent, options)).replyWith(task, options?.tenant ?? environment.tenant, {
@@ -117,11 +108,43 @@ export const slicesOf = (
       checked(environment, async () =>
         (await agentOf(agent, options)).renderPrompt(input, options?.tenant ?? environment.tenant),
       ),
+  };
+};
+
+/** One component on its own (`app.runAgent(X, …)`, `app.runRouter(R, …)`, `app.runTool(T, …)`). */
+export const slicesOf = (
+  environment: TestEnvironment,
+  built: () => Promise<BuiltApplication>,
+): Pick<
+  TestApp,
+  "runAction" | "runAgent" | "renderAgentPrompt" | "runRouter" | "runTool" | "runArbiter"
+> => {
+  const tenantFor: TenantCheck = (app, operation, options) =>
+    sliceTenantOf(app, environment.assembled.hasTenantContext, operation, {
+      call: options?.tenant,
+      suite: environment.tenant,
+    });
+  return {
+    ...agentRunsOf(environment, built, tenantFor),
+    runAction: (action, input, options) =>
+      checked(environment, async () => {
+        const app = workflowWith(await built(), action);
+        const tenant = tenantFor(app, TenantOperation.RunAction, options);
+        return actionSlice(app, action).run(input, tenant);
+      }),
     runRouter: (router, input, options) =>
       checked(environment, async () => {
         const app = workflowWith(await built(), router);
         tenantFor(app, TenantOperation.RunRouter, options);
         return routerSlice(app, router).routeTo(input);
+      }),
+    runArbiter: (arbiter, target, answer, options) =>
+      checked(environment, async () => {
+        const all = await built();
+        const app =
+          all.workflows.find((w) => isArbiterOf(w, arbiter)) ?? workflowWith(all, arbiter);
+        const tenant = tenantFor(app, TenantOperation.RunArbiter, options);
+        return arbiterSlice(app, arbiter).judge(target, answer, tenant);
       }),
     runTool: (tool, input, options) =>
       checked(environment, async () => {

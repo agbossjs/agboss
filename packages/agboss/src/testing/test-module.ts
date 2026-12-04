@@ -4,6 +4,7 @@ import type { UnitRun } from "./units/unit-types.js";
 import type { TestRunOptions, ToolClassOf } from "./slices.js";
 import { Application, type ApplicationOptions } from "../application/application.js";
 import type { Class, Resolved, Token } from "../components/injection.js";
+import type { ArbiterAnswerOf } from "../flow/decorators/arbiter.js";
 import type { McpServerClient, ServerTools } from "../components/mcp-client.js";
 import { declarationOf } from "../flow/decorators/declaration.js";
 import type { ToolOutput } from "../tools/index.js";
@@ -62,6 +63,13 @@ export interface TestModule {
     input: TInput,
     options?: TestRunOptions,
   ): Promise<UnitRun<ToolOutput<TOutput>>>;
+  /** Whether an `@Arbiter` of the slice counts an answer of `target`, as a launch's quorum asks it (#862). */
+  runArbiter<TTarget extends Class>(
+    arbiter: Class,
+    target: TTarget,
+    answer: ArbiterAnswerOf<TTarget>,
+    options?: TestRunOptions,
+  ): Promise<UnitRun<boolean>>;
   /** The component a router chooses for an input message. */
   runRouter(router: Class, input: string, options?: TestRunOptions): Promise<UnitRun<Class>>;
   /** Builds the module's app now (a run does it on its first call): what `get` reads needs it (#862). */
@@ -154,6 +162,7 @@ export async function testModule(options: TestModuleOptions): Promise<TestModule
     renderAgentPrompt: (agent, input, call) => app.renderAgentPrompt(agent, input, call),
     runAction: (action, input, call) => app.runAction(action, input, call),
     runTool: (tool, input, call) => app.runTool(tool, input, call),
+    runArbiter: (arbiter, target, answer, call) => app.runArbiter(arbiter, target, answer, call),
     runRouter: (router, input, call) => app.runRouter(router, input, call),
     ready: () => app.ready(),
     get: (token) => app.get(token),

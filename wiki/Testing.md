@@ -643,6 +643,7 @@ with no tenant of its own and none from `testWith(App, { tenant })`
   runs in an execution of its own, so an injected `ExecutionContext` reads (`step.callId`
   `"tool-slice"`);
 - `app.runRouter(X, text)` → the node it chooses;
+- `app.runArbiter(X, Target, answer)` → `UnitRun<boolean>`: whether the `@Arbiter` counts an answer of `Target`, as a launch's quorum asks it (a code arbiter's `@Arbitrate(Target)` method or a model arbiter's criterion; one that throws is `StepError.Arbiter`);
 - `app.runAgent(X, input, options?)` → an `AgentRun` (`output`, `spend`, `answer`, `variant`, `toolCalls`, `judgeVerdicts`, `guardrailDecisions`): the agent's own visit — its model, prompt, tools, interceptors, guardrails, PII policies, memory and judges — with no flow and no approval pause (a gated tool is approved); `app.renderAgentPrompt(X, input)` what its model would read, with no model call;
 - `app.runAction(X, input)` → what its `execute` gives, in a step's frame of an execution of its own.
 
@@ -654,7 +655,7 @@ assembles the workflows and services you list — nothing else of the applicatio
 A workflow in `components` goes to the application's `workflows`, every other class to its `providers`;
 the rest of the options are `testWith`'s (`services`, `profile`, `only`, …) and the `@Application`'s
 (`tenantContext`, `budgets`, `storage`, `piiPolicies`, …). It gives `runAgent`, `runAction`, `runTool`,
-`runRouter`, `renderAgentPrompt` (the slices above), `get(token)`, `clock`, `mockModel`, `mockTool`, `mockAction`, `mockService`,
+`runRouter`, `runArbiter`, `renderAgentPrompt` (the slices above), `get(token)`, `clock`, `mockModel`, `mockTool`, `mockAction`, `mockService`,
 `mockMcp`, `mockRag`, `mockA2A`, and `close()` — which fails the test for a script nothing used. A module
 is built with the test's `tenant` and `execution` values, as `testWith` is.
 

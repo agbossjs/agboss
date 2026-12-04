@@ -1165,6 +1165,7 @@ export interface TestApp extends Pick<AnyTenantApp, "execute" | "resume" | "setP
     runAction(action: Class, input: unknown, options?: TestRunOptions): Promise<UnitRun<unknown>>;
     // (undocumented)
     runAgent(agent: Class, input: AgentInput, options?: AgentCallOptions): Promise<AgentRun>;
+    runArbiter<TTarget extends Class>(arbiter: Class, target: TTarget, answer: ArbiterAnswerOf<TTarget>, options?: TestRunOptions): Promise<UnitRun<boolean>>;
     runRouter(router: Class, input: string, options?: TestRunOptions): Promise<UnitRun<Class>>;
     runTool<TInput, TOutput>(tool: ToolClassOf<TInput, TOutput>, input: TInput, options?: TestRunOptions): Promise<UnitRun<ToolOutput<TOutput>>>;
     readonly settings: Readonly<Record<string, AgentsConfigOf<string>>>;
@@ -1325,6 +1326,7 @@ export interface TestModule {
     renderAgentPrompt(agent: Class, input: AgentInput, options?: TestRunOptions): Promise<RenderedPrompt>;
     runAction(action: Class, input: unknown, options?: TestRunOptions): Promise<UnitRun<unknown>>;
     runAgent(agent: Class, input: AgentInput, options?: AgentCallOptions): Promise<AgentRun>;
+    runArbiter<TTarget extends Class>(arbiter: Class, target: TTarget, answer: ArbiterAnswerOf<TTarget>, options?: TestRunOptions): Promise<UnitRun<boolean>>;
     runRouter(router: Class, input: string, options?: TestRunOptions): Promise<UnitRun<Class>>;
     runTool<TInput, TOutput>(tool: ToolClassOf<TInput, TOutput>, input: TInput, options?: TestRunOptions): Promise<UnitRun<ToolOutput<TOutput>>>;
 }

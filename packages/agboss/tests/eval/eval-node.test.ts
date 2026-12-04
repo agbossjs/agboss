@@ -33,6 +33,7 @@ import {
   EvalDeskApplication,
   GetOrderTool,
   HandOverWorkflowFinish,
+  RefundLedger,
   RefundTool,
   AnswerGroundedJudge,
 } from "../flow/fixtures/eval-desk.fixture.js";
@@ -168,6 +169,47 @@ const otherThing = variant("Where is order 7?", expectedFinish(HandOverWorkflowF
   cases: [{ ...where7, variants: [sameThing] }],
 })
 class DeskVariantsEvalSuite {}
+
+describe("#862: given.seed — the initial world of a Sandbox run", () => {
+  const seed = { orders: [{ id: "ORD-8841", status: "paid" }] };
+
+  it("the suite's beforeAttempt receives it as attempt.seed, for each run of the case", async () => {
+    const seen: unknown[] = [];
+    @EvalSuite({
+      name: "sandbox-agent-eval-suite",
+      target: DeskAgent,
+      tenant: TENANT,
+      execution: EXECUTION,
+      toolEvalMode: ToolEvalMode.Sandbox,
+      sandbox: [RefundLedger],
+      beforeAttempt: (attempt) => {
+        seen.push(attempt.seed);
+      },
+      cases: [evalCase({ name: "seeded", input: "Hello", given: { seed } })],
+    })
+    class SandboxAgentEvalSuite {}
+
+    const report = await runEvalSuiteWith(EvalDeskApplication, SandboxAgentEvalSuite, {
+      seams: { script: (node) => void node.mockModel(DeskAgent).thenReturn(answer("Hi.")) },
+    });
+
+    expect(report.cases[0]?.runResults[0]?.error).toBeUndefined();
+    expect(seen).toEqual([seed]);
+  });
+
+  it("a seed outside ToolEvalMode.Sandbox is [eval.tool-eval-mode-options]", () => {
+    @EvalSuite({
+      name: "seeded-mock-eval-suite",
+      target: DeskAgent,
+      cases: [evalCase({ name: "seeded", input: "Hello", given: { seed } })],
+    })
+    class SeededMockEvalSuite {}
+
+    expect(() => checkEvalSuite(EvalDeskApplication, SeededMockEvalSuite)).toThrow(
+      "given.seed is the initial world of ToolEvalMode.Sandbox",
+    );
+  });
+});
 
 describe("#862: variants of a node case declare their relation", () => {
   it("a paraphrase keeps the decision: the same class of answer", async () => {
