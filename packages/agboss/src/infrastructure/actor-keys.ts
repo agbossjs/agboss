@@ -67,7 +67,9 @@ export class ActorKeyring {
     const keyChecks = this.keyChecks();
     const record = (root: string): ActorRewriteRecord => ({
       lookupHash: digestOf(root, Domain.Lookup, tenantId, actorId),
-      ...given,
+      // never `...given`: a caller that passes a whole record would put its one hash and key checks over every root's
+      pseudonym: given.pseudonym,
+      anonymiseOrgId: given.anonymiseOrgId,
       keyChecks,
     });
     const [current, ...previous] = this.#held();

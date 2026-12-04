@@ -99,5 +99,11 @@ describe("#1471: ActorKeyring", () => {
       expect(rewrite).toMatchObject({ ...given, keyChecks: ring.keyChecks() });
     expect(ring.rewritesOf("t1", "emp-7", given)).toHaveLength(2);
     expect(new ActorKeyring({ key: "k2" }).rewritesOf("t1", "emp-7", given)).toHaveLength(1);
+    // a whole record given in place of the two facts does not put its hash or its checks over each root's own
+    const whole = { ...given, lookupHash: "other", keyChecks: ["other"] };
+    expect(
+      ring.rewritesOf("t1", "emp-7", whole).map((rewrite) => rewrite.lookupHash),
+    ).toStrictEqual(ring.lookupHashesOf("t1", "emp-7"));
+    expect(ring.rewritesOf("t1", "emp-7", whole)[0].keyChecks).toStrictEqual(ring.keyChecks());
   });
 });

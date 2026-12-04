@@ -17,12 +17,6 @@ import { actorsOf } from "../../core/actors/sqlite-actors.js";
 
 /** The anonymisation of one actor in the tables of a SQLite file (#1471): the rows its index names, rewritten in batches. */
 
-type KeyValue = string | number;
-
-/** A key's values as statement parameters: an integer is a BigInt, so `json_array` writes `5`, never `5.0`. */
-const bound = (key: readonly KeyValue[]): SQLInputValue[] =>
-  key.map((value) => (typeof value === "number" ? BigInt(value) : value));
-
 /** What an anonymisation of one actor is asked to replace, in the tables of one file. */
 export interface ActorRequest {
   readonly tenantId: string;
@@ -60,7 +54,7 @@ export function anonymisedBatch(
   for (const key of refs) {
     const rows = database
       .prepare(`SELECT * FROM ${table.store} WHERE ${whereOfRow(table)}`)
-      .all(tenantId, ...bound(key));
+      .all(tenantId, ...key);
     const ids: string[] = [];
     for (const row of rows) ids.push(...rewrittenRow(database, table, row, map));
     actors.index(table, tenantId, key, ids);

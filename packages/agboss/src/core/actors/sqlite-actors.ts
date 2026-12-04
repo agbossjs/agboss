@@ -42,13 +42,16 @@ class SqliteRewrites implements RewriteBook {
   }
 
   rewriteOf(tenantId: string, lookupHashes: readonly string[]): RewriteRow | undefined {
-    const row = this.database
+    const rows = this.database
       .prepare(
-        `SELECT pseudonym, anonymise_org_id AS org FROM ${ACTOR_REWRITES_TABLE}
-         WHERE tenant_id = ? AND lookup_hash IN (${lookupHashes.map(() => "?").join(", ")})
-         ORDER BY lookup_hash = ? DESC LIMIT 1`,
+        `SELECT lookup_hash, pseudonym, anonymise_org_id AS org FROM ${ACTOR_REWRITES_TABLE}
+         WHERE tenant_id = ? AND lookup_hash IN (${lookupHashes.map(() => "?").join(", ")})`,
       )
-      .get(tenantId, ...lookupHashes, lookupHashes[0] ?? "");
+      .all(tenantId, ...lookupHashes);
+    // the first hash's row first: the current key's, then the previous one's
+    const row = lookupHashes
+      .map((hash) => rows.find((one) => one.lookup_hash === hash))
+      .find((one) => one !== undefined);
     return row === undefined
       ? undefined
       : { pseudonym: String(row.pseudonym), anonymiseOrgId: row.org === 1 };
@@ -102,12 +105,12 @@ export class SqliteActors {
 
   /** Whether the index holds any row of the actor (a count for the report and the tests). */
   indexedCount(tenantId: string, actorId: string): number {
-    const row = this.database
+    return this.database
       .prepare(
         `SELECT COUNT(*) AS n FROM ${ACTOR_INDEX_TABLE} WHERE tenant_id = ? AND actor_id = ?`,
       )
-      .get(tenantId, actorId);
-    return Number(row?.n ?? 0);
+      .all(tenantId, actorId)
+      .reduce((sum, row) => sum + Number(row.n), 0);
   }
 }
 
