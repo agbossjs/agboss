@@ -177,13 +177,16 @@ export function verifyLedger(
   );
   const good: LedgerBatch[] = [];
   const records = new Map<string, VerifiedRecord>();
-  // the ratchet's cutoff names batches that verify at the policy's level: a batch that does not is no part of it
+  // the ratchet's cutoff names batches that verify at the policy's level and that no key's cutoff refuses (the
+  // set `signers require-hardware` digests): a batch of a retired key past its cutoff is no part of it
+  const atPolicy = parsed.batches.filter(
+    (batch) =>
+      "signer" in judge(batch, byFingerprint.get(batch.signer), registry, mode) &&
+      forgedIds(batch).length === 0,
+  );
+  const refusedAtPolicy = checkCutoffs(atPolicy, registry, []);
   const early = beforeRatchetOf(
-    parsed.batches.filter(
-      (batch) =>
-        "signer" in judge(batch, byFingerprint.get(batch.signer), registry, mode) &&
-        forgedIds(batch).length === 0,
-    ),
+    atPolicy.filter((batch) => !refusedAtPolicy.has(batch.batchId)),
     registry,
   );
   const duplicated = duplicatedIdsOf(parsed.batches, findings);
