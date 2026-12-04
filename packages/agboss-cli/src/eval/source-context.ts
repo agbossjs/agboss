@@ -1,13 +1,38 @@
+import { createHash } from "node:crypto";
 import { relative } from "node:path";
 import type { Class } from "@agboss/core";
 import type { SurfaceContext } from "@agboss/core/internal";
+import { closureOfStatement } from "../analysis/closure.js";
+import { normalizedClosureText } from "../analysis/closure-text.js";
+import { componentsOf } from "../analysis/components.js";
 import { componentDigestsOf, type ComponentDigest } from "../analysis/source-digest.js";
-import { openSourceProject } from "../analysis/source-project.js";
+import { openSourceProject, type SourceProject } from "../analysis/source-project.js";
+import { opaqueOf } from "./source-digest/opaque.js";
 
 /** A context that also tells how far the analyzer could vouch for a class's digest (#863). */
 export interface SourceContext extends SurfaceContext {
   /** `complete`: the closure holds every symbol; `incomplete`: a dynamic import may hide code; `unknown`: the project holds no such component. */
   readonly closureOf: (cls: Class) => "complete" | "incomplete" | "unknown";
+  /**
+   * The digest of a suite class with its closure, a component of the system under test left as its marker, as the source digest of
+   * the gate takes it (#1467, decision 123): what an inline hook or predicate of the suite is digested with.
+   */
+  readonly suiteClosureOf: (cls: Class) => string | undefined;
+}
+
+/** The digest of every `@EvalSuite` class of a project with its closure, the boundary of a component the source digest has. */
+function suiteClosuresOf(project: SourceProject): ReadonlyMap<string, string> {
+  const components = componentsOf(project);
+  const suites = components.filter((one) => one.decorator === "EvalSuite");
+  const { walk } = opaqueOf(components, new Set(suites.map((one) => one.file)));
+  return new Map(
+    suites.map((one) => [
+      one.className,
+      createHash("sha256")
+        .update(normalizedClosureText(closureOfStatement(project, one.declaration, walk)))
+        .digest("hex"),
+    ]),
+  );
 }
 
 /**
@@ -15,15 +40,16 @@ export interface SourceContext extends SurfaceContext {
  * project opened from the application's file, and only when a surface asks for one.
  */
 export function contextOf(root: string, application: string): SourceContext {
+  let project: SourceProject | undefined;
   let digests: ReadonlyMap<string, ComponentDigest> | undefined;
-  const digestsOf = (): ReadonlyMap<string, ComponentDigest> => {
-    digests ??= componentDigestsOf(
-      openSourceProject({ root, files: [relative(root, application)] }),
-    );
-    return digests;
-  };
+  let suites: ReadonlyMap<string, string> | undefined;
+  const projectOf = (): SourceProject =>
+    (project ??= openSourceProject({ root, files: [relative(root, application)] }));
+  const digestsOf = (): ReadonlyMap<string, ComponentDigest> =>
+    (digests ??= componentDigestsOf(projectOf()));
   return {
     sourceDigestOf: (cls) => digestsOf().get(cls.name)?.digest,
+    suiteClosureOf: (cls) => (suites ??= suiteClosuresOf(projectOf())).get(cls.name),
     closureOf: (cls) => {
       const found = digestsOf().get(cls.name);
       if (found === undefined) return "unknown";

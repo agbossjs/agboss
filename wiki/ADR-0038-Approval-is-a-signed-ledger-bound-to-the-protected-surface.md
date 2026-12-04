@@ -214,15 +214,18 @@ the closure of what it refers to, from the shared analyzer (#997), plus the byte
    what a pull request in `src/` is for — re-signs no suite. A stub (`@Injectable`), a plain class, a function, a
    constant or a helper in any file, a barrel's re-export and the top-level code of every file the digest reads
    are followed in full. A component is a name and nothing more: a bare class in a slot (`start`, `agent`, `target`,
-   `tool`, `judges`…), as an argument of a framework helper (`toolCall(Tool, …)`) or in a type; `Tool.validate(x)`,
+   `tool`, `judges`…) of the options of an `@EvalSuite` or `@Judge` decorator or of a case in them — by the place in the
+   tree, not the property's name: an `agent:` of any other object is no slot — as an argument of a framework helper
+   (`toolCall(Tool, …)`) in such a place, or in a type; `Tool.validate(x)`,
    `Agent.EXPECTED` or `new Agent()` in a case, a judge or a suite's policy uses what the digest does not hold, and
    is incomplete.
    **A file that enters a closure enters whole.** Everything a file does when it loads is part of it, not only the
    declarations that are reached: a variable's initialiser, a class with a decorator, a static block or a computed
    member, an enum's initialiser, a namespace's body, and every module it loads (`export … from`, `export *`, a bare
    import, an import none of whose names is used as a value). `process.exit(0)` or `import "./evil.js"` in the
-   suite's file or in a helper changes every item that reads it. The suites' own classes (each its own items) are the
-   one thing left out of a file's sweep.
+   suite's file or in a helper changes every item that reads it. The `@EvalSuite` classes of the suite files (each its
+   own items) are the one thing left out of a file's sweep; an `@EvalSuite` class in any other file is a problem and is
+   swept like any code.
 2. **Granularity.** A suite's policy is the class and every field of its decorator but `cases` and `casesFrom`,
    with the digests of its cassettes (`absent` while one is not recorded). A case written out in the source
    (`{ name: "…", … }` or `evalCase({ name: "…", … })`, no spread, no computed name) has a digest of its own, so a
@@ -245,14 +248,17 @@ the closure of what it refers to, from the shared analyzer (#997), plus the byte
 6. **What the compiler and the runtime may resolve differently is not vouched for.** The digest follows an import as
    the compiler does (the `types` condition, `paths`, `.js` → `.ts`); the runtime resolves with its own. A closure
    whose file has a `package.json` of its own under the project's root, a `#` import through an `imports` map that
-   has a `types` condition, a bare specifier that lands in the project's own source with no `paths` entry, a
+   has a condition other than `default`, `import`, `node` and `require`, a bare specifier that lands in the project's own source, a
    `./x.js` that stands beside the `x.ts` it resolves to, a `./x.js` that is JavaScript only, or a URL specifier, is
-   incomplete. A relative import that leaves the project's root names a sibling package or a dependency: it is not
-   the project's source, is never opened, and is not vouched for either way (a residual the record names, not a
-   guarantee).
+   incomplete. A path import that leaves the project's root is incomplete too (a project's suites
+   import what they need from inside it, or by a package name). A `tsconfig.json` that sets `paths`, `baseUrl`,
+   `moduleSuffixes`, `customConditions` or `rootDirs` is incomplete: the runtime is not assumed to resolve as it says.
 7. **Code that reads outside the text is not vouched for.** What a helper reads from a file or the network is not in
-   the digest, so a closure that reaches `fs`, `fs/promises`, `http(s)`, `net`, `child_process`, `vm`, `module`, a
-   known HTTP client or the global `fetch`/`XMLHttpRequest`/`WebSocket` is incomplete (`ambient-io`). A file an item
+   the digest, so deny by default: a closure that reaches a Node built-in module other than the pure ones (`path`, `url`,
+   `util`, `assert`, `events`, `buffer`, `string_decoder`, `querystring`, `punycode`, `crypto`, `timers`), a known HTTP
+   client, `process`, `Reflect`, `eval`, `new Function`, `Worker`, `WebAssembly`, `fetch`/`XMLHttpRequest`/`WebSocket`, a
+   global object (`globalThis`, `global`, `window`, `self`) used other than to read a property of a short safe list
+   (`globalThis.Math`), or any element access on one, is incomplete (`ambient-io`). A file an item
    names as data (a cassette, a prompt, a `fileFrom`, fixtures) is hashed on its own and is not read through code.
 8. **Fail closed.** The analyzer reads data files only if they are regular files inside the project (no symbolic
    link, no path out of it), with the compiler options of the project's own `tsconfig.json` (none above the checkout
@@ -261,6 +267,18 @@ the closure of what it refers to, from the shared analyzer (#997), plus the byte
    name, more than 500 suite files, 5000 cases of a suite or 3000 files in the closures, and a tree the analyzer
    cannot get through (nested past what it can walk) are problems (`eval.source-digest-incomplete`, exit 7), never a
    quiet digest and never a crash.
+
+**The boundary, honestly.** `gate check --pr` guarantees, with none of the pull request's code run, that every suite, case,
+judge, prompt file, fixtures file, cassette, the project policy, the registry and the ledger are as they were signed. A
+component of the system under test is a name in these digests (a surface names a component by its class id alone, so a fix
+in `src/` re-signs nothing), so a deliberate backdoor or a prototype patch inside `src/` — which runs in the same Node
+process as the suites — is held by the mandatory human code review and branch protection before `protected` and `release`,
+whose secrets (the attester's, the holdout's) never reach a pull request's job. Judges are not isolated from the code under
+test in a separate process in 0.1.2.
+
+**Every suite in the scanned folders is approved.** The gate reads every `eval-suites/*.eval-suite.ts` of the application's
+folder and of the project's root, whatever its `start`: a suite of another application that shares the folder needs its
+approvals as well, and a case or a suite that is not signed is a draft only until the project has a baseline.
 
 What the source digest cannot see is what only running finds: the surface hash still holds a suite to what the
 loaded suite resolves, and a suite whose cases the ledger does not name (a dynamic suite's new case) is a draft only

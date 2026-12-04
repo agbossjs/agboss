@@ -1,3 +1,4 @@
+import { builtinModules } from "node:module";
 import type { NodesClosure } from "../../analysis/closure-types.js";
 import { problemOf, type Run } from "./types.js";
 
@@ -8,20 +9,27 @@ import { problemOf, type Run } from "./types.js";
  * is not read through code.
  */
 
-const IO_MODULES: ReadonlySet<string> = new Set([
-  "fs",
-  "fs/promises",
-  "http",
-  "https",
-  "http2",
-  "net",
-  "tls",
-  "dgram",
-  "dns",
-  "dns/promises",
-  "child_process",
-  "module",
-  "vm",
+/** The Node modules a closure may use: they hold no file, no network, no process, no way to load code. Every other built-in module is refused. */
+const PURE_BUILTINS: ReadonlySet<string> = new Set([
+  "path",
+  "path/posix",
+  "path/win32",
+  "url",
+  "util",
+  "assert",
+  "assert/strict",
+  "events",
+  "buffer",
+  "string_decoder",
+  "querystring",
+  "punycode",
+  "crypto",
+  "timers",
+  "timers/promises",
+]);
+
+/** The packages that are a client of a file or a server: refused by name (a dependency is the lockfile's, but these are what a case would read through). */
+const CLIENT_PACKAGES: ReadonlySet<string> = new Set([
   "undici",
   "axios",
   "got",
@@ -31,6 +39,8 @@ const IO_MODULES: ReadonlySet<string> = new Set([
   "ws",
 ]);
 
+const BUILTINS: ReadonlySet<string> = new Set(builtinModules);
+
 /** The module of an external line `module#name`. */
 const moduleOf = (line: string): string => (line.split("#")[0] ?? line).replace(/^node:/, "");
 
@@ -38,9 +48,14 @@ const moduleOf = (line: string): string => (line.split("#")[0] ?? line).replace(
 export function unvouchedOf(
   closure: Pick<NodesClosure, "reasons" | "externals">,
 ): readonly string[] {
-  const reaching = closure.externals.filter(
-    (line) => IO_MODULES.has(moduleOf(line)) || line.startsWith("global#"),
-  );
+  const reaching = closure.externals.filter((line) => {
+    const module = moduleOf(line);
+    return (
+      line.startsWith("global#") ||
+      CLIENT_PACKAGES.has(module) ||
+      (BUILTINS.has(module) && !PURE_BUILTINS.has(module))
+    );
+  });
   return [
     ...closure.reasons,
     ...reaching.map(

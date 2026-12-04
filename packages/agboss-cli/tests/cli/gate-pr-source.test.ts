@@ -82,14 +82,14 @@ describe("gate check --pr holds the approvals of cases, suites and judges to the
     write(
       w.pr,
       "eval-suites/data.ts",
-      'export const ORDER = { text: "Refund order 7" };\nprocess.exit(0);\n',
+      'export const ORDER = { text: "Refund order 7" };\nconsole.log("x");\n',
     );
     const run = await check(w);
     expect(run.code).toBe(7);
     expect(found(run.problems)).toEqual([
       "eval.approval-stale case:desk-eval-suite/refund-order-7",
     ]);
-    write(w.pr, "eval-suites/desk.eval-suite.ts", `process.exit(0);\n${SUITE}`);
+    write(w.pr, "eval-suites/desk.eval-suite.ts", `console.log("x");\n${SUITE}`);
     const wide = await check(w);
     expect(found(wide.problems)).toEqual(
       [

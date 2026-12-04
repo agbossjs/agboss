@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,8 +21,7 @@ import { agboss, envelope } from "./agboss.js";
 /** A trusted checkout with a pull request's tree, and `gate check --pr` run over it (#1467). */
 
 /** The line of a file that says the file ran. */
-export const ranLine = (sentinel: string): string =>
-  `globalThis[${JSON.stringify(sentinel)}] = "ran";`;
+export const ranLine = (sentinel: string): string => `console.log(${JSON.stringify(sentinel)});`;
 
 export interface Pr {
   readonly trusted: string;
@@ -101,6 +101,7 @@ export interface Checked {
 
 /** `gate check --pr`: its exit code and the problems it found. */
 export async function check(workspace: Pr, extra: readonly string[] = []): Promise<Checked> {
+  const spy = vi.spyOn(console, "log").mockImplementation(() => undefined);
   const call = await agboss(
     ["gate", "check", "pull-request", "--pr", "pr", "--json", ...extra],
     workspace.trusted,
@@ -110,12 +111,9 @@ export async function check(workspace: Pr, extra: readonly string[] = []): Promi
     problems?: { code: string; message: string; file: string }[];
     checks?: string[];
   };
-  return {
-    code: call.code,
-    problems: result.problems ?? [],
-    checks: result.checks ?? [],
-    ran: Reflect.get(globalThis, workspace.sentinel) === "ran",
-  };
+  const ran = spy.mock.calls.some((one) => one[0] === workspace.sentinel);
+  spy.mockRestore();
+  return { code: call.code, problems: result.problems ?? [], checks: result.checks ?? [], ran };
 }
 
 export const found = (problems: readonly { code: string; message: string }[]): string[] =>

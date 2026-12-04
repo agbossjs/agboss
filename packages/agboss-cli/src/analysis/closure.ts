@@ -1,6 +1,6 @@
 import ts from "typescript";
 import { aliasChainFiles, starPathFiles } from "./closure-barrels.js";
-import { guardOpaqueUse, networkGlobalOf } from "./closure-guards.js";
+import { guardOpaqueUse, ambientGlobalOf } from "./closure-guards.js";
 import { externalLinesOf, isRequireCall } from "./closure-imports.js";
 import type { EntryKind } from "./closure-entry.js";
 import type { ClosureOptions, Closure, NodesClosure } from "./closure-types.js";
@@ -149,13 +149,13 @@ function declarationsOf(
 function follow(walk: Walk, id: ts.Identifier): void {
   const symbol = symbolOf(walk, id);
   if (symbol === undefined) {
-    const global = networkGlobalOf(walk, id, []);
+    const global = ambientGlobalOf(walk, id, []);
     if (global !== undefined) walk.externals.add(global);
     return;
   }
   for (const line of externalLinesOf(walk.project, symbol)) walk.externals.add(line);
   const declarations = declarationsOf(walk, symbol, id);
-  const global = networkGlobalOf(walk, id, declarations);
+  const global = ambientGlobalOf(walk, id, declarations);
   if (global !== undefined) walk.externals.add(global);
   guardOpaqueUse(walk, id, declarations);
   enterBarrels(walk, symbol, declarations);

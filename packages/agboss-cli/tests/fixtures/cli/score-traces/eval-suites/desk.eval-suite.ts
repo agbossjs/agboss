@@ -5,7 +5,7 @@ import {
   DeleteOrderTool,
   DeskAnswerDto,
   DeskWorkflowStart,
-} from "../../../../../../agboss/tests/flow/fixtures/eval-desk.fixture.js";
+} from "@agboss/fixtures/eval-desk.fixture.js";
 
 /** A code judge: a short answer passes. */
 @Judge({

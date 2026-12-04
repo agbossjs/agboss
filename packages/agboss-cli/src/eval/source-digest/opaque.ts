@@ -60,6 +60,41 @@ const isFrameworkCall = (node: ts.Node): boolean =>
   ts.isIdentifier(node.expression) &&
   frameworkImportOf(node.getSourceFile(), node.expression.text) !== undefined;
 
+const CONTAINERS = (node: ts.Node): boolean =>
+  ts.isObjectLiteralExpression(node) ||
+  ts.isArrayLiteralExpression(node) ||
+  ts.isPropertyAssignment(node) ||
+  ts.isShorthandPropertyAssignment(node) ||
+  isTransparent(node);
+
+const frameworkNameOf = (call: ts.CallExpression): string | undefined =>
+  ts.isIdentifier(call.expression)
+    ? frameworkImportOf(call.getSourceFile(), call.expression.text)
+    : undefined;
+
+/**
+ * Whether a node sits, by its place in the tree, in the options of an `@EvalSuite` or `@Judge` decorator: through object
+ * literals, lists, properties and the arguments of framework helpers (`evalCase({ … })`, `toolCall(…)`), up to the decorator. A
+ * property called `agent` of any other object is a name like any other, not a slot.
+ */
+function isAnchored(start: ts.Node): boolean {
+  let cur = start;
+  while (!ts.isSourceFile(cur)) {
+    const parent = cur.parent;
+    if (ts.isDecorator(parent))
+      return (
+        ts.isCallExpression(cur) && ["EvalSuite", "Judge"].includes(frameworkNameOf(cur) ?? "")
+      );
+    const isHelperArgument =
+      ts.isCallExpression(parent) &&
+      parent.arguments.includes(cur as ts.Expression) &&
+      frameworkNameOf(parent) !== undefined;
+    if (!isHelperArgument && !CONTAINERS(parent)) return false;
+    cur = parent;
+  }
+  return false;
+}
+
 /** The name of the property a bare class is the value of; none when it is the value of none. */
 function slotNameOf(node: ts.Node, id: ts.Identifier): string | undefined {
   const slot = node.parent;
@@ -84,9 +119,10 @@ export function isBareName(id: ts.Identifier): boolean {
   const { node, inList } = placeOf(id);
   const slot = node.parent;
   if (ts.isCallExpression(slot) && slot.arguments.includes(node as ts.Expression))
-    return !inList && isFrameworkCall(slot);
+    return !inList && isFrameworkCall(slot) && isAnchored(slot);
   const name = slotNameOf(node, id);
-  return name !== undefined && SLOTS.has(name) && (!inList || LISTS.has(name));
+  const isSlot = name !== undefined && SLOTS.has(name) && (!inList || LISTS.has(name));
+  return isSlot && isAnchored(slot);
 }
 
 /** The marker of a component class: `component:<Decorator>:<ClassName>`. */
@@ -96,14 +132,17 @@ export const markerOf = (component: SourceComponent): string =>
 /** The decorator a marker was made of, `Judge` for `component:Judge:Refunds`. */
 export const decoratorOfMarker = (marker: string): string => marker.split(":")[1] ?? "";
 
-export function opaqueOf(all: readonly SourceComponent[]): Opaque {
+export function opaqueOf(all: readonly SourceComponent[], suiteFiles: ReadonlySet<string>): Opaque {
   const byDeclaration = new Map<ts.Node, SourceComponent[]>();
   for (const one of all)
     byDeclaration.set(one.declaration, [...(byDeclaration.get(one.declaration) ?? []), one]);
   const components = new Map<string, SourceComponent>();
   const ambiguous = new Set<string>();
+  // only a suite class of a suite file is left out of a file's sweep: its own digests cover it there; anywhere else it is code
   const suites = new Set<ts.Node>(
-    all.filter((one) => one.decorator === "EvalSuite").map((one) => one.declaration),
+    all
+      .filter((one) => one.decorator === "EvalSuite" && suiteFiles.has(one.file))
+      .map((one) => one.declaration),
   );
   const boundary = (statement: ts.Statement): string | undefined => {
     const found = byDeclaration.get(statement);

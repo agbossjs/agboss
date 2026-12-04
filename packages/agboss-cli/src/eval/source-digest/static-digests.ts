@@ -68,7 +68,7 @@ function checkSyntax(run: Run): void {
   }
 }
 
-function runOf(project: SourceProject): Run {
+function runOf(project: SourceProject, suiteFiles: ReadonlySet<string>): Run {
   const components = componentsOf(project);
   return {
     project,
@@ -77,7 +77,7 @@ function runOf(project: SourceProject): Run {
     items: new Map(),
     dynamicSuites: new Map(),
     components,
-    opaque: opaqueOf(components),
+    opaque: opaqueOf(components, suiteFiles),
     files: new Set(),
     judgeDirs: new Map(),
   };
@@ -85,6 +85,33 @@ function runOf(project: SourceProject): Run {
 
 /** What a project may be before it is read: bounds that no real project meets, so that a pull request cannot make the gate grind. */
 export const LIMITS = { suiteFiles: 500, closureFiles: 3000 } as const;
+
+/** The options of a tsconfig that change how an import resolves: the runtime is not assumed to read them the same way. */
+const RESOLUTION_OPTIONS = [
+  "paths",
+  "baseUrl",
+  "moduleSuffixes",
+  "customConditions",
+  "rootDirs",
+] as const;
+
+/** What the whole project says that no suite file does: resolution options, and an @EvalSuite class that is in no suite file. */
+function checkProject(run: Run, suiteFiles: ReadonlySet<string>): void {
+  for (const option of RESOLUTION_OPTIONS)
+    if (run.project.options[option] !== undefined)
+      problemOf(
+        run,
+        "tsconfig.json",
+        `${option} changes how imports resolve: the runtime is not assumed to resolve them the same way, so the closure is not vouched for`,
+      );
+  for (const one of run.components)
+    if (one.decorator === "EvalSuite" && !suiteFiles.has(one.file))
+      problemOf(
+        run,
+        one.file,
+        `${one.className} is an @EvalSuite class outside the suite files: no suite digest covers it`,
+      );
+}
 
 const refusedOutright = (file: string, message: string): StaticDigests => ({
   items: new Map(),
@@ -114,9 +141,12 @@ function digestsOf(input: {
     tsconfig: "tsconfig.json",
     files: files.map((file) => relative(resolve(input.root), file)),
   });
-  const run = runOf(project);
+  const suiteFiles = new Set<string>();
+  const run = runOf(project, suiteFiles);
   const kept = refusedFiles(run, files);
   const paths = kept.map((file) => posix(relative(project.root, file)));
+  for (const path of paths) suiteFiles.add(path);
+  checkProject(run, suiteFiles);
   checkSuiteFiles(run, paths);
   for (const suite of suitesOf(run, new Set(paths))) digestSuite(run, suite);
   digestJudges(run);

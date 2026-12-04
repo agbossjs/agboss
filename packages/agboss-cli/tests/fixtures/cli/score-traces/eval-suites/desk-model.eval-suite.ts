@@ -4,7 +4,7 @@ import {
   AnswerGroundedJudge,
   DeleteOrderTool,
   DeskWorkflowStart,
-} from "../../../../../../agboss/tests/flow/fixtures/eval-desk.fixture.js";
+} from "@agboss/fixtures/eval-desk.fixture.js";
 
 /** The same desk with a model judge: it runs only under a limit and through the Judge Gate. */
 @EvalSuite({

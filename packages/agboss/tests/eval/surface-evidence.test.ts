@@ -196,7 +196,7 @@ describe("a case's surface, part by part", () => {
     ).toBeUndefined();
   });
 
-  it("a case's class is named by the context: with the digest of its source where it has one", () => {
+  it("a component under test in a case's world is its name alone: a fix in it moves nothing (decision 123)", () => {
     const written = evalCase({
       name: "h",
       input: "x",
@@ -205,10 +205,7 @@ describe("a case's surface, part by part", () => {
     const plain = caseSurfaceOf(suite, written);
     const digested = caseSurfaceOf(suite, written, { sourceDigestOf: () => "v1" });
     expect(plain.parts.world).toBe(digest(written.given));
-    expect(digested.parts.world).toBe(
-      canonicalDigest(written.given, canonicalOptionsOf({ sourceDigestOf: () => "v1" })),
-    );
-    expect(digested.parts.world).not.toBe(plain.parts.world);
+    expect(digested.parts.world).toBe(plain.parts.world);
   });
 });
 
@@ -284,10 +281,10 @@ describe("a suite policy's surface, part by part", () => {
     });
     const withDigest = { sourceDigestOf: () => "v1" };
     expect(suitePolicySurfaceOf(meta, withDigest).parts.sandbox).toBe(
-      canonicalDigest(
-        [Stub, { provide: "clock-token", useValue: "v" }],
-        canonicalOptionsOf(withDigest),
-      ),
+      canonicalDigest([
+        { class: "Stub", source: "v1" },
+        { provide: "clock-token", useValue: "v" },
+      ]),
     );
     const other = asFixture<Parameters<typeof suitePolicySurfaceOf>[0]>({
       ...meta,
@@ -423,13 +420,13 @@ describe("what a context says", () => {
     expect(classIdOf(GetOrderTool)).toBe("get-order-tool");
   });
 
-  it("a class is named with the digest of its source where the context knows one", () => {
+  it("a class is its name alone, whatever digest the context knows: a component under test is not its code (decision 123)", () => {
     expect(canonicalJson(GetOrderTool, canonicalOptionsOf({}))).toBe('{"$class":"get-order-tool"}');
     expect(
       canonicalJson(GetOrderTool, canonicalOptionsOf({ sourceDigestOf: () => undefined })),
     ).toBe('{"$class":"get-order-tool"}');
     expect(canonicalJson(GetOrderTool, canonicalOptionsOf({ sourceDigestOf: () => "v9" }))).toBe(
-      '{"$class":"get-order-tool@v9"}',
+      '{"$class":"get-order-tool"}',
     );
   });
 
@@ -441,9 +438,12 @@ describe("what a context says", () => {
     );
   });
 
-  it("a class whose code runs is the class itself, or a refusal without a digest", () => {
-    expect(runnableClassOf(GetOrderTool, {})).toBe(GetOrderTool);
-    expect(runnableClassOf(GetOrderTool, { sourceDigestOf: () => "d" })).toBe(GetOrderTool);
+  it("a class whose code runs is its name with its digest, its name alone where none is asked, or a refusal without a digest", () => {
+    expect(runnableClassOf(GetOrderTool, {})).toEqual({ class: "get-order-tool" });
+    expect(runnableClassOf(GetOrderTool, { sourceDigestOf: () => "d" })).toEqual({
+      class: "get-order-tool",
+      source: "d",
+    });
     expect(() => runnableClassOf(GetOrderTool, { sourceDigestOf: () => undefined })).toThrow(
       "[eval.surface-uncanonical] get-order-tool: the class has no source digest: its code would be left out of the surface",
     );

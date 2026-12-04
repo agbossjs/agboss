@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { staticDigestsOf } from "../../src/eval/source-digest/static-digests.js";
 import { MAX_CASES } from "../../src/eval/source-digest/suite-digests.js";
-import { FILES, SUITE, sourceProject } from "./source-digest-project.js";
+import { FILES, SUITE, TSCONFIG, sourceProject } from "./source-digest-project.js";
 
 /**
  * #1467, the adversarial review of the static source digest: what the analyzer refuses to vouch for, and what it still lets through.
@@ -62,6 +62,10 @@ describe("a component class used as more than a name", () => {
     ["a call", "RefundTool(1)"],
     ["an element access", 'RefundTool["validate"]'],
     ["a name held in a variable of a helper", "((x) => x)(RefundTool)"],
+    ["a spread", "[...RefundTool]"],
+    ["a destructuring", "(() => { const { validate } = RefundTool; return validate; })()"],
+    ["a tagged template", "RefundTool`x`"],
+    ["a local alias", "(() => { const R = RefundTool; return R.validate(1); })()"],
   ])("%s is a problem that names the class", (_name, expression) => {
     const found = analysed(
       withTool((text) =>
@@ -99,11 +103,11 @@ describe("a file that enters a closure enters whole", () => {
   it("a variable's initialiser, a static block, an enum and a namespace each move the digest", () => {
     const order = 'export const ORDER = { text: "Refund order 7" };\n';
     for (const extra of [
-      "const _p = Object.assign(globalThis, { a: 1 });\n",
-      "class Z { static { globalThis.a = 1; } }\n",
-      "enum E { A = Object.assign(globalThis, { a: 1 }) as never }\n",
-      "namespace N { Object.assign(globalThis, { a: 1 }); }\n",
-      "export default Object.assign(globalThis, { a: 1 });\n",
+      "const _p = console.log('a');\n",
+      "class Z { static { console.log('a1'); } }\n",
+      "enum E { A = console.log('a') as never }\n",
+      "namespace N { console.log('a'); }\n",
+      "export default console.log('a');\n",
     ])
       expect(moved(order + extra)).not.toBe(base);
   });
@@ -111,19 +115,19 @@ describe("a file that enters a closure enters whole", () => {
   it("a re-export, and an import nothing uses, bring the module they name in", () => {
     const order = 'export const ORDER = { text: "Refund order 7" };\n';
     const evil = (text: string) => ({ "eval-suites/evil.ts": text });
-    const star = moved(`${order}export * from "./evil.js";\n`, evil("globalThis.a = 1;\n"));
+    const star = moved(`${order}export * from "./evil.js";\n`, evil("console.log('a1');\n"));
     expect(star).not.toBe(base);
-    expect(moved(`${order}export * from "./evil.js";\n`, evil("globalThis.a = 2;\n"))).not.toBe(
+    expect(moved(`${order}export * from "./evil.js";\n`, evil("console.log('a2');\n"))).not.toBe(
       star,
     );
     const unused = moved(
       `import { u } from "./evil.js";\n${order}`,
-      evil("export const u = globalThis.a = 1;\n"),
+      evil("export const u = console.log('a1');\n"),
     );
     expect(
       moved(
         `import { u } from "./evil.js";\n${order}`,
-        evil("export const u = globalThis.a = 2;\n"),
+        evil("export const u = console.log('a2');\n"),
       ),
     ).not.toBe(unused);
   });
@@ -204,12 +208,12 @@ describe("what the suite files may be", () => {
   });
 
   it("a suite file with no suite, and a JavaScript one, are problems", () => {
-    expect(said(analysed({ "eval-suites/none.eval-suite.ts": "globalThis.a = 1;\n" }))).toContain(
+    expect(said(analysed({ "eval-suites/none.eval-suite.ts": "console.log('a1');\n" }))).toContain(
       "has no @EvalSuite class",
     );
-    expect(said(analysed({ "eval-suites/plain.eval-suite.mjs": "globalThis.a = 1;\n" }))).toContain(
-      "is JavaScript",
-    );
+    expect(
+      said(analysed({ "eval-suites/plain.eval-suite.mjs": "console.log('a1');\n" })),
+    ).toContain("is JavaScript");
   });
 });
 
@@ -250,7 +254,7 @@ describe("a resolution the compiler and the runtime may not share", () => {
     expect(said(analysed(imported("file:///tmp/evil.js")))).toContain("is a URL");
   });
 
-  it("a bare specifier that lands in the project's own source is a problem unless `paths` maps it", () => {
+  it("a bare specifier that lands in the project's own source, and a tsconfig that maps one, are problems", () => {
     const options = (extra: object) =>
       JSON.stringify({
         compilerOptions: {
@@ -275,7 +279,7 @@ describe("a resolution the compiler and the runtime may not share", () => {
           "tsconfig.json": options({ paths: { "@eval/*": ["./eval-suites/*"] } }),
         }),
       ),
-    ).toBe("");
+    ).toContain("paths changes how imports resolve");
   });
 });
 
@@ -296,7 +300,7 @@ describe("a closure that reaches a file or the network", () => {
     [
       "globalThis.fetch",
       'export const ORDER = await globalThis.fetch("https://a.b");\n',
-      "global#fetch",
+      "global#globalThis",
     ],
     ["a package", 'import got from "got";\nexport const ORDER = await got("a");\n', "got#default"],
   ])("%s in a helper a case reads is a problem that says what it reaches", (_name, data, line) => {
@@ -374,5 +378,110 @@ describe("what the analyzer is given, and what it cannot get through", () => {
       ]),
     );
     expect(said(analysed(files))).toContain("more than the 500 the gate reads");
+  });
+});
+
+describe("the second review: positions, suite classes, globals, resolution", () => {
+  it("a slot-named property of an object that is not a suite's or a case's is no slot", () => {
+    const found = analysed(
+      withTool((text) =>
+        text.replace(
+          'expected: { status: "finished" }',
+          "expected: { check: () => ({ agent: RefundTool }) }",
+        ),
+      ),
+    );
+    expect(said(found)).toContain("RefundTool is a component used as more than a name");
+  });
+
+  it("an @EvalSuite class outside the suite files is a problem, and is not left out of the digest of its file", () => {
+    const hidden = (body: string) =>
+      `import { EvalSuite } from "@agboss/core/eval";\n@EvalSuite({ name: "h", cases: [] })\nexport class H { ${body} }\nexport const ORDER = { text: "Refund order 7" };\n`;
+    const one = analysed({ "eval-suites/data.ts": hidden("") });
+    const two = analysed({ "eval-suites/data.ts": hidden("static { console.log('x'); }") });
+    expect(said(one)).toContain("H is an @EvalSuite class outside the suite files");
+    expect(two.items.get("case:desk-eval-suite/refund-order-7")).not.toBe(
+      one.items.get("case:desk-eval-suite/refund-order-7"),
+    );
+  });
+
+  it("a safe property of a global object and a pure built-in module are fine; a computed one, process and the rest are not", () => {
+    const ok = analysed({
+      "eval-suites/data.ts":
+        'import { join } from "node:path";\nexport const ORDER = { text: join("a", "b"), n: globalThis.Math.max(1, 2), j: JSON.stringify(1) };\n',
+    });
+    expect(said(ok)).toBe("");
+    for (const code of [
+      'globalThis["fet" + "ch"]',
+      "globalThis.process",
+      "process.env.X",
+      "Reflect.ownKeys({})",
+      'eval("1")',
+    ])
+      expect(
+        said(analysed({ "eval-suites/data.ts": `export const ORDER = ${code};\n` })),
+      ).toContain("ambient-io");
+    const worker = 'import { Worker } from "node:worker_threads";\nexport const ORDER = Worker;\n';
+    expect(said(analysed({ "eval-suites/data.ts": worker }))).toContain("worker_threads");
+  });
+
+  it("a path import that leaves the project's root is refused", () => {
+    const found = analysed({
+      "eval-suites/data.ts": `import "../../outside.js";\nexport const ORDER = 1;\n`,
+    });
+    expect(said(found)).toContain("is not a TypeScript file of the project");
+  });
+
+  it("an imports map with a condition outside default, import, node and require is a problem", () => {
+    const map = (value: unknown) => ({
+      "eval-suites/desk.eval-suite.ts": SUITE.replace('"./data.js"', '"#order"'),
+      "package.json": JSON.stringify({ name: "desk", imports: { "#order": value } }),
+    });
+    for (const key of ["development", "browser", "custom"])
+      expect(
+        said(analysed(map({ [key]: "./eval-suites/data.ts", default: "./eval-suites/data.ts" }))),
+      ).toContain("imports map");
+    expect(
+      said(analysed(map({ node: "./eval-suites/data.ts", default: "./eval-suites/data.ts" }))),
+    ).not.toContain("imports map");
+  });
+
+  it.each(["paths", "baseUrl", "moduleSuffixes", "customConditions", "rootDirs"])(
+    "%s in tsconfig is a problem of tsconfig.json",
+    (option) => {
+      const value = {
+        paths: { "@x/*": ["./*"] },
+        baseUrl: ".",
+        moduleSuffixes: [""],
+        customConditions: ["x"],
+        rootDirs: ["."],
+      }[option];
+      const options = { ...JSON.parse(TSCONFIG).compilerOptions, [option]: value };
+      const found = analysed({ "tsconfig.json": JSON.stringify({ compilerOptions: options }) });
+      expect(found.problems.map((one) => one.file)).toContain("tsconfig.json");
+    },
+  );
+});
+
+describe("the suite's own file (decision 124, AC12)", () => {
+  it("a static block in the suite class moves the policy; a case added on a branch moves no sibling", () => {
+    const base = analysed();
+    const block = analysed({
+      "eval-suites/desk.eval-suite.ts": SUITE.replace(
+        "export class DeskSuite {}",
+        "export class DeskSuite { static { console.log('x'); } }",
+      ),
+    });
+    expect(block.items.get("suite-policy:desk-eval-suite")).not.toBe(
+      base.items.get("suite-policy:desk-eval-suite"),
+    );
+    const more = analysed({
+      "eval-suites/desk.eval-suite.ts": SUITE.replace(
+        "  ],\n})",
+        '    { name: "refund-order-9", turns: [] },\n  ],\n})',
+      ),
+    });
+    for (const id of ["case:desk-eval-suite/refund-order-7", "case:desk-eval-suite/refund-order-8"])
+      expect(more.items.get(id)).toBe(base.items.get(id));
   });
 });

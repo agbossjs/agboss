@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { ModuleEdge } from "./module-graph.js";
 import type { SourceProject } from "./source-project.js";
 
@@ -25,10 +25,18 @@ function manifestOf(
   }
 }
 
-/** Whether a `types` key is anywhere in a value (a condition of an `imports` or `exports` map). */
-function hasTypesCondition(value: unknown): boolean {
+/** The conditions the compiler and the runtime both read the same way; any other key of an `imports` map is a condition one of them may not match. */
+const SHARED_CONDITIONS: ReadonlySet<string> = new Set(["default", "import", "node", "require"]);
+
+/** Whether a map has a condition key outside the shared ones (`types`, `browser`, a custom one), at any depth. */
+function hasOtherCondition(value: unknown, isTop = true): boolean {
   if (typeof value !== "object" || value === null) return false;
-  return Object.entries(value).some(([key, one]) => key === "types" || hasTypesCondition(one));
+  return Object.entries(value).some(
+    ([key, one]) =>
+      // the keys of the top level of an `imports` map are the specifiers (`#x`), the rest are conditions
+      (!isTop && !SHARED_CONDITIONS.has(key) && !key.startsWith(".")) ||
+      hasOtherCondition(one, false),
+  );
 }
 
 /** A package.json between a file and the project's root: its `type`, `imports` and `exports` scope the file, and are read by the runtime on its own terms. */
@@ -42,27 +50,6 @@ export function scopeConcern(project: SourceProject, file: string): string | und
   return undefined;
 }
 
-/** Whether a `paths` pattern of the compiler options matches the specifier: the runtime honours it the same way. */
-const isMapped = (project: SourceProject, specifier: string): boolean =>
-  Object.keys(project.options.paths ?? {}).some((pattern) => {
-    const star = pattern.indexOf("*");
-    return star < 0
-      ? pattern === specifier
-      : specifier.startsWith(pattern.slice(0, star)) && specifier.endsWith(pattern.slice(star + 1));
-  });
-
-/**
- * Whether a path import lands inside the project's root. One that leaves it names a sibling package or a dependency: those are not
- * the project's source, the analysis never opens them, and they are not the closure's to vouch for.
- */
-const isInside = (project: SourceProject, edge: ModuleEdge): boolean => {
-  const path = relative(
-    project.root,
-    resolve(dirname(join(project.root, edge.from)), edge.specifier ?? ""),
-  );
-  return !path.startsWith("..") && !isAbsolute(path);
-};
-
 type Check = (project: SourceProject, edge: ModuleEdge, specifier: string) => string | undefined;
 
 const isPathSpecifier = (specifier: string): boolean =>
@@ -73,25 +60,22 @@ const urlConcern: Check = (_project, _edge, specifier) =>
     ? `${specifier} is a URL: it is not a file of the project`
     : undefined;
 
-const unresolvedConcern: Check = (project, edge, specifier) =>
-  isPathSpecifier(specifier) && edge.target.kind === "unresolved" && isInside(project, edge)
-    ? `${specifier} is not a TypeScript file of the project: its code is not digested`
+const unresolvedConcern: Check = (_project, edge, specifier) =>
+  isPathSpecifier(specifier) && edge.target.kind === "unresolved"
+    ? `${specifier} is not a TypeScript file of the project (a JavaScript file, a file outside the project's root): its code is not digested`
     : undefined;
 
 const importsMapConcern: Check = (project, _edge, specifier) => {
   if (!specifier.startsWith("#")) return undefined;
   const manifest = manifestOf(join(project.root, "package.json"));
   return manifest?.broken === true ||
-    hasTypesCondition((manifest?.value as { imports?: unknown } | undefined)?.imports)
+    hasOtherCondition((manifest?.value as { imports?: unknown } | undefined)?.imports)
     ? `${specifier} is resolved through an imports map the runtime may read with other conditions than the compiler`
     : undefined;
 };
 
-const bareConcern: Check = (project, edge, specifier) =>
-  edge.target.kind === "project" &&
-  !isPathSpecifier(specifier) &&
-  !specifier.startsWith("#") &&
-  !isMapped(project, specifier)
+const bareConcern: Check = (_project, edge, specifier) =>
+  edge.target.kind === "project" && !isPathSpecifier(specifier) && !specifier.startsWith("#")
     ? `${specifier} is not a path but lands in the project's own source: the runtime resolves it from node_modules or an exports map`
     : undefined;
 

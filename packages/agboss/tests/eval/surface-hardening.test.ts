@@ -74,7 +74,7 @@ describe("the canonical form refuses what it would collapse (finding 3)", () => 
 });
 
 describe("classes with code in a case's world and a sandbox (finding 5)", () => {
-  it("a world class is digested through the context; a sandbox stub with no digest fails closed", () => {
+  it("a component in a case's world is its name; a sandbox stub is digested through the context and fails closed with none", () => {
     const written = evalCase({
       name: "a",
       input: "x",
@@ -82,8 +82,11 @@ describe("classes with code in a case's world and a sandbox (finding 5)", () => 
     });
     const one = caseSurfaceOf({ name: "s" }, written, { sourceDigestOf: () => "v1" }).hash;
     const two = caseSurfaceOf({ name: "s" }, written, { sourceDigestOf: () => "v2" }).hash;
-    expect(one).not.toBe(two);
+    expect(one).toBe(two);
     const meta = suiteWith({ toolCassette: undefined, sandbox: [GetOrderTool] });
+    expect(suitePolicySurfaceOf(meta, { sourceDigestOf: () => "v1" }).hash).not.toBe(
+      suitePolicySurfaceOf(meta, { sourceDigestOf: () => "v2" }).hash,
+    );
     expect(() => suitePolicySurfaceOf(meta, { sourceDigestOf: () => undefined })).toThrow(
       SurfaceError,
     );

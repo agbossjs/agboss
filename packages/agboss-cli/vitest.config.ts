@@ -2,10 +2,12 @@ import { defineConfig } from "vitest/config";
 
 /** `@agboss/core/<entry>` → the framework's source, the same modules its test fixtures import. */
 const framework = new URL("../agboss/src/", import.meta.url).pathname;
+const fixtures = new URL("../agboss/tests/flow/fixtures/", import.meta.url).pathname;
 
 export default defineConfig({
   resolve: {
     alias: [
+      { find: /^@agboss\/fixtures\/(.*)$/, replacement: `${fixtures}$1` },
       { find: /^@agboss\/core$/, replacement: `${framework}index.ts` },
       { find: /^@agboss\/core\/testing\/setup$/, replacement: `${framework}testing/setup.ts` },
       { find: /^@agboss\/core\/internal$/, replacement: `${framework}internal.ts` },

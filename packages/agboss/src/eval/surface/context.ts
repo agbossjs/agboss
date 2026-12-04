@@ -46,33 +46,25 @@ export function classIdOf(cls: abstract new (...args: never[]) => unknown): stri
 }
 
 /**
- * A class as the surface names it: its name, and where the context digests sources and knows the class,
- * the digest of its code too (a stub or tool in a case's world changes the surface when its code does).
+ * A class whose code RUNS in an evaluation (a sandbox stub, the code of the test's world, not the system under test): its name
+ * and, where the context digests sources, its digest; one with no digest fails closed rather than being named only. A component
+ * under test is its name alone (#1467, decision 123): a fix in it re-signs nothing.
  */
-function classIdWith(
+export function runnableClassOf(
+  cls: Class,
   context: SurfaceContext,
-  cls: abstract new (...args: never[]) => unknown,
-): string {
-  const id = classIdOf(cls);
+): { readonly class: string; readonly source?: string } {
   const source = context.sourceDigestOf?.(cls);
-  return source === undefined ? id : `${id}@${source}`;
-}
-
-/**
- * A class whose code RUNS in an evaluation (a sandbox stub): where the context digests sources, one with
- * no digest fails closed rather than being named only.
- */
-export function runnableClassOf(cls: Class, context: SurfaceContext): Class {
-  if (context.sourceDigestOf !== undefined && context.sourceDigestOf(cls) === undefined)
+  if (context.sourceDigestOf !== undefined && source === undefined)
     throw new SurfaceError({
       path: classIdOf(cls),
       reason: "the class has no source digest: its code would be left out of the surface",
     });
-  return cls;
+  return source === undefined ? { class: classIdOf(cls) } : { class: classIdOf(cls), source };
 }
 
 /** The canonical options of a context. */
 export const canonicalOptionsOf = (context: SurfaceContext): CanonicalOptions => ({
-  classId: (cls) => classIdWith(context, cls),
+  classId: classIdOf,
   functionDigest: context.functionDigest ?? functionSourceDigest,
 });

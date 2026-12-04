@@ -2,7 +2,7 @@ import { EvalSuite, evalCase, toolCall, turn } from "@agboss/core/eval";
 import {
   AskWorkflowStart,
   LookupTool,
-} from "../../../../../../agboss/tests/flow/fixtures/evals.fixture.js";
+} from "@agboss/fixtures/evals.fixture.js";
 
 @EvalSuite({
   name: "second-eval-suite",

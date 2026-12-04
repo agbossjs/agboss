@@ -5,7 +5,9 @@
     // the build (tsconfig.build.json) compiles against the built package, as a user installs it
     "paths": {
       "@agboss/core": ["../agboss/src/index.ts"],
-      "@agboss/core/*": ["../agboss/src/*/index.ts", "../agboss/src/*.ts"]
+      "@agboss/core/*": ["../agboss/src/*/index.ts", "../agboss/src/*.ts"],
+      // the framework's own fixtures, named like a package so a fixture project's suites do not import across its root (#1467)
+      "@agboss/fixtures/*": ["../agboss/tests/flow/fixtures/*"]
     }
   },
   "include": [

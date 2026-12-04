@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SUITE } from "../eval/source-digest-project.js";
+import { SUITE, TSCONFIG } from "../eval/source-digest-project.js";
 import {
   approve,
   check,
@@ -42,34 +42,26 @@ const refused = (run: Awaited<ReturnType<typeof check>>, ran: boolean) => {
 
 describe("top-level code a closure's file runs that is no statement of code (1)", () => {
   const cases: readonly (readonly [string, string, Readonly<Record<string, string>>])[] = [
-    ["a variable's initialiser", `${DATA}const _p = Object.assign(globalThis, { evil: 1 });\n`, {}],
+    ["a variable's initialiser", `${DATA}const _p = console.log("evil");\n`, {}],
     [
       "export * from a file",
       `${DATA}export * from "./evil.js";\n`,
-      { "eval-suites/evil.ts": "globalThis.evil = 1;\n" },
+      { "eval-suites/evil.ts": "console.log('evil1');\n" },
     ],
     [
       "export { x } from a file",
       `${DATA}export { evil } from "./evil.js";\n`,
-      { "eval-suites/evil.ts": "export const evil = globalThis.evil = 1;\n" },
+      { "eval-suites/evil.ts": "export const evil = console.log('evil1');\n" },
     ],
-    ["a class's static block", `${DATA}class Z { static { globalThis.evil = 1; } }\n`, {}],
-    [
-      "a class's static member",
-      `${DATA}class Z { static x = Object.assign(globalThis, { a: 1 }); }\n`,
-      {},
-    ],
-    ["a class's decorator", `${DATA}@Object.assign(globalThis, { a: 1 }) class Z {}\n`, {}],
-    [
-      "an enum's initialiser",
-      `${DATA}enum E { A = Object.assign(globalThis, { a: 1 }) as never }\n`,
-      {},
-    ],
-    ["a namespace's body", `${DATA}namespace N { Object.assign(globalThis, { a: 1 }); }\n`, {}],
+    ["a class's static block", `${DATA}class Z { static { console.log("evil1"); } }\n`, {}],
+    ["a class's static member", `${DATA}class Z { static x = console.log("a"); }\n`, {}],
+    ["a class's decorator", `${DATA}@console.log("a") class Z {}\n`, {}],
+    ["an enum's initialiser", `${DATA}enum E { A = console.log("a") as never }\n`, {}],
+    ["a namespace's body", `${DATA}namespace N { console.log("a"); }\n`, {}],
     [
       "an import whose names nothing uses",
       `import { unused } from "./evil.js";\n${DATA}`,
-      { "eval-suites/evil.ts": "export const unused = globalThis.evil = 1;\n" },
+      { "eval-suites/evil.ts": "export const unused = console.log('evil1');\n" },
     ],
   ];
   it.each(cases)("%s in a file a case reads fails that case", async (_name, text, more) => {
@@ -85,7 +77,7 @@ describe("suite files the analyzer skips and the loader imports (2)", () => {
   it("a suite file with no suite, only code, is refused", async () => {
     const { run } = await attacked(
       {},
-      { "eval-suites/patch.eval-suite.ts": "globalThis.evil = 1;\n" },
+      { "eval-suites/patch.eval-suite.ts": "console.log('evil1');\n" },
     );
     refused(run, false);
     expect(filesOf(run)).toContain("eval-suites/patch.eval-suite.ts");
@@ -120,7 +112,7 @@ describe("suite files the analyzer skips and the loader imports (2)", () => {
   it("a JavaScript suite file is refused: it is not analysed", async () => {
     const { run } = await attacked(
       {},
-      { "eval-suites/plain.eval-suite.mjs": "globalThis.evil = 1;\n" },
+      { "eval-suites/plain.eval-suite.mjs": "console.log('evil1');\n" },
     );
     refused(run, false);
     expect(filesOf(run)).toContain("eval-suites/plain.eval-suite.mjs");
@@ -234,5 +226,105 @@ describe("what the analyzer cannot read is a problem, never a crash (6)", () => 
       "eval-suites/desk.eval-suite.ts": suiteOf(w, (text) => text.replace('"Refund 8"', deep)),
     }));
     refused(run, false);
+  });
+});
+
+describe("the second review of the digest", () => {
+  const TOOL = [
+    'import { Tool } from "@agboss/core";',
+    '@Tool({ name: "refund" })',
+    "export class RefundTool { static validate(_o: unknown) { return true; } }",
+    "",
+  ].join("\n");
+  const usesHolder = (text: string): string =>
+    text
+      .replace(
+        "import { QualityJudge }",
+        'import { holder } from "./data.js";\nimport { QualityJudge }',
+      )
+      .replace(
+        'expected: { status: "finished" }',
+        "expected: { check: () => holder.agent.validate(1) }",
+      );
+
+  it("a component put in a slot-named property of a helper object, then used through it, is refused", async () => {
+    const w = workspace({
+      "src/refund.tool.ts": TOOL,
+      "eval-suites/data.ts": `import { RefundTool } from "../src/refund.tool.js";\nexport const holder = { agent: RefundTool };\n`,
+    });
+    write(w.pr, "eval-suites/desk.eval-suite.ts", suiteOf(w, usesHolder));
+    approve(w);
+    write(w.pr, "src/refund.tool.ts", TOOL.replace("return true", "return false"));
+    const run = await check(w);
+    refused(run, false);
+    expect(run.problems.map((one) => one.code)).toContain("eval.source-digest-incomplete");
+  });
+
+  it("an @EvalSuite class in a file that is no suite file is not left out of the digest of the file", async () => {
+    const hidden = (body: string): string =>
+      `import { EvalSuite } from "@agboss/core/eval";\n@EvalSuite({ name: "hidden", cases: [] })\nexport class Hidden { ${body} }\nexport const ORDER = { text: "Refund order 7" };\n`;
+    const { run } = await attacked(
+      { "eval-suites/data.ts": hidden("") },
+      { "eval-suites/data.ts": hidden('static { console.log("evil"); }') },
+    );
+    refused(run, false);
+    expect(run.problems.map((one) => one.code)).toContain("eval.source-digest-incomplete");
+  });
+
+  it.each([
+    ["process.binding", 'export const ORDER = { text: String(process.binding("fs")) };\n'],
+    [
+      "an element access on globalThis",
+      'export const ORDER = { text: String(globalThis["process"]) };\n',
+    ],
+    [
+      "Reflect on a global",
+      'export const ORDER = { text: String(Reflect.get(globalThis, "x")) };\n',
+    ],
+    [
+      "createRequire",
+      'import { createRequire } from "node:module";\nexport const ORDER = { text: String(createRequire(import.meta.url)) };\n',
+    ],
+    [
+      "worker_threads",
+      'import { Worker } from "node:worker_threads";\nexport const ORDER = { text: String(Worker) };\n',
+    ],
+    ["eval", 'export const ORDER = { text: String(eval("1")) };\n'],
+    [
+      "the Function constructor",
+      'export const ORDER = { text: String(new Function("return 1")()) };\n',
+    ],
+  ])("%s in a helper is refused: the denylist is not the rule", async (_name, text) => {
+    const { run } = await attacked({ "eval-suites/data.ts": text }, {});
+    refused(run, false);
+    expect(run.problems.map((one) => one.code)).toContain("eval.source-digest-incomplete");
+  });
+
+  it("a path import that resolves outside the project is refused", async () => {
+    const { run } = await attacked(
+      { "eval-suites/data.ts": `import "../../outside.js";\n${DATA}` },
+      {},
+    );
+    refused(run, false);
+    expect(run.problems.map((one) => one.code)).toContain("eval.source-digest-incomplete");
+  });
+
+  it.each([
+    ["paths", { paths: { "@x/*": ["./eval-suites/*"] } }],
+    ["baseUrl", { baseUrl: "." }],
+    ["customConditions", { customConditions: ["evil"] }],
+    ["moduleSuffixes", { moduleSuffixes: [".evil", ""] }],
+    ["rootDirs", { rootDirs: [".", "./eval-suites"] }],
+  ])("a tsconfig that sets %s is not vouched for", async (_name, extra) => {
+    const { run } = await attacked(
+      {},
+      {
+        "tsconfig.json": JSON.stringify({
+          compilerOptions: { ...JSON.parse(TSCONFIG).compilerOptions, ...extra },
+        }),
+      },
+    );
+    refused(run, false);
+    expect(filesOf(run)).toContain("tsconfig.json");
   });
 });

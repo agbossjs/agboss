@@ -91,7 +91,7 @@ describe("what changes the digest of one item and no other", () => {
     const moved = edited(
       "eval-suites/desk.eval-suite.ts",
       "@EvalSuite({",
-      "process.exit(0);\n@EvalSuite({",
+      "console.log('x');\n@EvalSuite({",
     );
     expect(movedBetween(base, moved)).toEqual([idOf().policy, idOf().one, idOf().two].sort());
   });
@@ -361,8 +361,9 @@ describe("the files a digest reads are data, never followed out of the project",
     });
     link(project.root, "eval-suites/other.eval-suite.ts", join(project.root, "real", "other.ts"));
     const found = staticDigestsOf({ root: project.root, applicationFile: project.applicationFile });
-    expect(found.problems.map((one) => [one.file, one.message])).toEqual([
-      ["eval-suites/other.eval-suite.ts", "the suite file is a symbolic link"],
+    expect(found.problems.map((one) => [one.file, one.message])).toContainEqual([
+      "eval-suites/other.eval-suite.ts",
+      "the suite file is a symbolic link",
     ]);
   });
 
