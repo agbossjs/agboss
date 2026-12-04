@@ -30,10 +30,14 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Why a snapshot is none: a text, or the reason with whether it is a newer format. */
-export type Unreadable = string | { readonly reason: string; readonly isNewer?: true };
+export type Unreadable = string | { readonly reason: string; readonly isNewer: true };
 
 /** The structure the relation reads, checked by `snapshotFromJson` and typed here. */
 const SNAPSHOT = z.custom<ResumeSnapshot>();
+
+/** Whether a reading of a snapshot is the reason it is none. */
+export const isUnreadable = (read: ResumeSnapshot | Unreadable): read is Unreadable =>
+  typeof read === "string" || "reason" in read;
 
 /** A snapshot as the structure the relation reads, or why it is none. */
 export function snapshotFromJson(value: unknown): ResumeSnapshot | Unreadable {
@@ -56,11 +60,7 @@ export function snapshotFromJson(value: unknown): ResumeSnapshot | Unreadable {
 function invalidOf(read: Unreadable): ResumeReading {
   return typeof read === "string"
     ? { kind: "invalid", reason: read }
-    : {
-        kind: "invalid",
-        reason: read.reason,
-        ...(read.isNewer === true ? { isNewer: true as const } : {}),
-      };
+    : { kind: "invalid", reason: read.reason, isNewer: true };
 }
 
 /** The counts of an export entry: every `{ workflow, node, count }`. */
@@ -97,7 +97,7 @@ function describedSnapshotOf(result: Readonly<Record<string, unknown>>): ResumeR
     application: application.name,
     workflows: flows,
   });
-  if (typeof read === "string" || "reason" in read) return invalidOf(read);
+  if (isUnreadable(read)) return invalidOf(read);
   return {
     kind: "snapshots",
     snapshots: [{ snapshot: read, snapshotHash: snapshotHashOf(read), resting: [] }],
@@ -109,7 +109,7 @@ function exportedSnapshotsOf(snapshots: readonly unknown[]): ResumeReading {
   const found: ReadSnapshot[] = [];
   for (const entry of snapshots) {
     const read = snapshotFromJson(isRecord(entry) ? entry.snapshot : undefined);
-    if (typeof read === "string" || "reason" in read) return invalidOf(read);
+    if (isUnreadable(read)) return invalidOf(read);
     found.push({
       snapshot: read,
       snapshotHash: snapshotHashOf(read),
@@ -125,7 +125,7 @@ export function readResumeSnapshots(text: string): ResumeReading {
   try {
     json = JSON.parse(text);
   } catch {
-    return { kind: "none" };
+    /* not JSON: `json` stays undefined, the file carries none below */
   }
   if (!isRecord(json) || !isRecord(json.result)) return { kind: "none" };
   const { result } = json;

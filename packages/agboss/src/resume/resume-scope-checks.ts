@@ -1,6 +1,6 @@
 import { reach, walkFrom } from "./resume-flow.js";
 import { ResumeProblemCode } from "./resume-problems.js";
-import { SeenStatus, type ResumeNode } from "./resume-snapshot.js";
+import { SeenStatus, type ResumeNode, type ResumeRead } from "./resume-snapshot.js";
 import {
   dtoReasons,
   dtosOfSlot,
@@ -15,6 +15,11 @@ import {
  * entries with the snapshots their undo reads.
  */
 
+/** What a node of the contract reads; none for a name it has no node of. */
+const readsAt = (contract: Site["next"], name: string): readonly ResumeRead[] =>
+  // Stryker disable next-line ArrayDeclaration: equivalent: a text in the place of no reads has no slot, so it reads none and no scope lacks it
+  contract.nodes[name]?.reads ?? [];
+
 const heldSlots = (site: Site): ReadonlySet<string> =>
   new Set(site.oldNode.scopes.flatMap((scope) => scope.map(({ slot }) => slot)));
 
@@ -22,7 +27,7 @@ const heldSlots = (site: Site): ReadonlySet<string> =>
 export const scopeValues: Check = (site) => {
   const reached = reach(site.next.edges, [site.point.node]);
   const read = new Set(
-    [...reached].flatMap((name) => (site.next.nodes[name]?.reads ?? []).map((one) => one.slot)),
+    [...reached].flatMap((name) => readsAt(site.next, name).map((one) => one.slot)),
   );
   return [...heldSlots(site)]
     .filter((slot) => read.has(slot))
@@ -55,7 +60,7 @@ export const reads: Check = (site) => {
       ),
     ];
   return [...walk.scopes].flatMap(([name, scopes]) =>
-    (site.next.nodes[name]?.reads ?? [])
+    readsAt(site.next, name)
       .filter((read) => scopes.some((scope) => lacks(scope.get(read.slot), read.isRequired)))
       .map((read) =>
         problem(
@@ -76,6 +81,7 @@ function removedFields(site: Site, dto: string): readonly string[] {
   const received = site.next.schemas[dto];
   if (!isRecord(sent) || !isRecord(received)) return [];
   const required = Array.isArray(sent.required) ? (sent.required as readonly unknown[]) : [];
+  // Stryker disable next-line ArrayDeclaration: equivalent: a text in the place of no keys is the name of no required field
   const kept = isRecord(received.properties) ? Object.keys(received.properties) : [];
   return required.filter(
     (name): name is string => typeof name === "string" && !kept.includes(name),
@@ -106,18 +112,17 @@ export const answers: Check = (site) =>
     ),
   );
 
-/** The actions that may have run before the resting node and left an open undo entry. */
-const undoable = (site: Site): readonly string[] =>
-  Object.entries(site.old.nodes)
-    .filter(
-      ([name, node]) =>
-        node.undo !== undefined &&
-        name !== site.point.node &&
-        reach(site.old.edges, [name]).has(site.point.node),
-    )
-    .map(([name]) => name);
-
 type Undo = NonNullable<ResumeNode["undo"]>;
+
+/** The actions that may have run before the resting node and left an open undo entry, with their undo. */
+const undoable = (site: Site): readonly (readonly [string, Undo])[] =>
+  Object.entries(site.old.nodes).flatMap(([name, node]) =>
+    node.undo !== undefined &&
+    name !== site.point.node &&
+    reach(site.old.edges, [name]).has(site.point.node)
+      ? [[name, node.undo] as const]
+      : [],
+  );
 
 /** Why the new undo of an action cannot undo the entries the old build left open. */
 function undoReasons(site: Site, was: Undo, now: Undo | undefined): readonly string[] {
@@ -141,12 +146,10 @@ function undoReasons(site: Site, was: Undo, now: Undo | undefined): readonly str
 
 /** What an open undo entry holds and what the new build's undo reads. */
 export const compensations: Check = (site) =>
-  undoable(site).flatMap((name) => {
-    const was = site.old.nodes[name]?.undo;
-    if (was === undefined) return [];
-    return problemsOf(
+  undoable(site).flatMap(([name, was]) =>
+    problemsOf(
       site,
       ResumeProblemCode.IncompatibleCompensation,
       undoReasons(site, was, site.next.nodes[name]?.undo).map((reason) => `${name}: ${reason}`),
-    );
-  });
+    ),
+  );

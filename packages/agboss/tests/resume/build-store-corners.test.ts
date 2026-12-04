@@ -4,6 +4,8 @@ import { TurnStoreRecordRepository } from "../../src/infrastructure/execution-re
 import { VirtualClock } from "../../src/testing/clock.js";
 import { createSqliteTurnStore } from "../../src/turns/index.js";
 import { inTransaction } from "../../src/turns/builds-rows.js";
+import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
+import { record, WORKFLOW } from "../../src/testing/contracts/execution-record-idle-sweep.cases.js";
 
 /**
  * #1465 the corners of the build store the contract cases do not reach: one write transaction that commits, rolls back
@@ -173,5 +175,32 @@ describe("#1465 what the build store refuses and what it reports", () => {
       latest: build,
       unattestedReason: "a dev build",
     });
+  });
+});
+
+describe("#1465 the stranded scan", () => {
+  it("a page of no items names no next page, whatever is behind it", async () => {
+    const clock = new VirtualClock();
+    const records = new TurnStoreRecordRepository(
+      createSqliteTurnStore(":memory:", () => clock.now()),
+    );
+    const thread = await records.createThread({ workflow: WORKFLOW, tenantId: "default" });
+    await records.append(record(thread, "run-a", ExecutionRecordStatus.Paused));
+    await records.builds.stampExecution({
+      tenantId: "default",
+      rootExecutionId: "run-a",
+      application: APP,
+      build: { buildId: "build-1", snapshotHash: "snap-a", buildSequence: 1 },
+    });
+    const query = {
+      application: APP,
+      liveSnapshotHashes: ["snap-b", "snap-c"],
+      highestLiveSequence: 5,
+    };
+
+    expect(await records.builds.strandedRoots({ ...query, limit: 0 })).toStrictEqual({ items: [] });
+    const all = await records.builds.strandedRoots({ ...query, limit: 5 });
+    expect(all.items).toHaveLength(1);
+    expect(all).not.toHaveProperty("next");
   });
 });

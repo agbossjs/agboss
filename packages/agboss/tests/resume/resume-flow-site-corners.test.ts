@@ -22,7 +22,7 @@ const edge = (from: string, to: string, over: Partial<ResumeEdge> = {}): ResumeE
 });
 
 const contractOf = (edges: readonly ResumeEdge[]): WorkflowResumeContract =>
-  ({ edges, schemas: {} }) as unknown as WorkflowResumeContract;
+  ({ edges, schemas: {} }) as never;
 
 const seed = (...slots: string[]): ResumeScope =>
   slots.map((slot) => ({ slot, status: SeenStatus.Current }));
@@ -104,7 +104,7 @@ describe("#1465 the reasons a DTO or a schema of a site gives", () => {
       point: { workflow: "w", node: "n" },
       old: { schemas: sent },
       next: { schemas: received },
-    }) as unknown as Site;
+    }) as never;
 
   it("a DTO the old build never sent has no reason, and one the new build lost says so", () => {
     const string = { type: "string" };

@@ -15,6 +15,9 @@ export interface Site {
 /** One channel's check of a site. */
 export type Check = (site: Site) => readonly ResumeProblem[];
 
+/** A check of what the whole workflow says, whatever node the execution rests at: it reads the two workflows only. */
+export type TreeCheck = (site: Pick<Site, "point" | "old" | "next">) => readonly ResumeProblem[];
+
 /** A problem at the site's resting point. */
 export const problem = (
   site: Pick<Site, "point">,

@@ -9,8 +9,7 @@ import { slotOfField } from "../flow/analyse/scope.js";
 import { ComponentKind } from "../flow/runtime/records.js";
 import { childClassOf, type FlowNode } from "../flow/analyse/flow-graph.js";
 import { childWorkflowOf } from "../flow/analyse/child-workflow.js";
-import { answerToolsOf, classesOf } from "../flow/runtime/answer-tools.js";
-import type { DtoClass } from "../dto/types.js";
+import { answerToolsOf } from "../flow/runtime/answer-tools.js";
 import type { AssembledWorkflow } from "../workflow.js";
 import { elementFingerprintsOf, handedDownPiiOf } from "../run/fingerprints.js";
 import { stableJson, versionOf } from "../turns/index.js";
@@ -33,9 +32,14 @@ import {
 
 /** An agent's loop: each tool's input as a call in flight holds it, the answer tools, the model and tool ceilings. */
 function agentLoopOf(node: FlowNode, described: WorkflowFacts): ResumeAgentLoop | undefined {
-  if (node.declaration.kind !== ComponentKind.Agent) return undefined;
+  const { declaration } = node;
   const snapshot = described.nodes.find((one) => one.name === node.name)?.agent;
-  if (snapshot === undefined) return undefined;
+  if (
+    snapshot === undefined ||
+    // Stryker disable next-line ConditionalExpression: equivalent: only an agent has an `agent` in the `describe` data
+    declaration.kind !== ComponentKind.Agent
+  )
+    return undefined;
   const tools = Object.fromEntries(
     [...snapshot.tools].sort().flatMap((tool) => {
       const schema = described.schemas.tools[tool];
@@ -44,7 +48,7 @@ function agentLoopOf(node: FlowNode, described: WorkflowFacts): ResumeAgentLoop 
   );
   return {
     tools,
-    answerTools: answerToolsOf(node.declaration.options.output).tools.map((tool) => tool.name),
+    answerTools: answerToolsOf(declaration.options.output).tools.map((tool) => tool.name),
     maxModelCalls: snapshot.maxModelCalls,
     maxToolCalls: snapshot.maxToolCalls,
   };
@@ -63,19 +67,19 @@ function undoFor(node: FlowNode): ResumeUndo | undefined {
   };
 }
 
-const namesOf = (classes: readonly DtoClass[]): readonly string[] =>
-  [...new Set(classes.map((dto) => dto.name))].sort();
-
 /** What a node of the resume contract says besides its reads and scopes: its answer, loop, undo, routes or child. */
 function roleOf(node: FlowNode, described: WorkflowFacts): Partial<ResumeNode> {
   const { declaration } = node;
   const agent = agentLoopOf(node, described);
   const undo = undoFor(node);
   const routes = described.nodes.find((one) => one.name === node.name)?.router?.routes;
-  const child = declaration.kind === ComponentKind.Workflow ? childOf(node) : undefined;
+  const child =
+    declaration.kind === ComponentKind.Workflow
+      ? childOf(declaration.options.name, node)
+      : undefined;
   return {
     ...(declaration.kind === ComponentKind.ExternalTask
-      ? { answer: namesOf(classesOf(declaration.options.output)) }
+      ? { answer: [declaration.options.output.name] }
       : {}),
     ...(agent === undefined ? {} : { agent }),
     ...(undo === undefined ? {} : { undo }),
@@ -84,14 +88,11 @@ function roleOf(node: FlowNode, described: WorkflowFacts): Partial<ResumeNode> {
   };
 }
 
-function childOf(node: FlowNode): ResumeNode["child"] {
-  const { declaration } = node;
-  const child = childWorkflowOf(childClassOf(node));
-  if (declaration.kind !== ComponentKind.Workflow || child === undefined) return undefined;
-  return {
-    workflow: declaration.options.name,
-    outputs: child.output === undefined ? [] : namesOf(classesOf(child.output)),
-  };
+/** The child workflow a node launches, with the DTOs its finishes give. */
+function childOf(name: string, node: FlowNode): NonNullable<ResumeNode["child"]> {
+  // Stryker disable next-line OptionalChaining: equivalent: the class of a workflow node is a workflow, which `childWorkflowOf` always summarises
+  const output = childWorkflowOf(childClassOf(node))?.output;
+  return { workflow: name, outputs: answerToolsOf(output).tools.map((tool) => tool.dto.name) };
 }
 
 function nodeOf(
@@ -127,7 +128,7 @@ export function resumeContractOf(
     Object.entries(described.schemas.dtos).map(([name, dto]) => [name, dto.jsonSchema]),
   );
   return {
-    starts: [...graph.starts].sort(),
+    starts: [...graph.starts],
     nodes: Object.fromEntries(
       [...graph.nodes.values()].map((node) => [
         node.name,

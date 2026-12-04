@@ -11,7 +11,7 @@ import {
   workflowLimits,
 } from "./resume-other-checks.js";
 import { answers, compensations, reads, scopeValues } from "./resume-scope-checks.js";
-import { problem, type Check, type Site } from "./resume-site.js";
+import { problem, type Check, type Site, type TreeCheck } from "./resume-site.js";
 import type { ResumeSnapshot } from "./resume-snapshot.js";
 
 export { ResumeProblemCode, type RestingPoint, type ResumeProblem } from "./resume-problems.js";
@@ -41,15 +41,16 @@ const CHECKS: readonly Check[] = [
 ];
 
 /** What a workflow that an execution rests inside of — the tree's root — says whatever node of it holds a child: its contexts, what it hands down, its ceilings. */
-const TREE_CHECKS: readonly Check[] = [contexts, handedDown, workflowLimits];
+const TREE_CHECKS: readonly TreeCheck[] = [contexts, handedDown, workflowLimits];
 
 /** The site of a resting point, or the problems that say why the new build has none. */
 type Resolved = { readonly site: Site } | { readonly problems: readonly ResumeProblem[] };
 
 function siteOf(old: ResumeSnapshot, next: ResumeSnapshot, point: RestingPoint): Resolved {
   const oldFlow = old.workflows[point.workflow];
-  const oldNode = oldFlow?.nodes[point.node];
-  if (oldFlow === undefined || oldNode === undefined) return { problems: [] };
+  if (oldFlow === undefined) return { problems: [] };
+  const oldNode = oldFlow.nodes[point.node];
+  if (oldNode === undefined) return { problems: [] };
   const nextFlow = next.workflows[point.workflow];
   const fail = (code: ResumeProblemCode, message: string): Resolved => ({
     problems: [problem({ point }, code, message)],
@@ -84,14 +85,7 @@ function rootProblems(
   const nextFlow = next.workflows[root];
   if (oldFlow === undefined || nextFlow === undefined) return [];
   // the tree checks read the two workflows only: no node of either is the place
-  const nodeOfRoot = { kind: "workflow", reads: [], scopes: [] };
-  const site: Site = {
-    point: { workflow: root, node: point.node },
-    old: oldFlow,
-    next: nextFlow,
-    oldNode: nodeOfRoot,
-    newNode: nodeOfRoot,
-  };
+  const site = { point: { workflow: root, node: point.node }, old: oldFlow, next: nextFlow };
   return TREE_CHECKS.flatMap((check) => check(site));
 }
 

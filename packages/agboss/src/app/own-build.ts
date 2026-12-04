@@ -2,7 +2,7 @@ import type { Clock } from "../infrastructure/clock.js";
 import type { StartedBuild } from "../manifest/build-status.js";
 import type { ExecutionBuildStamp } from "../run/build-stamp.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
-import { snapshotFromJson } from "../resume/resume-read.js";
+import { isUnreadable, snapshotFromJson } from "../resume/resume-read.js";
 import { SNAPSHOT_FORMAT_VERSION, type ResumeSnapshot } from "../resume/resume-snapshot.js";
 import type { BuildRef, BuildStore, StampOutcome } from "../turns/index.js";
 import { seconds, type Milliseconds } from "../units/index.js";
@@ -46,9 +46,7 @@ function readOld(format: number, payload: string): OldSnapshot {
   if (format > SNAPSHOT_FORMAT_VERSION) return { kind: "newer-format", format };
   try {
     const read = snapshotFromJson(JSON.parse(payload));
-    return typeof read === "string" || "reason" in read
-      ? { kind: "missing" }
-      : { kind: "snapshot", snapshot: read };
+    return isUnreadable(read) ? { kind: "missing" } : { kind: "snapshot", snapshot: read };
   } catch {
     return { kind: "missing" };
   }
@@ -151,8 +149,9 @@ export class OwnBuild {
         this.sources.application,
         ref.buildId,
       );
-      if (rank !== undefined) this.#rank(rank);
+      this.#rank(rank);
     }
+    // Stryker disable next-line OptionalChaining: equivalent: `#ref` is set above and never unset
     return this.#ref?.buildSequence ?? ref.buildSequence;
   }
 
@@ -185,8 +184,15 @@ export class OwnBuild {
     return read;
   }
 
-  #rank(rank: number): void {
+  /** A rank the store gave (none when it does not know the build) takes over only when it is higher. */
+  #rank(rank: number | undefined): void {
     const ref = this.#ref;
-    if (ref !== undefined && rank > ref.buildSequence) this.#ref = { ...ref, buildSequence: rank };
+    if (
+      rank === undefined ||
+      // Stryker disable next-line ConditionalExpression: equivalent: a rank is only read once the build registered
+      ref === undefined
+    )
+      return;
+    this.#ref = { ...ref, buildSequence: Math.max(ref.buildSequence, rank) };
   }
 }

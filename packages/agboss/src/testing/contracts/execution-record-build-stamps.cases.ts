@@ -102,7 +102,7 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
 
       const query = {
         application: APP,
-        liveSnapshotHashes: ["snap-b"],
+        liveSnapshotHashes: ["snap-b", "snap-nobody"],
         highestLiveSequence: 2,
         limit: 1,
       };

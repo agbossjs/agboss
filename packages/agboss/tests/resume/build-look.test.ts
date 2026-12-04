@@ -279,6 +279,63 @@ describe("the stranded scan", () => {
     expect(calls.held).toEqual([]);
   });
 
+  it("a root with no pending pause is no root to hold, even under a build of a lower rank", async () => {
+    live = [alive(ADDED, 1)];
+    keep(OLD);
+    pages = [{ items: [root("r1", OLD, 3)] }];
+    record("r1");
+    pauses = [];
+
+    expect(await holdStranded(await own(), infrastructure(), log)).toEqual({
+      held: 0,
+      next: undefined,
+    });
+    expect(calls.held).toEqual([]);
+  });
+
+  describe("an instance that has not registered its build", () => {
+    const unregistered = (): OwnBuild =>
+      new OwnBuild({
+        application: "shop",
+        instanceId: "pod-1",
+        buildId: "build-mine",
+        snapshot: ADDED,
+        snapshotHash: sha(ADDED),
+        records: store(),
+        clock,
+        log,
+      });
+
+    it("reads the live build from the store and holds nothing a live build can continue", async () => {
+      live = [alive(ADDED, 2)];
+      keep(OLD);
+      keep(ADDED);
+      pages = [{ items: [root("r1")] }];
+      record("r1");
+
+      expect(await holdStranded(unregistered(), infrastructure(), log)).toEqual({
+        held: 0,
+        next: undefined,
+      });
+    });
+
+    it("holds with no build named as the one that held", async () => {
+      live = [alive(REMOVED, 2)];
+      keep(OLD);
+      keep(REMOVED);
+      pages = [{ items: [root("r1")] }];
+      record("r1");
+
+      await holdStranded(unregistered(), infrastructure(), log);
+
+      expect(calls.held).toHaveLength(1);
+      expect(calls.held[0]?.request).toStrictEqual({
+        reason: HoldReason.NoCompatibleBuild,
+        heldByBuildId: undefined,
+      });
+    });
+  });
+
   it("holds what no live build can continue: durable, naming the build, with its history row, logged once", async () => {
     live = [alive(REMOVED, 2)];
     keep(OLD);

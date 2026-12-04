@@ -124,6 +124,28 @@ describe("an instance's own build", () => {
     expect(own.application).toBe("shop");
   });
 
+  it("registers again: the beat is forced inside the interval", async () => {
+    const own = build();
+
+    await own.register();
+    await own.register();
+
+    expect(beats).toHaveLength(2);
+  });
+
+  it("a rank the store does not know, or a lower one, changes nothing; a beat or a read alike", async () => {
+    const own = build();
+    await own.register();
+
+    rankStored = undefined;
+    expect(await own.refreshedRank(true)).toBe(3);
+    rankStored = 1;
+    expect(await own.refreshedRank(true)).toBe(3);
+    rankOnBeat = undefined as never;
+    await own.beat(true);
+    expect(own.ref?.buildSequence).toBe(3);
+  });
+
   it("beats when due: not before the interval, at it, and not after a retirement", async () => {
     const own = build();
     await own.register();
@@ -248,7 +270,8 @@ describe("an instance's own build", () => {
   it("is named in the deps of a workflow only when it has one", async () => {
     const own = build();
 
-    expect(buildDepsOf({})).toEqual({});
+    expect(buildDepsOf({})).toStrictEqual({});
+    expect(buildDepsOf({ build: undefined, ownBuild: undefined })).toStrictEqual({});
     expect(buildDepsOf({ ownBuild: own })).toEqual({ buildStamp: own });
     const started = { manifestHash: "m" } as never;
     expect(buildDepsOf({ build: started })).toEqual({ build: started });

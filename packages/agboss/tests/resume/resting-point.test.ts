@@ -15,7 +15,7 @@ vi.mock("../../src/run/run-budgets.js", () => ({
 
 const { restingPointOfRoot } = await import("../../src/app/resting-point.js");
 
-const DEPS = { marker: "deps" } as unknown as AppDeps;
+const DEPS: AppDeps = { marker: "deps" } as never;
 const ROOT = { tenantId: "default", runId: "run-7", workflow: "offer-workflow" };
 
 const restsAt = (values: object) => {
@@ -43,16 +43,16 @@ describe("restingPointOfRoot (#1465)", () => {
   });
 
   it("is the last node visited when the checkpoint names no next one", async () => {
-    await expect(restsAt({ path: ["a", "b"] })).resolves.toEqual({
+    await expect(restsAt({ path: ["a", "b", "c"] })).resolves.toEqual({
       workflow: "offer-workflow",
-      node: "b",
+      node: "c",
     });
   });
 
   it("treats an empty next as none", async () => {
-    await expect(restsAt({ next: "", path: ["a", "b"] })).resolves.toEqual({
+    await expect(restsAt({ next: "", path: ["a", "b", "c"] })).resolves.toEqual({
       workflow: "offer-workflow",
-      node: "b",
+      node: "c",
     });
   });
 

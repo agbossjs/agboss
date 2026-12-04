@@ -1,7 +1,7 @@
 import { incompatibilitiesOf } from "../federation/schema-compat.js";
 import { reach } from "./resume-flow.js";
 import { ResumeProblemCode } from "./resume-problems.js";
-import { problemsOf, type Check, type Site } from "./resume-site.js";
+import { problemsOf, type Check, type Site, type TreeCheck } from "./resume-site.js";
 
 /**
  * Channels 2 to 6 of ADR-0043: the agent loop's call in flight and answer, the contexts, the open launches, the
@@ -31,7 +31,7 @@ export const agentLoop: Check = (site) => {
 };
 
 /** Channel 3: the tenant's and the execution's context. */
-export const contexts: Check = (site) =>
+export const contexts: TreeCheck = (site) =>
   problemsOf(
     site,
     ResumeProblemCode.IncompatibleContext,
@@ -99,8 +99,9 @@ export const routing: Check = (site) => {
       (handler) =>
         `the .onError(${handler.error}) of ${handler.at} to ${handler.by} is gone or changed`,
     );
+  const kept = new Set(site.newNode.routes);
   const routes = (site.oldNode.routes ?? [])
-    .filter((route) => !(site.newNode.routes ?? []).includes(route))
+    .filter((route) => !kept.has(route))
     .map((route) => `route ${route} of ${site.point.node} is gone`);
   const { child } = site.oldNode;
   const now = site.newNode.child;
@@ -120,7 +121,7 @@ export const routing: Check = (site) => {
 };
 
 /** What the workflow hands down to the children it launches (#1150): checked for every workflow a tree rests in. */
-export const handedDown: Check = (site) =>
+export const handedDown: TreeCheck = (site) =>
   problemsOf(
     site,
     ResumeProblemCode.PiiPolicyChanged,
@@ -168,7 +169,7 @@ const say = (
   `${name}${label} is ${String(now)} now, was ${was === undefined ? "unbounded" : String(was)}`;
 
 /** Channel 6: the ceilings of the workflow itself. */
-export const workflowLimits: Check = (site) =>
+export const workflowLimits: TreeCheck = (site) =>
   problemsOf(
     site,
     ResumeProblemCode.TightenedLimit,
@@ -187,6 +188,7 @@ export const limits: Check = (site) => {
   const nodes = [...reach(site.next.edges, [site.point.node])].flatMap((name) => {
     const was = site.old.nodes[name];
     const now = site.next.nodes[name];
+    // Stryker disable next-line ArrayDeclaration: equivalent: a text in the place of no rows is read as a row of letters, which no ceiling is tightened by
     if (was === undefined || now === undefined) return [];
     return [
       [`${name}: `, "maxVisits", was.maxVisits, now.maxVisits],
