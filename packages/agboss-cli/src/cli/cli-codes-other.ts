@@ -10,6 +10,11 @@ const of = (
 /** The failures that are not usage errors, by the exit code each gives (language 3 to internal 1). */
 export const OTHER_CODES: readonly CliCode[] = [
   ...of("language", [
+    [
+      "eval.trace-payload-compacted",
+      "the execution was kept with its payloads compacted: nothing is left to draft an eval case from",
+      "promote an execution before its grace window ends, or mark it an anomaly so the compaction leaves it whole",
+    ],
     ["eval.drafts-invalid", "an eval drafts file is not JSON or not an eval drafts file"],
     [
       "eval.judge-no-finish",

@@ -78,7 +78,7 @@ describe("AC6: agboss gate check --models", () => {
       "agboss check [--against <path>]… [--sync-only] [--profile <list>] [--application <path>] [--json]",
     );
     expect(COMMANDS.gate?.subcommands?.check?.usage).toBe(
-      "agboss gate check <trigger> [--models] [--cassettes] [--base <ref>] [--project <dir>] [--profile <list>] [--application <path>] [--json]",
+      "agboss gate check <trigger> [--models] [--cassettes] [--pr <dir>] [--base <ref>] [--project <dir>] [--profile <list>] [--application <path>] [--json]",
     );
   });
 });

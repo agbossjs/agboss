@@ -39,7 +39,7 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
     expect(call.stdout).toContain(
       "agboss eval run [--suite <name> | --all | --affected [<base-ref>]]",
     );
-    expect(call.stdout).not.toContain("agboss eval score");
+    expect(call.stdout).not.toMatch(/agboss eval score(?![-\w])/u);
     expect(call.stderr).toContain("expected agboss eval run | plan | prune-cache | show");
   });
 
@@ -84,6 +84,7 @@ describe("#396 PR 2: agboss eval is made of subcommands", () => {
       "eval deprecate",
       "eval surfaces",
       "eval mine-traces",
+      "eval score-traces",
     ]);
   });
 

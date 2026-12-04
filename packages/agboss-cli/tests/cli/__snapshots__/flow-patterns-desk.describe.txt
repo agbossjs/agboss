@@ -51,7 +51,9 @@ data map
     pause_notices: holds payload, identity; erasure delete; keys tenant=tenant_id; actor recipient
   ExecutionLeaseRepository → SqliteExecutionLeaseRepository
     execution_leases: holds none; erasure keep; keys tenant=tenant_id, execution=root_execution_id
-    agboss_tree_fences: holds payload; erasure clear-field; keys tenant=tenant_id, execution=root_execution_id
+    agboss_tree_fences: holds payload; erasure clear-field; keys tenant=tenant_id, execution=root_execution_id, owner=owner_id, thread=thread_id
+    agboss_erasure_jobs: holds none; erasure keep; keys tenant=tenant_id, owner=owner_id, thread=thread_id
+    agboss_erasure_blocks: holds none; erasure keep; keys tenant=tenant_id, owner=owner_id, thread=thread_id
     execution_ids: holds none; erasure keep; keys tenant=tenant_id, execution=execution_id
   ExecutionTreeRepository → SqliteExecutionTreeRepository
     execution_tree_keys: holds payload; erasure delete; keys tenant=tenant_id, execution=root_execution_id
@@ -73,12 +75,12 @@ data map
     child_execution_queue: holds payload; erasure delete; keys tenant=tenant_id, execution=root_execution_id
   FencedEffectRepository → SqliteFencedEffectRepository
     fenced_effect_marks: holds none; erasure keep; keys none
-    fenced_effect_results: holds payload; erasure payload-tombstone; keys none
-    fenced_effect_business_results: holds payload; erasure payload-tombstone; keys tenant=tenant_id
+    fenced_effect_results: holds payload; erasure payload-tombstone; keys tenant=tenant_id, execution=root_execution_id, owner=owner_id, thread=thread_id
+    fenced_effect_business_results: holds payload; erasure payload-tombstone; keys tenant=tenant_id, execution=root_execution_id, owner=owner_id, thread=thread_id
   ExecutionAuditLogRepository → SqliteExecutionAuditLogRepository
     execution_lease_events: holds none; erasure keep; keys tenant=tenant_id, execution=root_execution_id
   OutboundCallRepository → SqliteOutboundCallRepository
-    outbound_calls: holds payload; erasure payload-tombstone; keys tenant=tenant_id, execution=root_execution_id
+    outbound_calls: holds payload; erasure payload-tombstone; keys tenant=tenant_id, execution=root_execution_id, owner=owner_id, thread=thread_id
   RagSource → ShippingPolicyRag
     shipping-policy-rag: holds none; erasure keep; keys none
 model providers
