@@ -120,6 +120,11 @@ export const USAGE_CODES: readonly CliCode[] = [
     "write an @EvalSuite under eval-suites/",
   ),
   usage(
+    "eval.prune-cache-link",
+    "agboss eval prune-cache found a symbolic link in a cache folder or above it, or a real path outside the project: nothing was removed",
+    "replace the link with a real folder, or name another --replay-cache",
+  ),
+  usage(
     "eval.report-too-large",
     "the run is too large for one HTML page",
     "show it as a table, or run fewer cases",

@@ -11,7 +11,7 @@ import { ComponentKind } from "../../flow/runtime/records.js";
 import type { EvalCase } from "../suite/cases.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import { ToolEvalMode, type EvalGiven } from "../suite/node-case.js";
-import { VcrMode } from "../../testing/vcr.js";
+import { VcrMode } from "../../testing/vcr-mode.js";
 import { givenFromCassette, readToolCassette, toolClassesOf } from "./node-boundaries.js";
 
 /** What a node's module is set up from: its workflow, the application's options it keeps, its model cassette, its `given`. */

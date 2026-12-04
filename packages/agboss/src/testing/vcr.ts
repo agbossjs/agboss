@@ -8,6 +8,7 @@ import type { ProviderKinds } from "../models/use-purpose.js";
 import { type DecideSpec, type DecisionSpec, type ModelGateway } from "../llm/gateway.js";
 import type { RouteOutcome } from "../routers/index.js";
 import type { AssembledWorkflow } from "../workflow.js";
+import { VcrMode } from "./vcr-mode.js";
 import { CassetteMissingError, StaleCassetteError, TestSetupError } from "./errors.js";
 import { cassetteHashesOf, type CassetteHashes } from "./vcr-hashes.js";
 import { chatKeyOf, routerKeyOf } from "./scripted-gateway.js";
@@ -25,20 +26,7 @@ import { VcrChatModel } from "./vcr-chat-model.js";
 // would — `Record`, `RecordStale`, `Auto` with no cassette — is refused before the app is built,
 // `[vcr.record-in-ci]`, unless `AGBOSS_VCR_RECORD_IN_CI=1` says the run records on purpose.
 
-/** How a VCR test answers its model calls: from the cassette, from the models, or both. */
-export enum VcrMode {
-  /** Call the real models and write every call to the cassette (from scratch). */
-  Record = "record",
-  /** Answer only from the cassette; a missing cassette or call fails with `CassetteMissingError`. */
-  Replay = "replay",
-  /** `Replay` when the cassette exists, else `Record`. */
-  Auto = "auto",
-  /**
-   * Replay the cassette, but record anew the calls of every component whose prompt or schema hash
-   * changed since it was recorded (#395 PR 4) — the others are kept as they are.
-   */
-  RecordStale = "record-stale",
-}
+export { VcrMode };
 
 /** The process variable that picks the mode of every VCR test: a member's value (`record-stale`). */
 export const VCR_MODE_VARIABLE = "AGBOSS_VCR_MODE";

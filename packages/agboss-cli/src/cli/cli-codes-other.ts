@@ -10,6 +10,11 @@ const of = (
 /** The failures that are not usage errors, by the exit code each gives (language 3 to internal 1). */
 export const OTHER_CODES: readonly CliCode[] = [
   ...of("language", [
+    ["eval.drafts-invalid", "an eval drafts file is not JSON or not an eval drafts file"],
+    [
+      "eval.judge-no-finish",
+      "no workflow finish has the output the judge judges, so there is nothing to write fixtures of",
+    ],
     ["application.load", "the application module could not be loaded"],
     ["application.package-json", "the project's package.json could not be read"],
     ["application.path-invalid", "the application path is not a file the CLI can load"],
@@ -83,6 +88,11 @@ export const OTHER_CODES: readonly CliCode[] = [
   ]),
   ...of("gate", [
     [
+      "judge.unapproved-fixtures",
+      "a judge's fixtures are drafts nobody approved: the approvals' state is the project gate's layer",
+      "approve the fixtures; agboss help eval lists the verbs",
+    ],
+    [
       "eval.baseline-loosened",
       "a saved baseline loosens a metric past the ratchet and no signed waiver allows it",
     ],
@@ -108,7 +118,6 @@ export const OTHER_CODES: readonly CliCode[] = [
       "eval.judge-inconclusive",
       "the Judge Gate could not tell whether a judge is reliable (too few fixtures, a spend limit)",
     ],
-    ["eval.judge-unapproved-fixtures", "a judge's fixtures are drafts nobody approved"],
     [
       "eval.judge-unreliable",
       "the Judge Gate found a judge unreliable: what it scores is not trusted",
