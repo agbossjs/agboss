@@ -25,9 +25,7 @@ describe("AC6: reasoning — Reasoning.on({ budget, effort? }) | off() (#1462: n
     // @ts-expect-error -- the budget is required: thinking has a bound
     expect(() => Reasoning.on({})).toThrow(ConfigError.Reasoning);
     // plain JavaScript: an effort that is none of the levels, and no budget, is no bound
-    expect(() => Reasoning.on({ effort: "lots" as never })).toThrow(
-      /limits\.reasoning-unbounded/,
-    );
+    expect(() => Reasoning.on({ effort: "lots" as never })).toThrow(/limits\.reasoning-unbounded/);
     // an effort alone is a bound for a model whose maxTokens holds completion and thinking together
     expect(Reasoning.on({ effort: ReasoningEffort.Low })).toEqual({ kind: "on", effort: "low" });
     expect(reasoningLabel(Reasoning.on({ effort: ReasoningEffort.Low }))).toBe("on(effort low)");

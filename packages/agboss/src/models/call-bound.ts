@@ -82,7 +82,10 @@ function tokensPerAttempt(use: ModelUse, provider: KeptModelProviderOptions): nu
  * The bound of one call of a model use; `undefined` when the use has no provider it resolves to or a
  * chat use has no `maxTokens` (assembly refuses both before this is read).
  */
-export function callBoundOf(use: ModelUse, directory: ModelProviderDirectory): CallBound | undefined {
+export function callBoundOf(
+  use: ModelUse,
+  directory: ModelProviderDirectory,
+): CallBound | undefined {
   const resolution = directory.resolve(use);
   if (resolution.kind === "problem") return undefined;
   const provider = resolution.provider.options;
