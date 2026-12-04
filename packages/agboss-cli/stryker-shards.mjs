@@ -160,6 +160,8 @@ export const SHARDS = {
       // custodian's burn and rotate, the gate's holdout step and the seam the eval stage asks it through: a check that is
       // skipped is a hidden case run where it must not be, or a budget that is not spent
       "src/eval/holdout-*.ts",
+      // runs only in the child process, which a mutant of this process does not reach: reviewed in `tests/docs/non-sharded-src.ts`
+      "!src/eval/holdout-child.ts",
     ],
   },
 };

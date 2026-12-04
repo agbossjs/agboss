@@ -3,6 +3,7 @@
  * guarantee is in the code (`holdout-hidden.ts`); the canary e2e proves it end to end: a string in a hidden case is in no
  * file of the project, no stdout or stderr, no message of the gate.
  */
+import { createServer } from "node:http";
 import {
   existsSync,
   mkdirSync,
@@ -17,15 +18,13 @@ import { join } from "node:path";
 import type { EvalRunReport } from "@agboss/core/eval";
 import { describe, expect, it, vi } from "vitest";
 import {
-  hiddenRunner,
-  hiddenValuesOf,
   changedPathsOf,
+  childEnvOf,
+  hiddenRunnerOf,
+  hiddenValuesOf,
   listingOf,
-  quietContextOf,
-  silently,
   withoutTrace,
 } from "../../src/eval/holdout-hidden.js";
-import { hiddenEnvOf } from "../../src/eval/holdout-hidden-env.js";
 import { holdoutSeamOf } from "../../src/eval/holdout-seam.js";
 import { HIDDEN_CASES } from "../fixtures/cli/holdout/holdout-set.js";
 import { hasOpenSsh, released, SUITE } from "./holdout-released.js";
@@ -74,35 +73,6 @@ describe("the options of the hidden run are a whitelist", () => {
       "max-tokens": "5",
     });
   });
-
-  it("closes the command's outputs", () => {
-    const written: string[] = [];
-    const open = {
-      command: "gate run",
-      values: { report: "r" },
-      positionals: ["run"],
-      json: false,
-      io: {
-        stdout: { write: (text: string) => written.push(text) },
-        stderr: { write: (text: string) => written.push(text) },
-        env: {},
-        cwd: ".",
-      },
-      say: (line: string) => written.push(line),
-      warn: (line: string) => written.push(line),
-    };
-
-    const quiet = quietContextOf(open);
-    quiet.say("a");
-    quiet.warn("b");
-    quiet.io.stdout.write("c");
-    quiet.io.stderr.write("d");
-
-    expect(written).toEqual([]);
-    expect(quiet.values).toEqual({});
-    expect(quiet.command).toBe("eval run");
-    expect(quiet.positionals).toEqual([]);
-  });
 });
 
 describe("what the guards see", () => {
@@ -126,105 +96,6 @@ describe("what the guards see", () => {
       join("src", "b.ts"),
     ]);
     expect(changedPathsOf(after, before)).toEqual([join("src", "a.ts")]);
-  });
-
-  it("silently closes the process's stdout and stderr for the work, and opens them again whatever it did", async () => {
-    const out = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-
-    await silently(async () => {
-      process.stdout.write(CANARY);
-      process.stderr.write(CANARY);
-      return Promise.resolve();
-    });
-    await expect(
-      silently(() => {
-        throw new Error("x");
-      }),
-    ).rejects.toThrow("x");
-
-    expect(out).not.toHaveBeenCalled();
-    expect(err).not.toHaveBeenCalled();
-    // open again: a write reaches what was there before
-    process.stdout.write("after");
-    process.stderr.write("after");
-    expect(out).toHaveBeenCalledWith("after");
-    expect(err).toHaveBeenCalledWith("after");
-    out.mockRestore();
-    err.mockRestore();
-  });
-});
-
-describe("the exporters and the recording are off for the hidden run", () => {
-  const SET = {
-    OTEL_EXPORTER_OTLP_ENDPOINT: "http://x",
-    OTEL_TRACES_EXPORTER: "otlp",
-    LANGFUSE_SECRET_KEY: "s",
-    LANGFUSE_PUBLIC_KEY: "p",
-    LANGFUSE_BASE_URL: "http://l",
-    AGBOSS_VCR_MODE: "record",
-    AGBOSS_VCR_RECORD_IN_CI: "1",
-    AGBOSS_SQLITE_PATH: "/x.sqlite",
-    DD_TRACE_ENABLED: "true",
-    SENTRY_DSN: "d",
-    OPENAI_API_KEY: "kept",
-    PATH: "/bin",
-  };
-
-  it("hiddenEnvOf drops what switches an exporter, a recording or a store path on, forces the rest off and keeps the keys the models need", () => {
-    const env = hiddenEnvOf(SET, "/scratch");
-
-    expect(env).toMatchObject({
-      OPENAI_API_KEY: "kept",
-      PATH: "/bin",
-      OTEL_SDK_DISABLED: "true",
-      OTEL_TRACES_EXPORTER: "none",
-      OTEL_METRICS_EXPORTER: "none",
-      OTEL_LOGS_EXPORTER: "none",
-      AGBOSS_VCR_MODE: "replay",
-      TMPDIR: "/scratch",
-    });
-    for (const name of [
-      "OTEL_EXPORTER_OTLP_ENDPOINT",
-      "LANGFUSE_SECRET_KEY",
-      "LANGFUSE_PUBLIC_KEY",
-      "LANGFUSE_BASE_URL",
-      "AGBOSS_VCR_RECORD_IN_CI",
-      "AGBOSS_SQLITE_PATH",
-      "DD_TRACE_ENABLED",
-      "SENTRY_DSN",
-    ])
-      expect(env, name).not.toHaveProperty(name);
-  });
-
-  it("the process's own environment is the hidden one during the work and is put back after it, even when the work throws", async () => {
-    const saved = { ...process.env };
-    Object.assign(process.env, SET);
-    let seen: NodeJS.ProcessEnv = {};
-    try {
-      await withoutTrace([], (scratch) => {
-        seen = { ...process.env };
-        expect(scratch).toBeTruthy();
-        return Promise.resolve(1);
-      });
-      expect(process.env.LANGFUSE_SECRET_KEY).toBe("s");
-      await expect(
-        withoutTrace([], () => {
-          throw new Error("x");
-        }),
-      ).rejects.toThrow("run-failed");
-      expect(process.env.OTEL_TRACES_EXPORTER).toBe("otlp");
-      expect(process.env.AGBOSS_VCR_MODE).toBe("record");
-    } finally {
-      for (const name of Object.keys(SET)) Reflect.deleteProperty(process.env, name);
-      Object.assign(process.env, saved);
-    }
-
-    expect(seen).not.toHaveProperty("LANGFUSE_SECRET_KEY");
-    expect(seen).not.toHaveProperty("DD_TRACE_ENABLED");
-    expect(seen.OTEL_SDK_DISABLED).toBe("true");
-    expect(seen.AGBOSS_VCR_MODE).toBe("replay");
-    expect(seen.OPENAI_API_KEY).toBe("kept");
   });
 });
 
@@ -317,16 +188,176 @@ describe("a run that leaves a file is cleaned up and refused", () => {
   });
 });
 
+/** The real child, run from source: tsx and the tests' aliases of `@agboss/*` (`alias-register.mjs`), one copy of the core in it. */
+const REAL_CHILD = {
+  execArgv: [
+    "--import",
+    new URL("../fixtures/cli/holdout/alias-register.mjs", import.meta.url).href,
+  ],
+};
+
+describe("the environment of the child is an allow-list", () => {
+  const parent: NodeJS.ProcessEnv = {
+    PATH: "/bin",
+    HOME: "/home/user",
+    TMPDIR: "/tmp/user",
+    OPENAI_API_KEY: "key",
+    LANGCHAIN_TRACING_V2: "true",
+    LANGSMITH_API_KEY: "ls",
+    LANGSMITH_ENDPOINT: "http://x",
+    OTEL_EXPORTER_OTLP_ENDPOINT: "http://x",
+    OTEL_TRACES_EXPORTER: "otlp",
+    FAKE_EXPORTER_URL: "http://127.0.0.1:1",
+    LANGFUSE_SECRET_KEY: "s",
+    NODE_OPTIONS: "--require /evil.js",
+    NODE_PATH: "/evil",
+    AGBOSS_VCR_MODE: "record",
+    AGBOSS_SQLITE_PATH: "/x.sqlite",
+  };
+
+  it("carries the named variables and the private folder as HOME and TMPDIR, and nothing else", () => {
+    expect(childEnvOf(parent, "/scratch")).toEqual({
+      PATH: "/bin",
+      OPENAI_API_KEY: "key",
+      HOME: "/scratch",
+      TMPDIR: "/scratch",
+    });
+  });
+
+  it("has no variable a parent does not have, and none of the names a deny-list would have to know", () => {
+    expect(childEnvOf({}, "/s")).toEqual({ HOME: "/s", TMPDIR: "/s" });
+  });
+});
+
+/** A child entry that checks what it is given and says the cases passed. */
+function entryOf(body: string): string {
+  const file = join(mkdtempSync(join(tmpdir(), "agboss-hidden-entry-")), "child.mjs");
+  writeFileSync(
+    file,
+    `import { readFileSync, writeSync, statSync, realpathSync } from "node:fs";
+const request = JSON.parse(readFileSync(0, "utf8"));
+${body}
+writeSync(3, JSON.stringify({ passed: request.cases.length, total: request.cases.length }));
+`,
+  );
+  return file;
+}
+
+describe("the hidden evaluation runs in a child process", () => {
+  const run = (entry: string, extra: { timeoutMs?: number } = {}) => {
+    const dir = mkdtempSync(join(tmpdir(), "agboss-hidden-parent-"));
+    writeFileSync(join(dir, "package.json"), "{}");
+    writeFileSync(join(dir, "app.ts"), "");
+    const polluted = {
+      PATH: process.env.PATH,
+      OPENAI_API_KEY: "key",
+      LANGCHAIN_TRACING_V2: "true",
+      LANGSMITH_API_KEY: "ls",
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:1",
+      OTEL_TRACES_EXPORTER: "otlp",
+      FAKE_EXPORTER_URL: "http://127.0.0.1:1",
+      LANGFUSE_SECRET_KEY: "s",
+      NODE_OPTIONS: "--require /nonexistent.js",
+    };
+    const context = {
+      command: "gate run",
+      values: { application: join(dir, "app.ts"), project: dir },
+      positionals: [],
+      json: false,
+      io: { stdout: { write: () => true }, stderr: { write: () => true }, env: polluted, cwd: dir },
+      say: () => undefined,
+      warn: () => undefined,
+    };
+    const cases = [
+      { name: "a", record: { name: "a", input: CANARY }, surfaceHash: "s", id: "h-s" },
+    ];
+    return hiddenRunnerOf({ entry, ...extra })(context, "any-eval-suite", cases);
+  };
+
+  it("what it sees: only the allow-list, its cwd, HOME and TMPDIR one private 0700 folder, the cases on stdin and not in the arguments, no parent singleton", async () => {
+    (globalThis as Record<string, unknown>).__parentExporter = { sent: [] };
+    const entry = entryOf(`
+const names = Object.keys(process.env).filter((name) => !name.startsWith("__CF")).sort().join(",");
+if (names !== "HOME,OPENAI_API_KEY,PATH,TMPDIR") process.exit(11);
+if (process.env.HOME !== process.env.TMPDIR || realpathSync(process.cwd()) !== realpathSync(process.env.HOME)) process.exit(12);
+if ((statSync(process.cwd()).mode & 0o777) !== 0o700) process.exit(13);
+if (process.argv.join(" ").includes("${CANARY}")) process.exit(14);
+if (!JSON.stringify(request).includes("${CANARY}")) process.exit(15);
+if (globalThis.__parentExporter !== undefined) process.exit(16);
+process.stdout.write("${CANARY}"); process.stderr.write("${CANARY}");
+`);
+    const out = vi.spyOn(process.stdout, "write");
+    const err = vi.spyOn(process.stderr, "write");
+
+    try {
+      await expect(run(entry)).resolves.toEqual({ passed: 1, total: 1 });
+      expect(out.mock.calls.map((call) => String(call[0])).join("")).not.toContain(CANARY);
+      expect(err.mock.calls.map((call) => String(call[0])).join("")).not.toContain(CANARY);
+    } finally {
+      Reflect.deleteProperty(globalThis, "__parentExporter");
+      out.mockRestore();
+      err.mockRestore();
+    }
+  });
+
+  it("the check is real: a child that expects a parent variable fails the run", async () => {
+    const entry = entryOf('if (process.env.LANGCHAIN_TRACING_V2 !== "true") process.exit(21);');
+
+    await expect(run(entry)).rejects.toThrow("run-failed");
+  });
+
+  it("a child that fails, says something that is no pass rate, counts other cases or hangs is refused with the code", async () => {
+    const bad = (body: string): string => {
+      const file = join(mkdtempSync(join(tmpdir(), "agboss-hidden-entry-")), "bad.mjs");
+      writeFileSync(file, body);
+      return file;
+    };
+
+    for (const body of [
+      "process.exit(1);",
+      'import { writeSync } from "node:fs"; writeSync(3, "not json");',
+      'import { writeSync } from "node:fs"; writeSync(3, JSON.stringify({ passed: 2, total: 2 }));',
+      'import { writeSync } from "node:fs"; writeSync(3, JSON.stringify({ passed: -1, total: 1 }));',
+      'import { writeSync } from "node:fs"; writeSync(3, JSON.stringify({ passed: 1.5, total: 1 }));',
+    ])
+      await expect(run(bad(body)), body).rejects.toThrow("run-failed");
+    await expect(
+      run(bad("setInterval(() => undefined, 1000);"), { timeoutMs: 300 }),
+    ).rejects.toThrow("run-failed");
+  });
+});
+
 describe.skipIf(!hasOpenSsh)("the hidden run, end to end", () => {
-  it("canary: the hidden cases are scored and a string in one of them is in no file, no output and no message", async () => {
+  const hidden = hiddenRunnerOf(REAL_CHILD);
+
+  it("canary: scored in a child; a string in a hidden case is in no file, no output, no message, and the polluted parent exports nothing", async () => {
     expect(HIDDEN_CASES.some((one) => JSON.stringify(one).includes(CANARY))).toBe(true);
+    const received: string[] = [];
+    const server = createServer((request, response) => {
+      received.push(request.url ?? "");
+      response.end();
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const address = server.address();
+    const url = `http://127.0.0.1:${String(typeof address === "object" && address !== null ? address.port : 0)}`;
     const { dir, context } = await released();
     const stdout = vi.spyOn(process.stdout, "write");
     const stderr = vi.spyOn(process.stderr, "write");
     const said: string[] = [];
     const ctx = context(
       {},
-      { LANGFUSE_SECRET_KEY: "s", OTEL_TRACES_EXPORTER: "otlp", AGBOSS_VCR_MODE: "record" },
+      {
+        LANGCHAIN_TRACING_V2: "true",
+        LANGSMITH_API_KEY: "ls",
+        LANGSMITH_ENDPOINT: url,
+        LANGFUSE_SECRET_KEY: "s",
+        LANGFUSE_BASE_URL: url,
+        OTEL_EXPORTER_OTLP_ENDPOINT: url,
+        OTEL_TRACES_EXPORTER: "otlp",
+        FAKE_EXPORTER_URL: url,
+        AGBOSS_VCR_MODE: "record",
+        NODE_OPTIONS: "--max-old-space-size=4096",
+      },
     );
     const loud = {
       ...ctx,
@@ -334,26 +365,31 @@ describe.skipIf(!hasOpenSsh)("the hidden run, end to end", () => {
       warn: (line: string) => said.push(line),
     };
 
-    const failure = await holdoutSeamOf(hiddenRunner).run(
-      loud,
-      { trigger: "release", isRun: true },
-      visible,
-    );
+    try {
+      const failure = await holdoutSeamOf(hidden).run(
+        loud,
+        { trigger: "release", isRun: true },
+        visible,
+      );
 
-    expect(failure?.code).toBe("eval.holdout-gap");
-    expect(failure?.message ?? "").not.toContain(CANARY);
-    expect(said.join("\n")).not.toContain(CANARY);
-    for (const spy of [stdout, stderr])
-      expect(spy.mock.calls.map((call) => String(call[0])).join("")).not.toContain(CANARY);
-    expect(filesOf(dir).filter((file) => file.text.includes(CANARY))).toEqual([]);
-    expect(filesOf(join(dir, ".agboss"))).toEqual([]);
-    stdout.mockRestore();
-    stderr.mockRestore();
+      expect(failure?.code).toBe("eval.holdout-gap");
+      expect(failure?.message ?? "").not.toContain(CANARY);
+      expect(said.join("\n")).not.toContain(CANARY);
+      for (const spy of [stdout, stderr])
+        expect(spy.mock.calls.map((call) => String(call[0])).join("")).not.toContain(CANARY);
+      expect(filesOf(dir).filter((file) => file.text.includes(CANARY))).toEqual([]);
+      expect(filesOf(join(dir, ".agboss"))).toEqual([]);
+      expect(received).toEqual([]);
+    } finally {
+      stdout.mockRestore();
+      stderr.mockRestore();
+      await new Promise((done) => server.close(done));
+    }
   });
 
   it("a hidden case the suite refuses fails the run closed with no text of the case", async () => {
     const { context } = await released();
-    const refused = await hiddenRunner(context(), SUITE, [
+    const refused = await hidden(context(), SUITE, [
       {
         name: "bad",
         record: { name: "bad", input: CANARY, tools: { required: [CANARY] } },
@@ -372,6 +408,6 @@ describe.skipIf(!hasOpenSsh)("the hidden run, end to end", () => {
   it("a suite the application does not have fails closed", async () => {
     const { context } = await released();
 
-    await expect(hiddenRunner(context(), "missing-eval-suite", [])).rejects.toThrow("run-failed");
+    await expect(hidden(context(), "missing-eval-suite", [])).rejects.toThrow("run-failed");
   });
 });

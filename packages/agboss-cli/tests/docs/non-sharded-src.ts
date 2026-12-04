@@ -29,6 +29,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ],
   ),
   ...reviewed(
+    "the entry of the child process the hidden evaluation runs in (#1468, AC2): it reads the request on stdin, calls `preparedOf` and `passRateOfHidden` (both mutated by this shard and killed in this process by tests/cli/holdout-hidden-run.test.ts) and writes the pass rate on descriptor 3; a mutant of this process never reaches the child, and the glue is held by the end-to-end tests of tests/cli/holdout-hidden.test.ts that run the real child (a canary in a case, an environment of a polluted parent) and by the dummy children that pin what the parent hands over and takes back",
+    ["src/eval/holdout-child.ts"],
+  ),
+  ...reviewed(
     "the two ports the supply-chain stage's network calls go through (#1485): a declaration of the registry and the attestation fetch as injected functions, with the real fetch beside it; the stage and the verification are mutated by the shard `supply-chain`, and a test of the stage fakes both ports",
     ["src/supply-chain/network-ports.ts"],
   ),
