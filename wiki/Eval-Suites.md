@@ -249,6 +249,13 @@ and two branches that add different rows leave every other case signed.
 (`cases/<suite>.jsonl` beside the suite, never overwritten); you then name it with `casesFrom` and drop those cases from
 the `.ts`. The command lists the cases it left in the source, with where they hold a class or a function.
 
+When a DTO, a context or a tool schema changes, `agboss eval migrate-cases --suite <name> --transform <script.ts>` rewrites
+the dataset's records with your script (`--dry-run` first). The migration never signs: every case whose surface changed is
+`stale` until a person signs the batch with `agboss eval approve`, a renamed case is a new draft and the old one orphaned,
+and a change of `expected`, `pauses`, `tools`, `judges` or cohorts is signed under an approved intent change
+([CLI](CLI#agboss-eval)). `agboss eval diff <base.json> <candidate.json>` compares two runs of the suite across a
+refactoring of the graph, at the workflow's boundary.
+
 ## The cascade: cheapest check first
 
 The order is a declaration, never a convention: free trajectory invariants first, then code judges

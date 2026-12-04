@@ -1,3 +1,4 @@
+import { EVOLVE_CODES } from "./cli-codes-evolve.js";
 import { OTHER_CODES } from "./cli-codes-other.js";
 import type { CliErrorKind } from "./errors.js";
 
@@ -197,4 +198,4 @@ export const USAGE_CODES: readonly CliCode[] = [
 ];
 
 /** Every code a command can end with. */
-export const CLI_CODES: readonly CliCode[] = [...USAGE_CODES, ...OTHER_CODES];
+export const CLI_CODES: readonly CliCode[] = [...USAGE_CODES, ...EVOLVE_CODES, ...OTHER_CODES];

@@ -1,6 +1,7 @@
 /** What `agboss help eval <verb>` says beyond the options (#1494): the documentation of each eval verb, by verb. */
 import type { Category, CommandDoc, ExitCodeDoc } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
+import { EVAL_EVOLVE_DOCS } from "./eval-evolve-docs.js";
 
 /** A verb's documentation and the group `agboss help eval` lists it under. */
 export type EvalVerbDoc = CommandDoc & { readonly category: Category };
@@ -23,6 +24,7 @@ export const EVAL_GROUP_DESCRIPTION =
 const EVAL_BASE = { layer: "eval", interactive: "headless" } as const;
 
 export const EVAL_DOCS = {
+  ...EVAL_EVOLVE_DOCS,
   run: {
     ...EVAL_BASE,
     category: "Run & Compare",

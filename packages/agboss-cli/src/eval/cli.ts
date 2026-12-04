@@ -8,6 +8,8 @@ const LOADED: Readonly<Record<string, (context: CommandContext) => Promise<Comma
     (await import("./seed-judge-cli.js")).evalSeedJudgeCommand(context),
   "extract-cases": async (context) =>
     (await import("./extract-cases-cli.js")).evalExtractCasesCommand(context),
+  "migrate-cases": async (context) =>
+    (await import("./migrate-cases-cli.js")).evalMigrateCasesCommand(context),
   review: async (context) => (await import("./review-cli.js")).evalReviewCommand(context),
   approve: async (context) => (await import("./approve-cli.js")).evalApproveCommand(context),
   deprecate: async (context) => (await import("./deprecate-cli.js")).evalDeprecateCommand(context),
@@ -22,6 +24,7 @@ const LOADED: Readonly<Record<string, (context: CommandContext) => Promise<Comma
   "find-provenance": async (context) =>
     (await import("./find-provenance-cli.js")).evalFindProvenanceCommand(context),
   show: async (context) => (await import("./show-cli.js")).evalShowCommand(context),
+  diff: async (context) => (await import("./diff-cli.js")).evalDiffCommand(context),
   ui: async (context) => (await import("./ui-cli.js")).evalUiCommand(context),
   calibrate: async (context) => (await import("./calibrate-cli.js")).evalCalibrateCommand(context),
 };

@@ -5,6 +5,7 @@ import { EVAL_COVERAGE_SUBCOMMAND } from "./eval-coverage-command.js";
 import { EVAL_MINE_SUBCOMMANDS } from "./eval-mine-command.js";
 import { RUN_PROJECT_OPTIONS } from "./eval-run-project-options.js";
 import { EVAL_EXTRACT_SUBCOMMAND } from "./eval-extract-command.js";
+import { EVAL_MIGRATE_SUBCOMMAND } from "./eval-migrate-command.js";
 import { EVAL_SEED_JUDGE_SUBCOMMAND } from "./eval-seed-judge-command.js";
 import { EVAL_TRUST_SUBCOMMANDS } from "./eval-trust-commands.js";
 import type { CommandSpec } from "./command-spec.js";
@@ -19,9 +20,9 @@ export const EVAL_COMMAND: CommandSpec = {
   summary:
     "eval suites run on the application (run), a saved run shown (show), its judges against people's labels (calibrate), a folder of runs served locally (ui), draft cases of a node suite seeded at $0 (seed), kept executions mined at $0 (mine-traces) or scored against the suites' checks without re-running a model (score-traces)",
   usage:
-    "agboss eval <run|plan|coverage|show|calibrate|ui|seed|seed-judge|extract-cases|mine-traces|score-traces|find-provenance|surfaces|review|approve|deprecate> [options]",
+    "agboss eval <run|plan|coverage|show|diff|calibrate|ui|seed|seed-judge|extract-cases|migrate-cases|mine-traces|score-traces|find-provenance|surfaces|review|approve|deprecate> [options]",
   positionals:
-    "run | plan | coverage | show | calibrate | ui | seed | seed-judge | extract-cases | mine-traces | score-traces | find-provenance | surfaces | review | approve | deprecate",
+    "run | plan | coverage | show | diff | calibrate | ui | seed | seed-judge | extract-cases | migrate-cases | mine-traces | score-traces | find-provenance | surfaces | review | approve | deprecate",
   options: [],
   subcommands: {
     run: {
@@ -195,6 +196,7 @@ export const EVAL_COMMAND: CommandSpec = {
     },
     ...EVAL_SEED_JUDGE_SUBCOMMAND,
     ...EVAL_EXTRACT_SUBCOMMAND,
+    ...EVAL_MIGRATE_SUBCOMMAND,
     ...EVAL_TRUST_SUBCOMMANDS,
     ...EVAL_MINE_SUBCOMMANDS,
   },

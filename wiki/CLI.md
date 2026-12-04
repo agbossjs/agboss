@@ -530,6 +530,30 @@ an agent needs no skill and no guess:
   does not edit the `.ts`: you name the file with `casesFrom` and drop the cases from `cases`. A case that holds a class,
   a function or a hook (`toolCall(Tool)`, `agent: Refunds`, `beforeAttempt`) cannot be a line of data: it is listed
   (`left`, with where) and stays in the source. Moving a case between the source and a dataset changes no signature.
+- `agboss eval migrate-cases (--suite <name> | --workflow <name> | --all) --transform <script.ts> [--dry-run] [--json]` (#1031) — a
+  script of yours (`export default (record, { suite, dataset, index }) => record | null`) run over every record of the
+  `casesFrom` datasets (#888: JSONL or plain YAML, read by the reader the gate uses) of the chosen suites, and the datasets
+  rewritten: a JSONL line the script did not change stays byte for byte, YAML is written whole (comments are not kept).
+  **It never signs and never keeps an approval over changed content** ([ADR-0038](ADR-0038-Approval-is-a-signed-ledger-bound-to-the-protected-surface)):
+  only the datasets are written; the ledger, the signers' registry and `gates.yaml` are sealed for the run — a script that
+  touches one is undone and the run refused (`eval.migration-touched-approvals`). Every case whose surface changed is
+  `stale` until a person signs the batch (`eval review`, `eval approve`); a renamed case is a new draft and the old one
+  orphaned, a dropped one (`null`) is orphaned until a retirement is signed (`eval deprecate`); a change of a semantic part
+  (`expected`, `pauses`, `tools`, `judges`, cohorts, … — the list of #1449) is reported as `semantic` and is signed under an
+  approved intent change. The report names cases and top-level fields, never a value. A transform that throws, returns
+  something that is not data or a case with no name, or leaves a name twice, refuses the whole run and writes nothing
+  (`eval.migration-invalid`). Cases written in a suite's source are listed (`inlineSuites`) and not rewritten:
+  `eval extract-cases` makes them a dataset first. `--dry-run` writes nothing. The holdout set is kept by its custodian and
+  is not migrated here ([#1468](https://github.com/agbossjs/agboss/issues/1468)).
+- `agboss eval diff <base.json> <candidate.json> [--base-snapshot <file> --candidate-snapshot <file>] [--json]` (#1031, #1465) —
+  two saved runs or compact baselines of one suite compared at the workflow's boundary, so a refactoring that split or merged
+  graph nodes still compares: each case by name, each cohort's pass rate (an invariant's may not fall), the cost, tokens,
+  latency (p50, p95) and retry rate of the whole; exit 5 on a regression (`eval.regressed`, `eval.slice-regressed`,
+  `eval.pareto-regressed`). With the base build's snapshots (`agboss describe --json`, or `agboss snapshots export`, which
+  counts the executions resting at each point) and the candidate's it also lists, for each point where an execution of the
+  base build rests, whether the candidate can continue it and why not, by node and field (the relation of
+  [ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)); that part reports, it does not
+  change the exit code. Reads files only: no application, no model.
 - `agboss eval calibrate --report <run.json> [--labels <labels.jsonl>]` (#396) — a saved run's
   judges against people's labels, `eval/labels/<suite>.jsonl` by default
   ([Eval suites](Eval-Suites#calibrating-a-judge-agboss-eval-calibrate)); it loads no application
