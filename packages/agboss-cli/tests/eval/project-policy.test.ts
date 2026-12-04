@@ -48,7 +48,8 @@ describe("the project policy's scripts", () => {
   it("a script deeper than any depth cap is still covered", () => {
     const chain = (end: string): Record<string, string> => {
       const out: Record<string, string> = { test: "npm run s0" };
-      for (let at = 0; at < 20; at += 1) out[`s${at}`] = at === 19 ? end : `npm run s${at + 1}`;
+      for (let at = 0; at < 20; at += 1)
+        out[`s${String(at)}`] = at === 19 ? end : `npm run s${String(at + 1)}`;
       return out;
     };
     expect(hashOf(project(chain("echo a")))).not.toBe(hashOf(project(chain("echo b"))));

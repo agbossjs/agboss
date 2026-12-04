@@ -50,11 +50,12 @@ function workspaceDirsOf(root: string, patterns: unknown): string[] {
     const star = /^([\w@.-]+(?:\/[\w@.-]+)*)\/\*$/.exec(pattern);
     if (star?.[1] === undefined)
       throw new SurfaceError("workspaces", "a pattern the policy surface cannot resolve");
-    const parent = join(root, star[1]);
+    const base = star[1];
+    const parent = join(root, base);
     return existsSync(parent)
       ? readdirSync(parent, { withFileTypes: true })
           .filter((entry) => entry.isDirectory())
-          .map((entry) => `${star[1]}/${entry.name}`)
+          .map((entry) => `${base}/${entry.name}`)
       : [];
   });
 }
