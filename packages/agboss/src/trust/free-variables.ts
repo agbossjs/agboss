@@ -15,9 +15,9 @@ const KEYWORDS = new Set(
     "super switch this throw true try typeof var void while with yield undefined get set"
   ).split(" "),
 );
-const DECLARERS = new Set(["const", "let", "var", "function", "class", "catch"]);
+const DECLARERS = new Set(["const", "let", "var", "function", "class"]);
 const VARIABLE_KEYWORDS = new Set(["const", "let", "var"]);
-/** The words whose `( … ) { … }` is a condition, never a parameter list (`catch (e)` declares through its own keyword). */
+/** The words whose `( … ) { … }` is a condition, never a parameter list (`catch (e) { … }` is read as one: `e` is its parameter). */
 const CONDITIONS = new Set(["if", "while", "for", "switch", "with"]);
 const OPEN = new Set(["(", "{", "["]);
 const CLOSE = new Set([")", "}", "]"]);
@@ -32,6 +32,7 @@ const textAt = (tokens: readonly Token[], at: number): string | undefined => tok
 
 /** The tokens between the brackets of a pattern or a parameter list, one list per top-level element. */
 function elementsOf(inner: readonly Token[]): Token[][] {
+  // Stryker disable next-line ArrayDeclaration: equivalent: an element that is a text holds no token, so no name
   const elements: Token[][] = [];
   let start = 0;
   let skipTo = 0;
@@ -50,11 +51,12 @@ function elementsOf(inner: readonly Token[]): Token[][] {
 /** The names one element of a `{ … }` pattern declares: `key`, `key = value`, `key: target`, `[expr]: target`, `...rest`. */
 function objectElementNames(element: readonly Token[]): string[] {
   const [first] = element;
+  // Stryker disable next-line ArrayDeclaration: equivalent: a name no token has is declared, which no token reads
   if (first === undefined) return [];
   if (first.text === "...") return patternNames(element.slice(1));
   const keyEnd = first.text === "[" ? closeOf(element, 0) : 0;
   if (textAt(element, keyEnd + 1) === ":") return patternNames(element.slice(keyEnd + 2));
-  return first.kind === "id" ? [first.text] : [];
+  return [first.text];
 }
 
 /** The names one element of a `[ … ]` pattern or of a parameter list declares: a target, or `...rest`. */
@@ -68,8 +70,10 @@ const targetNames = (element: readonly Token[]): string[] =>
  */
 function patternNames(tokens: readonly Token[]): string[] {
   const [first] = tokens;
+  // Stryker disable next-line ArrayDeclaration: equivalent: a name no token has is declared, which no token reads
   if (first === undefined) return [];
   if (first.kind === "id") return [first.text];
+  // Stryker disable next-line ArrayDeclaration: equivalent: a name no token has is declared, which no token reads
   if (first.text !== "{" && first.text !== "[") return [];
   const elements = elementsOf(tokens.slice(1, closeOf(tokens, 0)));
   return elements.flatMap(first.text === "{" ? objectElementNames : targetNames);
@@ -88,6 +92,7 @@ function nextComma(tokens: readonly Token[], from: number): number {
 
 /** The names a `const a = 1, b = 2` declares after its first: each binding that starts after a top-level comma. */
 function laterBindings(tokens: readonly Token[], at: number): string[] {
+  // Stryker disable next-line ArrayDeclaration: equivalent: a name no token has is declared, which no token reads
   const names: string[] = [];
   for (let comma = nextComma(tokens, at + 1); comma !== -1; comma = nextComma(tokens, comma + 1))
     names.push(...patternNames(tokens.slice(comma + 1)));
@@ -96,9 +101,6 @@ function laterBindings(tokens: readonly Token[], at: number): string[] {
 
 /** The names after the declaring keyword `word` at `at`. */
 function declaredAfter(tokens: readonly Token[], at: number, word: string): string[] {
-  // `catch (e)` declares `e`; a `catch` with no parenthesis declares nothing (what follows it is its block)
-  if (word === "catch")
-    return textAt(tokens, at + 1) === "(" ? patternNames(tokens.slice(at + 2)) : [];
   // only a generator's `function* name` has a star there
   const first = patternNames(tokens.slice(at + (textAt(tokens, at + 1) === "*" ? 2 : 1)));
   return VARIABLE_KEYWORDS.has(word) ? [...first, ...laterBindings(tokens, at)] : first;

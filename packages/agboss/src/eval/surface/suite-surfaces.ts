@@ -48,19 +48,20 @@ function modelCassetteOf(meta: EvalSuiteMeta, files: SuiteFiles, dir: string): s
 
 /** The content digests of the files every case of a suite reads: its tool cassette and its model cassette. */
 export function suiteEvidenceOf(meta: EvalSuiteMeta, files: SuiteFiles): CaseEvidence {
-  const needsDir = meta.toolCassette !== undefined || meta.modelCassette !== undefined;
-  if (needsDir && files.dir === undefined)
-    throw new SurfaceError({
-      path: `suite:${meta.name}`,
-      reason: "its cassettes cannot be found: no folder was given",
-    });
-  const dir = files.dir ?? "";
+  const dir = files.dir;
+  if (dir === undefined) {
+    if (meta.toolCassette !== undefined || meta.modelCassette !== undefined)
+      throw new SurfaceError({
+        path: `suite:${meta.name}`,
+        reason: "its cassettes cannot be found: no folder was given",
+      });
+    return {};
+  }
   const tool =
     meta.toolCassette === undefined
       ? {}
       : { toolCassette: fileDigest(files, join(dir, meta.toolCassette), `suite:${meta.name}`) };
-  const model = modelCassetteOf(meta, files, dir);
-  return model === undefined ? tool : { ...tool, modelCassette: model };
+  return { ...tool, modelCassette: modelCassetteOf(meta, files, dir) };
 }
 
 const linesOfFixtures = (text: string): unknown[] =>
@@ -119,7 +120,7 @@ export function surfacesOfSuite(
           modelIdentityDigest: world?.modelIdentityDigest ?? declaredModelIdentity(record),
           tolerances: JUDGE_GATE_TOLERANCES,
           ...(fixtures === undefined ? {} : { fixtures: canonicalDigest(fixtures) }),
-          ...(sourceDigest === undefined ? {} : { sourceDigest }),
+          sourceDigest,
         },
         context,
       );

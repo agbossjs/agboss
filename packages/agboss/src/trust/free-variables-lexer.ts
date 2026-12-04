@@ -24,7 +24,7 @@ const CLOSING = new Set(["}", ")", "]"]);
 /** What a `/` may follow and still start a regex (after anything else it divides). */
 const REGEX_AFTER = new Set("=> return typeof ( , = : [ ! & | ? { } ; + - * % < > ~ ^".split(" "));
 
-const charAt = (lexer: Lexer, offset = 0): string => lexer.source[lexer.at + offset] ?? "";
+const charAt = (lexer: Lexer): string => lexer.source[lexer.at] ?? "";
 const push = (lexer: Lexer, text: string, kind: Token["kind"]): void => {
   lexer.out.push({ text, kind });
 };
@@ -172,7 +172,7 @@ const READERS = [
 
 /** The tokens of a source. */
 export function tokensOf(source: string): Token[] {
-  const lexer: Lexer = { source, at: 0, depth: 0, out: [], templates: [] };
+  const lexer: Lexer = { source, at: 0, depth: 0, out: [], templates: Array.of<number>() };
   while (lexer.at < source.length) {
     if (/\s/.test(charAt(lexer))) lexer.at += 1;
     else if (!READERS.some((read) => read(lexer))) readPunct(lexer);

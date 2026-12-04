@@ -345,8 +345,8 @@ describe("canonicalJson: what is a class and what is not", () => {
   });
 });
 
-describe("canonicalJson: entries of a map with keys of one text keep their order", () => {
-  it("each order of the two, as it was put in", () => {
+describe("canonicalJson: entries of a map with keys of one text come in one order", () => {
+  it("whichever was put in first", () => {
     const first = new Map<unknown, unknown>([
       [{ k: 1 }, "x"],
       [{ k: 1 }, "y"],
@@ -356,7 +356,7 @@ describe("canonicalJson: entries of a map with keys of one text keep their order
       [{ k: 1 }, "x"],
     ]);
     expect(canonicalJson(first)).toBe('{"$map":[[{"k":1},"x"],[{"k":1},"y"]]}');
-    expect(canonicalJson(second)).toBe('{"$map":[[{"k":1},"y"],[{"k":1},"x"]]}');
+    expect(canonicalJson(second)).toBe(canonicalJson(first));
   });
 
   it("keys that are prefixes of each other sort by their text", () => {

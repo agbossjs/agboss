@@ -225,6 +225,14 @@ describe("tokensOf: more", () => {
   });
 });
 
+describe("tokensOf: a regex class", () => {
+  it("a slash in a class does not close the regex, and a `]` ends the class", () => {
+    expect(texts("= /[//]/ z")).toEqual(["=", "/", "z"]);
+    expect(texts("= /[a/]b/ z")).toEqual(["=", "/", "z"]);
+    expect(texts("= /[]/ z")).toEqual(["=", "/", "z"]);
+  });
+});
+
 describe("closeOf", () => {
   const at = (source: string, open: number): number => closeOf(tokensOf(source), open);
 

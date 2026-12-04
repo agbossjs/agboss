@@ -73,7 +73,11 @@ interface Walk {
   readonly options: Required<CanonicalOptions>;
 }
 
-const byText = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
+/**
+ * What stands between a map entry's key and its value in the text the entries are sorted by: no text of the
+ * form holds a raw `\u0000` (JSON writes it as the six characters of its escape), so a key sorts before every longer key it starts.
+ */
+const ENTRY_SEPARATOR = "\u0000";
 
 /** A value that is no object: a text, a number, a flag, a bigint; `undefined` is absent. */
 function encodeScalar(value: unknown, path: string): unknown {
@@ -83,7 +87,8 @@ function encodeScalar(value: unknown, path: string): unknown {
     case "number":
       if (!Number.isFinite(value))
         throw new SurfaceError({ path: path, reason: "a number that is not finite" });
-      return value === 0 ? 0 : value;
+      // `-0` and `0` are one text: `JSON.stringify` writes both as `0`
+      return value;
     case "bigint":
       return { $bigint: value.toString() };
     case "symbol":
@@ -140,16 +145,24 @@ function encodeCollection(
     return {
       $set: [...object]
         .map((one) => textedOf(one, `${path}{}`, walk))
-        .sort(byText)
+        .sort()
         .map((one) => JSON.parse(one) as unknown),
     };
-  const entries = [...object.entries()].map(([key, one]): [string, string] => [
-    textedOf(key, `${path}<key>`, walk),
-    textedOf(one, `${path}<value>`, walk),
-  ]);
-  entries.sort((left, right) => byText(left[0], right[0]));
+  // sorted as texts, by key and then by value: equal keys of different values come in one order, whatever was put in first
+  const entries = [...object.entries()]
+    .map(
+      ([key, one]) =>
+        `${textedOf(key, `${path}<key>`, walk)}${ENTRY_SEPARATOR}${textedOf(one, `${path}<value>`, walk)}`,
+    )
+    .sort();
   return {
-    $map: entries.map(([key, one]) => [JSON.parse(key) as unknown, JSON.parse(one) as unknown]),
+    $map: entries.map((entry) => {
+      const at = entry.indexOf(ENTRY_SEPARATOR);
+      return [
+        JSON.parse(entry.slice(0, at)) as unknown,
+        JSON.parse(entry.slice(at + 1)) as unknown,
+      ];
+    }),
   };
 }
 
@@ -178,7 +191,7 @@ function encodeObject(object: object, path: string, walk: Walk): unknown {
     });
   // no prototype: a key `__proto__` is a key like any other, never the prototype setter
   const out = Object.create(null) as Record<string, unknown>;
-  for (const key of Object.keys(object).sort(byText)) {
+  for (const key of Object.keys(object).sort()) {
     const one = encode((object as Record<string, unknown>)[key], `${path}.${key}`, walk);
     if (one === undefined) continue;
     // a user key starting with `$` is escaped, so it never reads as one of the tagged encodings

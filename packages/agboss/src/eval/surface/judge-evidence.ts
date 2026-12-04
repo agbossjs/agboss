@@ -5,6 +5,10 @@ import { dtoSchemaHashOf } from "../../flow/runtime/join-keys.js";
 import { canonicalDigest } from "../../trust/canonical.js";
 import { promptIdentityDigest } from "../../trust/digests.js";
 
+/** The folder a judge's `./` files are read from: the one of the file that declares it, the working folder when none is known. */
+const directoryOf = (record: Pick<JudgeRecord, "source">): string[] =>
+  record.source === undefined ? [] : [dirname(record.source)];
+
 /**
  * A declarative judge's prompt identity (#1466): the criterion's files read and its texts, the variable
  * slots they name, and the DTO the model answers as. `renderedPrompt` is the criterion with the
@@ -18,7 +22,7 @@ export function judgeEvidenceOf(
 ): { readonly promptIdentityDigest: string } | undefined {
   if (!isDeclarativeJudge(record)) return undefined;
   const texts = promptPiecesOf(record.prompt).map((piece) =>
-    piece.kind === "file" ? read(resolve(dirname(record.source ?? "."), piece.path)) : piece.text,
+    piece.kind === "file" ? read(resolve(...directoryOf(record), piece.path)) : piece.text,
   );
   const slots = [
     ...new Set(
