@@ -4,6 +4,7 @@ import {
   type ErasureScope,
 } from "../infrastructure/execution-erasure.js";
 import { minutes, type Milliseconds } from "../units/index.js";
+import { isRecord, parsedJson } from "./erase-json.js";
 import { EMPTY, keptOf, progressOf, reported } from "./erase-report.js";
 import { reachedRags } from "./erase-rags.js";
 import { residueOf, withResidue } from "./erase-scrub.js";
@@ -31,26 +32,20 @@ import { actorJobRun } from "./erase-actor-run.js";
 const optionsText = (options: EraseOptions): string =>
   JSON.stringify({
     abandonUndo: options.abandonUndo === true,
-    ...(options.undoDrainTimeout === undefined
-      ? {}
-      : { undoDrainTimeout: options.undoDrainTimeout }),
+    undoDrainTimeout: options.undoDrainTimeout,
   });
 
 /** The options a job's text names; anything unreadable is the default (fail closed: no abandoned undo). */
 export function optionsOfJob(text: string): EraseOptions {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (typeof parsed !== "object" || parsed === null) return {};
-    const { abandonUndo, undoDrainTimeout } = parsed as Record<string, unknown>;
-    return {
-      abandonUndo: abandonUndo === true,
-      ...(typeof undoDrainTimeout === "number"
-        ? { undoDrainTimeout: undoDrainTimeout as Milliseconds }
-        : {}),
-    };
-  } catch {
-    return {};
-  }
+  const parsed = parsedJson(text);
+  if (!isRecord(parsed)) return {};
+  const { abandonUndo, undoDrainTimeout } = parsed;
+  return {
+    abandonUndo: abandonUndo === true,
+    ...(typeof undoDrainTimeout === "number"
+      ? { undoDrainTimeout: undoDrainTimeout as Milliseconds }
+      : {}),
+  };
 }
 
 /** The request as a durable job: opened (or found), run by this instance if it can take the job. */
@@ -157,7 +152,7 @@ export async function resumedErasures(surface: EraseSurface, state: SweepState):
     const skipped = new Set([...looked, ...state.failed.keys()]);
     const page = await surface.leases.unfinishedErasures(SWEEP_PAGE + skipped.size);
     const fresh = page.filter((job) => !skipped.has(job.jobId));
-    more = fresh.length > 0 && page.length === SWEEP_PAGE + skipped.size;
+    more = page.length === SWEEP_PAGE + skipped.size;
     for (const job of fresh) {
       looked.add(job.jobId);
       // an actor request is finished by an instance that holds the key it was sealed under; the others leave it

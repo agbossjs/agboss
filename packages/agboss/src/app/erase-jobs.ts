@@ -3,6 +3,7 @@ import {
   ErasureStatus,
   type ErasureJob,
 } from "../infrastructure/execution-erasure.js";
+import { isRecord, parsedJson } from "./erase-json.js";
 import { keptOf, progressOf, reported } from "./erase-report.js";
 import { ErasureCannotCancelError, ErasureUnknownJobError, census } from "./erase-scope.js";
 import { EraseStatus, type EraseReport } from "./erase-types.js";
@@ -44,14 +45,8 @@ async function reportOfJob(surface: EraseSurface, job: ErasureJob): Promise<Eras
 
 /** The final report a completed job kept (its `state`); `undefined` when the text is not one. */
 function storedReport(state: string): EraseReport | undefined {
-  try {
-    const parsed: unknown = JSON.parse(state);
-    return typeof parsed === "object" && parsed !== null && "jobId" in parsed
-      ? (parsed as EraseReport)
-      : undefined;
-  } catch {
-    return undefined;
-  }
+  const parsed = parsedJson(state);
+  return isRecord(parsed) && "jobId" in parsed ? (parsed as unknown as EraseReport) : undefined;
 }
 
 /** `app.erasureStatus`. */

@@ -12,9 +12,10 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts"],
     include: [
-      "tests/app/erase-data*.test.ts",
-      "tests/app/erase-actor*.test.ts",
-      "tests/app/erase-scope*.test.ts",
+      "tests/app/erase-*.test.ts",
+      "tests/rag/erase-rag*.test.ts",
+      "tests/pii/key-hierarchy.test.ts",
+      "tests/infrastructure/data-map.test.ts",
       "tests/infrastructure/actor-*.test.ts",
       "tests/infrastructure/erase*.test.ts",
       "tests/infrastructure/erasure-*.test.ts",
@@ -22,5 +23,6 @@ export default defineConfig({
       "tests/infrastructure/sqlite/sqlite-write-lock-wait.test.ts",
       "tests/run/new-run-id.test.ts",
     ],
+    exclude: ["tests/app/erase-kill.test.ts"],
   },
 });

@@ -4,6 +4,7 @@ import {
   type ErasureScope,
   type StoreErasure,
 } from "../infrastructure/execution-erasure.js";
+import { isRecord, parsedJson } from "./erase-json.js";
 import { SAMPLE, selectorText, type Census } from "./erase-scope.js";
 import type { EraseReport, EraseStatus, KeptReport, StoreReport } from "./erase-types.js";
 import { targetOf } from "./store-call-bound.js";
@@ -20,14 +21,8 @@ export interface Progress {
 export const EMPTY: Progress = { cancelled: 0, stores: {}, unfinishedUndo: [] };
 
 export function progressOf(state: string): Progress {
-  try {
-    const parsed: unknown = JSON.parse(state);
-    return typeof parsed === "object" && parsed !== null && "stores" in parsed
-      ? (parsed as Progress)
-      : EMPTY;
-  } catch {
-    return EMPTY;
-  }
+  const parsed = parsedJson(state);
+  return isRecord(parsed) && "stores" in parsed ? (parsed as unknown as Progress) : EMPTY;
 }
 
 export const reportOf = (store: StoreErasure): StoreReport => ({

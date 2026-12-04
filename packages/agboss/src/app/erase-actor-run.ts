@@ -6,6 +6,7 @@ import {
   type ErasureJob,
 } from "../infrastructure/execution-erasure.js";
 import { actorReported } from "./erase-actor-report.js";
+import { isRecord, parsedJson } from "./erase-json.js";
 import { keptOf, progressOf } from "./erase-report.js";
 import { ErasureError, ErasureNoKeyError } from "./erase-scope.js";
 import { latePausesNotice, openPausesOf } from "./erase-actor-pauses.js";
@@ -22,16 +23,8 @@ export const noKey = (): ErasureNoKeyError =>
 
 /** The organisation flag an actor job was opened with (its options, JSON without an id); anything unreadable is "no". */
 export function isOrgRequested(options: string): boolean {
-  try {
-    const parsed: unknown = JSON.parse(options);
-    return (
-      typeof parsed === "object" &&
-      parsed !== null &&
-      Reflect.get(parsed, "anonymiseOrgId") === true
-    );
-  } catch {
-    return false;
-  }
+  const parsed = parsedJson(options);
+  return isRecord(parsed) && parsed.anonymiseOrgId === true;
 }
 
 /**

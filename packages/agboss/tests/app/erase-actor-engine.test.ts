@@ -1,0 +1,517 @@
+/**
+ * #1471 (ADR-0037, #1453 decisions 46, 118 and 122) — the engine of an actor request on the in-memory and the SQLite
+ * stores: its report and its dry run, what it refuses and says, the job it leaves when a store fails, how that job is
+ * read back and finished by the recovery sweep (or left to an instance that holds its key).
+ */
+import { describe, expect, it } from "vitest";
+import { eraseDataIn, resumedErasures } from "../../src/app/erase-data.js";
+import { latePausesNotice, openPausesOf } from "../../src/app/erase-actor-pauses.js";
+import { erasureStatusIn } from "../../src/app/erase-jobs.js";
+import { keptOf } from "../../src/app/erase-report.js";
+import {
+  ErasureBlockedByPausesError,
+  ErasureError,
+  ErasureNoKeyError,
+} from "../../src/app/erase-scope.js";
+import type { EraseSurface } from "../../src/app/erase-surface.js";
+import { EraseStatus, type EraseOptions, type EraseSelection } from "../../src/app/erase-types.js";
+import { ActorKeyring } from "../../src/infrastructure/actor-keys.js";
+import { ErasureKind, ErasureStatus } from "../../src/infrastructure/execution-erasure.js";
+import { PauseStatus } from "../../src/infrastructure/pause-record.js";
+import { pauseOf } from "../../src/testing/contracts/paused-execution-data.js";
+import { minutes } from "../../src/units/index.js";
+import { BACKENDS, KEY, eraseActor, swept, type ActorBackend } from "./erase-actor.fixture.js";
+
+const ACTOR = "emp-7";
+const NOTICE_ACTOR =
+  "only the identity is replaced (actor.id and assignees, and the organisation when asked): the decisions, their times and the free text an actor wrote stay, and so does every other owner's data; an id that is also an owner's (thread owner, tree owner, a cancel's actor) is not an actor's here: erase it with the owner selector";
+const OTHER_KEY = new ActorKeyring({ key: "another-anonymisation-key" });
+
+/** A selection a caller outside the types could hand over. */
+const selectionOf = (json: string): EraseSelection => JSON.parse(json) as EraseSelection;
+
+const open = (backend: ActorBackend, pauseId: string, assignees: readonly string[]) =>
+  backend.pauses.findOrCreateByStepKey({
+    ...pauseOf(pauseId, `run-1:s:1:${pauseId}`),
+    tenantId: "acme",
+    assignees,
+    status: PauseStatus.Pending,
+  });
+
+/** The engine's three stores and one that fails the first `fails` times it is asked to anonymise. */
+const failing = (backend: ActorBackend, fails: number, over: Partial<EraseSurface> = {}) => {
+  let left = fails;
+  const calls = { count: 0 };
+  const bad = {
+    anonymiseActor: () => {
+      calls.count += 1;
+      if (left > 0) {
+        left -= 1;
+        return Promise.reject(new Error("bad store is down"));
+      }
+      return Promise.resolve({ rows: 1 });
+    },
+  };
+  return {
+    calls,
+    surface: backend.surface({
+      stores: {
+        records: backend.records,
+        pausedExecutions: backend.pauses,
+        executionHistory: backend.history,
+        bad,
+      },
+      ...over,
+    }),
+  };
+};
+
+describe.each(BACKENDS.map((make) => [make().name, make] as const))(
+  "#1471: the engine of an actor request (%s)",
+  (_name, make) => {
+    it("reports the pseudonym and never the id, with nothing cancelled and nothing out of reach said away", async () => {
+      const backend = make();
+      await open(backend, "p-1", [ACTOR, "emp-8"]);
+      const report = await eraseActor(backend, { tenantId: "acme", actorId: ACTOR });
+      expect(report).toStrictEqual({
+        jobId: report.jobId,
+        status: "completed",
+        selector: { tenantId: "acme", actorPseudonym: KEY.pseudonymOf("acme", ACTOR) },
+        trees: { total: 0, cancelled: 0, notSelected: 0 },
+        stores: report.stores,
+        kept: keptOf(backend.surface()),
+        unfinishedUndo: [],
+        notices: [NOTICE_ACTOR],
+        outOfReach: {
+          tracingBackend: true,
+          logs: true,
+          backups: true,
+          inFlightObjectStoragePuts: true,
+          gitEvalCases: {
+            selector: "--tenant acme",
+            erasedExecutionCount: 0,
+            erasedThreadCount: 0,
+            sampleExecutionIds: [],
+            sampleThreadIds: [],
+            truncated: false,
+          },
+        },
+      });
+      expect(Object.keys(report.stores)).toStrictEqual([
+        "records",
+        "pausedExecutions",
+        "executionHistory",
+      ]);
+      expect(report.stores.pausedExecutions).toStrictEqual({
+        erased: {},
+        tombstoned: {},
+        cleared: {},
+        anonymised: report.stores.pausedExecutions?.anonymised,
+        notSelected: [],
+      });
+      expect(report.stores.pausedExecutions?.anonymised?.pauses).toBe(1);
+    });
+
+    it("a dry run says nothing but the notice when no pause or execution names the actor", async () => {
+      const backend = make();
+      const report = await eraseActor(
+        backend,
+        { tenantId: "acme", actorId: ACTOR },
+        { dryRun: true },
+      );
+      expect(report.notices).toStrictEqual([NOTICE_ACTOR]);
+      expect(report.status).toBe(EraseStatus.DryRun);
+      expect(report.selector).toStrictEqual({
+        tenantId: "acme",
+        actorPseudonym: KEY.pseudonymOf("acme", ACTOR),
+      });
+      expect(report.stores).toStrictEqual({});
+      expect(report.trees).toStrictEqual({ total: 0, cancelled: 0, notSelected: 0 });
+    });
+
+    it("a dry run names the pauses it would refuse on, or move, in the singular and the plural", async () => {
+      const backend = make();
+      await open(backend, "p-1", [ACTOR]);
+      const one = await eraseActor(backend, { tenantId: "acme", actorId: ACTOR }, { dryRun: true });
+      expect(one.notices).toStrictEqual([
+        NOTICE_ACTOR,
+        "1 open pause names this actor as the one assignee: the request is refused until they are reassigned or reassignOpenPausesTo is given",
+      ]);
+      await open(backend, "p-2", [ACTOR]);
+      await open(backend, "p-3", [ACTOR, "emp-8"]);
+      const two = await eraseActor(backend, { tenantId: "acme", actorId: ACTOR }, { dryRun: true });
+      expect(two.notices[1]).toBe(
+        "2 open pauses name this actor as the one assignee: the request is refused until they are reassigned or reassignOpenPausesTo is given",
+      );
+      const moved = await eraseActor(
+        backend,
+        { tenantId: "acme", actorId: ACTOR },
+        { dryRun: true, reassignOpenPausesTo: "emp-9" },
+      );
+      expect(moved.notices[1]).toBe("2 open pauses would be reassigned to reassignOpenPausesTo");
+      const rest = make();
+      await open(rest, "p-1", [ACTOR]);
+      const single = await eraseActor(
+        rest,
+        { tenantId: "acme", actorId: ACTOR },
+        { dryRun: true, reassignOpenPausesTo: "emp-9" },
+      );
+      expect(single.notices[1]).toBe("1 open pause would be reassigned to reassignOpenPausesTo");
+    });
+
+    it("a dry run says an id that is also an owner's is not replaced, trees and threads counted", async () => {
+      const backend = make();
+      await backend.leases.claimExecutionId({
+        executionId: "e-1",
+        tenantId: "acme",
+        ownerId: ACTOR,
+        threadId: "t-1",
+      });
+      const one = await eraseActor(backend, { tenantId: "acme", actorId: ACTOR }, { dryRun: true });
+      expect(one.notices).toStrictEqual([
+        NOTICE_ACTOR,
+        "this id is also an owner: 1 execution tree and 1 thread keep it as their owner key (the thread owner, the tree's owner, the actor of a cancel) — this request does not replace it, the owner selector erases it",
+      ]);
+      await backend.leases.claimExecutionId({
+        executionId: "e-2",
+        tenantId: "acme",
+        ownerId: ACTOR,
+        threadId: "t-2",
+      });
+      const two = await eraseActor(backend, { tenantId: "acme", actorId: ACTOR }, { dryRun: true });
+      expect(two.notices[1]).toContain("2 execution trees and 2 threads keep it");
+      const treesOnly = make();
+      await treesOnly.leases.claimExecutionId({
+        executionId: "e-1",
+        tenantId: "acme",
+        ownerId: ACTOR,
+      });
+      const bare = await eraseActor(
+        treesOnly,
+        { tenantId: "acme", actorId: ACTOR },
+        { dryRun: true },
+      );
+      expect(bare.notices[1]).toContain("1 execution tree and 0 threads keep it");
+    });
+
+    it("refuses a request whose texts are no text, or whose reassignment is the actor itself", async () => {
+      const backend = make();
+      const run = (selection: EraseSelection, options?: EraseOptions) =>
+        eraseDataIn(backend.surface(), selection, options);
+      await expect(run(selectionOf('{"actorId":""}'))).rejects.toThrow(
+        new ErasureError("actorId is a non-empty text"),
+      );
+      await expect(run(selectionOf('{"actorId":7}'))).rejects.toThrow(
+        "actorId is a non-empty text",
+      );
+      await expect(run(selectionOf('{"tenantId":"","actorId":"a"}'))).rejects.toThrow(
+        "tenantId is a non-empty text",
+      );
+      await expect(run({ actorId: "a" }, { reassignOpenPausesTo: "" })).rejects.toThrow(
+        "reassignOpenPausesTo is a non-empty text",
+      );
+      await expect(run({ actorId: "a" }, { reassignOpenPausesTo: "a" })).rejects.toThrow(
+        "reassignOpenPausesTo is another assignee than the actor",
+      );
+      expect(await backend.leases.unfinishedErasures(5)).toStrictEqual([]);
+    });
+
+    it("refuses an instance with no key, in words, before anything is read", async () => {
+      const backend = make();
+      const refused = await eraseDataIn(
+        backend.surface({ keyring: undefined }),
+        { actorId: ACTOR },
+        { dryRun: true },
+      ).catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(ErasureNoKeyError);
+      expect(refused).toHaveProperty(
+        "message",
+        "an actor cannot be anonymised here: name @DatabaseStorage({ anonymisationSecret }) or piiSecret, the same on every instance",
+      );
+    });
+
+    it("refuses a store that names actors and cannot anonymise them, before a job is opened", async () => {
+      const backend = make();
+      const refusal = await eraseActor(backend, { actorId: ACTOR }, undefined, {
+        stores: { ledger: new Silent() },
+      }).catch((error: unknown) => error);
+      expect(refusal).toBeInstanceOf(ErasureError);
+      expect(refusal).toHaveProperty(
+        "message",
+        "the ledger store (Silent) names actors and cannot anonymise them: it has no anonymiseActor",
+      );
+      expect(await backend.leases.unfinishedErasures(5)).toStrictEqual([]);
+    });
+
+    it("refuses a store that holds personal data and cannot erase it, before a job is opened", async () => {
+      const backend = make();
+      const refusal = await eraseDataIn(
+        backend.surface({ stores: { ledger: new Silent() } }),
+        {},
+      ).catch((error: unknown) => error);
+      expect(refusal).toBeInstanceOf(ErasureError);
+      expect(refusal).toHaveProperty(
+        "message",
+        "the ledger store (Silent) holds personal data and cannot erase it: it has no eraseData",
+      );
+      expect(await backend.leases.unfinishedErasures(5)).toStrictEqual([]);
+    });
+
+    it("a store with a data map of nothing but kept collections needs neither", async () => {
+      const backend = make();
+      const report = await eraseDataIn(backend.surface({ stores: { ledger: new Quiet() } }), {
+        tenantId: "acme",
+      });
+      expect(report.status).toBe(EraseStatus.Completed);
+      expect(
+        (
+          await eraseActor(backend, { actorId: ACTOR }, undefined, {
+            stores: { ledger: new Quiet() },
+          })
+        ).status,
+      ).toBe(EraseStatus.Completed);
+    });
+
+    it("refuses to move pauses when the instance cannot reassign, and names the sole pauses when none is given", async () => {
+      const backend = make();
+      await open(backend, "p-1", [ACTOR]);
+      await expect(
+        eraseActor(
+          backend,
+          { tenantId: "acme", actorId: ACTOR },
+          { reassignOpenPausesTo: "emp-9" },
+        ),
+      ).rejects.toThrow(new ErasureError("this instance cannot reassign pauses"));
+      const refused = await eraseActor(backend, { tenantId: "acme", actorId: ACTOR }).catch(
+        (error: unknown) => error,
+      );
+      expect(refused).toBeInstanceOf(ErasureBlockedByPausesError);
+      expect(await backend.leases.unfinishedErasures(5)).toStrictEqual([]);
+    });
+
+    it("says the pauses opened while the request ran, whose only assignee is now the pseudonym", async () => {
+      const backend = make();
+      const late = {
+        anonymiseActor: async () => {
+          await open(backend, "late-1", [KEY.pseudonymOf("acme", ACTOR)]);
+          return {};
+        },
+      };
+      const report = await eraseActor(backend, { tenantId: "acme", actorId: ACTOR }, undefined, {
+        stores: { records: backend.records, pausedExecutions: backend.pauses, late },
+      });
+      expect(report.notices).toStrictEqual([
+        NOTICE_ACTOR,
+        "1 open pause has only the anonymised actor as the one assignee (opened while the request ran: late-1): reassign it (app.reassignPause)",
+      ]);
+    });
+
+    it("a request that failed in a store leaves its job running, reported with its pseudonym and the stores done", async () => {
+      const backend = make();
+      await open(backend, "p-1", [ACTOR, "emp-8"]);
+      const { surface } = failing(backend, 1);
+      await expect(eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR })).rejects.toThrow(
+        "bad store is down",
+      );
+      const [job] = await backend.leases.unfinishedErasures(5);
+      expect(job?.status).toBe(ErasureStatus.Erasing);
+      const jobId = job?.jobId ?? "";
+      const status = await erasureStatusIn(surface, jobId);
+      expect(status?.status).toBe(EraseStatus.Running);
+      expect(status?.jobId).toBe(jobId);
+      expect(status?.selector).toStrictEqual({
+        tenantId: "acme",
+        actorPseudonym: KEY.pseudonymOf("acme", ACTOR),
+      });
+      expect(Object.keys(status?.stores ?? {})).toStrictEqual([
+        "records",
+        "pausedExecutions",
+        "executionHistory",
+      ]);
+      expect(status?.notices).toStrictEqual([NOTICE_ACTOR]);
+    });
+
+    it("asking again for the same actor resumes that job and skips the stores that are done", async () => {
+      const backend = make();
+      const { surface, calls } = failing(backend, 1);
+      await expect(eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR })).rejects.toThrow();
+      const [job] = await backend.leases.unfinishedErasures(5);
+      await backend.clock.advance(minutes(2));
+      const report = await eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR });
+      expect(report.jobId).toBe(job?.jobId);
+      expect(report.status).toBe(EraseStatus.Completed);
+      expect(calls.count).toBe(2);
+      expect(await erasureStatusIn(surface, report.jobId)).toStrictEqual(report);
+    });
+
+    it("refuses the organisation for an actor whose job already runs without it", async () => {
+      const backend = make();
+      const { surface } = failing(backend, 1);
+      await expect(eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR })).rejects.toThrow();
+      await backend.clock.advance(minutes(2));
+      await expect(
+        eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR }, { anonymiseOrgId: true }),
+      ).rejects.toThrow(
+        new ErasureError(
+          "a request for this actor is already running without its organisation: ask again for the organisation once it has completed",
+        ),
+      );
+    });
+
+    it("another instance's request for the same actor is said to run, not run twice", async () => {
+      const backend = make();
+      const { surface } = failing(backend, 1);
+      await expect(eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR })).rejects.toThrow();
+      const report = await eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR });
+      expect(report.status).toBe(EraseStatus.Running);
+      expect(Object.keys(report.stores)).toStrictEqual([
+        "records",
+        "pausedExecutions",
+        "executionHistory",
+      ]);
+      expect(report.notices).toStrictEqual([NOTICE_ACTOR]);
+    });
+
+    it("a tenant's erasure calls its actors' unfinished jobs off, and they read back as cancelled", async () => {
+      const backend = make();
+      const { surface } = failing(backend, 1);
+      await expect(eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR })).rejects.toThrow();
+      const [job] = await backend.leases.unfinishedErasures(5);
+      await eraseDataIn(backend.surface({ stores: {} }), { tenantId: "acme" });
+      const status = await erasureStatusIn(surface, job?.jobId ?? "");
+      expect(status?.status).toBe(EraseStatus.Cancelled);
+      expect(status?.selector.tenantId).toBe("acme");
+    });
+
+    it("the sweep leaves an actor job to an instance that holds the key, and tells nothing of it", async () => {
+      const backend = make();
+      const { surface, calls } = failing(backend, 1);
+      await expect(eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR })).rejects.toThrow();
+      await backend.clock.advance(minutes(2));
+      const told: string[] = [];
+      const state = { failed: new Map<string, number>(), onFailure: (t: string) => told.push(t) };
+      const keyless = backend.surface({ keyring: undefined });
+      expect(await resumedErasures(keyless, state)).toBe(0);
+      expect(told).toStrictEqual([]);
+      expect([...state.failed.keys()]).toHaveLength(1);
+      expect(calls.count).toBe(1);
+      expect(await resumedErasures(failingSurface(surface), state)).toBe(0);
+    });
+
+    it("the sweep finishes an actor job with the key that sealed it, and a tenant job needs no key", async () => {
+      const backend = make();
+      const { surface } = failing(backend, 1);
+      await expect(eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR })).rejects.toThrow();
+      await backend.leases.openErasure({
+        jobId: "tenant-job",
+        selector: { kind: ErasureKind.Tenant, tenantId: "other" },
+        options: "{}",
+      });
+      await backend.clock.advance(minutes(2));
+      const told: string[] = [];
+      const state = { failed: new Map<string, number>(), onFailure: (t: string) => told.push(t) };
+      expect(
+        await resumedErasures(backend.surface({ keyring: undefined, stores: {} }), state),
+      ).toBe(1);
+      expect(await swept(surface)).toBe(1);
+      expect(await backend.leases.unfinishedErasures(5)).toStrictEqual([]);
+    });
+
+    it("the sweep tells a job it cannot finish when the key is not the one that sealed it", async () => {
+      const backend = make();
+      const { surface } = failing(backend, 1);
+      await expect(eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR })).rejects.toThrow();
+      await backend.clock.advance(minutes(2));
+      const told: string[] = [];
+      const state = { failed: new Map<string, number>(), onFailure: (t: string) => told.push(t) };
+      expect(await resumedErasures(backend.surface({ keyring: OTHER_KEY }), state)).toBe(0);
+      expect(told).toHaveLength(1);
+      expect(told[0]).toContain(
+        "the actor of this request cannot be read: the key it was sealed under is not this instance's",
+      );
+      expect(told[0]).not.toContain(ACTOR);
+    });
+
+    it("a job whose rewrite was taken is rebuilt from its seal, and left when the seal cannot be opened", async () => {
+      const backend = make();
+      const { surface } = failing(backend, 1);
+      await expect(eraseDataIn(surface, { tenantId: "acme", actorId: ACTOR })).rejects.toThrow();
+      backend.dropRewrites("acme");
+      await backend.clock.advance(minutes(2));
+      const told: string[] = [];
+      const state = { failed: new Map<string, number>(), onFailure: (t: string) => told.push(t) };
+      expect(await resumedErasures(backend.surface({ keyring: OTHER_KEY }), state)).toBe(0);
+      expect(told[0]).toContain(
+        "this actor request has no rewrite on record and its actor cannot be read with this instance's key: it is left for an instance whose key opens it",
+      );
+      expect(await swept(surface)).toBe(1);
+    });
+  },
+);
+
+/** The surface with one more look of the same stores: what another instance with the key would hold. */
+const failingSurface = (surface: EraseSurface): EraseSurface => surface;
+
+/** A store that keeps personal data and can neither erase nor anonymise it. */
+class Silent {
+  readonly kind = "silent";
+  static readonly dataMap = {
+    collections: {
+      people: {
+        erasure: "delete",
+        keys: { tenant: "tenant_id" },
+        columns: { who: "identity", tenant_id: "none" },
+        actorColumns: ["who"],
+      },
+    },
+  } as const;
+}
+
+/** A store of nothing but amounts: nothing to erase, nobody to anonymise. */
+class Quiet {
+  readonly kind = "quiet";
+  static readonly dataMap = {
+    collections: {
+      totals: { erasure: "keep", keys: {}, columns: { spent: "amount", scope: "none" } },
+    },
+  } as const;
+}
+
+describe("#1471: the open pauses of an actor", () => {
+  it("are the pending pauses of every store that tells, the sole assignee marked", async () => {
+    const backend = BACKENDS[0]?.() ?? failed();
+    await open(backend, "p-sole", [ACTOR]);
+    await open(backend, "p-shared", [ACTOR, "emp-8"]);
+    await open(backend, "p-other", ["emp-8"]);
+    const found = await openPausesOf(backend.surface(), "acme", ACTOR);
+    expect(found.toSorted((a, b) => a.pauseId.localeCompare(b.pauseId))).toStrictEqual([
+      { pauseId: "p-shared", isSoleAssignee: false },
+      { pauseId: "p-sole", isSoleAssignee: true },
+    ]);
+    expect(
+      await openPausesOf(backend.surface({ stores: { plain: {} } }), "acme", ACTOR),
+    ).toStrictEqual([]);
+  });
+
+  it("are said in a sentence naming at most five of them, and none when nobody is left sole", () => {
+    expect(latePausesNotice([])).toBeUndefined();
+    expect(latePausesNotice([{ pauseId: "p-1", isSoleAssignee: false }])).toBeUndefined();
+    expect(latePausesNotice([{ pauseId: "p-1", isSoleAssignee: true }])).toBe(
+      "1 open pause has only the anonymised actor as the one assignee (opened while the request ran: p-1): reassign it (app.reassignPause)",
+    );
+    const many = Array.from({ length: 6 }, (_, i) => ({
+      pauseId: `p-${String(i)}`,
+      isSoleAssignee: true,
+    }));
+    expect(latePausesNotice(many)).toBe(
+      "6 open pauses have only the anonymised actor as the one assignee (opened while the request ran: p-0, p-1, p-2, p-3, p-4, …): reassign them (app.reassignPause)",
+    );
+    expect(latePausesNotice(many.slice(0, 5))).toBe(
+      "5 open pauses have only the anonymised actor as the one assignee (opened while the request ran: p-0, p-1, p-2, p-3, p-4): reassign them (app.reassignPause)",
+    );
+  });
+});
+
+function failed(): never {
+  throw new Error("a backend");
+}

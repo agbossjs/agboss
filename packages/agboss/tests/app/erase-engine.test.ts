@@ -1,0 +1,1042 @@
+/**
+ * #1471 (ADR-0037) — the engine of `app.eraseData` for a tenant, an owner or a thread, on the in-memory and the SQLite
+ * lease stores: the report it builds, the drain of the live trees, the progress it saves per store, the status and
+ * cancel of a request, the scrub of the write-ahead log and the recovery sweep that finishes what nobody runs.
+ */
+import { describe, expect, it } from "vitest";
+import { eraseDataIn, optionsOfJob, resumedErasures } from "../../src/app/erase-data.js";
+import { cancelErasureIn, erasureStatusIn } from "../../src/app/erase-jobs.js";
+import {
+  EMPTY,
+  keptOf,
+  progressOf,
+  reportOf,
+  reported,
+  type Progress,
+} from "../../src/app/erase-report.js";
+import { residueOf, withResidue } from "../../src/app/erase-scrub.js";
+import { ErasureError, SAMPLE, type Census } from "../../src/app/erase-scope.js";
+import type { EraseSurface } from "../../src/app/erase-surface.js";
+import { EraseStatus, type EraseReport } from "../../src/app/erase-types.js";
+import {
+  DurableExecutionStatus,
+  type DurableExecutionState,
+  type ExecutionCancelRequest,
+  type ExecutionTreeOfThread,
+  type ExecutionControl,
+} from "../../src/app/execution-control.js";
+import { ExecutionCancelOutcome } from "../../src/app/execution-control.js";
+import {
+  ErasureKind,
+  ErasureStatus,
+  type ErasureScope,
+  type ErasureTarget,
+  type StoreErasure,
+} from "../../src/infrastructure/execution-erasure.js";
+import { minutes, seconds, usd, type Milliseconds } from "../../src/units/index.js";
+import { applicationContextOf } from "../../src/flow/context/application-context.js";
+import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
+import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
+import { RagSource } from "../../src/rag/rag-source.js";
+import { RagScope, type RagDeleteOptions } from "../../src/rag/types.js";
+import { VirtualClock } from "../../src/testing/clock.js";
+import { storeClockOf } from "../helpers/store-clock.js";
+import { BACKENDS, type ActorBackend } from "./erase-actor.fixture.js";
+
+const KEPT_WHY = "opaque ids, fence state, amounts or marks: no personal data";
+const owner = (ownerId: string): ErasureScope => ({
+  kind: ErasureKind.Owner,
+  tenantId: "default",
+  ownerId,
+});
+const tenantScope: ErasureScope = { kind: ErasureKind.Tenant, tenantId: "default" };
+const threadScope = (threadId: string): ErasureScope => ({
+  kind: ErasureKind.Thread,
+  tenantId: "default",
+  threadId,
+});
+
+const censusOf = (over: Partial<Census> = {}): Census => ({
+  total: 0,
+  notSelected: 0,
+  executions: [],
+  threads: new Set(),
+  ...over,
+});
+
+const stored = (erased: number): StoreErasure => ({
+  erased: { rows: erased },
+  tombstoned: {},
+  cleared: {},
+  notSelected: [],
+});
+
+describe("#1471: the report of a request", () => {
+  it("a store's report keeps its four counts", () => {
+    expect(
+      reportOf({
+        erased: { a: 1 },
+        tombstoned: { b: 2 },
+        cleared: { c: 3 },
+        notSelected: ["d"],
+      }),
+    ).toStrictEqual({
+      erased: { a: 1 },
+      tombstoned: { b: 2 },
+      cleared: { c: 3 },
+      notSelected: ["d"],
+    });
+  });
+
+  it("names the collections that stay, by store, with why", () => {
+    const [backend] = BACKENDS.map((make) => make());
+    expect(keptOf(backend?.surface() ?? failed())).toStrictEqual(
+      ["config_versions", "agboss_snapshots", "agboss_builds", "agboss_build_instances"].map(
+        (collection) => ({ store: "records", collection, why: KEPT_WHY }),
+      ),
+    );
+    expect(keptOf({ stores: {} })).toStrictEqual([]);
+    expect(keptOf({ stores: { plain: {} } })).toStrictEqual([]);
+  });
+
+  it("reads a progress record, and anything else is empty", () => {
+    const progress: Progress = {
+      cancelled: 2,
+      stores: { records: reportOf(stored(4)) },
+      unfinishedUndo: ["r-1"],
+    };
+    expect(progressOf(JSON.stringify(progress))).toStrictEqual(progress);
+    expect(progressOf("not json")).toBe(EMPTY);
+    expect(progressOf("null")).toBe(EMPTY);
+    expect(progressOf("7")).toBe(EMPTY);
+    expect(progressOf('{"cancelled":1}')).toBe(EMPTY);
+    expect(progressOf('"stores"')).toBe(EMPTY);
+    expect(EMPTY).toStrictEqual({ cancelled: 0, stores: {}, unfinishedUndo: [] });
+  });
+
+  it("an owner's report names who is selected, the notice of actors and the census", () => {
+    const executions = Array.from({ length: SAMPLE }, (_, i) => `e-${String(i)}`);
+    const report = reported(
+      owner("u-1"),
+      { jobId: "job-1", status: EraseStatus.Completed },
+      {
+        progress: { cancelled: 3, stores: { records: reportOf(stored(1)) }, unfinishedUndo: ["r"] },
+        census: censusOf({ total: SAMPLE, notSelected: 1, executions, threads: new Set(["t-1"]) }),
+        kept: [{ store: "records", collection: "c", why: "w" }],
+      },
+    );
+    expect(report).toStrictEqual({
+      jobId: "job-1",
+      status: "completed",
+      selector: { tenantId: "default", ownerId: "u-1" },
+      trees: { total: SAMPLE, cancelled: 3, notSelected: 1 },
+      stores: { records: reportOf(stored(1)) },
+      kept: [{ store: "records", collection: "c", why: "w" }],
+      unfinishedUndo: ["r"],
+      notices: [
+        "identities recorded as actors in other owners' executions (who answered a pause, who was assigned, who gave a command) are not selected by an owner: anonymise each with the actor selector",
+        "1 execution tree of this tenant carry neither the owner this request names nor a record that ties them to one (they were started without it): an owner's erasure does not select them, a tenant erasure does",
+      ],
+      outOfReach: {
+        tracingBackend: true,
+        logs: true,
+        backups: true,
+        inFlightObjectStoragePuts: true,
+        gitEvalCases: {
+          selector: "--tenant default --owner u-1",
+          erasedExecutionCount: SAMPLE,
+          erasedThreadCount: 1,
+          sampleExecutionIds: executions,
+          sampleThreadIds: ["t-1"],
+          truncated: false,
+        },
+      },
+    });
+  });
+
+  it("a thread's report selects by thread and says its trees in the plural", () => {
+    const report = reported(
+      threadScope("t-1"),
+      { jobId: "job-2", status: EraseStatus.DryRun },
+      { progress: EMPTY, census: censusOf({ notSelected: 2 }), kept: [] },
+    );
+    expect(report.selector).toStrictEqual({ tenantId: "default", threadId: "t-1" });
+    expect(report.notices).toStrictEqual([
+      "2 execution trees of this tenant carry neither the thread this request names nor a record that ties them to one (they were started without it): a thread's erasure does not select them, a tenant erasure does",
+    ]);
+    expect(report.outOfReach.gitEvalCases.selector).toBe("--tenant default --thread t-1");
+  });
+
+  it("a tenant's report has neither notice and the sample is cut at 100", () => {
+    const executions = Array.from({ length: SAMPLE + 1 }, (_, i) => `e-${String(i)}`);
+    const threads = new Set(Array.from({ length: SAMPLE + 1 }, (_, i) => `t-${String(i)}`));
+    const report = reported(
+      tenantScope,
+      { jobId: "job-3", status: EraseStatus.Completed },
+      {
+        progress: EMPTY,
+        census: censusOf({ total: SAMPLE + 1, executions, threads }),
+        kept: [],
+      },
+    );
+    expect(report.selector).toStrictEqual({ tenantId: "default" });
+    expect(report.notices).toStrictEqual([]);
+    expect(report.outOfReach.gitEvalCases.sampleExecutionIds).toStrictEqual(
+      executions.slice(0, SAMPLE),
+    );
+    expect(report.outOfReach.gitEvalCases.sampleThreadIds).toStrictEqual(
+      [...threads].slice(0, SAMPLE),
+    );
+    expect(report.outOfReach.gitEvalCases.truncated).toBe(true);
+  });
+
+  it("is truncated when only the executions or only the threads pass the sample, and not at it", () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => `x-${String(i)}`);
+    const truncated = (total: number, threads: number): boolean =>
+      reported(
+        tenantScope,
+        { jobId: "j", status: EraseStatus.Completed },
+        {
+          progress: EMPTY,
+          census: censusOf({
+            total,
+            executions: many(Math.min(total, SAMPLE)),
+            threads: new Set(many(threads)),
+          }),
+          kept: [],
+        },
+      ).outOfReach.gitEvalCases.truncated;
+    expect(truncated(SAMPLE, SAMPLE)).toBe(false);
+    expect(truncated(SAMPLE + 1, 0)).toBe(true);
+    expect(truncated(0, SAMPLE + 1)).toBe(true);
+  });
+});
+
+/** A store that is erased by scope and counts how often. */
+class Counting {
+  calls = 0;
+  readonly seen: ErasureTarget[] = [];
+  constructor(
+    private readonly erased: number,
+    private readonly failure?: Error,
+  ) {}
+  eraseData(target: ErasureTarget): Promise<StoreErasure> {
+    this.calls += 1;
+    this.seen.push(target);
+    return this.failure === undefined
+      ? Promise.resolve(stored(this.erased))
+      : Promise.reject(this.failure);
+  }
+}
+
+/** The runs a fake control keeps, by root, and what it was told. */
+class Control implements ExecutionControl {
+  readonly cancelled: ExecutionCancelRequest[] = [];
+  readonly states = new Map<string, DurableExecutionState>();
+  /** When set, a root is over once this many reads of its state were made. */
+  readonly overAfter = new Map<string, number>();
+  reads = new Map<string, number>();
+  cancelExecution(request: ExecutionCancelRequest) {
+    this.cancelled.push(request);
+    return Promise.resolve(ExecutionCancelOutcome.Requested);
+  }
+  executionStateOf(tree: ExecutionTreeOfThread): Promise<DurableExecutionState> {
+    const read = (this.reads.get(tree.rootExecutionId) ?? 0) + 1;
+    this.reads.set(tree.rootExecutionId, read);
+    const after = this.overAfter.get(tree.rootExecutionId);
+    if (after !== undefined && read > after)
+      return Promise.resolve({ status: DurableExecutionStatus.Cancelled });
+    return Promise.resolve(
+      this.states.get(tree.rootExecutionId) ?? { status: DurableExecutionStatus.Running },
+    );
+  }
+  claimExecutionId() {
+    return Promise.resolve(true);
+  }
+}
+
+/** A clock a test steps by its sleeps. */
+const steppedClock = () => {
+  let at = 1_000_000;
+  const sleeps: number[] = [];
+  return {
+    sleeps,
+    clock: {
+      now: () => new Date(at),
+      sleep: (delay: Milliseconds) => {
+        sleeps.push(delay);
+        at += delay;
+        return Promise.resolve();
+      },
+    },
+  };
+};
+
+const seedTrees = async (backend: ActorBackend, owners: Record<string, string | undefined>) => {
+  for (const [id, ownerId] of Object.entries(owners))
+    await backend.leases.claimExecutionId({
+      executionId: id,
+      tenantId: "default",
+      ...(ownerId === undefined ? {} : { ownerId, threadId: `thread-${id}` }),
+    });
+};
+
+describe.each(BACKENDS.map((make) => [make().name, make] as const))(
+  "#1471: the drain and the erasure of a request (%s)",
+  (_name, make) => {
+    it("cancels every live tree, waits for its undo one second at a time and erases after", async () => {
+      const backend = make();
+      await seedTrees(backend, { a: "u-1", b: "u-1", c: "u-2" });
+      const control = new Control();
+      control.overAfter.set("a", 2);
+      control.overAfter.set("b", 0);
+      const { clock, sleeps } = steppedClock();
+      const store = new Counting(5);
+      const report = await eraseDataIn(
+        backend.surface({ control, clock, stores: { first: store } }),
+        { ownerId: "u-1" },
+      );
+      expect(report.status).toBe(EraseStatus.Completed);
+      expect(report.trees).toStrictEqual({ total: 2, cancelled: 2, notSelected: 0 });
+      expect(report.unfinishedUndo).toStrictEqual([]);
+      expect(report.stores).toStrictEqual({ first: reportOf(stored(5)) });
+      expect(sleeps).toStrictEqual([1000, 1000]);
+      expect(control.cancelled).toStrictEqual([
+        { tenantId: "default", rootExecutionId: "a", threadId: "thread-a", ownerId: "u-1" },
+        { tenantId: "default", rootExecutionId: "b", threadId: "thread-b", ownerId: "u-1" },
+      ]);
+      expect(store.seen[0]?.scope).toStrictEqual(owner("u-1"));
+      expect(await store.seen[0]?.keys()).toStrictEqual({
+        roots: ["a", "b"],
+        threads: ["thread-a", "thread-b"],
+      });
+    });
+
+    it("a tree with no thread is cancelled under an empty thread, and states of each kind decide who is live", async () => {
+      const backend = make();
+      await seedTrees(backend, { bare: undefined });
+      const control = new Control();
+      const { clock } = steppedClock();
+      await eraseDataIn(
+        backend.surface({ control, clock, stores: {} }),
+        {},
+        { undoDrainTimeout: 0 as Milliseconds },
+      );
+      expect(control.cancelled).toStrictEqual([
+        { tenantId: "default", rootExecutionId: "bare", threadId: "", ownerId: undefined },
+      ]);
+    });
+
+    it.each([
+      [DurableExecutionStatus.NotStarted, false],
+      [DurableExecutionStatus.Finished, false],
+      [DurableExecutionStatus.Failed, false],
+      [DurableExecutionStatus.Cancelled, false],
+      [DurableExecutionStatus.Stopped, false],
+      [DurableExecutionStatus.Running, true],
+      [DurableExecutionStatus.Paused, true],
+    ] as const)("a tree that is %s is live: %s", async (status, isLive) => {
+      const backend = make();
+      await seedTrees(backend, { a: "u-1" });
+      const control = new Control();
+      control.states.set("a", statusState(status));
+      const { clock } = steppedClock();
+      const report = await eraseDataIn(
+        backend.surface({ control, clock, stores: {} }),
+        { ownerId: "u-1" },
+        { undoDrainTimeout: 0 as Milliseconds },
+      );
+      expect(report.unfinishedUndo).toStrictEqual(isLive ? ["a"] : []);
+      expect(report.status).toBe(isLive ? EraseStatus.BlockedByUndo : EraseStatus.Completed);
+    });
+
+    it("an undo that does not drain blocks the request for the default 30 seconds, then reports it and erases nothing", async () => {
+      const backend = make();
+      await seedTrees(backend, { a: "u-1" });
+      const control = new Control();
+      const { clock, sleeps } = steppedClock();
+      const store = new Counting(1);
+      const report = await eraseDataIn(
+        backend.surface({ control, clock, stores: { first: store } }),
+        {
+          ownerId: "u-1",
+        },
+      );
+      expect(report.status).toBe(EraseStatus.BlockedByUndo);
+      expect(report.unfinishedUndo).toStrictEqual(["a"]);
+      expect(report.trees).toStrictEqual({ total: 1, cancelled: 1, notSelected: 0 });
+      expect(report.stores).toStrictEqual({});
+      expect(sleeps).toHaveLength(30);
+      expect(store.calls).toBe(0);
+      const again = await erasureStatusIn(backend.surface({ control }), report.jobId);
+      expect(again?.status).toBe(EraseStatus.BlockedByUndo);
+      expect(again?.unfinishedUndo).toStrictEqual(["a"]);
+    });
+
+    it("waits only as long as undoDrainTimeout says: no sleep past its end", async () => {
+      const backend = make();
+      await seedTrees(backend, { a: "u-1" });
+      const control = new Control();
+      const { clock, sleeps } = steppedClock();
+      await eraseDataIn(
+        backend.surface({ control, clock, stores: {} }),
+        { ownerId: "u-1" },
+        { undoDrainTimeout: seconds(3) },
+      );
+      expect(sleeps).toStrictEqual([1000, 1000, 1000]);
+    });
+
+    it("goes on past an undo that never drains when abandonUndo is given, and lists it", async () => {
+      const backend = make();
+      await seedTrees(backend, { a: "u-1" });
+      const control = new Control();
+      const { clock } = steppedClock();
+      const store = new Counting(2);
+      const report = await eraseDataIn(
+        backend.surface({ control, clock, stores: { first: store } }),
+        { ownerId: "u-1" },
+        { abandonUndo: true, undoDrainTimeout: seconds(2) },
+      );
+      expect(report.status).toBe(EraseStatus.Completed);
+      expect(report.unfinishedUndo).toStrictEqual(["a"]);
+      expect(store.calls).toBe(1);
+    });
+
+    it("keeps the options in the job as the sweep will read them", async () => {
+      const backend = make();
+      let opened = "";
+      const surface = backend.surface({ stores: {}, newJobId: () => (opened = "job-options") });
+      await eraseDataIn(surface, {}, { abandonUndo: true, undoDrainTimeout: seconds(7) });
+      expect((await backend.leases.erasureJobOf(opened))?.options).toBe(
+        '{"abandonUndo":true,"undoDrainTimeout":7000}',
+      );
+      const second = backend.surface({ stores: {}, newJobId: () => (opened = "job-plain") });
+      await eraseDataIn(second, { tenantId: "t-2" });
+      expect((await backend.leases.erasureJobOf(opened))?.options).toBe('{"abandonUndo":false}');
+    });
+
+    it("a tree already erased is not cancelled again", async () => {
+      const backend = make();
+      await seedTrees(backend, { a: "u-1" });
+      const control = new Control();
+      control.overAfter.set("a", 0);
+      control.overAfter.set("b", 0);
+      const { clock } = steppedClock();
+      const surface = backend.surface({ control, clock, stores: {} });
+      await eraseDataIn(surface, { ownerId: "u-1" }, { undoDrainTimeout: 0 as Milliseconds });
+      await seedTrees(backend, { b: "u-2" });
+      const report = await eraseDataIn(surface, {}, { undoDrainTimeout: 0 as Milliseconds });
+      expect(control.cancelled.map((one) => one.rootExecutionId)).toStrictEqual(["a", "b"]);
+      expect(report.trees).toStrictEqual({ total: 2, cancelled: 1, notSelected: 0 });
+      expect(report.status).toBe(EraseStatus.Completed);
+    });
+
+    it("a dry run reports what is reached under no job id, opens nothing and streams the manifest", async () => {
+      const backend = make();
+      await seedTrees(backend, { a: "u-1", b: "u-2" });
+      const told: string[] = [];
+      const report = await eraseDataIn(
+        backend.surface({ stores: {} }),
+        { ownerId: "u-1" },
+        {
+          dryRun: true,
+          provenanceManifest: (entry) => {
+            told.push(`${entry.kind}:${entry.id}`);
+          },
+        },
+      );
+      expect(report.jobId).toBe("");
+      expect(report.status).toBe(EraseStatus.DryRun);
+      expect(report.trees).toStrictEqual({ total: 1, cancelled: 0, notSelected: 0 });
+      expect(report.stores).toStrictEqual({});
+      expect(report.kept).toStrictEqual([]);
+      expect(told).toStrictEqual(["execution:a", "thread:thread-a"]);
+      expect(await backend.leases.unfinishedErasures(10)).toStrictEqual([]);
+    });
+
+    it("streams the manifest of a real request before it is opened, and a sink that fails leaves no job", async () => {
+      const backend = make();
+      await seedTrees(backend, { a: "u-1" });
+      const told: string[] = [];
+      const surface = backend.surface({ stores: {} });
+      await eraseDataIn(
+        surface,
+        { ownerId: "u-1" },
+        {
+          provenanceManifest: (entry) => {
+            told.push(entry.id);
+          },
+        },
+      );
+      expect(told).toStrictEqual(["a", "thread-a"]);
+      const other = make();
+      await seedTrees(other, { a: "u-1" });
+      await expect(
+        eraseDataIn(
+          other.surface({ stores: {} }),
+          { ownerId: "u-1" },
+          {
+            provenanceManifest: () => {
+              throw new Error("sink down");
+            },
+          },
+        ),
+      ).rejects.toThrow("sink down");
+      expect(await other.leases.unfinishedErasures(10)).toStrictEqual([]);
+    });
+
+    it("saves the progress after each store and a runner that comes back skips the stores that are done", async () => {
+      const backend = make();
+      const first = new Counting(1);
+      const second = new Counting(2, new Error("second is down"));
+      const surface = backend.surface({ stores: { first, second } });
+      await expect(eraseDataIn(surface, {})).rejects.toThrow("second is down");
+      const [job] = await backend.leases.unfinishedErasures(10);
+      expect(job?.status).toBe(ErasureStatus.Erasing);
+      expect(progressOf(job?.state ?? "")).toMatchObject({
+        stores: { first: reportOf(stored(1)) },
+      });
+      const healed = new Counting(2);
+      await backend.clock.advance(minutes(2));
+      const taken = await resumedErasures(backend.surface({ stores: { first, second: healed } }), {
+        failed: new Map(),
+        onFailure: () => undefined,
+      });
+      expect(taken).toBe(1);
+      expect(first.calls).toBe(1);
+      expect(healed.calls).toBe(1);
+      const done = await erasureStatusIn(backend.surface(), job?.jobId ?? "");
+      expect(done?.status).toBe(EraseStatus.Completed);
+      expect(Object.keys(done?.stores ?? {})).toStrictEqual(["first", "second"]);
+    });
+
+    it("a request taken over while it runs is told so, never reported as its own", async () => {
+      const backend = make();
+      const store = {
+        eraseData: async (): Promise<StoreErasure> => {
+          await backend.clock.advance(minutes(2));
+          await backend.leases.claimErasure("job-stolen", seconds(60));
+          return stored(1);
+        },
+      };
+      await expect(
+        eraseDataIn(backend.surface({ stores: { store }, newJobId: () => "job-stolen" }), {}),
+      ).rejects.toThrow("another instance took this erasure over: call it again for its report");
+    });
+
+    it("says another instance runs a request whose runner holds it", async () => {
+      const backend = make();
+      const open = await backend.leases.openErasure({
+        jobId: "held",
+        selector: tenantScope,
+        options: "{}",
+      });
+      await backend.leases.claimErasure("held", seconds(60));
+      const report = await eraseDataIn(backend.surface({ stores: {}, newJobId: () => "held" }), {});
+      expect(open.jobId).toBe("held");
+      expect(report.status).toBe(EraseStatus.Running);
+      expect(report.jobId).toBe("held");
+    });
+  },
+);
+
+const statusState = (status: DurableExecutionStatus): DurableExecutionState => {
+  switch (status) {
+    case DurableExecutionStatus.Paused:
+      return { status, pending: [] };
+    case DurableExecutionStatus.Finished:
+      return { status, finish: "f", output: null, spentUsd: usd(0) };
+    case DurableExecutionStatus.Failed:
+      return { status, reason: "r" };
+    case DurableExecutionStatus.NotStarted:
+    case DurableExecutionStatus.Running:
+    case DurableExecutionStatus.Cancelled:
+    case DurableExecutionStatus.Stopped:
+      return { status };
+  }
+};
+
+function failed(): never {
+  throw new Error("expected a backend");
+}
+
+describe("#1471: the options a job keeps", () => {
+  it("reads abandonUndo as true only when it is true, and the timeout only as a number", () => {
+    expect(optionsOfJob('{"abandonUndo":true,"undoDrainTimeout":5}')).toStrictEqual({
+      abandonUndo: true,
+      undoDrainTimeout: 5,
+    });
+    expect(optionsOfJob('{"abandonUndo":"true"}')).toStrictEqual({ abandonUndo: false });
+    expect(optionsOfJob('{"undoDrainTimeout":"5"}')).toStrictEqual({ abandonUndo: false });
+    expect(optionsOfJob("{}")).toStrictEqual({ abandonUndo: false });
+  });
+
+  it("anything unreadable is the default: no abandoned undo", () => {
+    expect(optionsOfJob("not json")).toStrictEqual({});
+    expect(optionsOfJob("null")).toStrictEqual({});
+    expect(optionsOfJob("5")).toStrictEqual({});
+    expect(optionsOfJob('"text"')).toStrictEqual({});
+  });
+});
+
+describe.each(BACKENDS.map((make) => [make().name, make] as const))(
+  "#1471: the status and the cancel of a request (%s)",
+  (_name, make) => {
+    const open = (backend: ActorBackend, jobId: string, scope: ErasureScope = tenantScope) =>
+      backend.leases.openErasure({ jobId, selector: scope, options: "{}" });
+
+    it("an unknown request has no status and cannot be called off", async () => {
+      const backend = make();
+      expect(await erasureStatusIn(backend.surface(), "nobody")).toBeUndefined();
+      await expect(cancelErasureIn(backend.surface(), "nobody")).rejects.toMatchObject({
+        code: "erasure.unknown-job",
+        message: "no erasure request has this id",
+      });
+    });
+
+    it("a request nobody ran is running, one blocked on undos is blocked, a called-off one is cancelled", async () => {
+      const backend = make();
+      const surface = backend.surface();
+      const job = await open(backend, "j-1");
+      expect((await erasureStatusIn(surface, "j-1"))?.status).toBe(EraseStatus.Running);
+      const claimed = await backend.leases.claimErasure("j-1", seconds(60));
+      const progress: Progress = { cancelled: 1, stores: {}, unfinishedUndo: ["r-1"] };
+      await backend.leases.saveErasureState(
+        claimed ?? job,
+        { status: ErasureStatus.Blocked, state: JSON.stringify(progress) },
+        seconds(60),
+      );
+      const blocked = await erasureStatusIn(surface, "j-1");
+      expect(blocked?.status).toBe(EraseStatus.BlockedByUndo);
+      expect(blocked?.unfinishedUndo).toStrictEqual(["r-1"]);
+      expect(blocked?.trees.cancelled).toBe(1);
+      await backend.leases.saveErasureState(
+        claimed ?? job,
+        { status: ErasureStatus.Erasing, state: JSON.stringify(progress) },
+        seconds(60),
+      );
+      expect((await erasureStatusIn(surface, "j-1"))?.status).toBe(EraseStatus.Running);
+      const second = await open(backend, "j-2", owner("u-1"));
+      const called = await cancelErasureIn(surface, second.jobId);
+      expect(called.status).toBe(EraseStatus.Cancelled);
+      expect(called.selector).toStrictEqual({ tenantId: "default", ownerId: "u-1" });
+      expect((await erasureStatusIn(surface, "j-2"))?.status).toBe(EraseStatus.Cancelled);
+      expect((await cancelErasureIn(surface, "j-2")).status).toBe(EraseStatus.Cancelled);
+    });
+
+    it("a blocked request with nothing left to undo is still running", async () => {
+      const backend = make();
+      await open(backend, "j-3");
+      const claimed = await backend.leases.claimErasure("j-3", seconds(60));
+      await backend.leases.saveErasureState(
+        claimed ?? failed(),
+        { status: ErasureStatus.Blocked, state: JSON.stringify(EMPTY) },
+        seconds(60),
+      );
+      expect((await erasureStatusIn(backend.surface(), "j-3"))?.status).toBe(EraseStatus.Running);
+    });
+
+    it("a completed request gives its final report as it was kept, and its progress when the text is no report", async () => {
+      const backend = make();
+      const surface = backend.surface();
+      const final: EraseReport = reported(
+        tenantScope,
+        { jobId: "j-4", status: EraseStatus.Completed },
+        { progress: EMPTY, census: censusOf({ total: 9 }), kept: [] },
+      );
+      for (const [jobId, text] of [
+        ["j-4", JSON.stringify(final)],
+        ["j-5", "not json"],
+        ["j-6", "null"],
+        ["j-7", '{"stores":{}}'],
+        ["j-8", "7"],
+      ] as const) {
+        await open(backend, jobId, { kind: ErasureKind.Tenant, tenantId: `tenant-${jobId}` });
+        const claimed = await backend.leases.claimErasure(jobId, seconds(60));
+        await backend.leases.finishErasure(claimed ?? failed(), text);
+      }
+      expect(await erasureStatusIn(surface, "j-4")).toStrictEqual(final);
+      for (const jobId of ["j-5", "j-6", "j-7", "j-8"]) {
+        const report = await erasureStatusIn(surface, jobId);
+        expect(report?.status).toBe(EraseStatus.Completed);
+        expect(report?.jobId).toBe(jobId);
+        expect(report?.selector).toStrictEqual({ tenantId: `tenant-${jobId}` });
+      }
+    });
+
+    it("a request in phase 2 or done is not called off, and says which", async () => {
+      const backend = make();
+      const surface = backend.surface();
+      await open(backend, "j-9");
+      const claimed = await backend.leases.claimErasure("j-9", seconds(60));
+      await backend.leases.saveErasureState(
+        claimed ?? failed(),
+        { status: ErasureStatus.Erasing, state: JSON.stringify(EMPTY) },
+        seconds(60),
+      );
+      const err = await cancelErasureIn(surface, "j-9").catch((error: unknown) => error);
+      expect(err).toMatchObject({
+        code: "erasure.cannot-cancel",
+        message:
+          "this request is erasing: only a request still in phase 1 (blocked) is called off — erased_at is irreversible",
+      });
+    });
+  },
+);
+
+/** A store that keeps a write-ahead log: says whether it is clean on its n-th scrub. */
+const scrubbing = (file: string, cleanOn: number) => {
+  const state = { calls: 0 };
+  return {
+    state,
+    store: {
+      scrubStorage: () => {
+        state.calls += 1;
+        return Promise.resolve({ file, isClean: state.calls >= cleanOn });
+      },
+    },
+  };
+};
+
+describe.each(BACKENDS.map((make) => [make().name, make] as const))(
+  "#1471: the scrub before an erasure completes (%s)",
+  (_name, make) => {
+    it("tries a store again after 100 ms until it is clean, and never past five tries", async () => {
+      const backend = make();
+      const { clock, sleeps } = steppedClock();
+      const clean = scrubbing("/data/clean.db", 3);
+      const stuck = scrubbing("/data/stuck.db", 99);
+      const done = scrubbing("/data/done.db", 1);
+      const files = await residueOf(
+        backend.surface({
+          clock,
+          stores: { clean: clean.store, stuck: stuck.store, done: done.store },
+        }),
+      );
+      expect(files).toStrictEqual(["/data/stuck.db"]);
+      expect(clean.state.calls).toBe(3);
+      expect(done.state.calls).toBe(1);
+      expect(stuck.state.calls).toBe(5);
+      expect(sleeps).toStrictEqual([100, 100, 100, 100]);
+    });
+
+    it("names each unclean file once, sorted, and forgets one that cleaned on a later try", async () => {
+      const backend = make();
+      const { clock } = steppedClock();
+      const b = scrubbing("/data/b.db", 99);
+      const a = scrubbing("/data/a.db", 99);
+      const shared = scrubbing("/data/b.db", 99);
+      const later = scrubbing("/data/z.db", 2);
+      const files = await residueOf(
+        backend.surface({
+          clock,
+          stores: { b: b.store, a: a.store, shared: shared.store, later: later.store },
+        }),
+      );
+      expect(files).toStrictEqual(["/data/a.db", "/data/b.db"]);
+    });
+
+    it("a store that needs no scrub gives no residue and no wait", async () => {
+      const backend = make();
+      const { clock, sleeps } = steppedClock();
+      expect(await residueOf(backend.surface({ clock, stores: { plain: {} } }))).toStrictEqual([]);
+      expect(sleeps).toStrictEqual([]);
+    });
+
+    it("completes plain with no residue, and with residue names the files in the report", () => {
+      const base: EraseReport = reported(
+        tenantScope,
+        { jobId: "j", status: EraseStatus.Completed },
+        { progress: EMPTY, census: censusOf(), kept: [] },
+      );
+      expect(withResidue(base, [])).toBe(base);
+      const marked = withResidue(base, ["/a.db", "/b.db"]);
+      expect(marked.status).toBe(EraseStatus.CompletedWithResidue);
+      expect(marked.residue).toStrictEqual(["/a.db", "/b.db"]);
+      expect(marked.notices).toStrictEqual([
+        "the write-ahead log of /a.db, /b.db could not be truncated (another connection holds it): an erased value may remain in the log until it is checkpointed — run PRAGMA wal_checkpoint(TRUNCATE) on the file once its readers are closed",
+      ]);
+      const blocked: EraseReport = { ...base, status: EraseStatus.BlockedByUndo };
+      expect(withResidue(blocked, ["/a.db"])).toBe(blocked);
+    });
+  },
+);
+
+describe.each(BACKENDS.map((make) => [make().name, make] as const))(
+  "#1471: the recovery sweep of unfinished requests (%s)",
+  (_name, make) => {
+    it("tells a job it could not finish once, leaves it for five minutes and tries it again then", async () => {
+      const backend = make();
+      const broken = new Counting(1, new Error("store down"));
+      const surface = backend.surface({ stores: { broken } });
+      await backend.leases.openErasure({ jobId: "job-x", selector: tenantScope, options: "{}" });
+      const told: string[] = [];
+      const state = {
+        failed: new Map<string, number>(),
+        onFailure: (text: string) => told.push(text),
+      };
+      expect(await resumedErasures(surface, state)).toBe(0);
+      expect(told).toStrictEqual(["recovery could not finish erasure job-x: Error: store down"]);
+      expect(broken.calls).toBe(1);
+      expect(await resumedErasures(surface, state)).toBe(0);
+      expect(broken.calls).toBe(1);
+      await backend.clock.advance("299999ms");
+      await resumedErasures(surface, state);
+      expect(broken.calls).toBe(1);
+      await backend.clock.advance("1ms");
+      await resumedErasures(surface, state);
+      expect(broken.calls).toBe(2);
+      expect(told).toHaveLength(2);
+    });
+
+    it("asks again past the jobs it is leaving: a failing page never holds the next ones back", async () => {
+      const backend = make();
+      const broken = new Counting(1, new Error("down"));
+      for (let i = 0; i < 22; i += 1)
+        await backend.leases.openErasure({
+          jobId: `job-${String(i).padStart(2, "0")}`,
+          selector: { kind: ErasureKind.Tenant, tenantId: `tenant-${String(i)}` },
+          options: "{}",
+        });
+      const told: string[] = [];
+      const taken = await resumedErasures(backend.surface({ stores: { broken } }), {
+        failed: new Map(),
+        onFailure: (text) => told.push(text),
+      });
+      expect(taken).toBe(0);
+      expect(told).toHaveLength(22);
+      expect(broken.calls).toBe(22);
+    });
+
+    it("takes every unfinished job, a page at a time, and counts the ones it finished", async () => {
+      const backend = make();
+      const store = new Counting(1);
+      for (let i = 0; i < 25; i += 1)
+        await backend.leases.openErasure({
+          jobId: `job-${String(i).padStart(2, "0")}`,
+          selector: { kind: ErasureKind.Tenant, tenantId: `tenant-${String(i)}` },
+          options: "{}",
+        });
+      const taken = await resumedErasures(backend.surface({ stores: { store } }), {
+        failed: new Map(),
+        onFailure: () => undefined,
+      });
+      expect(taken).toBe(25);
+      expect(store.calls).toBe(25);
+      expect(await backend.leases.unfinishedErasures(50)).toStrictEqual([]);
+    });
+
+    it("finishes with the options the job was opened with: its abandoned undo, and no wait", async () => {
+      const backend = make();
+      await seedTrees(backend, { a: "u-1" });
+      const control = new Control();
+      const { clock, sleeps } = steppedClock();
+      await backend.leases.openErasure({
+        jobId: "job-abandon",
+        selector: { kind: ErasureKind.Tenant, tenantId: "default" },
+        options: '{"abandonUndo":true,"undoDrainTimeout":60000}',
+      });
+      const store = new Counting(1);
+      const taken = await resumedErasures(backend.surface({ control, clock, stores: { store } }), {
+        failed: new Map(),
+        onFailure: () => undefined,
+      });
+      expect(taken).toBe(1);
+      expect(sleeps).toStrictEqual([]);
+      const report = await erasureStatusIn(backend.surface(), "job-abandon");
+      expect(report?.status).toBe(EraseStatus.Completed);
+      expect(report?.unfinishedUndo).toStrictEqual(["a"]);
+    });
+
+    it("a job whose undo still runs is taken, waits for nothing and stays blocked", async () => {
+      const backend = make();
+      await seedTrees(backend, { a: "u-1" });
+      const control = new Control();
+      const { clock, sleeps } = steppedClock();
+      await backend.leases.openErasure({
+        jobId: "job-wait",
+        selector: { kind: ErasureKind.Tenant, tenantId: "default" },
+        options: "{}",
+      });
+      const surface = backend.surface({ control, clock, stores: {} });
+      const state = { failed: new Map<string, number>(), onFailure: () => undefined };
+      expect(await resumedErasures(surface, state)).toBe(1);
+      expect(sleeps).toStrictEqual([]);
+      expect((await erasureStatusIn(backend.surface(), "job-wait"))?.status).toBe(
+        EraseStatus.BlockedByUndo,
+      );
+    });
+  },
+);
+
+class Reading extends InMemoryExecutionLeaseRepository {
+  reads = 0;
+  override treesOfScope(
+    ...args: Parameters<InMemoryExecutionLeaseRepository["treesOfScope"]>
+  ): ReturnType<InMemoryExecutionLeaseRepository["treesOfScope"]> {
+    this.reads += 1;
+    return super.treesOfScope(...args);
+  }
+}
+
+describe("#1471: what a request reads and does once it is taken over", () => {
+  it("reads the trees for the manifest only when a sink is given", async () => {
+    const database = new InMemoryDatabase();
+    const clock = new VirtualClock();
+    const leases = new Reading(
+      storeClockOf(clock),
+      applicationContextOf({
+        name: "reading",
+        version: "1.0.0",
+        instanceId: "i-1",
+        startedAt: new Date(0),
+        profiles: ["test"],
+      }),
+      database,
+    );
+    const surface: EraseSurface = {
+      leases,
+      stores: {},
+      control: undefined,
+      clock,
+      newJobId: () => `job-${String(leases.reads)}-${String(Math.random())}`,
+    };
+    await eraseDataIn(surface, { tenantId: "a" });
+    const without = leases.reads;
+    leases.reads = 0;
+    await eraseDataIn(surface, { tenantId: "b" }, { provenanceManifest: () => undefined });
+    expect(leases.reads).toBeGreaterThan(without);
+  });
+});
+
+describe.each(BACKENDS.map((make) => [make().name, make] as const))(
+  "#1471: the rest of the engine (%s)",
+  (_name, make) => {
+    it("stops at the store a request was taken over in, and tells the one that took it", async () => {
+      const backend = make();
+      const second = new Counting(1);
+      const first = {
+        eraseData: async (): Promise<StoreErasure> => {
+          await backend.clock.advance(minutes(2));
+          await backend.leases.claimErasure("job-stolen", seconds(60));
+          return stored(1);
+        },
+      };
+      await expect(
+        eraseDataIn(
+          backend.surface({ stores: { first, second }, newJobId: () => "job-stolen" }),
+          {},
+        ),
+      ).rejects.toThrow("another instance took this erasure over: call it again for its report");
+      expect(second.calls).toBe(0);
+    });
+
+    it("is taken over in the scrub, after every store ran, and says so instead of reporting", async () => {
+      const backend = make();
+      const store = new Counting(1);
+      const scrub = {
+        scrubStorage: async () => {
+          await backend.clock.advance(minutes(2));
+          await backend.leases.claimErasure("job-late", seconds(60));
+          return { file: "/data/x.db", isClean: true };
+        },
+      };
+      await expect(
+        eraseDataIn(backend.surface({ stores: { store, scrub }, newJobId: () => "job-late" }), {}),
+      ).rejects.toThrow(
+        new ErasureError("another instance took this erasure over: call it again for its report"),
+      );
+      expect(store.calls).toBe(1);
+    });
+
+    it("asks the state of a tree with no thread under an empty thread", async () => {
+      const backend = make();
+      await seedTrees(backend, { bare: undefined });
+      const asked: string[] = [];
+      const control = new Control();
+      const read = control.executionStateOf.bind(control);
+      control.executionStateOf = (tree) => {
+        asked.push(tree.threadId);
+        return read(tree);
+      };
+      await eraseDataIn(
+        backend.surface({ control, stores: {} }),
+        {},
+        { undoDrainTimeout: 0 as Milliseconds },
+      );
+      expect(asked).toStrictEqual([""]);
+    });
+
+    it("takes every job of a long queue once even when none of them ends: a blocked job is not asked for again", async () => {
+      const backend = make();
+      const control = new Control();
+      for (let i = 0; i < 25; i += 1) {
+        const tenantId = `tenant-${String(i)}`;
+        await backend.leases.claimExecutionId({
+          executionId: `e-${String(i)}`,
+          tenantId,
+          ownerId: "u",
+        });
+        await backend.leases.openErasure({
+          jobId: `job-${String(i).padStart(2, "0")}`,
+          selector: { kind: ErasureKind.Tenant, tenantId },
+          options: "{}",
+        });
+      }
+      const taken = await resumedErasures(backend.surface({ control, stores: {} }), {
+        failed: new Map(),
+        onFailure: () => undefined,
+      });
+      expect(taken).toBe(25);
+      expect(control.cancelled).toHaveLength(25);
+    });
+
+    it("a resumed request is not drained again, and a knowledge base already erased is not asked again", async () => {
+      const backend = make();
+      await seedTrees(backend, { a: "u-1" });
+      const control = new Control();
+      control.overAfter.set("a", 0);
+      const docs = new Recording();
+      const rags = [{ name: "docs", scope: RagScope.Tenant, source: docs }];
+      const surface = backend.surface({ control, stores: {}, rags });
+      await eraseDataIn(surface, {});
+      expect(control.cancelled).toHaveLength(1);
+      expect(docs.deleted).toHaveLength(1);
+      const job = await backend.leases.openErasure({
+        jobId: "job-resumed",
+        selector: { kind: ErasureKind.Tenant, tenantId: "acme" },
+        options: "{}",
+      });
+      const claimed = await backend.leases.claimErasure(job.jobId, seconds(60));
+      const done: Progress = {
+        cancelled: 0,
+        stores: { "rag:docs": reportOf(stored(1)) },
+        unfinishedUndo: [],
+      };
+      await backend.leases.saveErasureState(
+        claimed ?? failed(),
+        { status: ErasureStatus.Erasing, state: JSON.stringify(done) },
+        seconds(60),
+      );
+      await backend.clock.advance(minutes(2));
+      await seedTrees(backend, { b: "u-2" });
+      const before = control.cancelled.length;
+      expect(
+        await resumedErasures(surface, { failed: new Map(), onFailure: () => undefined }),
+      ).toBe(1);
+      expect(control.cancelled).toHaveLength(before);
+      expect(docs.deleted).toHaveLength(1);
+    });
+  },
+);
+
+class Recording extends RagSource {
+  readonly deleted: RagDeleteOptions[] = [];
+  protected override retrieve() {
+    return { results: [] };
+  }
+  protected override deleteScope(options: RagDeleteOptions): number {
+    this.deleted.push(options);
+    return 2;
+  }
+}
