@@ -250,7 +250,7 @@ describe("a runner config holds only what the allowlist names (#1466)", () => {
       expect(refused(alias(value)), value).toBe("");
     expect(refuseUnallowed(FILE, alias("{ a: './x' }")).aliases).toEqual(["a"]);
     expect(refuseUnallowed(FILE, alias("[{ find: /^b/i, replacement: './y' }]")).aliases).toEqual([
-      "^b",
+      "/^b/i",
     ]);
   });
 });
