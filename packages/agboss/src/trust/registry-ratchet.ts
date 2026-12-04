@@ -19,13 +19,9 @@ export function hardwareFromOf(records: readonly RegistryRecord[]): number | und
   return at < 0 ? undefined : at;
 }
 
-/**
- * The level record `at` is signed at: from the ratchet on, hardware; before it, what the policy asked of
- * the whole chain while none engaged, and nothing once one did (a registry that moved to hardware keeps its history).
- */
+/** The level record `at` is signed at: from the ratchet on, hardware; before it, what the policy asks — a ratchet only raises. */
 export function levelOf(chain: Chain, at: number, mode: SigningMode): SigningMode {
-  if (chain.hardwareSince === undefined) return mode;
-  return at >= chain.hardwareSince ? "hardware" : "ssh-key";
+  return chain.hardwareSince !== undefined && at >= chain.hardwareSince ? "hardware" : mode;
 }
 
 /** A software approver may not join a registry that requires hardware. */

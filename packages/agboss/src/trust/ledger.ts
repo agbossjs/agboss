@@ -62,6 +62,13 @@ export interface LedgerBatch extends LedgerPayload {
 export const ledgerPayloadOf = (batch: LedgerPayload | LedgerBatch): string =>
   canonicalJson(withoutKey(batch, "signature"));
 
+/**
+ * What a cutoff names a batch by: the hash of its content and its signature, never its id. A key that left the
+ * registry cannot sign another batch under a pre-cutoff id, nor rewrite a pre-cutoff line, and pass.
+ */
+export const batchFingerprintOf = (batch: LedgerBatch): string =>
+  sha256Hex(`${ledgerPayloadOf(batch)}\n${batch.signature}`);
+
 /** The id of a record: of its batch, item, surface, predecessors and kind — a forged id is caught by recomputing it. */
 export const recordIdOf = (
   batchId: string,

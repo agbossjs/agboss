@@ -10,7 +10,7 @@ import {
   textToSign,
   waitingOf,
 } from "../../src/trust/batch.js";
-import { ChangeKind, LedgerCode } from "../../src/trust/ledger.js";
+import { batchFingerprintOf, ChangeKind, LedgerCode } from "../../src/trust/ledger.js";
 import {
   ItemState,
   deriveStates,
@@ -293,7 +293,7 @@ describe("a lost key (AC8) and the two ways a signer leaves", () => {
       op: "revoke",
       signer: { id: "alice", publicKey: alice.line, role: SignerRole.Approver, kind: "ssh-key" },
       reaffirm: ["bob"],
-      ledgerCutoffDigest: cutoffDigestOf([signed]),
+      ledgerCutoffDigest: cutoffDigestOf(ledger.fingerprints(signed)),
       timestamp: "2026-03-01T00:00:00Z",
     });
     registry.add(bob, alice2);
@@ -358,7 +358,7 @@ describe("a lost key (AC8) and the two ways a signer leaves", () => {
     registry.append(bob, {
       op: "retire",
       signer: { id: "alice", publicKey: alice.line, role: SignerRole.Approver, kind: "ssh-key" },
-      ledgerCutoffDigest: cutoffDigestOf([before]),
+      ledgerCutoffDigest: cutoffDigestOf(ledger.fingerprints(before)),
       timestamp: "2026-03-01T00:00:00Z",
     });
     const retired = open(registry);
@@ -512,7 +512,7 @@ describe("review round: no fail-open (#1467)", () => {
       signer: { id: "alice", publicKey: alice.line, role: SignerRole.Approver, kind: "ssh-key" },
       reaffirm: ["bob"],
       ledgerCutoffDigest: cutoffDigestOf(
-        verifyLedger(ledger.text, open(registry)).batches.map((one) => one.batchId),
+        verifyLedger(ledger.text, open(registry)).batches.map(batchFingerprintOf),
       ),
       timestamp: "2026-03-01T00:00:00Z",
     });

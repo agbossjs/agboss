@@ -129,8 +129,10 @@ describe("require-hardware", () => {
     expect(result.hardwareCutoffDigest).toBe(cutoffDigestOf(["x"]));
   });
 
-  it("keeps the history of a registry that began with software keys: gates.yaml at hardware does not refuse it", () => {
-    expect(check(ratcheted().registry, "hardware").findings).toEqual([]);
+  it("never lowers what the policy asks: a policy at hardware holds the records before the ratchet to the touch too", () => {
+    const result = check(ratcheted().registry, "hardware");
+    expect(codes(result.findings)).toContain(RegistryCode.NotApprover);
+    expect(result.findings.filter((one) => one.seq === 0)).not.toEqual([]);
   });
 
   it("is refused while an active software approver is left, naming it", () => {
@@ -187,8 +189,8 @@ describe("require-hardware", () => {
     const kept = ledger.sign(root, [itemOf("case:s/a", hashOf("a"))]);
     const lazy = hardwareSigner("lazy", 0x00);
     registry.add(hw, lazy);
-    retire(registry, hw, root, [kept]);
-    require(registry, hw, [kept]);
+    retire(registry, hw, root, ledger.fingerprints(kept));
+    require(registry, hw, ledger.fingerprints(kept));
     const touched = ledger.sign(hw, [itemOf("case:s/b", hashOf("b"))]);
     const untouched = ledger.sign(lazy, [itemOf("case:s/c", hashOf("c"))]);
     const result = verifyLedger(ledger.text, check(registry, "none"), "none");
@@ -197,20 +199,37 @@ describe("require-hardware", () => {
     expect(result.findings.map((one) => one.code)).toEqual([LedgerCode.SignatureInvalid]);
   });
 
-  it("a software batch before the cutoff stays valid under gates.yaml at hardware", () => {
+  it("a software batch before the cutoff is held to what the policy asks, which the ratchet cannot lower", () => {
     const { root, hw, registry, ledger } = softwareStart();
     const kept = ledger.sign(root, [itemOf("case:s/a", hashOf("a"))]);
-    retire(registry, hw, root, [kept]);
-    require(registry, hw, [kept]);
-    const result = verifyLedger(ledger.text, check(registry, "hardware"), "hardware");
-    expect(result.records.size).toBe(1);
-    expect(result.findings).toEqual([]);
+    retire(registry, hw, root, ledger.fingerprints(kept));
+    require(registry, hw, ledger.fingerprints(kept));
+    const verified = check(registry, "ssh-key");
+    expect(verifyLedger(ledger.text, verified, "ssh-key").records.size).toBe(1);
+    const strict = verifyLedger(ledger.text, verified, "hardware");
+    expect(strict.records.size).toBe(0);
+    expect(strict.findings.map((one) => one.code)).toEqual([LedgerCode.SignatureLevel]);
+  });
+
+  it("the cutoff names batches that verify at the policy's level: a line that does not is no part of it", () => {
+    const { root, hw, registry, ledger } = softwareStart();
+    const kept = ledger.sign(root, [itemOf("case:s/a", hashOf("a"))]);
+    retire(registry, hw, root, ledger.fingerprints(kept));
+    require(registry, hw, ledger.fingerprints(kept));
+    // a forged line (no signer holds it) among the old ones does not move the cutoff past a batch it names
+    const stranger = softwareSigner("stranger");
+    const forged = ledger.sign(stranger, [itemOf("case:s/x", hashOf("x"))]);
+    const late = ledger.sign(hw, [itemOf("case:s/b", hashOf("b"))]);
+    const lazy = ledger.sign(softwareSigner("sam"), [itemOf("case:s/c", hashOf("c"))]);
+    const result = verifyLedger(ledger.text, check(registry, "ssh-key"), "ssh-key");
+    expect(result.batches.map((one) => one.batchId)).toEqual([kept, late]);
+    expect(result.findings.map((one) => one.batchId)).toEqual([forged, lazy]);
   });
 
   it("a cutoff that matches no prefix holds every batch to the touch, the old ones included", () => {
     const { root, hw, registry, ledger } = softwareStart();
     const first = ledger.sign(root, [itemOf("case:s/a", hashOf("a"))]);
-    retire(registry, hw, root, [first]);
+    retire(registry, hw, root, ledger.fingerprints(first));
     require(registry, hw, ["a batch that was never there"]);
     const result = verifyLedger(ledger.text, check(registry, "none"), "none");
     expect(result.findings.map((one) => one.code)).toEqual([LedgerCode.SignatureLevel]);

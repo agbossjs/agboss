@@ -9,6 +9,7 @@ import {
   type SurfaceContext,
 } from "@agboss/core/internal";
 import ts from "typescript";
+import { refuseUnfollowable } from "./runner-config-loads.js";
 
 /**
  * The project's own policy surface, read from the files at its root (#1466, decisions 11, 39 and 80):
@@ -164,31 +165,11 @@ function configsNamedBy(
   );
 }
 
-/** Whether `node` loads a module by a name computed at run time: `import(expr)` or `require(expr)`. */
-const isComputedLoad = (node: ts.Node): boolean =>
-  ts.isCallExpression(node) &&
-  (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-    (ts.isIdentifier(node.expression) && node.expression.text === "require")) &&
-  !(node.arguments.length === 1 && ts.isStringLiteralLike(node.arguments[0] as ts.Node));
-
-/** A config that loads a module by a computed name reaches code its text does not name: the surface cannot follow it. */
-function refuseComputedLoads(file: string, text: string): void {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  const visit = (node: ts.Node): void => {
-    if (isComputedLoad(node))
-      throw new SurfaceError({
-        path: "runner-config",
-        reason: `${relative(dirname(file), file)} loads a module by a name computed at run time (import(expr) or require(expr)): the policy surface cannot follow it`,
-      });
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-}
-
 /** The files one file refers to by a relative path. */
 function referencedBy(root: string, file: string, text: string): string[] {
   if (!CODE.some((ext) => file.endsWith(ext))) return [];
-  if (!file.endsWith(".json")) refuseComputedLoads(file, text);
+  if (!file.endsWith(".json"))
+    refuseUnfollowable(file, text, (reference) => fileOf(root, file, reference) !== undefined);
   return [...text.matchAll(/["'`](\.{1,2}\/[^"'`\s]*)["'`]/g)].flatMap(
     (match) => fileOf(root, file, match[1] ?? "") ?? [],
   );

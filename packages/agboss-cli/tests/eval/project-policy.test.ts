@@ -133,6 +133,33 @@ describe("the test runner's configuration is followed to the end of what it impo
       expect(() => hashOf(withConfig(files))).toThrow(/runner-config.*computed at run time/);
   });
 
+  it("a loader reached by another name, or code made from text, is refused", () => {
+    for (const config of [
+      "const r = require; export default r('./a.ts');",
+      "import { createRequire } from 'node:module'; export default createRequire(import.meta.url)('./a.ts');",
+      "export default module.require('./a.ts');",
+      "export default globalThis.require('./a.ts');",
+      "export default eval('1');",
+      "export default new Function('return 1')();",
+      "export default [1].map(require);",
+      "export default process.mainModule;",
+    ])
+      expect(() =>
+        hashOf(withConfig({ "vitest.config.ts": config, "a.ts": "export default 1;" })),
+      ).toThrow(/runner-config.*cannot follow/);
+  });
+
+  it("a relative module that does not resolve is refused, one outside the project too", () => {
+    for (const config of [
+      "import './missing.ts'; export default {};",
+      "export * from './missing.ts';",
+      "export default require('../outside.ts');",
+    ])
+      expect(() => hashOf(withConfig({ "vitest.config.ts": config }))).toThrow(
+        /is not a file of the project/,
+      );
+  });
+
   it("a literal dynamic import or require is followed, not refused", () => {
     const root = withConfig({
       "vitest.config.ts": "export default { a: await import('./a.ts'), b: require('./b.cjs') };",

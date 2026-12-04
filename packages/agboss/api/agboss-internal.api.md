@@ -336,6 +336,9 @@ export function backtraceModeOf(env?: NodeJS.ProcessEnv): BacktraceMode;
 export const baselineItemIdOf: (suite: string) => string;
 
 // @public
+export const batchFingerprintOf: (batch: LedgerBatch) => string;
+
+// @public
 export function batchPayloadOf(registryGenesisHash: string, signerFingerprint: string, timestamp: string, items: readonly ItemToSign[], batchId?: string): LedgerPayload;
 
 // @public
