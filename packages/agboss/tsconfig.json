@@ -12,6 +12,7 @@
     "vitest.mutation-cancel.config.ts",
     "vitest.mutation-undo.config.ts",
     "vitest.mutation-money.config.ts",
+    "vitest.sabotage.config.ts",
     "vitest.mutation-spend.config.ts",
     "vitest.mutation-fenced-reach.config.ts",
     "vitest.mutation-pauses.config.ts",
