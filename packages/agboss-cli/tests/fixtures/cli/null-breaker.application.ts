@@ -25,7 +25,7 @@ const complete: DriverModelProviderOptions = {
   driver: OpenAiCompatibleDriver({ baseUrl: "http://unguarded.test/v1" }),
   timeout: seconds(5),
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 3,

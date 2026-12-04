@@ -1,4 +1,4 @@
-import { hours, days } from "../../../src/units/index.js";
+import { hours, days, seconds } from "../../../src/units/index.js";
 import {
   Agent,
   CompactionStrategy,
@@ -13,7 +13,6 @@ import {
   PiiPolicy,
   Router,
   Tool,
-  TokenLimit,
   Workflow,
   WorkflowFinish,
   WorkflowStart,
@@ -248,7 +247,8 @@ export function everyKindWorkflows(
         .onRoute(toAgent(DeskMaskerAgent).toFinish(DeskFinish)),
     ],
     defaults: {
-      models: { temperature: 0, maxTokens: TokenLimit.ModelMax },
+      actions: { timeout: seconds(30) },
+      models: { temperature: 0, maxTokens: 1000 },
       router: { model: models.defaults },
       // the built-in transcriber of files is a model use of its own (#899)
       files: { transcriptionModel: models.fileTranscribers, redactionModel: models.fileMaskers },

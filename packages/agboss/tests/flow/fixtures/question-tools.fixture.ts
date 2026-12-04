@@ -24,7 +24,7 @@ import {
 } from "./questions.fixture.js";
 import { inline, ExternalTask, Ttl } from "../../../src/index.js";
 import { PauseRespondent } from "../../../src/pause/respondent.js";
-import { days } from "../../../src/units/index.js";
+import { days, seconds } from "../../../src/units/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 
 /**
@@ -197,6 +197,7 @@ export class BuyerWorkflowStart {}
 export class BuyerWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "buyer-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -222,6 +223,7 @@ export class OwnerBuyerWorkflowStart {}
 export class OwnerBuyerWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "owner-buyer-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

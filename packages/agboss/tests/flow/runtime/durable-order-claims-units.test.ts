@@ -16,8 +16,10 @@ import { CompensationRegistry } from "../../../src/flow/runtime/compensation/reg
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
 import { entryOf } from "./fixtures/compensation-entries.js";
 import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
+import { seconds } from "../../../src/units/index.js";
 
 @Action({
+  timeout: seconds(30),
   name: "release-action",
   description: "Releases",
   effect: "idempotent",
@@ -31,6 +33,7 @@ class ReleaseAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "reserve-action",
   description: "Reserves",
   effect: "at-least-once",
@@ -44,7 +47,13 @@ class ReserveAction {
   }
 }
 
-@Action({ name: "plain-action", description: "Nothing to undo", effect: "read-only", input: {} })
+@Action({
+  timeout: seconds(30),
+  name: "plain-action",
+  description: "Nothing to undo",
+  effect: "read-only",
+  input: {},
+})
 class PlainAction {
   execute(): Promise<void> {
     return Promise.resolve();

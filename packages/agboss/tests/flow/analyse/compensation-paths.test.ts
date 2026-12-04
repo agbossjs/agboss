@@ -38,6 +38,7 @@ let count = 0;
 function checked(flow: Flow) {
   count += 1;
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: `trip-case-${String(count)}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,

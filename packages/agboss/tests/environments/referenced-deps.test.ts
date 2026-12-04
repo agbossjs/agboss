@@ -20,6 +20,7 @@ import {
 } from "../../src/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
+import { seconds } from "../../src/units/index.js";
 
 const depsEnv = defineEnv({
   upstream: env("DEPS_UPSTREAM_URL"),
@@ -37,6 +38,7 @@ class DepsStart {}
 class DepsFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "deps-action",
   description: "Reads the upstream's settings",
   effect: "at-least-once",

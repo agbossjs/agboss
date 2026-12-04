@@ -285,10 +285,15 @@ describe("#279 AC6: @Arbitrate(…targets) checks the method; the options say ho
   it("model / modelProvider need ArbiterChatModel or ArbiterDecisionModel in deps; with one they compile (#1283, #1463)", () => {
     // @ts-expect-error — no ArbiterChatModel injected: a code arbiter has no model
     Arbiter({ name: "no-model-arbiter", model: "fast" });
-    Arbiter({ name: "hybrid-arbiter", model: "fast", deps: [ArbiterChatModel] });
+    Arbiter({ name: "hybrid-arbiter", model: "fast", maxModelCalls: 2, deps: [ArbiterChatModel] });
     Arbiter();
     Arbiter({ deps: [ExecutionContext] });
-    Arbiter({ name: "deciding-arbiter", model: "fast", deps: [ArbiterDecisionModel] });
+    Arbiter({
+      name: "deciding-arbiter",
+      model: "fast",
+      maxModelCalls: 2,
+      deps: [ArbiterDecisionModel],
+    });
     expectTypeOf<ArbiterDecisionModel>().toHaveProperty("decide");
     expectTypeOf<ArbiterChatModel>().toHaveProperty("invoke");
     // the token names the kind: a chat model cannot decide, a decision model cannot chat

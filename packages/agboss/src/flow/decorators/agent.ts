@@ -15,7 +15,7 @@ import { declared, recordDeclaration, type InputFields } from "./declaration.js"
 
 /**
  * `@Agent` — the agent options of today plus `input` / `output` (#270) and `executionLimits`; reasoning
- * only as `Reasoning.off()` / `.on({ effort })` / `.modelDecides()` (#269: no `thinking`), no
+ * only as `Reasoning.off()` / `.on({ budget, effort? })` (#269: no `thinking`; #1462: no `.modelDecides()`), no
  * `compensate`. An interface, not a union, so `satisfies Omit<AgentOptions, "name" | "description">`
  * keeps every field for a shared `*.options.ts` const (#272, 2026-10-16).
  */

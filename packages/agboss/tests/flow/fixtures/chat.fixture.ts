@@ -101,6 +101,7 @@ export const chatPaths = [
 ] as const;
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "chat-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

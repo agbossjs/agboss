@@ -13,41 +13,42 @@ import {
   SecondKitWorkflowStart,
 } from "../../../../agboss/tests/flow/fixtures/kit.fixture.js";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
+import { seconds } from "@agboss/core/units";
 
 // the types import the DTO from a module the check loads
 export { OfferDraftDto };
 
 class DeliveryError extends Error {}
 
-@Action({ name: "deep-first-action", description: "Level 1", effect: "read-only" })
+@Action({ timeout: seconds(30), name: "deep-first-action", description: "Level 1", effect: "read-only" })
 export class DeepFirstAction {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-second-action", description: "Level 2", effect: "read-only" })
+@Action({ timeout: seconds(30), name: "deep-second-action", description: "Level 2", effect: "read-only" })
 export class DeepSecondAction {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-third-action", description: "Level 3", effect: "read-only" })
+@Action({ timeout: seconds(30), name: "deep-third-action", description: "Level 3", effect: "read-only" })
 export class DeepThirdAction {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-fourth-action", description: "Level 4", effect: "read-only" })
+@Action({ timeout: seconds(30), name: "deep-fourth-action", description: "Level 4", effect: "read-only" })
 export class DeepFourthAction {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-fifth-action", description: "Level 5", effect: "read-only" })
+@Action({ timeout: seconds(30), name: "deep-fifth-action", description: "Level 5", effect: "read-only" })
 export class DeepFifthAction {
   async execute(): Promise<void> {
     await Promise.resolve();
@@ -55,6 +56,7 @@ export class DeepFifthAction {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "deep-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

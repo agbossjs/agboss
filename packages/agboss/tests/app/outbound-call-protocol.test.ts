@@ -181,6 +181,7 @@ describe("#505: the lease before the network", () => {
 });
 
 @Action({
+  timeout: seconds(30),
   name: "twice-at-once-action",
   description: "Sends one call from two places of one step at once",
   effect: "idempotent",

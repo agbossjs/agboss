@@ -15,6 +15,7 @@ import { Application } from "../../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
 import { onStart, toFinish, toAction, toWorkflow } from "../../../helpers/flow.js";
 import { ItemDto, ItemFailedError, ItemResultDto, SummaryDto } from "./fan-out.workflow.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /**
  * #333 PR 2 — children on any instance (`placement: ChildPlacement.AnyWorker`): a code child
@@ -79,6 +80,7 @@ export function resetRemoteLog(): void {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "remote-check-action",
   description: "Checks one item and says where",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
@@ -159,6 +161,7 @@ export class RemoteItemWorkflow {}
 export class RemoteItemsWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "remote-checks-action",
   description: "What was checked",
   effect: "read-only",
@@ -184,6 +187,7 @@ export class RemoteChecksAction {
 export class RemoteChecksWorkflowFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "remote-checks-failed-action",
   description: "The items were not all checked",
   effect: "read-only",

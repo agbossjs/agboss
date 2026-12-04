@@ -37,6 +37,7 @@ export class FussyTool {
 export class FussyAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "fussy-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

@@ -31,6 +31,7 @@ import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { MODEL_PROVIDERS } from "../../judges/fixtures/judged.workflow.js";
 import { PromptInjectionGuardrail } from "../../fixtures/guardrails.js";
 import { LocalModelProvider } from "../../models/providers.fixture.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #395 — tool-call trajectories: a clerk that looks orders up (a tool that fails for "lost"), a
@@ -73,6 +74,7 @@ export class TrajectoryLog {
 
 /** Passes a reply only when a lookup of this visit succeeded (#395 example). */
 @Judge({
+  maxModelCalls: 4,
   name: "looked-up-judge",
   model: "local/judge",
   output: PlainTextDto,
@@ -120,7 +122,8 @@ export class ClerkStart {}
 export class ClerkFinish {}
 
 const DEFAULTS = {
-  models: { temperature: 0 },
+  actions: { timeout: seconds(30) },
+  models: { maxTokens: 1000, temperature: 0 },
   router: { model: "typesafe/jev-1.13" },
   guardrail: { model: "typesafe/jev-1.13" },
 } as const;

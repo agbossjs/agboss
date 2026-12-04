@@ -16,6 +16,7 @@ class CarrierError extends Error {}
 class MailError extends Error {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "two-handlers-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -30,6 +31,7 @@ class MailError extends Error {}
 class TwoHandlersWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "duplicate-handler-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -44,6 +46,7 @@ class TwoHandlersWorkflow {}
 class DuplicateHandlerWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "empty-handler-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

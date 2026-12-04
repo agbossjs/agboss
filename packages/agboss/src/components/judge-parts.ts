@@ -232,6 +232,7 @@ export function judgePartsOf(
             handler: container.get(cls) as RunnableJudge,
             output: meta.output,
             hasModel: !isCodeJudge(meta),
+            ...(meta.maxModelCalls === undefined ? {} : { maxModelCalls: meta.maxModelCalls }),
             ...declaredOf(prompts.get(name), meta.threshold),
           },
         ]),

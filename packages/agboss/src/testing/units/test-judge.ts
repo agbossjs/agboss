@@ -157,16 +157,16 @@ export function judgeUnit<
     } as never;
     // the container creates the class itself: an instance of the judge, `judge` included
     const handler = site.instanceOf(judge) as RunnableJudge;
-    const frame = {
-      component: judge,
-      caller: judgeKeyOf(meta.name),
-      ...callFrameOf(call),
-    };
+    const frame = { component: judge, caller: judgeKeyOf(meta.name), ...callFrameOf(call) };
     // a declarative judge's criterion, read as at assembly (#1290)
     const declared = await loadedCriterionOf(meta);
     return site.run(frame, ({ spent }: { readonly spent: UsageRecord[] }) => {
       const model = meteredModel({ name: meta.name, binding }, spent);
-      return verdictOfJudge({ name: meta.name, handler, declared, binding }, input, model);
+      return verdictOfJudge(
+        { name: meta.name, handler, declared, binding, maxModelCalls: meta.maxModelCalls },
+        input,
+        model,
+      );
     });
   };
   return Object.assign(run, { clock: site.clock });

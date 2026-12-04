@@ -9,7 +9,6 @@ import {
   Workflow,
   type OnStart,
   type OnStop,
-  TokenLimit,
   Tool,
   DecidedBy,
   Router,
@@ -32,7 +31,7 @@ import {
   BudgetScope,
   type BudgetHandler,
 } from "../../../src/budgets/budget.js";
-import { usd, type Usd } from "../../../src/units/index.js";
+import { usd, type Usd, seconds } from "../../../src/units/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
 
@@ -258,10 +257,11 @@ export class MainRouter {}
       .onRoute(toFinish(NoReply)),
   ],
   defaults: {
+    actions: { timeout: seconds(30) },
     models: {
       temperature: 0,
-      maxTokens: TokenLimit.ModelMax,
-      reasoning: Reasoning.modelDecides(),
+      maxTokens: 1000,
+      reasoning: Reasoning.off(),
       cache: true,
     },
     router: { model: "typesafe/jev-1.13" },

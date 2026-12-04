@@ -23,6 +23,7 @@ import {
   LinkDto,
 } from "./recursion.workflow.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /**
  * #333 PR 3 — a recursion whose every level runs on any instance (`ChildPlacement.AnyWorker`):
@@ -40,6 +41,7 @@ import { TestModelProvider } from "../../../../src/testing/test-model-provider.j
 export class RemoteCountdownWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   placement: ChildPlacement.AnyWorker,
   name: "remote-countdown-workflow",
   version: "1.0.0",
@@ -82,6 +84,7 @@ export class RemoteDeeperRouter {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   placement: ChildPlacement.AnyWorker,
   name: "remote-chain-workflow",
   version: "1.0.0",

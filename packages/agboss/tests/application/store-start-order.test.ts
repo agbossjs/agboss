@@ -30,6 +30,7 @@ import {
 import { logged, resetLogged, RecordingLogger } from "../helpers/log.js";
 import { onStart } from "../helpers/flow.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
+import { seconds } from "../../src/units/index.js";
 
 /** The record store's calls made before its `onInit`, by method name (the test reads it). */
 const callsBeforeStart: string[] = [];
@@ -93,6 +94,7 @@ class NoteWorkflowStart {}
 class NoteWorkflowFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "note-action",
   description: "Notes the text",
   effect: "read-only",

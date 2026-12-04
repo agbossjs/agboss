@@ -11,6 +11,7 @@ import { TEST_BUDGETS } from "./budgets.js";
 
 /** Pure data mapping: sync, no promise, no `implements`. */
 @Action({
+  timeout: seconds(30),
   name: "shout-action",
   description: "Upper-cases the text",
   effect: "read-only",
@@ -25,6 +26,7 @@ export class ShoutAction {
 
 /** Throws synchronously. */
 @Action({
+  timeout: seconds(30),
   name: "sync-throw-action",
   description: "Throws before it returns",
   effect: "read-only",

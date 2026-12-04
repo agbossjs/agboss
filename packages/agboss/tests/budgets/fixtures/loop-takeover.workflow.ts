@@ -93,6 +93,7 @@ export class LoopPayWorkflowStart {}
 export class LoopPaidWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   placement: ChildPlacement.AnyWorker,
   name: "loop-pay-workflow",
   version: "1.0.0",
@@ -110,6 +111,7 @@ export class LoopParentWorkflowStart {}
 export class LoopParentWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "loop-parent-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

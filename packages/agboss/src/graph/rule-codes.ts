@@ -77,6 +77,15 @@ export type RuleCode =
   | "limits.max-mesh-hops-invalid"
   // a timer-backed duration above its documented maximum (#1141): it would fire at once
   | "limits.timeout-invalid"
+  // user code with no wall-clock bound through the cascade (#1462, decision 83)
+  | "limits.timeout-required"
+  // a model call with no output ceiling through the cascade, or a thinking with no bound (#1462)
+  | "limits.max-tokens-required"
+  | "limits.max-tokens-invalid"
+  | "limits.reasoning-unbounded"
+  // a component that asks its own model without a bound on its calls (#1462)
+  | "limits.max-model-calls-required"
+  | "limits.max-model-calls-invalid"
   // the fenced effects' settings (#500), and their store beside its lease store
   | "application.store-backend-mismatch"
   | "application.store-backend-undeclared"

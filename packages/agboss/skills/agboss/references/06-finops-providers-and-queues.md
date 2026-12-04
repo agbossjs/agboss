@@ -292,7 +292,7 @@ import { BackupModelProvider } from "./backup.model-provider.js";
   }),
   timeout: minutes(2), // per attempt, from the moment the call has room
   cost: ModelCost.fromResponse(), // OpenRouter reports each call's cost: exact
-  reasoning: Reasoning.modelDecides(), // components may override it (reasoning: Reasoning.on(…))
+  reasoning: Reasoning.off(), // components may override it (reasoning: Reasoning.on(…))
   promptCaching: PromptCaching.on({
     retention: CacheRetention.FiveMinutes,
     cachedParts: [CachedPart.SystemPrompt, CachedPart.Tools, CachedPart.History],
@@ -471,8 +471,8 @@ export class BedrockModelProvider implements ModelProviderHandler {
 - **The request** (`ModelProviderRequest`): `model` (a fallback's mapped one), `messages`
   (`ModelProviderMessage { role: ModelProviderMessageRole, text, toolCalls?, toolCallId? }`, text
   only, masked), `tools` (`ModelProviderToolDefinition { name, description, parameters }` — the
-  agent's own and its `answer-<dto>` tools), `temperature`, `maxTokens` (`undefined` =
-  `TokenLimit.ModelMax`), `reasoning`, `promptCaching`, `signal` (pass it to the SDK; an SDK that
+  agent's own and its `answer-<dto>` tools), `temperature`, `maxTokens` (always
+  set, #1462), `reasoning`, `promptCaching`, `signal` (pass it to the SDK; an SDK that
   ignores it is cut at `timeout` anyway, a `Timeout`).
 - **The answer** (`ModelProviderResponse`): `text`, `toolCalls?` (`ModelProviderToolCall { id,
 name, arguments }`), `usage` (`TokenUsage { inputTokens, outputTokens, cacheReadTokens,
@@ -548,9 +548,8 @@ wait runs on the application's `Clock` — tests move it with `clock.advance(…
   Decisions API): exact. `ModelCost.fromPrices({ "<model>": { inputPerMillion: usd(…),
 outputPerMillion: usd(…), cacheReadPerMillion?: usd(…), cacheWritePerMillion?: usd(…) } })` — tokens × the table; a model it does
   not price is `model.no-price` at start. A call with neither fails: never silently free.
-- `reasoning` (`Reasoning.modelDecides()`, `.on({ effort: ReasoningEffort.High })`,
-  `.on({ budget: { tokens } })`, `.off()`) and `promptCaching` (`PromptCaching.on({ … })`,
-  `.off()`) are the provider's defaults (unset: reasoning `modelDecides()`, caching automatic where supported; a transport's off) and overridden by a
+- `reasoning` (`Reasoning.on({ budget: { tokens }, effort?: ReasoningEffort.High })`, `.off()`) and `promptCaching` (`PromptCaching.on({ … })`,
+  `.off()`) are the provider's defaults (unset: reasoning `off()`, caching automatic where supported; a transport's off) and overridden by a
   component (`reasoning`, `cache`).
 - At start and with `npx agboss check --models` every model setting is checked against what its
   model supports — all problems at once (`model.unsupported-setting`, `model.unknown-model`; with

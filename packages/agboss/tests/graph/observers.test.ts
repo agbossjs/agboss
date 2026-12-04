@@ -53,7 +53,7 @@ import { TestModelProvider } from "../../src/testing/test-model-provider.js";
   version: "1",
   historyTtl: Ttl.Forever,
   defaults: {
-    models: { temperature: 0, cache: true },
+    models: { maxTokens: 1000, temperature: 0, cache: true },
     router: { model: "typesafe/jev-1.13" },
     tools: { maxToolCalls: 1 },
   },

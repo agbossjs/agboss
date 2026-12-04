@@ -1,10 +1,8 @@
-import { ComponentKind } from "../records.js";
 import { StepError } from "../../../core/error-families/step-errors.js";
 import type { ModelReadingMask } from "../../../pii/model-boundary.js";
 import type { Class } from "../../../components/injection.js";
 import { normalisePromptText } from "../../../components/prompt-render.js";
 import type { UsageRecord } from "../../../finops/usage.js";
-import { WorkflowFinishTextDto } from "../../../dto/standard/framework.js";
 import type { ArbiterClass } from "../../ast.js";
 import {
   answerMethodsOf,
@@ -15,10 +13,11 @@ import {
   type ModelArbiterOptions,
 } from "../../decorators/arbiter.js";
 import { declarationOf } from "../../decorators/declaration.js";
-import { Metadata } from "../../metadata.js";
 import { passesThrough } from "../errors.js";
 import type { ArbiterModels } from "./arbiter-call.js";
-import { runArbiterCall } from "./arbiter-live.js";
+import type { ModelCallBound } from "../../../components/model-call-bound.js";
+import { modelCallBoundOf, runArbiterCall } from "./arbiter-live.js";
+import { trackedAnswer } from "./arbiter-answers.js";
 import { observedJudging } from "./arbiter-events.js";
 
 /**
@@ -90,26 +89,6 @@ function untilDecided(work: Promise<unknown>, signal: AbortSignal): Promise<unkn
 /** What a check ends with when its launch is decided before a model call it would make: its answer does not count. */
 class Abandoned extends Error {}
 
-/** The answer as the method reads it: tracked as given by its target (`Metadata.createdBy`, #1274). */
-function trackedAnswer(answer: unknown, target: Class): unknown {
-  if (typeof answer !== "object" || answer === null) return answer;
-  if (Metadata.has(answer)) return answer;
-  return Metadata.with(isTextAgent(target) ? asTextDto(answer) : answer, { createdBy: target });
-}
-
-/** A text agent (an `@Agent` without `output`) answers with its reply: a `WorkflowFinishTextDto` (#1283b). */
-const isTextAgent = (target: Class): boolean => {
-  const declaration = declarationOf(target);
-  return declaration?.kind === ComponentKind.Agent && declaration.options.output === undefined;
-};
-
-/** The reply `{ text }` as the class the method's parameter names, so `answer instanceof WorkflowFinishTextDto` holds. */
-function asTextDto(answer: object): object {
-  return answer instanceof WorkflowFinishTextDto
-    ? answer
-    : Object.assign(Object.create(WorkflowFinishTextDto.prototype) as object, answer);
-}
-
 /** The method judging `site`'s target, with that target. */
 function methodFor(arbiter: ArbiterClass, site: JudgedAnswer) {
   for (const method of answerMethodsOf(arbiter)) {
@@ -125,12 +104,15 @@ async function byCodeWithModel(
   run: () => unknown,
   spent: UsageRecord[],
   deps: ArbiterDeps,
+  bound: ModelCallBound | undefined,
 ): Promise<unknown> {
   // once the launch is decided it asks no more
   const metered = models.metered({
     spent,
     reading: deps.reading,
     beforeCall: async () => {
+      // the arbiter's `maxModelCalls` (#1462): the call past it is refused before any request
+      bound?.take();
       if (deps.signal.aborted) throw new Abandoned();
       await deps.beforeModelCall(spent);
     },
@@ -160,7 +142,7 @@ async function byCode(
   const passed =
     models === undefined
       ? await untilDecided(Promise.resolve().then(run), deps.signal)
-      : await byCodeWithModel(models, run, spent, deps);
+      : await byCodeWithModel(models, run, spent, deps, modelCallBoundOf(arbiter, options));
   // Stryker disable next-line BooleanLiteral: equivalent: a launch decided meanwhile ends the check whatever this arbiter said (`judgeAnswer` reads the signal first)
   if (passed === ABANDONED) return false;
   return booleanOf(passed, method.method);

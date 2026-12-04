@@ -49,6 +49,7 @@ const workflowOf = (name: string, memory?: Class) => {
   })
   class Replier {}
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: `${name}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,

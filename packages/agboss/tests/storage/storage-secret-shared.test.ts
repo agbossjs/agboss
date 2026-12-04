@@ -37,7 +37,7 @@ const provider = (name: string, apiKey: ReturnType<typeof secret>): Class => {
     driver: OpenAiCompatibleDriver({ baseUrl: "http://server.test/v1", apiKey }),
     timeout: seconds(5),
     cost: ModelCost.fromResponse(),
-    reasoning: Reasoning.modelDecides(),
+    reasoning: Reasoning.off(),
     promptCaching: PromptCaching.off(),
   })
   class Provider {}

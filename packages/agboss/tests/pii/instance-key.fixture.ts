@@ -29,6 +29,7 @@ import {
 } from "../infrastructure/fixtures/recovery.workflow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { usd } from "../../src/units/index.js";
+import { seconds } from "../../src/units/index.js";
 
 /** Who the desk talks to: a token field of the execution's context (the built-in author is masked one-way). */
 export class DeskExecutionContext extends ExecutionContext {
@@ -123,7 +124,11 @@ export class DeskNoteDto {
   author!: string;
 }
 
-const defaults = { models: { temperature: 0 }, tools: { maxToolCalls: 4 } } as const;
+const defaults = {
+  actions: { timeout: seconds(30) },
+  models: { maxTokens: 1000, temperature: 0 },
+  tools: { maxToolCalls: 4 },
+} as const;
 
 @Agent({
   name: "desk-agent",

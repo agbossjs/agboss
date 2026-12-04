@@ -16,6 +16,7 @@ import {
   TripWorkflowStart,
 } from "../flow/fixtures/compensation-parts.js";
 import { onStart } from "../flow/fixtures/paths.js";
+import { seconds } from "../../src/units/index.js";
 
 /**
  * #1460 AC3 (decision 79): `@AllowInProcessState({ reason })` is recorded in the one allowance list,
@@ -30,6 +31,7 @@ class SideEffect {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "memo-action",
   description: "Looks a trip up, with a per-instance memo",
   effect: "read-only",
@@ -39,6 +41,7 @@ class SideEffect {
 class MemoAction extends SideEffect {}
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "memo-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -55,6 +58,7 @@ class MemoService {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "lookup-action",
   description: "Looks a trip up through a memoising service",
   effect: "read-only",
@@ -65,6 +69,7 @@ class MemoService {
 class LookupAction extends SideEffect {}
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "lookup-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

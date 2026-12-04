@@ -39,6 +39,7 @@ import {
 import { agentEndingAt, AnswerDto } from "./support/finishes-agent.js";
 import { AGENT_URL } from "./support/sdk-agent.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 const apps: App[] = [];
 afterEach(async () => {
@@ -62,6 +63,7 @@ class AnswersA2AAgent extends A2AClient<WorkflowStartTextDto, AnswerDto> {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "ask-peer-action",
   description: "Asks the peer",
   effect: "at-least-once",

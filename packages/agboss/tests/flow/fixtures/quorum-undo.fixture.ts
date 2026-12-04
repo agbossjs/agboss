@@ -22,6 +22,7 @@ import {
   TripSeatDto,
   TripSummaryDto,
 } from "./trip-undo-parts.js";
+import { seconds } from "../../../src/units/index.js";
 
 export * from "./trip-undo-parts.js";
 
@@ -61,6 +62,7 @@ export class RefuseAllArbiter {
 
 /** Reads what the quorum counted: each reservation may be left out. */
 @Action({
+  timeout: seconds(30),
   name: "review-reservations-action",
   description: "Reads the counted reservations",
   effect: "read-only",
@@ -88,6 +90,7 @@ export class QuorumExcludedWorkflowStart {}
 export class QuorumRefusedWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-excluded-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -105,6 +108,7 @@ export class QuorumRefusedWorkflowStart {}
 export class QuorumExcludedWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-refused-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

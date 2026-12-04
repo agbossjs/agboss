@@ -103,15 +103,13 @@ export abstract class OpenRouterProvider<
 
   protected override reasoningFields(reasoning: Reasoning): Readonly<Record<string, unknown>> {
     switch (reasoning.kind) {
-      case "model-decides":
-        return {};
       case "off":
         return { reasoning: { effort: "none", exclude: true } };
       case "on":
         return {
           reasoning: {
             ...(reasoning.effort === undefined ? {} : { effort: reasoning.effort }),
-            ...(reasoning.budget === undefined ? {} : { max_tokens: reasoning.budget.tokens }),
+            max_tokens: reasoning.budget.tokens,
             // thoughts are billed but not returned
             exclude: true,
           },

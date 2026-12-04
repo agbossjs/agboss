@@ -10,29 +10,22 @@ import type { ModelKind } from "../models/model-kind.js";
 import type { CachedPart, CacheRetention } from "../models/prompt-caching.js";
 import type { ReasoningEffort } from "../models/reasoning.js";
 import type { RagScope, RerankFailurePolicy } from "../rag/types.js";
-import type { TokenLimit, TurnLimit } from "./types.js";
+import type { TurnLimit } from "./types.js";
 
-/** An output ceiling: a whole number of tokens, or `TokenLimit.ModelMax` — what the model allows. */
-export type MaxTokens = number | TokenLimit.ModelMax;
+/** An output ceiling: a whole number of tokens from 1 (#1462: no "what the model allows"). */
+export type MaxTokens = number;
 
 /**
- * A component's reasoning: "default" = the model decides, an effort level ("none" = off),
- * `{ budgetTokens }`, or a `Reasoning` value (`@agboss/core/models`).
+ * A component's reasoning: "none" = off, `{ budgetTokens }`, or a `Reasoning` value
+ * (`@agboss/core/models`) — every way of thinking has a bound (#1462).
  */
 export type Thinking =
-  | "default"
   | "none"
-  | "minimal"
-  | "low"
-  | "medium"
-  | "high"
-  | "xhigh"
   | { budgetTokens: number }
-  | { kind: "model-decides" }
   | {
       kind: "on";
       effort?: ReasoningEffort | undefined;
-      budget?: { tokens: number } | undefined;
+      budget: { tokens: number };
     }
   | { kind: "off" };
 
@@ -120,6 +113,8 @@ export interface AgentsConfig {
       | (ModelSettings & { kind: "llm" })
       | undefined;
     tools?: { maxToolCalls?: number | undefined; maxResultSize?: number | undefined } | undefined;
+    /** The wall-clock bound of user code that sets none (#1462): an action's, a code router's, a code guardrail's… */
+    actions?: { timeout?: number | undefined } | undefined;
     /** Recent turns every agent and model router sees in full. */
     uncompactedTurns: number | TurnLimit.All;
   };

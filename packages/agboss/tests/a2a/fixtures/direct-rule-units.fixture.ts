@@ -17,6 +17,7 @@ import type { Tracked } from "../../../src/index.js";
 import { LedgerReadTool } from "./direct-rules.fixture.js";
 import { TckInputExternalTask } from "../../a2a-tck/tck.application.js";
 import { inline } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 interface Message {
   readonly message: Tracked<WorkflowStartTextDto>;
@@ -88,6 +89,7 @@ loopDeps.push(LoopService);
 
 const action = (name: string, deps: readonly unknown[]) => {
   @Action({
+    timeout: seconds(30),
     name,
     description: name,
     effect: "at-least-once",
@@ -109,6 +111,7 @@ export const CallingAction = action("calling-action", [RuleA2AAgent]);
 export const TokenAction = action("token-action", [REGION, LoopService]);
 
 @Action({
+  timeout: seconds(30),
   name: "confirm-action",
   description: "Confirms",
   effect: "read-only",
@@ -121,6 +124,7 @@ export class ConfirmAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "committed-action",
   description: "Committed, no undo",
   effect: "read-only",

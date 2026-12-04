@@ -31,6 +31,7 @@ import { onStart } from "../../helpers/flow.js";
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** One observer event: the hook, the run and thread it carried, and what else the test checks. */
 export interface SeenEvent {
@@ -108,7 +109,7 @@ export class Apply {
 })
 export class Clerk {}
 
-@Action({ name: "file-action", description: "Files the applications", effect: "read-only" })
+@Action({ timeout: seconds(30), name: "file-action", description: "Files the applications", effect: "read-only" })
 export class FileAway {
   execute(): Promise<void> {
     return Promise.resolve();

@@ -1,4 +1,5 @@
 import { recordOptionKeys } from "./option-keys.js";
+import type { JudgeOwnModelFields } from "./judge-model-fields.js";
 import { JUDGE_KEYS } from "./decorator-options.js";
 import type { ModelMessage } from "../models/messages.js";
 import { ModelKind } from "../models/model-kind.js";
@@ -60,8 +61,14 @@ export interface CodeJudgeOptions<
 export type HybridJudgeModelOptions<TDeps extends readonly Token[]> = [
   Extract<TDeps[number], typeof JudgeChatModel | typeof JudgeDecisionModel>,
 ] extends [never]
-  ? { readonly model?: never; readonly modelProvider?: never }
+  ? { readonly model?: never; readonly modelProvider?: never; readonly maxModelCalls?: never }
   : {
+      /**
+       * How many calls of its own model one `judge()` may make (#1462): a whole number from 1,
+       * required — the call past it throws `LimitError.Agent` before any request
+       * (`[limits.max-model-calls-required]`).
+       */
+      readonly maxModelCalls: number;
       /**
        * The judge's own model: a chat model (`JudgeChatModel`) or a decision model such as
        * `openai/gpt-6-luna-decisions` (`JudgeDecisionModel`) — the token in `deps` says which, and a
@@ -75,10 +82,7 @@ export type HybridJudgeModelOptions<TDeps extends readonly Token[]> = [
 
 /** `@Judge` — a quality gate of an agent's output: decided by code, or by code and its own model. */
 export type JudgeOptions<TOutput extends JudgeOutputShape = JudgeOutputShape> =
-  CodeJudgeOptions<TOutput> & {
-    readonly model?: string;
-    readonly modelProvider?: Class;
-  };
+  CodeJudgeOptions<TOutput> & JudgeOwnModelFields;
 
 /** What `@Judge` recorded on a class: its options with the name and `deps` resolved. */
 export type JudgeRecord = Omit<JudgeOptions, "name" | "deps" | "prompt"> & {
@@ -307,6 +311,8 @@ export interface JudgeInstance {
   readonly output: JudgeOutputShape;
   /** Whether it has its own model (`JudgeChatModel` or `JudgeDecisionModel` in its `deps`): a code judge has none (`$0`). */
   readonly hasModel: boolean;
+  /** How many calls of its own model one `judge()` may make (#1462); a code judge with no model has none. */
+  readonly maxModelCalls?: number;
   /** A declarative judge's criterion (#1290): read at assembly; its model decides it. */
   readonly declared?: { readonly prompt: string; readonly threshold?: number };
 }

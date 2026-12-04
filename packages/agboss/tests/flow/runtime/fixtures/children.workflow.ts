@@ -25,7 +25,7 @@ import {
 import { Injectable } from "../../../../src/components/decorators.js";
 import { Metadata } from "../../../../src/flow/metadata.js";
 import { Application } from "../../../../src/application/application.js";
-import { usd, type Usd } from "../../../../src/units/index.js";
+import { usd, type Usd, seconds } from "../../../../src/units/index.js";
 import { Budget, BudgetScope, type BudgetHandler } from "../../../../src/budgets/budget.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
 import {
@@ -117,6 +117,7 @@ function waitOrAbort(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "check-item-action",
   description: "Checks one item",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
@@ -190,6 +191,7 @@ export class ItemCheckedWorkflowFinish {}
 
 /** The code child: one item, one action; an uncaught failure fails it. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "item-check-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -211,6 +213,7 @@ export class ItemCheckWorkflow {}
 export class CheckItemsWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "checks-summary-action",
   description: "What was checked",
   effect: "read-only",
@@ -238,6 +241,7 @@ export class ChecksSummaryWorkflowFinish {}
 
 /** The launch failed: what the side path sees is the scope before the launch — the items. */
 @Action({
+  timeout: seconds(30),
   name: "checks-failed-action",
   description: "The items were not all checked",
   effect: "read-only",
@@ -259,6 +263,7 @@ export class ChecksFailedWorkflowFinish {}
 
 /** One child per item, two at a time; a failed child is caught by its class. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "check-items-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -289,6 +294,7 @@ export class CheckOneWorkflowStart {}
 export class OneCheckedWorkflowFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "one-failed-action",
   description: "The item could not be checked",
   effect: "read-only",
@@ -310,6 +316,7 @@ export class OneFailedWorkflowFinish {}
 
 /** One child, one way in: its failure is caught right after it by the cause's class. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "check-one-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -332,6 +339,7 @@ export class CheckBareWorkflowStart {}
 
 /** One child, no handler: its failure fails the execution. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "check-bare-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -360,6 +368,7 @@ export class ItemDeepCheckWorkflowStart {}
 export class ItemDeepCheckedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "item-deep-check-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -379,6 +388,7 @@ export class ItemDeepCheckWorkflow {}
 export class DeepCheckItemsWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "deep-check-items-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -395,6 +405,7 @@ export class DeepCheckItemsWorkflow {}
 // ── a child as an error handler (S85) ──
 
 @Action({
+  timeout: seconds(30),
   name: "fallback-check-action",
   description: "Checks an item the slow way",
   effect: "read-only",
@@ -422,6 +433,7 @@ export class FallbackCheckWorkflowStart {}
 export class FallbackCheckedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "fallback-check-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -449,6 +461,7 @@ export class RecheckedWorkflowFinish {}
 
 /** The first check's failure goes to a child workflow: `.onError(E, toWorkflow(W)…)`. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "check-or-fallback-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -510,6 +523,7 @@ export class ItemReviewWorkflowStart {}
 export class ItemReviewedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "item-review-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -551,6 +565,7 @@ export class ReviewRescueAgent {}
 export class ReviewsWorkflowFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "reviews-summary-action",
   description: "What was reviewed",
   effect: "read-only",
@@ -577,6 +592,7 @@ export class ReviewsSummaryWorkflowFinish {}
 
 /** A child over its own maxSteps is a child's failure: its handler may lead to an agent (S25). */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "review-items-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -601,6 +617,7 @@ export class ReviewItemsWorkflow {}
 export class ReviewOneWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "review-stopped-action",
   description: "The review stopped on its steps",
   effect: "read-only",
@@ -626,6 +643,7 @@ export class ReviewStoppedWorkflowFinish {}
  * agent's visits are what stops a loop first.
  */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "review-one-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

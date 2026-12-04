@@ -15,6 +15,7 @@ import {
 } from "../../src/components/component-decorators.js";
 import { agbossPlugin } from "../../src/eslint/index.js";
 import { HttpAuthenticator } from "../../src/index.js";
+import { seconds } from "../../src/units/index.js";
 
 const linter = new TSESLint.Linter({ configType: "flat" });
 
@@ -71,7 +72,7 @@ const FIXTURES: Readonly<Record<ComponentDecoratorName, string>> = {
     "async run(): Promise<void>",
   ),
   Action: statefulClass(
-    '@Action({ name: "charge-action", description: "d", input: { order: OrderDto } })',
+    '@Action({ timeout: seconds(30), name: "charge-action", description: "d", input: { order: OrderDto } })',
     "async execute(): Promise<void>",
   ),
   Router: statefulClass(
@@ -103,7 +104,7 @@ const FIXTURES: Readonly<Record<ComponentDecoratorName, string>> = {
     "findMatches(): void",
   ),
   Judge: statefulClass(
-    '@Judge({ name: "grounded-judge", model: "moonshotai/kimi-k2.6", output: AnswerDto, deps: [JudgeChatModel] })',
+    '@Judge({ maxModelCalls: 4, name: "grounded-judge", model: "moonshotai/kimi-k2.6", output: AnswerDto, deps: [JudgeChatModel] })',
     "async judge(): Promise<void>",
   ),
   Arbiter: statefulClass('@Arbiter({ name: "in-range-arbiter" })', "isInRange(): void"),

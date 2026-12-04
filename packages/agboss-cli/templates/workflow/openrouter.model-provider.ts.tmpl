@@ -32,7 +32,7 @@ import { minutes, seconds } from "@agboss/core/units";
   timeout: minutes(2),
   // OpenRouter returns each call's cost
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.on({
     retention: CacheRetention.FiveMinutes,
     cachedParts: [CachedPart.SystemPrompt, CachedPart.Tools, CachedPart.History],

@@ -170,7 +170,11 @@ const flow = [onStart(ClockWorkflowStart)
   .toAgent(ClockClerk)
   .toFinish(ClockReceiptWorkflowFinish)];
 
-const defaults = { models: { maxTokens: 100, temperature: 0 }, tools: { maxToolCalls: 4 } };
+const defaults = {
+  actions: { timeout: seconds(30) },
+  models: { maxTokens: 100, temperature: 0 },
+  tools: { maxToolCalls: 4 },
+};
 
 @Workflow({
   name: "clock-workflow",

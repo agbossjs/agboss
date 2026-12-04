@@ -1,5 +1,5 @@
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
-import { usd, hours, minutes, Ttl } from "../../src/units/index.js";
+import { usd, hours, minutes, Ttl, seconds } from "../../src/units/index.js";
 import {
   Action,
   AGBossError,
@@ -69,6 +69,7 @@ const THROWN: Readonly<Record<string, (() => Error) | undefined>> = {
 
 /** Throws, by `fail`, an error of a family, a hand-over, or a project's own. */
 @Action({
+  timeout: seconds(30),
   name: "throwing-action",
   description: "Throws the error its input names",
   effect: "read-only",

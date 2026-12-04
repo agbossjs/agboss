@@ -10,6 +10,7 @@ import {
   type ArbiterDeclaration,
 } from "../../decorators/arbiter.js";
 import { kebabNameProblem } from "../../names.js";
+import { modelCallsProblemOf } from "../../../components/model-calls-rules.js";
 import type { ComponentName } from "../../registry.js";
 import type { FlowLaunch } from "../flow-graph.js";
 import { launchLabel } from "../join-groups.js";
@@ -143,6 +144,16 @@ function bothModelKinds(declaration: ArbiterDeclaration): readonly RuleViolation
   return [violation("arbiter.both-model-kinds", message, [options.name])];
 }
 
+/** A hybrid arbiter's `maxModelCalls` (#1462): a whole number from 1 — the model calls of one `@Arbitrate` method. */
+function modelCallsBound(declaration: ArbiterDeclaration): readonly RuleViolation[] {
+  const { options } = declaration;
+  if (!isCodeArbiter(options) || arbiterModelKindsOf(options.deps).length === 0) return [];
+  const problem = modelCallsProblemOf(options.maxModelCalls);
+  if (problem === undefined) return [];
+  const message = `${options.name} (code @Arbiter): ${problem.message}`;
+  return [violation(problem.code, message, [options.name])];
+}
+
 function oneArbiter(
   arbiter: ArbiterClass,
   launch: FlowLaunch,
@@ -162,6 +173,7 @@ function oneArbiter(
     ...(suffix === undefined ? [] : [violation(suffix.code, suffix.message, [name])]),
     ...modelWithoutArbiterModel(declaration),
     ...bothModelKinds(declaration),
+    ...modelCallsBound(declaration),
     ...coverage(judging, targetClassOf),
     ...duplicates(judging),
     ...voidBranches(judging, context, targetClassOf),

@@ -16,6 +16,7 @@ import { inline, ToolApproval, Ttl } from "../../../src/index.js";
 import { PauseRespondent } from "../../../src/pause/respondent.js";
 import { days } from "../../../src/units/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #267 PR 1 — a card refund approved through a channel role: the tool names the role, the role
@@ -142,7 +143,7 @@ export class RefundWorkflowFinish {}
   flow: [onStart(RefundWorkflowStart)
     .toAgent(RefundClerkAgent)
     .toFinish(RefundWorkflowFinish)],
-  defaults: { router: { model: "typesafe/jev-test" } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) }, router: { model: "typesafe/jev-test" } },
   memory: Window2Memory,
   providers: [RefundDesk],
 })

@@ -69,7 +69,7 @@ describe("describe a workflow", () => {
     expect(
       lines.some((l) =>
         l.startsWith(
-          "  researcher-agent  test/researcher · reasoning model decides · no output ceiling · uncompactedTurns 5",
+          "  researcher-agent  test/researcher · reasoning off · max 1000 tokens · uncompactedTurns 5",
         ),
       ),
     ).toBe(true);
@@ -161,10 +161,10 @@ describe("describe a workflow", () => {
     expect(lines.at(-1)).toBe("unassigned tools: extra");
     expect(after(lines, "  coder-agent  ")).toContain("    · ghost (not in the catalog)");
   });
-  it("AC3 (#97): each agent shows its output ceiling; reasoning unset is the provider's (#151)", () => {
+  it('AC3 (#97, #1462): each agent shows its output ceiling, "no maxTokens set" where the cascade gives none; reasoning unset is the provider\'s (#151)', () => {
     const coder = test.config.agents["coder-agent"];
     if (coder === undefined) throw new Error("the test workflow has a coder");
-    const chat = { temperature: 0, maxTokens: test.config.defaults.models.maxTokens };
+    const chat = { temperature: 0 };
     const workflow: AssembledWorkflow = {
       ...test,
       config: {
@@ -182,7 +182,7 @@ describe("describe a workflow", () => {
       lines.some(
         (l) =>
           l.startsWith("  researcher-agent") &&
-          l.includes("no output ceiling") &&
+          l.includes("no maxTokens set") &&
           l.includes("reasoning the provider's"),
       ),
     ).toBe(true);

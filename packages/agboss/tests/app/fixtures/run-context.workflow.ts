@@ -1,4 +1,4 @@
-import { hours, Ttl } from "../../../src/units/index.js";
+import { hours, Ttl, seconds } from "../../../src/units/index.js";
 import { Window1Memory } from "../../helpers/window-memory.js";
 import { OwnerToolApproval } from "../../flow/fixtures/owner-approval.fixture.js";
 import { Text, WorkflowStartTextDto } from "../../../src/dto/index.js";
@@ -150,7 +150,7 @@ export class Slow {
 export class Clerk {}
 
 /** Records that it ran (a payment) and the step it ran in. */
-@Action({ name: "pay-action", description: "Pays", effect: "at-least-once", reason: "a test double: a repeat of its step is harmless", deps: [ExecutionContext] })
+@Action({ timeout: seconds(30), name: "pay-action", description: "Pays", effect: "at-least-once", reason: "a test double: a repeat of its step is harmless", deps: [ExecutionContext] })
 export class Pay {
   constructor(private readonly executionContext: ExecutionContext) {}
 
@@ -171,6 +171,7 @@ export class Start {}
 export class Finish {}
 
 const defaults = {
+  actions: { timeout: seconds(30) },
   models: { maxTokens: 100, temperature: 0 },
   tools: { maxToolCalls: 3 },
 };

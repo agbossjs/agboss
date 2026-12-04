@@ -35,6 +35,7 @@ import type { WorkflowDefaults } from "../../src/flow/decorators/workflow.js";
 import { onStart } from "../helpers/flow.js";
 import { BundleDto, readerApplication } from "./reader.factory.js";
 import { ComponentOptions } from "../../src/components/component-options.js";
+import { seconds } from "../../src/units/index.js";
 
 class OwnTranscriber extends FileTranscriber {
   transcribe(): Promise<never> {
@@ -119,6 +120,7 @@ function miniWorkflow(files?: ModelFiles, defaults?: WorkflowDefaults, filePolic
   class MiniFinish {}
 
   @Workflow({
+    defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000 } },
     name: `mini-${suffix}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,

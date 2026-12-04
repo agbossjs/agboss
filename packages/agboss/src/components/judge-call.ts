@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { ModelMessage } from "../models/messages.js";
 import type { AnswersOf, DecisionQuestions, DecisionRequest } from "../llm/decisions.js";
 import type { JudgeChatModel, JudgeDecisionModel } from "./judge-decorators.js";
+import { ModelCallBound } from "./model-call-bound.js";
 
 /**
  * What a judge's own model offers behind the injected tokens: both calls, each throwing
@@ -67,4 +68,29 @@ export class LiveJudgeModel implements JudgeChatModel, JudgeDecisionModel {
     }
     return model;
   }
+}
+
+/**
+ * A judge's model that counts the calls of one `judge()` (#1462): the call past `maxModelCalls` throws
+ * `LimitError.Agent` before any request is made.
+ */
+export function boundedJudgeModel(
+  model: JudgeModelCalls,
+  judge: string,
+  maxModelCalls: number,
+): JudgeModelCalls {
+  const bound = new ModelCallBound(`judges.${judge}`, maxModelCalls);
+  return {
+    get model(): string {
+      return model.model;
+    },
+    invoke: async (input) => {
+      bound.take();
+      return model.invoke(input);
+    },
+    decide: async (request) => {
+      bound.take();
+      return model.decide(request);
+    },
+  };
 }

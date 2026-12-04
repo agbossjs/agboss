@@ -27,6 +27,7 @@ import {
 } from "./quorum-dtos.js";
 import { inline } from "../../../src/index.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** #279 — the components of the issue's quorums (`quorum.fixture.ts` wires them). */
 
@@ -257,6 +258,7 @@ export class FastScreenAgent {}
 export class FullReviewAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "open-deal-room-action",
   description: "Opens the deal room",
   effect: "read-only",
@@ -269,6 +271,7 @@ export class OpenDealRoomAction implements ActionHandler<OpenDealRoomAction> {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "notify-reviewer-action",
   description: "Tells a reviewer",
   effect: "read-only",

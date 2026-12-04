@@ -154,7 +154,7 @@ describe("AC1: a model that cannot take a file's type stops the start (when the 
   driver: OpenRouterDriver({ baseUrl: "http://backup.test/v1", apiKey: secret("BACKUP_API_KEY") }),
   timeout: seconds(5),
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.on({
     retention: CacheRetention.FiveMinutes,
     cachedParts: [CachedPart.SystemPrompt],
@@ -176,7 +176,7 @@ class VisionlessBackup {}
   }),
   timeout: seconds(5),
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 3,

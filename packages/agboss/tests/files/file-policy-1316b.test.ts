@@ -31,6 +31,7 @@ import {
 import { PDF, TEXT } from "../a2a/files/support.js";
 import { testFrame } from "../helpers/frame.js";
 import { ComponentOptions } from "../../src/components/component-options.js";
+import { seconds } from "../../src/units/index.js";
 
 const API = join(import.meta.dirname, "../../api");
 const reports = readdirSync(API)
@@ -130,6 +131,7 @@ describe("#1316b: the assembly rules", () => {
 
   it("[workflow.file-policy-required]: files in the flow, no policy on the workflow", () => {
     @Workflow({
+      defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
       name: "no-policy-file-review-workflow",
       version: "1.0.0",
       historyTtl: Ttl.Forever,
@@ -150,6 +152,7 @@ describe("#1316b: the assembly rules", () => {
       readonly plain = true;
     }
     @Workflow({
+      defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
       name: "plain-policy-file-review-workflow",
       version: "1.0.0",
       historyTtl: Ttl.Forever,
@@ -211,6 +214,7 @@ describe("#1316b: a step's Files read the policy of its workflow", () => {
   /** A frame of an execution of a workflow with this policy. */
   const inWorkflowOf = <T>(policy: new () => object, work: () => Promise<T>): Promise<T> => {
     @Workflow({
+      defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
       name: `policy-${policy.name.toLowerCase()}-workflow`,
       version: "1.0.0",
       historyTtl: Ttl.Forever,

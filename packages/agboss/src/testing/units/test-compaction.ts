@@ -16,7 +16,6 @@ import {
 import { memoryError } from "../../memory/memory-error.js";
 import type { ModelCompactionInUse } from "../../memory/plan.js";
 import type { ModelBinding } from "../../llm/registry.js";
-import { TokenLimit } from "../../config/types.js";
 import { DEFAULT_MODEL_ALIAS } from "../../models/model-cascade.js";
 import type { ExecutionContext } from "../../flow/context/execution-context.js";
 import type { TenantContext } from "../../flow/context/tenant-context.js";
@@ -28,7 +27,7 @@ import { compactedBy } from "../../run/custom-compaction.js";
 import { TestSetupError } from "../errors.js";
 import { compactionKeyOf } from "../scripted-gateway.js";
 import { callFrameOf, UnitSite, type UnitFrame } from "./unit-site.js";
-import { unitChatSettings } from "./unit-models.js";
+import { TEST_RUNNER_MAX_TOKENS, unitChatSettings } from "./unit-models.js";
 import type { UnitCallOptions, UnitClock, UnitModelOptions, UnitRun } from "./unit-types.js";
 
 /** One call of a compaction's model, as it was sent: its instructions and its input message. */
@@ -103,17 +102,14 @@ async function inUseOf(
     window: 0,
     turnsBetweenCompactions: meta.turnsBetweenCompactions ?? 1,
     summaryQueueLength: declared.summaryQueueLength ?? 1,
-    summaryMaxTokens: declared.summaryMaxTokens ?? TokenLimit.ModelMax,
+    summaryMaxTokens: declared.summaryMaxTokens ?? TEST_RUNNER_MAX_TOKENS,
   };
 }
 
 /** The compaction's chat model on the runner's script, its `max_tokens` the summary's limit. */
 function bindingOf(site: UnitSite, inUse: ModelCompactionInUse, model: string): ModelBinding {
   const base = unitChatSettings(model);
-  const settings =
-    inUse.summaryMaxTokens === TokenLimit.ModelMax
-      ? base
-      : { ...base, maxTokens: inUse.summaryMaxTokens };
+  const settings = { ...base, maxTokens: inUse.summaryMaxTokens ?? base.maxTokens };
   const user = { kind: "compaction", compaction: inUse.name } as const;
   return { model: site.gateway.chatModel({ user, settings }), settings };
 }

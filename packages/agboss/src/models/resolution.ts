@@ -25,6 +25,7 @@ import {
 import type { ModelNamingInterpreter } from "./interpreter-uses.js";
 import type { ProviderKinds } from "./use-purpose.js";
 import { directoryOf } from "./workflow-models.js";
+import { maxTokensRequiredViolations, providerReasoningViolations } from "./token-bound-rules.js";
 
 /**
  * Model providers are application infrastructure (#266): listed in `@Application({ providers })` or
@@ -164,7 +165,20 @@ const FIX: Readonly<Record<ResolutionRule, string>> = {
 /** `[model.missing-provider]` / `[model.incompatible-provider]` for every model use no listed provider serves. */
 function modelResolutionViolations(workflow: WorkflowModels): RuleViolation[] {
   const directory = directoryOf(workflow.modelProviders);
-  return workflowModelUsesOf(workflow).flatMap((use) => {
+  const uses = workflowModelUsesOf(workflow);
+  return [
+    ...maxTokensRequiredViolations(workflow.config, uses),
+    ...providerReasoningViolations(workflow.modelProviders),
+    ...resolutionViolationsOf(workflow, uses, directory),
+  ];
+}
+
+function resolutionViolationsOf(
+  workflow: WorkflowModels,
+  uses: readonly ModelUse[],
+  directory: ReturnType<typeof directoryOf>,
+): RuleViolation[] {
+  return uses.flatMap((use) => {
     const resolution = directory.resolve(use);
     if (resolution.kind === "resolved") return [];
     const { code, supported } = resolution.problem;

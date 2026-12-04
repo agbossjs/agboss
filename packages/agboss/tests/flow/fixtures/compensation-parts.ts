@@ -5,6 +5,7 @@ import { WorkflowFinish } from "../../../src/flow/decorators/workflow-finish.js"
 import { WorkflowStart } from "../../../src/flow/decorators/workflow-start.js";
 import { inline } from "../../../src/index.js";
 import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #339 — the parts of the compensation rules' workflows: a booking (undone by its cancel, committed
@@ -45,6 +46,7 @@ class SideEffect {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "cancel-booking-action",
   description: "Cancels the booking",
   effect: "idempotent",
@@ -54,6 +56,7 @@ class SideEffect {
 export class CancelBookingAction extends SideEffect {}
 
 @Action({
+  timeout: seconds(30),
   name: "refund-action",
   description: "Refunds the payment",
   effect: "idempotent",
@@ -63,6 +66,7 @@ export class CancelBookingAction extends SideEffect {}
 export class RefundAction extends SideEffect {}
 
 @Action({
+  timeout: seconds(30),
   name: "confirm-trip-action",
   description: "Confirms the booking",
   effect: "read-only",
@@ -72,6 +76,7 @@ export class RefundAction extends SideEffect {}
 export class ConfirmTripAction extends SideEffect {}
 
 @Action({
+  timeout: seconds(30),
   name: "book-trip-action",
   description: "Books the trip",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
@@ -83,6 +88,7 @@ export class ConfirmTripAction extends SideEffect {}
 export class BookTripAction extends SideEffect {}
 
 @Action({
+  timeout: seconds(30),
   name: "charge-action",
   description: "Charges the traveller",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
@@ -93,6 +99,7 @@ export class BookTripAction extends SideEffect {}
 export class ChargeAction extends SideEffect {}
 
 @Action({
+  timeout: seconds(30),
   name: "notify-agency-action",
   description: "Tells a person",
   effect: "idempotent",

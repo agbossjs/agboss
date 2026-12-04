@@ -100,6 +100,7 @@ export class QuickScoreArbiter {
 export class ValidScoreArbiter {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "candidate-review-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
@@ -117,6 +118,7 @@ export class ValidScoreArbiter {}
 export class CandidateReviewWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "fit-review-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -152,6 +154,7 @@ export class GoodScoreArbiter {
 export class ConvincingReasonArbiter {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "company-search-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -183,6 +186,7 @@ export class CompanySearchWorkflow {}
 export class DueDiligenceArbiter {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "due-diligence-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

@@ -103,6 +103,7 @@ async function sentAgain(
 }
 
 @Action({
+  timeout: seconds(30),
   name: "fault-pay-action",
   description: "Pays the order at the gateway, once per order",
   effect: "idempotent",

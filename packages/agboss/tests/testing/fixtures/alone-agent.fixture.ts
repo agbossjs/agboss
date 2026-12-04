@@ -85,6 +85,7 @@ export class NotEmptyJudge {
 
 /** A model judge: its chat model says "yes" or not. */
 @Judge({
+  maxModelCalls: 4,
   name: "polite-judge",
   description: "The answer is polite",
   model: "test/judge",

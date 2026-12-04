@@ -267,6 +267,7 @@ export class PanelChatArbiter {}
  * a borderline one (4 to 7) asks its own model; 13 breaks the check after one model call.
  */
 @Arbiter({
+  maxModelCalls: 4,
   name: "hybrid-panel-arbiter",
   model: "typesafe/jev-1.13",
   modelProvider: TestDecisionsModelProvider,
@@ -399,7 +400,13 @@ export class QuorumLog {
 }
 
 /** Asks decisions, yet its provider (the application's) is a chat one: `[model.incompatible-provider]` at assembly (#1463). */
-@Arbiter({ name: "mismatched-hybrid-arbiter", model: "local/judge", modelProvider: LocalModelProvider, deps: [ArbiterDecisionModel] })
+@Arbiter({
+  maxModelCalls: 4,
+  name: "mismatched-hybrid-arbiter",
+  model: "local/judge",
+  modelProvider: LocalModelProvider,
+  deps: [ArbiterDecisionModel],
+})
 export class MismatchedHybridArbiter {
   constructor(private readonly arbiterModel: ArbiterDecisionModel) {}
 

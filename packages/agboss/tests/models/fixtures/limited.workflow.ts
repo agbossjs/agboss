@@ -1,5 +1,5 @@
 import { Window1Memory } from "../../helpers/window-memory.js";
-import { Agent, TokenLimit, Workflow, Ttl } from "../../../src/index.js";
+import { Agent, Workflow, Ttl } from "../../../src/index.js";
 import { Application } from "../../../src/application/application.js";
 import {
   ModelCost,
@@ -30,7 +30,7 @@ import { CircuitBreakerPolicy } from "../../../src/models/circuit-breaker-policy
   cost: ModelCost.fromPrices({
     "limited/model": { inputPerMillion: usd(1), outputPerMillion: usd(2) },
   }),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
   retryPolicy: RetryPolicy.exponential({
     maxAttempts: 3,
@@ -67,7 +67,7 @@ export class LimitedAgent {}
     .toAgent(LimitedAgent)
     .toFinish(Reply)],
   defaults: {
-    models: { temperature: 0, maxTokens: TokenLimit.ModelMax },
+    models: { temperature: 0, maxTokens: 1000 },
     tools: { maxToolCalls: 1 },
   },
   memory: Window1Memory,

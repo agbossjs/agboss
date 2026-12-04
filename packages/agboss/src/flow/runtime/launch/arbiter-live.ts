@@ -1,12 +1,17 @@
 import { ConfigError } from "../../../core/error-families/config-errors.js";
+import { ModelCallBound } from "../../../components/model-call-bound.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ModelMessage } from "../../../models/messages.js";
 import type { AnswersOf, DecisionQuestions, DecisionRequest } from "../../../llm/decisions.js";
-import type {
-  ArbiterChatModel,
-  ArbiterDecisionModel,
-  ArbiterModelCalls,
+import {
+  arbiterOf,
+  isCodeArbiter,
+  type ArbiterChatModel,
+  type ArbiterDecisionModel,
+  type ArbiterModelCalls,
+  type ArbiterOptions,
 } from "../../decorators/arbiter.js";
+import type { ArbiterClass } from "../../ast.js";
 
 /**
  * The injected arbiter model (#1283): the model of the arbiter whose `@Arbitrate` method runs now.
@@ -53,4 +58,14 @@ export class LiveArbiterModel implements ArbiterChatModel, ArbiterDecisionModel 
     }
     return model;
   }
+}
+
+/** One `@Arbitrate` method's bound on its own model's calls (#1462): none for an arbiter that declares none. */
+export function modelCallBoundOf(
+  arbiter: ArbiterClass,
+  options: ArbiterOptions,
+): ModelCallBound | undefined {
+  const max = isCodeArbiter(options) ? options.maxModelCalls : undefined;
+  const name = arbiterOf(arbiter)?.options.name ?? arbiter.name;
+  return max === undefined ? undefined : new ModelCallBound(`arbiters.${name}`, max);
 }

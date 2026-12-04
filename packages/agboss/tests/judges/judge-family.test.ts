@@ -34,7 +34,7 @@ function workflowOf(agent: Class) {
     version: "1.0.0",
     historyTtl: Ttl.Forever,
     flow: [onStart(FamilyTaskStart).toAgent(agent).toFinish(FamilyReply)],
-    defaults: { router: { model: "typesafe/jev-1.13" } },
+    defaults: { models: { maxTokens: 1000 }, router: { model: "typesafe/jev-1.13" } },
   })
   class OneAgentWorkflow {}
   return OneAgentWorkflow;

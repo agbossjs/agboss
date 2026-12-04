@@ -34,7 +34,7 @@ import {
   ChannelSelector,
 } from "../../../src/index.js";
 import { Application } from "../../../src/application/application.js";
-import { minutes, days } from "../../../src/units/index.js";
+import { minutes, days, seconds } from "../../../src/units/index.js";
 import { InMemoryPausedExecutionRepository } from "../../../src/infrastructure/in-memory-paused-execution.repository.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { RecordingLogger } from "../../helpers/log.js";
@@ -518,6 +518,7 @@ export class DeskWorkflowFinish {}
 export class DeskClerkAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "desk-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
@@ -554,6 +555,7 @@ export class BatchSummaryDto {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "batch-action",
   description: "What was refunded",
   effect: "read-only",
@@ -579,6 +581,7 @@ export class BatchAction {
 export class BatchWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "batch-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -620,6 +623,7 @@ export class AuditRefundAgent {}
 export class AuditCheckAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "audit-action",
   description: "The audit",
   effect: "read-only",
@@ -643,6 +647,7 @@ export class AuditAction {
 export class AuditWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "audit-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

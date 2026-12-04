@@ -39,6 +39,7 @@ import {
 export class StrictVoteWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "strict-vote-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -70,6 +71,7 @@ export class StrictTaskKindRouter {
 export class StrictMixedWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "strict-mixed-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -92,6 +94,7 @@ export class StrictMixedWorkflow {}
 export class StrictVotingWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "strict-voting-done-action",
   description: "Every item done",
   effect: "read-only",
@@ -115,6 +118,7 @@ export class StrictVotingDoneWorkflowFinish {}
 
 /** One execution of the tree at work at a time; a vote not reached fails the tree. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "strict-voting-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

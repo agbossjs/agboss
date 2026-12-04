@@ -19,6 +19,7 @@ import type { InputOf, OutputOf, Route } from "../../../src/flow/generated-types
 import type { ActionHandler, RouterHandler } from "../../../src/flow/handlers.js";
 import { Integer, List, Text } from "../../../src/dto/index.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #264 S112, #1287 — a workflow launching itself with a thunk, typed per path: three recursive
@@ -70,6 +71,7 @@ export class OrgChartWorkflowStart {}
 export class OrgMapperAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "split-unit-action",
   description: "Splits a unit into its sub-units",
   effect: "read-only",
@@ -94,6 +96,7 @@ export class SplitUnitAction implements ActionHandler<SplitUnitAction> {
 export class ChartMergerAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "mark-unit-failed-action",
   description: "Records a unit that could not be charted",
   effect: "read-only",
@@ -121,6 +124,7 @@ export class TeamChartWorkflowFinish {}
 export class OrgChartFailedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "org-chart-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -180,6 +184,7 @@ export class OrgDepthRouter implements RouterHandler<OrgDepthRouter> {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "org-drill-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -221,6 +226,7 @@ export class OrgRetryWorkflowStart {}
 export class UnitCharterAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "org-retry-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

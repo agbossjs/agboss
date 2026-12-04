@@ -76,6 +76,7 @@ class FhChildStart {}
 class FhChildFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "fh-child-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
@@ -96,6 +97,7 @@ const rootOf = (name: string, piiPolicies: readonly (new () => object)[]) => {
   @WorkflowStart({ name: `${name}-start`, description: "s", input: WorkflowStartTextDto })
   class RootStart {}
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name,
     version: "1.0.0",
     historyTtl: Ttl.Forever,

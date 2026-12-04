@@ -8,7 +8,7 @@ import {
   type ExecutionStartEvent,
   type Tracked,
 } from "../../../src/index.js";
-import { usd } from "../../../src/units/index.js";
+import { usd, seconds } from "../../../src/units/index.js";
 import { OrderDeclinedError, OrderDto, OrderNoteDto, paidSteps } from "./paid-steps.dto.js";
 import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
 
@@ -18,6 +18,7 @@ import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effec
  */
 
 @Action({
+  timeout: seconds(30),
   name: "refund-order-action",
   description: "Refunds the order's charge",
   effect: "idempotent",
@@ -33,6 +34,7 @@ export class RefundOrderAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "book-order-action",
   description: "Books the order (refunded by its undo)",
   effect: "at-least-once",
@@ -54,6 +56,7 @@ const overspend = (spendRecorder: SpendRecorder, what: string): void => {
 };
 
 @Action({
+  timeout: seconds(30),
   name: "overspend-order-action",
   description: "Calls a paid service that costs more than the budgets allow",
   effect: "at-least-once",
@@ -72,6 +75,7 @@ export class OverspendOrderAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "overspend-orders-action",
   description: "Calls a paid service for every order, past the budgets",
   effect: "at-least-once",
@@ -90,6 +94,7 @@ export class OverspendOrdersAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "decline-order-action",
   description: "Calls a paid check past the budgets, then declines the order",
   effect: "at-least-once",
@@ -109,6 +114,7 @@ export class DeclineOrderAction {
 
 /** A recursion's step: pays past the budgets on the first level, goes one level deeper from it. */
 @Action({
+  timeout: seconds(30),
   name: "level-order-action",
   description: "Pays on the first level, which goes one level deeper; the next level notes it",
   effect: "at-least-once",
@@ -141,6 +147,7 @@ const noted = (what: string): Promise<OrderNoteDto> => {
 };
 
 @Action({
+  timeout: seconds(30),
   name: "note-order-action",
   description: "Notes the order",
   effect: "read-only",
@@ -154,6 +161,7 @@ export class NoteOrderAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "memo-order-action",
   description: "Writes a memo of the order",
   effect: "read-only",
@@ -168,6 +176,7 @@ export class MemoOrderAction {
 
 /** A branch's paid call past the budgets: it gives nothing, so its siblings' values stand. */
 @Action({
+  timeout: seconds(30),
   name: "charge-order-action",
   description: "Calls a paid service past the budgets",
   effect: "at-least-once",
@@ -185,6 +194,7 @@ export class ChargeOrderAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "notify-order-action",
   description: "Tells the team about the order",
   effect: "read-only",
@@ -198,6 +208,7 @@ export class NotifyOrderAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "hold-order-action",
   description: "Waits until the test lets it go",
   effect: "read-only",

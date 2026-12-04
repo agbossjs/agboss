@@ -31,6 +31,7 @@ const CRITERIA = new Map<unknown, string>([
   name: "panel-score-arbiter",
   model: "typesafe/jev-1.13",
   modelProvider: DecisionsModelProvider,
+  maxModelCalls: 1, // one decision per answer
   deps: [ArbiterDecisionModel],
 })
 export class PanelScoreArbiter {

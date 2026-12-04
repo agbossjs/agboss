@@ -12,7 +12,7 @@ import {
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart, toAction } from "../../helpers/flow.js";
-import { usd } from "../../../src/units/index.js";
+import { usd, seconds } from "../../../src/units/index.js";
 import { CheckOrderAction, ExemptionsLog } from "./paid-exemptions.actions.js";
 import {
   BookOrderAction,
@@ -59,6 +59,7 @@ export class HeldBranchWorkflow {}
 
 /** The order split into its parts, past the budgets. */
 @Action({
+  timeout: seconds(30),
   name: "split-order-action",
   description: "Splits the order into its parts through a paid service",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",

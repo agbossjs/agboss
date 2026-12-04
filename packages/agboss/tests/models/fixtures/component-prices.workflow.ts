@@ -165,6 +165,7 @@ export function routerApplication(
   const other = options.withOther === true ? OtherAnswerAgent : StopAgent;
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "router-prices-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -266,6 +267,7 @@ export function rerankerApplication(
   class RerankFinish {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "rerank-prices-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,

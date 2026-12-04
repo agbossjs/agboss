@@ -6,7 +6,7 @@ import {
   type Tracked,
 } from "../../../index.js";
 import { FAULT_BUSINESS_ROWS, type FaultBusinessRows } from "../fault-stores.js";
-import { hours } from "../../../units/index.js";
+import { hours, seconds } from "../../../units/index.js";
 import { fenceOf } from "../../../flow/context/execution-fence.js";
 import { FaultChargeDto, FaultReservationDto, FaultOrderDto } from "./order.dto.js";
 import { FaultPodLink, FaultStepPoint } from "./pod-link.js";
@@ -37,6 +37,7 @@ export const whereOf = (
 });
 
 @Action({
+  timeout: seconds(30),
   name: "fault-release-action",
   description: "Undoes the order's reservation",
   effect: "idempotent",
@@ -63,6 +64,7 @@ export class FaultReleaseAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "fault-reserve-action",
   description: "Reserves the order",
   effect: "at-least-once",
@@ -102,6 +104,7 @@ const chargeIdOf = (result: unknown, receipt: { readonly chargeId: string }): st
     : receipt.chargeId;
 
 @Action({
+  timeout: seconds(30),
   name: "fault-charge-action",
   description: "Charges the order: one business row, in the fenced effect's transaction",
   effect: "idempotent",

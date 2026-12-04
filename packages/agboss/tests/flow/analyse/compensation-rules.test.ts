@@ -14,9 +14,10 @@ import {
 import { onStart } from "../fixtures/paths.js";
 import { Ttl } from "../../../src/index.js";
 import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
- * #339 AC1 — `@Action({ compensateWith, committedBy })` name `@Action` classes; an action does not
+ * #339 AC1 — `@Action({ timeout: 30000, compensateWith, committedBy })` name `@Action` classes; an action does not
  * undo itself, an undo action is not undone, the undo reads only what the path holds right after
  * the action, and `committedBy` needs `compensateWith` (S3) — every violation at once.
  */
@@ -31,6 +32,7 @@ class UndecoratedUndo {
 const READS_REQUEST = { input: { request: TripRequestDto } } as const;
 
 @Action({
+  timeout: seconds(30),
   name: "wrong-undo-action",
   description: "x",
   effect: "at-least-once",
@@ -41,6 +43,7 @@ const READS_REQUEST = { input: { request: TripRequestDto } } as const;
 class WrongUndoAction extends UndecoratedUndo {}
 
 @Action({
+  timeout: seconds(30),
   name: "wrong-commit-action",
   description: "x",
   effect: "at-least-once",
@@ -61,6 +64,7 @@ Action({
 })(SelfUndoAction);
 
 @Action({
+  timeout: seconds(30),
   name: "chained-undo-action",
   description: "x",
   effect: "idempotent",
@@ -71,6 +75,7 @@ Action({
 class ChainedUndoAction extends UndecoratedUndo {}
 
 @Action({
+  timeout: seconds(30),
   name: "main-chain-action",
   description: "x",
   effect: "at-least-once",
@@ -81,6 +86,7 @@ class ChainedUndoAction extends UndecoratedUndo {}
 class MainChainAction extends UndecoratedUndo {}
 
 @Action({
+  timeout: seconds(30),
   name: "bad-input-action",
   description: "x",
   effect: "at-least-once",
@@ -92,6 +98,7 @@ class MainChainAction extends UndecoratedUndo {}
 class BadInputAction extends UndecoratedUndo {}
 
 @Action({
+  timeout: seconds(30),
   name: "commit-only-action",
   description: "x",
   effect: "read-only",

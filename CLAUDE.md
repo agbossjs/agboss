@@ -56,8 +56,8 @@ failureWindow, openDuration, halfOpenProbes? })` (or `.exponential`) — its sta
     `Decision.boolean` / `Decision.choice` / `Decision.score` / `Decision.image` (typed answers), and a `@Tool` or
     `@Action` with `deps: [DecisionModel]` calls `decide({ state, questions }, { model?, modelProvider? })` the same way;
     `invoke` or `decide` on the wrong kind of model → `ConfigError.ModelKind`.
-  - Agents: cheap chat models, each with `maxTokens` (`TokenLimit.ModelMax` = model's maximum), `reasoning`
-    (`Reasoning.on({ effort })`, `@agboss/core/models`), `cache`, and `executionLimits: { maxVisits, maxModelCalls,
+  - Agents: cheap chat models, each with `maxTokens` (through the cascade `defaults.models.maxTokens`: no built-in value, `[limits.max-tokens-required]`), `reasoning`
+    (`Reasoning.off()` or `Reasoning.on({ budget, effort? })`, `@agboss/core/models`), `cache`, and `executionLimits: { maxVisits, maxModelCalls,
 maxToolCalls, maxRetries }`.
   - Everything is set in the workflow's components (`@Workflow` with its `flow` of paths,
     `@Router`, `@Agent`) and its application (`@Application`, its `@Budget`s) — reference: Architecture below (compiled by `make check`), then Wiki →
@@ -893,6 +893,7 @@ workflows: { placement } } })`, else `CurrentProcess`; `OtherWorker` is never cl
 import { Action, Agent, LimitError, Workflow, WorkflowFinish, WorkflowStart, onAgent, onStart, toAction, toAgent, toFinish, inline, Ttl } from "@agboss/core";
 import { Bool, Text } from "@agboss/core/dto";
 import { oneOf } from "@agboss/core";
+import { seconds } from "@agboss/core/units";
 
 export class ShortlistDto {
   @Text({ prompt: "the shortlisted candidates" })
@@ -922,11 +923,11 @@ export class DraftAgent {}
 export class ReviewerAgent {}
 @Agent({ name: "editor-agent", description: "Rewrites the draft", prompt: inline("Rewrite the draft."), model: "moonshotai/kimi-k2.6", input: { draft: OfferDraftDto, changes: ChangesRequestedDto }, output: OfferDraftDto, executionLimits: { maxVisits: 2 } })
 export class EditorAgent {}
-@Action({ name: "notify-recruiter-action", description: "Tells the recruiter", effect: "at-least-once", reason: "a duplicate notice to the recruiter is acceptable", input: { draft: OfferDraftDto } })
+@Action({ name: "notify-recruiter-action", description: "Tells the recruiter", effect: "at-least-once", reason: "a duplicate notice to the recruiter is acceptable", input: { draft: OfferDraftDto }, timeout: seconds(30) })
 export class NotifyRecruiterAction {
   async execute(): Promise<void> {}
 }
-@Action({ name: "send-offer-action", description: "Sends the offer", effect: "at-least-once", reason: "a repeated offer mail is a duplicate the candidate can ignore", input: { draft: OfferDraftDto }, output: OfferSentDto })
+@Action({ name: "send-offer-action", description: "Sends the offer", effect: "at-least-once", reason: "a repeated offer mail is a duplicate the candidate can ignore", input: { draft: OfferDraftDto }, output: OfferSentDto, timeout: seconds(30) })
 export class SendOfferAction {
   execute(): Promise<OfferSentDto> {
     return Promise.resolve({ delivered: true });
@@ -1063,6 +1064,7 @@ export const launchPaths = [
 import { Action, Agent, StepError, Workflow, WorkflowFinish, WorkflowStart, onStart, toAction, toAgent, toFinish, toWorkflow, inline, Ttl } from "@agboss/core";
 import { Bool, Text, WorkflowStartTextDto } from "@agboss/core/dto";
 import { listOf, oneOf } from "@agboss/core";
+import { seconds } from "@agboss/core/units";
 
 export class VendorDto {
   @Text({ prompt: "the vendor's name" })
@@ -1088,7 +1090,7 @@ export class VendorRankingDto {
 export class VendorCheckWorkflowStart {}
 @Agent({ name: "vendor-checker-agent", description: "Checks a vendor", prompt: inline("Check it."), model: "moonshotai/kimi-k2.6", input: { vendor: VendorDto }, output: oneOf(VendorScoreDto, VendorRejectedDto) })
 export class VendorCheckerAgent {}
-@Action({ name: "mark-vendor-failed-action", description: "Records a failed check", effect: "read-only", input: { vendor: VendorDto }, output: VendorCheckFailedDto })
+@Action({ name: "mark-vendor-failed-action", description: "Records a failed check", effect: "read-only", input: { vendor: VendorDto }, output: VendorCheckFailedDto, timeout: seconds(30) })
 export class MarkVendorFailedAction {
   execute(): Promise<VendorCheckFailedDto> {
     return Promise.resolve({ failed: true });
@@ -1814,7 +1816,7 @@ IdempotencyRunEventOutcome` — `Ran` / `Replayed` / `Joined` / `Refused` —, `
   use it (a profile may set an agent's own window), so no one loses a turn: a reader sees in full its
   window and every turn its memory has not summarised yet, and only the summaries its turns do not
   cover. `summaryMaxTokens` is the summary call's `max_tokens` (counted by the model's server,
-  `TokenLimit.ModelMax` allowed, reasoning off): cut there → one "shorter" retry, then
+  default `defaults.models.maxTokens`, reasoning off): cut there → one "shorter" retry, then
   `StepError.Memory` (`memory`; `details.summaryMaxTokens`; a failed call is one too, as its `cause`;
   a `compact()` that throws or gives no summary likewise) — never a cut summary. A compaction runs
   lazily, before a new execution's first read of its thread (#120 S132), never after a turn: a

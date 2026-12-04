@@ -111,8 +111,14 @@ export const arbiterModelKindsOf = (deps: readonly Token[] | undefined): readonl
 export type HybridArbiterModelOptions<TDeps extends readonly Token[]> = [
   Extract<TDeps[number], typeof ArbiterChatModel | typeof ArbiterDecisionModel>,
 ] extends [never]
-  ? { readonly model?: never; readonly modelProvider?: never }
+  ? { readonly model?: never; readonly modelProvider?: never; readonly maxModelCalls?: never }
   : {
+      /**
+       * How many calls of its own model one `@Arbitrate` method may make (#1462): a whole number from
+       * 1, required — the call past it throws `LimitError.Agent` before any request
+       * (`[limits.max-model-calls-required]`).
+       */
+      readonly maxModelCalls: number;
       /** The arbiter's own model: the token in `deps` says its kind; a role of its provider when left out. */
       readonly model?: string;
       /** The `@ModelProvider` that serves it: its workflow's, its application's when left out. */
@@ -137,6 +143,7 @@ export interface CodeArbiterOptions<TDeps extends readonly Token[] = readonly To
 export type RecordedCodeArbiterOptions = CodeArbiterOptions & {
   readonly model?: string;
   readonly modelProvider?: Class;
+  readonly maxModelCalls?: number;
 };
 
 /** `@Arbiter` options as recorded: declarative, or by code. */

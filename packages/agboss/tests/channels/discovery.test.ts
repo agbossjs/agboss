@@ -35,7 +35,7 @@ import {
 import { execute } from "../helpers/flow.js";
 import { ComponentOptions } from "../../src/components/component-options.js";
 import { PauseRespondent } from "../../src/pause/respondent.js";
-import { days } from "../../src/units/index.js";
+import { days, seconds } from "../../src/units/index.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 
 const offline = (book = new ScriptBook()) => ({
@@ -45,6 +45,7 @@ const offline = (book = new ScriptBook()) => ({
 
 /** A parent that hands the request to the refunds workflow as a child (#263). */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "front-desk-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -159,7 +160,11 @@ describe("#267 AC9: implementations in @Application({ providers })", () => {
       version: "1.0.0",
       historyTtl: Ttl.Forever,
       flow: [onStart(RefundWorkflowStart).toAgent(RefundClerkAgent).toFinish(RefundWorkflowFinish)],
-      defaults: { router: { model: "typesafe/jev-test" } },
+      defaults: {
+        models: { maxTokens: 1000 },
+        actions: { timeout: seconds(30) },
+        router: { model: "typesafe/jev-test" },
+      },
       providers: [RefundDesk, RuleRefundApprovalChannel],
     })
     class MisplacedWorkflow {}
@@ -255,7 +260,11 @@ describe("#267 AC8 (PR 1 part): one interpreter belongs to one role", () => {
       version: "1.0.0",
       historyTtl: Ttl.Forever,
       flow: [onStart(RefundWorkflowStart).toAgent(RepliesAgent).toFinish(RefundWorkflowFinish)],
-      defaults: { router: { model: "typesafe/jev-test" } },
+      defaults: {
+        models: { maxTokens: 1000 },
+        actions: { timeout: seconds(30) },
+        router: { model: "typesafe/jev-test" },
+      },
     })
     class RepliesWorkflow {}
     @Application({

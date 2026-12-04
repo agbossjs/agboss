@@ -12,6 +12,7 @@ import type { FlowPath } from "../flow/ast.js";
 import { ComponentKind } from "../flow/runtime/records.js";
 import { Ttl } from "../units/index.js";
 import { TestSetupError } from "./errors.js";
+import { TEST_RUNNER_ACTION_TIMEOUT, TEST_RUNNER_MAX_TOKENS } from "./units/unit-models.js";
 
 /**
  * The workflow `testAgent(Agent)` runs an agent in when none is named (#995): a start, the agent
@@ -82,7 +83,17 @@ export function agentWorkflowOf(agent: Class): Class {
     others.length === 0 && only !== undefined
       ? path.toFinish(only)
       : path.toOneOf(finishes.map((finish) => toFinish(finish as never)));
-  @Workflow({ name: "agent-test-workflow", version: "0.0.0", historyTtl: Ttl.None, flow: [flow] })
+  // the one place that supplies the bounds a workflow declares (#1462): the agent under test has no workflow
+  @Workflow({
+    name: "agent-test-workflow",
+    version: "0.0.0",
+    historyTtl: Ttl.None,
+    flow: [flow],
+    defaults: {
+      models: { maxTokens: TEST_RUNNER_MAX_TOKENS },
+      actions: { timeout: TEST_RUNNER_ACTION_TIMEOUT },
+    },
+  })
   class AgentTestWorkflow {}
   return AgentTestWorkflow;
 }

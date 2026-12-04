@@ -1,4 +1,4 @@
-import { hours, minutes, Ttl } from "../../../../src/units/index.js";
+import { hours, minutes, Ttl, seconds } from "../../../../src/units/index.js";
 /**
  * #1244: the storage tier's size, pinned: of each exported start, its input's files take
  * `maxTotalFileSize`, its finishes' files `maxFileSize`; the most of them all.
@@ -223,6 +223,7 @@ describe("fileTierSizeOf", () => {
 });
 
 @Action({
+  timeout: seconds(30),
   name: "tier-mixed-action",
   description: "Answers with a report or a text",
   effect: "read-only",

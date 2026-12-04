@@ -195,6 +195,7 @@ import { Decision, Judge, JudgeDecisionModel, JudgeVerdict, type JudgeHandler, t
 import { VerdictDto } from "../../dto/verdict.dto.js";
 
 @Judge({
+  maxModelCalls: 4,
   name: "reasoned-verdict-judge",
   model: "typesafe/jev-1.13",
   modelProvider: DecisionsModelProvider,
@@ -285,8 +286,10 @@ import { Action, ExecutionContext, type ActionHandler, type InputOf, type Output
 import { HireSavedDto } from "../dto/hire-saved.dto.js";
 import { VerdictDto } from "../dto/verdict.dto.js";
 import { HiringStoreService } from "../services/hiring-store.service.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "save-hire-action",
   description: "Saves the hire",
   effect: "at-least-once", reason: "the hire is saved under the step's idempotency key, so a repeat overwrites the same row",
@@ -454,8 +457,10 @@ import { HiringStoreService } from "../../services/hiring-store.service.js";
 import { HiredWorkflowFinish } from "./hired.workflow-finish.js";
 import { RejectedWorkflowFinish } from "./rejected.workflow-finish.js";
 import { ScreeningWorkflowStart } from "./screening.workflow-start.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "screening-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -658,7 +663,7 @@ raceTest("an answer without notes leaves the quorum short", async ({ app, mockMo
   `createApp(App, { profile })` does, with the models still scripted. Without a `profile` a test
   runs on `test`, never dev's values (no `test.config.*` is no layer). The test reads what the
   profiles applied from the read-only `app.settings` (by workflow name):
-  `expect(app.settings["scout-workflow"]?.agents["scout-agent"]?.thinking).toBe("low")`, and
+  `expect(app.settings["scout-workflow"]?.agents["scout-agent"]?.thinking).toEqual({ budgetTokens: 2000 })`, and
   `.version` is the profile's. An unknown profile is a `ProfileError` listing the profiles that
   exist, a model a profile switches to one its provider does not serve fails the assembly with
   `[model.missing-provider]` / `[model.incompatible-provider]`, not the first call.
@@ -925,8 +930,9 @@ The actions — the reservation declares its undo:
 import { Action, ExecutionContext, type ActionHandler, type InputOf } from "@agboss/core";
 import { CarReservationDto } from "../dto/car-reservation.dto.js";
 import { FleetService } from "../services/fleet.service.js";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "cancel-car-action", description: "Cancels the reservation", effect: "idempotent", input: { reservation: CarReservationDto }, deps: [FleetService, ExecutionContext] })
+@Action({ name: "cancel-car-action", description: "Cancels the reservation", effect: "idempotent", input: { reservation: CarReservationDto }, deps: [FleetService, ExecutionContext], timeout: seconds(30) })
 export class CancelCarAction implements ActionHandler<CancelCarAction> {
   constructor(
     private readonly fleetService: FleetService,
@@ -945,8 +951,10 @@ import { CarReservationDto } from "../dto/car-reservation.dto.js";
 import { RentalRequestDto } from "../dto/rental-request.dto.js";
 import { FleetService } from "../services/fleet.service.js";
 import { CancelCarAction } from "./cancel-car.action.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "reserve-car-action",
   description: "Reserves the car",
   effect: "at-least-once", reason: "the fleet service reserves by the step's idempotency key, so a repeat is one reservation",
@@ -973,8 +981,9 @@ import { Action, type ActionHandler, type InputOf, type OutputOf } from "@agboss
 import { DepositDto } from "../dto/deposit.dto.js";
 import { RentalRequestDto } from "../dto/rental-request.dto.js";
 import { FleetService } from "../services/fleet.service.js";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "charge-deposit-action", description: "Charges the deposit", effect: "at-least-once", reason: "the fleet service charges by the booking's reference, so a repeat is one deposit", input: { request: RentalRequestDto }, output: DepositDto, deps: [FleetService] })
+@Action({ name: "charge-deposit-action", description: "Charges the deposit", effect: "at-least-once", reason: "the fleet service charges by the booking's reference, so a repeat is one deposit", input: { request: RentalRequestDto }, output: DepositDto, deps: [FleetService], timeout: seconds(30) })
 export class ChargeDepositAction implements ActionHandler<ChargeDepositAction> {
   constructor(private readonly fleetService: FleetService) {}
 
@@ -1023,8 +1032,10 @@ import { FleetService } from "../../services/fleet.service.js";
 import { RentalBookedWorkflowFinish } from "./rental-booked.workflow-finish.js";
 import { RentalDeclinedWorkflowFinish } from "./rental-declined.workflow-finish.js";
 import { RentalWorkflowStart } from "./rental.workflow-start.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "rental-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -1240,7 +1251,7 @@ it("complete() maps the request to the SDK, with the execution's tenant", async 
     messages: [{ role: ModelProviderMessageRole.User, text: "hi" }],
     tools: [],
     temperature: 0,
-    maxTokens: undefined,
+    maxTokens: 1024,
     reasoning: { kind: "off" },
     promptCaching: { kind: "off" },
     signal: new AbortController().signal,

@@ -30,7 +30,11 @@ every shape an agent's `output` has:
 agent's input message, `attempt` — retries so far) and nothing else (#280: no `JudgeContext`); each judge
 gets its own copy of the answer, so none changes what the step gives. Its model comes through the
 constructor — `deps: [JudgeChatModel]` (`invoke`) or `deps: [JudgeDecisionModel]` (`decide`), each call going to the model of the judge whose `judge()` runs
-(used anywhere else it throws `[judge.model-outside-judge]`); the execution, like in any component,
+(used anywhere else it throws `[judge.model-outside-judge]`). A judge that injects either token declares
+`maxModelCalls` (a whole number from 1, #1462): how many calls of its model one `judge()` may make — the call past it
+throws `LimitError.Agent` before any request, and a judge that declares none is `[limits.max-model-calls-required]`.
+The same goes for a code `@Arbiter` that injects `ArbiterChatModel` / `ArbiterDecisionModel` (per `@Arbitrate` method) and
+a `@Tool` that injects `DecisionModel` (per tool call). The execution, like in any component,
 through `deps: [ExecutionContext]` (the judged agent is `step.component`).
 
 `judge(input)` returns its verdict directly — a code judge needs no `Promise.resolve` — or a promise.
@@ -50,6 +54,7 @@ import { Judge, JudgeChatModel, JudgeVerdict, type JudgeHandler, type JudgeInput
 import { PlainTextDto } from "@agboss/core/dto";
 
 @Judge({
+  maxModelCalls: 4,
   name: "correctness-judge",
   model: "moonshotai/kimi-k2.6",
   output: PlainTextDto, // a text agent's reply: { text }
@@ -78,6 +83,7 @@ import { Decision, Judge, JudgeDecisionModel, JudgeVerdict, type JudgeHandler, t
 import { PlainTextDto } from "@agboss/core/dto";
 
 @Judge({
+  maxModelCalls: 4,
   name: "grounded-judge",
   model: "openai/gpt-6-luna-decisions",
   output: PlainTextDto,
@@ -219,6 +225,7 @@ export class JobSearch {
 }
 
 @Judge({
+  maxModelCalls: 4,
   name: "answer-grounded-judge",
   model: "typesafe/jev-1.13",
   output: JobReportDto,
@@ -266,7 +273,7 @@ export class RefusalDto {
 import { Judge, JudgeChatModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
 import { oneOf } from "@agboss/core";
 
-@Judge({ name: "fair-decision-judge", model: "typesafe/jev-1.13", output: oneOf(OfferDto, RefusalDto), deps: [JudgeChatModel] })
+@Judge({ name: "fair-decision-judge", model: "typesafe/jev-1.13", output: oneOf(OfferDto, RefusalDto), deps: [JudgeChatModel], maxModelCalls: 4 })
 export class FairDecisionJudge implements JudgeHandler<OfferDto | RefusalDto> {
   judge(input: JudgeInput<OfferDto | RefusalDto>): Promise<JudgeVerdict> {
     if (input.output instanceof OfferDto) {
@@ -311,6 +318,7 @@ import { listOf } from "@agboss/core";
 type Decisions = readonly (OfferDto | RefusalDto)[];
 
 @Judge({
+  maxModelCalls: 4,
   name: "decisions-judge",
   model: "typesafe/jev-1.13",
   output: listOf(OfferDto, RefusalDto),
@@ -337,7 +345,7 @@ import { Judge, JudgeChatModel, JudgeVerdict, type JudgeHandler, type JudgeInput
 import { listOf } from "@agboss/core";
 import { JobDto, JobSearch } from "./judges/answer-grounded.judge.js";
 
-@Judge({ name: "jobs-judge", model: "typesafe/jev-1.13", output: listOf(JobDto), deps: [JobSearch, JudgeChatModel] })
+@Judge({ name: "jobs-judge", model: "typesafe/jev-1.13", output: listOf(JobDto), deps: [JobSearch, JudgeChatModel], maxModelCalls: 4 })
 export class JobsJudge implements JudgeHandler<readonly JobDto[]> {
   constructor(private readonly jobSearch: JobSearch) {}
 
@@ -384,7 +392,7 @@ export class GetOrderTool {
 -->
 
 ```ts
-@Judge({ name: "looked-up-judge", model: "typesafe/jev-1.13", output: PlainTextDto, deps: [JudgeChatModel] })
+@Judge({ name: "looked-up-judge", model: "typesafe/jev-1.13", output: PlainTextDto, deps: [JudgeChatModel], maxModelCalls: 4 })
 export class LookedUpJudge implements JudgeHandler<PlainTextDto> {
   judge({ output, toolCalls }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     const lookups = toolCallsOf(GetOrderTool, toolCalls);

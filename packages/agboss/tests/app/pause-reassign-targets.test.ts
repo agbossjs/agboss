@@ -27,7 +27,7 @@ import type {
 } from "../../src/pause/notice-events.js";
 import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
-import { hours, minutes } from "../../src/units/index.js";
+import { hours, minutes, seconds } from "../../src/units/index.js";
 import { days } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
 import { until } from "../channels/fixtures/pause-scripts.js";
@@ -189,6 +189,7 @@ class TiersStart {}
 class TiersFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "record-tier-action",
   description: "Records the tier's decision",
   effect: "read-only",
@@ -208,6 +209,7 @@ class RecordTierAction {
 }
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "tiers-workflow",
   version: "1.0.0",
   historyTtl: Ttl.None,
@@ -221,6 +223,7 @@ class RecordTierAction {
 class TiersWorkflow {}
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "outside-workflow",
   version: "1.0.0",
   historyTtl: Ttl.None,

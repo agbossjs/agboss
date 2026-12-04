@@ -178,7 +178,10 @@ const failure = (node: string, error: unknown): unknown =>
 export function actionRunner(node: RuntimeNode, deps: GraphDeps<string>): NodeRunner {
   const { declaration } = node;
   if (declaration.kind !== ComponentKind.Action) throw new TypeError(`${node.id} is not an action`);
-  const { output, timeout } = declaration.options;
+  const { output } = declaration.options;
+  // #1462: its own timeout, else the cascade's `defaults.actions.timeout` (the rule refuses neither missing)
+  const timeout = (declaration.options.timeout ?? deps.config.defaults.actions?.timeout) as
+    Milliseconds | undefined;
   return async (state) => {
     const instance: unknown = deps.container.get(node.component);
     if (!isAction(instance))

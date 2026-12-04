@@ -10,40 +10,66 @@ import {
 } from "../fixtures/kit.fixture.js";
 import { onStart, toAction } from "../fixtures/paths.js";
 import { Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** `[flow.path-too-deep]` (#272 AC10): a warning past 4 levels, an error under strict. */
 
 class DeliveryError extends Error {}
 
-@Action({ name: "deep-1-action", description: "Level 1", effect: "read-only" })
+@Action({
+  timeout: seconds(30),
+  name: "deep-1-action",
+  description: "Level 1",
+  effect: "read-only",
+})
 class Deep1Action {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-2-action", description: "Level 2", effect: "read-only" })
+@Action({
+  timeout: seconds(30),
+  name: "deep-2-action",
+  description: "Level 2",
+  effect: "read-only",
+})
 class Deep2Action {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-3-action", description: "Level 3", effect: "read-only" })
+@Action({
+  timeout: seconds(30),
+  name: "deep-3-action",
+  description: "Level 3",
+  effect: "read-only",
+})
 class Deep3Action {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-4-action", description: "Level 4", effect: "read-only" })
+@Action({
+  timeout: seconds(30),
+  name: "deep-4-action",
+  description: "Level 4",
+  effect: "read-only",
+})
 class Deep4Action {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-5-action", description: "Level 5", effect: "read-only" })
+@Action({
+  timeout: seconds(30),
+  name: "deep-5-action",
+  description: "Level 5",
+  effect: "read-only",
+})
 class Deep5Action {
   async execute(): Promise<void> {
     await Promise.resolve();
@@ -64,6 +90,7 @@ const workflowNesting = (
   maxPathDepth?: number,
 ): abstract new () => unknown => {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "nesting-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,

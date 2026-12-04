@@ -7,6 +7,7 @@ import { onStart, toAgent } from "../helpers/flow.js";
 import { MODEL_PROVIDERS } from "../judges/fixtures/judged.workflow.js";
 import { Closer, Editor, LaunchColor, LaunchShape, ShapeDto, Shaper } from "./agents.fixture.js";
 import { LocalModelProvider } from "../models/providers.fixture.js";
+import { seconds } from "../../src/units/index.js";
 
 @WorkflowStart({ name: "chain-workflow-start", description: "A task", input: WorkflowStartTextDto })
 export class ChainStart {}
@@ -24,7 +25,7 @@ class ChainFinish {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   flow: [onStart(ChainStart).toAgent(Shaper).toAgent(Editor).toFinish(ChainFinish)],
-  defaults: { models: { temperature: 0, maxTokens: 1000 } },
+  defaults: { actions: { timeout: seconds(30) }, models: { temperature: 0, maxTokens: 1000 } },
 })
 class ChainWorkflow {}
 
@@ -39,7 +40,7 @@ class ShapeFinish {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   flow: [onStart(ShapeStart).toAgent(Shaper).toFinish(ShapeFinish)],
-  defaults: { models: { temperature: 0, maxTokens: 1000 } },
+  defaults: { actions: { timeout: seconds(30) }, models: { temperature: 0, maxTokens: 1000 } },
 })
 class ShapeWorkflow {}
 
@@ -69,7 +70,7 @@ class LaunchFinish {}
       .toAgent(Closer)
       .toFinish(LaunchFinish),
   ],
-  defaults: { models: { temperature: 0, maxTokens: 1000 } },
+  defaults: { actions: { timeout: seconds(30) }, models: { temperature: 0, maxTokens: 1000 } },
 })
 class LaunchWorkflow {}
 

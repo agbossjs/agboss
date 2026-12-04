@@ -70,7 +70,7 @@ function partsOf(
         },
         routeTo: () => Promise.reject(new Error("unused")),
       },
-      chatDefaults: { temperature: 0 },
+      chatDefaults: { temperature: 0, maxTokens: 1000 },
     },
   };
   return { parts: parts as never, seen };

@@ -51,6 +51,8 @@ export interface AgentJudge {
   readonly output: JudgeOutputShape;
   /** Its model; none for a code judge (`$0`). */
   readonly binding?: JudgeBinding;
+  /** How many calls of its own model one `judge()` may make (#1462). */
+  readonly maxModelCalls?: number;
   /** A declarative judge's criterion (#1290): its model decides it, its class has no code. */
   readonly declared?: DeclaredCriterion;
 }

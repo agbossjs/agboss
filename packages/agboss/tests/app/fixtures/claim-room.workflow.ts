@@ -17,6 +17,7 @@ import {
   ItemResultDto,
   SummaryDto,
 } from "../../flow/runtime/fixtures/fan-out.workflow.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #767 — a worker's room to claim children on any instance: `claim-room-batch-workflow` launches
@@ -63,6 +64,7 @@ function atItemGate(item: string, signal: AbortSignal): Promise<void> {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "claim-room-hold-action",
   description: "Holds its step at the item's gate, then checks the item",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
@@ -122,6 +124,7 @@ export class ClaimRoomItemWorkflow {}
 export class ClaimRoomBatchWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "claim-room-batch-action",
   description: "What was checked",
   effect: "read-only",

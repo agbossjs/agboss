@@ -54,7 +54,7 @@ import { CircuitBreakerPolicy } from "../../src/models/circuit-breaker-policy.js
   }),
   timeout: minutes(2),
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.on({
     retention: CacheRetention.FiveMinutes,
     cachedParts: [CachedPart.SystemPrompt],
@@ -83,7 +83,7 @@ describe("the routing on the wire: camelCase in, snake_case out", () => {
         temperature: 0,
         maxTokens: 10,
       },
-      reasoning: Reasoning.modelDecides(),
+      reasoning: Reasoning.off(),
       promptCaching: PromptCaching.off(),
     });
 

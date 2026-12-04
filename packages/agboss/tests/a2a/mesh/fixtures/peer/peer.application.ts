@@ -6,7 +6,7 @@ import "../keys.js";
 import { Mesh, MeshInboundMode } from "../../../../../src/mesh/mesh.decorator.js";
 import { defineEnv } from "../../../../../src/environments/define-env.js";
 import { secret } from "../../../../../src/environments/secret.js";
-import { minutes, hours, Ttl } from "../../../../../src/units/index.js";
+import { minutes, hours, Ttl, seconds } from "../../../../../src/units/index.js";
 import { A2AEndpoint } from "../../../../../src/a2a/a2a-endpoint.decorator.js";
 import { Application } from "../../../../../src/application/application.js";
 import type { Class } from "../../../../../src/components/injection.js";
@@ -138,6 +138,7 @@ export class PeerStarts {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "peer-answer-action",
   description: "Answers the question with a paid service",
   effect: "at-least-once",
@@ -165,6 +166,7 @@ export class PeerAnswerAction {
 
 /** The step after the paid one: the budgets are checked before it, the caller's too. */
 @Action({
+  timeout: seconds(30),
   name: "peer-sign-off-action",
   description: "Signs the answer off",
   effect: "read-only",

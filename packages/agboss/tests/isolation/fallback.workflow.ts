@@ -1,6 +1,6 @@
 import { TestDecisionsProvider } from "../models/providers.fixture.js";
 import { Window1Memory } from "../helpers/window-memory.js";
-import { Agent, Workflow, TokenLimit, Ttl } from "../../src/index.js";
+import { Agent, Workflow, Ttl } from "../../src/index.js";
 import {
   ModelCost,
   ModelProvider,
@@ -25,7 +25,7 @@ const breaker = CircuitBreakerPolicy.fixed({
 
 const common = {
   timeout: seconds(5),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
 };
 
@@ -78,7 +78,8 @@ export class Unmapped202 {}
 export class Answerer {}
 
 const defaults = {
-  models: { temperature: 0, maxTokens: TokenLimit.ModelMax },
+  actions: { timeout: seconds(30) },
+  models: { temperature: 0, maxTokens: 1000 },
   tools: { maxToolCalls: 1 },
 } as const;
 

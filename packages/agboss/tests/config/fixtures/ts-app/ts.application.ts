@@ -55,6 +55,7 @@ class TsStart {}
 class TsFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "ts-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

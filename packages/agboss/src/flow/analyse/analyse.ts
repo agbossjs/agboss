@@ -38,6 +38,7 @@ import { dtoOneOfRules } from "./rules/dto-one-of.js";
 import { modelRules } from "./rules/models.js";
 import { nameRules } from "./rules/names.js";
 import { countLimitRules, optionsRules } from "./rules/options.js";
+import { actionTimeoutRules } from "./rules/action-timeout.js";
 import { historyTtlRules } from "./rules/history-ttl.js";
 import { outdatedRules } from "./rules/outdated.js";
 import { placementRules } from "./rules/placement.js";
@@ -92,6 +93,7 @@ const RULES: readonly FlowRule[] = [
   cycleRules,
   countLimitRules,
   historyTtlRules,
+  actionTimeoutRules,
   oneOfRules,
   textAgentRules,
   judgeOutputRules,

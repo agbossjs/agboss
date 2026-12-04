@@ -128,6 +128,7 @@ class ConflictAgent {}
 
 /** Lists e-mails by kind; its parents list them as tokens. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "cc-child-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -155,6 +156,7 @@ class ConflictSummaryAgent {}
 
 /** Its child per item: the edge `.forEachItem` is a way in too. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "cc-root-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

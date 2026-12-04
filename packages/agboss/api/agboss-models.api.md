@@ -211,7 +211,7 @@ export interface JevDecisionRequest {
 }
 
 // @public
-export type MaxTokens = number | TokenLimit.ModelMax;
+export type MaxTokens = number;
 
 // @public
 export interface MessageErrorOptions extends AGBossErrorOptions {
@@ -529,7 +529,7 @@ export type ModelProviderPart = ModelInputPart;
 
 // @public
 export interface ModelProviderRequest {
-    readonly maxTokens: number | undefined;
+    readonly maxTokens: number;
     // (undocumented)
     readonly messages: readonly ModelProviderMessage[];
     readonly model: string;
@@ -777,9 +777,7 @@ export const RateLimitPolicy: {
 };
 
 // @public
-export type Reasoning = {
-    readonly kind: "model-decides";
-} | ({
+export type Reasoning = ({
     readonly kind: "on";
 } & ReasoningOnOptions) | {
     readonly kind: "off";
@@ -787,7 +785,6 @@ export type Reasoning = {
 
 // @public (undocumented)
 export const Reasoning: {
-    modelDecides(): Reasoning;
     on(options: ReasoningOnOptions): Reasoning;
     off(): Reasoning;
 };
@@ -815,7 +812,7 @@ export enum ReasoningEffort {
 // @public
 export interface ReasoningOnOptions {
     // (undocumented)
-    readonly budget?: ReasoningBudget;
+    readonly budget: ReasoningBudget;
     // (undocumented)
     readonly effort?: ReasoningEffort;
 }
@@ -834,8 +831,7 @@ export interface ReasoningSupport {
 
 // @public
 export interface ResolvedModelSettings {
-    // (undocumented)
-    readonly maxTokens: MaxTokens;
+    readonly maxTokens: number;
     // (undocumented)
     readonly model: string;
     readonly modelProvider?: string | undefined;
@@ -1002,7 +998,6 @@ export interface WireTool {
 //
 // src/config/types.ts - (ae-undocumented) Missing documentation for "model".
 // src/config/types.ts - (ae-undocumented) Missing documentation for "temperature".
-// src/config/types.ts - (ae-undocumented) Missing documentation for "maxTokens".
 // src/config/types.ts - (ae-undocumented) Missing documentation for "reasoning".
 // src/config/types.ts - (ae-undocumented) Missing documentation for "promptCaching".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "cause".

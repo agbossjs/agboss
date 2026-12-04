@@ -58,7 +58,13 @@ class RefundedJudge implements JudgeHandler<RefundCardOutputDto> {
 }
 
 /** A model judge of the clinic's finish: no reply of the refunds desk. */
-@Judge({ name: "beds-judge", model: "local/judge", output: BedsDto, deps: [JudgeChatModel] })
+@Judge({
+  maxModelCalls: 4,
+  name: "beds-judge",
+  model: "local/judge",
+  output: BedsDto,
+  deps: [JudgeChatModel],
+})
 class BedsJudge implements JudgeHandler<BedsDto> {
   judge(): Promise<JudgeVerdict> {
     return Promise.resolve(JudgeVerdict.passed());
@@ -316,6 +322,7 @@ describe("#396: the suite's assembly rules, every violation at once", () => {
 
   it("[eval.judge-missing-provider]: a model judge needs a provider of its own, the suite's or the application's", () => {
     @Judge({
+      maxModelCalls: 4,
       name: "unpinned-judge",
       model: "test/judge",
       output: RefundCardOutputDto,

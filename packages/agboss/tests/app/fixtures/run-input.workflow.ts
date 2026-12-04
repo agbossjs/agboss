@@ -22,6 +22,7 @@ import { onStart } from "../../helpers/flow.js";
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** What the components and the observer saw of their run, in order (reset with `resetSeen`). */
 export const seen = {
@@ -103,6 +104,7 @@ export class Searcher {}
 
 /** Records the start input it reads from the path scope. */
 @Action({
+  timeout: seconds(30),
   name: "shortlist-action",
   description: "Keeps the shortlist",
   effect: "read-only",

@@ -27,6 +27,7 @@ import {
 } from "../fixtures/kit.fixture.js";
 import { onStart, side, toAction, toAgent, toFinish } from "../fixtures/paths.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * `.toOneOf([…branches])` names no DTO: each branch takes the variant its entry consumer reads,
@@ -54,6 +55,7 @@ class ChangesEditAgent {}
 class SecondEditAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "approved-send-action",
   description: "Sends the approved offer",
   effect: "read-only",
@@ -67,6 +69,7 @@ class ApprovedSendAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "ping-kit-action",
   description: "Pings, reads nothing",
   effect: "read-only",
@@ -78,6 +81,7 @@ class PingKitAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "both-kit-action",
   description: "Reads both variants",
   effect: "read-only",
@@ -112,7 +116,13 @@ const edits = () => toAgent(ChangesEditAgent).toFinish(DraftKitWorkflowFinish);
 const sends = () => toAction(ApprovedSendAction).toFinish(SentKitWorkflowFinish);
 
 const check = (flow: ReturnType<typeof reviewed>[], name: string) => {
-  @Workflow({ name, version: "1.0.0", historyTtl: Ttl.Forever, flow })
+  @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
+    name,
+    version: "1.0.0",
+    historyTtl: Ttl.Forever,
+    flow,
+  })
   class Checked {}
   return checkWorkflow(Checked);
 };

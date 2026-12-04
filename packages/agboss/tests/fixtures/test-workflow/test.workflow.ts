@@ -2,7 +2,6 @@ import { Window5Memory } from "../../helpers/window-memory.js";
 import {
   Agent,
   DecidedBy,
-  TokenLimit,
   Router,
   Tool,
   Workflow,
@@ -68,7 +67,7 @@ export class Researcher {}
   name: "coder-agent",
   description: "Writes, reviews and explains code",
   model: "test/coder",
-  reasoning: Reasoning.on({ effort: ReasoningEffort.Low }),
+  reasoning: Reasoning.on({ effort: ReasoningEffort.Low, budget: { tokens: 2000 } }),
   prompt: "./coder.prompt.md",
 })
 export class Coder {}
@@ -98,8 +97,8 @@ export class MainRouter {}
   defaults: {
     models: {
       temperature: 0,
-      maxTokens: TokenLimit.ModelMax,
-      reasoning: Reasoning.modelDecides(),
+      maxTokens: 1000,
+      reasoning: Reasoning.off(),
       cache: true,
     },
     router: { model: "typesafe/jev-1.13" },

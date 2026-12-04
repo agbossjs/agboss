@@ -14,6 +14,7 @@ import { Ttl } from "../../../src/index.js";
  * Written with the untyped helpers — the typed builder would not let it compile.
  */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "broken-offer-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

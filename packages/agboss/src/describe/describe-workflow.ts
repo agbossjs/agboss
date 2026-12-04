@@ -1,6 +1,6 @@
 import { ComponentKind } from "../flow/runtime/records.js";
 import { resolveTools, type AssembledWorkflow, type WorkflowServices } from "../workflow.js";
-import { DEFAULT_MAX_TOKENS, type Thinking } from "../config/types.js";
+import type { Thinking } from "../config/types.js";
 import { memoryPlanOf, readerOf } from "../memory/plan.js";
 import { resolveAgentLimits, type AgentLimit } from "../graph/agent-loop/index.js";
 import { reasoningLabel, reasoningOfThinking } from "../models/reasoning.js";
@@ -103,10 +103,8 @@ function routerLines(bundle: AssembledWorkflow): string[] {
   return [...models, ...code];
 }
 
-const ceilingLabel = (maxTokens: number | "max" | undefined): string =>
-  maxTokens === "max"
-    ? "no output ceiling"
-    : `max ${String(maxTokens ?? DEFAULT_MAX_TOKENS)} tokens`;
+const ceilingLabel = (maxTokens: number | undefined): string =>
+  maxTokens === undefined ? "no maxTokens set" : `max ${String(maxTokens)} tokens`;
 
 /** `limits: modelCalls 12 (default) · toolCalls 8` — what one call of the agent may do. */
 function limitsLine(

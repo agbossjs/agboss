@@ -101,6 +101,7 @@ export class ReviewWorkflowFinish {}
 export class ReadingWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "review-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -111,6 +112,7 @@ export class ReadingWorkflowFinish {}
 export class ReviewWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "reading-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

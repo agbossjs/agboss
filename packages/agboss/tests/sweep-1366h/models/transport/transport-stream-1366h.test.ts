@@ -27,7 +27,7 @@ const REQUEST: Omit<ModelProviderRequest, "signal"> = {
   messages: [],
   tools: [],
   temperature: 0,
-  maxTokens: undefined,
+  maxTokens: 1000,
   reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
 };

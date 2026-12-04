@@ -49,6 +49,7 @@ export class TaskCheckerAgent {}
 export class TaskCheckWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "task-check-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -68,6 +69,7 @@ export class TaskCheckWorkflow {}
 export class ChecksWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "checks-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

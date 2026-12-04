@@ -84,6 +84,7 @@ class StaleStart {}
 class StaleFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "record-stale-action",
   description: "Records the decision",
   effect: "read-only",
@@ -97,6 +98,7 @@ class RecordStaleAction {
 }
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "stale-workflow",
   version: "1.0.0",
   historyTtl: Ttl.None,

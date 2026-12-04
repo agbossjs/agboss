@@ -680,8 +680,10 @@ import { RefundIssuedDto } from "../dto/refund-issued.dto.js";
 import { ReplyDraftDto } from "../dto/reply-draft.dto.js";
 import { SupportRequestDto } from "../dto/support-request.dto.js";
 import { RefundApiService } from "../services/refund-api.service.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "issue-refund-action",
   description: "Issues a refund below the sign-off limit",
   effect: "at-least-once", reason: "the refund API takes the step's idempotency key, so a repeat is one refund",
@@ -765,8 +767,10 @@ import { HandOverWorkflowFinish } from "./hand-over.workflow-finish.js";
 import { RefundIssuedWorkflowFinish } from "./refund-issued.workflow-finish.js";
 import { ReplyStuckWorkflowFinish } from "./reply-stuck.workflow-finish.js";
 import { SupportWorkflowStart } from "./support.workflow-start.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "support-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

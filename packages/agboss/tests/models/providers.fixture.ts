@@ -36,7 +36,7 @@ const breaker = CircuitBreakerPolicy.fixed({
   }),
   timeout: seconds(5),
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
   circuitBreakerPolicy: breaker,
 })
@@ -56,7 +56,7 @@ export class BackupModelProvider {}
   }),
   timeout: minutes(2),
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.on({
     retention: CacheRetention.FiveMinutes,
     cachedParts: [CachedPart.SystemPrompt, CachedPart.Tools, CachedPart.History],
@@ -111,7 +111,7 @@ export class LocalModelProvider {}
   driver: OpenAiCompatibleDriver({ baseUrl: "http://mirror.test/v1" }),
   timeout: seconds(10),
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
   circuitBreakerPolicy: breaker,
 })
@@ -127,7 +127,7 @@ export class LocalMirrorModelProvider {}
   }),
   timeout: seconds(30),
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
   circuitBreakerPolicy: breaker,
 })

@@ -42,6 +42,7 @@ export class ChargedDto {
 export const unmasked = { pendingAfter: [] as number[] };
 
 @Action({
+  timeout: seconds(30),
   name: "child-charge-action",
   description: "Charges the order from inside a child workflow",
   effect: "idempotent",
@@ -76,6 +77,7 @@ export class ChildChargeAction {
  * has none: the call must be refused before anything is stored.
  */
 @Action({
+  timeout: seconds(30),
   name: "unmasked-charge-action",
   description: "Sends a call where the frame has no mask but the application requires one",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",

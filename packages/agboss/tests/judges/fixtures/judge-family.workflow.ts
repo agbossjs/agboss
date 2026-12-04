@@ -29,12 +29,13 @@ import { TestDecisionsModelProvider } from "../../../src/testing/test-model-prov
 
 const passes = (): Promise<JudgeVerdict> => Promise.resolve(JudgeVerdict.passed());
 
-@Judge({ name: "open-ai-judge", model: "openai/gpt-6", output: PlainTextDto, deps: [JudgeChatModel] })
+@Judge({ maxModelCalls: 4, name: "open-ai-judge", model: "openai/gpt-6", output: PlainTextDto, deps: [JudgeChatModel] })
 export class OpenAiJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;
 }
 
 @Judge({
+  maxModelCalls: 4,
   name: "jev-judge",
   model: "typesafe/jev-1.13",
   modelProvider: TestDecisionsModelProvider,
@@ -50,7 +51,7 @@ export class LengthJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;
 }
 
-@Judge({ name: "bare-judge", model: "mistral-large", output: PlainTextDto, deps: [JudgeChatModel] })
+@Judge({ maxModelCalls: 4, name: "bare-judge", model: "mistral-large", output: PlainTextDto, deps: [JudgeChatModel] })
 export class BareJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;
 }
@@ -82,7 +83,7 @@ export class FamilyReply {}
   flow: [onStart(FamilyTaskStart)
     .toAgent(FamilyWriter)
     .toFinish(FamilyReply)],
-  defaults: { router: { model: "typesafe/jev-1.13" } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) }, router: { model: "typesafe/jev-1.13" } },
 })
 export class JudgeFamilyWorkflow {}
 
@@ -96,6 +97,7 @@ export class JudgeFamilyWorkflow {}
 export class AliasProvider {}
 
 @Judge({
+  maxModelCalls: 4,
   name: "alias-judge",
   model: "fast",
   modelProvider: AliasProvider,
@@ -107,7 +109,7 @@ export class AliasJudge implements JudgeHandler<PlainTextDto> {
 }
 
 /** A judge of a bare `claude-…` id, a writer on a bare `gpt-…` id: two vendors. */
-@Judge({ name: "claude-judge", model: "claude-sonnet-5", output: PlainTextDto, deps: [JudgeChatModel] })
+@Judge({ maxModelCalls: 4, name: "claude-judge", model: "claude-sonnet-5", output: PlainTextDto, deps: [JudgeChatModel] })
 export class ClaudeJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;
 }
@@ -140,6 +142,7 @@ export class MirrorProvider {}
 export class OtherProvider {}
 
 @Judge({
+  maxModelCalls: 4,
   name: "mirror-judge",
   modelProvider: MirrorProvider,
   output: PlainTextDto,

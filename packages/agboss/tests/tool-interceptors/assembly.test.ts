@@ -94,6 +94,7 @@ describe("#384: the levels add up, outer first; excludes remove", () => {
 /** A one-agent application around `agent`, with the application's and the workflow's lists. */
 function appWith(agentClass: object, lists: { app?: object[]; workflow?: object[] } = {}): object {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "bad-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -301,6 +302,7 @@ describe("#1295: the hook rules", () => {
     })
     class QuietPingAgent {}
     @Workflow({
+      defaults: { models: { maxTokens: 1000 } },
       name: "quiet-ping-workflow",
       version: "1.0.0",
       historyTtl: Ttl.Forever,
@@ -329,6 +331,7 @@ describe("#1295: the hook rules", () => {
     @Agent({ name: "bad-agent", description: "a", prompt: inline("a"), model: "test/a" })
     class BadAgent {}
     @Workflow({
+      defaults: { models: { maxTokens: 1000 } },
       name: "bad-workflow",
       version: "1.0.0",
       historyTtl: Ttl.Forever,

@@ -187,6 +187,7 @@ export class DeskWorkflowFinish {}
 export class HandOverWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "eval-desk-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -236,6 +237,7 @@ export class RefundRecordedJudge {
 
 /** A model judge of the desk's answer (never of a hand-over): its chat model says "yes" or not. */
 @Judge({
+  maxModelCalls: 4,
   name: "answer-grounded-judge",
   description: "The answer says what the tools found",
   model: "test/judge",
@@ -269,7 +271,7 @@ export class EvalEmailPiiPolicy {}
   }),
   timeout: seconds(5),
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 3,

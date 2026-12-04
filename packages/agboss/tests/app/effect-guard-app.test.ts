@@ -21,6 +21,7 @@ import { testWith } from "../../src/testing/index.js";
 import { hours } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
+import { seconds } from "../../src/units/index.js";
 
 const ledgerCalls: string[] = [];
 
@@ -33,6 +34,7 @@ class AppLedger {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "guarded-write-action",
   description: "Writes the ledger, inside or outside runOnce by its text",
   effect: "idempotent",
@@ -61,6 +63,7 @@ class GuardedWriteAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "free-write-action",
   description: "Writes the ledger and says a repeat is acceptable",
   effect: "at-least-once",
@@ -92,6 +95,7 @@ class FreeStart {}
 class GuardedFinish {}
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "guarded-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

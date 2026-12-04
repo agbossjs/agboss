@@ -1,4 +1,4 @@
-import { hours, Ttl } from "../../../src/units/index.js";
+import { hours, Ttl, seconds } from "../../../src/units/index.js";
 import { Text, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import {
   Action,
@@ -104,7 +104,7 @@ export class GateObserver {
 export class GateAgent {}
 
 /** The effect the stop must not run after it. */
-@Action({ name: "settle-action", description: "Settles", effect: "at-least-once", reason: "a test double: a repeat of its step is harmless", deps: [ExecutionContext] })
+@Action({ timeout: seconds(30), name: "settle-action", description: "Settles", effect: "at-least-once", reason: "a test double: a repeat of its step is harmless", deps: [ExecutionContext] })
 export class Settle {
   constructor(private readonly executionContext: ExecutionContext) {}
 

@@ -24,6 +24,7 @@ import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart, toAgent } from "../helpers/flow.js";
 import { providerStub } from "./stub.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { seconds } from "../../src/units/index.js";
 
 class AnsDto {
   @Text({ prompt: "a" }) a!: string;
@@ -55,6 +56,7 @@ class AnsArbiter {}
 class AnsStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "ans-finish-action",
   description: "f",
   effect: "read-only",
@@ -75,6 +77,7 @@ class AnsAction {
 class AnsFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "ans-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",

@@ -1,4 +1,4 @@
-import { hours, minutes, days, Ttl } from "../../../src/units/index.js";
+import { hours, minutes, days, Ttl, seconds } from "../../../src/units/index.js";
 // #859 — an application that takes files and gives them back over A2A: a start whose input holds a
 // document (and optional more pages), an action that reads its bytes through Files and answers
 // with a report file and a verdict, or — asked to — pauses for its caller first (INPUT_REQUIRED),
@@ -71,6 +71,7 @@ const reportOf = (bytes: Uint8Array, note: string): string =>
   `read ${String(bytes.byteLength)} bytes; ${note}`;
 
 @Action({
+  timeout: seconds(30),
   name: "file-review-action",
   description: "Reads the document and answers with a report",
   effect: "at-least-once",
@@ -100,6 +101,7 @@ export class FileReviewAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "file-answered-action",
   description: "Reads the document again once its caller answered, and gives it back",
   effect: "at-least-once",
@@ -206,6 +208,7 @@ export const fileReviewFlow = [
 ] as const;
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "file-review-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -215,6 +218,7 @@ export const fileReviewFlow = [
 export class FileReviewWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "stored-file-review-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -225,6 +229,7 @@ export class StoredFileReviewWorkflow {}
 
 /** The same review, one finish only: what a typed client's output DTO matches (#859 AC2). */
 @Action({
+  timeout: seconds(30),
   name: "file-summary-action",
   description: "Reads the document and answers with a report",
   effect: "at-least-once",
@@ -255,6 +260,7 @@ export class FileSummaryAction {
 export class FileSummaryWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "file-summary-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

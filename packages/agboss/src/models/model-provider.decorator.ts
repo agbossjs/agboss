@@ -104,7 +104,7 @@ export interface DriverModelProviderOptions {
    * component's `model: "fast"` is the name here, any other name goes to the server as written.
    */
   readonly models?: Readonly<Record<string, string>>;
-  /** Components may override it (`reasoning`). Unset → `Reasoning.modelDecides()`. */
+  /** Components may override it (`reasoning`). Unset → `Reasoning.off()` (a model that thinks is told so: `Reasoning.on({ budget })`, #1462). */
   readonly reasoning?: Reasoning;
   /** Components may override it (`promptCaching`). Unset → the provider's: automatic caching where supported. */
   readonly promptCaching?: PromptCaching;
@@ -135,13 +135,12 @@ export type TransportModelProviderType<D extends readonly Token[]> = abstract ne
 
 const providers = new WeakMap<object, KeptModelProviderOptions>();
 
-/** The options as kept: a transport's unset reasoning is off and any unset caching is `auto`. */
+/** The options as kept: an unset reasoning is off and any unset caching is `auto`. */
 const keptOf = (options: ModelProviderOptions, name: string): KeptModelProviderOptions =>
   Object.freeze({
     ...options,
     name,
-    reasoning:
-      options.reasoning ?? (isDriverOptions(options) ? Reasoning.modelDecides() : Reasoning.off()),
+    reasoning: options.reasoning ?? Reasoning.off(),
     promptCaching: options.promptCaching ?? AUTO_PROMPT_CACHING,
   });
 

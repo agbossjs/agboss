@@ -26,6 +26,7 @@ import { TEST_BUDGETS } from "../../fixtures/budgets.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../../src/testing/test-model-provider.js";
 import { usd } from "../../../../src/units/index.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /** What the components read of their execution, in order (reset by `resetSeen`). */
 export const seen = {
@@ -97,6 +98,7 @@ export class NoteTool {
 
 /** Rejects the first reply, passes the rest: the agent retries within the same visit. */
 @Judge({
+  maxModelCalls: 4,
   name: "picky",
   model: "test/picky",
   output: DraftDto,
@@ -139,11 +141,12 @@ export class WriterAgent {}
 export class JudgedWriterAgent {}
 
 /** Another workflow: `executionOf(Other)` inside `context-workflow` is `undefined`. */
-@Workflow({ name: "other-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: [] })
+@Workflow({ defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } }, name: "other-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: [] })
 export class OtherWorkflow {}
 
 /** Reads its step and the execution tree; the workflow it runs in is found with `executionOf`. */
 @Action({
+  timeout: seconds(30),
   name: "publish-action",
   description: "Publishes the draft",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
@@ -199,6 +202,7 @@ export class ReviewRouter {}
 
 /** start → writer ⇄ review → publish → published. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "context-workflow",
   version: "2.1.0",
   historyTtl: Ttl.Forever,
@@ -229,7 +233,7 @@ export class ContextApplication {}
   name: "judged-context-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
-  defaults: { router: { model: "typesafe/jev-1.13" } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) }, router: { model: "typesafe/jev-1.13" } },
   flow: [onStart(ContextStart)
     .toAgent(JudgedWriterAgent)
     .toFinish(PublishedFinish)],
@@ -273,6 +277,7 @@ export class QuickWriterAgent {}
 
 /** A workflow whose provider injects the context and reads it only when called. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "audit-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -294,6 +299,7 @@ export class AuditApplication {}
 
 /** A workflow whose provider reads the context in its constructor: created at start, it fails. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "eager-audit-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

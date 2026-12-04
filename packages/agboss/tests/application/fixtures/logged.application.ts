@@ -132,7 +132,7 @@ export class SentWorkflowFinish {}
   name: "note-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
-  defaults: { models: { temperature: 0 } },
+  defaults: { models: { maxTokens: 1000, temperature: 0 } },
   memory: Window1Memory,
   flow: [onStart(NoteWorkflowStart).toAgent(ScribeAgent).toFinish(NoteWorkflowFinish)],
 })
@@ -143,7 +143,7 @@ export class NoteWorkflow {}
   name: "send-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
-  defaults: { models: { temperature: 0 }, tools: { maxToolCalls: 2 } },
+  defaults: { models: { maxTokens: 1000, temperature: 0 }, tools: { maxToolCalls: 2 } },
   memory: Window1Memory,
   flow: [onStart(SendWorkflowStart).toAgent(SenderAgent).toFinish(SentWorkflowFinish)],
 })

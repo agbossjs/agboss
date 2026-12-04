@@ -8,7 +8,7 @@ import {
   Ttl,
 } from "../../../src/index.js";
 import { Application } from "../../../src/application/application.js";
-import { usd } from "../../../src/units/index.js";
+import { usd, seconds } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart, toAgent } from "../../helpers/flow.js";
 import { RecordingCostLedger } from "../../helpers.js";
@@ -86,6 +86,7 @@ export function costLedger(): SeenCostLedgerRepository {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "priced-batch-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

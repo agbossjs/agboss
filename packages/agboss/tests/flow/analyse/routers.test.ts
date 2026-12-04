@@ -17,6 +17,7 @@ import { inline, Ttl } from "../../../src/index.js";
 import { onRouter, onStart, toAgent, toFinish } from "../fixtures/paths.js";
 import { TopicsWorkflow } from "../fixtures/topics.fixture.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** Router rules (#272 AC6, #270, #280): routes as sets, input, model. */
 
@@ -24,6 +25,7 @@ const entry = () => onStart(SecondKitWorkflowStart).toRouter(KitRouter);
 const editAgain = () => toAgent(EditKitAgent).toRouter(KitRouter);
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "reordered-routes-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -35,6 +37,7 @@ const editAgain = () => toAgent(EditKitAgent).toRouter(KitRouter);
 class ReorderedRoutesWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "mismatched-routes-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -46,6 +49,7 @@ class ReorderedRoutesWorkflow {}
 class MismatchedRoutesWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "duplicate-route-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -76,6 +80,7 @@ const blindPaths = [
 ];
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "blind-router-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -84,6 +89,7 @@ const blindPaths = [
 class BlindRouterWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "choose-after-agent-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -159,6 +165,7 @@ class BlindCodeRouter {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "blind-code-router-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -183,6 +190,7 @@ class BlindCodeRouterWorkflow {}
 class PromptlessRouter {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "promptless-router-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

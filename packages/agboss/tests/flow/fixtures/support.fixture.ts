@@ -16,6 +16,7 @@ import { WorkflowStartTextDto } from "./dtos.js";
 import { onAction, onAgent, onStart, toAgent } from "./paths.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** #270 — the support desk: a router, an optional loyalty offer, a finish reading `fast` or `expert`. */
 
@@ -78,6 +79,7 @@ export class LoyaltyAgent {}
 export class ExpertAnswerAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "support-action",
   description: "The reply to the customer",
   effect: "read-only",
@@ -133,6 +135,7 @@ export const supportPaths = [
 ];
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "support-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

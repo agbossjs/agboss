@@ -13,7 +13,7 @@ import { oneOf } from "../../../src/flow/dto-wrappers.js";
 import type { InputOf, OutputOf, Route } from "../../../src/flow/generated-types.js";
 import type { ActionHandler, RouterHandler } from "../../../src/flow/handlers.js";
 import { Ttl } from "../../../src/index.js";
-import { usd } from "../../../src/units/index.js";
+import { usd, seconds } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "./budgets.js";
 
 /** #262 PR 3 — a quote desk for the unit runners: an action and a code router with services. */
@@ -55,6 +55,7 @@ export class PriceListService {
 export class QuoteWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "price-quote-action",
   description: "Prices the request from the price list",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
@@ -138,6 +139,7 @@ export const quotePaths = [
 ] as const;
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quote-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

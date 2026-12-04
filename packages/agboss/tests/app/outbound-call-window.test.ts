@@ -68,6 +68,7 @@ const charge = (idempotency: Idempotency, gatewayOf: PaymentGateway) =>
   });
 
 @Action({
+  timeout: seconds(30),
   name: "charge-in-window-action",
   description: "Charges an order, and once more while the first charge is in its window",
   effect: "idempotent",
@@ -93,6 +94,7 @@ class ChargeInWindowAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "charge-once-action",
   description: "Charges an order once",
   effect: "idempotent",

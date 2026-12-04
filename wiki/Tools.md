@@ -549,7 +549,7 @@ npm run describe
 ```
 
 ```
-  notes  moonshotai/kimi-k2.6 · thinking default · history 5 turns + 10 summaries
+  notes  moonshotai/kimi-k2.6 · reasoning off · history 5 turns + 10 summaries
     · note_search (read, local) ← NOTES_FILE — Find the user's saved notes …
     · note_save (write, local, waits for approval) ← NOTES_FILE — Save a note for the user.
 unassigned tools: none

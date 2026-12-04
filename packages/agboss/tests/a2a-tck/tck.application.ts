@@ -1,4 +1,4 @@
-import { hours, minutes, days, Ttl } from "../../src/units/index.js";
+import { hours, minutes, days, Ttl, seconds } from "../../src/units/index.js";
 // #811 — the conformance application the official A2A TCK (a2aproject/a2a-tck) runs against: a task
 // skill, the expose's `defaultSkill` (the TCK names none), whose paths end at a text finish, at a DTO
 // finish (a `data` artifact) or at a pause its caller answers (INPUT_REQUIRED); and (#860) a skill
@@ -92,6 +92,7 @@ type TckAnswer = WorkflowFinishTextDto | TckDataDto | TckAskDto | WorkflowFinish
 
 /** A scenario's answer: a text, a data value, a file, or a question for its caller. */
 @Action({
+  timeout: seconds(30),
   name: "tck-scenario-action",
   description: "Answers as the TCK scenario of the message says",
   effect: "at-least-once",
@@ -166,6 +167,7 @@ export class TckCallerChannel {
 
 /** The answered question completes the task. */
 @Action({
+  timeout: seconds(30),
   name: "tck-answered-action",
   description: "Completes the task once its caller answered",
   effect: "read-only",
@@ -210,6 +212,7 @@ export class TckDataFinish {}
 export class TckFilePolicy {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "tck-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -244,6 +247,7 @@ export class TckAuthenticator {
 
 /** The direct reply of `tck-message-response` (DM-MSG-001): its text, no task. */
 @Action({
+  timeout: seconds(30),
   name: "tck-message-action",
   description: "Answers with the TCK's direct message",
   effect: "read-only",
@@ -273,6 +277,7 @@ export class TckMessageWorkflowStart {}
 export class TckMessageFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "tck-message-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

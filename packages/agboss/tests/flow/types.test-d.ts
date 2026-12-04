@@ -159,6 +159,7 @@ import {
   ReviewRankerAgent,
 } from "./fixtures/children.fixture.js";
 import { TwinGradeWorkflow } from "./fixtures/broken-children.fixture.js";
+import { seconds } from "../../src/units/index.js";
 
 /**
  * Compile-time checks of the v2 flow (#272 PR 1, S3). Checked by `tsc` (the gate's typecheck), not
@@ -453,8 +454,11 @@ describe("#269 AC1 / AC2: closed sets are enums, reasoning has one form", () => 
   it("reasoning forms", () => {
     const forms: readonly AgentOptions[] = [
       { ...base, reasoning: Reasoning.off() },
-      { ...base, reasoning: Reasoning.on({ effort: ReasoningEffort.High }) },
-      { ...base, reasoning: Reasoning.modelDecides() },
+      {
+        ...base,
+        reasoning: Reasoning.on({ effort: ReasoningEffort.High, budget: { tokens: 2000 } }),
+      },
+      { ...base, reasoning: Reasoning.off() },
     ];
     expectTypeOf(forms).toEqualTypeOf<readonly AgentOptions[]>();
   });
@@ -529,7 +533,7 @@ describe("#270 AC12 / AC23: handlers take InputOf<Self>", () => {
 
   it("an action implements execute", () => {
     // @ts-expect-error — an action's class implements ActionHandler: execute(input)
-    @Action({ name: "empty-action", description: "Bad", effect: "read-only" })
+    @Action({ timeout: seconds(30), name: "empty-action", description: "Bad", effect: "read-only" })
     class EmptyAction {}
     expectTypeOf(EmptyAction).toBeConstructibleWith();
   });
@@ -538,6 +542,7 @@ describe("#270 AC12 / AC23: handlers take InputOf<Self>", () => {
 describe("#280 AC6, AC9: the execution context through the constructor, no ctx anywhere", () => {
   it("deps checked against the constructor: [ExecutionContext] takes an ExecutionContext", () => {
     @Action({
+      timeout: seconds(30),
       name: "audit-action",
       description: "Audits",
       effect: "at-least-once",
@@ -553,6 +558,7 @@ describe("#280 AC6, AC9: the execution context through the constructor, no ctx a
     }
     // @ts-expect-error — the constructor takes a string where deps give an ExecutionContext
     @Action({
+      timeout: seconds(30),
       name: "wrong-audit-action",
       description: "Audits",
       effect: "at-least-once",

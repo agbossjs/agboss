@@ -1907,7 +1907,7 @@ export interface ModelUse {
     readonly needs?: readonly InputNeed[];
     // (undocumented)
     readonly purpose: ModelKind;
-    readonly settings?: ResolvedModelSettings;
+    readonly settings?: CascadedModelSettings;
 }
 
 // @public

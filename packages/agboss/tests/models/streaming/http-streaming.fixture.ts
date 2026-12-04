@@ -18,7 +18,7 @@ import { CircuitBreakerPolicy } from "../../../src/models/circuit-breaker-policy
 
 const http = {
   timeout: seconds(30),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
   retryPolicy: RetryPolicy.exponential({
     maxAttempts: 3,

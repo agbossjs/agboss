@@ -24,7 +24,13 @@ function callMember(model: object, member: string, argument: unknown): Promise<u
 }
 
 /** On a chat model, yet asks for a decision: only a cast or plain JavaScript can (the token shows `invoke` alone). */
-@Judge({ name: "chat-decider", model: "local/judge", output: PlainTextDto, deps: [JudgeChatModel] })
+@Judge({
+  maxModelCalls: 4,
+  name: "chat-decider",
+  model: "local/judge",
+  output: PlainTextDto,
+  deps: [JudgeChatModel],
+})
 export class ChatDecider implements JudgeHandler<PlainTextDto> {
   constructor(private readonly judgeModel: JudgeChatModel) {}
 
@@ -40,6 +46,7 @@ export class ChatDecider implements JudgeHandler<PlainTextDto> {
 
 /** On a decision model, yet chats: only a cast or plain JavaScript can (the token shows `decide` alone). */
 @Judge({
+  maxModelCalls: 4,
   name: "decision-chatter",
   model: LUNA,
   modelProvider: TestDecisionsModelProvider,
@@ -185,7 +192,13 @@ export class LunaRouted {}
 export class LunaRoutedApplication {}
 
 /** Says it decides, bound to a chat provider (the application's): `[model.incompatible-provider]` (#1463). */
-@Judge({ name: "mismatched-decider", model: "local/judge", output: PlainTextDto, deps: [JudgeDecisionModel] })
+@Judge({
+  maxModelCalls: 4,
+  name: "mismatched-decider",
+  model: "local/judge",
+  output: PlainTextDto,
+  deps: [JudgeDecisionModel],
+})
 export class MismatchedDecider implements JudgeHandler<PlainTextDto> {
   constructor(private readonly judgeModel: JudgeDecisionModel) {}
 
@@ -200,6 +213,7 @@ export class MismatchedDecider implements JudgeHandler<PlainTextDto> {
 
 /** Says it chats, bound to a decisions provider: `[model.incompatible-provider]` (#1463). */
 @Judge({
+  maxModelCalls: 4,
   name: "mismatched-chatter",
   model: LUNA,
   modelProvider: TestDecisionsModelProvider,
@@ -217,6 +231,7 @@ export class MismatchedChatter implements JudgeHandler<PlainTextDto> {
 
 /** Injects both tokens: one judge, one model, one kind. */
 @Judge({
+  maxModelCalls: 4,
   name: "both-kinds-judge",
   model: "local/judge",
   output: PlainTextDto,

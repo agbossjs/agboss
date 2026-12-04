@@ -28,7 +28,7 @@ import { Application } from "../../../src/application/application.js";
 import { Action } from "../../../src/flow/decorators/action.js";
 import type { ActionHandler } from "../../../src/flow/handlers.js";
 import type { InputOf, OutputOf } from "../../../src/flow/generated-types.js";
-import { minutes, days } from "../../../src/units/index.js";
+import { minutes, days, seconds } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "./budgets.js";
 import { RecordingLogger } from "../../helpers/log.js";
 import { onStart, toAction, toAgent } from "./paths.js";
@@ -261,6 +261,7 @@ const approvedOf = (decision: { readonly approved: boolean } | undefined) => dec
 
 /** The CEO is told what the approvers already said. */
 @Action({
+  timeout: seconds(30),
   name: "escalate-to-ceo-action",
   description: "Shows the CEO the answers already given",
   effect: "read-only",
@@ -285,6 +286,7 @@ export class EscalateToCeoAction implements ActionHandler<EscalateToCeoAction> {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "join-expiry-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

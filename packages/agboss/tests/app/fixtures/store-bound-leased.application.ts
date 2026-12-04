@@ -53,6 +53,7 @@ export class SlotReceiptDto {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "take-slot-action",
   description: "Takes one rate-limit slot",
   effect: "at-least-once",

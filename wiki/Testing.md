@@ -244,7 +244,7 @@ workflows too, on the profiles of `src/config/` next to the application file
 layered left to right), as `createApp(App, { profile })` does, with the models still scripted and no
 keys (#895, #1318). Without a `profile` a test runs on `test` — never on dev's values — and no
 `test.config.*` is no layer. The read-only `app.settings` (by workflow name) is what the profiles
-applied: `expect(app.settings["scout-workflow"]?.agents["scout-agent"]?.thinking).toBe("low")`; its
+applied: `expect(app.settings["scout-workflow"]?.agents["scout-agent"]?.thinking).toEqual({ budgetTokens: 2000 })`; its
 `version` is the profile's. An unknown profile is a `ProfileError` listing the profiles that exist,
 and a model a profile switches to one its provider does not list fails the assembly with
 `[model.unknown-model]`, not the first call. See [Configuration](Configuration#profiles-srcconfig-1318).
@@ -1219,7 +1219,7 @@ it("looks the order up in the book it is given", async () => {
 <!-- snippet-context
 import { Decision, Injectable, Judge, JudgeChatModel, JudgeVerdict, PiiAction, PiiKind, PiiPolicy, type JudgeHandler, type JudgeInput } from "@agboss/core";
 import { PlainTextDto } from "@agboss/core/dto";
-@Judge({ name: "grounded-judge", model: "typesafe/jev-1.13", output: PlainTextDto, deps: [JudgeChatModel] })
+@Judge({ name: "grounded-judge", model: "typesafe/jev-1.13", output: PlainTextDto, deps: [JudgeChatModel], maxModelCalls: 4 })
 export class GroundedJudge implements JudgeHandler<PlainTextDto> {
   constructor(private readonly judgeModel: JudgeChatModel) {}
   async judge({ output, task }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {

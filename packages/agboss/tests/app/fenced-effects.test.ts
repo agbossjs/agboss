@@ -23,7 +23,7 @@ import { type EffectKey } from "../../src/stores/index.js";
 import { testUnit } from "../../src/testing/index.js";
 import { IN_MEMORY_DATABASE } from "../../src/infrastructure/in-memory-database.js";
 import { IDEMPOTENCY_OUTSIDE_APPLICATION } from "../../src/app/idempotency.js";
-import { hours } from "../../src/units/index.js";
+import { hours, seconds } from "../../src/units/index.js";
 import { lifecycleOf } from "../../src/app/workflow-lifecycle.js";
 import { ChargeReceiptDto } from "./fixtures/fenced-effect.workflow.js";
 
@@ -48,6 +48,7 @@ class RecordingFencedEffectRepository extends InMemoryFencedEffectRepository {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "fenced-receipt-action",
   description: "Gives the order's receipt once, through the application's fenced effects",
   effect: "idempotent",

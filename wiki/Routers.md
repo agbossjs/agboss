@@ -154,6 +154,7 @@ model router (#280).
 import { optional } from "@agboss/core";
 import { inline, Action, Agent, Injectable, WorkflowFinish, WorkflowStart, type ActionHandler, type InputOf, type OutputOf } from "@agboss/core";
 import { Bool, Integer, Text } from "@agboss/core/dto";
+import { seconds } from "@agboss/core/units";
 const model = "moonshotai/kimi-k2.6";
 export class OrderDto {
   @Text({ prompt: "the customer who orders" })
@@ -180,7 +181,7 @@ export class CreditService {
 export class OrderWorkflowStart {}
 @Agent({ name: "approval-agent", description: "Approves a large order", prompt: inline("Approve it or not."), model, input: { order: OrderDto }, output: ApprovalDto })
 export class ApprovalAgent {}
-@Action({ name: "charge-card-action", description: "Charges the card", effect: "at-least-once", reason: "the card processor deduplicates on the step's idempotency key, so a repeat is one charge", input: { order: OrderDto, approval: optional(ApprovalDto) }, output: ChargeResultDto })
+@Action({ name: "charge-card-action", description: "Charges the card", effect: "at-least-once", reason: "the card processor deduplicates on the step's idempotency key, so a repeat is one charge", input: { order: OrderDto, approval: optional(ApprovalDto) }, output: ChargeResultDto, timeout: seconds(30) })
 export class ChargeCardAction implements ActionHandler<ChargeCardAction> {
   execute(input: InputOf<ChargeCardAction>): Promise<OutputOf<ChargeCardAction>> {
     return Promise.resolve({ chargeId: `charge-${input.order.customerId}` });

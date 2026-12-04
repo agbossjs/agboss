@@ -52,6 +52,7 @@ export class VariantLog {
 
 /** S115's judge: it reads the report as its DTO, not as text. */
 @Judge({
+  maxModelCalls: 4,
   name: "answer-grounded-judge",
   model: "local/judge",
   output: JobReportDto,
@@ -132,6 +133,7 @@ export class RefusalDto {
  * OfferDto` narrows `output` to `OfferDto`, the other branch to `RefusalDto`.
  */
 @Judge({
+  maxModelCalls: 4,
   name: "fair-decision-judge",
   model: "local/judge",
   output: oneOf(OfferDto, RefusalDto),
@@ -200,7 +202,13 @@ export class VariantJudgeWorkflow {}
 export class VariantJudgeApplication {}
 
 /** Judges one variant only. */
-@Judge({ name: "offer-only-judge", model: "local/judge", output: OfferDto, deps: [JudgeChatModel] })
+@Judge({
+  maxModelCalls: 4,
+  name: "offer-only-judge",
+  model: "local/judge",
+  output: OfferDto,
+  deps: [JudgeChatModel],
+})
 export class OfferOnlyJudge implements JudgeHandler<OfferDto> {
   judge(): Promise<JudgeVerdict> {
     return Promise.resolve(JudgeVerdict.passed());
@@ -208,7 +216,13 @@ export class OfferOnlyJudge implements JudgeHandler<OfferDto> {
 }
 
 /** Judges text. */
-@Judge({ name: "text-judge", model: "local/judge", output: PlainTextDto, deps: [JudgeChatModel] })
+@Judge({
+  maxModelCalls: 4,
+  name: "text-judge",
+  model: "local/judge",
+  output: PlainTextDto,
+  deps: [JudgeChatModel],
+})
 export class TextJudge implements JudgeHandler<PlainTextDto> {
   judge({ output }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     return Promise.resolve(
@@ -321,6 +335,7 @@ export class WrongReplyApplication {}
 
 /** Judges a list of jobs: the reply is `readonly JobDto[]`, its `variant` the list's one class. */
 @Judge({
+  maxModelCalls: 4,
   name: "jobs-judge",
   model: "local/judge",
   output: listOf(JobDto),
@@ -382,6 +397,7 @@ type Decisions = readonly (OfferDto | RefusalDto)[];
 
 /** Judges a list of decisions, each an offer or a refusal: each item is an instance of its class. */
 @Judge({
+  maxModelCalls: 4,
   name: "decisions-judge",
   model: "local/judge",
   output: listOf(OfferDto, RefusalDto),

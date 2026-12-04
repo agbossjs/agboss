@@ -27,6 +27,7 @@ import { BookingDto } from "./finished-undo.workflow.js";
 export const keyedUndoSeen = { booked: [] as string[], sent: [] as string[] };
 
 @Action({
+  timeout: seconds(30),
   name: "keyed-refund-action",
   description: "Refunds the booking under its business key: booked once, sent once",
   effect: "idempotent",
@@ -67,6 +68,7 @@ export class KeyedRefundAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "keyed-booking-action",
   description: "Books the item; its undo refunds it under the booking's business key",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
@@ -81,6 +83,7 @@ export class KeyedBookingAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "refusing-carrier-action",
   description: "The carrier refuses: the execution fails, its booking is undone",
   effect: "read-only",

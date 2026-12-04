@@ -106,8 +106,7 @@ export interface AgentSnapshot {
     readonly maxResultSize: number;
     // (undocumented)
     readonly maxRetries: number;
-    // (undocumented)
-    readonly maxTokens: number | "max";
+    readonly maxTokens: number | undefined;
     // (undocumented)
     readonly maxToolCalls: number;
     // (undocumented)
@@ -900,7 +899,6 @@ export interface WorstCaseChild {
 // src/describe/snapshot-nodes.ts - (ae-undocumented) Missing documentation for "scope".
 // src/describe/snapshot-nodes.ts - (ae-undocumented) Missing documentation for "model".
 // src/describe/snapshot-nodes.ts - (ae-undocumented) Missing documentation for "reasoning".
-// src/describe/snapshot-nodes.ts - (ae-undocumented) Missing documentation for "maxTokens".
 // src/describe/snapshot-nodes.ts - (ae-undocumented) Missing documentation for "maxModelCalls".
 // src/describe/snapshot-nodes.ts - (ae-undocumented) Missing documentation for "maxToolCalls".
 // src/describe/snapshot-nodes.ts - (ae-undocumented) Missing documentation for "uncompactedTurns".

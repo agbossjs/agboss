@@ -842,6 +842,7 @@ the flow's `.onError(StepError.PauseExpired, …)` is the escalation — a quest
 import { Action, Application, Channel, ChannelOutcome, Injectable, PauseRespondent, StepError, Workflow, WorkflowFinish, WorkflowStart, onStart, toExternalTask, type ActionHandler, type ChannelAsk, type InputOf, type OutputOf, toAction, toFinish, ExternalTask, ToolApproval, Ttl } from "@agboss/core";
 import { Bool, Text } from "@agboss/core/dto";
 import { hours } from "@agboss/core/units";
+import { seconds } from "@agboss/core/units";
 
 // the chat the channels talk to: yours is a Slack or Teams client
 @Injectable()
@@ -926,6 +927,7 @@ export class DeskWorkflowStart {}
 export class DeskWorkflowFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "record-desk-action",
   description: "Records the manager's decision",
   effect: "at-least-once", reason: "recording the same decision twice leaves one record",
@@ -941,6 +943,7 @@ export class RecordDeskAction implements ActionHandler<RecordDeskAction> {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "record-escalated-desk-action",
   description: "Records the director's decision",
   effect: "at-least-once", reason: "recording the same decision twice leaves one record",

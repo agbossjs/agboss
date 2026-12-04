@@ -21,6 +21,7 @@ import {
 import { TEST_BUDGETS } from "../../../../../agboss/tests/flow/fixtures/budgets.js";
 import { onStart } from "../../../../../agboss/tests/helpers/flow.js";
 import { TestModelProvider } from "../../../../../agboss/src/testing/test-model-provider.js";
+import { seconds } from "@agboss/core/units";
 
 @WorkflowStart({
   name: "inbox-workflow-start",
@@ -51,6 +52,7 @@ export class BatchScreeningWorkflowStart {}
 export class CriteriaScreeningWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "echo-action",
   description: "Answers the message with itself",
   effect: "read-only",
@@ -64,6 +66,7 @@ export class EchoAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "screen-action",
   description: "Scores a company by its name",
   effect: "read-only",
@@ -77,6 +80,7 @@ export class ScreenAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "rank-action",
   description: "Scores companies by their names",
   effect: "read-only",
@@ -91,6 +95,7 @@ export class RankAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "criteria-action",
   description: "Scores a company against the criteria",
   effect: "read-only",

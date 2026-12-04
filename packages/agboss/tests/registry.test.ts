@@ -12,8 +12,7 @@ describe("resolveSettings", () => {
     expect(resolved).toEqual({
       model: "test/alpha",
       temperature: 0,
-      maxTokens: "max",
-      reasoning: Reasoning.modelDecides(),
+      maxTokens: 1000,
     });
   });
 
@@ -23,7 +22,7 @@ describe("resolveSettings", () => {
         ...testConfig.agents.alpha,
         temperature: 0.7,
         maxTokens: 50,
-        thinking: "high",
+        thinking: Reasoning.on({ effort: ReasoningEffort.High, budget: { tokens: 2000 } }),
         cache: false,
       },
       testConfig.defaults.models,
@@ -31,7 +30,9 @@ describe("resolveSettings", () => {
 
     expect(resolved.temperature).toBe(0.7);
     expect(resolved.maxTokens).toBe(50);
-    expect(resolved.reasoning).toEqual(Reasoning.on({ effort: ReasoningEffort.High }));
+    expect(resolved.reasoning).toEqual(
+      Reasoning.on({ effort: ReasoningEffort.High, budget: { tokens: 2000 } }),
+    );
     expect(resolved.promptCaching).toEqual(PromptCaching.off());
   });
 });

@@ -125,7 +125,7 @@ export class RefundReportedJudge implements JudgeHandler<RefundDoneDto> {
 }
 
 // a model judge: paid
-@Judge({ name: "polite-refund-judge", model: "moonshotai/kimi-k2.6", output: RefundDoneDto, deps: [JudgeChatModel] })
+@Judge({ name: "polite-refund-judge", model: "moonshotai/kimi-k2.6", output: RefundDoneDto, deps: [JudgeChatModel], maxModelCalls: 4 })
 export class PoliteRefundJudge implements JudgeHandler<RefundDoneDto> {
   constructor(private readonly judgeModel: JudgeChatModel) {}
 

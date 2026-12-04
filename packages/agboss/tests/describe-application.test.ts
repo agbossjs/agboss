@@ -53,7 +53,7 @@ class ToldWorkflowFinish {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 2 },
-  defaults: { models: { temperature: 0 } },
+  defaults: { models: { maxTokens: 1000, temperature: 0 } },
   memory: Window1Memory,
   flow: [onStart(TellWorkflowStart).toAgent(TellerAgent).toFinish(ToldWorkflowFinish)],
 })

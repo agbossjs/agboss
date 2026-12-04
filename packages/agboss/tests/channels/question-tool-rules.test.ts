@@ -31,7 +31,7 @@ import {
   QuestionToolsApplication,
 } from "../flow/fixtures/question-tools.fixture.js";
 import { PauseRespondent } from "../../src/pause/respondent.js";
-import { days } from "../../src/units/index.js";
+import { days, seconds } from "../../src/units/index.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 
 const assemble = (application: Class) =>
@@ -56,6 +56,7 @@ function buyingApplication(
   class BuyingAgent {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: `${name}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,

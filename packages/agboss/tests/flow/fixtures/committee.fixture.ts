@@ -30,7 +30,7 @@ import {
   toFinish,
   toWorkflow,
 } from "../../../src/flow/builder.js";
-import { days, hours } from "../../../src/units/index.js";
+import { days, hours, seconds } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "./budgets.js";
 import { WorkflowStartTextDto } from "./dtos.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
@@ -215,6 +215,7 @@ export class BudgetApprovalWorkflowStart {}
 export class ContractGroupsWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "draft-contract-action",
   description: "Drafts the contract",
   effect: "read-only",
@@ -230,6 +231,7 @@ export class DraftContractAction {
 
 /** Signs once the parties' answers are in: it reads what the quorum counted. */
 @Action({
+  timeout: seconds(30),
   name: "sign-contract-action",
   description: "Signs the contract",
   effect: "read-only",
@@ -244,6 +246,7 @@ export class SignContractAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "sign-as-finance-action",
   description: "Signs on the finance director's word alone",
   effect: "read-only",
@@ -258,6 +261,7 @@ export class SignAsFinanceAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "sign-as-panel-action",
   description: "Signs on legal's and security's word together",
   effect: "read-only",
@@ -272,6 +276,7 @@ export class SignAsPanelAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "review-notes-action",
   description: "Reads what the note and the checked contract gave",
   effect: "read-only",
@@ -301,6 +306,7 @@ export class ContractRejectedWorkflowFinish {}
 
 /** Two of the three parties sign; the third's pause is withdrawn once the quorum is met. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "contract-committee-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -323,6 +329,7 @@ export class ContractRejectedWorkflowFinish {}
 export class ContractCommitteeWorkflow {}
 
 @Action({
+  timeout: seconds(30),
   name: "load-budget-owners-action",
   description: "The owners whose approval is needed",
   effect: "read-only",
@@ -341,6 +348,7 @@ export class LoadBudgetOwnersAction {
 
 /** One external task per owner; three approvals are enough. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "budget-approval-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -361,6 +369,7 @@ export class BudgetApprovalWorkflow {}
 
 /** The finance director's signature alone is enough; else legal and security together. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "contract-groups-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -416,6 +425,7 @@ export class CommitteeChildWorkflowStart {}
 export class CommitteeChildWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "committee-child-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -459,6 +469,7 @@ export class CommitteeNotesWorkflowFinish {}
 
 /** A text agent and a child workflow in one quorum, judged by `NoteArbiter`. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "committee-notes-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

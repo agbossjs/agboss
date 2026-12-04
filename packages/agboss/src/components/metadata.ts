@@ -23,6 +23,8 @@ export interface ToolMeta {
   readonly timeout?: Milliseconds;
   /** What a model reads of one result at most (`kilobytes(256)`); default `defaults.tools`. */
   readonly maxResultSize?: Bytes;
+  /** The decisions one call may ask (#1462): required of a tool that injects `DecisionModel`. */
+  readonly maxModelCalls?: number;
   /** `@ToolInterceptor` classes of this tool, over its agent's, workflow's and application's (#384). */
   readonly toolInterceptors?: readonly Class[];
   /** Inherited tool interceptors this tool removes (#384). */

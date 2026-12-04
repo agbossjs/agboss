@@ -123,6 +123,7 @@ export class BrokenJobsTool {
 // ── judges ──
 
 @Judge({
+  maxModelCalls: 4,
   name: "grounded-judge",
   model: "typesafe/jev-1.13",
   modelProvider: TestDecisionsModelProvider,
@@ -146,6 +147,7 @@ export class GroundedJudge implements JudgeHandler<PlainTextDto> {
 }
 
 @Judge({
+  maxModelCalls: 4,
   name: "tone-judge",
   model: "moonshotai/kimi-k2.6",
   output: PlainTextDto,

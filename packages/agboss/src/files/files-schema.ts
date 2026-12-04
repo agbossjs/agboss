@@ -28,5 +28,5 @@ export const AgentFilesSchema = z.object({
   redactionModel: z.string(),
   redactionValues: z.enum(RedactionValues),
   redactionSendsValues: z.boolean().optional(),
-  transcriptionMaxTokens: z.number(),
+  transcriptionMaxTokens: z.number().optional(),
 }) satisfies z.ZodType<ResolvedModelFiles>;

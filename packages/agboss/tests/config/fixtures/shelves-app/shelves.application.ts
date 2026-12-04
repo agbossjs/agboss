@@ -151,6 +151,7 @@ class ShelfRouter {}
 class ShelfGuardrail {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "shelf-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

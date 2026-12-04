@@ -34,8 +34,10 @@ export interface ActionBaseOptions<TDeps extends readonly Token[] = readonly Tok
    */
   readonly committedBy?: Class<ExecuteMethod>;
   /**
-   * How long `execute` may run. An action has NO timeout by default (a tool's is 30 s): set one for
-   * a call that can hang on a socket.
+   * How long `execute` may run, with units: `timeout: seconds(30)`, above 0 and at most 24 hours
+   * (`[limits.timeout-invalid]`). Left out, the cascade gives it: `@Workflow({ defaults: { actions:
+   * { timeout } } })`, else `@Application({ defaults: { actions: { timeout } } })`. There is no built-in
+   * value: an action with neither is `[limits.timeout-required]` (#1462).
    *
    * A timed-out action may STILL FINISH: the framework cannot stop your code, only stop waiting for
    * it. So `execute` must honour `executionContext.signal` (inject `ExecutionContext`): it aborts at

@@ -76,6 +76,7 @@ class PingStart {}
 class PingFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "ping-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

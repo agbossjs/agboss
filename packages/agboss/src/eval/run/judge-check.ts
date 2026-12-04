@@ -159,7 +159,11 @@ export async function judgeVerdictOn(
   };
   const frame = judgeFrameOf(deps, turn, { type: judge, name: meta.name });
   const verdict = await runInFrame(frame, () =>
-    verdictOfJudge({ name: meta.name, handler, declared, binding }, input, model),
+    verdictOfJudge(
+      { name: meta.name, handler, declared, binding, maxModelCalls: meta.maxModelCalls },
+      input,
+      model,
+    ),
   );
   return { verdict, spent };
 }

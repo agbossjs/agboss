@@ -79,7 +79,7 @@ describe("#1459 [effect.ambient-io]: a tool, an action or a read-only kind does 
     expect(
       findingsOf({
         "src/a.tool.ts": `${HEAD}@Tool({ effect: "read-only" })\nexport class ATool { execute() { return fetch("https://x"); } }\n`,
-        "src/b.tool.ts": `${HEAD}import { post } from "./helper.js";\n@Action({ effect: "read-only" })\nexport class BAction { execute() { return post(); } }\n`,
+        "src/b.tool.ts": `${HEAD}import { post } from "./helper.js";\n@Action({ timeout: 30000, effect: "read-only" })\nexport class BAction { execute() { return post(); } }\n`,
         "src/helper.ts": 'export const post = () => fetch("https://x", { method: "POST" });\n',
         "src/c.tool.ts": `${HEAD}import { request } from "node:http";\n@Tool({ effect: "read-only" })\nexport class CTool { execute() { return request; } }\n`,
       }),
@@ -123,7 +123,7 @@ describe("#1459 [effect.unprotected-write]: an idempotent component writes only 
   it("a write moved out of runOnce, an external call inside runOnce, a call outside sendOnce", () => {
     const found = findingsOf({
       "src/s.ts": SERVICES,
-      "src/a.action.ts": `import { Action, Idempotency } from "@agboss/core";\nimport { Repo, Mail, Put, Look } from "./s.js";\n@Action({ effect: "idempotent", deps: [Repo, Mail, Put, Look, Idempotency] })\nexport class OutOfRunOnce {\n  constructor(private readonly repo: Repo, private readonly mail: Mail, private readonly put: Put, private readonly look: Look, private readonly idempotency: Idempotency) {}\n  async execute() {\n    this.look.find("a");\n    this.repo.save("a");\n    await this.idempotency.runOnce({ name: "n", key: "k", ttl: 1, execute: () => this.mail.send("a") });\n    this.put.put("a");\n  }\n}\n`,
+      "src/a.action.ts": `import { Action, Idempotency } from "@agboss/core";\nimport { Repo, Mail, Put, Look } from "./s.js";\n@Action({ timeout: 30000, effect: "idempotent", deps: [Repo, Mail, Put, Look, Idempotency] })\nexport class OutOfRunOnce {\n  constructor(private readonly repo: Repo, private readonly mail: Mail, private readonly put: Put, private readonly look: Look, private readonly idempotency: Idempotency) {}\n  async execute() {\n    this.look.find("a");\n    this.repo.save("a");\n    await this.idempotency.runOnce({ name: "n", key: "k", ttl: 1, execute: () => this.mail.send("a") });\n    this.put.put("a");\n  }\n}\n`,
     });
     expect(found).toEqual([
       "effect.unprotected-write OutOfRunOnce",
@@ -136,7 +136,7 @@ describe("#1459 [effect.unprotected-write]: an idempotent component writes only 
     expect(
       findingsOf({
         "src/s.ts": SERVICES,
-        "src/a.action.ts": `import { Action, Idempotency } from "@agboss/core";\nimport { Repo, Mail, Put, Look } from "./s.js";\n@Action({ effect: "idempotent", deps: [Repo, Mail, Put, Look, Idempotency] })\nexport class Clean {\n  constructor(private readonly repo: Repo, private readonly mail: Mail, private readonly put: Put, private readonly look: Look, private readonly idempotency: Idempotency) {}\n  async execute() {\n    this.look.find("a");\n    await this.idempotency.runOnce({ name: "n", key: "k", ttl: 1, execute: () => this.store("a") });\n    await this.idempotency.sendOnce({ name: "m", target: "t", ttl: 1, timeout: 1, request: {}, send: () => this.mail.send("a"), recovery: {} });\n    await this.idempotency.fenced("p", () => this.put.put("a"));\n  }\n  private store(x: string) { return this.repo.save(x); }\n}\n`,
+        "src/a.action.ts": `import { Action, Idempotency } from "@agboss/core";\nimport { Repo, Mail, Put, Look } from "./s.js";\n@Action({ timeout: 30000, effect: "idempotent", deps: [Repo, Mail, Put, Look, Idempotency] })\nexport class Clean {\n  constructor(private readonly repo: Repo, private readonly mail: Mail, private readonly put: Put, private readonly look: Look, private readonly idempotency: Idempotency) {}\n  async execute() {\n    this.look.find("a");\n    await this.idempotency.runOnce({ name: "n", key: "k", ttl: 1, execute: () => this.store("a") });\n    await this.idempotency.sendOnce({ name: "m", target: "t", ttl: 1, timeout: 1, request: {}, send: () => this.mail.send("a"), recovery: {} });\n    await this.idempotency.fenced("p", () => this.put.put("a"));\n  }\n  private store(x: string) { return this.repo.save(x); }\n}\n`,
       }),
     ).toEqual([]);
   });
@@ -145,7 +145,7 @@ describe("#1459 [effect.unprotected-write]: an idempotent component writes only 
     expect(
       findingsOf({
         "src/s.ts": SERVICES,
-        "src/a.action.ts": `import { Action } from "@agboss/core";\nimport { Repo } from "./s.js";\n@Action({ effect: "at-least-once", reason: "r", deps: [Repo] })\nexport class Free {\n  constructor(private readonly repo: Repo) {}\n  execute() { return this.repo.save("a"); }\n}\n`,
+        "src/a.action.ts": `import { Action } from "@agboss/core";\nimport { Repo } from "./s.js";\n@Action({ timeout: 30000, effect: "at-least-once", reason: "r", deps: [Repo] })\nexport class Free {\n  constructor(private readonly repo: Repo) {}\n  execute() { return this.repo.save("a"); }\n}\n`,
       }),
     ).toEqual([]);
   });

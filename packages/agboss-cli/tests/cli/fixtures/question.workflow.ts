@@ -11,6 +11,7 @@ import { PauseRespondent } from "../../../../agboss/src/pause/respondent.js";
 import { ExternalTask } from "../../../../agboss/src/channels/pause-targets.js";
 import { days, Ttl } from "../../../../agboss/src/units/index.js";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
+import { seconds } from "@agboss/core/units";
 
 /** #659 — a question the terminal answers: the limit of a purchase, typed as JSON. */
 
@@ -56,6 +57,7 @@ export class LimitWorkflowStart {}
 export class LimitWorkflowFinish {}
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "limit-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

@@ -24,7 +24,7 @@ import { PauseExpiryBound, type PauseRecord } from "../../src/infrastructure/pau
 import { PauseRespondent } from "../../src/pause/respondent.js";
 import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
-import { days, hours, minutes } from "../../src/units/index.js";
+import { days, hours, minutes, seconds } from "../../src/units/index.js";
 import { until } from "../channels/fixtures/pause-scripts.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import {
@@ -158,6 +158,7 @@ class PlainStart {}
 class StoredFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "record-stored-action",
   description: "Records the decision",
   effect: "read-only",
@@ -171,6 +172,7 @@ class RecordStoredAction {
 }
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "stored-workflow",
   version: "1.0.0",
   historyTtl: Ttl.None,
@@ -184,6 +186,7 @@ class RecordStoredAction {
 class StoredWorkflow {}
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "stored-plain-workflow",
   version: "1.0.0",
   historyTtl: Ttl.None,

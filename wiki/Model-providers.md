@@ -33,7 +33,7 @@ import { minutes, seconds } from "@agboss/core/units";
   model: "moonshotai/kimi-k2.6",                        // a component that names no model of its own
   timeout: minutes(2),                                  // per attempt, from the moment it has room
   cost: ModelCost.fromResponse(),                       // OpenRouter returns usage.cost
-  reasoning: Reasoning.modelDecides(),                  // components may override
+  reasoning: Reasoning.off(),                  // components may override
   promptCaching: PromptCaching.on({                     // components may override
     retention: CacheRetention.FiveMinutes,
     cachedParts: [CachedPart.SystemPrompt, CachedPart.Tools, CachedPart.History],
@@ -81,7 +81,7 @@ import { minutes, seconds } from "@agboss/core/units";
   model: "moonshotai/kimi-k2.6",
   timeout: minutes(2),
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({ failureThreshold: 5, failureWindow: minutes(1), openDuration: seconds(30) }),
 })
@@ -205,7 +205,7 @@ registered …`). An injected `TenantContext` / `ExecutionContext` reads the exe
   `messages` (`ModelProviderMessage { role: ModelProviderMessageRole.System | User | Assistant | Tool,
 text, toolCalls?, toolCallId? }` — text only, masked by the PII policies), `tools`
   (`ModelProviderToolDefinition { name, description, parameters }` — the agent's own tools and its
-  `answer-<dto>` tools), `temperature`, `maxTokens` (`undefined` = `TokenLimit.ModelMax`),
+  `answer-<dto>` tools), `temperature`, `maxTokens` (always set, #1462),
   `reasoning`, `promptCaching`, `signal` (the attempt's timeout, a cancel, an exhausted budget — an
   SDK that ignores it is cut at `timeout` anyway, as a `Timeout`). No LangChain type in the contract.
 - **The answer** — `ModelProviderResponse`: `text`, `toolCalls?` (`ModelProviderToolCall { id, name,
@@ -360,8 +360,9 @@ export class AppChatModels {}
 
 ## Reasoning
 
-`Reasoning.modelDecides()` (nothing sent) · `Reasoning.on({ effort?: ReasoningEffort.Low | Medium | High | Minimal | ExtraHigh, budget?: { tokens } })`
-(at least one, both allowed where the model takes both) · `Reasoning.off()`.
+`Reasoning.on({ budget: { tokens }, effort?: ReasoningEffort.Low | Medium | High | Minimal | ExtraHigh })`
+(the budget is required — thinking has a bound, `[limits.reasoning-unbounded]`; an effort goes with it where the model takes both) · `Reasoning.off()`.
+There is no `Reasoning.modelDecides()` (#1462).
 
 Required on the provider; a component overrides it with `reasoning: Reasoning.…` on `@Agent` /
 `@Workflow({ defaults: { models: { reasoning } } })` (#269: only `Reasoning` values, no string

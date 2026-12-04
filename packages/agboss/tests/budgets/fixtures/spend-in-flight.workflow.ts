@@ -22,7 +22,7 @@ import type { CostCounter } from "../../../src/infrastructure/cost-ledger.reposi
 import type { UsageRecord } from "../../../src/finops/usage.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart, toWorkflow } from "../../helpers/flow.js";
-import { usd } from "../../../src/units/index.js";
+import { usd, seconds } from "../../../src/units/index.js";
 import {
   ItemDto,
   ItemResultDto,
@@ -133,6 +133,7 @@ const until = (held: Promise<void>, signal: AbortSignal): Promise<void> =>
 /** A paid step: `costOf(item)` dollars, then — for item `a` on its first step — work until let go. */
 function paidStep(name: string, step: string, costOf: (item: string) => number, works = false) {
   @Action({
+    timeout: seconds(30),
     name: `${name}-action`,
     description: "Pays a service for the item",
     effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
@@ -163,6 +164,7 @@ function paidStep(name: string, step: string, costOf: (item: string) => number, 
 
 function doneOf(name: string) {
   @Action({
+    timeout: seconds(30),
     name: `${name}-done-action`,
     description: "The item is done",
     effect: "read-only",

@@ -41,10 +41,12 @@ import {
 } from "../fixtures/support.fixture.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** The path scope (#270 AC4) on the data-flow engine (#272 S10). */
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "overwrite-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -71,6 +73,7 @@ class OverwriteWorkflow {}
 class DraftsKitAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "list-is-not-single-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -114,6 +117,7 @@ class StrictExpertAgent {}
 class StrictRouter {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "witness-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -159,6 +163,7 @@ class ContractSummaryAgent {}
 class ContractWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "contract-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -188,6 +193,7 @@ const manyDtos = Array.from({ length: 13 }, (_, index) => {
 class WideWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "wide-action",
   description: "Reads them all",
   effect: "read-only",
@@ -210,6 +216,7 @@ class WideAction {
 class WideWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "wide-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -230,6 +237,7 @@ class WideWorkflow {}
 class ScreenAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "file-profiles-action",
   description: "Files the profiles found",
   effect: "read-only",
@@ -245,6 +253,7 @@ class FileProfilesAction {
 
 /** Reads the profiles alone: a mixed list is never filtered into one (#299 S53). */
 @Action({
+  timeout: seconds(30),
   name: "file-only-profiles-action",
   description: "Files only the profiles",
   effect: "read-only",
@@ -266,6 +275,7 @@ class FileOnlyProfilesAction {
 class ScreenedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "screen-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -279,6 +289,7 @@ class ScreenedWorkflowFinish {}
 class ScreenWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "filtered-screen-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

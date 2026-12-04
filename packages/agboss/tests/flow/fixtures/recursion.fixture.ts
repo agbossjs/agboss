@@ -19,6 +19,7 @@ import type { ActionHandler, RouterHandler } from "../../../src/flow/handlers.js
 import { Integer, List, Text } from "../../../src/dto/index.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #264 — the issue's recursive topic research in the typed builder: `forEachItem(() => Self, …)` as a per-item
@@ -67,6 +68,7 @@ export class DeepResearchWorkflowStart {}
 export class TopicResearcherAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "split-topic-action",
   description: "Splits a topic into subtopics",
   effect: "read-only",
@@ -91,6 +93,7 @@ export class SplitTopicAction implements ActionHandler<SplitTopicAction> {
 export class ReportMergerAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "fail-topic-action",
   description: "Records a topic that could not be researched",
   effect: "read-only",
@@ -118,6 +121,7 @@ export class ResearchReportWorkflowFinish {}
 export class ResearchFailedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "deep-research-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
@@ -178,6 +182,7 @@ export class OutlineDepthRouter implements RouterHandler<OutlineDepthRouter> {
 
 /** The same finishes as the research; each recursive workflow names itself with a thunk. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "outline-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",

@@ -47,6 +47,11 @@ export interface ActionBaseOptions<TDeps extends readonly Token[] = readonly Tok
 }
 
 // @public
+export interface ActionDefaults {
+    readonly timeout?: Milliseconds;
+}
+
+// @public
 export type ActionEndEvent = EndEvent<unknown>;
 
 // @public
@@ -279,6 +284,9 @@ export interface AgentsConfig {
         tools?: {
             maxToolCalls?: number | undefined;
             maxResultSize?: number | undefined;
+        } | undefined;
+        actions?: {
+            timeout?: number | undefined;
         } | undefined;
         uncompactedTurns: number | TurnLimit.All;
     };
@@ -4418,7 +4426,9 @@ Extract<TDeps[number], typeof ArbiterChatModel | typeof ArbiterDecisionModel>
 ] extends [never] ? {
     readonly model?: never;
     readonly modelProvider?: never;
+    readonly maxModelCalls?: never;
 } : {
+    readonly maxModelCalls: number;
     readonly model?: string;
     readonly modelProvider?: Class;
 };
@@ -4429,7 +4439,9 @@ Extract<TDeps[number], typeof JudgeChatModel | typeof JudgeDecisionModel>
 ] extends [never] ? {
     readonly model?: never;
     readonly modelProvider?: never;
+    readonly maxModelCalls?: never;
 } : {
+    readonly maxModelCalls: number;
     readonly model?: string;
     readonly modelProvider?: Class;
 };
@@ -4964,10 +4976,7 @@ interface JudgeMethod<TOutput extends JudgeOutputShape> {
 export type JudgeMetrics = Readonly<Record<string, number | string | boolean>>;
 
 // @public
-export type JudgeOptions<TOutput extends JudgeOutputShape = JudgeOutputShape> = CodeJudgeOptions<TOutput> & {
-    readonly model?: string;
-    readonly modelProvider?: Class;
-};
+export type JudgeOptions<TOutput extends JudgeOutputShape = JudgeOutputShape> = CodeJudgeOptions<TOutput> & JudgeOwnModelFields;
 
 // @public
 export type JudgeOutputOf<TJudge extends Class<object>> = "judge" extends keyof InstanceType<TJudge> ? Parameters<Extract<InstanceType<TJudge>["judge" & keyof InstanceType<TJudge>], (input: never) => unknown>>[0] extends {
@@ -4979,6 +4988,16 @@ export type JudgeOutputShape = DtoClass | OneOfWrapper | ListWrapper;
 
 // @public
 export type JudgeOutputValueOf<T> = [NameOf<InstanceOrSelf<T>>] extends [never] ? false extends (InstanceOrSelf<T> extends infer TInstance ? TInstance extends unknown ? "judge" extends keyof TInstance ? true : [keyof TInstance] extends [never] ? true : false : never : never) ? T : MissingGeneratedTypes : GeneratedEntry<AGBossTypes.JudgeOutputs, InstanceOrSelf<T>>;
+
+// @public
+export interface JudgeOwnModelFields {
+    // (undocumented)
+    readonly maxModelCalls?: number;
+    // (undocumented)
+    readonly model?: string;
+    // (undocumented)
+    readonly modelProvider?: Class;
+}
 
 // @public
 export interface JudgeRejection {
@@ -7743,6 +7762,7 @@ export enum ReconciliationVerdict {
 type RecordedCodeArbiterOptions = CodeArbiterOptions & {
     readonly model?: string;
     readonly modelProvider?: Class;
+    readonly maxModelCalls?: number;
 };
 
 // @public
@@ -7875,8 +7895,7 @@ export interface ResolvedModelFiles {
     redactionValues: RedactionValues;
     // (undocumented)
     sources: FileSource[];
-    // (undocumented)
-    transcriptionMaxTokens: number;
+    transcriptionMaxTokens?: number | undefined;
     // (undocumented)
     transcriptionModel: string;
     // (undocumented)
@@ -8059,7 +8078,7 @@ export type RouteStep<THead extends PathHead, TRemaining> = [TRemaining] extends
 };
 
 // @public
-export type RuleCode = "graph.not-a-node" | "graph.choose-from-non-router" | "graph.duplicate-node-name" | "graph.no-workflow-start" | "graph.unreachable-node" | "graph.dead-end" | "graph.next-after-workflow-finish" | "router.routes-mismatch" | "router.no-prompt" | "graph.wrong-kind" | "graph.cycle-without-max-visits" | "flow.shared-node-inline" | "flow.single-entry-own-path" | "flow.continuation-twice" | "flow.one-of-not-exhaustive" | "flow.one-of-ambiguous" | "flow.duplicate-error-handler" | "flow.path-too-deep" | "flow.analysis-too-large" | "flow.unused-output" | "flow.ambiguous-field" | "flow.text-agent-target" | "input.missing-on-path" | "input.never-produced" | "input.several-on-path" | "input.history-max-previous" | "input.outdated-on-path" | "router.duplicate-route" | "router.empty-input" | "launch.join-required" | "launch.item-not-read" | "launch.unjoinable-output" | "launch.branch-continued" | "launch.branch-outdates-sibling" | "flow.quorum-impossible" | "arbiter.not-an-arbiter" | "arbiter.unhandled-target" | "arbiter.unknown-target" | "arbiter.duplicate-target" | "arbiter.branch-has-no-output" | "arbiter.model-without-arbiter-model" | "arbiter.both-model-kinds" | "graph.no-matching-start" | "graph.ambiguous-start" | "graph.child-without-failure-finish" | "graph.limit-handler-uses-model" | "graph.recursion-without-depth" | "graph.recursion-without-exit" | "graph.mutual-recursion" | "limits.max-concurrent-executions-invalid" | "limits.child-concurrency-above-parent" | "action.compensator-not-an-action" | "action.committer-not-an-action" | "action.self-compensation" | "action.compensator-compensates" | "action.invalid-compensator-input" | "action.committer-without-compensator" | "flow.uncompensated-action" | "flow.uncommitted-action" | "flow.compensation-out-of-order" | "flow.committer-unreachable" | "limits.max-concurrent-steps-invalid" | "limits.max-mesh-hops-invalid" | "limits.timeout-invalid" | "application.store-backend-mismatch" | "application.store-backend-undeclared" | "application.store-descriptor-invalid" | "application.idempotency-key-required" | "a2a.endpoint-description-required" | "a2a.task-store-not-shared" | "a2a.message-store-not-shared" | "effect.undeclared" | "effect.invalid" | "effect.reason-required" | "effect.read-only-reaches-write" | "effect.idempotent-unprotected" | "effect.port-incompatible" | "effect.undo-not-idempotent" | "effect.read-only-with-undo" | "a2a.message-skill-pause" | "a2a.message-skill-effect" | "a2a.message-skill-tool" | "a2a.message-skill-compensation" | "a2a.message-skill-child" | "a2a.unknown-skill-option" | "a2a.file-options-invalid" | "a2a.file-store-required" | "a2a.file-store-not-shared" | "a2a.nested-file-field" | "a2a.unknown-finish" | "a2a.cost-per-call-invalid" | "a2a.unpriced-foreign-peer" | "application.retention-invalid" | "mesh.not-a-mesh" | "mesh.limit-invalid" | "mesh.peer-without-keys" | "mesh.unknown-endpoint" | "mesh.duplicate-peer" | "application.not-an-endpoint" | "application.duplicate-endpoint" | "application.endpoint-unknown-start" | "name.kind-suffix" | "name.not-kebab-case" | "dto.name" | "dto.duplicate-name" | "dto.cyclic" | "dto.ambiguous-one-of" | "tool.name-too-long" | "tool.name-invalid" | "tools.max-result-size-invalid" | "limits.max-steps-too-low" | "limits.max-steps-below-worst-case" | "limits.max-steps-above-0.1.0-default" | "limits.branch-exceeds-max-steps" | "limits.max-steps-unused" | "limits.count-invalid" | "agent.dynamic-options" | "agent.duplicate-rag" | "model.no-tool-calling" | "types.unexported-class" | "application.no-workflows" | "application.not-a-workflow" | "application.duplicate-workflow" | "application.ambiguous-start" | "budget.not-a-budget" | "health.not-a-health-check" | "health.duplicate-name" | "channel-listener.duplicate-name" | "budget.execution-budget-required" | "budget.duplicate-execution-budget" | "budget.duplicate-default-execution-budget" | "budget.tenant-budget-required" | "budget.missing-limit" | "budget.conflicting-limit" | "budget.application-budget-required" | "di.infrastructure-in-workflow" | "guardrail.not-a-guardrail" | "guardrail.exclude-not-inherited" | "guardrail.missing-refusal" | "guardrail.refusal-twice" | "guardrail.no-prompt" | "guardrail.threshold-invalid" | "guardrail.output-on-router" | "guardrail.no-model-call" | "rag.rerank-invalid" | "rag.scope-required" | "rag.custom-scope-missing-resolver" | "rag.not-a-reranker" | "guardrail.missing-handler" | "tool-interceptor.not-an-interceptor" | "tool-interceptor.exclude-not-inherited" | "tool-interceptor.missing-handler" | "tool-interceptor.target-not-a-tool" | "tool-interceptor.duplicate-hook" | "tool-interceptor.override-drops-target" | "tool-interceptor.unresolved-tool" | "tool-interceptor.duplicate-tool-name" | "tool-interceptor.unknown-hook" | "memory.not-a-memory" | "memory.invalid-setting" | "memory.uncompacted-turns-invalid" | "memory.conflicting-compaction" | "model.missing-provider" | "model.incompatible-provider" | "model.missing" | "model.price-invalid" | "model.duplicate-provider-name" | "model-provider.both-modes" | "context.prompt-unused" | "channel.wrong-tool" | "channel.shared-interpreter" | "pause.remind-before-invalid" | "pause.remind-before-below-tick" | "pause.remind-before-working-without-working-timeout" | "working-calendar.invalid" | "working-calendar.duplicate-name" | "di.ambiguous-implementation" | "judge.wrong-output" | "judge.same-model-family" | "judge.zero-retries" | "eval.unknown-start" | "eval.duplicate-case" | "eval.judge-wrong-output" | "application.isolated-worker-invalid" | ExtraRuleCode;
+export type RuleCode = "graph.not-a-node" | "graph.choose-from-non-router" | "graph.duplicate-node-name" | "graph.no-workflow-start" | "graph.unreachable-node" | "graph.dead-end" | "graph.next-after-workflow-finish" | "router.routes-mismatch" | "router.no-prompt" | "graph.wrong-kind" | "graph.cycle-without-max-visits" | "flow.shared-node-inline" | "flow.single-entry-own-path" | "flow.continuation-twice" | "flow.one-of-not-exhaustive" | "flow.one-of-ambiguous" | "flow.duplicate-error-handler" | "flow.path-too-deep" | "flow.analysis-too-large" | "flow.unused-output" | "flow.ambiguous-field" | "flow.text-agent-target" | "input.missing-on-path" | "input.never-produced" | "input.several-on-path" | "input.history-max-previous" | "input.outdated-on-path" | "router.duplicate-route" | "router.empty-input" | "launch.join-required" | "launch.item-not-read" | "launch.unjoinable-output" | "launch.branch-continued" | "launch.branch-outdates-sibling" | "flow.quorum-impossible" | "arbiter.not-an-arbiter" | "arbiter.unhandled-target" | "arbiter.unknown-target" | "arbiter.duplicate-target" | "arbiter.branch-has-no-output" | "arbiter.model-without-arbiter-model" | "arbiter.both-model-kinds" | "graph.no-matching-start" | "graph.ambiguous-start" | "graph.child-without-failure-finish" | "graph.limit-handler-uses-model" | "graph.recursion-without-depth" | "graph.recursion-without-exit" | "graph.mutual-recursion" | "limits.max-concurrent-executions-invalid" | "limits.child-concurrency-above-parent" | "action.compensator-not-an-action" | "action.committer-not-an-action" | "action.self-compensation" | "action.compensator-compensates" | "action.invalid-compensator-input" | "action.committer-without-compensator" | "flow.uncompensated-action" | "flow.uncommitted-action" | "flow.compensation-out-of-order" | "flow.committer-unreachable" | "limits.max-concurrent-steps-invalid" | "limits.max-mesh-hops-invalid" | "limits.timeout-invalid" | "limits.timeout-required" | "limits.max-tokens-required" | "limits.max-tokens-invalid" | "limits.reasoning-unbounded" | "limits.max-model-calls-required" | "limits.max-model-calls-invalid" | "application.store-backend-mismatch" | "application.store-backend-undeclared" | "application.store-descriptor-invalid" | "application.idempotency-key-required" | "a2a.endpoint-description-required" | "a2a.task-store-not-shared" | "a2a.message-store-not-shared" | "effect.undeclared" | "effect.invalid" | "effect.reason-required" | "effect.read-only-reaches-write" | "effect.idempotent-unprotected" | "effect.port-incompatible" | "effect.undo-not-idempotent" | "effect.read-only-with-undo" | "a2a.message-skill-pause" | "a2a.message-skill-effect" | "a2a.message-skill-tool" | "a2a.message-skill-compensation" | "a2a.message-skill-child" | "a2a.unknown-skill-option" | "a2a.file-options-invalid" | "a2a.file-store-required" | "a2a.file-store-not-shared" | "a2a.nested-file-field" | "a2a.unknown-finish" | "a2a.cost-per-call-invalid" | "a2a.unpriced-foreign-peer" | "application.retention-invalid" | "mesh.not-a-mesh" | "mesh.limit-invalid" | "mesh.peer-without-keys" | "mesh.unknown-endpoint" | "mesh.duplicate-peer" | "application.not-an-endpoint" | "application.duplicate-endpoint" | "application.endpoint-unknown-start" | "name.kind-suffix" | "name.not-kebab-case" | "dto.name" | "dto.duplicate-name" | "dto.cyclic" | "dto.ambiguous-one-of" | "tool.name-too-long" | "tool.name-invalid" | "tools.max-result-size-invalid" | "limits.max-steps-too-low" | "limits.max-steps-below-worst-case" | "limits.max-steps-above-0.1.0-default" | "limits.branch-exceeds-max-steps" | "limits.max-steps-unused" | "limits.count-invalid" | "agent.dynamic-options" | "agent.duplicate-rag" | "model.no-tool-calling" | "types.unexported-class" | "application.no-workflows" | "application.not-a-workflow" | "application.duplicate-workflow" | "application.ambiguous-start" | "budget.not-a-budget" | "health.not-a-health-check" | "health.duplicate-name" | "channel-listener.duplicate-name" | "budget.execution-budget-required" | "budget.duplicate-execution-budget" | "budget.duplicate-default-execution-budget" | "budget.tenant-budget-required" | "budget.missing-limit" | "budget.conflicting-limit" | "budget.application-budget-required" | "di.infrastructure-in-workflow" | "guardrail.not-a-guardrail" | "guardrail.exclude-not-inherited" | "guardrail.missing-refusal" | "guardrail.refusal-twice" | "guardrail.no-prompt" | "guardrail.threshold-invalid" | "guardrail.output-on-router" | "guardrail.no-model-call" | "rag.rerank-invalid" | "rag.scope-required" | "rag.custom-scope-missing-resolver" | "rag.not-a-reranker" | "guardrail.missing-handler" | "tool-interceptor.not-an-interceptor" | "tool-interceptor.exclude-not-inherited" | "tool-interceptor.missing-handler" | "tool-interceptor.target-not-a-tool" | "tool-interceptor.duplicate-hook" | "tool-interceptor.override-drops-target" | "tool-interceptor.unresolved-tool" | "tool-interceptor.duplicate-tool-name" | "tool-interceptor.unknown-hook" | "memory.not-a-memory" | "memory.invalid-setting" | "memory.uncompacted-turns-invalid" | "memory.conflicting-compaction" | "model.missing-provider" | "model.incompatible-provider" | "model.missing" | "model.price-invalid" | "model.duplicate-provider-name" | "model-provider.both-modes" | "context.prompt-unused" | "channel.wrong-tool" | "channel.shared-interpreter" | "pause.remind-before-invalid" | "pause.remind-before-below-tick" | "pause.remind-before-working-without-working-timeout" | "working-calendar.invalid" | "working-calendar.duplicate-name" | "di.ambiguous-implementation" | "judge.wrong-output" | "judge.same-model-family" | "judge.zero-retries" | "eval.unknown-start" | "eval.duplicate-case" | "eval.judge-wrong-output" | "application.isolated-worker-invalid" | ExtraRuleCode;
 
 // @public
 export interface RuleViolation {
@@ -9122,7 +9141,7 @@ export interface Summary {
 }
 
 // @public
-export type SummaryMaxTokens = number | TokenLimit.ModelMax;
+export type SummaryMaxTokens = number;
 
 // @public
 export interface SummaryQueueCompaction extends SummariserOptions {
@@ -9215,16 +9234,14 @@ export interface TenantValues {
 }
 
 // @public
-type Thinking = "default" | "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | {
+type Thinking = "none" | {
     budgetTokens: number;
-} | {
-    kind: "model-decides";
 } | {
     kind: "on";
     effort?: ReasoningEffort | undefined;
-    budget?: {
+    budget: {
         tokens: number;
-    } | undefined;
+    };
 } | {
     kind: "off";
 };
@@ -9328,12 +9345,6 @@ export type Token = Class | InjectionToken<unknown> | EnvContract;
 export interface TokenizeAction {
     // (undocumented)
     readonly kind: PiiActionKind.Tokenize;
-}
-
-// @public
-export enum TokenLimit {
-    // (undocumented)
-    ModelMax = "max"
 }
 
 // @public
@@ -9490,10 +9501,19 @@ export interface ToolInterceptorOptions<D extends readonly Token[] = readonly To
 }
 
 // @public
+export type ToolModelCallsOptions<D extends readonly Token[]> = [
+Extract<D[number], typeof DecisionModel>
+] extends [never] ? {
+    readonly maxModelCalls?: never;
+} : {
+    readonly maxModelCalls: number;
+};
+
+// @public
 export type ToolNameOf<TTool> = [NameOf<TTool>] extends [never] ? string : NameOf<TTool>;
 
 // @public
-export type ToolOptions<In extends DtoClass, Out extends DtoClass, D extends readonly Token[]> = ToolBaseOptions<In, Out, D> & StepEffectOptions;
+export type ToolOptions<In extends DtoClass, Out extends DtoClass, D extends readonly Token[]> = ToolBaseOptions<In, Out, D> & StepEffectOptions & ToolModelCallsOptions<D>;
 
 // @public
 export type ToolOutputOf<TTool> = TTool extends {
@@ -9938,6 +9958,7 @@ export interface WorkflowConfig extends Omit<WorkflowOverlay, "routers"> {
 
 // @public
 export interface WorkflowDefaults {
+    readonly actions?: ActionDefaults;
     readonly files?: FileDefaults;
     // (undocumented)
     readonly guardrail?: GuardrailDefaults;
@@ -10418,6 +10439,9 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/components/judge-decorators.ts - (ae-undocumented) Missing documentation for "passed".
 // src/components/judge-decorators.ts - (ae-undocumented) Missing documentation for "judge".
 // src/components/judge-decorators.ts - (ae-undocumented) Missing documentation for "Judge".
+// src/components/judge-model-fields.ts - (ae-undocumented) Missing documentation for "model".
+// src/components/judge-model-fields.ts - (ae-undocumented) Missing documentation for "modelProvider".
+// src/components/judge-model-fields.ts - (ae-undocumented) Missing documentation for "maxModelCalls".
 // src/components/name-of.ts - (ae-undocumented) Missing documentation for "nameOf".
 // src/components/policy-decorators.ts - (ae-undocumented) Missing documentation for "Input".
 // src/components/policy-decorators.ts - (ae-undocumented) Missing documentation for "Output".
@@ -10464,7 +10488,6 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "maxRetries".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "defaults".
 // src/config/settings-types.ts - (ae-undocumented) Missing documentation for "agents".
-// src/config/types.ts - (ae-undocumented) Missing documentation for "ModelMax".
 // src/config/types.ts - (ae-undocumented) Missing documentation for "All".
 // src/core/diagnostics/backtrace.ts - (ae-undocumented) Missing documentation for "Off".
 // src/core/diagnostics/backtrace.ts - (ae-undocumented) Missing documentation for "Short".
@@ -10772,7 +10795,6 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/files/file-settings.ts - (ae-undocumented) Missing documentation for "transcriptionModel".
 // src/files/file-settings.ts - (ae-undocumented) Missing documentation for "redactionModel".
 // src/files/file-settings.ts - (ae-undocumented) Missing documentation for "redactionValues".
-// src/files/file-settings.ts - (ae-undocumented) Missing documentation for "transcriptionMaxTokens".
 // src/files/file-transcriber.ts - (ae-undocumented) Missing documentation for "text".
 // src/files/file-transcriber.ts - (ae-undocumented) Missing documentation for "signal".
 // src/files/file-transcriber.ts - (ae-undocumented) Missing documentation for "tenantId".

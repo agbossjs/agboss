@@ -17,8 +17,10 @@ import { testUnit, testWith } from "../../src/testing/index.js";
 import { execute } from "../helpers/flow.js";
 import { ChatStart, DeskApplication } from "../testing/fixtures/desk.workflow.js";
 import { ACCEPTED_KEYS, NFC_PAIRS, REFUSED_KEYS } from "./fixtures/key-texts.js";
+import { seconds } from "../../src/units/index.js";
 
 @Action({
+  timeout: seconds(30),
   name: "keyed-charge-action",
   description: "Keys a charge by the business key it is given",
   effect: "at-least-once",

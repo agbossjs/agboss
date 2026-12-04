@@ -24,7 +24,7 @@ import { AgentRefundDoneDto, AgentRefundDto } from "./agent-expiry.fixture.js";
 import { onStart } from "./paths.js";
 import { inline, ExternalTask, ToolApproval, Ttl } from "../../../src/index.js";
 import { PauseRespondent } from "../../../src/pause/respondent.js";
-import { days } from "../../../src/units/index.js";
+import { days, seconds } from "../../../src/units/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 
 /**
@@ -148,6 +148,7 @@ export function workingParts(name: string, config: WorkingAppConfig): WorkingPar
   @WorkflowFinish({ name: `${name}-workflow-finish`, description: "d", output: ExpiryDoneDto })
   class SomeFinish {}
   @Workflow({
+    defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: `${name}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -246,6 +247,7 @@ export function workingToolApp(
   @WorkflowFinish({ name: `${name}-workflow-finish`, description: "d", output: AgentRefundDoneDto })
   class SomeFinish {}
   @Workflow({
+    defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: `${name}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,

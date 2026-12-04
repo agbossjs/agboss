@@ -62,6 +62,7 @@ wins; nothing set → the framework's built-in.
 <!-- snippet-context
 import { Application, Memory, Ttl, Workflow, WorkflowFinish, WorkflowStart, onStart } from "@agboss/core";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
+import { seconds } from "@agboss/core/units";
 @Memory({ name: "ask-memory", description: "The last 8 turns", ttl: Ttl.Forever, uncompactedTurns: 8 })
 export class AskMemory {}
 @WorkflowStart({ name: "ask-workflow-start", description: "A question", input: WorkflowStartTextDto })
@@ -90,10 +91,11 @@ export class AskWorkflow {}
   version: "1.0.0",
   workflows: [AskWorkflow],
   defaults: {
-    models: { temperature: 0 },
+    models: { temperature: 0, maxTokens: 4096 }, // the output ceiling of every model call: no built-in value
     router: { model: "typesafe/jev-1.13" }, // DecidedBy.Model routers without their own model
     guardrail: { model: "typesafe/jev-1.13" }, // guardrails without their own model
     tools: { maxToolCalls: 8 }, // ask-workflow: 4
+    actions: { timeout: seconds(30) }, // every action and code step that sets no timeout of its own
   },
 })
 export class AskApplication {}
@@ -109,14 +111,20 @@ of values are enums (`Reasoning`, …), never strings.
 | Field         | Values                                                                                                                                              | Default        |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
 | `temperature` | 0–2                                                                                                                                                 | required       |
-| `maxTokens`   | positive int, or `TokenLimit.ModelMax` (`"max"`) for no ceiling — set explicitly                                                                    | `8192`         |
-| `reasoning`   | override of the provider's reasoning: `Reasoning.modelDecides()` · `Reasoning.off()` · `Reasoning.on({ effort?, budget? })` (#269: no string forms) | the provider's |
+| `maxTokens`   | positive int: the output ceiling of every model call that names none — **required**, no built-in value (`[limits.max-tokens-required]`, `[limits.max-tokens-invalid]`); `@Memory` summaries and the file transcriber and redactor inherit it | required       |
+| `reasoning`   | override of the provider's reasoning: `Reasoning.off()` · `Reasoning.on({ budget, effort? })` with a whole budget from 1 (`[limits.reasoning-unbounded]`; #269: no string forms) | the provider's |
 | `cache`       | override of the provider's caching: `true` = the provider's · `false` = off · a `PromptCaching` value                                               | the provider's |
 
 Timeouts, retries, circuit breakers, request fields (e.g. OpenRouter's `provider: { ignore: [...] }`)
 and costs belong to the **model provider** — see [Model providers](Model-providers); an agent has
 no price of its own. Every setting is checked against its
 model at startup and by `agboss check --models`.
+
+## `defaults.actions` — the wall-clock bound of user code (#1462)
+
+| Field     | Meaning                                                                                                                                                                                                                                                                                                                                                                        |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `timeout` | how long one call of user code may run, with units (`seconds(30)`), above 0 and at most 24 hours (`[limits.timeout-invalid]`). **No built-in value**: an `@Action` takes its own `timeout`, else its workflow's, else its application's, and one with none is `[limits.timeout-required]`, which names the action and both places. The same default bounds a code `@Router`, `@Judge` and `@Arbiter`, a code guardrail, `@ChannelSelector.selectChannel` and the async hooks of `@ToolApproval` and `@ExternalTask`. A profile sets it in milliseconds (`defaults.actions.timeout: 30000`). |
 
 ## `defaults.tools`
 

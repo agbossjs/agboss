@@ -4,7 +4,6 @@ import {
   Agent,
   DecidedBy,
   Router,
-  TokenLimit,
   Workflow,
   WorkflowFinish,
   inline,
@@ -24,6 +23,7 @@ import {
 } from "../models/transport/bedrock-provider.fixture.js";
 import { transportApp } from "../models/transport/transport-app.js";
 import { deltas } from "./writer.fixture.js";
+import { seconds } from "../../src/units/index.js";
 
 @Agent({
   name: "routed-audit-agent",
@@ -64,7 +64,7 @@ class AuditChatRouter {}
       .onRoute(toAgent(RoutedAgent).toFinish(Reply))
       .onRoute(toFinish(HandOver)),
   ],
-  defaults: { models: { temperature: 0, maxTokens: TokenLimit.ModelMax } },
+  defaults: { actions: { timeout: seconds(30) }, models: { temperature: 0, maxTokens: 1000 } },
 })
 class RoutedWorkflow {}
 

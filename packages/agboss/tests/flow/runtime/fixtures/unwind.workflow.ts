@@ -55,6 +55,7 @@ export class UnwindGate {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "wait-action",
   description: "Waits at the gate",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
@@ -73,6 +74,7 @@ export class WaitAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "seat-and-room-action",
   description: "The confirmed seat and the room",
   effect: "read-only",
@@ -209,6 +211,7 @@ export class UnwindRoomWorkflow {}
 export class UnwindManyWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "rooms-reserved-action",
   description: "Every room",
   effect: "read-only",

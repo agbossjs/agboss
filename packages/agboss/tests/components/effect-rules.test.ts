@@ -16,7 +16,7 @@ import { Workflow } from "../../src/flow/decorators/workflow.js";
 import { WorkflowFinish } from "../../src/flow/decorators/workflow-finish.js";
 import { WorkflowStart } from "../../src/flow/decorators/workflow-start.js";
 import { inline } from "../../src/index.js";
-import { Ttl } from "../../src/units/index.js";
+import { Ttl, seconds } from "../../src/units/index.js";
 import { onStart } from "../helpers/flow.js";
 
 @WorkflowFinish({
@@ -37,6 +37,7 @@ function workflowOf(nodes: readonly { readonly node: Class; readonly agent?: boo
   for (const { node, agent } of nodes)
     path = agent === true ? path.toAgent(node) : path.toAction(node);
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: `${id}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -67,6 +68,7 @@ class Writer {}
 class Plain {}
 
 @Action({
+  timeout: seconds(30),
   name: "pure-read-action",
   description: "x",
   effect: "read-only",
@@ -78,7 +80,13 @@ class PureReadAction {
   }
 }
 
-@Action({ name: "writer-read-action", description: "x", effect: "read-only", deps: [Writer] })
+@Action({
+  timeout: seconds(30),
+  name: "writer-read-action",
+  description: "x",
+  effect: "read-only",
+  deps: [Writer],
+})
 class WriterReadAction {
   constructor(readonly writer: Writer) {}
   execute(): Promise<void> {
@@ -87,6 +95,7 @@ class WriterReadAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "writer-idempotent-action",
   description: "x",
   effect: "idempotent",
@@ -99,7 +108,13 @@ class WriterIdempotentAction {
   }
 }
 
-@Action({ name: "plain-idempotent-action", description: "x", effect: "idempotent", deps: [Plain] })
+@Action({
+  timeout: seconds(30),
+  name: "plain-idempotent-action",
+  description: "x",
+  effect: "idempotent",
+  deps: [Plain],
+})
 class PlainIdempotentAction {
   constructor(readonly plain: Plain) {}
   execute(): Promise<void> {
@@ -108,6 +123,7 @@ class PlainIdempotentAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "plain-repeat-action",
   description: "x",
   effect: "at-least-once",
@@ -123,14 +139,21 @@ class PlainRepeatAction {
 
 const loose = (options: Record<string, unknown>): never => options as never;
 
-@Action(loose({ name: "undeclared-action", description: "x" }))
+@Action(loose({ timeout: seconds(30), name: "undeclared-action", description: "x" }))
 class UndeclaredAction {
   execute(): Promise<void> {
     return Promise.resolve();
   }
 }
 
-@Action(loose({ name: "unknown-class-action", description: "x", effect: "exactly-once" }))
+@Action(
+  loose({
+    timeout: seconds(30),
+    name: "unknown-class-action",
+    description: "x",
+    effect: "exactly-once",
+  }),
+)
 class UnknownClassAction {
   execute(): Promise<void> {
     return Promise.resolve();
@@ -138,7 +161,13 @@ class UnknownClassAction {
 }
 
 @Action(
-  loose({ name: "blank-reason-action", description: "x", effect: "at-least-once", reason: "  " }),
+  loose({
+    timeout: seconds(30),
+    name: "blank-reason-action",
+    description: "x",
+    effect: "at-least-once",
+    reason: "  ",
+  }),
 )
 class BlankReasonAction {
   execute(): Promise<void> {
@@ -147,7 +176,13 @@ class BlankReasonAction {
 }
 
 @Action(
-  loose({ name: "reason-on-read-action", description: "x", effect: "read-only", reason: "why" }),
+  loose({
+    timeout: seconds(30),
+    name: "reason-on-read-action",
+    description: "x",
+    effect: "read-only",
+    reason: "why",
+  }),
 )
 class ReasonOnReadAction {
   execute(): Promise<void> {
@@ -155,7 +190,13 @@ class ReasonOnReadAction {
   }
 }
 
-@Action({ name: "idempotent-undo-action", description: "x", effect: "idempotent", deps: [Writer] })
+@Action({
+  timeout: seconds(30),
+  name: "idempotent-undo-action",
+  description: "x",
+  effect: "idempotent",
+  deps: [Writer],
+})
 class IdempotentUndoAction {
   constructor(readonly writer: Writer) {}
   execute(): Promise<void> {
@@ -164,6 +205,7 @@ class IdempotentUndoAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "repeat-undo-action",
   description: "x",
   effect: "at-least-once",
@@ -178,6 +220,7 @@ class RepeatUndoAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "does-undo-action",
   description: "x",
   effect: "idempotent",
@@ -192,6 +235,7 @@ class DoesUndoAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "bad-undo-action",
   description: "x",
   effect: "idempotent",
@@ -207,6 +251,7 @@ class BadUndoAction {
 
 @Action(
   loose({
+    timeout: seconds(30),
     name: "read-with-undo-action",
     description: "x",
     effect: "read-only",
@@ -226,6 +271,7 @@ class MeshPeer extends A2AClient {}
 class ForeignPeer extends A2AClient {}
 
 @Action({
+  timeout: seconds(30),
   name: "mesh-idempotent-action",
   description: "x",
   effect: "idempotent",
@@ -239,6 +285,7 @@ class MeshIdempotentAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "foreign-idempotent-action",
   description: "x",
   effect: "idempotent",

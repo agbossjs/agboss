@@ -18,6 +18,7 @@ export {
   type InjectableOptions,
   type ToolHandler,
   type ToolBaseOptions,
+  type ToolModelCallsOptions,
   type ToolOptions,
 } from "../components/decorators.js";
 export type { StepEffectClass, StepEffectOptions } from "../components/step-effect.js";
@@ -44,7 +45,7 @@ export {
 export { ToolInterceptor, type ToolInterceptorOptions } from "../tool-interceptors/decorator.js";
 export { AfterTool, BeforeTool } from "../tool-interceptors/hooks.js";
 export { ToolCall, ToolCallDecision } from "../tool-interceptors/decision.js";
-export { TokenLimit, TurnLimit } from "../config/types.js";
+export { TurnLimit } from "../config/types.js";
 export {
   Memory,
   NoMemory,
@@ -91,6 +92,7 @@ export {
   type TokenizeAction,
 } from "../pii/index.js";
 export { type ModelJudgeOptions } from "../components/judge-declaration.js";
+export { type JudgeOwnModelFields } from "../components/judge-model-fields.js";
 export {
   type CodeJudgeOptions,
   type FailedJudgeVerdict,

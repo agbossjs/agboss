@@ -15,34 +15,28 @@ export interface ReasoningBudget {
   readonly tokens: number;
 }
 
-/** `Reasoning.on({ … })`: an effort, a budget, or both (where the model takes both). */
+/** `Reasoning.on({ budget, effort? })`: the budget is required — thinking has a bound (#1462), an effort goes with it where the model takes both. */
 export interface ReasoningOnOptions {
   readonly effort?: ReasoningEffort;
-  readonly budget?: ReasoningBudget;
+  readonly budget: ReasoningBudget;
 }
 
-/** Whether and how a model reasons: the model decides (nothing sent), on, or off. */
-export type Reasoning =
-  | { readonly kind: "model-decides" }
-  | ({ readonly kind: "on" } & ReasoningOnOptions)
-  | { readonly kind: "off" };
+/** Whether and how a model reasons: on, with a budget, or off. */
+export type Reasoning = ({ readonly kind: "on" } & ReasoningOnOptions) | { readonly kind: "off" };
 
 export const Reasoning = {
-  modelDecides(): Reasoning {
-    return Object.freeze({ kind: "model-decides" });
-  },
   on(options: ReasoningOnOptions): Reasoning {
-    if (options.effort === undefined && options.budget === undefined) {
+    // read as given: plain JavaScript may leave the budget out, or give anything
+    const budget = options.budget as ReasoningBudget | undefined;
+    if (budget === undefined) {
       throw new ConfigError.Reasoning({
-        message: "Reasoning.on needs an effort, a budget or both",
+        message:
+          "[limits.reasoning-unbounded] Reasoning.on needs a budget: Reasoning.on({ budget: { tokens: 2048 } }) — thinking is paid in tokens and has a bound",
       });
     }
-    if (
-      options.budget !== undefined &&
-      !(Number.isInteger(options.budget.tokens) && options.budget.tokens > 0)
-    ) {
+    if (!(Number.isInteger(budget.tokens) && budget.tokens > 0)) {
       throw new ConfigError.Reasoning({
-        message: `a reasoning budget is a positive whole number of tokens, got ${String(options.budget.tokens)}`,
+        message: `a reasoning budget is a positive whole number of tokens, got ${String(budget.tokens)}`,
       });
     }
     return Object.freeze({ kind: "on", ...options });
@@ -52,9 +46,6 @@ export const Reasoning = {
   },
 };
 
-const isEffort = (value: string): value is ReasoningEffort =>
-  (Object.values(ReasoningEffort) as readonly string[]).includes(value);
-
 /** Today's component `thinking` (until #152 brings `reasoning` to the decorators) as a `Reasoning`. */
 export function reasoningOfThinking(thinking: Thinking): Reasoning {
   if (typeof thinking === "object") {
@@ -62,25 +53,21 @@ export function reasoningOfThinking(thinking: Thinking): Reasoning {
       ? thinking
       : Reasoning.on({ budget: { tokens: thinking.budgetTokens } });
   }
-  if (thinking === "default") return Reasoning.modelDecides();
-  if (thinking === "none") return Reasoning.off();
-  if (isEffort(thinking)) return Reasoning.on({ effort: thinking });
-  throw new ConfigError.Reasoning({ message: `unknown thinking level "${thinking}"` });
+  // plain JavaScript and a profile's file may give anything: only "none" is a level
+  if ((thinking as string) !== "none")
+    throw new ConfigError.Reasoning({ message: 'unknown thinking level: only "none" is a level' });
+  return Reasoning.off();
 }
 
 /** How a reasoning setting reads in messages and the startup log. */
 export function reasoningLabel(reasoning: Reasoning): string {
   switch (reasoning.kind) {
-    case "model-decides":
-      return "model decides";
     case "off":
       return "off";
     case "on":
       return `on(${[
         ...(reasoning.effort === undefined ? [] : [`effort ${reasoning.effort}`]),
-        ...(reasoning.budget === undefined
-          ? []
-          : [`budget ${String(reasoning.budget.tokens)} tokens`]),
+        `budget ${String(reasoning.budget.tokens)} tokens`,
       ].join(", ")})`;
   }
 }

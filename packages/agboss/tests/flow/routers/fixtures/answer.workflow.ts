@@ -1,6 +1,6 @@
 import { StepError } from "../../../../src/core/error-families/step-errors.js";
 import { LimitError } from "../../../../src/core/error-families/limit-errors.js";
-import { usd, Ttl } from "../../../../src/units/index.js";
+import { usd, Ttl, seconds } from "../../../../src/units/index.js";
 import { Enum, Text } from "../../../../src/dto/index.js";
 import {
   Action,
@@ -51,7 +51,7 @@ export class LedgerDownError extends Error {}
 @WorkflowStart({ name: "ask-workflow-start", description: "What to answer", input: AskDto })
 export class AskWorkflowStart {}
 
-@Action({ name: "left-action", description: "Goes left", effect: "read-only", input: { ask: AskDto }, output: DoneDto })
+@Action({ timeout: seconds(30), name: "left-action", description: "Goes left", effect: "read-only", input: { ask: AskDto }, output: DoneDto })
 export class LeftAction {
   execute(): Promise<DoneDto> {
     return Promise.resolve({ text: "left" });
@@ -59,6 +59,7 @@ export class LeftAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "right-action",
   description: "Goes right",
   effect: "read-only",
@@ -122,6 +123,7 @@ export class AskRouter {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "ask-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -148,6 +150,7 @@ export class AskApplication {}
 
 /** The same router with a side path for any of its failures: `StepError` takes both (a decision error is a variant of its own). */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "ask-caught-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

@@ -332,6 +332,7 @@ import { Decision, Judge, JudgeDecisionModel, JudgeVerdict, type JudgeHandler, t
 import { DeskAnswerDto } from "../../dto/desk-answer.dto.js";
 
 @Judge({
+  maxModelCalls: 4,
   name: "cites-source-judge",
   model: "typesafe/jev-1.13", // a decision model: judgeModel.decide; a chat model: judgeModel.invoke
   modelProvider: DecisionsModelProvider,
@@ -355,7 +356,7 @@ export class CitesSourceJudge implements JudgeHandler<DeskAnswerDto> {
 
 ```ts file=src/desk/agents/support/support.agent.ts
 // agents/support/support.agent.ts — every model setting in one place; the prompt in a file next to it
-import { Agent, TokenLimit } from "@agboss/core";
+import { Agent } from "@agboss/core";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
 import { Reasoning, ReasoningEffort } from "@agboss/core/models";
 import { ConversationMemory } from "../../memories/conversation/conversation.memory.js";
@@ -374,8 +375,8 @@ import { CustomerLookupTool } from "../../tools/customer-lookup.tool.js";
   tools: [CustomerLookupTool],
   executionLimits: { maxToolCalls: 4, maxRetries: 1 },
   rag: [HelpCenterRag], // its passages come with the input
-  reasoning: Reasoning.on({ effort: ReasoningEffort.Low }), // not `thinking`
-  maxTokens: TokenLimit.ModelMax, // the only way to say "no output cap"
+  reasoning: Reasoning.on({ effort: ReasoningEffort.Low, budget: { tokens: 1024 } }), // not `thinking`
+  maxTokens: 2048, // or defaults.models.maxTokens: there is no built-in value and no "model's maximum"
   judges: [CitesSourceJudge],
   memory: ConversationMemory, // its ttl, its window of recent turns and what is older
 })
@@ -636,8 +637,10 @@ import { Action, Decision, DecisionModel } from "@agboss/core";
 import { DecisionsModelProvider } from "../../model-providers/decisions.model-provider.js";
 import { TicketDto } from "../dto/ticket.dto.js";
 import { TriageDto } from "../dto/triage.dto.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "triage-ticket-action",
   description: "Decides whether a ticket is urgent",
   effect: "read-only",
@@ -697,7 +700,7 @@ class RefusalDto {
 -->
 
 ```ts file=src/desk/judges/offer-range/offer-range.judge.ts
-@Judge({ name: "offer-range-judge", model: "moonshotai/kimi-k2.6", output: oneOf(OfferDto, RefusalDto), deps: [JudgeChatModel] })
+@Judge({ name: "offer-range-judge", model: "moonshotai/kimi-k2.6", output: oneOf(OfferDto, RefusalDto), deps: [JudgeChatModel], maxModelCalls: 4 })
 export class OfferRangeJudge implements JudgeHandler<OfferDto | RefusalDto> {
   judge(input: JudgeInput<OfferDto | RefusalDto>): Promise<JudgeVerdict> {
     if (!(input.output instanceof OfferDto)) return Promise.resolve(JudgeVerdict.passed());
@@ -826,8 +829,8 @@ export class AuditToolInterceptor {
   field, field by field — the most specific set value wins: `defaults.models` (`temperature`,
   `maxTokens`, `reasoning`, `cache`), `defaults.router.model`, `defaults.guardrail.model`,
   `defaults.tools` (`maxToolCalls`, `maxResultSize`). `npx agboss describe` prints where each value came from.
-- **Reasoning** is `Reasoning.modelDecides()`, `Reasoning.on({ effort: ReasoningEffort.High })`,
-  `Reasoning.on({ budget: { tokens: 2000 } })` or `Reasoning.off()` (`@agboss/core/models`); there is no
+- **Reasoning** is `Reasoning.on({ budget: { tokens: 2000 } })`, `Reasoning.on({ effort: ReasoningEffort.High, budget: { tokens: 2000 } })`
+  or `Reasoning.off()` — the budget is required, there is no `Reasoning.modelDecides()` (`@agboss/core/models`); there is no
   `thinking` option.
 - **Units** (`@agboss/core/units`): `seconds()`, `minutes()`, `hours()` for every timeout, deadline and
   retention; `usd()` for money (`Usd`); `kilobytes()` for sizes. A bare number does not compile.
@@ -983,8 +986,10 @@ export class AirlineService {
 import { Action, ExecutionContext, Idempotency, type ActionHandler, type InputOf } from "@agboss/core";
 import { SeatHoldDto } from "../dto/seat-hold.dto.js";
 import { AirlineService } from "../services/airline.service.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "release-seat-action",
   description: "Releases a held seat",
   effect: "idempotent",
@@ -1009,8 +1014,9 @@ export class ReleaseSeatAction implements ActionHandler<ReleaseSeatAction> {
 import { Action, type ActionHandler, type InputOf, type OutputOf } from "@agboss/core";
 import { SeatHoldDto } from "../dto/seat-hold.dto.js";
 import { TicketIssuedDto } from "../dto/ticket-issued.dto.js";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "issue-ticket-action", description: "Issues the ticket", effect: "at-least-once", reason: "the airline issues a ticket by booking reference, so a repeat is one ticket", input: { hold: SeatHoldDto }, output: TicketIssuedDto })
+@Action({ name: "issue-ticket-action", description: "Issues the ticket", effect: "at-least-once", reason: "the airline issues a ticket by booking reference, so a repeat is one ticket", input: { hold: SeatHoldDto }, output: TicketIssuedDto, timeout: seconds(30) })
 export class IssueTicketAction implements ActionHandler<IssueTicketAction> {
   execute(input: InputOf<IssueTicketAction>): Promise<OutputOf<IssueTicketAction>> {
     return Promise.resolve({ ticketNumber: `T-${input.hold.holdId}` });
@@ -1025,8 +1031,10 @@ import { SeatRequestDto } from "../dto/seat-request.dto.js";
 import { AirlineService } from "../services/airline.service.js";
 import { IssueTicketAction } from "./issue-ticket.action.js";
 import { ReleaseSeatAction } from "./release-seat.action.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "hold-seat-action",
   description: "Holds a seat",
   effect: "at-least-once", reason: "the airline holds a seat by the step's idempotency key, so a repeat is one hold",

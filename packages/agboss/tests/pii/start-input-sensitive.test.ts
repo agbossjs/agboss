@@ -62,6 +62,7 @@ class ChildDeskStart {}
 class ChildDeskFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "child-desk-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -84,6 +85,7 @@ class ParentDeskStart {}
 class ParentDeskFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "parent-desk-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -116,6 +118,7 @@ class MemoryDeskStart {}
 class MemoryDeskFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "memory-desk-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

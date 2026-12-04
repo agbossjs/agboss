@@ -26,13 +26,20 @@ function judgesOf<TName extends string>(
     const judge = deps.judges?.get(name);
     if (judge === undefined)
       throw new ConfigError.Component({ message: `Judge "${name}" has no instance` });
-    const { handler, output, declared } = judge;
+    const { handler, output, declared, maxModelCalls } = judge;
     // a code judge has no model; a judge with a judge model in deps always has its binding
     if (!judge.hasModel) return { name, handler, output };
     const binding = deps.registry.judges.get(name);
     if (binding === undefined)
       throw new ConfigError.Component({ message: `Judge "${name}" has no model` });
-    return { name, handler, output, binding, ...(declared === undefined ? {} : { declared }) };
+    return {
+      name,
+      handler,
+      output,
+      binding,
+      ...(declared === undefined ? {} : { declared }),
+      ...(maxModelCalls === undefined ? {} : { maxModelCalls }),
+    };
   });
   return { judges, maxRetries: agent?.maxRetries ?? 0 };
 }

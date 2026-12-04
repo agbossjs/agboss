@@ -30,6 +30,7 @@ const behaviour = vi.hoisted(() => ({
 }));
 
 @Action({
+  timeout: seconds(30),
   name: "cancel-booking-action",
   description: "Cancels the booking",
   effect: "idempotent",
@@ -43,6 +44,7 @@ class CancelBookingAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "book-action",
   description: "Books",
   effect: "at-least-once",
@@ -56,7 +58,13 @@ class BookAction {
   }
 }
 
-@Action({ name: "plain-action", description: "Nothing to undo", effect: "read-only", input: {} })
+@Action({
+  timeout: seconds(30),
+  name: "plain-action",
+  description: "Nothing to undo",
+  effect: "read-only",
+  input: {},
+})
 class PlainAction {
   execute(): Promise<unknown> {
     return Promise.resolve();
@@ -64,6 +72,7 @@ class PlainAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "odd-action",
   description: "Undone by a class that is no action",
   effect: "at-least-once",

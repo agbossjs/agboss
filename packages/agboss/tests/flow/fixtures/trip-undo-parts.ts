@@ -2,6 +2,7 @@ import { Text } from "../../../src/dto/index.js";
 import { Action, WorkflowFinish, type Tracked } from "../../../src/index.js";
 import { Injectable } from "../../../src/components/decorators.js";
 import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #1281b — the undoable reservations the quorum and child-undo fixtures share: a seat and a room,
@@ -42,6 +43,7 @@ export class TripBookingDesk {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "free-seat-action",
   description: "Releases the seat",
   effect: "idempotent",
@@ -57,6 +59,7 @@ export class FreeSeatAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "free-room-action",
   description: "Releases the room",
   effect: "idempotent",
@@ -72,6 +75,7 @@ export class FreeRoomAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "book-seat-action",
   description: "Reserves a seat; a finish commits it",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
@@ -89,6 +93,7 @@ export class BookSeatAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "book-room-action",
   description: "Reserves a room; a finish commits it",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",

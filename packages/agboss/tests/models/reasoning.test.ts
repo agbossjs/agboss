@@ -20,10 +20,17 @@ const llama: ResolvedModelSettings = {
   maxTokens: 100,
 };
 
-describe("AC6: reasoning — Reasoning.modelDecides() | on({ effort?, budget? }) | off()", () => {
-  it("AC6: on needs an effort or a budget (both allowed); a budget is a positive whole number", () => {
+describe("AC6: reasoning — Reasoning.on({ budget, effort? }) | off() (#1462: no modelDecides)", () => {
+  it("#1462: on needs a budget that is a positive whole number, an effort goes with it", () => {
+    // @ts-expect-error -- the budget is required: thinking has a bound
     expect(() => Reasoning.on({})).toThrow(ConfigError.Reasoning);
+    // @ts-expect-error -- an effort alone is no bound
+    expect(() => Reasoning.on({ effort: ReasoningEffort.Low })).toThrow(
+      /limits\.reasoning-unbounded/,
+    );
     expect(() => Reasoning.on({ budget: { tokens: 0 } })).toThrow(ConfigError.Reasoning);
+    expect(() => Reasoning.on({ budget: { tokens: 1.5 } })).toThrow(ConfigError.Reasoning);
+    expect(Reasoning).not.toHaveProperty("modelDecides");
     expect(Reasoning.on({ effort: ReasoningEffort.High, budget: { tokens: 4000 } })).toEqual({
       kind: "on",
       effort: "high",
@@ -32,11 +39,9 @@ describe("AC6: reasoning — Reasoning.modelDecides() | on({ effort?, budget? })
   });
 
   it("AC6: today's component thinking maps to a Reasoning without substitution", () => {
-    expect(reasoningOfThinking("default")).toEqual(Reasoning.modelDecides());
     expect(reasoningOfThinking("none")).toEqual(Reasoning.off());
-    expect(reasoningOfThinking("minimal")).toEqual(
-      Reasoning.on({ effort: ReasoningEffort.Minimal }),
-    );
+    // @ts-expect-error -- "default" (the model decides) and the effort levels are gone: every thinking has a budget
+    expect(() => reasoningOfThinking("minimal")).toThrow(ConfigError.Reasoning);
     expect(reasoningOfThinking({ budgetTokens: 2000 })).toEqual(
       Reasoning.on({ budget: { tokens: 2000 } }),
     );
@@ -47,42 +52,51 @@ describe("AC6: reasoning — Reasoning.modelDecides() | on({ effort?, budget? })
   });
 
   it("AC6: unset on the component = the provider's; set on the component or the defaults = an override", () => {
-    const defaults = { temperature: 0 };
+    const defaults = { temperature: 0, maxTokens: 1000 };
 
     expect(resolveSettings({ model: "a/b" }, defaults).reasoning).toBeUndefined();
-    expect(resolveSettings({ model: "a/b" }, { ...defaults, thinking: "low" }).reasoning).toEqual(
-      Reasoning.on({ effort: ReasoningEffort.Low }),
+    const thinking = { budgetTokens: 2000 };
+    expect(resolveSettings({ model: "a/b" }, { ...defaults, thinking }).reasoning).toEqual(
+      Reasoning.on({ budget: { tokens: 2000 } }),
     );
     expect(
-      resolveSettings({ model: "a/b", thinking: "none" }, { ...defaults, thinking: "low" })
-        .reasoning,
+      resolveSettings({ model: "a/b", thinking: "none" }, { ...defaults, thinking }).reasoning,
     ).toEqual(Reasoning.off());
   });
 
   it("AC6: the provider's value applies when the component sets none; the component's wins (OpenAI dialect)", async () => {
     const [fromProvider, overridden] = await wireBodies(
       [LocalModelProvider],
-      [llama, { ...llama, reasoning: Reasoning.on({ effort: ReasoningEffort.High }) }],
+      [
+        llama,
+        {
+          ...llama,
+          reasoning: Reasoning.on({ effort: ReasoningEffort.High, budget: { tokens: 2000 } }),
+        },
+      ],
     );
 
     expect(fromProvider?.reasoning_effort).toBe("none");
     expect(overridden?.reasoning_effort).toBe("high");
   });
 
-  it("AC6: OpenRouter's dialect — reasoning.effort or reasoning.max_tokens, thoughts excluded; nothing when the model decides", async () => {
+  it("AC6: OpenRouter's dialect — reasoning.effort and reasoning.max_tokens, thoughts excluded; none when the provider sets none", async () => {
     const bodies = await wireBodies(
       [TestOpenRouterProvider],
       [
         kimi,
-        { ...kimi, reasoning: Reasoning.on({ effort: ReasoningEffort.Low }) },
+        {
+          ...kimi,
+          reasoning: Reasoning.on({ effort: ReasoningEffort.Low, budget: { tokens: 2000 } }),
+        },
         { ...kimi, reasoning: Reasoning.on({ budget: { tokens: 2000 } }) },
         { ...kimi, reasoning: Reasoning.off() },
       ],
     );
 
     expect(bodies.map((body) => body.reasoning)).toEqual([
-      undefined,
-      { effort: "low", exclude: true },
+      { effort: "none", exclude: true },
+      { effort: "low", max_tokens: 2000, exclude: true },
       { max_tokens: 2000, exclude: true },
       { effort: "none", exclude: true },
     ]);

@@ -8,6 +8,7 @@ import { SecondKitWorkflowStart, SentKitWorkflowFinish } from "../fixtures/kit.f
 import { onStart } from "../fixtures/paths.js";
 import { reviewerAgentOptions } from "../fixtures/reviewer-agent.options.js";
 import { Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** Shared agent options come from a static const in an `*.options.ts` file (#272 AC16). */
 
@@ -21,6 +22,7 @@ const sendOptions = {
 };
 
 @Action({
+  timeout: seconds(30),
   ...sendOptions,
   name: "spread-send-action",
   description: "Sends the offer, with options spread from a const",

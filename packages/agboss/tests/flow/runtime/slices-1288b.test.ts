@@ -18,6 +18,7 @@ import { checkWorkflow } from "../../../src/flow/analyse/analyse.js";
 import { testWith } from "../../../src/testing/index.js";
 import { execute, onStart } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "../fixtures/budgets.js";
+import { seconds } from "../../../src/units/index.js";
 
 class RunDto {
   @Text() kinds!: string;
@@ -36,6 +37,7 @@ class SummaryDto {
 class SlicesStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "check-slices-action",
   description: "Checks vendors",
   effect: "read-only",
@@ -51,6 +53,7 @@ class CheckAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "count-slices-action",
   description: "Counts the slices",
   effect: "read-only",
@@ -109,6 +112,7 @@ describe("#1288b: typed slices of a polymorphic list", () => {
 });
 
 @Action({
+  timeout: seconds(30),
   name: "passed-only-action",
   description: "Reads one slice",
   effect: "read-only",
@@ -122,6 +126,7 @@ class PassedOnlyAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "whole-list-action",
   description: "Reads the whole list",
   effect: "read-only",

@@ -24,6 +24,7 @@ export const TOOL_KEYS = optionKeys<ToolOptions<DtoClass, DtoClass, readonly Tok
   "reason",
   "timeout",
   "maxResultSize",
+  "maxModelCalls",
   "toolInterceptors",
   "excludeToolInterceptors",
   "input",
@@ -57,6 +58,7 @@ export const JUDGE_KEYS = optionKeys<ModelJudgeOptions | JudgeOptions>()([
   "threshold",
   "model",
   "modelProvider",
+  "maxModelCalls",
   "deps",
 ]);
 

@@ -21,6 +21,7 @@ import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
 import { HttpAuthResult, HttpAuthenticator } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * Declared contracts (#398 PR 3): a shop that exports two starts over A2A and one over MCP, and
@@ -181,12 +182,13 @@ export class OpenAuthenticator {
   flow: [onStart(QuoteWorkflowStart)
     .toAgent(QuoteDeskAgent)
     .toFinish(QuoteWorkflowFinish)],
-  defaults: { models: { temperature: 0 }, tools: { maxToolCalls: 2 } },
+  defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000, temperature: 0 }, tools: { maxToolCalls: 2 } },
   providers: [BillingDeskA2AAgent, WeatherA2AAgent, OracleA2AAgent, OpenAuthenticator],
 })
 export class QuoteWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "refund-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -202,7 +204,7 @@ export class RefundWorkflow {}
   flow: [onStart(KbWorkflowStart)
     .toAgent(KbDeskAgent)
     .toFinish(KbWorkflowFinish)],
-  defaults: { models: { temperature: 0 }, tools: { maxToolCalls: 2 } },
+  defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000, temperature: 0 }, tools: { maxToolCalls: 2 } },
 })
 export class KbWorkflow {}
 

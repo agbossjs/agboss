@@ -54,6 +54,7 @@ class PlainFinish {}
 
 /** No policy, no knowledge base, no field of its own marked sensitive: only the framework's start text. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "plain-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

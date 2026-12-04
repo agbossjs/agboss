@@ -10,7 +10,7 @@ import { WorkflowStart } from "../../../src/flow/decorators/workflow-start.js";
 import type { InputOf, OutputOf } from "../../../src/flow/generated-types.js";
 import type { ActionHandler } from "../../../src/flow/handlers.js";
 import { PiiKind, PiiPolicy, ExternalTask, Ttl } from "../../../src/index.js";
-import { hours, days } from "../../../src/units/index.js";
+import { hours, days, seconds } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "./budgets.js";
 import { onStart } from "./paths.js";
 import { PauseRespondent } from "../../../src/pause/respondent.js";
@@ -155,6 +155,7 @@ export class ListSsnPiiPolicy {}
 export class ListWorkflowFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "record-listed-action",
   description: "Records the decision",
   effect: "read-only",
@@ -177,6 +178,7 @@ export class RecordListedAction implements ActionHandler<RecordListedAction> {
 export class ListManagerWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "list-manager-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -194,6 +196,7 @@ export class ListManagerWorkflow {}
 export class ListOwnerWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "list-owner-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -214,6 +217,7 @@ export class ListOwnerWorkflow {}
 export class ListFinanceWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "list-finance-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -230,6 +234,7 @@ export class ListFinanceWorkflow {}
 export class ListOpenWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "list-open-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

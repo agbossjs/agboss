@@ -27,6 +27,7 @@ import {
   SeenPausedExecutionRepository,
 } from "./pauses.workflow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #267 AC10 with `.onError(…)`: a payout confirms the order with the customer (a pause) while
@@ -67,6 +68,7 @@ export class PayoutConfirmAgent {}
 export class PayoutRefundAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "payout-action",
   description: "The payout",
   effect: "read-only",
@@ -90,6 +92,7 @@ export class PayoutAction {
 export class PayoutWorkflowFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "payout-declined-action",
   description: "The payout was declined",
   effect: "read-only",
@@ -118,6 +121,7 @@ const providers = [
 
 /** Its own handler for the domain error. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "payout-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -149,6 +153,7 @@ export class PayoutsApplication {}
 
 /** A handler for any step failure: the agent's own error class, above the domain error. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "payout-steps-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -177,6 +182,7 @@ export class PayoutStepsApplication {}
 
 /** No handler: the execution fails with the branch's error as it was thrown. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "payout-unhandled-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

@@ -35,6 +35,7 @@ const reviewPaths = (editor: typeof EditKitAgent | typeof PolishKitAgent) => [
 ];
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "bounded-loop-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -43,6 +44,7 @@ const reviewPaths = (editor: typeof EditKitAgent | typeof PolishKitAgent) => [
 class BoundedLoopWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "unbounded-loop-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -51,6 +53,7 @@ class BoundedLoopWorkflow {}
 class UnboundedLoopWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "two-entry-cycle-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -67,6 +70,7 @@ class UnboundedLoopWorkflow {}
 class TwoEntryCycleWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "broken-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -82,6 +86,7 @@ class TwoEntryCycleWorkflow {}
 class BrokenWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "startless-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -94,6 +99,7 @@ class UndecoratedAgent {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "wrong-kinds-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -117,6 +123,7 @@ class WrongKindsWorkflow {}
 class SameNameAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "same-name-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

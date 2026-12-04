@@ -68,10 +68,17 @@ class UnitNamesService {
 
 const flow = [onStart(RefundsWorkflowStart).toAgent(OrdersAgent).toFinish(OrdersWorkflowFinish)];
 
-@Workflow({ name: "plain-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow })
+@Workflow({
+  defaults: { models: { maxTokens: 1000 } },
+  name: "plain-workflow",
+  version: "1.0.0",
+  historyTtl: Ttl.Forever,
+  flow,
+})
 class PlainWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "units-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

@@ -1,7 +1,6 @@
 import { Window1Memory } from "../../helpers/window-memory.js";
 import {
   Agent,
-  TokenLimit,
   Workflow,
   WorkflowFinish,
   WorkflowStart,
@@ -93,7 +92,7 @@ export class BrokenStart {}
 })
 export class BrokenFinish {}
 
-const defaults = { models: { temperature: 0, maxTokens: TokenLimit.ModelMax } };
+const defaults = { actions: { timeout: seconds(30) }, models: { temperature: 0, maxTokens: 1000 } };
 
 /** Names no provider itself: it inherits its application's. */
 @Workflow({

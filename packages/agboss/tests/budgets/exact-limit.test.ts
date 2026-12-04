@@ -25,7 +25,7 @@ import { recordToolCost } from "../../src/finops/usage.js";
 import { systemClock } from "../../src/infrastructure/clock.js";
 import { InMemoryCostLedgerRepository } from "../../src/infrastructure/cost-ledger.repository.js";
 import { testWith } from "../../src/testing/index.js";
-import { usd, type Usd } from "../../src/units/index.js";
+import { usd, type Usd, seconds } from "../../src/units/index.js";
 import { TEST_BUDGETS, TestTenantDailyBudget } from "../flow/fixtures/budgets.js";
 import { execute, onStart } from "../helpers/flow.js";
 import { ledgerEntryOf } from "../helpers.js";
@@ -117,6 +117,7 @@ class DailyApplicationBudget implements BudgetHandler {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "dimes-action",
   description: "Eight calls of $0.10",
   effect: "at-least-once",

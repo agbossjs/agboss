@@ -19,7 +19,7 @@ import {
 } from "../../../src/index.js";
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
-import { hours, minutes, type Bytes, type Milliseconds } from "../../../src/units/index.js";
+import { hours, minutes, type Bytes, type Milliseconds, seconds } from "../../../src/units/index.js";
 import { onStart, toFinish } from "../../helpers/flow.js";
 import { RecoveryLog } from "../../infrastructure/fixtures/recovery.workflow.js";
 import { isDeclined, PaymentGateway, type ChargeRequest } from "./payment-gateway.js";
@@ -94,6 +94,7 @@ export class ChargeReceiptDto {
 export class EmailPiiPolicy {}
 
 @Action({
+  timeout: seconds(30),
   name: "charge-order-action",
   description: "Charges the order through the payment provider, as a call that leaves the system",
   effect: "idempotent",
@@ -134,6 +135,7 @@ export class ChargeOrderAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "charge-and-notify-action",
   description: "Charges the order, then mails its receipt: two calls of one step",
   effect: "idempotent",
@@ -215,6 +217,7 @@ export class UnreconciledWorkflowFinish {}
 export class NotifiedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "charge-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -230,6 +233,7 @@ export class NotifiedWorkflowFinish {}
 export class ChargeWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "charge-and-notify-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -255,6 +259,7 @@ export class OutboundCallApplication {}
 
 /** The charge with its PII policy on the workflow, not on the application (#505). */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "kept-charge-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

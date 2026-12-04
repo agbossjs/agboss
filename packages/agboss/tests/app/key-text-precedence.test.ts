@@ -16,6 +16,7 @@ import { testUnit, testWith } from "../../src/testing/index.js";
 import { execute } from "../helpers/flow.js";
 import { seededProperties } from "../helpers/property-seed.js";
 import { ChatStart, DeskApplication } from "../testing/fixtures/desk.workflow.js";
+import { seconds } from "../../src/units/index.js";
 
 seededProperties("key-text-precedence.test.ts");
 
@@ -158,6 +159,7 @@ describe("#547 acceptance: the rule named is the precedence's first one the text
 });
 
 @Action({
+  timeout: seconds(30),
   name: "precedence-charge-action",
   description: "Keys a charge by the business key it is given",
   effect: "at-least-once",

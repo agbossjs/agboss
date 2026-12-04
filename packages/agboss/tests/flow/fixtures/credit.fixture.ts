@@ -17,6 +17,7 @@ import { TEST_BUDGETS } from "./budgets.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** #280 — the credit-limit flow: a code router inside a model router's route. */
 
@@ -63,6 +64,7 @@ export class OrderIntakeAgent {}
 export class ApprovalAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "charge-card-action",
   description: "Charges the customer's card for the order",
   effect: "read-only",
@@ -166,6 +168,7 @@ export const creditPaths = [
 ] as const;
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "credit-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -216,6 +219,7 @@ export const creditByModelPaths = [
 ] as const;
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "credit-by-model-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

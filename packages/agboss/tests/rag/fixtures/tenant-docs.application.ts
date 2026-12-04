@@ -16,6 +16,7 @@ import { MODEL_PROVIDERS } from "../../judges/fixtures/judged.workflow.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart } from "../../helpers/flow.js";
 import { LocalModelProvider } from "../../models/providers.fixture.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #700 AC1 — two tenants, each its own folder of documents on one SQLite FTS index: tenant B's
@@ -110,7 +111,11 @@ export class SearchFinish {}
 })
 export class ReadFinish {}
 
-const DEFAULTS = { models: { temperature: 0 }, router: { model: "typesafe/jev-1.13" } } as const;
+const DEFAULTS = {
+  models: { maxTokens: 1000, temperature: 0 },
+  router: { model: "typesafe/jev-1.13" },
+  actions: { timeout: seconds(30) },
+} as const;
 const PROVIDERS = [TenantDocsRag, SearchTenantDocsTool];
 
 @Workflow({

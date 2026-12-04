@@ -23,9 +23,13 @@ import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart, toAgent, toWorkflow } from "../helpers/flow.js";
 import { ContactPiiPolicy, Outbox, SendEmail } from "./pii.fixture.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
-import { usd } from "../../src/units/index.js";
+import { usd, seconds } from "../../src/units/index.js";
 
-const defaults = { models: { temperature: 0 }, tools: { maxToolCalls: 2 } } as const;
+const defaults = {
+  actions: { timeout: seconds(30) },
+  models: { maxTokens: 1000, temperature: 0 },
+  tools: { maxToolCalls: 2 },
+} as const;
 
 export class NotifyRequest {
   @Text({ prompt: "who to notify" })
@@ -130,6 +134,7 @@ export class ListSummaryAgent {}
 
 /** The failing child's last step: it always fails, after the notifier minted its token. */
 @Action({
+  timeout: seconds(30),
   name: "refuse-action",
   description: "Refuses",
   effect: "read-only",

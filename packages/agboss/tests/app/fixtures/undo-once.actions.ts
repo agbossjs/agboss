@@ -25,7 +25,7 @@ import {
   IN_MEMORY_DATABASE,
   type InMemoryDatabase,
 } from "../../../src/infrastructure/in-memory-database.js";
-import { usd } from "../../../src/units/index.js";
+import { usd, seconds } from "../../../src/units/index.js";
 import { ItemDto, ItemResultDto } from "../../flow/runtime/fixtures/fan-out.workflow.js";
 import { BookingDto } from "./finished-undo.workflow.js";
 
@@ -97,6 +97,7 @@ async function reached(at: UndoPoint, key: string, instanceId: string): Promise<
 }
 
 @Action({
+  timeout: seconds(30),
   name: "refund-booking-action",
   description: "Refunds the booking, once per undo key",
   effect: "idempotent",
@@ -126,6 +127,7 @@ export class RefundBookingAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "paid-booking-action",
   description: "Books the item (paid; refunded by its undo)",
   effect: "at-least-once",
@@ -147,6 +149,7 @@ export class PaidBookingAction {
 
 /** Spends past every budget: the next step is refused with `LimitError.Budget`. */
 @Action({
+  timeout: seconds(30),
   name: "overspend-action",
   description: "Calls a paid service that costs more than the budgets allow",
   effect: "at-least-once",
@@ -166,6 +169,7 @@ export class OverspendAction {
 
 /** One level deeper from the root; the second level fails. */
 @Action({
+  timeout: seconds(30),
   name: "level-item-action",
   description: "Goes one level deeper from the root, its booking made; fails on the level below",
   effect: "at-least-once",

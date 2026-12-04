@@ -28,6 +28,7 @@ import { inline, Ttl } from "../../../src/index.js";
 export class ItemBlindAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "broken-screening-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

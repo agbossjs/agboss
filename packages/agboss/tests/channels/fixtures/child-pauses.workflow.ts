@@ -25,6 +25,7 @@ import {
   SeenPausedExecutionRepository,
 } from "./pauses.workflow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #267 × #263 — pauses inside child workflows: a child whose agent waits on a channel role, alone
@@ -61,6 +62,7 @@ export class ChildRefundAgent {}
 
 /** The child: one order, one agent that may wait for an answer. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "refund-one-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -88,6 +90,7 @@ export class SingleChildWorkflowFinish {}
 
 /** One child: the parent goes on to its finish once the child's pause is answered. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "single-child-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -107,6 +110,7 @@ export class SingleChildWorkflow {}
 export class ChildBatchWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "child-batch-action",
   description: "What was refunded",
   effect: "read-only",
@@ -133,6 +137,7 @@ export class ChildBatchWorkflowFinish {}
 
 /** One child per order: several children wait at once, each resumed by its own pause's id. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "child-batch-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

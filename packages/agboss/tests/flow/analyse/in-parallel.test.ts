@@ -32,10 +32,12 @@ import {
 } from "../runtime/fixtures/in-parallel.workflow.js";
 import { onStart, toAction, toAgent, toRouter } from "../../helpers/flow.js";
 import { Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** #1279: `.inParallel([…])`, `skip()` and `chooseMany([…])` in the analyser. */
 
 @Action({
+  timeout: seconds(30),
   name: "needs-second-action",
   description: "Needs the second branch's value, whole",
   effect: "read-only",
@@ -52,6 +54,7 @@ let count = 0;
 const codesOf = (flow: WorkflowOptions["flow"]): readonly string[] => {
   count += 1;
   @Workflow({
+    defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: `in-parallel-case-${String(count)}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,

@@ -48,6 +48,7 @@ import { onAgent, onStart, toAction, toAgent, toFinish, toWorkflow } from "../fi
 import { inline, Ttl } from "../../../src/index.js";
 import { PtLimitExternalTask } from "../fixtures/pause-targets.fixture.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** #263 PR 1 — child workflows in the analyser: the start per edge, outputs, scope, warnings. */
 
@@ -58,6 +59,7 @@ let count = 0;
 function workflowWith(flow: Flow): abstract new () => unknown {
   count += 1;
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: `child-case-${String(count)}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -93,6 +95,7 @@ class SoloGraderAgent {}
 
 /** One start, one finish, no way to fail softly. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "solo-grade-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -106,6 +109,7 @@ class SoloGradeWorkflow {}
 class TwiceGradeWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "fallback-grade-action",
   description: "A grade when grading failed",
   effect: "read-only",
@@ -127,6 +131,7 @@ class FallbackGradeWorkflowFinish {}
 
 /** Two finishes of one output class: one case for the parent; a failure finish on its side path. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "twice-grade-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -151,6 +156,7 @@ class PlainCheckWorkflowStart {}
 
 /** Two starts take CompanyDto; one also needs a SearchRequestDto. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "narrowed-check-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -180,6 +186,7 @@ class SearchOfferWorkflowStart {}
 class ScoreListAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "log-request-action",
   description: "Logs the request",
   effect: "read-only",
@@ -381,6 +388,7 @@ describe("#263 AC3 / AC17: the child's output — one case per finish output cla
 
 describe("#263 AC7: the child's scope is its start input", () => {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "isolated-grade-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -586,6 +594,7 @@ describe("#1271: a workflow's finishes do not mix a list with another shape", ()
   class MixedScorerAgent {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "mixed-outputs-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,

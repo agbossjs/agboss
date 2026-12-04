@@ -11,7 +11,7 @@ import {
   type Tracked,
   Ttl,
 } from "../../../../src/index.js";
-import { seconds } from "../../../../src/units/index.js";
+import { hours, seconds } from "../../../../src/units/index.js";
 import { onStart } from "../../../helpers/flow.js";
 
 /**
@@ -85,6 +85,7 @@ function untilStopped(signal: AbortSignal): Promise<never> {
 }
 
 @Action({
+  timeout: hours(1), // the tests' fake clock waits minutes in the queue
   name: "work-action",
   description: "Works on one task for its seconds",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",

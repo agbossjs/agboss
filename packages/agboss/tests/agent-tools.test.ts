@@ -39,6 +39,7 @@ const paidDecision = () =>
 
 /** A paid tool: one `DecisionModel` decision per call — its spend is the tool's (#280). */
 @Tool({
+  maxModelCalls: 4,
   name: "paid-search-tool",
   description: "Paid search",
   effect: "at-least-once",

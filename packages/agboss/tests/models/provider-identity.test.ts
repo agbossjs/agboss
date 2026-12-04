@@ -81,6 +81,7 @@ function applicationOn(provider: Class, listed: readonly Class[]): Class {
   class NamedFinish {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "named-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,

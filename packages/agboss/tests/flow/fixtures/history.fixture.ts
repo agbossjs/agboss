@@ -13,6 +13,7 @@ import { DraftChangesDto } from "./data-dtos.js";
 import { ChangesRequestedDto, DraftApprovedDto, OfferDraftDto, ShortlistDto } from "./dtos.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #299 S56 — earlier versions without tags: the review loop's reviewer reads
@@ -49,6 +50,7 @@ export class FirstDraftAgent {}
 
 /** Approves the fourth draft; asks for changes before. */
 @Action({
+  timeout: seconds(30),
   name: "review-draft-action",
   description: "Reviews the latest draft against the two before it",
   effect: "read-only",
@@ -85,6 +87,7 @@ export class DraftEditorAgent {}
 
 /** Every version of the draft, oldest first: what the loop went through. */
 @Action({
+  timeout: seconds(30),
   name: "draft-history-action",
   description: "The drafts the offer went through",
   effect: "read-only",
@@ -124,6 +127,7 @@ export const historyPaths = [
 ] as const;
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "history-offer-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

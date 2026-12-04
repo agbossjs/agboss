@@ -3,7 +3,6 @@
 import {
   Agent,
   Application,
-  TokenLimit,
   Workflow,
   WorkflowFinish,
   WorkflowStart,
@@ -49,7 +48,7 @@ export class AnsweringAgent {}
       .toAgent(AnsweringAgent)
       .toFinish(AnswerWorkflowFinish),
   ],
-  defaults: { models: { temperature: 0, maxTokens: TokenLimit.ModelMax } },
+  defaults: { models: { temperature: 0, maxTokens: 1000 } },
 })
 export class AskWorkflow {}
 

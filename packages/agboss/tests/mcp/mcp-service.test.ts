@@ -112,7 +112,7 @@ class Clerk {}
   historyTtl: Ttl.Forever,
   flow: [onStart(ChatStart).toAgent(Clerk).toFinish(Reply)],
   defaults: {
-    models: { temperature: 0, cache: true },
+    models: { maxTokens: 1000, temperature: 0, cache: true },
     router: { model: "typesafe/jev-1.13" },
     tools: { maxToolCalls: 2 },
   },

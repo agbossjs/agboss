@@ -14,7 +14,7 @@ import { WorkflowFinish } from "../../../../src/flow/decorators/workflow-finish.
 import { WorkflowStart } from "../../../../src/flow/decorators/workflow-start.js";
 import { listOf, oneOf } from "../../../../src/flow/dto-wrappers.js";
 import { FilePolicy } from "../../../../src/files/file-policy.js";
-import { hours, minutes, Ttl, type Bytes } from "../../../../src/units/index.js";
+import { hours, minutes, Ttl, type Bytes, seconds } from "../../../../src/units/index.js";
 import { onStart, toFinish } from "../../../helpers/flow.js";
 
 class TextOnlyDto {
@@ -40,6 +40,7 @@ class ExactTextFinish {}
 class ExactListFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "tier-exact-action",
   description: "Answers with files or a text",
   effect: "read-only",

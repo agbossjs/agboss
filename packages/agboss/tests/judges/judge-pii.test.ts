@@ -32,6 +32,7 @@ const seen: string[] = [];
 
 /** Asks its model whether the reply is fine; keeps what the model said, as `judge()` got it. */
 @Judge({
+  maxModelCalls: 4,
   name: "contact-judge",
   model: "local/judge",
   output: PlainTextDto,

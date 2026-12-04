@@ -22,6 +22,7 @@ import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart, toAgent } from "../helpers/flow.js";
 import { MODEL_PROVIDERS } from "../judges/fixtures/judged.workflow.js";
 import { LocalModelProvider } from "../models/providers.fixture.js";
+import { seconds } from "../../src/units/index.js";
 
 @OutputGuardrail({
   name: "chat-guardrail",
@@ -61,7 +62,7 @@ class GuardedTextFinish {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   flow: [onStart(GuardedTextStart).toAgent(GuardedTextAgent).toFinish(GuardedTextFinish)],
-  defaults: { models: { temperature: 0, maxTokens: 1000 } },
+  defaults: { actions: { timeout: seconds(30) }, models: { temperature: 0, maxTokens: 1000 } },
 })
 class GuardedTextWorkflow {}
 
@@ -100,6 +101,7 @@ export class ChatArbiter {}
 export class OwnersStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "owners-action",
   description: "The owners",
   effect: "read-only",
@@ -120,6 +122,7 @@ class OwnersAction {
 class OwnersFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "owners-quorum-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

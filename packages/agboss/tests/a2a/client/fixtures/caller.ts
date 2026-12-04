@@ -146,7 +146,7 @@ export async function callerOf(spec: CallerSpec): Promise<CallerParts> {
     version: "1.0.0",
     historyTtl: Ttl.Forever,
     flow: [onStart(Start).toAgent(Desk).toFinish(Answer)],
-    defaults: { models: { temperature: 0 }, tools: { maxToolCalls: 2 } },
+    defaults: { models: { maxTokens: 1000, temperature: 0 }, tools: { maxToolCalls: 2 } },
     providers: [PeerA2AAgent],
   })
   class CallerWorkflow {}

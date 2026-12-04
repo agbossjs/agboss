@@ -19,7 +19,7 @@ import {
 import { Application } from "../../../src/application/application.js";
 import { PauseError } from "../../../src/core/error-families/pause-errors.js";
 import { onStart, toAction, toExternalTask, toFinish } from "../../../src/flow/builder.js";
-import { workDays, workHours, days } from "../../../src/units/index.js";
+import { workDays, workHours, days, seconds } from "../../../src/units/index.js";
 import { TEL_AVIV } from "../../calendar/helpers.js";
 import { TEST_BUDGETS } from "./budgets.js";
 import { WorkflowStartTextDto } from "./dtos.js";
@@ -154,6 +154,7 @@ const parties = [toExternalTask(AuditorExternalTask), toExternalTask(CounselExte
 
 /** One approval is enough, within 2 working hours. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "audit-hours-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -173,6 +174,7 @@ export class AuditHoursWorkflow {}
 
 /** One approval is enough, within a working day. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "audit-days-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -192,6 +194,7 @@ export class AuditDaysWorkflow {}
 
 /** Groups: the auditor alone, within 2 working hours. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "audit-groups-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -214,6 +217,7 @@ export class AuditGroupsWorkflow {}
 
 /** The calendar fails: the join's handler takes `PauseError.WorkingCalendar`. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "audit-broken-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -233,6 +237,7 @@ export class AuditBrokenWorkflow {}
 
 /** The calendar fails and nothing handles it: the execution fails with the error. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "audit-unhandled-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

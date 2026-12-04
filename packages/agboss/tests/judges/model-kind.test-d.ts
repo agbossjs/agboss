@@ -33,7 +33,19 @@ describe("#1463: the model token names the kind", () => {
   it("model / modelProvider need one of the judge model tokens in deps", () => {
     // @ts-expect-error — no judge model injected: a code judge has no model
     Judge({ name: "no-model-judge", output: PlainTextDto, model: "m" });
-    Judge({ name: "chat-judge", output: PlainTextDto, model: "m", deps: [JudgeChatModel] });
-    Judge({ name: "deciding-judge", output: PlainTextDto, model: "m", deps: [JudgeDecisionModel] });
+    Judge({
+      name: "chat-judge",
+      output: PlainTextDto,
+      model: "m",
+      maxModelCalls: 2,
+      deps: [JudgeChatModel],
+    });
+    Judge({
+      name: "deciding-judge",
+      output: PlainTextDto,
+      model: "m",
+      maxModelCalls: 2,
+      deps: [JudgeDecisionModel],
+    });
   });
 });

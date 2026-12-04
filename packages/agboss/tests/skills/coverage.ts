@@ -65,7 +65,7 @@ export const SKILL_COVERAGE: SkillCoverage = {
   "references/03-components-di-and-lifecycle.md": [
     ...["AGBossError", "StepError"],
     ...["Application", "Workflow", "WorkflowStart", "WorkflowFinish", "Agent", "Tool", "Action"],
-    ...["Reasoning", "ReasoningEffort", "TurnLimit", "TokenLimit"],
+    ...["Reasoning", "ReasoningEffort", "TurnLimit"],
     ...["Memory", "NoMemory", "CompactionStrategy", "Rag", "RagSource", "Router", "RouterHandler"],
     ...["CompactionInput", "CompactionTurn"],
     ...[

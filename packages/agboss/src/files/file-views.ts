@@ -29,7 +29,7 @@ export const transcriptKeyOf = (
   content: FileContent,
   policyHash: string,
 ): string =>
-  `${content.sha256}:${runtime.transcriberKey()}:${String(runtime.settings.transcriptionMaxTokens)}:${policyHash}`;
+  `${content.sha256}:${runtime.transcriberKey()}:${String(runtime.settings.transcriptionMaxTokens ?? "inherited")}:${policyHash}`;
 
 /** What one file in one view gave. */
 interface ViewResult {

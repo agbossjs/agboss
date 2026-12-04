@@ -34,7 +34,7 @@ import {
   Plain as PlainAgent,
   applicationWith,
 } from "./fixture/deps-contract.workflow.js";
-import { days } from "../../src/units/index.js";
+import { days, seconds } from "../../src/units/index.js";
 import { PauseRespondent } from "../../src/pause/respondent.js";
 import { TestDecisionsModelProvider } from "../../src/testing/test-model-provider.js";
 
@@ -67,6 +67,7 @@ class NeedsPolicy implements PiiPolicyHandler {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "needs-action",
   description: "Needs",
   effect: "at-least-once",
@@ -120,6 +121,7 @@ class ApprovedTool {
 class ApprovingAgent {}
 
 @Judge({
+  maxModelCalls: 4,
   name: "needs-judge",
   model: "test/j",
   output: PlainTextDto,
@@ -203,6 +205,7 @@ describe("#183: providers are decorated classes or provide() values", () => {
   it("@Action deps are checked against the constructor by the compiler", () => {
     // @ts-expect-error — the constructor takes a string; MISSING gives a string, Plain an instance
     @Action({
+      timeout: seconds(30),
       name: "mismatch-action",
       description: "Mismatch",
       effect: "at-least-once",

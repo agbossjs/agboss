@@ -10,6 +10,7 @@ import {
 import { Application } from "../../../../src/application/application.js";
 import { onStart, toAction, toFinish } from "../../../helpers/flow.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /**
  * #1275b: a child workflow with three finishes, two of them (`kyc-fraud`, `kyc-expired`) giving
@@ -61,6 +62,7 @@ export const onboarding: string[] = [];
 export class KycStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "kyc-check-action",
   description: "Checks the customer",
   effect: "read-only",
@@ -77,6 +79,7 @@ export class KycCheckAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "reject-fraud-action",
   description: "Turns a fraud away",
   effect: "read-only",
@@ -90,6 +93,7 @@ export class RejectFraudAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "reject-lapsed-action",
   description: "Turns a lapsed check away",
   effect: "read-only",
@@ -137,6 +141,7 @@ export class KycWorkflow {}
 export class OnboardStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "open-account-action",
   description: "Opens the account",
   effect: "read-only",
@@ -151,6 +156,7 @@ export class OpenAccountAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "block-user-action",
   description: "Blocks the customer",
   effect: "read-only",
@@ -165,6 +171,7 @@ export class BlockUserAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "retry-later-action",
   description: "Asks the customer to come back",
   effect: "read-only",

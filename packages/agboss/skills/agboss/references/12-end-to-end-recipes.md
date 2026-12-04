@@ -155,8 +155,10 @@ import { OfferLetterDto } from "../dto/offer-letter.dto.js";
 import { OfferMailedDto } from "../dto/offer-mailed.dto.js";
 import { OfferRequestDto } from "../dto/offer-request.dto.js";
 import { OfferMailerService } from "../services/offer-mailer.service.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "mail-offer-action",
   description: "Mails the approved letter",
   effect: "at-least-once", reason: "a repeated offer mail is a duplicate the candidate can ignore",
@@ -256,8 +258,10 @@ import { OfferForSignOffWorkflowFinish } from "./offer-for-sign-off.workflow-fin
 import { OfferLetterWorkflowStart } from "./offer-letter.workflow-start.js";
 import { OfferMailedWorkflowFinish } from "./offer-mailed.workflow-finish.js";
 import { OfferStuckWorkflowFinish } from "./offer-stuck.workflow-finish.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "offer-letter-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -543,8 +547,9 @@ import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { SupplierUncheckedDto } from "../dto/supplier-unchecked.dto.js";
 import { SupplierDto } from "../dto/supplier.dto.js";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "mark-supplier-unchecked-action", description: "Records a failed check", effect: "read-only", input: { supplier: SupplierDto }, output: SupplierUncheckedDto })
+@Action({ name: "mark-supplier-unchecked-action", description: "Records a failed check", effect: "read-only", input: { supplier: SupplierDto }, output: SupplierUncheckedDto, timeout: seconds(30) })
 export class MarkSupplierUncheckedAction implements ActionHandler<MarkSupplierUncheckedAction> {
   execute(input: InputOf<MarkSupplierUncheckedAction>): Promise<OutputOf<MarkSupplierUncheckedAction>> {
     return Promise.resolve({ name: input.supplier.name });
@@ -579,8 +584,10 @@ import { SupplierDto } from "../../dto/supplier.dto.js";
 import { SupplierCheckWorkflowStart } from "./supplier-check.workflow-start.js";
 import { SupplierScoredWorkflowFinish } from "./supplier-scored.workflow-finish.js";
 import { SupplierUncheckedWorkflowFinish } from "./supplier-unchecked.workflow-finish.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "supplier-check-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -830,7 +837,7 @@ import {
   Ttl,
 } from "@agboss/core";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
-import { minutes } from "@agboss/core/units";
+import { minutes, seconds } from "@agboss/core/units";
 import { PriceReviewAgent } from "../../agents/price-review/price-review.agent.js";
 import { PurchaseAgent } from "../../agents/purchase/purchase.agent.js";
 import { RiskReviewAgent } from "../../agents/risk-review/risk-review.agent.js";
@@ -850,6 +857,7 @@ import { PurchaseUnreviewedWorkflowFinish } from "./purchase-unreviewed.workflow
 import { SourcingWorkflowStart } from "./sourcing.workflow-start.js";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "sourcing-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -1216,8 +1224,10 @@ import { HelpdeskAgent } from "../../agents/helpdesk/helpdesk.agent.js";
 import { KbServer } from "../../mcp/kb.server.js";
 import { HelpdeskWorkflowFinish } from "./helpdesk.workflow-finish.js";
 import { HelpdeskWorkflowStart } from "./helpdesk.workflow-start.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "helpdesk-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -1516,7 +1526,7 @@ import { LoansBackupModelProvider } from "./loans-backup.model-provider.js";
   driver: OpenRouterDriver({ apiKey: secret("OPENROUTER_API_KEY") }),
   timeout: minutes(2),
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
   retryPolicy: RetryPolicy.exponential({
     maxAttempts: 3,
@@ -1766,8 +1776,9 @@ import { Action, ExecutionContext } from "@agboss/core";
 import type { ActionHandler, InputOf } from "@agboss/core";
 import { FundsReservationDto } from "../dto/funds-reservation.dto.js";
 import { FundsLedgerService } from "../services/funds-ledger.service.js";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "release-funds-action", description: "Releases reserved funds", effect: "idempotent", input: { reservation: FundsReservationDto }, deps: [FundsLedgerService, ExecutionContext] })
+@Action({ name: "release-funds-action", description: "Releases reserved funds", effect: "idempotent", input: { reservation: FundsReservationDto }, deps: [FundsLedgerService, ExecutionContext], timeout: seconds(30) })
 export class ReleaseFundsAction implements ActionHandler<ReleaseFundsAction> {
   constructor(
     private readonly fundsLedgerService: FundsLedgerService,
@@ -1787,8 +1798,10 @@ import { FundsReservationDto } from "../dto/funds-reservation.dto.js";
 import { LoanApplicationDto } from "../dto/loan-application.dto.js";
 import { FundsLedgerService } from "../services/funds-ledger.service.js";
 import { ReleaseFundsAction } from "./release-funds.action.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "reserve-funds-action",
   description: "Reserves the loan's funds",
   effect: "at-least-once", reason: "the funds ledger reserves by the step's idempotency key, so a repeat is one reservation",
@@ -1817,8 +1830,10 @@ import { FundsReservationDto } from "../dto/funds-reservation.dto.js";
 import { LoanDecisionDto } from "../dto/loan-decision.dto.js";
 import { LoanOfferSentDto } from "../dto/loan-offer-sent.dto.js";
 import { FundsLedgerService } from "../services/funds-ledger.service.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "send-loan-offer-action",
   description: "Sends the offer to the applicant",
   effect: "at-least-once", reason: "a repeated offer mail is a duplicate the applicant can ignore",
@@ -1889,8 +1904,10 @@ import { FundsLedgerService } from "../../services/funds-ledger.service.js";
 import { LoanNotOfferedWorkflowFinish } from "./loan-not-offered.workflow-finish.js";
 import { LoanOfferedWorkflowFinish } from "./loan-offered.workflow-finish.js";
 import { LoanWorkflowStart } from "./loan.workflow-start.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "loan-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

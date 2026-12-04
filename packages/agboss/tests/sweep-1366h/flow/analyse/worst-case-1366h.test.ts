@@ -29,6 +29,7 @@ import { CompanyReviewWorkflow } from "../../../flow/fixtures/children.fixture.j
 import { onStart as pathStart } from "../../../helpers/flow.js";
 import { graphOf, edge, node } from "../../../flow/analyse/graph-fixture.js";
 import { Ttl } from "../../../../src/index.js";
+import { seconds } from "../../../../src/units/index.js";
 
 const Desk = Object;
 
@@ -43,6 +44,7 @@ class TwoSecondStart {}
 class OneLastStart {}
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "mixed-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -367,6 +369,7 @@ const throughBoth = (self: () => abstract new () => unknown, other: abstract new
 describe("#1366: a workflow that launches itself inside a loop of workflows", () => {
   it("counts each workflow once along a chain of launches, the other one not again below the recursion", () => {
     @Workflow({
+      defaults: { actions: { timeout: seconds(30) } },
       name: "pong-case-workflow",
       version: "1.0.0",
       historyTtl: Ttl.Forever,
@@ -375,6 +378,7 @@ describe("#1366: a workflow that launches itself inside a loop of workflows", ()
     })
     class PongCase {}
     @Workflow({
+      defaults: { actions: { timeout: seconds(30) } },
       name: "ping-case-workflow",
       version: "1.0.0",
       historyTtl: Ttl.Forever,

@@ -27,6 +27,7 @@ import { onStart, toFinish } from "../../helpers/flow.js";
 import { RecoveryLog } from "../../infrastructure/fixtures/recovery.workflow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #471 — a release that stages an artifact in an external ledger, fenced by the step's lease: the
@@ -233,6 +234,7 @@ export async function release(
 }
 
 @Action({
+  timeout: seconds(30),
   name: "release-action",
   description: "Stages the release in the ledger, fenced by the lease",
   effect: "at-least-once",
@@ -340,6 +342,7 @@ export class BookingDto {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "unbook-action",
   description: "Undoes the booking under the lease",
   effect: "idempotent",
@@ -359,6 +362,7 @@ export class UnbookAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "book-action",
   description: "Books a slot; undone when the release fails",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
@@ -373,6 +377,7 @@ export class BookAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "failing-release-action",
   description: "Fails: the booking before it is undone",
   effect: "read-only",
@@ -407,6 +412,7 @@ export class BookedReleaseWorkflowFinish {}
 export class NotReleasedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "booked-release-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -444,6 +450,7 @@ export class ReleaseWorkflowFinish {}
 export class AgentReleaseWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "release-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

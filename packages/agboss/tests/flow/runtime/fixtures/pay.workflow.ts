@@ -16,6 +16,7 @@ import { onStart, toAgent, toFinish } from "../../../helpers/flow.js";
 import { Application } from "../../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /** A payment failed: the general case. */
 export class PaymentError extends AGBossError {
@@ -48,6 +49,7 @@ export class ApologyDto {
 
 /** Charges the order; what it throws is the step's failure (`StepError.Action`, the cause kept). */
 @Action({
+  timeout: seconds(30),
   name: "charge-action",
   description: "Charges the card",
   effect: "read-only",
@@ -120,6 +122,7 @@ export class DeclinedFinish {}
  * other payment failure to its own finish; a failure of another class fails the execution.
  */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "pay-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

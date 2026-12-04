@@ -127,6 +127,7 @@ export class SearchWorkflowStart {}
 export class SearchWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "lifecycle-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -180,6 +181,7 @@ export class BrokenSearchJobsTool {
 export class BrokenScoutAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "broken-lifecycle-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

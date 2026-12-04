@@ -46,7 +46,7 @@ describe("#1283: a decision of the injected ArbiterDecisionModel", () => {
     return {
       decide,
       gateway: { decide, chatModel: vi.fn() } as never,
-      chatDefaults: { temperature: 0 },
+      chatDefaults: { temperature: 0, maxTokens: 1000 },
     };
   };
 
@@ -121,7 +121,7 @@ describe("#1283: a decision of the injected ArbiterDecisionModel", () => {
     const none = createArbiterModels(
       "desk-arbiter",
       { kind: "jev", model: "m" },
-      { gateway: {} as never, chatDefaults: { temperature: 0 } },
+      { gateway: {} as never, chatDefaults: { temperature: 0, maxTokens: 1000 } },
       "How to judge.",
     );
     await expect(none.metered(call).decide({ state: "s", questions })).rejects.toThrow(
@@ -167,7 +167,7 @@ describe("#1283: a chat call of the injected ArbiterChatModel", () => {
       chatModel,
       deps: {
         gateway: { chatModel, decide: vi.fn() } as never,
-        chatDefaults: { temperature: 0 },
+        chatDefaults: { temperature: 0, maxTokens: 1000 },
       },
     };
   };
@@ -244,7 +244,10 @@ describe("#1356: what a chat call sends and returns, rule by rule", () => {
     const chatModel = vi.fn((_spec: unknown) => ({ invoke }));
     return {
       invoke,
-      deps: { gateway: { chatModel, decide: vi.fn() } as never, chatDefaults: { temperature: 0 } },
+      deps: {
+        gateway: { chatModel, decide: vi.fn() } as never,
+        chatDefaults: { temperature: 0, maxTokens: 1000 },
+      },
     };
   };
   const llm = { kind: "llm", model: "chat" } as const;
@@ -348,7 +351,7 @@ describe("#1356: what a decision sends and what a failure leaves, rule by rule",
     return {
       decide,
       gateway: { decide, chatModel: vi.fn() } as never,
-      chatDefaults: { temperature: 0 },
+      chatDefaults: { temperature: 0, maxTokens: 1000 },
     };
   };
   const done = () => Promise.resolve({ answers: {}, usage: record(0.25) });

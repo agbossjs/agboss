@@ -144,6 +144,7 @@ export class ChainChildStart {}
 
 /** The child: a model router, then an agent; its own policy is the child's secret. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "chain-child-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -173,6 +174,7 @@ export class ChainPeekFinish {}
 
 /** An agent that excludes the root's (inherited) policy. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "chain-peek-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -197,6 +199,7 @@ export class ChainOpenFinish {}
 
 /** A workflow that excludes the root's (inherited) policy at all its models. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "chain-open-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -230,6 +233,7 @@ export class ChainFarAgent {}
 
 /** A child queued for any instance. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   placement: ChildPlacement.AnyWorker,
   name: "chain-far-workflow",
   version: "1.0.0",
@@ -267,6 +271,7 @@ export class ChainRootDirectFinish {}
 
 /** The root: its own policy is the root's secret; its child gets it too. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "chain-root-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -284,6 +289,7 @@ export class ChainRootWorkflow {}
 
 /** A root without the root's policy: the same child is masked by its own and the application's only. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "chain-plain-root-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

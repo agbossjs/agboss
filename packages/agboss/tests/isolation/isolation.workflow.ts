@@ -26,6 +26,7 @@ import { TEST_BUDGETS, TestApplicationDailyBudget } from "../flow/fixtures/budge
 import { Budget, BudgetPeriod, BudgetScope, type BudgetHandler } from "../../src/budgets/budget.js";
 import { SharedExecutionRecordRepository } from "../helpers/shared-infrastructure.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { seconds } from "../../src/units/index.js";
 
 /** What the payment tool got: the owner of each call (`executionContext.ownerId`) and the cards charged. */
 @Injectable()
@@ -80,7 +81,8 @@ export class Pay {
 export class Cashier {}
 
 const defaults = {
-  models: { temperature: 0, cache: true },
+  actions: { timeout: seconds(30) },
+  models: { maxTokens: 1000, temperature: 0, cache: true },
   router: { model: "typesafe/jev-1.13" },
   tools: { maxToolCalls: 2 },
 } as const;

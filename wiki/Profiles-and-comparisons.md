@@ -23,7 +23,7 @@ profile: scout-low-thinking
 version: 1.0.0-low-thinking # required, must differ from the base
 agents:
   scout:
-    thinking: low
+    thinking: { budgetTokens: 2000 }
 prompts:
   scout: { file: scout-strict.md } # or inline text; replaces the agent's prompt
 ```
@@ -69,7 +69,8 @@ base               | 1.0.0              | 0.50 | baseline               | $0.014
 scout-low-thinking | 1.0.0-low-thinking | 0.62 | 1/0/1, flips 1         | $0.0115 | $0.0058  | 21.7  | 33.5  | 0
 
 scout-low-thinking vs baseline:
-  agents.scout-agent.thinking: "none" → "low"
+  agents.scout-agent.thinking: "none" → —
+  agents.scout-agent.thinking.budgetTokens: — → 2000
 ```
 
 - Each task runs as a first contact on every profile.

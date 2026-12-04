@@ -148,14 +148,17 @@ describe("compare — report", () => {
       config: {
         ...a.config,
         version: "1.0.0-x",
-        agents: { ...a.config.agents, "alpha-agent": { ...alpha, thinking: "low" as const } },
+        agents: {
+          ...a.config.agents,
+          "alpha-agent": { ...alpha, thinking: { budgetTokens: 2000 } },
+        },
       },
       prompts: { ...a.prompts, "alpha-agent": "changed" },
     };
 
     const diff = configDiff(a, b);
 
-    expect(diff).toContain('agents.alpha-agent.thinking: — → "low"');
+    expect(diff).toContain("agents.alpha-agent.thinking.budgetTokens: — → 2000");
     expect(diff).toContain("prompts.alpha-agent: changed");
     expect(diff.some((line) => line.startsWith("version"))).toBe(false);
   });

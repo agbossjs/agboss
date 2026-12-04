@@ -55,7 +55,7 @@ describe("#1290b: the declarative @Judge overload", () => {
   });
 
   it("a code judge still takes model and modelProvider only with JudgeChatModel in deps", () => {
-    Judge({ output: PlainTextDto, deps: [JudgeChatModel], model: "m" });
+    Judge({ output: PlainTextDto, deps: [JudgeChatModel], model: "m", maxModelCalls: 2 });
     // @ts-expect-error -- no JudgeChatModel in deps
     Judge({ output: PlainTextDto, model: "m" });
   });

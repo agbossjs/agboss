@@ -24,6 +24,7 @@ import { TestModelProvider } from "../../../../agboss/src/testing/test-model-pro
 export { OfferDraftDto };
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "steps-below-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

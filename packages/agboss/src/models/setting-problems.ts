@@ -1,4 +1,3 @@
-import { TokenLimit } from "../config/types.js";
 import type { ModelCapabilities, ReasoningSupport } from "./capabilities.js";
 import type { ModelProblem } from "./problems.js";
 import { isAutoCaching, type PromptCaching } from "./prompt-caching.js";
@@ -23,15 +22,15 @@ const offeredReasoning = (support: ReasoningSupport): string =>
 /** Whether `Reasoning.on({ effort?, budget? })` fits exactly — no nearby setting counts. */
 const fitsOn = (reasoning: ReasoningOnOptions, support: ReasoningSupport): boolean =>
   (reasoning.effort === undefined || support.efforts.includes(reasoning.effort)) &&
-  (reasoning.budget === undefined || support.budget) &&
-  (reasoning.effort === undefined || reasoning.budget === undefined || support.effortWithBudget);
+  support.budget &&
+  (reasoning.effort === undefined || support.effortWithBudget);
 
 function reasoningProblems(
   reasoning: Reasoning,
   support: ReasoningSupport | undefined,
   problem: (supported: string) => ModelProblem,
 ): ModelProblem[] {
-  if (support === undefined || reasoning.kind === "model-decides") return [];
+  if (support === undefined) return [];
   if (reasoning.kind === "off") {
     return support.supported && !support.canTurnOff
       ? [problem("reasoning is mandatory, it cannot be turned off")]
@@ -93,7 +92,7 @@ function parameterProblems(
             `parameters ${list(parameters)}`,
           ),
         ]),
-    ...(settings.maxTokens === TokenLimit.ModelMax || takes("max_tokens", "max_completion_tokens")
+    ...(takes("max_tokens", "max_completion_tokens")
       ? []
       : [
           unsupported(

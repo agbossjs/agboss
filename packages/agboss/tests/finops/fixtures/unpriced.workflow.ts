@@ -1,7 +1,6 @@
 import { Window1Memory } from "../../helpers/window-memory.js";
 import {
   Agent,
-  TokenLimit,
   Workflow,
   WorkflowFinish,
   WorkflowStart,
@@ -75,7 +74,7 @@ export class PaidStart {}
 })
 export class PaidFinish {}
 
-const defaults = { models: { temperature: 0, maxTokens: TokenLimit.ModelMax } };
+const defaults = { actions: { timeout: seconds(30) }, models: { temperature: 0, maxTokens: 1000 } };
 
 @Workflow({
   name: "unpriced-workflow",

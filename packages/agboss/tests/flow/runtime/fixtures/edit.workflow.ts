@@ -13,7 +13,7 @@ import {
 } from "../../../../src/index.js";
 import { optional } from "../../../../src/flow/dto-wrappers.js";
 import { Budget, BudgetPeriod, BudgetScope, type BudgetHandler } from "../../../../src/index.js";
-import { usd, type Usd } from "../../../../src/units/index.js";
+import { usd, type Usd, seconds } from "../../../../src/units/index.js";
 import { onAgent, onStart, toFinish, toAction, toAgent } from "../../../helpers/flow.js";
 import { Application } from "../../../../src/application/application.js";
 import { TEST_BUDGETS, TestApplicationDailyBudget } from "../../fixtures/budgets.js";
@@ -51,6 +51,7 @@ export class DoneFinish {}
 
 /** The last draft, if any: on the side path of a first visit there is none yet. */
 @Action({
+  timeout: seconds(30),
   name: "gave-up-action",
   description: "The last draft, the editor's visits spent",
   effect: "read-only",
@@ -88,6 +89,7 @@ export class GateRouter {}
 
 /** edit → editor ⇄ gate → done; the editor's third visit fails the execution. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "edit-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -132,6 +134,7 @@ export class PatientGateRouter {}
 
 /** The same loop, the refused visit caught: `.onError(LimitError.Visits, toFinish(…))`. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "patient-edit-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -173,6 +176,7 @@ const editPaths = [
  * stopped with `LimitError.Steps`.
  */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "short-edit-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -204,6 +208,7 @@ export class ShortEditApplication {}
 
 /** The loop with its own execution budget of $0.015 and a tenant budget of $0.02 a day. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "cheap-edit-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

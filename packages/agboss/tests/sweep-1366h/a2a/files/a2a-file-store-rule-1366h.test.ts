@@ -26,6 +26,7 @@ import {
   fileReviewFlow,
 } from "../../../a2a/fixtures/files.application.js";
 import { ComponentOptions } from "../../../../src/components/component-options.js";
+import { seconds } from "../../../../src/units/index.js";
 
 const sized = (total: number): FilePolicyOptions => ({
   maxFileSize: kilobytes(total),
@@ -41,6 +42,7 @@ function workflowWith(options: FilePolicyOptions) {
   class SizedPolicy {}
 
   @Workflow({
+    defaults: { actions: { timeout: seconds(30) } },
     name: `sized-${String(counter)}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,

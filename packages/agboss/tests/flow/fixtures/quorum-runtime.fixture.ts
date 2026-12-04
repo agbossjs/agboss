@@ -48,6 +48,7 @@ import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 const PANEL = [SkillsPanelAgent, RisksPanelAgent, HirePanelAgent] as const;
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quick-panel-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -62,6 +63,7 @@ const PANEL = [SkillsPanelAgent, RisksPanelAgent, HirePanelAgent] as const;
 export class QuickPanelWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "checked-panel-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -79,6 +81,7 @@ export class QuickPanelWorkflow {}
 export class CheckedPanelWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "strict-panel-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -94,6 +97,7 @@ export class CheckedPanelWorkflow {}
 export class StrictPanelWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "model-panel-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -110,6 +114,7 @@ export class StrictPanelWorkflow {}
 export class ModelPanelWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "chat-panel-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -126,6 +131,7 @@ export class ChatPanelWorkflow {}
 
 /** One hybrid arbiter in place of a chain of a code and a model arbiter: its code asks its own model for what it cannot decide (#1283). */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "hybrid-panel-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -143,6 +149,7 @@ export class HybridPanelWorkflow {}
 
 /** `.inParallel([…])` with an arbiter and a quorum (#1282): the branches of any kind, one arbiter judges them. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "arbitrated-panel-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -161,6 +168,7 @@ export class ArbitratedPanelWorkflow {}
 
 /** `.forEachItem(…)` with an arbiter and a quorum (#1282): one run per item, the arbiter reads which item it is. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "each-item-panel-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -177,6 +185,7 @@ export class ArbitratedPanelWorkflow {}
 export class EachItemPanelWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "item-panel-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -193,6 +202,7 @@ export class EachItemPanelWorkflow {}
 export class ItemPanelWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "copies-panel-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -210,6 +220,7 @@ export class CopiesPanelWorkflow {}
 
 /** A panel whose instance may crash: its deadline far, its ends logged for the other instance. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "recovery-panel-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -224,6 +235,7 @@ export class CopiesPanelWorkflow {}
 export class RecoveryPanelWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "deal-panel-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -358,6 +370,7 @@ export class RecoveryPanelApplication {}
 export class ChatPanelApplication {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "mismatched-panel-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

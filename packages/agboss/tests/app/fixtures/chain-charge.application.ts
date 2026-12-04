@@ -44,6 +44,7 @@ export class ChainFarChargeChildStart {}
 
 /** The same charge, as a child queued for any instance. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   placement: ChildPlacement.AnyWorker,
   name: "chain-far-charge-child-workflow",
   version: "1.0.0",
@@ -79,6 +80,7 @@ export class ChainFarChargeStart {}
 export class ChainChargedFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "chain-near-charge-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -90,6 +92,7 @@ export class ChainChargedFinish {}
 export class ChainNearChargeWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "chain-far-charge-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

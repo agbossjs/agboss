@@ -81,6 +81,7 @@ function loopOf(
   class LimitReviewAgent {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: `limit-${String(count)}-loop-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,

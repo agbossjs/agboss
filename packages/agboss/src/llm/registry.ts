@@ -1,7 +1,8 @@
 import { FileView } from "../files/model-files.js";
 import { ModelKind } from "./decision-errors.js";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { DEFAULT_MAX_TOKENS } from "../config/types.js";
+import { ConfigError } from "../core/error-families/config-errors.js";
+import { violation } from "../graph/rule-error.js";
 import { promptCachingOfSetting } from "../models/prompt-caching.js";
 import { reasoningOfThinking } from "../models/reasoning.js";
 import { DecisionError } from "../core/error-families/decision-errors.js";
@@ -63,23 +64,55 @@ const ownAccountOf = (
 });
 
 /**
- * An agent's (or LLM router's) model settings over the chat defaults. Reasoning and caching set
- * nowhere stay unset: the model provider's own apply.
+ * A model's settings as the cascade leaves them, its `maxTokens` possibly still unset: what the
+ * assembly checks (`[limits.max-tokens-required]`, #1462) before any call is made with them.
  */
-export function resolveSettings(
+export type CascadedModelSettings = Omit<ResolvedModelSettings, "maxTokens"> & {
+  readonly maxTokens: number | undefined;
+};
+
+/**
+ * An agent's (or LLM router's) model settings over the chat defaults, `maxTokens` as the cascade
+ * gives it. Reasoning and caching set nowhere stay unset: the model provider's own apply.
+ */
+export function cascadedSettings(
   settings: PricedModelSettings,
   defaults: ChatDefaults,
-): ResolvedModelSettings {
+): CascadedModelSettings {
   const thinking = settings.thinking ?? defaults.thinking;
   const promptCaching = promptCachingOfSetting(settings.cache ?? defaults.cache);
   return {
     model: settings.model,
     temperature: settings.temperature ?? defaults.temperature,
-    maxTokens: settings.maxTokens ?? defaults.maxTokens ?? DEFAULT_MAX_TOKENS,
+    maxTokens: settings.maxTokens ?? defaults.maxTokens,
     ...(thinking === undefined ? {} : { reasoning: reasoningOfThinking(thinking) }),
     ...(promptCaching === undefined ? {} : { promptCaching }),
     ...ownAccountOf(settings),
   };
+}
+
+/**
+ * The settings of one call: `cascadedSettings` with its `maxTokens` set. There is no built-in value
+ * (#1462): a call whose cascade gives none is `[limits.max-tokens-required]`, which assembly reports
+ * first — here it is the last line of defence, never a call with no ceiling.
+ */
+export function resolveSettings(
+  settings: PricedModelSettings,
+  defaults: ChatDefaults,
+): ResolvedModelSettings {
+  const cascaded = cascadedSettings(settings, defaults);
+  const { maxTokens } = cascaded;
+  if (maxTokens === undefined)
+    throw new ConfigError.GraphRules({
+      violations: [
+        violation(
+          "limits.max-tokens-required",
+          `${settings.model}: no maxTokens — set defaults.models.maxTokens on the workflow or the application`,
+          [],
+        ),
+      ],
+    });
+  return { ...cascaded, maxTokens };
 }
 
 /** A judge on a decision model decides through the gateway, its cost under `judge:<name>`. */

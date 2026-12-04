@@ -20,7 +20,7 @@ import { PausedExecutionRepository } from "../../src/infrastructure/paused-execu
 import { PauseRespondent } from "../../src/pause/respondent.js";
 import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
-import { days, hours, Timeout } from "../../src/units/index.js";
+import { days, hours, Timeout, seconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import {
   ExpiryDecisionDto,
@@ -107,6 +107,7 @@ class OpenStart {}
 class GuardedFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "record-guarded-action",
   description: "Records",
   effect: "read-only",
@@ -121,6 +122,7 @@ class RecordGuardedAction {
 
 const flowOf = (name: string, start: new () => object, target: new () => object) => {
   @Workflow({
+    defaults: { actions: { timeout: seconds(30) } },
     name,
     version: "1.0.0",
     historyTtl: Ttl.None,

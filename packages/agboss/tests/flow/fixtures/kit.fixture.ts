@@ -13,6 +13,7 @@ import {
 } from "./dtos.js";
 import { inline } from "../../../src/index.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * Components the analyser's tests wire into small flows, right and wrong (the offer review of #272
@@ -84,6 +85,7 @@ export class PolishKitAgent {}
 
 /** A branch of the review's `.toOneOf([…])` that takes the requested changes: it tells the branch apart. */
 @Action({
+  timeout: seconds(30),
   name: "take-changes-kit-action",
   description: "Takes the changes the review asked for",
   effect: "read-only",
@@ -99,6 +101,7 @@ export class TakeChangesKitAction {
 
 /** The other branch: it takes the approval. */
 @Action({
+  timeout: seconds(30),
   name: "take-approval-kit-action",
   description: "Takes the approval",
   effect: "read-only",
@@ -113,6 +116,7 @@ export class TakeApprovalKitAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "send-kit-action",
   description: "Sends the offer",
   effect: "read-only",
@@ -128,6 +132,7 @@ export class SendKitAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "notify-kit-action",
   description: "Tells the recruiter",
   effect: "read-only",

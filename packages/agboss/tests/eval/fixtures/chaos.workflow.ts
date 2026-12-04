@@ -49,6 +49,7 @@ export class ChaosDesk {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "release-action",
   description: "Releases the reservation",
   effect: "idempotent",
@@ -65,6 +66,7 @@ export class ReleaseAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "reserve-action",
   description: "Reserves a seat",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
@@ -108,6 +110,7 @@ export class ConfirmedWorkflowFinish {}
 export class ReleasedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "chaos-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

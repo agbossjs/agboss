@@ -113,7 +113,7 @@ import { minutes, seconds } from "@agboss/core/units";
   model: "gemini-2.5-flash", // a component that names no model of its own
   timeout: minutes(2),
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
   retryPolicy: RetryPolicy.exponential({
     maxAttempts: 3, initialDelay: seconds(1), maxDelay: seconds(20), jitter: true,

@@ -108,6 +108,7 @@ export { WorkflowStart, type WorkflowStartOptions } from "../flow/decorators/wor
 export { WorkflowFinish, type WorkflowFinishOptions } from "../flow/decorators/workflow-finish.js";
 export {
   Workflow,
+  type ActionDefaults,
   type GuardrailDefaults,
   type ModelDefaults,
   type RouterDefaults,

@@ -135,6 +135,7 @@ export class ProbeAgent {}
 export class ProbeWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "probe-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",

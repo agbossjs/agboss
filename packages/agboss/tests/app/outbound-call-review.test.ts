@@ -224,6 +224,7 @@ describe("#508 review 6: what a business key derives is keyed", () => {
 });
 
 @Action({
+  timeout: seconds(30),
   name: "badly-named-action",
   description: "Keys an effect by a name with a colon",
   effect: "at-least-once",

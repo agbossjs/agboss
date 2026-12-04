@@ -78,6 +78,7 @@ const once = { name: "n", ttl: hours(1) };
 
 /** One action class per way a write goes wrong or right, so a refusal names it. */
 @Action({
+  timeout: seconds(30),
   name: "bare-write-action",
   description: "x",
   effect: "idempotent",
@@ -95,6 +96,7 @@ class BareWriteAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "run-once-action",
   description: "x",
   effect: "idempotent",
@@ -124,6 +126,7 @@ class RunOnceAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "external-in-run-once-action",
   description: "x",
   effect: "idempotent",
@@ -141,6 +144,7 @@ class ExternalInRunOnceAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "send-twice-action",
   description: "x",
   effect: "idempotent",
@@ -171,6 +175,7 @@ class SendTwiceAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "at-least-once-action",
   description: "x",
   effect: "at-least-once",
@@ -186,6 +191,7 @@ class AtLeastOnceAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "fenced-action",
   description: "x",
   effect: "idempotent",

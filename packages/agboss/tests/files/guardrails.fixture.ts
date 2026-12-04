@@ -80,6 +80,7 @@ export const judged: { files: FileContent[][]; verdicts: string[] } = {
 
 /** A judge that asks its model whether the reply is grounded in the files, and keeps the files it got. */
 @Judge({
+  maxModelCalls: 4,
   name: "grounded-judge",
   model: "local/reader",
   output: PlainTextDto,

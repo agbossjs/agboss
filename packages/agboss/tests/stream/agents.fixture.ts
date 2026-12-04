@@ -13,7 +13,13 @@ import {
 } from "../../src/index.js";
 import { PlainTextDto, Text } from "../../src/dto/index.js";
 
-@Judge({ name: "flow-judge", model: "local/judge", output: PlainTextDto, deps: [JudgeChatModel] })
+@Judge({
+  maxModelCalls: 4,
+  name: "flow-judge",
+  model: "local/judge",
+  output: PlainTextDto,
+  deps: [JudgeChatModel],
+})
 export class FlowJudge implements JudgeHandler<PlainTextDto> {
   constructor(private readonly judgeModel: JudgeChatModel) {}
 
@@ -62,7 +68,13 @@ export class ColorDto {
   color!: string;
 }
 
-@Judge({ name: "shape-judge", model: "local/judge", output: ShapeDto, deps: [JudgeChatModel] })
+@Judge({
+  maxModelCalls: 4,
+  name: "shape-judge",
+  model: "local/judge",
+  output: ShapeDto,
+  deps: [JudgeChatModel],
+})
 export class ShapeJudge implements JudgeHandler<ShapeDto> {
   constructor(private readonly judgeModel: JudgeChatModel) {}
 

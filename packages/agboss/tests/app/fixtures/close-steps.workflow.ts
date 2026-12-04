@@ -93,6 +93,7 @@ export class ReceiptDto {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "slow-action",
   description: "Works until the test lets it go, ignoring its signal",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
@@ -170,6 +171,7 @@ export class SlowWorkflowFinish {}
 export class ToolWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "slow-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

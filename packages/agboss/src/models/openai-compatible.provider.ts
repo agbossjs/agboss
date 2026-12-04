@@ -1,5 +1,4 @@
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { TokenLimit } from "../config/types.js";
 import type { ChatOpenAI } from "@langchain/openai";
 import { loadChatOpenAI, loadedChatOpenAI } from "./chat-openai.js";
 import { LateModel, LazyChatModel } from "./lazy-chat-model.js";
@@ -46,7 +45,7 @@ export abstract class OpenAiCompatibleProvider<
         apiKey: connection.apiKey ?? "none",
         model: settings.model,
         temperature: settings.temperature,
-        ...(settings.maxTokens === TokenLimit.ModelMax ? {} : { maxTokens: settings.maxTokens }),
+        maxTokens: settings.maxTokens,
         // the provider's client owns timeouts and retries (its retry policy and circuit breaker)
         maxRetries: 0,
         // a streamed call (the run has `onStream`, #1005) reports its real usage, so budgets stay exact
@@ -70,7 +69,7 @@ export abstract class OpenAiCompatibleProvider<
       ls_model_type: "chat",
       ls_model_name: settings.model,
       ls_temperature: settings.temperature,
-      ...(settings.maxTokens === TokenLimit.ModelMax ? {} : { ls_max_tokens: settings.maxTokens }),
+      ls_max_tokens: settings.maxTokens,
     });
   }
 
@@ -108,10 +107,7 @@ export abstract class OpenAiCompatibleProvider<
   /** OpenAI's `reasoning_effort`; a budget is not part of OpenAI's API (the startup check says so). */
   protected reasoningFields(reasoning: Reasoning): Readonly<Record<string, unknown>> {
     if (reasoning.kind === "off") return { reasoning_effort: "none" };
-    if (reasoning.kind === "on" && reasoning.effort !== undefined) {
-      return { reasoning_effort: reasoning.effort };
-    }
-    return {};
+    return reasoning.effort === undefined ? {} : { reasoning_effort: reasoning.effort };
   }
 
   /** OpenAI caches automatically: a key routes requests to one cache, `24h` keeps it a day. */

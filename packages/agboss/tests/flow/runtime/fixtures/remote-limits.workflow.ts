@@ -21,6 +21,7 @@ import {
   RemoteChecksAction,
 } from "./remote-children.workflow.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /**
  * #333 PR 3 — the limits of a tree whose children run on any instance: `remote-capped-workflow`
@@ -38,6 +39,7 @@ export class RemoteCappedWorkflowStart {}
 
 /** Six children on any instance; at most two of the tree's executions work at once. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "remote-capped-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -64,6 +66,7 @@ export class RemoteSpenderAgent {}
 
 /** Holds the child after its agent's step until the gate opens (a test reads the ledger then). */
 @Action({
+  timeout: seconds(30),
   name: "remote-hold-action",
   description: "Waits at the gate, then sums up the item",
   effect: "read-only",
@@ -97,6 +100,7 @@ export class RemoteSpentWorkflowFinish {}
 
 /** The child: an agent that spends, then a step that may wait. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   placement: ChildPlacement.AnyWorker,
   name: "remote-spender-workflow",
   version: "1.0.0",
@@ -126,6 +130,7 @@ export class RemoteSpendCheckedWorkflowFinish {}
 
 /** One child on any instance that spends. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "remote-spend-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

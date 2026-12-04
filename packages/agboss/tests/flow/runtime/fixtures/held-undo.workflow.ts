@@ -39,6 +39,7 @@ import {
   TripSeatDto,
   TripSummaryDto,
 } from "../../fixtures/child-undo.fixture.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /**
  * #1281 — what a launch's failure leaves undone, nowhere:
@@ -82,6 +83,7 @@ export class ThrowingTripArbiter {
  * the budget the first one spent.
  */
 @Arbiter({
+  maxModelCalls: 4,
   name: "asking-seat-arbiter",
   model: "typesafe/jev-1.13",
   modelProvider: TestDecisionsModelProvider,
@@ -118,6 +120,7 @@ export class RefuseCarsArbiter {
 
 /** Two cars for the trip: one more than the launch takes. */
 @Action({
+  timeout: seconds(30),
   name: "list-cars-action",
   description: "The cars of the trip",
   effect: "read-only",
@@ -136,6 +139,7 @@ export class CheckedCarDto {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "check-car-action",
   description: "Checks one car",
   effect: "read-only",
@@ -150,6 +154,7 @@ export class CheckCarAction {
 
 /** What a quorum of the seat and the room counted. */
 @Action({
+  timeout: seconds(30),
   name: "review-booking-action",
   description: "Reads what the quorum counted",
   effect: "read-only",
@@ -164,6 +169,7 @@ export class ReviewBookingAction {
 
 /** What the charge and the car gave. */
 @Action({
+  timeout: seconds(30),
   name: "review-charge-action",
   description: "Reads the charge and the car",
   effect: "read-only",
@@ -178,6 +184,7 @@ export class ReviewChargeAction {
 
 /** The cars a launch gave. */
 @Action({
+  timeout: seconds(30),
   name: "review-cars-action",
   description: "Reads the trip and its cars",
   effect: "read-only",
@@ -192,6 +199,7 @@ export class ReviewCarsAction {
 
 /** The cars a per-item launch checked. */
 @Action({
+  timeout: seconds(30),
   name: "review-checked-cars-action",
   description: "Reads the checked cars",
   effect: "read-only",
@@ -211,6 +219,7 @@ const startOf = (name: string): ReturnType<typeof WorkflowStart> =>
 export class ArbiterThrowsWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "arbiter-throws-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -230,6 +239,7 @@ export class ArbiterThrowsWorkflow {}
 export class ArbiterThrowsChildWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "arbiter-throws-child-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -249,6 +259,7 @@ export class ArbiterThrowsChildWorkflow {}
 export class ArbiterOutOfBudgetWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "arbiter-out-of-budget-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -269,6 +280,7 @@ export class JoinDeclinedTripWorkflowStart {}
 
 /** #1281 (10) in a launch: the charge fails inside `.inParallel`, the join's `.onError` takes it. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "join-declined-trip-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -289,6 +301,7 @@ export class JoinDeclinedTripWorkflow {}
 export class QuorumMissedTripWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-missed-trip-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -309,6 +322,7 @@ export class QuorumMissedTripWorkflow {}
 export class TooManyCarsTripWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "too-many-cars-trip-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

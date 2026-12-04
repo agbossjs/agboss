@@ -138,6 +138,7 @@ export class FaultPauseWorkflowStart {}
 export class FaultPauseWorkflowFinish {}
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "fault-pause-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -208,6 +209,7 @@ export class FaultExpiringWorkflowStart {}
 export class FaultExpiringWorkflowFinish {}
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "fault-expiring-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

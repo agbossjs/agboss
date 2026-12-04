@@ -19,7 +19,7 @@ import { Action } from "../../src/flow/decorators/action.js";
 import { Workflow } from "../../src/flow/decorators/workflow.js";
 import { WorkflowFinish } from "../../src/flow/decorators/workflow-finish.js";
 import { WorkflowStart } from "../../src/flow/decorators/workflow-start.js";
-import { Ttl } from "../../src/units/index.js";
+import { Ttl, seconds } from "../../src/units/index.js";
 import { onStart } from "../helpers/flow.js";
 
 @WorkflowFinish({
@@ -75,7 +75,13 @@ class Wrapper {
   constructor(readonly mail: MailClient) {}
 }
 
-@Action({ name: "reads-action", description: "x", effect: "read-only", deps: [Reader, Calculator] })
+@Action({
+  timeout: seconds(30),
+  name: "reads-action",
+  description: "x",
+  effect: "read-only",
+  deps: [Reader, Calculator],
+})
 class ReadsAction {
   constructor(
     readonly reader: Reader,
@@ -86,7 +92,13 @@ class ReadsAction {
   }
 }
 
-@Action({ name: "mail-read-action", description: "x", effect: "read-only", deps: [MailClient] })
+@Action({
+  timeout: seconds(30),
+  name: "mail-read-action",
+  description: "x",
+  effect: "read-only",
+  deps: [MailClient],
+})
 class MailReadAction {
   constructor(readonly mail: MailClient) {}
   execute(): Promise<void> {
@@ -94,7 +106,13 @@ class MailReadAction {
   }
 }
 
-@Action({ name: "upsert-read-action", description: "x", effect: "read-only", deps: [Upserter] })
+@Action({
+  timeout: seconds(30),
+  name: "upsert-read-action",
+  description: "x",
+  effect: "read-only",
+  deps: [Upserter],
+})
 class UpsertReadAction {
   constructor(readonly upsert: Upserter) {}
   execute(): Promise<void> {
@@ -102,7 +120,13 @@ class UpsertReadAction {
   }
 }
 
-@Action({ name: "wrapped-read-action", description: "x", effect: "read-only", deps: [Wrapper] })
+@Action({
+  timeout: seconds(30),
+  name: "wrapped-read-action",
+  description: "x",
+  effect: "read-only",
+  deps: [Wrapper],
+})
 class WrappedReadAction {
   constructor(readonly wrapper: Wrapper) {}
   execute(): Promise<void> {
@@ -111,6 +135,7 @@ class WrappedReadAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "mail-repeat-action",
   description: "x",
   effect: "at-least-once",
@@ -165,6 +190,7 @@ class UnderstatedDesk {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "lookup-read-action",
   description: "x",
   effect: "read-only",
@@ -178,6 +204,7 @@ class LookupReadAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "writes-read-action",
   description: "x",
   effect: "read-only",
@@ -212,7 +239,13 @@ describe("#1459 AC5: one class, a reading port and a writing port", () => {
 const MAILER = new InjectionToken<{ send(): void }>("mailer", { effect: "writes-external" });
 const PLAIN = new InjectionToken<{ readonly limit: number }>("limits");
 
-@Action({ name: "token-read-action", description: "x", effect: "read-only", deps: [MAILER] })
+@Action({
+  timeout: seconds(30),
+  name: "token-read-action",
+  description: "x",
+  effect: "read-only",
+  deps: [MAILER],
+})
 class TokenReadAction {
   constructor(readonly mailer: { send(): void }) {}
   execute(): Promise<void> {
@@ -220,7 +253,13 @@ class TokenReadAction {
   }
 }
 
-@Action({ name: "plain-token-action", description: "x", effect: "read-only", deps: [PLAIN] })
+@Action({
+  timeout: seconds(30),
+  name: "plain-token-action",
+  description: "x",
+  effect: "read-only",
+  deps: [PLAIN],
+})
 class PlainTokenAction {
   constructor(readonly limits: { readonly limit: number }) {}
   execute(): Promise<void> {
@@ -271,7 +310,13 @@ class SilentServer extends McpServerClient<never> {}
 @A2AAgent({ name: "peer-a2a-agent", url: "https://peer.example", effect: "reads" })
 class ReadingPeer extends A2AClient {}
 
-@Action({ name: "files-read-action", description: "x", effect: "read-only", deps: [FilesServer] })
+@Action({
+  timeout: seconds(30),
+  name: "files-read-action",
+  description: "x",
+  effect: "read-only",
+  deps: [FilesServer],
+})
 class FilesReadAction {
   constructor(readonly files: FilesServer) {}
   execute(): Promise<void> {
@@ -279,7 +324,13 @@ class FilesReadAction {
   }
 }
 
-@Action({ name: "silent-read-action", description: "x", effect: "read-only", deps: [SilentServer] })
+@Action({
+  timeout: seconds(30),
+  name: "silent-read-action",
+  description: "x",
+  effect: "read-only",
+  deps: [SilentServer],
+})
 class SilentReadAction {
   constructor(readonly silent: SilentServer) {}
   execute(): Promise<void> {
@@ -287,7 +338,13 @@ class SilentReadAction {
   }
 }
 
-@Action({ name: "peer-read-action", description: "x", effect: "read-only", deps: [ReadingPeer] })
+@Action({
+  timeout: seconds(30),
+  name: "peer-read-action",
+  description: "x",
+  effect: "read-only",
+  deps: [ReadingPeer],
+})
 class PeerReadAction {
   constructor(readonly peer: ReadingPeer) {}
   execute(): Promise<void> {
@@ -347,7 +404,7 @@ describe("#1459: @AllowAmbientEffects, the one escape hatch of this check", () =
 
   it("does not exempt an action from declaring its effect", () => {
     @AllowAmbientEffects({ reason: "a health probe of our own service" })
-    @Action({ name: "silent-probe-action", description: "x" } as never)
+    @Action({ timeout: seconds(30), name: "silent-probe-action", description: "x" } as never)
     class SilentProbe {
       execute(): Promise<void> {
         return Promise.resolve();

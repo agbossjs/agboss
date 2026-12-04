@@ -222,6 +222,7 @@ export class ExpiryRefundAgent {}
 
 /** The escalation: a person takes the order over. */
 @Action({
+  timeout: seconds(30),
   name: "escalate-refund-action",
   description: "Hands the refund to a person",
   effect: "read-only",
@@ -236,6 +237,7 @@ export class EscalateRefundAction implements ActionHandler<EscalateRefundAction>
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "agent-expiry-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -261,6 +263,7 @@ export class AgentBareWorkflowStart {}
 
 /** Nothing catches the failure: the run fails with it. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "agent-bare-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -298,6 +301,7 @@ export class AgentBatchSummaryDto {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "agent-batch-action",
   description: "What was refunded",
   effect: "read-only",
@@ -321,6 +325,7 @@ export class AgentBatchAction {
 export class AgentBatchWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "agent-batch-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -376,6 +381,7 @@ export class ExpiryHoldAgent {}
 export class AgentGatedWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "agent-gated-action",
   description: "Both done",
   effect: "read-only",
@@ -398,6 +404,7 @@ export class AgentGatedAction {
 export class AgentGatedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "agent-gated-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

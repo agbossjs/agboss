@@ -98,7 +98,7 @@ export class ReadFile {
   name: "greeter-agent",
   description: "Greets people",
   model: "test/alpha",
-  reasoning: Reasoning.on({ effort: ReasoningEffort.Low }),
+  reasoning: Reasoning.on({ effort: ReasoningEffort.Low, budget: { tokens: 2000 } }),
   tools: [GreetTool, ReadFile],
   prompt: "./greeter.prompt.md",
   promptVariables: { language: "Hebrew" },

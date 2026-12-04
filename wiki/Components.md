@@ -315,6 +315,7 @@ Code without a model, a node of the flow (`.toAction(ChargeAction)`):
 
 ```ts no-check: a fragment — the DTOs are declared by the project
 @Action({
+  timeout: seconds(30),
   name: "charge-action",
   description: "Charges the card",
   effect: "at-least-once", reason: "the payment service takes the step's idempotency key, so a repeat is one charge",

@@ -70,6 +70,7 @@ import { usd } from "@agboss/core/units";
 export class EchoWorkflowStart {}
 
 @Action({
+  timeout: 30000,
   name: "echo-action",
   description: "Answers the message with itself",
   input: { message: WorkflowStartTextDto },

@@ -132,8 +132,10 @@ import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { TicketFiledDto } from "../dto/ticket-filed.dto.js";
 import { TicketDto } from "../dto/ticket.dto.js";
 import { TriageDto } from "../dto/triage.dto.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "file-ticket-action",
   description: "Files the ticket in its queue",
   effect: "at-least-once", reason: "the tracker keys a ticket by the step's idempotency key, so a repeat is one ticket",
@@ -173,8 +175,10 @@ import { TicketDto } from "../../dto/ticket.dto.js";
 import { TriageDto } from "../../dto/triage.dto.js";
 import { TicketFiledWorkflowFinish } from "./ticket-filed.workflow-finish.js";
 import { TicketWorkflowStart } from "./ticket.workflow-start.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "ticket-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -301,8 +305,10 @@ import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { ChargeResultDto } from "../dto/charge-result.dto.js";
 import { CreditApprovalDto } from "../dto/credit-approval.dto.js";
 import { CreditOrderDto } from "../dto/credit-order.dto.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "charge-order-action",
   description: "Charges the order",
   effect: "at-least-once", reason: "the payment gateway deduplicates on the step's idempotency key, so a repeat is one charge",
@@ -435,8 +441,10 @@ import { CreditAnswerWorkflowFinish } from "./credit-answer.workflow-finish.js";
 import { CreditWorkflowStart } from "./credit.workflow-start.js";
 import { OrderChargedWorkflowFinish } from "./order-charged.workflow-finish.js";
 import { OrderHeldWorkflowFinish } from "./order-held.workflow-finish.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "credit-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -597,8 +605,10 @@ import { Action, ExecutionContext } from "@agboss/core";
 import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { OfferDraftDto } from "../dto/offer-draft.dto.js";
 import { OfferSentDto } from "../dto/offer-sent.dto.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "send-offer-action",
   description: "Sends the approved offer",
   effect: "at-least-once", reason: "a repeated offer mail is a duplicate the candidate can ignore",
@@ -620,8 +630,10 @@ export class SendOfferAction implements ActionHandler<SendOfferAction> {
 import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf } from "@agboss/core";
 import { CandidateShortlistDto } from "../dto/candidate-shortlist.dto.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "notify-recruiter-action",
   description: "Tells the recruiter the offer needs a person",
   effect: "at-least-once", reason: "a duplicate notice to the recruiter is acceptable",
@@ -679,8 +691,10 @@ import { OfferSentDto } from "../../dto/offer-sent.dto.js";
 import { OfferFailedWorkflowFinish } from "./offer-failed.workflow-finish.js";
 import { OfferSentWorkflowFinish } from "./offer-sent.workflow-finish.js";
 import { OfferWorkflowStart } from "./offer.workflow-start.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "offer-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -872,8 +886,10 @@ import { Action, listOf } from "@agboss/core";
 import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { SectionNotesDto } from "../dto/section-notes.dto.js";
 import { SectionReviewDto } from "../dto/section-review.dto.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "section-notes-action",
   description: "Merges the section reviews",
   effect: "read-only",
@@ -895,8 +911,10 @@ import { FactCheckDto } from "../dto/fact-check.dto.js";
 import { ReviewSummaryDto } from "../dto/review-summary.dto.js";
 import { SectionNotesDto } from "../dto/section-notes.dto.js";
 import { StyleNotesDto } from "../dto/style-notes.dto.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "review-summary-action",
   description: "Merges every review into one plan",
   effect: "read-only",
@@ -916,8 +934,9 @@ export class ReviewSummaryAction implements ActionHandler<ReviewSummaryAction> {
 import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf } from "@agboss/core";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "archive-article-action", description: "Archives the article", effect: "at-least-once", reason: "archiving the same article twice leaves one archived copy", input: { article: WorkflowStartTextDto } })
+@Action({ name: "archive-article-action", description: "Archives the article", effect: "at-least-once", reason: "archiving the same article twice leaves one archived copy", input: { article: WorkflowStartTextDto }, timeout: seconds(30) })
 export class ArchiveArticleAction implements ActionHandler<ArchiveArticleAction> {
   async execute(input: InputOf<ArchiveArticleAction>): Promise<void> {
     await Promise.resolve(input.article.text.length);
@@ -929,8 +948,9 @@ export class ArchiveArticleAction implements ActionHandler<ArchiveArticleAction>
 import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf } from "@agboss/core";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "index-article-action", description: "Indexes the article for search", effect: "at-least-once", reason: "indexing the same article twice leaves one index entry", input: { article: WorkflowStartTextDto } })
+@Action({ name: "index-article-action", description: "Indexes the article for search", effect: "at-least-once", reason: "indexing the same article twice leaves one index entry", input: { article: WorkflowStartTextDto }, timeout: seconds(30) })
 export class IndexArticleAction implements ActionHandler<IndexArticleAction> {
   async execute(input: InputOf<IndexArticleAction>): Promise<void> {
     await Promise.resolve(input.article.text.length);
@@ -997,8 +1017,10 @@ import { ArticlePublishedWorkflowFinish } from "./article-published.workflow-fin
 import { ArticleReviewWorkflowStart } from "./article-review.workflow-start.js";
 import { ReviewIncompleteWorkflowFinish } from "./review-incomplete.workflow-finish.js";
 import { ReviewSummaryWorkflowFinish } from "./review-summary.workflow-finish.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "article-review-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -1204,8 +1226,10 @@ import { SupportReplyDto } from "../../dto/support-reply.dto.js";
 import { SupportLaunchRouter } from "../../routers/support-launch/support-launch.router.js";
 import { SupportLaunchWorkflowStart } from "./support-launch.workflow-start.js";
 import { SupportReplyWorkflowFinish } from "./support-reply.workflow-finish.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "support-launch-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -1429,6 +1453,7 @@ import { RiskPanelAgent } from "../../agents/risk-panel/risk-panel.agent.js";
 import { SkillsPanelAgent } from "../../agents/skills-panel/skills-panel.agent.js";
 
 @Arbiter({
+  maxModelCalls: 4,
   name: "panel-score-arbiter",
   model: "typesafe/jev-1.13",
   modelProvider: DecisionsModelProvider,
@@ -1470,6 +1495,7 @@ import { PanelVerdictWorkflowFinish } from "./panel-verdict.workflow-finish.js";
 import { PanelWorkflowStart } from "./panel.workflow-start.js";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "panel-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -1615,7 +1641,7 @@ export class DealUnreviewedWorkflowFinish {}
 
 ```ts file=src/deal/workflows/deal/deal.workflow.ts
 import { StepError, Workflow, listOf, onStart, toAgent, toFinish, Ttl } from "@agboss/core";
-import { minutes } from "@agboss/core/units";
+import { minutes, seconds } from "@agboss/core/units";
 import { DealCriticAgent } from "../../agents/deal-critic/deal-critic.agent.js";
 import { DealLegalAgent } from "../../agents/deal-legal/deal-legal.agent.js";
 import { DealReportAgent } from "../../agents/deal-report/deal-report.agent.js";
@@ -1631,6 +1657,7 @@ import { DealUnreviewedWorkflowFinish } from "./deal-unreviewed.workflow-finish.
 import { DealWorkflowStart } from "./deal.workflow-start.js";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "deal-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -1756,8 +1783,10 @@ import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { VendorCheckFailedDto } from "../dto/vendor-check-failed.dto.js";
 import { VendorDto } from "../dto/vendor.dto.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "mark-vendor-failed-action",
   description: "Records that the vendor could not be checked",
   effect: "read-only",
@@ -1817,8 +1846,10 @@ import { VendorCheckFailedWorkflowFinish } from "./vendor-check-failed.workflow-
 import { VendorCheckWorkflowStart } from "./vendor-check.workflow-start.js";
 import { VendorRejectedWorkflowFinish } from "./vendor-rejected.workflow-finish.js";
 import { VendorScoredWorkflowFinish } from "./vendor-scored.workflow-finish.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "vendor-check-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -1939,8 +1970,10 @@ import { VendorDto } from "../../dto/vendor.dto.js";
 import { VendorCheckWorkflow } from "../vendor-check/vendor-check.workflow.js";
 import { VendorRankingWorkflowFinish } from "./vendor-ranking.workflow-finish.js";
 import { VendorScreeningWorkflowStart } from "./vendor-screening.workflow-start.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "vendor-screening-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -1978,11 +2011,13 @@ import { SingleVendorRejectedWorkflowFinish } from "./single-vendor-rejected.wor
 import { SingleVendorScoredWorkflowFinish } from "./single-vendor-scored.workflow-finish.js";
 import { SingleVendorWorkflowStart } from "./single-vendor.workflow-start.js";
 import { VendorCrashedWorkflowFinish } from "./vendor-crashed.workflow-finish.js";
+import { seconds } from "@agboss/core/units";
 
 // another parent, one child: its result is one of its finishes' classes — one case per class.
 // (In one workflow a child class is one node: a per-item launch and a single launch of it are
 // [launch.branch-continued] — a launched branch is continued only by its join.)
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "single-vendor-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -2044,8 +2079,9 @@ import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { PaymentDoneDto } from "../dto/payment-done.dto.js";
 import { PaymentRequestDto } from "../dto/payment-request.dto.js";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "charge-card-action", description: "Charges the card", effect: "at-least-once", reason: "the card processor deduplicates on the step's idempotency key, so a repeat is one charge", input: { payment: PaymentRequestDto }, output: PaymentDoneDto })
+@Action({ name: "charge-card-action", description: "Charges the card", effect: "at-least-once", reason: "the card processor deduplicates on the step's idempotency key, so a repeat is one charge", input: { payment: PaymentRequestDto }, output: PaymentDoneDto, timeout: seconds(30) })
 export class ChargeCardAction implements ActionHandler<ChargeCardAction> {
   execute(input: InputOf<ChargeCardAction>): Promise<OutputOf<ChargeCardAction>> {
     return Promise.resolve({ receipt: `card:${input.payment.paymentId}` });
@@ -2058,8 +2094,9 @@ import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { PaymentDoneDto } from "../dto/payment-done.dto.js";
 import { PaymentRequestDto } from "../dto/payment-request.dto.js";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "send-invoice-action", description: "Sends an invoice instead", effect: "at-least-once", reason: "a repeated invoice mail is a duplicate the customer can ignore", input: { payment: PaymentRequestDto }, output: PaymentDoneDto })
+@Action({ name: "send-invoice-action", description: "Sends an invoice instead", effect: "at-least-once", reason: "a repeated invoice mail is a duplicate the customer can ignore", input: { payment: PaymentRequestDto }, output: PaymentDoneDto, timeout: seconds(30) })
 export class SendInvoiceAction implements ActionHandler<SendInvoiceAction> {
   execute(input: InputOf<SendInvoiceAction>): Promise<OutputOf<SendInvoiceAction>> {
     return Promise.resolve({ receipt: `invoice:${input.payment.paymentId}` });
@@ -2098,8 +2135,10 @@ import { PaymentDoneDto } from "../../dto/payment-done.dto.js";
 import { PaymentRequestDto } from "../../dto/payment-request.dto.js";
 import { InvoicedWorkflowFinish } from "./invoiced.workflow-finish.js";
 import { PaymentRecoveryWorkflowStart } from "./payment-recovery.workflow-start.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "payment-recovery-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -2121,8 +2160,10 @@ import { PaymentRecoveryWorkflow } from "../payment-recovery/payment-recovery.wo
 import { PaidWorkflowFinish } from "./paid.workflow-finish.js";
 import { PayWorkflowStart } from "./pay.workflow-start.js";
 import { RecoveredWorkflowFinish } from "./recovered.workflow-finish.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "pay-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -2238,8 +2279,9 @@ export class TopicResearcherAgent {}
 import { Action, listOf } from "@agboss/core";
 import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { TopicDto } from "../dto/topic.dto.js";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "split-topic-action", description: "Splits a broad topic in three", effect: "read-only", input: { topic: TopicDto }, output: listOf(TopicDto) })
+@Action({ name: "split-topic-action", description: "Splits a broad topic in three", effect: "read-only", input: { topic: TopicDto }, output: listOf(TopicDto), timeout: seconds(30) })
 export class SplitTopicAction implements ActionHandler<SplitTopicAction> {
   execute(input: InputOf<SplitTopicAction>): Promise<OutputOf<SplitTopicAction>> {
     const { topic, level } = input.topic;
@@ -2270,8 +2312,9 @@ import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { TopicFailedDto } from "../dto/topic-failed.dto.js";
 import { TopicDto } from "../dto/topic.dto.js";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "mark-topic-failed-action", description: "Records a failed topic", effect: "read-only", input: { topic: TopicDto }, output: TopicFailedDto })
+@Action({ name: "mark-topic-failed-action", description: "Records a failed topic", effect: "read-only", input: { topic: TopicDto }, output: TopicFailedDto, timeout: seconds(30) })
 export class MarkTopicFailedAction implements ActionHandler<MarkTopicFailedAction> {
   execute(input: InputOf<MarkTopicFailedAction>): Promise<OutputOf<MarkTopicFailedAction>> {
     return Promise.resolve({ topic: input.topic.topic });
@@ -2308,8 +2351,10 @@ import { TopicDto } from "../../dto/topic.dto.js";
 import { TopicFailedWorkflowFinish } from "./topic-failed.workflow-finish.js";
 import { TopicReportWorkflowFinish } from "./topic-report.workflow-finish.js";
 import { TopicResearchWorkflowStart } from "./topic-research.workflow-start.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "topic-research-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -2433,9 +2478,10 @@ export class OrderWorkflowStart {}
 import { Action, ExecutionContext } from "@agboss/core";
 import type { ActionHandler, InputOf } from "@agboss/core";
 import { StockReservationDto } from "../dto/stock-reservation.dto.js";
+import { seconds } from "@agboss/core/units";
 
 // the undo actions: ordinary actions, safe to run twice (they get an idempotency key like any step)
-@Action({ name: "release-stock-action", description: "Releases the reserved stock", effect: "idempotent", input: { reservation: StockReservationDto }, deps: [ExecutionContext] })
+@Action({ name: "release-stock-action", description: "Releases the reserved stock", effect: "idempotent", input: { reservation: StockReservationDto }, deps: [ExecutionContext], timeout: seconds(30) })
 export class ReleaseStockAction implements ActionHandler<ReleaseStockAction> {
   constructor(private readonly executionContext: ExecutionContext) {}
 
@@ -2449,8 +2495,9 @@ export class ReleaseStockAction implements ActionHandler<ReleaseStockAction> {
 import { Action, ExecutionContext } from "@agboss/core";
 import type { ActionHandler, InputOf } from "@agboss/core";
 import { CardPaymentDto } from "../dto/card-payment.dto.js";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "refund-card-action", description: "Refunds the card", effect: "idempotent", input: { payment: CardPaymentDto }, deps: [ExecutionContext] })
+@Action({ name: "refund-card-action", description: "Refunds the card", effect: "idempotent", input: { payment: CardPaymentDto }, deps: [ExecutionContext], timeout: seconds(30) })
 export class RefundCardAction implements ActionHandler<RefundCardAction> {
   constructor(private readonly executionContext: ExecutionContext) {}
 
@@ -2464,8 +2511,9 @@ export class RefundCardAction implements ActionHandler<RefundCardAction> {
 import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf } from "@agboss/core";
 import { OrderShippedDto } from "../dto/order-shipped.dto.js";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "confirm-order-action", description: "Confirms the order: nothing is undone after it", effect: "at-least-once", reason: "confirming a confirmed order changes nothing", input: { shipped: OrderShippedDto } })
+@Action({ name: "confirm-order-action", description: "Confirms the order: nothing is undone after it", effect: "at-least-once", reason: "confirming a confirmed order changes nothing", input: { shipped: OrderShippedDto }, timeout: seconds(30) })
 export class ConfirmOrderAction implements ActionHandler<ConfirmOrderAction> {
   async execute(input: InputOf<ConfirmOrderAction>): Promise<void> {
     await Promise.resolve(input.shipped.trackingNumber);
@@ -2479,9 +2527,11 @@ import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { OrderRequestDto } from "../dto/order-request.dto.js";
 import { StockReservationDto } from "../dto/stock-reservation.dto.js";
 import { ReleaseStockAction } from "./release-stock.action.js";
+import { seconds } from "@agboss/core/units";
 
 // the undoable actions: each names its undo; the payment also its commit point
 @Action({
+  timeout: seconds(30),
   name: "reserve-stock-action",
   description: "Reserves the stock",
   effect: "at-least-once", reason: "the warehouse reserves by the step's idempotency key, so a repeat is one reservation",
@@ -2503,8 +2553,10 @@ import { CardPaymentDto } from "../dto/card-payment.dto.js";
 import { OrderRequestDto } from "../dto/order-request.dto.js";
 import { ConfirmOrderAction } from "./confirm-order.action.js";
 import { RefundCardAction } from "./refund-card.action.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "charge-order-card-action",
   description: "Charges the card",
   effect: "at-least-once", reason: "the card processor deduplicates on the step's idempotency key, so a repeat is one charge",
@@ -2525,8 +2577,9 @@ import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { OrderRequestDto } from "../dto/order-request.dto.js";
 import { OrderShippedDto } from "../dto/order-shipped.dto.js";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "ship-order-action", description: "Hands the order to the carrier", effect: "at-least-once", reason: "the carrier books by the step's idempotency key, so a repeat is one shipment", input: { order: OrderRequestDto }, output: OrderShippedDto })
+@Action({ name: "ship-order-action", description: "Hands the order to the carrier", effect: "at-least-once", reason: "the carrier books by the step's idempotency key, so a repeat is one shipment", input: { order: OrderRequestDto }, output: OrderShippedDto, timeout: seconds(30) })
 export class ShipOrderAction implements ActionHandler<ShipOrderAction> {
   execute(input: InputOf<ShipOrderAction>): Promise<OutputOf<ShipOrderAction>> {
     return Promise.resolve({ trackingNumber: `track-${input.order.orderId}` });
@@ -2538,8 +2591,9 @@ export class ShipOrderAction implements ActionHandler<ShipOrderAction> {
 import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf } from "@agboss/core";
 import { OrderRequestDto } from "../dto/order-request.dto.js";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "notify-finance-action", description: "Tells finance a refund failed", effect: "at-least-once", reason: "a duplicate notice to the finance team is acceptable", input: { order: OrderRequestDto } })
+@Action({ name: "notify-finance-action", description: "Tells finance a refund failed", effect: "at-least-once", reason: "a duplicate notice to the finance team is acceptable", input: { order: OrderRequestDto }, timeout: seconds(30) })
 export class NotifyFinanceAction implements ActionHandler<NotifyFinanceAction> {
   async execute(input: InputOf<NotifyFinanceAction>): Promise<void> {
     await Promise.resolve(input.order.orderId);
@@ -2581,8 +2635,10 @@ import { PaymentProviderError } from "../../errors/payment-provider.error.js";
 import { OrderFailedWorkflowFinish } from "./order-failed.workflow-finish.js";
 import { OrderShippedWorkflowFinish } from "./order-shipped.workflow-finish.js";
 import { OrderWorkflowStart } from "./order.workflow-start.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "order-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -2668,8 +2724,9 @@ export class TripWorkflowStart {}
 import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf } from "@agboss/core";
 import { FlightBookingDto } from "../dto/flight-booking.dto.js";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "cancel-flight-action", description: "Cancels the flight", effect: "idempotent", input: { flight: FlightBookingDto } })
+@Action({ name: "cancel-flight-action", description: "Cancels the flight", effect: "idempotent", input: { flight: FlightBookingDto }, timeout: seconds(30) })
 export class CancelFlightAction implements ActionHandler<CancelFlightAction> {
   async execute(input: InputOf<CancelFlightAction>): Promise<void> {
     await Promise.resolve(input.flight.bookingId);
@@ -2681,8 +2738,9 @@ export class CancelFlightAction implements ActionHandler<CancelFlightAction> {
 import { Action } from "@agboss/core";
 import type { ActionHandler, InputOf } from "@agboss/core";
 import { HotelBookingDto } from "../dto/hotel-booking.dto.js";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "cancel-hotel-action", description: "Cancels the hotel", effect: "idempotent", input: { hotel: HotelBookingDto } })
+@Action({ name: "cancel-hotel-action", description: "Cancels the hotel", effect: "idempotent", input: { hotel: HotelBookingDto }, timeout: seconds(30) })
 export class CancelHotelAction implements ActionHandler<CancelHotelAction> {
   async execute(input: InputOf<CancelHotelAction>): Promise<void> {
     await Promise.resolve(input.hotel.bookingId);
@@ -2696,8 +2754,9 @@ import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { FlightBookingDto } from "../dto/flight-booking.dto.js";
 import { TripRequestDto } from "../dto/trip-request.dto.js";
 import { CancelFlightAction } from "./cancel-flight.action.js";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "book-flight-action", description: "Books the flight", effect: "at-least-once", reason: "the airline books by the step's idempotency key, so a repeat is one booking", input: { request: TripRequestDto }, output: FlightBookingDto, compensateWith: CancelFlightAction })
+@Action({ name: "book-flight-action", description: "Books the flight", effect: "at-least-once", reason: "the airline books by the step's idempotency key, so a repeat is one booking", input: { request: TripRequestDto }, output: FlightBookingDto, compensateWith: CancelFlightAction, timeout: seconds(30) })
 export class BookFlightAction implements ActionHandler<BookFlightAction> {
   execute(input: InputOf<BookFlightAction>): Promise<OutputOf<BookFlightAction>> {
     return Promise.resolve({ bookingId: `flight-${input.request.destination}` });
@@ -2711,8 +2770,9 @@ import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { HotelBookingDto } from "../dto/hotel-booking.dto.js";
 import { TripRequestDto } from "../dto/trip-request.dto.js";
 import { CancelHotelAction } from "./cancel-hotel.action.js";
+import { seconds } from "@agboss/core/units";
 
-@Action({ name: "book-hotel-action", description: "Books the hotel", effect: "at-least-once", reason: "the hotel books by the step's idempotency key, so a repeat is one booking", input: { request: TripRequestDto }, output: HotelBookingDto, compensateWith: CancelHotelAction })
+@Action({ name: "book-hotel-action", description: "Books the hotel", effect: "at-least-once", reason: "the hotel books by the step's idempotency key, so a repeat is one booking", input: { request: TripRequestDto }, output: HotelBookingDto, compensateWith: CancelHotelAction, timeout: seconds(30) })
 export class BookHotelAction implements ActionHandler<BookHotelAction> {
   execute(input: InputOf<BookHotelAction>): Promise<OutputOf<BookHotelAction>> {
     return Promise.resolve({ bookingId: `hotel-${input.request.destination}` });
@@ -2746,8 +2806,10 @@ import type { ActionHandler, InputOf, OutputOf } from "@agboss/core";
 import { FlightBookingDto } from "../dto/flight-booking.dto.js";
 import { HotelBookingDto } from "../dto/hotel-booking.dto.js";
 import { TripBookedDto } from "../dto/trip-booked.dto.js";
+import { seconds } from "@agboss/core/units";
 
 @Action({
+  timeout: seconds(30),
   name: "trip-booked-action",
   description: "Both bookings, as one answer",
   effect: "read-only",
@@ -2775,8 +2837,10 @@ import { BookingFailedError } from "../../errors/booking-failed.error.js";
 import { TripBookedWorkflowFinish } from "./trip-booked.workflow-finish.js";
 import { TripNotBookedWorkflowFinish } from "./trip-not-booked.workflow-finish.js";
 import { TripWorkflowStart } from "./trip.workflow-start.js";
+import { seconds } from "@agboss/core/units";
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "trip-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

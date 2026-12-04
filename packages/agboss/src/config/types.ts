@@ -1,7 +1,7 @@
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { AgentFilesSchema } from "../files/files-schema.js";
 import type { PromptInput } from "../components/prompt-input.js";
-import type { AgentSettings, AgentsConfig, MaxTokens } from "./settings-types.js";
+import type { AgentSettings, AgentsConfig } from "./settings-types.js";
 import type { ModelPrice } from "../models/cost.js";
 import { ModelKind } from "../models/model-kind.js";
 
@@ -13,42 +13,30 @@ import { CompactionStrategy, CUSTOM_COMPACTION } from "../memory/memory.decorato
 
 /** Limits without a number (#120 S132): enums, next to each other — one spelling per value. */
 
-/** A token limit: `TokenLimit.ModelMax` — no ceiling of our own, what the model allows. */
-export enum TokenLimit {
-  ModelMax = "max",
-}
-
 /** A window without a limit: `uncompactedTurns: TurnLimit.All` — every turn of the thread in full. */
 export enum TurnLimit {
   All = "all",
 }
 
-/** OpenRouter `reasoning.effort` levels. "none" disables thinking (not accepted by every model). */
-export const THINKING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
+/** An output ceiling: a whole number of tokens from 1 (#1462: no "model's maximum"). */
+export const MaxTokensSchema = z.number().int().positive();
 
-export const MaxTokensSchema = z.union([
-  z.number().int().positive(),
-  z.literal(TokenLimit.ModelMax),
-]);
-
-/** A `Reasoning` value (`@agboss/core/models`): `Reasoning.on({ effort, budget })`, `off()`, `modelDecides()`. */
+/** A `Reasoning` value (`@agboss/core/models`): `Reasoning.on({ budget, effort? })` with a bound, or `off()` (#1462). */
 export const ReasoningValueSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("model-decides") }),
   z.object({
     kind: z.literal("on"),
     effort: z.enum(ReasoningEffort).optional(),
-    budget: z.object({ tokens: z.number().int().positive() }).optional(),
+    budget: z.object({ tokens: z.number().int().positive() }),
   }),
   z.object({ kind: z.literal("off") }),
 ]);
 
 /**
- * A component's reasoning until #152 brings `reasoning` to the decorators: "default" = the model
- * decides, an effort level ("none" = off), `{ budgetTokens }`, or a `Reasoning` value.
+ * A component's reasoning until #152 brings `reasoning` to the decorators: "none" = off,
+ * `{ budgetTokens }`, or a `Reasoning` value. Every way of thinking has a bound (#1462).
  */
 export const ThinkingSchema = z.union([
-  z.literal("default"),
-  z.enum(THINKING_EFFORTS),
+  z.literal("none"),
   z.object({ budgetTokens: z.number().int().positive() }),
   ReasoningValueSchema,
 ]);
@@ -67,16 +55,13 @@ export const PromptCachingValueSchema = z.discriminatedUnion("kind", [
 /** A component's prompt caching until #152: true = the provider's, false = off, or a `PromptCaching`. */
 export const CacheSettingSchema = z.union([z.boolean(), PromptCachingValueSchema]);
 
-/** Output ceiling when a workflow sets none — a model stuck in a loop stops here. `TokenLimit.ModelMax` = no ceiling. */
-export const DEFAULT_MAX_TOKENS = 8192;
-
 /**
  * Defaults for every chat model (agents and LLM routers). Reasoning and caching default to the
  * model provider's (`@ModelProvider`); timeouts, retries and request fields live on the provider.
  */
 export const ChatDefaultsSchema = z.object({
   temperature: z.number().min(0).max(2),
-  /** Default 8 192 (`DEFAULT_MAX_TOKENS`); `TokenLimit.ModelMax` for no ceiling. */
+  /** The output ceiling of every chat model that sets none — required through the cascade (`[limits.max-tokens-required]`, #1462). */
   maxTokens: MaxTokensSchema.optional(),
   thinking: ThinkingSchema.optional(),
   cache: CacheSettingSchema.optional(),
@@ -202,6 +187,8 @@ export const AgentsConfigSchema = z.object({
         maxResultSize: z.number().int().positive().optional(),
       })
       .optional(),
+    /** The wall-clock bound of the user code that sets none (#1462), in milliseconds. */
+    actions: z.object({ timeout: z.number().int().positive().optional() }).optional(),
     /** Recent turns every agent and model router sees in full (workflow over application; 5). */
     uncompactedTurns: UncompactedTurnsSchema,
   }),
@@ -247,7 +234,8 @@ export type AgentPrompts<TName extends string> = Readonly<Record<TName, PromptIn
 export interface ResolvedModelSettings {
   readonly model: string;
   readonly temperature: number;
-  readonly maxTokens: MaxTokens;
+  /** Never unset in a call: the cascade resolved it or assembly refused (`[limits.max-tokens-required]`). */
+  readonly maxTokens: number;
   readonly reasoning?: Reasoning | undefined;
   readonly promptCaching?: PromptCaching | undefined;
   /** The provider's price table entry for the model; none = the provider reports the cost. */

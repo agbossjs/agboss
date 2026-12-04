@@ -23,6 +23,7 @@ import { HttpAuthResult, HttpAuthenticator } from "../../src/index.js";
 import { LocalModelProvider } from "../models/providers.fixture.js";
 
 @Judge({
+  maxModelCalls: 4,
   name: "a2a-audit-judge",
   model: "local/judge",
   output: PlainTextDto,

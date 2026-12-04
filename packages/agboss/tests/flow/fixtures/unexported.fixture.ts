@@ -32,6 +32,7 @@ class HiddenAgent {}
 export class HiddenWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "hidden-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

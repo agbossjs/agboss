@@ -19,6 +19,7 @@ import { onStart, toFinish } from "../../helpers/flow.js";
 import { RecordingLogger } from "../../helpers/log.js";
 import { ItemDto, ItemResultDto } from "../../flow/runtime/fixtures/fan-out.workflow.js";
 import { BookItemAction, ConfirmBookingAction } from "./finished-undo.workflow.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #598 — a parent's side path on its child's own error class, taken the same way on every holder:
@@ -53,6 +54,7 @@ export function resetRoutes(): void {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "declinable-charge-action",
   description: "Charges the item; an item to fail is declined, a flaky one its first time only",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",

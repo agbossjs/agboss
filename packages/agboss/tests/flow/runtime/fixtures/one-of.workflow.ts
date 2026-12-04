@@ -12,6 +12,7 @@ import { Application } from "../../../../src/application/application.js";
 import { onStart, toAction } from "../../../helpers/flow.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
 import { BugDto, QuestionDto, ReportDto, TicketDto } from "./triage.workflow.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /**
  * The triage of `triage.workflow.ts` branched by `.toOneOf([…])` (#1275a): no DTO in the flow —
@@ -27,6 +28,7 @@ export class OtherDto {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "sort-action",
   description: "Sorts the ticket",
   effect: "read-only",
@@ -46,6 +48,7 @@ export class SortAction {
 export const ran: string[] = [];
 
 @Action({
+  timeout: seconds(30),
   name: "bug-report-action",
   description: "Reports a bug",
   effect: "read-only",
@@ -60,6 +63,7 @@ export class BugReportAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "ping-one-of-action",
   description: "Notes the question, reads nothing",
   effect: "read-only",
@@ -72,6 +76,7 @@ export class PingOneOfAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "question-report-action",
   description: "Reports a question",
   effect: "read-only",
@@ -87,6 +92,7 @@ export class QuestionReportAction {
 
 /** Reads no variant: the branch that takes the one left (`OtherDto`). */
 @Action({
+  timeout: seconds(30),
   name: "other-report-action",
   description: "Reports anything else",
   effect: "read-only",

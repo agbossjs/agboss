@@ -26,7 +26,7 @@ import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { RecordingLogger } from "../../helpers/log.js";
 import { onStart, skip, toAction, toFinish, toAgent, toRouter } from "../../helpers/flow.js";
 import { StepError } from "../../../src/core/error-families/step-errors.js";
-import { hours, minutes, days } from "../../../src/units/index.js";
+import { hours, minutes, days, seconds } from "../../../src/units/index.js";
 import { FraudAgent, PolicyAgent, RefundScoreDto, RiskAgent } from "./refund-panel.workflow.js";
 import {
   FinanceDeskRefundApprovalChannel,
@@ -104,6 +104,7 @@ const record = (input: ScoresInput): RefundDoneDto => {
 export class QuorumExpiryWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "quorum-expiry-action",
   description: "The counted scores",
   effect: "read-only",
@@ -124,6 +125,7 @@ export class QuorumExpiryAction {
 export class QuorumExpiryWorkflowFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "quorum-expiry-second-action",
   description: "The second group's scores",
   effect: "read-only",
@@ -145,6 +147,7 @@ export class QuorumExpirySecondWorkflowFinish {}
 
 /** Three reviewers, any two decide, up to three count, an hour. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-expiry-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -167,6 +170,7 @@ export class QuorumExpiryOneWorkflowStart {}
 
 /** The same panel where one counted answer is enough. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-expiry-one-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -264,6 +268,7 @@ export class QuorumExpiryShortWorkflowStart {}
 
 /** Own deadlines (30 minutes) earlier than the quorum's hour; no `.onError`: the launch fails. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-expiry-short-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -285,6 +290,7 @@ export class QuorumExpiryShortWorkflow {}
 export class QuorumExpiryShortOneWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-expiry-short-one-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -317,6 +323,7 @@ export class QuorumExpiryGroupsWorkflowStart {}
 
 /** The priority group needs all three reviewers; the other group is the quick scorer alone. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-expiry-groups-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -361,6 +368,7 @@ export class PlainExpiryEscalatedWorkflowFinish {}
 
 /** A plain `.join()` (FailFast): the short desk's expiry fails the launch; the third waits. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "plain-expiry-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -383,6 +391,7 @@ export class PlainExpiryHandledWorkflowStart {}
 
 /** The same join with `.onError(StepError.PauseExpired, …)`. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "plain-expiry-handled-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -419,6 +428,7 @@ export class SkipExpiryWorkflowStart {}
 
 /** A plain join where the short policy desk's branch is `Skip`: its expiry drops it. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "skip-expiry-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

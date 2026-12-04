@@ -16,6 +16,7 @@ import { execute, onStart } from "../helpers/flow.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { Reply } from "../testing/fixtures/desk.workflow.js";
 import { TestOpenRouterProvider } from "./providers.fixture.js";
+import { seconds } from "../../src/units/index.js";
 
 class NoteDto {
   @Text({ prompt: "the note" })
@@ -26,6 +27,7 @@ class NoteDto {
 class NoteWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "echo-note-action",
   description: "Echoes the note",
   effect: "read-only",
@@ -39,6 +41,7 @@ class EchoNoteAction {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "note-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -64,6 +67,7 @@ class ModelFreeApplication {}
 class NoteWriterAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "noted-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

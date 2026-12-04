@@ -105,6 +105,7 @@ function deployment({ application = [], root = [], own = [] }: Policies): {
   readonly root: Class;
 } {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "cr-child-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -114,6 +115,7 @@ function deployment({ application = [], root = [], own = [] }: Policies): {
   class CrChild {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "cr-root-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -149,6 +151,7 @@ async function describedHash(app: Class): Promise<string> {
 /** A root → a middle workflow with no agent, listing `middle` → the mailer child. */
 function nested(middle: readonly Class[]): Class {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "cr-leaf-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -171,6 +174,7 @@ function nested(middle: readonly Class[]): Class {
   class CrMiddleFinish {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "cr-middle-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -180,6 +184,7 @@ function nested(middle: readonly Class[]): Class {
   class CrMiddle {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "cr-root-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,

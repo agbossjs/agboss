@@ -24,6 +24,7 @@ import { hours, kilobytes, Ttl } from "../../src/units/index.js";
 import { fileReviewFlow } from "../a2a/fixtures/files.application.js";
 import { testFrame } from "../helpers/frame.js";
 import { ComponentOptions } from "../../src/components/component-options.js";
+import { seconds } from "../../src/units/index.js";
 
 const NOW = new Date("2026-01-05T09:00:00.000Z");
 const fileOf = (size: number, seed: number): FileDto =>
@@ -83,6 +84,7 @@ describe("#1316c: offloading", () => {
     @FilePolicy({ ttl: hours(1), maxFileSize: kilobytes(200), maxTotalFileSize: kilobytes(200) })
     class Roomy {}
     @Workflow({
+      defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
       name: "roomy-workflow",
       version: "1.0.0",
       historyTtl: Ttl.Forever,

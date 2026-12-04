@@ -99,6 +99,7 @@ export class RefundWorkflow {}
 ```ts
 /** Refunds the payment; safe to run twice: its step's key is the same on a retry or a resume. */
 @Action({
+  timeout: seconds(30),
   name: "refund-payment-action",
   description: "Refunds the payment",
   effect: "idempotent",

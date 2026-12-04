@@ -61,7 +61,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
         keys: ["childClaimTimeout", "shutdownTimeout", "maxConcurrentSteps", "compensationTimeout"],
       },
       defaults: {
-        keys: ["files", "models", "router", "guardrail", "tools", "workflows"],
+        keys: ["files", "models", "router", "guardrail", "tools", "actions", "workflows"],
         nested: {
           files: {
             keys: [
@@ -90,6 +90,9 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
           },
           tools: {
             keys: ["maxToolCalls", "maxResultSize"],
+          },
+          actions: {
+            keys: ["timeout"],
           },
           workflows: {
             keys: ["placement"],
@@ -122,7 +125,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
     ],
     nested: {
       defaults: {
-        keys: ["files", "models", "router", "guardrail", "tools"],
+        keys: ["files", "models", "router", "guardrail", "tools", "actions"],
         nested: {
           files: {
             keys: [
@@ -151,6 +154,9 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
           },
           tools: {
             keys: ["maxToolCalls", "maxResultSize"],
+          },
+          actions: {
+            keys: ["timeout"],
           },
         },
       },
@@ -203,6 +209,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
       "threshold",
       "model",
       "modelProvider",
+      "maxModelCalls",
       "deps",
     ],
   },
@@ -259,6 +266,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
       "reason",
       "timeout",
       "maxResultSize",
+      "maxModelCalls",
       "toolInterceptors",
       "excludeToolInterceptors",
       "input",
@@ -316,7 +324,16 @@ const FLOW: Readonly<Record<string, Shape>> = {
     },
   },
   ARBITER_KEYS: {
-    keys: ["name", "description", "model", "modelProvider", "prompt", "criteria", "deps"],
+    keys: [
+      "name",
+      "description",
+      "model",
+      "modelProvider",
+      "prompt",
+      "criteria",
+      "maxModelCalls",
+      "deps",
+    ],
   },
   ROUTER_KEYS: {
     keys: [

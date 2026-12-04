@@ -84,7 +84,7 @@ const priced = { model: "p/model", modelProvider: "priced-model-provider" } as c
 const config: AgentsConfigOf<string> = {
   name: "kinds-workflow",
   version: "1.0.0",
-  defaults: { models: { temperature: 0 }, uncompactedTurns: 5 },
+  defaults: { models: { temperature: 0, maxTokens: 1000 }, uncompactedTurns: 5 },
   agents: {
     "other-agent": {
       description: "Answers elsewhere",
@@ -103,7 +103,7 @@ describe("bughunt #2: each kind of model use is priced by its own provider and m
   it("a router, guardrail, arbiter or launch decider on a chat model (routerModelOf)", () => {
     const deps = {
       gateway: fakeGateway(),
-      chatDefaults: { temperature: 0 },
+      chatDefaults: { temperature: 0, maxTokens: 1000 },
       chatModelSettings: chatModelSettingsOf(pricing),
     };
     const model = routerModelOf("p/model", deps, "priced-model-provider");

@@ -12,6 +12,7 @@ import type { RouterEngine } from "../routers/index.js";
 import { z } from "zod";
 import { schemaOf } from "../dto/schema.js";
 import { defineTool, type AnyTool, type Tool } from "../tools/index.js";
+import { withModelCalls } from "./model-call-bound.js";
 import { DecisionModel } from "./decision-model.js";
 import { liveCoreValuesOf, MODEL_TOKENS } from "./live-core-values.js";
 import { accountedRouters } from "./accounted-router.js";
@@ -78,12 +79,11 @@ export const adapt = (handler: ToolHandler<any, any>, meta: ToolMeta): AnyTool =
     ...(meta.approval === undefined ? {} : { approval: targetNameOf(meta.approval) }),
     ...(meta.timeout === undefined ? {} : { timeout: meta.timeout }),
     ...(meta.maxResultSize === undefined ? {} : { maxResultSize: meta.maxResultSize }),
-    run: async (input): Promise<unknown> => {
-      const output: unknown = await inComponent(meta.name, meta.effect, (): unknown =>
-        handler.execute(input),
-      );
-      return output;
-    },
+    // one tool call counts its own decisions (#1462): `maxModelCalls`, declared by a tool with `DecisionModel`
+    run: async (input): Promise<unknown> =>
+      withModelCalls(meta.name, meta.maxModelCalls, (): unknown =>
+        inComponent(meta.name, meta.effect, (): unknown => handler.execute(input)),
+      ),
   });
 
 /** Each workflow's MCP server instances (with their connected tools): injected like any dependency. */

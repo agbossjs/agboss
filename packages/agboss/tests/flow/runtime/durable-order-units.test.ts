@@ -23,8 +23,10 @@ import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database
 import { InMemoryExecutionTreeRepository } from "../../../src/infrastructure/execution-tree.repository.js";
 import { bareRecordOf, ComponentKind } from "../../../src/flow/runtime/records.js";
 import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
+import { seconds } from "../../../src/units/index.js";
 
 @Action({
+  timeout: seconds(30),
   name: "release-action",
   description: "Releases",
   effect: "idempotent",
@@ -38,6 +40,7 @@ class ReleaseAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "reserve-action",
   description: "Reserves",
   effect: "at-least-once",

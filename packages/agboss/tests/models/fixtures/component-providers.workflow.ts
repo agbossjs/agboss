@@ -145,6 +145,7 @@ export function componentsApplication(levels: ComponentLevels): Class {
   class LvRouter {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: "lv-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -159,7 +160,12 @@ export function componentsApplication(levels: ComponentLevels): Class {
     ...(levels.workflowProvider === undefined ? {} : { modelProvider: levels.workflowProvider }),
     ...(levels.workflowModel === undefined
       ? {}
-      : { defaults: { models: { temperature: 0, model: levels.workflowModel } } }),
+      : {
+          defaults: {
+            models: { temperature: 0, maxTokens: 1000, model: levels.workflowModel },
+            actions: { timeout: seconds(30) },
+          },
+        }),
   })
   class LvWorkflow {}
 
@@ -197,6 +203,7 @@ export function arbiterApplication(modelProvider?: Class): Class {
   class ArbAgent {}
 
   @Action({
+    timeout: seconds(30),
     name: "arb-finish-action",
     description: "Counts",
     effect: "read-only",
@@ -225,6 +232,7 @@ export function arbiterApplication(modelProvider?: Class): Class {
   class ArbFinish {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: "arb-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,

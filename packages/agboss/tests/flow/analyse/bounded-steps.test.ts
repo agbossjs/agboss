@@ -62,6 +62,7 @@ const reviewPaths = (handled = LimitError.Visits as abstract new (...args: never
 
 function reviewWith(maxSteps: number, handled?: abstract new (...args: never[]) => Error) {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "review-steps-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -74,6 +75,7 @@ function reviewWith(maxSteps: number, handled?: abstract new (...args: never[]) 
 
 function offerWith(maxSteps: number) {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "offer-steps-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -127,6 +129,7 @@ describe("#643 AC2: what is not warned", () => {
 
   it("AC2: without a hand-set maxSteps nothing new is checked", () => {
     @Workflow({
+      defaults: { models: { maxTokens: 1000 } },
       name: "review-default-workflow",
       version: "1.0.0",
       historyTtl: Ttl.Forever,

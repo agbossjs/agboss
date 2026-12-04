@@ -15,7 +15,7 @@ import {
 } from "../../../../src/index.js";
 import { ExecutionCancelledError } from "../../../../src/core/errors.js";
 import { Application } from "../../../../src/application/application.js";
-import { usd } from "../../../../src/units/index.js";
+import { usd, seconds } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
 import { onAction, onStart, toFinish, toAction } from "../../../helpers/flow.js";
 import { Observer } from "../../../../src/index.js";
@@ -85,6 +85,7 @@ function waitOrAbort(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "process-item-action",
   description: "Processes one item",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
@@ -133,6 +134,7 @@ export class ItemsWorkflowStart {}
 
 /** The results in the join's order. */
 @Action({
+  timeout: seconds(30),
   name: "summary-action",
   description: "What was done",
   effect: "read-only",
@@ -157,6 +159,7 @@ export class SummaryWorkflowFinish {}
 
 /** The launch failed on an item: how many items there were. */
 @Action({
+  timeout: seconds(30),
   name: "items-failed-action",
   description: "The items were not all processed",
   effect: "read-only",
@@ -278,6 +281,7 @@ export class StampDto {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "stamp-action",
   description: "Says which copy it is",
   effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
@@ -298,6 +302,7 @@ export class StampAction {
 export class OneItemWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "stamps-action",
   description: "Which copies ran",
   effect: "read-only",

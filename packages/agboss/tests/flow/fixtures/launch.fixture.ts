@@ -24,6 +24,7 @@ import { CritiqueDto, PlanDto, ResearchDto } from "./review-dtos.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #273 — the issue's four launches, each a workflow of its own: different agents (a repeated one),
@@ -98,6 +99,7 @@ export class ArticleWriterAgent {}
 export class ArticleDraftWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "research-workflow",
   modelProvider: TestModelProvider,
   version: "1.0.0",
@@ -161,6 +163,7 @@ export class CompanyAuditAgent {}
 export class RankerAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "notify-operator-action",
   description: "Tells the operator the screening stopped",
   effect: "read-only",
@@ -190,6 +193,7 @@ export class RankingWorkflowFinish {}
 export class ScreeningFailedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "screening-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -219,6 +223,7 @@ export class ScreeningWorkflow {}
 export class CheckoutWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "charge-payment-action",
   description: "Charges the order",
   effect: "read-only",
@@ -234,6 +239,7 @@ export class ChargePaymentAction implements ActionHandler<ChargePaymentAction> {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "send-receipt-action",
   description: "Sends the receipt",
   effect: "read-only",
@@ -248,6 +254,7 @@ export class SendReceiptAction implements ActionHandler<SendReceiptAction> {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "update-crm-action",
   description: "Records the payment in the CRM",
   effect: "read-only",
@@ -262,6 +269,7 @@ export class UpdateCrmAction implements ActionHandler<UpdateCrmAction> {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "reserve-goods-action",
   description: "Reserves the goods",
   effect: "read-only",
@@ -283,6 +291,7 @@ export class ReserveGoodsAction implements ActionHandler<ReserveGoodsAction> {
 export class PaymentWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "checkout-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -381,6 +390,7 @@ export class AnswerAgent {}
 export class HelpDeskWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "help-desk-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -445,6 +455,7 @@ export class OffersAnswerAgent {}
 export class OffersWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "offers-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

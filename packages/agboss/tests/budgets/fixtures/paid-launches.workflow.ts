@@ -18,6 +18,7 @@ import {
   OverspendOrdersAction,
 } from "./paid-steps.actions.js";
 import { OrderDto, OrderNoteDto } from "./paid-steps.dto.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #634 — after an overspend, a step that launches: a child workflow, one child per item, a level of
@@ -74,6 +75,7 @@ export class PaidChildWorkflow {}
 export class PaidItemsWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "paid-items-action",
   description: "Every order's note",
   effect: "read-only",

@@ -31,7 +31,7 @@ describe("#1318d1: testWith applies a profile", () => {
   lowThinking("the resolved settings show thinking low and the profile's version", ({ app }) => {
     const kidSettings = settingsOf(app, "profile-kid-workflow");
 
-    expect(kidSettings.agents["kid-agent"]?.thinking).toBe("low");
+    expect(kidSettings.agents["kid-agent"]?.thinking).toEqual({ budgetTokens: 1000 });
     expect(kidSettings.version).toBe("1.0.0-low-thinking");
     expect(settingsOf(app, "profile-boss-workflow").agents["boss-agent"]?.thinking).toBeUndefined();
   });
@@ -84,7 +84,7 @@ describe("#1318d1: profiles layer left to right over base", () => {
   it("a later profile wins per key, an earlier one's other keys stay, base is under both", async () => {
     const config = await layered("low-thinking,economy");
 
-    expect(config?.agents["kid-agent"]?.thinking).toBe("high");
+    expect(config?.agents["kid-agent"]?.thinking).toEqual({ budgetTokens: 2000 });
     expect(config?.agents["kid-agent"]?.temperature).toBe(0.2);
     expect(config?.defaults.uncompactedTurns).toBe(2);
     expect(config?.defaults.models.temperature).toBe(0.5);
@@ -95,16 +95,18 @@ describe("#1318d1: profiles layer left to right over base", () => {
   it("the order is the order given: economy then low-thinking ends on low", async () => {
     const config = await layered(["economy", "low-thinking"]);
 
-    expect(config?.agents["kid-agent"]?.thinking).toBe("low");
+    expect(config?.agents["kid-agent"]?.thinking).toEqual({ budgetTokens: 1000 });
     expect(config?.agents["kid-agent"]?.temperature).toBe(0.2);
     expect(config?.version).toBe("1.0.0-low-thinking");
   });
 
   it("+ and , separate profiles alike", async () => {
-    expect((await layered("low-thinking+economy"))?.agents["kid-agent"]?.thinking).toBe("high");
-    expect((await layered(["low-thinking", "economy"]))?.agents["kid-agent"]?.thinking).toBe(
-      "high",
-    );
+    expect((await layered("low-thinking+economy"))?.agents["kid-agent"]?.thinking).toEqual({
+      budgetTokens: 2000,
+    });
+    expect((await layered(["low-thinking", "economy"]))?.agents["kid-agent"]?.thinking).toEqual({
+      budgetTokens: 2000,
+    });
   });
 
   it("the application's context lists the profiles in layering order", async () => {

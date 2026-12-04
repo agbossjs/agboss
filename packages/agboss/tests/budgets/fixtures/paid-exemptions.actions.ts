@@ -7,7 +7,7 @@ import {
   type ExecutionErrorEvent,
   type Tracked,
 } from "../../../src/index.js";
-import { usd } from "../../../src/units/index.js";
+import { usd, seconds } from "../../../src/units/index.js";
 import { OrderDeclinedError, OrderDto, OrderNoteDto, paidSteps } from "./paid-steps.dto.js";
 
 /**
@@ -33,6 +33,7 @@ export function resetExemptions(): void {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "check-order-action",
   description: "Calls a paid check past the budgets; declines the order when the test says so",
   effect: "at-least-once",
@@ -53,6 +54,7 @@ export class CheckOrderAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "audit-order-action",
   description: "Audits the order",
   effect: "read-only",
@@ -67,6 +69,7 @@ export class AuditOrderAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "tell-order-action",
   description: "Tells the team the budget stopped the order",
   effect: "read-only",
@@ -80,6 +83,7 @@ export class TellOrderAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "reject-order-action",
   description: "Rejects the order at once, for free",
   effect: "read-only",

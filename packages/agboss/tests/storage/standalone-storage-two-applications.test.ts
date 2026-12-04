@@ -27,7 +27,7 @@ import { contextsOutsideExecution } from "../../src/flow/context/runtime-context
 import { describeServices } from "../../src/describe/describe-workflow.js";
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
-import { days } from "../../src/units/index.js";
+import { days, seconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 
 const folder = mkdtempSync(join(tmpdir(), "agboss-two-applications-"));
@@ -51,6 +51,7 @@ class SharedLedger {
 class SharedLedgerStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "shared-ledger-action",
   description: "Reads the ledger",
   effect: "at-least-once",

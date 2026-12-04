@@ -26,6 +26,7 @@ import {
 } from "../../helpers/shared-infrastructure.js";
 import { Ttl } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** Emails the tool really sent, in order (the tests reset it). */
 export const sent: string[] = [];
@@ -113,6 +114,7 @@ const workflow = {
   name: "mail-workflow",
   historyTtl: Ttl.Forever,
   defaults: {
+    actions: { timeout: seconds(30) },
     models: { maxTokens: 100, temperature: 0 },
     tools: { maxToolCalls: 2 },
   },

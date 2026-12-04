@@ -22,7 +22,7 @@ import {
 } from "../../src/index.js";
 import { Application } from "../../src/application/application.js";
 import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
-import { days, hours } from "../../src/units/index.js";
+import { days, hours, seconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import {
@@ -214,6 +214,7 @@ export class RefundChannelSelector {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "purchase-targets-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -233,7 +234,11 @@ export class PurchaseTargetsWorkflow {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   flow: [onStart(RefundWorkflowStart).toAgent(ClerkAgent).toFinish(RefundWorkflowFinish)],
-  defaults: { models: { temperature: 0 }, tools: { maxToolCalls: 2 } },
+  defaults: {
+    actions: { timeout: seconds(30) },
+    models: { maxTokens: 1000, temperature: 0 },
+    tools: { maxToolCalls: 2 },
+  },
   providers: [TargetInbox],
 })
 export class RefundTargetsWorkflow {}

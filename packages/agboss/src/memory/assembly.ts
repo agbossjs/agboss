@@ -9,7 +9,6 @@ import type { RuntimeGraph } from "../flow/runtime/graph-model.js";
 import { throwIfViolated } from "../graph/rule-error.js";
 import { modelProviderOf } from "../models/model-provider.decorator.js";
 import { DEFAULT_MODEL_ALIAS } from "../models/model-cascade.js";
-import { TokenLimit } from "../config/types.js";
 import { Reasoning } from "../models/reasoning.js";
 import { SINGLE_SUMMARY_PROMPT, SUMMARY_QUEUE_PROMPT } from "../prompts/compaction.js";
 import type { Milliseconds, Ttl } from "../units/index.js";
@@ -150,7 +149,10 @@ function settingsOf(cls: Class, meta: MemoryMeta): CompactionSettings | undefine
       ...(compaction.modelProvider === undefined
         ? {}
         : { modelProvider: modelProviderOf(compaction.modelProvider).name }),
-      maxTokens: compaction.summaryMaxTokens ?? TokenLimit.ModelMax,
+      // left out: the cascade's `defaults.models.maxTokens` (#1462)
+      ...(compaction.summaryMaxTokens === undefined
+        ? {}
+        : { maxTokens: compaction.summaryMaxTokens }),
       thinking: Reasoning.off(),
     },
     turnsBetweenCompactions: meta.turnsBetweenCompactions ?? 1,

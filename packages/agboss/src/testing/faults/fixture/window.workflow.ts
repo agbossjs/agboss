@@ -27,7 +27,7 @@ import { FaultOrderDto, FaultPaymentDto, FaultReservationDto } from "./order.dto
 import { FaultPayAction } from "./pay.action.js";
 import { FaultPauseExternalTask, FaultPauseWorkflow } from "./pause.workflow.js";
 import { PauseRespondent } from "../../../pause/respondent.js";
-import { days } from "../../../units/index.js";
+import { days, seconds } from "../../../units/index.js";
 import { Ttl } from "../../../index.js";
 
 /**
@@ -57,6 +57,7 @@ export class FaultChildPauseWorkflowStart {}
 export class FaultChildPauseWorkflowFinish {}
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "fault-child-pause-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -92,6 +93,7 @@ export class FaultSecondPauseChannel {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "fault-ask-again-action",
   description: "Asks for the reserved order's second approval",
   effect: "read-only",
@@ -107,6 +109,7 @@ export class FaultAskAgainAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "fault-approved-again-action",
   description: "Goes on with an order approved twice; a refusal is a real failure",
   effect: "read-only",
@@ -134,6 +137,7 @@ export class FaultTwicePauseWorkflowStart {}
 export class FaultTwicePauseWorkflowFinish {}
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "fault-twice-pause-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

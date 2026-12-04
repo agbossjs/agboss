@@ -26,6 +26,7 @@ import { kilobytes } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { onStart } from "../../../helpers/flow.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /** What the observer saw of each tool call, and every text the PII detector read (tests reset both). */
 export const toolEnds: ToolEndEvent[] = [];
@@ -175,6 +176,7 @@ export class ContextStart {}
 export class PageFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "page-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -251,7 +253,7 @@ export class ZeroBoundStart {}
   flow: [onStart(ZeroBoundStart)
     .toAgent(ZeroBoundAgent)
     .toFinish(PageFinish)],
-  defaults: { tools: { maxResultSize: kilobytes(0.1) } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) }, tools: { maxResultSize: kilobytes(0.1) } },
 })
 export class ZeroBoundWorkflow {}
 

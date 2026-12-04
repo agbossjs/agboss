@@ -32,7 +32,7 @@ import {
   ToolApproval,
   inline,
 } from "../../../src/index.js";
-import { days } from "../../../src/units/index.js";
+import { days, seconds } from "../../../src/units/index.js";
 import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import type { RagRetrieval } from "../../../src/rag/types.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
@@ -101,6 +101,7 @@ export class MaskSecret implements PiiPolicyHandler {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "stamp-action",
   description: "Stamps",
   effect: "at-least-once",
@@ -138,7 +139,13 @@ export class KeptDto {
   text!: string;
 }
 
-@Judge({ name: "strict", model: "test/strict", output: KeptDto, deps: [Vault, JudgeChatModel] })
+@Judge({
+  maxModelCalls: 4,
+  name: "strict",
+  model: "test/strict",
+  output: KeptDto,
+  deps: [Vault, JudgeChatModel],
+})
 export class StrictJudge implements JudgeHandler<KeptDto> {
   constructor(private readonly vault: Vault) {}
   judge({ output }: JudgeInput<KeptDto>): Promise<JudgeVerdict> {

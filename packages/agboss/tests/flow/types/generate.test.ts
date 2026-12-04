@@ -36,6 +36,7 @@ const TopicsRouterOptions = routerOptionsOf(TopicsRouter);
 
 import { FIXTURE_WORKFLOWS } from "./fixture-workflows.js";
 import { applicationDeclarationOf } from "../../../src/application/application.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** Type generation for the v2 fixtures (#272 PR 3, #270 AC13, S2–S4, S39). */
 
@@ -254,6 +255,7 @@ describe("#1324g: every decorated class is typed, a workflow reaches it or not",
   it("a class under a name a workflow's component has is left out, never overwriting it", async () => {
     const request = await requestFor([credit]);
     @Action({
+      timeout: seconds(30),
       name: "charge-card-action",
       description: "A look-alike under the same name",
       effect: "read-only",
@@ -278,6 +280,7 @@ describe("#1324g: every decorated class is typed, a workflow reaches it or not",
   it("a class that needs a type no module exports is left out, not a failure", async () => {
     const request = await requestFor([credit]);
     @Action({
+      timeout: seconds(30),
       name: "hidden-input-action",
       description: "Reads a DTO no module exports",
       effect: "read-only",

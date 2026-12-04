@@ -71,6 +71,7 @@ function childAndParent(
   })
   class ChildFinish {}
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: `rules-child-${n}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -95,6 +96,7 @@ function childAndParent(
   })
   class ParentFinish {}
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: `rules-parent-${n}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -169,6 +171,7 @@ describe("#263: an unlisted child goes through the application's rules", () => {
     })
     class OtherSharedFinish {}
     @Workflow({
+      defaults: { models: { maxTokens: 1000 } },
       name: "rules-other-workflow",
       version: "1.0.0",
       historyTtl: Ttl.Forever,

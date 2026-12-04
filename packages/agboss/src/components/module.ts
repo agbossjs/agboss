@@ -42,6 +42,7 @@ export function configDefaultsOf(
     models: chatDefaultsOf(defaults?.models),
     router: defaults?.router === undefined ? undefined : routerModelOfId(defaults.router.model),
     tools: defaults?.tools,
+    actions: defaults?.actions,
   });
 }
 

@@ -1,10 +1,10 @@
-import type { AgentsConfigOf, ResolvedModelSettings, RouterModel } from "../config/types.js";
+import type { AgentsConfigOf, RouterModel } from "../config/types.js";
 import { needsOf, transcriberNeedsOf } from "../files/file-needs.js";
 import { judgeReadersOf, type FileReader } from "../files/file-readers.js";
 import type { ResolvedModelFiles } from "../files/file-settings.js";
 import { FileView } from "../files/model-files.js";
 import type { ModelInputKind } from "./content.js";
-import { resolveSettings } from "../llm/registry.js";
+import { cascadedSettings, type CascadedModelSettings } from "../llm/registry.js";
 import { ModelKind } from "./model-kind.js";
 import { providerOf, purposeOf, type ProviderKinds } from "./use-purpose.js";
 import { interpreterUsesOf, type ModelNamingInterpreter } from "./interpreter-uses.js";
@@ -44,8 +44,11 @@ export interface ModelUse {
   readonly purpose: ModelKind;
   /** The provider's `name` its cascade resolved (#1313); absent = the older providers' `serves` decide. */
   readonly modelProvider?: string | undefined;
-  /** Chat uses: the settings over the chat defaults (reasoning and caching unset = the provider's). */
-  readonly settings?: ResolvedModelSettings;
+  /**
+   * Chat uses: the settings over the chat defaults (reasoning and caching unset = the provider's);
+   * `maxTokens` unset is `[limits.max-tokens-required]` (#1462).
+   */
+  readonly settings?: CascadedModelSettings;
   /**
    * What the use reads besides text (#899 §4): each kind with a media type and the view it comes
    * in. A model that reports its `inputs` must take every kind of a strict use; a defaulted one
@@ -91,7 +94,7 @@ const routerUse = (
     (model.modelProvider !== undefined &&
       purposeOf(model.modelProvider, kinds) === ModelKind.Decisions);
   const purpose = isDecisions ? ModelKind.Decisions : ModelKind.Chat;
-  const settings = isDecisions ? {} : { settings: resolveSettings(model, config.defaults.models) };
+  const settings = isDecisions ? {} : { settings: cascadedSettings(model, config.defaults.models) };
   return { key, model: model.model, purpose, ...providerOf(model.modelProvider), ...settings };
 };
 
@@ -124,7 +127,7 @@ const fileNeedsOf = (files: ResolvedModelFiles | undefined): Partial<ModelUse> =
 function fileModelUsesOf(
   config: AgentsConfigOf<string>,
   isBuiltIn: boolean,
-  chat: (key: ModelUseKey, settings: Parameters<typeof resolveSettings>[0]) => ModelUse,
+  chat: (key: ModelUseKey, settings: Parameters<typeof cascadedSettings>[0]) => ModelUse,
 ): readonly ModelUse[] {
   if (!isBuiltIn) return [];
   return Object.entries(config.agents).flatMap(([name, agent]) => {
@@ -144,7 +147,7 @@ function fileModelUsesOf(
 function redactorUsesOf(
   config: AgentsConfigOf<string>,
   isBuiltIn: boolean,
-  chat: (key: ModelUseKey, settings: Parameters<typeof resolveSettings>[0]) => ModelUse,
+  chat: (key: ModelUseKey, settings: Parameters<typeof cascadedSettings>[0]) => ModelUse,
 ): readonly ModelUse[] {
   if (!isBuiltIn) return [];
   return Object.entries(config.agents).flatMap(([name, agent]) => {
@@ -168,18 +171,18 @@ function redactorUsesOf(
 /** A chat model's use at `key`, its settings over the workflow's chat defaults. */
 const chatUseOf =
   (config: AgentsConfigOf<string>) =>
-  (key: ModelUse["key"], settings: Parameters<typeof resolveSettings>[0]): ModelUse => ({
+  (key: ModelUse["key"], settings: Parameters<typeof cascadedSettings>[0]): ModelUse => ({
     key,
     model: settings.model,
     purpose: ModelKind.Chat,
     ...providerOf(settings.modelProvider),
-    settings: resolveSettings(settings, config.defaults.models),
+    settings: cascadedSettings(settings, config.defaults.models),
   });
 
 /** The judges' models: a decision model or a chat model, each with what it reads of its agents' files (#899 §8). */
 function judgeUsesOf(
   config: AgentsConfigOf<string>,
-  chat: (key: ModelUseKey, settings: Parameters<typeof resolveSettings>[0]) => ModelUse,
+  chat: (key: ModelUseKey, settings: Parameters<typeof cascadedSettings>[0]) => ModelUse,
   kinds?: ProviderKinds,
 ): readonly ModelUse[] {
   const readers = judgeReadersOf(config);

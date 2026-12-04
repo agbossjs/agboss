@@ -77,6 +77,7 @@ class SpanFinish {}
 const searchStep = onStart(SpanStart).toAgent(SpanSearchAgent);
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "span-stale-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

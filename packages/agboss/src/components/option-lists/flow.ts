@@ -95,5 +95,6 @@ export const ARBITER_KEYS = optionKeys<ArbiterOptions>()([
   "modelProvider",
   "prompt",
   "criteria",
+  "maxModelCalls",
   "deps",
 ]);

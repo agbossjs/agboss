@@ -141,7 +141,13 @@ describe("#396: [judge.model-on-code-judge] at assembly", () => {
 
     expect(Judge({ name: "c-judge", output: PlainTextDto })).toBeTypeOf("function");
     expect(
-      Judge({ name: "d-judge", model: "x", output: PlainTextDto, deps: [JudgeChatModel] }),
+      Judge({
+        name: "d-judge",
+        model: "x",
+        output: PlainTextDto,
+        maxModelCalls: 2,
+        deps: [JudgeChatModel],
+      }),
     ).toBeTypeOf("function");
   });
 });

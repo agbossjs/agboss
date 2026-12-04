@@ -246,7 +246,7 @@ import { minutes, seconds } from "@agboss/core/units";
   model: "moonshotai/kimi-k2.6", // a component with no model of its own
   timeout: minutes(2), // per attempt, from the moment it has room
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
   retryPolicy: RetryPolicy.exponential({
     maxAttempts: 3,
@@ -876,6 +876,7 @@ import {
 } from "@agboss/core";
 
 @Judge({
+  maxModelCalls: 4,
   name: "answer-grounded-judge",
   model: "openai/gpt-6-luna-decisions",
   output: JobReportDto, // what it judges: the agent's output, as its DTO
@@ -934,7 +935,7 @@ export class RefusalDto {
 import { Judge, JudgeChatModel, JudgeVerdict, type JudgeHandler, type JudgeInput } from "@agboss/core";
 import { oneOf } from "@agboss/core";
 
-@Judge({ name: "fair-decision-judge", model: "typesafe/jev-1.13", output: oneOf(OfferDto, RefusalDto), deps: [JudgeChatModel] })
+@Judge({ name: "fair-decision-judge", model: "typesafe/jev-1.13", output: oneOf(OfferDto, RefusalDto), deps: [JudgeChatModel], maxModelCalls: 4 })
 export class FairDecisionJudge implements JudgeHandler<OfferDto | RefusalDto> {
   judge(input: JudgeInput<OfferDto | RefusalDto>): Promise<JudgeVerdict> {
     if (input.output instanceof OfferDto) {
@@ -1618,7 +1619,7 @@ is `IdempotencyError.NestedTransaction`):
 <!-- snippet-context
 import { Action, Idempotency } from "@agboss/core";
 import { SqliteConnection } from "@agboss/core/stores";
-import { hours } from "@agboss/core/units";
+import { hours, seconds } from "@agboss/core/units";
 import { Text } from "@agboss/core/dto";
 export class OrderDto {
   @Text() orderId!: string;
@@ -1630,6 +1631,7 @@ export class ChargeReceiptDto {
 
 ```ts
 @Action({
+  timeout: seconds(30),
   name: "charge-order-action",
   description: "Charges the order once per step",
   effect: "at-least-once", reason: "the payment gateway deduplicates on the step's idempotency key, so a repeat is one charge",
@@ -2154,7 +2156,7 @@ without `memory` is stateless). `ttl` says how long an idle thread is kept (a du
 sees no earlier turn:
 
 <!-- snippet-context
-import { CompactionStrategy, Memory, NoMemory, Ttl, TokenLimit, TurnLimit, inline } from "@agboss/core";
+import { CompactionStrategy, Memory, NoMemory, Ttl, TurnLimit, inline } from "@agboss/core";
 import { days } from "@agboss/core/units";
 -->
 
@@ -2185,7 +2187,7 @@ export class ConversationMemory {}
   compaction: {
     strategy: CompactionStrategy.SingleSummary,
     model: "moonshotai/kimi-k2.6",
-    summaryMaxTokens: TokenLimit.ModelMax,
+    summaryMaxTokens: 1024,
   },
 })
 export class CodeContextMemory {}

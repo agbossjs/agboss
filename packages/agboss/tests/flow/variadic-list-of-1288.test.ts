@@ -14,6 +14,7 @@ import { ambiguousPairOf } from "../../src/dto/ambiguity.js";
 import { onStart } from "./fixtures/paths.js";
 import { KitWorkflowStart } from "./fixtures/kit.fixture.js";
 import { Ttl } from "../../src/index.js";
+import { seconds } from "../../src/units/index.js";
 
 class ScoreDto {
   @Text() vendor!: string;
@@ -108,6 +109,7 @@ describe("#1288a: [dto.ambiguous-one-of]", () => {
 
   const check = (output: unknown, name: string) => {
     @Action({
+      timeout: seconds(30),
       name: `${name}-action`,
       description: "d",
       effect: "read-only",

@@ -24,7 +24,7 @@ import { studioOfWith } from "../../src/studio.js";
 import { ScriptBook } from "../../src/testing/script-book.js";
 import { createScriptedGateway } from "../../src/testing/scripted-gateway.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
-import { days } from "../../src/units/index.js";
+import { days, seconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 
 const folder = mkdtempSync(join(tmpdir(), "agboss-studio-storage-"));
@@ -48,6 +48,7 @@ class StudioLedger {
 class StudioLedgerStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "studio-ledger-action",
   description: "Reads the ledger",
   effect: "at-least-once",

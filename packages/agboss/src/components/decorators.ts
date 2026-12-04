@@ -14,6 +14,7 @@ import type { Bytes, Milliseconds } from "../units/index.js";
 import type { Class, ResolvedAll, Token } from "./injection.js";
 import type { McpServerClient, ServerTools } from "./mcp-client.js";
 import { recordComponent } from "./metadata.js";
+import type { DecisionModel } from "./decision-model.js";
 import type { StepEffectOptions } from "./step-effect.js";
 import type { ExternalEffectOptions, ServiceEffectOptions } from "./service-effect.js";
 import { recordInjectAs, type InjectAs, type PortInstances } from "./injection.js";
@@ -87,7 +88,18 @@ export type ToolOptions<
   In extends DtoClass,
   Out extends DtoClass,
   D extends readonly Token[],
-> = ToolBaseOptions<In, Out, D> & StepEffectOptions;
+> = ToolBaseOptions<In, Out, D> & StepEffectOptions & ToolModelCallsOptions<D>;
+
+/**
+ * `maxModelCalls` of a tool (#1462): a whole number from 1 — how many decisions one call of the tool
+ * may ask — required of a tool that injects `DecisionModel` (`[limits.max-model-calls-required]`),
+ * and not taken by one that does not.
+ */
+export type ToolModelCallsOptions<D extends readonly Token[]> = [
+  Extract<D[number], typeof DecisionModel>,
+] extends [never]
+  ? { readonly maxModelCalls?: never }
+  : { readonly maxModelCalls: number };
 
 /** A tool: one class with an `execute` method, dependencies through the constructor. */
 export function Tool<
@@ -101,7 +113,13 @@ export function Tool<
     value: C,
   ): C => {
     recordOptionKeys(value, "Tool", options, TOOL_KEYS);
-    recordComponent(value, { kind: "tool", meta: withDeps(options) });
+    // `maxModelCalls` is `number` for a tool that injects `DecisionModel`, `never` for one that does not
+    const { maxModelCalls } = options as { readonly maxModelCalls?: number };
+    const own: ToolBaseOptions<In, Out, D> & StepEffectOptions = options;
+    recordComponent(value, {
+      kind: "tool",
+      meta: { ...withDeps(own), ...(maxModelCalls === undefined ? {} : { maxModelCalls }) },
+    });
     return value;
   };
 }

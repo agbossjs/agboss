@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { runJudgeCall, type JudgeModelCalls } from "../components/judge-call.js";
+import { boundedJudgeModel, runJudgeCall, type JudgeModelCalls } from "../components/judge-call.js";
 import {
   JudgeVerdict,
   type AnyJudgeInput,
@@ -202,6 +202,8 @@ export interface RunnableJudgeOf {
   readonly handler: RunnableJudge;
   readonly declared?: DeclaredCriterion | undefined;
   readonly binding?: JudgeBinding | undefined;
+  /** How many calls of its own model one `judge()` may make (#1462). */
+  readonly maxModelCalls?: number | undefined;
 }
 
 /**
@@ -215,7 +217,11 @@ export function verdictOfJudge(
   model: JudgeModelCalls,
 ): Promise<JudgeVerdict> {
   const { declared, binding } = judge;
-  if (declared === undefined) return runJudgeCall(model, () => judge.handler.judge(input));
+  if (declared === undefined) {
+    const calls = judge.maxModelCalls;
+    const bounded = calls === undefined ? model : boundedJudgeModel(model, judge.name, calls);
+    return runJudgeCall(bounded, () => judge.handler.judge(input));
+  }
   if (binding === undefined) {
     return Promise.reject(new TypeError(`judge "${judge.name}": a declarative judge has a model`));
   }

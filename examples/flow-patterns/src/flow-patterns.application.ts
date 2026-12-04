@@ -1,4 +1,5 @@
 import { Application } from "@agboss/core";
+import { seconds } from "@agboss/core/units";
 import { OffsiteBookingWorkflow } from "./approvals/workflows/offsite-booking/offsite-booking.workflow.js";
 import { TerminalPurchaseApprovalChannel } from "./approvals/channels/terminal-purchase-approval.channel.js";
 import {
@@ -87,6 +88,10 @@ import { FlowPatternsDatabaseStorage } from "./storages/flow-patterns.database-s
     KycWorkflow,
     AudioNoteWorkflow,
   ],
+  defaults: {
+    models: { maxTokens: 8192 }, // an output ceiling of every chat model that names none (#1462): no built-in value
+    actions: { timeout: seconds(30) }, // every action and code step: its own, its workflow's, else this (#1462)
+  },
   observers: [DeskMetricsObserver],
   healthChecks: [OrderDeskHealthCheck],
   executionLimits: { maxConcurrentSteps: 16 }, // agent, router and action steps of one instance at once (#332)
