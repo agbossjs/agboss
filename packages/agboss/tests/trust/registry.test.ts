@@ -816,7 +816,10 @@ describe("the checkpoint (decision 111)", () => {
     `5:${hash}\n6:${hash}`,
     hash,
   ])("%j is no checkpoint: NaN and a head no record has, so the registry fails closed", (text) => {
-    expect(checkpointOf(text)).toStrictEqual({ minimumSequence: Number.NaN, minimumHead: "malformed" });
+    expect(checkpointOf(text)).toStrictEqual({
+      minimumSequence: Number.NaN,
+      minimumHead: "malformed",
+    });
   });
 });
 

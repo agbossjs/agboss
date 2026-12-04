@@ -16,6 +16,9 @@ import { assembleApplication, type CliApplication } from "../cli/cli-application
 import { loadOptions, textOption, type CommandContext } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { judgesWithConflictingFixtures } from "./judge-gate-trust.js";
+import { withSourceDigests } from "./source-digest/sourced.js";
+import { staticDigestsOf, type SourceProblem } from "./source-digest/static-digests.js";
+import { projectRootOf } from "./project-root.js";
 
 /** The surfaces of the eval suites of the application (#1466): what `eval surfaces`, `review`, `approve` and `eval run --affected` hash. */
 
@@ -85,6 +88,8 @@ export async function suiteSurfaces(
   readonly surfaces: readonly Surface[];
   readonly files: ReadonlyMap<string, string>;
   readonly cohorts: ReadonlyMap<string, readonly string[]>;
+  /** What the static source analysis could not vouch for (#1467). */
+  readonly sourceProblems: readonly SourceProblem[];
 }> {
   const found = await loadEvalSuites(loaded.application, loadOptions(context));
   if (suite !== undefined && !found.some((one) => one.name === suite))
@@ -105,9 +110,16 @@ export async function suiteSurfaces(
     const meta = checkEvalSuite(loaded.application, one.suite);
     return meta.cases.map((c) => [`case:${one.name}/${c.name}`, cohortsOf(meta, c)] as const);
   });
+  // the second hash of a case, a suite's policy and a judge: its TypeScript source, read and never run; from the
+  // application's own project, whatever folder the trust files are looked for in
+  const digests = staticDigestsOf({
+    root: projectRootOf(loaded.path.file, context.io.cwd),
+    applicationFile: loaded.path.file,
+  });
   return {
-    surfaces,
+    surfaces: withSourceDigests(surfaces, digests),
     files: new Map(chosen.map((one) => [one.name, one.file])),
     cohorts: new Map(cohorts),
+    sourceProblems: digests.problems,
   };
 }

@@ -71,6 +71,14 @@ function projectRootSuiteFiles(applicationRoot: string): string[] {
   return isInside || !existsSync(folder) ? [] : suiteFilesIn(folder);
 }
 
+/**
+ * The suite files of an application whose folder is `root`: the `eval-suites/` folders under it and the one at the project's
+ * root. A gate that loads none of the project's code finds the suites by the same rule (#1467).
+ */
+export const evalSuiteFilesOf = (root: string): readonly string[] => [
+  ...new Set([...suiteFilesIn(root), ...projectRootSuiteFiles(root)]),
+];
+
 /** Every suite of the application; none when its file is not known (a class built in a test). */
 export async function loadEvalSuites(
   application: Class,
@@ -80,7 +88,7 @@ export async function loadEvalSuites(
   if (source === undefined) return [];
   const root = dirname(source);
   if (!existsSync(root)) return [];
-  const files = [...new Set([...suiteFilesIn(root), ...projectRootSuiteFiles(root)])];
+  const files = evalSuiteFilesOf(root);
   if (files.length > 0 && options.typescript !== false) await registerTypeScript();
   const starts = new Set(startsOfApplication(application).map((start) => start.component));
   const found: FoundEvalSuite[] = [];

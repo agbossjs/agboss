@@ -1,10 +1,4 @@
-import {
-  EvalSuite,
-  EvalTier,
-  evalCase,
-  toolCall,
-  turn,
-} from "../../../../../../agboss/src/eval/index.js";
+import { EvalSuite, EvalTier, evalCase, toolCall, turn } from "@agboss/core/eval";
 import {
   AskWorkflowStart,
   LookupTool,

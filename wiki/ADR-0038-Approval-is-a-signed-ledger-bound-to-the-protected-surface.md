@@ -168,13 +168,16 @@ dependency install; the pull request's tree is read only as data.**
 - **Fail closed.** A request to load code from the tree is `gate.pr-code-refused` (exit 7): `--application` with
   `--pr`, a CLI or entry script that is itself loaded from inside the tree, `NODE_OPTIONS` or `NODE_PATH`
   reaching it, a `--pr` that is not a folder.
-- **What runs under `--pr`:** the registry against its pin and the base branch's, the ledger against the registry
-  and the base branch's, the project's own policy (a digest of files) against its approval, and the test-presence
-  check (source read by the TypeScript parser, nothing executed). **What does not, and is named** in
-  `result.deferred` and as `[gate.stage-deferred]`, never passed: the stages that load or run the pull request's
-  code — `language`, `compatibility`, `tests`, `build` and `attest`, the environment and cassette checks — and the
-  surfaces of cases, suites and judges, whose hashes come from the loaded suites (a case is an object a decorator
-  builds; its function digest needs the module). Those run in the pull request's own checkout.
+- **What runs under `--pr`, as data:** the registry against its pin and the base branch's, the ledger against the
+  registry and the base branch's (every fork of every item, a baseline's waivers included), the project's own
+  policy (a digest of files) against its approval, the test-presence check (source read by the TypeScript parser,
+  nothing executed) and **every approval of a case, a suite's policy and a judge, against the source digest it
+  signed** (next section: the suites' TypeScript is read as text, their data files as bytes). **What does not, and is
+  named** in `result.deferred` and as `[gate.stage-deferred]`, never passed: the stages that load or run the pull
+  request's code — `language`, `compatibility`, `tests`, `build` and `attest`, the environment checks, the
+  freshness of the cassettes' DTOs, the model checks — and the part of a surface that only a loaded application
+  has: the model identity a judge's profile resolves and the prompt variables a workflow hands it. Those run in the
+  pull request's own checkout, and authoritatively on `protected` and `release` after a person reviewed the code.
 - **Ordering.** Step 1, `gate run --pr`, finishes before any code of the pull request runs and its exit code is
   final. Step 2 installs the pull request (`npm ci`) and runs its own stages in `./pr` (`agboss gate run`, the
   project's `tests.command`). Step 2 holds no secret: the attester's and the holdout's credentials are only on
@@ -184,12 +187,71 @@ dependency install; the pull request's tree is read only as data.**
 its build, its application and its eval suites. It can fail the job, and it can lie about what it alone
 produces: the verdict of the language check, the tests and the build run there is only as good as that code. It
 cannot change step 1: the trust checks completed in another process, from a tree it never touched, before it
-started. Two gaps remain and are not hidden: (1) the approval of a case, suite or judge is verified in the
-pull request's own run, by code that run controls, until the surfaces are computed statically (a data-only
-surface hash of the suites is a separate piece of work); (2) the workflow file itself comes from the pull
-request on a `pull_request` event, so a pull request that edits it is stopped only by a required workflow or a
-ruleset on the base branch, which this record assumes (see "What is assumed of CI") and `.github/**` being in the
-signed project policy cannot enforce alone, because the check that reads it is the thing the edit would remove.
+started. One gap remains and is not hidden: the workflow file itself comes from the pull request on a
+`pull_request` event, so a pull request that edits it is stopped only by a required workflow or a ruleset on the
+base branch, which this record requires (see "The workflow file is the base branch's" below) and `.github/**`
+being in the signed project policy cannot enforce alone, because the check that reads it is the thing the edit
+would remove. What the pull request's own run decides — the language check, the tests, the build, the surface
+hash from the loaded suites — is the part left to `protected` and `release`.
+
+### The second hash: a static source digest (decision 117, #1467)
+
+The approval of a case, a suite's policy or a judge binds **two hashes**: the surface hash (what the loaded suite
+says, `surfaceHash`) and a **source digest** (`sourceDigest`), the digest of the TypeScript source of the item.
+Both are in the signed entry and in the record id; an approval of those three kinds with no `sourceDigest` is stale
+at once; `project-policy`, an intent change and a baseline's waiver are data already and have none. `eval review`,
+`eval approve` and the full `gate check` hold an item to both (`eval.approval-stale`, "its source code changed");
+`gate check --pr` computes only the source digest, because it needs no module of the tree, and compares it with
+the active head. `eval approve` signs both and refuses (`eval.source-digest-incomplete`) an item whose digest the
+analyzer cannot vouch for, so a signature never binds a hash nobody can check.
+
+The digest is the normalized text (decision 80: no formatting, comment, type or file path) of the item and of
+the closure of what it refers to, from the shared analyzer (#997), plus the bytes of the data files it names:
+
+1. **Components are opaque.** A reference to a component class other than `@EvalSuite` and `@Injectable` (an
+   `@Agent`, `@Workflow`, `@Tool`, a `@Judge`, a channel…) is the marker `component:<Decorator>:<Class>`; its
+   body, its helpers and its file's top-level code are not part of the digest. A fix in the code under test —
+   what a pull request in `src/` is for — re-signs no suite. A stub (`@Injectable`), a plain class, a function, a
+   constant or a helper in any file, a barrel's re-export and the top-level code of every file the digest reads
+   are followed in full: `process.exit(0)` or `import "./evil.js"` in the suite's file or in a helper changes every
+   item that reads it.
+2. **Granularity.** A suite's policy is the class and every field of its decorator but `cases` and `casesFrom`,
+   with the digests of its cassettes (`absent` while one is not recorded). A case written out in the source
+   (`{ name: "…", … }` or `evalCase({ name: "…", … })`, no spread, no computed name) has a digest of its own, so a
+   case added on a branch, or two branches that add different cases, change no other item (#1467 AC12). Any other
+   `cases` (a call, a spread, a name that is no literal, two of one name) is **dynamic**: every case of the suite
+   gets the digest of the whole class, and a change to the function that builds them, in any file, is caught.
+   There is no interpreter.
+3. **Judges** are found statically as the `@Judge` classes the suites' closures reach: the class with its closure,
+   the prompt files its `prompt` names (paths and `inline(…)` texts; anything else is incomplete) and
+   `judges/<judge>.fixtures.jsonl` (`absent`, or two suites with different files: a conflict).
+4. **Datasets** (`casesFrom`, #888) are data and are to be digested record by record; until #888 lands a suite
+   that names one is incomplete and fails closed.
+5. **Fail closed.** The analyzer reads data files only if they are regular files inside the project (no symbolic
+   link, no path out of it). A syntax error in a file it reads, a dynamic `import()` or `require()` with a computed
+   argument, a suite or judge whose name is no literal, two suites or two judges of one name, are problems
+   (`eval.source-digest-incomplete`, exit 7), never a quiet digest.
+
+What the source digest cannot see is what only running finds: the surface hash still holds a suite to what the
+loaded suite resolves, and a suite whose cases the ledger does not name (a dynamic suite's new case) is a draft only
+a stage that loads the suites can find. A suite of another application in the application's folder is read too and
+needs its approvals as well.
+
+### The workflow file is the base branch's (#1003)
+
+GitHub runs the workflow file of the pull request on a `pull_request` event, so a pull request can remove step 1.
+`on: pull_request` stays in the template (not `pull_request_target`, whose "pwn request" risk is worse), and the
+repository must make the gate a check the pull request cannot edit away, at one of two levels:
+
+1. **Recommended (an organisation, Enterprise):** a **ruleset with a required workflow** (`Require workflows to
+   pass before merging`) from the base branch or a central repository: an edit of `.github/workflows/agboss-gate.yml`
+   in the pull request cannot remove step 1.
+2. **Minimum (any repository):** branch protection or a ruleset on the base branch with **`Require status checks:
+   agboss gate`**, **`Require a pull request before merging`** and no direct pushes, plus **CODEOWNERS on
+   `.github/**`** with **`Require review from Code Owners`**.
+
+Both levels also need what "What is assumed of CI" says: `protected` and `release` run only on protected branches and
+tags, with protected environments for the attester's and the holdout's secrets.
 
 ### The project policy is a digest of files (decision 113, #1466)
 
@@ -272,6 +334,12 @@ one is declared in the signed `policy.exclude`, which refuses any pattern that t
   is refused (`eval.surface-uncanonical`). The values such a function closes over are not part of the surface:
   write inline predicates and hooks self-contained, or pass values through `given` / `expected`. A digest that
   follows the closure is left to a later release.
+- The source digest is the TypeScript text and the data files a pull request's checkout holds; it is no proof of
+  what the code does when it runs. A component's own code is opaque to it by design (a bug fix in an `@Agent` asks
+  for no signature of a suite), so a change that makes the code under test cheat is for the code review and for the
+  stages that run it on `protected` and `release`; a suite whose cases the ledger does not name (a dynamic suite's
+  new case) is a draft only a stage that loads the suites can find; a suite of another application in the
+  application's folder is read as this one's.
 - No protection against the custodian, and no secrecy of production data: the PII rules apply to a holdout
   case as to any other.
 - No reproducible build of `node_modules`: the lockfile's digest stands for it, and `@agboss/*` provenance

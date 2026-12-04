@@ -34,6 +34,12 @@ export interface Surface {
   readonly parts: Readonly<Record<string, string>>;
   /** The hash a signature binds: the digest of the format version, the kind and the parts. */
   readonly hash: string;
+  /**
+   * The digest of the item's TypeScript source (a case, a suite's policy, a judge), read statically: the second hash a
+   * signature of those kinds binds (#1467, ADR-0038), so a gate that runs none of the pull request's code can tell
+   * the item changed. The CLI sets it; `surfaceOf` never does.
+   */
+  readonly sourceDigest?: string;
 }
 
 /** The item id of each kind. */

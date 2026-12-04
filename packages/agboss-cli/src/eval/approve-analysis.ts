@@ -24,6 +24,7 @@ import { baseRefOf, hasBaselineOf } from "./baseline-presence.js";
 
 export { hasBaselineIn } from "./baseline-presence.js";
 import { collectSurfaces } from "./surfaces-cli.js";
+import type { SourceProblem } from "./source-digest/static-digests.js";
 import type { IntentFiles } from "./intent-files.js";
 import { readTrust, type TrustState } from "./trust-store.js";
 
@@ -52,6 +53,8 @@ export interface Analysis {
   /** What a baseline records of the project's policy and the application a workflow suite runs on (#863), for the attribution of a failed case (#1449). */
   readonly projectPolicy: string;
   readonly applicationDigestOf: () => string | undefined;
+  /** What the static source analysis could not vouch for (#1467). */
+  readonly sourceProblems: readonly SourceProblem[];
 }
 
 /**
@@ -65,12 +68,20 @@ export const projectHasBaseline = (context: CommandContext, command = "eval revi
 /** The surfaces, the trust files and every item's derived state; with `--suite` only that suite's items and what it uses. */
 export async function analyse(context: CommandContext, command = "eval review"): Promise<Analysis> {
   const suite = textOption(context.values, "suite");
-  const { surfaces, root, suiteFiles, cohorts, intentFiles, projectPolicy, applicationDigestOf } =
-    await collectSurfaces(context, {
-      withPolicy: true,
-      withIntents: true,
-      ...(suite === undefined ? {} : { suite }),
-    });
+  const {
+    surfaces,
+    root,
+    suiteFiles,
+    cohorts,
+    intentFiles,
+    projectPolicy,
+    applicationDigestOf,
+    sourceProblems,
+  } = await collectSurfaces(context, {
+    withPolicy: true,
+    withIntents: true,
+    ...(suite === undefined ? {} : { suite }),
+  });
   const trust = readTrust(context, root);
   const none = verifyLedger(
     "",
@@ -79,7 +90,11 @@ export async function analyse(context: CommandContext, command = "eval review"):
   );
   const statuses = deriveStates(
     trust.ledger ?? none,
-    [...surfaces.values()].map((one) => ({ itemId: one.itemId, hash: one.hash })),
+    [...surfaces.values()].map((one) => ({
+      itemId: one.itemId,
+      hash: one.hash,
+      ...(one.sourceDigest === undefined ? {} : { sourceDigest: one.sourceDigest }),
+    })),
   ).filter((one) => suite === undefined || surfaces.has(one.itemId) || inSuite(one.itemId, suite));
   return {
     root,
@@ -92,6 +107,7 @@ export async function analyse(context: CommandContext, command = "eval review"):
     intentFiles,
     projectPolicy,
     applicationDigestOf,
+    sourceProblems,
   };
 }
 

@@ -37,13 +37,21 @@ export interface ItemStatus {
   readonly current?: string;
   /** The record in force (the head); for a fork, every head. */
   readonly heads: readonly VerifiedRecord[];
-  readonly why?: "surface-changed" | "signer-revoked";
+  readonly why?: "surface-changed" | "source-changed" | "signer-revoked";
 }
 
-/** What is asked of one item now: its id and the surface hash it has. */
+/** What is asked of one item now: its id, the surface hash it has and — for a case, a suite's policy or a judge — its source digest. */
 export interface CurrentItem {
   readonly itemId: string;
-  readonly hash: string;
+  /** None where the surface was not computed (`compare: "source"`: the gate of a pull request hashes no loaded suite). */
+  readonly hash?: string;
+  /** The source digest the item has now (#1467); none for a kind that has none, or for one the analyzer could not vouch for (it is then stale, never approved). */
+  readonly sourceDigest?: string;
+}
+
+/** What an item is held to: both hashes of its approval (`both`, the default), or only the source digest, which is all a gate that loads no code can compute (`source`). */
+export interface DeriveOptions {
+  readonly compare?: "both" | "source";
 }
 
 /** The heads of every item's chain. */
@@ -59,12 +67,16 @@ export function headsOf(
   return heads;
 }
 
-function statusOf(itemId: string, hash: string, heads: readonly VerifiedRecord[]): ItemStatus {
+function statusOf(
+  item: CurrentItem,
+  heads: readonly VerifiedRecord[],
+  compare: "both" | "source",
+): ItemStatus {
   const [head] = heads;
   const status = (state: ItemState, why?: ItemStatus["why"]): ItemStatus => ({
-    itemId,
+    itemId: item.itemId,
     state,
-    current: hash,
+    ...(item.hash === undefined ? {} : { current: item.hash }),
     heads,
     ...(why === undefined ? {} : { why }),
   });
@@ -72,9 +84,12 @@ function statusOf(itemId: string, hash: string, heads: readonly VerifiedRecord[]
   if (heads.length > 1) return status(ItemState.Forked);
   if (head.signer.status === "revoked") return status(ItemState.Stale, "signer-revoked");
   if (head.entry.changeKind === ChangeKind.Retire) return status(ItemState.Retired);
-  return head.entry.surfaceHash === hash
+  // a record without a source digest, or an item with none now, never equals one that has it: it is stale
+  if (compare === "both" && head.entry.surfaceHash !== item.hash)
+    return status(ItemState.Stale, "surface-changed");
+  return head.entry.sourceDigest === item.sourceDigest
     ? status(ItemState.Approved)
-    : status(ItemState.Stale, "surface-changed");
+    : status(ItemState.Stale, "source-changed");
 }
 
 /**
@@ -89,11 +104,13 @@ const isBaselineItem = (itemId: string): boolean => itemId.startsWith("baseline:
 export function deriveStates(
   ledger: VerifiedLedger,
   current: readonly CurrentItem[],
+  options: DeriveOptions = {},
 ): readonly ItemStatus[] {
   const heads = headsOf(ledger.records);
-  const now = new Map(current.map((one) => [one.itemId, one.hash]));
+  const now = new Map(current.map((one) => [one.itemId, one]));
+  const compare = options.compare ?? "both";
   const out = new Map<string, ItemStatus>(
-    [...now].map(([itemId, hash]) => [itemId, statusOf(itemId, hash, heads.get(itemId) ?? [])]),
+    [...now].map(([itemId, item]) => [itemId, statusOf(item, heads.get(itemId) ?? [], compare)]),
   );
   for (const [itemId, own] of heads) {
     if (now.has(itemId) || isBaselineItem(itemId)) continue;
@@ -114,25 +131,42 @@ export function deriveStates(
   );
 }
 
-const idsOf = (status: ItemStatus): string =>
+const idsOf = (status: Pick<ItemStatus, "heads">): string =>
   status.heads.map((one) => one.entry.recordId).join(", ");
 
 function staleFinding(status: ItemStatus): LedgerFinding {
   const head = status.heads[0];
-  const revoked = status.why === "signer-revoked" ? " (its signer was revoked)" : "";
+  const because =
+    status.why === "signer-revoked"
+      ? " (its signer was revoked)"
+      : status.why === "source-changed"
+        ? " (its source code changed)"
+        : "";
   return ledgerFinding(
     LedgerCode.Stale,
-    `${status.itemId} changed since record ${head?.entry.recordId ?? "?"} approved it${revoked}: it holds the gate until it is signed again`,
+    `${status.itemId} changed since record ${head?.entry.recordId ?? "?"} approved it${because}: it holds the gate until it is signed again`,
     { itemId: status.itemId, ...(head === undefined ? {} : { recordId: head.entry.recordId }) },
   );
 }
 
-const forkedFinding = (status: ItemStatus): LedgerFinding =>
+const forkedFinding = (status: Pick<ItemStatus, "itemId" | "heads">): LedgerFinding =>
   ledgerFinding(
     LedgerCode.Forked,
     `${status.itemId} has ${String(status.heads.length)} approval heads (${idsOf(status)}): one signature over its current surface that names both closes it`,
     { itemId: status.itemId },
   );
+
+/**
+ * The fork of every item that has two heads, whatever the item is — a baseline's waivers included, which `deriveStates` leaves out
+ * (#1467): the gate of a pull request holds each of them, since a fork is two branches that both signed.
+ */
+export const forkFindingsOf = (
+  records: ReadonlyMap<string, VerifiedRecord>,
+): readonly LedgerFinding[] =>
+  [...headsOf(records)]
+    .filter(([, own]) => own.length > 1)
+    .map(([itemId, own]) => forkedFinding({ itemId, heads: own }))
+    .sort((a, b) => ((a.itemId ?? "") < (b.itemId ?? "") ? -1 : 1));
 
 const draftFinding = (status: ItemStatus, hasBaseline: boolean): LedgerFinding =>
   ledgerFinding(

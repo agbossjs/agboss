@@ -4,6 +4,8 @@ import {
   deriveStates,
   findingsOfStatuses,
   intentFindings,
+  forkFindingsOf,
+  ItemState,
   ledgerFinding,
   LedgerCode,
   notAppendedFindings,
@@ -28,6 +30,11 @@ import {
   fromTop,
 } from "./base-project.js";
 import type { CheckProblem } from "./check-problems.js";
+import {
+  digestsOfApplication,
+  incompleteProblemsOf,
+  sourceStatusesOf,
+} from "./check-approvals-source.js";
 import type { GateCheckTarget, GateDataTarget } from "./gate-check.js";
 
 /**
@@ -174,17 +181,22 @@ export async function approvalProblems(target: GateCheckTarget): Promise<readonl
   const moved = movedProjectProblems(context, ref, root, applicationPathOf(context).file);
   if (moved.length > 0) return moved;
   const found = await analyse(context, "gate check");
-  return trustProblems(context, ref, paths, found.trust, [
-    ...found.findings,
-    ...intentFindingsOf(found.intentFiles, found.trust.ledger),
-  ]);
+  return [
+    ...trustProblems(context, ref, paths, found.trust, [
+      ...found.findings,
+      ...intentFindingsOf(found.intentFiles, found.trust.ledger),
+    ]),
+    // the same items `gate check --pr` holds to their source digest: red there is red here, never the other way round
+    ...incompleteProblemsOf(found.sourceProblems),
+  ];
 }
 
 /**
  * `gate check --pr` (#1467): what the approvals say without loading a module of the tree under review — the
  * registry and the ledger against the pin, the registry and the base branch, and the project's own policy (a
- * digest of files, read as data) against its approval. The surfaces of the cases, suites and judges are hashed
- * from the loaded suites, so they are the part `gate check` names as deferred.
+ * digest of files, read as data) against its approval, and every case, suite policy and judge against the source digest its
+ * approval signed (#1467: the suites' TypeScript read as text, the data files as bytes). The surface hash of the cases, suites and
+ * judges is computed from the loaded suites, so it is the part `gate check` names as deferred.
  */
 export function approvalDataProblems(target: GateDataTarget): Promise<readonly CheckProblem[]> {
   const { context } = target;
@@ -206,14 +218,21 @@ export function approvalDataProblems(target: GateDataTarget): Promise<readonly C
     { itemId: policy.itemId, hash: policy.hash },
     ...[...intents.intents].map(([itemId, one]) => ({ itemId, hash: one.hash })),
   ];
-  const statuses = deriveStates(trust.ledger ?? none, current).filter(
-    (one) => one.itemId === policy.itemId || one.itemId.startsWith("intent-change:"),
+  const ledger = trust.ledger ?? none;
+  const statuses = deriveStates(ledger, current).filter(
+    (one) =>
+      (one.itemId === policy.itemId || one.itemId.startsWith("intent-change:")) &&
+      one.state !== ItemState.Forked,
   );
+  const digests = digestsOfApplication(target.applicationFile, context.io.cwd);
   const hasBaseline = hasBaselineOf(context, ref);
-  return Promise.resolve(
-    trustProblems(context, ref, paths, trust, [
-      ...findingsOfStatuses(statuses, { hasBaseline }),
+  return Promise.resolve([
+    ...trustProblems(context, ref, paths, trust, [
+      ...findingsOfStatuses([...statuses, ...sourceStatusesOf(digests, ledger)], { hasBaseline }),
+      // a fork of any item, a baseline's waivers included: two branches both signed
+      ...forkFindingsOf(ledger.records),
       ...intentFindingsOf(intents, trust.ledger),
     ]),
-  );
+    ...incompleteProblemsOf(digests.problems),
+  ]);
 }

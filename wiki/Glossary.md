@@ -196,7 +196,11 @@ Written in full in [ADR-0038](ADR-0038-Approval-is-a-signed-ledger-bound-to-the-
 
 - **Protected surface** — everything that can change the gate's verdict, in four kinds of item: a case, a
   suite policy, a judge, and the project's own policy (`gates.yaml`). Each has a **surface hash** of its
-  meaning, not of its file's bytes (#1466).
+  meaning, not of its file's bytes (#1466). A case, a suite policy and a judge also have a **source digest**
+  (`sourceDigest`): the digest of their TypeScript source read as text, with the closure of what it refers to
+  and the data files it names — components (`@Agent`, `@Tool`, …) are opaque markers there — so the gate of a pull
+  request can check them with none of the pull request's code run (#1467, [ADR-0038](ADR-0038-Approval-is-a-signed-ledger-bound-to-the-protected-surface)).
+  A signature of those three kinds binds both hashes.
 - **Approval ledger** — `eval/approvals.jsonl`: append-only, one **batch record** per line, one signature
   per touch of the key. Written *ledger* in this sense; the cost ledger is another thing.
 - **Chain** — per item: an entry names the entries it replaces (`previousRecordIds`); only the **head**
@@ -228,7 +232,7 @@ Written in full in [ADR-0038](ADR-0038-Approval-is-a-signed-ledger-bound-to-the-
 ```json
 { "batchId": "…", "registryGenesisHash": "…", "signer": "…", "timestamp": "…",
   "entries": [ { "recordId": "…", "itemId": "…", "itemKind": "case", "surfaceHash": "…",
-                 "previousRecordIds": ["…"], "changeKind": "structural" } ] }
+                 "sourceDigest": "…", "previousRecordIds": ["…"], "changeKind": "structural" } ] }
 ```
 
 The SSHSIG namespaces keep one key's signatures from being used in another role:

@@ -90,10 +90,12 @@ export {
   baselineItemIdOf,
   deriveStates,
   findingsOfStatuses,
+  forkFindingsOf,
   headsOf,
   ItemState,
   linesMissingFrom,
   notAppendedFindings,
+  type CurrentItem,
   type ItemStatus,
 } from "./trust/ledger-state.js";
 export {

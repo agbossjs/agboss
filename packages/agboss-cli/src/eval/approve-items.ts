@@ -9,6 +9,8 @@ import {
 } from "@agboss/core/internal";
 import { usageError } from "../cli/errors.js";
 import { baseCohortsOf, isInvariantItem } from "./approve-intent.js";
+import { signedSourceOf } from "./source-digest/sourced.js";
+import type { SourceProblem } from "./source-digest/static-digests.js";
 
 /** The entries of a signature (#1467, #1449): what each item is signed as, and the retirement of one. */
 
@@ -25,6 +27,7 @@ const labelsOf = (
 const approval = (
   surface: Surface,
   previous: readonly VerifiedRecord[],
+  problems: readonly SourceProblem[],
   how: {
     readonly kind: ChangeKind;
     readonly reason: string | undefined;
@@ -35,6 +38,7 @@ const approval = (
   itemId: surface.itemId,
   itemKind: surface.kind,
   surfaceHash: surface.hash,
+  ...signedSourceOf(surface, problems),
   parts: surface.parts,
   previous,
   changeKind: how.kind,
@@ -48,6 +52,7 @@ export function itemsToSign(
   found: {
     readonly surfaces: ReadonlyMap<string, Surface>;
     readonly cohorts: ReadonlyMap<string, readonly string[]>;
+    readonly sourceProblems: readonly SourceProblem[];
   },
   chosen: readonly ItemStatus[],
   how: {
@@ -63,7 +68,7 @@ export function itemsToSign(
     const cohorts = found.cohorts.get(one.itemId);
     const semantic = how.intentChangeId !== undefined && how.semanticIds.has(one.itemId);
     return [
-      approval(surface, one.heads, {
+      approval(surface, one.heads, found.sourceProblems, {
         reason: how.reason,
         ...(cohorts === undefined ? {} : { cohorts }),
         ...(semantic

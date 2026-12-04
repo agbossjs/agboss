@@ -23,6 +23,8 @@ export interface ItemToSign {
   readonly itemId: string;
   readonly itemKind: string;
   readonly surfaceHash: string;
+  /** A case's, a suite policy's or a judge's source digest (#1467); none for the other kinds. */
+  readonly sourceDigest?: string;
   readonly parts?: Readonly<Record<string, string>>;
   readonly previous: readonly VerifiedRecord[];
   readonly changeKind: ChangeKind;
@@ -49,6 +51,7 @@ export function batchPayloadOf(
     const base = {
       itemId: one.itemId,
       surfaceHash: one.surfaceHash,
+      ...(one.sourceDigest === undefined ? {} : { sourceDigest: one.sourceDigest }),
       previousRecordIds: one.previous.map((record) => record.entry.recordId).sort(),
       changeKind: one.changeKind,
     };
@@ -145,6 +148,9 @@ function describe(one: Waiting): {
     };
   const diff = diffParts(before, parts);
   const moves = [...diff.changed, ...diff.added, ...diff.removed].sort();
+  // the parts are the same and the item is stale: its source digest moved (a helper, an import, top-level code)
+  if (moves.length === 0)
+    return { kind: "changed: source code", parts: ["(source)"], key: { source: true } };
   return {
     kind: `changed: ${moves.join(", ")}`,
     parts: moves,

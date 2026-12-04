@@ -1,0 +1,52 @@
+import type { SourceProject } from "../../analysis/source-project.js";
+import type { Opaque } from "./opaque.js";
+
+/**
+ * The static source digest of the cases, suites and judges of a project (#1467, ADR-0038): the second hash a signature of those
+ * items binds. It is computed from the project's TypeScript text and its data files alone — nothing is imported, required or run —
+ * so the gate of a pull request can hold an approval to it with none of the pull request's code executed.
+ */
+
+/** A reason the analyzer cannot vouch for a digest: the gate treats it as a failure, never as "no change". */
+export interface SourceProblem {
+  /** The project path of the file, or the project root `.` for a whole-project reason. */
+  readonly file: string;
+  readonly message: string;
+}
+
+/** What the static analysis found. */
+export interface StaticDigests {
+  /** The digest of every item whose id is known statically: a suite's policy, each inline case, each judge. */
+  readonly items: ReadonlyMap<string, string>;
+  /** The digest every case of a suite shares, by the suite's name: a suite whose cases are not literal in the source (they are computed, spread, or read from a dataset). */
+  readonly dynamicSuites: ReadonlyMap<string, string>;
+  /** What the analyzer could not vouch for; a digest of an item it touches is left out. */
+  readonly problems: readonly SourceProblem[];
+}
+
+/** The source digest of an item: its own, or its suite's where the suite's cases are not enumerated in the source. */
+export function sourceDigestOf(digests: StaticDigests, itemId: string): string | undefined {
+  const own = digests.items.get(itemId);
+  if (own !== undefined || !itemId.startsWith("case:")) return own;
+  const [suite] = itemId.slice("case:".length).split("/");
+  return suite === undefined ? undefined : digests.dynamicSuites.get(suite);
+}
+
+/** The state of one analysis run. */
+export interface Run {
+  readonly project: SourceProject;
+  /** The real path of the project's root: no data file may lie outside it. */
+  readonly realRoot: string;
+  readonly problems: SourceProblem[];
+  readonly items: Map<string, string>;
+  readonly dynamicSuites: Map<string, string>;
+  readonly opaque: Opaque;
+  /** The project files the digests read: their syntax is checked. */
+  readonly files: Set<string>;
+  /** The folder of each suite file that names a judge, by the judge's marker: where its fixtures are looked for. */
+  readonly judgeDirs: Map<string, Set<string>>;
+}
+
+export const problemOf = (run: Run, file: string, message: string): void => {
+  run.problems.push({ file, message });
+};

@@ -1,5 +1,5 @@
 import ts from "typescript";
-import type { Closure, ClosureEntry } from "./closure.js";
+import type { ClosureEntry, NodesClosure } from "./closure-types.js";
 import { isTopLevelCode } from "./closure-entry.js";
 import { normalizedTextOf } from "./normalize.js";
 
@@ -40,10 +40,14 @@ const isErasedStatement = (statement: ts.Statement): boolean =>
  * in the canonical order, with no file path, no name header and no type; then the external imports.
  * Moving a helper to another file, or reordering helpers, changes nothing; changing what code does does.
  */
-export const normalizedClosureText = (closure: Closure): string =>
+export const normalizedClosureText = (
+  closure: Pick<NodesClosure, "entries" | "externals" | "opaque">,
+): string =>
   [
     ...closure.entries
       .filter((one) => !isErasedStatement(one.statement))
       .map((one) => normalizedTextOf(one.statement)),
     ...closure.externals.map((line) => `external ${line}`),
+    // a component the walk did not enter (#1467): the text says it was there, never what it holds
+    ...closure.opaque.map((marker) => `opaque ${marker}`),
   ].join("\n");

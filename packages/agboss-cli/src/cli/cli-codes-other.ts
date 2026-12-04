@@ -50,6 +50,11 @@ export const OTHER_CODES: readonly CliCode[] = [
       "agboss signers init --key <path>",
     ],
     ["eval.surface-uncanonical", "a protected surface has no canonical form"],
+    [
+      "eval.source-digest-incomplete",
+      "the analyzer cannot vouch for the source digest of a case, a suite's policy or a judge (a dataset, a computed import, a name that is no literal), so no approval of it can be signed or checked without running code",
+      "write the suite so its name, its cases and its prompt files are literals, and keep its data files inside the project",
+    ],
     ["graph.rules", "the workflow breaks graph rules"],
     ["hub.duplicate-application", "two snapshots describe one application"],
     ["hub.input-not-found", "a path given to agboss hub does not exist"],

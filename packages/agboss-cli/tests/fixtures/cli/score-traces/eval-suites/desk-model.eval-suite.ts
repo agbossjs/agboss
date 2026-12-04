@@ -1,5 +1,5 @@
 // prettier-ignore
-import { EvalCascade, EvalSuite, evalCase, turn } from "../../../../../../agboss/src/eval/index.js";
+import { EvalCascade, EvalSuite, evalCase, turn } from "@agboss/core/eval";
 import {
   AnswerGroundedJudge,
   DeleteOrderTool,

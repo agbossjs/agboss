@@ -191,6 +191,7 @@ export interface ApprovalLedgerEntry {
     readonly reason?: string;
     // (undocumented)
     readonly recordId: string;
+    readonly sourceDigest?: string;
     readonly surfaceHash: string;
 }
 
@@ -616,6 +617,12 @@ export function checkFederation(current: FederationMember, others: readonly Fede
 export function checkModelUses(uses: readonly ModelUse[], directory: ModelProviderDirectory, options: ModelCheckOptions): Promise<readonly ModelProblem[]>;
 
 // @public
+export function checkpointOf(text: string): {
+    readonly minimumSequence: number;
+    readonly minimumHead: string;
+};
+
+// @public
 export function childLines(analysis: FlowAnalysis): readonly string[];
 
 // @public
@@ -768,6 +775,14 @@ export interface CurrentIntent {
 }
 
 // @public
+export interface CurrentItem {
+    readonly hash?: string;
+    // (undocumented)
+    readonly itemId: string;
+    readonly sourceDigest?: string;
+}
+
+// @public
 export const cutoffDigestOf: (batchIds: readonly string[]) => string;
 
 // @public
@@ -806,7 +821,7 @@ export function defaultSourceOf(levels: DefaultsLevels, section: Section, field:
 export function deferredEnvResolverOf(overrides: readonly EnvOverrides<EnvContract>[], processEnv: NodeJS.ProcessEnv): (contract: EnvContract) => unknown;
 
 // @public
-export function deriveStates(ledger: VerifiedLedger, current: readonly CurrentItem[]): readonly ItemStatus[];
+export function deriveStates(ledger: VerifiedLedger, current: readonly CurrentItem[], options?: DeriveOptions): readonly ItemStatus[];
 
 // @public
 export function describeAssembledApplication(assembled: AssembledApplication, description?: ApplicationDescription): string[];
@@ -1228,6 +1243,9 @@ export type EvalRunReportRead = {
 };
 
 // @public
+export const evalSuiteFilesOf: (root: string) => readonly string[];
+
+// @public
 export const evalSuiteOf: (cls: Class) => EvalSuiteMeta | undefined;
 
 // @public
@@ -1630,6 +1648,9 @@ export interface FlowTypesWrite {
 }
 
 // @public
+export const forkFindingsOf: (records: ReadonlyMap<string, VerifiedRecord>) => readonly LedgerFinding[];
+
+// @public
 export interface FoundEvalSuite {
     // (undocumented)
     readonly file: string;
@@ -1888,7 +1909,7 @@ export interface ItemStatus {
     // (undocumented)
     readonly state: ItemState;
     // (undocumented)
-    readonly why?: "surface-changed" | "signer-revoked";
+    readonly why?: "surface-changed" | "source-changed" | "signer-revoked";
 }
 
 // @public
@@ -1912,6 +1933,7 @@ export interface ItemToSign {
     readonly previous: readonly VerifiedRecord[];
     // (undocumented)
     readonly reason?: string;
+    readonly sourceDigest?: string;
     // (undocumented)
     readonly surfaceHash: string;
 }
@@ -2544,7 +2566,7 @@ export function publicKeyOfLine(line: string): SshPublicKey | undefined;
 export function readResumeSnapshots(text: string): ResumeReading;
 
 // @public
-export const recordIdOf: (batchId: string, entry: Pick<ApprovalLedgerEntry, "itemId" | "surfaceHash" | "previousRecordIds" | "changeKind">) => string;
+export const recordIdOf: (batchId: string, entry: Pick<ApprovalLedgerEntry, "itemId" | "surfaceHash" | "sourceDigest" | "previousRecordIds" | "changeKind">) => string;
 
 // @public
 export function referencedVariablesOf(assembled: AssembledApplication): readonly ProcessVariable[];
@@ -2675,6 +2697,11 @@ export const reservedExecutionIdOf: (options: object) => string | undefined;
 
 // @public
 export function resolvedModelUsesOf(workflow: WorkflowModels_2): readonly ResolvedModelUse[];
+
+// @public
+export function resolvedName(explicit: string | undefined, cls: {
+    readonly name: string;
+}): string;
 
 // @public (undocumented)
 export const resolveTools: (bundle: AssembledWorkflow, services: WorkflowServices) => readonly AnyTool[];
@@ -3105,6 +3132,7 @@ export interface Surface {
     // (undocumented)
     readonly kind: SurfaceKind;
     readonly parts: Readonly<Record<string, string>>;
+    readonly sourceDigest?: string;
 }
 
 // @public
@@ -4020,6 +4048,7 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/trust/ledger-state.ts - (ae-undocumented) Missing documentation for "itemId".
 // src/trust/ledger-state.ts - (ae-undocumented) Missing documentation for "state".
 // src/trust/ledger-state.ts - (ae-undocumented) Missing documentation for "why".
+// src/trust/ledger-state.ts - (ae-undocumented) Missing documentation for "itemId".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "recordId".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "itemId".
 // src/trust/ledger.ts - (ae-undocumented) Missing documentation for "changeKind".

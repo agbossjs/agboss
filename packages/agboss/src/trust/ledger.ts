@@ -30,6 +30,13 @@ export interface ApprovalLedgerEntry {
   readonly itemKind: string;
   /** What the signature covers; for `retire` the last surface the item had. */
   readonly surfaceHash: string;
+  /**
+   * The second hash a signature of a `case`, a `suite-policy` or a `judge` covers: the digest of the item's TypeScript
+   * source, computed statically so the gate of a pull request can check it with none of the pull request's code run. An
+   * approval of those kinds without it is stale at once. The other kinds (`project-policy`, `intent-change`, a baseline's
+   * waiver) are data already and have none.
+   */
+  readonly sourceDigest?: string;
   /** The records of this item this one replaces; only a head counts. */
   readonly previousRecordIds: readonly string[];
   readonly changeKind: ChangeKind;
@@ -73,16 +80,21 @@ export const ledgerPayloadOf = (batch: LedgerPayload | LedgerBatch): string =>
 export const batchFingerprintOf = (batch: LedgerBatch): string =>
   sha256Hex(`${ledgerPayloadOf(batch)}\n${batch.signature}`);
 
-/** The id of a record: of its batch, item, surface, predecessors and kind — a forged id is caught by recomputing it. */
+/** The id of a record: of its batch, item, both hashes, predecessors and kind — a forged id is caught by recomputing it. */
 export const recordIdOf = (
   batchId: string,
-  entry: Pick<ApprovalLedgerEntry, "itemId" | "surfaceHash" | "previousRecordIds" | "changeKind">,
+  entry: Pick<
+    ApprovalLedgerEntry,
+    "itemId" | "surfaceHash" | "sourceDigest" | "previousRecordIds" | "changeKind"
+  >,
 ): string =>
   `r-${sha256Hex(
     canonicalJson({
       batchId,
       itemId: entry.itemId,
       surfaceHash: entry.surfaceHash,
+      // absent for the kinds that have none: their ids are the ones they had
+      ...(entry.sourceDigest === undefined ? {} : { sourceDigest: entry.sourceDigest }),
       previousRecordIds: [...entry.previousRecordIds].sort(),
       changeKind: entry.changeKind,
     }),

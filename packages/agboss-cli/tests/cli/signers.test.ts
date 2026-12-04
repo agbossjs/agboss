@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { agboss, envelope } from "./agboss.js";
 
-const APPLICATION = new URL("../../../agboss/tests/flow/fixtures/evals.fixture.ts", import.meta.url)
+const APPLICATION = new URL("../fixtures/cli/signers/signers.application.ts", import.meta.url)
   .pathname;
 const hasOpenSsh = spawnSync("ssh-keygen", ["-?"]).error === undefined;
 

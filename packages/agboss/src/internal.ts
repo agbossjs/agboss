@@ -92,7 +92,12 @@ export { builtForEvalOf } from "./eval/run/attempt-isolation.js";
 export { runEvalSuiteWith } from "./eval/run/public-run.js";
 export * from "./eval/internal-eval.js";
 export { compareEvalSuiteWith } from "./eval/run/compare-suite.js";
-export { loadEvalSuites, type FoundEvalSuite } from "./loader/load-eval-suites.js";
+export {
+  evalSuiteFilesOf,
+  loadEvalSuites,
+  type FoundEvalSuite,
+} from "./loader/load-eval-suites.js";
+export { resolvedName } from "./flow/names.js";
 export {
   builtApplicationOf,
   createAppWith,

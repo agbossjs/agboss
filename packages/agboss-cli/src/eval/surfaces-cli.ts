@@ -1,5 +1,4 @@
-import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { SurfaceError, type Surface } from "@agboss/core/internal";
 import { loadCliApplication } from "../cli/cli-application.js";
 import {
@@ -14,6 +13,8 @@ import { applicationIdentityOf } from "./application-identity.js";
 import { suiteSurfaces } from "./suite-surfaces-cli.js";
 import { gatesOf, policySurfaceOf, runnerBoundaryWarningOf } from "./project-policy.js";
 import { readIntentFiles, type IntentFiles } from "./intent-files.js";
+import { projectRootOf } from "./project-root.js";
+import type { SourceProblem } from "./source-digest/static-digests.js";
 
 /**
  * `agboss eval surfaces [--suite <name> | --judge <name> | --policy | --all] [--json]` (#1466, #1480):
@@ -23,13 +24,6 @@ import { readIntentFiles, type IntentFiles } from "./intent-files.js";
  */
 
 const COMMAND = "eval surfaces";
-
-/** The nearest folder above `file` with a `package.json`: the project the file is in; the working directory when none. */
-function projectRootOf(file: string, cwd: string): string {
-  for (let dir = dirname(file); dirname(dir) !== dir; dir = dirname(dir))
-    if (existsSync(join(dir, "package.json"))) return dir;
-  return cwd;
-}
 
 /** Which surfaces are asked for. */
 export interface Selection {
@@ -55,11 +49,8 @@ export function rootOf(context: CommandContext, applicationFile: string): string
     : resolve(context.io.cwd, given);
 }
 
-/** Every surface the command was asked for, by item id; a surface that cannot be hashed is a project error. */
-export async function collectSurfaces(
-  context: CommandContext,
-  selection: Selection = {},
-): Promise<{
+/** What `collectSurfaces` found. */
+export interface CollectedSurfaces {
   readonly surfaces: ReadonlyMap<string, Surface>;
   readonly root: string;
   /** Where each suite's file is, by the suite's name: the drafts of a suite are beside it. */
@@ -72,7 +63,15 @@ export async function collectSurfaces(
   readonly applicationDigestOf: () => string | undefined;
   /** The intent changes of the project (#1449): items of the ledger, read from `eval-suites/intent-changes/`. */
   readonly intentFiles: IntentFiles;
-}> {
+  /** What the static source analysis could not vouch for (#1467): an item it touches has no source digest, and is not signed. */
+  readonly sourceProblems: readonly SourceProblem[];
+}
+
+/** Every surface the command was asked for, by item id; a surface that cannot be hashed is a project error. */
+export async function collectSurfaces(
+  context: CommandContext,
+  selection: Selection = {},
+): Promise<CollectedSurfaces> {
   const loaded = await loadCliApplication(context);
   const root = rootOf(context, loaded.path.file);
   const known = contextOf(root, loaded.path.file);
@@ -80,6 +79,7 @@ export async function collectSurfaces(
   let suiteFiles: ReadonlyMap<string, string> = new Map();
   let cohorts: ReadonlyMap<string, readonly string[]> = new Map();
   let projectPolicy = "";
+  let sourceProblems: readonly SourceProblem[] = [];
   const intentFiles = readIntentFiles(root);
   try {
     const policy = policySurfaceOf(root, known);
@@ -87,6 +87,7 @@ export async function collectSurfaces(
     if (wantsPolicy(selection)) list.push(policy);
     if (selection.policyOnly !== true) {
       const suites = await suiteSurfaces(context, loaded, known, selection.suite);
+      sourceProblems = suites.sourceProblems;
       list.push(...suites.surfaces);
       suiteFiles = suites.files;
       cohorts = suites.cohorts;
@@ -104,6 +105,7 @@ export async function collectSurfaces(
     cohorts,
     projectPolicy,
     intentFiles,
+    sourceProblems,
     applicationDigestOf: () =>
       applicationIdentityOf(root, loaded.path.file, loaded.application, known).digest,
   };

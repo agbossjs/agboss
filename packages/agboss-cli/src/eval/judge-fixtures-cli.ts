@@ -8,6 +8,7 @@ import {
   type CommandOutcome,
 } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
+import { signedSourceOf } from "./source-digest/sourced.js";
 import { analyse, requireHuman, requireRegistry, signAndAppend } from "./approve-analysis.js";
 import { listFlag } from "./item-flags.js";
 import {
@@ -102,6 +103,7 @@ async function signJudge(
     itemId: surface.itemId,
     itemKind: surface.kind,
     surfaceHash: surface.hash,
+    ...signedSourceOf(surface, found.sourceProblems),
     parts: surface.parts,
     previous: status.heads,
     changeKind: ChangeKind.Calibration,

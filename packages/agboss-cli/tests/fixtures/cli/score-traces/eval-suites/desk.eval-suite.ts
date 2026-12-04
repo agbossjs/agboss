@@ -1,6 +1,6 @@
 // prettier-ignore
-import { Judge, JudgeVerdict, type JudgeInput } from "../../../../../../agboss/src/index.js";
-import { EvalCascade, EvalSuite, evalCase, turn } from "../../../../../../agboss/src/eval/index.js";
+import { Judge, JudgeVerdict, type JudgeInput } from "@agboss/core";
+import { EvalCascade, EvalSuite, evalCase, turn } from "@agboss/core/eval";
 import {
   DeleteOrderTool,
   DeskAnswerDto,

@@ -10,8 +10,15 @@
 # pull request's own code (language check, tests, build): it is untrusted and holds no secret, so it can fail the
 # job but cannot change step 1's verdict.
 #
-# Keep this file out of reach of a pull request's own edit: a required workflow or a ruleset on the base
-# branch, and CODEOWNERS on .github/ (a change of .github/** is a change of the signed project policy too).
+# GitHub runs the workflow file of the PULL REQUEST on a `pull_request` event, so a pull request could simply delete
+# step 1. Keep this file out of its reach, at one of two levels (ADR-0038, "The workflow file is the base branch's"):
+#   1. recommended (an organisation): a ruleset with a REQUIRED WORKFLOW ("Require workflows to pass before merging")
+#      from the base branch or a central repository: an edit of this file in a pull request cannot remove step 1;
+#   2. minimum (any repository): branch protection or a ruleset on the base branch with "Require status checks:
+#      agboss gate", "Require a pull request before merging" and no direct pushes, plus CODEOWNERS on .github/**
+#      with "Require review from Code Owners" (a change of .github/** is a change of the signed project policy too).
+# The `protected` and `release` workflows run only on protected branches and tags, with protected environments for
+# the attester's and the holdout's secrets. Do not switch this file to `pull_request_target`.
 name: agboss gate
 on: pull_request
 permissions:

@@ -110,7 +110,11 @@ export function trustGateOf(
   const ran = new Set(suite.ran.map((name) => `case:${suite.name}/${name}`));
   const current = [...suite.surfaces.values()]
     .filter((one) => isOfSuite(one.itemId, suite.name, ran))
-    .map((one) => ({ itemId: one.itemId, hash: one.hash }));
+    .map((one) => ({
+      itemId: one.itemId,
+      hash: one.hash,
+      ...(one.sourceDigest === undefined ? {} : { sourceDigest: one.sourceDigest }),
+    }));
   const statuses = deriveStates(trust.ledger, current).filter(
     (one) => isOfSuite(one.itemId, suite.name, ran) || one.itemId.startsWith(`case:${suite.name}/`),
   );
