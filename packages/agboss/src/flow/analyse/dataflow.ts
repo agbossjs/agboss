@@ -1,3 +1,4 @@
+import { definedOf } from "../../infrastructure/clock.js";
 import type { ComponentName } from "../registry.js";
 import type { ResolvedField } from "./fields.js";
 import { outgoingEdges, type FlowGraph } from "./flow-graph.js";
@@ -82,8 +83,18 @@ class Worklist {
     return ref;
   }
 
-  state(ref: ScopeRef): ScopeState | undefined {
-    return this.scopes.get(ref.node)?.states.get(ref.key);
+  /** The state a queued ref names: every ref in the queue was added with its state. */
+  state(ref: ScopeRef): ScopeState {
+    const entry = definedOf(
+      this.scopes.get(ref.node),
+      // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+      "a queued scope's node has its states",
+    );
+    return definedOf(
+      entry.states.get(ref.key),
+      // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+      "a queued scope has its state",
+    );
   }
 }
 
@@ -98,7 +109,6 @@ export function runDataflow(
   for (const start of graph.starts) worklist.add(start, EMPTY_SCOPE, 0);
   for (let ref = worklist.take(); ref !== undefined; ref = worklist.take()) {
     const state = worklist.state(ref);
-    if (state === undefined) continue;
     for (const edge of edges.get(ref.node) ?? []) {
       for (const step of stepOf(edge, state.scope, provenance)) {
         worklist.add(edge.to, step.scope, state.depth + 1, ref);

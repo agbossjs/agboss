@@ -1,8 +1,9 @@
+import { definedOf } from "../../infrastructure/clock.js";
 import { WorkflowFinishTextDto } from "../../dto/standard/framework.js";
 import {
   listOfElement,
+  isListWrapper,
   optional,
-  Wrapper,
   type OutputShape,
   type ValueShape,
 } from "../dto-wrappers.js";
@@ -72,7 +73,7 @@ function groupOf(launch: FlowLaunch, gathered: Gathered): JoinGroup {
   const label = shapeLabel(output);
   const slot = `join:${label}` as SlotKey;
   const isSeveral = isList;
-  if (typeof output !== "function" && output.kind === Wrapper.List)
+  if (isListWrapper(output))
     return isList
       ? {
           slot,
@@ -89,8 +90,12 @@ function groupOf(launch: FlowLaunch, gathered: Gathered): JoinGroup {
       isSeveral,
       problem: `${names} gives ${label} — a join takes one class per branch; branch it with .toOneOf([…]) on its agent instead`,
     };
-  const [branch] = branches;
-  return withShape(producers, branch?.isOptional === true ? optional(output) : output, false);
+  const branch = definedOf(
+    branches[0],
+    // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+    "a group has a branch",
+  );
+  return withShape(producers, branch.isOptional ? optional(output) : output, false);
 }
 
 const withShape = (

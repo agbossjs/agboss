@@ -54,6 +54,7 @@ export const TIMEOUTS_MS = {
   "scope-runtime": 120_000,
   dto: 120_000,
   "flow-bounds": 120_000,
+  "flow-data": 120_000,
   "once-state": 120_000,
   "once-child": 120_000,
   "once-mesh": 120_000,

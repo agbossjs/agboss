@@ -43,5 +43,6 @@ export function walkGroups(
     const message = `${current}: .onGroup([${targets.join(", ")}], …) of .joinQuorumGroups(…) leads nowhere — continue it with .to…(…)`;
     walker.violations.push(violation("graph.dead-end", message, [current]));
   }
-  return nextCursor(undefined, cursor.depth, cursor.path);
+  // Stryker disable next-line ArrayDeclaration: equivalent: a cursor at no node gives no edge, launch or join, so its writes are never read
+  return nextCursor(undefined, cursor.depth, cursor.path, []);
 }

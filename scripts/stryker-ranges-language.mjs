@@ -3,6 +3,21 @@
 // where it stands; a file one of them mutates leaves `NON_SHARDED_SRC` (tests/docs/non-sharded-src.ts).
 
 /**
+ * The `flow-data` shard (#1457, S2, S3): the data-flow engine — what a node's inputs are on every path to it, who writes each
+ * slot, what a write outdates, the walk of the flow's paths (`walk*`) — and the rules over it: inputs there, inputs current.
+ */
+export function flowDataShard() {
+  return {
+    configFile: "vitest.mutation-flow-data.config.ts",
+    mutate: [
+      "src/flow/analyse/{dataflow,fields,derived-writes,outdating,projection,scope,slices,join-groups}.ts",
+      "src/flow/analyse/{walk,walk-cursor,walk-launch,walk-one-of,walk-parallel,walk-quorum,walked-flow}.ts",
+      "src/flow/analyse/rules/{data-inputs,data-outputs,outdated,branch-outdating,quorum-inputs,context}.ts",
+    ],
+  };
+}
+
+/**
  * The `flow-compensation` shard (#1457, S6): the compensation analysis — every action that wrote has an undo on the path that
  * can fail after it, the undo's own claims, what a child's failure leaves to undo.
  */

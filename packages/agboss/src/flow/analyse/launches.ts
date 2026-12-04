@@ -161,6 +161,8 @@ export function stepOf(
 /** Every value a join writes, with the branches that give it (`[flow.unused-output]`). */
 export interface JoinValueWrite {
   readonly edge: FlowEdge;
+  /** The launch the join closes. */
+  readonly launch: FlowLaunch;
   readonly write: ValueWrite;
   readonly producers: readonly ComponentName[];
 }
@@ -171,6 +173,7 @@ export function joinValueWrites(edges: readonly FlowEdge[]): readonly JoinValueW
     if (edge.kind !== EdgeKind.Join || join === undefined) return [];
     return join.values.map((write) => ({
       edge,
+      launch: join.launch,
       write,
       producers: producersOfSlot(join.launch, join.groups, slotOfWrite(write)),
     }));

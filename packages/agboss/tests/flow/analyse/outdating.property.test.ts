@@ -180,7 +180,7 @@ interface Analysed {
 }
 
 function analyse(graph: FlowGraph): Analysed {
-  const fields = resolveFields(graph);
+  const fields = resolveFields(graph, []);
   const dataflow = runDataflow(graph, fields);
   const walked = {
     graph,

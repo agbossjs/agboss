@@ -62,6 +62,7 @@
     "vitest.mutation-scope-runtime.config.ts",
     "vitest.mutation-dto.config.ts",
     "vitest.mutation-flow-bounds.config.ts",
+    "vitest.mutation-flow-data.config.ts",
     ".agboss/types.d.ts"
   ]
 }

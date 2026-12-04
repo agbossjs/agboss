@@ -166,6 +166,18 @@ export function isWrapper(value: unknown): value is AnyWrapper {
   );
 }
 
+/** Whether a value is a `oneOf(…)`. */
+export const isOneOfWrapper = (value: unknown): value is OneOfWrapper =>
+  isWrapper(value) && value.kind === Wrapper.OneOf;
+
+/** Whether a value is a `listOf(…)`. */
+export const isListWrapper = (value: unknown): value is ListWrapper =>
+  isWrapper(value) && value.kind === Wrapper.List;
+
+/** Whether a value is an `optional(…)`. */
+export const isOptionalWrapper = (value: unknown): value is OptionalWrapper =>
+  isWrapper(value) && value.kind === Wrapper.Optional;
+
 /** Whether a value is a value shape (`XDto`, `listOf(…)`, `optional(…)`). */
 export function isValueShape(value: unknown): value is ValueShape {
   return (
