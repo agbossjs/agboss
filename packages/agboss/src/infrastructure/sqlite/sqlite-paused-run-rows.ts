@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { assertPausedRunInstants } from "../paused-run-instants.js";
+import { idsOfColumns, readStoredRow } from "../../core/stored-json.js";
 import { decodePausedRun, encodePausedRun, type PausedExecution } from "../../app/paused-runs.js";
 
 const PausedRow = z.object({
@@ -13,7 +14,12 @@ const PausedRow = z.object({
 });
 
 function toPausedExecution(row: unknown): PausedExecution {
-  const r = PausedRow.parse(row);
+  const r = readStoredRow({
+    what: "paused run",
+    row,
+    schema: PausedRow,
+    ids: (columns) => idsOfColumns(columns, { threadId: "thread_id", runId: "run_id" }),
+  });
   const run = decodePausedRun(r.run, { threadId: r.thread_id, runId: r.run_id });
   const tenantId: unknown = Reflect.get(run, "tenantId");
   return {

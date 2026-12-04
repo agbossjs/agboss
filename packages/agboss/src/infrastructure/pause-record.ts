@@ -61,6 +61,14 @@ export const NO_RECIPIENTS: PauseRecipients = { listeners: [] };
 export const pauseKeyOf = (tenantId: string, pauseId: string): string =>
   createHash("sha256").update(`${tenantId}\0${pauseId}`).digest("hex").slice(0, 32);
 
+/** The key of the pause a raw row is of, for an error to name (#1230); none when its columns are no text. */
+export const pauseKeyOfColumns = (
+  columns: Readonly<Record<string, unknown>>,
+): string | undefined =>
+  typeof columns.tenant_id === "string" && typeof columns.pause_id === "string"
+    ? pauseKeyOf(columns.tenant_id, columns.pause_id)
+    : undefined;
+
 /** Where a pause is (#265, Q58; #267 AC10). */
 export enum PauseStatus {
   /** Waiting for its decision. */

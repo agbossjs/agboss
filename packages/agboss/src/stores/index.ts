@@ -141,6 +141,14 @@ export { pauseRecordOfJson } from "../infrastructure/stored-pause.js";
 export { pausedRunOfValue } from "../infrastructure/stored-run.js";
 // a stored text that is no JSON is refused the same way (#1121): the coded error, no text in it
 export { parsedStoredJson } from "../infrastructure/stored-step.js";
+// a value of the wrong type (JSON that is not what the record is, a BSON non-string, a text nested deeper than
+// `MAX_STORED_JSON_DEPTH`) too (#1230): `parsedStoredJson` with a `schema`, and `readStoredValue` for a value
+// a driver already parsed
+export {
+  MAX_STORED_JSON_DEPTH,
+  readStoredValue,
+  type ParsedStoredJsonOptions,
+} from "../core/stored-json.js";
 
 // the step of a checkpoint (#962): the pure functions of the latest-by-step read; the saver
 // capability itself holds LangGraph types and stays in `@agboss/core/internal` (#1324)

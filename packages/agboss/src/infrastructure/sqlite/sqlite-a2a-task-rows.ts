@@ -1,6 +1,7 @@
 import { storedUsd } from "../../finops/cost-report.js";
 import { z } from "zod";
 import { parsedStoredJson } from "../stored-step.js";
+import { idsOfColumns, readStoredRow } from "../../core/stored-json.js";
 import { PauseKind } from "../../pause/types.js";
 import {
   A2ATaskState,
@@ -93,9 +94,12 @@ const Status = z.looseObject({
 
 /** The status of a row whose `state` column agrees with it (M6: a compare-and-set reads the column). */
 function statusOf(row: z.infer<typeof TaskRow>): A2ATaskStatus {
-  const status = Status.parse(
-    parsedStoredJson({ what: "a2a task status", text: row.status, ids: { taskId: row.task_id } }),
-  );
+  const status = parsedStoredJson({
+    what: "a2a task status",
+    text: row.status,
+    ids: { taskId: row.task_id },
+    schema: Status,
+  });
   if (status.state !== row.state)
     throw new Error(`a2a_tasks row ${row.task_id}: its state column and its status disagree`);
   // a loose object keeps every key the status had, those this version does not know too (#960)
@@ -107,7 +111,12 @@ export const ownerColumnOf = (ownerId: string | undefined): string => ownerId ??
 const ownerOf = (column: string): string | undefined => (column === "" ? undefined : column);
 
 export const taskOf = (row: unknown): A2ATaskRecord => {
-  const parsed = TaskRow.parse(row);
+  const parsed = readStoredRow({
+    what: "a2a task",
+    row,
+    schema: TaskRow,
+    ids: (columns) => idsOfColumns(columns, { taskId: "task_id" }),
+  });
   return {
     endpoint: parsed.endpoint,
     tenantId: parsed.tenant_id,
@@ -125,7 +134,12 @@ export const taskOf = (row: unknown): A2ATaskRecord => {
 };
 
 export const messageOf = (row: unknown): A2AMessageRecord => {
-  const parsed = MessageRow.parse(row);
+  const parsed = readStoredRow({
+    what: "a2a message",
+    row,
+    schema: MessageRow,
+    ids: (columns) => idsOfColumns(columns, { messageId: "message_id" }),
+  });
   return {
     endpoint: parsed.endpoint,
     tenantId: parsed.tenant_id,

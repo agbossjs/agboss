@@ -17,6 +17,7 @@ import {
 import type { Page } from "../../app/page.js";
 import { executionHistoryRecordOfJson } from "../stored-history.js";
 import { parsedStoredJson } from "../stored-step.js";
+import { idsOfColumns, readStoredRow } from "../../core/stored-json.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 
 const Row = z.object({ execution_id: z.string().optional(), record: z.string() });
@@ -25,7 +26,12 @@ const ORDER = "ORDER BY started_ms, tenant_id, execution_id";
 
 /** A row's record (written by `save`: the record as JSON). */
 const recordOf = (row: unknown): ExecutionHistoryRecord => {
-  const { execution_id: executionId, record } = Row.parse(row);
+  const { execution_id: executionId, record } = readStoredRow({
+    what: "execution history record",
+    row,
+    schema: Row,
+    ids: (columns) => idsOfColumns(columns, { executionId: "execution_id" }),
+  });
   return executionHistoryRecordOfJson(
     parsedStoredJson({ what: "execution history record", text: record, ids: { executionId } }),
   );

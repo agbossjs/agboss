@@ -537,7 +537,7 @@ describe("#1356: a mailbox that does not read", () => {
     expect(failure).toBeInstanceOf(StoreError.UnreadableRecord);
     expect(failure).toHaveProperty("message");
     expect((failure as Error).message).toBe(
-      "a stored pause notice mailbox is not readable: the field(s) 0.seq, 0.writtenAt missing or not what the framework wrote",
+      `a stored pause notice mailbox is not readable (pause ${pauseKeyOf("default", "p-1")}): the field(s) 0.seq, 0.writtenAt missing or not what the framework wrote`,
     );
   });
 

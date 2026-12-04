@@ -60,6 +60,8 @@ export function sqliteStoresShard() {
     mutate: [
       "src/infrastructure/sqlite/sqlite-execution-lease.repository.ts",
       "src/infrastructure/sqlite/sqlite-fenced-effect.repository.ts",
+      // #1230: the replay of a stored row, its facts and result read as unreadable when of the wrong type
+      "src/infrastructure/sqlite/sqlite-fenced-effect-replay.ts",
       // #1317c: the hold of a runOnce's attempt, and the cancel mark's write and the tree's fence checks (#1336)
       "src/infrastructure/sqlite/sqlite-{attempt,tree-fence}.ts",
     ],
