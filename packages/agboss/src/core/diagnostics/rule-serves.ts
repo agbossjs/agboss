@@ -77,7 +77,7 @@ shape:
   channel-listener.missing-handler channel-listener.unknown-hook channel-selector.no-select-method
   channel.ttl-invalid context.prompt-unused context.reserved-field decorator.unknown-option
   dto.cyclic dto.no-metadata dto.not-plain-data dto.undecorated-field eval.bad-retrieval
-  eval.expected-not-applicable eval.judge-missing-provider eval.judge-wrong-output
+  eval.expected-error-invalid eval.expected-not-applicable eval.judge-missing-provider eval.judge-wrong-output
   eval.live-repeats-effect eval.node-only-field eval.pareto-invalid eval.pareto-token-twin
   eval.ratchet-floor-invalid eval.relation-not-applicable eval.runs-invalid eval.slice-empty
   eval.slice-invalid eval.start-or-target eval.target-judges-unsupported eval.tier-invalid

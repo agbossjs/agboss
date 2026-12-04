@@ -16,7 +16,12 @@ export const SQLITE_FTS_DATA_MAP: DataMap = {
       erasure: ErasureAction.Delete,
       keys: { [DataKey.Tenant]: "scope_id", [DataKey.Owner]: "scope_id" },
       keyDescription: KEY_DESCRIPTION,
-      columns: { scope_id: DataKind.None, source: DataKind.Payload, text: DataKind.Payload },
+      columns: {
+        scope_id: DataKind.None,
+        id: DataKind.None,
+        source: DataKind.Payload,
+        text: DataKind.Payload,
+      },
     },
     files: {
       erasure: ErasureAction.Delete,

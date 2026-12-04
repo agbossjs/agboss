@@ -1,3 +1,4 @@
+import { causeOptionOf, type PlainErrorOptions } from "../../core/errors.js";
 import type { EvalRunReport, EvalRunResult } from "../run/report.js";
 import {
   EVAL_DRAFTS_KIND,
@@ -34,7 +35,13 @@ export function draftOfRun(report: EvalRunReport, result: EvalRunResult, name: s
 
 /** A name a drafts file already has. */
 export class EvalDraftNameTakenError extends Error {
+  static readonly code = "eval.draft-name-taken" as const;
+  readonly code = EvalDraftNameTakenError.code;
   override name = "EvalDraftNameTakenError";
+
+  constructor(options: PlainErrorOptions) {
+    super(options.message, causeOptionOf(options.cause));
+  }
 }
 
 /** The drafts file with `draft` added; an empty one when there was none. A name already taken is refused, never replaced. */
@@ -52,8 +59,8 @@ export function withDraft(
     unresolved: [],
   };
   if (file.drafts.some((one) => one.name === draft.name))
-    throw new EvalDraftNameTakenError(
-      `the drafts of ${file.suite} already have a draft named "${draft.name}"`,
-    );
+    throw new EvalDraftNameTakenError({
+      message: `the drafts of ${file.suite} already have a draft named "${draft.name}"`,
+    });
   return { ...file, drafts: [...file.drafts, draft] };
 }
