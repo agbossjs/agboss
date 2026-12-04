@@ -1474,10 +1474,10 @@ return the same `ChannelOutcome`.
 <!-- snippet-context
 import { Injectable } from "@agboss/core";
 import { Bool, Text } from "@agboss/core/dto";
-export class CiOrder {
+export class CiOrderDto {
   @Text() branch!: string;
 }
-export class CiResult {
+export class CiResultDto {
   @Bool({ prompt: "whether the run passed" }) passed!: boolean;
   @Text({ prompt: "where its logs are", optional: true }) logsUrl?: string;
 }
@@ -1494,6 +1494,30 @@ export class CiWritePort {
   }
 }
 // @snippet
+import { Application, Ttl, Workflow, WorkflowFinish, WorkflowStart, onStart, toExternalTask } from "@agboss/core";
+
+@WorkflowStart({ name: "ci-workflow-start", description: "A branch to wait a CI run for", input: CiOrderDto })
+export class CiWorkflowStart {}
+
+@WorkflowFinish({ name: "ci-workflow-finish", description: "How the run stands", output: CiResultDto })
+export class CiWorkflowFinish {}
+
+@Workflow({
+  name: "ci-workflow",
+  version: "1.0.0",
+  historyTtl: Ttl.Forever,
+  flow: [onStart(CiWorkflowStart).toExternalTask(WaitForCiExternalTask).toFinish(CiWorkflowFinish)],
+})
+export class CiWorkflow {}
+
+@Application({
+  name: "ci-application",
+  version: "1.0.0",
+  workflows: [CiWorkflow],
+  channels: [GithubCiChannel],
+  providers: [CiReadPort, CiWritePort],
+})
+export class CiApplication {}
 -->
 
 ```ts
@@ -1503,8 +1527,8 @@ import { hours, minutes, seconds } from "@agboss/core/units";
 @ExternalTask({
   name: "wait-for-ci-external-task",
   description: "Waits for the CI run of a branch",
-  input: CiOrder,
-  output: CiResult,
+  input: CiOrderDto,
+  output: CiResultDto,
   respondent: PauseRespondent.Delegate,
   timeout: hours(24),
 })

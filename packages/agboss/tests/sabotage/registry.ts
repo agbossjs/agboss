@@ -97,7 +97,7 @@ export const SABOTAGES: readonly Sabotage[] = [
     id: "several-values-pass-for-one-field",
     attacks: "S2",
     file: `${R}data-inputs.ts`,
-    from: "list.status !== SlotStatus.Absent && list.count > 1",
+    from: "list.count > 1",
     to: "false",
     witnesses: ANALYSE,
   },
