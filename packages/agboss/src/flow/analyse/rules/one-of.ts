@@ -4,7 +4,7 @@ import { OneOfProblem } from "../one-of.js";
 import { childClassOf, EdgeKind, outputOf } from "../flow-graph.js";
 import { childWorkflowOf } from "../child-workflow.js";
 import type { DtoClass } from "../../../dto/types.js";
-import { Wrapper, type OutputShape } from "../../dto-wrappers.js";
+import { Wrapper, type OneOfWrapper, type OutputShape } from "../../dto-wrappers.js";
 import type { ComponentName } from "../../registry.js";
 import { classLabel, shapeLabel } from "../labels.js";
 import type { AnalysisContext } from "./context.js";
@@ -19,9 +19,11 @@ import type { AnalysisContext } from "./context.js";
 
 /** The classes of a `oneOf(…)` output; none for any other shape. */
 export const variantsOf = (output: OutputShape | undefined): readonly DtoClass[] =>
-  output !== undefined && typeof output !== "function" && output.kind === Wrapper.OneOf
-    ? output.variants
-    : [];
+  output !== undefined && isOneOfShape(output) ? output.variants : [];
+
+/** A `oneOf(…)`: a class reads no `kind`, so no test of its own is needed. */
+const isOneOfShape = (shape: object): shape is OneOfWrapper =>
+  Reflect.get(shape, "kind") === Wrapper.OneOf;
 
 const givesOf = (output: OutputShape | undefined): string =>
   output === undefined ? "has no output" : `gives ${shapeLabel(output)}`;

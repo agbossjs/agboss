@@ -144,7 +144,8 @@ function launchesQueuedUnder(
   applicationDefault: ChildPlacement | undefined,
   overrides: Placements | undefined,
 ): boolean {
-  const seen = new Set<Class>([workflow]);
+  // the root is walked once more when a child names it (a recursion): the answer is the same
+  const seen = new Set<Class>();
   const pending: Class[] = [workflow];
   let launches = false;
   for (let next = pending.pop(); next !== undefined && !launches; next = pending.pop()) {

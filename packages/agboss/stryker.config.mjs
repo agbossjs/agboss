@@ -110,6 +110,8 @@ export const SHARDS = {
   // #1457: the analyser's claims S6: the compensation analysis
   "flow-compensation": language.flowCompensationShard(),
   "flow-data": language.flowDataShard(),
+  "flow-shape": language.flowShapeShard(),
+  "flow-launch": language.flowLaunchShard(),
   // the bounds of time and tokens (#1462): the timeouts, `maxTokens`, `maxModelCalls`, what a call and a start can take at most
   "assembly-bounds": ranges.assemblyBoundsShard(),
   // erasure by key (#1471, ADR-0037): the job and block state, the claim that refuses a blocked start, the data maps' executors and the tombstones

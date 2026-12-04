@@ -55,6 +55,8 @@ export const TIMEOUTS_MS = {
   dto: 120_000,
   "flow-bounds": 120_000,
   "flow-data": 120_000,
+  "flow-shape": 120_000,
+  "flow-launch": 120_000,
   "once-state": 120_000,
   "once-child": 120_000,
   "once-mesh": 120_000,

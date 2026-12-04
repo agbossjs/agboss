@@ -93,6 +93,10 @@ describe("[judge.same-model-family]", () => {
     );
   });
 
+  it("an agent with no model of its own is never compared (#1457)", () => {
+    expect(sameFamilyWarnings(AliasJudge, [{ name: "w", model: undefined }], "")).toEqual([]);
+  });
+
   it("resolves the agent's role through its own provider too", () => {
     const warnings = sameFamilyWarnings(
       ClaudeJudge,

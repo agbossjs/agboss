@@ -1,16 +1,19 @@
 import { ComponentKind } from "../runtime/records.js";
+import { definedOf } from "../../infrastructure/clock.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { Class } from "../../components/injection.js";
 import type { DtoClass } from "../../dto/types.js";
-import { QuorumKind, StepKind, type FlowPath, type Step } from "../ast.js";
+import { StepKind, type FlowPath, type Step } from "../ast.js";
 import {
   declarationOf,
   isFieldMap,
   type WorkflowDeclaration,
+  type WorkflowFinishDeclaration,
   type WorkflowStartDeclaration,
 } from "../decorators/declaration.js";
 import { oneOf, type ListWrapper, type OutputShape, type ValueShape } from "../dto-wrappers.js";
 import type { ComponentName } from "../registry.js";
+import { subPathsOf } from "./child-placements.js";
 import { shapeLabel } from "./labels.js";
 import { slotOfField, type SlotKey } from "./scope.js";
 
@@ -64,45 +67,39 @@ function startOf(component: Class, declaration: WorkflowStartDeclaration): Child
   return { name, component, fields };
 }
 
-/** Every step of a path and of its sub-paths (routes, branches, side paths). */
+/** Every step of a path and of its sub-paths (routes, branches, side paths, quorum groups). */
 function allSteps(steps: readonly Step[]): readonly Step[] {
-  return steps.flatMap((step): readonly Step[] => {
-    switch (step.kind) {
-      case StepKind.OneOf:
-        return [step, ...step.branches.flatMap((branch) => allSteps(branch.steps))];
-      case StepKind.OnFinish:
-        return [step, ...allSteps(step.path.steps)];
-      case StepKind.ChooseOne:
-        return [step, ...step.routes.flatMap((route) => allSteps(route.path.steps))];
-      case StepKind.OnError:
-        return [step, ...allSteps(step.path.steps)];
-      case StepKind.Join:
-        return [step, ...step.onError.flatMap((handler) => allSteps(handler.path.steps))];
-      default:
-        return [step];
-    }
+  return steps.flatMap((step): readonly Step[] =>
+    step.kind === StepKind.To ||
+    step.kind === StepKind.InParallel ||
+    step.kind === StepKind.ForEachItem
+      ? [step]
+      : [step, ...subPathsOf(step).flatMap((path) => allSteps(path.steps))],
+  );
+}
+
+/** The finishes a flow names — `.toFinish(F)` and `route(F)` — with what each declared, each once. */
+function finishDeclarationsOf(
+  flow: readonly FlowPath[],
+): readonly { readonly finish: Class; readonly declaration: WorkflowFinishDeclaration }[] {
+  const targets = new Set<Class>();
+  for (const step of flow.flatMap((path) => allSteps(path.steps))) {
+    if (step.kind === StepKind.To) targets.add(step.target);
+    else if (step.kind === StepKind.ChooseOne)
+      for (const route of step.routes) targets.add(route.target);
+  }
+  return [...targets].flatMap((finish) => {
+    const declaration = declarationOf(finish);
+    return declaration?.kind === ComponentKind.WorkflowFinish ? [{ finish, declaration }] : [];
   });
 }
 
 /** The finish classes a flow names: `.toFinish(F)` and `route(F)`. */
-export function finishesOf(flow: readonly FlowPath[]): readonly Class[] {
-  const targets = flow
-    .flatMap((path) => allSteps(path.steps))
-    .flatMap((step): readonly Class[] => {
-      if (step.kind === StepKind.To)
-        return step.targetKind === ComponentKind.WorkflowFinish ? [step.target] : [];
-      return step.kind === StepKind.ChooseOne ? step.routes.map((route) => route.target) : [];
-    });
-  return [...new Set(targets)].filter(
-    (target) => declarationOf(target)?.kind === ComponentKind.WorkflowFinish,
-  );
-}
+export const finishesOf = (flow: readonly FlowPath[]): readonly Class[] =>
+  finishDeclarationsOf(flow).map(({ finish }) => finish);
 
 function outputsOf(flow: readonly FlowPath[]): readonly (DtoClass | ListWrapper)[] {
-  const outputs = finishesOf(flow).flatMap((finish) => {
-    const declaration = declarationOf(finish);
-    return declaration?.kind === ComponentKind.WorkflowFinish ? [declaration.options.output] : [];
-  });
+  const outputs = finishDeclarationsOf(flow).map(({ declaration }) => declaration.options.output);
   const byLabel = new Map(outputs.map((output) => [shapeLabel(output), output]));
   return [...byLabel.values()].sort((first, second) =>
     shapeLabel(first).localeCompare(shapeLabel(second)),
@@ -114,11 +111,10 @@ const outputShapeOf = (
   workflow: string,
 ): OutputShape | undefined => {
   const [first, second] = outputs;
-  if (first === undefined) return undefined;
   if (second === undefined) return first;
   const classes = outputs.filter((output): output is DtoClass => typeof output === "function");
   const [firstClass, secondClass, ...moreClasses] = classes;
-  if (classes.length !== outputs.length || firstClass === undefined || secondClass === undefined) {
+  if (classes.length !== outputs.length) {
     throw new ConfigError.FlowSyntax({
       message: `${workflow}: its finishes give ${outputs
         .map(shapeLabel)
@@ -127,13 +123,18 @@ const outputShapeOf = (
         )} — a list output cannot be one of several; give every finish the same list, or end the lists in one finish`,
     });
   }
-  return oneOf(firstClass, secondClass, ...moreClasses);
+  return oneOf(
+    // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+    definedOf(firstClass, "two outputs, all classes: a first"),
+    // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+    definedOf(secondClass, "two outputs, all classes: a second"),
+    ...moreClasses,
+  );
 };
 
 function summarise(declaration: WorkflowDeclaration): ChildWorkflow {
   const { flow, name } = declaration.options;
   const starts = flow.flatMap((path): readonly ChildStart[] => {
-    if (path.source.kind !== ComponentKind.WorkflowStart) return [];
     const start = declarationOf(path.source.node);
     return start?.kind === ComponentKind.WorkflowStart ? [startOf(path.source.node, start)] : [];
   });
@@ -157,8 +158,6 @@ function stepClassesOf(steps: readonly Step[]): readonly Class[] {
     if (step.kind === StepKind.To) return [step.target];
     if (step.kind === StepKind.InParallel) return step.branches.map((branch) => branch.target);
     if (step.kind === StepKind.ForEachItem) return [step.branch.target];
-    if (step.kind === StepKind.Join && step.quorum?.kind === QuorumKind.Groups)
-      return step.quorum.groups.flatMap((group) => stepClassesOf(group.path.steps));
     return step.kind === StepKind.ChooseOne ? step.routes.map((route) => route.target) : [];
   });
 }

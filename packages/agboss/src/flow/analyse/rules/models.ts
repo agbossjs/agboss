@@ -2,7 +2,7 @@ import { ComponentKind } from "../../runtime/records.js";
 import type { DtoClass } from "../../../dto/types.js";
 import { violation, type RuleViolation } from "../../../graph/rule-error.js";
 import type { AgentDeclaration } from "../../decorators/declaration.js";
-import { Wrapper, type OutputShape } from "../../dto-wrappers.js";
+import type { OutputShape } from "../../dto-wrappers.js";
 import { toKebabCase } from "../../names.js";
 import { dtoLabel, shapeLabel } from "../labels.js";
 import type { AnalysisContext } from "./context.js";
@@ -22,8 +22,8 @@ export const answerToolName = (dto: DtoClass): string => `answer-${toKebabCase(d
 /** The classes an agent answers with: each `oneOf` variant, a list's elements, or the one DTO. */
 function answerClasses(output: OutputShape): readonly DtoClass[] {
   if (typeof output === "function") return [output];
-  if (output.kind === Wrapper.OneOf) return output.variants;
-  return answerClasses(output.element);
+  // a `oneOf` and a list both hold every class they may answer with
+  return output.variants;
 }
 
 function agentViolations(

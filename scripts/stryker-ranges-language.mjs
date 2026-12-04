@@ -72,3 +72,31 @@ export function flowBoundsShard() {
     mutate: ["src/flow/analyse/worst-case.ts", "src/flow/analyse/rules/depth.ts"],
   };
 }
+
+/**
+ * The `flow-shape` shard (#1457, S1, S4, S8): the flow's graph — every node reached and continued to a finish, `oneOf`, router
+ * and arbiter exhaustiveness, the names and wiring the assembly checks.
+ */
+export function flowShapeShard() {
+  return {
+    configFile: "vitest.mutation-flow-shape.config.ts",
+    mutate: [
+      "src/flow/analyse/{analyse,flow-graph,nodes,labels,one-of,remind-before}.ts",
+      "src/flow/analyse/rules/{one-of,graph,cycles,arbiters,routers,placement,names,models,text-agents,judge-family,dto-cycles,dto-one-of}.ts",
+    ],
+  };
+}
+
+/**
+ * The `flow-launch` shard (#1457, S4, S5): launches, quorums, child workflows and recursion — where a branch joins, which
+ * children a flow starts, how deep a recursion may go.
+ */
+export function flowLaunchShard() {
+  return {
+    configFile: "vitest.mutation-flow-launch.config.ts",
+    mutate: [
+      "src/flow/analyse/{launches,quorum-joins,children,child-placements,child-workflow,recursion}.ts",
+      "src/flow/analyse/rules/{launches,quorum,children}.ts",
+    ],
+  };
+}

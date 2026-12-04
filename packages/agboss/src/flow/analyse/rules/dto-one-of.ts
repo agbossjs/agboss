@@ -1,8 +1,6 @@
 import { ComponentKind } from "../../runtime/records.js";
 import { ambiguousPairOf } from "../../../dto/ambiguity.js";
-import type { DtoClass } from "../../../dto/types.js";
 import { violation, type RuleViolation } from "../../../graph/rule-error.js";
-import type { OutputShape } from "../../dto-wrappers.js";
 import { dtoLabel } from "../labels.js";
 import type { AnalysisContext } from "./context.js";
 
@@ -12,15 +10,13 @@ import type { AnalysisContext } from "./context.js";
  * could satisfy would make that a guess → `[dto.ambiguous-one-of]` (#1288).
  */
 
-const variantsOfOutput = (output: OutputShape): readonly DtoClass[] =>
-  typeof output === "function" ? [] : output.variants;
-
 export function dtoOneOfRules(context: AnalysisContext): readonly RuleViolation[] {
   return [...context.graph.nodes.values()].flatMap((node) => {
     const { declaration } = node;
-    if (declaration.kind !== ComponentKind.Action || declaration.options.output === undefined)
-      return [];
-    const pair = ambiguousPairOf(variantsOfOutput(declaration.options.output));
+    if (declaration.kind !== ComponentKind.Action) return [];
+    const { output } = declaration.options;
+    if (output === undefined || typeof output === "function") return [];
+    const pair = ambiguousPairOf(output.variants);
     if (pair === undefined) return [];
     const first = dtoLabel(pair[0]);
     const second = dtoLabel(pair[1]);

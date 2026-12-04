@@ -9,6 +9,7 @@ import {
   type FlowEdge,
   type FlowLaunch,
   type JoinEdge,
+  type JoinGroupOrigin,
 } from "../flow-graph.js";
 import { launchLabel } from "../join-groups.js";
 import { dtoLabel, shapeLabel } from "../labels.js";
@@ -60,13 +61,25 @@ function parallelViolations(
   return found;
 }
 
+/** A `LimitError.Items` as a handler's class is matched against: only its class counts. */
+const ITEMS_SAMPLE = errorRecordOf(
+  // Stryker disable next-line ObjectLiteral: only the error's class is read of it
+  new LimitError.Items({
+    // Stryker disable next-line ArrayDeclaration: only the error's class is read of it
+    path: [],
+    spentUsd: usd(0),
+    // Stryker disable next-line StringLiteral: only the error's class is read of it
+    node: "",
+    limit: 0,
+    actual: 1,
+  }),
+);
+
 /** Whether a join handler of the launch catches `LimitError.Items`: its class, a parent of it, or `Error`. */
 function hasItemsHandler(context: AnalysisContext, launch: FlowLaunch): boolean {
-  const sample = errorRecordOf(
-    new LimitError.Items({ path: [], spentUsd: usd(0), node: "", limit: 0, actual: 1 }),
-  );
   return context.walked.joinErrorHandlers.some(
-    (site) => site.launch === launch && recordMatches(sample, codeOfErrorClass(site.handler.error)),
+    (site) =>
+      site.launch === launch && recordMatches(ITEMS_SAMPLE, codeOfErrorClass(site.handler.error)),
   );
 }
 
@@ -79,10 +92,8 @@ function widthViolations(context: AnalysisContext, launch: FlowLaunch): readonly
   if (branch.kind === ComponentKind.Workflow) return found;
   const { element } = items;
   if (typeof element !== "function") return found;
-  const reads = (context.fields.get(branch.node) ?? []).some(
-    (field) => field.slot === slotOfDto(element),
-  );
-  if (!reads) {
+  const reads = context.fields.get(branch.node)?.some((field) => field.slot === slotOfDto(element));
+  if (reads !== true) {
     const label = launchLabel(launch);
     const item = dtoLabel(element);
     const list = shapeLabel(items);
@@ -107,7 +118,8 @@ function continuedBranches(context: AnalysisContext): readonly RuleViolation[] {
 
 /** A join's value the branches' outputs cannot give: a list of lists, a lone `oneOf`. */
 function joinViolations(join: JoinEdge): readonly RuleViolation[] {
-  const label = join.group === undefined ? launchLabel(join.launch) : groupLabel(join);
+  const label =
+    join.group === undefined ? launchLabel(join.launch) : groupLabel(join.launch, join.group);
   return join.groups.flatMap((group) =>
     group.problem === undefined
       ? []
@@ -120,8 +132,8 @@ function joinViolations(join: JoinEdge): readonly RuleViolation[] {
 }
 
 /** `<launch> .onGroup([A, B], …)` of `.joinQuorumGroups(…)`. */
-const groupLabel = (join: JoinEdge): string =>
-  `${launchLabel(join.launch)} .onGroup([${join.group?.targets.join(", ") ?? ""}], …)`;
+const groupLabel = (launch: FlowLaunch, group: JoinGroupOrigin): string =>
+  `${launchLabel(launch)} .onGroup([${group.targets.join(", ")}], …)`;
 
 const CHOOSE_MANY: RouteListing = { call: ".chooseMany([…])", item: "" };
 

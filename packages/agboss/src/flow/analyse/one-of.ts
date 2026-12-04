@@ -51,8 +51,12 @@ function dtoOfField(shape: InputFieldShape): DtoClass | undefined {
   return undefined;
 }
 
-const classesOf = (shapes: readonly InputFieldShape[]): readonly DtoClass[] =>
-  shapes.flatMap((shape) => dtoOfField(shape) ?? []);
+// Stryker disable next-line ArrayDeclaration: only ever asked `includes(variant)`: a stray element is no class a variant equals
+const NO_CLASSES: readonly (DtoClass | undefined)[] = [];
+
+/** What the fields read, one class or none each: only ever asked whether a variant is among them. */
+const classesOf = (shapes: readonly InputFieldShape[]): readonly (DtoClass | undefined)[] =>
+  shapes.map(dtoOfField);
 
 /** The fields a declaration reads from the path; `undefined` for one that reads nothing. */
 function fieldShapesOf(declaration: ComponentDeclaration): readonly InputFieldShape[] | undefined {
@@ -73,25 +77,25 @@ function fieldShapesOf(declaration: ComponentDeclaration): readonly InputFieldSh
 }
 
 /** What a child workflow's starts read: every field of every start. */
-const childReads = (step: ToStep): readonly DtoClass[] => {
+const childReads = (step: ToStep): readonly (DtoClass | undefined)[] => {
   const child = childWorkflowOf(step.target);
   return child === undefined
-    ? []
+    ? NO_CLASSES
     : classesOf(child.starts.flatMap((start) => start.fields.map((field) => field.shape)));
 };
 
 /** The classes the first consumer of a branch reads; leading actions that read nothing are skipped. */
-function entryReads(path: SubPath): readonly DtoClass[] {
+function entryReads(path: SubPath): readonly (DtoClass | undefined)[] {
   for (const step of path.steps) {
-    if (step.kind !== StepKind.To) return [];
+    if (step.kind !== StepKind.To) return NO_CLASSES;
     if (step.targetKind === ComponentKind.Workflow) return childReads(step);
     const declaration = declarationOf(step.target);
     const shapes = declaration === undefined ? undefined : fieldShapesOf(declaration);
     const readsNothing =
       declaration?.kind === ComponentKind.Action && (shapes === undefined || shapes.length === 0);
-    if (!readsNothing) return classesOf(shapes ?? []);
+    if (!readsNothing) return shapes === undefined ? NO_CLASSES : classesOf(shapes);
   }
-  return [];
+  return NO_CLASSES;
 }
 
 /** How a message names a branch: its first step, `toAction(SaveAction)`, or its place. */

@@ -1,4 +1,5 @@
 import { ComponentKind } from "../runtime/records.js";
+import { definedOf } from "../../infrastructure/clock.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import type { Class } from "../../components/injection.js";
 import { cascadeDefaults } from "../../config/defaults.js";
@@ -147,7 +148,7 @@ const optionsFor = (
   executionLimits: WorkflowExecutionLimits,
 ): WorkflowOptions => ({
   ...declared,
-  ...(defaults === undefined ? {} : { defaults }),
+  defaults,
   executionLimits,
 });
 
@@ -202,9 +203,9 @@ export function checkWorkflow(workflow: Class, options: AnalyseOptions = {}): Fl
 /** Analyses a workflow; throws one `ConfigError.GraphRules` with every violation found. */
 export function analyseWorkflow(workflow: Class, options: AnalyseOptions = {}): FlowAnalysis {
   const { analysis, errors } = checkWorkflow(workflow, options);
-  if (errors.length > 0 || analysis === undefined)
-    throw new ConfigError.GraphRules({ violations: errors });
-  return analysis;
+  if (errors.length > 0) throw new ConfigError.GraphRules({ violations: errors });
+  // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+  return definedOf(analysis, "a workflow that is no decorated workflow has an error");
 }
 
 /** The distinct shapes of a node's input over its reachable scopes (S4; type generation reads them). */

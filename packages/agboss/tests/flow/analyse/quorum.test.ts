@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkWorkflow } from "../../../src/flow/analyse/analyse.js";
+import { Action } from "../../../src/flow/decorators/action.js";
 import { Agent } from "../../../src/flow/decorators/agent.js";
 import {
   Arbiter,
@@ -36,6 +37,7 @@ import {
   OpenDealRoomAction,
 } from "../fixtures/quorum-agents.js";
 import {
+  CandidateDto,
   CultureScoreDto,
   DealCritiqueDto,
   FitSummaryDto,
@@ -450,8 +452,13 @@ describe("#1283b: a code arbiter has a model only when it injects an arbiter mod
           modelProvider: Object,
           deps: [],
         }),
-      ).map(({ code }) => code),
-    ).toEqual(["arbiter.model-without-arbiter-model"]);
+      ).map(({ code, message }) => [code, message]),
+    ).toEqual([
+      [
+        "arbiter.model-without-arbiter-model",
+        "provider-arbiter names model and modelProvider but does not inject ArbiterChatModel or ArbiterDecisionModel — add one to deps (a hybrid arbiter), or drop model and modelProvider (a code arbiter has no model)",
+      ],
+    ]);
     expect(
       arbiterErrorsOf(
         modelWithoutArbiterModel({
@@ -673,7 +680,24 @@ describe("#1457 an arbiter's violations name the arbiter and say what is wrong",
         .errors.filter(({ code }) => code === "arbiter.branch-has-no-output")
         .map(({ nodes }) => nodes);
 
+    @Action({
+      timeout: seconds(30),
+      name: "scoring-action",
+      description: "Scores a candidate by code",
+      effect: "read-only",
+      input: { candidate: CandidateDto },
+      output: ScoreDto,
+    })
+    class ScoringAction {
+      async execute(): Promise<ScoreDto> {
+        await Promise.resolve();
+        return { score: 1 };
+      }
+    }
+
     expect(voids(launched(toAction(OpenDealRoomAction)))).toEqual([["valid-score-arbiter"]]);
     expect(voids(launched(toAgent(PlainTextAgent)))).toEqual([]);
+    // an @Action that gives an answer is judged like an agent
+    expect(voids(launched(toAction(ScoringAction)))).toEqual([]);
   });
 });

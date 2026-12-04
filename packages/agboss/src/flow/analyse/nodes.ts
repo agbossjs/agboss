@@ -26,7 +26,12 @@ export class NodeTable {
   /** The node of `component`, mentioned as `kind`; `undefined` when it cannot be a node. */
   resolve(component: Class | undefined, kind: FlowNodeKind): ComponentName | undefined {
     if (component === undefined) {
-      this.reportOnce("graph.mutual-recursion", "undefined", undefinedNode(kind));
+      this.reportOnce(
+        "graph.mutual-recursion",
+        // Stryker disable next-line StringLiteral: the key only keeps one report of a code: the code tells it from the others already
+        "undefined",
+        undefinedNode(kind),
+      );
       return undefined;
     }
     const declaration = declarationOf(component);
