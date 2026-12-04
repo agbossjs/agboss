@@ -12,7 +12,7 @@ import { inImmediateTransaction } from "./sqlite/sqlite-attempt.js";
 /** Tells the Turn store's database the key its write guard works under. */
 export function boundTurnKeyring(
   store: Pick<TurnStore, "onDatabase">,
-  keyring: ActorKeyring,
+  keyring: ActorKeyring | undefined,
   memory?: InMemoryDatabase,
 ): void {
   store.onDatabase?.((db) => {

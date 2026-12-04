@@ -235,7 +235,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
   readonly scrubStorage = scrubbingOn(() => this.connection);
 
   /** The key the write guard works under (#1471). */
-  readonly bindActorKeyring = (keyring: ActorKeyring): void => {
+  readonly bindActorKeyring = (keyring: ActorKeyring | undefined): void => {
     actorsOf(this.connection.database).keyring = keyring;
   };
 

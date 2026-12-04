@@ -48,7 +48,7 @@ export class InMemoryPausedExecutionRepository
   }
 
   /** The key the write guard works under (#1471). */
-  bindActorKeyring(keyring: ActorKeyring): void {
+  bindActorKeyring(keyring: ActorKeyring | undefined): void {
     this.actors.keyring = keyring;
   }
 

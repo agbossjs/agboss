@@ -111,7 +111,7 @@ export const eraseCallsOf = (
 
 /**
  * What the recovery sweep calls (#1471): the erasures no instance runs are taken and finished here. It does
- * nothing until the application exists (the sweep starts first), and loads the engine only when a job is left.
+ * nothing until the application exists (the sweep starts first), and finds the jobs the engine leaves.
  */
 export const erasureResumeOf = (
   surface: InstanceSurface,
@@ -120,8 +120,6 @@ export const erasureResumeOf = (
   // the jobs this instance could not finish, and when: asked again after a while, never in front of the others
   const failed = new Map<string, number>();
   return async (onFailure) => {
-    // Stryker disable next-line ConditionalExpression: equivalent — with no job left the engine finds none and answers 0 too; this only skips loading it
-    if ((await surface.executionLeases.unfinishedErasures(1)).length === 0) return 0;
     const { resumedErasures } = await lazyLoad(import("../app/erase-data.js"));
     return resumedErasures(eraseSurfaceOf(surface, app), { failed, onFailure });
   };

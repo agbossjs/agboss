@@ -27,7 +27,7 @@ type Connection = () => SqliteConnection & ActorConnection;
 /** `bindActorKeyring` of a store on `connection`: the key its write guard works under. */
 export const bindingKeyring =
   (connection: Connection): ActorKeyBound["bindActorKeyring"] =>
-  (keyring: ActorKeyring) => {
+  (keyring: ActorKeyring | undefined) => {
     actorsOf(connection().database).keyring = keyring;
   };
 

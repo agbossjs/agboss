@@ -30,7 +30,7 @@ export function anonymised(
 /** `bindActorKeyring` of the in-memory history: the key the guard on its writes works under. */
 export const bound =
   (database: () => InMemoryDatabase) =>
-  (keyring: ActorKeyring): void => {
+  (keyring: ActorKeyring | undefined): void => {
     database().actors.keyring = keyring;
   };
 

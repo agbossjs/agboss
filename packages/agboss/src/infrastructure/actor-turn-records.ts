@@ -18,7 +18,7 @@ export abstract class ActorTurnRecords extends ExecutionRecordRepository {
   }
 
   /** The key the write guard of the Turn tables works under. */
-  bindActorKeyring(keyring: ActorKeyring): void {
+  bindActorKeyring(keyring: ActorKeyring | undefined): void {
     boundTurnKeyring(this.store, keyring, this.memory);
   }
 

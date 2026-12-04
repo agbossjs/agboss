@@ -5,6 +5,7 @@ import { pollOf, type PollParts } from "./pause-poll.js";
 import { pollGateOf } from "./poll-gate.js";
 import type { ResendReassigned } from "../application/pause-resend-look.js";
 import { resendOf } from "./pause-resend.js";
+import { reassignForErasureOf } from "./pause-reassign-erasure.js";
 
 /** One workflow's poll of a pause its channel sent, over the parts its replacements' sends are made of and its leases (#1492). */
 export const workflowPollOf = (
@@ -25,12 +26,14 @@ export const workflowPollOf = (
   });
 };
 
-/** The two looks of the pause timers a workflow's app serves (#946, #1492): the new send of a replacement, the poll of a channel. */
+/** The looks of the pause timers a workflow's app serves (#946, #1492): the new send of a replacement, the poll of a channel; and an actor erasure's own move of a pause (#1471). */
 export interface TimerLooks {
   /** Asks the channel again for a reassigned pause of one of its trees, and marks it sent (the re-send look, #946). */
   readonly resend: ResendReassigned;
   /** Polls the channel of a pending pause of one of its trees (the poll look, #1492). */
   readonly poll: PollPause;
+  /** Moves a pause whose one assignee was erased, as the system actor and past `permitReassign` (an actor's erasure, #1471, Decision 136). */
+  readonly reassignForErasure: ReturnType<typeof reassignForErasureOf>;
 }
 
 /** The re-send and the poll of one workflow, over the parts its replacements' sends are made of and its leases. */
@@ -40,4 +43,5 @@ export const timerLooksOf = (
 ): TimerLooks => ({
   resend: resendOf(sends),
   poll: workflowPollOf(sends, leasing),
+  reassignForErasure: reassignForErasureOf(sends),
 });

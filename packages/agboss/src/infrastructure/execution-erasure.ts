@@ -301,7 +301,7 @@ export const isScrubbable = (store: unknown): store is ScrubbableStore =>
 
 /** A store whose write guard works under the application's key ring, bound when the application starts. */
 export interface ActorKeyBound {
-  bindActorKeyring(keyring: ActorKeyring): void;
+  bindActorKeyring(keyring: ActorKeyring | undefined): void;
 }
 
 /** Whether `store` takes a key ring. */
