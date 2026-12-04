@@ -328,6 +328,23 @@ describe("what the ratchet says, in words, and what it carries", () => {
     ]);
   });
 
+  it("names every software approver that is left, separated by commas", () => {
+    const { hw, registry } = softwareStart();
+    registry.add(hw, softwareSigner("sam"));
+    require(registry, hw, []);
+    expect(messages(registry)).toEqual([
+      `[${RegistryCode.HardwareRatchet}] record 3 requires hardware while root, sam still holds a software approver key: retire or revoke each first`,
+    ]);
+  });
+
+  it("asks the touch of every record where the policy is not named: hardware is the default level", () => {
+    const { registry } = softwareStart();
+    const lax = verifyRegistry(registry.text, { genesisHash: registry.genesisHash }, "ssh-key");
+    expect(codes(lax.findings)).toEqual([]);
+    const byDefault = verifyRegistry(registry.text, { genesisHash: registry.genesisHash });
+    expect(codes(byDefault.findings)).toContain(RegistryCode.NotApprover);
+  });
+
   it("each refusal of require-hardware says which rule it broke", () => {
     const asked = softwareStart();
     require(asked.registry, asked.hw, []);

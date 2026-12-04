@@ -895,6 +895,11 @@ describe("the pin", () => {
       hardwareSince: undefined,
     };
     checkPin(chain, { genesisHash: root, minimumSequence: 3, minimumHead: "a".repeat(64) });
+    // not even the hash of a record that is not there makes it the pinned one
+    const emptyHash = registryRecordHash(undefined as never);
+    const again: Chain = { ...chain, findings: [] };
+    checkPin(again, { genesisHash: root, minimumSequence: 3, minimumHead: emptyHash });
+    expect(again.findings).toStrictEqual(chain.findings);
     expect(chain.findings).toStrictEqual([
       {
         code: RegistryCode.Rollback,
