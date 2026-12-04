@@ -107,7 +107,8 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
       waiting: 2,
       signingInitialized: true,
       states: { draft: 2, approved: 1, stale: 0, retired: 0 },
-      next: null,
+      totalCount: 2,
+      truncated: false,
       items: [
         {
           itemId: "case:lookup-agent-eval-suite/looks-order-7-up",
@@ -123,7 +124,7 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
       ["eval", "review", "--list", "--limit", "1", ...common, "--json"],
       dir,
     );
-    const cursor = (envelope(first).result as { next: string }).next;
+    const cursor = (envelope(first).result as { nextCursor: string }).nextCursor;
     expect(cursor).toBe("case:lookup-agent-eval-suite/looks-order-7-up");
     const second = await agboss(
       ["eval", "review", "--list", "--limit", "1", "--cursor", cursor, ...common, "--json"],
@@ -131,7 +132,7 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
     );
     expect(envelope(second).result).toMatchObject({
       items: [{ itemId: "suite-policy:lookup-agent-eval-suite" }],
-      next: null,
+      truncated: false,
     });
 
     // a name no item has is refused, nothing signed (never a silent skip)

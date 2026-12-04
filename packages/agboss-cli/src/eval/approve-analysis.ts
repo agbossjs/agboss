@@ -18,6 +18,7 @@ import {
 } from "@agboss/core/internal";
 import { requiredText, textOption, type CommandContext, trustedEnvOf } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
+import { humanTouchError } from "../cli/human-touch.js";
 import { publicKeyTextOf, signWithSshKeygen } from "./ssh-sign.js";
 import { collectSurfaces } from "./surfaces-cli.js";
 import { readTrust, type TrustState } from "./trust-store.js";
@@ -94,11 +95,7 @@ export function requireHuman(
   next: string,
 ): void {
   if (trust.mode !== "hardware" || context.io.stdinIsTTY === true) return;
-  throw usageError(
-    command,
-    "usage.human-touch-required",
-    `this project requires a hardware key and nobody can touch one here (humanActionRequired). A person runs: ${next}`,
-  );
+  throw humanTouchError(command, next);
 }
 
 export const describeGroup = (group: ChangeGroup): string =>

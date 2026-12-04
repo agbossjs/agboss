@@ -1,5 +1,7 @@
 /** `agboss eval surfaces | review | approve | deprecate` (#1466, #1467): the trust model's subcommands of `eval`. */
-import { APPLICATION, flag, PROFILE, text, type CommandSpec, type OptionSpec } from "./options.js";
+import type { CommandSpec } from "./command-spec.js";
+import { EVAL_TRUST_DOCS } from "./eval-trust-docs.js";
+import { APPLICATION, flag, PROFILE, text, type OptionSpec } from "./options.js";
 
 /** Where the ledger and the registry are, when not at the project's own places. */
 const LEDGER_FILES: readonly OptionSpec[] = [
@@ -19,6 +21,7 @@ const LEDGER_FILES: readonly OptionSpec[] = [
 
 export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
   review: {
+    ...EVAL_TRUST_DOCS.review,
     summary:
       "what waits for a signature — items with no approval, items edited since, forks, removed items with no retirement — each distinct change once with its count, and since when; nothing is signed",
     usage:
@@ -45,6 +48,7 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
     ],
   },
   approve: {
+    ...EVAL_TRUST_DOCS.approve,
     summary:
       "sign what waits: one batch, one touch of the key, appended to eval/approvals.jsonl after each distinct change is shown once with its count; refuses where nobody can touch a hardware key",
     usage:
@@ -64,13 +68,16 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
       ),
       text("item", "<id,…>", "only these items (case:<suite>/<case>, judge:<name>, …)"),
       text("case", "<name,…>", "only these cases: of --suite, or written <suite>/<case>"),
-      text("kind", "<kind>", "structural (default) or calibration"),
+      text("kind", "<kind>", "structural (default) or calibration", {
+        choices: ["structural", "calibration"],
+      }),
       text("reason", "<text>", "why, kept in the record"),
       ...LEDGER_FILES,
       APPLICATION,
     ],
   },
   deprecate: {
+    ...EVAL_TRUST_DOCS.deprecate,
     summary:
       "retire items on purpose: a signed retirement record, so a removed case, suite or judge is not reported as orphaned",
     usage:
@@ -92,6 +99,7 @@ export const EVAL_TRUST_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
     ],
   },
   surfaces: {
+    ...EVAL_TRUST_DOCS.surfaces,
     summary:
       "every protected surface of the project — what a signature would cover: each case, suite policy, judge and the project's policy, with the parts of its surface and its hash; nothing runs, no key",
     usage:

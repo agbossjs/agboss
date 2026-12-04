@@ -1,4 +1,6 @@
 /** The options commands are built from (#198); `commands.ts` lists the commands. */
+import type { CommandSpec } from "./command-spec.js";
+
 export interface OptionSpec {
   /** The long flag without dashes: `start` → `--start`. */
   readonly name: string;
@@ -11,21 +13,10 @@ export interface OptionSpec {
   readonly default?: string;
   /** `--name [<value>]` (#864 `--save-baseline`): given with no value it holds the empty text, the command's default. */
   readonly optionalValue?: boolean;
+  /** The values a string option takes; another is a usage error that names the closest (`usage.option-value`). */
+  readonly choices?: readonly string[];
   /** A string option that may be given more than once (`--against a.json --against dir/`): its value is the list, in order. */
   readonly multiple?: boolean;
-}
-
-export interface CommandSpec {
-  readonly summary: string;
-  readonly usage: string;
-  /** What the positional arguments are, for help; none = the command takes none. */
-  readonly positionals?: string;
-  readonly options: readonly OptionSpec[];
-  /**
-   * A command made of subcommands (#396: `agboss eval run | score`): each its own schema, chosen by
-   * the first argument; the command itself then takes no options of its own.
-   */
-  readonly subcommands?: Readonly<Record<string, CommandSpec>>;
 }
 
 export const APPLICATION: OptionSpec = {
@@ -95,6 +86,10 @@ export const flag = (name: string, help: string, extra: Partial<OptionSpec> = {}
 /** Options every command takes. */
 export const COMMON_OPTIONS: readonly OptionSpec[] = [
   flag("json", "machine output: one JSON envelope on stdout, nothing else"),
+  flag(
+    "quiet",
+    "no progress or diagnostic lines on stderr: only the result, and an error if there is one",
+  ),
   flag("debug", "print stack traces of errors"),
   flag("help", "this help (with --json: a machine description)", { short: "h" }),
 ];

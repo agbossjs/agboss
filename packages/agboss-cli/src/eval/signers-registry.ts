@@ -14,6 +14,7 @@ import {
 } from "@agboss/core/internal";
 import { trustedEnvOf, type CommandContext } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
+import { humanTouchError } from "../cli/human-touch.js";
 import { publicKeyTextOf, signWithSshKeygen } from "./ssh-sign.js";
 import { readTrust, trustPathsOf } from "./trust-store.js";
 
@@ -27,11 +28,7 @@ import { readTrust, trustPathsOf } from "./trust-store.js";
 export function requireHuman(context: CommandContext, command: string, next: string): void {
   if (readTrust(context, context.io.cwd).mode !== "hardware" || context.io.stdinIsTTY === true)
     return;
-  throw usageError(
-    command,
-    "usage.human-touch-required",
-    `this project requires a hardware key and nobody can touch one here (humanActionRequired). A person runs: ${next}`,
-  );
+  throw humanTouchError(command, next);
 }
 
 /** A registry signer made of a public key line. */

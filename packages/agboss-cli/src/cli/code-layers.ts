@@ -1,4 +1,4 @@
-import { EXIT_CODES } from "./errors.js";
+import { EXIT_CODES, type CliErrorKind } from "./errors.js";
 
 /**
  * The layer of a code (#1464): every code `agboss explain` knows belongs to exactly one — the layer
@@ -7,9 +7,20 @@ import { EXIT_CODES } from "./errors.js";
  * - `language` — `agboss check`: a rule of the source (exit 3);
  * - `compatibility` — `agboss check --against`: a contract against another build's snapshot (exit 6);
  * - `project-gate` — `agboss gate check` / `gate run`: what the repository, git or the process say (exit 7);
- * - `runtime` — an error a running application throws: no CLI exit code.
+ * - `runtime` — an error a running application throws: no CLI exit code;
+ * - `usage`, `conflict`, `quality`, `eval-blocked`, `internal` — the other ways a command ends (#1494):
+ *   a wrong command line (2), a file that exists (4), an eval that regressed (5) or was stopped (8), a bug (1).
  */
-export type CodeLayer = "language" | "compatibility" | "project-gate" | "runtime";
+export type CodeLayer =
+  | "language"
+  | "compatibility"
+  | "project-gate"
+  | "runtime"
+  | "usage"
+  | "conflict"
+  | "quality"
+  | "eval-blocked"
+  | "internal";
 
 /** The CLI exit code a failing code of the layer ends a command with; `runtime` ends none. */
 export const EXIT_CODE_OF_LAYER: Readonly<Record<CodeLayer, number | undefined>> = {
@@ -17,6 +28,23 @@ export const EXIT_CODE_OF_LAYER: Readonly<Record<CodeLayer, number | undefined>>
   compatibility: EXIT_CODES.compatibility,
   "project-gate": EXIT_CODES.gate,
   runtime: undefined,
+  usage: EXIT_CODES.usage,
+  conflict: EXIT_CODES.conflict,
+  quality: EXIT_CODES.quality,
+  "eval-blocked": EXIT_CODES["eval-blocked"],
+  internal: EXIT_CODES.internal,
+};
+
+/** The layer of a command failure by its kind: the gate's kind is the project gate's layer. */
+export const LAYER_OF_KIND: Readonly<Record<CliErrorKind, CodeLayer>> = {
+  internal: "internal",
+  usage: "usage",
+  language: "language",
+  conflict: "conflict",
+  quality: "quality",
+  compatibility: "compatibility",
+  gate: "project-gate",
+  "eval-blocked": "eval-blocked",
 };
 
 /** Rule codes the project gate reports, by prefix: the repository, the process, the skills' sync. */

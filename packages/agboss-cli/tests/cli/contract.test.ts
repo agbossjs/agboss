@@ -37,7 +37,12 @@ describe("#198 AC1: every command has --help and a --json description", () => {
       expect(described.options.map((o) => o.flag)).toEqual(
         (COMMANDS[name]?.options ?? []).map((o) => `--${o.name}`),
       );
-      expect(described.commonOptions.map((o) => o.flag)).toEqual(["--json", "--debug", "--help"]);
+      expect(described.commonOptions.map((o) => o.flag)).toEqual([
+        "--json",
+        "--quiet",
+        "--debug",
+        "--help",
+      ]);
     },
   );
 

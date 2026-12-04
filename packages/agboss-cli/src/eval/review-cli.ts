@@ -91,7 +91,15 @@ export async function evalReviewCommand(context: CommandContext): Promise<Comman
       groups,
       states: statesOf(found.statuses),
       signingInitialized: found.trust.registry !== undefined,
-      ...(isList ? { items: page.items, next: page.next, drafts } : {}),
+      ...(isList
+        ? {
+            items: page.items,
+            totalCount: page.totalCount,
+            truncated: page.truncated,
+            ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
+            drafts,
+          }
+        : {}),
     },
   };
 }

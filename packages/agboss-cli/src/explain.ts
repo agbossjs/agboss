@@ -13,8 +13,9 @@ export const handle: CommandHandler = (context) => {
   if (flagOption(context.values, "list")) {
     const codes = [...known.values()]
       .sort((a, b) => a.code.localeCompare(b.code))
-      .map(({ code, layer, exitCode }) => ({
+      .map(({ code, kind, layer, exitCode }) => ({
         code,
+        kind,
         layer,
         ...(exitCode === undefined ? {} : { exitCode }),
       }));

@@ -1,5 +1,7 @@
 /** `agboss eval plan` and the `--affected` option of `eval run` (#863). */
-import { APPLICATION, flag, PROFILE, text, type CommandSpec, type OptionSpec } from "./options.js";
+import type { CommandSpec } from "./command-spec.js";
+import { EVAL_DOCS } from "./eval-docs.js";
+import { APPLICATION, flag, PROFILE, text, type OptionSpec } from "./options.js";
 
 /** `--affected [<base-ref>]`: only the suites a change can have touched. */
 export const AFFECTED: OptionSpec = text(
@@ -11,6 +13,7 @@ export const AFFECTED: OptionSpec = text(
 
 export const EVAL_PLAN_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
   plan: {
+    ...EVAL_DOCS.plan,
     summary:
       "what eval run would do, at $0: the suites it would run and why each affected one is, the runs, variants and model judge calls, and what the baselines say they cost — nothing runs, no key (--json: agboss.eval-plan)",
     usage:
@@ -23,12 +26,16 @@ export const EVAL_PLAN_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
         "trigger",
         "<local>",
         "local: a person's own run on a terminal may trust the baselines in the working tree; any other run needs --affected <base-ref> and reads them from the ref",
+        { choices: ["local"] },
       ),
-      text("tier", "<core|full>", "core plans the core cases, full (default) every case"),
+      text("tier", "<core|full>", "core plans the core cases, full (default) every case", {
+        choices: ["core", "full"],
+      }),
       text(
         "mode",
         "<fast-gate|stability>",
         "fast-gate (default) or stability: k runs of each case",
+        { choices: ["fast-gate", "stability"] },
       ),
       text(
         "runs",

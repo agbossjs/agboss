@@ -50,6 +50,7 @@ export const SINCE_TEXT = `
   tools.max-result-size-invalid types.no-flow types.not-written types.unexported-class
   vcr.stale-cassette
 0.1.1:
+  eval.judge-missing-provider prompt.bare-text
   a2a.cost-per-call-invalid a2a.duplicate-skill a2a.endpoint-description-required
   a2a.file-options-invalid a2a.file-store-not-shared a2a.file-store-required
   a2a.inline-files-without-store a2a.message-skill-child a2a.message-skill-compensation
@@ -69,7 +70,8 @@ export const SINCE_TEXT = `
   channel-listener.missing-handler channel-listener.unknown-hook channel-selector.no-select-method
   channel-selector.target-invalid channel.ambiguous-for-target channel.missing-for-target
   channel.target-invalid channel.ttl-invalid context.reserved-field decorator.unknown-option
-  dto.ambiguous-one-of dto.cyclic environment.missing-variable eval.judge-wrong-output
+  dto.ambiguous-one-of dto.cyclic dto.no-metadata dto.not-plain-data dto.undecorated-field
+  environment.missing-variable eval.judge-wrong-output prompt.missing-file prompt.path-as-text
   file-policy.invalid file-policy.not-a-file-policy file-policy.ttl-required-on-workflow
   files.answer-file-unseen files.history-needs-store files.invalid-setting files.no-redactor
   files.redacted-needs-store files.redactor-values-withheld flow.one-of-ambiguous

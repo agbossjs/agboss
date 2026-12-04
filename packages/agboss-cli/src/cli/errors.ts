@@ -33,7 +33,22 @@ export const EXIT_CODES: Readonly<Record<CliErrorKind, number>> = {
   "eval-blocked": 8,
 };
 
-/** A failure the CLI reports in one line (and in the JSON envelope as `error: { code, message }`). */
+/**
+ * What an agent can do about a failure without reading prose (#1494): the fields of `Envelope.error` beyond
+ * the code, the exit code and the message. Never a model's or a stored text.
+ */
+export interface CliAdvice {
+  /** One sentence: what to do. */
+  readonly hint?: string;
+  /** The exact command that fixes or continues it. */
+  readonly nextCommand?: string;
+  /** A person must act (touch a hardware key, confirm): an agent hands the `nextCommand` over and stops. */
+  readonly humanActionRequired?: boolean;
+  /** Structured facts, e.g. the closest names. */
+  readonly details?: Readonly<Record<string, unknown>>;
+}
+
+/** A failure the CLI reports in one line (and in the JSON envelope as `error: { code, exitCode, message, … }`). */
 export class CliError extends Error {
   override name = "CliError";
   constructor(
@@ -41,14 +56,19 @@ export class CliError extends Error {
     /** A stable code, e.g. `usage.unknown-option`, `workflow.not-found`. */
     readonly code: string,
     message: string,
+    readonly advice: CliAdvice = {},
   ) {
     super(message);
   }
 }
 
 /** Unknown flag, missing value or required option: names it and points to the command's help. */
-export const usageError = (command: string, code: string, message: string): CliError =>
-  new CliError("usage", code, `${message} — see agboss help ${command}`);
+export const usageError = (
+  command: string,
+  code: string,
+  message: string,
+  advice: CliAdvice = {},
+): CliError => new CliError("usage", code, `${message} — see agboss help ${command}`, advice);
 
 /**
  * A `--scope <id>` as given, once it is a key's text: else a usage error naming the rule, never the

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { startsOfApplication, type ApplicationStart } from "@agboss/core/internal";
-import { COMMANDS } from "../../src/cli/commands.js";
+import { specOf } from "./spec-of.js";
 import type { CliIo, CommandContext } from "../../src/cli/context.js";
 import { parseCommand } from "../../src/cli/parse.js";
 import { runInputOf } from "../../src/cli/run-input.js";
@@ -18,7 +18,7 @@ const DTO = "screening-workflow-start";
 const MAP = "criteria-screening-workflow-start";
 const LIST = "batch-screening-workflow-start";
 const folder = mkdtempSync(join(tmpdir(), "agboss-268-input-"));
-const RUN = COMMANDS.run ?? { summary: "", usage: "", options: [] };
+const RUN = specOf("run");
 const io: CliIo = { stdout: process.stdout, stderr: process.stderr, env: {}, cwd: folder };
 
 afterAll(() => {

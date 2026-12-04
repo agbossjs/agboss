@@ -17,7 +17,8 @@ import { explainedRuleCodes, ruleExplanationOf } from "@agboss/core/internal";
 import { McpError } from "@agboss/core/mcp";
 import { StoreError } from "@agboss/core/stores";
 import { statementLines, withStatement } from "./explain-statement.js";
-import { EXIT_CODE_OF_LAYER, ruleLayerOf, type CodeLayer } from "./code-layers.js";
+import { CLI_CODES, type CliCode } from "./cli-codes.js";
+import { EXIT_CODE_OF_LAYER, LAYER_OF_KIND, ruleLayerOf, type CodeLayer } from "./code-layers.js";
 
 /**
  * What `agboss explain <code>` knows (#1325c): every assembly rule and check code of the skills'
@@ -27,8 +28,8 @@ import { EXIT_CODE_OF_LAYER, ruleLayerOf, type CodeLayer } from "./code-layers.j
 /** One code, explained. */
 export interface Explanation {
   readonly code: string;
-  /** `rule`: reported by `agboss check` before a run; `error`: thrown while it runs. */
-  readonly kind: "rule" | "error";
+  /** `rule`: reported by `agboss check` before a run; `error`: thrown while it runs; `command`: what a command ends with (#1494). */
+  readonly kind: "rule" | "error" | "command";
   /** What it means, one or two sentences. */
   readonly means: string;
   /** How to fix it: `before → after`, when the catalog gives one. */
@@ -119,12 +120,29 @@ export function explanationsOf(): ReadonlyMap<string, Explanation> {
       row === undefined ? variant : { ...row, kind: "error", thrownAs: variant.thrownAs },
     );
   }
+  for (const cli of CLI_CODES) known.set(cli.code, withCommand(cli, known.get(cli.code)));
   return new Map([...known].map(([code, explanation]) => [code, withStatement(explanation)]));
+}
+
+/**
+ * A command's failure code: the layer is the one its kind gives (the exit code a command ends with), the
+ * words the catalog already has where it has the code, else the CLI's own.
+ */
+function withCommand(cli: CliCode, row: Explanation | undefined): Explanation {
+  const layer = LAYER_OF_KIND[cli.kind];
+  const base = row ?? {
+    code: cli.code,
+    kind: "command" as const,
+    means: cli.means,
+    ...(cli.fix === undefined ? {} : { fix: cli.fix }),
+  };
+  return layered({ ...base, ...(row === undefined ? {} : { kind: row.kind }) }, layer);
 }
 
 /** Who reports the code, in one phrase. */
 function whereOf({ kind, layer }: Explanation): string {
   if (kind === "error") return "an error: the framework throws it while a workflow runs";
+  if (kind === "command") return "a command failure: agboss ends the command with it";
   if (layer === "compatibility")
     return "a compatibility rule: `agboss check --against` reports it, against the snapshots of other builds";
   if (layer === "project-gate")

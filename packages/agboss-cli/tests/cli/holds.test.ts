@@ -87,7 +87,7 @@ describe("#1458 AC5: agboss holds", () => {
     expect(cancel.code).toBe(2);
     expect(envelope(cancel)).toMatchObject({
       ok: false,
-      error: { code: "usage.missing-argument" },
+      error: { code: "usage.confirmation-required" },
     });
   });
 

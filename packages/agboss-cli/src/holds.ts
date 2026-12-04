@@ -85,8 +85,23 @@ function assertConfirmed(context: CommandContext, subcommand: string): void {
   if (flagOption(context.values, "dry-run") || flagOption(context.values, "yes")) return;
   throw usageError(
     COMMAND,
-    "usage.missing-argument",
+    "usage.confirmation-required",
     `agboss holds ${subcommand} changes executions: add --dry-run to see which, or --yes to change them${context.io.stdinIsTTY === true ? "" : " (stdin is not a terminal: nothing is asked)"}`,
+    {
+      hint: "run it with --dry-run first, then with --yes once the selection is the one meant",
+      nextCommand: `agboss holds ${subcommand} ${selectionText(context)}--dry-run`,
+    },
+  );
+}
+
+/** The selection options as given, to repeat them in the command that follows (`--build 7f3a --all-tenants `). */
+function selectionText(context: CommandContext): string {
+  const given = ["execution", "thread", "reason", "build", "tenant"].flatMap((name) => {
+    const value = textOption(context.values, name);
+    return value === undefined ? [] : [`--${name} ${value} `];
+  });
+  return [...given, ...(flagOption(context.values, "all-tenants") ? ["--all-tenants "] : [])].join(
+    "",
   );
 }
 
@@ -123,6 +138,31 @@ export const handle: CommandHandler = async (context) => {
   }
 };
 
+/** `holds list`: one page of the held executions; `truncated` and `nextCursor` say where it goes on (#1494). */
+async function listPage(
+  context: CommandContext,
+  app: Awaited<ReturnType<typeof createAppWith>>,
+  selection: ReturnType<typeof selectionOf>,
+  limit: number,
+): Promise<CommandOutcome> {
+  const cursor = textOption(context.values, "cursor");
+  const page = await app.listHeld({
+    ...selection,
+    limit,
+    ...(cursor === undefined ? {} : { cursor }),
+  });
+  context.say(`held: ${String(page.items.length)}`);
+  for (const held of page.items) context.say(`  ${heldLine(held)}`);
+  if (page.nextCursor !== undefined) context.say(`  next: --cursor ${page.nextCursor}`);
+  return {
+    result: {
+      items: page.items,
+      truncated: page.nextCursor !== undefined,
+      ...(page.nextCursor === undefined ? {} : { nextCursor: page.nextCursor }),
+    },
+  };
+}
+
 async function run(
   context: CommandContext,
   app: Awaited<ReturnType<typeof createAppWith>>,
@@ -133,18 +173,7 @@ async function run(
   },
 ): Promise<CommandOutcome> {
   const { selection, limit } = call;
-  if (call.subcommand === "list") {
-    const cursor = textOption(context.values, "cursor");
-    const page = await app.listHeld({
-      ...selection,
-      limit,
-      ...(cursor === undefined ? {} : { cursor }),
-    });
-    context.say(`held: ${String(page.items.length)}`);
-    for (const held of page.items) context.say(`  ${heldLine(held)}`);
-    if (page.nextCursor !== undefined) context.say(`  next: --cursor ${page.nextCursor}`);
-    return { result: { items: page.items, nextCursor: page.nextCursor ?? null } };
-  }
+  if (call.subcommand === "list") return listPage(context, app, selection, limit);
   const command = {
     ...selection,
     limit,
