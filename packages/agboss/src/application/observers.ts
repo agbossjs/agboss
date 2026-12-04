@@ -71,7 +71,12 @@ export async function observersOf(
   parts: ObservedParts,
   options: ContainerOptions,
   { meterProvider }: { readonly meterProvider?: MeterProvider | undefined },
-): Promise<{ readonly observer: ExecutionObserverManager; readonly auditLog: AuditLogWriter }> {
+): Promise<{
+  readonly observer: ExecutionObserverManager;
+  readonly auditLog: AuditLogWriter;
+  /** Counts an execution left to a newer build for its snapshot's format (#1465); none without a meter provider. */
+  readonly onNewerFormat: (() => void) | undefined;
+}> {
   const { assembled, shared, log, seams, mask, infrastructure } = parts;
   const metrics = await instanceMetricsOf(meterProvider, parts);
   // from now on a store call that times out is logged and counted (#928)
@@ -90,6 +95,12 @@ export async function observersOf(
   return {
     observer,
     auditLog: auditLogWriterOf(infrastructure, { observer, mask, log, heldLeases }),
+    onNewerFormat:
+      metrics === undefined
+        ? undefined
+        : () => {
+            metrics.resumeSkippedNewerFormat.add(1);
+          },
   };
 }
 

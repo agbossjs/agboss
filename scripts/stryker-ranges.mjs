@@ -106,7 +106,7 @@ export function resumeShard() {
     mutate: [
       "src/resume/resume-{contracts,flow,flow-facts,other-checks,problems,read,relation,scope-checks,site,snapshot}.ts",
       "src/app/{own-build,resume-gate,resting-point}.ts",
-      "src/application/build-look.ts",
+      "src/application/{build-look,build-calls}.ts",
       "src/turns/builds{,-executions,-rows}.ts",
     ],
   };

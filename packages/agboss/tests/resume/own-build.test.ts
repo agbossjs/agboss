@@ -47,6 +47,7 @@ const store = (): BuildStore => ({
   registerBuild: () =>
     Promise.resolve({ buildId: "b-1", snapshotHash: "h-1", buildSequence: 3, isNew: true }),
   activateBuild: () => Promise.resolve(undefined),
+  listBuilds: () => Promise.resolve([]),
   heartbeatBuild: (beat) => {
     beats.push(beat);
     return Promise.resolve(rankOnBeat);
@@ -92,6 +93,29 @@ const build = (unattestedReason?: string): OwnBuild =>
     clock,
     log: { info: () => undefined, warn: () => undefined, error: () => undefined },
   });
+
+describe("an instance that is an operator's read of the store", () => {
+  it("registers nothing, so it has no rank, beats nothing and stamps nothing", async () => {
+    const own = new OwnBuild({
+      application: "shop",
+      instanceId: "pod-operator",
+      buildId: "b-1",
+      snapshot: SNAPSHOT,
+      snapshotHash: "h-1",
+      records: store(),
+      clock,
+      log: { info: () => undefined, warn: () => undefined, error: () => undefined },
+      registers: false,
+    });
+
+    await own.register();
+    await own.beat(true);
+
+    expect(own.ref).toBeUndefined();
+    expect(beats).toEqual([]);
+    expect(await own.stamp("t", "r")).toBeUndefined();
+  });
+});
 
 describe("an instance's own build", () => {
   it("has no rank before it registers, beats nothing, stamps nothing and refreshes to rank 0", async () => {

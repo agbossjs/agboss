@@ -96,6 +96,7 @@ const DOCUMENTED = {
   "agboss.cluster.pauses.notices.dead": [MetricKind.ObservableGauge, "{mailbox}", []],
   "agboss.instance.executions.held": [MetricKind.Counter, "{execution}", ["workflow", "reason"]],
   "agboss.cluster.executions.held": [MetricKind.ObservableGauge, "{execution}", []],
+  "agboss.instance.resume.skipped_newer_format": [MetricKind.Counter, "{execution}", []],
 } as const;
 
 const KIND_OF_TYPE: Readonly<Record<string, MetricKind>> = {

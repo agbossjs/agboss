@@ -25,6 +25,8 @@ interface Setup {
   readonly clock: VirtualClock;
   readonly records: TurnStoreRecordRepository;
   readonly warned: string[];
+  /** The executions left to a newer build for their snapshot's format: what the metric counts. */
+  readonly skipped: { count: number };
 }
 
 function setup(): Setup {
@@ -32,7 +34,7 @@ function setup(): Setup {
   const records = new TurnStoreRecordRepository(
     createSqliteTurnStore(":memory:", () => clock.now()),
   );
-  return { clock, records, warned: [] };
+  return { clock, records, warned: [], skipped: { count: 0 } };
 }
 
 /** A build registered in the store, as an instance of it. */
@@ -59,6 +61,9 @@ async function instanceOf(
     records: at.records.builds,
     clock: at.clock,
     log,
+    onNewerFormat: () => {
+      at.skipped.count += 1;
+    },
   });
   await own.register();
   return own;
@@ -207,9 +212,12 @@ describe("#1465 what cannot be read fails closed", () => {
     await expect(decideResume(edited, request())).rejects.toThrow(/newer-snapshot-format/);
 
     expect(at.warned).toEqual(["resume.newer-snapshot-format"]);
+    // the log is throttled, the count is not: every execution left to the newer build is one
+    expect(at.skipped.count).toBe(2);
     await at.clock.advance("60s");
     await expect(decideResume(edited, request())).rejects.toThrow(/newer-snapshot-format/);
     expect(at.warned).toEqual(["resume.newer-snapshot-format", "resume.newer-snapshot-format"]);
+    expect(at.skipped.count).toBe(3);
   });
 
   it("a snapshot that is gone, or damaged, is refused as missing; a resting point nobody can read is refused as unknown", async () => {

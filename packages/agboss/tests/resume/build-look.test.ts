@@ -104,6 +104,7 @@ const store = (): BuildStore => ({
   },
   retireInstance: () => Promise.resolve(),
   buildSequenceOf: () => Promise.resolve(2),
+  listBuilds: () => Promise.resolve([]),
   liveBuilds: (_, since) => {
     calls.looked.push(since);
     return Promise.resolve(live);
@@ -545,6 +546,29 @@ describe("the look", () => {
     await clock.advance(minutes(11));
     await look.run();
     expect(calls.swept).toHaveLength(3);
+  });
+
+  it("an instance that registered no build is no build alive: it beats, holds and sweeps nothing", async () => {
+    live = [alive(OLD, 1)];
+    pages = [{ items: [root("r1", OLD, 1)] }];
+    record("r1");
+    const unregistered = new OwnBuild({
+      application: "shop",
+      instanceId: "pod-operator",
+      buildId: "build-operator",
+      snapshot: ADDED,
+      snapshotHash: sha(ADDED),
+      records: store(),
+      clock,
+      log,
+    });
+    const look = buildLookOf(unregistered, infrastructure(), log);
+
+    await look.run();
+    await clock.advance(minutes(11));
+    await look.run();
+
+    expect(calls).toMatchObject({ queries: [], looked: [], swept: [], held: [], beats: 0 });
   });
 
   it("renews the beat when it is due", async () => {

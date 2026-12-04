@@ -63,6 +63,10 @@ export const OTHER_CODES: readonly CliCode[] = [
     ["profile.invalid", "a profile of src/config/ is not valid"],
     ["records.not-found", "the execution record was not found"],
     ["erase.unknown-job", "no erasure request has this id"],
+    [
+      "snapshots.unknown-build",
+      "the application never registered this build: agboss snapshots export lists its builds",
+    ],
     ["records.not-kept", "the execution's record was not kept (retention.executionRecords)"],
     ["records.unreadable", "an executions export is not readable"],
     ["scaffold.project", "the project the scaffold works on is not valid"],

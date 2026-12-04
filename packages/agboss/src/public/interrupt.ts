@@ -23,6 +23,16 @@ export {
   type HoldCommands,
   type ListHeldQuery,
 } from "../app/hold-types.js";
+// the operator's calls over the builds (#1465)
+export type {
+  ActivateBuildCommand,
+  BuildActivation,
+  BuildCommands,
+  ExportedBuild,
+  ExportedSnapshot,
+  LiveSnapshotsExport,
+  RestingCountAt,
+} from "../app/build-types.js";
 // erasure by key (#1471)
 export {
   EraseStatus,

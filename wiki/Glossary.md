@@ -87,6 +87,9 @@ One word, "build", named three things; it now has three tiers, each with its own
 - A prompt or code edit gives a new `buildId` and a higher `buildSequence` even when `snapshotHash` is the
   same, so a rollback and a deployment always order.
 - `buildSequence` is monotonic and belongs to a `buildId`, not to a `snapshotHash`.
+- A rollback is `agboss snapshots activate --build <buildId>`: that build's `buildSequence` becomes the highest. What
+  the store holds — each snapshot with its builds and the executions resting at each point — is
+  `agboss snapshots export`, the file `agboss check --against` reads (#1465, ADR-0043).
 - **`modelSnapshot`** is a different thing: the version of a model a provider pins or reports (#1461,
   decision 63). The word "snapshot" alone means the compatibility snapshot (tier 2).
 

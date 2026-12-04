@@ -207,6 +207,8 @@ export class InstanceMetrics {
   readonly pauses: PauseTally;
   /** Where a store call given up at its bound is counted (#928). */
   readonly storeCallsTimedOut: Counter;
+  /** Where an execution left to a newer build, for a snapshot format this one does not read, is counted (#1465). */
+  readonly resumeSkippedNewerFormat: Counter;
   readonly #meter: Meter;
   readonly #registrations: readonly Registration[];
 
@@ -214,6 +216,7 @@ export class InstanceMetrics {
     this.#meter = sources.meterProvider.getMeter(METER_NAME, versionOf());
     this.observer = metricsObserverOf(this.#meter);
     this.storeCallsTimedOut = counterOf(this.#meter, METRICS.storeCallsTimedOut);
+    this.resumeSkippedNewerFormat = counterOf(this.#meter, METRICS.resumeSkippedNewerFormat);
     this.unknownCosts = unknownCostTallyOf(this.#meter, sources.log);
     this.pauses = pauseTallyOn(this.#meter, sources.log);
     this.#registrations = [

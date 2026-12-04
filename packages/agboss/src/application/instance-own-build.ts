@@ -23,6 +23,10 @@ export function ownBuildOf(
     readonly infrastructure: Infrastructure;
     readonly log: FrameworkLog;
     readonly contexts: Pick<RuntimeContexts, "application">;
+    /** Counts an execution left to a newer build for its snapshot's format (the metric, when the instance has a meter). */
+    readonly onNewerFormat?: (() => void) | undefined;
+    /** `false`: an operator's read of the store: the instance registers no build. */
+    readonly registers?: boolean | undefined;
   },
 ): OwnBuild | undefined {
   const { records, clock } = parts.infrastructure;
@@ -48,5 +52,7 @@ export function ownBuildOf(
     records: records.builds,
     clock,
     log: parts.log,
+    registers: parts.registers,
+    ...(parts.onNewerFormat === undefined ? {} : { onNewerFormat: parts.onNewerFormat }),
   });
 }

@@ -1343,6 +1343,10 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/turns/build-types.ts"],
   ),
   ...reviewed(
+    "the types of the operator's calls over the builds (`app.exportLiveSnapshots`, `app.activateBuild`, #1465): declarations, no code; their code is `build-calls.ts`, mutated by the shard `resume`",
+    ["src/app/build-types.ts"],
+  ),
+  ...reviewed(
     "an interface an execution's start asks of the instance's build (#1465): a declaration, no code; the stamp itself is `own-build.ts`, mutated by the shard `resume`",
     ["src/run/build-stamp.ts"],
   ),

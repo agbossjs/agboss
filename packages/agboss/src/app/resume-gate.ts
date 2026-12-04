@@ -89,6 +89,7 @@ function problemsAt(
 
 /** The throttled warning of a snapshot written by a newer build: left to it, neither claimed nor held. */
 function newerFormat(own: OwnBuild, request: GateRequest, format: number): void {
+  own.sources.onNewerFormat?.();
   const now = own.clock.now().getTime();
   const last = lastNewerFormatLog.get(own) ?? Number.NEGATIVE_INFINITY;
   if (now - last < NEWER_FORMAT_LOG_EVERY) return;

@@ -24,6 +24,7 @@ import type { PauseReassignment, ReassignPauseRequest } from "./reassign-types.j
 import type { Page, PageQuery } from "./page.js";
 import type { ExecutionFeedbackRequest } from "./feedback-request.js";
 import type { ExecutionsQuery } from "./executions-query.js";
+import type { BuildCommands } from "./build-types.js";
 import type { HoldCommands } from "./hold-types.js";
 import type { EraseCommands } from "./erase-types.js";
 import type {
@@ -218,7 +219,7 @@ export interface CancelOutput {
  * `onStart` hooks. `execute` starts at a workflow start, `resume` continues a paused thread,
  * `close` runs `onStop` hooks and closes MCP connections.
  */
-export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands {
+export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, BuildCommands {
   readonly name: string;
   readonly version: string;
   /** Startup warnings, e.g. a config changed without a version bump. */

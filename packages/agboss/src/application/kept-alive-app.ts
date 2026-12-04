@@ -27,6 +27,8 @@ export const keptAlive = (tenanted: boolean, app: AnyTenantApp): AnyTenantApp =>
     eraseData: (selection, options) => keepingAlive(() => app.eraseData(selection, options)),
     cancelErasure: (jobId) => keepingAlive(() => app.cancelErasure(jobId)),
     erasureStatus: (jobId) => keepingAlive(() => app.erasureStatus(jobId)),
+    exportLiveSnapshots: () => keepingAlive(() => app.exportLiveSnapshots()),
+    activateBuild: (command) => keepingAlive(() => app.activateBuild(command)),
     close: (options) => keepingAlive(() => app.close(options)),
     checkReadiness: () => keepingAlive(() => app.checkReadiness()),
   });

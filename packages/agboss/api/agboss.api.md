@@ -70,6 +70,12 @@ export type ActionResult<TOutput> = [TOutput] extends [NoOutput] ? void | Promis
 export type ActionStartEvent = StartEvent<Readonly<Record<string, unknown>>>;
 
 // @public
+export interface ActivateBuildCommand {
+    readonly buildId: string;
+    readonly dryRun?: boolean;
+}
+
+// @public
 export type AfterStep<TInstance, THead extends PathHead> = BuiltPath<THead> & StepContinuation<TInstance, THead>;
 
 // @public
@@ -412,7 +418,7 @@ export type AnyPiiAction = MaskingPiiAction | BlockAction;
 export type AnyTenantApp = App<TenantContextBranded<false>>;
 
 // @public
-export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands {
+export interface App<TApp = unknown> extends HoldCommands<TApp>, EraseCommands, BuildCommands {
     auditLogOf(tree: ExecutionTreeQuery): Promise<readonly ExecutionAuditEventRecord[]>;
     cancel(threadId: string, ...options: TenantPointArgs<TApp, CancelOptions>): Promise<CancelOutput>;
     checkLiveness(): Promise<HealthReport>;
@@ -841,6 +847,17 @@ export interface BudgetUsage {
 }
 
 // @public
+export interface BuildActivation {
+    // (undocumented)
+    readonly buildId: string;
+    readonly buildSequence?: number;
+    // (undocumented)
+    readonly dryRun: boolean;
+    readonly isRegistered: boolean;
+    readonly previousSequence?: number;
+}
+
+// @public
 export interface BuildBeat {
     // (undocumented)
     readonly application: string;
@@ -851,6 +868,12 @@ export interface BuildBeat {
     readonly instanceId: string;
     // (undocumented)
     readonly snapshotHash: string;
+}
+
+// @public
+export interface BuildCommands {
+    activateBuild(command: ActivateBuildCommand): Promise<BuildActivation>;
+    exportLiveSnapshots(): Promise<LiveSnapshotsExport>;
 }
 
 // @public
@@ -898,6 +921,7 @@ export interface BuildStore {
     // (undocumented)
     readonly findSnapshot: (application: string, snapshotHash: string) => Promise<StoredSnapshot | undefined>;
     readonly heartbeatBuild: (beat: BuildBeat) => Promise<number>;
+    readonly listBuilds: (application: string) => Promise<readonly BuildRef[]>;
     readonly listSnapshots: (application: string) => Promise<readonly StoredSnapshot[]>;
     readonly liveBuilds: (application: string, since: number) => Promise<readonly LiveBuild[]>;
     readonly registerBuild: (registration: BuildRegistration) => Promise<RegisteredBuild>;
@@ -3722,6 +3746,22 @@ export enum ExpiryProblem {
 }
 
 // @public
+export interface ExportedBuild {
+    readonly buildId: string;
+    readonly buildSequence: number;
+    readonly isLive: boolean;
+}
+
+// @public
+export interface ExportedSnapshot {
+    readonly builds: readonly ExportedBuild[];
+    readonly resting: readonly RestingCountAt[];
+    readonly snapshot: Readonly<Record<string, unknown>>;
+    // (undocumented)
+    readonly snapshotHash: string;
+}
+
+// @public
 export type ExternalEffectOptions = {
     readonly effect?: "reads" | "writes-external";
     readonly reason?: never;
@@ -5778,6 +5818,14 @@ export interface ListWrapper<TElement extends ListElementShape = ListElementShap
 export interface LiveBuild extends BuildRef {
     // (undocumented)
     readonly instances: number;
+}
+
+// @public
+export interface LiveSnapshotsExport {
+    // (undocumented)
+    readonly application: string;
+    // (undocumented)
+    readonly snapshots: readonly ExportedSnapshot[];
 }
 
 // @public
@@ -8334,6 +8382,16 @@ export interface RestingCount {
 }
 
 // @public
+export interface RestingCountAt {
+    // (undocumented)
+    readonly count: number;
+    // (undocumented)
+    readonly node: string;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
 export interface RestingRoot {
     // (undocumented)
     readonly latest: BuildRef;
@@ -10772,6 +10830,14 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/a2a/files/files.service.ts - (ae-undocumented) Missing documentation for "filename".
 // src/a2a/files/files.service.ts - (ae-undocumented) Missing documentation for "mediaType".
 // src/a2a/files/files.service.ts - (ae-undocumented) Missing documentation for "filename".
+// src/app/build-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/app/build-types.ts - (ae-undocumented) Missing documentation for "node".
+// src/app/build-types.ts - (ae-undocumented) Missing documentation for "count".
+// src/app/build-types.ts - (ae-undocumented) Missing documentation for "snapshotHash".
+// src/app/build-types.ts - (ae-undocumented) Missing documentation for "application".
+// src/app/build-types.ts - (ae-undocumented) Missing documentation for "snapshots".
+// src/app/build-types.ts - (ae-undocumented) Missing documentation for "buildId".
+// src/app/build-types.ts - (ae-undocumented) Missing documentation for "dryRun".
 // src/app/erase-types.ts - (ae-undocumented) Missing documentation for "erased".
 // src/app/erase-types.ts - (ae-undocumented) Missing documentation for "tombstoned".
 // src/app/erase-types.ts - (ae-undocumented) Missing documentation for "cleared".

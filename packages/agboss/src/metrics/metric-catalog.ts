@@ -139,6 +139,12 @@ export const METRICS = {
     "Store calls the instance gave up on at their bound (#928), by contract, operation, source (framework, command) and kind (leased, unleased, long)",
     ["contract", "operation", "source", "kind"],
   ),
+  resumeSkippedNewerFormat: counter(
+    "agboss.instance.resume.skipped_newer_format",
+    "{execution}",
+    "Executions the instance left to a newer build because their snapshot is of a higher format than it reads (#1465, ADR-0043): neither continued nor held; logged, throttled, as resume.newer-snapshot-format",
+    [],
+  ),
   compensations: counter(
     "agboss.instance.compensations",
     "{action}",

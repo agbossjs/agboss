@@ -3,6 +3,7 @@ import { HoldReason } from "../infrastructure/execution-hold.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import { leasingOf } from "../infrastructure/contracts.js";
 import { PauseStatus } from "../infrastructure/pause-record.js";
+import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import { restingProblems } from "../resume/resume-relation.js";
 import type { RestingPoint } from "../resume/resume-problems.js";
@@ -62,9 +63,14 @@ async function canContinue(
 }
 
 /** The pending pauses of a root, as the points it rests at. */
-async function pointsOf(
-  infrastructure: Infrastructure,
-  root: RestingRoot,
+export async function pointsOf(
+  infrastructure: {
+    readonly pausedExecutions: Pick<
+      PausedExecutionRepository,
+      "findAllByTenantIdAndRootExecutionId"
+    >;
+  },
+  root: Pick<RestingRoot, "tenantId" | "rootExecutionId">,
 ): Promise<readonly RestingPoint[]> {
   const pauses = await infrastructure.pausedExecutions.findAllByTenantIdAndRootExecutionId(
     root.tenantId,
@@ -156,6 +162,8 @@ export function buildLookOf(
   return {
     name: "builds",
     run: async () => {
+      // an instance that registered no build (an operator's read) is no build alive: it holds and sweeps nothing
+      if (own.ref === undefined) return;
       await own.beat();
       cursor = (await holdStranded(own, infrastructure, log, cursor)).next;
       const now = own.clock.now().getTime();

@@ -117,6 +117,8 @@ export interface BuildStore {
   readonly retireInstance: (application: string, instanceId: string) => Promise<void>;
   /** The builds with an instance whose last beat is at or after `since` (ms). */
   readonly liveBuilds: (application: string, since: number) => Promise<readonly LiveBuild[]>;
+  /** Every build the application registered, by rank from the lowest: what an operator reads to name the build a rollback activates. */
+  readonly listBuilds: (application: string) => Promise<readonly BuildRef[]>;
   /** The rank of a registered build; `undefined` when it is not. */
   readonly buildSequenceOf: (application: string, buildId: string) => Promise<number | undefined>;
   readonly findSnapshot: (

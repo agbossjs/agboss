@@ -17,6 +17,8 @@ import type { ForkLauncher } from "../app/remote/isolated-supervisor.js";
 export interface InstanceSeams {
   /** The program's entry file the build check holds to the attested files (#1461); absent = `process.argv[1]`. */
   readonly entry?: string | undefined;
+  /** `false`: the instance saves no snapshot and takes no rank (#1465): an operator's read of the builds (`agboss snapshots`). */
+  readonly registersBuild?: boolean | undefined;
   /** The build an instance was checked as (#1461): a rebuild of the same assembly keeps it and checks nothing again. */
   readonly build?: StartedBuild | undefined;
   readonly reused?: ReadonlyMap<Class, unknown>;

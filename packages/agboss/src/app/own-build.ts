@@ -33,6 +33,10 @@ export interface OwnBuildSources {
   readonly records: BuildStore;
   readonly clock: Clock;
   readonly log: FrameworkLog;
+  /** `false`: the instance is an operator's read of the store, not a build: it registers nothing and is never alive. */
+  readonly registers?: boolean | undefined;
+  /** Called each time an execution is left to a newer build for its snapshot's format (`agboss.instance.resume.skipped_newer_format`). */
+  readonly onNewerFormat?: (() => void) | undefined;
 }
 
 /** A stored snapshot as this build can read it. */
@@ -99,6 +103,7 @@ export class OwnBuild {
   /** Saves the snapshot once, takes the rank, and beats: from here the instance is alive under this build. */
   async register(): Promise<void> {
     const { sources } = this;
+    if (sources.registers === false) return;
     const registered = await sources.records.registerBuild({
       application: sources.application,
       buildId: sources.buildId,

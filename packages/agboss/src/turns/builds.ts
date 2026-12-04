@@ -39,7 +39,7 @@ const maxSequence = (db: DatabaseSync, application: string): number =>
 function registrations(
   db: DatabaseSync,
   now: () => Date,
-): Pick<BuildStore, "registerBuild" | "activateBuild" | "buildSequenceOf"> {
+): Pick<BuildStore, "registerBuild" | "activateBuild"> {
   return {
     registerBuild: (registration) =>
       Promise.resolve(
@@ -80,8 +80,23 @@ function registrations(
           return buildOf(db, application, buildId);
         }),
       ),
+  };
+}
+
+/** The ranks: one build's, and every build's by rank. */
+function ranks(db: DatabaseSync): Pick<BuildStore, "buildSequenceOf" | "listBuilds"> {
+  return {
     buildSequenceOf: (application, buildId) =>
       Promise.resolve(buildOf(db, application, buildId)?.buildSequence),
+    listBuilds: (application) =>
+      Promise.resolve(
+        db
+          .prepare(
+            "SELECT build_id, snapshot_hash, build_sequence FROM agboss_builds WHERE application_name = ? ORDER BY build_sequence",
+          )
+          .all(application)
+          .map((row) => refOf(BuildRow.parse(row))),
+      ),
   };
 }
 
@@ -134,6 +149,7 @@ function liveness(
 export function buildMethods(db: DatabaseSync, now: () => Date): BuildStore {
   return {
     ...registrations(db, now),
+    ...ranks(db),
     ...liveness(db),
     ...buildExecutionMethods(db),
   };

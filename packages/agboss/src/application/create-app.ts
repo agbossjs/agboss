@@ -27,7 +27,8 @@ import type { ApplicationClass } from "./types.js";
 import { instancePiiOf } from "./instance-pii.js";
 import { applicationIdempotencyKeysOf } from "./idempotency-key.js";
 import type * as InstanceSteps from "./instance-steps.js";
-import { lazyLoad } from "../infrastructure/clock.js";
+import { lazyLoad, type Clock } from "../infrastructure/clock.js";
+import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
 import { startWorkflows } from "./start-workflows.js";
 import { isolatedPartsOf } from "./instance-workers.js";
 import { buildOf } from "./instance-build.js";
@@ -109,24 +110,30 @@ const rebuilderOf =
       ...change.seams,
     });
 
-async function builtOn(
-  assembled: AssembledApplication,
-  options: BuildOptions,
-  seams: InstanceSeams,
-): Promise<BuiltApplication> {
-  const { build } = seams;
-  const created: unknown[] = [];
-  const onCreate = (instance: unknown): void => {
+/** The container's `onCreate`: keeps each instance the container creates for the lifecycle, then tells the caller's hook. */
+const createdIn =
+  (created: unknown[], options: BuildOptions) =>
+  (instance: unknown): void => {
     created.push(instance);
     options.container?.onCreate?.(instance);
   };
-  // the clock first: the contexts read their start from it
-  const clock = seams.clock ?? clockOf(assembled.modules, { ...options.container, onCreate });
-  const contexts = contextsOf(assembled, options, seams, clock);
-  const processEnv = options.processEnv ?? process.env;
+
+/** The application's container: one per instance, over the sources of its contexts and the seams. */
+function sharedOf(
+  assembled: AssembledApplication,
+  options: BuildOptions,
+  seams: InstanceSeams,
+  parts: {
+    readonly clock: Clock;
+    readonly contexts: RuntimeContexts;
+    readonly processEnv: NodeJS.ProcessEnv;
+    readonly onCreate: (instance: unknown) => void;
+  },
+) {
+  const { clock, contexts, processEnv, onCreate } = parts;
   const sources = sourcesOf(assembled, { clock, contexts, seams, processEnv });
-  const { database, reused: instances, quiet, storeClock, idempotencyTestKeys: testKeys } = seams;
-  const shared = applicationContainerOf(
+  const { database, reused: instances, quiet, storeClock } = seams;
+  return applicationContainerOf(
     {
       ...sources,
       ...{ database, instances, quiet, storeClock, businessClock: seams.businessClock },
@@ -134,6 +141,21 @@ async function builtOn(
     },
     { ...options.container, onCreate },
   );
+}
+
+async function builtOn(
+  assembled: AssembledApplication,
+  options: BuildOptions,
+  seams: InstanceSeams,
+): Promise<BuiltApplication> {
+  const { build } = seams;
+  const created: unknown[] = [];
+  const onCreate = createdIn(created, options);
+  // the clock first: the contexts read their start from it
+  const clock = seams.clock ?? clockOf(assembled.modules, { ...options.container, onCreate });
+  const contexts = contextsOf(assembled, options, seams, clock);
+  const processEnv = options.processEnv ?? process.env;
+  const shared = sharedOf(assembled, options, seams, { clock, contexts, processEnv, onCreate });
   const container: ContainerOptions = { ...options.container, application: shared };
   const resolved = resolveInfrastructure(shared, { ...container, onCreate });
   const gated = gatedInfrastructure(resolved, seams.leaseGate);
@@ -146,18 +168,29 @@ async function builtOn(
   const instance = await instancePartsOf(assembled, clock, log, infrastructure, contexts);
   const workflows: BuiltApp[] = [];
   const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure, build };
-  const { observer, auditLog } = await observersOf(seen, { ...container, onCreate }, options);
-  const ownBuild = ownBuildOf(assembled, build, { infrastructure, log, contexts });
+  const observed = await observersOf(seen, { ...container, onCreate }, options);
+  const { observer, auditLog, onNewerFormat } = observed;
+  const registers = seams.registersBuild;
+  const ownBuild = ownBuildOf(assembled, build, {
+    ...{ infrastructure, log, contexts, onNewerFormat, registers },
+  });
   const common = { infrastructure, created, auditLog, processEnv, build, ownBuild, ...instance };
   // #825: its business-key fingerprints' keys, a Secret of their own (a test's when unset)
-  const keys = applicationIdempotencyKeysOf(assembled, processEnv, testKeys);
+  const keys = applicationIdempotencyKeysOf(assembled, processEnv, seams.idempotencyTestKeys);
   const parts = { ...common, contexts, observer, piiKey, budgets: budgetsOf(assembled), ...keys };
   await startWorkflows(
     assembled,
     { options: { ...options, container }, parts, mask, created },
     workflows,
   );
-  const surface = { ...common, observer, log, contexts, quiet, isolated: isolatedPartsOf(seams) };
+  const surface = {
+    ...common,
+    observer,
+    log,
+    contexts,
+    quiet: seams.quiet,
+    isolated: isolatedPartsOf(seams),
+  };
   const rebuild = rebuilderOf(assembled, options, seams);
   const app = byId(instanceAppOf(assembled, workflows, surface), workflows);
   return { ...app, assembled, workflows, rebuild };

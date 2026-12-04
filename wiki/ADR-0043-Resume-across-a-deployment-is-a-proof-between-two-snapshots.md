@@ -60,8 +60,9 @@ when the repository, CI and the old process are gone; and what happens to an exe
    and `agboss_builds (application_name, build_id, snapshot_hash, build_sequence, snapshot_format_version, registered_at)`
    (with `agboss_build_instances`, the liveness rows) — a
    **monotonic `buildSequence` per `buildId`**, so a prompt edit that keeps `snapshotHash` still ranks higher. An explicit
-   rollback (`agboss snapshots activate --build <buildId>`) moves that build's sequence to `MAX + 1`; the heartbeat returns
-   the live sequence to a running pod. A build writes its snapshot once, at start; each root execution names the identity
+   rollback (`agboss snapshots activate --build <buildId>`, `app.activateBuild`) moves that build's sequence to `MAX + 1`
+   (a build the application never registered is `snapshots.unknown-build`; `--dry-run` says the rank it would take);
+   the heartbeat returns the live sequence to a running pod. A build writes its snapshot once, at start; each root execution names the identity
    of the build that **started** it and of the build that **took it last** (a start, an answer, a recovery) —
    `started…`, `latest…`, `unattestedReason?` — in `agboss_execution_builds`, beside the record and keyed by it (the
    record's own row is not changed; the stamp moves up only: `UPDATE … WHERE latest_build_sequence <= $rank`); a
@@ -97,18 +98,23 @@ when the repository, CI and the old process are gone; and what happens to an exe
    sequence while no instance is live; once a newer incompatible build registers, the waking build holds what it cannot
    continue before it can expire.
 10. **Before a deployment, at no cost.** `agboss snapshots export` (and `app.exportLiveSnapshots()`) writes the snapshots the
-    store holds, each with the number of executions resting at each point; `agboss check --against <file>` reads them, so the
+    store holds — each with its builds (`buildId`, rank, whether an instance is alive: what `activate --build` is given) and
+    the number of executions resting at each point; with `--json` the envelope's `result` is the file; `agboss check --against <file>` reads them, so the
     check runs against what production holds, not against the last release, and names every resting point the new build cannot
-    continue with its reason and its count. The relation needs no repository and no CI artifact at run time.
+    continue with its reason and its count. The relation needs no repository and no CI artifact at run time. Both commands
+    start the application the way `agboss run` does but register no build, hold nothing and sweep nothing: the checkout an
+    operator runs them from takes no rank (`registersBuild: false`, internal).
 
 ## Staged
 
-Core, the in-memory store and SQLite land with this ADR. Not yet: the claim of a queued child by the allowlist and the
-rank (the child queue's columns and the three stores' single claim), the PostgreSQL, MongoDB and Redis stores, the
-`scaleToZero` rule, `agboss snapshots export | activate` and `app.exportLiveSnapshots()` (the format of an export, with
-the counts, is read by `check --against` already), the `ReminderLook` and `PollLook` guards (#1492), the metrics
-(`agboss_resume_skipped_newer_format_total`), and the removal of `agboss_config_versions`, whose per-workflow drift
-warning stays until the builds table carries the workflows' config hashes.
+Core, the in-memory store, SQLite, `agboss snapshots export | activate`, `app.exportLiveSnapshots()`,
+`app.activateBuild()` and the metric `agboss.instance.resume.skipped_newer_format` (Prometheus
+`agboss_instance_resume_skipped_newer_format_total`, one per execution left to a newer build; the log line stays
+throttled) land with this ADR. The store contract gained `listBuilds` for them. Not yet: the claim of a queued child by
+the allowlist and the rank (the child queue's columns and the three stores' single claim), the PostgreSQL, MongoDB and
+Redis stores, the `scaleToZero` rule, the `ReminderLook` and `PollLook` guards (#1492), and the removal of
+`agboss_config_versions`, whose per-workflow drift warning stays until the builds table carries the workflows' config
+hashes.
 
 ## What it can see, and what it cannot
 

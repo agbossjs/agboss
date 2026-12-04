@@ -89,6 +89,29 @@ const CASES: readonly ContractCase<ExecutionRecordRepository>[] = [
     },
   },
   {
+    name: "the builds of an application are listed by rank, a rollback's activate moved to the top, another application's builds left out",
+    run: async ({ first, second }) => {
+      await first.builds.registerBuild(registration("build-1", "snap-a"));
+      await first.builds.registerBuild(registration("build-2", "snap-b"));
+      await second.builds.registerBuild({
+        ...registration("build-x", "snap-x"),
+        application: "other-application",
+      });
+      expect(await second.builds.listBuilds(APP)).toEqual([
+        ref("build-1", "snap-a", 1),
+        ref("build-2", "snap-b", 2),
+      ]);
+      expect(await second.builds.listBuilds("none-application")).toEqual([]);
+
+      await second.builds.activateBuild(APP, "build-1");
+
+      expect(await first.builds.listBuilds(APP)).toEqual([
+        ref("build-2", "snap-b", 2),
+        ref("build-1", "snap-a", 3),
+      ]);
+    },
+  },
+  {
     name: "a beat names the build alive and returns its rank now; a rollback shows in the next beat",
     run: async ({ clock, first, second }) => {
       await first.builds.registerBuild(registration("build-1", "snap-a"));
