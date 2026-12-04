@@ -18,13 +18,13 @@ A judge that injects neither is decided by code alone
 A judge sees the agent's answer **as its DTO** (#262 S115). `output` declares what it judges, in
 every shape an agent's `output` has:
 
-| `output`              | The agent it judges                    | `input.output` is                                   | `input.variant` is                    |
-| --------------------- | -------------------------------------- | --------------------------------------------------- | ------------------------------------- |
-| `JobReportDto`        | `output: JobReportDto`                 | the validated `JobReportDto`                        | `JobReportDto`                        |
-| `oneOf(A, B)`         | `output: oneOf(A, B)` (or `A`, or `B`) | the variant's value, `A` or `B`                     | `A` or `B` — the class it answered as |
-| `listOf(JobDto)`      | `output: listOf(JobDto)`               | the items, `readonly JobDto[]`                      | `JobDto`                              |
-| `listOf(A, B)`        | `output: listOf(A, B)`                 | the items, `readonly (A \| B)[]`, each an instance of its class | — (tell items apart by `instanceof`) |
-| `PlainTextDto`        | a text agent (no `output`)             | `{ text }` — its reply                              | `PlainTextDto`                        |
+| `output`         | The agent it judges                    | `input.output` is                                               | `input.variant` is                    |
+| ---------------- | -------------------------------------- | --------------------------------------------------------------- | ------------------------------------- |
+| `JobReportDto`   | `output: JobReportDto`                 | the validated `JobReportDto`                                    | `JobReportDto`                        |
+| `oneOf(A, B)`    | `output: oneOf(A, B)` (or `A`, or `B`) | the variant's value, `A` or `B`                                 | `A` or `B` — the class it answered as |
+| `listOf(JobDto)` | `output: listOf(JobDto)`               | the items, `readonly JobDto[]`                                  | `JobDto`                              |
+| `listOf(A, B)`   | `output: listOf(A, B)`                 | the items, `readonly (A \| B)[]`, each an instance of its class | — (tell items apart by `instanceof`)  |
+| `PlainTextDto`   | a text agent (no `output`)             | `{ text }` — its reply                                          | `PlainTextDto`                        |
 
 `judge(input)` gets what it judges as data (`JudgeInput<Self>`: `variant`, `output`, `task` — the
 agent's input message, `attempt` — retries so far) and nothing else (#280: no `JudgeContext`); each judge
@@ -452,7 +452,7 @@ blamed. The fixtures are part of the judge's protected surface, so a project wit
 judge signed (`agboss eval approve`) before the gate runs, and too few fixtures of a kind is
 `[judge.unapproved-fixtures]`. A reliable verdict is cached in `.agboss/eval-cache/` under the judge's surface
 hash, the fixtures' digest and the profile, for `--judge-gate-ttl` (default: `judgeGateTtl` of `gates.yaml`, else no cache);
-The cache is read from the working tree, so only a person's own run reads it: `--trigger local` (or `AGBOSS_LOCAL_CACHE=1`) on a terminal; every other run, CI included, and `pull-request`, `protected`, `release` and `schedule` gates use a ttl of 0. Locally an agent can still forge an entry that carries the right digests: it skips one local gate run and nothing a gate trusts. `--skip-judge-gate` runs without the gate: the run
+The cache is read from the working tree, so only a person's own run reads it: `--trigger local` on a terminal with no CI variable set; every other run, CI included, and `pull-request`, `protected`, `release` and `schedule` gates use a ttl of 0. Locally an agent can still forge an entry that carries the right digests: it skips one local gate run and nothing a gate trusts. `--skip-judge-gate` runs without the gate: the run
 says it is unverified, and `--save-baseline` refuses it. A fixture carries the `tenant` and `execution` values
 the judge's injected contexts read, like an eval case. Drafts wait in `judges/<judge>.fixture-drafts.jsonl`, outside the judge's surface:
 `agboss eval review --judge <J> --list` shows them, `agboss eval approve --judge <J> --fixture <ids> --key <path>`

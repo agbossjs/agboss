@@ -93,20 +93,23 @@ describe("which runs may reuse a cached verdict: only a person who asked, on a t
     trigger?: string;
   }) => judgeGateTriggerOf({ env: {}, stdinIsTTY: undefined, trigger: undefined, ...over });
 
-  it("is local with --trigger local or AGBOSS_LOCAL_CACHE=1 and a TTY", () => {
+  it("is local with --trigger local and a TTY", () => {
     expect(run({ trigger: "local", stdinIsTTY: true })).toBe(JudgeGateTrigger.Local);
-    expect(run({ env: { AGBOSS_LOCAL_CACHE: "1" }, stdinIsTTY: true })).toBe(
-      JudgeGateTrigger.Local,
-    );
   });
 
   it("fails closed: no opt-in, no terminal, or an unknown CI is never local", () => {
     expect(run({ stdinIsTTY: true })).toBe(JudgeGateTrigger.PullRequest);
     expect(run({ trigger: "local" })).toBe(JudgeGateTrigger.PullRequest);
     expect(run({ trigger: "local", stdinIsTTY: false })).toBe(JudgeGateTrigger.PullRequest);
-    expect(run({ env: { AGBOSS_LOCAL_CACHE: "yes" }, stdinIsTTY: true })).toBe(
+    // an environment variable (it may come from the project's .env) is no opt-in
+    expect(run({ env: { AGBOSS_LOCAL_CACHE: "1" }, stdinIsTTY: true })).toBe(
       JudgeGateTrigger.PullRequest,
     );
+    // any CI variable forces non-local even with the option and a terminal
+    for (const name of ["CI", "GITHUB_ACTIONS", "GITLAB_CI", "JENKINS_URL"])
+      expect(run({ env: { [name]: "true" }, trigger: "local", stdinIsTTY: true })).toBe(
+        JudgeGateTrigger.PullRequest,
+      );
     expect(run({ env: { SOME_NEW_CI: "1" } })).toBe(JudgeGateTrigger.PullRequest);
   });
 

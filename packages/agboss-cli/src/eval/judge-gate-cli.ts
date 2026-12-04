@@ -29,7 +29,7 @@ import { judgeGateTriggerOf } from "./judge-gate-trust.js";
  * are never blamed. A reliable verdict is cached in `.agboss/eval-cache/` for `judgeGateTtl`
  * (`gates.yaml`, or `--judge-gate-ttl`); `protected`, `release` and `schedule` gates ask for a ttl of `0`.
  * The cache lives in the working tree, which a change under review can write: only a person's own run
- * on a terminal that asked for it (`--trigger local`, `AGBOSS_LOCAL_CACHE=1`) reads it, and every entry is bound to the judge's surface hash, the digest of the
+ * on a terminal that asked for it (`--trigger local`) reads it, and every entry is bound to the judge's surface hash, the digest of the
  * fixtures and the profile. Locally an agent can still write an entry that carries all three — it skips
  * one local gate run and nothing else (CI never reads the cache; a ledger signature is what a gate trusts).
  * The fixtures a judge is gated on are checked against the `fixtures` part of the surface the ledger

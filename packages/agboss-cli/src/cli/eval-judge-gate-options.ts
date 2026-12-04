@@ -19,6 +19,6 @@ export const JUDGE_GATE_OPTIONS: readonly OptionSpec[] = [
   text(
     "trigger",
     "<local>",
-    "only `local` is accepted: a person's own run on a terminal may reuse a cached Judge Gate verdict (also AGBOSS_LOCAL_CACHE=1); every other run reads and writes no cache",
+    "only `local` is accepted: a person's own run on a terminal may reuse a cached Judge Gate verdict; every other run reads and writes no cache",
   ),
 ];

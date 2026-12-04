@@ -5,12 +5,30 @@ import { JudgeGateTrigger, type Surface } from "@agboss/core/internal";
  * verdict the working tree could have written (#871): pure, so each rule is tested on its own.
  */
 
+/** The variables a CI system sets; any of them set forces a non-local run, a terminal or not. */
+const CI_VARIABLES = [
+  "CI",
+  "GITHUB_ACTIONS",
+  "GITLAB_CI",
+  "BUILDKITE",
+  "CIRCLECI",
+  "TF_BUILD",
+  "JENKINS_URL",
+  "TEAMCITY_VERSION",
+  "DRONE",
+  "TRAVIS",
+];
+
+const isSet = (value: string | undefined): boolean =>
+  value !== undefined && value !== "" && value !== "0" && value.toLowerCase() !== "false";
+
 /**
  * The trigger of this run, failing closed. Only a person's own run is `Local` — the one trigger that
- * may reuse a cached verdict — and only when they ask for it (`--trigger local` or `AGBOSS_LOCAL_CACHE=1`)
- * on a terminal (stdin is a TTY). Anything else, an unknown CI included, is `PullRequest`: no cache is
- * read or written (`effectiveTtlOf` gives it a ttl of `0`). GitHub's `schedule` and `release` events map
- * to their gates. The cache lives in the working tree, which a change under review can write.
+ * may reuse a cached verdict — and only with `--trigger local` on a terminal (stdin is a TTY) with no
+ * CI variable set. The opt-in is the option alone: an environment variable could come from the project's
+ * `.env`, which a change under review can write. Anything else, an unknown CI included, is `PullRequest`:
+ * no cache is read or written (`effectiveTtlOf` gives it a ttl of `0`). GitHub's `schedule` and `release`
+ * events map to their gates.
  */
 export function judgeGateTriggerOf(run: {
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -20,8 +38,10 @@ export function judgeGateTriggerOf(run: {
   const { env } = run;
   if (env.GITHUB_EVENT_NAME === "schedule") return JudgeGateTrigger.Schedule;
   if (env.GITHUB_EVENT_NAME === "release") return JudgeGateTrigger.Release;
-  const asked = run.trigger === "local" || env.AGBOSS_LOCAL_CACHE === "1";
-  return asked && run.stdinIsTTY === true ? JudgeGateTrigger.Local : JudgeGateTrigger.PullRequest;
+  const isCi = CI_VARIABLES.some((name) => isSet(env[name]));
+  return run.trigger === "local" && run.stdinIsTTY === true && !isCi
+    ? JudgeGateTrigger.Local
+    : JudgeGateTrigger.PullRequest;
 }
 
 /** The part of a judge's surface that the fixtures are: absent when the judge has no fixtures file. */
