@@ -10,6 +10,7 @@ import {
   utimesSync,
   writeFileSync,
   existsSync,
+  rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -114,5 +115,31 @@ describe("agboss eval prune-cache", () => {
     expect(existsSync(old)).toBe(true);
     const empty = project();
     expect((await agboss(["eval", "prune-cache", "--json"], empty.dir)).code).toBe(0);
+  });
+
+  it("a linked .agboss or a linked eval-cache pointing outside the project: nothing outside goes, exit non-zero with the reason", async () => {
+    const aside = mkdtempSync(join(tmpdir(), "agboss-prune-outside-"));
+    const victim = join(aside, "victim.json");
+    writeFileSync(victim, "{}");
+    const old = new Date(Date.now() - 90 * DAY);
+    utimesSync(victim, old, old);
+
+    const linkedCache = project();
+    rmSync(linkedCache.cache, { recursive: true });
+    symlinkSync(aside, linkedCache.cache);
+    const linkedParent = project();
+    rmSync(join(linkedParent.dir, ".agboss"), { recursive: true });
+    symlinkSync(aside, join(linkedParent.dir, ".agboss"));
+    mkdirSync(join(aside, "eval-cache"));
+    const deep = join(aside, "eval-cache", "deep.json");
+    writeFileSync(deep, "{}");
+    utimesSync(deep, old, old);
+
+    for (const { dir } of [linkedCache, linkedParent]) {
+      const call = await agboss(["eval", "prune-cache", "--max-age", "1d", "--json"], dir);
+      expect(call.code).not.toBe(0);
+      expect(JSON.stringify(envelope(call))).toContain("symbolic link");
+    }
+    expect([victim, deep].map((one) => existsSync(one))).toEqual([true, true]);
   });
 });

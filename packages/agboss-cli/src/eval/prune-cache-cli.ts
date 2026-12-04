@@ -1,7 +1,7 @@
-import { existsSync, lstatSync, readdirSync, unlinkSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { existsSync, lstatSync, readdirSync, realpathSync, unlinkSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { textOption, type CommandContext, type CommandOutcome } from "../cli/context.js";
-import { usageError } from "../cli/errors.js";
+import { CliError, usageError } from "../cli/errors.js";
 
 /**
  * `agboss eval prune-cache [--max-age <duration>] [--max-size <mb>] [--replay-cache <dir>] [--json]` (#863): the flat,
@@ -50,6 +50,43 @@ function projectRootOf(cwd: string): string {
     if (existsSync(join(dir, "package.json"))) return dir;
     if (dirname(dir) === dir) return cwd;
   }
+}
+
+const refusal = (dir: string, why: string): CliError =>
+  new CliError(
+    "usage",
+    "eval.prune-cache-link",
+    `refusing to prune ${dir}: ${why}; nothing was removed`,
+    { hint: "replace the link with a real folder, or name another --replay-cache" },
+  );
+
+const isLink = (path: string): boolean => {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The folder as it really is, or a refusal (security): a link in the folder's own name or in any parent up to the
+ * project root (a link committed in a repository would point the cleanup anywhere), or a real path that leaves the
+ * project root, is refused. A folder that is not there is nothing to prune (`undefined`). A folder outside the project
+ * (`--replay-cache`) must itself be no link.
+ */
+function checkedFolder(dir: string, root: string): string | undefined {
+  if (!existsSync(dir) && !isLink(dir)) return undefined;
+  const inside = !relative(root, dir).startsWith("..") && relative(root, dir) !== "";
+  const chain: string[] = [dir];
+  if (inside)
+    for (let up = dirname(dir); up !== root && up !== dirname(up); up = dirname(up)) chain.push(up);
+  const linked = chain.find(isLink);
+  if (linked !== undefined) throw refusal(dir, `${linked} is a symbolic link`);
+  const real = realpathSync(dir);
+  const realRoot = realpathSync(root);
+  if (inside && real !== join(realRoot, relative(root, dir)) && !real.startsWith(realRoot + sep))
+    throw refusal(dir, "its real path is outside the project");
+  return real;
 }
 
 interface CacheFile {
@@ -105,11 +142,15 @@ export function evalPruneCacheCommand(context: CommandContext): CommandOutcome {
     join(projectRootOf(cwd), ".agboss", "eval-cache"),
     ...(replay === undefined ? [] : [isAbsolute(replay) ? replay : resolve(cwd, replay)]),
   ];
+  const root = projectRootOf(cwd);
+  const real = new Map(dirs.map((dir) => [dir, checkedFolder(dir, root)] as const));
   const now = Date.now();
   const removed: string[] = [];
   let freedBytes = 0;
   let keptFiles = 0;
   for (const dir of dirs) {
+    const folder = real.get(dir);
+    if (folder === undefined) continue;
     const files = filesOf(dir);
     const doomed = new Set(doomedOf(files, { now, maxAgeMs, maxBytes }).map((one) => one.path));
     for (const one of files) {
@@ -118,10 +159,14 @@ export function evalPruneCacheCommand(context: CommandContext): CommandOutcome {
         continue;
       }
       try {
+        // a folder swapped for a link since the check: nothing goes
+        if (realpathSync(dirname(one.path)) !== folder)
+          throw refusal(dir, "its folder changed while pruning");
         unlinkSync(one.path);
         removed.push(one.path);
         freedBytes += one.bytes;
-      } catch {
+      } catch (error) {
+        if (error instanceof CliError) throw error;
         // a file another process removed first is gone all the same
         keptFiles += 1;
       }
