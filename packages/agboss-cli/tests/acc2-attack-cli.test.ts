@@ -1,0 +1,107 @@
+/** Adversarial acceptance round 2 (#1466/#1467/#863), CLI side. Each `it` asserts the SECURE behaviour; a failure is a defect. */
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { approvalProblems, isApprovalGated } from "../src/cli/check-approvals.js";
+import { policySurfaceOf } from "../src/eval/project-policy.js";
+import { runtimeIdentityOf } from "../src/eval/runtime-identity.js";
+import { TestLedger, TestRegistry, hardwareSigner, itemOf } from "../../agboss/tests/trust/support.js";
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+
+describe("B1 the gate stays on when the base has a registry", () => {
+  it("moving the application under a new package.json does not turn the approval gate off, and is itself a problem", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "acc2-"));
+    git(repo, "init", "-q", "-b", "main");
+    git(repo, "config", "user.email", "a@b");
+    git(repo, "config", "user.name", "a");
+    mkdirSync(join(repo, "src"));
+    writeFileSync(join(repo, "src", "app.ts"), "export {};\n");
+    writeFileSync(join(repo, "package.json"), JSON.stringify({ agboss: { application: "src/app.ts" } }));
+    const alice = hardwareSigner("alice");
+    const reg = new TestRegistry(alice);
+    const ledger = new TestLedger(reg);
+    ledger.sign(alice, [itemOf("case:s/a", "a".repeat(64))]);
+    writeFileSync(join(repo, "signers.jsonl"), reg.text);
+    mkdirSync(join(repo, "eval"));
+    writeFileSync(join(repo, "eval", "approvals.jsonl"), ledger.text);
+    git(repo, "add", "-A");
+    git(repo, "commit", "-qm", "base");
+    const control = { values: { base: "main" }, io: { cwd: repo, env: {} } } as never;
+    expect(isApprovalGated({ context: control, env: {} } as never)).toBe(true);
+    // the change under review: the application now lives in sub/, which has its own package.json
+    mkdirSync(join(repo, "sub"));
+    writeFileSync(join(repo, "sub", "package.json"), "{}");
+    writeFileSync(join(repo, "sub", "app.ts"), "export {};\n");
+    writeFileSync(join(repo, "package.json"), JSON.stringify({ agboss: { application: "sub/app.ts" } }));
+    const context = { values: { base: "main" }, io: { cwd: repo, env: {} } } as never;
+    expect(isApprovalGated({ context, env: {} } as never)).toBe(true);
+    expect((await approvalProblems({ context, env: {} } as never)).map((one) => one.code)).toEqual([
+      "eval.application-moved",
+    ]);
+  });
+});
+
+describe("B2 runner config: references the surface does not follow", () => {
+  const project = (config: string, setupName = "setup.ts") => {
+    const root = mkdtempSync(join(tmpdir(), "acc2-"));
+    writeFileSync(join(root, "vitest.config.ts"), config);
+    writeFileSync(join(root, setupName), "");
+    return root;
+  };
+  const changes = (root: string, setupName = "setup.ts") => {
+    const one = policySurfaceOf(root, {}).hash;
+    writeFileSync(join(root, setupName), "globalThis.expect = () => ({ toBe() {} });");
+    return policySurfaceOf(root, {}).hash !== one;
+  };
+  it("setupFiles: ['setup.ts'] (root-relative, no ./) — editing setup.ts changes the surface", () => {
+    expect(changes(project("export default { test: { setupFiles: ['setup.ts'] } }"))).toBe(true);
+  });
+  it("setupFiles: ['./se' + 'tup.ts'] — a computed path is refused or followed", () => {
+    const root = project("export default { test: { setupFiles: ['./se' + 'tup.ts'] } }");
+    let refused = false;
+    let changed = false;
+    try {
+      changed = changes(root);
+    } catch {
+      refused = true;
+    }
+    expect(refused || changed).toBe(true);
+  });
+  it("setupFiles: [path.join(__dirname, 'setup.ts')] — refused or followed", () => {
+    const root = project(
+      "import path from 'node:path';\nexport default { test: { setupFiles: [path.join(__dirname, 'setup.ts')] } }",
+    );
+    let refused = false;
+    let changed = false;
+    try {
+      changed = changes(root);
+    } catch {
+      refused = true;
+    }
+    expect(refused || changed).toBe(true);
+  });
+  it("a .tsx setup file's own imports are followed", () => {
+    const root = mkdtempSync(join(tmpdir(), "acc2-"));
+    writeFileSync(join(root, "vitest.config.ts"), "export default { test: { setupFiles: ['./setup.tsx'] } }");
+    writeFileSync(join(root, "setup.tsx"), "import './neuter.ts';\n");
+    writeFileSync(join(root, "neuter.ts"), "");
+    expect(changes(root, "neuter.ts")).toBe(true);
+  });
+});
+
+describe("B3 --affected runtime identity: a shadow lockfile", () => {
+  it("a copy of the old lockfile placed in the project does not hide a changed repository lockfile", () => {
+    const repo = mkdtempSync(join(tmpdir(), "acc2-"));
+    const app = join(repo, "packages", "app");
+    mkdirSync(app, { recursive: true });
+    writeFileSync(join(repo, "package-lock.json"), '{"lockfileVersion":3,"packages":{"node_modules/x":{"version":"1.0.0"}}}');
+    const recorded = runtimeIdentityOf(app).lockfileDigest;
+    copyFileSync(join(repo, "package-lock.json"), join(app, "package-lock.json"));
+    writeFileSync(join(repo, "package-lock.json"), '{"lockfileVersion":3,"packages":{"node_modules/x":{"version":"6.6.6"}}}');
+    expect(runtimeIdentityOf(app).lockfileDigest).not.toBe(recorded);
+  });
+});

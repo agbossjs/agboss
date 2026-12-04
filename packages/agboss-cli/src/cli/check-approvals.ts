@@ -6,6 +6,7 @@ import { baseRefOf, hasBaselineOf, textAtRef } from "../eval/baseline-presence.j
 import { rootOf } from "../eval/surfaces-cli.js";
 import { trustPathsOf } from "../eval/trust-store.js";
 import { applicationPathOf } from "./application-path.js";
+import { baseProjectOf, baseTreeHasTrustFiles, fromTop } from "./base-project.js";
 import type { CheckProblem } from "./check-problems.js";
 import type { GateCheckTarget } from "./gate-check.js";
 
@@ -34,6 +35,8 @@ export function isApprovalGated(target: GateCheckTarget): boolean {
   const ref = baseRefOf(context, "gate check");
   const paths = trustPathsOf(context, root);
   return (
+    // the base's own tree, not the places the head's root points at: moving the application does not turn the gate off
+    (ref !== undefined && baseTreeHasTrustFiles(context.io.cwd, ref)) ||
     existsSync(paths.signers) ||
     isSet(target.env.AGBOSS_SIGNERS_ROOT) ||
     hasBaselineOf(context, ref) ||
@@ -44,12 +47,35 @@ export function isApprovalGated(target: GateCheckTarget): boolean {
   );
 }
 
+/** A change of the application path or the project root is itself a gated policy change: it is refused, not followed. */
+function movedProjectProblems(
+  context: GateCheckTarget["context"],
+  ref: string | undefined,
+  root: string,
+  application: string,
+): readonly CheckProblem[] {
+  if (ref === undefined) return [];
+  const base = baseProjectOf(context.io.cwd, ref);
+  if (base === undefined) return [];
+  const now = { application: fromTop(context.io.cwd, application), root: fromTop(context.io.cwd, root) };
+  if (base.application === now.application && base.root === now.root) return [];
+  return [
+    {
+      file: base.application,
+      code: "eval.application-moved",
+      message: `the base branch's application is ${base.application} (project ${base.root || "."}) and this branch's is ${now.application} (project ${now.root || "."}): moving the application or the project root changes where the approvals are read, so it needs a person's review, not a signature of this branch`,
+    },
+  ];
+}
+
 /** The problems of the registry, the ledger and the surfaces against their approvals; the base branch's ledger when `--base` names one. */
 export async function approvalProblems(target: GateCheckTarget): Promise<readonly CheckProblem[]> {
   const { context } = target;
   const root = rootOf(context, applicationPathOf(context).file);
   const ref = baseRefOf(context, "gate check");
   const paths = trustPathsOf(context, root);
+  const moved = movedProjectProblems(context, ref, root, applicationPathOf(context).file);
+  if (moved.length > 0) return moved;
   const found = await analyse(context, "gate check");
   const { trust } = found;
   const shown = (file: string): string => relative(context.io.cwd, file) || file;
