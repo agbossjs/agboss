@@ -22,7 +22,10 @@ afterEach(() => {
 interface Project {
   readonly root: string;
   readonly app: string;
+  /** A person's own run on a terminal (`--trigger local`): the baselines in the working tree are trusted. */
   readonly eval: (...args: string[]) => ReturnType<typeof agboss>;
+  /** The same command as a gate runs it: no terminal, the environment given. */
+  readonly gate: (env: NodeJS.ProcessEnv, ...args: string[]) => ReturnType<typeof agboss>;
   readonly edit: (file: string, from: string, to: string) => void;
 }
 
@@ -47,7 +50,9 @@ function projectAt(root: string): Project {
   return {
     root,
     app,
-    eval: (...args) => agboss(["eval", ...args, "--application", app], root),
+    eval: (...args) =>
+      agboss(["eval", ...args, "--application", app, "--trigger", "local"], root, {}, true),
+    gate: (env, ...args) => agboss(["eval", ...args, "--application", app], root, env),
     edit: (file, from, to) => {
       const path = join(root, file);
       const text = readFileSync(path, "utf8");
@@ -392,5 +397,93 @@ describe("eval plan", () => {
     const bad = await one.eval("plan", "--runs", "0");
     expect(bad.code).toBe(2);
     expect(bad.stderr).toContain("option --runs needs a whole number from 1");
+  });
+});
+
+describe("outside a person's own terminal run the baselines of the working tree are not trusted", () => {
+  const git = (cwd: string, ...args: string[]): void => {
+    execFileSync(
+      "git",
+      ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false", ...args],
+      { cwd, stdio: "ignore" },
+    );
+  };
+  const committedProject = async (): Promise<Project> => {
+    const one = await saved();
+    git(one.root, "init", "-q");
+    git(one.root, "add", ".");
+    git(one.root, "commit", "-q", "-m", "baselines");
+    return one;
+  };
+  const PULL_REQUEST = { CI: "true", GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "pull_request" };
+  const selectedBy = async (
+    one: Project,
+    env: NodeJS.ProcessEnv,
+    ...args: string[]
+  ): Promise<readonly Planned[]> => {
+    const call = await one.gate(env, "plan", "--json", ...args);
+    expect(call.code).toBe(0);
+    return (envelope(call).result as { suites: Planned[] }).suites;
+  };
+
+  it("needs a base ref: --affected alone is a usage error", async () => {
+    const one = await committedProject();
+    for (const env of [{}, PULL_REQUEST]) {
+      const call = await one.gate(env, "plan", "--affected");
+      expect(call.code).toBe(2);
+      expect(call.stderr).toContain("option --affected needs a <base-ref> here");
+    }
+    const run = await one.gate(PULL_REQUEST, "run", "--affected");
+    expect(run.code).toBe(2);
+  });
+
+  it("with a base ref, a pull request skips what the ref's baselines prove unchanged", async () => {
+    const one = await committedProject();
+
+    expect(
+      (await selectedBy(one, PULL_REQUEST, "--affected", "HEAD")).map((s) => s.isAffected),
+    ).toEqual([false, false]);
+  });
+
+  it("refuses to skip a suite whose baseline in the working tree is not the ref's", async () => {
+    const one = await committedProject();
+    const file = join(one.root, "eval-suites/baselines/steady-eval-suite.baseline.json");
+    writeFileSync(file, `${readFileSync(file, "utf8")}\n`);
+    rmSync(join(one.root, "eval-suites/baselines/second-eval-suite.baseline.json"));
+    const found = await selectedBy(one, PULL_REQUEST, "--affected", "HEAD");
+
+    expect(found.map((s) => [s.suite, s.isAffected])).toEqual([
+      ["second-eval-suite", true],
+      ["steady-eval-suite", true],
+    ]);
+    expect(found.every((s) => s.reasons.some((r) => r.code === "baseline-modified"))).toBe(true);
+    // a person's own terminal run trusts its working tree, as before
+    expect(
+      (await planOf(one, "--affected", "HEAD")).map((s) => s.reasons.map((r) => r.code)),
+    ).toEqual([[], []]);
+  });
+
+  it.each([
+    [
+      "a push to a protected branch",
+      { CI: "true", GITHUB_EVENT_NAME: "push", GITHUB_REF_PROTECTED: "true" },
+    ],
+    ["a push", { CI: "true", GITHUB_EVENT_NAME: "push" }],
+    ["a merge queue", { CI: "true", GITHUB_EVENT_NAME: "merge_group" }],
+    ["a protected ref whatever the event", { ...PULL_REQUEST, GITHUB_REF_PROTECTED: "true" }],
+    ["a CI that names no event", { CI: "true" }],
+    ["a GitLab pipeline", { GITLAB_CI: "true" }],
+    ["a schedule", { CI: "true", GITHUB_EVENT_NAME: "schedule" }],
+    ["a release", { CI: "true", GITHUB_EVENT_NAME: "release" }],
+  ])("%s ignores --affected: every suite is selected", async (_name, env) => {
+    const one = await committedProject();
+    const found = await selectedBy(one, env, "--affected", "HEAD");
+
+    expect(found.map((s) => [s.isSelected, s.isAffected])).toEqual([
+      [true, true],
+      [true, true],
+    ]);
+    const run = await one.gate(env, "run", "--affected");
+    expect(run.stdout).toContain("2 suites · spent $");
   });
 });

@@ -22,6 +22,7 @@ export type AffectedReason =
   | { readonly code: "no-baseline"; readonly tier: string }
   | { readonly code: "baseline-unreadable"; readonly message: string }
   | { readonly code: "pending-rescore" }
+  | { readonly code: "baseline-modified" }
   | { readonly code: "surface-changed"; readonly itemId: string; readonly change: BoundMismatch }
   | { readonly code: "surface-unhashable"; readonly message: string }
   | { readonly code: "closure-incomplete"; readonly classes: readonly string[] }
@@ -108,6 +109,8 @@ const sentence = (reason: AffectedReason): string => {
       return `it has no ${reason.tier} baseline`;
     case "baseline-unreadable":
       return `its baseline cannot be read: ${reason.message}`;
+    case "baseline-modified":
+      return "its baseline in the working tree is not the one at the base ref";
     case "pending-rescore":
       return "its baseline waits for a rescore";
     case "surface-changed":

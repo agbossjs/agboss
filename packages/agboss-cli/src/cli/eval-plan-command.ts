@@ -19,6 +19,11 @@ export const EVAL_PLAN_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
       text("suite", "<name>", "only this suite; optional with one suite"),
       flag("all", "every suite of the application (the default)"),
       AFFECTED,
+      text(
+        "trigger",
+        "<local>",
+        "local: a person's own run on a terminal may trust the baselines in the working tree; any other run needs --affected <base-ref> and reads them from the ref",
+      ),
       text("tier", "<core|full>", "core plans the core cases, full (default) every case"),
       text(
         "mode",

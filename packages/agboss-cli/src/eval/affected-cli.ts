@@ -15,6 +15,8 @@ import {
   type AffectedReason,
   type SuiteStanding,
 } from "./affected.js";
+import { affectedTriggerOf } from "./judge-gate-trust.js";
+import { usageError } from "../cli/errors.js";
 import { baselineSourceOf, type BaselineSource } from "./affected-baseline.js";
 import { policySurfaceOf } from "./project-policy.js";
 import { applicationIdentityOf } from "./application-identity.js";
@@ -184,13 +186,29 @@ export async function selectionOf(
   suites: readonly FoundEvalSuite[],
   how: { readonly tier: EvalTier; readonly ref: string; readonly trigger?: JudgeGateTrigger },
 ): Promise<readonly SuiteSelection[]> {
-  const trigger = how.trigger ?? JudgeGateTrigger.Local;
+  const trigger = affectedTriggerOf(context.io.env, how.trigger ?? JudgeGateTrigger.Local);
   const isWhole = isAffectedIgnoredBy(trigger);
+  // outside a person's own local run a baseline in the working tree is not trusted: a change under review can write it
+  const isTrusted = trigger === JudgeGateTrigger.Local;
+  if (!isWhole && !isTrusted && how.ref === "")
+    throw usageError(
+      "eval run",
+      "usage.option-value",
+      "option --affected needs a <base-ref> here: only a local terminal run (--trigger local) may trust the baselines in the working tree",
+    );
   const standings = isWhole ? undefined : await standingsOf(context, loaded, suites, how.tier);
   return suites.map((found) => {
     const baseline = baselineSourceOf(context, found.name, how.tier, how.ref);
     const now = standings?.get(found.name);
-    const reasons = now === undefined ? [] : affectedReasonsOf(now, baseline.standing);
+    const reasons: readonly AffectedReason[] =
+      now === undefined
+        ? []
+        : [
+            ...affectedReasonsOf(now, baseline.standing),
+            ...(!isTrusted && baseline.isModifiedSinceRef === true
+              ? [{ code: "baseline-modified" } as const]
+              : []),
+          ];
     return { suite: found.name, isAffected: isWhole || reasons.length > 0, reasons, baseline };
   });
 }

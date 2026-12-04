@@ -20,6 +20,8 @@ export interface BaselineSource {
   /** The ref it was read at; none: the working tree. */
   readonly ref?: string;
   readonly standing: BaselineStanding;
+  /** Read at a ref: whether the working tree holds another baseline file than the ref's (or none, or one the ref lacks). */
+  readonly isModifiedSinceRef?: boolean;
 }
 
 const git = (cwd: string, args: readonly string[]): string =>
@@ -91,7 +93,14 @@ export function baselineSourceOf(
   const none: BaselineStanding = { kind: "none", tier };
   if (at !== undefined) {
     const text = textAtRef(context.io.cwd, at, file);
-    return { file, ref: at, standing: text === undefined ? none : standingOfText(text, tier) };
+    const full = resolve(context.io.cwd, file);
+    const here = existsSync(full) ? readFileSync(full, "utf8") : undefined;
+    return {
+      file,
+      ref: at,
+      standing: text === undefined ? none : standingOfText(text, tier),
+      isModifiedSinceRef: here !== text,
+    };
   }
   const full = resolve(context.io.cwd, file);
   if (!existsSync(full)) return { file, standing: none };

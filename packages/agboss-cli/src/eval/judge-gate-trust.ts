@@ -44,6 +44,27 @@ export function judgeGateTriggerOf(run: {
     : JudgeGateTrigger.PullRequest;
 }
 
+/**
+ * The trigger `--affected` decides by, failing closed (#863): `judgeGateTriggerOf`, except that a run in any
+ * CI that is not known to be a pull request is a whole run (`Protected`) — a push, a merge queue, a branch
+ * GitHub says is protected, a CI with no event name — so no baseline can talk a protected gate out of running.
+ * Only `pull_request` on GitHub, or a person's own local run, may select.
+ */
+export function affectedTriggerOf(
+  env: Readonly<Record<string, string | undefined>>,
+  trigger: JudgeGateTrigger,
+): JudgeGateTrigger {
+  if (isSet(env.GITHUB_REF_PROTECTED) || env.GITHUB_EVENT_NAME === "merge_group")
+    return JudgeGateTrigger.Protected;
+  const isCi = CI_VARIABLES.some((name) => isSet(env[name]));
+  if (isCi && env.GITHUB_EVENT_NAME !== "pull_request") {
+    return trigger === JudgeGateTrigger.Release || trigger === JudgeGateTrigger.Schedule
+      ? trigger
+      : JudgeGateTrigger.Protected;
+  }
+  return trigger;
+}
+
 /** The part of a judge's surface that the fixtures are: absent when the judge has no fixtures file. */
 export const fixturesPartOf = (surface: Surface | undefined): string | undefined =>
   surface?.parts.fixtures;

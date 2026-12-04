@@ -20,6 +20,7 @@ export async function agboss(
   argv: readonly string[],
   cwd = process.cwd(),
   env: NodeJS.ProcessEnv = {},
+  stdinIsTTY = false,
 ): Promise<AgbossCall> {
   let stdout = "";
   let stderr = "";
@@ -28,7 +29,7 @@ export async function agboss(
     stderr: { write: (text: string) => (stderr += text) },
     env,
     cwd,
-    stdinIsTTY: false,
+    stdinIsTTY,
     registerTypeScript: false,
   });
   return { code, stdout, stderr };
