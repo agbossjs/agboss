@@ -18,6 +18,9 @@
     "vitest.mutation-source-digest.config.ts",
     "vitest.mutation-stream.config.ts",
     "vitest.mutation-supply-chain.config.ts",
+    "vitest.mutation-trust-baseline.config.ts",
+    "vitest.mutation-trust-gate.config.ts",
+    "vitest.mutation-trust-policy.config.ts",
     "vitest.sabotage.config.ts"
   ]
 }
