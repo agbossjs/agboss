@@ -161,13 +161,6 @@ export type {
   TenantValues,
 } from "../flow/context/context-values.js";
 export { loadWorkflowClass } from "../loader/load-workflow.js";
-export {
-  compareProfiles,
-  type CompareProfilesOptions,
-  type ProfileComparison,
-} from "../eval/compare-profiles.js";
-export type { ProfileReport } from "../eval/compare-report.js";
-export type { PairwiseResult } from "../eval/compare.js";
 export type { AgentExecutionOutput } from "../run/types.js";
 export type { UsageRecord } from "../finops/usage.js";
 

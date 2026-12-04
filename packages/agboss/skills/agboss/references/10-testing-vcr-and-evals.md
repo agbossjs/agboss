@@ -14,7 +14,7 @@ unit runner. Real-model checks are recorded cassettes (VCR) and evals.
 | one `@Agent`, no workflow: its prompt, tools, guardrails, PII, memory and judges                              | `testAgent(Agent)` → `agent(input)`, `agent.run`, `agent.stream`, `agent.renderPrompt`                                            |
 | real model answers, replayed in CI                                                                            | `testWith(App, { vcr: { cassetteName } })`                                                                                        |
 | what a live-model run must do, case by case                                                                   | `@EvalSuite` (`@agboss/core/eval`): cases, case `tools`, `judges`, `EvalCascade`; `npx agboss eval run --suite <name> --runs <k>` |
-| quality over real traffic                                                                                     | `npx agboss golden add`, `npx agboss eval score`, `npx agboss compare`                                                            |
+| quality over real traffic                                                                                     | `npx agboss eval mine-traces`, `npx agboss eval run`                                                                              |
 
 `vitest.config.ts` wraps its `test` options in `agbossVitest()` from `@agboss/core/testing/vitest`: AGBoss loaded
 through vite, in the test's module graph (so `testWith(App)` loads the application next to its workflows, with
@@ -1832,8 +1832,8 @@ cascade) · spent $0.3120`). `--report <run.json>` writes the run artifact — `
   `npx agboss eval show <run.json> [--html <report.html>]` reads a saved artifact back: the table,
   and the same page; it runs nothing.
 - `--profile <name>` runs the suite on the application's profiles (`src/config/<name>.config.*`; `a,b` layers them); the case's `history` turns
-  are kept `ExecutionRecordStatus.Written` — turns of their thread, never runs `npx agboss eval
-score` scores or `npx agboss golden add` saves.
+  are kept `ExecutionRecordStatus.Written` — turns of their thread, never a run that `npx agboss eval
+mine-traces` mines.
 
 ### Against a baseline: the suite's own, `--baseline <file>`, `--no-baseline`, `--save-baseline [<file>]`, `--all`, the limits
 
@@ -1970,19 +1970,13 @@ npx agboss generate eval-case refund-from-prod --suite refunds-eval-suite --from
 ## Evals on real traffic
 
 ```
-npx agboss golden add --start screening-workflow-start --name hires --from-last 20   # save recent tasks
-npx agboss compare --start screening-workflow-start --profiles base,cheaper --golden hires
-npx agboss eval score --start screening-workflow-start --limit 50                   # score recent runs
-npx agboss replay --start screening-workflow-start --version <prompt version>        # re-run a version
+npx agboss eval mine-traces --tenant <id> --promote-drafts   # kept executions → draft cases, at $0
+npx agboss eval run --suite <name> --profile cheaper --report cheaper.run.json   # a profile's run, against the suite
 ```
 
-- A golden set is `golden/<workflow>/<name>.yaml`; a profile (`src/config/<name>.config.*`; `a+b` layers
-  profiles in one `--profiles` entry) overrides models and settings for a comparison; the agent's judges score each answer.
-- `compare` judges each task's pair of answers in both orders — the baseline's first, then the
-  other's: agreeing verdicts are a win or a loss, anything else a tie; a judge that picks the same
-  position both times is following the position, not the answer — counted as a tie and in `flips`
-  (`PairwiseResult.positionFlips`). From code: `compareProfiles(Application, { start, profiles,
-tasks })`, on the workflow that `start` opens, assembled as `createApp` assembles it.
+- `agboss golden`, `replay`, `compare` and `eval score` are gone (#863): real traffic becomes draft cases
+  (`eval mine-traces`, `eval ui`'s "save as golden case") that a person signs, and profiles are compared by
+  running the suite under each (`eval run --profile`; from code `compareEvalSuite`, `@agboss/core/eval`).
 - A model judge of the judged agent's own vendor grades that family's answers too kindly:
   `[judge.same-model-family]` (the slug's vendor prefix, `openai` of `openai/gpt-6`), a warning —
   an error under `language: { warnings: error }`; for a suite's judge, against every agent of the

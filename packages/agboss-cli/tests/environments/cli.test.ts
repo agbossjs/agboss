@@ -39,13 +39,10 @@ describe("#1324b: the profile selects the configuration; no command takes --env"
       "studio",
       "dev",
       "rag",
-      "replay",
-      "golden",
       "executions",
       "migrate",
       "generate",
       "eval run",
-      "eval score",
     ];
     for (const command of commands) {
       const help = JSON.stringify(

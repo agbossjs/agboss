@@ -603,11 +603,7 @@ price table; `tool-reported` = the tool's own cost.
 
 ## Eval spend
 
-`agboss eval score` / `agboss replay` / `agboss compare` run within the application's budgets: a replayed or
-compared execution is an execution like any (its tenant `"default"`), and stops the evaluation once a
-tenant or application budget is exhausted; the judge's own calls are outside any execution — they are
-counted in the application budgets and stop scoring once one is exhausted by its last known limit
-(the `maxSpend()` the last execution read). See [Turns and evaluation](Turns-and-evaluation).
+`agboss eval run` runs within the application's budgets: an eval attempt's execution is an execution like any on an instance of its own (its stores in memory), and `--max-spend` / `--max-tokens` end the whole run once reached; a model judge's calls are the yardstick's, counted in the run's own meter, never in the application's budgets. See [Eval suites](Eval-Suites#--max-spend-usd-and---max-tokens-n).
 
 ## Tests
 

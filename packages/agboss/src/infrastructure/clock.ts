@@ -179,7 +179,7 @@ export class StoreClock {
 
 /**
  * The system clock for framework code that runs outside an application (a tool or a ledger used
- * on its own, `agboss compare`): what an application would use without a clock of its own.
+ * on its own): what an application would use without a clock of its own.
  */
 export const systemClock: Clock = new SystemClock();
 

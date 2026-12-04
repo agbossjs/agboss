@@ -21,14 +21,7 @@ const LIST = [
 ].join(", ");
 
 /** The commands that run one workflow, each with what it needs besides --start. */
-const BY_START: readonly (readonly string[])[] = [
-  ["chat"],
-  ["run", "find jobs"],
-  ["eval", "score"],
-  ["replay", "--version", "v1"],
-  ["golden", "add", "--name", "smoke"],
-  ["compare", "--profiles", "base,fast"],
-];
+const BY_START: readonly (readonly string[])[] = [["chat"], ["run", "find jobs"]];
 
 describe("#268 AC2: choosing a start", () => {
   it("one start optional: with one start in the application --start may be omitted", () => {

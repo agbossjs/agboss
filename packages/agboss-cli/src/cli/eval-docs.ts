@@ -81,18 +81,6 @@ export const EVAL_DOCS = {
     exitCodes: [EXIT.ok, EXIT.usage],
     seeAlso: ["agboss eval run", "agboss eval plan"],
   },
-  score: {
-    ...EVAL_BASE,
-    category: "Production Flywheel",
-    description:
-      "Scores the recent runs of a start's workflow (from the kept history) with Jev. Calls the scorer's model: it spends.",
-    examples: [{ command: "agboss eval score --limit 50 --json" }],
-    cost: "llm",
-    network: "online",
-    mutates: "read-only",
-    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
-    seeAlso: ["agboss eval run", "agboss eval mine-traces"],
-  },
   show: {
     ...EVAL_BASE,
     category: "Inspect & Plan",

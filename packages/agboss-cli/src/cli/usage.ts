@@ -30,7 +30,7 @@ Usage: agboss <command> [options]      (short: agb)
 ${groups.join("\n\n")}
 
 The application is set once in package.json — "agboss": { "application": "src/<name>.application.ts" } —
-or given with --application <path>. chat, run, eval score, replay, golden and compare run one
+or given with --application <path>. chat and run run one
 workflow, chosen by its start: --start <full name> (optional when the application has one start);
 eval run runs an eval suite (--suite <full name>, eval-suites/*.eval-suite.ts); eval show <run.json>
 shows a run it saved, --html as one self-contained page.

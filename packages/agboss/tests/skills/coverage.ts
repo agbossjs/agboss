@@ -168,7 +168,7 @@ export const SKILL_COVERAGE: SkillCoverage = {
     ...["CaseComparison", "EvalRunComparison", "EvalRunReport", "ExecutionRecordStatus"],
     ...["EvalLabel", "EvalCalibration", "EvalJudgeCalibration"],
     ...["EvalExecutionTrace", "EvalStepTrace", "EvalCaseExpectation", "EvalModelUse"],
-    ...["PairwiseResult", "compareProfiles", "ChaosFailure", "EvalRunChaos"],
+    ...["ChaosFailure", "EvalRunChaos"],
     ...["ToolInterceptorRunner", "ToolCallDecision", "ToolInterceptor"],
     ...["ModelProviderHandler", "ModelProviderRequest", "ModelProviderResponse"],
     ...["ModelProviderMessageRole", "ModelProvider"],

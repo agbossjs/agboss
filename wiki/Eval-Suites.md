@@ -379,7 +379,7 @@ The exit code says whether the suite ran (0), never how well — unless the suit
 ([below](#against-a-baseline-baselines-all-and-the-limits)), which gates it by default.
 `--profile <name>` runs the suite on `profiles/<workflow>/<name>.yaml`. The history a case writes is
 kept `ExecutionRecordStatus.Written` (#396 S6): turns of their thread, which its memory reads, never
-runs `agboss eval score` scores or `agboss golden add` saves.
+a run that `agboss eval mine-traces` mines.
 
 ### The run artifact
 

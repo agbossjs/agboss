@@ -27,9 +27,6 @@ const HANDLERS: Readonly<Record<string, () => Promise<CommandHandler>>> = {
   dev: async () => (await import("../dev.js")).handle,
   studio: async () => (await import("../studio.js")).handle,
   eval: async () => (await import("../eval/cli.js")).handle,
-  replay: async () => (await import("../eval/cli.js")).handle,
-  golden: async () => (await import("../eval/cli.js")).handle,
-  compare: async () => (await import("../eval/cli.js")).handle,
   create: async () => (await import("./create.js")).handle,
   generate: async () => (await import("./generate.js")).handle,
   migrate: async () => (await import("./migrate.js")).handle,
@@ -99,7 +96,7 @@ function subcommandOf(
 }
 
 /**
- * A command made of subcommands (#396: `agboss eval run | score`): the first argument chooses one;
+ * A command made of subcommands (#396: `agboss eval run | show`): the first argument chooses one;
  * none → the command's help (its subcommands listed) and a usage error, exit 2.
  */
 async function dispatchSubcommand(
