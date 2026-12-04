@@ -8,7 +8,7 @@ import {
   type PassCounts,
   type UnpinnedDependency,
 } from "./drift-types.js";
-import { checkedCounts, wilsonInterval } from "./wilson.js";
+import { checkedCounts, isIntervalBelow, wilsonInterval } from "./wilson.js";
 
 /** What the classifier reads of one regression: the pass counts either side and what is known of the run. */
 export interface RegressionFacts {
@@ -68,7 +68,7 @@ export function classifyRegression(facts: RegressionFacts): EvalDriftAssessment 
   const intervals = { baseline: wilsonInterval(baseline), candidate: wilsonInterval(candidate) };
   const { kind, reason } = decide(
     facts,
-    intervals.candidate.upper < intervals.baseline.lower,
+    isIntervalBelow(intervals.candidate, intervals.baseline),
     minimum,
   );
   return {

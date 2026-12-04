@@ -15,6 +15,10 @@ export function checkedCounts(counts: PassCounts): PassCounts {
   return counts;
 }
 
+/** Whether a pass rate's interval lies wholly under another's: the upper bound under the other's lower, the bounds touching not enough. */
+export const isIntervalBelow = (low: PassRateInterval, high: PassRateInterval): boolean =>
+  low.upper < high.lower;
+
 /**
  * The 95 % Wilson score interval of a pass rate (#866): exact enough at a handful of runs and at 0 or all of them,
  * where the normal interval is a point. No run executed says nothing: `0` to `1`.

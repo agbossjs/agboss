@@ -23,6 +23,7 @@ describe("unpinnedDependenciesOf", () => {
       ],
     });
     expect(found.map((one) => [one.kind, one.name])).toEqual([["rag", "Policies"]]);
+    expect(found[0]?.detail).toContain("no version and no fingerprint()");
   });
 
   it("every live boundary of a Live run is unpinned, whatever its kind", () => {

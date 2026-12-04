@@ -48,6 +48,14 @@ describe("correlatedProvidersOf", () => {
     ).toEqual([]);
   });
 
+  it("pairs sort by provider first, then by model: the model of an earlier provider may sort later", () => {
+    expect(
+      correlatedProvidersOf([on("x", ["a", "z"], ["b", "a"]), on("y", ["a", "z"], ["b", "a"])]).map(
+        (one) => `${one.provider}/${one.model}`,
+      ),
+    ).toEqual(["a/z", "b/a"]);
+  });
+
   it("models of one provider sort by name", () => {
     expect(
       correlatedProvidersOf([

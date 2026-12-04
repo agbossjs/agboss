@@ -1,6 +1,7 @@
 /** #866 — the 95 % Wilson interval of a pass rate: the arithmetic every verdict of drift stands on. */
 import { describe, expect, it } from "vitest";
 import { wilsonInterval } from "../../src/eval/drift/index.js";
+import { isIntervalBelow } from "../../src/eval/drift/wilson.js";
 
 const Z2 = 1.96 * 1.96;
 
@@ -68,5 +69,14 @@ describe("the Wilson score interval", () => {
     expect(() => wilsonInterval({ passed: 1, executed: -3 })).toThrow(
       /executed is a whole number from 0, got -3/,
     );
+  });
+});
+
+describe("isIntervalBelow", () => {
+  it("is true only when the upper bound is strictly under the other's lower bound", () => {
+    expect(isIntervalBelow({ lower: 0, upper: 0.4 }, { lower: 0.5, upper: 1 })).toBe(true);
+    expect(isIntervalBelow({ lower: 0, upper: 0.5 }, { lower: 0.5, upper: 1 })).toBe(false);
+    expect(isIntervalBelow({ lower: 0, upper: 0.6 }, { lower: 0.5, upper: 1 })).toBe(false);
+    expect(isIntervalBelow({ lower: 0.6, upper: 1 }, { lower: 0, upper: 0.5 })).toBe(false);
   });
 });
