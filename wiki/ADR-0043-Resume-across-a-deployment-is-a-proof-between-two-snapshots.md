@@ -114,9 +114,15 @@ Core, the in-memory store, SQLite, `agboss snapshots export | activate`, `app.ex
 `agboss_instance_resume_skipped_newer_format_total`, one per execution left to a newer build; the log line stays
 throttled) land with this ADR. The store contract gained `listBuilds` for them. Not yet: the claim of a queued child by
 the allowlist and the rank (the child queue's columns and the three stores' single claim), the PostgreSQL, MongoDB and
-Redis stores, the `scaleToZero` rule, the `ReminderLook` and `PollLook` guards (#1492), and the removal of
+Redis stores, the `scaleToZero` rule, the `ReminderLook` guard, and the removal of
 `agboss_config_versions`, whose per-workflow drift warning stays until the builds table carries the workflows' config
 hashes.
+
+The `PollLook` guard (#1492) lands with the poll of a channel: a poll asks an external system on behalf of an execution, so it
+is claimed only by a build that may continue that execution — the resume gate's question without its stamp
+(`mayContinue`: the same snapshot, no problem in the relation at the resting node, a rank not below that of the build that
+took the execution last, a build that registered) — and never takes it: an old or incompatible instance of a rolling
+deployment does not poll for a pause it could not continue, and the build that can does ([Pauses → poll](Pauses#asking-the-system-instead-of-waiting-for-it-poll-1492)).
 
 ## What it can see, and what it cannot
 

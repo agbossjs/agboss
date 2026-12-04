@@ -41,14 +41,8 @@ const labelsOf = (pause: PauseRecord) => ({
   channel: pause.channel ?? "",
 });
 
-/** The tally on `meter`. */
-export function pauseTallyOn(meter: Meter, log: FrameworkLog): PauseTally {
-  const opened = counterOf(meter, METRICS.pausesOpened);
-  const closed = counterOf(meter, METRICS.pausesClosed);
-  const timeoutChanged = counterOf(meter, METRICS.pausesTimeoutChanged);
-  const reassigned = counterOf(meter, METRICS.pausesReassigned);
-  const notTaken = counterOf(meter, METRICS.pausesAnswersNotTaken);
-  const timeToAnswer = timeToAnswerOf(meter);
+/** What counts a pause's change on a counter: a counter that throws is a warning, never the pause's failure. */
+function countingOf(log: FrameworkLog) {
   const guarded = (count: () => void): void => {
     try {
       count();
@@ -61,6 +55,19 @@ export function pauseTallyOn(meter: Meter, log: FrameworkLog): PauseTally {
       counter.add(1, { ...labelsOf(pause), ...extra });
     });
   };
+  return { guarded, add };
+}
+
+/** The tally on `meter`. */
+export function pauseTallyOn(meter: Meter, log: FrameworkLog): PauseTally {
+  const opened = counterOf(meter, METRICS.pausesOpened);
+  const closed = counterOf(meter, METRICS.pausesClosed);
+  const timeoutChanged = counterOf(meter, METRICS.pausesTimeoutChanged);
+  const reassigned = counterOf(meter, METRICS.pausesReassigned);
+  const notTaken = counterOf(meter, METRICS.pausesAnswersNotTaken);
+  const pollFailed = counterOf(meter, METRICS.pausesPollFailed);
+  const timeToAnswer = timeToAnswerOf(meter);
+  const { guarded, add } = countingOf(log);
   return {
     opened: (pause) => {
       add(opened, pause);
@@ -80,6 +87,9 @@ export function pauseTallyOn(meter: Meter, log: FrameworkLog): PauseTally {
     },
     reassigned: (pause) => {
       add(reassigned, pause);
+    },
+    pollFailed: (pause) => {
+      add(pollFailed, pause);
     },
     answerNotTaken: (pause) => {
       const reason =

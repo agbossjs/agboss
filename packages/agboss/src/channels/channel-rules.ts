@@ -21,6 +21,7 @@ import {
 import { pauseTargetViolations } from "./pause-target-rules.js";
 import { replyInterpreterViolations, targetsOfUses } from "./discovery.js";
 import { pauseTimingViolations } from "./pause-timing-rules.js";
+import { channelPollViolations } from "./channel-poll-rules.js";
 import { channelUsesOf, type ChannelUse } from "./discovery.js";
 
 /**
@@ -162,6 +163,7 @@ export function channelRuleViolations(
     ...replyInterpreterViolations(uses),
     ...maxVisitsViolations(uses),
     ...pauseTimingViolations(uses, modules),
+    ...channelPollViolations(uses, modules),
   ];
 }
 

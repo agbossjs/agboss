@@ -14,7 +14,7 @@ export default defineConfig({
     include: [
       "tests/infrastructure/store-conformance.in-memory.test.ts",
       "tests/infrastructure/pause-key-of-columns.test.ts",
-      "tests/infrastructure/{instants,pause-rules-units,pause-limits-stored,pause-mailboxes-units,pause-transitions-units,pause-reassign-transition-units,pause-store-units,pause-copies-units,pause-instants-refusal,pause-mailbox-store-units,recovery-log-repair,orphan-pauses,orphan-wakes,pause-record-kind,stored-pause-reading,recovery-wake-order}.test.ts",
+      "tests/infrastructure/{instants,pause-poll-transitions,pause-rules-units,pause-limits-stored,pause-mailboxes-units,pause-transitions-units,pause-reassign-transition-units,pause-store-units,pause-copies-units,pause-instants-refusal,pause-mailbox-store-units,recovery-log-repair,orphan-pauses,orphan-wakes,pause-record-kind,stored-pause-reading,recovery-wake-order}.test.ts",
       "tests/app/pause-{closed-error,decide-stale,expiry-*,extension,limits-stored,set-timeout,reassign-moved-extension,reassign-targets,reassignment*,reminders,working-time}.test.ts",
       "tests/app/{tree-end-pauses,tree-end-pauses-units,list-pauses,pause-answer-log,pause-dates-public}.test.ts",
       "tests/metrics/pause-metrics.test.ts",
@@ -25,6 +25,8 @@ export default defineConfig({
       "tests/flow/pause-record-deadlines.test.ts",
       "tests/flow/pause-open-units.test.ts",
       "tests/app/answer-permit-units.test.ts",
+      // #1492: the first poll a pause marked sent after a lost step write is scheduled
+      "tests/flow/pause-asked-units.test.ts",
       "tests/app/pause-timeout-request-units.test.ts",
       "tests/app/pause-reassign-plan-units.test.ts",
       "tests/app/pause-expiry-reassign-units.test.ts",

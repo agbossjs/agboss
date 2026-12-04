@@ -115,7 +115,7 @@ export const PAUSED_EXECUTION_DATA_MAP: DataMap = {
       {
         [Payload]: "pause, answer, resolution",
         [None]:
-          "tenant_id, pause_id, step_key, root_execution_id, status, is_sent, resolved_at, expires_at, remind_at, target, seq",
+          "tenant_id, pause_id, step_key, root_execution_id, status, is_sent, resolved_at, expires_at, remind_at, target, next_poll_at, poll_claimed_until, seq",
       },
       ["pause", "answer", "resolution"],
     ),

@@ -32,6 +32,8 @@ const PauseRow = z.object({
   resolved_at: z.string().nullable(),
   expires_at: z.string().nullable(),
   remind_at: z.string().nullable(),
+  next_poll_at: z.string().nullable(),
+  poll_claimed_until: z.string().nullable(),
 });
 
 /** How a row was resolved: its column, else (a row stored before #267 S107) its status says. */
@@ -82,6 +84,8 @@ export function toPauseRecord(row: unknown): PauseRecord {
     ...(r.resolved_at === null ? {} : { resolvedAt: r.resolved_at }),
     ...(r.expires_at === null ? {} : { expiresAt: r.expires_at }),
     ...(r.remind_at === null ? {} : { remindAt: r.remind_at }),
+    ...(r.next_poll_at === null ? {} : { nextPollAt: r.next_poll_at }),
+    ...(r.poll_claimed_until === null ? {} : { pollClaimedUntil: r.poll_claimed_until }),
   });
 }
 
@@ -122,15 +126,22 @@ const storedOf = (pause: PauseRecord): string => {
     assignees: pause.assignees,
     reassignedTo: pause.reassignedTo,
     reassignedFrom: pause.reassignedFrom,
+    pollClaimToken: pause.pollClaimToken,
+    pollAttempts: pause.pollAttempts,
+    pollConsecutiveFailures: pause.pollConsecutiveFailures,
+    lastPolledAt: pause.lastPolledAt,
   });
 };
+
+/** A time as its column keeps it: its ISO text, or none. */
+const isoOf = (at: Date | undefined): string | null => at?.toISOString() ?? null;
 
 /** The columns an update of a pause sets, in the order of its statement. */
 const updatedColumnsOf = (pause: PauseRecord): (string | number | null)[] => [
   ...[pause.status, pause.isSent ? 1 : 0, storedOf(pause)],
   ...[pause.answer === undefined ? null : JSON.stringify(pause.answer), pause.resolution ?? null],
-  ...[pause.resolvedAt?.toISOString() ?? null, pause.expiresAt?.toISOString() ?? null],
-  pause.remindAt?.toISOString() ?? null,
+  ...[isoOf(pause.resolvedAt), isoOf(pause.expiresAt), isoOf(pause.remindAt)],
+  ...[isoOf(pause.nextPollAt), isoOf(pause.pollClaimedUntil)],
 ];
 
 /** The statements of the pauses, on one connection's database. */
@@ -169,7 +180,7 @@ export class SqlitePauseRows {
     const pause = this.#guarded(written);
     this.database
       .prepare(
-        "INSERT INTO pauses (tenant_id, pause_id, step_key, root_execution_id, status, is_sent, pause, expires_at, remind_at, target) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO pauses (tenant_id, pause_id, step_key, root_execution_id, status, is_sent, pause, expires_at, remind_at, target, next_poll_at, poll_claimed_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         pause.tenantId,
@@ -179,9 +190,11 @@ export class SqlitePauseRows {
         pause.status,
         pause.isSent ? 1 : 0,
         storedOf(pause),
-        pause.expiresAt?.toISOString() ?? null,
-        pause.remindAt?.toISOString() ?? null,
+        isoOf(pause.expiresAt),
+        isoOf(pause.remindAt),
         pause.target,
+        isoOf(pause.nextPollAt),
+        isoOf(pause.pollClaimedUntil),
       );
     this.#indexed(pause);
   }
@@ -209,7 +222,7 @@ export class SqlitePauseRows {
     const changed = this.#guarded(requested);
     const { changes } = this.database
       .prepare(
-        "UPDATE pauses SET status = ?, is_sent = ?, pause = ?, answer = ?, resolution = ?, resolved_at = ?, expires_at = ?, remind_at = ? WHERE tenant_id = ? AND pause_id = ? AND status = ?",
+        "UPDATE pauses SET status = ?, is_sent = ?, pause = ?, answer = ?, resolution = ?, resolved_at = ?, expires_at = ?, remind_at = ?, next_poll_at = ?, poll_claimed_until = ? WHERE tenant_id = ? AND pause_id = ? AND status = ?",
       )
       .run(...updatedColumnsOf(changed), changed.tenantId, changed.pauseId, was);
     if (changes > 0) this.#indexed(changed);

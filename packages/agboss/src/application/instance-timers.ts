@@ -4,6 +4,7 @@ import type { FrameworkLog } from "../infrastructure/logger.js";
 import { expiryLookOf, type ExpiringWorkflow } from "./pause-expiry-look.js";
 import type { PauseNoticeHub } from "./pause-notice-hub.js";
 import { reminderLookOf } from "./pause-reminder-look.js";
+import { pollLookOf, type PollingWorkflow } from "./pause-poll-look.js";
 import { resendLookOf, type ResendingWorkflow } from "./pause-resend-look.js";
 import { startPauseTimers, type PauseTimers } from "./pause-timers.js";
 import { buildLookOf } from "./build-look.js";
@@ -12,7 +13,7 @@ import type { OwnBuild } from "../app/own-build.js";
 /**
  * The pause timers of an application instance (#940, #941, #942): one loop whose looks are the delivery
  * of pause notices, the expiry of the pauses whose deadline passed, the new sends of reassigned pauses
- * (#946) and the reminders before it — started now, stopped by the
+ * (#946), the polls of channels that ask their system (#1492) and the reminders before it — started now, stopped by the
  * instance's `interruption`.
  */
 export function instanceTimersOf(
@@ -25,7 +26,7 @@ export function instanceTimersOf(
     /** The instance's build (#1465): its liveness row, and the executions no live build can continue. */
     readonly ownBuild?: OwnBuild | undefined;
   },
-  workflows: readonly (ExpiringWorkflow & ResendingWorkflow)[],
+  workflows: readonly (ExpiringWorkflow & ResendingWorkflow & PollingWorkflow)[],
   signal: AbortSignal,
 ): PauseTimers {
   const { log, notices, stepSlots, ownBuild } = parts;
@@ -48,6 +49,7 @@ export function instanceTimersOf(
       { name: "notices", run: () => notices.look() },
       expiryLookOf(infrastructure, log, workflows, signal, stepSlots),
       resendLookOf(infrastructure, log, workflows, signal),
+      pollLookOf(infrastructure, log, workflows, signal),
       reminderLookOf(
         infrastructure,
         log,

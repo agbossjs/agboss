@@ -36,6 +36,7 @@ import type { NotifyFinanceTeamAction, OrderAction, OrderFailedWorkflowFinish, O
 import type { ChartMergerAgent, MarkUnitFailedAction, OrgChartFailedDto, OrgChartFailedWorkflowFinish, OrgChartWorkflow, OrgChartWorkflowStart, OrgDepthRouter, OrgDrillWorkflow, OrgDrillWorkflowStart, OrgMapperAgent, OrgRetryWorkflow, OrgRetryWorkflowStart, OrgSplitDto, OrgUnitDto, SplitUnitAction, TeamChartDto, TeamChartWorkflowFinish, UnitCharterAgent, UnitPickerAgent } from "../tests/flow/fixtures/org-chart.fixture.js";
 import type { OwnerToolApproval } from "../tests/flow/fixtures/owner-approval.fixture.js";
 import type { ExtendManagerExternalTask, ExtendManagerWorkflow, ExtendManagerWorkflowStart, ExtendOpenExternalTask, ExtendOpenWorkflow, ExtendOpenWorkflowStart, ExtendOwnerExternalTask, ExtendOwnerWorkflow, ExtendOwnerWorkflowStart, ExtensionApplication, ExtensionWorkflowFinish, RecordExtensionAction } from "../tests/flow/fixtures/pause-extension.fixture.js";
+import type { PollApplication, PollCiExternalTask, PollWorkflow, PollWorkflowFinish, PollWorkflowStart, RecordPollAction } from "../tests/flow/fixtures/pause-poll.fixture.js";
 import type { PtAnyToolApproval, PtApplication, PtLimitAnswerDto, PtLimitAskDto, PtLimitChannelInterpreter, PtLimitExternalTask, PtLimitWorkflow, PtLimitWorkflowFinish, PtLimitWorkflowStart, PtNoteTool, PtPayerAgent, PtPayoutDoneDto, PtPayoutDto, PtPayoutTool, PtPayoutToolApproval, PtPayoutWorkflow, PtPayoutWorkflowFinish, PtPayoutWorkflowStart } from "../tests/flow/fixtures/pause-targets.fixture.js";
 import type { ApproverAnswerDto, ApproverExternalTask, ApproverReplyInterpreter, BuyerAgent, BuyerWorkflow, BuyerWorkflowFinish, BuyerWorkflowStart, DownQuestionToolsApplication, OrderTool, OwnerBuyerAgent, OwnerBuyerWorkflow, OwnerBuyerWorkflowFinish, OwnerBuyerWorkflowStart, QuestionToolsApplication, RuleQuestionToolsApplication, WrongQuestionToolsApplication } from "../tests/flow/fixtures/question-tools.fixture.js";
 import type { BudgetOwnerQuestionExternalTask, BudgetOwnerReplyInterpreter, CheckLimitAction, DraftQuestionAction, OwnerPurchaseWorkflow, OwnerPurchaseWorkflowFinish, OwnerPurchaseWorkflowStart, PlacePurchaseAction, PurchasePlacedDto, PurchaseQuestionDto, PurchaseUnaskedWorkflowFinish, PurchaseWorkflow, PurchaseWorkflowFinish, PurchaseWorkflowStart, QuestionsApplication, RuleQuestionsApplication, SpendingLimitAnswerDto, SpendingLimitQuestionExternalTask, SpendingLimitReplyInterpreter } from "../tests/flow/fixtures/questions.fixture.js";
@@ -273,6 +274,8 @@ declare module "../src/flow/generated-types.js" {
       "plan-researcher-agent": ResearchDto;
       "planner-agent": PlanDto;
       "polish-agent": DraftDto;
+      "poll-ci-external-task": ExpiryDecisionDto;
+      "poll-workflow-start": ExpiryOrderDto;
       "price-quote-action": QuoteDto | QuoteRefusedDto;
       "profiler-agent": ProfileDto | ResumeMissingDto;
       "pt-limit-external-task": PtLimitAnswerDto;
@@ -293,6 +296,7 @@ declare module "../src/flow/generated-types.js" {
       "record-expiry-action": ExpiryDoneDto;
       "record-extension-action": ExpiryDoneDto;
       "record-listed-action": ListDoneDto;
+      "record-poll-action": ExpiryDoneDto;
       "refund-card-action": NoOutput;
       "refund-clerk-agent": RefundCardOutputDto;
       "refund-policy-agent": RefundPolicyDto;
@@ -763,6 +767,10 @@ declare module "../src/flow/generated-types.js" {
         | { request: Tracked<ArticleRequestDto, typeof StoryWorkflowStart>; critiques?: undefined };
       "polish-workflow": ArticleRequestDto;
       "polished-workflow-finish": NoInput;
+      "poll-ci-external-task": { ask: Tracked<ExpiryOrderDto, typeof PollWorkflowStart> };
+      "poll-workflow": ExpiryOrderDto;
+      "poll-workflow-finish": NoInput;
+      "poll-workflow-start": ExpiryOrderDto;
       "price-quote-action": { request: Tracked<QuoteRequestDto, typeof QuoteWorkflowStart> };
       "profiler-agent": { message: Tracked<WorkflowStartTextDto, typeof IntakeWorkflowStart> };
       "pt-limit-channel-interpreter": { readonly ask: PtLimitAskDto; readonly reply: string };
@@ -804,6 +812,7 @@ declare module "../src/flow/generated-types.js" {
       "record-expiry-action": { order: Tracked<ExpiryOrderDto, typeof ExpiryWorkflowStart | typeof MovableWorkflowStart | typeof OwnerWorkflowStart | typeof PlainWorkflowStart | typeof PublicExpiryWorkflowStart | typeof ReviewerWorkflowStart | typeof ShortExpiryWorkflowStart | typeof SlowExpiryWorkflowStart>; decision: Tracked<ExpiryDecisionDto, typeof DirectorExternalTask | typeof ManagerExternalTask | typeof OwnerExternalTask | typeof ReviewerExternalTask | typeof ShortManagerExternalTask | typeof SlowManagerExternalTask | typeof MovableExternalTask> };
       "record-extension-action": { order: Tracked<ExpiryOrderDto, typeof ExtendManagerWorkflowStart | typeof ExtendOpenWorkflowStart | typeof ExtendOwnerWorkflowStart>; decision: Tracked<ExpiryDecisionDto, typeof ExtendManagerExternalTask | typeof ExtendOpenExternalTask | typeof ExtendOwnerExternalTask> };
       "record-listed-action": { order: Tracked<ListOrderDto, typeof ListFinanceWorkflowStart | typeof ListManagerWorkflowStart | typeof ListOpenWorkflowStart | typeof ListOwnerWorkflowStart>; decision: Tracked<ListDecisionDto, typeof ListFinanceExternalTask | typeof ListManagerExternalTask | typeof ListOpenExternalTask | typeof ListOwnerExternalTask> };
+      "record-poll-action": { order: Tracked<ExpiryOrderDto, typeof PollWorkflowStart>; decision: Tracked<ExpiryDecisionDto, typeof PollCiExternalTask> };
       "recovery-panel-workflow": CandidateDto;
       "refund-card-action": { order: Tracked<OrderRequestDto, typeof OrderWorkflowStart> };
       "refund-clerk-agent": { message: Tracked<WorkflowStartTextDto, typeof RefundWorkflowStart> };
@@ -1061,6 +1070,8 @@ declare module "../src/flow/generated-types.js" {
       "payout-reply-interpreter": { readonly approved: boolean; readonly reason?: string; readonly overrideInput?: PayoutRequestDto };
       "place-purchase-action": PurchasePlacedDto;
       "polished-workflow-finish": DraftDto;
+      "poll-ci-external-task": ExpiryDecisionDto;
+      "poll-workflow-finish": ExpiryDoneDto;
       "price-quote-action": QuoteDto | QuoteRefusedDto;
       "pt-limit-channel-interpreter": PtLimitAnswerDto;
       "pt-limit-external-task": PtLimitAnswerDto;
@@ -1077,6 +1088,7 @@ declare module "../src/flow/generated-types.js" {
       "record-expiry-action": ExpiryDoneDto;
       "record-extension-action": ExpiryDoneDto;
       "record-listed-action": ListDoneDto;
+      "record-poll-action": ExpiryDoneDto;
       "refund-card-action": NoOutput;
       "refund-workflow-finish": RefundCardOutputDto;
       "rejected-workflow-finish": RejectedVerdictDto;
@@ -1201,6 +1213,7 @@ declare module "../src/flow/generated-types.js" {
       "parallel-panel-workflow-start": { input: WorkflowStartTextDto; output: ArticleDraftDto; readonly finishes: "parallel-panel-workflow-finish" };
       "picked-offer-workflow-start": { input: WorkflowStartTextDto; output: CompanyRejectedDto | CompanyReviewFailedDto | JobOfferDto | WorkflowStartTextDto; readonly finishes: "job-offer-workflow-finish" | "no-offer-failed-workflow-finish" | "no-offer-rejected-workflow-finish" | "review-error-workflow-finish" };
       "plain-workflow-start": { input: ExpiryOrderDto; output: ExpiryDoneDto; readonly finishes: "expiry-workflow-finish" };
+      "poll-workflow-start": { input: ExpiryOrderDto; output: ExpiryDoneDto; readonly finishes: "poll-workflow-finish" };
       "pt-limit-workflow-start": { input: PtLimitAskDto; output: PtLimitAnswerDto; readonly finishes: "pt-limit-workflow-finish" };
       "pt-payout-workflow-start": { input: WorkflowStartTextDto; output: PtPayoutDoneDto; readonly finishes: "pt-payout-workflow-finish" };
       "public-expiry-workflow-start": { input: ExpiryOrderDto; output: ExpiryDoneDto; readonly finishes: "expiry-workflow-finish" };
@@ -1311,6 +1324,7 @@ declare module "../src/flow/generated-types.js" {
       "movable-external-task": { readonly input: ExpiryOrderDto; readonly output: ExpiryDecisionDto };
       "owner-tool-approval": { readonly input: BedQueryDto | ScoreDto; readonly output: { readonly approved: boolean; readonly reason?: string; readonly overrideInput?: BedQueryDto | ScoreDto } };
       "payout-tool-approval": { readonly input: PayoutRequestDto; readonly output: { readonly approved: boolean; readonly reason?: string; readonly overrideInput?: PayoutRequestDto } };
+      "poll-ci-external-task": { readonly input: ExpiryOrderDto; readonly output: ExpiryDecisionDto };
       "pt-any-tool-approval": { readonly input: PtLimitAskDto; readonly output: { readonly approved: boolean; readonly reason?: string; readonly overrideInput?: PtLimitAskDto } };
       "pt-limit-external-task": { readonly input: PtLimitAskDto; readonly output: PtLimitAnswerDto };
       "pt-payout-tool-approval": { readonly input: PtPayoutDto; readonly output: { readonly approved: boolean; readonly reason?: string; readonly overrideInput?: PtPayoutDto } };
@@ -2971,6 +2985,27 @@ declare module "../tests/flow/fixtures/pause-extension.fixture.js" {
   }
   interface RecordExtensionAction {
     readonly [agbossComponent]?: { readonly name: "record-extension-action"; readonly kind: ComponentKind.Action };
+  }
+}
+
+declare module "../tests/flow/fixtures/pause-poll.fixture.js" {
+  interface PollApplication {
+    readonly [agbossTenantContext]?: false;
+  }
+  interface PollCiExternalTask {
+    readonly [agbossComponent]?: { readonly name: "poll-ci-external-task"; readonly kind: ComponentKind.ExternalTask };
+  }
+  interface PollWorkflow {
+    readonly [agbossComponent]?: { readonly name: "poll-workflow"; readonly kind: ComponentKind.Workflow };
+  }
+  interface PollWorkflowFinish {
+    readonly [agbossComponent]?: { readonly name: "poll-workflow-finish"; readonly kind: ComponentKind.WorkflowFinish };
+  }
+  interface PollWorkflowStart {
+    readonly [agbossComponent]?: { readonly name: "poll-workflow-start"; readonly kind: ComponentKind.WorkflowStart };
+  }
+  interface RecordPollAction {
+    readonly [agbossComponent]?: { readonly name: "record-poll-action"; readonly kind: ComponentKind.Action };
   }
 }
 

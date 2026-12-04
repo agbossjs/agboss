@@ -37,6 +37,21 @@ export {
   type PauseTransition,
 } from "../infrastructure/pause-transitions.js";
 export { timeoutChange } from "../infrastructure/pause-timeout-change.js";
+/**
+ * The poll of a pause (#1492): what `findDuePolls`, `claimPoll`, `reschedulePoll`, `releasePoll` and
+ * `resolveOnPollByTenantIdAndPauseId` apply atomically. `isPollDueAt` is the condition of a due poll (the scan and the claim read
+ * it), `withoutPoll` the record with no poll state (what every close leaves), `PollSchedule` the input of `reschedulePollChange`.
+ */
+export {
+  claimPollChange,
+  isPollDueAt,
+  releasePollChange,
+  reschedulePollChange,
+  resolveOnPollChange,
+  type PollClaim,
+  type PollSchedule,
+} from "../infrastructure/pause-poll-transitions.js";
+export { withoutPoll } from "../infrastructure/pause-poll-state.js";
 export { reassignChange } from "../infrastructure/pause-reassign-transition.js";
 export { reassignedPause } from "../infrastructure/pause-replacement.js";
 export { inFirstSendNotices, openingNotices } from "../infrastructure/pause-notice-plans.js";
@@ -80,3 +95,4 @@ export type {
   PauseFirstClose,
   PauseUntakenResolution,
 } from "../infrastructure/pause-record.js";
+export type { PausePollFields } from "../infrastructure/pause-poll-fields.js";

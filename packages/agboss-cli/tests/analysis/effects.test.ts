@@ -182,3 +182,26 @@ describe("#1459 [effect.unprotected-write]: an idempotent component writes only 
     ).toEqual([]);
   });
 });
+
+describe("#1492 a channel's poll() reads only", () => {
+  const CHANNEL = 'import { Injectable, Channel, Idempotency } from "@agboss/core";\n';
+
+  it("a call on a service that writes, reached from poll through the class's own methods, is a finding; one in send is not", () => {
+    expect(
+      findingsOf({
+        "src/ci.service.ts": `${CHANNEL}@Injectable({ effect: "writes-external" })\nexport class Writer { go() { return 1; } }\n@Injectable({ effect: "reads" })\nexport class Reader { get() { return 1; } }\n`,
+        "src/ci.channel.ts": `${CHANNEL}import { Writer, Reader } from "./ci.service.js";\n@Channel({ name: "ci-channel", target: Target, ttl: 1, deps: [Writer, Reader] })\nexport class CiChannel {\n  constructor(private readonly writer: Writer, private readonly reader: Reader) {}\n  send() { return this.writer.go(); }\n  async poll() { this.reader.get(); return this.check(); }\n  private check() { return this.writer.go(); }\n}\nclass Target {}\n`,
+      }),
+    ).toEqual(["effect.unprotected-write CiChannel"]);
+  });
+
+  it("a poll that only reads, and a channel with no poll, pass; Idempotency in a poll is a finding", () => {
+    expect(
+      findingsOf({
+        "src/ci.service.ts": `${CHANNEL}@Injectable({ effect: "reads" })\nexport class Reader { get() { return 1; } }\n`,
+        "src/ok.channel.ts": `${CHANNEL}import { Reader } from "./ci.service.js";\n@Channel({ name: "ok-channel", target: Target, ttl: 1, deps: [Reader] })\nexport class OkChannel {\n  constructor(private readonly reader: Reader) {}\n  async poll() { return this.reader.get(); }\n}\n@Channel({ name: "none-channel", target: Target, ttl: 1 })\nexport class NoPollChannel { send() { return 1; } }\nclass Target {}\n`,
+        "src/bad.channel.ts": `${CHANNEL}@Channel({ name: "bad-channel", target: Target, ttl: 1, deps: [Idempotency] })\nexport class BadChannel {\n  constructor(private readonly idempotency: Idempotency) {}\n  async poll() { return this.idempotency.runOnce({ name: "x", execute: () => 1 }); }\n}\nclass Target {}\n`,
+      }),
+    ).toEqual(["effect.unprotected-write BadChannel"]);
+  });
+});

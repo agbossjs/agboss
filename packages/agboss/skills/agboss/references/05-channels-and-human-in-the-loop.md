@@ -720,6 +720,25 @@ assignees })` (returns a `WorkingWeek.of(…)` or `WorkingWeek.anyOf([…])`, th
 - `app.cancel(threadId, { tenantId })` withdraws a paused thread's pauses (the channel's `onPauseClosed` is
   told, `PauseClosedReason.Cancelled`).
 
+## Polling a system with no webhook (#1492)
+
+A channel that sent a pause to a system that cannot call back — a CI run, a batch job, a ticket behind a corporate network —
+or that lost a webhook can **ask** instead: `@Channel({ pollInterval: minutes(2), maxPollInterval?: minutes(10) })` and a
+`poll(ask: ChannelPollAsk<Target>)` method that returns the same `ChannelOutcome` as `send`. `ChannelOutcome.awaitReply({
+nextPollIn?, externalRef? })` waits on; `ChannelOutcome.decided(answer)` answers the pause (`PauseResolution.DecidedOnPoll`, no
+actor) and the workflow goes on as if a webhook had answered. The first poll is due after the `send` returned, `nextPollIn` (else
+`pollInterval`) later, held to `[seconds(5), maxPollInterval]`. `ask` carries `pauseId`, `externalRef`, `input`, `toolCall`,
+`askedAt`, `expiresAt`, `attempt` (from 1), `lastPolledAt` and a `signal` aborting at the channel's `timeout`.
+
+- One instance polls a due pause per claim window (an atomic claim until `timeout` + 10 s); a poll may run twice for one pause
+  (at-least-once, like `send`), an answer is recorded once — a webhook and a poll racing record exactly once.
+- A throw, a timeout or an unusable outcome never fails the workflow: `pause.poll-failed`, the counter
+  `agboss.instance.pauses.poll_failures`, a retry after `pollInterval`, ×2 … up to `maxPollInterval`.
+- `poll` reads only: a call through a port that writes (or `Idempotency`) is `[effect.unprotected-write]` and is refused at run
+  time. Put a write in `send`, keyed by `ask.pauseId`.
+- No poll while the tree is held, paused, cancelled or stopped, nor from a build that could not continue the execution (ADR-0043).
+- Test it: `testUnit(Channel).run((channel) => channel.poll(ask))`, or `testWith(App)` and `await clock.advance(minutes(2))`.
+
 ## Testing a pause
 
 <!-- snippet-context
@@ -778,6 +797,9 @@ test("a large refund waits for the manager, then runs", async ({ app, mockModel,
 | `[channel-interpreter.not-an-interpreter]`                                                                   | `channelInterpreter:` names an undecorated class → decorate it `@ChannelInterpreter({ … })`                                                                               |
 | `[channel-interpreter.no-interpret-method]`                                                                  | a code interpreter without `interpret` → add it                                                                                                                           |
 | `[channel.shared-interpreter]`                                                                               | one `@ChannelInterpreter` on two targets → one each                                                                                                                       |
+| `[channel.poll-interval-required]`                                                                           | a channel with a `poll` method and no `pollInterval` → `pollInterval: minutes(2)`                                                                                         |
+| `[channel.poll-handler-missing]`                                                                             | `pollInterval` or `maxPollInterval` with no `poll` method → add `poll(ask)`, or take the setting out                                                                      |
+| `[channel.poll-interval-too-short]`                                                                          | `pollInterval` under `seconds(5)` or not a finite number, or `maxPollInterval` under it → a pace the system can bear                                                      |
 | `[channel-interpreter.decision-model]`                                                                       | an external task's interpreter on a decision model → a chat model, or a code interpreter                                                                                  |
 | `[channel-listener.missing-handler]`, `[channel-listener.unknown-hook]`, `[channel-listener.duplicate-name]` | a `@ChannelListener` with no hook, a hook it does not know, or one name twice → fix it                                                                                    |
 | `StepError.ExternalTask`                                                                                     | a task's `send` threw or `decided(…)` was not the output DTO (`step.external-task`, `question`) → `.onError`                                                              |

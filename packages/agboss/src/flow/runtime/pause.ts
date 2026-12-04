@@ -1,9 +1,7 @@
 import { interrupt } from "@langchain/langgraph";
 import { AGBossError, type MessageErrorOptions } from "../../core/errors.js";
-import { keyTextRuleOf } from "../../core/key-text-rule.js";
-import type { ChannelSenderSend } from "../../channels/channel-sender.js";
 import type { PauseToolCallSummary } from "../../channels/pause-contexts.js";
-import { ChannelOutcomeKind, isChannelOutcome } from "../../channels/channel-outcome.js";
+import { firstPollOf } from "./pause-first-poll.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import {
   decidedPause,
@@ -13,10 +11,10 @@ import {
   type PauseKind,
   type PauseRecord,
 } from "../../infrastructure/pause-record.js";
-import { DEFAULT_CHANNEL_TIMEOUT, type PauseChannel, type PauseTarget } from "./pause-channel.js";
-import { callInFrame, NoticeTimeoutError, type NoticeCall } from "../../app/pause-notice-call.js";
+import type { PauseChannel, PauseTarget } from "./pause-channel.js";
+import { sendOnce } from "./pause-send.js";
 import { PauseExpirySignal } from "./pause-expiry-failure.js";
-import { askOfPause, assertSameQuestion, deciderOf, livePauseAfter } from "./pause-chain.js";
+import { assertSameQuestion, deciderOf, livePauseAfter } from "./pause-chain.js";
 import { noticesWritten, recipientsIn } from "../../pause/index.js";
 import { openedPause, type PauseStepSite } from "./pause-open.js";
 import { markAsked } from "./pause-asked.js";
@@ -80,38 +78,11 @@ export class PauseWithdrawnError extends AGBossError {
   }
 }
 
-/**
- * A channel's `send` threw (not cancelled): the failure of the step that asked, never a tool error
- * the model reads. Internal — the agent loop rethrows it as its `StepError.Agent`, the channel's
- * error as `cause`, so `.onError` match it by class and cause chain (#273 S21).
- */
-export class ChannelSendError extends Error {
-  override name = "ChannelSendError";
-
-  constructor(channel: string, cause: unknown) {
-    super(`channel ${channel}: send() failed`, { cause });
-  }
-}
-
-/** The channel asked once: its outcome, a failure (not a cancellation) as `ChannelSendError`. */
-export async function sentBy(
-  channel: Pick<PauseChannel, "name" | "sender">,
-  ask: ChannelSenderSend,
-  signal: AbortSignal | undefined,
-): Promise<unknown> {
-  const { sender } = channel;
-  try {
-    return await sender.send(ask);
-  } catch (error) {
-    if (signal?.aborted === true) throw error;
-    throw new ChannelSendError(channel.name, error);
-  }
-}
-
 /** Who answered a thread owner's pause on an unowned thread (or a loop run on its own). */
 export const THREAD_OWNER = "the thread's owner";
 
 export type { PauseChannel, PauseTarget } from "./pause-channel.js";
+export { ChannelSendError, checkedExternalRef, sendOnce, sentBy, type Sent } from "./pause-send.js";
 export { branchKeyOf, type BranchKeySite } from "./pause-record-made.js";
 
 /** The channel a pause was sent through, by the name its record keeps; `undefined`: none (an owner's pause). */
@@ -120,49 +91,11 @@ export const channelOfPause = (
   pause: Pick<PauseRecord, "channel">,
 ): PauseChannel | undefined => [...target.channels].find(([name]) => name === pause.channel)?.[1];
 
-/** What a channel's `send` said: the decision it gave now, or that the step waits (with the pause's reference in its system). */
-export type Sent = { readonly decision: unknown } | { readonly externalRef?: string | undefined };
-
-/** The reference a channel gave its pause: a key's text, else `send` is refused — never a stored value nobody can read back. */
-export function checkedExternalRef(channel: string, given: unknown): string | undefined {
-  if (given === undefined) return undefined;
-  if (typeof given !== "string" || keyTextRuleOf(given) !== undefined)
-    throw new TypeError(`channel ${channel}: externalRef of awaitReply() is a key's text`);
-  return given;
-}
-
-/** The channel's outcome: the decision it gave now, or what the step waits with (its `externalRef`). */
-export async function sendOnce(
-  channel: PauseChannel | undefined,
-  pause: PauseRecord,
-  signal: AbortSignal | undefined,
-  within?: Omit<NoticeCall, "timeout">,
-): Promise<Sent> {
-  // an owner's pause with no channel asks nobody: it waits for the owner's resume (#1307c)
-  if (channel === undefined) return {};
-  const send = (): Promise<unknown> => sentBy(channel, askOfPause(pause), signal);
-  const timeout = channel.timeout ?? DEFAULT_CHANNEL_TIMEOUT;
-  const outcome = await (within === undefined
-    ? send()
-    : callInFrame({ ...within, timeout }, send).catch((error: unknown) => {
-        // a send that ran out its timeout is the channel's failure, like any other of its throws
-        throw error instanceof NoticeTimeoutError
-          ? new ChannelSendError(channel.name, error)
-          : error;
-      }));
-  if (!isChannelOutcome(outcome)) {
-    throw new TypeError(
-      `channel ${channel.name}: send() must return ChannelOutcome.awaitReply() or ChannelOutcome.decided(…)`,
-    );
-  }
-  return outcome.kind === ChannelOutcomeKind.Decided
-    ? { decision: outcome.decision }
-    : { externalRef: checkedExternalRef(channel.name, outcome.externalRef) };
-}
-
 /** Whether its channel decided the pause's answer: at once, or when its deadline passed (#941). */
 const isDecidedByChannel = ({ resolution }: PauseRecord): boolean =>
-  resolution === PauseResolution.Decided || resolution === PauseResolution.DecidedOnExpiry;
+  resolution === PauseResolution.Decided ||
+  resolution === PauseResolution.DecidedOnExpiry ||
+  resolution === PauseResolution.DecidedOnPoll;
 
 /**
  * What a pause that closed without an answer is to its step: the expiry's signal when its deadline
@@ -216,7 +149,8 @@ async function takenAfterLostWrite(
   const live = await livePauseAfter(site.pauses, fresh);
   if (live.status === PauseStatus.Pending) {
     // the same pause, unmarked: this pass asked its channel, an expiry changed it in place meanwhile
-    if (live.pauseId === pause.pauseId && !live.isSent) await markAsked(site, pause);
+    if (live.pauseId === pause.pauseId && !live.isSent)
+      await markAsked(site, pause, channelOfPause(site.target, pause));
     return undefined;
   }
   return settledAnswer(site, live);
@@ -270,6 +204,7 @@ async function sentOnce(site: PauseStepSite, pause: PauseRecord): Promise<StepAn
     pause.pauseId,
     recipients,
     sent.externalRef,
+    firstPollOf(site, channelOfPause(target, pause), sent.nextPollIn),
   );
   // its notices are written: looked for at once — before `settledAnswer` and `interrupt()` throw
   noticesWritten(site);

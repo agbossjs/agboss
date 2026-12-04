@@ -187,6 +187,32 @@ export class SharedPausedExecutionRepository extends PausedExecutionRepository {
     return database.pauses.remindByTenantIdAndPauseId(...args);
   }
 
+  findDuePolls(
+    ...args: Args<"findDuePolls">
+  ): ReturnType<PausedExecutionRepository["findDuePolls"]> {
+    return database.pauses.findDuePolls(...args);
+  }
+
+  claimPoll(...args: Args<"claimPoll">): ReturnType<PausedExecutionRepository["claimPoll"]> {
+    return database.pauses.claimPoll(...args);
+  }
+
+  reschedulePoll(
+    ...args: Args<"reschedulePoll">
+  ): ReturnType<PausedExecutionRepository["reschedulePoll"]> {
+    return database.pauses.reschedulePoll(...args);
+  }
+
+  releasePoll(...args: Args<"releasePoll">): ReturnType<PausedExecutionRepository["releasePoll"]> {
+    return database.pauses.releasePoll(...args);
+  }
+
+  resolveOnPollByTenantIdAndPauseId(
+    ...args: Args<"resolveOnPollByTenantIdAndPauseId">
+  ): ReturnType<PausedExecutionRepository["resolveOnPollByTenantIdAndPauseId"]> {
+    return database.pauses.resolveOnPollByTenantIdAndPauseId(...args);
+  }
+
   noticeOnceByTenantIdAndPauseId(
     ...args: Args<"noticeOnceByTenantIdAndPauseId">
   ): ReturnType<PausedExecutionRepository["noticeOnceByTenantIdAndPauseId"]> {

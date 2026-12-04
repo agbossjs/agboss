@@ -115,7 +115,11 @@ async function comparable(own: OwnBuild | undefined, request: GateRequest) {
  * Without a build of its own (a test's minimal deps) or without a recorded build for the execution, the 0.1.1 rule —
  * the same config hash, else the project's `onIncompatibleResume` — applies, which only ever refuses more.
  */
-export async function decideResume(own: OwnBuild | undefined, request: GateRequest): Promise<void> {
+export async function decideResume(
+  own: OwnBuild | undefined,
+  request: GateRequest,
+  options: { readonly stamps?: boolean } = {},
+): Promise<void> {
   // a build that never registered has no rank to compare: it continues nothing (fail closed), never the 0.1.1 rule
   if (own !== undefined && own.ref === undefined)
     throw refusal(request, [line(ResumeProblemCode.BuildUnregistered, UNREGISTERED_BUILD)]);
@@ -130,10 +134,29 @@ export async function decideResume(own: OwnBuild | undefined, request: GateReque
     throw olderBuild(request, row.latest, mine.buildSequence);
   if (row.latest.snapshotHash !== mine.snapshotHash)
     await compatible(found.own, request, row.latest.snapshotHash);
+  // asked only whether this build may (a poll's guard): nothing is taken
+  if (options.stamps === false) return;
   // the stamp is the decision: a compare-and-set on the rank in the store, so a build that read a lower rank
   // a moment ago cannot continue what a higher one took in between
   const stamped = await found.own.stamp(request.tenantId, request.rootExecutionId);
   if (!stamped.isStamped) throw olderBuild(request, stamped.latest, mine.buildSequence);
+}
+
+/**
+ * Whether this build may continue the execution, without taking it: `decideResume` up to its stamp (the same build,
+ * snapshot, relation and rank), so a poll never claims what a resume of this build would refuse (ADR-0043).
+ */
+export async function mayContinue(
+  own: OwnBuild | undefined,
+  request: GateRequest,
+): Promise<boolean> {
+  try {
+    await decideResume(own, request, { stamps: false });
+    return true;
+  } catch (error) {
+    if (error instanceof ExecutionError.IncompatibleResume) return false;
+    throw error;
+  }
 }
 
 /** The refusal of a build whose rank is below that of the build that took the execution last. */

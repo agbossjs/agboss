@@ -27,6 +27,7 @@ import {
   type PauseUntakenResolution,
 } from "./pause-record.js";
 import { assertValidInstant, isAtOrBefore, isBefore } from "./instants.js";
+import { firstPoll, withoutPoll } from "./pause-poll-state.js";
 
 /**
  * Every transition of a pause as a pure function (#935, #910 rules 1–8): the record a change makes
@@ -51,7 +52,7 @@ export const closing = (
   at: Date,
   recipients: PauseRecipients,
 ): PauseTransition => ({
-  pause: after,
+  pause: withoutPoll(after),
   notices: before.isSent ? closedNotices(after, at, recipients) : [],
 });
 
@@ -97,7 +98,7 @@ export function decideChange(
 ): PauseTransition | undefined {
   assertValidInstant(at, "at");
   return isOpenAt(pause, at) && isSeenAs(pause, seen)
-    ? { pause: decidedPause(pause, answer, at), notices: [] }
+    ? { pause: withoutPoll(decidedPause(pause, answer, at)), notices: [] }
     : undefined;
 }
 
@@ -164,7 +165,7 @@ export function remindChange(
 }
 
 /** The reference the channel's system gave the pause: on the record and on its newest entry of the chain of custody. */
-function withExternalRef(
+export function withExternalRef(
   pause: PauseRecord,
   externalRef: string | undefined,
 ): Partial<Pick<PauseRecord, "externalRef" | "trail">> {
@@ -191,9 +192,15 @@ export function markSentChange(
   pause: PauseRecord,
   recipients: PauseRecipients,
   externalRef?: string,
+  nextPollAt?: Date,
 ): PauseTransition {
   if (pause.isSent) return { pause, notices: [] };
-  const sent = { ...pause, isSent: true, ...withExternalRef(pause, externalRef) };
+  const sent = {
+    ...pause,
+    isSent: true,
+    ...withExternalRef(pause, externalRef),
+    ...firstPoll(pause, nextPollAt),
+  };
   const opened = openingNotices(pause, sent, recipients);
   if (pause.status === PauseStatus.Pending)
     return { pause: sent, notices: [...opened, ...inFirstSendNotices(sent, recipients)] };

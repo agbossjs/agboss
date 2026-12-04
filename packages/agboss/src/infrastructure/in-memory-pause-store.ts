@@ -4,7 +4,7 @@ import { copiedPause } from "./pause-copies.js";
 import { pauseAtStepKey, stepKeysOfTree } from "./in-memory-pause-lookup.js";
 import { timeoutChange } from "./pause-timeout-change.js";
 import { holdShiftChange, takenChange, type HoldShift } from "./pause-hold-shift.js";
-import { InMemoryPauseQueryRepository } from "./in-memory-pause-queries.js";
+import { InMemoryPausePollStore } from "./in-memory-pause-polls.js";
 import {
   isInPlace,
   type PauseTimeoutChange,
@@ -21,6 +21,7 @@ import {
   type PauseUntakenResolution,
 } from "./pause-record.js";
 import { reassignChange } from "./pause-reassign-transition.js";
+
 import {
   cancelChange,
   decideChange,
@@ -36,7 +37,7 @@ import {
  * change is planned by `pause-transitions.ts` (the same conditions every core store reads), then
  * applied with its notices, nothing that can fail in between: one synchronous step.
  */
-export class InMemoryPauseStore extends InMemoryPauseQueryRepository {
+export class InMemoryPauseStore extends InMemoryPausePollStore {
   protected readonly book = new InMemoryPauseBook(this.actors);
 
   findOrCreateByStepKey(pause: PauseRecord): Promise<PauseRecord> {
@@ -82,9 +83,10 @@ export class InMemoryPauseStore extends InMemoryPauseQueryRepository {
     pauseId: string,
     recipients: PauseRecipients,
     externalRef?: string,
+    nextPollAt?: Date,
   ): Promise<boolean> {
     const sent = this.book.change(tenantId, pauseId, (pause) =>
-      markSentChange(pause, recipients, externalRef),
+      markSentChange(pause, recipients, externalRef, nextPollAt),
     );
     return Promise.resolve(sent?.status === PauseStatus.Pending);
   }

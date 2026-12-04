@@ -92,6 +92,11 @@ const DOCUMENTED = {
     "{pause}",
     ["workflow", "target", "channel", "reason"],
   ],
+  "agboss.instance.pauses.poll_failures": [
+    MetricKind.Counter,
+    "{poll}",
+    ["workflow", "target", "channel"],
+  ],
   "agboss.cluster.pauses.notices.waiting": [MetricKind.ObservableGauge, "{mailbox}", []],
   "agboss.cluster.pauses.notices.dead": [MetricKind.ObservableGauge, "{mailbox}", []],
   "agboss.instance.executions.held": [MetricKind.Counter, "{execution}", ["workflow", "reason"]],

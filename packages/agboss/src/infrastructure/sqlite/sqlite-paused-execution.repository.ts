@@ -6,7 +6,9 @@ import { PAUSED_EXECUTION_DATA_MAP } from "../store-data-maps.js";
 import type { PausedExecution } from "../../app/paused-runs.js";
 import { Injectable } from "../../components/decorators.js";
 import { Clock } from "../clock.js";
-import { PausedExecutionRepository } from "../paused-execution.repository.js";
+import type { PausedExecutionRepository } from "../paused-execution.repository.js";
+import type { PausePollRepository } from "../pause-poll.repository.js";
+import { SqlitePollDelegates } from "./sqlite-poll-delegates.js";
 import type {
   PauseNoticeClaim,
   PauseNoticeCounts,
@@ -29,7 +31,7 @@ import { SqlitePauseStore } from "./sqlite-pause-store.js";
  * store's layers and helpers are no public API.
  */
 @Injectable({ deps: [SqliteConnection, Clock] })
-export class SqlitePausedExecutionRepository extends PausedExecutionRepository {
+export class SqlitePausedExecutionRepository extends SqlitePollDelegates {
   /** What the store keeps of a person (#1470, ADR-0037). */
   static readonly dataMap: DataMap = PAUSED_EXECUTION_DATA_MAP;
 
@@ -41,6 +43,10 @@ export class SqlitePausedExecutionRepository extends PausedExecutionRepository {
     super();
     this.connection = connection;
     this.#store = new SqlitePauseStore(connection, clock);
+  }
+
+  protected get polls(): PausePollRepository {
+    return this.#store;
   }
 
   ping(): Promise<void> {

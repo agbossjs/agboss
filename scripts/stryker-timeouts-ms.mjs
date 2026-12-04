@@ -34,6 +34,7 @@ export const TIMEOUTS_MS = {
   pauses: 240_000,
   "pauses-sqlite": 120_000,
   "pause-notices": 180_000,
+  "pause-poll": 120_000,
   "rate-limits": 120_000,
   "money-runtime": 120_000,
   "cancel-stores": 120_000,

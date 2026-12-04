@@ -456,6 +456,9 @@ export interface ChildLaunchRecord {
 export const childThreadOf: (parentThreadId: string, executionId: string) => string;
 
 // @public
+export function claimPollChange(pause: PauseRecord, at: Date, claim: PollClaim): PauseTransition | undefined;
+
+// @public
 export const closedAtOf: (pause: PauseRecord) => Date | undefined;
 
 // @public
@@ -1589,6 +1592,9 @@ export function isKeyFingerprint(key: Pick<EffectKeyFields, "fingerprint" | "pre
 export const isOpenAt: (pause: PauseRecord, at: Date) => boolean;
 
 // @public
+export const isPollDueAt: (pause: PauseRecord, at: Date) => boolean;
+
+// @public
 export const isSeenAs: typeof isAsSeen;
 
 // @public
@@ -1685,7 +1691,7 @@ export enum LedgerState {
 }
 
 // @public
-export function markSentChange(pause: PauseRecord, recipients: PauseRecipients, externalRef?: string): PauseTransition;
+export function markSentChange(pause: PauseRecord, recipients: PauseRecipients, externalRef?: string, nextPollAt?: Date): PauseTransition;
 
 // @public
 export const MAX_STORED_JSON_DEPTH = 512;
@@ -2138,7 +2144,7 @@ export interface PausedExecution extends ResumeVersions {
 }
 
 // @public
-export abstract class PausedExecutionRepository {
+export abstract class PausedExecutionRepository extends PausePollRepository {
     abstract ackNotice(claim: PauseNoticeClaim, at: Date): Promise<PauseNoticeClaim | undefined>;
     abstract cancelByTenantIdAndPauseId(tenantId: string, pauseId: string, resolution: PauseCancellation, at: Date, recipients: PauseRecipients): Promise<PauseRecord | undefined>;
     abstract changeTimeoutByTenantIdAndPauseId(tenantId: string, pauseId: string, change: PauseTimeoutChange, at: Date, recipients: PauseRecipients): Promise<PauseRecord | undefined>;
@@ -2162,7 +2168,7 @@ export abstract class PausedExecutionRepository {
     abstract findPendingByExpiresAtBefore(at: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
     abstract findPendingByRemindAtBefore(at: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
     abstract findPendingUnsentReassignedBefore(cutoff: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
-    abstract markSentByTenantIdAndPauseId(tenantId: string, pauseId: string, recipients: PauseRecipients, externalRef?: string): Promise<boolean>;
+    abstract markSentByTenantIdAndPauseId(tenantId: string, pauseId: string, recipients: PauseRecipients, externalRef?: string, nextPollAt?: Date): Promise<boolean>;
     abstract markTakenByTenantIdAndPauseId(tenantId: string, pauseId: string): Promise<void>;
     abstract noticeOnceByTenantIdAndPauseId(tenantId: string, pauseId: string, kind: PauseNoticeKind, facts: PauseNoticeFacts, at: Date, recipients: PauseRecipients): Promise<boolean>;
     abstract ping(): Promise<void>;
@@ -2335,6 +2341,25 @@ export interface PausePage {
 }
 
 // @public
+export interface PausePollFields {
+    readonly lastPolledAt?: Date;
+    readonly nextPollAt?: Date;
+    readonly pollAttempts?: number;
+    readonly pollClaimedUntil?: Date;
+    readonly pollClaimToken?: string;
+    readonly pollConsecutiveFailures?: number;
+}
+
+// @public
+export abstract class PausePollRepository {
+    abstract claimPoll(tenantId: string, pauseId: string, now: Date, claimUntil: Date, claimToken: string): Promise<PauseRecord | undefined>;
+    abstract findDuePolls(at: Date, limit: number, after?: PauseScanAfter): Promise<readonly PauseRecord[]>;
+    abstract releasePoll(tenantId: string, pauseId: string, claimToken: string): Promise<boolean>;
+    abstract reschedulePoll(tenantId: string, pauseId: string, claimToken: string, schedule: PollSchedule): Promise<boolean>;
+    abstract resolveOnPollByTenantIdAndPauseId(tenantId: string, pauseId: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients, claimToken: string): Promise<PauseRecord | undefined>;
+}
+
+// @public
 export type PauseReassignmentChange = PauseReplacement | PauseInPlaceReassignment;
 
 // @public
@@ -2344,7 +2369,7 @@ export interface PauseRecipients {
 }
 
 // @public
-export interface PauseRecord extends PauseSite {
+export interface PauseRecord extends PauseSite, PausePollFields {
     readonly answer?: PauseAnswer;
     readonly askedAt: Date;
     readonly assignees?: readonly string[];
@@ -2408,6 +2433,7 @@ export enum PauseResolution {
     Cancelled = "cancelled",
     Decided = "decided",
     DecidedOnExpiry = "decided-on-expiry",
+    DecidedOnPoll = "decided-on-poll",
     Expired = "expired",
     Reassigned = "reassigned",
     Replied = "replied",
@@ -2558,6 +2584,22 @@ export interface PlannedNotice {
 }
 
 // @public
+export interface PollClaim {
+    // (undocumented)
+    readonly token: string;
+    // (undocumented)
+    readonly until: Date;
+}
+
+// @public
+export interface PollSchedule {
+    readonly at: Date;
+    readonly externalRef?: string | undefined;
+    readonly failures: number;
+    readonly nextPollAt: Date;
+}
+
+// @public
 export interface PreviousLeaseHolder {
     // (undocumented)
     readonly holderInstanceId: string;
@@ -2641,6 +2683,9 @@ export function recordTransitionOf(thread: {
 }, turnStatus: TurnStatus, last: ThreadStatusTransition | undefined, context: StatusContext | undefined): NewStatusTransition | undefined;
 
 // @public
+export function releasePollChange(pause: PauseRecord, token: string): PauseTransition | undefined;
+
+// @public
 export const remainingOf: (expiresAt: Date, now: Date) => Milliseconds;
 
 // @public
@@ -2664,6 +2709,9 @@ export function replacementStepKeyOf(pause: ReplacementKeyed, taken: ReadonlySet
 export function replayedFromOf(key: EffectKey, stored: StoredKeyFacts): FencedEffectOrigin | undefined;
 
 // @public
+export function reschedulePollChange(pause: PauseRecord, token: string, schedule: PollSchedule): PauseTransition | undefined;
+
+// @public
 export function resolveChange(pause: PauseRecord, answer: PauseAnswer, at: Date, recipients: PauseRecipients, seen?: PauseSeen): PauseTransition | undefined;
 
 // @public
@@ -2672,6 +2720,9 @@ export interface ResolvedSettings {
     readonly [option: string]: unknown;
     readonly kind: string;
 }
+
+// @public
+export function resolveOnPollChange(pause: PauseRecord, token: string, answer: PauseAnswer, at: Date, recipients: PauseRecipients): PauseTransition | undefined;
 
 // @public
 export interface ResumeVersions {
@@ -3336,6 +3387,9 @@ export type WaitingPause = PendingPause & {
 };
 
 // @public
+export const withoutPoll: (pause: PauseRecord) => PauseRecord;
+
+// @public
 export interface WorkflowRecord {
     readonly configHash: string;
     // (undocumented)
@@ -3670,6 +3724,8 @@ export interface WrittenLedgerMark {
 // src/infrastructure/pause-notices.ts - (ae-undocumented) Missing documentation for "recipient".
 // src/infrastructure/pause-notices.ts - (ae-undocumented) Missing documentation for "expiryBound".
 // src/infrastructure/pause-notices.ts - (ae-undocumented) Missing documentation for "actor".
+// src/infrastructure/pause-poll-transitions.ts - (ae-undocumented) Missing documentation for "token".
+// src/infrastructure/pause-poll-transitions.ts - (ae-undocumented) Missing documentation for "until".
 // src/infrastructure/pause-reassign-transition.ts - (ae-undocumented) Missing documentation for "reassignChange".
 // src/infrastructure/pause-record.ts - (ae-undocumented) Missing documentation for "Pause".
 // src/infrastructure/pause-record.ts - (ae-undocumented) Missing documentation for "RunDeadline".

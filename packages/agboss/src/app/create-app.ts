@@ -45,7 +45,8 @@ import { treeToolsOf, treeQuestionAnswersOf } from "./child-deps.js";
 import { resumeOf } from "./resume.js";
 import { answerPartsOf } from "./answer-parts.js";
 import { setPauseTimeoutOf } from "./pause-timeout.js";
-import { reassignPauseOf, replacementSendsOf, resendOf } from "./pause-reassignment.js";
+import { reassignPauseOf, replacementSendsOf } from "./pause-reassignment.js";
+import { timerLooksOf, type TimerLooks } from "./workflow-poll.js";
 import { meshContextValuesOf } from "../mesh/mesh-context-values.js";
 import { checkedCallerId } from "../flow/context/context-values.js";
 
@@ -59,7 +60,7 @@ const STOPPING = "the app is stopping: app.close() was called, no new execution 
  * the running ones, `interrupt(reason)` stops what still runs (the application's graceful stop),
  * `recover` continues one of its interrupted roots (the recovery sweep, #265 S30).
  */
-export interface BuiltApp extends TreeControl, OrphanEnds {
+export interface BuiltApp extends TreeControl, OrphanEnds, TimerLooks {
   readonly app: WorkflowApp;
   readonly deps: AppDeps;
   readonly bundle: AssembledWorkflow;
@@ -69,8 +70,6 @@ export interface BuiltApp extends TreeControl, OrphanEnds {
   readonly recover: RecoverRoot;
   /** Expires the due pauses of one of its resting trees (the expiry look, #941). */
   readonly expire: ExpireRoot;
-  /** Asks the channel again for a reassigned pause of one of its trees, and marks it sent (the re-send look, #946). */
-  readonly resend: ReturnType<typeof resendOf>;
 }
 
 /** One workflow of an application over already assembled parts (a profile applied). */
@@ -227,7 +226,7 @@ export async function buildApp(
     recover: recoverRootOf({ deps, moves, current, policy, ...gate }),
     ...orphanEndsOf({ deps, paused, trees, clock, leases }, log),
     expire: expireRootOf({ deps, moves, current, policy, ...gate }),
-    resend: resendOf(resends),
+    ...timerLooksOf(resends, leasing.repository),
     ...byId,
   };
 }

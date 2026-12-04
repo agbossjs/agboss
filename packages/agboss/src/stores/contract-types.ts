@@ -16,6 +16,7 @@ export {
   MeshRequestRepository,
   OutboundCallRepository,
   PausedExecutionRepository,
+  PausePollRepository,
   PauseClosedReason,
   ExpiryProblem,
   RateLimitRepository,

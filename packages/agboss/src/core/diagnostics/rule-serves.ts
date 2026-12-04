@@ -92,7 +92,8 @@ shape:
   limits.max-steps-unused memory.conflicting-compaction memory.invalid-setting
   memory.uncompacted-turns-invalid mesh.invalid-key mesh.limit-invalid mesh.not-a-mesh
   mesh.peer-without-keys model.no-tool-calling observer.no-hooks observer.not-an-observer
-  observer.unknown-hook pause.remind-before-invalid
+  observer.unknown-hook channel.poll-handler-missing channel.poll-interval-required
+  channel.poll-interval-too-short pause.remind-before-invalid
   pause.remind-before-working-without-working-timeout pii.conflicting-rules pii.duplicate-target
   pii.exclude-not-inherited pii.kind-needs-model pii.missing-refusal pii.original-file
   pii.redacted-needs-kinds pii.unused-refusal prompt.bare-text prompt.input-in-instructions

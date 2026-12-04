@@ -37,6 +37,11 @@ export const copiedPause = (pause: PauseRecord): PauseRecord => ({
   ...(pause.expiresAt === undefined ? {} : { expiresAt: copyOf(pause.expiresAt) }),
   ...(pause.remindAt === undefined ? {} : { remindAt: copyOf(pause.remindAt) }),
   ...(pause.boundAt === undefined ? {} : { boundAt: copyOf(pause.boundAt) }),
+  ...(pause.nextPollAt === undefined ? {} : { nextPollAt: copyOf(pause.nextPollAt) }),
+  ...(pause.pollClaimedUntil === undefined
+    ? {}
+    : { pollClaimedUntil: copyOf(pause.pollClaimedUntil) }),
+  ...(pause.lastPolledAt === undefined ? {} : { lastPolledAt: copyOf(pause.lastPolledAt) }),
   ...(pause.closedFirst === undefined ? {} : { closedFirst: firstCloseCopyOf(pause.closedFirst) }),
 });
 

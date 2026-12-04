@@ -223,6 +223,10 @@ export type RuleCode =
   // pause targets (#267 PR 1, #1307): tools name their approval, a target's times and calendar
   | "channel.wrong-tool"
   | "channel.shared-interpreter"
+  // a channel's poll (#1492): the method, its interval and its ceiling
+  | "channel.poll-interval-required"
+  | "channel.poll-handler-missing"
+  | "channel.poll-interval-too-short"
   | "pause.remind-before-invalid"
   | "pause.remind-before-below-tick"
   // working time (#944): a calendar for every working duration, a grid that has working time

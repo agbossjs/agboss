@@ -24,12 +24,10 @@ import {
   markSentChange,
   remindChange,
   resolveChange,
-  type PauseTransition,
 } from "../pause-transitions.js";
-import { oneRowChanged } from "./sqlite-connection.js";
 import { reassignedIn } from "./sqlite-pause-reassign.js";
 import { noticedOnceIn } from "./sqlite-pause-notice-once.js";
-import { SqlitePauseQueryRepository } from "./sqlite-pause-queries.repository.js";
+import { SqlitePausePollStore } from "./sqlite-pause-polls.js";
 
 /**
  * The SQLite pause store's logic: behind `SqlitePausedExecutionRepository`. One row
@@ -40,7 +38,7 @@ import { SqlitePauseQueryRepository } from "./sqlite-pause-queries.repository.js
  * two resumes on two instances exactly one records its decision, and a notice is never without its
  * change nor a change without its notice.
  */
-export class SqlitePauseStore extends SqlitePauseQueryRepository {
+export class SqlitePauseStore extends SqlitePausePollStore {
   async findOrCreateByStepKey(pause: PauseRecord): Promise<PauseRecord> {
     const found = this.connection.transaction((): PauseRecord => {
       const stored = this.pauses.findByStepKey(pause);
@@ -78,8 +76,11 @@ export class SqlitePauseStore extends SqlitePauseQueryRepository {
     pauseId: string,
     recipients: PauseRecipients,
     ref?: string,
+    nextPollAt?: Date,
   ): Promise<boolean> {
-    const sent = this.#change(tenantId, pauseId, (pause) => markSentChange(pause, recipients, ref));
+    const sent = this.change(tenantId, pauseId, (pause) =>
+      markSentChange(pause, recipients, ref, nextPollAt),
+    );
     return Promise.resolve(sent?.status === PauseStatus.Pending);
   }
 
@@ -92,7 +93,7 @@ export class SqlitePauseStore extends SqlitePauseQueryRepository {
     seen?: PauseSeen,
   ): Promise<PauseRecord | undefined> {
     const resolve = (pause: PauseRecord) => resolveChange(pause, answer, at, recipients, seen);
-    return Promise.resolve(this.#change(tenantId, pauseId, resolve));
+    return Promise.resolve(this.change(tenantId, pauseId, resolve));
   }
 
   async decideByTenantIdAndPauseId(
@@ -103,7 +104,7 @@ export class SqlitePauseStore extends SqlitePauseQueryRepository {
     seen: PauseSeen,
   ): Promise<boolean> {
     const decide = (pause: PauseRecord) => decideChange(pause, answer, at, seen);
-    return Promise.resolve(this.#change(tenantId, pauseId, decide) !== undefined);
+    return Promise.resolve(this.change(tenantId, pauseId, decide) !== undefined);
   }
 
   async cancelByTenantIdAndPauseId(
@@ -114,7 +115,7 @@ export class SqlitePauseStore extends SqlitePauseQueryRepository {
     recipients: PauseRecipients,
   ): Promise<PauseRecord | undefined> {
     return Promise.resolve(
-      this.#change(tenantId, pauseId, (pause) => cancelChange(pause, resolution, at, recipients)),
+      this.change(tenantId, pauseId, (pause) => cancelChange(pause, resolution, at, recipients)),
     );
   }
 
@@ -126,7 +127,7 @@ export class SqlitePauseStore extends SqlitePauseQueryRepository {
     recipients: PauseRecipients,
   ): Promise<PauseRecord | undefined> {
     return Promise.resolve(
-      this.#change(tenantId, pauseId, (pause) => expireChange(pause, expiry, at, recipients)),
+      this.change(tenantId, pauseId, (pause) => expireChange(pause, expiry, at, recipients)),
     );
   }
 
@@ -138,7 +139,7 @@ export class SqlitePauseStore extends SqlitePauseQueryRepository {
     recipients: PauseRecipients,
   ): Promise<PauseRecord | undefined> {
     return Promise.resolve(
-      this.#change(tenantId, pauseId, (pause) =>
+      this.change(tenantId, pauseId, (pause) =>
         closeUntakenChange(pause, resolution, at, recipients),
       ),
     );
@@ -152,7 +153,7 @@ export class SqlitePauseStore extends SqlitePauseQueryRepository {
     recipients: PauseRecipients,
   ): Promise<PauseRecord | undefined> {
     return Promise.resolve(
-      this.#change(tenantId, pauseId, (pause) => timeoutChange(pause, change, at, recipients)),
+      this.change(tenantId, pauseId, (pause) => timeoutChange(pause, change, at, recipients)),
     );
   }
 
@@ -162,7 +163,7 @@ export class SqlitePauseStore extends SqlitePauseQueryRepository {
     shift: HoldShift,
   ): Promise<PauseRecord | undefined> {
     return Promise.resolve(
-      this.#change(tenantId, pauseId, (pause) => holdShiftChange(pause, shift)),
+      this.change(tenantId, pauseId, (pause) => holdShiftChange(pause, shift)),
     );
   }
 
@@ -183,9 +184,7 @@ export class SqlitePauseStore extends SqlitePauseQueryRepository {
     at: Date,
     recipients: PauseRecipients,
   ): Promise<boolean> {
-    const reminded = this.#change(tenantId, pauseId, (pause) =>
-      remindChange(pause, at, recipients),
-    );
+    const reminded = this.change(tenantId, pauseId, (pause) => remindChange(pause, at, recipients));
     return Promise.resolve(reminded !== undefined);
   }
 
@@ -203,27 +202,7 @@ export class SqlitePauseStore extends SqlitePauseQueryRepository {
   }
 
   async markTakenByTenantIdAndPauseId(tenantId: string, pauseId: string): Promise<void> {
-    this.#change(tenantId, pauseId, takenChange);
+    this.change(tenantId, pauseId, takenChange);
     return Promise.resolve();
-  }
-
-  /**
-   * One transaction: the pause read, the change planned, written over the status it was read at
-   * and its notices appended — all or nothing. The changed record, or `undefined`.
-   */
-  #change(
-    tenantId: string,
-    pauseId: string,
-    plan: (current: PauseRecord) => PauseTransition | undefined,
-  ): PauseRecord | undefined {
-    return this.connection.transaction(() => {
-      const current = this.pauses.findById(tenantId, pauseId);
-      if (current === undefined) return undefined;
-      const change = plan(current);
-      if (change === undefined) return undefined;
-      oneRowChanged(this.pauses.write(change.pause, current.status) ? 1 : 0);
-      this.notices.append(change.pause, change.notices);
-      return change.pause;
-    });
   }
 }

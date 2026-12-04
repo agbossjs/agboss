@@ -277,6 +277,8 @@ const REACHED_THROUGH_A_GATED_CLASS: Readonly<Record<string, string>> = {
     "base of SqlitePauseStore (see sqlite-pause-store)",
   "infrastructure/sqlite/sqlite-pause-queries.repository.ts":
     "base of SqlitePauseStore (see sqlite-pause-store)",
+  "infrastructure/sqlite/sqlite-pause-polls.ts":
+    "base of SqlitePauseStore (see sqlite-pause-store)",
   "infrastructure/sqlite/sqlite-connection.ts":
     "the connection: the gate itself, and the startup schema work on its startup busy_timeout",
   "infrastructure/sqlite/sqlite-guard.ts": "the statement guard of the connection",

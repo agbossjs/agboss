@@ -48,6 +48,8 @@ export const CHANNEL_KEYS = optionKeys<ChannelOptions>()([
   "target",
   "ttl",
   "timeout",
+  "pollInterval",
+  "maxPollInterval",
 ]);
 
 export const CHANNEL_SELECTOR_KEYS = optionKeys<ChannelSelectorOptions>()([

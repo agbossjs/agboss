@@ -158,7 +158,11 @@ export {
 } from "../components/prompt-source.js";
 export type { PromptVariables } from "../components/prompt-variables.js";
 export { PauseKind, pauseInputOf, type PendingPauseBase } from "../pause/index.js";
-export { type ChannelAsk, type ChannelHandler } from "../channels/channel-handler.js";
+export {
+  type ChannelAsk,
+  type ChannelHandler,
+  type ChannelPollAsk,
+} from "../channels/channel-handler.js";
 export {
   PauseExpiration,
   PauseExpirationKind,

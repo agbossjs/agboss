@@ -22,6 +22,7 @@ import type {
   PauseUntakenResolution,
 } from "./pause-record.js";
 import type { Milliseconds } from "../units/index.js";
+import { PausePollRepository } from "./pause-poll.repository.js";
 
 export {
   PauseResolution,
@@ -54,7 +55,7 @@ export {
  * memory. A pause survives a restart only when this repository and the checkpointer
  * (`BaseCheckpointSaver`) are both durable. Your own `extends PausedExecutionRepository`.
  */
-export abstract class PausedExecutionRepository {
+export abstract class PausedExecutionRepository extends PausePollRepository {
   /**
    * Whether the store answers (#300): resolves when it is reachable, rejects with why not. One fast
    * round trip (`SELECT 1`, a `PING`), never a scan — `app.checkReadiness()` calls it under a
@@ -108,12 +109,16 @@ export abstract class PausedExecutionRepository {
    * `answerNotTaken` to the same. Returns whether the pause is still `Pending`. Serves I7, I8.
    * With `externalRef` (what the channel's own system calls the pause, from `awaitReply({ externalRef })`)
    * the pause keeps it, and so does its newest chain-of-custody entry; the same write, only while `isSent` was false.
+   * With `nextPollAt` (a polling channel's `send` returned `awaitReply`, #1492) a pause still `Pending` is scheduled for its
+   * first poll in the same write — a pause is never polled before its send returned, so a poll never races an unfinished
+   * `send` or the re-send look.
    */
   abstract markSentByTenantIdAndPauseId(
     tenantId: string,
     pauseId: string,
     recipients: PauseRecipients,
     externalRef?: string,
+    nextPollAt?: Date,
   ): Promise<boolean>;
 
   /**

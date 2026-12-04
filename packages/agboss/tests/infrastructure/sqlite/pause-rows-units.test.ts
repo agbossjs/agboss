@@ -552,7 +552,7 @@ describe("#1356: a mailbox that does not read", () => {
 });
 
 describe("#1356: the pauses table's indexes", () => {
-  it("are all made, the deadline and reminder scans', the tenant's pages', the external reference's and the unsent's", () => {
+  it("are all made, the deadline and reminder scans', the due polls' (#1492), the tenant's pages', the external reference's and the unsent's", () => {
     const names = opened()
       .database.prepare(
         "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'pauses' AND name LIKE 'pauses_%' ORDER BY name",
@@ -566,6 +566,7 @@ describe("#1356: the pauses table's indexes", () => {
       "pauses_by_root",
       "pauses_by_tenant",
       "pauses_pending_by_expiry",
+      "pauses_pending_by_poll",
       "pauses_pending_by_remind",
       "pauses_pending_unsent",
     ]);

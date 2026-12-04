@@ -340,6 +340,7 @@ exporter to a Collector); none given → no metrics, nothing loaded. `testWith(A
 | `agboss.instance.costs.unknown_unrecorded`                                              | counter                                                     | `workflow`                                | `sum`                                    |
 | `agboss.instance.pauses.opened` / `.timeout_changed` / `.reassigned`                    | counter, `{pause}` (#943)                                   | `workflow`, `target`, `channel`           | `sum`                                    |
 | `agboss.instance.pauses.closed` / `.answers_not_taken`                                  | counter, `{pause}` (#943)                                   | `workflow`, `target`, `channel`, `reason` | `sum`                                    |
+| `agboss.instance.pauses.poll_failures`                                                  | counter, `{poll}` (#1492)                                   | `workflow`, `target`, `channel`           | `sum`                                    |
 | `agboss.instance.pauses.time_to_answer`                                                 | histogram, `s`, human answers only (#943)                   | `workflow`, `target`, `channel`           | `sum` the buckets                        |
 | `agboss.cluster.pauses.notices.waiting` / `.dead`                                       | gauge, `{mailbox}`, read from the pause store (#943)        | —                                         | `max` — every pod reports the same value |
 

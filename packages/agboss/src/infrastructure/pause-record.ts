@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { PauseRespondent } from "../pause/respondent.js";
 import type {
   PauseActor,
@@ -11,6 +11,7 @@ import { lazyLoad } from "./clock.js";
 import { isBefore } from "./instants.js";
 import type { PauseAnswerLog } from "./pause-answer-log.js";
 import type { PauseEscalationCounts } from "./pause-limits-stored.js";
+import type { PausePollFields } from "./pause-poll-fields.js";
 
 /**
  * One pause of an execution tree as the application records it (#267 S35): made once per waiting
@@ -53,21 +54,7 @@ export interface PauseRecipients {
 /** No one: a transition that tells nobody — what a call that predates notices passes. */
 export const NO_RECIPIENTS: PauseRecipients = { listeners: [] };
 
-/**
- * A pause as a metric, a log or an error names it where its id may not appear (I14): the first 128
- * bits of the SHA-256 of the tenant, a NUL and the pause id, in hex — one-way, so it answers nothing.
- * Neither part can hold a NUL (the key-text rules).
- */
-export const pauseKeyOf = (tenantId: string, pauseId: string): string =>
-  createHash("sha256").update(`${tenantId}\0${pauseId}`).digest("hex").slice(0, 32);
-
-/** The key of the pause a raw row is of, for an error to name (#1230); none when its columns are no text. */
-export const pauseKeyOfColumns = (
-  columns: Readonly<Record<string, unknown>>,
-): string | undefined =>
-  typeof columns.tenant_id === "string" && typeof columns.pause_id === "string"
-    ? pauseKeyOf(columns.tenant_id, columns.pause_id)
-    : undefined;
+export { pauseKeyOf, pauseKeyOfColumns } from "./pause-key.js";
 
 /** Where a pause is (#265, Q58; #267 AC10). */
 export enum PauseStatus {
@@ -102,6 +89,8 @@ export enum PauseResolution {
   DecidedOnExpiry = "decided-on-expiry",
   /** Moved to a new pause (#946; the value is reserved here). */
   Reassigned = "reassigned",
+  /** Its channel's `poll()` found the answer (#1492, `ChannelOutcome.decided` of a poll): no person answered it. */
+  DecidedOnPoll = "decided-on-poll",
 }
 
 /** The ways a pause closes without an answer by a cancel: what `cancel…` takes. */
@@ -203,7 +192,7 @@ export interface PauseFirstClose {
 }
 
 /** A pause: its id, where it waits, what it asks and where it is. */
-export interface PauseRecord extends PauseSite {
+export interface PauseRecord extends PauseSite, PausePollFields {
   /** A random 128-bit token (hex), made once per pause: the right to answer it (AC3). */
   readonly pauseId: string;
   /**

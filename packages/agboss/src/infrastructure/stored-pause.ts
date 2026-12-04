@@ -127,6 +127,13 @@ export const StoredPause = z
     trail: z.array(StoredTrailEntry).min(1),
     reassignedTo: z.string().optional(),
     reassignedFrom: z.string().optional(),
+    // #1492: the channel's poll: when it is next due, who holds it until when, how it went
+    nextPollAt: StoredInstant.optional(),
+    pollClaimedUntil: StoredInstant.optional(),
+    pollClaimToken: z.string().optional(),
+    pollAttempts: z.number().int().nonnegative().optional(),
+    pollConsecutiveFailures: z.number().int().nonnegative().optional(),
+    lastPolledAt: StoredInstant.optional(),
     answer: StoredAnswer.optional(),
   })
   .transform((stored, context): PauseRecord => {

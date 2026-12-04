@@ -43,6 +43,8 @@ export const SHARDS = {
   pauses: ranges.pausesShard(),
   "pauses-sqlite": ranges.pausesSqliteShard(),
   "pause-notices": ranges.pauseNoticesShard(),
+  // #1492: a channel's poll of a pause it sent: the claim, the outcomes, the look, the pace, the guard
+  "pause-poll": ranges.pausePollShard(),
   "rate-limits": ranges.rateLimitsShard(),
   "a2a-tasks": a2a.a2aTasksShard(),
   "a2a-server": a2a.a2aServerShard(),

@@ -255,8 +255,19 @@ export interface ChannelOptions<D extends readonly Token[] = readonly Token[]> {
    * (#1307): more than the execution lease (30 s).
    */
   readonly ttl: Milliseconds;
-  /** How long one call of the channel may run (#1307); default 30 s. */
+  /** How long one call of the channel (`send`, `poll`) may run (#1307); default 30 s. */
   readonly timeout?: Milliseconds;
+  /**
+   * How often the channel's `poll()` asks its system how a sent, pending pause stands (#1492): at least `seconds(5)`,
+   * and the channel has a `poll` method (`[channel.poll-interval-required]`, `[channel.poll-handler-missing]`,
+   * `[channel.poll-interval-too-short]`). Left out: the channel is never polled. An outcome's `nextPollIn` overrides it.
+   */
+  readonly pollInterval?: Milliseconds;
+  /**
+   * The longest pause between two polls after failures (#1492): a poll that throws or times out is retried after
+   * `pollInterval`, twice that, four times, … up to this. Default `max(pollInterval * 4, minutes(10))`; at least `pollInterval`.
+   */
+  readonly maxPollInterval?: Milliseconds;
 }
 
 /**

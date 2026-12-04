@@ -26,10 +26,10 @@ import { ExecutionOperation } from "../core/observability.js";
 import type { ExecutionRequest } from "./run-events.js";
 import type { TreeMoves } from "./tree-moves.js";
 import { markAnswered, refusedAnswer } from "./paused-runs.js";
-import { seenOf } from "../infrastructure/pause-seen.js";
 import { noticesWritten, recipientsIn, type PauseNotices } from "../pause/index.js";
 import { pauseTallyOf } from "../pause/pause-tally.js";
 import { pauseClosed } from "./pause-closed.js";
+import { recordedOnStore } from "./answer-write.js";
 import { actorOf, pauseOf } from "./pause-respondent.js";
 import type { PauseActor } from "../channels/pause-contexts.js";
 import { assertAnswerPermitted } from "./answer-permit.js";
@@ -183,8 +183,12 @@ const answerOf = (
   ...(read.usage.length === 0 ? {} : { usage: read.usage }),
 });
 
-/** Whose answer is recorded: a person's reply, or the decision a channel gave at once (#1193). */
-export type AnswerSource = PauseResolution.Replied | PauseResolution.Decided;
+/**
+ * Whose answer is recorded: a person's reply, the decision a channel gave at once (#1193), or the answer its `poll()` found
+ * (#1492: no one gave it, and the write is fenced by the poll's claim).
+ */
+export type AnswerSource =
+  PauseResolution.Replied | PauseResolution.Decided | PauseResolution.DecidedOnPoll;
 
 /** The answer's inline files over the cap leave for the file store, owned by the pause's root run (#1316). */
 const offloadedAnswer = (parts: AnswerParts, pause: PauseRecord, decision: unknown) =>
@@ -205,8 +209,9 @@ export async function recordedAnswer(
   request: ResumeRequest,
   actor: PauseActor | undefined,
   source: AnswerSource = PauseResolution.Replied,
+  /** The token of the poll's claim: the record of a `DecidedOnPoll` answer applies only while it is the pause's. */
+  claimToken?: string,
 ): Promise<RecordedAnswer> {
-  const { tenantId } = pause;
   // refused at its deadline before the interpreter reads a reply or the tree is marked (#941, I2):
   // the store's compare-and-set is the final word
   const isDue = isDeadlineDue(pause.expiresAt, parts.clock.now());
@@ -222,21 +227,15 @@ export async function recordedAnswer(
   // the tree has work again before its answer is recorded (#850, paused-runs.ts)
   const isMarked = await markAnswered(parts, pause, run);
   const at = parts.clock.now();
-  const resolved = await parts.pauses.resolveByTenantIdAndPauseId(
-    tenantId,
-    pause.pauseId,
-    answer,
-    at,
-    recipientsIn(parts, pause),
-    // the pause the permit was asked over: an in-place change since makes the permit stale
-    seenOf(pause),
-  );
+  const write = { pause, answer, at, recipients: recipientsIn(parts, pause), source, claimToken };
+  const resolved = await recordedOnStore(parts.pauses, write);
   if (resolved === undefined) {
     throw await refusedAnswer(parts, pause, isMarked);
   }
   // its notices are written: looked for at once, before anything that may throw
   noticesWritten(parts);
-  if (source === PauseResolution.Replied) pauseTallyOf(parts)?.closed(resolved);
+  // a channel's own decision was never opened; a poll's answer closes a pause that was (its time is no person's to answer)
+  if (source !== PauseResolution.Decided) pauseTallyOf(parts)?.closed(resolved);
   await logPauseAnswer(parts.answers, resolved, source);
   return { pause: resolved, run };
 }

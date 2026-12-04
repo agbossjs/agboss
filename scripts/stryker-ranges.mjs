@@ -125,6 +125,26 @@ export function resumeShard() {
 }
 
 /**
+ * The `pause-poll` shard (#1492, decision 72): a channel's poll of a pause it sent — the claim under a token, what each
+ * outcome writes (the next schedule, the failure with its backoff, the claim given back, the hold of a checkpoint no key
+ * opens, the answer), the look of the pause timers, the pace a channel is polled at, the assembly rules, the compare-and-set
+ * transitions every store reads and the guard that keeps a build from polling what it cannot continue. A poll that
+ * claims twice, a write under a lost claim or an answer recorded beside a webhook's is a step run twice: no mutant lives.
+ */
+export function pausePollShard() {
+  return {
+    configFile: "vitest.mutation-pause-poll.config.ts",
+    mutate: [
+      "src/app/{pause-poll,poll-gate,workflow-poll}.ts",
+      "src/application/pause-poll-look.ts",
+      "src/flow/runtime/pause-first-poll.ts",
+      "src/channels/{channel-polling,channel-poll-rules}.ts",
+      "src/infrastructure/{pause-poll-state,pause-poll-transitions}.ts",
+    ],
+  };
+}
+
+/**
  * The `spend` shard (#1356) of `stryker.config.mjs`: what a call or a service cost and which usage counts — the
  * usage record and its multiset key (counted once), the cost of a call and of a service, the usage a checkpoint
  * restores and a response reports, the spend of a queued child, the budget's rules, periods and deadline, and
@@ -195,15 +215,15 @@ export function pausesShard() {
   return {
     configFile: "vitest.mutation-pauses.config.ts",
     mutate: [
-      "src/infrastructure/{instants,pause-copies,pause-instants-valid,pause-answer-instants,paused-run-instants,pause-answer-log,pause-bound,pause-closers,pause-closing,pause-log-repair,pause-mailboxes,pause-notice-plans,pause-limits-stored,pause-notices,pause-reassign-transition,pause-record,pause-replacement,pause-scans,pause-seen,pause-timeout-change,pause-transitions}.ts",
-      "src/infrastructure/in-memory-pause-{book,queries,store,lookup}.ts",
+      "src/infrastructure/{instants,pause-copies,pause-instants-valid,pause-key,pause-answer-instants,paused-run-instants,pause-answer-log,pause-bound,pause-closers,pause-closing,pause-log-repair,pause-mailboxes,pause-notice-plans,pause-limits-stored,pause-notices,pause-reassign-transition,pause-record,pause-replacement,pause-scans,pause-seen,pause-timeout-change,pause-transitions}.ts",
+      "src/infrastructure/in-memory-pause-{book,queries,store,lookup,polls}.ts",
       // #1458: the time a hold took is not counted: each open pause moves once per hold epoch, clamped to the run's deadline
       "src/infrastructure/pause-hold-shift.ts",
       "src/infrastructure/in-memory-step.ts",
       // #1307: a refused decision at once marks the pause sent, so its listeners and channel are told
       "src/flow/runtime/pause-asked.ts",
       // #1307c: an answer is recorded only once its target's permitAnswer said true; fails closed
-      "src/app/{answer-permit,answer-parts,pause-expiry-reassign}.ts",
+      "src/app/{answer-permit,answer-parts,answer-write,pause-expiry-reassign}.ts",
       // #1307, Q-D: where the limits are first written (the opening's deadline, cap and counts), read back (the expiry's context) and fail closed (the strict stored record)
       "src/flow/runtime/pause-record-made.ts:182-270",
       "src/flow/runtime/pause-open.ts",

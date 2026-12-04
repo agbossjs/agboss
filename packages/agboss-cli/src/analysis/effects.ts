@@ -1,7 +1,7 @@
 import type { SourceComponent } from "./components.js";
 import { ambientFindings, kindFindings } from "./effects/component.js";
 import { serviceFindings } from "./effects/service.js";
-import { writeFindings } from "./effects/writes.js";
+import { pollFindings, writeFindings } from "./effects/writes.js";
 import type { EffectFinding } from "./effects/model.js";
 import type { SourceProject } from "./source-project.js";
 
@@ -9,7 +9,7 @@ import type { SourceProject } from "./source-project.js";
  * The effect checks that read source (#1459, on the source analysis of #997): what a service says it
  * does (`effect` on `@Injectable`, `@Port`, `@McpServer`, `@A2AAgent`, `new InjectionToken`) and what
  * a component's own code does against it — `effect.service-undeclared` (decisions 48 & 57),
- * `effect.ambient-io`, `effect.read-only-kind` (decision 73) and `effect.unprotected-write`. A
+ * `effect.ambient-io`, `effect.read-only-kind` (decision 73) and `effect.unprotected-write` — also what a channel's `poll()` reaches (#1492). A
  * service's statement is believed, as in the core rules; this module decides nothing about it.
  */
 
@@ -25,5 +25,6 @@ export function effectFindingsOf(
     ...ambientFindings(project, component),
     ...kindFindings(project, component),
     ...writeFindings(project, component),
+    ...pollFindings(project, component),
   ]);
 }

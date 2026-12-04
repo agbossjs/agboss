@@ -188,6 +188,12 @@ export const METRICS = {
     "Answers the instance closed because no step took them, by workflow, target, channel and reason (cancelled, tree-ended)",
     ["workflow", "target", "channel", "reason"],
   ),
+  pausesPollFailed: counter(
+    "agboss.instance.pauses.poll_failures",
+    "{poll}",
+    "Polls of a channel that threw, ran past its timeout or gave an outcome the framework cannot use (#1492), by workflow, target and channel",
+    ["workflow", "target", "channel"],
+  ),
   executionsHeld: counter(
     "agboss.instance.executions.held",
     "{execution}",

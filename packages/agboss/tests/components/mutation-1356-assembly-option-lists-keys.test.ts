@@ -526,7 +526,16 @@ const PAUSES: Readonly<Record<string, Shape>> = {
     keys: ["name", "description", "model", "modelProvider", "prompt", "promptVariables", "deps"],
   },
   CHANNEL_KEYS: {
-    keys: ["name", "description", "deps", "target", "ttl", "timeout"],
+    keys: [
+      "name",
+      "description",
+      "deps",
+      "target",
+      "ttl",
+      "timeout",
+      "pollInterval",
+      "maxPollInterval",
+    ],
   },
   CHANNEL_LISTENER_KEYS: {
     keys: ["name", "description", "deps", "includePauseIds"],

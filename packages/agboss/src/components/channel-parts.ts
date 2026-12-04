@@ -110,7 +110,9 @@ function pausedChannelOf(cls: Class, sender: ChannelSender): PauseChannel {
   const meta = componentOf(cls);
   const name = meta?.kind === "channel" ? meta.meta.name : cls.name;
   const timeout = meta?.kind === "channel" ? meta.meta.timeout : undefined;
-  return { name, cls, sender, timeout };
+  const pollInterval = meta?.kind === "channel" ? meta.meta.pollInterval : undefined;
+  const maxPollInterval = meta?.kind === "channel" ? meta.meta.maxPollInterval : undefined;
+  return { name, cls, sender, timeout, pollInterval, maxPollInterval };
 }
 
 /**

@@ -78,6 +78,23 @@ export class SqlitePauseScans {
       .map(toPauseRecord);
   }
 
+  /** The pending pauses whose poll is due at `at` (#1492), by `(next_poll_at, tenant, id)`, on the polls' partial index. */
+  duePolls(at: Date, limit: number, after?: PauseScanAfter): readonly PauseRecord[] {
+    const past = after === undefined ? "" : "AND (next_poll_at, tenant_id, pause_id) > (?, ?, ?)";
+    const keyset =
+      after === undefined ? [] : [after.at.toISOString(), after.tenantId, after.pauseId];
+    const now = at.toISOString();
+    return this.database
+      .prepare(
+        `SELECT * FROM pauses WHERE status = 'pending' AND next_poll_at IS NOT NULL AND next_poll_at <= ?
+           AND (poll_claimed_until IS NULL OR poll_claimed_until <= ?)
+           AND (expires_at IS NULL OR expires_at > ?) ${past}
+           ORDER BY next_poll_at, tenant_id, pause_id LIMIT ?`,
+      )
+      .all(now, now, now, ...keyset, limit)
+      .map(toPauseRecord);
+  }
+
   /** The replacements of a reassignment still `Pending` and unsent, made before `cutoff` (#946), by `seq`. */
   reassignedUnsent(cutoff: Date, limit: number, after?: PauseScanAfter): readonly PauseRecord[] {
     const asked = "CASE WHEN json_valid(pause) THEN json_extract(pause, '$.askedAt') END";

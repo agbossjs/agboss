@@ -57,6 +57,7 @@
     "vitest.mutation-erasure.config.ts",
     "vitest.mutation-manifest.config.ts",
     "vitest.mutation-resume.config.ts",
+    "vitest.mutation-pause-poll.config.ts",
     "vitest.mutation-effect-guard.config.ts",
     "vitest.mutation-flow-compensation.config.ts",
     "vitest.mutation-scope-runtime.config.ts",

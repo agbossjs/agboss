@@ -1,3 +1,4 @@
+import { inEffectScope } from "../../app/effect-guard.js";
 import type { Class } from "../../components/injection.js";
 import { componentOf } from "../../components/metadata.js";
 import { FileRedactor } from "../../files/file-redactor.js";
@@ -44,6 +45,24 @@ export function isComponentUnit(component: Class): boolean {
 }
 
 /**
+ * A channel as `runner.run` hands it out: its `poll` runs in the read-only scope of the effect guard (#1459, #1492), as
+ * the `PollLook` runs it — a call through a port that writes is refused here as it is there; `send` and every other
+ * method stay as they are.
+ */
+function guardedPoll(channel: object, name: string): object {
+  return new Proxy(channel, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key, target);
+      if (key !== "poll" || typeof value !== "function") return value;
+      return (...args: unknown[]): unknown =>
+        inEffectScope("poll", name, () =>
+          (value as (...call: unknown[]) => unknown).apply(target, args),
+        );
+    },
+  });
+}
+
+/**
  * The runner of a single-purpose component: `testService` over it. A code `@RagReranker` has
  * `rerank`; a model reranker — an empty class the core runs on a model — has nothing of its own to run.
  */
@@ -55,5 +74,14 @@ export function componentUnit<
     throw new TestSetupError({
       message: `testUnit(${component.name}): a model @RagReranker has no code of its own — script its model through the @Rag that uses it (testUnit(Rag, { model }))`,
     });
-  return testService(component, options);
+  const runner = testService(component, options);
+  const meta = componentOf(component);
+  if (meta?.kind !== "channel") return runner;
+  // a channel's `poll(ask)` is tested as the look calls it: read-only for effects
+  return Object.create(runner, {
+    run: {
+      value: (work: (service: unknown) => unknown, call?: Parameters<typeof runner.run>[1]) =>
+        runner.run((service) => work(guardedPoll(service as object, meta.meta.name)), call),
+    },
+  }) as ComponentRunner<unknown>;
 }

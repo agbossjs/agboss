@@ -20,6 +20,10 @@ export interface PauseChannel {
   readonly cls: Class;
   /** How long one `send` may take (`@Channel({ timeout })`); `DEFAULT_CHANNEL_TIMEOUT` when left out. */
   readonly timeout?: Milliseconds | undefined;
+  /** How often its `poll` asks (#1492): `@Channel({ pollInterval })`; absent: never polled. */
+  readonly pollInterval?: Milliseconds | undefined;
+  /** The ceiling of its poll's failure backoff (#1492): `@Channel({ maxPollInterval })`; absent: the default. */
+  readonly maxPollInterval?: Milliseconds | undefined;
 }
 
 /** How long a channel's `send` may take when its `@Channel` says nothing. */
