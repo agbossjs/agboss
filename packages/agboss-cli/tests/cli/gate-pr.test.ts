@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CommandContext } from "../../src/cli/context.js";
+import type { CliIo, CommandContext } from "../../src/cli/context.js";
 import { prCheckoutOf } from "../../src/cli/pr-checkout.js";
 import { agboss, envelope, type AgbossCall } from "./agboss.js";
 
@@ -198,16 +198,16 @@ describe("#1467: gate --pr fails closed when asked to load code from the tree", 
     cwd: string,
     values: Record<string, string>,
     env: NodeJS.ProcessEnv = {},
-  ): CommandContext =>
-    ({
-      command: "gate check",
-      values,
-      positionals: [],
-      json: true,
-      io: { cwd, env },
-      say: () => undefined,
-      warn: () => undefined,
-    }) as unknown as CommandContext;
+  ): CommandContext => ({
+    command: "gate check",
+    values,
+    positionals: [],
+    json: true,
+    // the command reads only the working directory and the environment of its io
+    io: { cwd, env } as CliIo,
+    say: () => undefined,
+    warn: () => undefined,
+  });
 
   it("the running CLI inside the pull request's tree is refused", () => {
     const { trusted, pr } = workspace();
