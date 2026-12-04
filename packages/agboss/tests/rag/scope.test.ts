@@ -245,7 +245,7 @@ describe("the scope id every call to a source carries", () => {
 
   it("a scope that is none of the four: fails closed, never a shared read", async () => {
     seen.length = 0;
-    const retrieve = retrievalOf(recordingSource("everyone" as RagScope));
+    const retrieve = retrievalOf(recordingSource("everyone" as never));
 
     await expect(
       inFrameOf("acme", "alice", () => retrieve("q", { topK: 1, signal: liveSignal() })),

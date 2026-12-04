@@ -12,7 +12,7 @@ import type { LockClock } from "../../src/skills/lock-clock.js";
 import { OWNER_PREFIX, newOwner, readHolder } from "../../src/skills/lock-owner.js";
 import { SEEN_MARKER } from "../../src/skills/lock-files.js";
 import { fingerprintOf, forgetObserved } from "../../src/skills/lock-watch.js";
-import { syncSkills } from "../../src/skills/sync.js";
+import { syncAgboss as syncSkills } from "./agboss-skill.js";
 import { lockOf, noHome, oldProject, writeLock } from "./lock-helpers.js";
 
 const MIN = 60_000;

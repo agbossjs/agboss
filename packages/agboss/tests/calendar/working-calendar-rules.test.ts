@@ -48,7 +48,7 @@ describe("#944 AC5: a grid with no working time is refused when the application 
     ["an unknown time zone", { ...TEL_AVIV, timeZone: "Mars/Olympus_Mons" }],
     ["a bare UTC offset is no IANA zone", { ...TEL_AVIV, timeZone: "+02:00" }],
     ["no days", { ...TEL_AVIV, days: [] }],
-    ["a day that is no weekday", { ...TEL_AVIV, days: [7 as Weekday] }],
+    ["a day that is no weekday", { ...TEL_AVIV, days: [7 as never] }],
     ["no hours at all (no working minute in a week)", { ...TEL_AVIV, hours: [], breaks: [] }],
     ["from after to", { ...TEL_AVIV, hours: [{ from: "18:00", to: "09:00" }] }],
     ["from equal to to", { ...TEL_AVIV, hours: [{ from: "09:00", to: "09:00" }] }],

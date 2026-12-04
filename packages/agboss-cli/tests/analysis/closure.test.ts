@@ -17,6 +17,9 @@ const closureOf = (project: SourceProject, file: string, name: string): Closure 
 const names = (closure: Closure): string[] =>
   closure.entries.map((one) => `${one.file}#${one.name}`);
 
+/** The names, sorted: the order is the canonical one (see closure-canonical.test.ts), not the subject here. */
+const sortedNames = (closure: Closure): string[] => names(closure).sort();
+
 describe("#997: the closure of a symbol is the code it can reach in the project", () => {
   const project = projectOf({
     "src/tool.ts": [
@@ -49,7 +52,7 @@ describe("#997: the closure of a symbol is the code it can reach in the project"
   });
 
   it("follows references through classes, imports, aliases, barrels and namespaces, and no further", () => {
-    expect(names(closureOf(project, "src/tool.ts", "SendTool"))).toEqual([
+    expect(sortedNames(closureOf(project, "src/tool.ts", "SendTool"))).toEqual([
       "src/config.ts#LIMIT",
       "src/config.ts#retries",
       "src/deep.ts#deep",
@@ -105,7 +108,7 @@ describe("#997: the closure of a symbol is the code it can reach in the project"
     });
     const text = (one: SourceProject): string => normalizedClosureText(closureOf(one, "a.ts", "A"));
 
-    expect(before).toContain("src/mailer.ts#Mailer");
+    expect(before).toContain("class Mailer");
     expect(text(reachedChanged)).not.toBe(text(reached));
     expect(text(notReached)).toBe(text(reached));
   });
@@ -154,10 +157,10 @@ describe("#997: what the checker cannot follow falls back to the whole module", 
       "c.ts": 'import { gone } from "nowhere-package"; export const c = () => gone;',
     });
 
-    expect(names(closureOf(project, "a.ts", "a"))).toEqual([
+    expect(sortedNames(closureOf(project, "a.ts", "a"))).toEqual([
       "a.ts#a",
-      "b.ts#present",
       "b.ts#other",
+      "b.ts#present",
     ]);
     expect(names(closureOf(project, "c.ts", "c"))).toEqual(["c.ts#c"]);
   });
@@ -185,17 +188,19 @@ describe("#997: every kind of top-level declaration is told by what it is", () =
 
     const closure = closureOf(project, "a.ts", "root");
 
-    expect(closure.entries.map((one) => `${one.name}:${one.kind}`)).toEqual([
-      "root:variable",
-      "default:other",
-      "C:class",
-      "f:function",
-      "x,y:variable",
-      "E:enum",
-      "I:interface",
-      "T:type",
-      "N:namespace",
-    ]);
+    expect(closure.entries.map((one) => `${one.name}:${one.kind}`).sort()).toEqual(
+      [
+        "root:variable",
+        "default:other",
+        "C:class",
+        "f:function",
+        "x,y:variable",
+        "E:enum",
+        "I:interface",
+        "T:type",
+        "N:namespace",
+      ].sort(),
+    );
   });
 
   it("a statement outside the project is no closure", () => {

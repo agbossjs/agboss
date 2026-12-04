@@ -24,7 +24,7 @@ import { pauseCalendarOf } from "../../src/calendar/calendar-source.js";
 import { VirtualClock } from "../../src/testing/clock.js";
 import { seconds, workDays, workHours, workMin, type Milliseconds } from "../../src/units/index.js";
 import { testFrame } from "../helpers/frame.js";
-import { TEL_AVIV } from "./helpers.js";
+import { ALL_DAYS, TEL_AVIV } from "./helpers.js";
 
 const ASKED = new Date("2026-01-11T07:00:00.000Z"); // Sunday 09:00 in Tel Aviv
 
@@ -80,7 +80,7 @@ describe("#1310b: resolveSchedule", () => {
     const tokyo = WorkingWeek.of({
       ...TEL_AVIV,
       timeZone: "Asia/Tokyo",
-      days: [0, 1, 2, 3, 4, 5, 6],
+      days: ALL_DAYS,
     });
     const { calendar } = resolving(() => WorkingWeek.anyOf([WorkingWeek.of(TEL_AVIV), tokyo]));
 

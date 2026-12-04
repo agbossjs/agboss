@@ -90,9 +90,12 @@ describe("#1008 AC1: a slow reader", () => {
     const client = await sseClient(server.port);
     const parts: Buffer[] = [];
     let bytes = 0;
+    let arrivedAll = (): void => undefined;
+    const allArrived = new Promise<void>((resolve) => (arrivedAll = resolve));
     client.on("data", (chunk: Buffer) => {
       parts.push(chunk);
       bytes += chunk.length;
+      if (bytes >= 6 * 1024 * 1024) arrivedAll();
     });
     await nextTurn();
 
@@ -101,7 +104,7 @@ describe("#1008 AC1: a slow reader", () => {
     finish();
     await settled;
     const ended = new Promise<void>((resolve) => client.once("end", resolve));
-    while (bytes < 6 * 1024 * 1024) await nextTurn(); // the reader keeps up: all of it arrives
+    await allArrived; // the reader keeps up: all of it arrives, waited for on its `data` events
     // the task completes: the stream ends there
     await tasks.compareAndSetStatus(
       task,

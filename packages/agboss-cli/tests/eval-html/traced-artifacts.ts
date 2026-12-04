@@ -137,6 +137,9 @@ const tracedRun = (run: number, passed: boolean, trace: EvalExecutionTrace): Eva
 });
 
 /** Everything else a trace may hold, on one run. */
+/** A trace as a child's: its trajectory, without the status the parent's launch gives it. */
+const childTrajectoryOf = ({ status: _ended, ...trajectory }: EvalExecutionTrace) => trajectory;
+
 const FULL_TRACE = traceOf("7", {
   handledErrors: [
     {
@@ -164,7 +167,7 @@ const FULL_TRACE = traceOf("7", {
   ],
   children: [
     {
-      ...traceOf("7c"),
+      ...childTrajectoryOf(traceOf("7c")),
       workflow: "vendor-check-workflow",
       status: ChildExecutionStatus.Failed,
       launchedBy: "vendor-check-workflow",

@@ -7,7 +7,11 @@ import { describe, expect, it } from "vitest";
 import { copiedNotice, copiedPause } from "../../src/infrastructure/pause-copies.js";
 import { InMemoryPausedExecutionRepository } from "../../src/infrastructure/in-memory-paused-execution.repository.js";
 import { PauseNoticeKind, type PauseNotice } from "../../src/infrastructure/pause-notices.js";
-import { PauseStatus, type PauseRecord } from "../../src/infrastructure/pause-record.js";
+import {
+  PauseResolution,
+  PauseStatus,
+  type PauseRecord,
+} from "../../src/infrastructure/pause-record.js";
 import { seenOf } from "../../src/infrastructure/pause-seen.js";
 import {
   APPROVED_BY_MANAGER,
@@ -45,8 +49,11 @@ const datesOf = (pause: PauseRecord): Record<string, Date> => {
 const FULL: PauseRecord = {
   ...preciseOf("pause-a"),
   resolvedAt: new Date("2026-01-05T09:30:00.321Z"),
-  closedFirst: { resolution: "replied", resolvedAt: new Date("2026-01-05T09:20:00.654Z") },
-} as PauseRecord;
+  closedFirst: {
+    resolution: PauseResolution.Replied,
+    resolvedAt: new Date("2026-01-05T09:20:00.654Z"),
+  },
+};
 
 describe("copiedPause (#1307)", () => {
   it("is a pause of the same instants in no instance of the original's, every time of it", () => {

@@ -1,10 +1,16 @@
 /** What the sync of a project's skills did (#305), as `--json` carries it in `result.skills`. */
 
-/** The project's skills folder, relative to its root: the one managed copy, committed (#983). */
-export const SKILLS_FOLDER = ".agents/skills/agboss";
+/** The folder every agent scans for skills, relative to the project's root (#983). */
+export const SKILLS_ROOT = ".agents/skills";
 
-/** The local link Claude Code and Cline find the skill through (also the folder 0.1.x wrote). */
-export const CLAUDE_SKILLS_LINK = ".claude/skills/agboss";
+/** The folder Claude Code and Cline scan: one local link per skill in it. */
+export const CLAUDE_SKILLS_ROOT = ".claude/skills";
+
+/** The project's folder of the skill `name`, relative to its root: the one managed copy, committed (#983, #999). */
+export const skillFolderOf = (name: string): string => `${SKILLS_ROOT}/${name}`;
+
+/** The local link Claude Code and Cline find the skill `name` through (for `agboss` also the folder 0.1.x wrote). */
+export const claudeLinkOf = (name: string): string => `${CLAUDE_SKILLS_ROOT}/${name}`;
 
 /** The prefix of the atomic swap's temporary folders, in `.agents/` (never in a scanned `skills/`). */
 export const TEMP_PREFIX = ".agboss-skills-";
@@ -19,8 +25,12 @@ export enum SkillsSyncStatus {
   Updated = "updated",
   /** The same version, a file missing or edited by hand: restored. */
   Repaired = "repaired",
+  /** A newer compatible revision of the same version, hash-verified (or an unhashed complete install): left as it is (#999). */
+  Preserved = "preserved",
   /** `"agboss": { "skills": false }` in package.json: nothing read or written. */
   Off = "off",
+  /** The whole sync ran (the result's `skills` say what became of each skill). */
+  Synced = "synced",
   /** Not synced: no `agboss` to take the skills from, or the folder could not be written. */
   Failed = "failed",
 }
@@ -36,6 +46,14 @@ export enum SkillsWarningCode {
   LinkFailed = "skills.link-failed",
   Shadowed = "skills.shadowed",
   OutsideProject = "skills.outside-project",
+  /** A complete install that carries no file hashes: kept, not verified (#999). */
+  Unverified = "skills.unverified",
+  /** A newer revision whose files no longer match its own hashes: kept, with how to recover (#999). */
+  CorruptRevision = "skills.corrupt-revision",
+  /** The skills on disk are for a newer `@agboss/core` than the project's: kept (#999). */
+  NewerThanCore = "skills.newer-than-core",
+  /** `@agboss/cli` and `@agboss/core` are not the same version (#999). */
+  CliVersionMismatch = "skills.cli-version-mismatch",
 }
 
 /** What the sync found at the Claude link. */
@@ -62,11 +80,15 @@ export interface SkillsWarning {
   readonly message: string;
 }
 
-/** `result.skills` of `agboss check --json` / `agboss generate --json`. */
-export interface SkillsSyncResult {
+/** What the sync did to one skill folder of the bundle (#999). */
+export interface SkillSyncResult {
+  /** The skill's folder name: `agboss`, `agboss-pipeline`, … */
+  readonly name: string;
   readonly status: SkillsSyncStatus;
-  /** The `agboss` version the folder is now for (unset when off or not synced). */
+  /** The `agboss` version the folder is now for (unset when not synced). */
   readonly version?: string;
+  /** The skills revision of the folder now (`0` for the bundle itself; unset when not synced). */
+  readonly revision?: number;
   /** The manifest's version before an update. */
   readonly previous?: string;
   readonly folder: string;
@@ -78,6 +100,15 @@ export interface SkillsSyncResult {
   readonly link?: SkillsLink;
   /** Set on the run that moved the 0.1.x folder `.claude/skills/agboss` to `folder`. */
   readonly moved?: { readonly from: string };
+}
+
+/** `result.skills` of `agboss check --sync-only --json` / `agboss skills sync --json` / `agboss generate --json`: every skill of the bundle. */
+export interface SkillsSyncResult {
+  /** `off` / `failed` for the whole sync, else the sync's one status: `synced`. */
+  readonly status: SkillsSyncStatus.Off | SkillsSyncStatus.Failed | SkillsSyncStatus.Synced;
+  /** The folder of every skill, relative to the project's root. */
+  readonly folder: string;
+  readonly skills: readonly SkillSyncResult[];
 }
 
 /** A sync's result and its warnings. */

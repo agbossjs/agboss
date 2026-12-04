@@ -1,6 +1,9 @@
 import { ExecutionError } from "../../../src/core/error-families/run-errors.js";
 import { describe, expect, it } from "vitest";
-import type { ExecutionHistoryRecord } from "../../../src/infrastructure/execution-history.repository.js";
+import {
+  ExecutionHistoryStatus,
+  type ExecutionHistoryRecord,
+} from "../../../src/infrastructure/execution-history.repository.js";
 import {
   ExecutionAuditEventKind,
   IdempotencyRunEventOutcome,
@@ -109,7 +112,7 @@ const orderRecord = (
     rootExecutionId: executionId,
     start: { name: "fault-order-workflow-start" },
     input: { orderId, decline: false },
-    status: "finished",
+    status: ExecutionHistoryStatus.Finished,
     finish: { name: "fault-order-workflow-finish" },
     output: { orderId },
     children: [],

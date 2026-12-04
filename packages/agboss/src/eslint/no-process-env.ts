@@ -50,8 +50,8 @@ const isEnvName = (member: TSESTree.MemberExpression): boolean =>
   (member.property.type === AST_NODE_TYPES.Literal && member.property.value === "env");
 
 export const noProcessEnv: TSESLint.RuleModule<ProcessEnvMessageId> = {
-  defaultOptions: [],
   meta: {
+    defaultOptions: [],
     type: "problem",
     docs: { description: "No raw `process.env`: `defineEnv` only" },
     messages: { raw: "`process.env` is read directly: {{advice}}." },

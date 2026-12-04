@@ -1,4 +1,13 @@
 import ts from "typescript";
+import { canonicalOrder } from "./closure-text.js";
+import { aliasChainFiles, starPathFiles } from "./closure-barrels.js";
+import {
+  externalLine,
+  externalLinesOf,
+  isRequireCall,
+  isSideEffectImport,
+} from "./closure-imports.js";
+import { isTopLevelCode, kindOf, nameOf, type EntryKind } from "./closure-entry.js";
 import { importTargetOf } from "./module-graph.js";
 import { normalizedTextOf } from "./normalize.js";
 import type { SourceProject } from "./source-project.js";
@@ -8,16 +17,25 @@ import type { SourceProject } from "./source-project.js";
  * and every top-level declaration of the project it refers to, transitively — a class, a function,
  * a constant, a type — resolved by the checker, through aliases and barrels. A reference the
  * checker cannot follow (an alias with no target), a namespace used as a value, or a dynamic
- * `import("./x.js")` falls back to the whole module: its every top-level statement. A dynamic import
- * whose argument is not a literal cannot be followed at all: the closure says so (`complete`).
- * Third-party packages, Node built-ins and the framework are not followed: they are the project's
- * dependencies, not its source. The component source digest (#1466) hashes it; the manifests
- * (#863, #1461) use that digest.
+ * `import("./x.js")`, a `require("./x.js")` or a bare `import "./x.js"` falls back to the whole
+ * module: its every top-level statement. A dynamic import or a `require` whose argument is not a
+ * literal cannot be followed at all: the closure says so (`complete`).
+ *
+ * Every file that contributes an entry contributes its top-level code too — each statement that is
+ * no declaration (`CFG.rate = 2;`, `A.prototype.run = …`, `register(A);`, an `if`, a loop): it runs
+ * when the file loads, so it can change the behaviour of a declaration that is referenced, and
+ * whether it refers to one by name is no test (`Object.assign(globalThis, …)`, a registry call).
+ * All of it, not only what mentions an included symbol: the cost is that an unrelated top-level
+ * statement of a file in the closure changes the text, which is the safe side for a digest.
+ *
+ * Third-party packages, Node built-ins and the framework are not followed — they are the project's
+ * dependencies, not its source — but the module and the imported name of each is part of the
+ * closure (`externals`): a different package, or a different function from it, is a different
+ * behaviour. The component source digest (#1466) hashes the text; the manifests (#863, #1461) use
+ * that digest.
  */
 
-/** What a top-level declaration is. */
-export type EntryKind =
-  "class" | "function" | "variable" | "enum" | "interface" | "type" | "namespace" | "other";
+export type { EntryKind };
 
 /** One top-level declaration of a closure; `via` says how it got in. */
 export interface ClosureEntry {
@@ -25,36 +43,21 @@ export interface ClosureEntry {
   /** The declared name; the names of a `const a, b` joined by a comma; `default` for `export default <expression>`. */
   readonly name: string;
   readonly kind: EntryKind;
-  readonly via: "root" | "reference" | "module";
+  readonly via: "root" | "reference" | "module" | "toplevel";
   readonly statement: ts.Statement;
 }
 
 /** The closure of one declaration. */
 export interface Closure {
   readonly root: ClosureEntry;
-  /** Every entry, the root included, by file then by position. */
+  /** Every entry, the root included, in the canonical order (decision 80 of #1453): declarations as the walk met them from the root, then top-level code file by file in source order. */
   readonly entries: readonly ClosureEntry[];
   /** The files the entries are in, sorted. */
   readonly files: readonly string[];
   /** False when a dynamic import with a computed argument was met: the closure may miss code. */
   readonly complete: boolean;
-}
-
-function kindOf(statement: ts.Statement): EntryKind {
-  if (ts.isClassDeclaration(statement)) return "class";
-  if (ts.isFunctionDeclaration(statement)) return "function";
-  if (ts.isVariableStatement(statement)) return "variable";
-  if (ts.isEnumDeclaration(statement)) return "enum";
-  if (ts.isInterfaceDeclaration(statement)) return "interface";
-  if (ts.isTypeAliasDeclaration(statement)) return "type";
-  return ts.isModuleDeclaration(statement) ? "namespace" : "other";
-}
-
-function nameOf(statement: ts.Statement): string {
-  if (ts.isVariableStatement(statement))
-    return statement.declarationList.declarations.map((one) => one.name.getText()).join(",");
-  const named = statement as ts.Statement & { name?: ts.Node };
-  return named.name?.getText() ?? "default";
+  /** What the closure's code takes from outside the project, sorted: `module#name` (`got#default`, `fs/promises#readFile`). */
+  readonly externals: readonly string[];
 }
 
 /** The mutable state of one walk. */
@@ -62,6 +65,8 @@ interface Walk {
   readonly project: SourceProject;
   readonly entries: Map<ts.Statement, ClosureEntry>;
   readonly queue: ts.Statement[];
+  readonly files: Set<string>;
+  readonly externals: Set<string>;
   complete: boolean;
   readonly boundary?: (statement: ts.Statement) => boolean;
 }
@@ -86,11 +91,42 @@ function add(walk: Walk, statement: ts.Statement, via: ClosureEntry["via"]): voi
     statement,
   });
   walk.queue.push(statement);
+  enterFile(walk, statement.getSourceFile(), file);
 }
 
+/** A file's first entry brings its top-level code and its bare imports in with it. */
+function enterFile(walk: Walk, source: ts.SourceFile, file: string): void {
+  if (walk.files.has(file)) return;
+  walk.files.add(file);
+  for (const statement of source.statements) {
+    if (isTopLevelCode(statement)) add(walk, statement, "toplevel");
+    else if (isSideEffectImport(statement) && ts.isStringLiteral(statement.moduleSpecifier))
+      followModule(walk, source, statement.moduleSpecifier.text, "(side-effect)");
+  }
+}
+
+/** A module named by a bare import, a dynamic import or a `require`: the project's, whole; another, as an external. */
+function followModule(walk: Walk, from: ts.SourceFile, specifier: string, name: string): void {
+  const target = importTargetOf(walk.project, from, specifier);
+  if (target.kind === "project") addModule(walk, target.path);
+  else {
+    const line = externalLine(walk.project, from, specifier, name);
+    if (line !== undefined) walk.externals.add(line);
+  }
+}
+
+/**
+ * A whole module: its declarations in the canonical order (by normalized text — no place in a file
+ * is part of the text), then its top-level code in source order.
+ */
 const addModule = (walk: Walk, path: string): void => {
-  for (const statement of walk.project.sourceFile(path)?.statements ?? [])
-    add(walk, statement, "module");
+  const statements = walk.project.sourceFile(path)?.statements ?? [];
+  const declarations = statements
+    .filter((one) => !isTopLevelCode(one))
+    .map((one) => [normalizedTextOf(one), one] as const)
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  for (const [, statement] of declarations) add(walk, statement, "module");
+  for (const statement of statements.filter(isTopLevelCode)) add(walk, statement, "module");
 };
 
 /** The top-level statement a declaration is part of. */
@@ -138,14 +174,42 @@ function addAliasModule(walk: Walk, alias: ts.Node): void {
   if (path !== undefined) addModule(walk, path);
 }
 
+/** The files a reference passes through on its way to its declaration contribute their top-level code. */
+function enterBarrels(
+  walk: Walk,
+  symbol: ts.Symbol,
+  declarations: readonly ts.Declaration[],
+): void {
+  const chain = aliasChainFiles(walk.project, symbol);
+  const targets = new Set(declarations.map((one) => one.getSourceFile()));
+  const [, imported] = chain;
+  const stars = imported === undefined ? [] : starPathFiles(walk.project, imported, targets);
+  for (const source of [...chain, ...stars]) {
+    const path = walk.project.pathOf(source);
+    if (path !== undefined) enterFile(walk, source, path);
+  }
+}
+
+/** What an identifier's symbol names in the end: its declarations, following the aliases. */
+function declarationsOf(
+  walk: Walk,
+  symbol: ts.Symbol,
+  id: ts.Identifier,
+): readonly ts.Declaration[] {
+  const isAlias = (symbol.flags & ts.SymbolFlags.Alias) !== 0;
+  const target = isAlias ? walk.project.checker.getAliasedSymbol(symbol) : symbol;
+  const declarations = target.declarations ?? [];
+  if (isAlias && declarations.length === 0) addAliasModule(walk, symbol.declarations?.[0] ?? id);
+  return declarations;
+}
+
 /** Follows one identifier to the declarations of the project it refers to. */
 function follow(walk: Walk, id: ts.Identifier): void {
-  const { checker } = walk.project;
   const symbol = symbolOf(walk, id);
   if (symbol === undefined) return;
-  const isAlias = (symbol.flags & ts.SymbolFlags.Alias) !== 0;
-  const declarations = (isAlias ? checker.getAliasedSymbol(symbol) : symbol).declarations ?? [];
-  if (declarations.length === 0 && isAlias) addAliasModule(walk, symbol.declarations?.[0] ?? id);
+  for (const line of externalLinesOf(walk.project, symbol)) walk.externals.add(line);
+  const declarations = declarationsOf(walk, symbol, id);
+  enterBarrels(walk, symbol, declarations);
   const asMember = ts.isPropertyAccessExpression(id.parent) && id.parent.expression === id;
   for (const declaration of declarations) takeDeclaration(walk, declaration, asMember);
 }
@@ -154,30 +218,24 @@ function isDynamicImport(node: ts.Node): node is ts.CallExpression {
   return ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword;
 }
 
-function followDynamic(walk: Walk, call: ts.CallExpression): void {
+/** `import("…")` and `require("…")`: a literal names the module; anything else cannot be followed. */
+function followModuleCall(walk: Walk, call: ts.CallExpression, name: string): void {
   const [argument] = call.arguments;
   if (argument === undefined || !ts.isStringLiteralLike(argument)) {
     walk.complete = false;
     return;
   }
-  const target = importTargetOf(walk.project, call.getSourceFile(), argument.text);
-  if (target.kind === "project") addModule(walk, target.path);
+  followModule(walk, call.getSourceFile(), argument.text, name);
 }
 
 function visit(walk: Walk, node: ts.Node): void {
   if (ts.isIdentifier(node)) follow(walk, node);
-  else if (isDynamicImport(node)) followDynamic(walk, node);
+  else if (isDynamicImport(node)) followModuleCall(walk, node, "(import)");
+  else if (isRequireCall(node)) followModuleCall(walk, node, "(require)");
   ts.forEachChild(node, (child) => {
     visit(walk, child);
   });
 }
-
-const byPlace = (left: ClosureEntry, right: ClosureEntry): number =>
-  left.file === right.file
-    ? left.statement.getStart() - right.statement.getStart()
-    : left.file < right.file
-      ? -1
-      : 1;
 
 /** The closure of the top-level `statement` of a project file. */
 export function closureOfStatement(
@@ -185,38 +243,30 @@ export function closureOfStatement(
   statement: ts.Statement,
   options: ClosureOptions = {},
 ): Closure {
-  const walk: Walk = { project, entries: new Map(), queue: [], complete: true, ...options };
+  const walk: Walk = {
+    project,
+    entries: new Map(),
+    queue: [],
+    files: new Set(),
+    externals: new Set(),
+    complete: true,
+    ...options,
+  };
   add(walk, statement, "root");
   for (const next of walk.queue)
     if (next === statement || walk.boundary?.(next) !== true) visit(walk, next);
-  const entries = [...walk.entries.values()].sort(byPlace);
+  const entries = canonicalOrder([...walk.entries.values()], [...walk.files]);
   const root = walk.entries.get(statement);
   if (root === undefined)
     throw new Error("closureOfStatement: the statement is not in the project");
   return {
     root,
     entries,
-    files: [...new Set(entries.map((one) => one.file))],
+    files: [...new Set(entries.map((one) => one.file))].sort(),
     complete: walk.complete,
+    externals: [...walk.externals].sort(),
   };
 }
 
-/** The normalized text of a whole closure: every entry's place and normalized declaration. */
-export const normalizedClosureText = (closure: Closure): string =>
-  closure.entries
-    .map((one) => `${one.file}#${one.name}\n${normalizedTextOf(one.statement)}`)
-    .join("\n");
-
-/** The top-level statement of `path` that declares `name` (a class, a function, a constant…); undefined for none. */
-export function declarationNamed(
-  project: SourceProject,
-  path: string,
-  name: string,
-): ts.Statement | undefined {
-  return project
-    .sourceFile(path)
-    ?.statements.find(
-      (statement) =>
-        !ts.isImportDeclaration(statement) && nameOf(statement).split(",").includes(name),
-    );
-}
+export { declarationNamed } from "./closure-entry.js";
+export { normalizedClosureText } from "./closure-text.js";

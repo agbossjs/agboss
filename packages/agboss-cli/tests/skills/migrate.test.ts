@@ -23,7 +23,8 @@ import { MANIFEST_FILE, readManifest } from "../../src/skills/manifest.js";
 import { REAL_REPLACE_OPS, type ReplaceOps } from "../../src/skills/replace.js";
 import { cliSkillsSource } from "../../src/skills/source.js";
 import { LinkStatus, SkillsSyncStatus, SkillsWarningCode } from "../../src/skills/status.js";
-import { skillsLines, syncSkills } from "../../src/skills/sync.js";
+import { skillsLines } from "../../src/skills/sync.js";
+import { syncAgboss as syncSkills } from "./agboss-skill.js";
 
 const REFERENCE = "references/02-flow-dsl-all-combinations.md";
 const version = cliSkillsSource()?.version ?? "";

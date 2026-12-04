@@ -97,9 +97,8 @@ describe("#268 AC8: agboss create", () => {
   });
 
   it("#983 AC1: AGENTS.md names .agents/skills/agboss and says Claude Code reads it through the link; no path of the old folder is left", () => {
-    expect(content("AGENTS.md")).toContain(
-      "Claude Code reads it through the `.claude/skills/agboss` link",
-    );
+    expect(content("AGENTS.md")).toContain("Claude Code reads each skill through its");
+    expect(content("AGENTS.md")).toContain("`.claude/skills/<name>` link");
     expect(content("AGENTS.md")).not.toContain(".claude/skills/agboss/references");
     expect(content("eslint.config.js")).toContain(".agents/skills/agboss/SKILL.md");
     expect(content(".graphifyignore").split("\n")).toEqual(
@@ -108,7 +107,7 @@ describe("#268 AC8: agboss create", () => {
   });
 
   it("#983 AC1: .gitattributes keeps the committed skills LF, so a CRLF checkout is no edit", () => {
-    expect(content(".gitattributes")).toContain(".agents/skills/agboss/** text eol=lf");
+    expect(content(".gitattributes")).toContain(".agents/skills/agboss*/** text eol=lf");
   });
 
   it("the code conventions (#280): explicit return types, fields named after their type, the contexts through deps", () => {

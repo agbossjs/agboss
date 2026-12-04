@@ -4,6 +4,18 @@ import { FALLBACK_MARK, isRecord } from "../finops/fallback-mark.js";
 import { priceOf } from "./cost.js";
 import type { EarlierShare, FallbackServer } from "./transport/stream-partial.js";
 
+/**
+ * `fields` without those set to `undefined`: a config or a message takes a field that is absent, and
+ * one that is `undefined` is not the same value (a key that is present, a `"id" in message`).
+ */
+export function presentFields<T extends Record<string, unknown>>(
+  fields: T,
+): { [K in keyof T]?: Exclude<T[K], undefined> } {
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as {
+    [K in keyof T]?: Exclude<T[K], undefined>;
+  };
+}
+
 /** The mark: who served, whether its table priced it, what providers before it spent (#1399). */
 const markOf = (server: FallbackServer, earlier: readonly EarlierShare[], isPriced: boolean) => ({
   provider: server.provider,
@@ -38,9 +50,11 @@ export function markedFallbackMessage(
     content: message.content,
     tool_calls: message.tool_calls ?? [],
     invalid_tool_calls: message.invalid_tool_calls ?? [],
-    additional_kwargs: message.additional_kwargs,
-    ...(message.usage_metadata === undefined ? {} : { usage_metadata: message.usage_metadata }),
-    ...(message.id === undefined ? {} : { id: message.id }),
+    ...presentFields({
+      additional_kwargs: message.additional_kwargs,
+      usage_metadata: message.usage_metadata,
+      id: message.id,
+    }),
     response_metadata: { ...metadata, usage: marked },
   });
 }

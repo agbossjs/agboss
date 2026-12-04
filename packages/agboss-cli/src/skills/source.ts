@@ -3,26 +3,39 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * Where the project skills come from (#305): the `skills/agboss/` folder of the `agboss` package the
- * project resolves — the nearest `node_modules/agboss` from the project up (workspaces hoisting,
- * pnpm symlinks) — else of the CLI's own `agboss`. Skills describe the API the project compiles
- * against, so the project's package wins.
+ * Where the project skills come from (#305, #999): every skill folder under `skills/` of the
+ * `@agboss/core` package the project resolves — the nearest `node_modules/@agboss/core` from the
+ * project up (workspaces hoisting, pnpm symlinks) — else of the CLI's own. Skills describe the API
+ * the project compiles against, so the project's package wins.
  */
 
-/** The skills folder inside the `agboss` package. */
-const SKILLS_FOLDER = join("skills", "agboss");
+/** The folder of the skills inside the package: one folder per skill, each with a `SKILL.md`. */
+const SKILLS_FOLDER = "skills";
 
-/** One `agboss` package with the skills it ships. */
+/** The skills revision of the bundle the package itself ships; an out-of-band update (#1000) raises it on disk. */
+const BUNDLE_REVISION = 0;
+
+/** One skill the package ships. */
+export interface SourceSkill {
+  /** The folder's name, which is the skill's: `agboss`, `agboss-pipeline`, `agboss-evolve`. */
+  readonly name: string;
+  /** The absolute path of the skill's folder in the package. */
+  readonly folder: string;
+}
+
+/** One `@agboss/core` package with the skills it ships. */
 export interface SkillsSource {
   /** The package's `version`: the version the skills are written for. */
   readonly version: string;
-  /** The absolute path of the package's `skills/agboss/`. */
-  readonly folder: string;
+  /** The skills revision the bundle is at. */
+  readonly revision: number;
+  /** Every skill the package ships, by name. */
+  readonly skills: readonly SourceSkill[];
   /** False when that version ships no skills (an `agboss` older than #305). */
   readonly hasSkills: boolean;
 }
 
-/** One file of the skills, by its path inside the skills folder (`references/02-….md`). */
+/** One file of a skill, by its path inside the skill's folder (`references/02-….md`). */
 export interface SkillFile {
   /** Relative, with `/` separators on every platform. */
   readonly path: string;
@@ -49,12 +62,18 @@ function versionOf(packageFolder: string): string | undefined {
   }
 }
 
-/** The skills of the `agboss` package in `packageFolder`. */
+/** The skills of the package in `packageFolder`: every folder of `skills/` that holds a `SKILL.md`. */
 function sourceIn(packageFolder: string): SkillsSource | undefined {
   const version = versionOf(packageFolder);
   if (version === undefined) return undefined;
-  const folder = join(packageFolder, SKILLS_FOLDER);
-  return { version, folder, hasSkills: existsSync(join(folder, "SKILL.md")) };
+  const root = join(packageFolder, SKILLS_FOLDER);
+  const skills = existsSync(root)
+    ? readdirSync(root, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && existsSync(join(root, entry.name, "SKILL.md")))
+        .map((entry) => ({ name: entry.name, folder: join(root, entry.name) }))
+        .sort((a, b) => (a.name < b.name ? -1 : 1))
+    : [];
+  return { version, revision: BUNDLE_REVISION, skills, hasSkills: skills.length > 0 };
 }
 
 /** The `agboss` this CLI is built on (its exact dependency). */
@@ -69,11 +88,11 @@ export function skillsSourceOf(root: string): SkillsSource | undefined {
   return (found === undefined ? undefined : sourceIn(found)) ?? cliSkillsSource();
 }
 
-/** Every file of the skills folder, sorted by path. */
-export function skillFilesOf(source: SkillsSource): readonly SkillFile[] {
-  return filesUnder(source.folder).map((path) => ({
+/** Every file of one skill's folder, sorted by path. */
+export function skillFilesOf(skill: SourceSkill): readonly SkillFile[] {
+  return filesUnder(skill.folder).map((path) => ({
     path,
-    content: readFileSync(join(source.folder, path), "utf8"),
+    content: readFileSync(join(skill.folder, path), "utf8"),
   }));
 }
 

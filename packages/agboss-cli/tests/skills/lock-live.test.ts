@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SkillsSyncStatus } from "../../src/skills/status.js";
-import { syncSkills } from "../../src/skills/sync.js";
+import { syncAgboss as syncSkills } from "./agboss-skill.js";
 import {
   child,
   deadPid,
@@ -48,7 +48,7 @@ describe("#1013 AC1 AC5: a live holder keeps its lock", () => {
     expect(warningsOf(held.lines)).toEqual([]);
     expect(held.status).toBe(SkillsSyncStatus.Updated);
     expect(warningsOf(waiter.lines)).toHaveLength(1);
-    expect(waiter.lines.join("\n")).toContain("another agboss check holds");
+    expect(waiter.lines.join("\n")).toContain("another agboss sync holds");
     expect(sync(root).result.status).toBe(SkillsSyncStatus.Current);
     expect(readdirSync(join(root, ".agents")).sort()).toEqual(["skills"]);
   }, 90_000);

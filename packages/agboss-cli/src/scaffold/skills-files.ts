@@ -2,7 +2,7 @@ import { linkClaudeSkills } from "../skills/link.js";
 import { skillsWarningText } from "../skills/lines.js";
 import { manifestOf, manifestText, MANIFEST_FILE } from "../skills/manifest.js";
 import { cliSkillsSource, skillFilesOf } from "../skills/source.js";
-import { SKILLS_FOLDER } from "../skills/status.js";
+import { skillFolderOf } from "../skills/status.js";
 import { applicationPathOf } from "./application-files.js";
 import { ScaffoldError } from "./errors.js";
 import type { Names } from "./names.js";
@@ -12,8 +12,8 @@ import type { FileToWrite } from "./write.js";
 /**
  * What `agboss create` writes for coding agents (#305): `AGENTS.md` (Cursor, Codex, …) and a
  * one-line `CLAUDE.md` importing it (Claude Code) — both the project's, written once and never
- * rewritten — and the skills of the CLI's own `agboss` in `.agents/skills/agboss/` (the one copy, committed;
- * #983) with their manifest, written as they ship (never formatted: `agboss check` compares their hashes) — and
+ * rewritten — and every skill of the CLI's own `agboss` (`agboss`, `agboss-pipeline`, `agboss-evolve`)
+ * in `.agents/skills/<name>/` (the one copy, committed; #983, #999) with its manifest, written as they ship (never formatted: `agboss check` compares their hashes) — and
  * graphify's two project files (#480): `.graphifyignore`, `.graphifyrc`, for the optional code graph.
  */
 export function codingAgentFiles(project: Names): FileToWrite[] {
@@ -22,7 +22,7 @@ export function codingAgentFiles(project: Names): FileToWrite[] {
     throw new ScaffoldError(
       "the agboss package of this CLI ships no skills — reinstall agboss-cli",
     );
-  const skills = skillFilesOf(source);
+  const skills = source.skills.map((skill) => ({ skill, files: skillFilesOf(skill) }));
   const variables = { title: project.title, application: applicationPathOf(project) };
   return [
     { path: "AGENTS.md", content: render("project/AGENTS.md.tmpl", variables) },
@@ -31,23 +31,31 @@ export function codingAgentFiles(project: Names): FileToWrite[] {
     { path: ".graphifyrc", content: render("project/graphifyrc.tmpl", {}) },
     // a checkout with CRLF would turn every skill file into a local edit (#983)
     { path: ".gitattributes", content: render("project/gitattributes.tmpl", {}) },
-    ...skills.map((file) => ({
-      path: `${SKILLS_FOLDER}/${file.path}`,
-      content: file.content,
-      isVerbatim: true,
-    })),
-    {
-      path: `${SKILLS_FOLDER}/${MANIFEST_FILE}`,
-      content: manifestText(manifestOf(source.version, skills)),
-      isVerbatim: true,
-    },
+    ...skills.flatMap(({ skill, files }) => [
+      ...files.map((file) => ({
+        path: `${skillFolderOf(skill.name)}/${file.path}`,
+        content: file.content,
+        isVerbatim: true,
+      })),
+      {
+        path: `${skillFolderOf(skill.name)}/${MANIFEST_FILE}`,
+        content: manifestText(manifestOf(source.version, files, source.revision)),
+        isVerbatim: true,
+      },
+    ]),
   ];
 }
 
 /**
- * The link `.claude/skills/agboss` → the written skills (#983), made after the files are on disk
- * (the files list holds files only). Never an error: the warning lines say what to run instead.
+ * The links `.claude/skills/<name>` → the written skills (#983, one per skill, #999), made after the
+ * files are on disk (the files list holds files only). Never an error: the warning lines say what
+ * to run instead.
  */
 export function linkProjectSkills(root: string): readonly string[] {
-  return linkClaudeSkills(root).warnings.map((warning) => `warning: ${skillsWarningText(warning)}`);
+  const names = cliSkillsSource()?.skills.map((skill) => skill.name) ?? [];
+  return names.flatMap((name) =>
+    linkClaudeSkills(root, name).warnings.map(
+      (warning) => `warning: ${skillsWarningText(warning)}`,
+    ),
+  );
 }

@@ -33,9 +33,11 @@ describe("#1321a: the storage components", () => {
     // @ts-expect-error an object driver is no database driver
     const wrong: DatabaseStorageOptions["driver"] = objects;
     expectTypeOf(wrong).not.toBeAny();
-    // @ts-expect-error a literal is no driver: only the factories make one
-    const literal: DatabaseStorageOptions["driver"] = { role: "database", backend: "x" };
-    expectTypeOf(literal).not.toBeAny();
+    // a literal is no driver: only the factories make one
+    expectTypeOf<{
+      role: "database";
+      backend: string;
+    }>().not.toExtend<DatabaseStorageOptions["driver"]>();
   });
 
   it("the two ttls are required, and the ledger's takes no Ttl.None", () => {

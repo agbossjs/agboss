@@ -9,12 +9,8 @@ import { describe, expect, it } from "vitest";
 import { fallbackMarkOf } from "../../../src/finops/fallback-mark.js";
 import { EventStreamError } from "../../../src/models/calls/event-stream-guard.js";
 import { ModelCost } from "../../../src/models/cost.js";
-import {
-  markedChunk,
-  presentFields,
-  streamedAnswer,
-  type Told,
-} from "../../../src/models/fallback-stream.js";
+import { presentFields } from "../../../src/models/fallback.js";
+import { markedChunk, streamedAnswer, type Told } from "../../../src/models/fallback-stream.js";
 import { usd } from "../../../src/units/index.js";
 
 class Tokens extends BaseCallbackHandler {
@@ -158,9 +154,9 @@ describe("markedChunk", () => {
       id: "msg-1",
       tool_calls: [{ id: "c1", name: "f", args: { a: 1 }, type: "tool_call" }],
       usage_metadata: { input_tokens: 1_000_000, output_tokens: 500_000, total_tokens: 1_500_000 },
-      additional_kwargs: { k: "v" },
       response_metadata: { finish_reason: "stop" },
     });
+    answer.additional_kwargs = { k: "v" };
 
     const marked = markedChunk(answer, { provider: "backup-provider", model: "backup/m", cost });
 

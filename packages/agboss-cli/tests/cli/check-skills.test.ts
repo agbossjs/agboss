@@ -35,10 +35,17 @@ describe("#305 AC4: agboss check syncs the project skills", () => {
       /^skills: \.agents\/skills\/agboss installed for agboss \S+ \(14 files\) · linked \.claude\/skills\/agboss\n/,
     );
     expect((envelope(call).result as { skills: unknown }).skills).toMatchObject({
-      status: "installed",
-      folder: ".agents/skills/agboss",
-      removed: [],
-      link: { path: ".claude/skills/agboss", status: "linked" },
+      status: "synced",
+      folder: ".agents/skills",
+      skills: [
+        {
+          name: "agboss",
+          status: "installed",
+          folder: ".agents/skills/agboss",
+          removed: [],
+          link: { path: ".claude/skills/agboss", status: "linked" },
+        },
+      ],
     });
   });
 

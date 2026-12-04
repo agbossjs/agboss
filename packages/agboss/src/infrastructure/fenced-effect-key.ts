@@ -18,7 +18,7 @@ import {
   type UnfingerprintedKeyOptions,
 } from "./fenced-effect-fingerprint.js";
 import type { OutboundCallIntent, OutboundCallRecord } from "./outbound-call-record.js";
-import type { OutboundCallStatus } from "./outbound-call.repository.js";
+import { OutboundCallStatus } from "./outbound-call-status.js";
 import { keyTextRuleOf } from "../core/errors.js";
 import type {
   EffectKey,
@@ -262,8 +262,7 @@ export const pendingOutboundCallOf = (
   ...intent,
   tenantId: key.tenantId,
   name: key.name,
-  // the enum's value (a value import would make a cycle with the store module at load)
-  status: "pending" as OutboundCallStatus.Pending,
+  status: OutboundCallStatus.Pending,
   token: key.token,
   leaseExecutionId: key.leaseExecutionId,
   ...businessFactsOf(key),

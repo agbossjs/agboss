@@ -4,16 +4,16 @@ import type {
   OutboundCallRecord,
   OutboundCallState,
 } from "./outbound-call-record.js";
-import type { OutboundCallStatus } from "./outbound-call.repository.js";
+import { OutboundCallStatus } from "./outbound-call-status.js";
 
 /**
  * How a store changes an intent (#505, #508, #658), as plain functions on its record — the
  * in-memory and SQLite stores apply them inside their fenced step; a store of SQL repeats them in
- * its `UPDATE … WHERE`. No value import of the store module (a cycle at load): the status values
- * are its enum's.
+ * its `UPDATE … WHERE`. The status values are the enum of its own file, not of the store module (a
+ * cycle at load).
  */
 
-const PENDING = "pending" as OutboundCallStatus.Pending;
+const PENDING = OutboundCallStatus.Pending;
 
 /** Whether `found` is still as `expected`. */
 export const isInState = (found: OutboundCallRecord, expected: OutboundCallState): boolean =>

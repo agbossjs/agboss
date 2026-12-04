@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { SkillsSyncStatus, SkillsWarningCode } from "../../src/skills/status.js";
-import { syncSkills } from "../../src/skills/sync.js";
+import { syncAgboss as syncSkills } from "./agboss-skill.js";
 import { noHome, oldProject } from "./lock-helpers.js";
 
 describe("#1013 (a): the project's links in the skills folder", () => {

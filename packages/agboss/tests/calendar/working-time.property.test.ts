@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { WorkingWeek, type WorkingCalendarHandler } from "../../src/index.js";
 import { workingTimeBefore } from "../../src/calendar/working-week.js";
 import { workDays, workHours, workMin, type WorkingDuration } from "../../src/units/index.js";
-import { ALL_DAYS, WEEKDAYS } from "./helpers.js";
+import { ALL_DAYS, WEEKDAYS, weekdaysOf } from "./helpers.js";
 import {
   DAY,
   MINUTE,
@@ -60,7 +60,7 @@ const clock = (minutes: number): string =>
 
 const optionsOf = (grid: OracleGrid) => ({
   timeZone: grid.zone,
-  days: [...grid.days],
+  days: weekdaysOf(grid.days),
   hours: grid.hours.map(([from, to]) => ({
     from: clock(from),
     to: to === 1440 ? "24:00" : clock(to),

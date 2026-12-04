@@ -11,15 +11,10 @@ import { LinkedPathError, linkedBelow } from "./containment.js";
 import type { LinkOps } from "./link.js";
 import { readManifest, type SkillsManifest } from "./manifest.js";
 import { ownLinksOf, staysInside } from "./own-links.js";
-import { planSync, type SyncPlan } from "./plan.js";
+import { planSync, type PlanSource, type SyncPlan } from "./plan.js";
 import type { KeptFile, ReplaceOps } from "./replace.js";
 import type { SkillFile } from "./source.js";
-import {
-  CLAUDE_SKILLS_LINK,
-  SKILLS_FOLDER,
-  SkillsWarningCode,
-  type SkillsWarning,
-} from "./status.js";
+import { claudeLinkOf, skillFolderOf, SkillsWarningCode, type SkillsWarning } from "./status.js";
 
 /**
  * The move of a 0.1.x project's skills (#983): a real, managed `.claude/skills/agboss/` becomes
@@ -40,8 +35,8 @@ export type Legacy =
   | { readonly kind: "linked"; readonly parent: string };
 
 /** Classifies the legacy path with `lstat`, so a link is not followed. */
-export function legacyOf(root: string, ops: LinkOps): Legacy {
-  const found = legacyAt(root, ops);
+export function legacyOf(root: string, name: string, ops: LinkOps): Legacy {
+  const found = legacyAt(root, name, ops);
   if (found.kind !== "managed") return found;
   // a link in a parent folder: the move would act on the link's target, not on this project's folder
   for (const parent of [".claude", join(".claude", "skills")])
@@ -49,8 +44,8 @@ export function legacyOf(root: string, ops: LinkOps): Legacy {
   return found;
 }
 
-function legacyAt(root: string, ops: LinkOps): Exclude<Legacy, { kind: "linked" }> {
-  const folder = join(root, CLAUDE_SKILLS_LINK);
+function legacyAt(root: string, name: string, ops: LinkOps): Exclude<Legacy, { kind: "linked" }> {
+  const folder = join(root, claudeLinkOf(name));
   const found = ops.lstat(folder);
   if (found === undefined || found.isSymbolicLink() || !found.isDirectory())
     return { kind: "other" };
@@ -63,13 +58,14 @@ function legacyAt(root: string, ops: LinkOps): Exclude<Legacy, { kind: "linked" 
  * `.agents/skills/agboss/` are still synced; the old folder is left as it is, and so is the link
  * step. The user makes the parent a real folder, or moves the folder by hand.
  */
-export const linkedLegacyWarning = (parent: string): SkillsWarning => ({
+export const linkedLegacyWarning = (parent: string, name: string): SkillsWarning => ({
   code: SkillsWarningCode.LinkBlocked,
-  message: `${parent} is a link — the 0.1.x folder ${CLAUDE_SKILLS_LINK}/ is not moved through it, and Claude Code keeps reading that old copy; make ${parent} a real folder (or move ${CLAUDE_SKILLS_LINK}/ to ${SKILLS_FOLDER}/ by hand) and run npx agboss check`,
+  message: `${parent} is a link — the 0.1.x folder ${claudeLinkOf(name)}/ is not moved through it, and Claude Code keeps reading that old copy; make ${parent} a real folder (or move ${claudeLinkOf(name)}/ to ${skillFolderOf(name)}/ by hand) and run npx agboss skills sync`,
 });
 
 /** The text of the move's warning: what moved, what to commit, what to fix in `.gitignore`. */
-const MOVED = `${CLAUDE_SKILLS_LINK}/ moved to ${SKILLS_FOLDER}/ (one copy for every coding agent): commit ${SKILLS_FOLDER}/; ${CLAUDE_SKILLS_LINK} is now a local link to it — in .gitignore replace the old "${CLAUDE_SKILLS_LINK}/" line with "${CLAUDE_SKILLS_LINK}" (no trailing slash)`;
+const movedText = (name: string): string =>
+  `${claudeLinkOf(name)}/ moved to ${skillFolderOf(name)}/ (one copy for every coding agent): commit ${skillFolderOf(name)}/; ${claudeLinkOf(name)} is now a local link to it — in .gitignore replace the old "${claudeLinkOf(name)}/" line with "${claudeLinkOf(name)}" (no trailing slash)`;
 
 /** The plan of the old folder against its manifest, and what the new one keeps from it. */
 export interface LegacyPlan {
@@ -85,15 +81,17 @@ export interface LegacyPlan {
  */
 export function legacyPlanOf(
   root: string,
+  name: string,
   legacy: Extract<Legacy, { kind: "managed" }>,
   files: readonly SkillFile[],
-  version: string,
+  source: PlanSource,
 ): LegacyPlan {
-  const plan = planSync(legacy.folder, legacy.manifest, files, version);
+  const plan = planSync(legacy.folder, legacy.manifest, files, source);
   const links = ownLinksOf(
     root,
+    name,
     files.map((file) => file.path),
-    CLAUDE_SKILLS_LINK,
+    claudeLinkOf(name),
   );
   return {
     plan,
@@ -106,16 +104,16 @@ export function legacyPlanOf(
 }
 
 /** Removes the old folder and says it moved; a removal that fails leaves it for the next run. */
-export function removeLegacy(folder: string, ops: ReplaceOps): SkillsWarning[] {
+export function removeLegacy(folder: string, name: string, ops: ReplaceOps): SkillsWarning[] {
   try {
     ops.rm(folder);
-    return [{ code: SkillsWarningCode.Moved, message: MOVED }];
+    return [{ code: SkillsWarningCode.Moved, message: movedText(name) }];
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     return [
       {
         code: SkillsWarningCode.SyncFailed,
-        message: `${CLAUDE_SKILLS_LINK}/ not removed: ${reason} — the next agboss check finishes the move`,
+        message: `${claudeLinkOf(name)}/ not removed: ${reason} — the next agboss skills sync finishes the move`,
       },
     ];
   }
@@ -126,11 +124,11 @@ export function removeLegacy(folder: string, ops: ReplaceOps): SkillsWarning[] {
  * half-migrated layout must not make the move write outside the project (#983 D2). Nothing is
  * written before every path is checked.
  */
-export function assertCarryable(target: string, kept: readonly KeptFile[]): void {
+export function assertCarryable(target: string, name: string, kept: readonly KeptFile[]): void {
   for (const file of kept) {
     const parent = dirname(file.path);
     const linked = parent === "." ? undefined : linkedBelow(target, parent);
-    if (linked !== undefined) throw new LinkedPathError(`${SKILLS_FOLDER}/${linked}`);
+    if (linked !== undefined) throw new LinkedPathError(`${skillFolderOf(name)}/${linked}`);
   }
 }
 
@@ -155,7 +153,7 @@ function copyEntry(file: KeptFile, to: string): void {
  * Saves the old folder's `file` as `<name>.legacy` beside the copy's `to`, which holds something
  * else (`.legacy.2` … when that name is another content's): the copy's entry stays, nothing is lost.
  */
-function saveLegacy(file: KeptFile, to: string, isFile: boolean): SkillsWarning {
+function saveLegacy(file: KeptFile, name: string, to: string, isFile: boolean): SkillsWarning {
   let copy = `${to}.legacy`;
   for (let n = 2; lstatSync(copy, { throwIfNoEntry: false }) !== undefined; n += 1) {
     if (sameFile(file.from, copy)) break;
@@ -163,11 +161,11 @@ function saveLegacy(file: KeptFile, to: string, isFile: boolean): SkillsWarning 
   }
   if (lstatSync(copy, { throwIfNoEntry: false }) === undefined) copyEntry(file, copy);
   const what = isFile
-    ? `differs from ${CLAUDE_SKILLS_LINK}/${file.path} — kept the ${SKILLS_FOLDER} one`
-    : `is a link or a folder where ${CLAUDE_SKILLS_LINK}/${file.path} has an own entry — kept as it is`;
+    ? `differs from ${claudeLinkOf(name)}/${file.path} — kept the ${skillFolderOf(name)} one`
+    : `is a link or a folder where ${claudeLinkOf(name)}/${file.path} has an own entry — kept as it is`;
   return {
     code: SkillsWarningCode.UnmanagedFile,
-    message: `${SKILLS_FOLDER}/${file.path} ${what}; the old content is saved as ${SKILLS_FOLDER}/${copy.slice(to.length - file.path.length)}`,
+    message: `${skillFolderOf(name)}/${file.path} ${what}; the old content is saved as ${skillFolderOf(name)}/${copy.slice(to.length - file.path.length)}`,
   };
 }
 
@@ -179,24 +177,25 @@ function saveLegacy(file: KeptFile, to: string, isFile: boolean): SkillsWarning 
  */
 export function carryOver(
   root: string,
+  name: string,
   target: string,
   kept: readonly KeptFile[],
 ): SkillsWarning[] {
-  assertCarryable(target, kept);
+  assertCarryable(target, name, kept);
   const warnings: SkillsWarning[] = [];
   for (const file of kept) {
     const to = join(target, file.path);
     if (file.isLink === true && !staysInside(root, file.from, to)) {
       warnings.push({
         code: SkillsWarningCode.UnmanagedFile,
-        message: `${SKILLS_FOLDER}/${file.path} is a link that leaves the project from its new place — not created; put project rules in AGENTS.md`,
+        message: `${skillFolderOf(name)}/${file.path} is a link that leaves the project from its new place — not created; put project rules in AGENTS.md`,
       });
       continue;
     }
     // lstat: a dangling link at `to` is "there" — copying would write through it
     const there = lstatSync(to, { throwIfNoEntry: false });
     if (there !== undefined) {
-      if (!sameFile(file.from, to)) warnings.push(saveLegacy(file, to, there.isFile()));
+      if (!sameFile(file.from, to)) warnings.push(saveLegacy(file, name, to, there.isFile()));
       continue;
     }
     mkdirSync(dirname(to), { recursive: true });

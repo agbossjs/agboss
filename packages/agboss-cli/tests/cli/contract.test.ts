@@ -42,7 +42,8 @@ describe("#198 AC1: every command has --help and a --json description", () => {
   );
 
   it("#268 AC1, AC2, AC8: every command but hub, explain, create and help takes --application; the run commands --start", async () => {
-    const all = envelope(await agboss(["help", "--json"])).result as Described[];
+    const all = (envelope(await agboss(["help", "--json"])).result as { commands: Described[] })
+      .commands;
     const takes = (c: Described, flag: string): boolean =>
       c.options.some((o) => o.flag === flag) ||
       (c.subcommands ?? []).some((sub) => takes(sub, flag));
@@ -52,7 +53,7 @@ describe("#198 AC1: every command has --help and a --json description", () => {
     expect(taking("--start")).toEqual(["chat", "run", "eval", "replay", "golden", "compare"]);
     expect(
       all.map((c) => c.name).filter((name) => !taking("--application").includes(name)),
-    ).toEqual(["hub", "signers", "explain", "create", "help"]); // the hub reads files, never a project (#401); signers reads the registry in the working directory (#1467); explain reads a catalog (#1325c); migrate db takes one (#1321f)
+    ).toEqual(["hub", "signers", "explain", "skills", "create", "help"]); // the hub reads files, never a project (#401); signers reads the registry in the working directory (#1467); explain reads a catalog (#1325c); skills works on the project's folders (#999); migrate db takes one (#1321f)
     // generate's --workflow is a workflow's full name, found in the application (#268 AC8)
     expect(taking("--workflow")).toEqual(["generate"]);
   });

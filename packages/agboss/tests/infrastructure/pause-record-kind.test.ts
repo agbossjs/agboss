@@ -26,9 +26,7 @@ describe("#801: a pause's kind", () => {
     expect(kind).toBe(PauseKind.ExternalTask);
 
     expect(() => isApprovalPause(lost)).toThrow(/pause q-lost: kind undefined is no PauseKind/);
-    expect(() => isQuestionPause({ kind: "approve" as PauseKind, pauseId: "x" })).toThrow(
-      TypeError,
-    );
+    expect(() => isQuestionPause({ kind: "approve" as never, pauseId: "x" })).toThrow(TypeError);
   });
 });
 

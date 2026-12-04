@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { LOCK_NAME } from "../../src/skills/lock.js";
 import { LinkStatus, SkillsSyncStatus } from "../../src/skills/status.js";
 import { linkClaudeSkills, REAL_LINK_OPS, type LinkOps } from "../../src/skills/link.js";
-import { syncSkills } from "../../src/skills/sync.js";
+import { syncAgboss as syncSkills } from "./agboss-skill.js";
 import { deadPid, thisHost, writeLock } from "./lock-helpers.js";
 
 const child = new URL("../fixtures/cli/skills-sync-child.ts", import.meta.url).pathname;
@@ -99,7 +99,7 @@ describe("#983 D3: concurrent syncs", () => {
       },
     };
 
-    const done = linkClaudeSkills(root, racing);
+    const done = linkClaudeSkills(root, "agboss", racing);
 
     expect(done).toEqual({ status: LinkStatus.Current, warnings: [] });
   });
@@ -120,6 +120,6 @@ describe("#983 D3: concurrent syncs", () => {
       },
     };
 
-    expect(linkClaudeSkills(root, racing).status).toBe(LinkStatus.Failed);
+    expect(linkClaudeSkills(root, "agboss", racing).status).toBe(LinkStatus.Failed);
   });
 });

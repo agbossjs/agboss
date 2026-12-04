@@ -3,15 +3,15 @@ import { dirname, join, relative } from "node:path";
 import { outsideProject, outsideWarning } from "./containment.js";
 import { readManifest } from "./manifest.js";
 import {
-  CLAUDE_SKILLS_LINK,
+  claudeLinkOf,
   LinkStatus,
-  SKILLS_FOLDER,
+  skillFolderOf,
   SkillsWarningCode,
   type SkillsWarning,
 } from "./status.js";
 
 /**
- * The link `.claude/skills/agboss` → `.agents/skills/agboss` (#983): Claude Code and Cline read
+ * The link `.claude/skills/<name>` → `.agents/skills/<name>` (#983, one per skill, #999): Claude Code and Cline read
  * only `.claude/skills/`, every other agent reads the committed folder. A POSIX relative symlink,
  * on Windows a junction (the one link type that needs no rights). Never a second copy: a link that
  * cannot be made is a warning with the command to run. Checked on every sync, the copy current or
@@ -83,17 +83,17 @@ function comparable(path: string, platform: NodeJS.Platform): string {
 const warning = (code: SkillsWarningCode, message: string): SkillsWarning => ({ code, message });
 
 /** The command that makes the link by hand. */
-const manualCommand = (platform: NodeJS.Platform): string =>
+const manualCommand = (platform: NodeJS.Platform, name: string): string =>
   platform === "win32"
-    ? `mklink /J ${CLAUDE_SKILLS_LINK.replaceAll("/", "\\")} ${SKILLS_FOLDER.replaceAll("/", "\\")}`
-    : `mkdir -p .claude/skills && ln -s ../../${SKILLS_FOLDER} ${CLAUDE_SKILLS_LINK}`;
+    ? `mklink /J ${claudeLinkOf(name).replaceAll("/", "\\")} ${skillFolderOf(name).replaceAll("/", "\\")}`
+    : `mkdir -p .claude/skills && ln -s ../../${skillFolderOf(name)} ${claudeLinkOf(name)}`;
 
-const blocked = (reason: string): LinkOutcome => ({
+const blocked = (reason: string, name: string): LinkOutcome => ({
   status: LinkStatus.Blocked,
   warnings: [
     warning(
       SkillsWarningCode.LinkBlocked,
-      `${reason} — Claude Code and Cline will not see the agboss skill; move your files out and run npx agboss check`,
+      `${reason} — Claude Code and Cline will not see the ${name} skill; move your files out and run npx agboss skills sync`,
     ),
   ],
 });
@@ -117,7 +117,7 @@ function isLinkedTo(path: string, copy: string, ops: LinkOps): boolean {
 }
 
 /** Makes the link at `path` to `copy`; a failure is a warning with the manual command. */
-function create(path: string, copy: string, ops: LinkOps): LinkOutcome {
+function create(path: string, copy: string, name: string, ops: LinkOps): LinkOutcome {
   try {
     ops.mkdir(dirname(path));
     if (ops.platform === "win32") ops.symlink(copy, path, "junction");
@@ -133,7 +133,7 @@ function create(path: string, copy: string, ops: LinkOps): LinkOutcome {
       warnings: [
         warning(
           SkillsWarningCode.LinkFailed,
-          `${CLAUDE_SKILLS_LINK} not linked: ${reason} — Claude Code and Cline will not see the agboss skill until you run: ${manualCommand(ops.platform)}`,
+          `${claudeLinkOf(name)} not linked: ${reason} — Claude Code and Cline will not see the ${name} skill until you run: ${manualCommand(ops.platform, name)}`,
         ),
       ],
     };
@@ -141,20 +141,23 @@ function create(path: string, copy: string, ops: LinkOps): LinkOutcome {
 }
 
 /** The existing link at `path`: kept when it is right, replaced when it is agboss's or dangling. */
-function checkLink(path: string, copy: string, ops: LinkOps): LinkOutcome {
+function checkLink(path: string, copy: string, name: string, ops: LinkOps): LinkOutcome {
   const resolved = ops.realpath(path);
   const wanted = ops.realpath(copy);
-  if (resolved === undefined) return replaced(path, copy, ops);
+  if (resolved === undefined) return replaced(path, copy, name, ops);
   if (
     wanted !== undefined &&
     comparable(resolved, ops.platform) === comparable(wanted, ops.platform)
   )
     return { status: LinkStatus.Current, warnings: [] };
-  if (readManifest(resolved) !== undefined) return replaced(path, copy, ops);
-  return blocked(`${CLAUDE_SKILLS_LINK} is a link to ${resolved}, not to ${SKILLS_FOLDER} — kept`);
+  if (readManifest(resolved) !== undefined) return replaced(path, copy, name, ops);
+  return blocked(
+    `${claudeLinkOf(name)} is a link to ${resolved}, not to ${skillFolderOf(name)} — kept`,
+    name,
+  );
 }
 
-function replaced(path: string, copy: string, ops: LinkOps): LinkOutcome {
+function replaced(path: string, copy: string, name: string, ops: LinkOps): LinkOutcome {
   try {
     ops.unlink(path);
   } catch (error) {
@@ -164,26 +167,31 @@ function replaced(path: string, copy: string, ops: LinkOps): LinkOutcome {
       warnings: [
         warning(
           SkillsWarningCode.LinkFailed,
-          `${CLAUDE_SKILLS_LINK} not relinked: ${reason} — remove it and run: ${manualCommand(ops.platform)}`,
+          `${claudeLinkOf(name)} not relinked: ${reason} — remove it and run: ${manualCommand(ops.platform, name)}`,
         ),
       ],
     };
   }
-  return create(path, copy, ops);
+  return create(path, copy, name, ops);
 }
 
-/** Links `.claude/skills/agboss` to the project's skills folder; never throws. */
-export function linkClaudeSkills(root: string, ops: LinkOps = REAL_LINK_OPS): LinkOutcome {
-  const path = join(root, CLAUDE_SKILLS_LINK);
-  const copy = join(root, SKILLS_FOLDER);
+/** Links `.claude/skills/<name>` to the project's folder of that skill; never throws. */
+export function linkClaudeSkills(
+  root: string,
+  name: string,
+  ops: LinkOps = REAL_LINK_OPS,
+): LinkOutcome {
+  const path = join(root, claudeLinkOf(name));
+  const copy = join(root, skillFolderOf(name));
   try {
-    const outside = outsideProject(root, ops);
+    const outside = outsideProject(root, ops, [name]);
     if (outside !== undefined)
       return { status: LinkStatus.Blocked, warnings: [outsideWarning(outside)] };
     const found = ops.lstat(path);
-    if (found === undefined) return create(path, copy, ops);
-    if (!found.isSymbolicLink()) return blocked(`${CLAUDE_SKILLS_LINK}/ is not managed by agboss`);
-    return checkLink(path, copy, ops);
+    if (found === undefined) return create(path, copy, name, ops);
+    if (!found.isSymbolicLink())
+      return blocked(`${claudeLinkOf(name)}/ is not managed by agboss`, name);
+    return checkLink(path, copy, name, ops);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     return {
@@ -191,7 +199,7 @@ export function linkClaudeSkills(root: string, ops: LinkOps = REAL_LINK_OPS): Li
       warnings: [
         warning(
           SkillsWarningCode.LinkFailed,
-          `${CLAUDE_SKILLS_LINK} not linked: ${reason} — run: ${manualCommand(ops.platform)}`,
+          `${claudeLinkOf(name)} not linked: ${reason} — run: ${manualCommand(ops.platform, name)}`,
         ),
       ],
     };

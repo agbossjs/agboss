@@ -5,7 +5,7 @@
  * of each task state, and how a pending accept is reconciled by peer.
  */
 import { LimitError } from "../../../src/core/error-families/limit-errors.js";
-import { TaskState, type Task } from "@a2a-js/sdk";
+import { Role, TaskState, type Task } from "@a2a-js/sdk";
 import type { Client } from "@a2a-js/sdk/client";
 import {
   JsonRpcTaskNotFoundError,
@@ -565,7 +565,7 @@ const taskIn = (state: TaskState | undefined, metadata?: Record<string, unknown>
                   messageId: "s",
                   contextId: "c-1",
                   taskId: "t-1",
-                  role: 2,
+                  role: Role.ROLE_AGENT,
                   parts: [],
                   metadata,
                   extensions: [],
@@ -759,7 +759,7 @@ describe("reconciling a pending accept, by peer", () => {
       messageId,
       contextId: "c-1",
       taskId: "t-1",
-      role: 1,
+      role: Role.ROLE_USER,
       parts: [],
       metadata: undefined,
       extensions: [],

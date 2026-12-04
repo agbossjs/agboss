@@ -60,7 +60,7 @@ export const BudgetOverlaySchema = z
     maxTokens: z.union([z.number().int().positive(), envValue]).optional(),
   })
   .refine((one) => one.maxSpend !== undefined || one.maxTokens !== undefined, {
-    message: "give maxSpend and/or maxTokens",
+    error: "give maxSpend and/or maxTokens",
   });
 
 /** How long something is kept: milliseconds above 0, or `Ttl.Forever` (`"forever"`). */
@@ -74,7 +74,7 @@ export const MemoryOverlaySchema = z
     turnsBetweenCompactions: z.number().int().positive().optional(),
   })
   .refine((one) => Object.keys(one).length > 0, {
-    message: "give ttl, uncompactedTurns and/or turnsBetweenCompactions",
+    error: "give ttl, uncompactedTurns and/or turnsBetweenCompactions",
   });
 
 /** A deadline or a reminder: a plain duration in milliseconds, or working time (`.config.ts`), at least one second. */
@@ -84,7 +84,7 @@ const timeSpan = z.custom<unknown>(isPauseTimeout, "a duration of at least one s
 export const PauseTargetOverlaySchema = z
   .strictObject({ timeout: timeSpan.optional(), remindBefore: timeSpan.optional() })
   .refine((one) => one.timeout !== undefined || one.remindBefore !== undefined, {
-    message: "give timeout and/or remindBefore",
+    error: "give timeout and/or remindBefore",
   });
 
 const wholeFrom1 = z.number().int().positive();
@@ -108,7 +108,7 @@ export const FilePolicyOverlaySchema = z
       })
       .optional(),
   })
-  .refine((one) => Object.keys(one).length > 0, { message: "give at least one limit" });
+  .refine((one) => Object.keys(one).length > 0, { error: "give at least one limit" });
 
 /** What a profile changes of one `@DatabaseStorage`, by its name: how long its rows are kept. */
 export const DatabaseStorageOverlaySchema = z
@@ -119,7 +119,7 @@ export const DatabaseStorageOverlaySchema = z
     ledgerEntriesTtl: keptFor.optional(),
   })
   .refine((one) => Object.keys(one).length > 0, {
-    message: "give auditLogTtl and/or ledgerEntriesTtl",
+    error: "give auditLogTtl and/or ledgerEntriesTtl",
   });
 
 /** What a profile changes of one `@Channel`, by its name: its closed pauses' keep time and a call's bound. */
@@ -129,7 +129,7 @@ export const ChannelOverlaySchema = z
     timeout: z.number().positive().optional(),
   })
   .refine((one) => one.ttl !== undefined || one.timeout !== undefined, {
-    message: "give ttl and/or timeout",
+    error: "give ttl and/or timeout",
   });
 
 /** A text, or a `defineEnv` value in a `.config.ts`. */
@@ -143,7 +143,7 @@ export const A2AEndpointOverlaySchema = z.strictObject({
       messages: z.number().positive().optional(),
     })
     .refine((one) => one.tasks !== undefined || one.messages !== undefined, {
-      message: "give tasks and/or messages",
+      error: "give tasks and/or messages",
     }),
 });
 
@@ -155,7 +155,7 @@ export const A2AAgentOverlaySchema = z
     timeout: z.number().positive().optional(),
     costPerCall: z.number().nonnegative().optional(),
   })
-  .refine((one) => Object.keys(one).length > 0, { message: "give at least one setting" });
+  .refine((one) => Object.keys(one).length > 0, { error: "give at least one setting" });
 
 /** What a profile changes of one `@McpServer`, by its name. */
 export const McpServerOverlaySchema = z
@@ -167,7 +167,7 @@ export const McpServerOverlaySchema = z
     command: textOrEnv.optional(),
     args: z.array(textOrEnv).optional(),
   })
-  .refine((one) => Object.keys(one).length > 0, { message: "give at least one setting" });
+  .refine((one) => Object.keys(one).length > 0, { error: "give at least one setting" });
 
 /** What a profile changes of the application's `@Mesh`, by its name. */
 export const MeshOverlaySchema = z
@@ -177,7 +177,7 @@ export const MeshOverlaySchema = z
     envelopeTtl: z.number().positive().optional(),
     maxClockSkew: z.number().nonnegative().optional(),
   })
-  .refine((one) => Object.keys(one).length > 0, { message: "give at least one limit" });
+  .refine((one) => Object.keys(one).length > 0, { error: "give at least one limit" });
 
 /** What a profile changes of one workflow's config: constants only. */
 export const WorkflowOverlaySchema = z.strictObject({
@@ -197,7 +197,7 @@ export const WorkflowOverlaySchema = z.strictObject({
       maxPathDepth: z.number().int().nonnegative().optional(),
       maxConcurrency: z.number().int().positive().optional(),
     })
-    .refine((one) => Object.keys(one).length > 0, { message: "give at least one limit" })
+    .refine((one) => Object.keys(one).length > 0, { error: "give at least one limit" })
     .optional(),
   /** A `@Memory`'s compaction settings by its name: its model, turns between compactions, queue. */
   memories: z.record(z.string(), deepPartial(CompactionSettingsSchema)).optional(),

@@ -58,8 +58,8 @@ function namesModule(callee: TSESTree.Expression): boolean {
 const REFERENCE_TYPES = /^\/\s*<reference\s+types\s*=\s*["']([^"']+)["']/u;
 
 export const noInternalImport: TSESLint.RuleModule<InternalImportMessageId> = {
-  defaultOptions: [],
   meta: {
+    defaultOptions: [],
     type: "problem",
     docs: { description: "No import of @agboss/core/internal: the public entries only" },
     messages: { internal: "`{{module}}` is not for projects: {{advice}}." },

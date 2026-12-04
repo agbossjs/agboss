@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   ModelFailure,
   OpenRouterDriver,
+  type ProviderSort,
+  type Quantization,
   QueueBalancingStrategy,
   RateLimitPolicy,
   RetryPolicy,
@@ -14,15 +16,18 @@ describe("AC6: an OpenRouter driver's routing is typed (compile time)", () => {
     const key = secret("OPENROUTER_API_KEY");
     // @ts-expect-error — `provder` is not an OpenRouter option
     const typo = () => OpenRouterDriver({ apiKey: key, provder: { ignore: ["Inceptron"] } });
-    // @ts-expect-error — `sort` takes "price" | "throughput" | "latency"
-    const wrongValue = () => OpenRouterDriver({ apiKey: key, routing: { sort: "cheapest" } });
+    // `sort` takes "price" | "throughput" | "latency"
+    expectTypeOf<"cheapest">().not.toExtend<ProviderSort>();
+    const wrongValue = () =>
+      OpenRouterDriver({ apiKey: key, routing: { sort: "cheapest" as never } });
     // @ts-expect-error — #395 S8: the TypeScript API is camelCase (`allowFallbacks`)
     const snake = () => OpenRouterDriver({ apiKey: key, routing: { allow_fallbacks: false } });
+    // `quantizations` takes Quantization members
+    expectTypeOf<"bf17">().not.toExtend<Quantization>();
     const wrongQuantization = () =>
       OpenRouterDriver({
         apiKey: key,
-        // @ts-expect-error — `quantizations` takes Quantization members
-        routing: { quantizations: ["bf17"] },
+        routing: { quantizations: ["bf17" as never] },
       });
 
     expect([typo, wrongValue, snake, wrongQuantization].every((f) => typeof f === "function")).toBe(
@@ -63,8 +68,10 @@ describe("#266 AC9: timeouts and delays are values with units", () => {
       balancing: QueueBalancingStrategy.TenantWeighted,
       tenantWeight: () => 2,
     });
-    // @ts-expect-error — the balancing strategies are a closed set: an enum, not a string
-    const typo = () => RateLimitPolicy.of({ maxConcurrentCalls: 4, balancing: "weighted" });
+    // the balancing strategies are a closed set: an enum, not a string
+    expectTypeOf<"weighted">().not.toExtend<QueueBalancingStrategy>();
+    const typo = () =>
+      RateLimitPolicy.of({ maxConcurrentCalls: 4, balancing: "weighted" as never });
 
     expect([typeof bare, typeof fixed, typeof typo]).toEqual(["function", "function", "function"]);
     expect(balanced.balancing).toBe(QueueBalancingStrategy.TenantWeighted);
