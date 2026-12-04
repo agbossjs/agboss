@@ -21,8 +21,8 @@ export interface CoverageCase {
   readonly state: CaseCoverageState;
   /** Counted without a signature, on Day 0 (the project has no baseline yet). */
   readonly isUnsigned?: boolean;
-  /** The branch its approval specifies (`expected.route`) of a suite of a router, `<router>><target>`. */
-  readonly specifiesBranch?: string;
+  /** The branches its `expected.route` specifies, `<router>><target>`: the router of a suite of one node, every router of the workflow that routes there for a workflow suite (#867, decision 130). */
+  readonly specifiesBranches?: readonly string[];
 }
 
 /** A suite as coverage reads it. */
@@ -48,6 +48,8 @@ export interface GraphNode {
 
 export interface GraphWorkflow {
   readonly name: string;
+  /** The child workflows its nodes launch, by name. */
+  readonly children: readonly string[];
   readonly nodes: readonly GraphNode[];
 }
 

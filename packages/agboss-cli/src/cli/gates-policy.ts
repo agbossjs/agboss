@@ -37,6 +37,8 @@ const evalLines = z.strictObject({
   replayCacheTtl: duration.optional(),
   replayCache: z.boolean().optional(),
   every: duration.optional(),
+  // the gate fails while a node of the application is not verified by an approved case that ran it live (#867)
+  noBlindNodes: z.boolean().optional(),
 });
 
 /** One gate: what must hold when the project is asked for this trigger. */
@@ -68,7 +70,7 @@ const policy = z.strictObject({
   build: z
     .strictObject({ command: z.string().min(1), outputDirectory: z.string().min(1) })
     .optional(),
-  eval: evalLines.pick({ judgeGateTtl: true, replayCacheTtl: true }).optional(),
+  eval: evalLines.pick({ judgeGateTtl: true, replayCacheTtl: true, noBlindNodes: true }).optional(),
   cassettes: z.strictObject({ maxAge: duration.optional() }).optional(),
   skills: z.enum(["warn", "error", "off"]).optional(),
   // the files of the project outside its code and tests that the project-policy signature covers (#1466, ADR-0038):

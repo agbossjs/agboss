@@ -184,6 +184,51 @@ describe("agboss eval coverage", () => {
 const signersApp = new URL("../fixtures/cli/signers/signers.application.ts", import.meta.url)
   .pathname;
 
+describe("gate check with eval.noBlindNodes", () => {
+  const codesOf = (call: Awaited<ReturnType<typeof agboss>>): string[] =>
+    ((envelope(call).result as { problems?: { code: string }[] } | undefined)?.problems ?? []).map(
+      (one) => one.code,
+    );
+
+  it("is off unless the policy turns it on; on, a blind node is [eval.blind-nodes], exit 7", async () => {
+    const one = project();
+    const run = await one.eval("run", "--all", "--save-baseline", "--trigger", "local");
+    expect(run.code).toBe(0);
+    const check = (): ReturnType<typeof agboss> =>
+      agboss(
+        [
+          "gate",
+          "check",
+          "pull-request",
+          "--application",
+          join(one.root, "desk.application.ts"),
+          "--json",
+        ],
+        one.root,
+        {},
+      );
+    const off = await check();
+    expect(codesOf(off)).not.toContain("eval.blind-nodes");
+    expect((envelope(off).result as { checks: string[] }).checks).not.toContain("coverage");
+
+    const policy = readFileSync(join(one.root, "gates.yaml"), "utf8");
+    writeFileSync(join(one.root, "gates.yaml"), `${policy}eval:\n  noBlindNodes: true\n`);
+    const on = await check();
+    expect(on.code).toBe(7);
+    expect(codesOf(on)).toContain("eval.blind-nodes");
+    expect((envelope(on).result as { checks: string[] }).checks).toContain("coverage");
+
+    // a trigger's own line wins over the project's
+    writeFileSync(
+      join(one.root, "gates.yaml"),
+      `${policy}eval:\n  noBlindNodes: true\ngates:\n  pull-request:\n    eval:\n      noBlindNodes: false\n`,
+    );
+    expect((envelope(await check()).result as { checks: string[] }).checks).not.toContain(
+      "coverage",
+    );
+  });
+});
+
 describe("agboss eval coverage of a suite of one node", () => {
   it("a suite of one node declares its target; with no run or baseline the node is declared and not run", async () => {
     const dir = mkdtempSync(join(tmpdir(), "agboss-coverage-node-"));

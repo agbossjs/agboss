@@ -32,6 +32,7 @@ const StepSchema = z.looseObject({
   itemIndex: count.optional(),
   inputHash: z.string(),
   validationAttempts: count,
+  isReplayed: z.boolean().optional(),
   modelCalls: z.array(
     z.looseObject({
       caller: z.string(),

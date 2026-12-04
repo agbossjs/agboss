@@ -60,6 +60,15 @@ class FlowSuite {}
 )
 class LostSuite {}
 
+@EvalSuite(
+  asFixture<EvalSuiteOptions>({
+    name: "route-eval-suite",
+    start: Start,
+    cases: [evalCase({ name: "routes", input: {}, expected: { route: RefundAgent } })],
+  }),
+)
+class RouteSuite {}
+
 const found = (name: string, suite: FoundEvalSuite["suite"]): FoundEvalSuite =>
   asFixture<FoundEvalSuite>({ name, suite, file: `/project/eval-suites/${name}.eval-suite.ts` });
 
@@ -134,12 +143,44 @@ describe("eval coverage: the suites of a project", () => {
 
   it("a router suite's case that expects a route specifies the branch to a node the graph holds", () => {
     const [triage] = read(true);
-    expect(triage?.cases.map((one) => one.specifiesBranch)).toEqual([
-      "triage-router>refund-agent",
+    expect(triage?.cases.map((one) => one.specifiesBranches)).toEqual([
+      ["triage-router>refund-agent"],
       undefined,
       undefined,
       undefined,
     ]);
+  });
+
+  it("a workflow suite's expected route specifies every router of its workflow and its child workflows that routes there", () => {
+    const withChild: GraphRead = {
+      ...graph,
+      workflows: [
+        { name: "support-workflow", children: ["child-workflow"], nodes: [] },
+        {
+          name: "child-workflow",
+          children: [],
+          nodes: [
+            { name: "triage-router", kind: "router", routes: ["refund-agent", "faq-agent"] },
+            { name: "other-router", kind: "router", routes: ["faq-agent"] },
+          ],
+        },
+        {
+          name: "elsewhere-workflow",
+          children: [],
+          nodes: [{ name: "far-router", kind: "router", routes: ["refund-agent"] }],
+        },
+      ],
+    };
+    const [suite] = suitesOf(
+      [found("route-eval-suite", RouteSuite)],
+      withChild,
+      analysisOf({ "case:route-eval-suite/routes": ItemState.Approved }),
+      {
+        starts: asFixture<ReadonlyMap<Class, string>>(new Map([[Start, "support-workflow"]])),
+        hasBaseline: true,
+      },
+    );
+    expect(suite?.cases[0]?.specifiesBranches).toEqual(["triage-router>refund-agent"]);
   });
 
   it("before the first baseline an unsigned case counts, and tells it is unsigned; a signed one does not", () => {

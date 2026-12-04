@@ -1,6 +1,6 @@
 import { DENOMINATORS } from "./denominators.js";
 import { branchesOf } from "./branches.js";
-import { graphOf, selectedOf } from "./graph.js";
+import { graphOf, reachOf, selectedOf } from "./graph.js";
 import { nodeOf } from "./node.js";
 import { notesOf, suiteOf, summaryOf } from "./parts.js";
 import { seenOf } from "./seen.js";
@@ -25,7 +25,7 @@ export function coverageOf(
   const graph = graphOf(input);
   const { suites, nodes: selected } = selectedOf(input, selection, graph);
   const seen = seenOf(suites, input.evidence);
-  const context = { input, suites, seen };
+  const context = { input, suites, seen, reach: reachOf(input) };
   const nodes = [...graph]
     .filter(([name]) => selected.has(name))
     .sort(([a], [b]) => (a < b ? -1 : 1))

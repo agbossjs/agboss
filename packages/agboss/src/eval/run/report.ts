@@ -117,6 +117,11 @@ export interface EvalRunResult {
    * what a case expects (#862, #1453 decision 52). Absent in an artifact written before it.
    */
   readonly observed?: EvalObserved;
+  /**
+   * The run of a suite of one node (#862), which keeps no trace, was satisfied from `.agboss/eval-cache/` (#863):
+   * it ran no model. Absent or `false` means it ran live.
+   */
+  readonly isReplayed?: boolean;
 }
 
 /**

@@ -134,6 +134,7 @@ describe("eval coverage: the page", () => {
           workflows: [
             {
               name: "w",
+              children: [],
               nodes: [{ name: "<script>alert(1)</script>", kind: "agent", routes: [] }],
             },
           ],

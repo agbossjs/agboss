@@ -63,6 +63,7 @@ const RunSchema = z.looseObject({
   judgeUsd: storedUsd,
   totalUsd: storedUsd,
   executionTokens: count.optional(),
+  isReplayed: z.boolean().optional(),
   trace: ExecutionTraceSchema.optional(),
   observed: z
     .looseObject({

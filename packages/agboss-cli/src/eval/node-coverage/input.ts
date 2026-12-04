@@ -5,6 +5,7 @@ import { flagOption, loadOptions, textOption, type CommandContext } from "../../
 import { CliError, usageError } from "../../cli/errors.js";
 import { analyse, projectHasBaseline, type Analysis } from "../approve-analysis.js";
 import { draftsOf } from "../review-list.js";
+import { reachableWorkflows } from "./graph.js";
 import {
   CaseCoverageState,
   type CoverageCase,
@@ -76,6 +77,9 @@ export async function graphOf(
     for (const node of nodes) nameOf.set(node.component, node.id);
     return {
       name: workflow.config.name,
+      children: [...workflow.graph.nodes.values()]
+        .filter((node) => node.kind === ComponentKind.Workflow)
+        .map((node) => node.id),
       nodes: nodes.map((node) => ({
         name: node.id,
         kind: node.kind,
@@ -88,7 +92,7 @@ export async function graphOf(
 
 /** A case's state for coverage: before the project's first baseline an unsigned hand-written case counts (Day 0), with a notice. */
 function caseOf(
-  found: { readonly name: string; readonly route: string | undefined },
+  found: { readonly name: string; readonly routes: readonly string[] },
   analysis: Analysis,
   suite: string,
   hasBaseline: boolean,
@@ -100,7 +104,7 @@ function caseOf(
     name: found.name,
     state: isUnsigned ? CaseCoverageState.Approved : state,
     ...(isUnsigned ? { isUnsigned: true } : {}),
-    ...(found.route === undefined ? {} : { specifiesBranch: found.route }),
+    ...(found.routes.length === 0 ? {} : { specifiesBranches: found.routes }),
   };
 }
 
@@ -128,10 +132,7 @@ export function suitesOf(
           caseOf(
             {
               name: written.name,
-              route:
-                target === undefined || written.expected?.route === undefined
-                  ? undefined
-                  : routeKey(target, graph.nameOf.get(written.expected.route)),
+              routes: specifiedRoutes(written.expected?.route, { graph, target, workflow }),
             },
             analysis,
             one.name,
@@ -146,8 +147,30 @@ export function suitesOf(
   });
 }
 
-const routeKey = (router: string, chosen: string | undefined): string | undefined =>
-  chosen === undefined ? undefined : `${router}>${chosen}`;
+/**
+ * The branches a case's `expected.route` specifies (#867, decision 130): `<router>><chosen>` of the router a suite of one
+ * node targets; for a suite of a workflow every router of that workflow, and of the child workflows it reaches, that
+ * routes to the chosen node.
+ */
+function specifiedRoutes(
+  route: Class | undefined,
+  where: {
+    readonly graph: GraphRead;
+    readonly target: string | undefined;
+    readonly workflow: string | undefined;
+  },
+): readonly string[] {
+  const chosen = route === undefined ? undefined : where.graph.nameOf.get(route);
+  if (chosen === undefined) return [];
+  if (where.target !== undefined) return [`${where.target}>${chosen}`];
+  if (where.workflow === undefined) return [];
+  const within = reachableWorkflows(where.graph.workflows, where.workflow);
+  return where.graph.workflows
+    .filter((one) => within.has(one.name))
+    .flatMap((one) => one.nodes)
+    .filter((node) => node.routes.includes(chosen))
+    .map((node) => `${node.name}>${chosen}`);
+}
 
 /** Everything coverage reads of the project. */
 export interface ProjectRead {

@@ -1,19 +1,50 @@
-import type { CoverageInput, CoverageSuite, EvalCoverageReport, GraphNode } from "./model.js";
+import type {
+  CoverageInput,
+  CoverageSuite,
+  EvalCoverageReport,
+  GraphNode,
+  GraphWorkflow,
+} from "./model.js";
 
 /** The graph of the application and the suites that exercise its nodes (#867). */
 
-/** Whether a suite exercises a node: it targets it, or its start opens a workflow the node is in. */
-export const declares = (suite: CoverageSuite, name: string, entry: GraphNodeEntry): boolean =>
+/** A workflow and every child workflow it reaches, transitively (a cycle is walked once). */
+export function reachableWorkflows(
+  workflows: readonly GraphWorkflow[],
+  name: string,
+): ReadonlySet<string> {
+  const seen = new Set<string>();
+  const queue = [name];
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    if (seen.has(next)) continue;
+    seen.add(next);
+    queue.push(...(workflows.find((one) => one.name === next)?.children ?? []));
+  }
+  return seen;
+}
+
+/**
+ * Whether a suite exercises a node: it targets it, or its start opens a workflow the node is in or a child workflow
+ * that workflow reaches (#867, decision 130). `reach` is `reachableWorkflows` of the suite's workflow.
+ */
+export const declares = (
+  suite: CoverageSuite,
+  name: string,
+  entry: GraphNodeEntry,
+  reach: (workflow: string) => ReadonlySet<string>,
+): boolean =>
   suite.target === undefined
-    ? suite.workflow !== undefined && entry.workflows.includes(suite.workflow)
+    ? suite.workflow !== undefined &&
+      entry.workflows.some((one) => reach(suite.workflow ?? "").has(one))
     : suite.target === name;
 
 /** The nodes a suite exercises. */
 export const nodesOfSuite = (
   suite: CoverageSuite,
   graph: ReadonlyMap<string, GraphNodeEntry>,
+  reach: (workflow: string) => ReadonlySet<string>,
 ): readonly string[] =>
-  [...graph].filter(([name, entry]) => declares(suite, name, entry)).map(([name]) => name);
+  [...graph].filter(([name, entry]) => declares(suite, name, entry, reach)).map(([name]) => name);
 
 export interface GraphNodeEntry {
   readonly node: GraphNode;
@@ -40,14 +71,16 @@ export function selectedOf(
   selection: EvalCoverageReport["selection"],
   graph: ReadonlyMap<string, GraphNodeEntry>,
 ): { readonly suites: readonly CoverageSuite[]; readonly nodes: ReadonlySet<string> } {
+  const reach = reachOf(input);
   if (selection.mode === "suite") {
     const suites = input.suites.filter((one) => one.name === selection.name);
-    return { suites, nodes: new Set(suites.flatMap((one) => nodesOfSuite(one, graph))) };
+    return { suites, nodes: new Set(suites.flatMap((one) => nodesOfSuite(one, graph, reach))) };
   }
   if (selection.mode === "workflow") {
+    const within = reach(selection.name ?? "");
     const nodes = new Set(
       [...graph]
-        .filter(([, entry]) => entry.workflows.includes(selection.name ?? ""))
+        .filter(([, entry]) => entry.workflows.some((one) => within.has(one)))
         .map(([name]) => name),
     );
     const suites = input.suites.filter(
@@ -57,4 +90,14 @@ export function selectedOf(
     return { suites, nodes };
   }
   return { suites: input.suites, nodes: new Set(graph.keys()) };
+}
+
+/** `reachableWorkflows` over the input's graph, each answer kept. */
+export function reachOf(input: CoverageInput): (workflow: string) => ReadonlySet<string> {
+  const known = new Map<string, ReadonlySet<string>>();
+  return (workflow) => {
+    const found = known.get(workflow) ?? reachableWorkflows(input.workflows, workflow);
+    known.set(workflow, found);
+    return found;
+  };
 }

@@ -790,6 +790,7 @@ export interface EvalRunResult {
     readonly executionTokens?: number;
     readonly executionUsd: Usd;
     readonly finish?: string;
+    readonly isReplayed?: boolean;
     readonly judgeUsd: Usd;
     readonly observed?: EvalObserved;
     readonly passed: boolean;
@@ -869,6 +870,7 @@ export interface EvalStepTrace {
     // (undocumented)
     readonly guardrailDecisions: readonly EvalGuardrailDecisionTrace[];
     readonly inputHash: string;
+    readonly isReplayed?: boolean;
     // (undocumented)
     readonly itemIndex?: number;
     // (undocumented)

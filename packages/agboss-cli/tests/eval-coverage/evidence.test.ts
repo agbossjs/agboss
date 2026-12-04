@@ -224,7 +224,9 @@ describe("eval coverage: what a check asserts", () => {
       ],
     });
 
-  it("a workflow suite's tool check is attributed to the nodes that called the tools it names", () => {
+  const required = { ...expectation, forbiddenTools: [] };
+
+  it("a tool check is attributed to the live nodes that called a tool it names", () => {
     const found = caseNodesOf(
       caseOf(
         [
@@ -237,7 +239,7 @@ describe("eval coverage: what a check asserts", () => {
             ]),
           }),
         ],
-        { expectation },
+        { expectation: required },
       ),
       undefined,
     );
@@ -246,31 +248,77 @@ describe("eval coverage: what a check asserts", () => {
     expect(found.nodes["other-agent"]?.assertions).toEqual({});
   });
 
-  it("a forbidden tool that was called is asserted on the node that called it", () => {
+  it("a case that forbids a tool asserts it on every live agent: an obedient one did not call it", () => {
     const found = caseNodesOf(
       caseOf(
         [
           runOf({
-            checks: [checkOf("trajectory", EvalCheckKind.Tools, CheckStatus.Failed)],
-            trace: trace([calling("refund-agent", "delete-order-tool")]),
+            checks: [checkOf("trajectory", EvalCheckKind.Tools)],
+            trace: trace([
+              calling("order-agent", "get-order-tool"),
+              stepOf("route-it", ComponentKind.Router),
+              stepOf("notify", ComponentKind.Action),
+            ]),
           }),
         ],
         { expectation },
       ),
       undefined,
     );
-    expect(found.nodes["refund-agent"]?.assertions).toEqual({ trajectory: 1 });
+    expect(found.nodes["order-agent"]?.assertions).toEqual({ trajectory: 1 });
+    expect(found.nodes["route-it"]?.assertions).toEqual({});
+    expect(found.nodes.notify?.assertions).toEqual({});
   });
 
-  it("a check the cascade skipped asserts nothing, nor does a judge or retrieval of a workflow run, nor a variants check", () => {
+  it("retrieval is asserted on every live agent, a judge on every live step: an end-to-end check of the live path", () => {
+    const found = caseNodesOf(
+      caseOf([
+        runOf({
+          checks: [
+            checkOf("retrieval", EvalCheckKind.Retrieval),
+            checkOf("polite-judge", EvalCheckKind.Judge),
+            checkOf("grounded-judge", EvalCheckKind.Judge),
+          ],
+          trace: trace([
+            stepOf("order-agent", ComponentKind.Agent),
+            stepOf("notify", ComponentKind.Action),
+          ]),
+        }),
+      ]),
+      undefined,
+    );
+    expect(found.nodes["order-agent"]?.assertions).toEqual({ judge: 2, retrieval: 1 });
+    expect(found.nodes.notify?.assertions).toEqual({ judge: 2 });
+  });
+
+  it("a replayed step is never asserted, and a node no run visited has nothing", () => {
+    const replayed = asFixture<EvalStepTrace>({
+      ...stepOf("order-agent", ComponentKind.Agent),
+      isReplayed: true,
+    });
+    const found = caseNodesOf(
+      caseOf([
+        runOf({
+          checks: [checkOf("polite-judge", EvalCheckKind.Judge)],
+          trace: trace([replayed, stepOf("notify", ComponentKind.Action)]),
+        }),
+      ]),
+      undefined,
+    );
+    expect(found.nodes["order-agent"]?.assertions).toEqual({});
+    expect(found.nodes["order-agent"]?.replayed).toBe(1);
+    expect(found.nodes.notify?.assertions).toEqual({ judge: 1 });
+    expect(found.nodes.missing).toBeUndefined();
+  });
+
+  it("a check the cascade skipped asserts nothing, nor does a variants check", () => {
     const found = caseNodesOf(
       caseOf(
         [
           runOf({
             checks: [
               checkOf("trajectory", EvalCheckKind.Tools, CheckStatus.Skipped),
-              checkOf("polite-judge", EvalCheckKind.Judge),
-              checkOf("retrieval", EvalCheckKind.Retrieval),
+              checkOf("polite-judge", EvalCheckKind.Judge, CheckStatus.Skipped),
               checkOf("metamorphic", EvalCheckKind.Metamorphic),
             ],
             trace: trace([calling("order-agent", "get-order-tool")]),
@@ -332,6 +380,21 @@ describe("eval coverage: a suite of one node", () => {
     });
     expect("latencyMs" in (found.nodes["triage-router"] ?? {})).toBe(false);
     expect("retries" in (found.nodes["triage-router"] ?? {})).toBe(false);
+  });
+
+  it("a run the eval cache satisfied is a replayed visit and asserts nothing", () => {
+    const found = caseNodesOf(
+      caseOf([
+        runOf({ isReplayed: true, checks: [checkOf("trajectory", EvalCheckKind.Tools)] }),
+        runOf({ run: 2, checks: [checkOf("trajectory", EvalCheckKind.Tools)] }),
+      ]),
+      "triage-router",
+    );
+    expect(found.nodes["triage-router"]).toMatchObject({
+      visits: 2,
+      replayed: 1,
+      assertions: { trajectory: 1 },
+    });
   });
 
   it("a router's branch is the target and what it chose, sorted and once", () => {

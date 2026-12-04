@@ -95,6 +95,8 @@ export interface EvalStepTrace {
   readonly endedAt: Date;
   /** The failure an `.onError` side path took. */
   readonly error?: EvalTraceError;
+  /** A replay of `.agboss/eval-cache/` satisfied the visit (#863): it ran no model; absent or `false` means it ran live. */
+  readonly isReplayed?: boolean;
 }
 
 /** A failure a side path took: where, and the side path's first node. */

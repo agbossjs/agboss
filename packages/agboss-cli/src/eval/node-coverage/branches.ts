@@ -12,7 +12,7 @@ export function branchesOf(
   seen: readonly Seen[],
 ): readonly BranchCoverage[] {
   const approved = seen.filter(isApproved);
-  const specified = new Set(approved.flatMap((one) => one.one.specifiesBranch ?? []));
+  const specified = new Set(approved.flatMap((one) => one.one.specifiesBranches ?? []));
   const reached = new Set(approved.flatMap((one) => one.evidence?.branches ?? []));
   return [...graph]
     .filter(([name, entry]) => nodes.has(name) && entry.node.routes.length > 0)

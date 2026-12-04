@@ -11,6 +11,7 @@ import { flagOption, textOption, type CommandContext } from "./context.js";
 import { gatesOf, runnerBoundaryWarningOf } from "../eval/project-policy.js";
 import { rootOf } from "../eval/surfaces-cli.js";
 import { CliError } from "./errors.js";
+import { coverageProblems, noBlindNodesRequired } from "./check-coverage.js";
 import { testPresenceProblems, testsRequired } from "./gate-tests.js";
 import { GATES_FILE, type GatesPolicy, type Trigger } from "./gates-policy.js";
 
@@ -107,6 +108,14 @@ export const GATE_CHECKS: readonly GateCheck[] = [
     declaredBy: testsRequired,
     run: testPresenceProblems,
     runAsData: testPresenceProblems,
+  },
+  // every node verified by an approved case that ran it live with a check on it (#867): `eval: { noBlindNodes: true }`;
+  // it loads the application, so `--pr` defers it
+  {
+    name: "coverage",
+    stage: "gate",
+    declaredBy: noBlindNodesRequired,
+    run: coverageProblems,
   },
   {
     // opt-in: it asks the providers what they serve, over the network (decision 74)

@@ -243,8 +243,16 @@ describe("eval coverage: the union of suites", () => {
     const found = coverageOf(
       {
         workflows: [
-          { name: "one-workflow", nodes: [{ name: "shared-agent", kind: "agent", routes: [] }] },
-          { name: "two-workflow", nodes: [{ name: "shared-agent", kind: "agent", routes: [] }] },
+          {
+            name: "one-workflow",
+            children: [],
+            nodes: [{ name: "shared-agent", kind: "agent", routes: [] }],
+          },
+          {
+            name: "two-workflow",
+            children: [],
+            nodes: [{ name: "shared-agent", kind: "agent", routes: [] }],
+          },
         ],
         suites: [],
         evidence: [],
@@ -256,10 +264,51 @@ describe("eval coverage: the union of suites", () => {
   });
 });
 
+describe("eval coverage: child workflows", () => {
+  const graph: CoverageInput["workflows"] = [
+    {
+      name: "parent-workflow",
+      children: ["child-workflow"],
+      nodes: [{ name: "parent-agent", kind: "agent", routes: [] }],
+    },
+    {
+      name: "child-workflow",
+      children: ["parent-workflow"],
+      nodes: [{ name: "child-agent", kind: "agent", routes: [] }],
+    },
+    {
+      name: "other-workflow",
+      children: [],
+      nodes: [{ name: "other-agent", kind: "agent", routes: [] }],
+    },
+  ];
+  const suite = workflowSuite([approved("a")], {
+    name: "parent-eval-suite",
+    workflow: "parent-workflow",
+  });
+
+  it("a workflow suite declares the nodes of the child workflows it reaches, a cycle walked once, and no other", () => {
+    const found = coverageOf({ workflows: graph, suites: [suite], evidence: [] }, ALL);
+    expect(found.nodes.map((one) => [one.node, one.state])).toEqual([
+      ["child-agent", NodeState.NotRun],
+      ["other-agent", NodeState.Undeclared],
+      ["parent-agent", NodeState.NotRun],
+    ]);
+  });
+
+  it("a workflow selection holds the nodes of its child workflows too", () => {
+    const found = coverageOf(
+      { workflows: graph, suites: [suite], evidence: [] },
+      { mode: "workflow", name: "parent-workflow" },
+    );
+    expect(found.nodes.map((one) => one.node)).toEqual(["child-agent", "parent-agent"]);
+  });
+});
+
 describe("eval coverage: branches", () => {
   const router = [
     nodeSuite("triage-eval-suite", "triage-router", [
-      approved("to-refund", { specifiesBranch: "triage-router>refund-agent" }),
+      approved("to-refund", { specifiesBranches: ["triage-router>refund-agent"] }),
       stateOf("to-faq", CaseCoverageState.Draft),
     ]),
   ];
@@ -298,7 +347,11 @@ describe("eval coverage: branches", () => {
     const found = report({
       suites: [
         nodeSuite("triage-eval-suite", "triage-router", [
-          { name: "d", state: CaseCoverageState.Draft, specifiesBranch: "triage-router>faq-agent" },
+          {
+            name: "d",
+            state: CaseCoverageState.Draft,
+            specifiesBranches: ["triage-router>faq-agent"],
+          },
         ]),
       ],
       evidence: [

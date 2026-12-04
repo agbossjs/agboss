@@ -7,8 +7,8 @@ import {
 } from "@agboss/core/eval";
 import {
   branchesOf,
-  callersOf,
-  expectedToolsOf,
+  assertedNodesOf,
+  toolExpectationOf,
   isReplayedStep,
   nodeNameOf,
   ranChecksOf,
@@ -118,11 +118,11 @@ const addAssertions = (tally: Tally, kinds: readonly AssertionKind[]): void => {
   for (const kind of kinds) tally.assertions[kind] = (tally.assertions[kind] ?? 0) + 1;
 };
 
-/** One run of a workflow suite: the visits of its last turn, and the tool assertions attributed to the nodes that made the calls. */
+/** One run of a workflow suite: the visits of its last turn, and every check that ran, attributed to the nodes it asserts. */
 function addWorkflowRun(
   tallies: Map<string, Tally>,
   result: EvalRunResult,
-  tools: ReadonlySet<string>,
+  expectation: ReturnType<typeof toolExpectationOf>,
 ): void {
   if (result.trace !== undefined)
     for (const step of trajectoriesOf(result.trace).flatMap((one) => one.steps)) {
@@ -138,10 +138,9 @@ function addWorkflowRun(
       if (isRetried(step)) tally.retries += 1;
       if (isJudgeRetried(step)) tally.judgeRetries += 1;
     }
-  const trajectory = ranChecksOf(result).filter((kind) => kind === "trajectory");
-  // a judge or the retrieval of a workflow suite judges the whole run: no node is its subject
-  for (const node of callersOf(result.trace, tools))
-    addAssertions(tallyOf(tallies, node), trajectory);
+  for (const kind of ranChecksOf(result))
+    for (const node of assertedNodesOf(result.trace, kind, expectation))
+      addAssertions(tallyOf(tallies, node), [kind]);
 }
 
 /** One run of a suite of one node: one visit of the target, what the run cost, every check that ran. */
@@ -150,7 +149,9 @@ function addNodeRun(tallies: Map<string, Tally>, node: string, result: EvalRunRe
   tally.visits += 1;
   tally.usd += result.executionUsd;
   tally.tokens += result.executionTokens ?? 0;
-  addAssertions(tally, ranChecksOf(result));
+  // a run the eval cache satisfied (#863) ran no model: it is a replayed visit and asserts nothing live
+  if (result.isReplayed === true) tally.replayed += 1;
+  else addAssertions(tally, ranChecksOf(result));
 }
 
 /** Figures a baseline can keep without a diff of noise: dollars to six digits, whole tokens and milliseconds. */
@@ -178,9 +179,9 @@ export function caseNodesOf(
   target: string | undefined,
 ): Pick<CaseEvidence, "nodes" | "branches"> {
   const tallies = new Map<string, Tally>();
-  const tools = expectedToolsOf(found);
+  const expectation = toolExpectationOf(found);
   for (const result of found.runResults) {
-    if (target === undefined) addWorkflowRun(tallies, result, tools);
+    if (target === undefined) addWorkflowRun(tallies, result, expectation);
     else addNodeRun(tallies, target, result);
   }
   const branches = [

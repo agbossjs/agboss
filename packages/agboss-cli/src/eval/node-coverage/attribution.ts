@@ -1,3 +1,4 @@
+import { ComponentKind } from "@agboss/core";
 import {
   CheckStatus,
   EvalCheckKind,
@@ -13,9 +14,8 @@ import {
 /** What an assertion checked: a route or a tool (`trajectory`), the case's retrieval expectations, a judge. */
 export type AssertionKind = "trajectory" | "retrieval" | "judge";
 
-/** The marker of a step a replay satisfied (`#863`); absent means it ran live. */
-export const isReplayedStep = (step: EvalStepTrace): boolean =>
-  Reflect.get(step, "isReplayed") === true;
+/** Whether a replay of the eval cache satisfied the visit (#863); absent means it ran live. */
+export const isReplayedStep = (step: EvalStepTrace): boolean => step.isReplayed === true;
 
 const COPY = /#\d+$/u;
 
@@ -48,19 +48,44 @@ export const expectedToolsOf = (found: EvalCaseReport): ReadonlySet<string> =>
     ...(found.expectation?.invariantTools ?? []),
   ]);
 
-/** The nodes a run's trace visited, by the tools they called among `tools`. */
-export function callersOf(
+const liveStepsOf = (trace: EvalRunResult["trace"]): readonly EvalStepTrace[] =>
+  trace === undefined
+    ? []
+    : trajectoriesOf(trace)
+        .flatMap((one) => one.steps)
+        .filter((step) => !isReplayedStep(step));
+
+const namesOf = (steps: readonly EvalStepTrace[]): ReadonlySet<string> =>
+  new Set(steps.map((step) => nodeNameOf(step.component)));
+
+/**
+ * The nodes a check of a workflow run asserts (#867, decision 130), over the live steps of the run only: a replay is
+ * never asserted. A tool check goes to the nodes that called a tool it names, and — when the case forbids a tool — to
+ * every agent that ran (an obedient one did not call it); retrieval to every live agent; a judge to every live
+ * step: it judges the run end to end. A variants check checks no node.
+ */
+export function assertedNodesOf(
   trace: EvalRunResult["trace"],
-  tools: ReadonlySet<string>,
+  kind: AssertionKind,
+  expectation: { readonly tools: ReadonlySet<string>; readonly hasForbidden: boolean },
 ): ReadonlySet<string> {
-  if (trace === undefined) return new Set();
-  return new Set(
-    trajectoriesOf(trace)
-      .flatMap((one) => one.steps)
-      .filter((step) => step.toolCalls.some((call) => tools.has(call.tool)))
-      .map((step) => nodeNameOf(step.component)),
+  const live = liveStepsOf(trace);
+  const agents = live.filter((step) => step.kind === ComponentKind.Agent);
+  if (kind === "judge") return namesOf(live);
+  if (kind === "retrieval") return namesOf(agents);
+  const callers = live.filter((step) =>
+    step.toolCalls.some((call) => expectation.tools.has(call.tool)),
   );
+  return namesOf(expectation.hasForbidden ? [...callers, ...agents] : callers);
 }
+
+/** What a case's tool expectations are: the tools they name, and whether any is forbidden. */
+export const toolExpectationOf = (
+  found: EvalCaseReport,
+): { readonly tools: ReadonlySet<string>; readonly hasForbidden: boolean } => ({
+  tools: expectedToolsOf(found),
+  hasForbidden: (found.expectation?.forbiddenTools.length ?? 0) > 0,
+});
 
 /** The branches one run took: the router a suite of one node targets and what it chose, or the consecutive pairs of a workflow's path. */
 export function branchesOf(result: EvalRunResult, target: string | undefined): readonly string[] {

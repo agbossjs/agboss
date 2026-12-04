@@ -60,13 +60,14 @@ function figuresOfNode(
 /** What node coverage is computed from. */
 export interface NodeContext {
   readonly input: CoverageInput;
+  readonly reach: (workflow: string) => ReadonlySet<string>;
   readonly suites: readonly CoverageSuite[];
   readonly seen: readonly Seen[];
 }
 
 /** One node of the report (#867). */
 export function nodeOf(name: string, entry: GraphNodeEntry, context: NodeContext): NodeCoverage {
-  const declaring = context.suites.filter((suite) => declares(suite, name, entry));
+  const declaring = context.suites.filter((suite) => declares(suite, name, entry, context.reach));
   const names = new Set(declaring.map((suite) => suite.name));
   const cases = context.seen.filter((seen) => names.has(seen.suite.name));
   const approved = cases.filter(isApproved);

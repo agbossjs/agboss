@@ -12,6 +12,7 @@ import {
 export const GRAPH: CoverageInput["workflows"] = [
   {
     name: "support-workflow",
+    children: [],
     nodes: [
       { name: "triage-router", kind: "router", routes: ["refund-agent", "faq-agent"] },
       { name: "refund-agent", kind: "agent", routes: [] },
