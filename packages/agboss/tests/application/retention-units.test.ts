@@ -58,6 +58,15 @@ describe("#1366: the retentions with their defaults", () => {
     expect(messagesOf("app", { idleThreadTtl: "forever-ish" })).toHaveLength(1);
   });
 
+  it.each(["pauseRecords", "executionRecords", "auditLog", "costLedgerEntries"])(
+    "Ttl.Forever is refused on %s — only idleThreadTtl accepts it",
+    (field) => {
+      expect(messagesOf("app", { [field]: Ttl.Forever })).toEqual([
+        `its retention.${field} is "forever", not a positive duration — ${hint(field)}`,
+      ]);
+    },
+  );
+
   it("is read by the sweep under its own names, execution records only when kept", () => {
     const kept = assembledRetentionsOf(retentionOf({ executionRecords: hours(2) }));
     const none = assembledRetentionsOf(retentionOf(undefined));
