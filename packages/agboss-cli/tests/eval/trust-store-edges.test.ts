@@ -388,7 +388,10 @@ describe("the trust that is read", () => {
 
     const state = readTrust(contextOf(root, {}, env()), root);
 
-    expect(mocks.verifyRegistry.mock.calls.map((call) => call[2])).toEqual(["none", "ssh-key"]);
+    expect(mocks.verifyRegistry.mock.calls.map((call) => String(call[2]))).toEqual([
+      "none",
+      "ssh-key",
+    ]);
     expect(state.registry).toMatchObject({ level: "ssh-key" });
   });
 });

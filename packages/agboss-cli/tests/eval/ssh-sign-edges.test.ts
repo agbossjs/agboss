@@ -65,7 +65,9 @@ function standIn(
   };
 }
 
-beforeEach(() => mocks.present.clear());
+beforeEach(() => {
+  mocks.present.clear();
+});
 
 describe("the ssh-keygen that is looked up", () => {
   const candidates = [

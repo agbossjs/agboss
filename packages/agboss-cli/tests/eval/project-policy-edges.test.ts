@@ -76,7 +76,7 @@ describe("the compiler options of a project", () => {
 describe("the notice of a runner's setup files nothing protects", () => {
   const NOTICE =
     "policy area: setup files a test runner loads from tests/ (setupFiles, globalSetup) are not protected unless named in policy.include (ADR-0038)";
-  const warn = (names: string[], gates: unknown = undefined): string | undefined => {
+  const warn = (names: string[], gates?: unknown): string | undefined => {
     const root = project(Object.fromEntries(names.map((name) => [name, ""])));
     return runnerBoundaryWarningOf(root, gates);
   };

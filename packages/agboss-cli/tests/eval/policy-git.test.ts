@@ -93,9 +93,7 @@ describe("the git the gate runs", () => {
     const relative = folder("rel");
     fakeGit(relative, "relative");
 
-    process.env.PATH = ["rel", `${installed}`, `${installedSlash}/`, inRefused, good].join(
-      delimiter,
-    );
+    process.env.PATH = ["rel", installed, `${installedSlash}/`, inRefused, good].join(delimiter);
     process.chdir(join(relative, ".."));
 
     expect(lines(runTrustedGit(good, []), "tag=")).toEqual(["good"]);
