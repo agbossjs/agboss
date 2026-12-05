@@ -83,6 +83,11 @@ describe("baseRefOf", () => {
     expect(() => baseRefOf(contextOf(dir, { base: "nope" }), "gate check")).toThrow(
       /option --base: no commit "nope" here/,
     );
+    try {
+      baseRefOf(contextOf(dir, { base: "nope" }), "gate check");
+    } catch (error) {
+      expect(error).toMatchObject({ code: "usage.option-value" });
+    }
   });
 });
 
@@ -92,6 +97,11 @@ describe("textAtRef", () => {
       writeFileSync(join(at, "eval", "approvals.jsonl"), "");
     });
     expect(textAtRef(dir, "base", join(dir, "eval", "approvals.jsonl"))).toBe('{"batchId":"b1"}\n');
+  });
+
+  it("reads a name with a backslash as the path git keeps, folder by folder", () => {
+    const dir = repo({ "x/y.txt": "inner" });
+    expect(textAtRef(dir, "base", join(dir, "x\\y.txt"))).toBe("inner");
   });
 
   it("is none where the ref has no such file", () => {

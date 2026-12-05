@@ -232,4 +232,76 @@ describe("#864: planSaveOf", () => {
     expect(plan.baseline.sections.full).toBe(existing.sections.full);
     expect(plan.baseline.sections.core?.cases.map((one) => one.caseId)).toEqual(["a"]);
   });
+
+  it("names every blocking surface and every worse metric, each in one message", () => {
+    const existing = baselineOf({ full: sectionOf([caseOf("a")]), core: sectionOf([caseOf("a")]) });
+    const worse = reportOf([runCase("a", { metrics: metricsOf({ usd: 2, tokens: 300 }) })]);
+
+    expect(
+      failureOf(planSaveOf(input({ blocking: ["x is stale", "y is unsigned"] })))?.message,
+    ).toBe("no baseline was saved: x is stale; y is unsigned");
+    // a full save writes both sections, so each is checked: the metrics come once per section, joined with "; "
+    const message = failureOf(planSaveOf(input({ report: worse, existing })))?.message;
+    expect(message).toBe(
+      "no baseline was saved: it would be worse than the signed one — " +
+        [0, 1]
+          .map(
+            () =>
+              "cost: cost is 4.000 over the common cases, past the 3% noise floor over the anchor's 2.000; " +
+              "tokens: tokens is 600.0 over the common cases, past the 3% noise floor over the anchor's 200.0",
+          )
+          .join("; ") +
+        " — a signed waiver in eval/approvals.jsonl records the loosening",
+    );
+  });
+
+  it("names every expired waiver with its date and metric", () => {
+    const record = (id: string, metric: string, expiresAt: string) =>
+      [
+        id,
+        {
+          entry: {
+            recordId: id,
+            itemId: baselineItemIdOf("desk-eval-suite"),
+            itemKind: "baseline",
+            surfaceHash: "s",
+            previousRecordIds: [],
+            changeKind: ChangeKind.Waiver,
+            preLooseningMetric: { [metric]: 1 },
+            expiresAt,
+          } as ApprovalLedgerEntry,
+          signer: { status: "active" },
+          batch: { timestamp: "2031-04-20T00:00:00Z" },
+        },
+      ] as const;
+    const ledger = {
+      records: new Map([
+        record("r-1", "cost", "2031-05-01T00:00:00Z"),
+        record("r-2", "tokens", "2031-05-02T00:00:00Z"),
+      ]),
+    } as unknown as WaiverLedger;
+    const existing = baselineOf({
+      full: sectionOf([caseOf("a", { metrics: metricsOf({ usd: 3, tokens: 900 }) })]),
+    });
+
+    const message = failureOf(planSaveOf(input({ existing, ledger })))?.message;
+
+    expect(message).toContain("waiver r-1 expired 2031-05-01T00:00:00Z and cost is still worse");
+    expect(message).toContain(
+      "; waiver r-2 expired 2031-05-02T00:00:00Z and tokens is still worse",
+    );
+    expect(message?.endsWith(" — restore the baseline, or sign a new waiver")).toBe(true);
+  });
+
+  it("writes sections with no waivers when none allowed anything, and a core save settles its anchor", () => {
+    const existing = baselineOf({ full: sectionOf([caseOf("a")]), core: sectionOf([caseOf("a")]) });
+    const noisy = reportOf([runCase("a", { metrics: metricsOf({ usd: 1.02 }) })]);
+
+    const plan = planSaveOf(input({ tier: EvalTier.Core, report: noisy, existing }));
+
+    if (!("baseline" in plan)) throw new Error("planned");
+    expect(plan.baseline.sections.core).not.toHaveProperty("waivers");
+    expect(plan.baseline.sections.core?.anchor.a?.usd).toBe(1);
+    expect(plan.baseline.sections.core?.cases[0]?.metrics?.usd).toBe(1.02);
+  });
 });
