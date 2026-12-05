@@ -125,11 +125,21 @@ describe("pageOf", () => {
     for (const limit of [4, 5]) {
       const page = pageOf(items, limit, undefined);
       expect(page.truncated).toBe(false);
-      expect(page).not.toHaveProperty("nextCursor");
+      expect(page.nextCursor).toBeUndefined();
     }
     expect(pageOf(items, 3, "a").truncated).toBe(false);
     expect(pageOf(items, 2, "a").truncated).toBe(true);
     expect(pageOf([], 5, undefined)).toEqual({ items: [], totalCount: 0, truncated: false });
+  });
+
+  it("is an empty page that is cut short, with no cursor, for a limit of 0: there is no id to go on from", () => {
+    expect(pageOf(items, 0, undefined)).toEqual({
+      items: [],
+      totalCount: 4,
+      truncated: true,
+      nextCursor: undefined,
+    });
+    expect(pageOf([], 0, undefined).truncated).toBe(false);
   });
 });
 
