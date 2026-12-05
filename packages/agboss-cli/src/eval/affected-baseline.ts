@@ -25,7 +25,12 @@ export interface BaselineSource {
 }
 
 const git = (cwd: string, args: readonly string[]): string =>
-  execFileSync("git", [...args], { cwd, encoding: "utf8", stdio: "pipe" });
+  execFileSync("git", [...args], {
+    cwd,
+    encoding: "utf8",
+    // Stryker disable next-line StringLiteral: with a name that is none of the stdio's, the child's stderr is also echoed to the terminal: not seen from a test, only by a person
+    stdio: "pipe",
+  });
 
 /** The text of `file` at `ref`: none when the ref has no such file; a usage error when there is no such ref or no repository. */
 function textAtRef(cwd: string, ref: string, file: string): string | undefined {

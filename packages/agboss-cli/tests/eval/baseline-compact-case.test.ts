@@ -143,7 +143,8 @@ describe("the anchor and the text of a baseline", () => {
     const withMetrics = compact("a");
     const without = compact("b", { metrics: undefined });
 
-    expect(anchorOf([withMetrics, without])).toEqual({ a: withMetrics.metrics });
+    expect(anchorOf([withMetrics, without])).toStrictEqual({ a: withMetrics.metrics });
+    expect(Object.keys(anchorOf([without]))).toEqual([]);
   });
 
   it("is JSON indented by two with a final newline", () => {

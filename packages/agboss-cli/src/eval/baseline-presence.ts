@@ -30,8 +30,9 @@ export function textAtRef(cwd: string, ref: string, file: string): string | unde
   try {
     return git(cwd, ["show", `${ref}:./${relative(cwd, file).split("\\").join("/")}`]);
   } catch {
-    return undefined;
+    // the ref has no such file
   }
+  return undefined;
 }
 
 /** Whether a folder holds a `<suite>.baseline.json`. */

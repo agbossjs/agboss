@@ -219,6 +219,62 @@ describe("#864: planSaveOf", () => {
     );
   });
 
+  describe("which sections an expired waiver is read against", () => {
+    const expiredLedger = (): WaiverLedger => ({
+      records: new Map([
+        [
+          "r-1",
+          {
+            entry: {
+              recordId: "r-1",
+              itemId: baselineItemIdOf("desk-eval-suite"),
+              itemKind: "baseline",
+              surfaceHash: "s",
+              previousRecordIds: [],
+              changeKind: ChangeKind.Waiver,
+              preLooseningMetric: { cost: 1 },
+              expiresAt: "2031-05-01T00:00:00Z",
+            },
+            signer: { status: "active" },
+            batch: { timestamp: "2031-04-20T00:00:00Z" },
+          },
+        ],
+      ]),
+    });
+    const dear = () => sectionOf([caseOf("a", { metrics: metricsOf({ usd: 3 }) })]);
+    const cheap = sectionOf([caseOf("a", { metrics: metricsOf({ usd: 0.5 }) })]);
+
+    it("a core save is refused for a core section still worse than the waiver recorded", () => {
+      const existing = baselineOf({ core: dear() });
+
+      expect(
+        failureOf(planSaveOf(input({ tier: EvalTier.Core, existing, ledger: expiredLedger() }))),
+      ).toMatchObject({ code: "eval.waiver-expired" });
+    });
+
+    it("a core save does not read the full section: what it does not write, it does not answer for", () => {
+      const existing = baselineOf({ core: cheap, full: dear() });
+
+      const report = reportOf([runCase("a", { metrics: metricsOf({ usd: 0.5 }) })]);
+
+      expect(
+        failureOf(
+          planSaveOf(input({ tier: EvalTier.Core, existing, ledger: expiredLedger(), report })),
+        ),
+      ).toBeUndefined();
+    });
+
+    it("a full save is refused for the full section alone, and for the core section alone", () => {
+      for (const existing of [
+        baselineOf({ core: cheap, full: dear() }),
+        baselineOf({ core: dear(), full: cheap }),
+      ])
+        expect(
+          failureOf(planSaveOf(input({ tier: EvalTier.Full, existing, ledger: expiredLedger() }))),
+        ).toMatchObject({ code: "eval.waiver-expired" });
+    });
+  });
+
   it("a core save checks and writes the core section only", () => {
     const existing = baselineOf({
       full: sectionOf([caseOf("a"), caseOf("b", { tier: EvalTier.Full })]),

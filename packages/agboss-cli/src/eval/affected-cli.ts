@@ -122,7 +122,7 @@ async function standingOf(
     ...known,
     sourceDigestOf: (cls: Class) => {
       touched.note(cls);
-      return known.sourceDigestOf?.(cls);
+      return known.sourceDigestOf(cls);
     },
   };
   const hashed = await hashedOf(() => surfacesOfFound(context, loaded, tracked, found, work));
