@@ -233,6 +233,7 @@ describe("agboss eval coverage of a suite of one node", () => {
   it("a suite of one node declares its target; with no run or baseline the node is declared and not run", async () => {
     const dir = mkdtempSync(join(tmpdir(), "agboss-coverage-node-"));
     roots.push(dir);
+    writeFileSync(join(dir, "tsconfig.json"), "{}"); // the source digest reads a project's code with its options
     const call = await agboss(
       ["eval", "coverage", "--application", signersApp, "--project", dir, "--json"],
       dir,
@@ -267,6 +268,7 @@ describe.skipIf(!hasOpenSsh)("agboss eval coverage with signed approvals", () =>
     const dir = mkdtempSync(join(tmpdir(), "agboss-coverage-signed-"));
     const keys = mkdtempSync(join(tmpdir(), "agboss-coverage-keys-"));
     roots.push(dir, keys);
+    writeFileSync(join(dir, "tsconfig.json"), "{}"); // the source digest reads a project's code with its options
     writeFileSync(join(dir, "gates.yaml"), "signing:\n  mode: ssh-key\n");
     const key = join(keys, "alice");
     execFileSync("ssh-keygen", ["-t", "ed25519", "-N", "", "-q", "-f", key, "-C", "alice"], {
