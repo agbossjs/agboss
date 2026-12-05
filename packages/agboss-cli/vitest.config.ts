@@ -22,7 +22,10 @@ export default defineConfig({
     expect: { requireAssertions: true },
     exclude: ["node_modules/**"],
     // the workflow matchers, from the same source as the fixtures (a setup file skips the aliases)
-    setupFiles: [`${framework}testing/setup.ts`],
+    setupFiles: [
+      `${framework}testing/setup.ts`,
+      new URL("./tests/isolate-config.ts", import.meta.url).pathname,
+    ],
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],

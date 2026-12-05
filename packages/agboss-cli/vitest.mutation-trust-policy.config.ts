@@ -28,6 +28,9 @@ export default defineConfig({
     testTimeout: 30_000,
     hookTimeout: 30_000,
     expect: { requireAssertions: true },
-    setupFiles: [`${framework}testing/setup.ts`],
+    setupFiles: [
+      `${framework}testing/setup.ts`,
+      new URL("./tests/isolate-config.ts", import.meta.url).pathname,
+    ],
   },
 });

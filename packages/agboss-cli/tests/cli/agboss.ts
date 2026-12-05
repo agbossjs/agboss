@@ -16,6 +16,17 @@ export const fixture = (name: string): string =>
     import.meta.url,
   ).pathname;
 
+/**
+ * The config-folder variables of this test (set to a temp folder by `tests/isolate-config.ts`), so a call never
+ * reaches the developer's real `~/.config/agboss`; the `env` of a test overrides them.
+ */
+export const isolatedConfigEnv = (): NodeJS.ProcessEnv => ({
+  HOME: process.env.HOME,
+  USERPROFILE: process.env.USERPROFILE,
+  XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+  APPDATA: process.env.APPDATA,
+});
+
 /** `agboss <argv…>` with no API key (unless `env` gives one) and no terminal; TypeScript is already compiled by vitest. */
 export async function agboss(
   argv: readonly string[],
@@ -29,7 +40,7 @@ export async function agboss(
   const code = await runCli(argv, {
     stdout: { write: (text: string) => (stdout += text) },
     stderr: { write: (text: string) => (stderr += text) },
-    env,
+    env: { ...isolatedConfigEnv(), ...env },
     cwd,
     stdinIsTTY,
     registerTypeScript: false,
@@ -54,7 +65,7 @@ export function agbossProcess(
   const result = spawnSync(process.execPath, ["--import", "tsx", main, ...argv], {
     cwd,
     encoding: "utf8",
-    env: { PATH: process.env.PATH, NO_COLOR: "1", ...env },
+    env: { PATH: process.env.PATH, NO_COLOR: "1", ...isolatedConfigEnv(), ...env },
   });
   return { code: result.status ?? -1, stdout: result.stdout, stderr: result.stderr };
 }
