@@ -6,6 +6,8 @@ import {
   judgeReplayManifestOf,
   modelJudgesOf,
   nodeReplayManifestOf,
+  stepNodesOf,
+  stepReplayManifestOf,
   EvalWorkers,
   type ChaosOptions,
   type EvalReplay,
@@ -180,6 +182,31 @@ export async function sharedOfRun(
 
 const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex");
 
+/** The manifests of a run's suites: a suite of one node's node, a workflow suite's steps by node, every model judge. */
+interface Manifests {
+  readonly nodes: Map<string, ReplayManifest | undefined>;
+  readonly steps: Map<string, ReplayManifest>;
+  readonly judges: Map<string, ReplayManifest>;
+}
+
+/** What one suite rests on: its node (a suite of one node) or the agents and model routers of its workflow, and its model judges. */
+async function addManifestsOf(
+  into: Manifests,
+  world: ReplayWorld,
+  found: FoundEvalSuite,
+  meta: ReturnType<typeof checkEvalSuite>,
+): Promise<void> {
+  if (isNodeSuite(found)) into.nodes.set(found.name, await nodeReplayManifestOf(world, meta));
+  else
+    for (const node of stepNodesOf(world.assembled, meta))
+      into.steps.set(`${found.name}\0${node.id}`, await stepReplayManifestOf(world, meta, node));
+  for (const judge of modelJudgesOf(meta))
+    into.judges.set(
+      `${found.name}\0${judge.meta.name}`,
+      judgeReplayManifestOf(world, judge.cls, meta),
+    );
+}
+
 /** A run's replay session over the project's cache folder; its manifests are made here, once, from the project as it is now. */
 export async function replaySessionOf(
   context: CommandContext,
@@ -198,10 +225,8 @@ export async function replaySessionOf(
   const source = contextOf(root, loaded.path.file);
   const analysed = await analyse(context, COMMAND);
   const runtime = runtimeIdentityOf(root);
-  const nodes = new Map<string, ReplayManifest | undefined>();
-  const judges = new Map<string, ReplayManifest>();
+  const manifests: Manifests = { nodes: new Map(), steps: new Map(), judges: new Map() };
   for (const found of suites) {
-    const meta = checkEvalSuite(loaded.application, found.suite);
     const world: ReplayWorld = {
       assembled,
       env: context.io.env,
@@ -211,12 +236,7 @@ export async function replaySessionOf(
       files: { dir: dirname(found.file) },
       judgeSurfaceOf: (name) => analysed.surfaces.get(`judge:${name}`)?.hash,
     };
-    if (isNodeSuite(found)) nodes.set(found.name, await nodeReplayManifestOf(world, meta));
-    for (const judge of modelJudgesOf(meta))
-      judges.set(
-        `${found.name}\0${judge.meta.name}`,
-        judgeReplayManifestOf(world, judge.cls, meta),
-      );
+    await addManifestsOf(manifests, world, found, checkEvalSuite(loaded.application, found.suite));
   }
   return {
     ttlMs: how.ttlMs,
@@ -225,8 +245,9 @@ export async function replaySessionOf(
     profile,
     chaos: how.chaos === undefined ? undefined : digestOf(JSON.stringify(how.chaos)),
     caseIdentityOf: (suite, caseName) => analysed.surfaces.get(`case:${suite}/${caseName}`)?.hash,
-    manifestOfNode: (suite) => nodes.get(suite),
-    manifestOfJudge: (suite, judge) => judges.get(`${suite}\0${judge}`),
+    manifestOfNode: (suite) => manifests.nodes.get(suite),
+    manifestOfStep: (suite, node) => manifests.steps.get(`${suite}\0${node}`),
+    manifestOfJudge: (suite, judge) => manifests.judges.get(`${suite}\0${judge}`),
     decisions: [],
   };
 }

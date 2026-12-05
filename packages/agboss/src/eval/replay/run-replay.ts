@@ -80,6 +80,8 @@ export function runAskOf(ask: RunReplayAsk): ReplayAsk<EvalRunResult> {
             caseIdentity: identity,
             judge: null,
             artifacts: null,
+            node: null,
+            stepInputDigest: null,
             runIndex: ask.run,
             variantIndex: ask.variantIndex ?? null,
             visitNumber: 1,

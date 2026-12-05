@@ -62,7 +62,7 @@ function inputOf(site: VisitSite): unknown {
 export interface VisitEnd {
   readonly outcome?: Pick<
     NodeOutcome,
-    "judgeVerdicts" | "guardrailDecisions" | "route" | "launch" | "value"
+    "judgeVerdicts" | "guardrailDecisions" | "route" | "launch" | "value" | "isReplayed"
   >;
   readonly usage: readonly UsageRecord[];
   readonly error?: ErrorRecord;
@@ -92,6 +92,7 @@ export function visitStepsOf(site: VisitSite, end: VisitEnd): ExecutionStepRecor
       guardrailDecisions: end.outcome?.guardrailDecisions,
       startedAt: site.startedAt,
       endedAt: site.endedAt,
+      isReplayed: end.outcome?.isReplayed,
       ...(end.error === undefined ? {} : { error: end.error }),
     }),
   ];

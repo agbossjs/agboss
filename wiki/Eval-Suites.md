@@ -1067,7 +1067,7 @@ history it lives in needs the database: `agboss eval mine-traces` does that.
 ### The replay cache: `--replay-unchanged` (#863)
 
 ```bash
-agboss eval run --replay-unchanged         # a run or a judge's verdict that cannot have changed comes from .agboss/eval-cache/
+agboss eval run --replay-unchanged         # a run, a workflow's step or a judge's verdict that cannot have changed comes from .agboss/eval-cache/
 agboss eval plan --replay-unchanged --json # what a run would replay, and why each other value runs live, at $0
 agboss eval prune-cache --max-age 3d       # the cache is derived: it is pruned, never kept
 ```
@@ -1084,6 +1084,23 @@ PII policies and judges the node uses; the data of every `@Rag` (`@Rag({ version
 suite's cassettes; and the case as written (its `given`, expectations and judges). A model `@Judge`'s verdict rests on the
 judge's surface, the runtime fields and the endpoints of its model, and on **everything it was shown** — the output, the task,
 the tool calls, the retrievals, the history, the finish.
+
+**A workflow's steps.** In a suite of a workflow, a change to one leaf's prompt does not pay for the whole path again: every
+`@Agent` and model `@Router` step is replayed on its own — in a plain path, in the visits of a loop, in the
+copies and branches of a launch, under a quorum, per item of a `.forEachItem(…)` and in a child workflow — and the nodes that
+cost nothing (`@WorkflowStart`, `@WorkflowFinish`, `@CodeRouter`, `@Action`, a pause, a `@SubWorkflow` as a whole) always run.
+A step's key is its node and its place (visit, copy, item, quorum group), the run of `1..k`, the case as written, the node's
+manifest and the digest of **everything the step reads**: its input slots (with the earlier versions of a `historyOf` field),
+the turns and summaries its reader remembers, the transcriptions of its files, the PII tokens, the tenant and execution
+contexts. So a changed output upstream changes the digest of every step below it, and only those run again; a changed prompt
+re-runs its own node and what reads it, and replays the rest at `$0`. A replayed step calls no model and spends nothing (the
+step says `isReplayed: true` in the trace, `replay.decisions` keep its old cost, tokens, latency and retries as telemetry), and
+the budget is not charged. A step is recorded only when it can be written whole and read back the same: a step that failed or
+paused, one with approvals or undo entries (a pause script and a rollback always run live), a suite that calls its tools
+`ToolEvalMode.Live`, and an outcome that JSON or the strict shape would change in silence (a `NaN`, a `Map`, a `Date`, a field
+the shape does not know) are run live and never kept. A model `@Arbiter` of a quorum is not a step of its own
+and always runs live. A code judge that reads a service a replayed tool would have written reads nothing new: judge such a
+case by the recorded tool calls, or run it with `--no-replay-cache`.
 
 **Where it cannot be established, nothing is replayed in silence.** A class whose closure may miss code (a dynamic import), a
 knowledge base with neither `version` nor `fingerprint()`, a provider that is not one of the application's, an endpoint that

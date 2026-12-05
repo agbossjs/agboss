@@ -13,13 +13,21 @@ import { isReplayable, manifestDigestOf } from "../../../src/eval/replay/manifes
 import {
   judgeReplayManifestOf,
   nodeReplayManifestOf,
+  stepNodesOf,
+  stepReplayManifestOf,
   type ReplayWorld,
 } from "../../../src/eval/replay/world.js";
+import { ComponentKind } from "../../../src/flow/runtime/records.js";
+import {
+  CompanyReviewApplication,
+  JobOfferWorkflowStart,
+} from "../../flow/fixtures/children.fixture.js";
 import { sha256Hex } from "../../../src/trust/canonical.js";
 import type { Class } from "../../../src/components/injection.js";
 import {
   AnswerGroundedJudge,
   DeskAgent,
+  DeskWorkflowStart,
   EvalDeskApplication,
   EvalEmailPiiPolicy,
   GetOrderTool,
@@ -238,5 +246,75 @@ describe("judgeReplayManifestOf", () => {
 
     expect(manifest.unpinned["judge:answer-grounded-judge"]).toBe("the judge has no surface");
     expect(isReplayable(manifest)).toBe(false);
+  });
+});
+
+@EvalSuite({
+  name: "desk-workflow-manifest-eval-suite",
+  description: "The desk's workflow",
+  start: DeskWorkflowStart,
+  cases: [
+    evalCase({ name: "hello", tenant: TENANT, execution: EXECUTION, input: { text: "Hello" } }),
+  ],
+})
+class DeskWorkflowManifestEvalSuite {}
+
+describe("stepReplayManifestOf and stepNodesOf (decision 142)", () => {
+  it("the manifest of a workflow's node is the manifest of a suite of that one node", async () => {
+    const world = await worldOf();
+    const [node] = stepNodesOf(
+      world.assembled,
+      checkEvalSuite(EvalDeskApplication, DeskWorkflowManifestEvalSuite),
+    );
+    if (node === undefined) throw new Error("no node");
+
+    const step = await stepReplayManifestOf(
+      world,
+      checkEvalSuite(EvalDeskApplication, DeskWorkflowManifestEvalSuite),
+      node,
+    );
+    const alone = await nodeReplayManifestOf(world, meta());
+
+    expect(node).toEqual({ id: "desk-agent", component: DeskAgent, kind: ComponentKind.Agent });
+    expect(step.parts["code:desk-agent"]).toBe(alone?.parts["code:desk-agent"]);
+    expect(Object.keys(step.parts)).toEqual(
+      expect.arrayContaining(["tool:get-order-tool", "core", "mode:tool-eval"]),
+    );
+    expect(isReplayable(step)).toBe(true);
+  });
+
+  it("a workflow suite's nodes are the agents and model routers of the workflow its start opens", async () => {
+    const world = await worldOf();
+
+    expect(
+      stepNodesOf(
+        world.assembled,
+        checkEvalSuite(EvalDeskApplication, DeskWorkflowManifestEvalSuite),
+      ).map((node) => node.id),
+    ).toEqual(["desk-agent"]);
+  });
+
+  it("the agents of a child workflow it launches are its nodes too: a child's own steps replay one by one", async () => {
+    const assembled = await applicationOf(CompanyReviewApplication, {}, "test");
+
+    const ids = stepNodesOf(assembled, { start: JobOfferWorkflowStart }).map((node) => node.id);
+
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        "company-picker-agent",
+        "job-offer-agent",
+        "company-reviewer-agent",
+        "grader-agent",
+      ]),
+    );
+    // another start's workflow is not this one's
+    expect(ids).not.toContain("company-finder-agent");
+  });
+
+  it("a suite of one node, and a start no workflow opens, have none", async () => {
+    const world = await worldOf();
+
+    expect(stepNodesOf(world.assembled, meta())).toEqual([]);
+    expect(stepNodesOf(world.assembled, { start: AnswerGroundedJudge })).toEqual([]);
   });
 });

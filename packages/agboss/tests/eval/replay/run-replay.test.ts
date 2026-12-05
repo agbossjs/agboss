@@ -27,6 +27,7 @@ const session = (identity: string | undefined): EvalReplay => ({
   },
   caseIdentityOf: () => identity,
   manifestOfNode: () => manifest,
+  manifestOfStep: () => undefined,
   manifestOfJudge: () => undefined,
   decisions: [],
 });
@@ -161,6 +162,8 @@ describe("runThroughReplay", () => {
       caseIdentity: digest("c"),
       judge: null,
       artifacts: null,
+      node: null,
+      stepInputDigest: null,
       runIndex: 3,
       variantIndex: 2,
       visitNumber: 1,

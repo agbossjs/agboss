@@ -490,6 +490,7 @@ describe("#871: a judge run again on what it was shown, with no agent run", () =
     store,
     caseIdentityOf: () => digest("c"),
     manifestOfNode: () => undefined,
+    manifestOfStep: () => undefined,
     manifestOfJudge: () => replayManifestOf({ core: digest("a") }),
     decisions: [],
   });

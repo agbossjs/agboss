@@ -27,18 +27,25 @@ const ReplayCountsSchema = z.looseObject({ replayed: count, live: count });
 export const ReplaySchema = z.looseObject({
   ttlMs: count,
   runs: ReplayCountsSchema,
+  steps: ReplayCountsSchema,
   judges: ReplayCountsSchema,
   savedUsd: z.number().nonnegative(),
   savedTokens: count,
   decisions: z.array(
     z.looseObject({
-      kind: z.enum(["run", "judge"]),
+      kind: z.enum(["run", "step", "judge"]),
       case: z.string(),
       run: z.number().int().positive(),
       judge: z.string().optional(),
+      node: z.string().optional(),
+      visit: z.number().int().positive().optional(),
+      copy: z.number().int().positive().optional(),
+      item: count.optional(),
       outcome: z.enum(["replayed", "live"]),
       reason: z.string().optional(),
       invalidations: z.array(z.string()).optional(),
+      savedLatencyMs: z.number().nonnegative().optional(),
+      savedRetries: count.optional(),
     }),
   ),
 });

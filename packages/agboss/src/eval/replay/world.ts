@@ -6,6 +6,7 @@ import type { JudgeRecord } from "../../components/judge-decorators.js";
 import { profileManifestOf } from "../../manifest/manifest-profile.js";
 import { modelProviderOf } from "../../models/model-provider.decorator.js";
 import { ComponentKind } from "../../flow/runtime/records.js";
+import { isReplayableNode } from "../../flow/runtime/step-replay.js";
 import { nodeKindOf } from "../suite/node-suite-rules.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import type { SuiteFiles } from "../surface/suite-surfaces.js";
@@ -72,6 +73,20 @@ export async function nodeReplayManifestOf(
   const { target } = meta;
   const kind = nodeKindOf(meta);
   if (target === undefined || kind === undefined) return undefined;
+  return stepReplayManifestOf(world, meta, { component: target, kind });
+}
+
+/**
+ * The manifest of one node of a workflow a suite runs (decision 142): the same parts as a suite of that one node — its code and
+ * the classes its output may depend on, its prompts and models with their endpoints, its knowledge bases' data, the runtime and
+ * the application's operational configuration, the suite's tool mode and cassettes.
+ */
+export async function stepReplayManifestOf(
+  world: ReplayWorld,
+  meta: EvalSuiteMeta,
+  node: { readonly component: Class; readonly kind: ComponentKind.Agent | ComponentKind.Router },
+): Promise<ReplayManifest> {
+  const { component: target, kind } = node;
   const parts: Parts = {};
   const unpinned: Unpinned = {};
   runtimeParts(world, parts, unpinned);
@@ -98,6 +113,46 @@ export async function nodeReplayManifestOf(
   slotParts(world, profile, slotsEndingWith(profile, suffix), parts, unpinned);
   suiteParts(world, meta, parts, unpinned);
   return replayManifestOf(parts, unpinned);
+}
+
+/** A node of a workflow whose step may be replayed: an `@Agent` or a model `@Router`. */
+export interface StepNode {
+  /** The node's name. */
+  readonly id: string;
+  readonly component: Class;
+  readonly kind: ComponentKind.Agent | ComponentKind.Router;
+}
+
+/**
+ * The nodes a workflow suite's steps may be replayed for: the agents and the model routers of the workflow its start opens,
+ * and of the child workflows it launches, however deep (a child's own steps replay one by one).
+ */
+export function stepNodesOf(
+  assembled: AssembledApplication,
+  meta: Pick<EvalSuiteMeta, "start">,
+): readonly StepNode[] {
+  const { start } = meta;
+  if (start === undefined) return [];
+  const startName = idOf(start);
+  const found = new Map<string, StepNode>();
+  const pending = assembled.workflows.filter((workflow) =>
+    workflow.graph.starts.includes(startName),
+  );
+  const seen = new Set<AssembledApplication["workflows"][number]>();
+  for (let workflow = pending.pop(); workflow !== undefined; workflow = pending.pop()) {
+    if (seen.has(workflow)) continue;
+    seen.add(workflow);
+    for (const node of workflow.graph.nodes.values()) {
+      if (node.kind === ComponentKind.Workflow)
+        pending.push(...assembled.workflows.filter((child) => child.graph.type === node.component));
+      else if (
+        (node.kind === ComponentKind.Agent || node.kind === ComponentKind.Router) &&
+        isReplayableNode(node)
+      )
+        found.set(node.id, { id: node.id, component: node.component, kind: node.kind });
+    }
+  }
+  return [...found.values()];
 }
 
 /**

@@ -5,7 +5,6 @@ import {
   type ReplayManifest,
 } from "./manifest.js";
 import {
-  entryOf,
   lookupOf,
   replayFileOf,
   type ReplayEntry,
@@ -15,6 +14,7 @@ import {
   type ReplayMiss,
 } from "./entry.js";
 import { lastManifestOf, replayLastFileOf, type ReplayLast } from "./last.js";
+import { liveOrTold, recordFailure } from "./record.js";
 
 /**
  * A run's replay session (#863): what `--replay-unchanged` hands the run — a store, the clock, the ttl and
@@ -39,6 +39,14 @@ export interface ReplayDecision {
   readonly run: number;
   /** The judge, for a verdict. */
   readonly judge?: string;
+  /** A workflow step: its node's name. */
+  readonly node?: string;
+  /** A workflow step: its visit of the node, from 1. */
+  readonly visit?: number;
+  /** A workflow step: its copy, from 1. */
+  readonly copy?: number;
+  /** A workflow step in a per-item run: the item's index, from 0. */
+  readonly item?: number;
   readonly outcome: "replayed" | "live";
   /** Live: why. */
   readonly reason?: ReplayMiss["reason"] | "write-failed" | "not-recorded";
@@ -47,6 +55,10 @@ export interface ReplayDecision {
   /** Replayed: what the live run had cost, which this one did not spend. */
   readonly savedUsd?: number;
   readonly savedTokens?: number;
+  /** Replayed step: how long the live step took; telemetry only. */
+  readonly savedLatencyMs?: number;
+  /** Replayed step: how many replies of its agent its judges turned down; telemetry only. */
+  readonly savedRetries?: number;
 }
 
 /** What `--replay-unchanged` gives a run. */
@@ -69,10 +81,25 @@ export interface EvalReplay {
   readonly caseIdentityOf: (suite: string, caseName: string) => string | undefined;
   /** The identity of the suite's node (a suite of one node), as the caller resolved it; `undefined`: it cannot be established, the run is live. */
   readonly manifestOfNode: (suite: string) => ReplayManifest | undefined;
+  /**
+   * The identity of a workflow step's node (an `@Agent` or a model `@Router`) in a suite of a workflow, by the node's
+   * name, as the caller resolved it; `undefined`: it cannot be established, the step is live.
+   */
+  readonly manifestOfStep: (suite: string, node: string) => ReplayManifest | undefined;
   /** The identity of a model judge in a suite (the suite's model provider is part of it), as the caller resolved it; `undefined`: live. */
   readonly manifestOfJudge: (suite: string, judge: string) => ReplayManifest | undefined;
   /** What was decided, in order: the session appends, the report reads. */
   readonly decisions: ReplayDecision[];
+}
+
+/** What a live value cost: what a replay of it saves. */
+export interface ReplaySaved {
+  readonly usd: number;
+  readonly tokens: number;
+  /** A step's: how long it took. */
+  readonly latencyMs?: number;
+  /** A step's: the replies of its agent its judges turned down. */
+  readonly retries?: number;
 }
 
 /** What is asked of the session for one value. */
@@ -81,16 +108,33 @@ export interface ReplayAsk<T> {
   readonly keyParts:
     Omit<ReplayKeyParts, "manifest" | "profile" | "chaos" | "clockEpoch"> | undefined;
   readonly manifest: ReplayManifest | undefined;
-  readonly decision: Pick<ReplayDecision, "kind" | "suite" | "caseName" | "run" | "judge">;
+  readonly decision: Pick<
+    ReplayDecision,
+    "kind" | "suite" | "caseName" | "run" | "judge" | "node" | "visit" | "copy" | "item"
+  >;
   /** The stored payload as a `T`; `undefined` for one that is not. */
   readonly payloadOf: (payload: unknown) => T | undefined;
   /** What the live value costs, for the report of what a replay saved. */
-  readonly costOf: (value: T) => { readonly usd: number; readonly tokens: number };
+  readonly costOf: (value: T) => ReplaySaved;
   /** Whether the live value is one worth keeping: a failure of the infrastructure is never recorded. */
   readonly isRecordable: (value: T) => boolean;
+  /** What is written for a live value, when it is not the value itself (a step keeps its outcome without its spend). */
+  readonly recordOf?: (value: T) => unknown;
 }
 
-type Decided = Omit<ReplayDecision, "kind" | "suite" | "caseName" | "run" | "judge">;
+type Decided = Omit<
+  ReplayDecision,
+  "kind" | "suite" | "caseName" | "run" | "judge" | "node" | "visit" | "copy" | "item"
+>;
+
+/** What a replay saved, as the decision keeps it. */
+const savedOf = (saved: ReplaySaved): Decided => ({
+  outcome: "replayed",
+  savedUsd: saved.usd,
+  savedTokens: saved.tokens,
+  ...(saved.latencyMs === undefined ? {} : { savedLatencyMs: saved.latencyMs }),
+  ...(saved.retries === undefined ? {} : { savedRetries: saved.retries }),
+});
 
 /** What `replayedOrLive` gives: the value, and when it was recorded when it is a replay. */
 export type Replayed<T> =
@@ -98,7 +142,7 @@ export type Replayed<T> =
   | { readonly value: T; readonly isReplayed: false };
 
 /** Where a value is kept: its key, its file and the manifest it rests on. */
-interface Asked {
+export interface Asked {
   readonly keyParts: ReplayKeyParts;
   readonly file: string;
   readonly manifest: ReplayManifest;
@@ -139,7 +183,9 @@ const isDecision = (value: object): value is Decided => "outcome" in value;
 function missOf(replay: EvalReplay, asked: Asked, found: Miss): Decided {
   const { keyParts, manifest } = asked;
   const last = lastManifestOf(
-    replay.store.read(replayLastFileOf(keyParts.kind, keyParts.suite, keyParts.judge)),
+    replay.store.read(
+      replayLastFileOf(keyParts.kind, keyParts.suite, keyParts.judge ?? keyParts.node),
+    ),
     keyParts.kind,
   );
   const changed = found.reason === "absent" ? invalidationsOf(last, manifest) : [];
@@ -160,8 +206,7 @@ export function previewOf<T>(replay: EvalReplay, ask: ReplayAsk<T>): Decided {
   if (isDecision(looked)) return looked;
   const { found, asked } = looked;
   if (found.kind === "miss") return missOf(replay, asked, found);
-  const saved = ask.costOf(found.payload);
-  return { outcome: "replayed", savedUsd: saved.usd, savedTokens: saved.tokens };
+  return savedOf(ask.costOf(found.payload));
 }
 
 /**
@@ -184,12 +229,14 @@ export async function replayedOrLive<T>(
   }
   const { found, asked } = looked;
   if (found.kind === "hit") {
-    const saved = ask.costOf(found.payload);
-    decide({ outcome: "replayed", savedUsd: saved.usd, savedTokens: saved.tokens });
+    decide(savedOf(ask.costOf(found.payload)));
     return { value: found.payload, isReplayed: true, recordedAt: found.recordedAt };
   }
   const why = missOf(replay, asked, found);
-  const value = await live();
+  // a step that paused or failed is no recorded value, and its decision is still told
+  const value = await liveOrTold(live, () => {
+    decide({ ...why, reason: "not-recorded" });
+  });
   // a manifest with an unpinned dependency was never replayable: nothing is recorded, and the reason stays "unpinned"
   if (found.reason === "unpinned") {
     decide(why);
@@ -199,19 +246,7 @@ export async function replayedOrLive<T>(
     decide({ ...why, reason: "not-recorded" });
     return { value, isReplayed: false };
   }
-  const { keyParts, file, manifest } = asked;
-  const entry = entryOf(keyParts, manifest, value, replay.now());
-  try {
-    replay.store.write(file, entry);
-    replay.store.write(replayLastFileOf(keyParts.kind, keyParts.suite, keyParts.judge), {
-      schema: entry.schema,
-      kind: entry.kind,
-      manifest,
-      recordedAt: entry.recordedAt,
-    });
-    decide(why);
-  } catch {
-    decide({ ...why, reason: "write-failed" });
-  }
+  const failed = recordFailure(replay, ask, asked, value);
+  decide(failed === undefined ? why : { ...why, reason: failed });
   return { value, isReplayed: false };
 }

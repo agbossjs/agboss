@@ -38,6 +38,8 @@ describe("replayDirStoreOf", () => {
         caseIdentity: "c".repeat(64),
         judge: "j",
         artifacts: "a".repeat(64),
+        node: null,
+        stepInputDigest: null,
         runIndex: 1,
         variantIndex: null,
         visitNumber: null,

@@ -91,6 +91,7 @@ async function variantOn(
     readonly variant: EvalVariant;
     readonly index: number;
     readonly values: CaseContextValues;
+    readonly number: number;
   },
   base: EvalObserved,
 ): Promise<VariantFound> {
@@ -102,7 +103,11 @@ async function variantOn(
     written.history ?? [],
   );
   const turns = [...turnsOfCase(written).slice(0, -1), run.variant];
-  const outcome = await runTurns(parts, { ...written, turns }, { threadId, values: run.values });
+  const outcome = await runTurns(
+    parts,
+    { ...written, turns },
+    { threadId, values: run.values, run: run.number, variantIndex: run.index },
+  );
   if (outcome.kind === "failed")
     return {
       failures: [`${label}: ${outcome.error.code}: ${outcome.error.message}`],

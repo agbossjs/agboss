@@ -43,6 +43,8 @@ const keyParts: ReplayKeyParts = {
   caseIdentity: digest("c"),
   judge: null,
   artifacts: null,
+  node: null,
+  stepInputDigest: null,
   runIndex: 1,
   variantIndex: null,
   visitNumber: 1,

@@ -12,6 +12,7 @@ const sessionOf = (decisions: ReplayDecision[]): EvalReplay => ({
   store: { read: () => undefined, write: () => undefined },
   caseIdentityOf: () => undefined,
   manifestOfNode: () => undefined,
+  manifestOfStep: () => undefined,
   manifestOfJudge: () => undefined,
   decisions,
 });
@@ -39,6 +40,19 @@ describe("replayReportOf", () => {
       invalidations: [{ part: "judge:g", change: "changed", message: "judge changed: g" }],
     }),
     decision({ suite: "other", outcome: "replayed", savedUsd: 9, savedTokens: 9 }),
+    decision({
+      kind: "step",
+      node: "planner-agent",
+      visit: 2,
+      copy: 3,
+      item: 4,
+      outcome: "replayed",
+      savedUsd: 0.0625,
+      savedTokens: 3,
+      savedLatencyMs: 250,
+      savedRetries: 1,
+    }),
+    decision({ kind: "step", node: "writer-agent", visit: 1, copy: 1, reason: "absent" }),
   ];
 
   it("counts the runs and the verdicts of the suite, replayed and live, and what the replays saved", () => {
@@ -46,9 +60,10 @@ describe("replayReportOf", () => {
 
     expect(report.ttlMs).toBe(5000);
     expect(report.runs).toEqual({ replayed: 2, live: 1 });
+    expect(report.steps).toEqual({ replayed: 1, live: 1 });
     expect(report.judges).toEqual({ replayed: 1, live: 1 });
-    expect(report.savedUsd).toBe(0.875);
-    expect(report.savedTokens).toBe(157);
+    expect(report.savedUsd).toBe(0.9375);
+    expect(report.savedTokens).toBe(160);
   });
 
   it("lists every decision of the suite with its judge, reason and invalidation lines, and nothing else", () => {
@@ -68,6 +83,28 @@ describe("replayReportOf", () => {
         reason: "manifest",
         invalidations: ["judge changed: g"],
       },
+      {
+        kind: "step",
+        case: "c",
+        run: 1,
+        node: "planner-agent",
+        visit: 2,
+        copy: 3,
+        item: 4,
+        outcome: "replayed",
+        savedLatencyMs: 250,
+        savedRetries: 1,
+      },
+      {
+        kind: "step",
+        case: "c",
+        run: 1,
+        node: "writer-agent",
+        visit: 1,
+        copy: 1,
+        outcome: "live",
+        reason: "absent",
+      },
     ]);
   });
 
@@ -86,6 +123,7 @@ describe("replayReportOf", () => {
     expect(replayReportOf(sessionOf(decisions), "none")).toEqual({
       ttlMs: 5000,
       runs: { replayed: 0, live: 0 },
+      steps: { replayed: 0, live: 0 },
       judges: { replayed: 0, live: 0 },
       savedUsd: 0,
       savedTokens: 0,

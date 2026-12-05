@@ -47,6 +47,11 @@ export interface NodeOutcome {
   readonly guardrailDecisions?: readonly GuardrailDecisionRecord[];
   /** A child workflow's open undoable entries its finish moved up to this step (#1281b). */
   readonly compensations?: readonly CompensationEntry[];
+  /**
+   * An eval's replay (#863) answered the step from `.agboss/eval-cache/`: no model was called, its `usage` is empty.
+   * Only the replay hook sets it; a recorded outcome never carries it.
+   */
+  readonly isReplayed?: true;
 }
 
 /** Runs one node: an agent's loop, a router's decision, an action's or a finish's handler, … */

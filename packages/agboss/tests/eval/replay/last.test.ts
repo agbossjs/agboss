@@ -21,6 +21,14 @@ describe("lastManifestOf", () => {
     expect(lastManifestOf(pointer, "run")).toEqual(manifest);
   });
 
+  it("reads the pointer of a workflow step, and a step's is another kind", () => {
+    const step = { ...pointer, kind: "step" };
+
+    expect(lastManifestOf(step, "step")).toEqual(manifest);
+    expect(lastManifestOf(step, "run")).toBeUndefined();
+    expect(lastManifestOf(pointer, "step")).toBeUndefined();
+  });
+
   it("is none for a pointer of another kind, another schema, an extra field, a non-manifest or a hostile part name", () => {
     expect(lastManifestOf(pointer, "judge")).toBeUndefined();
     expect(lastManifestOf({ ...pointer, schema: REPLAY_ENTRY_SCHEMA + 1 }, "run")).toBeUndefined();
@@ -44,6 +52,10 @@ describe("replayLastFileOf", () => {
     expect(replayLastFileOf("run", "suite", null)).toBe(base);
     expect(replayLastFileOf("run", "other", null)).not.toBe(base);
     expect(replayLastFileOf("judge", "suite", null)).not.toBe(base);
+    expect(replayLastFileOf("step", "suite", null)).not.toBe(base);
+    expect(replayLastFileOf("step", "suite", null)).toMatch(
+      /^replay-last-step-[0-9a-f]{32}\.json$/u,
+    );
     expect(replayLastFileOf("judge", "suite", "j")).not.toBe(
       replayLastFileOf("judge", "suite", null),
     );

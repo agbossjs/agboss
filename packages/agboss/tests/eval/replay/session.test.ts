@@ -39,6 +39,7 @@ const sessionOf = (store: ReplayStore, over: Partial<EvalReplay> = {}): EvalRepl
   store,
   caseIdentityOf: () => digest("c"),
   manifestOfNode: () => undefined,
+  manifestOfStep: () => undefined,
   manifestOfJudge: () => undefined,
   decisions: [],
   ...over,
@@ -59,6 +60,8 @@ const askOf = (
     caseIdentity: digest("c"),
     judge: null,
     artifacts: null,
+    node: null,
+    stepInputDigest: null,
     runIndex: over.run ?? 1,
     variantIndex: null,
     visitNumber: 1,
@@ -74,6 +77,92 @@ const askOf = (
       : undefined,
   costOf: () => ({ usd: 0.5, tokens: 100 }),
   isRecordable: () => over.recordable ?? true,
+});
+
+describe("replayedOrLive: what a decision keeps, what a record is, and a live that throws", () => {
+  it("a replayed decision keeps no latency or retries unless the value's cost has them", async () => {
+    const store = new MemoryStore();
+    const replay = sessionOf(store);
+    const withTelemetry: ReplayAsk<Value> = {
+      ...askOf(),
+      costOf: () => ({ usd: 0.5, tokens: 100, latencyMs: 40, retries: 2 }),
+    };
+    await replayedOrLive(replay, askOf(), () => Promise.resolve({ answer: "a" }));
+
+    await replayedOrLive(replay, askOf(), () => Promise.reject(new Error("not asked")));
+    await replayedOrLive(replay, withTelemetry, () => Promise.reject(new Error("not asked")));
+
+    const [, plain, telemetry] = replay.decisions;
+    expect(Object.keys(plain ?? {}).sort()).toEqual([
+      "caseName",
+      "kind",
+      "outcome",
+      "run",
+      "savedTokens",
+      "savedUsd",
+      "suite",
+    ]);
+    expect(telemetry).toMatchObject({ savedLatencyMs: 40, savedRetries: 2 });
+  });
+
+  it("writes what recordOf makes of the live value, not the value, and reads it back by payloadOf", async () => {
+    const store = new MemoryStore();
+    const replay = sessionOf(store);
+    const asked: ReplayAsk<Value> = {
+      ...askOf(),
+      recordOf: (value) => ({ answer: `written ${value.answer}` }),
+    };
+
+    const first = await replayedOrLive(replay, asked, () => Promise.resolve({ answer: "live" }));
+    const second = await replayedOrLive(replay, asked, () => Promise.reject(new Error("no")));
+
+    expect(first.value).toEqual({ answer: "live" });
+    expect(second.value).toEqual({ answer: "written live" });
+    const entries = [...store.files.values()].filter(
+      (file) => (file as { payload?: unknown }).payload !== undefined,
+    ) as { payload: unknown }[];
+    expect(entries.map((entry) => entry.payload)).toEqual([{ answer: "written live" }]);
+  });
+
+  it("a live that throws is thrown as it is, nothing is written, and the decision says it was not recorded", async () => {
+    const store = new MemoryStore();
+    const replay = sessionOf(store);
+    const boom = new Error("boom");
+
+    await expect(replayedOrLive(replay, askOf(), () => Promise.reject(boom))).rejects.toBe(boom);
+    await expect(
+      replayedOrLive(replay, askOf(undefined, { manifestOverride: "none" }), () =>
+        Promise.reject(boom),
+      ),
+    ).rejects.toBe(boom);
+
+    expect(store.files.size).toBe(0);
+    // a value that could not be keyed was told as unpinned before it ran: its decision is not told twice
+    expect(replay.decisions.map((one) => [one.outcome, one.reason])).toEqual([
+      ["live", "not-recorded"],
+      ["live", "unpinned"],
+    ]);
+  });
+
+  it("a write that fails says write-failed, whichever of the entry and the pointer failed", async () => {
+    for (const failing of ["entry", "pointer"] as const) {
+      const store = new MemoryStore();
+      const write = store.write.bind(store);
+      let writes = 0;
+      store.write = (file, entry) => {
+        writes += 1;
+        if ((failing === "entry" && writes === 1) || (failing === "pointer" && writes === 2))
+          throw new Error("disk full");
+        write(file, entry);
+      };
+      const replay = sessionOf(store);
+
+      const done = await replayedOrLive(replay, askOf(), () => Promise.resolve({ answer: "a" }));
+
+      expect(done.isReplayed, failing).toBe(false);
+      expect(replay.decisions[0]?.reason, failing).toBe("write-failed");
+    }
+  });
 });
 
 describe("replayedOrLive", () => {

@@ -25,6 +25,8 @@ const keyOf = (over: Partial<ReplayKeyParts> = {}): ReplayKeyParts => ({
   caseIdentity: digest("c"),
   judge: null,
   artifacts: null,
+  node: null,
+  stepInputDigest: null,
   runIndex: 1,
   variantIndex: null,
   visitNumber: 1,
@@ -123,6 +125,15 @@ describe("attacks: every one is a miss that says why", () => {
     const key = keyOf({ runIndex: 2 });
 
     expect(lookup(forged, replayFileOf(key), { keyParts: key, manifest })).toEqual({
+      kind: "miss",
+      reason: "wrong-key",
+    });
+  });
+
+  it("an entry whose own kind was edited to another, key and file left, is wrong-key", () => {
+    const { key, entry, file } = recorded();
+
+    expect(lookup({ ...entry, kind: "judge" }, file, { keyParts: key, manifest })).toEqual({
       kind: "miss",
       reason: "wrong-key",
     });

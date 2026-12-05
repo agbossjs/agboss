@@ -9,6 +9,7 @@ import { afterReassigned, afterTimePassed, EvalScriptError } from "./pause-steps
 import type { CaseContextValues } from "./case-frame.js";
 import type { SuiteRunParts } from "./case-run.js";
 import type { EvalRunError } from "./report.js";
+import { stepReplayConfigurableOf } from "../replay/step-replay.js";
 
 /**
  * The turns of one run of a case (#396 PR 2), in order on its thread through the application
@@ -46,6 +47,9 @@ const errorOf = (error: unknown): EvalRunError =>
 interface TurnsOf {
   readonly threadId: string;
   readonly values: CaseContextValues;
+  /** Which run of the case this is, from 1, and which variant of it (`--metamorphic`): what a step's replay is keyed by. */
+  readonly run: number;
+  readonly variantIndex?: number;
 }
 
 /** Runs one turn, then its scripted pauses in order; the output of the last resume, or of the turn. */
@@ -55,8 +59,9 @@ async function runTurn(
     readonly input: unknown;
     readonly isLast: boolean;
     readonly script: readonly EvalPauseStep[];
+    readonly turn: number;
   },
-  context: { readonly thread: TurnsOf; readonly contexts: object },
+  context: { readonly thread: TurnsOf; readonly contexts: object; readonly caseName: string },
 ): Promise<{ readonly outputs: readonly ExecutionOutput[]; readonly error?: EvalRunError }> {
   const { thread, contexts } = context;
   const outputs: ExecutionOutput[] = [];
@@ -64,6 +69,20 @@ async function runTurn(
     threadId: thread.threadId,
     ...contexts,
     includeRecord: options.isLast, // the last turn's trajectory (#397 PR 2)
+    // `--replay-unchanged` (#863): the execution's agents and model routers may be answered from the replay cache
+    ...(parts.replay === undefined
+      ? {}
+      : {
+          configurable: stepReplayConfigurableOf({
+            replay: parts.replay,
+            suite: parts.suite.name,
+            caseName: context.caseName,
+            run: thread.run,
+            variantIndex: thread.variantIndex,
+            turn: options.turn,
+            toolEvalMode: parts.suite.toolEvalMode,
+          }),
+        }),
   });
   outputs.push(last);
   for (const script of options.script) {
@@ -131,8 +150,8 @@ export async function runTurns(
     try {
       const ran = await runTurn(
         parts,
-        { input: turn.input, isLast, script: turn.pauses ?? [] },
-        { thread, contexts },
+        { input: turn.input, isLast, script: turn.pauses ?? [], turn: index },
+        { thread, contexts, caseName: written.name },
       );
       last = ran.outputs.at(-1);
     } catch (error) {

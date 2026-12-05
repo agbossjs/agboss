@@ -37,7 +37,7 @@ const CACHE = [".agboss", "eval-cache"] as const;
 /** An entry is a few kilobytes: one over this is no entry. */
 export const MAX_ENTRY_BYTES = 4 * 1024 * 1024;
 
-const NAME = /^replay-(?:run|judge|last-run|last-judge)-[0-9a-f]{32}\.json$/u;
+const NAME = /^replay-(?:run|step|judge|last-run|last-step|last-judge)-[0-9a-f]{32}\.json$/u;
 
 const refusal = (code: string, kind: "usage" | "gate", message: string): CliError =>
   new CliError(kind, code, message, {

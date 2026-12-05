@@ -134,6 +134,8 @@ export async function judgeThroughReplay(
             caseIdentity: identity,
             judge,
             artifacts,
+            node: null,
+            stepInputDigest: null,
             runIndex: ask.run,
             variantIndex: ask.variantIndex ?? null,
             visitNumber: null,

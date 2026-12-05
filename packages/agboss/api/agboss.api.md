@@ -3829,6 +3829,7 @@ export interface ExecutionStepRecord {
     readonly error?: ErrorRecord;
     readonly guardrailDecisions: readonly GuardrailDecisionRecord[];
     readonly inputHash: string;
+    readonly isReplayed?: true;
     readonly judgeVerdicts: readonly JudgeVerdictRecord[];
     readonly spend: CostReport;
     readonly startedAt: string;

@@ -716,16 +716,22 @@ export interface EvalReassignOptions extends EvalPauseOptions {
 export interface EvalReplayDecisionReport {
     // (undocumented)
     readonly case: string;
+    readonly copy?: number;
     readonly invalidations?: readonly string[];
+    readonly item?: number;
     // (undocumented)
     readonly judge?: string;
     // (undocumented)
-    readonly kind: "run" | "judge";
+    readonly kind: "run" | "step" | "judge";
+    readonly node?: string;
     // (undocumented)
     readonly outcome: "replayed" | "live";
     readonly reason?: string;
     // (undocumented)
     readonly run: number;
+    readonly savedLatencyMs?: number;
+    readonly savedRetries?: number;
+    readonly visit?: number;
 }
 
 // @public
@@ -773,6 +779,10 @@ export interface EvalReplayReport {
     // (undocumented)
     readonly savedTokens: number;
     readonly savedUsd: number;
+    readonly steps: {
+        readonly replayed: number;
+        readonly live: number;
+    };
     readonly ttlMs: number;
 }
 

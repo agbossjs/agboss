@@ -8,7 +8,11 @@ import type { OutdatedValueRecord } from "../flow/runtime/records.js";
 import { ToolCallStatus, type ToolCallRecord } from "../flow/runtime/tool-calls.js";
 import { RagCallMode, type RagCallRecord } from "../flow/runtime/rag-calls.js";
 import type { RagSearchResultDto } from "../rag/dto.js";
-import type { ExecutionStepRecord } from "../flow/runtime/step-records.js";
+import type {
+  ExecutionStepRecord,
+  GuardrailDecisionRecord,
+  JudgeVerdictRecord,
+} from "../flow/runtime/step-records.js";
 import type { StepRecord } from "../flow/context/execution-context.js";
 import { storedUsd } from "../finops/cost-report.js";
 import { CostCategory, CostSource, type CostReport } from "../finops/usage.js";
@@ -96,7 +100,7 @@ export const StoredCostReport: z.ZodType<CostReport> = z.object({
   trace: z.array(StoredCostLine),
 });
 
-const StoredJudgeVerdict = z.object({
+export const StoredJudgeVerdict: z.ZodType<JudgeVerdictRecord> = z.object({
   judge: StoredComponent,
   attempt: count,
   passed: z.boolean(),
@@ -104,7 +108,7 @@ const StoredJudgeVerdict = z.object({
   metrics: z.record(text, z.union([count, text, z.boolean()])).optional(),
 });
 
-const StoredGuardrailDecision = z.object({
+export const StoredGuardrailDecision: z.ZodType<GuardrailDecisionRecord> = z.object({
   guardrail: StoredComponent,
   side: z.enum(GuardrailSide),
   isBlocked: z.boolean(),
@@ -122,6 +126,7 @@ export const StoredExecutionStep: z.ZodType<ExecutionStepRecord> = z.object({
   startedAt: text,
   endedAt: text,
   error: StoredError.optional(),
+  isReplayed: z.literal(true).optional(),
 });
 
 /** One tool call (#395). */

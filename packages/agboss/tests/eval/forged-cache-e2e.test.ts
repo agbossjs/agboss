@@ -40,7 +40,8 @@ import {
 import type { CommandContext } from "../../../agboss-cli/src/cli/context.js";
 import { evalPlanOf } from "../../../agboss-cli/src/cli/gate-eval-plan.js";
 import { readGatesPolicy, type Trigger } from "../../../agboss-cli/src/cli/gates-policy.js";
-import { storeOf, ttlOf } from "../../../agboss-cli/src/eval/judge-gate-cli.js";
+import { ttlOf } from "../../../agboss-cli/src/eval/judge-gate-cli.js";
+import { storeOf } from "../../../agboss-cli/src/eval/judge-gate-store.js";
 import { replayTtlMsOf } from "../../../agboss-cli/src/eval/replay-cli.js";
 import { replayStoreOf } from "../../../agboss-cli/src/eval/replay-store.js";
 
@@ -232,6 +233,7 @@ describe("a poisoned or forged replay entry of a judge's verdict", () => {
     store: replayStoreOf(root),
     caseIdentityOf: () => "c".repeat(64),
     manifestOfNode: () => undefined,
+    manifestOfStep: () => undefined,
     manifestOfJudge: () => manifest,
     decisions: [],
   });

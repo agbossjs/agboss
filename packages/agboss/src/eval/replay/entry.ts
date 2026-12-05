@@ -22,8 +22,8 @@ import {
 /** The shape version of an entry; an entry of another one is a miss. */
 export const REPLAY_ENTRY_SCHEMA = 1;
 
-/** What an entry holds: a whole run of a node case, or one judge's verdict. */
-export type ReplayKind = "run" | "judge";
+/** What an entry holds: a whole run of a node case, one step of a workflow (its node's outcome), or one judge's verdict. */
+export type ReplayKind = "run" | "step" | "judge";
 
 /** Everything the identity of a recorded value is made of besides its manifest. */
 export interface ReplayKeyParts {
@@ -36,6 +36,14 @@ export interface ReplayKeyParts {
   readonly judge: string | null;
   /** The digest of what the judge was shown (`judge` entries). */
   readonly artifacts: string | null;
+  /** The node of a workflow step, by its component's name (`step` entries). */
+  readonly node: string | null;
+  /**
+   * The digest of everything the step read (`step` entries): its input slots, the earlier versions of a `historyOf`
+   * field, the history and memory it sees, the transcriptions of its files, the PII tokens, the tenant and execution
+   * contexts, and the item and copy it runs for. A changed output upstream changes it: the steps below miss.
+   */
+  readonly stepInputDigest: string | null;
   /** `1..k`. */
   readonly runIndex: number;
   readonly variantIndex: number | null;
@@ -59,6 +67,8 @@ const KEY_FIELDS: readonly (keyof ReplayKeyParts)[] = [
   "caseIdentity",
   "judge",
   "artifacts",
+  "node",
+  "stepInputDigest",
   "runIndex",
   "variantIndex",
   "visitNumber",
@@ -136,12 +146,14 @@ const Digest = z.string().regex(/^[0-9a-f]{64}$/u);
 const Nullable = <T extends z.ZodType>(type: T) => type.nullable();
 
 const KeyPartsSchema = z.strictObject({
-  kind: z.enum(["run", "judge"]),
+  kind: z.enum(["run", "step", "judge"]),
   suite: z.string(),
   caseName: z.string(),
   caseIdentity: z.string(),
   judge: Nullable(z.string()),
   artifacts: Nullable(z.string()),
+  node: Nullable(z.string()),
+  stepInputDigest: Nullable(Digest),
   runIndex: z.number().int().positive(),
   variantIndex: Nullable(z.number().int().nonnegative()),
   visitNumber: Nullable(z.number().int().positive()),
@@ -162,7 +174,7 @@ export const ManifestSchema = z.strictObject({
 
 const EntrySchema = z.strictObject({
   schema: z.number(),
-  kind: z.enum(["run", "judge"]),
+  kind: z.enum(["run", "step", "judge"]),
   file: z.string(),
   keyParts: KeyPartsSchema,
   manifest: ManifestSchema,
@@ -197,6 +209,7 @@ function entryMiss(entry: Stored, file: string, want: ReplayWant): ReplayMiss | 
   if (entry.schema !== REPLAY_ENTRY_SCHEMA) return { reason: "wrong-schema" };
   const sameKey =
     entry.file === file &&
+    entry.kind === want.keyParts.kind &&
     canonicalDigest(keyDataOf(entry.keyParts)) === canonicalDigest(keyDataOf(want.keyParts)) &&
     entry.keyParts.manifest === manifestDigestOf(entry.manifest);
   if (!sameKey) return { reason: "wrong-key" };

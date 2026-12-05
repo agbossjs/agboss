@@ -72,6 +72,8 @@ export interface ExecutionStepRecord {
   readonly endedAt: string;
   /** The failure an `.onError` side path took; `undefined` for a visit that succeeded. */
   readonly error?: ErrorRecord;
+  /** An eval's replay (#863) answered the visit from the cache: no model ran, `spend` is empty; absent for a live visit. */
+  readonly isReplayed?: true;
 }
 
 /** What a visit's step record is made of. */
@@ -85,6 +87,7 @@ export interface VisitedStep {
   readonly startedAt: Date;
   readonly endedAt: Date;
   readonly error?: ErrorRecord;
+  readonly isReplayed?: true | undefined;
 }
 
 /** The record of one visit. */
@@ -98,4 +101,5 @@ export const executionStepRecordOf = (visited: VisitedStep): ExecutionStepRecord
   startedAt: visited.startedAt.toISOString(),
   endedAt: visited.endedAt.toISOString(),
   ...(visited.error === undefined ? {} : { error: visited.error }),
+  ...(visited.isReplayed === true ? { isReplayed: true as const } : {}),
 });

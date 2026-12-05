@@ -71,6 +71,7 @@ const sessionOf = (
   store,
   caseIdentityOf: (_suite, name) => digest(name === "where-is-order-7" ? "c" : "d"),
   manifestOfNode: () => manifest,
+  manifestOfStep: () => undefined,
   manifestOfJudge: () => undefined,
   decisions: [],
   ...over,

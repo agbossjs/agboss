@@ -43,6 +43,7 @@ const sessionOf = (
   store: files,
   caseIdentityOf: () => digest("c"),
   manifestOfNode: () => undefined,
+  manifestOfStep: () => undefined,
   manifestOfJudge: () => judgeManifest,
   decisions: [],
 });

@@ -190,7 +190,7 @@ export async function runAttempt(
     { tenantId: values.tenant.tenantId, threadId },
     written.history ?? [],
   );
-  const turns = await runTurns(parts, written, { threadId, values });
+  const turns = await runTurns(parts, written, { threadId, values, run });
   const expectedError = expectedErrorCodeOf(written);
   if (turns.kind === "failed" || expectedError !== undefined)
     return turnsStoppedRunOf(ids, turns, expectedError);

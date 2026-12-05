@@ -1420,6 +1420,7 @@ export interface EvalReplay {
     readonly decisions: ReplayDecision[];
     readonly manifestOfJudge: (suite: string, judge: string) => ReplayManifest | undefined;
     readonly manifestOfNode: (suite: string) => ReplayManifest | undefined;
+    readonly manifestOfStep: (suite: string, node: string) => ReplayManifest | undefined;
     // (undocumented)
     readonly now: () => Date;
     readonly profile?: string | undefined;
@@ -3352,20 +3353,26 @@ export const REPLAY_MANIFEST_VERSION = 1;
 export interface ReplayDecision {
     // (undocumented)
     readonly caseName: string;
+    readonly copy?: number;
     readonly invalidations?: readonly Invalidation[];
+    readonly item?: number;
     readonly judge?: string;
     // (undocumented)
     readonly kind: ReplayKind;
+    readonly node?: string;
     // (undocumented)
     readonly outcome: "replayed" | "live";
     readonly reason?: ReplayMiss["reason"] | "write-failed" | "not-recorded";
     // (undocumented)
     readonly run: number;
+    readonly savedLatencyMs?: number;
+    readonly savedRetries?: number;
     // (undocumented)
     readonly savedTokens?: number;
     readonly savedUsd?: number;
     // (undocumented)
     readonly suite: string;
+    readonly visit?: number;
 }
 
 // @public
@@ -3408,11 +3415,13 @@ export interface ReplayKeyParts {
     // (undocumented)
     readonly kind: ReplayKind;
     readonly manifest: string;
+    readonly node: string | null;
     // (undocumented)
     readonly profile: string | null;
     // (undocumented)
     readonly quorumGroup: string | null;
     readonly runIndex: number;
+    readonly stepInputDigest: string | null;
     // (undocumented)
     readonly suite: string;
     // (undocumented)
@@ -3422,7 +3431,7 @@ export interface ReplayKeyParts {
 }
 
 // @public
-export type ReplayKind = "run" | "judge";
+export type ReplayKind = "run" | "step" | "judge";
 
 // @public
 export type ReplayLookup<T> = {
@@ -3905,6 +3914,15 @@ export interface StartRequest {
 
 // @public
 export function startsOfApplication(application: Class, where?: string): readonly ApplicationStart[];
+
+// @public
+export function stepNodesOf(assembled: AssembledApplication, meta: Pick<EvalSuiteMeta, "start">): readonly StepNode[];
+
+// @public
+export function stepReplayManifestOf(world: ReplayWorld, meta: EvalSuiteMeta, node: {
+    readonly component: Class;
+    readonly kind: ComponentKind.Agent | ComponentKind.Router;
+}): Promise<ReplayManifest>;
 
 // @public
 export interface StepsRange {

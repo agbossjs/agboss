@@ -131,6 +131,8 @@ describe.skipIf(!hasOpenSsh)("the protected gate attests the cache its eval stag
         caseIdentity: "c".repeat(64),
         judge: null,
         artifacts: null,
+        node: null,
+        stepInputDigest: null,
         runIndex: 1,
         variantIndex: null,
         visitNumber: 1,

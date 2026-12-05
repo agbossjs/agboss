@@ -134,5 +134,11 @@ export {
 } from "./rescore/rescore-report.js";
 export { rescorerOf, RescoreBudgetExceeded, type RescoreLive } from "./rescore/rescorer.js";
 export { runAskOf as replayRunAskOf } from "./replay/run-replay.js";
-export { judgeReplayManifestOf, nodeReplayManifestOf, type ReplayWorld } from "./replay/world.js";
+export {
+  judgeReplayManifestOf,
+  nodeReplayManifestOf,
+  stepNodesOf,
+  stepReplayManifestOf,
+  type ReplayWorld,
+} from "./replay/world.js";
 export { replayReportOf } from "./replay/report.js";

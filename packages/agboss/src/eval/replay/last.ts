@@ -20,7 +20,7 @@ export const replayLastFileOf = (kind: ReplayKind, suite: string, judge: string 
 
 const LastSchema = z.strictObject({
   schema: z.number(),
-  kind: z.enum(["run", "judge"]),
+  kind: z.enum(["run", "step", "judge"]),
   manifest: ManifestSchema,
   recordedAt: z.string(),
 });
