@@ -23,6 +23,7 @@ export class TripWorkflowFinish {}
   name: "trip-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
-  flow: [onStart(TripWorkflowStart).toFinish(TripWorkflowFinish)],
+  flow: [onStart(TripWorkflowStart)
+    .toFinish(TripWorkflowFinish)],
 })
 export class TripWorkflow {}

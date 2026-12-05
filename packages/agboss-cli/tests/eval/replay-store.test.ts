@@ -127,11 +127,7 @@ describe("the store reads and writes flat entries", () => {
       new Date(),
     );
 
-    // an entry of a key made of another manifest is not recorded by the core; the store writes any value it is given
-    store.write(
-      file,
-      written ?? { schema: 1, kind: "run", manifest, recordedAt: "2026-01-01T00:00:00.000Z" },
-    );
+    store.write(file, written);
 
     const dir = join(root, ".agboss", "eval-cache");
     expect(readdirSync(dir)).toEqual([file]);

@@ -30,9 +30,11 @@ export { OfferDraftDto };
   executionLimits: { maxSteps: 5 },
   defaults: { models: { maxTokens: 1000 } },
   flow: [
-    onStart(SecondKitWorkflowStart).toRouter(KitRouter),
+    onStart(SecondKitWorkflowStart)
+      .toRouter(KitRouter),
     onRouter(KitRouter)
-      .onRoute(toAgent(EditKitAgent).toRouter(KitRouter))
+      .onRoute(toAgent(EditKitAgent)
+        .toRouter(KitRouter))
       .onRoute(toFinish(DraftKitWorkflowFinish)),
   ],
 })

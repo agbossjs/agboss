@@ -102,7 +102,8 @@ export class DeepFifthAction {
                     toAction(DeepFourthAction)
                       .onError(
                         DeliveryError,
-                        toAction(DeepFifthAction).toFinish(DraftKitWorkflowFinish),
+                        toAction(DeepFifthAction)
+                          .toFinish(DraftKitWorkflowFinish),
                       )
                       .toFinish(DraftKitWorkflowFinish),
                   )
