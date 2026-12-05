@@ -2491,6 +2491,18 @@ export function judgeGateCacheHitOf(entry: unknown, want: JudgeGateCacheWant, no
 export const judgeGateCacheKey: (itemId: string, surfaceHash: string, fixturesDigest: string, profile: JudgeGateProfile) => string;
 
 // @public
+export interface JudgeGateCacheWant {
+    // (undocumented)
+    readonly fixturesDigest: string;
+    // (undocumented)
+    readonly itemId: string;
+    // (undocumented)
+    readonly profile: JudgeGateProfile;
+    // (undocumented)
+    readonly surfaceHash: string;
+}
+
+// @public
 export interface JudgeGateStore {
     // (undocumented)
     readonly now: Date;
@@ -4742,6 +4754,10 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "surfaceHash".
 // src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "profile".
 // src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "report".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "itemId".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "surfaceHash".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "fixturesDigest".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "profile".
 // src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "PullRequest".
 // src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "Protected".
 // src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "Release".

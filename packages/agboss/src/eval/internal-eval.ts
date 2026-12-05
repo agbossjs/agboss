@@ -40,6 +40,7 @@ export {
   judgeGateCacheKey,
   ttlOf as judgeGateTtlOf,
   type JudgeGateCacheEntry,
+  type JudgeGateCacheWant,
 } from "./judge-gate/cache.js";
 export { unapprovedFixtureProblems, type JudgeFixtureStanding } from "./judge-gate/coverage.js";
 export { judgeWorldsOf } from "./judge-gate/judge-world.js";

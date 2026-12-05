@@ -1054,6 +1054,16 @@ first thing that is not in order — a problem of the application, a suite to wr
 to give, a tracked cache to remove — else `agboss gate run pull-request`. A fresh `agboss create demo --yes` project answers
 it with no suite yet: its next step is to write one.
 
+`judges[]` adds, for each model `@Judge` of the suites (still at $0, offline, from the project's own files): the `suites` that
+use it; its `ledger` state (`judge:<Name>`); its `fixtures` — how many `mustPass`, `mustFail` and `adversarial` fixtures
+`eval-suites/judges/<judge>.fixtures.jsonl` holds and how many `drafts` wait in `.fixture-drafts.jsonl`; the Judge Gate's
+`gate` verdict in `.agboss/eval-cache/` for the judge's current surface and fixtures — `cached` (with `recordedAt`, `profile`,
+`kappa`, `tpr`, `tnr`), `expired` against the policy's ttl, or `missing`; the people's `labels` of its suites
+(`eval/labels/<suite>.jsonl`); and whether the baselines were measured against the judge as it is now (`baseline`: `fresh`,
+`changed`, `pending-rescore` or `missing`). When the only reasons a suite's baseline is stale are judges that changed, the next
+step is a rescore of that suite's baseline, not a run of the agents. Mining negative feedback is not part of the status — the
+history it lives in needs the database: `agboss eval mine-traces` does that.
+
 ### The replay cache: `--replay-unchanged` (#863)
 
 ```bash

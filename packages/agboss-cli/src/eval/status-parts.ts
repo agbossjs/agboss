@@ -74,6 +74,16 @@ export function freshnessOf(
   return isAffected ? "stale" : "fresh";
 }
 
+/** Whether the only reasons a suite's baseline is stale are judges that changed, or a rescore that waits. */
+const isJudgeOnly = (one: StatusSuite): boolean =>
+  one.baseline.freshness === "stale" &&
+  one.reasons.length > 0 &&
+  one.reasons.every(
+    (reason) =>
+      reason.code === "pending-rescore" ||
+      (reason.code === "surface-changed" && reason.itemId.startsWith("judge:")),
+  );
+
 /** The next step by the first thing that is not in order. */
 export function nextStepOf(state: {
   readonly checkProblems: number;
@@ -81,6 +91,7 @@ export function nextStepOf(state: {
   readonly waiting: number;
   readonly isCacheTracked: boolean;
 }): NextStep {
+  const rescored = state.suites.find(isJudgeOnly);
   if (state.checkProblems > 0)
     return {
       stage: "check",
@@ -92,6 +103,12 @@ export function nextStepOf(state: {
       stage: "write-suite",
       command: "agboss generate eval-suite --help",
       why: "no @EvalSuite yet: nothing measures the application",
+    };
+  if (rescored !== undefined)
+    return {
+      stage: "baseline",
+      command: `agboss eval rescore-baseline --suite ${rescored.suite} --save-baseline`,
+      why: `only a judge changed since the baseline of ${rescored.suite}: it is scored again at $0 of agent cost`,
     };
   const open = state.suites.find((one) => one.baseline.freshness !== "fresh");
   if (open !== undefined)

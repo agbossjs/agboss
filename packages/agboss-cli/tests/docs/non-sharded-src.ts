@@ -242,7 +242,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ),
   ...reviewed(
     "`agboss eval status` (#863): it reads the project at $0 — the versions, whether the application assembles, each suite's baseline against what `--affected` already decides, the ledger's waiting items, the derived cache's size — and prints a verdict and a next command that decides no signature, spend, lease or fence; the freshness is the shard-less `--affected` machinery's, and `nextStepOf` is pinned by tests/cli/eval-status.test.ts",
-    ["src/eval/status-cli.ts", "src/eval/status-parts.ts"],
+    ["src/eval/status-cli.ts", "src/eval/status-parts.ts", "src/eval/status-judges.ts"],
   ),
   ...reviewed(
     "the lines `eval run` prints of what `--replay-unchanged` replayed (#863), and `eval plan`'s forecast of it (`plan-replay.ts`): counts, what the replays would save and why a value would run live, read from the run's report or from the cache at $0; a presentation of a decision the core's shard `replay` makes; the forecast is pinned by tests/cli/eval-plan-replay.test.ts",

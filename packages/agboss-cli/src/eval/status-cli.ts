@@ -26,6 +26,7 @@ import { skillsWarningText } from "../skills/lines.js";
 import { versionLines, versionSkew } from "../skills/report.js";
 import { reasonsLineOf } from "./affected.js";
 import { cacheOf, freshnessOf, nextStepOf, type StatusSuite } from "./status-parts.js";
+import { judgesOf, type StatusJudge } from "./status-judges.js";
 import { baselineSourceOf } from "./affected-baseline.js";
 import { selectionOf } from "./affected-cli.js";
 import { analyse } from "./approve-analysis.js";
@@ -100,6 +101,7 @@ function printStatus(
     readonly drafts: number;
     readonly cache: ReturnType<typeof cacheOf>;
     readonly next: ReturnType<typeof nextStepOf>;
+    readonly judges: readonly StatusJudge[];
   },
 ): void {
   const { checkProblems } = state;
@@ -112,6 +114,10 @@ function printStatus(
   for (const one of state.suites)
     context.say(
       `${one.suite}  ${one.kind}  ${String(one.cases)} cases  baseline ${one.baseline.freshness}${one.reasons.length === 0 ? "" : `  ← ${reasonsLineOf(one.reasons)}`}`,
+    );
+  for (const one of state.judges)
+    context.say(
+      `judge ${one.judge}  ledger ${one.ledger}  fixtures ${String(one.fixtures.mustPass)}/${String(one.fixtures.mustFail)}/${String(one.fixtures.adversarial)} (+${String(one.fixtures.drafts)} drafts)  gate ${one.gate.status}  labels ${String(one.labels)}  baseline ${one.baseline}`,
     );
   context.say(
     `${String(state.waiting)} item(s) wait for a signature; ${String(state.drafts)} draft(s); cache ${String(state.cache.files)} file(s), ${String(state.cache.bytes)} bytes`,
@@ -130,6 +136,7 @@ function resultOf(state: {
   readonly cache: ReturnType<typeof cacheOf>;
   readonly next: ReturnType<typeof nextStepOf>;
   readonly waiting: ReturnType<typeof waitingOf>;
+  readonly judges: readonly StatusJudge[];
 }): Record<string, unknown> {
   return {
     kind: EVAL_STATUS_KIND,
@@ -141,6 +148,7 @@ function resultOf(state: {
     },
     ...(state.profile === undefined ? {} : { profile: state.profile }),
     suites: state.suites,
+    judges: state.judges,
     review: {
       waiting: state.waiting.length,
       groups: groupChanges(state.waiting).length,
@@ -167,6 +175,7 @@ export async function evalStatusCommand(context: CommandContext): Promise<Comman
   const drafts = draftsOf(analysis.suiteFiles);
   const suites = await suitesOf(context, loaded, found, drafts);
   const waiting = waitingOf(analysis.statuses, analysis.surfaces);
+  const judges = judgesOf(context, loaded.application, found, analysis);
   const cache = cacheOf(rootOf(context, loaded.path.file));
   const next = nextStepOf({
     checkProblems: checkProblems.length,
@@ -183,6 +192,7 @@ export async function evalStatusCommand(context: CommandContext): Promise<Comman
     drafts: drafts.reduce((sum, one) => sum + one.drafts, 0),
     cache,
     next,
+    judges,
   });
   return {
     result: resultOf({
@@ -195,6 +205,7 @@ export async function evalStatusCommand(context: CommandContext): Promise<Comman
       cache,
       next,
       waiting,
+      judges,
     }),
   };
 }
