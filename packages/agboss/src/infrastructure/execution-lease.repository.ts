@@ -75,12 +75,8 @@ export class InMemoryExecutionLeaseRepository extends InMemoryErasureLeases {
     return Promise.resolve();
   }
 
-  claimExecutionId(identity: ExecutionIdentity): Promise<boolean> {
-    try {
-      return Promise.resolve(claimedInMemoryWithKeys(this.database, identity));
-    } catch (error) {
-      return Promise.reject(error instanceof Error ? error : new Error("claim failed"));
-    }
+  async claimExecutionId(identity: ExecutionIdentity): Promise<boolean> {
+    return claimedInMemoryWithKeys(this.database, identity);
   }
 
   acquire(

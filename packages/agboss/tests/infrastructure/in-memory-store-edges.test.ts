@@ -6,6 +6,7 @@
  * cutoff is kept; `ping()` resolves.
  */
 import { describe, expect, it } from "vitest";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { applicationContextOf } from "../../src/flow/context/application-context.js";
 import {
   InMemoryExecutionLeaseRepository,
@@ -71,6 +72,19 @@ describe("#533: the in-memory lease store", () => {
 
   it("ping() resolves", async () => {
     await expect(storesOn().leases.ping()).resolves.toBeUndefined();
+  });
+
+  it("claimExecutionId rejects with ExecutionError.Erased for an erased tree", async () => {
+    const stores = storesOn();
+    await stores.leases.markErased({ tenantId: "default", rootExecutionId: "erased-root" });
+
+    await expect(
+      stores.leases.claimExecutionId({
+        tenantId: "default",
+        executionId: "child-1",
+        rootExecutionId: "erased-root",
+      }),
+    ).rejects.toBeInstanceOf(ExecutionError.Erased);
   });
 });
 
