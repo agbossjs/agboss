@@ -980,6 +980,9 @@ export interface EndedChildRecord {
 }
 
 // @public
+export const endedStatuses: () => readonly ExecutionHistoryStatus[];
+
+// @public
 export type EndedTree = (tree: ExecutionTree) => Promise<boolean>;
 
 // @public
@@ -1491,6 +1494,15 @@ export enum HandOverSite {
     Tool = "tool",
     ToolInterceptor = "tool-interceptor"
 }
+
+// @public
+export const heldCursorOf: (tree: Pick<HeldTree, "tenantId" | "rootExecutionId">) => string;
+
+// @public
+export function heldCursorParsed(cursor: string | undefined): {
+    readonly tenantId: string;
+    readonly rootExecutionId: string;
+} | undefined;
 
 // @public
 export const historyCursorOf: (position: HistoryPosition) => string;
