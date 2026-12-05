@@ -32,6 +32,8 @@ class Nobody {
 function project(source = SOURCE): { root: string; context: CommandContext } {
   const root = mkdtempSync(join(tmpdir(), "agboss-node-digest-"));
   writeFileSync(join(root, "package.json"), '{ "name": "digest-project", "private": true }');
+  // the options the sources are read with (#1467): a digest stands on the project's tsconfig.json
+  writeFileSync(join(root, "tsconfig.json"), "{}");
   mkdirSync(join(root, "src"));
   writeFileSync(join(root, "src", "app.ts"), source);
   const context = asFixture<CommandContext>({
