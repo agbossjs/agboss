@@ -18,6 +18,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
+import type { CliApplication } from "../../src/cli/cli-application.js";
 import {
   cacheAttestationPayloadOf,
   cacheBodyOf,
@@ -39,7 +41,7 @@ import {
   digestsOfCache,
   writeAttestation,
 } from "../../src/eval/cache-attestation-files.js";
-import { runReplayTtlOf } from "../../src/eval/replay-cli.js";
+import { gatedReplayTtlOf, runReplayTtlOf } from "../../src/eval/replay-cli.js";
 import { ttlOf as jgTtlOf } from "../../src/eval/judge-gate-cli.js";
 import { replayStoreOf } from "../../src/eval/replay-store.js";
 import { storeOf } from "../../src/eval/judge-gate-store.js";
@@ -252,6 +254,51 @@ describe("a pull request's replay window is the base branch's policy, at most a 
     const silent = world();
     writeFileSync(join(silent.root, "gates.yaml"), "eval: { replayCacheTtl: 90d }\n");
     expect(ttlOf(silent)).toBe(24 * HOUR);
+  });
+
+  const gatedTtl = (w: World, planned: number | undefined): number =>
+    gatedReplayTtlOf(
+      w.context({ base: "base", project: w.root }),
+      asFixture<CliApplication>({ path: { file: join(w.root, "app.ts"), shown: "app.ts" } }),
+      { trigger: JudgeGateTrigger.PullRequest, replayTtlMs: planned },
+      { isAttested: true, file: undefined, problem: undefined, isReadOnly: true },
+    );
+
+  it("on the gate's path too: the plan the pull request's tree wrote is ignored, the base's policy stands", () => {
+    const w = world();
+    withPolicy(
+      w,
+      "gates:\n  pull-request:\n    eval: { replayCacheTtl: 2h }\n",
+      "gates:\n  pull-request:\n    eval: { replayCacheTtl: 90d }\n",
+    );
+
+    expect(gatedTtl(w, 90 * 24 * HOUR)).toBe(2 * HOUR);
+    expect(gatedTtl(w, undefined)).toBe(2 * HOUR);
+  });
+
+  it("takes the stricter of the base's lines, and a base's replayCache: false is no replay", () => {
+    const strict = world();
+    withPolicy(
+      strict,
+      "eval: { replayCacheTtl: 6h }\ngates:\n  pull-request:\n    eval: { replayCacheTtl: 1h }\n",
+    );
+    expect(gatedTtl(strict, 24 * HOUR)).toBe(HOUR);
+    const other = world();
+    withPolicy(
+      other,
+      "eval: { replayCacheTtl: 1h }\ngates:\n  pull-request:\n    eval: { replayCacheTtl: 6h }\n",
+    );
+    expect(gatedTtl(other, 24 * HOUR)).toBe(HOUR);
+    const off = world();
+    withPolicy(
+      off,
+      "gates:\n  pull-request:\n    eval: { replayCache: false }\n",
+      "gates:\n  pull-request:\n    eval: { replayCacheTtl: 90d }\n",
+    );
+    expect(gatedTtl(off, 24 * HOUR)).toBe(0);
+    const capped = world();
+    withPolicy(capped, "gates:\n  pull-request:\n    eval: { replayCacheTtl: 90d }\n");
+    expect(gatedTtl(capped, 90 * 24 * HOUR)).toBe(24 * HOUR);
   });
 
   it("is the Judge Gate's too: the base's judgeGateTtl, a day at most", () => {

@@ -23,6 +23,15 @@ const expandBraces = (glob: string): string[] => {
 
 export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntries([
   ...reviewed(
+    "the rescore of a run artifact by the judges that changed (#871, decisions 96 and 107): `rescore-report.ts` replaces a changed judge's checks and recomputes the run, the case and the summary with the existing `caseReportOf` / `summaryOf` (all or nothing: a run without `judged` or a verdict nobody could give leaves no report), `rescorer.ts` takes each verdict from the replay session (`judgeThroughReplay`, mutated by the shard `replay`) or, only when allowed, from the judge's model through `runJudgeCheck`, metered by the run's own `SpendMeter`; `judged-snapshot.ts` is the masked, JSON-plain record of what a judge was shown and its reader. No agent runs, no lease, fence or cancel is touched; every path is pinned by tests/eval/rescore-report.test.ts and the `#871` block of tests/eval/eval-run.test.ts. A mutation shard `rescore` is a follow-up",
+    [
+      "src/eval/rescore/rescore-report.ts",
+      "src/eval/rescore/rescorer.ts",
+      "src/eval/rescore/rescore-spend.ts",
+      "src/eval/run/judged-snapshot.ts",
+    ],
+  ),
+  ...reviewed(
     "the builders of a replay's manifests (#863 PR B): they read the assembled application, a source digest the caller hands in, the runtime's fields and the providers' endpoints and put each into a named part, or into `unpinned` when it cannot be established; no spend, lease, fence or cancel decision is made here — whether a value is replayed is decided by the shard `replay` (the entry's lookup and the session) over the manifest these build; every part and every way of being unpinned is pinned by tests/eval/replay/world.test.ts",
     ["src/eval/replay/world.ts", "src/eval/replay/world-parts.ts", "src/eval/replay/world-rag.ts"],
   ),

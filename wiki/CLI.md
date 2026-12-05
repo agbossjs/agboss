@@ -520,6 +520,14 @@ an agent needs no skill and no guess:
   ([Eval suites](Eval-Suites#labelling-runs-397-pr-4)); `--application <path>`
   names the application whose suites *Save as draft* finds — a run written as a draft beside its suite's
   file ([Eval suites](Eval-Suites#saving-a-run-as-a-draft-870-397-pr-5)).
+- `agboss eval rescore-baseline --from-run <run.json> [--from-cache <dir>] [--fill-missing] [--save-baseline [<file.json>]] [--max-spend <usd>] [--max-tokens <n>] [--json]`
+  (#871) — scores a baseline again after a judge changed, with no agent run: the judges whose surface moved judge again what
+  they were shown in the saved run (`judged` of each run result), taking each new verdict from the replay cache (the
+  project's `.agboss/eval-cache/`, or `--from-cache`) and, only with `--fill-missing`, from the judge's own model within
+  `--max-spend` / `--max-tokens`. It refuses a baseline that is missing, a run of another configuration or case, one where
+  more than the judges changed (`eval.rescore-stale`), runs that kept no `judged` (`eval.rescore-no-judged`) and verdicts nobody
+  may give (`eval.rescore-incomplete`, exit 8); a rescore in which a case no longer passes every run is exit 5. A pull request
+  reads only an attested cache. Nothing is written without `--save-baseline`.
 - `agboss eval seed-judge <Judge> [--model <id>] [--provider <name>] [--bootstrap] [--max-spend <usd>] [--json]`
   (#871) — draft fixtures for a model judge of an eval suite: 10 `mustPass`, 10 `mustFail` (contrast pairs) and
   10 `adversarial` (answers that address the judge), or 3 + 3 + 3 with `--bootstrap`, one generator call per kind,

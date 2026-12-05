@@ -126,6 +126,13 @@ export {
   type EvalCacheAttestationFile,
   type EvalCacheBody,
 } from "./replay/attestation.js";
+export {
+  rescoreReport,
+  type JudgeRescorer,
+  type RescoreOutcome,
+  type RescoreTarget,
+} from "./rescore/rescore-report.js";
+export { rescorerOf, RescoreBudgetExceeded, type RescoreLive } from "./rescore/rescorer.js";
 export { runAskOf as replayRunAskOf } from "./replay/run-replay.js";
 export { judgeReplayManifestOf, nodeReplayManifestOf, type ReplayWorld } from "./replay/world.js";
 export { replayReportOf } from "./replay/report.js";

@@ -451,6 +451,19 @@ export interface EvalJudgeCalibration {
 }
 
 // @public
+export interface EvalJudgedSnapshot {
+    readonly finish?: string;
+    // (undocumented)
+    readonly history: readonly HistoryTurn[];
+    readonly output?: unknown;
+    // (undocumented)
+    readonly retrievals: readonly RagCallRecord[];
+    readonly task: string;
+    // (undocumented)
+    readonly toolCalls: readonly ToolCallRecord[];
+}
+
+// @public
 export interface EvalJudgeVerdictTrace {
     // (undocumented)
     readonly attempt: number;
@@ -900,6 +913,7 @@ export interface EvalRunResult extends EvalReplayedRun {
     readonly executionUsd: Usd;
     readonly finish?: string;
     readonly isReplayed?: boolean;
+    readonly judged?: EvalJudgedSnapshot;
     readonly judgeUsd: Usd;
     readonly observed?: EvalObserved;
     readonly passed: boolean;
@@ -1677,6 +1691,9 @@ export enum VariantRelationKind {
 // src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "startedAt".
 // src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "runs".
 // src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "cases".
+// src/eval/run/judged-snapshot.ts - (ae-undocumented) Missing documentation for "toolCalls".
+// src/eval/run/judged-snapshot.ts - (ae-undocumented) Missing documentation for "retrievals".
+// src/eval/run/judged-snapshot.ts - (ae-undocumented) Missing documentation for "history".
 // src/eval/run/public-run.ts - (ae-undocumented) Missing documentation for "maxTokens".
 // src/eval/run/ran-on.ts - (ae-undocumented) Missing documentation for "component".
 // src/eval/run/ran-on.ts - (ae-undocumented) Missing documentation for "kind".

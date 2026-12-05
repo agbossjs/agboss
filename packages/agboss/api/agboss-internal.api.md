@@ -2547,6 +2547,9 @@ export interface JudgeGateVerdict {
 export function judgeReplayManifestOf(world: ReplayWorld, judge: Class, suite: Pick<EvalSuiteMeta, "modelProvider">): ReplayManifest;
 
 // @public
+export type JudgeRescorer = (target: RescoreTarget, artifacts: JudgedArtifacts) => Promise<EvalCheckResult | undefined>;
+
+// @public
 export function judgeSurfaceOf(record: Pick<JudgeRecord, "name" | "deps" | "prompt" | "threshold" | "model" | "modelProvider">, evidence: JudgeEvidence, context?: SurfaceContext): Surface;
 
 // @public
@@ -3493,6 +3496,50 @@ export interface ReplayWorld {
         readonly tsconfigDigest: string;
     };
     readonly sourceDigestOf: (cls: Class) => string | undefined;
+}
+
+// @public
+export class RescoreBudgetExceeded extends Error {
+    // (undocumented)
+    name: string;
+}
+
+// @public
+export interface RescoreLive {
+    // (undocumented)
+    readonly built: BuiltApplication;
+    // (undocumented)
+    readonly meter: SpendMeter;
+}
+
+// @public
+export interface RescoreOutcome {
+    readonly missing: readonly RescoreTarget[];
+    // (undocumented)
+    readonly report?: EvalRunReport;
+    readonly rescored: number;
+    readonly withoutInputs: readonly RescoreTarget[];
+}
+
+// @public
+export function rescoreReport(report: EvalRunReport, judges: ReadonlySet<string>, rescorer: JudgeRescorer): Promise<RescoreOutcome>;
+
+// @public
+export function rescorerOf(suite: Class, how: {
+    readonly application: Class;
+    readonly suiteName: string;
+    readonly replay?: EvalReplay | undefined;
+    readonly live?: RescoreLive | undefined;
+}): JudgeRescorer;
+
+// @public
+export interface RescoreTarget {
+    // (undocumented)
+    readonly caseName: string;
+    // (undocumented)
+    readonly judge: string;
+    // (undocumented)
+    readonly run: number;
 }
 
 // @public
@@ -4815,6 +4862,13 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/replay/session.ts - (ae-undocumented) Missing documentation for "store".
 // src/eval/replay/world.ts - (ae-undocumented) Missing documentation for "assembled".
 // src/eval/replay/world.ts - (ae-undocumented) Missing documentation for "runtime".
+// src/eval/rescore/rescore-report.ts - (ae-undocumented) Missing documentation for "caseName".
+// src/eval/rescore/rescore-report.ts - (ae-undocumented) Missing documentation for "run".
+// src/eval/rescore/rescore-report.ts - (ae-undocumented) Missing documentation for "judge".
+// src/eval/rescore/rescore-report.ts - (ae-undocumented) Missing documentation for "report".
+// src/eval/rescore/rescorer.ts - (ae-undocumented) Missing documentation for "built".
+// src/eval/rescore/rescorer.ts - (ae-undocumented) Missing documentation for "meter".
+// src/eval/rescore/rescorer.ts - (ae-undocumented) Missing documentation for "name".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "visitNumber".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "reason".
 // src/eval/run/eval-workers.ts - (ae-undocumented) Missing documentation for "EvalWorkers".

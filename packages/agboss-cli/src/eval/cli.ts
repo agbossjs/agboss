@@ -27,6 +27,8 @@ const LOADED: Readonly<Record<string, (context: CommandContext) => Promise<Comma
   show: async (context) => (await import("./show-cli.js")).evalShowCommand(context),
   diff: async (context) => (await import("./diff-cli.js")).evalDiffCommand(context),
   ui: async (context) => (await import("./ui-cli.js")).evalUiCommand(context),
+  "rescore-baseline": async (context) =>
+    (await import("./rescore-cli.js")).evalRescoreBaselineCommand(context),
   calibrate: async (context) => (await import("./calibrate-cli.js")).evalCalibrateCommand(context),
 };
 

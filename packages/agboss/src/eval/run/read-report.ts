@@ -22,6 +22,7 @@ import {
   EvalStopReason,
   type EvalRunReport,
 } from "./report.js";
+import { JudgedSnapshotSchema } from "./judged-snapshot.js";
 import { ReplayedCostSchema, ReplaySchema, replayedCheckShape } from "./read-report-replay.js";
 import { CaseExpectationSchema, DateSchema, ExecutionTraceSchema } from "./trace-schema.js";
 
@@ -67,6 +68,7 @@ export const RunSchema = z.looseObject({
   executionTokens: count.optional(),
   isReplayed: z.boolean().optional(),
   replayedFrom: ReplayedCostSchema.optional(),
+  judged: JudgedSnapshotSchema.optional(),
   trace: ExecutionTraceSchema.optional(),
   observed: z
     .looseObject({

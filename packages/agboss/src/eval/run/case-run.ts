@@ -25,6 +25,7 @@ import type { PromptLoader } from "../../components/prompt-render.js";
 import { runJudgeCheck, type JudgedTurn } from "./judge-check.js";
 import type { EvalReplay } from "../replay/session.js";
 import { judgedTurnOf } from "./judged-thread.js";
+import { judgedSnapshotOf } from "./judged-snapshot.js";
 import {
   TRAJECTORY_CHECK,
   RETRIEVAL_CHECK,
@@ -208,6 +209,7 @@ export async function runAttempt(
     run,
   });
   const trace = await runTraceOf(parts, last);
+  const hasJudge = checks.some((check) => check.kind === EvalCheckKind.Judge);
   return {
     run,
     threadId,
@@ -220,5 +222,7 @@ export async function runAttempt(
     executionTokens: turns.spentTokens,
     ...(trace === undefined ? {} : { trace }),
     observed: observedOf(last),
+    // what the judges were shown, so a judge can be run again on it with no agent run (#871)
+    ...(hasJudge ? { judged: await judgedSnapshotOf(turn, parts.deps.pii?.observability) } : {}),
   };
 }

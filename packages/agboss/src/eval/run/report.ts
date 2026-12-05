@@ -1,4 +1,5 @@
 import type { EvalReplayedCheck, EvalReplayedRun, EvalReplaySession } from "./report-replay.js";
+import type { EvalJudgedSnapshot } from "./judged-snapshot.js";
 import type { EvalBudgetReport } from "./spend-meter.js";
 import { type Usd } from "../../units/index.js";
 import type { JudgeMetrics } from "../../components/judge-decorators.js";
@@ -123,6 +124,11 @@ export interface EvalRunResult extends EvalReplayedRun {
    * it ran no model. Absent or `false` means it ran live.
    */
   readonly isReplayed?: boolean;
+  /**
+   * What the judges were shown of the last turn, masked (#871, decision 107): kept for a run that had a judge check, so a judge
+   * can be run again on it — `agboss eval rescore-baseline` — with no agent run. Absent in an artifact written before it.
+   */
+  readonly judged?: EvalJudgedSnapshot;
 }
 
 /**

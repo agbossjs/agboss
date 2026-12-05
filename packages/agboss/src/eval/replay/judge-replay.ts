@@ -4,7 +4,7 @@ import { storedUsd } from "../../finops/cost-report.js";
 import { usd } from "../../units/index.js";
 import { CheckStatus } from "../suite/checks.js";
 import { EvalCheckKind, type EvalCheckResult } from "../run/report.js";
-import type { JudgedTurn } from "../run/judge-check.js";
+import type { JudgedArtifacts } from "../run/judged-snapshot.js";
 import type { EvalReplay } from "./session.js";
 import { replayedOrLive } from "./session.js";
 
@@ -36,7 +36,7 @@ const plainOf = (value: unknown): unknown => {
  * What the judge was shown, as one digest — the fields of `input` its handler reads, the tool calls and retrievals
  * without their timestamps. A value the canonical form cannot say (a cycle, a `NaN`) has none: the judge runs live.
  */
-export function judgedArtifactsDigestOf(turn: JudgedTurn): string | undefined {
+export function judgedArtifactsDigestOf(turn: JudgedArtifacts): string | undefined {
   try {
     return canonicalDigest(
       plainOf({
@@ -115,7 +115,7 @@ export const markVerdict = (result: EvalCheckResult): EvalCheckResult => {
 export async function judgeThroughReplay(
   ask: JudgeReplayAsk,
   judge: string,
-  turn: JudgedTurn,
+  turn: JudgedArtifacts,
   live: () => Promise<EvalCheckResult>,
 ): Promise<EvalCheckResult> {
   const artifacts = judgedArtifactsDigestOf(turn);

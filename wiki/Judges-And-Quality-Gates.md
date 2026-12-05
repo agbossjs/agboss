@@ -467,8 +467,11 @@ the judge's injected contexts read, like an eval case. Drafts wait in `judges/<j
 moves the chosen ones into the fixtures file and signs the judge in the same batch — only the fixtures: the judge
 must already be approved, and a change of any other part of it stops the command (both files are put back if the
 signature fails). A fixture's `id` is `[A-Za-z0-9._-]+`, and what review prints of a draft has its control
-characters replaced. Still to come: `agboss eval seed-judge`, the project gate's own check, `eval calibrate --live`
-and `eval rescore-baseline`.
+characters replaced. When a judge changes after a baseline was measured, `agboss eval rescore-baseline --from-run <run.json>` scores the
+baseline again by that judge alone, on what it was shown (the run artifact keeps it as `judged`, masked), with no agent run:
+new verdicts come from the replay cache, or from the judge's model with `--fill-missing` within `--max-spend` / `--max-tokens`;
+more than the judges changing is a run, not a rescore. Still to come: `agboss eval seed-judge`'s project check, and
+`eval calibrate --live`.
 
 ## `[judge.wrong-output]`
 

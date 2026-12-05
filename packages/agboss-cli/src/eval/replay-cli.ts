@@ -3,11 +3,9 @@ import { dirname } from "node:path";
 import {
   checkEvalSuite,
   JudgeGateTrigger,
-  judgeGateTtlOf,
   judgeReplayManifestOf,
   modelJudgesOf,
   nodeReplayManifestOf,
-  policyOfYaml,
   EvalWorkers,
   type ChaosOptions,
   type EvalReplay,
@@ -21,7 +19,7 @@ import { assembleApplication, type CliApplication } from "../cli/cli-application
 import { flagOption, textOption, type CommandContext } from "../cli/context.js";
 import { analyse } from "./approve-analysis.js";
 import { attestedCacheFor, NOT_ATTESTED, type AttestedCache } from "./cache-attestation.js";
-import { policyTextOf } from "./policy-text.js";
+import { policyTextOf, replayWindowOf } from "./policy-text.js";
 import { DEFAULT_LOCAL_TTL_MS, triggerOf } from "./judge-gate-cli.js";
 import { replayStoreOf } from "./replay-store.js";
 import { runtimeIdentityOf } from "./runtime-identity.js";
@@ -45,16 +43,9 @@ import { rootOf } from "./surfaces-cli.js";
 
 const COMMAND = "eval run";
 
-/** `eval.replayCacheTtl` of a `gates.yaml` text (else the project-wide line), in milliseconds; `undefined` when it says none. */
-function policyTtlOf(text: string | undefined): number | undefined {
-  if (text === undefined) return undefined;
-  const policy = policyOfYaml(text) as {
-    replayCacheTtl?: unknown;
-    eval?: { replayCacheTtl?: unknown };
-  } | null;
-  const given = policy?.eval?.replayCacheTtl ?? policy?.replayCacheTtl;
-  return given === undefined ? undefined : (judgeGateTtlOf(given) ?? 0);
-}
+/** The window a pull request's policy gives: the BASE branch's `gates.yaml` alone, never the tree under review's. */
+const pullRequestTtlOf = (context: CommandContext, root: string): number | undefined =>
+  replayWindowOf(policyTextOf(context, root, JudgeGateTrigger.PullRequest), "pull-request");
 
 /** Whether the person asked for the replay: `--replay-unchanged`, and no `--no-replay-cache`. */
 export const replayAskedOf = (context: CommandContext): boolean =>
@@ -110,10 +101,28 @@ export function runReplayTtlOf(
 ): number {
   if (!replayAskedOf(context)) return 0;
   return replayTtlMsOf(trigger, {
-    policyTtlMs: policyTtlOf(policyTextOf(context, root, trigger)),
+    policyTtlMs:
+      trigger === JudgeGateTrigger.PullRequest
+        ? pullRequestTtlOf(context, root)
+        : replayWindowOf(policyTextOf(context, root, trigger)),
     isAttested: attested.isAttested,
   });
 }
+
+/** How old a verdict may be that a rescore takes from the cache (#871): the trigger's rule, whatever `--replay-unchanged` says. */
+export const rescoreTtlOf = (
+  context: CommandContext,
+  root: string,
+  trigger: JudgeGateTrigger,
+  attested: AttestedCache,
+): number =>
+  replayTtlMsOf(trigger, {
+    policyTtlMs:
+      trigger === JudgeGateTrigger.PullRequest
+        ? pullRequestTtlOf(context, root)
+        : replayWindowOf(policyTextOf(context, root, trigger)),
+    isAttested: attested.isAttested,
+  });
 
 /**
  * How old a replayed entry may be in a run of `gate run` or `eval run --all` (#863): a gate's own policy line when it names
@@ -130,6 +139,12 @@ export function gatedReplayTtlOf(
   attested: AttestedCache = NOT_ATTESTED,
 ): number {
   const trigger = gated.trigger ?? triggerOf(context);
+  // the tree under review wrote the policy the gate read: a pull request takes the base branch's instead
+  if (trigger === JudgeGateTrigger.PullRequest)
+    return replayTtlMsOf(trigger, {
+      policyTtlMs: pullRequestTtlOf(context, rootOf(context, loaded.path.file)),
+      isAttested: attested.isAttested,
+    });
   if (gated.replayTtlMs !== undefined)
     return replayTtlMsOf(trigger, {
       policyTtlMs: gated.replayTtlMs,

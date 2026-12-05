@@ -89,6 +89,7 @@ export type {
   EvalReplaySession,
 } from "./run/report-replay.js";
 export type { EvalModelUse } from "./run/ran-on.js";
+export type { EvalJudgedSnapshot } from "./run/judged-snapshot.js";
 export type {
   EvalCaseExpectation,
   EvalChildTrace,

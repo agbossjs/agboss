@@ -23,4 +23,56 @@ export const GATE_EVAL_CODES: readonly CliCode[] = [
       "cache-attestation.json is a link: the eval cache is not attested, and the gate never writes through a link",
     fix: "remove the link; the protected gate writes the attestation again",
   },
+  {
+    code: "eval.rescore-no-baseline",
+    kind: "eval-blocked",
+    means:
+      "the suite has no baseline (of the run's tier) that can be read, so there is nothing to rescore",
+    fix: "save one with agboss eval run --suite <name> --save-baseline",
+  },
+  {
+    code: "eval.rescore-stale",
+    kind: "eval-blocked",
+    means:
+      "the baseline cannot be rescored from this run: the run artifact is of another configuration or case than the baseline, or more than the judges changed",
+    fix: "run the suite again: agboss eval run --suite <name> --save-baseline",
+  },
+  {
+    code: "eval.rescore-nothing",
+    kind: "usage",
+    means: "no judge of the suite changed since its baseline was measured",
+    fix: "nothing to do; agboss eval status says where the evaluation stands",
+  },
+  {
+    code: "eval.rescore-no-judged",
+    kind: "eval-blocked",
+    means:
+      "a run of the artifact kept no record of what its judges were shown (it was written before a run kept it)",
+    fix: "run the suite again and keep the report with --report",
+  },
+  {
+    code: "eval.rescore-incomplete",
+    kind: "eval-blocked",
+    means:
+      "a changed judge's verdict is not in the replay cache, and the judges' models were not allowed",
+    fix: "--fill-missing asks the judges' models for the missing verdicts, within --max-spend and --max-tokens",
+  },
+  {
+    code: "eval.rescore-cache-unattested",
+    kind: "usage",
+    means: "a pull request rescores only from the project's own attested cache",
+    fix: "omit --from-cache, or name the project's .agboss/eval-cache",
+  },
+  {
+    code: "eval.rescore-cache-missing",
+    kind: "usage",
+    means: "--from-cache names a folder that is not there",
+    fix: "name the replay cache folder",
+  },
+  {
+    code: "eval.rescore-cache-link",
+    kind: "usage",
+    means: "--from-cache names a symbolic link or a file: a link would point the cache anywhere",
+    fix: "name the real folder",
+  },
 ];

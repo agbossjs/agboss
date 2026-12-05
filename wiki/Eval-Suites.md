@@ -1061,7 +1061,7 @@ use it; its `ledger` state (`judge:<Name>`); its `fixtures` — how many `mustPa
 `kappa`, `tpr`, `tnr`), `expired` against the policy's ttl, or `missing`; the people's `labels` of its suites
 (`eval/labels/<suite>.jsonl`); and whether the baselines were measured against the judge as it is now (`baseline`: `fresh`,
 `changed`, `pending-rescore` or `missing`). When the only reasons a suite's baseline is stale are judges that changed, the next
-step is a rescore of that suite's baseline, not a run of the agents. Mining negative feedback is not part of the status — the
+step is `agboss eval rescore-baseline` for that suite, not a run of the agents. Mining negative feedback is not part of the status — the
 history it lives in needs the database: `agboss eval mine-traces` does that.
 
 ### The replay cache: `--replay-unchanged` (#863)

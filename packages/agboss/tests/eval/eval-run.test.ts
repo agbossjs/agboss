@@ -26,6 +26,13 @@ import { TestEnvironment } from "../../src/testing/environment.js";
 import { callTool, failWith, replyWith } from "../../src/testing/index.js";
 import { ModelFailure } from "../../src/models/index.js";
 import { usd } from "../../src/units/index.js";
+import type { ReplayEntry } from "../../src/eval/replay/entry.js";
+import type { ReplayLast } from "../../src/eval/replay/last.js";
+import { replayManifestOf } from "../../src/eval/replay/manifest.js";
+import type { EvalReplay, ReplayStore } from "../../src/eval/replay/session.js";
+import { rescoreReport } from "../../src/eval/rescore/rescore-report.js";
+import { RescoreBudgetExceeded, rescorerOf } from "../../src/eval/rescore/rescorer.js";
+import { SpendMeter } from "../../src/eval/run/spend-meter.js";
 import { judgeKeyOf } from "../../src/testing/scripted-gateway.js";
 import type { BuiltApplication } from "../../src/application/create-app.js";
 import { ExecutionRecordStatus } from "../../src/infrastructure/execution-record.repository.js";
@@ -184,6 +191,36 @@ describe("#396 PR 2: a case's history, turns and contexts", () => {
       'start desk-workflow-start: {"text":"Hi"}',
       'start desk-workflow-start: {"text":"Refund order 7, it arrived broken"}',
     ]);
+  });
+
+  it("keeps what the judges were shown, masked and plain, so a judge can run again on it (#871)", async () => {
+    const { env, built } = await evalApp();
+    env
+      .mockModel(DeskAgent)
+      .thenReturn(
+        answer("Hello."),
+        callTool(GetOrderTool, { orderId: "7" }),
+        callTool(RefundTool, { orderId: "7", amountCents: 5000 }),
+        answer("Refunded order 7."),
+      );
+    scriptJudge(env, "yes");
+
+    const report = await runSuiteOn(built, RefundsEvalSuite, { runs: 1, isolateAttempts: false });
+
+    const [run] = report.cases[0]?.runResults ?? [];
+    expect(run?.judged).toMatchObject({
+      task: 'start desk-workflow-start: {"text":"Refund order 7, it arrived broken"}',
+      finish: "desk-workflow-finish",
+      output: { text: "Refunded order 7." },
+    });
+    expect(run?.judged?.toolCalls.map((call) => call.step.component.name)).toEqual([
+      "get-order-tool",
+      "refund-tool",
+    ]);
+    expect(run?.judged?.history).toHaveLength(2);
+    // JSON-plain: what the artifact reads back is what the judge was shown
+    expect(JSON.parse(JSON.stringify(run?.judged))).toEqual(run?.judged);
+    expect(evalRunReportOf(JSON.parse(JSON.stringify(report)))).toEqual({ kind: "read", report });
   });
 
   it("history turns are written (#396 S6): turns of the thread, not runs to score or save", async () => {
@@ -431,5 +468,121 @@ describe("#396 PR 5: [judge.same-model-family] for a suite's judges", () => {
         nodes: ["answer-grounded-judge", "desk-agent"],
       },
     ]);
+  });
+});
+
+describe("#871: a judge run again on what it was shown, with no agent run", () => {
+  const digest = (char: string): string => char.repeat(64);
+
+  class MemoryStore implements ReplayStore {
+    readonly files = new Map<string, unknown>();
+    read(file: string): unknown {
+      return this.files.get(file);
+    }
+    write(file: string, entry: ReplayEntry | ReplayLast): void {
+      this.files.set(file, JSON.parse(JSON.stringify(entry)) as unknown);
+    }
+  }
+
+  const sessionOf = (store: ReplayStore): EvalReplay => ({
+    ttlMs: 3_600_000,
+    now: () => new Date(),
+    store,
+    caseIdentityOf: () => digest("c"),
+    manifestOfNode: () => undefined,
+    manifestOfJudge: () => replayManifestOf({ core: digest("a") }),
+    decisions: [],
+  });
+
+  async function ranOnce() {
+    const { env, built } = await evalApp();
+    env
+      .mockModel(DeskAgent)
+      .thenReturn(
+        answer("Hello."),
+        callTool(GetOrderTool, { orderId: "7" }),
+        callTool(RefundTool, { orderId: "7", amountCents: 5000 }),
+        answer("Refunded order 7."),
+      );
+    scriptJudge(env, "yes");
+    const report = await runSuiteOn(built, RefundsEvalSuite, { runs: 1, isolateAttempts: false });
+    return { env, built, report };
+  }
+
+  const JUDGES = new Set(["answer-grounded-judge"]);
+
+  it("a verdict that is in neither the cache nor allowed to be made is missing: no report, no model call", async () => {
+    const { built, report } = await ranOnce();
+    const rescorer = rescorerOf(RefundsEvalSuite, {
+      application: built.assembled.application,
+      suiteName: "refunds-eval-suite",
+      replay: sessionOf(new MemoryStore()),
+    });
+
+    const done = await rescoreReport(report, JUDGES, rescorer);
+
+    expect(done.report).toBeUndefined();
+    expect(done.missing).toEqual([
+      { caseName: "refund-after-history", run: 1, judge: "answer-grounded-judge" },
+    ]);
+  });
+
+  it("with the judge's model allowed, the new verdict is made, metered and recorded; the next rescore is a $0 hit", async () => {
+    const { env, built, report } = await ranOnce();
+    scriptJudge(env, "no");
+    const store = new MemoryStore();
+    const meter = new SpendMeter({});
+    const live = { built, meter };
+    const how = {
+      application: built.assembled.application,
+      suiteName: "refunds-eval-suite",
+      replay: sessionOf(store),
+    };
+
+    const first = await rescoreReport(
+      report,
+      JUDGES,
+      rescorerOf(RefundsEvalSuite, { ...how, live }),
+    );
+    const again = await rescoreReport(report, JUDGES, rescorerOf(RefundsEvalSuite, how));
+
+    const verdictOf = (found: typeof first) =>
+      found.report?.cases[0]?.runResults[0]?.checks.find(
+        (one) => one.check === "answer-grounded-judge",
+      );
+    expect(verdictOf(first)).toMatchObject({ status: CheckStatus.Failed, reason: "not grounded" });
+    expect(verdictOf(first)?.isReplayed).toBeUndefined();
+    expect(first.report?.cases[0]).toMatchObject({ passed: 0, failed: 1, passHatK: false });
+    expect(verdictOf(again)).toMatchObject({ status: CheckStatus.Failed, isReplayed: true });
+    expect(store.files.size).toBeGreaterThan(0);
+  });
+
+  it("stops before a live verdict once the limit is reached", async () => {
+    const { built, report } = await ranOnce();
+    const meter = new SpendMeter({ maxTokens: 0 });
+    meter.charge({ usd: 0, tokens: 1 });
+    const rescorer = rescorerOf(RefundsEvalSuite, {
+      application: built.assembled.application,
+      suiteName: "refunds-eval-suite",
+      live: { built, meter },
+    });
+
+    await expect(rescoreReport(report, JUDGES, rescorer)).rejects.toBeInstanceOf(
+      RescoreBudgetExceeded,
+    );
+  });
+
+  it("a judge the suite does not have, or no cache and no model, gives no verdict", async () => {
+    const { built, report } = await ranOnce();
+    const rescorer = rescorerOf(RefundsEvalSuite, {
+      application: built.assembled.application,
+      suiteName: "refunds-eval-suite",
+    });
+
+    const unknown = await rescoreReport(report, new Set(["nobody-judge"]), rescorer);
+    const none = await rescoreReport(report, JUDGES, rescorer);
+
+    expect(unknown.rescored).toBe(0);
+    expect(none.missing).toHaveLength(1);
   });
 });

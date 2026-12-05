@@ -76,6 +76,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/cli/eval-plan-command.ts",
       "src/cli/eval-run-project-options.ts",
       "src/cli/eval-seed-judge-command.ts",
+      "src/cli/eval-judges-commands.ts",
       "src/cli/generate-eval-case.ts",
       "src/cli/generate.ts",
       "src/cli/holds-commands.ts",
@@ -265,6 +266,15 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
       "src/cli/gate-cache-attest.ts",
       "src/eval/vouched-cache.ts",
       "src/eval/policy-text.ts",
+    ],
+  ),
+  ...reviewed(
+    "`agboss eval rescore-baseline` (#871): `rescore-scope.ts` decides what may be rescored (the judges that changed, on the run the baseline was measured on; anything else is a run) — a pure table pinned by tests/eval/rescore-scope.test.ts; `rescore-cli.ts` wires the run artifact, the replay session, the optional live judges and the save plan the baseline already has (`baseline-save.ts`, whose ratchet and signature rules decide what is written); `replay-dir-store.ts` reads a named cache folder and never writes it (tests/eval/replay-dir-store.test.ts); no verdict of a gate is made here — the core's shard `replay` decides every cache hit",
+    [
+      "src/eval/rescore-cli.ts",
+      "src/eval/rescore-scope.ts",
+      "src/eval/replay-dir-store.ts",
+      "src/cli/eval-rescore-command.ts",
     ],
   ),
   ...reviewed(
