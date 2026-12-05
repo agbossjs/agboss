@@ -450,6 +450,20 @@ describe("what the judge was shown, as a digest", () => {
   });
 });
 
+describe("a value that is a class instance, as a DTO is", () => {
+  it("has a digest of its fields, and another for another field", () => {
+    class Answer {
+      constructor(readonly text: string) {}
+    }
+
+    const one = judgedArtifactsDigestOf(turnOf({ output: new Answer("a") }));
+
+    expect(one).toMatch(/^[0-9a-f]{64}$/u);
+    expect(one).toBe(judgedArtifactsDigestOf(turnOf({ output: new Answer("a") })));
+    expect(one).not.toBe(judgedArtifactsDigestOf(turnOf({ output: new Answer("b") })));
+  });
+});
+
 describe("a failure that is not an uncanonical value", () => {
   it("is not hidden: the digest throws it", () => {
     const hostile = turnOf();

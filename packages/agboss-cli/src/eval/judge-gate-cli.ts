@@ -12,6 +12,7 @@ import {
   unapprovedFixtureProblems,
   type BuiltApplication,
   type FoundEvalSuite,
+  type JudgeGateStore,
   type JudgeGateVerdict,
 } from "@agboss/core/internal";
 import type { Class } from "@agboss/core";
@@ -141,7 +142,7 @@ function coverageProblemsOf(
 }
 
 /** The file store of verdicts in `.agboss/eval-cache/`. */
-function storeOf(root: string, ttlMs: number) {
+export function storeOf(root: string, ttlMs: number): JudgeGateStore {
   const dir = join(root, ".agboss", "eval-cache");
   return {
     ttlMs,

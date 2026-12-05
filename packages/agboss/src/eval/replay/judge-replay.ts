@@ -26,13 +26,20 @@ export interface JudgeReplayAsk {
   readonly variantIndex?: number;
 }
 
+/** The value as JSON keeps it: a DTO instance is its fields, a date its text — what a judge was shown, as plain data. */
+const plainOf = (value: unknown): unknown => {
+  const parsed: unknown = JSON.parse(JSON.stringify(value));
+  return parsed;
+};
+
 /**
  * What the judge was shown, as one digest — the fields of `input` its handler reads, the tool calls and retrievals
  * without their timestamps. A value the canonical form cannot say (a cycle, a `NaN`) has none: the judge runs live.
  */
 export function judgedArtifactsDigestOf(turn: JudgedTurn): string | undefined {
   try {
-    return canonicalDigest({
+    return canonicalDigest(
+      plainOf({
       finish: turn.finish?.name ?? null,
       output: turn.output,
       task: turn.task,
@@ -56,10 +63,11 @@ export function judgedArtifactsDigestOf(turn: JudgedTurn): string | undefined {
         callId: one.callId ?? null,
       })),
       history: turn.history,
-    });
+      }),
+    );
   } catch (error) {
-    // a value the canonical form cannot say has no digest; any other failure is not hidden
-    if (error instanceof SurfaceError) return undefined;
+    // a value that has no plain form (a cycle, a bigint) or no canonical one has no digest; any other failure is not hidden
+    if (error instanceof SurfaceError || error instanceof TypeError) return undefined;
     throw error;
   }
 }
