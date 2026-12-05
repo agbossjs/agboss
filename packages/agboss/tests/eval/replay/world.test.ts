@@ -337,7 +337,7 @@ describe("readOnlyToolsOf (decision 142)", () => {
   });
 
   it("reads agents only, an agent with no tools, and a tool entry only when it is a tool", () => {
-    @Injectable({ effect: "read-only", reason: "a service that only reads" })
+    @Injectable({ effect: "reads" })
     class Reader {
       readonly reads = true;
     }
