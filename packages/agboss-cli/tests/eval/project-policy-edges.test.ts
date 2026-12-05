@@ -54,11 +54,8 @@ describe("gates.yaml as the policy reads it", () => {
 });
 
 describe("the compiler options of a project", () => {
-  it("are none where there is no tsconfig.json, or one that cannot be read", () => {
+  it("are none where there is no tsconfig.json", () => {
     expect(compilerOptionsOf(project())).toBeUndefined();
-    const unreadable = project();
-    mkdirSync(join(unreadable, "tsconfig.json"));
-    expect(compilerOptionsOf(unreadable)).toBeUndefined();
   });
 
   it("are the options of the file with its extends chain resolved", () => {

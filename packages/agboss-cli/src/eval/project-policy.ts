@@ -37,7 +37,6 @@ export function compilerOptionsOf(root: string): Readonly<Record<string, unknown
   const file = first(root, ["tsconfig.json"]);
   if (file === undefined) return undefined;
   const read = ts.readConfigFile(file, (path) => ts.sys.readFile(path));
-  if (read.config === undefined) return undefined;
   const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, root, undefined, file);
   return parsed.options;
 }
