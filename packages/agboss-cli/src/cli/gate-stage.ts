@@ -22,6 +22,10 @@ export const failed = (stage: string, kind: CliErrorKind): StageReport => ({
   exitCode: EXIT_CODES[kind],
 });
 
+/** What a stage this version does not run yet is told as. */
+export const pendingWarning = (stage: string): string =>
+  `[gate.stage-pending] ${stage} is not run by this version`;
+
 /** `gate run`'s outcome: where it stopped and why. */
 export function outcomeOf(
   trigger: Trigger,
@@ -41,7 +45,7 @@ export function outcomeOf(
             ...(stop.promoted === true ? { promoted: true } : {}),
           }),
     },
-    warnings: pending.map((stage) => `[gate.stage-pending] ${stage} is not run by this version`),
+    warnings: pending.map(pendingWarning),
     ...(stop === undefined ? {} : { failure: stop.failure }),
   };
 }

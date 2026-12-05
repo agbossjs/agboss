@@ -115,6 +115,23 @@ describe("the tests stage", () => {
     expect(readFileSync(join(lone, "ran-in.txt"), "utf8")).toBe(lone);
   });
 
+  it("gives the command no input: its standard input is the null device, never a pipe left open", () => {
+    const { sub } = project();
+
+    testsStop(
+      contextIn(sub),
+      policyOf({
+        tests: {
+          command: node(
+            "const s=require('fs').fstatSync(0); require('fs').writeFileSync('stdin.txt', s.isCharacterDevice() ? 'null' : 'other')",
+          ),
+        },
+      }),
+    );
+
+    expect(readFileSync(join(sub, "..", "..", "stdin.txt"), "utf8")).toBe("null");
+  });
+
   it("stops with the exit code of the command named, at the tests stage, where it does not exit 0", () => {
     const { sub } = project();
 

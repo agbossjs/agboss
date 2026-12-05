@@ -153,6 +153,30 @@ describe("the compatibility stage", () => {
   });
 });
 
+describe("the compatibility stage and its policy", () => {
+  const against = ["snapshots/v1.json"];
+
+  it("passes with no warning at all where the policy would promote them: nothing is promoted that is not there", () => {
+    compatibilityFindings.mockReturnValue({ problems: [], warnings: [] });
+
+    expect(
+      compatibilityStop(
+        context,
+        languageOf(),
+        policyOf({ compatibility: { against, warnings: "error" } }),
+      ),
+    ).toEqual({ ran: true });
+    expect(said).toEqual([]);
+  });
+
+  it("is no stage where the policy has a compatibility line that names no snapshot", () => {
+    expect(
+      compatibilityStop(context, languageOf(), policyOf({ compatibility: { warnings: "error" } })),
+    ).toEqual({ ran: false });
+    expect(compatibilityFindings).not.toHaveBeenCalled();
+  });
+});
+
 describe("the language stage", () => {
   it("stops with the language exit on a problem, printing each as file, code and message", () => {
     const language = languageOf({

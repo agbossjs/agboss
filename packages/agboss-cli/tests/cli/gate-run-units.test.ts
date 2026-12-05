@@ -548,6 +548,20 @@ describe("agboss gate run --pr", () => {
     ]);
   });
 
+  it("tells first the stages this version does not run, then the stages it left, then the items", async () => {
+    mocks.gateCheckAsData.mockResolvedValue(checked());
+
+    const outcome = await gateRunAsData(
+      context,
+      "pull-request",
+      policyOf({ gates: { "pull-request": { attest: ["prod"] } } }),
+    );
+
+    expect(outcome.result).toMatchObject({ pending: ["attest"] });
+    expect(outcome.warnings?.[0]).toBe("[gate.stage-pending] attest is not run by this version");
+    expect(outcome.warnings).toHaveLength(2);
+  });
+
   it("is final: a problem of the trust checks fails the gate, and says nothing of success", async () => {
     mocks.gateCheckAsData.mockResolvedValue(
       checked({ problems: [problem("trust.x")], deferred: ["models"] }),

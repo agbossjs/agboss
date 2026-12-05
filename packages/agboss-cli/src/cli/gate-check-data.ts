@@ -36,18 +36,16 @@ export async function gateCheckAsData(
   const selected = GATE_CHECKS.filter(
     (check) => isSelected(check, context, policy, trigger) && (check.isActive?.(target) ?? true),
   );
-  const ran = selected.filter((check) => check.runAsData !== undefined);
-  const problems: CheckProblem[] = [];
-  let failedStage: GateStage | undefined;
-  for (const check of ran) {
-    const found = (await check.runAsData?.(target)) ?? [];
-    if (found.length > 0 && failedStage === undefined) failedStage = check.stage;
-    problems.push(...found);
-  }
+  const ran = selected.flatMap((check) =>
+    check.runAsData === undefined ? [] : [{ check, run: check.runAsData }],
+  );
+  const results: { readonly stage: GateStage; readonly found: readonly CheckProblem[] }[] = [];
+  for (const one of ran) results.push({ stage: one.check.stage, found: await one.run(target) });
+  const failedStage = results.find((one) => one.found.length > 0)?.stage;
   return {
     kind: "checked",
     file: target.file,
-    checks: ran.map((check) => check.name),
+    checks: ran.map((one) => one.check.name),
     deferred: selected.flatMap((check) =>
       check.runAsData === undefined
         ? [check.name]
@@ -56,7 +54,7 @@ export async function gateCheckAsData(
           : [check.leaves],
     ),
     deferredItems: target.deferrals,
-    problems,
+    problems: results.flatMap((one) => one.found),
     ...(failedStage === undefined ? {} : { failedStage }),
   };
 }

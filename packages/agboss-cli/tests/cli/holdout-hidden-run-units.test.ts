@@ -2,16 +2,28 @@
  * #1468 AC2: what the hidden run refuses before it loads anything of the suite: a record that is no case, and a suite that is
  * no suite. Every refusal is `eval.holdout-unavailable` / `run-failed`, never a run that is shorter than the set.
  */
-import { describe, expect, it, vi } from "vitest";
+import { dirname, resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HoldoutRefusal, HoldoutUnavailableError } from "@agboss/core/internal";
 import type { CommandContext } from "../../src/cli/context.js";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 
-const found = vi.hoisted(() => ({ suites: [] as unknown[] }));
-vi.mock("@agboss/core/internal", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@agboss/core/internal")>()),
-  loadEvalSuites: () => Promise.resolve(found.suites),
+const found = vi.hoisted(() => ({
+  suites: [] as unknown[],
+  meta: undefined as undefined | { value: unknown },
+  hidden: undefined as undefined | { value: unknown },
 }));
+vi.mock("@agboss/core/internal", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@agboss/core/internal")>();
+  return {
+    ...real,
+    loadEvalSuites: () => Promise.resolve(found.suites),
+    evalSuiteOf: (...args: Parameters<typeof real.evalSuiteOf>) =>
+      found.meta === undefined ? real.evalSuiteOf(...args) : found.meta.value,
+    hiddenSuiteOf: (...args: Parameters<typeof real.hiddenSuiteOf>) =>
+      found.hidden === undefined ? real.hiddenSuiteOf(...args) : found.hidden.value,
+  };
+});
 vi.mock("../../src/cli/cli-application.js", () => ({
   loadCliApplication: () =>
     Promise.resolve({
@@ -108,5 +120,61 @@ describe("the suite as it runs on the hidden cases", () => {
     ];
 
     await expect(preparedOf(context, "s", [])).rejects.toBeInstanceOf(HoldoutUnavailableError);
+  });
+
+  describe("with the suite and its hidden copy given", () => {
+    const own = {
+      name: "s",
+      file: "/p/eval-suites/s.eval-suite.ts",
+      suite: class Own {
+        readonly marker = true;
+      },
+    };
+    const hidden = class Hidden {
+      readonly marker = true;
+    };
+
+    beforeEach(() => {
+      found.suites = [own];
+      found.hidden = { value: hidden };
+    });
+    afterEach(() => {
+      found.meta = undefined;
+      found.hidden = undefined;
+    });
+
+    it("is the hidden suite in the place of the project's own, with the application and the cassette folders beside the suite", async () => {
+      found.meta = {
+        value: { modelCassette: { dir: "snaps" }, toolCassette: "tools/recorded.json" },
+      };
+
+      const prepared = await preparedOf(context, "s", [
+        asFixture<Parameters<typeof preparedOf>[2][number]>({ name: "c", record: { name: "c" } }),
+      ]);
+
+      expect(prepared.found).toEqual({ ...own, suite: hidden });
+      expect(prepared.found.suite).toBe(hidden);
+      expect(prepared.application).toBeDefined();
+      expect(prepared.cassettes).toEqual([
+        resolve("/p/eval-suites", "snaps"),
+        dirname(resolve("/p/eval-suites", "tools/recorded.json")),
+      ]);
+    });
+
+    it("names the default folder of the cassettes where the suite sets none, and no tool cassette's where it has none", async () => {
+      found.meta = { value: { modelCassette: {} } };
+
+      const prepared = await preparedOf(context, "s", []);
+
+      expect(prepared.cassettes).toEqual([resolve("/p/eval-suites", "__snapshots__")]);
+    });
+
+    it("names the default folder, and no more, for a suite whose settings are not there to be read", async () => {
+      found.meta = { value: undefined };
+
+      const prepared = await preparedOf(context, "s", []);
+
+      expect(prepared.cassettes).toEqual([resolve("/p/eval-suites", "__snapshots__")]);
+    });
   });
 });

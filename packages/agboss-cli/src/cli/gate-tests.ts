@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { openProjectSource } from "./project-source.js";
 import { coverageOf, type ComponentCoverage } from "../analysis/test-coverage.js";
 import { testFilesOf } from "../analysis/test-files.js";
@@ -44,8 +44,12 @@ const MESSAGES: Readonly<Record<string, readonly [string, string]>> = {
 /** The coverage of every component the application reaches, for the report and the generators. */
 export function projectCoverage(applicationFile: string): readonly ComponentCoverage[] {
   const root = projectRootOf(applicationFile);
-  if (root === undefined) return [];
-  const start = relative(root, applicationFile).split("\\").join("/");
+  return root === undefined ? [] : coverageIn(root, applicationFile);
+}
+
+/** The coverage of the project at `root`, read from the application's file. */
+function coverageIn(root: string, applicationFile: string): readonly ComponentCoverage[] {
+  const start = relative(root, applicationFile).split(sep).join("/");
   const tests = testFilesOf(root);
   const project = openProjectSource({ root, files: [start, ...tests] });
   return coverageOf(project, start, tests);
@@ -57,11 +61,10 @@ export function testPresenceProblems({
   applicationFile,
 }: GateDataTarget): Promise<readonly CheckProblem[]> {
   const root = projectRootOf(applicationFile);
-  const coverage = projectCoverage(applicationFile);
-  const shown = (file: string): string =>
-    relative(context.io.cwd, resolve(root ?? context.io.cwd, file));
+  if (root === undefined) return Promise.resolve([]);
+  const shown = (file: string): string => relative(context.io.cwd, resolve(root, file));
   return Promise.resolve(
-    coverage.flatMap((one) => {
+    coverageIn(root, applicationFile).flatMap((one) => {
       const row = MESSAGES[one.status];
       return row === undefined
         ? []

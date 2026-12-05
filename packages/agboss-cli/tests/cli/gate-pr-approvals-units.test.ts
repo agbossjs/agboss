@@ -27,7 +27,7 @@ import { DEFAULT_BASELINE_DIR } from "../../src/eval/baseline.js";
 import { NEEDS_SIGNING } from "../../src/eval/approve-analysis.js";
 import type { TrustState } from "../../src/eval/trust-store.js";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
-import { repoOf } from "./gate-pr-repo.js";
+import { branchNamedUndefined, repoOf } from "./gate-pr-repo.js";
 
 const contextOf = (cwd: string, values: Record<string, string> = {}): CommandContext => ({
   command: "gate check",
@@ -423,6 +423,43 @@ describe("what the trust files say as problems", () => {
         undefined,
         pathsOf(top),
         trustOf({ ledgerText: "", registryText: "other\n" }),
+        [],
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("a rule that reads the base branch only where one is named", () => {
+  it("is not given a branch called undefined by a project that names none: the gate stays as it is", () => {
+    const top = projectOf({ "signers.jsonl": "{}\n" });
+    branchNamedUndefined(top);
+    rmSync(join(top, "signers.jsonl"));
+
+    expect(isApprovalGated(targetOf(top))).toBe(false);
+    expect(movedProjectProblems(contextOf(top), undefined, top, join(top, "src/other.ts"))).toEqual(
+      [],
+    );
+  });
+
+  it("reads no base ledger or registry for a project that names none, whatever branches there are", () => {
+    const top = repoOf({
+      "eval/approvals.jsonl": '{"batchId":"b1"}\n',
+      "signers.jsonl": "r1\nr2\n",
+    });
+    branchNamedUndefined(top);
+    const trust = asFixture<TrustState>({
+      registryText: "other\n",
+      ledgerText: "",
+      registry: { findings: [] },
+      ledger: { findings: [] },
+    });
+
+    expect(
+      trustProblems(
+        contextOf(top),
+        undefined,
+        { signers: join(top, "signers.jsonl"), ledger: join(top, "eval", "approvals.jsonl") },
+        trust,
         [],
       ),
     ).toEqual([]);

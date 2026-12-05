@@ -337,11 +337,26 @@ describe("eval run --all", () => {
     expect(closed).toHaveBeenCalledTimes(1);
   });
 
+  it("runs a suite as a node's where no application was built for it, whatever the suite says of itself later", async () => {
+    let asked = 0;
+    shared.isNodeSuite.mockImplementation(() => {
+      asked += 1;
+      return asked <= 3;
+    });
+
+    await runAllOf(contextOf(), loaded, undefined);
+
+    expect(shared.buildOf).not.toHaveBeenCalled();
+    expect(shared.nodeRanOf).toHaveBeenCalledTimes(3);
+    expect(core.runSuiteOn).not.toHaveBeenCalled();
+  });
+
   it("returns no created files and no skipped list when there are none", async () => {
     const outcome = await runAllOf(contextOf(), loaded, undefined);
 
     expect(Object.keys(outcome).sort()).toEqual(["result", "warnings"]);
     expect(outcome.result).toEqual({ suites: [report("a"), report("b"), report("c")] });
+    expect(Object.keys(outcome.result as object)).toEqual(["suites"]);
   });
 
   it("closes the built application when a run fails", async () => {
@@ -397,6 +412,7 @@ describe("eval run --all", () => {
       const outcome = await runAllOf(contextOf({ tier: "core" }), loaded, undefined);
 
       expect(outcome.failure).toBe(failure);
+      expect("created" in outcome).toBe(false);
       expect(save.writeSavedBaseline).not.toHaveBeenCalled();
       expect(save.savePlanOf.mock.calls.map((call) => call[1] as unknown)).toEqual([
         { report: report("a"), tier: EvalTier.Core, asked: "" },

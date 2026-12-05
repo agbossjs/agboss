@@ -7,6 +7,7 @@ import {
   type JudgeGateTrigger,
 } from "@agboss/core/internal";
 import type { Class } from "@agboss/core";
+import { compareText } from "../analysis/closure-text.js";
 import type { EvalRunReport } from "@agboss/core/eval";
 import {
   loadOptions,
@@ -81,7 +82,7 @@ async function allSuitesOf(
 ): Promise<readonly FoundEvalSuite[]> {
   const found = [...(await loadEvalSuites(application, loadOptions(context)))]
     .filter((one) => only === undefined || only.includes(one.name))
-    .sort((a, b) => (a.name < b.name ? -1 : 1));
+    .sort((a, b) => compareText(a.name, b.name));
   if (found.length === 0)
     throw new CliError(
       "usage",

@@ -68,7 +68,7 @@ export function ttlOf(
     throw usageError(
       COMMAND,
       "usage.option-value",
-      `option --judge-gate-ttl needs a duration (30m, 24h, 7d) or 0, got "${given ?? ""}"`,
+      `option --judge-gate-ttl needs a duration (30m, 24h, 7d) or 0, got "${String(given)}"`,
     );
   return effectiveTtlOf(trigger, ttl, isAttested);
 }

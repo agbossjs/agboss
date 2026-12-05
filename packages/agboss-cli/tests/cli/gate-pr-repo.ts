@@ -25,3 +25,11 @@ export function repoOf(files: Readonly<Record<string, string>>): string {
 /** A folder that is no repository. */
 export const plainDir = (): string =>
   realpathSync(mkdtempSync(join(tmpdir(), "agboss-gate-plain-")));
+
+/**
+ * A branch named `undefined` at `HEAD`: where a rule reads the base branch only when one is named, a guard that lets `undefined`
+ * through as a ref reads this one, and what it finds is told.
+ */
+export function branchNamedUndefined(top: string): void {
+  execFileSync("git", ["branch", "undefined"], { cwd: top, stdio: "pipe" });
+}

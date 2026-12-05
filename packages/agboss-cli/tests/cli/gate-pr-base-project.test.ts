@@ -143,6 +143,24 @@ describe("the project of the base branch", () => {
   });
 });
 
+describe("a folder whose name holds a backslash", () => {
+  it("is a folder of that name, not two: its package.json is found, and the root is named as the folder is", () => {
+    const top = repoOf({
+      "package.json": "{}",
+      "we\\ird/package.json": named("src/app.ts"),
+      "we\\ird/src/app.ts": "",
+      "we\\ird/signers.jsonl": "{}",
+    });
+
+    expect(baseProjectOf(join(top, "we\\ird"), "HEAD")).toEqual({
+      application: "we\\ird/src/app.ts",
+      root: "we\\ird",
+    });
+    expect(baseNearestRootOf(join(top, "we\\ird", "src"), "HEAD")).toBe("we\\ird");
+    expect(baseTrustRootsOf(top, "HEAD")).toEqual(["we\\ird"]);
+  });
+});
+
 describe("the base's nearest project root", () => {
   it("is the folder of the nearest package.json at the ref, from the top, empty for the top", () => {
     const top = repoOf({

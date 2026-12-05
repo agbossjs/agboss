@@ -33,7 +33,7 @@ import type { Stop } from "./gate-stop.js";
 export function attesterKeyOf(context: CommandContext): string | undefined {
   const given =
     textOption(context.values, "attest-key") ?? trustedEnvOf(context.io).AGBOSS_ATTESTER_KEY_PATH;
-  return given === undefined || given === "" ? undefined : given;
+  return given === "" ? undefined : given;
 }
 
 /** The manifest of the build, unsigned. */
@@ -134,7 +134,7 @@ function asksOf(
 ): { readonly build: boolean; readonly attest: boolean } {
   const attest = policy.gates?.[trigger]?.attest !== undefined;
   const isProtected = trigger === "protected" || trigger === "release";
-  return { build: policy.build !== undefined && (attest || isProtected), attest };
+  return { build: attest || isProtected, attest };
 }
 
 /** Where the attester's key is missing: a usage error, not a failed gate. */

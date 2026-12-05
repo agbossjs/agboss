@@ -202,7 +202,7 @@ describe("what makes a migration untrustworthy", () => {
     ).toEqual({ problem: 'the transform threw TypeError on case "c1" of cases.jsonl' });
     expect(
       await problemOf([{ name: "c1" }], () => {
-        throw asFixture<Error>("plain text");
+        throw asFixture<Error>({ note: "plain text" });
       }),
     ).toEqual({ problem: 'the transform threw a value on case "c1" of cases.jsonl' });
     expect(await problemOf([{ name: "c1" }], () => Promise.reject(new Error("late")))).toEqual({
@@ -222,7 +222,7 @@ describe("what makes a migration untrustworthy", () => {
       await problemOf(
         [{ name: "s" }],
         () => {
-          throw asFixture<Error>("x");
+          throw asFixture<Error>({ note: "x" });
         },
         "class-only",
       ),

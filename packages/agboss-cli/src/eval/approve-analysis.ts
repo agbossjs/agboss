@@ -13,7 +13,9 @@ import {
   type ItemStatus,
   type ItemToSign,
   type LedgerFinding,
+  type SigningMode,
   type Surface,
+  type VerifiedLedger,
   type VerifiedRegistry,
 } from "@agboss/core/internal";
 import { requiredText, textOption, type CommandContext, trustedEnvOf } from "../cli/context.js";
@@ -33,6 +35,21 @@ import { readTrust, type TrustState } from "./trust-store.js";
  * derived state; the refusal where nobody can touch a hardware key; and signing a batch — verified against
  * the registry before a line is written.
  */
+
+/** The ledger of a project that has none: no batch, no record, so every item waits. */
+export const emptyLedgerOf = (mode: SigningMode): VerifiedLedger =>
+  verifyLedger(
+    "",
+    {
+      // Stryker disable next-line ArrayDeclaration: equivalent: no text is verified, so no record of the registry is read
+      records: [],
+      genesisHash: undefined,
+      signers: new Map(),
+      // Stryker disable next-line ArrayDeclaration: equivalent: a finding with no severity is no error of the registry, and no text is verified
+      findings: [],
+    },
+    mode,
+  );
 
 /** An item of a `--suite` selection: its case, its policy; the judges and the project's policy go with every selection. */
 export const inSuite = (itemId: string, suite: string): boolean =>
@@ -83,20 +100,8 @@ export async function analyse(context: CommandContext, command = "eval review"):
     suite,
   });
   const trust = readTrust(context, root);
-  const none = verifyLedger(
-    "",
-    {
-      // Stryker disable next-line ArrayDeclaration: equivalent: no text is verified, so no record of the registry is read
-      records: [],
-      genesisHash: undefined,
-      signers: new Map(),
-      // Stryker disable next-line ArrayDeclaration: equivalent: a finding with no severity is no error of the registry, and no text is verified
-      findings: [],
-    },
-    trust.mode,
-  );
   const statuses = deriveStates(
-    trust.ledger ?? none,
+    trust.ledger ?? emptyLedgerOf(trust.mode),
     [...surfaces.values()].map((one) => ({
       itemId: one.itemId,
       hash: one.hash,

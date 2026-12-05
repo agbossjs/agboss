@@ -58,13 +58,12 @@ export async function preparedOf(
     (one) => one.name === suite,
   );
   if (own === undefined) throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
-  const meta = evalSuiteOf(own.suite);
-  if (meta === undefined) throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
   const hidden = hiddenSuiteOf(own.suite, evalCasesOf(cases));
+  const meta = evalSuiteOf(own.suite);
   const folder = dirname(own.file);
   const cassettes = [
-    resolve(folder, meta.modelCassette?.dir ?? "__snapshots__"),
-    ...(meta.toolCassette === undefined ? [] : [dirname(resolve(folder, meta.toolCassette))]),
+    resolve(folder, meta?.modelCassette?.dir ?? "__snapshots__"),
+    ...(meta?.toolCassette === undefined ? [] : [dirname(resolve(folder, meta.toolCassette))]),
   ];
   return { found: { ...own, suite: hidden }, application: loaded.application, cassettes };
 }

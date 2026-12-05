@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { runTrustedGit } from "../eval/policy-git.js";
 
 /**
@@ -12,19 +12,20 @@ const git = (cwd: string, args: readonly string[]): string | undefined => {
   try {
     return runTrustedGit(cwd, args);
   } catch {
-    return undefined;
+    // git said no: there is nothing at that ref
   }
+  return undefined;
 };
 
 const TRUST_FILE = /(^|\/)(signers\.jsonl|eval\/approvals\.jsonl)$/;
 
 /** The folders (from the top of the repository, `""` for the top) whose `signers.jsonl` or `eval/approvals.jsonl` the base tree holds, outside `node_modules`. */
 export function baseTrustRootsOf(cwd: string, ref: string): readonly string[] {
-  const names = git(cwd, ["ls-tree", "-r", "--name-only", "--full-tree", ref]) ?? "";
-  const roots = names
-    .split("\n")
-    .filter((name) => TRUST_FILE.test(name) && !name.split("/").includes("node_modules"))
-    .map((name) => name.replace(TRUST_FILE, ""));
+  const roots =
+    git(cwd, ["ls-tree", "-r", "-z", "--name-only", "--full-tree", ref])
+      ?.split("\0")
+      .filter((name) => TRUST_FILE.test(name) && !name.split("/").includes("node_modules"))
+      .map((name) => name.replace(TRUST_FILE, "")) ?? [];
   return [...new Set(roots)];
 }
 
@@ -47,7 +48,8 @@ const real = (path: string): string => {
   }
 };
 
-const posix = (path: string): string => path.split("\\").join("/");
+/** A path as git names it: the separators of this platform are slashes (a backslash in a name on another is a letter of it). */
+const posix = (path: string): string => path.split(sep).join("/");
 
 /** The nearest folder above `file` that holds a `package.json` at `ref`; `fallback` when none (as the head's `projectRootOf`). */
 function rootAtRef(cwd: string, ref: string, top: string, file: string, fallback: string): string {
@@ -87,11 +89,13 @@ export function baseProjectOf(cwd: string, ref: string): BaseProject | undefined
 
 function applicationOf(text: string): string | undefined {
   try {
+    // Stryker disable next-line OptionalChaining: equivalent: a package.json with no agboss field throws on the access, which the catch reads as no application
     const value = (JSON.parse(text) as { agboss?: { application?: unknown } }).agboss?.application;
     return typeof value === "string" && value !== "" ? value : undefined;
   } catch {
-    return undefined;
+    // no JSON: no application
   }
+  return undefined;
 }
 
 /** A path as the base's top-of-repository form. */

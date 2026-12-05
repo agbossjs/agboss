@@ -2,7 +2,7 @@ import type { CommandContext, CommandOutcome } from "./context.js";
 import { deferredItemWarning, deferredWarning } from "./gate-check-data.js";
 import { gateCheckAsData } from "./gate-check-data.js";
 import { isProtected, pendingStagesOf } from "./gate-pending.js";
-import { gateStop, outcomeOf } from "./gate-stage.js";
+import { gateStop, outcomeOf, pendingWarning } from "./gate-stage.js";
 import { asksEval } from "./gate-eval-plan.js";
 import { asksTests } from "./gate-tests-stage.js";
 import type { GatesPolicy, Trigger } from "./gates-policy.js";
@@ -43,7 +43,7 @@ export async function gateRunAsData(
     ...outcome,
     result: { ...(outcome.result as object), deferred, deferredItems: items },
     warnings: [
-      ...(outcome.warnings ?? []),
+      ...pending.map(pendingWarning),
       ...deferred.map(deferredWarning),
       ...items.map(deferredItemWarning),
     ],

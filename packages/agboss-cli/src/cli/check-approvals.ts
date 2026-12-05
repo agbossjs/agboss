@@ -10,11 +10,10 @@ import {
   LedgerCode,
   notAppendedFindings,
   registryNotExtendedFindings,
-  verifyLedger,
   type LedgerFinding,
   type VerifiedLedger,
 } from "@agboss/core/internal";
-import { analyse, NEEDS_SIGNING } from "../eval/approve-analysis.js";
+import { analyse, emptyLedgerOf, NEEDS_SIGNING } from "../eval/approve-analysis.js";
 import { baseRefOf, hasBaselineOf, textAtRef } from "../eval/baseline-presence.js";
 import { rootOf } from "../eval/surfaces-cli.js";
 import { contextOf } from "../eval/source-context.js";
@@ -49,6 +48,9 @@ import type { GateCheckTarget, GateDataTarget } from "./gate-check.js";
  */
 
 const isSet = (value: string | undefined): value is string => value !== undefined && value !== "";
+
+// Stryker disable next-line ArrayDeclaration: equivalent: a string has no severity, so it is no error and no problem is reported
+const NO_FINDINGS: readonly never[] = [];
 
 /** A finding's message without the `[code]` it is printed after. */
 export const wordsOf = (message: string): string => message.replace(/^\[[^\]]*\] /, "");
@@ -139,13 +141,13 @@ export function trustProblems(
   const registryFindings = [
     ...trust.registry.findings,
     ...(baseRegistry === undefined || trust.registryText === undefined
-      ? []
+      ? NO_FINDINGS
       : registryNotExtendedFindings(baseRegistry, trust.registryText)),
   ];
   const ledgerFindings = [
-    ...(trust.ledger?.findings ?? []),
+    ...(trust.ledger?.findings ?? NO_FINDINGS),
     ...more,
-    ...(baseText === undefined ? [] : notAppendedFindings(baseText, trust.ledgerText)),
+    ...(baseText === undefined ? NO_FINDINGS : notAppendedFindings(baseText, trust.ledgerText)),
   ];
   return [
     ...registryFindings
@@ -209,15 +211,13 @@ export function approvalDataProblems(target: GateDataTarget): Promise<readonly C
   if (moved.length > 0) return Promise.resolve(moved);
   const trust = readTrust(context, root);
   const policy = policySurfaceOf(root, contextOf(root, target.applicationFile));
-  const empty = { records: [], genesisHash: undefined, signers: new Map(), findings: [] };
-  const none = verifyLedger("", empty, trust.mode);
   // the intent change files are YAML read as data, so the intent rules hold in this mode too (#1449)
   const intents = readIntentFiles(root);
   const current = [
     { itemId: policy.itemId, hash: policy.hash },
     ...[...intents.intents].map(([itemId, one]) => ({ itemId, hash: one.hash })),
   ];
-  const ledger = trust.ledger ?? none;
+  const ledger = trust.ledger ?? emptyLedgerOf(trust.mode);
   const statuses = deriveStates(ledger, current).filter(
     (one) =>
       (one.itemId === policy.itemId || one.itemId.startsWith("intent-change:")) &&

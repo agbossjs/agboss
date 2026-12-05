@@ -148,6 +148,21 @@ describe("the items the declarative subset defers", () => {
     ]);
   });
 
+  it("say every reason an item left the subset for, one after the other, in one reason", () => {
+    const digests = digestsOf({ deferred: { "judge:j": ["calls a function", "reads a file"] } });
+
+    expect(
+      deferredItemsOf(digests, [statusOf("judge:j", ItemState.Stale, "source-changed")]),
+    ).toEqual([
+      {
+        itemId: "judge:j",
+        code: "eval.approved-source-left-subset",
+        reason:
+          "the approved source changed and is now outside the declarative subset: calls a function; reads a file",
+      },
+    ]);
+  });
+
   it("do not include an item as having left the subset unless it is stale by its source, signed over one, and deferred", () => {
     const digests = digestsOf({
       deferred: { "judge:j": ["calls a function"], "judge:k": ["calls a function"] },

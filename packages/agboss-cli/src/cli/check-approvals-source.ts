@@ -51,24 +51,24 @@ export function deferredItemsOf(
   digests: StaticDigests,
   statuses: readonly ItemStatus[],
 ): readonly DeferredItem[] {
-  const left = statuses.filter(
-    (one) =>
-      isSourceStale(one) &&
+  const left = statuses.flatMap((one) => {
+    const reasons = deferralOf(digests, one.itemId);
+    return isSourceStale(one) &&
       one.heads[0]?.entry.sourceDigest !== undefined &&
-      deferralOf(digests, one.itemId) !== undefined,
-  );
+      reasons !== undefined
+      ? [{ itemId: one.itemId, reasons }]
+      : [];
+  });
   const leftIds = new Set(left.map((one) => one.itemId));
-  const leftSuites = new Set(
-    left.map((one) => (one.itemId.split("/")[0] ?? "").slice("case:".length)),
-  );
+  const leftSuites = new Set(left.map((one) => one.itemId.slice("case:".length).split("/")[0]));
   const first: DeferredItem[] = left.map((one) => ({
     itemId: one.itemId,
     code: "eval.approved-source-left-subset",
-    reason: `the approved source changed and is now outside the declarative subset: ${(deferralOf(digests, one.itemId) ?? []).join("; ")}`,
+    reason: `the approved source changed and is now outside the declarative subset: ${one.reasons.join("; ")}`,
   }));
   const rest: DeferredItem[] = [...digests.deferred].flatMap(([key, reasons]) => {
     const suite = key.startsWith("suite-cases:") ? key.slice("suite-cases:".length) : undefined;
-    if (leftIds.has(key) || (suite !== undefined && leftSuites.has(suite))) return [];
+    if (leftIds.has(key) || leftSuites.has(suite)) return [];
     return [
       {
         itemId: suite === undefined ? key : `case:${suite}/*`,
@@ -102,7 +102,7 @@ export function currentSourcesOf(
     sourceDigest,
   }));
   for (const itemId of headsOf(ledger.records).keys()) {
-    if (digests.items.has(itemId) || !itemId.startsWith("case:")) continue;
+    if (digests.items.has(itemId)) continue;
     const sourceDigest = sourceDigestOf(digests, itemId);
     if (sourceDigest !== undefined) items.push({ itemId, sourceDigest });
   }
@@ -114,6 +114,7 @@ export function sourceStatusesOf(
   digests: StaticDigests,
   ledger: VerifiedLedger,
 ): readonly ItemStatus[] {
+  // Stryker disable next-line StringLiteral: equivalent: the core holds an item to both hashes only for "both"; any other text compares the source digest alone
   return deriveStates(ledger, currentSourcesOf(digests, ledger), { compare: "source" }).filter(
     (one) => isSourcedItem(one.itemId) && one.state !== ItemState.Forked,
   );

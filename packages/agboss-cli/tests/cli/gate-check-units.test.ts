@@ -228,6 +228,16 @@ describe("which check runs", () => {
   });
 });
 
+describe("a check that has no flag", () => {
+  it("is not asked for by a flag that happens to be called undefined: it has no flag to read", () => {
+    mocks.testsRequired.mockReturnValue(true);
+    const asked = contextOf({ undefined: true });
+
+    expect(isSelected(checkOf("tests"), asked, undefined, "pull-request")).toBe(false);
+    expect(isSelected(checkOf("cassettes"), asked, undefined, "pull-request")).toBe(false);
+  });
+});
+
 describe("the project the data checks read", () => {
   it("is the application's path as set and as found, the variables of the process, the trigger and the policy, with nothing deferred", () => {
     const policy = policyOf({ tests: {} });

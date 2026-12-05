@@ -117,9 +117,9 @@ export const regressedAmong = (
   regressedSuitesOf(
     ran.flatMap((report, at) => {
       const found = suites[at];
-      return found === undefined
-        ? []
-        : [{ name: found.name, baseline: baselineOf(found.name), ran: report }];
+      // Stryker disable next-line ArrayDeclaration: equivalent: a string among the runs has no baseline, so it is no regressed suite
+      if (found === undefined) return [];
+      return [{ name: found.name, baseline: baselineOf(found.name), ran: report }];
     }),
   );
 

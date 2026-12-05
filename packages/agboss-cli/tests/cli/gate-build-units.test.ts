@@ -155,6 +155,26 @@ describe("which stages a trigger asks for", () => {
   });
 });
 
+describe("a policy that has gates, but none for this trigger", () => {
+  it("asks for the build alone of a protected ref, and for nothing of a pull request: the missing entry is no entry, not an error", async () => {
+    const policy = policyOf({ build: BUILD, gates: { schedule: { attest: ["prod"] } } });
+
+    expect(await buildStages(contextOf(), "protected", policy)).toEqual({
+      stages: [stage("build")],
+      said: "build hash-unsigned",
+    });
+    expect(await buildStages(contextOf(), "pull-request", policy)).toEqual({ stages: [] });
+    expect((mocks.writeBuild.mock.calls[0]?.[1] as { selections: unknown[] }).selections).toEqual([
+      undefined,
+    ]);
+  });
+
+  it("asks for a build that a policy with none declares of no trigger, a protected one included: nothing is built", async () => {
+    expect(await buildStages(contextOf(), "protected", policyOf({}))).toEqual({ stages: [] });
+    expect(mocks.writeBuild).not.toHaveBeenCalled();
+  });
+});
+
 describe("what the build is given", () => {
   it("is the project, the application, the output and the command of the policy, and the profiles every trigger attests", async () => {
     mocks.attestedProfilesOf.mockReturnValue(["a", "b"]);
