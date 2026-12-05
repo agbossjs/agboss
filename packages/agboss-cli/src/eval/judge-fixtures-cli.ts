@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { ChangeKind, ItemState, judgeFixturesPartOf, type ItemToSign } from "@agboss/core/internal";
 import {
@@ -63,8 +63,10 @@ export async function reviewJudgeCommand(context: CommandContext): Promise<Comma
   };
 }
 
+/** Puts a file back as it was: its old text, or no file where there was none. */
 function restore(file: string, text: string, existed: boolean): void {
-  if (existed || text !== "") writeFileSync(file, text);
+  if (existed) writeFileSync(file, text);
+  else rmSync(file, { force: true });
 }
 
 /** Signs the judge item in its new form and appends the batch. */
