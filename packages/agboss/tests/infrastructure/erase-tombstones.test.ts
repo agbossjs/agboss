@@ -159,6 +159,9 @@ describe.each([
     const text = JSON.stringify(rows);
     for (const gone of ["4242", "r-9", "card 4242 declined"]) expect(text).not.toContain(gone);
     expect(rows.every((row) => row.idempotencyKey !== "" && row.attemptOwner !== "")).toBe(true);
+    // the key itself is still known as erased: a look at it, as a replay's first step, is refused
+    await expect(backend.calls.findByKey(done)).rejects.toBeInstanceOf(EffectErasedError);
+    await expect(backend.calls.findByKey(failed)).rejects.toBeInstanceOf(EffectErasedError);
   });
 
   it("a second erasure does nothing new", async () => {
