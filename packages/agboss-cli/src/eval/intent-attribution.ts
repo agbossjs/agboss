@@ -34,7 +34,7 @@ import { trustPathsOf } from "./trust-store.js";
  */
 
 /** What a failed case's line says. */
-const lineOf = (name: string, found: CaseAttribution): string => {
+export const lineOf = (name: string, found: CaseAttribution): string => {
   const base = `  ${name}: ${found.kind ?? "unattributed"}`;
   const drift = found.intentDriftSuspected;
   return drift === undefined
@@ -43,7 +43,7 @@ const lineOf = (name: string, found: CaseAttribution): string => {
 };
 
 /** Whether a section's manifest — what the suite is run on besides its cases — is what the project has now: an unrecorded or moved one is changed. */
-function manifestChangedOf(
+export function manifestChangedOf(
   found: Analysis,
   report: EvalRunReport,
   section: CompactBaselineSection | undefined,
@@ -83,7 +83,7 @@ function manifestChangedOf(
 }
 
 /** The drafts: intent change files of the workflow that nobody signed. */
-function draftsOf(found: Analysis, workflow: string): readonly DraftIntent[] {
+export function draftsOf(found: Analysis, workflow: string): readonly DraftIntent[] {
   return [...found.intentFiles.intents]
     .filter(([itemId, one]) => {
       const state = found.statuses.find((status) => status.itemId === itemId)?.state;
@@ -93,7 +93,7 @@ function draftsOf(found: Analysis, workflow: string): readonly DraftIntent[] {
 }
 
 /** Whether the approval at the head of a case is a rewrite signed under an intent change that the base branch does not hold yet: part of this change set. */
-function isRewriteInThisChange(
+export function isRewriteInThisChange(
   head: VerifiedRecord,
   baseBatches: ReadonlySet<string> | undefined,
 ): boolean {
@@ -104,7 +104,7 @@ function isRewriteInThisChange(
 }
 
 /** What happened to a case's expectation in this change set; none when it is not an approved case. */
-function expectationOf(
+export function expectationOf(
   found: Analysis,
   status: ItemStatus,
   baseBatches: ReadonlySet<string> | undefined,
@@ -123,7 +123,7 @@ function expectationOf(
 }
 
 /** The batches the base branch's ledger holds; none without `--base`: every approval then counts as part of the change. */
-function baseBatchesOf(
+export function baseBatchesOf(
   context: CommandContext,
   found: Analysis,
   ref: string | undefined,
@@ -136,7 +136,7 @@ function baseBatchesOf(
 }
 
 /** The attribution of each failed approved case of the run, by case name. */
-function attributionsFor(
+export function attributionsFor(
   found: Analysis,
   report: EvalRunReport,
   section: CompactBaselineSection | undefined,
@@ -169,7 +169,7 @@ function attributionsFor(
 }
 
 /** Whether the project signs anything or has an intent change: the places this is told. */
-function isTold(context: CommandContext): boolean {
+export function isTold(context: CommandContext): boolean {
   const root = rootOf(context, applicationPathOf(context).file);
   const paths = trustPathsOf(context, root);
   return (
