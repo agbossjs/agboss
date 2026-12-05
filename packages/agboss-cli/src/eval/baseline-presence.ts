@@ -47,8 +47,9 @@ export function hasBaselineOf(context: CommandContext, ref: string | undefined):
   if (hasBaselineIn(resolve(context.io.cwd, dir))) return true;
   if (ref === undefined) return false;
   try {
-    return git(context.io.cwd, ["ls-tree", "-r", "--name-only", ref, "--", dir])
-      .split("\n")
+    // NUL-separated: without -z git quotes a path with a backslash or a non-ASCII letter, and the suffix is lost
+    return git(context.io.cwd, ["ls-tree", "-r", "-z", "--name-only", ref, "--", dir])
+      .split("\0")
       .some(isBaselineFile);
   } catch {
     return false;

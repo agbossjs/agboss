@@ -55,6 +55,16 @@ describe("hasBaselineOf", () => {
     expect(hasBaselineOf(contextOf(dir), undefined)).toBe(false);
   });
 
+  it("finds a baseline on the base branch whose name git would quote (non-ASCII, backslash)", () => {
+    for (const name of ["désk.baseline.json", "back\\slash.baseline.json"]) {
+      const dir = repo({ [`eval-suites/baselines/${name}`]: "{}" }, (at) => {
+        rmSync(join(at, "eval-suites"), { recursive: true });
+      });
+      expect(hasBaselineOf(contextOf(dir), undefined)).toBe(false);
+      expect(hasBaselineOf(contextOf(dir), "base")).toBe(true);
+    }
+  });
+
   it("finds a baseline the base branch has and the working tree lost", () => {
     const dir = repo({ "eval-suites/baselines/desk.baseline.json": "{}" }, (at) => {
       rmSync(join(at, "eval-suites"), { recursive: true });
