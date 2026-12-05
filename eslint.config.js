@@ -86,13 +86,6 @@ export default tseslint.config(
   // one call per line in flow chains (#289): these files are formatted by ESLint, not Prettier
   flowStyleRules,
   {
-    // the affected-eval fixture imports the framework by its package name (the analyzer must read it as a project does) and
-    // builds its flow with the framework's untyped test path builder, whose enums are the sources' — two declarations of one
-    // enum to the type-aware lint, never a wrong value (the typed builder needs generated types a fixture project has not)
-    files: ["packages/agboss-cli/tests/fixtures/cli/affected/desk.application.ts"],
-    rules: { "@typescript-eslint/no-unsafe-enum-assignment": "off" },
-  },
-  {
     files: ["**/*.js", "**/*.cjs", "**/*.mjs"],
     ...tseslint.configs.disableTypeChecked,
   },
