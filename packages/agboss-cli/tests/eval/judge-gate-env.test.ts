@@ -174,7 +174,9 @@ describe("the held-out fixtures of a judge", () => {
   it("are signed when the surface's part is the file's, and blocked (exit 8) when it is not, naming the judges", () => {
     const signed = new Map([["judge:good", surface("judge:good", judgeFixturesPartOf(good))]]);
     expect(unsignedFixtureJudges(suiteFile, ["good"], signed)).toEqual([]);
-    expect(() => requireSignedFixtures(suiteFile, ["good"], signed)).not.toThrow();
+    expect(() => {
+      requireSignedFixtures(suiteFile, ["good"], signed);
+    }).not.toThrow();
 
     const moved = new Map([
       ["judge:good", surface("judge:good", "other")],

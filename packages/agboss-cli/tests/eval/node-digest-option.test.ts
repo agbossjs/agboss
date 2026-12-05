@@ -21,7 +21,12 @@ const { nodeDigestOptionOf } = await import("../../src/eval/node-digest.js");
 const SOURCE = `import { Agent } from "@agboss/core";
 
 @Agent({ name: "digest-agent" })
-export class DigestAgent {}
+export class DigestAgent {
+  readonly kind = "agent";
+}
+class Nobody {
+  readonly kind = "nobody";
+}
 `;
 
 function project(source = SOURCE): { root: string; context: CommandContext } {
@@ -36,8 +41,13 @@ function project(source = SOURCE): { root: string; context: CommandContext } {
   return { root, context };
 }
 
-class DigestAgent {}
-const found = asFixture<FoundEvalSuite>({ suite: class {} });
+class DigestAgent {
+  readonly kind = "agent";
+}
+class Nobody {
+  readonly kind = "nobody";
+}
+const found = asFixture<FoundEvalSuite>({ suite: DigestAgent });
 
 beforeEach(() => mocks.evalSuiteOf.mockReset().mockReturnValue({ target: DigestAgent }));
 
@@ -54,7 +64,7 @@ describe("nodeDigestOptionOf", () => {
     expect(nodeDigestOptionOf(context, found)).toEqual({});
     mocks.evalSuiteOf.mockReturnValue(undefined);
     expect(nodeDigestOptionOf(context, found)).toEqual({});
-    mocks.evalSuiteOf.mockReturnValue({ target: class Nobody {} });
+    mocks.evalSuiteOf.mockReturnValue({ target: Nobody });
     expect(nodeDigestOptionOf(context, found)).toEqual({});
   });
 

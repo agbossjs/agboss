@@ -1,9 +1,9 @@
 import { realpathSync, statSync } from "node:fs";
-import { delimiter, isAbsolute, relative, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { textOption, type CommandContext } from "./context.js";
 import { CliError } from "./errors.js";
-import { refuseCodeFrom } from "../eval/policy-git.js";
+import { isUnder, refuseCodeFrom } from "../eval/policy-git.js";
 
 /**
  * `gate check|run --pr <dir>` (#1467, ADR-0038 "The gate runs from a trusted checkout"): the pull request's
@@ -28,27 +28,16 @@ const real = (path: string): string => {
   }
 };
 
-/** Whether `path` is `dir` or lies under it (both real paths). */
-function isWithin(dir: string, path: string): boolean {
-  const rel = relative(dir, path);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-}
-
-/** What names a place a Node process loads code from, in the variables that steer the loader. */
-function loaderPlacesOf(env: NodeJS.ProcessEnv): readonly string[] {
-  const options = env.NODE_OPTIONS ?? "";
-  const path = (env.NODE_PATH ?? "").split(delimiter);
-  return [options, ...path].filter((one) => one !== "");
-}
+/** Whether the variables that steer the loader (`NODE_OPTIONS`, `NODE_PATH`) name a place in `dir`. */
+const namesPlaceIn = (env: NodeJS.ProcessEnv, dir: string): boolean =>
+  [env.NODE_OPTIONS, env.NODE_PATH].some((text) => text?.includes(dir) === true);
 
 /**
  * The places the running CLI was loaded from, as real paths: its own module and the entry script.
  * `process.argv[1]` is the `agboss` executable of the trusted install.
  */
 const loadedFrom = (): readonly string[] =>
-  [fileURLToPath(import.meta.url), process.argv[1]].flatMap((file) =>
-    file === undefined || file === "" ? [] : [real(file)],
-  );
+  [fileURLToPath(import.meta.url), ...process.argv.slice(1, 2)].map(real);
 
 /**
  * The checkout `--pr` names, after the trust refusals: it is a folder; the running CLI, its entry script and
@@ -62,24 +51,22 @@ export function prCheckoutOf(
   const given = textOption(context.values, "pr");
   if (given === undefined) return undefined;
   const dir = real(resolve(context.io.cwd, given));
+  let isFolder = false;
   try {
-    if (!statSync(dir).isDirectory()) throw new Error("not a folder");
+    isFolder = statSync(dir).isDirectory();
   } catch {
-    throw refuse(`--pr ${given}: not a folder — pass the pull request's checkout`);
+    // no such place: not a folder
   }
+  if (!isFolder) throw refuse(`--pr ${given}: not a folder — pass the pull request's checkout`);
   if (textOption(context.values, "application") !== undefined)
     throw refuse(
       "--pr reads the pull request's tree as data and loads none of its code: --application names a module of it to load. The stages that load the application run in the pull request's own checkout, after the trust checks",
     );
-  if (loaded.some((file) => isWithin(dir, file)))
+  if (loaded.some((file) => isUnder(dir, file)))
     throw refuse(
       `the running CLI is loaded from inside the pull request's tree (${dir}): run the gate from the trusted checkout of the base branch, with its own npm ci`,
     );
-  if (
-    [process.env, context.io.env].some((env) =>
-      loaderPlacesOf(env).some((text) => text.includes(dir)),
-    )
-  )
+  if ([process.env, context.io.env].some((env) => namesPlaceIn(env, dir)))
     throw refuse(
       `NODE_OPTIONS or NODE_PATH names the pull request's tree (${dir}): the CLI would load code from it`,
     );

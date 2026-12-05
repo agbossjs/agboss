@@ -125,9 +125,8 @@ export function readBaselineOrRun(
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
-    // Stryker disable next-line BlockStatement: a file that is not JSON is judged again, in the same words, by the artifact reader below
   } catch {
-    throw runArtifactInvalid(path, "not JSON");
+    // not JSON: no baseline, so the artifact reader below refuses it, as it refuses any file that is no artifact
   }
   if (isCompactBaseline(parsed)) return readCompactBaseline(path, parsed, tier);
   return { report: readRunArtifact(context, path) };

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { accessSync, constants, readdirSync, statSync } from "node:fs";
-import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
+import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { devNull } from "node:os";
 import { fail } from "./policy-area.js";
 
@@ -12,9 +12,10 @@ export function refuseCodeFrom(dir: string): void {
   untrustedRoots.push(resolve(dir));
 }
 
-const isUnder = (dir: string, entry: string): boolean => {
+/** Whether `entry` is `dir` or lies under it (a folder named `..x` under it is under it; `..` and `../x` are not). */
+export const isUnder = (dir: string, entry: string): boolean => {
   const path = relative(dir, resolve(entry));
-  return path === "" || (!path.startsWith("..") && !isAbsolute(path));
+  return path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path));
 };
 
 /** `PATH` without a relative entry (the working directory), without the folders a package installs executables into and without a refused tree. */
