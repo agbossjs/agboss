@@ -25,6 +25,7 @@ const STORE_VALUES = [
   "PiiKeyPurpose",
   "dataMapOf",
   "blockKeyOf",
+  "lookupHashesOfOpen",
   "selectorKeyOf",
   "dataMapProblemOf",
   "erasedByMap",

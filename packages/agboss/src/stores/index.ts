@@ -152,13 +152,14 @@ export {
   type ParsedStoredJsonOptions,
 } from "../core/stored-json.js";
 
-// the step of a checkpoint (#962): the pure functions of the latest-by-step read; the saver
-// capability itself holds LangGraph types and stays in `@agboss/core/internal` (#1324)
+// the step of a checkpoint (#962): the pure functions of the latest-by-step read, and the saver capability a store
+// implements (it names LangGraph's `BaseCheckpointSaver`, which the root entry exports too)
 export {
   compareCodePoints,
   newestFirstOrder,
   NO_STEP,
   stepOf,
+  type LatestByStepCheckpointSaver,
 } from "../infrastructure/latest-by-step.js";
 export { childThreadOf, rootExecutionIdOf } from "../infrastructure/checkpoint-threads.js";
 export {
@@ -243,7 +244,11 @@ export { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 export { PiiKeyPurpose } from "../pii/key-hierarchy.js";
 export { dataMapOf, dataMapProblemOf } from "../infrastructure/data-map.js";
 // the keys an erasure job and its block are stored under (#1471)
-export { blockKeyOf, selectorKeyOf } from "../infrastructure/execution-erasure.js";
+export {
+  blockKeyOf,
+  lookupHashesOfOpen,
+  selectorKeyOf,
+} from "../infrastructure/execution-erasure.js";
 export {
   erasedByMap,
   erasedOnSqlite,

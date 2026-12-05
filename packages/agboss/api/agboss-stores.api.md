@@ -4,7 +4,10 @@
 
 ```ts
 
+import type { BaseCheckpointSaver } from '@langchain/langgraph';
+import type { CheckpointTuple } from '@langchain/langgraph';
 import type { DatabaseSync } from 'node:sqlite';
+import type { RunnableConfig } from '@langchain/core/runnables';
 import type { z } from 'zod';
 
 // @public
@@ -1743,6 +1746,11 @@ export interface JudgeVerdictRecord {
 }
 
 // @public
+export interface LatestByStepCheckpointSaver extends BaseCheckpointSaver {
+    latestByStep(config: RunnableConfig): Promise<CheckpointTuple | undefined>;
+}
+
+// @public
 export interface LaunchRecord {
     readonly branches: readonly BranchRecord[];
     readonly group?: QuorumGroupRecord;
@@ -1802,6 +1810,9 @@ export enum LedgerState {
     RecordedElsewhere = "recorded-elsewhere",
     Written = "written"
 }
+
+// @public
+export const lookupHashesOfOpen: (actor: ActorOpen) => readonly string[];
 
 // @public
 export const markedRecordOf: (record: ExecutionHistoryRecord, mark: ExecutionAnomalyMark) => ExecutionHistoryRecord;
