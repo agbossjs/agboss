@@ -50,7 +50,7 @@ data map
     paused_executions: holds payload; erasure delete; keys tenant=tenant_id, thread=thread_id, execution=run_id; actor run
     pauses: holds payload; erasure delete; keys tenant=tenant_id, root=root_execution_id; actor pause, answer, resolution
     pause_assignees: holds identity; erasure delete; keys none; actor assignee
-    pause_notices: holds payload, identity; erasure delete; keys tenant=tenant_id; actor recipient
+    pause_notices: holds payload; erasure delete; keys tenant=tenant_id
     agboss_actor_index: holds identity; erasure delete; keys tenant=tenant_id; actor actor_id
     agboss_actor_rewrites: holds none; erasure delete; keys tenant=tenant_id
   ExecutionLeaseRepository → SqliteExecutionLeaseRepository
