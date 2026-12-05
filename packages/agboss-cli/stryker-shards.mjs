@@ -174,6 +174,7 @@ export const SHARDS = {
       "src/cli/gate-pending.ts",
       "src/cli/gate-run-data.ts",
       "src/cli/gate-run.ts",
+      "src/cli/gate-stage.ts",
       "src/cli/gate-stop.ts",
       "src/cli/gate-supply-chain.ts",
       "src/cli/gate-tests-stage.ts",
