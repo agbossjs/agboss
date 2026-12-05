@@ -20,7 +20,7 @@ export default defineConfig({
   test: {
     include: [
       "tests/eval/{baseline-*,affected*,has-baseline}.test.ts",
-      "tests/cli/{approve-waiver,eval-affected,eval-baseline-v3}.test.ts",
+      "tests/cli/{approve-waiver,eval-affected*,eval-baseline-v3}.test.ts",
       "tests/eval-coverage/sources.test.ts",
     ],
     // a hang of an async test is vitest's to end (the mutant is then Killed), never Stryker's Timeout (#1367)
