@@ -72,6 +72,21 @@ describe("reviewItemsOf", () => {
     ]);
   });
 
+  it("keeps the order of the waiting items that share an id (many of them: the sort is stable)", () => {
+    mocks.waitingOf.mockReturnValue(
+      Array.from({ length: 300 }, (_, at) =>
+        waiting(`case:s/k${String(at % 7)}`, { state: `n${String(at)}` }),
+      ),
+    );
+
+    const items = reviewItemsOf([], analysis, [], "s");
+
+    const expected = Array.from({ length: 300 }, (_, at) => at)
+      .sort((a, b) => (a % 7) - (b % 7) || a - b)
+      .map((at) => `n${String(at)}`);
+    expect(items.map((one) => one.state)).toEqual(expected);
+  });
+
   it("signs an item of a project with no suite named without a --suite", () => {
     mocks.waitingOf.mockReturnValue([waiting("judge:j")]);
 

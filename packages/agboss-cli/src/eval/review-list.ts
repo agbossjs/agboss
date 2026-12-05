@@ -47,8 +47,8 @@ const NEXT_STEP =
 /** The drafts file of each suite that has one; a file that is not a drafts file is listed with its problem, never skipped. */
 export function draftsOf(suiteFiles: ReadonlyMap<string, string>): readonly DraftsListing[] {
   const listed: DraftsListing[] = [];
-  for (const [suite, file] of [...suiteFiles].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const path = join(dirname(file), `${suite}.eval-drafts.json`);
+  for (const suite of [...suiteFiles.keys()].sort()) {
+    const path = join(dirname(String(suiteFiles.get(suite))), `${suite}.eval-drafts.json`);
     if (!existsSync(path)) continue;
     const base = { suite, file: path, next: NEXT_STEP };
     try {

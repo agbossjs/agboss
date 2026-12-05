@@ -19,7 +19,7 @@ export default defineConfig({
   },
   test: {
     include: [
-      "tests/eval/{project-policy*,runtime-identity*,source-context,ssh-sign*,judge-gate-*,judge-fixtures-*,node-digest-option,policy-*,trust-store-*,signers-*,affected-trigger}.test.ts",
+      "tests/eval/{project-policy*,runtime-identity*,source-context,ssh-sign*,judge-gate-*,judge-fixtures-*,node-digest-*,policy-*,trust-store-*,signers-*,affected-trigger}.test.ts",
       "tests/cli/{gates-policy*,gate-pr*,pr-checkout-edges,node-config-hash,review-list*,signers*,project-env}.test.ts",
       "tests/acc-attack-cli.test.ts",
       "tests/acc2-attack-cli.test.ts",
