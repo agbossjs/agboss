@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, matchesGlob, relative, resolve } from "node:path";
+import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 export const ROOT = resolve(new URL("..", import.meta.url).pathname);
@@ -29,6 +30,19 @@ export async function readShards(root = ROOT) {
     pathToFileURL(join(root, "scripts/stryker-timeouts-ms.mjs")).href
   );
   const shards = {};
+  // a shard job's MUTATION_SHARD (`cli-stream`) picks one shard in one package's Stryker config at import: the core's
+  // config throws on a name it has not. Here every definition is read whole, so the variable is set aside meanwhile.
+  const picked = process.env.MUTATION_SHARD;
+  delete process.env.MUTATION_SHARD;
+  try {
+    await readDefinitions(root, TIMEOUTS_MS, shards);
+  } finally {
+    if (picked !== undefined) process.env.MUTATION_SHARD = picked;
+  }
+  return shards;
+}
+
+async function readDefinitions(root, TIMEOUTS_MS, shards) {
   for (const { dir, definition, workspace, prefix } of PACKAGES) {
     let defined;
     try {
@@ -46,7 +60,6 @@ export async function readShards(root = ROOT) {
         timeoutMs: TIMEOUTS_MS[`${prefix}${name}`] ?? null,
       };
   }
-  return shards;
 }
 
 /** The `include` list of a vitest mutation config of `pkg`: its string literals, comments left out. */

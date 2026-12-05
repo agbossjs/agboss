@@ -44,13 +44,14 @@ function snapshots(
           Number(
             db
               .prepare(
-                `DELETE FROM agboss_snapshots WHERE application_name = ?1
-               AND snapshot_hash NOT IN (SELECT snapshot_hash FROM agboss_build_instances WHERE application_name = ?1 AND beat_at >= ?2)
+                `DELETE FROM agboss_snapshots WHERE application_name = ?
+               AND snapshot_hash NOT IN (SELECT snapshot_hash FROM agboss_build_instances WHERE application_name = ? AND beat_at >= ?)
                AND snapshot_hash NOT IN (SELECT b.latest_snapshot_hash FROM agboss_execution_builds b JOIN terns t
                  ON t.tenant_id = b.tenant_id AND t.run_id = b.root_execution_id
-                 WHERE b.application_name = ?1 AND t.status IN ('paused', 'running'))`,
+                 WHERE b.application_name = ? AND t.status IN ('paused', 'running'))`,
               )
-              .run(application, since).changes,
+              // plain `?`, each bound in order: a numbered `?1` reused is out of range on Node 22.16 (the engines floor)
+              .run(application, application, since, application).changes,
           ),
         ),
       ),

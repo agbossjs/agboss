@@ -403,5 +403,158 @@
     "anchor": "digest: createHash(\"sha256\").update(text).digest(\"hex\"),",
     "kind": "runtime-error",
     "reason": "the mutated code throws while a test file loads or sets up, outside any test, which Stryker counts as an error, not a kill (seen in the cold run, and again run alone on its file)"
+  },
+  {
+    "shard": "dto",
+    "file": "src/dto/codes.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const setOf = (codes: string): ReadonlySet<strin",
+    "kind": "runtime-error",
+    "reason": "the mutated code of a module the test files load (the DTO decorators' table and codes) throws while they load, outside any test: setOf is not a function or its return value is not iterable; Stryker counts an error, not a kill"
+  },
+  {
+    "shard": "dto",
+    "file": "src/dto/codes.ts",
+    "mutator": "StringLiteral",
+    "replacement": "\"\"",
+    "anchor": "...Intl.supportedValuesOf(\"timeZone\"), \"UTC\",",
+    "kind": "runtime-error",
+    "reason": "the mutated code of a module the test files load (the DTO decorators' table and codes) throws while they load, outside any test: Invalid key :; Stryker counts an error, not a kill"
+  },
+  {
+    "shard": "dto",
+    "file": "src/dto/codes.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const unitsOf = (digits: number, codes: string):",
+    "kind": "runtime-error",
+    "reason": "the mutated code of a module the test files load (the DTO decorators' table and codes) throws while they load, outside any test: unitsOf is not a function or its return value is not iterable; Stryker counts an error, not a kill"
+  },
+  {
+    "shard": "dto",
+    "file": "src/dto/codes.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "[...setOf(codes)].map((code) => [code, digits]);",
+    "kind": "runtime-error",
+    "reason": "the mutated code of a module the test files load (the DTO decorators' table and codes) throws while they load, outside any test: Iterator value undefined is not an entry object; Stryker counts an error, not a kill"
+  },
+  {
+    "shard": "dto",
+    "file": "src/dto/metadata.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "function ownTable(metadata: DecoratorMetadataObj",
+    "kind": "runtime-error",
+    "reason": "the mutated code of a module the test files load (the DTO decorators' table and codes) throws while they load, outside any test: Cannot read properties of undefined (reading 'set'); Stryker counts an error, not a kill"
+  },
+  {
+    "shard": "dto",
+    "file": "src/dto/metadata.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "true",
+    "anchor": "if (existing !== undefined) return existing; con",
+    "kind": "runtime-error",
+    "reason": "the mutated code of a module the test files load (the DTO decorators' table and codes) throws while they load, outside any test: Cannot read properties of undefined (reading 'set'); Stryker counts an error, not a kill"
+  },
+  {
+    "shard": "dto",
+    "file": "src/dto/metadata.ts",
+    "mutator": "EqualityOperator",
+    "replacement": "existing === undefined",
+    "anchor": "if (existing !== undefined) return existing; con",
+    "kind": "runtime-error",
+    "reason": "the mutated code of a module the test files load (the DTO decorators' table and codes) throws while they load, outside any test: Cannot read properties of undefined (reading 'set'); Stryker counts an error, not a kill"
+  },
+  {
+    "shard": "dto",
+    "file": "src/dto/metadata.ts",
+    "mutator": "ConditionalExpression",
+    "replacement": "true",
+    "anchor": "if (metadata === undefined) { throw dtoClassErro",
+    "kind": "runtime-error",
+    "reason": "the mutated code of a module the test files load (the DTO decorators' table and codes) throws while they load, outside any test: dto.no-metadata: field \"text\": decorator metadata is missing — import \"@agboss/core/dto\" before declaring DTOs; Stryker counts an error, not a kill"
+  },
+  {
+    "shard": "dto",
+    "file": "src/dto/metadata.ts",
+    "mutator": "EqualityOperator",
+    "replacement": "metadata !== undefined",
+    "anchor": "if (metadata === undefined) { throw dtoClassErro",
+    "kind": "runtime-error",
+    "reason": "the mutated code of a module the test files load (the DTO decorators' table and codes) throws while they load, outside any test: dto.no-metadata: field \"text\": decorator metadata is missing — import \"@agboss/core/dto\" before declaring DTOs; Stryker counts an error, not a kill"
+  },
+  {
+    "shard": "dto",
+    "file": "src/dto/metadata.ts",
+    "mutator": "LogicalOperator",
+    "replacement": "checkTables.get(metadata) && []",
+    "anchor": "const own = checkTables.get(metadata) ?? []; che",
+    "kind": "runtime-error",
+    "reason": "the mutated code of a module the test files load (the DTO decorators' table and codes) throws while they load, outside any test: own is not iterable; Stryker counts an error, not a kill"
+  },
+  {
+    "shard": "dto",
+    "file": "src/dto/decorators.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "): FieldDecorator<T> { return (_value, context) ",
+    "kind": "runtime-error",
+    "reason": "the mutated code of a module the test files load (the DTO decorators' table and codes) throws while they load, outside any test: (0 , decorators[i]) is not a function; Stryker counts an error, not a kill"
+  },
+  {
+    "shard": "dto",
+    "file": "src/dto/decorators.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "function scalar<T, TLimits extends object = obje",
+    "kind": "runtime-error",
+    "reason": "the mutated code of a module the test files load (the DTO decorators' table and codes) throws while they load, outside any test: (0 , Text) is not a function; Stryker counts an error, not a kill"
+  },
+  {
+    "shard": "dto",
+    "file": "src/dto/decorators.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const factory = (options: FieldSettings = {}): F",
+    "kind": "runtime-error",
+    "reason": "the mutated code of a module the test files load (the DTO decorators' table and codes) throws while they load, outside any test: (0 , decorators[i]) is not a function; Stryker counts an error, not a kill"
+  },
+  {
+    "shard": "dto",
+    "file": "src/dto/decorators.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const enumField = (values: EnumValues, options: ",
+    "kind": "runtime-error",
+    "reason": "the mutated code of a module the test files load (the DTO decorators' table and codes) throws while they load, outside any test: (0 , decorators[i]) is not a function; Stryker counts an error, not a kill"
+  },
+  {
+    "shard": "dto",
+    "file": "src/dto/decorators.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "const list = (item: object, options: FieldSettin",
+    "kind": "runtime-error",
+    "reason": "the mutated code of a module the test files load (the DTO decorators' table and codes) throws while they load, outside any test: (0 , decorators[i]) is not a function; Stryker counts an error, not a kill"
+  },
+  {
+    "shard": "dto",
+    "file": "src/dto/decorators.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "export function Nested(dto: DtoClass, options: F",
+    "kind": "runtime-error",
+    "reason": "the mutated code of a module the test files load (the DTO decorators' table and codes) throws while they load, outside any test: (0 , decorators[i]) is not a function; Stryker counts an error, not a kill"
+  },
+  {
+    "shard": "dto",
+    "file": "src/dto/decorators.ts",
+    "mutator": "BlockStatement",
+    "replacement": "{}",
+    "anchor": "): <C extends abstract new () => TDto>(value: C, context: ClassDecoratorContext<C>) => void {",
+    "kind": "runtime-error",
+    "reason": "the mutated class decorator's body is empty where the test files load it: '(0 , decorators[i]) is not a function' while they load, outside any test; Stryker counts an error, not a kill"
   }
 ]

@@ -55,7 +55,7 @@ function standIn(
   const inputFile = `${file}.input`;
   writeFileSync(
     file,
-    `#!/bin/sh\nfor a in "$@"; do echo "$a"; done > '${argsFile}'\ncat > '${inputFile}'\nprintf '%s' '${out}'\nexit ${String(exit)}\n`,
+    `#!/bin/sh\nfor a in "$@"; do printf '%s\n' "$a"; done > '${argsFile}'\ncat > '${inputFile}'\nprintf '%s' '${out}'\nexit ${String(exit)}\n`,
   );
   chmodSync(file, 0o755);
   return {

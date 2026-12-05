@@ -153,7 +153,7 @@ describe("the tests stage", () => {
 
     const stop = testsStop(
       contextIn(sub),
-      policyOf({ tests: { command: node("process.kill(process.pid, 'SIGKILL')") } }),
+      policyOf({ tests: { command: `exec ${node("process.kill(process.pid, 'SIGKILL')")}` } }),
     );
 
     expect(stop?.failure.message).toBe("tests.command exited null");

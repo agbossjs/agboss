@@ -86,7 +86,8 @@ describe("#720 twin (lost-claim-reclaim): claims never answered", () => {
     const call = execute(a, YieldOneWorkflowStart, item("lost"), { threadId: "thread-lost" });
     let done: unknown;
     void call.then((value) => (done = value));
-    await until(() => databaseOf(a).childQueue.size === 1, "the child is queued");
+    // the first execution of a cold process (a mutation run's initial test run, three at once) outlasts the default 4 s (the test has 20 s)
+    await until(() => databaseOf(a).childQueue.size === 1, "the child is queued", 15_000);
     const [child] = [...databaseOf(a).childQueue.values()];
     // the store claims the child for an instance and the answer never arrives: twice
     processHoldPoints.arm({
