@@ -1898,7 +1898,7 @@ export const hasLatestByStep: (saver: BaseCheckpointSaver) => saver is LatestByS
 export function headsOf(records: ReadonlyMap<string, VerifiedRecord>): ReadonlyMap<string, readonly VerifiedRecord[]>;
 
 // @public
-export function hiddenSuiteOf(suite: Class, cases: readonly EvalCase[]): Class | undefined;
+export function hiddenSuiteOf(suite: Class, cases: readonly EvalCase[]): Class;
 
 // @public
 export interface HistoryExportQuery {
@@ -2229,6 +2229,20 @@ export const intentTextOf: (intent: IntentChange) => string;
 export const INTERNAL_FAILURE = "internal";
 
 // @public
+export interface Invalidation {
+    // (undocumented)
+    readonly change: "changed" | "added" | "removed" | "unpinned";
+    readonly message: string;
+    readonly part: string;
+}
+
+// @public
+export function invalidationsOf(recorded: ReplayManifest | undefined, now: ReplayManifest): readonly Invalidation[];
+
+// @public
+export const invalidationText: (list: readonly Invalidation[]) => string;
+
+// @public
 export interface InvalidVariable {
     // (undocumented)
     readonly expected: string;
@@ -2286,6 +2300,9 @@ export const isMcpFacade: (tool: Tool) => tool is McpFacade;
 
 // @public
 export const isPassRate: (rate: PassRate) => boolean;
+
+// @public
+export const isReplayable: (manifest: ReplayManifest) => boolean;
 
 // @public
 export const isRetirement: (kind: ChangeKind) => boolean;
@@ -2445,6 +2462,9 @@ export interface JudgeGateVerdict {
 }
 
 // @public
+export function judgeReplayManifestOf(world: ReplayWorld, judge: Class, suite: Pick<EvalSuiteMeta, "modelProvider">): ReplayManifest;
+
+// @public
 export function judgeSurfaceOf(record: Pick<JudgeRecord, "name" | "deps" | "prompt" | "threshold" | "model" | "modelProvider">, evidence: JudgeEvidence, context?: SurfaceContext): Surface;
 
 // @public
@@ -2580,6 +2600,9 @@ export const MANIFEST_FILE = "agboss.manifest.json";
 
 // @public
 export const MANIFEST_FORMAT_VERSION = 1;
+
+// @public
+export const manifestDigestOf: (manifest: ReplayManifest) => string;
 
 // @public
 export const manifestHashOf: (manifest: BuildManifest | BuildManifestBody) => string;
@@ -2752,6 +2775,9 @@ export interface NextPlace {
 
 // @public
 export function nextRegistryPayload(last: RegistryRecord | undefined, genesisHash: string | undefined, next: NewRegistryRecord, signedBy: string): RegistryPayload;
+
+// @public
+export function nodeReplayManifestOf(world: ReplayWorld, meta: EvalSuiteMeta): Promise<ReplayManifest | undefined>;
 
 // @public
 export interface NodeRunOptions extends EvalRunOptions {
@@ -2938,6 +2964,9 @@ export interface PlanOptions {
 
 // @public
 export const policyOfYaml: (text: string) => unknown;
+
+// @public
+export function portablePartName(name: string): string;
 
 // @public (undocumented)
 export const problemLine: (problem: ModelProblem) => string;
@@ -3224,6 +3253,37 @@ export function renderTemplate(text: string, variables: Readonly<Record<string, 
 
 // @public
 export function repairedTask(parts: A2ATaskRepairParts, task: A2ATaskRecord): Promise<A2ATaskRecord>;
+
+// @public
+export const REPLAY_MANIFEST_VERSION = 1;
+
+// @public
+export interface ReplayManifest {
+    readonly parts: Readonly<Record<string, string>>;
+    readonly unpinned: UnpinnedParts;
+    // (undocumented)
+    readonly version: typeof REPLAY_MANIFEST_VERSION;
+}
+
+// @public
+export function replayManifestOf(parts: Readonly<Record<string, string>>, unpinned?: UnpinnedParts): ReplayManifest;
+
+// @public
+export interface ReplayWorld {
+    // (undocumented)
+    readonly assembled: AssembledApplication;
+    readonly closureOf: (cls: Class) => "complete" | "incomplete" | "unknown";
+    readonly env: Readonly<Record<string, string | undefined>>;
+    readonly files: SuiteFiles;
+    readonly judgeSurfaceOf: (name: string) => string | undefined;
+    // (undocumented)
+    readonly runtime: {
+        readonly coreVersion?: string | undefined;
+        readonly lockfileDigest?: string | undefined;
+        readonly tsconfigDigest: string;
+    };
+    readonly sourceDigestOf: (cls: Class) => string | undefined;
+}
 
 // @public
 export const reservedExecutionIdOf: (options: object) => string | undefined;
@@ -3949,6 +4009,9 @@ export function unmatchedSurfaces(recorded: Readonly<Record<string, string>>, cu
 export function unpinnedDependenciesOf(facts: DependencyFacts): readonly UnpinnedDependency[];
 
 // @public
+export type UnpinnedParts = Readonly<Record<string, string>>;
+
+// @public
 export function unsetVariablesOf(assembled: AssembledApplication, processEnv: NodeJS.ProcessEnv): readonly ProcessVariable[];
 
 // @public
@@ -4506,6 +4569,10 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "records".
 // src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "buckets".
 // src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "intentChangeProposals".
+// src/eval/replay/manifest.ts - (ae-undocumented) Missing documentation for "version".
+// src/eval/replay/manifest.ts - (ae-undocumented) Missing documentation for "change".
+// src/eval/replay/world.ts - (ae-undocumented) Missing documentation for "assembled".
+// src/eval/replay/world.ts - (ae-undocumented) Missing documentation for "runtime".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "visitNumber".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "reason".
 // src/eval/run/eval-workers.ts - (ae-undocumented) Missing documentation for "EvalWorkers".

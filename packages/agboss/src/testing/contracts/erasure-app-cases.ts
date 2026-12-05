@@ -12,7 +12,7 @@ import { OrderedCheckpointSaver } from "../../app/leased-checkpointer.js";
 import { ErasureInProgressError } from "../../core/erasure-errors.js";
 import { ms } from "../../units/index.js";
 import type { ErasureCase } from "./erasure-cases.js";
-import { SUBJECTS, type ErasureTarget, type RawRow, type Subject } from "./erasure-data.js";
+import { SUBJECTS, type ErasureContractTarget, type RawRow, type Subject } from "./erasure-data.js";
 import { plantAll } from "./erasure-plant.js";
 import { hitsOf } from "./erasure-sweep.js";
 import { expectNone, inWorld, treeCanaries, where } from "./erasure-world.js";
@@ -49,7 +49,7 @@ const backward = (subject: Subject) => ({
   checkpoint: { ...emptyCheckpoint(), id: "00000000-backward" },
 });
 
-const sentinelCase = (target: ErasureTarget): ErasureCase => ({
+const sentinelCase = (target: ErasureContractTarget): ErasureCase => ({
   name: "a backward step of the host's clock on a non-default tenant writes the out-of-order sentinel under that tenant: its erasure takes it, the other tenant's stays",
   run: () =>
     inWorld(target, async (world) => {
@@ -95,7 +95,7 @@ const sentinelCase = (target: ErasureTarget): ErasureCase => ({
     }),
 });
 
-const undoCase = (target: ErasureTarget): ErasureCase => ({
+const undoCase = (target: ErasureContractTarget): ErasureCase => ({
   name: "an undo that has not drained fails the request closed — nothing erased, the block kept — and abandonUndo goes on and reports the tree",
   run: () =>
     inWorld(target, async (world) => {
@@ -132,7 +132,7 @@ const undoCase = (target: ErasureTarget): ErasureCase => ({
     }),
 });
 
-const drainedCase = (target: ErasureTarget): ErasureCase => ({
+const drainedCase = (target: ErasureContractTarget): ErasureCase => ({
   name: "a request that was refused for an undo is asked again once the undo has drained: it completes with no abandonUndo",
   run: () =>
     inWorld(target, async (world) => {
@@ -154,7 +154,7 @@ const drainedCase = (target: ErasureTarget): ErasureCase => ({
     }),
 });
 
-const markCase = (target: ErasureTarget): ErasureCase => ({
+const markCase = (target: ErasureContractTarget): ErasureCase => ({
   name: "#1238: a cancel mark that cannot be read at a lease take is an error, never no mark; a sweep's look reads it as none",
   run: () =>
     inWorld(target, async (world) => {
@@ -177,7 +177,7 @@ const markCase = (target: ErasureTarget): ErasureCase => ({
 });
 
 /** The cases that need the application's layer. */
-export const erasureAppCases = (target: ErasureTarget): readonly ErasureCase[] => [
+export const erasureAppCases = (target: ErasureContractTarget): readonly ErasureCase[] => [
   sentinelCase(target),
   undoCase(target),
   drainedCase(target),

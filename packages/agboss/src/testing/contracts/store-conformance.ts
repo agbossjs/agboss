@@ -39,7 +39,7 @@ import { checkStoreSet, type LeftOutContract } from "./store-conformance-check.j
 import { registerInterleavings, type InterleavingOptions } from "./explorer/register.js";
 import { registerInterleavingsOff } from "./explorer/floor.js";
 import { erasureContract } from "./erasure.contract.js";
-import type { ErasureTarget } from "./erasure-data.js";
+import type { ErasureContractTarget } from "./erasure-data.js";
 import { registerStoreSet } from "./store-set.cases.js";
 import type { StoreCapability } from "./store-capability.js";
 
@@ -118,7 +118,7 @@ export interface StoreConformanceOptions {
    * every field of every record they can hold, one scope is erased and the rows are read — registered as `erasure (<name>)`.
    * Left out, the set shows one skipped case, `erasure is not proven`, never nothing (#799): a gap a report names.
    */
-  readonly erasure?: ErasureTarget;
+  readonly erasure?: ErasureContractTarget;
 }
 
 /** The target `storeConformance` hands a contract: the set's name, the store's own reset or the set's. */
@@ -143,7 +143,7 @@ function targetOf<TStore>(
 }
 
 /** The erasure proof (#1472) when the set gives a target, else its gap as one skipped case (#799). */
-function registerErasure(target: ErasureTarget | undefined): void {
+function registerErasure(target: ErasureContractTarget | undefined): void {
   if (target !== undefined) {
     erasureContract(target);
     return;

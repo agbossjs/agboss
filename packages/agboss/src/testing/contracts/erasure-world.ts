@@ -9,7 +9,7 @@ import {
   CanaryLedger,
   type Canary,
   type ErasureStores,
-  type ErasureTarget,
+  type ErasureContractTarget,
   type ErasureWorld,
 } from "./erasure-data.js";
 import type { Hit } from "./erasure-sweep.js";
@@ -58,7 +58,7 @@ let jobs = 0;
 
 /** Runs `body` on a new world of `target`, planted unless `isPlanted` is false, and closes it. */
 export async function inWorld(
-  target: ErasureTarget,
+  target: ErasureContractTarget,
   body: (world: Case) => Promise<void>,
 ): Promise<void> {
   const clock = new VirtualClock(new Date(TEST_START));

@@ -15,7 +15,11 @@ import { SqliteFencedEffectRepository } from "../../../src/infrastructure/sqlite
 import { SqliteMeshRequestRepository } from "../../../src/infrastructure/sqlite/sqlite-mesh-request.repository.js";
 import { SqliteOutboundCallRepository } from "../../../src/infrastructure/sqlite/sqlite-outbound-call.repository.js";
 import { SqlitePausedExecutionRepository } from "../../../src/infrastructure/sqlite/sqlite-paused-execution.repository.js";
-import type { ErasureTarget, ErasureWorld, RawRow } from "../../../src/testing/contracts/index.js";
+import type {
+  ErasureContractTarget,
+  ErasureWorld,
+  RawRow,
+} from "../../../src/testing/contracts/index.js";
 import { connectionTo, temporarySqlitePath } from "./store-kinds.js";
 
 /**
@@ -63,7 +67,7 @@ function filesOf(folder: string): readonly RawRow[] {
 }
 
 /** The SQLite target: one file per test, and the local-disk file store beside it in the same temporary folder. */
-export const sqliteErasureTarget = (): ErasureTarget => {
+export const sqliteErasureTarget = (): ErasureContractTarget => {
   let path = temporarySqlitePath();
   return {
     name: "SQLite",

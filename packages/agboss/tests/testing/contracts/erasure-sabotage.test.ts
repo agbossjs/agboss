@@ -4,7 +4,10 @@
  */
 import { describe, expect, it } from "vitest";
 import { erasureCases } from "../../../src/testing/contracts/erasure-cases.js";
-import type { ErasureStores, ErasureTarget } from "../../../src/testing/contracts/erasure-data.js";
+import type {
+  ErasureStores,
+  ErasureContractTarget,
+} from "../../../src/testing/contracts/erasure-data.js";
 import type { StoreErasure } from "../../../src/infrastructure/execution-erasure.js";
 import { ErasureKind, isErasable } from "../../../src/infrastructure/execution-erasure.js";
 import { sqliteErasureTarget } from "../../infrastructure/contracts/erasure-world.js";
@@ -23,7 +26,7 @@ function overriding<T extends object>(store: T, name: string, replacement: unkno
 }
 
 /** The SQLite target with `change` applied to the stores of each world. */
-const broken = (change: (stores: ErasureStores) => ErasureStores): ErasureTarget => {
+const broken = (change: (stores: ErasureStores) => ErasureStores): ErasureContractTarget => {
   const real = sqliteErasureTarget();
   return {
     ...real,
@@ -37,7 +40,7 @@ const broken = (change: (stores: ErasureStores) => ErasureStores): ErasureTarget
 
 const NOTHING: StoreErasure = { erased: {}, tombstoned: {}, cleared: {}, notSelected: [] };
 
-const failureOf = async (target: ErasureTarget, fragment: string): Promise<string> => {
+const failureOf = async (target: ErasureContractTarget, fragment: string): Promise<string> => {
   const cases = erasureCases(target, false).filter((one) => one.knownFailing === undefined);
   const failures: string[] = [];
   for (const one of cases)

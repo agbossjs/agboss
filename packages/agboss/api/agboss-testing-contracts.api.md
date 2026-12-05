@@ -89,7 +89,14 @@ export const effectKeyForTesting: (fields: Omit<EffectKeyFields, "expiresAt"> & 
 }, changes?: Partial<EffectKeyFields>) => EffectKey;
 
 // @public
-export function erasureContract(target: ErasureTarget): void;
+export function erasureContract(target: ErasureContractTarget): void;
+
+// @public
+export interface ErasureContractTarget {
+    readonly name: string;
+    reset?(): void | Promise<void>;
+    world(context: StoreInstanceContext): ErasureWorld | Promise<ErasureWorld>;
+}
 
 // @public
 export interface ErasureStores {
@@ -119,13 +126,6 @@ export interface ErasureStores {
     readonly pausedExecutions?: PausedExecutionRepository;
     // (undocumented)
     readonly records?: ExecutionRecordRepository;
-}
-
-// @public
-export interface ErasureTarget {
-    readonly name: string;
-    reset?(): void | Promise<void>;
-    world(context: StoreInstanceContext): ErasureWorld | Promise<ErasureWorld>;
 }
 
 // @public
@@ -298,7 +298,7 @@ export interface StoreConformanceErrorOptions {
 // @public
 export interface StoreConformanceOptions {
     readonly acceptWithoutDoubleChargeProtection?: boolean;
-    readonly erasure?: ErasureTarget;
+    readonly erasure?: ErasureContractTarget;
     readonly interleavings?: InterleavingOptions | false;
     readonly name: string;
     reset?(): void | Promise<void>;

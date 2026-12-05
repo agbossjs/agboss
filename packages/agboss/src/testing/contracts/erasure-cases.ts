@@ -1,6 +1,12 @@
 import { expect } from "vitest";
 import type { EraseSelection } from "../../app/erase-types.js";
-import { ACTORS, CanaryLedger, SUBJECTS, type Canary, type ErasureTarget } from "./erasure-data.js";
+import {
+  ACTORS,
+  CanaryLedger,
+  SUBJECTS,
+  type Canary,
+  type ErasureContractTarget,
+} from "./erasure-data.js";
 import { erasureAppCases } from "./erasure-app-cases.js";
 import { erasureFaultCases } from "./erasure-fault-cases.js";
 import { LATE_WRITERS, type LateWriter } from "./erasure-late.js";
@@ -57,7 +63,7 @@ const SCOPES: readonly {
   },
 ];
 
-const scopeCase = (target: ErasureTarget, scope: (typeof SCOPES)[number]): ErasureCase => ({
+const scopeCase = (target: ErasureContractTarget, scope: (typeof SCOPES)[number]): ErasureCase => ({
   name: `${scope.name} erasure leaves none of its canaries in the raw rows and every other's where they were`,
   run: () =>
     inWorld(target, async (world) => {
@@ -85,7 +91,10 @@ const scopeCase = (target: ErasureTarget, scope: (typeof SCOPES)[number]): Erasu
 });
 
 /** An actor-bearing row is never excused by `notSelected`: an identity that outlives its erasure is a leak. */
-const strictCase = (target: ErasureTarget, scope: (typeof SCOPES)[number]): ErasureCase => ({
+const strictCase = (
+  target: ErasureContractTarget,
+  scope: (typeof SCOPES)[number],
+): ErasureCase => ({
   name: `${scope.name} erasure leaves no row that names an actor or holds free text of its scope, said in the report or not`,
   run: () =>
     inWorld(target, async (world) => {
@@ -100,7 +109,7 @@ const strictCase = (target: ErasureTarget, scope: (typeof SCOPES)[number]): Eras
     }),
 });
 
-const actorCase = (target: ErasureTarget): ErasureCase => ({
+const actorCase = (target: ErasureContractTarget): ErasureCase => ({
   name: "an actor's anonymisation leaves its id nowhere in the raw rows, every other actor's id and every other canary where they were",
   run: () =>
     inWorld(target, async (world) => {
@@ -126,7 +135,7 @@ const actorCase = (target: ErasureTarget): ErasureCase => ({
     }),
 });
 
-const planCase = (target: ErasureTarget): ErasureCase => ({
+const planCase = (target: ErasureContractTarget): ErasureCase => ({
   name: "the plan plants a canary in every payload and identity column the data map names, each read back from the raw rows",
   run: () =>
     inWorld(target, async (world) => {
@@ -145,7 +154,7 @@ const planCase = (target: ErasureTarget): ErasureCase => ({
 });
 
 /** An instance frozen inside a write when its tree's owner is erased: when it thaws, the write leaves nothing in the rows. */
-const lateCase = (target: ErasureTarget, writer: LateWriter): ErasureCase => ({
+const lateCase = (target: ErasureContractTarget, writer: LateWriter): ErasureCase => ({
   name: `${writer.name}, written by an instance frozen when its owner's erasure ran, leaves nothing in the rows when it thaws`,
   run: () =>
     inWorld(target, async (world) => {
@@ -168,7 +177,10 @@ const lateCase = (target: ErasureTarget, writer: LateWriter): ErasureCase => ({
 });
 
 /** Every case of the erasure contract for `target`. */
-export const erasureCases = (target: ErasureTarget, withFaults = true): readonly ErasureCase[] => [
+export const erasureCases = (
+  target: ErasureContractTarget,
+  withFaults = true,
+): readonly ErasureCase[] => [
   planCase(target),
   ...SCOPES.map((scope) => scopeCase(target, scope)),
   ...SCOPES.slice(1).map((scope) => strictCase(target, scope)),

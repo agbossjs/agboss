@@ -8,7 +8,7 @@ import { PauseKind } from "../../infrastructure/pause-record.js";
 import { PauseStatus } from "../../infrastructure/paused-execution.repository.js";
 import { pauseOf } from "./paused-execution-data.js";
 import type { ErasureCase } from "./erasure-cases.js";
-import { ACTORS, SUBJECTS, type ErasureTarget } from "./erasure-data.js";
+import { ACTORS, SUBJECTS, type ErasureContractTarget } from "./erasure-data.js";
 import { plantAll } from "./erasure-plant.js";
 import { hitsOf } from "./erasure-sweep.js";
 import { expectNone, inWorld, treeCanaries, where, type Case } from "./erasure-world.js";
@@ -59,7 +59,7 @@ const lateOf = async (world: Case): Promise<void> => {
   ).toBe(1);
 };
 
-const crashCase = (target: ErasureTarget, at: number): ErasureCase => ({
+const crashCase = (target: ErasureContractTarget, at: number): ErasureCase => ({
   name: `an instance that dies inside store ${String(at)} of an tenant's erasure is finished by another: nothing of the tenant left, the others' kept, one report`,
   run: () =>
     inWorld(target, async (world) => {
@@ -87,7 +87,7 @@ const crashCase = (target: ErasureTarget, at: number): ErasureCase => ({
     }),
 });
 
-const startCase = (target: ErasureTarget): ErasureCase => ({
+const startCase = (target: ErasureContractTarget): ErasureCase => ({
   name: "a start for the erased owner meanwhile is refused until the erasure completes; another owner's and another tenant's go through",
   run: () =>
     inWorld(target, async (world) => {
@@ -108,7 +108,7 @@ const startCase = (target: ErasureTarget): ErasureCase => ({
     }),
 });
 
-const againCase = (target: ErasureTarget): ErasureCase => ({
+const againCase = (target: ErasureContractTarget): ErasureCase => ({
   name: "an erasure asked again after it completed changes no row",
   run: () =>
     inWorld(target, async (world) => {
@@ -125,7 +125,7 @@ const againCase = (target: ErasureTarget): ErasureCase => ({
     }),
 });
 
-const soleCase = (target: ErasureTarget): ErasureCase => ({
+const soleCase = (target: ErasureContractTarget): ErasureCase => ({
   name: "an actor who is the one assignee of an open pause is refused fail-closed, nothing anonymised, unless the pauses are reassigned",
   run: () =>
     inWorld(target, async (world) => {
@@ -158,7 +158,7 @@ const soleCase = (target: ErasureTarget): ErasureCase => ({
 });
 
 /** The fault cases for `target`. */
-export const erasureFaultCases = (target: ErasureTarget): readonly ErasureCase[] => [
+export const erasureFaultCases = (target: ErasureContractTarget): readonly ErasureCase[] => [
   ...Array.from({ length: STORE_COUNT }, (_, at) => crashCase(target, at)),
   startCase(target),
   againCase(target),

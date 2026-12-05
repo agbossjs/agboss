@@ -55,7 +55,7 @@ export interface ErasureWorld {
 }
 
 /** The target of the erasure contract: how to build a world, and an empty backing store for each test. */
-export interface ErasureTarget {
+export interface ErasureContractTarget {
   /** Shown in the suite title: "PostgreSQL". */
   readonly name: string;
   /** Before each test: an empty backing store. */
