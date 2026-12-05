@@ -67,6 +67,23 @@ export function outcomeOf(
   };
 }
 
+/** What the gate stage came to: a stop, or what it checked (and, under `--pr`, what it left deferred). */
+export type GateStopResult =
+  | {
+      readonly stages: readonly StageReport[];
+      readonly stop: Stop;
+      readonly ok?: undefined;
+      readonly deferred?: readonly string[];
+      readonly deferredItems?: readonly DeferredItem[];
+    }
+  | {
+      readonly stages: readonly StageReport[];
+      readonly stop?: undefined;
+      readonly ok: string;
+      readonly deferred: readonly string[];
+      readonly deferredItems: readonly DeferredItem[];
+    };
+
 /** The gate stage: what the repository and the process say, after the earlier stages passed. */
 export async function gateStop(
   context: CommandContext,
@@ -74,13 +91,7 @@ export async function gateStop(
   policy: GatesPolicy,
   before: readonly StageReport[],
   check: typeof gateCheck = gateCheck,
-): Promise<{
-  readonly stages: readonly StageReport[];
-  readonly stop?: Stop;
-  readonly ok?: string;
-  readonly deferred?: readonly string[];
-  readonly deferredItems?: readonly DeferredItem[];
-}> {
+): Promise<GateStopResult> {
   const checked = await check(context, trigger, policy);
   if (checked.kind === "unassembled")
     return {
@@ -185,8 +196,7 @@ export async function gateRun(
   if ("stop" in loaded) return outcomeOf(trigger, loaded.stages, pending, loaded.stop);
   const { before } = loaded;
   const gated = await gateStop(context, trigger, policy, before);
-  if (gated.stop !== undefined || gated.ok === undefined)
-    return outcomeOf(trigger, gated.stages, pending, gated.stop);
+  if (gated.ok === undefined) return outcomeOf(trigger, gated.stages, pending, gated.stop);
   return afterGate(context, trigger, policy, {
     before,
     gated: gated.stages,

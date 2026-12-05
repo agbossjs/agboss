@@ -214,7 +214,7 @@ describe("agboss gate check", () => {
       { file: "b.ts", code: "gate.y", message: "second" },
     ];
     stages.gateCheck.mockResolvedValue(
-      checked({ problems, deferred: ["models"], failedStage: "approvals" }),
+      checked({ problems, deferred: ["models"], failedStage: "models" }),
     );
 
     const outcome = await handle(contextOf(["check", "pull-request"]));
@@ -225,13 +225,13 @@ describe("agboss gate check", () => {
       policy: "gates.yaml",
       checks: ["env", "registry"],
       problems,
-      failedStage: "approvals",
+      failedStage: "models",
     });
     expect(outcome.warnings).toEqual([
       "[gate.stage-deferred] models needs the pull request's code or the network and is not run under --pr: it runs in the pull request's own checkout, after the trust checks",
     ]);
     expect(outcome.failure).toBeInstanceOf(CliError);
-    expect(outcome.failure).toMatchObject({ ...gateFailure(2, "approvals") });
+    expect(outcome.failure).toMatchObject({ ...gateFailure(2, "models") });
   });
 
   it("names the gate as the stage that failed when the check names none", async () => {

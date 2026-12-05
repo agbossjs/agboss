@@ -4,6 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EvalTier } from "@agboss/core/eval";
+import { JudgeGateTrigger } from "@agboss/core/internal";
 import type { CommandContext, OptionValues } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
@@ -222,7 +223,7 @@ describe("eval run --all", () => {
     });
 
     const outcome = await runAllOf(contextOf({ tier: "core" }), loaded, undefined, {
-      trigger: asFixture("protected"),
+      trigger: JudgeGateTrigger.Protected,
       driftMinSamples: 7,
     });
 

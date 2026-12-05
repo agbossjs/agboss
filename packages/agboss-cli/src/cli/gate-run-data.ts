@@ -36,7 +36,7 @@ export async function gateRunAsData(
   const gated = await gateStop(context, trigger, policy, [], gateCheckAsData);
   const deferred = [...stages, ...(gated.deferred ?? [])];
   const items = gated.deferredItems ?? [];
-  if (gated.ok !== undefined && gated.stop === undefined)
+  if (gated.ok !== undefined)
     context.say(`ok: gate run ${trigger} --pr — ${gated.ok} (deferred: ${deferred.join(", ")})`);
   const outcome = outcomeOf(trigger, gated.stages, pending, gated.stop);
   return {

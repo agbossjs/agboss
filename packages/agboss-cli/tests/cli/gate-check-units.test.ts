@@ -3,6 +3,7 @@
  * one reports, and what the gate says besides; the checks themselves are given, so each rule is read on its own.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DeferredItem } from "../../src/cli/check-approvals-source.js";
 import type { CommandContext, OptionValues } from "../../src/cli/context.js";
 import type { GatesPolicy } from "../../src/cli/gates-policy.js";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
@@ -73,6 +74,8 @@ vi.mock("../../src/eval/surfaces-cli.js", () => ({ rootOf: lazy("rootOf") }));
 
 const { dataTargetOf, GATE_CHECKS, gateCheck, gateFailure, isSelected, printGateProblems } =
   await import("../../src/cli/gate-check.js");
+const { deferredItemWarning, deferredWarning, gateCheckAsData } =
+  await import("../../src/cli/gate-check-data.js");
 
 const said: string[] = [];
 const contextOf = (values: OptionValues = {}): CommandContext =>
@@ -262,9 +265,10 @@ describe("agboss gate check on the application", () => {
 
   it("assembles with the profile the command line names", async () => {
     mocks.assembleApplication.mockResolvedValue({ name: "assembled" });
-    mocks.assemble.mockImplementation((_file: string, build: () => unknown) =>
-      build().then((assembled) => ({ kind: "ok", assembled })),
-    );
+    mocks.assemble.mockImplementation(async (_file: string, build: () => Promise<unknown>) => ({
+      kind: "ok",
+      assembled: await build(),
+    }));
 
     await gateCheck(contextOf({ profile: "prod" }), "pull-request", undefined);
 
@@ -329,7 +333,7 @@ describe("agboss gate check on the application", () => {
       checks: ["environment", "models"],
       failedStage: "gate",
     });
-    expect((outcome as { problems: unknown[] }).problems).toEqual([
+    expect((outcome as unknown as { problems: unknown[] }).problems).toEqual([
       problem("env.a"),
       { file: "src/app.ts", code: "model.x", message: "k = v — model m: s" },
     ]);
@@ -386,5 +390,114 @@ describe("what the gate prints and fails with", () => {
     expect(failure.message).toBe(
       "3 problem(s) in the project gate (models) — see gates.yaml and agboss explain <code>",
     );
+  });
+});
+
+describe("agboss gate check --pr", () => {
+  const item: DeferredItem = {
+    itemId: "judge:j",
+    code: "eval.item-deferred",
+    reason: "calls a function",
+  };
+
+  beforeEach(() => {
+    mocks.isApprovalGated.mockReturnValue(false);
+    mocks.hasTrackedEvalCache.mockReturnValue(false);
+    mocks.testsRequired.mockReturnValue(false);
+    mocks.noBlindNodesRequired.mockReturnValue(false);
+    mocks.approvalDataProblems.mockResolvedValue([]);
+  });
+
+  it("says what a stage that is not run here, or a part of one, needs: the pull request's code or the network", () => {
+    expect(deferredWarning("models")).toBe(
+      "[gate.stage-deferred] models needs the pull request's code or the network and is not run under --pr: it runs in the pull request's own checkout, after the trust checks",
+    );
+    expect(deferredItemWarning(item)).toBe(
+      "[eval.item-deferred] judge:j: calls a function: not vouched for under --pr (outside the declarative subset); the protected gate verifies it after human review",
+    );
+  });
+
+  it("loads nothing: it runs the data of the checks that have one, and names the others, and the part of one that needs the code, as deferred", async () => {
+    mocks.isApprovalGated.mockReturnValue(true);
+    mocks.hasTrackedEvalCache.mockReturnValue(true);
+    mocks.testsRequired.mockReturnValue(true);
+    mocks.noBlindNodesRequired.mockReturnValue(true);
+    mocks.evalCacheTrackedProblems.mockResolvedValue([]);
+    mocks.testPresenceProblems.mockResolvedValue([]);
+
+    const outcome = await gateCheckAsData(
+      contextOf({ cassettes: true, models: true }),
+      "pull-request",
+      policyOf({ cassettes: {} }),
+    );
+
+    expect(outcome).toEqual({
+      kind: "checked",
+      file: "set/app.ts",
+      checks: ["approvals", "tests", "eval-cache"],
+      deferred: [
+        "environment",
+        "approvals: the surfaces of cases, suites and judges (hashing them loads the suites)",
+        "cassettes",
+        "coverage",
+        "models",
+      ],
+      deferredItems: [],
+      problems: [],
+    });
+    expect(mocks.loadCliApplication).not.toHaveBeenCalled();
+    expect(mocks.environmentProblems).not.toHaveBeenCalled();
+    expect(mocks.approvalProblems).not.toHaveBeenCalled();
+    expect(mocks.approvalDataProblems).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes the checks what they leave deferred: the items the data check says it did not vouch for are in the outcome", async () => {
+    mocks.approvalDataProblems.mockImplementation((target: { deferrals: unknown[] }) => {
+      target.deferrals.push(item);
+      return Promise.resolve([]);
+    });
+    mocks.isApprovalGated.mockReturnValue(true);
+
+    const outcome = await gateCheckAsData(contextOf(), "pull-request", undefined);
+
+    expect(outcome).toMatchObject({ deferredItems: [item] });
+  });
+
+  it("reports the stage of the first check that found something, all the problems in order", async () => {
+    mocks.isApprovalGated.mockReturnValue(true);
+    mocks.hasTrackedEvalCache.mockReturnValue(true);
+    mocks.approvalDataProblems.mockResolvedValue([]);
+    mocks.evalCacheTrackedProblems.mockResolvedValue([problem("cache.a")]);
+
+    const outcome = await gateCheckAsData(contextOf(), "pull-request", undefined);
+
+    expect(outcome).toMatchObject({
+      checks: ["approvals", "eval-cache"],
+      failedStage: "gate",
+      problems: [problem("cache.a")],
+    });
+    mocks.approvalDataProblems.mockResolvedValue([problem("a.1"), problem("a.2")]);
+    mocks.evalCacheTrackedProblems.mockResolvedValue([problem("cache.b")]);
+    const both = await gateCheckAsData(contextOf(), "pull-request", undefined);
+    expect((both as unknown as { problems: unknown[] }).problems).toEqual([
+      problem("a.1"),
+      problem("a.2"),
+      problem("cache.b"),
+    ]);
+  });
+
+  it("has no failed stage when nothing was found, and warns of the runner's boundary before anything is checked", async () => {
+    mocks.runnerBoundaryWarningOf.mockReturnValue("the runner may reach out");
+
+    const outcome = await gateCheckAsData(contextOf(), "pull-request", undefined);
+
+    expect("failedStage" in outcome).toBe(false);
+    expect(said).toEqual(["warning: the runner may reach out"]);
+    expect(mocks.gatesOf).toHaveBeenCalledWith("/p");
+    expect(mocks.runnerBoundaryWarningOf).toHaveBeenCalledWith("/p", { gates: true });
+    said.length = 0;
+    mocks.runnerBoundaryWarningOf.mockReturnValue(undefined);
+    await gateCheckAsData(contextOf(), "pull-request", undefined);
+    expect(said).toEqual([]);
   });
 });

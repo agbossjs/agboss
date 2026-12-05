@@ -218,9 +218,14 @@ describe("a run that goes without the gate", () => {
   it("says in a warning that the run is unverified, and asks the gate nothing", async () => {
     const context = contextOf({ "skip-judge-gate": true });
 
-    expect(await gateWarningsOf(context, asFixture({}), asFixture({}), asFixture({}))).toEqual([
-      "--skip-judge-gate: the model judges were not verified — this run is unverified",
-    ]);
+    expect(
+      await gateWarningsOf(
+        context,
+        asFixture<Parameters<typeof gateWarningsOf>[1]>({}),
+        asFixture<Parameters<typeof gateWarningsOf>[2]>({}),
+        asFixture<Parameters<typeof gateWarningsOf>[3]>({}),
+      ),
+    ).toEqual(["--skip-judge-gate: the model judges were not verified — this run is unverified"]);
     expect(core.checkEvalSuite).not.toHaveBeenCalled();
   });
 });

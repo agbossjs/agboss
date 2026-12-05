@@ -309,10 +309,10 @@ describe("what the trust files say as problems", () => {
       undefined,
       pathsOf(top),
       trustOf({
-        registry: asFixture({
+        registry: asFixture<TrustState["registry"]>({
           findings: [registryFinding("the registry is broken"), registryFinding("note", "warning")],
         }),
-        ledger: asFixture({
+        ledger: asFixture<TrustState["ledger"]>({
           findings: [ledgerFinding(LedgerCode.Stale, "case:s/c changed")],
         }),
       }),

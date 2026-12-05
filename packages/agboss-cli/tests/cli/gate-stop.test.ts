@@ -65,7 +65,7 @@ describe("the compatibility stage", () => {
     expect(
       compatibilityStop(
         context,
-        languageOf({ assembly: asFixture({ kind: "failed" }) }),
+        languageOf({ assembly: asFixture<LanguageCheck["assembly"]>({ kind: "failed" }) }),
         policyOf({ compatibility: { against } }),
       ),
     ).toEqual({ ran: false });
