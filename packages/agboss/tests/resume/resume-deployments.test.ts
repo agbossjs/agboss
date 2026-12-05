@@ -124,6 +124,45 @@ describe("#1465 AC2: an answer contract that changed incompatibly is refused, th
   });
 });
 
+describe("#1465 decision 140: app.resume never holds; the build look is the only writer of NoCompatibleBuild", () => {
+  it("while the execution is not held a refused resume is IncompatibleResume however often it is asked: nothing is held, the pause stays pending", async () => {
+    const { app: first, start } = await deploy();
+    const paused = await execute(first, start, { item: "a coat" });
+    const { app: next } = await deploy({ reasonRequired: true });
+    const wrong = answerOf(paused, { ...APPROVED, reason: 3 });
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const refused = next.resume(wrong);
+      await expect(refused).rejects.toBeInstanceOf(ExecutionError.IncompatibleResume);
+      await expect(refused).rejects.not.toBeInstanceOf(ExecutionError.Held);
+      expect((await next.listHeld()).items).toEqual([]);
+    }
+
+    await looked();
+    expect((await next.listHeld()).items).toEqual([]);
+    await next.close();
+    // the pause was never touched: the build that can answer it does
+    expect((await first.resume(answerOf(paused, APPROVED))).status).toBe(ExecutionStatus.Finished);
+    await first.close();
+  });
+
+  it("once the look held it, resume is ExecutionError.Held and not IncompatibleResume: the hold is the look's, with the look's reason", async () => {
+    const paused = await pausedUnder();
+    const { app: next } = await deploy({ reasonRequired: true });
+    await looked();
+    const wrong = answerOf(paused, { ...APPROVED, reason: 3 });
+
+    const refused = next.resume(wrong);
+
+    await expect(refused).rejects.toBeInstanceOf(ExecutionError.Held);
+    await expect(refused).rejects.not.toBeInstanceOf(ExecutionError.IncompatibleResume);
+    expect((await next.listHeld()).items.map((one) => [one.executionId, one.reason])).toEqual([
+      [paused.executionId, HoldReason.NoCompatibleBuild],
+    ]);
+    await next.close();
+  });
+});
+
 describe("#1465 AC5: an older build never takes what a newer one touched", () => {
   it("a compatible but lower-ranked instance refuses an execution the newer build started, and answers its own", async () => {
     const old = await pausedUnder();
