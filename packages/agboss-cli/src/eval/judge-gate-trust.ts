@@ -42,8 +42,7 @@ export function judgeGateTriggerOf(run: {
   const { env } = run;
   if (env.GITHUB_EVENT_NAME === "schedule") return JudgeGateTrigger.Schedule;
   if (env.GITHUB_EVENT_NAME === "release") return JudgeGateTrigger.Release;
-  const isCi = CI_VARIABLES.some((name) => isSet(env[name]));
-  return run.trigger === "local" && run.stdinIsTTY === true && !isCi
+  return run.trigger === "local" && run.stdinIsTTY === true && !isCiEnvironment(env)
     ? JudgeGateTrigger.Local
     : JudgeGateTrigger.PullRequest;
 }
@@ -60,8 +59,7 @@ export function affectedTriggerOf(
 ): JudgeGateTrigger {
   if (isSet(env.GITHUB_REF_PROTECTED) || env.GITHUB_EVENT_NAME === "merge_group")
     return JudgeGateTrigger.Protected;
-  const isCi = CI_VARIABLES.some((name) => isSet(env[name]));
-  if (isCi && env.GITHUB_EVENT_NAME !== "pull_request") {
+  if (isCiEnvironment(env) && env.GITHUB_EVENT_NAME !== "pull_request") {
     return trigger === JudgeGateTrigger.Release || trigger === JudgeGateTrigger.Schedule
       ? trigger
       : JudgeGateTrigger.Protected;

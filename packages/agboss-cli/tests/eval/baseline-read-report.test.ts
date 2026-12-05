@@ -165,8 +165,26 @@ describe("readBaselineOrRun", () => {
   });
 
   it("reads anything else as a run artifact, which the artifact reader judges", () => {
-    expect(() => read(put("other.json", { kind: "something-else" }))).toThrow(
-      /other\.json is not a run artifact this agboss reads/u,
+    let message = "";
+    try {
+      read(put("other.json", { kind: "something-else" }));
+    } catch (error) {
+      message = error instanceof Error ? error.message : "";
+    }
+    expect(message).toMatch(/^other\.json is not a run artifact this agboss reads: /u);
+    // the artifact reader's words, not the baseline reader's
+    expect(message).not.toContain("agboss.eval-baseline");
+  });
+
+  it("names every field of a baseline that is wrong, in the order the reader found them", () => {
+    const broken = { ...baselineOf({ core: sectionOf([]) }), suite: 7, application: 8 };
+
+    expect(() => read(put("two.json", broken))).toThrow(
+      /^two\.json is not a run artifact this agboss reads: invalid agboss\.eval-baseline: suite: .+; application: .+$/u,
     );
+  });
+
+  it("refuses a file that is not there as a usage error", () => {
+    expect(() => read("missing.json")).toThrow(expect.objectContaining({ kind: "usage" }));
   });
 });

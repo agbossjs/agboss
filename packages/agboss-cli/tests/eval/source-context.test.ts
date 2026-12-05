@@ -69,6 +69,24 @@ describe("suiteClosureOf", () => {
   });
 });
 
+describe("closureOf", () => {
+  const tool = (body: string) =>
+    `import { Tool } from "@agboss/core";\n@Tool({ name: "t" })\nexport class T { run() { return ${body}; } }\n`;
+  const contextOfTool = (body: string) => {
+    const project = sourceProject({
+      "src/desk.application.ts": 'import "./t.tool.js";\nexport {};\n',
+      "src/t.tool.ts": tool(body),
+    });
+    return contextOf(project.root, project.applicationFile);
+  };
+
+  it("says complete for a component whose closure misses nothing, incomplete where it may, unknown for a class that is none", () => {
+    expect(contextOfTool("1").closureOf(named("T"))).toBe("complete");
+    expect(contextOfTool("import(String(Math.random()))").closureOf(named("T"))).toBe("incomplete");
+    expect(contextOfTool("1").closureOf(named("Nobody"))).toBe("unknown");
+  });
+});
+
 describe("withSuiteClosure", () => {
   it("where the context has a suite closure that is none, a hook is digested by default: no fallback to the component digest", async () => {
     const { withSuiteClosure } = await import("../../src/eval/suite-surfaces-cli.js");

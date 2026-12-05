@@ -54,6 +54,10 @@ describe("baselineItemFindings", () => {
       "desk",
     );
     expect(found.map((one) => one.code)).toEqual([LedgerCode.Forked, LedgerCode.Revoked]);
+    expect(found.map((one) => one.message)).toEqual([
+      "[eval.approval-forked] baseline:desk has 2 approval heads: one signature that names them all closes it",
+      "[eval.approval-signer-revoked] baseline:desk: record r2 was signed by a key since revoked: its waiver is void until a live approver signs it again",
+    ]);
     expect(found[0]?.itemId).toBe("baseline:desk");
   });
 });

@@ -8,7 +8,7 @@ import { baselineTextOf, type CompactEvalBaseline } from "./baseline-compact.js"
 import { trustGateOf } from "./baseline-gate.js";
 import { planSaveOf } from "./baseline-plan.js";
 import { saveFailureOf } from "./baseline-refusals.js";
-import { compactBaselineSchema } from "./baseline-schema.js";
+import { compactBaselineSchema, issueTextOf } from "./baseline-schema.js";
 import { activeWaiversOf } from "./baseline-waivers.js";
 import { writeOutputFile } from "./output-file.js";
 import { isCompactBaseline } from "./baseline-read.js";
@@ -37,6 +37,7 @@ export function existingBaselineOf(
   if (!existsSync(path)) return undefined;
   let parsed: unknown;
   try {
+    // Stryker disable next-line StringLiteral: with no encoding the file is read as bytes, and `JSON.parse` takes their UTF-8 text: the same text
     parsed = JSON.parse(readFileSync(path, "utf8"));
   } catch {
     throw runArtifactInvalid(file, "not JSON");
@@ -44,10 +45,7 @@ export function existingBaselineOf(
   if (!isCompactBaseline(parsed)) return undefined;
   const read = compactBaselineSchema.safeParse(parsed);
   if (!read.success)
-    throw runArtifactInvalid(
-      file,
-      `invalid agboss.eval-baseline: ${read.error.issues[0]?.message ?? ""}`,
-    );
+    throw runArtifactInvalid(file, `invalid agboss.eval-baseline: ${issueTextOf(read.error)}`);
   return read.data;
 }
 

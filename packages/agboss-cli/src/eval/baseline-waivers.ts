@@ -40,10 +40,9 @@ const isMetricRecord = (value: unknown): value is Readonly<Record<string, number
   typeof value === "object" &&
   value !== null &&
   !Array.isArray(value) &&
-  Object.values(value).every((one) => typeof one === "number" && Number.isFinite(one));
+  Object.values(value).every((one) => Number.isFinite(one));
 
-interface Waiver extends Omit<ActiveWaiver, "expiresAt"> {
-  readonly expiresAt?: string;
+interface Waiver extends ActiveWaiver {
   /** Signed by a key the registry has since revoked: never in force. */
   readonly isRevoked: boolean;
   /** The latest expiry the batch that signed it allows. */
@@ -52,12 +51,17 @@ interface Waiver extends Omit<ActiveWaiver, "expiresAt"> {
 
 function waiverOf(record: WaiverRecord): Waiver | undefined {
   const { entry } = record;
-  if (entry.changeKind !== ChangeKind.Waiver || !isMetricRecord(entry.preLooseningMetric))
+  // one with no expiry is no waiver: a loosening is never open-ended
+  if (
+    entry.changeKind !== ChangeKind.Waiver ||
+    !isMetricRecord(entry.preLooseningMetric) ||
+    entry.expiresAt === undefined
+  )
     return undefined;
   return {
     recordId: entry.recordId,
     preLooseningMetric: entry.preLooseningMetric,
-    ...(entry.expiresAt === undefined ? {} : { expiresAt: entry.expiresAt }),
+    expiresAt: entry.expiresAt,
     isRevoked: record.signer.status === "revoked",
     horizon: Date.parse(record.batch.timestamp) + MAX_WAIVER_DAYS * 86_400_000,
   };
@@ -70,8 +74,7 @@ function waiversOf(ledger: WaiverLedger, suite: string): readonly Waiver[] {
     .filter((one) => one !== undefined);
 }
 
-const isLive = (expiresAt: string | undefined, now: Date): boolean => {
-  if (expiresAt === undefined) return false;
+const isLive = (expiresAt: string, now: Date): boolean => {
   const at = Date.parse(expiresAt);
   return Number.isFinite(at) && at > now.getTime();
 };
@@ -84,10 +87,7 @@ export function activeWaiversOf(
 ): readonly ActiveWaiver[] {
   if (ledger === undefined) return [];
   return waiversOf(ledger, suite).flatMap((one) =>
-    one.expiresAt !== undefined &&
-    !one.isRevoked &&
-    isLive(one.expiresAt, now) &&
-    Date.parse(one.expiresAt) <= one.horizon
+    !one.isRevoked && isLive(one.expiresAt, now) && Date.parse(one.expiresAt) <= one.horizon
       ? [
           {
             recordId: one.recordId,
@@ -144,11 +144,12 @@ export function expiredWaiverFindingsOf(
   if (ledger === undefined || section === undefined) return [];
   const current = metricsOfSection(section);
   return waiversOf(ledger, suite).flatMap((one) => {
-    if (one.expiresAt === undefined || isLive(one.expiresAt, now)) return [];
+    if (isLive(one.expiresAt, now)) return [];
     const { recordId, expiresAt } = one;
     return Object.entries(one.preLooseningMetric).flatMap(([metric, was]) => {
-      const here = current[metric];
-      return here !== undefined && isWorse(metric, was, here)
+      // a metric the section has no figure for is never worse (a comparison with NaN is false)
+      const here = current[metric] ?? Number.NaN;
+      return isWorse(metric, was, here)
         ? [{ recordId, metric, was, now: here, expiredAt: expiresAt }]
         : [];
     });

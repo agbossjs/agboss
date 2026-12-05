@@ -156,6 +156,20 @@ describe("an expired waiver and the baseline it loosened", () => {
     expect(expired("pass-rate", 1.5, section)).toHaveLength(1);
   });
 
+  it("draws the line at a part in a billion: the edge itself is not worse, a hair past it is", () => {
+    const once = (usd: number) =>
+      sectionOf([caseOf("a", { executed: 1, planned: 1, passed: 1, metrics: metricsOf({ usd }) })]);
+    // cost: the recorded figure x (1 + 1e-9) + 1e-12 is the most that is not worse
+    const edge = 1 * (1 + 1e-9) + 1e-12;
+
+    expect(expired("cost", 1, once(edge))).toEqual([]);
+    expect(expired("cost", 1, once(1 + 1e-9))).toEqual([]);
+    expect(expired("cost", 1, once(edge + 1e-11))).toHaveLength(1);
+    // pass rate: a recorded 1 + 1e-9 less 1e-9 is the pass rate of 1 itself: not worse
+    expect(expired("pass-rate", 1 + 1e-9, sectionOf([caseOf("a")]))).toEqual([]);
+    expect(expired("pass-rate", 1 + 2e-9, sectionOf([caseOf("a")]))).toHaveLength(1);
+  });
+
   it("is a lower pass rate, and a metric the section has no figure for is no finding", () => {
     const failing = sectionOf([caseOf("a", { passHatK: false, passed: 0, failed: 2 })]);
 

@@ -15,7 +15,7 @@ import {
   type CompactBaselineSection,
   type CompactEvalBaseline,
 } from "./baseline-compact.js";
-import { compactBaselineSchema } from "./baseline-schema.js";
+import { compactBaselineSchema, issueTextOf } from "./baseline-schema.js";
 import { readRunArtifact, runArtifactInvalid } from "./run-artifact.js";
 
 /**
@@ -34,12 +34,9 @@ export interface BaselineRead {
   };
 }
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /** Whether a parsed value is a compact baseline by its marker. */
 export const isCompactBaseline = (value: unknown): boolean =>
-  isRecord(value) && value.kind === EVAL_BASELINE_KIND;
+  (value as { readonly kind?: unknown } | null | undefined)?.kind === EVAL_BASELINE_KIND;
 
 function caseOf(one: CompactBaselineCase): EvalCaseReport {
   return {
@@ -71,21 +68,17 @@ export function sectionFor(
   | undefined {
   const own = raw.sections[tier];
   if (own !== undefined) return { section: own, cases: own.cases };
+  // a tier with no section of its own is stood for by the other: a missing core by the full one narrowed to its core cases, a missing full (so a full run) by the core
   const { full, core } = raw.sections;
-  if (tier === EvalTier.Core && full !== undefined)
+  if (full !== undefined)
     return { section: full, cases: full.cases.filter((one) => one.tier === EvalTier.Core) };
-  return tier === EvalTier.Full && core !== undefined
-    ? { section: core, cases: core.cases }
-    : undefined;
+  return core === undefined ? undefined : { section: core, cases: core.cases };
 }
 
 function readCompactBaseline(file: string, raw: unknown, tier: EvalTier): BaselineRead {
   const parsed = compactBaselineSchema.safeParse(raw);
-  if (!parsed.success) {
-    const [issue] = parsed.error.issues;
-    const where = issue === undefined ? "" : `: ${issue.path.join(".")}: ${issue.message}`;
-    throw runArtifactInvalid(file, `invalid ${EVAL_BASELINE_KIND}${where}`);
-  }
+  if (!parsed.success)
+    throw runArtifactInvalid(file, `invalid ${EVAL_BASELINE_KIND}: ${issueTextOf(parsed.error)}`);
   const baseline = parsed.data;
   const found = sectionFor(baseline, tier);
   if (found === undefined) throw runArtifactInvalid(file, `${EVAL_BASELINE_KIND} with no section`);
@@ -124,6 +117,7 @@ export function readBaselineOrRun(
   const full = resolve(context.io.cwd, path);
   let text: string;
   try {
+    // Stryker disable next-line StringLiteral: with no encoding the file is read as bytes, and `JSON.parse` takes their UTF-8 text: the same text
     text = readFileSync(full, "utf8");
   } catch {
     throw new CliError("usage", "eval.run-not-found", `no run artifact at ${path}`);
@@ -131,6 +125,7 @@ export function readBaselineOrRun(
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
+    // Stryker disable next-line BlockStatement: a file that is not JSON is judged again, in the same words, by the artifact reader below
   } catch {
     throw runArtifactInvalid(path, "not JSON");
   }

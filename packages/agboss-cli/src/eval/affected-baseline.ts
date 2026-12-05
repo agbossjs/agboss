@@ -7,7 +7,7 @@ import { usageError } from "../cli/errors.js";
 import type { BaselineStanding } from "./affected.js";
 import { defaultBaselinePathOf } from "./baseline.js";
 import { EVAL_BASELINE_KIND } from "./baseline-compact.js";
-import { compactBaselineSchema } from "./baseline-schema.js";
+import { compactBaselineSchema, issueTextOf } from "./baseline-schema.js";
 
 /** The baselines `--affected` reads: on disk, or as a git ref has them (#863). */
 
@@ -69,13 +69,7 @@ function standingOfText(text: string, tier: EvalTier): BaselineStanding {
   if ((parsed as { kind?: unknown } | null)?.kind !== EVAL_BASELINE_KIND)
     return { kind: "unreadable", message: `not an ${EVAL_BASELINE_KIND}` };
   const read = compactBaselineSchema.safeParse(parsed);
-  if (!read.success) {
-    const [issue] = read.error.issues;
-    return {
-      kind: "unreadable",
-      message: issue === undefined ? "invalid" : `${issue.path.join(".")}: ${issue.message}`,
-    };
-  }
+  if (!read.success) return { kind: "unreadable", message: issueTextOf(read.error) };
   // the tier's own section only: a core baseline says nothing of the full tier's cases, and the other way round
   const section = read.data.sections[tier];
   return section === undefined ? { kind: "none", tier } : { kind: "found", section };

@@ -144,6 +144,19 @@ describe("trustGateOf", () => {
     );
   });
 
+  it("is silent about a case whose source digest is the one its approval was signed over", () => {
+    const ledger = ledgerOf([record("case:s/b", "b1", { sourceDigest: "same" })]);
+    trusted(ledger);
+
+    const gate = trustGateOf(
+      context,
+      "/p",
+      suiteOf([surface("case:s/b", "b1", "same")], { ran: ["b"] }),
+    );
+
+    expect(gate).toEqual({ blocking: [], notes: [], ledger });
+  });
+
   it("holds an unsigned item once the project has a baseline, and only notes it before", () => {
     trusted(ledgerOf([]));
     const surfaces = [surface("case:s/a", "a1")];

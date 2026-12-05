@@ -14,19 +14,14 @@ import { collectSurfaces } from "./surfaces-cli.js";
  * the project's gate reports them (#1464).
  */
 
-/** The surfaces a section is measured against that this run covers: the suite's policy, its judges, its own cases. */
+/** The surfaces a section is measured against that this run covers: the suite's policy, its judges, its own cases that ran. */
 function surfacesInScope(
   surfaces: ReadonlyMap<string, Surface>,
-  suite: string,
   ran: ReadonlySet<string>,
 ): Readonly<Record<string, string>> {
   return Object.fromEntries(
     [...surfaces.values()]
-      .filter(
-        (one) =>
-          !one.itemId.startsWith("case:") ||
-          (one.itemId.startsWith(`case:${suite}/`) && ran.has(one.itemId)),
-      )
+      .filter((one) => !one.itemId.startsWith("case:") || ran.has(one.itemId))
       .map((one) => [one.itemId, one.hash]),
   );
 }
@@ -40,10 +35,7 @@ export async function advisoriesOf(
   try {
     const { surfaces, root } = await collectSurfaces(context, { suite: report.suite });
     const ran = new Set(report.cases.map((one) => `case:${report.suite}/${one.name}`));
-    const findings = unmatchedSurfaces(
-      section.surfaces,
-      surfacesInScope(surfaces, report.suite, ran),
-    );
+    const findings = unmatchedSurfaces(section.surfaces, surfacesInScope(surfaces, ran));
     const gate = trustGateOf(context, root, {
       name: report.suite,
       surfaces,

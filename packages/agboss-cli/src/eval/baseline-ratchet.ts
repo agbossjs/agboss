@@ -88,9 +88,9 @@ function continuousFindings(
 ): readonly RatchetFinding[] {
   const common = pairs.map((pair) => pair.now);
   // a case the anchor has no metrics for (added since) is anchored at what the baseline holds of it
+  const beforeMetrics = new Map(pairs.map((pair) => [pair.now.caseId, pair.before.metrics]));
   const anchored = (one: CompactBaselineCase): EvalCaseMetrics | undefined =>
-    stored.anchor[one.caseId] ??
-    pairs.find((pair) => pair.now.caseId === one.caseId)?.before.metrics;
+    stored.anchor[one.caseId] ?? beforeMetrics.get(one.caseId);
   return CONTINUOUS.flatMap(({ metric, of, floor: key }): RatchetFinding[] => {
     const anchor = weighted(common, of, anchored);
     const now = weighted(common, of, (one) => one.metrics);

@@ -32,11 +32,9 @@ export interface TrustGate {
 const NO_REGISTRY =
   "the project has no signers registry (signers.jsonl): nothing is signed yet, so the surfaces of this baseline were not checked against approvals";
 
-/** The items of one suite: its policy, its cases that ran, its judges. */
+/** The items of one suite: its policy, its cases that ran (`ran` holds the ids of this suite's cases only), its judges. */
 const isOfSuite = (itemId: string, suite: string, ran: ReadonlySet<string>): boolean =>
-  itemId === `suite-policy:${suite}` ||
-  itemId.startsWith("judge:") ||
-  (itemId.startsWith(`case:${suite}/`) && ran.has(itemId));
+  itemId === `suite-policy:${suite}` || itemId.startsWith("judge:") || ran.has(itemId);
 
 /**
  * What the ledger says of the suite's baseline item (`baseline:<suite>`, which holds waivers only): a fork, a head a
