@@ -39,10 +39,18 @@ vi.mock("@agboss/core/internal", async (importActual) => ({
 
 const { selectionOf, standingsOf } = await import("../../src/eval/affected-cli.js");
 
-class App {}
-class ClassA {}
-class ClassB {}
-class SuiteClass {}
+class App {
+  readonly kind = "app";
+}
+class ClassA {
+  readonly kind = "a";
+}
+class ClassB {
+  readonly kind = "b";
+}
+class SuiteClass {
+  readonly kind = "suite";
+}
 
 const found = (name: string, suite: object = SuiteClass) =>
   asFixture<Parameters<typeof standingsOf>[2][number]>({ name, suite });

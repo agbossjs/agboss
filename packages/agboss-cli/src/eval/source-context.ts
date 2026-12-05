@@ -12,8 +12,6 @@ import { opaqueOf } from "./source-digest/opaque.js";
 
 /** A context that also tells how far the analyzer could vouch for a class's digest (#863). */
 export interface SourceContext extends SurfaceContext {
-  /** The digest of a component's source with its closure; none for a class the project does not hold (or holds twice). */
-  readonly sourceDigestOf: (cls: Class) => string | undefined;
   /** `complete`: the closure holds every symbol; `incomplete`: a dynamic import may hide code; `unknown`: the project holds no such component. */
   readonly closureOf: (cls: Class) => "complete" | "incomplete" | "unknown";
   /**

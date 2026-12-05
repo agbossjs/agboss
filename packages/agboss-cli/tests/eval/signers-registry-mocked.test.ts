@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { SignerRole } from "@agboss/core/internal";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import type { CommandContext } from "../../src/cli/context.js";
 
@@ -105,7 +106,7 @@ describe("signerOf and heldSigner", () => {
   it("make a signer of a key line: its type and key, the role it is given, an ssh key", () => {
     mocks.publicKeyOfLine.mockReturnValue({ type: "ssh-ed25519", blob: Buffer.from("hello") });
 
-    expect(signerOf("bob", "ssh-ed25519 AAAA", asFixture("custodian"))).toStrictEqual({
+    expect(signerOf("bob", "ssh-ed25519 AAAA", SignerRole.Custodian)).toStrictEqual({
       id: "bob",
       publicKey: `ssh-ed25519 ${Buffer.from("hello").toString("base64")}`,
       role: "custodian",
@@ -116,7 +117,7 @@ describe("signerOf and heldSigner", () => {
   it("refuse a line that is no Ed25519 or ECDSA key, naming the signer", () => {
     mocks.publicKeyOfLine.mockReturnValue(undefined);
 
-    expect(() => signerOf("bob", "ssh-rsa AAAA", asFixture("approver"))).toThrow(
+    expect(() => signerOf("bob", "ssh-rsa AAAA", SignerRole.Approver)).toThrow(
       expect.objectContaining({
         kind: "usage",
         code: "usage.option-value",
