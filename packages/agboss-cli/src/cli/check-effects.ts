@@ -4,7 +4,7 @@ import type { CommandContext } from "./context.js";
 import { componentsOf } from "../analysis/components.js";
 import { effectFindingsOf } from "../analysis/effects.js";
 import { reachableFiles } from "../analysis/module-graph.js";
-import { openSourceProject } from "../analysis/source-project.js";
+import { openProjectSource } from "./project-source.js";
 import type { CheckProblem } from "./check-problems.js";
 
 /**
@@ -37,7 +37,7 @@ export function effectProblems({
   const root = projectRootOf(applicationFile);
   if (root === undefined) return Promise.resolve([]);
   const start = relative(root, applicationFile).split("\\").join("/");
-  const project = openSourceProject({ root, files: [start] });
+  const project = openProjectSource({ root, files: [start] });
   const reached = new Set(reachableFiles(project, start));
   const components = componentsOf(project).filter((one) => reached.has(one.file));
   const shown = (file: string): string => relative(context.io.cwd, resolve(root, file));

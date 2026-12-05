@@ -6,12 +6,8 @@ import { closureOfStatement } from "../analysis/closure.js";
 import { normalizedClosureText } from "../analysis/closure-text.js";
 import { componentsOf } from "../analysis/components.js";
 import { componentDigestsOf, type ComponentDigest } from "../analysis/source-digest.js";
-import {
-  openSourceProject,
-  SourceConfigError,
-  type SourceProject,
-} from "../analysis/source-project.js";
-import { CliError } from "../cli/errors.js";
+import type { SourceProject } from "../analysis/source-project.js";
+import { openProjectSource } from "../cli/project-source.js";
 import { opaqueOf } from "./source-digest/opaque.js";
 
 /** A context that also tells how far the analyzer could vouch for a class's digest (#863). */
@@ -49,32 +45,6 @@ function suiteClosuresOf(project: SourceProject): ReadonlyMap<string, string> {
   return found;
 }
 
-/** What each way a project's tsconfig cannot be taken has to be fixed with. */
-const CONFIG_ADVICE = {
-  missing:
-    "add a tsconfig.json at the project's root: the options its code is read with decide what a digest covers",
-  unreadable: "make the project's tsconfig.json readable",
-  invalid: "fix the project's tsconfig.json: it has to parse whole",
-} as const;
-
-/**
- * The project of an application, opened as a digest of an approval needs it (fail closed, #1467): its own tsconfig has to be there and
- * be read, else a language error naming it, never a digest over other compiler options.
- */
-function openedProject(root: string, application: string): SourceProject {
-  try {
-    return openSourceProject({ root, files: [relative(root, application)], requireConfig: true });
-  } catch (error) {
-    if (!(error instanceof SourceConfigError)) throw error;
-    throw new CliError(
-      "language",
-      `source.tsconfig-${error.failure}`,
-      `${error.file}: ${error.message}`,
-      { hint: CONFIG_ADVICE[error.failure] },
-    );
-  }
-}
-
 /**
  * The digest a context gives a class: the source closure of the component, by its class name — the
  * project opened from the application's file, and only when a surface asks for one.
@@ -83,7 +53,8 @@ export function contextOf(root: string, application: string): SourceContext {
   let project: SourceProject | undefined;
   let digests: ReadonlyMap<string, ComponentDigest> | undefined;
   let suites: ReadonlyMap<string, string> | undefined;
-  const projectOf = (): SourceProject => (project ??= openedProject(root, application));
+  const projectOf = (): SourceProject =>
+    (project ??= openProjectSource({ root, files: [relative(root, application)] }));
   const digestsOf = (): ReadonlyMap<string, ComponentDigest> =>
     (digests ??= componentDigestsOf(projectOf()));
   return {

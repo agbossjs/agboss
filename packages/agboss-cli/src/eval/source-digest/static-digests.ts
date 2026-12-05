@@ -148,7 +148,6 @@ function openProject(root: string, files: readonly string[]): SourceProject | St
       root,
       tsconfig: "tsconfig.json",
       files: files.map((file) => relative(resolve(root), file)),
-      requireConfig: true,
     });
   } catch (error) {
     if (!(error instanceof SourceConfigError)) throw error;

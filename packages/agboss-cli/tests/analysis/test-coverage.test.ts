@@ -5,6 +5,7 @@ import { ComponentKind } from "@agboss/core";
 import { COMPONENT_DECORATORS } from "@agboss/core/internal";
 import { describe, expect, it } from "vitest";
 import { openSourceProject } from "../../src/analysis/source-project.js";
+import { TEST_TSCONFIG } from "./project.js";
 import { coverageOf } from "../../src/analysis/test-coverage.js";
 import { testFilesOf } from "../../src/analysis/test-files.js";
 import { KIND_OF_DECORATOR, TIER_OF_KIND } from "../../src/analysis/test-tiers.js";
@@ -12,6 +13,7 @@ import { KIND_OF_DECORATOR, TIER_OF_KIND } from "../../src/analysis/test-tiers.j
 /** A project folder of the given files, its coverage from `src/app.ts`, by class. */
 function coverageByClass(files: Readonly<Record<string, string>>): Record<string, string> {
   const root = mkdtempSync(join(tmpdir(), "agboss-997-tests-"));
+  writeFileSync(join(root, "tsconfig.json"), TEST_TSCONFIG);
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);

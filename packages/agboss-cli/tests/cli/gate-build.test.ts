@@ -13,6 +13,7 @@ import {
   writeRecordedLockfile,
 } from "../supply-chain/recorded.js";
 import { agboss, envelope, fixture } from "./agboss.js";
+import { writeProjectTsconfig } from "./project-tsconfig.js";
 
 const hasOpenSsh = spawnSync("ssh-keygen", ["-?"]).error === undefined;
 const DESK = fixture("test-workflow/test.workflow.ts");
@@ -32,6 +33,7 @@ gates:
 async function project(withAttester: boolean) {
   const dir = mkdtempSync(join(tmpdir(), "agboss-gate-build-"));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "desk", agboss: {} }));
+  writeProjectTsconfig(dir);
   installRecorded(dir, "@agboss/core");
   mkdirSync(join(dir, "dist"));
   writeFileSync(join(dir, "dist", "main.js"), "export const main = 1;\n");

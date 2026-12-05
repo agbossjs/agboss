@@ -54,6 +54,7 @@ export const SHARDS = {
     configFile: "vitest.mutation-source-digest.config.ts",
     mutate: [
       "src/analysis/{ambient,source-config,closure-barrels,closure-entry,closure-imports,closure-types,module-graph,normalize-types,present,source-digest,source-project,components}.ts",
+      "src/cli/project-source.ts",
       "src/analysis/closure.ts",
       "src/analysis/closure-text.ts",
       "src/analysis/closure-walk.ts",

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { reachedSpecifiers } from "../../src/analysis/source-project.js";
+import { TEST_TSCONFIG } from "./project.js";
 
 /** #1460: what the sources a project reaches import, read without parsing: which files it goes on into, and which it does not. */
 
@@ -10,6 +11,7 @@ const folder = (files: Readonly<Record<string, string>>): string => {
   const base = mkdtempSync(join(tmpdir(), "agboss-1460-reach-"));
   const root = join(base, "root");
   mkdirSync(root);
+  writeFileSync(join(root, "tsconfig.json"), TEST_TSCONFIG);
   for (const [path, text] of Object.entries(files)) {
     const full = path.startsWith("../") ? join(base, path.slice(3)) : join(root, path);
     mkdirSync(dirname(full), { recursive: true });
@@ -60,12 +62,12 @@ describe("reachedSpecifiers goes on into the files of the project and no other",
     );
   });
 
-  it("starts from every source of the project when it is told no files", () => {
+  it("starts from every file its tsconfig names (a declaration file too) when it is told no files", () => {
     expect(reached(root)).toEqual(
       expect.arrayContaining(["from-own", "from-notes", "dep", "./own.js"]),
     );
     expect(reached(root)).not.toContain("from-dep");
-    expect(reached(root)).not.toContain("from-types");
+    expect(reached(root)).toContain("from-types");
   });
 
   it("is empty for a project of nothing", () => {

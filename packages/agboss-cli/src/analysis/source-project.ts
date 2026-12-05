@@ -1,5 +1,4 @@
-import { readdirSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, relative, resolve } from "node:path";
 import ts from "typescript";
 import { strictConfigOf } from "./source-config.js";
 
@@ -16,16 +15,13 @@ export { SourceConfigError, type SourceConfigFailure } from "./source-config.js"
 export interface SourceProjectOptions {
   /** The project's root directory: every path the analysis tells is POSIX and relative to it. */
   readonly root: string;
-  /** The `tsconfig` to take compiler options and files from, relative to `root`; default `tsconfig.json` when present. */
-  readonly tsconfig?: string;
-  /** The files to start from, relative to `root`; default: the `tsconfig`'s, else every `.ts` under `root`. */
-  readonly files?: readonly string[];
   /**
-   * Fail closed (a digest a trust decision stands on): the project's own `tsconfig` (the one named, else the one in `root`, never one
-   * above it) has to be there, be read and be parsed, else a `SourceConfigError`; left out, a missing or unreadable one reads as an
-   * empty config and the compiler's defaults, for the checks that only warn.
+   * The `tsconfig` to take compiler options and files from, relative to `root`; default `tsconfig.json` in `root`, never one above it.
+   * It has to be there, be read and be parsed, else a `SourceConfigError`: nothing is read with options that were guessed.
    */
-  readonly requireConfig?: boolean;
+  readonly tsconfig?: string;
+  /** The files to start from, relative to `root`; default: the `tsconfig`'s. */
+  readonly files?: readonly string[];
 }
 
 /** A project's sources: its program, its checker and which files are its own. */
@@ -43,49 +39,12 @@ export interface SourceProject {
   readonly pathOf: (file: ts.SourceFile) => string | undefined;
 }
 
-const DEFAULT_OPTIONS: ts.CompilerOptions = {
-  target: ts.ScriptTarget.ES2022,
-  module: ts.ModuleKind.NodeNext,
-  moduleResolution: ts.ModuleResolutionKind.NodeNext,
-  experimentalDecorators: true,
-  skipLibCheck: true,
-  noEmit: true,
-  types: [],
-};
-
-const isSkipped = (name: string): boolean =>
-  name === "node_modules" || name === "dist" || name.startsWith(".");
-
-/** Every `.ts` source under `dir`, absolute. */
-function walk(dir: string, found: string[] = []): string[] {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (isSkipped(entry.name)) continue;
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) walk(path, found);
-    else if (/\.(ts|tsx)$/.test(entry.name) && !entry.name.endsWith(".d.ts")) found.push(path);
-  }
-  return found;
-}
-
-/** The compiler options and root files of the `tsconfig` at `path`, else the defaults; strictly, none of that is guessed. */
-function configOf(
+/** The compiler options and root files of the project's tsconfig, read whole (a `SourceConfigError` when it cannot be). */
+const configOf = (
   root: string,
   path: string | undefined,
-  required: boolean,
-): Pick<ts.ParsedCommandLine, "options" | "fileNames"> {
-  if (required) return strictConfigOf(root, path ?? "tsconfig.json");
-  const found =
-    path === undefined
-      ? ts.findConfigFile(root, (file) => ts.sys.fileExists(file))
-      : resolve(root, path);
-  if (found === undefined) return { options: DEFAULT_OPTIONS, fileNames: walk(root) };
-  // a file that cannot be read, or is no JSON, reads as an empty config: the compiler says so in its diagnostics
-  const { config } = ts.readConfigFile(found, (file) => ts.sys.readFile(file)) as {
-    config: object;
-  };
-  const parsed = ts.parseJsonConfigFileContent(config, ts.sys, dirname(found), undefined, found);
-  return { ...parsed, options: { ...parsed.options, noEmit: true } };
-}
+): Pick<ts.ParsedCommandLine, "options" | "fileNames"> =>
+  strictConfigOf(root, path ?? "tsconfig.json");
 
 /** The path of `name` from `root`, POSIX. */
 export const fromRoot = (root: string, name: string): string =>
@@ -179,7 +138,7 @@ const specifiersIn = (text: string): readonly string[] =>
  */
 export function reachedSpecifiers(options: SourceProjectOptions): ReadonlySet<string> {
   const root = resolve(options.root);
-  const config = configOf(root, options.tsconfig, options.requireConfig === true);
+  const config = configOf(root, options.tsconfig);
   const starts = options.files?.map((file) => resolve(root, file)) ?? config.fileNames;
   const cache = ts.createModuleResolutionCache(root, (name) => name, config.options);
   const found = new Set<string>();
@@ -206,7 +165,7 @@ export function reachedSpecifiers(options: SourceProjectOptions): ReadonlySet<st
 /** Opens the project at `root`. */
 export function openSourceProject(options: SourceProjectOptions): SourceProject {
   const root = resolve(options.root);
-  const config = configOf(root, options.tsconfig, options.requireConfig === true);
+  const config = configOf(root, options.tsconfig);
   const roots = options.files?.map((file) => resolve(root, file)) ?? config.fileNames;
   const host = hostOf(root, config.options);
   const program = ts.createProgram({ rootNames: roots, options: config.options, host });

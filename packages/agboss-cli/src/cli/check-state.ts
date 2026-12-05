@@ -3,7 +3,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import type { CommandContext } from "./context.js";
 import { componentsOf, isFramework } from "../analysis/components.js";
 import { reachableFiles } from "../analysis/module-graph.js";
-import { openSourceProject, reachedSpecifiers } from "../analysis/source-project.js";
+import { openProjectSource, reachedInProject } from "./project-source.js";
 import {
   allowsInProcessState,
   stateOf,
@@ -71,9 +71,9 @@ export function stateProblems({
   // a component's decorator is imported from the framework: when no source the application reaches
   // imports it there is no component, and no program is opened — the framework's own fixtures reach
   // its every source, ~1,400 files a program would parse, bind and check on every `agboss check`
-  if (![...reachedSpecifiers({ root, files: [start] })].some(isFramework))
+  if (![...reachedInProject({ root, files: [start] })].some(isFramework))
     return Promise.resolve([]);
-  const project = openSourceProject({ root, files: [start] });
+  const project = openProjectSource({ root, files: [start] });
   const reached = new Set(reachableFiles(project, start));
   const all = componentsOf(project);
   const classes = new Set(all.map((one) => one.declaration));

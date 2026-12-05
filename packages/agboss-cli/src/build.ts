@@ -18,7 +18,7 @@ import {
   type ProfileManifest,
 } from "@agboss/core/internal";
 import { componentDigestsOf } from "./analysis/source-digest.js";
-import { openSourceProject } from "./analysis/source-project.js";
+import { openProjectSource } from "./cli/project-source.js";
 import { applicationPathOf } from "./cli/application-path.js";
 import { assembleApplication, loadCliApplication } from "./cli/cli-application.js";
 import { flagOption, textOption, type CommandContext, type CommandHandler } from "./cli/context.js";
@@ -151,7 +151,7 @@ export async function writeBuild(
     );
   const profiles = await profilesOf(context, request.selections);
   const digests = componentDigestsOf(
-    openSourceProject({ root, files: [relative(root, applicationFile)] }),
+    openProjectSource({ root, files: [relative(root, applicationFile)] }),
   );
   const files = await inventoryOf(outputDirectory);
   const manifest: BuildManifest = {

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { openSourceProject } from "../analysis/source-project.js";
+import { openProjectSource } from "./project-source.js";
 import { coverageOf, type ComponentCoverage } from "../analysis/test-coverage.js";
 import { testFilesOf } from "../analysis/test-files.js";
 import type { CheckProblem } from "./check-problems.js";
@@ -47,7 +47,7 @@ export function projectCoverage(applicationFile: string): readonly ComponentCove
   if (root === undefined) return [];
   const start = relative(root, applicationFile).split("\\").join("/");
   const tests = testFilesOf(root);
-  const project = openSourceProject({ root, files: [start, ...tests] });
+  const project = openProjectSource({ root, files: [start, ...tests] });
   return coverageOf(project, start, tests);
 }
 

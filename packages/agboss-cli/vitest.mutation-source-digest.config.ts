@@ -23,6 +23,7 @@ export default defineConfig({
       "tests/analysis/normalize*.test.ts",
       "tests/analysis/{ambient,components,module-graph}*.test.ts",
       "tests/analysis/source-project*.test.ts",
+      "tests/cli/project-source.test.ts",
     ],
     // a hang of an async test is vitest's to end (the mutant is then Killed), never Stryker's Timeout (#1367)
     testTimeout: 30_000,

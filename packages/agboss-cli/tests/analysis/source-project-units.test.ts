@@ -1,8 +1,9 @@
-import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { TEST_TSCONFIG } from "./project.js";
 import {
   fromRoot,
   isOutside,
@@ -20,6 +21,8 @@ const folder = (files: Readonly<Record<string, string>>): string => {
   const base = mkdtempSync(join(tmpdir(), "agboss-997-units-"));
   const root = join(base, "root");
   mkdirSync(root);
+  if (!("tsconfig.json" in files) && !("../tsconfig.json" in files))
+    writeFileSync(join(root, "tsconfig.json"), TEST_TSCONFIG);
   for (const [path, text] of Object.entries(files)) {
     const full = path.startsWith("../") ? join(base, path.slice(3)) : join(root, path);
     mkdirSync(dirname(full), { recursive: true });
@@ -28,41 +31,31 @@ const folder = (files: Readonly<Record<string, string>>): string => {
   return root;
 };
 
-describe("a project with no tsconfig starts from its own TypeScript sources", () => {
+describe("a tsconfig with no list of files starts from the sources under it", () => {
   const root = folder({
+    "tsconfig.json": TEST_TSCONFIG,
     "src/a.ts": "export const a = 1;",
     "src/b.tsx": "export const b = 1;",
     "src/deep/er/c.ts": "export const c = 1;",
-    "d.ts": "export const d = 1;",
-    "src/types.d.ts": "export declare const t: number;",
-    "src/m.mts": "export const m = 1;",
-    "src/c.cts": "export const c = 1;",
     "src/notes.ts.txt": "not a source",
-    "src/notes.tsx.md": "not a source",
     "src/readme.md": "not a source",
-    "dist/out.ts": "export const o = 1;",
-    "distx/k.ts": "export const k = 1;",
-    "lib./l.ts": "export const l = 1;",
     "node_modules/dep/x.ts": "export const x = 1;",
-    ".hidden/h.ts": "export const h = 1;",
-    ".dot.ts": "export const dot = 1;",
   });
   const project = openSourceProject({ root });
 
-  it("starts from them and from nothing else, down every folder but node_modules, dist and the ones that start with a dot", () => {
+  it("starts from them and from nothing else, none under a node_modules", () => {
     expect(
       project.program
         .getRootFileNames()
         .map((one) => one.slice(root.length + 1))
         .sort(),
-    ).toEqual(["d.ts", "distx/k.ts", "lib./l.ts", "src/a.ts", "src/b.tsx", "src/deep/er/c.ts"]);
+    ).toEqual(["src/a.ts", "src/b.tsx", "src/deep/er/c.ts"]);
   });
 
-  it("reads them as the framework's own sources are: decorators, modules of Node, no emit, no libraries' types", () => {
+  it("reads them with its own options and no emit", () => {
     expect(project.options).toMatchObject({
       target: ts.ScriptTarget.ES2022,
       module: ts.ModuleKind.NodeNext,
-      moduleResolution: ts.ModuleResolutionKind.NodeNext,
       experimentalDecorators: true,
       skipLibCheck: true,
       noEmit: true,
@@ -81,17 +74,6 @@ describe("the tsconfig a project names, or has", () => {
       noEmit: true,
       target: ts.ScriptTarget.ES2020,
     });
-  });
-
-  it.each([
-    ["one that is not there", "missing.json"],
-    ["one that is no JSON", "broken.json"],
-  ])("%s reads as an empty one: no options of its own, the files under it", (_name, tsconfig) => {
-    const root = folder({ "a.ts": "export const a = 1;", "broken.json": "{ nope" });
-    const project = openSourceProject({ root, tsconfig });
-    expect(project.options.experimentalDecorators).toBeUndefined();
-    expect(project.options.noEmit).toBe(true);
-    expect(project.files).toEqual(["a.ts"]);
   });
 
   it("is found in the project's root", () => {
@@ -281,7 +263,7 @@ describe("a project opened with its tsconfig required fails closed, never guesse
 
   it("takes the project's own tsconfig as it is", () => {
     const root = folder({ "a.ts": "export const a = 1;", "tsconfig.json": OWN });
-    const project = openSourceProject({ root, requireConfig: true });
+    const project = openSourceProject({ root });
     expect(project.options.experimentalDecorators).toBe(false);
     expect(project.options.noEmit).toBe(true);
     expect(project.files).toEqual(["a.ts"]);
@@ -290,8 +272,7 @@ describe("a project opened with its tsconfig required fails closed, never guesse
   it("takes the one it is named, from the root", () => {
     const root = folder({ "a.ts": "export const a = 1;", "tsconfig.app.json": OWN });
     expect(
-      openSourceProject({ root, tsconfig: "tsconfig.app.json", requireConfig: true }).options
-        .experimentalDecorators,
+      openSourceProject({ root, tsconfig: "tsconfig.app.json" }).options.experimentalDecorators,
     ).toBe(false);
   });
 
@@ -306,8 +287,9 @@ describe("a project opened with its tsconfig required fails closed, never guesse
     ["is a folder", null, "missing", "tsconfig.json is not there"],
   ])("a tsconfig that %s is refused as missing", (_name, files, failure, message) => {
     const root = folder(files ?? { "a.ts": "export const a = 1;" });
+    rmSync(join(root, "tsconfig.json"), { force: true });
     if (files === null) mkdirSync(join(root, "tsconfig.json"));
-    expect(failureOf(() => openSourceProject({ root, requireConfig: true }))).toEqual({
+    expect(failureOf(() => openSourceProject({ root }))).toEqual({
       failure,
       file: "tsconfig.json",
       message,
@@ -322,12 +304,10 @@ describe("a project opened with its tsconfig required fails closed, never guesse
     ["has a file list of the wrong kind", '{ "files": "a.ts" }'],
   ])("a tsconfig that %s is refused as invalid, by any way in", (_name, text) => {
     const root = folder({ "a.ts": "export const a = 1;", "tsconfig.json": text });
-    const opened = failureOf(() => openSourceProject({ root, requireConfig: true }));
+    const opened = failureOf(() => openSourceProject({ root }));
     expect(opened).toMatchObject({ failure: "invalid", file: "tsconfig.json" });
     expect(opened.message).toMatch(/\S/);
-    expect(
-      failureOf(() => reachedSpecifiers({ root, files: ["a.ts"], requireConfig: true })).failure,
-    ).toBe("invalid");
+    expect(failureOf(() => reachedSpecifiers({ root, files: ["a.ts"] })).failure).toBe("invalid");
   });
 
   it("a tsconfig that cannot be read is refused as unreadable", () => {
@@ -335,7 +315,7 @@ describe("a project opened with its tsconfig required fails closed, never guesse
     chmodSync(join(root, "tsconfig.json"), 0o000);
     try {
       if (process.getuid?.() === 0) return;
-      expect(failureOf(() => openSourceProject({ root, requireConfig: true }))).toEqual({
+      expect(failureOf(() => openSourceProject({ root }))).toEqual({
         failure: "unreadable",
         file: "tsconfig.json",
         message: "tsconfig.json cannot be read",
@@ -348,8 +328,6 @@ describe("a project opened with its tsconfig required fails closed, never guesse
 
   it("a config with no root file found is no failure: the files are given", () => {
     const root = folder({ "a.ts": "export const a = 1;", "tsconfig.json": '{ "files": [] }' });
-    expect(openSourceProject({ root, files: ["a.ts"], requireConfig: true }).files).toEqual([
-      "a.ts",
-    ]);
+    expect(openSourceProject({ root, files: ["a.ts"] }).files).toEqual(["a.ts"]);
   });
 });

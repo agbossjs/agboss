@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { CommandContext } from "../../src/cli/context.js";
 import { regenerateFlowTypes } from "../../src/cli/flow-types.js";
 import { agboss, envelope, fixture } from "./agboss.js";
+import { writeProjectTsconfig } from "./project-tsconfig.js";
 
 /** #468: checking another application never rewrites the project's own `.agboss/types.d.ts`. */
 
@@ -25,6 +26,7 @@ const projectOf = (application: string | undefined): string => {
   projects.push(directory);
   const agbossField = application === undefined ? {} : { agboss: { application } };
   writeFileSync(join(directory, "package.json"), JSON.stringify({ name: "p", ...agbossField }));
+  writeProjectTsconfig(directory);
   return directory;
 };
 const typesOf = (directory: string): string => join(directory, ".agboss/types.d.ts");

@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CliIo, CommandContext } from "../../src/cli/context.js";
 import { prCheckoutOf } from "../../src/cli/pr-checkout.js";
 import { agboss, envelope, type AgbossCall } from "./agboss.js";
+import { writeProjectTsconfig } from "./project-tsconfig.js";
 
 /**
  * #1467, ADR-0038: `gate check|run --pr <dir>` runs from the trusted checkout and reads the pull request's tree
@@ -57,6 +58,7 @@ function workspace(): Workspace {
     }),
   );
   writeFileSync(join(pr, "gates.yaml"), "gates:\n  pull-request: {}\n");
+  writeProjectTsconfig(pr);
   writeFileSync(join(pr, "src", "desk.application.ts"), touchJs(sentinels, "application"));
   writeFileSync(join(pr, "vitest.config.ts"), touchJs(sentinels, "runner-config"));
   writeFileSync(
@@ -82,7 +84,7 @@ function workspace(): Workspace {
     });
   };
   git("init", "-q", "-b", "main");
-  git("add", "-f", "package.json", "gates.yaml", "src", "vitest.config.ts");
+  git("add", "-f", "package.json", "gates.yaml", "tsconfig.json", "src", "vitest.config.ts");
   git("commit", "-q", "-m", "base");
   return { trusted, pr, sentinels };
 }
