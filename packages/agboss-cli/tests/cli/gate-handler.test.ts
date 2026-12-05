@@ -120,7 +120,10 @@ describe("agboss gate: the trigger", () => {
     stages.readGatesPolicy.mockReturnValue(undefined);
     await handle(contextOf(["check", "schedule"]));
 
-    expect(stages.gateCheck.mock.calls.map((call) => call[1])).toEqual(["release", "schedule"]);
+    expect(stages.gateCheck.mock.calls.map((call) => call[1] as unknown)).toEqual([
+      "release",
+      "schedule",
+    ]);
   });
 });
 
@@ -231,7 +234,10 @@ describe("agboss gate check", () => {
       "[gate.stage-deferred] models needs the pull request's code or the network and is not run under --pr: it runs in the pull request's own checkout, after the trust checks",
     ]);
     expect(outcome.failure).toBeInstanceOf(CliError);
-    expect(outcome.failure).toMatchObject({ ...gateFailure(2, "models") });
+    expect([outcome.failure?.code, outcome.failure?.message]).toEqual([
+      gateFailure(2, "models").code,
+      gateFailure(2, "models").message,
+    ]);
   });
 
   it("names the gate as the stage that failed when the check names none", async () => {
@@ -242,7 +248,7 @@ describe("agboss gate check", () => {
     const outcome = await handle(contextOf(["check", "pull-request"]));
 
     expect((outcome.result as { failedStage: string }).failedStage).toBe("gate");
-    expect(outcome.failure).toMatchObject({ ...gateFailure(1, "gate") });
+    expect(outcome.failure?.message).toBe(gateFailure(1, "gate").message);
   });
 
   it("fails with the language's exit when the application did not assemble, printing each problem as one line", async () => {

@@ -111,9 +111,15 @@ describe("an item of a suite's selection", () => {
 
 describe("what a group of changes is called", () => {
   it("is its count, its kind of item and its kind of change", () => {
-    expect(describeGroup(asFixture({ count: 3, itemKind: "case", kind: "semantic" }))).toBe(
-      "3 × case: semantic",
-    );
+    expect(
+      describeGroup(
+        asFixture<Parameters<typeof describeGroup>[0]>({
+          count: 3,
+          itemKind: "case",
+          kind: "semantic",
+        }),
+      ),
+    ).toBe("3 × case: semantic");
   });
 });
 
@@ -159,14 +165,14 @@ describe("what an agent in a shell cannot do", () => {
   const trust = (mode: string): Trust => asFixture<Trust>({ mode });
 
   it("is touch a hardware key: refused at once, with the command to hand to a person", () => {
-    const error = refusal(() =>
+    const error = refusal(() => {
       requireHuman(
         contextOf({}, { stdinIsTTY: false }),
         trust("hardware"),
         "eval approve",
         "agboss eval approve --key <k>",
-      ),
-    );
+      );
+    });
 
     expect(error.code).toBe("usage.human-touch-required");
     expect(error.message).toBe(
@@ -178,19 +184,20 @@ describe("what an agent in a shell cannot do", () => {
       hint: "hand nextCommand to a person at an interactive terminal; it cannot run in this shell",
     });
     expect(
-      refusal(() => requireHuman(contextOf({}, {}), trust("hardware"), "eval approve", "next"))
-        .code,
+      refusal(() => {
+        requireHuman(contextOf({}, {}), trust("hardware"), "eval approve", "next");
+      }).code,
     ).toBe("usage.human-touch-required");
   });
 
   it("is nothing for a person at a terminal, and nothing where the project signs with a key file or does not sign", () => {
-    expect(() =>
-      requireHuman(contextOf({}, { stdinIsTTY: true }), trust("hardware"), "c", "n"),
-    ).not.toThrow();
+    expect(() => {
+      requireHuman(contextOf({}, { stdinIsTTY: true }), trust("hardware"), "c", "n");
+    }).not.toThrow();
     for (const mode of ["ssh-key", "none"])
-      expect(() =>
-        requireHuman(contextOf({}, { stdinIsTTY: false }), trust(mode), "c", "n"),
-      ).not.toThrow();
+      expect(() => {
+        requireHuman(contextOf({}, { stdinIsTTY: false }), trust(mode), "c", "n");
+      }).not.toThrow();
   });
 });
 
@@ -233,7 +240,7 @@ describe("the analysis of the project", () => {
       itemId,
       surfaceHash,
       previousRecordIds: [],
-      changeKind: ChangeKind.First,
+      changeKind: ChangeKind.Structural,
       ...(sourceDigest === undefined ? {} : { sourceDigest }),
     },
     batch: { batchId: "b" },
@@ -259,7 +266,7 @@ describe("the analysis of the project", () => {
     const found = await analyse(context);
     await analyse(contextOf({ suite: "s" }), "eval approve");
 
-    expect(mocks.collectSurfaces.mock.calls.map((call) => call[1])).toEqual([
+    expect(mocks.collectSurfaces.mock.calls.map((call) => call[1] as unknown)).toEqual([
       { withPolicy: true, withIntents: true },
       { withPolicy: true, withIntents: true, suite: "s" },
     ]);

@@ -333,7 +333,7 @@ describe("agboss gate check on the application", () => {
       checks: ["environment", "models"],
       failedStage: "gate",
     });
-    expect((outcome as unknown as { problems: unknown[] }).problems).toEqual([
+    expect(asFixture<{ problems: unknown[] }>(outcome).problems).toEqual([
       problem("env.a"),
       { file: "src/app.ts", code: "model.x", message: "k = v — model m: s" },
     ]);
@@ -479,7 +479,7 @@ describe("agboss gate check --pr", () => {
     mocks.approvalDataProblems.mockResolvedValue([problem("a.1"), problem("a.2")]);
     mocks.evalCacheTrackedProblems.mockResolvedValue([problem("cache.b")]);
     const both = await gateCheckAsData(contextOf(), "pull-request", undefined);
-    expect((both as unknown as { problems: unknown[] }).problems).toEqual([
+    expect(asFixture<{ problems: unknown[] }>(both).problems).toEqual([
       problem("a.1"),
       problem("a.2"),
       problem("cache.b"),

@@ -367,10 +367,11 @@ describe("the coverage of the suite's judges", () => {
     });
     coverageProblemsOf(noStatus, found, judges.slice(0, 1), JudgeGateProfile.Bootstrap);
 
-    expect(core.unapprovedFixtureProblems.mock.calls.map(([input]) => input.isApproved)).toEqual([
-      undefined,
-      false,
-    ]);
+    expect(
+      core.unapprovedFixtureProblems.mock.calls.map(
+        ([input]) => (input as { isApproved: unknown }).isApproved,
+      ),
+    ).toEqual([undefined, false]);
   });
 });
 

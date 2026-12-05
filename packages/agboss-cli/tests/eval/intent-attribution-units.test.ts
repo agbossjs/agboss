@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChangeKind, ExpectationChange, ItemState } from "@agboss/core/internal";
-import type { EvalRunReport } from "@agboss/core/eval";
+import { FailureAttribution, type CorrelatedProvider, type EvalRunReport } from "@agboss/core/eval";
 import type { CommandContext, OptionValues } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
@@ -86,9 +86,12 @@ beforeEach(() => {
 
 describe("a failed case's line", () => {
   it("names the case and what failed it, or says it is unattributed", () => {
-    expect(lineOf("refund", asFixture({ kind: "regression-detected" }))).toBe(
-      "  refund: regression-detected",
-    );
+    expect(
+      lineOf(
+        "refund",
+        asFixture<Parameters<typeof lineOf>[1]>({ kind: FailureAttribution.RegressionDetected }),
+      ),
+    ).toBe(`  refund: ${FailureAttribution.RegressionDetected}`);
     expect(lineOf("refund", asFixture({}))).toBe("  refund: unattributed");
   });
 
@@ -96,15 +99,15 @@ describe("a failed case's line", () => {
     expect(
       lineOf(
         "refund",
-        asFixture({
-          kind: "regression-detected",
+        asFixture<Parameters<typeof lineOf>[1]>({
+          kind: FailureAttribution.RegressionDetected,
           intentDriftSuspected: {
             intentChangeIds: ["intent-change:desk/a", "intent-change:desk/b"],
           },
         }),
       ),
     ).toBe(
-      "  refund: regression-detected; intentDriftSuspected — intent-change:desk/a, intent-change:desk/b (drafts, nobody signed them) cover its cohort: the right next step may be an intent change rather than a fix; this passes no gate",
+      `  refund: ${FailureAttribution.RegressionDetected}; intentDriftSuspected — intent-change:desk/a, intent-change:desk/b (drafts, nobody signed them) cover its cohort: the right next step may be an intent change rather than a fix; this passes no gate`,
     );
   });
 });
@@ -381,7 +384,7 @@ describe("the attribution of each failed approved case", () => {
       report(caseOf("a")),
       undefined,
       undefined,
-      [asFixture({ provider: "p" })],
+      [asFixture<CorrelatedProvider>({ provider: "p" })],
     );
 
     expect([...out]).toEqual([["a", ATTRIBUTION]]);
@@ -417,7 +420,7 @@ describe("the attribution of each failed approved case", () => {
         approved("failed"),
         approved("passed"),
         approved("flaky"),
-        { ...approved("draft"), state: ItemState.Draft } as Status,
+        { ...approved("draft"), state: ItemState.Draft },
       ]),
       report(
         caseOf("failed"),
@@ -518,7 +521,7 @@ describe("the run with each failed approved case's attribution", () => {
         {
           itemId: "case:s/a",
           state: ItemState.Approved,
-          heads: [{ entry: { changeKind: "calibration" }, batch: { batchId: "b" } }],
+          heads: [{ entry: { changeKind: ChangeKind.Calibration }, batch: { batchId: "b" } }],
         },
       ],
       surfaces: new Map([["case:s/a", { parts: {} }]]),

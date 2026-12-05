@@ -601,19 +601,31 @@ describe("what the chosen items allow", () => {
   };
 
   it("is anything that changes nothing of what is right, with no --intent, and what changes it, with one", () => {
-    expect(refusal(() => requireIntentFits(chosen, found(), [], false))).toBeUndefined();
-    expect(refusal(() => requireIntentFits(chosen, found(), semantic, true))).toBeUndefined();
+    expect(
+      refusal(() => {
+        requireIntentFits(chosen, found(), [], false);
+      }),
+    ).toBeUndefined();
+    expect(
+      refusal(() => {
+        requireIntentFits(chosen, found(), semantic, true);
+      }),
+    ).toBeUndefined();
   });
 
   it("asks for an intent change where an item changes what is right and none was named", () => {
-    const error = refusal(() => requireIntentFits(chosen, found(), semantic, false));
+    const error = refusal(() => {
+      requireIntentFits(chosen, found(), semantic, false);
+    });
 
     expect([error?.kind, error?.code]).toEqual(["usage", "eval.intent-required"]);
     expect(error?.message).toBe(intentRequiredMessage("eval approve", semantic));
   });
 
   it("refuses an intent change that no item needs: a signature is never given a made-up one", () => {
-    const error = refusal(() => requireIntentFits(chosen, found(), [], true));
+    const error = refusal(() => {
+      requireIntentFits(chosen, found(), [], true);
+    });
 
     expect([error?.kind, error?.code]).toEqual(["usage", "usage.option-value"]);
     expect(error?.message).toBe(
@@ -626,28 +638,28 @@ describe("what the chosen items allow", () => {
       intent.id === "bad" ? ["no cohorts", "names an invariant"] : [],
     );
 
-    const error = refusal(() =>
+    const error = refusal(() => {
       requireIntentFits(
         chosen,
         found({ "intent-change:w/i": { intent: { id: "bad" } } }),
         [],
         false,
-      ),
-    );
+      );
+    });
 
     expect([error?.kind, error?.code]).toEqual(["usage", "eval.intent-scope"]);
     expect(error?.message).toBe(
       "agboss eval approve: intent-change:w/i is not signed: no cohorts; names an invariant",
     );
     expect(
-      refusal(() =>
+      refusal(() => {
         requireIntentFits(
           chosen,
           found({ "intent-change:w/i": { intent: { id: "fine" } } }),
           [],
           false,
-        ),
-      ),
+        );
+      }),
     ).toBeUndefined();
   });
 });

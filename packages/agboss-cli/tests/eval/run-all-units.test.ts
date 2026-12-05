@@ -113,9 +113,13 @@ describe("what --all cannot be given with", () => {
   });
 
   it("is a suite: --all chooses among every suite, and --affected too, by the option that was given", () => {
-    const withAll = refusal(() => checkAllOptions(contextOf({ suite: "s" })));
+    const withAll = refusal(() => {
+      checkAllOptions(contextOf({ suite: "s" }));
+    });
     affectedOptionOf.mockReturnValue("origin/main");
-    const withAffected = refusal(() => checkAllOptions(contextOf({ suite: "s" })));
+    const withAffected = refusal(() => {
+      checkAllOptions(contextOf({ suite: "s" }));
+    });
 
     expect([withAll.kind, withAll.code]).toEqual(["usage", "usage.option-value"]);
     expect(withAll.message).toBe(
@@ -127,7 +131,9 @@ describe("what --all cannot be given with", () => {
   });
 
   it("is a baseline file: every suite is gated against its own", () => {
-    const error = refusal(() => checkAllOptions(contextOf({ baseline: "b.json" })));
+    const error = refusal(() => {
+      checkAllOptions(contextOf({ baseline: "b.json" }));
+    });
 
     expect([error.kind, error.code]).toEqual(["usage", "usage.option-value"]);
     expect(error.message).toBe(
@@ -136,7 +142,9 @@ describe("what --all cannot be given with", () => {
   });
 
   it("is a --save-baseline with a value: every suite is saved in --baseline-dir", () => {
-    const error = refusal(() => checkAllOptions(contextOf({ "save-baseline": "one.json" })));
+    const error = refusal(() => {
+      checkAllOptions(contextOf({ "save-baseline": "one.json" }));
+    });
 
     expect([error.kind, error.code]).toEqual(["usage", "usage.option-value"]);
     expect(error.message).toBe(
@@ -277,17 +285,25 @@ describe("eval run --all", () => {
     );
 
     const serial = runAllOf(contextOf(), loaded, undefined);
-    await vi.waitFor(() => expect(order).toEqual(["start a"]));
+    await vi.waitFor(() => {
+      expect(order).toEqual(["start a"]);
+    });
     gates.get("a")?.();
-    await vi.waitFor(() => expect(order).toEqual(["start a", "end a", "start b"]));
+    await vi.waitFor(() => {
+      expect(order).toEqual(["start a", "end a", "start b"]);
+    });
     gates.get("b")?.();
-    await vi.waitFor(() => expect(order.at(-1)).toBe("start c"));
+    await vi.waitFor(() => {
+      expect(order.at(-1)).toBe("start c");
+    });
     gates.get("c")?.();
     await serial;
 
     order.length = 0;
     const parallel = runAllOf(contextOf({ concurrency: "2" }), loaded, undefined);
-    await vi.waitFor(() => expect(order).toEqual(["start a", "start b", "start c"]));
+    await vi.waitFor(() => {
+      expect(order).toEqual(["start a", "start b", "start c"]);
+    });
     for (const done of gates.values()) done();
     await parallel;
     expect(settledAllOf.mock.calls.at(-1)?.[2]).toEqual([report("a"), report("b"), report("c")]);
@@ -382,7 +398,7 @@ describe("eval run --all", () => {
 
       expect(outcome.failure).toBe(failure);
       expect(save.writeSavedBaseline).not.toHaveBeenCalled();
-      expect(save.savePlanOf.mock.calls.map((call) => call[1])).toEqual([
+      expect(save.savePlanOf.mock.calls.map((call) => call[1] as unknown)).toEqual([
         { report: report("a"), tier: EvalTier.Core, asked: "" },
         { report: report("b"), tier: EvalTier.Core, asked: "" },
         { report: report("c"), tier: EvalTier.Core, asked: "" },

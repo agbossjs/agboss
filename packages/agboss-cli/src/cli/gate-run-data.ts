@@ -2,7 +2,7 @@ import type { CommandContext, CommandOutcome } from "./context.js";
 import { deferredItemWarning, deferredWarning } from "./gate-check-data.js";
 import { gateCheckAsData } from "./gate-check-data.js";
 import { isProtected, pendingStagesOf } from "./gate-pending.js";
-import { gateStop, outcomeOf } from "./gate-run.js";
+import { gateStop, outcomeOf } from "./gate-stage.js";
 import { asksEval } from "./gate-eval-plan.js";
 import { asksTests } from "./gate-tests-stage.js";
 import type { GatesPolicy, Trigger } from "./gates-policy.js";

@@ -161,8 +161,9 @@ describe("the manifest an erasure wrote", () => {
     const project = plainWith({ "m.manifest": '{"kind":"execution","id":""}\n' });
 
     expect(
-      refusal(() => void evalFindProvenanceCommand(contextOf(project, { "from-file": "m.manifest" })))
-        .code,
+      refusal(
+        () => void evalFindProvenanceCommand(contextOf(project, { "from-file": "m.manifest" })),
+      ).code,
     ).toBe("usage.missing-argument");
   });
 });

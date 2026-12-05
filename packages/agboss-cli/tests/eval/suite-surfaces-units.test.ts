@@ -76,7 +76,11 @@ beforeEach(() => {
 });
 
 describe("an inline function of a suite", () => {
-  const suite = asFixture<Parameters<typeof withSuiteClosure>[1]>(class Suite {});
+  const suite = asFixture<Parameters<typeof withSuiteClosure>[1]>(
+    class Suite {
+      readonly marker = true;
+    },
+  );
   const fn = (): number => 1;
 
   beforeEach(() => {
@@ -123,7 +127,9 @@ describe("the surfaces of one suite", () => {
   const found = asFixture<Parameters<typeof surfacesOfFound>[3]>({
     name: "desk",
     file: "/p/eval-suites/desk.eval-suite.ts",
-    suite: class Desk {},
+    suite: class Desk {
+      readonly marker = true;
+    },
   });
   const loaded = asFixture<Parameters<typeof surfacesOfFound>[1]>({ application: { name: "App" } });
   const known = asFixture<Parameters<typeof surfacesOfFound>[2]>({
@@ -211,8 +217,20 @@ describe("the surfaces of the suites a selection names", () => {
     parts: {},
   });
   const suites = [
-    { name: "a", file: "/p/eval-suites/a.eval-suite.ts", suite: class A {} },
-    { name: "b", file: "/p/eval-suites/b.eval-suite.ts", suite: class B {} },
+    {
+      name: "a",
+      file: "/p/eval-suites/a.eval-suite.ts",
+      suite: class A {
+        readonly marker = true;
+      },
+    },
+    {
+      name: "b",
+      file: "/p/eval-suites/b.eval-suite.ts",
+      suite: class B {
+        readonly marker = true;
+      },
+    },
   ];
   const loaded = asFixture<Parameters<typeof suiteSurfaces>[1]>({
     application: { name: "App" },

@@ -13,7 +13,11 @@ import { applicationIdentityOf } from "../../src/eval/application-identity.js";
 import type { SourceContext } from "../../src/eval/source-context.js";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 
-const application = asFixture<Class>(class Application {});
+const application = asFixture<Class>(
+  class Application {
+    readonly marker = true;
+  },
+);
 const contextOf = (code: string | undefined, closure = "complete"): SourceContext =>
   asFixture<SourceContext>({ sourceDigestOf: () => code, closureOf: () => closure });
 

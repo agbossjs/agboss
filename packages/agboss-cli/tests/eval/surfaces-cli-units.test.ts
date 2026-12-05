@@ -180,7 +180,7 @@ describe("the surfaces of the project", () => {
     expect(suiteWithPolicy.surfaces.has("project-policy")).toBe(true);
     expect(judgeOnly.surfaces.has("project-policy")).toBe(false);
     expect(judgeWithPolicy.surfaces.has("project-policy")).toBe(true);
-    expect(mocks.suiteSurfaces.mock.calls.map((call) => call[3])).toEqual([
+    expect(mocks.suiteSurfaces.mock.calls.map((call) => call[3] as unknown)).toEqual([
       "s",
       "s",
       undefined,

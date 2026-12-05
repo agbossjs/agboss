@@ -129,7 +129,7 @@ export function coverageProblemsOf(
   found: FoundEvalSuite,
   judges: ReturnType<typeof modelJudgesOf>,
   profile: JudgeGateProfile,
-) {
+): ReturnType<typeof unapprovedFixtureProblems> {
   return judges.flatMap(({ meta: record }) =>
     unapprovedFixtureProblems(
       {

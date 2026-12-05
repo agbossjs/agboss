@@ -210,7 +210,7 @@ describe("the attester's key", () => {
     );
     await buildStages(contextOf({}, { AGBOSS_ATTESTER_KEY_PATH: "/keys/env" }), "release", policy);
 
-    expect(mocks.signWithSshKeygen.mock.calls.map((call) => call[0])).toEqual([
+    expect(mocks.signWithSshKeygen.mock.calls.map((call) => call[0] as unknown)).toEqual([
       "/keys/option",
       "/keys/env",
     ]);

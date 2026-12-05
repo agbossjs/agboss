@@ -3,7 +3,7 @@
  * subset defers, what the project is now and what the ledger says of it — table by table, on ledgers made by hand.
  */
 import { describe, expect, it } from "vitest";
-import { ItemState, type CurrentItem, type ItemStatus } from "@agboss/core/internal";
+import { ChangeKind, ItemState, type CurrentItem, type ItemStatus } from "@agboss/core/internal";
 import type { VerifiedLedger } from "@agboss/core/internal";
 import {
   currentSourcesOf,
@@ -42,7 +42,7 @@ const recordOf = (
     recordId,
     itemId,
     previousRecordIds: parts.previous ?? [],
-    changeKind: "first",
+    changeKind: ChangeKind.Structural,
     surfaceHash: parts.surfaceHash ?? "surface",
     ...(parts.sourceDigest === undefined ? {} : { sourceDigest: parts.sourceDigest }),
   },

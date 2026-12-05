@@ -232,34 +232,19 @@ describe("eval approve --baseline", () => {
   });
 
   it("signs a waiver of the baseline's item, bound to the suite, the tier, the metrics and the instant, over the waiver before it", async () => {
-    const previous = [{ entry: { recordId: "w1" } }];
+    const head = { entry: { recordId: "w1", itemId: "baseline:desk", previousRecordIds: [] } };
+    const previous = [head];
     mocks.analyse.mockResolvedValue({
       trust: {
         paths: { ledger: "/p/eval/approvals.jsonl" },
         ledger: {
           records: new Map([
-            ["w1", { entry: { recordId: "w1", itemId: "baseline:desk", previousRecordIds: [] } }],
+            ["w1", head],
             ["x", { entry: { recordId: "x", itemId: "baseline:other", previousRecordIds: [] } }],
           ]),
         },
       },
     });
-    mocks.analyse.mockResolvedValueOnce({
-      trust: {
-        paths: { ledger: "/p/eval/approvals.jsonl" },
-        ledger: {
-          records: new Map([
-            ["w1", previous[0]],
-            ["x", { entry: { recordId: "x", itemId: "baseline:other", previousRecordIds: [] } }],
-          ]),
-        },
-      },
-    });
-    (previous[0] as { entry: object }).entry = {
-      recordId: "w1",
-      itemId: "baseline:desk",
-      previousRecordIds: [],
-    };
 
     await approveWaiverCommand(contextOf({ ...GOOD, reason: "  model got dearer  " }));
 

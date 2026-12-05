@@ -89,7 +89,16 @@ describe("eval seed-judge", () => {
     ]);
     mocks.checkEvalSuite.mockImplementation((_app: unknown, suite: string) => ({ suite }));
     mocks.modelJudgesOf.mockImplementation((meta: { suite: string }) =>
-      meta.suite === "DeskSuite" ? [{ meta: { name: "j" }, cls: class J {} }] : [],
+      meta.suite === "DeskSuite"
+        ? [
+            {
+              meta: { name: "j" },
+              cls: class J {
+                readonly marker = true;
+              },
+            },
+          ]
+        : [],
     );
     mocks.buildOf.mockResolvedValue({ app: { close } });
     mocks.seedWorldOf.mockResolvedValue({ deps: { deps: true }, world: { world: true } });
@@ -131,7 +140,7 @@ describe("eval seed-judge", () => {
     await evalSeedJudgeCommand(contextOf(["seed-judge", "j"]));
 
     expect(mocks.loadEvalSuites).toHaveBeenCalledWith(application, { typescript: false });
-    expect(mocks.checkEvalSuite.mock.calls.map((call) => call[1])).toEqual([
+    expect(mocks.checkEvalSuite.mock.calls.map((call) => call[1] as unknown)).toEqual([
       "OtherSuite",
       "DeskSuite",
     ]);

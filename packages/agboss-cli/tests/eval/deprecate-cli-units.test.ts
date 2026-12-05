@@ -60,9 +60,17 @@ const refusal = (run: Promise<unknown>) =>
     () => undefined,
     (caught: unknown) => caught as CliError,
   );
-const record = (itemId: string, parts: Record<string, unknown> = {}) => ({
+const record = (
+  itemId: string,
+  parts: {
+    changeKind?: ChangeKind;
+    previous?: string[];
+    cohorts?: string[];
+    isInvariant?: boolean;
+  } = {},
+) => ({
   entry: {
-    recordId: `r-${itemId}-${String(parts.changeKind ?? "x")}`,
+    recordId: `r-${itemId}-${parts.changeKind ?? "x"}`,
     itemId,
     previousRecordIds: parts.previous ?? [],
     changeKind: ChangeKind.Calibration,
@@ -145,7 +153,7 @@ describe("eval deprecate", () => {
       contextOf(["deprecate", "judge:a", "judge:c"], { reason: "old", key: "/k" }),
     );
 
-    expect(mocks.retirement.mock.calls.map((call) => call[0])).toEqual([
+    expect(mocks.retirement.mock.calls.map((call) => call[0] as unknown)).toEqual([
       "judge:a",
       "judge:c",
       "judge:b",
@@ -170,7 +178,7 @@ describe("eval deprecate", () => {
     );
     await evalDeprecateCommand(contextOf(["deprecate", "judge:a"], { reason: "old" }));
 
-    expect(mocks.retirement.mock.calls.map((call) => call[3])).toEqual([
+    expect(mocks.retirement.mock.calls.map((call) => call[3] as unknown)).toEqual([
       "old (superseded by judge:b)",
       "old",
     ]);
@@ -265,7 +273,13 @@ describe("eval deprecate", () => {
           { itemId: "suite-policy:s", moves: ["retirement"], baseCohorts: [], invariant: false },
         ],
       );
-      expect(mocks.retirement.mock.calls.map((call) => [call[0], call[4], call[5]])).toEqual([
+      expect(
+        mocks.retirement.mock.calls.map((call) => [
+          call[0] as unknown,
+          call[4] as unknown,
+          call[5] as unknown,
+        ]),
+      ).toEqual([
         ["case:s/a", "intent-change:w/i", ChangeKind.Retire],
         ["judge:j", undefined, ChangeKind.Retire],
         ["suite-policy:s", "intent-change:w/i", ChangeKind.Retire],
@@ -288,7 +302,9 @@ describe("eval deprecate", () => {
       await run(["judge:j", "judge:k"]);
 
       expect(mocks.requireCovered).not.toHaveBeenCalled();
-      expect(mocks.retirement.mock.calls.map((call) => [call[4], call[5]])).toEqual([
+      expect(
+        mocks.retirement.mock.calls.map((call) => [call[4] as unknown, call[5] as unknown]),
+      ).toEqual([
         [undefined, ChangeKind.Retire],
         [undefined, ChangeKind.Retire],
       ]);
@@ -310,7 +326,9 @@ describe("eval deprecate", () => {
       expect(said[0]).toBe(
         'RETIRING AN INVARIANT: case:s/a, case:s/b stops guarding the suite for good, recorded as invariant-retire with the reason "obsolete"; touch the key only if that is meant',
       );
-      expect(mocks.retirement.mock.calls.map((call) => [call[4], call[5]])).toEqual([
+      expect(
+        mocks.retirement.mock.calls.map((call) => [call[4] as unknown, call[5] as unknown]),
+      ).toEqual([
         [undefined, ChangeKind.InvariantRetire],
         [undefined, ChangeKind.InvariantRetire],
       ]);

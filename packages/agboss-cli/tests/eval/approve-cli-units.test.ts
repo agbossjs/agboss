@@ -173,7 +173,9 @@ describe("eval approve", () => {
       expect.objectContaining({ mode: "hardware" }),
       "eval approve",
     );
-    expect(mocks.requireHuman.mock.calls.map((call) => [call[2], call[3]])).toEqual([
+    expect(
+      mocks.requireHuman.mock.calls.map((call) => [call[2] as unknown, call[3] as unknown]),
+    ).toEqual([
       ["eval approve", "agboss eval approve --key <your hardware key>"],
       ["eval approve", "agboss eval approve --suite desk --key <your hardware key>"],
     ]);

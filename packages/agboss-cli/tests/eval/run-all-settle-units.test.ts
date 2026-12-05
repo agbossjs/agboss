@@ -95,7 +95,7 @@ describe("what is done with every suite's run", () => {
       "a",
       "b",
     ]);
-    expect(settledOf.mock.calls.map((call) => call[2])).toEqual(ran);
+    expect(settledOf.mock.calls.map((call) => call[2] as unknown)).toEqual(ran);
   });
 
   it("says no blank line before the first suite, and counts one suite as it is", async () => {
@@ -127,7 +127,7 @@ describe("what is done with every suite's run", () => {
 
     const [, found, report, targets, tier, correlations] = settledOf.mock.calls[0] as unknown[];
     expect(found).toEqual(suiteOf("a"));
-    expect(report).toEqual(flooredOf(ran[0] as Report, 9));
+    expect(report).toEqual(flooredOf(ran[0] ?? reportOf(), 9));
     expect(targets).toEqual({ report: join("out", "a.run.json"), html: join("pages", "a.html") });
     expect(tier).toBe(EvalTier.Core);
     expect(correlations).toBe("correlations of a");

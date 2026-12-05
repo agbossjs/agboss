@@ -4,6 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LanguageCheck } from "../../src/cli/check-language.js";
+import type { StageReport } from "../../src/cli/gate-stage.js";
 import type { CommandContext } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
 import type { GatesPolicy, Trigger } from "../../src/cli/gates-policy.js";
@@ -52,7 +53,8 @@ vi.mock("../../src/cli/gate-supply-chain.js", () => ({
   supplyChainStage: lazy("supplyChainStage"),
 }));
 
-const { gateRun, gateStop, outcomeOf } = await import("../../src/cli/gate-run.js");
+const { gateRun } = await import("../../src/cli/gate-run.js");
+const { gateStop, outcomeOf } = await import("../../src/cli/gate-stage.js");
 const { gateRunAsData } = await import("../../src/cli/gate-run-data.js");
 
 const said: string[] = [];
@@ -85,7 +87,15 @@ const checked = (parts: Record<string, unknown> = {}) => ({
   problems: [],
   ...parts,
 });
-const stageOf = (stage: string, status = "passed", exitCode = 0) => ({ stage, status, exitCode });
+const stageOf = (
+  stage: string,
+  status: "passed" | "failed" = "passed",
+  exitCode = 0,
+): StageReport => ({
+  stage,
+  status,
+  exitCode,
+});
 const stagesOf = (outcome: { result?: unknown }): unknown =>
   (outcome.result as { stages: unknown }).stages;
 

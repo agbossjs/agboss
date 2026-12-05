@@ -13,7 +13,12 @@ vi.mock("@agboss/core/internal", async (importOriginal) => ({
   loadEvalSuites: () => Promise.resolve(found.suites),
 }));
 vi.mock("../../src/cli/cli-application.js", () => ({
-  loadCliApplication: () => Promise.resolve({ application: class Application {} }),
+  loadCliApplication: () =>
+    Promise.resolve({
+      application: class Application {
+        readonly marker = true;
+      },
+    }),
 }));
 
 const { evalCasesOf, preparedOf } = await import("../../src/eval/holdout-hidden-run.js");
@@ -78,7 +83,13 @@ describe("the suite as it runs on the hidden cases", () => {
 
   it("is refused when the application has no suite of that name", async () => {
     found.suites = [
-      { name: "other", file: "/p/eval-suites/o.eval-suite.ts", suite: class Other {} },
+      {
+        name: "other",
+        file: "/p/eval-suites/o.eval-suite.ts",
+        suite: class Other {
+          readonly marker = true;
+        },
+      },
     ];
 
     await expect(preparedOf(context, "s", [])).rejects.toThrow(REFUSAL.message);
@@ -86,7 +97,15 @@ describe("the suite as it runs on the hidden cases", () => {
   });
 
   it("is refused when the class that carries the name is no eval suite", async () => {
-    found.suites = [{ name: "s", file: "/p/eval-suites/s.eval-suite.ts", suite: class Plain {} }];
+    found.suites = [
+      {
+        name: "s",
+        file: "/p/eval-suites/s.eval-suite.ts",
+        suite: class Plain {
+          readonly marker = true;
+        },
+      },
+    ];
 
     await expect(preparedOf(context, "s", [])).rejects.toBeInstanceOf(HoldoutUnavailableError);
   });

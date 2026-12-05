@@ -6,6 +6,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  ChangeKind,
   LedgerCode,
   ledgerFinding,
   type LedgerFinding,
@@ -304,14 +305,16 @@ describe("what the trust files say as problems", () => {
       ledgerFinding(LedgerCode.Unsigned, "case:s/b has no approval", {}, "warning"),
     ];
 
+    const registryFindings: object[] = [
+      registryFinding("the registry is broken"),
+      registryFinding("note", "warning"),
+    ];
     const problems = trustProblems(
       contextOf(top),
       undefined,
       pathsOf(top),
       trustOf({
-        registry: asFixture<TrustState["registry"]>({
-          findings: [registryFinding("the registry is broken"), registryFinding("note", "warning")],
-        }),
+        registry: asFixture<TrustState["registry"]>({ findings: registryFindings }),
         ledger: asFixture<TrustState["ledger"]>({
           findings: [ledgerFinding(LedgerCode.Stale, "case:s/c changed")],
         }),
@@ -435,7 +438,7 @@ describe("what the intent changes say", () => {
       itemKind: "intent-change",
       surfaceHash,
       previousRecordIds: previous,
-      changeKind: "calibration",
+      changeKind: ChangeKind.Calibration,
     },
     batch: { batchId: `batch-${recordId}` },
     signer: { status: "active" },
