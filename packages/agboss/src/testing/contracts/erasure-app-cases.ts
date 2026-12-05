@@ -50,8 +50,6 @@ const backward = (subject: Subject) => ({
 });
 
 const sentinelCase = (target: ErasureTarget): ErasureCase => ({
-  knownFailing:
-    "the sentinel row is written under tenant_id 'default' whatever the tenant (src/app/checkpoint-keys.ts threadOf drops it, #1453 decision 61): reported to main, #1472",
   name: "a backward step of the host's clock on a non-default tenant writes the out-of-order sentinel under that tenant: its erasure takes it, the other tenant's stays",
   run: () =>
     inWorld(target, async (world) => {
@@ -64,7 +62,12 @@ const sentinelCase = (target: ErasureTarget): ErasureCase => ({
       const ordered = new OrderedCheckpointSaver(saver);
       for (const subject of SUBJECTS.filter((one) => one.ownerId === "o-1")) {
         const { config, checkpoint } = backward(subject);
-        await ordered.put(config, checkpoint, { source: "loop", step: 0, parents: {} });
+        await ordered.put(
+          config,
+          checkpoint,
+          { source: "loop", step: 0, parents: {} },
+          { messages: 1 },
+        );
       }
       expect(sentinelsOf(await world.world.rawRows()), "one sentinel per stepped-back tree").toBe(
         2,
@@ -82,6 +85,7 @@ const sentinelCase = (target: ErasureTarget): ErasureCase => ({
           late.config,
           { ...late.checkpoint, id: "00000000-later" },
           { source: "loop", step: 0, parents: {} },
+          { messages: 1 },
         )
         .catch(() => undefined);
       expect(
