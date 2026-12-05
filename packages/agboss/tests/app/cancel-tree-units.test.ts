@@ -23,7 +23,15 @@ vi.mock("../../src/app/ended-tree.js", async (importOriginal) => ({
   endedWithoutPass: (...args: unknown[]) => ended.end(...args) as unknown,
 }));
 
+const readable = vi.hoisted(() => ({ isUnreadable: vi.fn() }));
+vi.mock("../../src/app/checkpoint-readable.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/app/checkpoint-readable.js")>()),
+  isCheckpointUnreadable: (...args: unknown[]) => readable.isUnreadable(...args) as unknown,
+}));
+
 beforeEach(() => {
+  readable.isUnreadable.mockReset();
+  readable.isUnreadable.mockResolvedValue(false);
   ended.end.mockReset();
   ended.end.mockResolvedValue({ error: new Error("ended"), isEnded: true });
 });
@@ -288,6 +296,35 @@ describe("#1356: the cancel of a thread resting paused", () => {
     expect(end.signal).toBe(lease.signal);
     expect(end.lease).toBe(lease);
     expect(lease.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the checkpoint of the run it cancels, as the run's own version: its tenant, thread, id and version", async () => {
+    const { parts, deps } = partsOf({ found: [pausedRun("run-9"), pausedRun("run-9")] });
+
+    await cancelledPaused(parts, THREAD, "run-9");
+
+    expect(readable.isUnreadable).toHaveBeenCalledWith(deps, {
+      tenantId: "acme",
+      threadId: "thread-1",
+      runId: "run-9",
+      startedVersion: "5",
+    });
+  });
+
+  it("a checkpoint no key opens refuses the cancel before anything is written, naming the run: HoldUndoBlocked", async () => {
+    readable.isUnreadable.mockResolvedValue(true);
+    const { parts, leases, trees } = partsOf({ found: [pausedRun("run-9"), pausedRun("run-9")] });
+
+    await expect(cancelledPaused(parts, THREAD, "run-9")).rejects.toBeInstanceOf(
+      ExecutionError.HoldUndoBlocked,
+    );
+    await expect(cancelledPaused(parts, THREAD, "run-9")).rejects.toThrow(
+      "execution run-9 cannot be cancelled",
+    );
+
+    expect(leases.requestCancel).not.toHaveBeenCalled();
+    expect(trees.saveIfAbsentInTree).not.toHaveBeenCalled();
+    expect(leases.hold).not.toHaveBeenCalled();
   });
 
   it("a run with no version of its own is ended as the application's", async () => {

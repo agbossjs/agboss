@@ -12,6 +12,11 @@ const mocks = vi.hoisted(() => ({
   continueAgent: vi.fn(),
   currentOutputOf: vi.fn(),
   restedPassOf: vi.fn(),
+  heldOutputOf: vi.fn(),
+}));
+vi.mock("../../src/app/framework-hold.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/app/framework-hold.js")>()),
+  heldOutputOf: (...args: unknown[]) => mocks.heldOutputOf(...args) as unknown,
 }));
 vi.mock("../../src/run/continue-agent.js", () => ({
   continueAgent: (...args: unknown[]) => mocks.continueAgent(...args) as unknown,
@@ -35,6 +40,8 @@ interface Options {
   readonly pauseLifted?: boolean;
   readonly business?: boolean;
   readonly ended?: unknown;
+  /** The framework's hold beside the operator's pause (#1458). */
+  readonly hold?: { readonly reason: string };
 }
 
 function setup(options: Options = {}) {
@@ -53,7 +60,10 @@ function setup(options: Options = {}) {
         Promise.resolve(lease),
     ),
     pauseOf: vi.fn(() =>
-      Promise.resolve(options.pauseLifted === true ? {} : { pause: { mode: "immediate" } }),
+      Promise.resolve({
+        ...(options.pauseLifted === true ? {} : { pause: { mode: "immediate" } }),
+        ...(options.hold === undefined ? {} : { hold: options.hold }),
+      }),
     ),
     unpause: vi.fn((_tree: unknown, _row: unknown) => Promise.resolve()),
   };
@@ -263,6 +273,60 @@ describe("#1356: the move of an unpause", () => {
       expect(hooks.announce).toHaveBeenCalledWith("answered", "resume", STATE);
       expect(hooks.drained).toHaveBeenCalledWith(STATE, lease, planned);
       expect(lease.release).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("an operator's pause lifted on a tree the framework holds too (#1458)", () => {
+    const hold = { reason: "no-compatible-build" };
+    const row = (toStatus: string) => ({
+      tenantId: "acme",
+      threadId: "thread-1",
+      toStatus,
+      trigger: "unpause",
+      actor: "op",
+      reason: "back",
+    });
+    const command = { ownerId: "op", reason: "back" };
+
+    it("only the pause is cleared, the status stays Held: the lease released, nothing continues, the held output", async () => {
+      const { parts, hooks, lease, leases, turns, deps } = setup({ hold });
+      mocks.heldOutputOf.mockResolvedValue("held output");
+
+      expect(await unpausedMove(parts, hooks as never, STATE, call, command)).toBe("held output");
+
+      expect(leases.unpause).toHaveBeenCalledTimes(1);
+      expect(leases.unpause).toHaveBeenCalledWith(TREE, row("held"));
+      expect(lease.release).toHaveBeenCalledTimes(1);
+      expect(mocks.heldOutputOf).toHaveBeenCalledWith(deps, STATE, hold);
+      expect(turns.completeIfStatus).not.toHaveBeenCalled();
+      expect(hooks.announce).not.toHaveBeenCalled();
+      expect(hooks.drained).not.toHaveBeenCalled();
+      expect(mocks.currentOutputOf).not.toHaveBeenCalled();
+    });
+
+    it("at a business pause the rest's output says it is held, with the hold's reason", async () => {
+      const { parts, hooks, lease, leases } = setup({ hold, business: true });
+      mocks.currentOutputOf.mockResolvedValue({ status: "paused", executionId: "run-1" });
+
+      expect(await unpausedMove(parts, hooks as never, STATE, call, command)).toEqual({
+        status: "paused",
+        executionId: "run-1",
+        isHeld: true,
+        holdReason: "no-compatible-build",
+      });
+
+      expect(leases.unpause).toHaveBeenCalledWith(TREE, row("held"));
+      expect(lease.release).toHaveBeenCalledTimes(1);
+      expect(mocks.heldOutputOf).not.toHaveBeenCalled();
+      expect(hooks.drained).not.toHaveBeenCalled();
+    });
+
+    it("at a business pause, the rest's output that is no longer paused is returned as it is", async () => {
+      const { parts, hooks } = setup({ hold, business: true });
+      const finished = { status: "finished", executionId: "run-1" };
+      mocks.currentOutputOf.mockResolvedValue(finished);
+
+      expect(await unpausedMove(parts, hooks as never, STATE, call, command)).toBe(finished);
     });
   });
 });

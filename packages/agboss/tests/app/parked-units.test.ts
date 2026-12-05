@@ -17,6 +17,11 @@ import {
 import { parkedAtRest, parkedOutputOf, parkedRecord } from "../../src/app/parked-output.js";
 import { pausedErrorOf, pausedTreeOf } from "../../src/app/paused-tree.js";
 import { endedAtTakeOf } from "../../src/app/take-end.js";
+import type { ExecutionLeases, HeldExecutionLease } from "../../src/app/execution-leases.js";
+import type { TreeMoveParts } from "../../src/app/tree-move-types.js";
+import type { PausedExecutionOutput } from "../../src/app/types.js";
+import { HoldReason } from "../../src/infrastructure/execution-hold.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { ExecutionCancelledError } from "../../src/core/errors.js";
 
 const mocks = vi.hoisted(() => ({
@@ -431,5 +436,114 @@ describe("#1356: what ends a tree at a lease take", () => {
       leases: { pauseOf: () => Promise.resolve({ pause: { mode: "immediate" } }) },
     } as never;
     expect(await endedAtTakeOf(frozen, STATE, lease, true)).toBeUndefined();
+  });
+});
+
+describe("#1458: a tree the framework holds, parked under the lease", () => {
+  const record = { id: "turn-1", threadId: "thread-1", status: "running" };
+  type Marks = Awaited<ReturnType<ExecutionLeases["pauseOf"]>>;
+  const HOLD = { reason: HoldReason.NoCompatibleBuild, heldAt: 1, liftAt: null };
+
+  const partsOf = (marks: Marks) => {
+    const completeIfStatus = vi.fn((..._args: unknown[]) => Promise.resolve(true));
+    const turns = {
+      findByTenantIdAndRunId: vi.fn(() => Promise.resolve(record)),
+      completeIfStatus,
+    };
+    const parts = asFixture<Pick<TreeMoveParts, "deps" | "leases">>({
+      deps: { turns },
+      leases: { pauseOf: () => Promise.resolve(marks) },
+    });
+    return { parts, completeIfStatus };
+  };
+  const result = (over: object = {}) =>
+    asFixture<PausedExecutionOutput>({ isExternallyPaused: false, pending: [], ...over });
+  const lease = asFixture<Pick<HeldExecutionLease, "token">>({ token: 4 });
+
+  it("a record is parked as Held, by the Hold trigger, when the output says it is held", async () => {
+    const { parts, completeIfStatus } = partsOf({});
+
+    await parkedRecord(parts, STATE, result({ isHeld: true }), lease);
+
+    expect(completeIfStatus).toHaveBeenCalledWith(
+      "turn-1",
+      "running",
+      { ...record, status: "paused" },
+      { toStatus: "held", trigger: "hold", leaseToken: 4 },
+    );
+  });
+
+  it("a record of a held output that has a business pause open is Held all the same, from running", async () => {
+    const { parts, completeIfStatus } = partsOf({});
+
+    await parkedRecord(parts, STATE, result({ isHeld: true, pending: [{}] }), lease);
+
+    expect(completeIfStatus).toHaveBeenCalledWith(
+      "turn-1",
+      "paused",
+      expect.anything(),
+      expect.objectContaining({ toStatus: "held", trigger: "hold" }),
+    );
+  });
+
+  it("a record of an output that is not held is never Held: the pause's trigger", async () => {
+    const { parts, completeIfStatus } = partsOf({});
+
+    await parkedRecord(parts, STATE, result({ isHeld: false }), lease);
+
+    expect(completeIfStatus.mock.calls[0]?.[3]).toMatchObject({
+      toStatus: "externally-paused",
+      trigger: "pause",
+    });
+  });
+
+  it.each([
+    ["no pass that was held", { isHeld: undefined }, false],
+    ["a pass that was held too", { isHeld: true }, false],
+    ["an operator's pause beside it", { isHeld: false }, true],
+  ])(
+    "a hold of the lease row parks the tree as held whatever the pass says: %s",
+    async (_label, over, isPaused) => {
+      const marks = asFixture<Marks>({
+        hold: HOLD,
+        ...(isPaused ? { pause: { mode: InterruptMode.Immediate, reason: "ops" } } : {}),
+      });
+      const { parts, completeIfStatus } = partsOf(marks);
+      const pass = result({ ...over, reason: "from the pass" });
+
+      const parked = await parkedAtRest(parts, STATE, pass, lease);
+
+      expect(parked).toEqual({
+        ...pass,
+        isExternallyPaused: isPaused,
+        isHeld: true,
+        holdReason: HoldReason.NoCompatibleBuild,
+      });
+      expect(completeIfStatus).toHaveBeenCalledTimes(1);
+      expect(completeIfStatus.mock.calls[0]?.[3]).toMatchObject({
+        toStatus: "held",
+        trigger: "hold",
+      });
+    },
+  );
+
+  it("a pass that was held when the lease row holds nothing is lost: the tree is another holder's, nothing is parked", async () => {
+    const { parts, completeIfStatus } = partsOf({});
+
+    const lost = await parkedAtRest(parts, STATE, result({ isHeld: true }), lease).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(lost).toBeInstanceOf(ExecutionLeaseLostError);
+    expect(lost).toMatchObject({ rootExecutionId: "run-1" });
+    expect(completeIfStatus).not.toHaveBeenCalled();
+  });
+
+  it("a pass that was not held, with no hold on the lease row and no pause: nothing to park", async () => {
+    const { parts, completeIfStatus } = partsOf({});
+
+    expect(await parkedAtRest(parts, STATE, result({ isHeld: false }), lease)).toBeUndefined();
+    expect(completeIfStatus).not.toHaveBeenCalled();
   });
 });
