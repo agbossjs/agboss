@@ -1,3 +1,5 @@
+import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
+import { stepOf } from "./in-memory-step.js";
 import { erasing, erasedHistory } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
 import * as actors from "./in-memory-history-actors.js";
@@ -149,8 +151,14 @@ export class InMemoryExecutionHistoryRepository extends ExecutionHistoryReposito
   readonly anonymiseActor: AnonymisableStore["anonymiseActor"] = (r) =>
     Promise.resolve(actors.anonymised(this.database, r));
 
-  save(written: ExecutionHistoryRecord): Promise<void> {
-    const record = actors.guarded(this.database, written);
+  save(record: ExecutionHistoryRecord): Promise<void> {
+    return stepOf(() => {
+      this.#saved(actors.guarded(this.database, record));
+    });
+  }
+
+  #saved(record: ExecutionHistoryRecord): void {
+    refusedIfErasedInMemory(this.database, record, "saveExecutionHistory");
     const key = historyKeyOf(record.tenantId, record.executionId);
     const stored = this.database.executionHistory.get(key);
     this.database.executionHistory.set(
@@ -166,7 +174,6 @@ export class InMemoryExecutionHistoryRepository extends ExecutionHistoryReposito
             },
       ),
     );
-    return Promise.resolve();
   }
 
   appendFeedback(

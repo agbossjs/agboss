@@ -1,3 +1,5 @@
+import { refusedIfErased } from "./sqlite-erasure-late.js";
+import { stepOf } from "../in-memory-step.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
@@ -40,13 +42,17 @@ export class SqliteExecutionTreeRepository extends ExecutionTreeRepository {
     value: ExecutionTreeValue,
   ): Promise<boolean> {
     const json = JSON.stringify(value);
-    const saved = this.connection.transaction(() => {
+    return stepOf(() => this.#saved(tree, key, json));
+  }
+
+  #saved(tree: ExecutionTree, key: string, json: string): boolean {
+    return this.connection.transaction(() => {
+      refusedIfErased(this.connection.database, tree, "saveInTree");
       const { changes } = this.connection.database
         .prepare("INSERT OR IGNORE INTO execution_tree_keys VALUES (?, ?, ?, ?)")
         .run(tree.tenantId, tree.rootExecutionId, key, json);
       return Number(changes) === 1;
     });
-    return Promise.resolve(saved);
   }
 
   findByIdInTree(tree: ExecutionTree, key: string): Promise<ExecutionTreeValue | undefined> {

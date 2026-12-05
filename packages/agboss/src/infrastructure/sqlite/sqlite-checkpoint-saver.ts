@@ -1,3 +1,4 @@
+import { refusedIfErased } from "./sqlite-erasure-late.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
@@ -120,6 +121,11 @@ export class SqliteCheckpointSaver
     // after the serde's await the gate no longer covers this call: the write is served again
     await this.connection.serve(() => {
       this.connection.transaction(() => {
+        refusedIfErased(
+          this.connection.database,
+          { tenantId, rootExecutionId: rootId },
+          "putCheckpoint",
+        );
         this.connection.database
           .prepare(
             `INSERT OR REPLACE INTO checkpoints (thread_id, checkpoint_ns, checkpoint_id,
@@ -161,6 +167,7 @@ export class SqliteCheckpointSaver
     // after the serde's await: served again, never inside another's open runOnce
     await this.connection.serve(() => {
       this.connection.transaction(() => {
+        refusedIfErased(database, { tenantId, rootExecutionId: rootId }, "putCheckpointWrites");
         for (const write of dumped) {
           // a regular write is kept as first written; a special one (an error, …) replaces its own
           const conflict =

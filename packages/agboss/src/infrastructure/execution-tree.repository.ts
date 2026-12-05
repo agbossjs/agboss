@@ -1,3 +1,5 @@
+import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
+import { stepOf } from "./in-memory-step.js";
 import { erasing, erasedExecutionTrees } from "./in-memory-erase.js";
 import type { DataMap } from "./data-map.js";
 import { EXECUTION_TREE_DATA_MAP } from "./store-data-maps.js";
@@ -77,12 +79,16 @@ export class InMemoryExecutionTreeRepository extends ExecutionTreeRepository {
     key: string,
     value: ExecutionTreeValue,
   ): Promise<boolean> {
-    const treeKey = treeKeyOf(tree.tenantId, tree.rootExecutionId);
-    const keys = this.database.executionTrees.get(treeKey) ?? new Map<string, ExecutionTreeValue>();
-    if (keys.has(key)) return Promise.resolve(false);
-    keys.set(key, structuredClone(value));
-    this.database.executionTrees.set(treeKey, keys);
-    return Promise.resolve(true);
+    return stepOf(() => {
+      refusedIfErasedInMemory(this.database, tree, "saveInTree");
+      const treeKey = treeKeyOf(tree.tenantId, tree.rootExecutionId);
+      const keys =
+        this.database.executionTrees.get(treeKey) ?? new Map<string, ExecutionTreeValue>();
+      if (keys.has(key)) return false;
+      keys.set(key, structuredClone(value));
+      this.database.executionTrees.set(treeKey, keys);
+      return true;
+    });
   }
 
   findByIdInTree(tree: ExecutionTree, key: string): Promise<ExecutionTreeValue | undefined> {

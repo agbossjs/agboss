@@ -38,7 +38,19 @@ export const namespaceOf = (config: RunnableConfig | undefined): string =>
 export const keyOf = (config: RunnableConfig): string =>
   `${threadIdOf(config)}\u0000${namespaceOf(config)}`;
 
+/**
+ * The thread of `config` in `namespace` (its latest checkpoint's address, or the thread's out-of-order mark): it keeps the
+ * run's tenant when the config names one, so the mark is tagged with the tenant of the run — a tenant's erasure takes
+ * it with the run's rows and another tenant's is never touched (#1471, #1472).
+ */
 export const threadOf = (config: RunnableConfig, namespace: string): RunnableConfig => {
   const thread: unknown = config.configurable?.thread_id;
-  return { configurable: { thread_id: thread, checkpoint_ns: namespace } };
+  const tenant: unknown = config.configurable?.tenant_id;
+  return {
+    configurable: {
+      thread_id: thread,
+      checkpoint_ns: namespace,
+      ...(typeof tenant === "string" ? { tenant_id: tenant } : {}),
+    },
+  };
 };

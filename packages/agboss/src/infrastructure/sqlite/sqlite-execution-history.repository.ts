@@ -1,3 +1,5 @@
+import { refusedIfErased } from "./sqlite-erasure-late.js";
+import { stepOf } from "../in-memory-step.js";
 import { scrubbingOn } from "./sqlite-scrub.js";
 import { erasingOn } from "./sqlite-erase-by-map.js";
 import type { DataMap } from "../data-map.js";
@@ -67,20 +69,22 @@ export class SqliteExecutionHistoryRepository extends ExecutionHistoryRepository
   }
 
   save(record: ExecutionHistoryRecord): Promise<void> {
-    this.connection.transaction(() => {
-      const stored = this.#find(record.tenantId, record.executionId);
-      const kept: ExecutionHistoryRecord =
-        stored === undefined
-          ? record
-          : {
-              ...record,
-              startedAt: stored.startedAt,
-              feedback: stored.feedback,
-              anomalies: stored.anomalies,
-            };
-      this.#write(kept);
+    return stepOf(() => {
+      this.connection.transaction(() => {
+        refusedIfErased(this.connection.database, record, "saveExecutionHistory");
+        const stored = this.#find(record.tenantId, record.executionId);
+        const kept: ExecutionHistoryRecord =
+          stored === undefined
+            ? record
+            : {
+                ...record,
+                startedAt: stored.startedAt,
+                feedback: stored.feedback,
+                anomalies: stored.anomalies,
+              };
+        this.#write(kept);
+      });
     });
-    return Promise.resolve();
   }
 
   appendFeedback(

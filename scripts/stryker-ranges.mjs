@@ -84,6 +84,8 @@ export function erasureShard() {
       "src/infrastructure/in-memory-erasure*.ts",
       "src/infrastructure/in-memory-pause-erase.ts",
       "src/infrastructure/turn-store-erase.ts",
+      // a write of a payload-writing store refused once its tree is erased (#1471, decision 25)
+      "src/infrastructure/erasure-write.ts",
       "src/infrastructure/sqlite/sqlite-erase*.ts",
       "src/infrastructure/sqlite/sqlite-erasure*.ts",
       "src/run/new-run-id.ts",

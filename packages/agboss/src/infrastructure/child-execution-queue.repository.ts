@@ -1,3 +1,5 @@
+import { refusedIfErasedInMemory } from "./in-memory-erasure-late.js";
+import { stepOf } from "./in-memory-step.js";
 import { erasing, erasedChildQueue } from "./in-memory-erase.js";
 import { CHILD_EXECUTION_QUEUE_DATA_MAP } from "./service-data-maps.js";
 import { ChildPlacement } from "../flow/child-placement.js";
@@ -196,9 +198,14 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
   }
 
   saveIfAbsent(child: QueuedChildExecution): Promise<boolean> {
+    return stepOf(() => this.#saved(child));
+  }
+
+  #saved(child: QueuedChildExecution): boolean {
+    refusedIfErasedInMemory(this.database, child, "saveQueuedChild");
     const key = treeKeyOf(child.tenantId, child.executionId);
     const stored = this.database.childQueue.get(key);
-    if (stored !== undefined && !canRequeue(stored, child)) return Promise.resolve(false);
+    if (stored !== undefined && !canRequeue(stored, child)) return false;
     this.database.childQueue.set(key, {
       ...child,
       status: ExecutionRecordStatus.Queued,
@@ -207,7 +214,7 @@ export class InMemoryChildExecutionQueueRepository extends ChildExecutionQueueRe
       endedAt: undefined,
       failure: undefined,
     });
-    return Promise.resolve(true);
+    return true;
   }
 
   findByTenantIdAndExecutionId(

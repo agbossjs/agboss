@@ -151,14 +151,7 @@ const planCase = (target: ErasureTarget): ErasureCase => ({
 const NO_FENCE =
   "SQLite store does not check the tree's erased_at in its write (reported to main, #1472)";
 const KNOWN_LATE: ReadonlyMap<string, string> = new Map(
-  [
-    "a checkpoint of the loop (put)",
-    "a checkpoint's writes (putWrites)",
-    "a history row",
-    "a pause",
-    "a queued child",
-    "a key of the tree's shared state",
-  ].map((name) => [name, NO_FENCE]),
+  ["a pause"].map((name) => [name, NO_FENCE]),
 );
 
 /** An instance frozen inside a write when its tree's owner is erased: when it thaws, the write leaves nothing in the rows. */
