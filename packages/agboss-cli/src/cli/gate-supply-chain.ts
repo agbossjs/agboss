@@ -32,10 +32,12 @@ export interface SupplyChainStage {
 /** Whether `text` is an https URL (parsed, not matched by its first characters). */
 function isHttps(text: string | undefined): boolean {
   try {
-    return text !== undefined && new URL(text).protocol === "https:";
+    // no text is the text "undefined", which is no URL
+    return new URL(String(text)).protocol === "https:";
   } catch {
-    return false;
+    // no URL: not https
   }
+  return false;
 }
 
 /** The registry the attestations are asked of: npm's, or the one `npm_config_registry` names (https only). */

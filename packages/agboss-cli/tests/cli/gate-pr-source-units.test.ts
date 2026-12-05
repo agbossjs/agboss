@@ -163,6 +163,24 @@ describe("the items the declarative subset defers", () => {
     ]);
   });
 
+  it("tell the suite a case belongs to by its name as a whole: a suite named with more than one letter", () => {
+    const digests = digestsOf({
+      deferred: {
+        "suite-cases:desk": ["cases are spread"],
+        "suite-cases:dock": ["other spread"],
+      },
+    });
+
+    const items = deferredItemsOf(digests, [
+      statusOf("case:desk/a", ItemState.Stale, "source-changed"),
+    ]);
+
+    expect(items.map((one) => [one.itemId, one.code])).toEqual([
+      ["case:desk/a", "eval.approved-source-left-subset"],
+      ["case:dock/*", "eval.item-deferred"],
+    ]);
+  });
+
   it("do not include an item as having left the subset unless it is stale by its source, signed over one, and deferred", () => {
     const digests = digestsOf({
       deferred: { "judge:j": ["calls a function"], "judge:k": ["calls a function"] },

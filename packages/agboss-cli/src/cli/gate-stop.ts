@@ -27,10 +27,8 @@ export function compatibilityStop(
   language: LanguageCheck,
   policy: GatesPolicy,
 ): { readonly ran: boolean; readonly stop?: Stop } {
-  const { compatibility } = policy;
-  const against = compatibility?.against ?? [];
-  if (compatibility === undefined || against.length === 0 || language.assembly.kind !== "ok")
-    return { ran: false };
+  const { against = [], warnings } = policy.compatibility ?? {};
+  if (against.length === 0 || language.assembly.kind !== "ok") return { ran: false };
   const found = compatibilityFindings(context, language.file, language.assembly.assembled, against);
   found.problems.forEach((problem) => {
     context.say(problemBlock(problem));
@@ -47,7 +45,7 @@ export function compatibilityStop(
         failedStage: "compatibility",
       },
     };
-  if (compatibility.warnings !== "error" || found.warnings.length === 0) {
+  if (warnings !== "error" || found.warnings.length === 0) {
     found.warnings.forEach((warning) => {
       context.say(warningText(warning));
     });

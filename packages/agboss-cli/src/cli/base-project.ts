@@ -59,7 +59,6 @@ function rootAtRef(cwd: string, ref: string, top: string, file: string, fallback
       undefined
     )
       return dir;
-    if (dir === top) break;
   }
   return fallback;
 }
@@ -77,20 +76,24 @@ export function baseProjectOf(cwd: string, ref: string): BaseProject | undefined
     root: posix(relative(top, root)),
   });
   for (let dir = real(resolve(cwd)); ; dir = dirname(dir)) {
-    const text = git(cwd, ["show", `${ref}:${posix(relative(top, join(dir, "package.json")))}`]);
-    const application = text === undefined ? undefined : applicationOf(text);
+    const application = applicationOf(
+      git(cwd, ["show", `${ref}:${posix(relative(top, join(dir, "package.json")))}`]),
+    );
     if (application !== undefined) {
       const file = resolve(dir, application);
       return found(file, rootAtRef(cwd, ref, top, file, real(cwd)));
     }
-    if (dir === top || dirname(dir) === dir) return undefined;
+    // above the top of the repository a path is outside it, and git finds nothing there: the search ends at the root of the disk
+    if (dirname(dir) === dir) return undefined;
   }
 }
 
-function applicationOf(text: string): string | undefined {
+/** The application a `package.json` names; git's saying nothing (`undefined`) is a text that is no JSON. */
+function applicationOf(text: string | undefined): string | undefined {
   try {
     // Stryker disable next-line OptionalChaining: equivalent: a package.json with no agboss field throws on the access, which the catch reads as no application
-    const value = (JSON.parse(text) as { agboss?: { application?: unknown } }).agboss?.application;
+    const value = (JSON.parse(String(text)) as { agboss?: { application?: unknown } }).agboss
+      ?.application;
     return typeof value === "string" && value !== "" ? value : undefined;
   } catch {
     // no JSON: no application
@@ -115,6 +118,6 @@ export function baseNearestRootOf(cwd: string, ref: string): string {
       `${ref}:${posix(relative(top, join(dir, "package.json")))}`,
     ]);
     if (found !== undefined) return posix(relative(top, dir));
-    if (dir === top || dirname(dir) === dir) return "";
+    if (dirname(dir) === dir) return "";
   }
 }

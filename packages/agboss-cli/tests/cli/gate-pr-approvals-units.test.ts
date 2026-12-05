@@ -101,6 +101,13 @@ describe("where the gate holds a project to its approvals", () => {
     expect(isApprovalGated(targetOf(top))).toBe(false);
   });
 
+  it("where the base branch keeps its trust files in a folder this branch's paths do not point at, though this branch has none", () => {
+    const top = projectOf({ "other/signers.jsonl": "{}\n" });
+
+    expect(isApprovalGated(targetOf(top, { base: "HEAD" }))).toBe(true);
+    expect(isApprovalGated(targetOf(top))).toBe(false);
+  });
+
   it("where the base branch holds the files a --ledger or --signers names, whatever their names", () => {
     const top = projectOf({ "custom/ledger.jsonl": "{}\n", "elsewhere/keys.jsonl": "{}\n" });
 
