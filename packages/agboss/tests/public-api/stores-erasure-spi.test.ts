@@ -14,8 +14,6 @@ const STORE_VALUES = [
   "compactedRecordOf",
   "markedRecordOf",
   "endedStatuses",
-  "heldCursorOf",
-  "heldCursorParsed",
   "matchesSearch",
   "ActorGuard",
   "actorIdsOf",
@@ -28,6 +26,9 @@ const STORE_VALUES = [
   "erasingOn",
   "StoreHoldPoint",
 ] as const;
+
+/** The held-tree cursor, on the root already: `/stores` re-exports the same functions. */
+const CURSOR = ["heldCursorOf", "heldCursorParsed"] as const;
 
 /** The errors of an erasure: on the root and on `/stores`, the same classes. */
 const ERRORS = [
@@ -64,6 +65,10 @@ describe("#1471: the store-author SPI of erasure and anonymisation", () => {
     }
   });
 
+  it("exports the held-tree cursor from /stores as the root's own functions", () => {
+    for (const name of CURSOR) expect(stores[name], name).toBe(root[name]);
+  });
+
   it("exports each error from the root and from /stores as one class", () => {
     for (const name of ERRORS) {
       expect(root, name).toHaveProperty(name);
@@ -75,7 +80,7 @@ describe("#1471: the store-author SPI of erasure and anonymisation", () => {
     const storesReport = report("agboss-stores");
     const rootReport = report("agboss");
 
-    for (const name of [...STORE_VALUES, ...ERRORS, ...TYPES])
+    for (const name of [...STORE_VALUES, ...CURSOR, ...ERRORS, ...TYPES])
       expect(declares(storesReport, name), `${name} in the stores report`).toBe(true);
     for (const name of ERRORS)
       expect(declares(rootReport, name), `${name} in the root report`).toBe(true);

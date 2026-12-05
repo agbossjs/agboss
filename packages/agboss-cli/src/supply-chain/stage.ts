@@ -1,4 +1,5 @@
 import type { PackageProvenance } from "@agboss/core/internal";
+import { compareCodePoints } from "@agboss/core/stores";
 import { installedProblems, installedVersionOf } from "./installed-check.js";
 import { originOf } from "./framework-provenance.js";
 import { readLockfile } from "./lockfile.js";
@@ -149,7 +150,7 @@ export async function supplyChainOf(input: SupplyChainInput): Promise<SupplyChai
     else entries.push([name, result]);
   }
   // code units, not the locale: the sealed and the reported order are the same on every machine
-  entries.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  entries.sort(([left], [right]) => compareCodePoints(left, right));
   problems.push(...installedProblems(input.root, lock.file, new Map(entries)));
   return { provenance: { packages: Object.fromEntries(entries) }, problems };
 }

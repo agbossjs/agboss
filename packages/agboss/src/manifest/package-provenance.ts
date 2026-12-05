@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { compareCodePoints } from "../infrastructure/latest-by-step.js";
 import { BuildCode, type BuildProblem } from "./build-error.js";
 import type { PackageProvenanceSummary } from "./build-status.js";
 import type { BuildManifest, PackageProvenance } from "./manifest-types.js";
@@ -122,7 +123,7 @@ export function provenanceSummaryOf(
   if (provenance === null) return [];
   const entries = Object.entries(provenance.packages);
   // code units, not the locale: the sealed and the reported order are the same on every machine
-  entries.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+  entries.sort(([left], [right]) => compareCodePoints(left, right));
   return entries.map(([name, entry]) => ({
     name,
     version: entry.version,
