@@ -27,6 +27,7 @@ export default defineConfig({
       "tests/cli/gate-run-units*.test.ts",
       "tests/cli/gate-build-units*.test.ts",
       "tests/cli/gate-tests-units*.test.ts",
+      "tests/cli/gate-supply-chain-units*.test.ts",
       "tests/cli/gate-stop*.test.ts",
       "tests/cli/gate-eval*.test.ts",
       "tests/eval/drift-cli.test.ts",
