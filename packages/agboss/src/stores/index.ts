@@ -152,14 +152,13 @@ export {
   type ParsedStoredJsonOptions,
 } from "../core/stored-json.js";
 
-// the step of a checkpoint (#962): the pure functions of the latest-by-step read, and the saver capability a store
-// implements (it names LangGraph's `BaseCheckpointSaver`, which the root entry exports too)
+// the step of a checkpoint (#962): the pure functions of the latest-by-step read; the saver
+// capability itself holds LangGraph types and stays in `@agboss/core/internal` (#1324)
 export {
   compareCodePoints,
   newestFirstOrder,
   NO_STEP,
   stepOf,
-  type LatestByStepCheckpointSaver,
 } from "../infrastructure/latest-by-step.js";
 export { childThreadOf, rootExecutionIdOf } from "../infrastructure/checkpoint-threads.js";
 export {
