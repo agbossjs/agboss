@@ -33,6 +33,7 @@ export default defineConfig({
       "tests/eval/surfaces-cli-units.test.ts",
       "tests/eval/suite-surfaces-units.test.ts",
       "tests/eval/signers-pin-units.test.ts",
+      "tests/eval/intent-files-seal.test.ts",
       "tests/cli/{approve-waiver,signers,trust-commands-inprocess}.test.ts",
     ],
     // a hang of an async test is vitest's to end (the mutant is then Killed), never Stryker's Timeout (#1367)
