@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
+import type { ChangeGroup } from "@agboss/core/internal";
 import type { Analysis } from "../../src/eval/approve-analysis.js";
 
 const mocks = vi.hoisted(() => ({ waitingOf: vi.fn() }));
@@ -41,7 +42,7 @@ describe("reviewItemsOf", () => {
       { itemIds: ["case:s/b", "other"], parts: ["tools"] },
     ];
 
-    const items = reviewItemsOf([], analysis, asFixture(groups), "s");
+    const items = reviewItemsOf([], analysis, asFixture<ChangeGroup[]>(groups), "s");
 
     expect(items).toEqual([
       {

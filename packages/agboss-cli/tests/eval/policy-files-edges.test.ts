@@ -6,6 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -165,7 +166,7 @@ describe("a project outside git", () => {
 });
 
 describe("what cannot be digested", () => {
-  it("refuses a link in the area, and a path that is no file, naming it", () => {
+  it("refuses a link in the area, and a path that is no file, naming it", async () => {
     const root = folder();
     put(root, "real.txt");
     symlinkSync(join(root, "real.txt"), join(root, "link.txt"));
@@ -175,12 +176,20 @@ describe("what cannot be digested", () => {
       reason: "a symbolic link in the policy area",
     });
 
-    const other = folder();
-    execFileSync("mkfifo", [join(other, "pipe")]);
-    expect(refusal(() => policyFilesOf(other, {}))).toEqual({
-      path: "pipe",
-      reason: "an entry in the policy area that is not a file",
+    // a socket is an entry that is neither a file nor a folder nor a link (a short path: a socket's name has a length limit)
+    const other = mkdtempSync(join(tmpdir(), "ap-"));
+    const server = createServer();
+    await new Promise<void>((resolve) => {
+      server.listen(join(other, "s"), resolve);
     });
+    try {
+      expect(refusal(() => policyFilesOf(other, {}))).toEqual({
+        path: "s",
+        reason: "an entry in the policy area that is not a file",
+      });
+    } finally {
+      server.close();
+    }
   });
 
   it("refuses a file that cannot be read for another reason than being gone", () => {

@@ -30,11 +30,11 @@ function project() {
   };
   const text = (...argv: string[]): Promise<AgbossCall> => agboss(argv, dir);
   const run = (...argv: string[]): Promise<AgbossCall> => agboss([...argv, "--json"], dir);
-  const registry = (): { op: string; seq: number }[] =>
+  const registry = (): (Record<string, unknown> & { op: string; seq: number })[] =>
     readFileSync(join(dir, "signers.jsonl"), "utf8")
       .trim()
       .split("\n")
-      .map((line) => JSON.parse(line) as { op: string; seq: number });
+      .map((line) => JSON.parse(line) as Record<string, unknown> & { op: string; seq: number });
   return { dir, key, run, text, registry };
 }
 
@@ -206,7 +206,7 @@ describe.skipIf(!hasOpenSsh)("the registry's lifecycle", () => {
     expect(revoke.stdout).toContain(
       "alice revoked (record 3): the approvals it signed that are still in force are stale until a live approver signs them again",
     );
-    const record = registry().at(-1) as unknown as Record<string, unknown>;
+    const record = registry().at(-1) ?? { op: "", seq: -1 };
     expect(record).toMatchObject({ op: "revoke", coRevoke: ["carol"], reaffirm: ["bob"] });
     expect(Object.keys(record.coRevokedCutoffs as object)).toEqual(["carol"]);
     const list = envelope(await run("signers", "list")).result as {
@@ -233,7 +233,7 @@ describe.skipIf(!hasOpenSsh)("the registry's lifecycle", () => {
     );
     const revoked = await plain.run("signers", "revoke", "--key", p1, "--id", "p2");
     expect(envelope(revoked).result).toEqual({ revoked: "p2", seq: 2 });
-    const last = plain.registry().at(-1) as unknown as Record<string, unknown>;
+    const last = plain.registry().at(-1) ?? { op: "", seq: -1 };
     expect(last).toMatchObject({ op: "revoke" });
     expect(last).not.toHaveProperty("coRevoke");
     expect(last).not.toHaveProperty("reaffirm");
