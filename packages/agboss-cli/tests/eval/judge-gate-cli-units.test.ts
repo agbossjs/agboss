@@ -3,9 +3,6 @@
  * block of a judge that may not score, the store of verdicts in the working tree, and what the gate does with the
  * suite's judges, the collaborators given.
  */
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { JudgeGateTrigger, ItemState } from "@agboss/core/internal";
 import { JudgeGateOutcome, JudgeGateProfile } from "@agboss/core/eval";
@@ -31,6 +28,18 @@ const analyse = vi.fn();
 vi.mock("../../src/eval/approve-analysis.js", () => ({
   analyse: (...args: unknown[]) => analyse(...args) as unknown,
 }));
+const policyTextOf = vi.fn();
+vi.mock("../../src/eval/policy-text.js", () => ({
+  policyTextOf: (...args: unknown[]) => policyTextOf(...args) as unknown,
+}));
+const attestedCacheFor = vi.fn();
+vi.mock("../../src/eval/cache-attestation.js", () => ({
+  attestedCacheFor: (...args: unknown[]) => attestedCacheFor(...args) as unknown,
+}));
+const storeOf = vi.fn();
+vi.mock("../../src/eval/judge-gate-store.js", () => ({
+  storeOf: (...args: unknown[]) => storeOf(...args) as unknown,
+}));
 const requireSignedFixtures = vi.fn();
 const fixturesFileOf = vi.fn();
 vi.mock("../../src/eval/judge-gate-fixtures.js", () => ({
@@ -47,7 +56,6 @@ const {
   judgeGateOf,
   policyTtlOf,
   runsOf,
-  storeOf,
   triggerOf,
   ttlOf,
 } = await import("../../src/eval/judge-gate-cli.js");
@@ -62,12 +70,6 @@ const contextOf = (values: OptionValues = {}, io: Partial<CliIo> = {}): CommandC
     warn: () => undefined,
   });
 
-const rootWith = (files: Record<string, string> = {}): string => {
-  const root = mkdtempSync(join(tmpdir(), "agboss-judge-gate-"));
-  for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
-  return root;
-};
-
 const refusal = (run: () => unknown): CliError => {
   try {
     run();
@@ -79,7 +81,15 @@ const refusal = (run: () => unknown): CliError => {
 };
 
 beforeEach(() => {
-  for (const mock of [...Object.values(core), analyse, requireSignedFixtures, fixturesFileOf])
+  for (const mock of [
+    ...Object.values(core),
+    analyse,
+    requireSignedFixtures,
+    fixturesFileOf,
+    policyTextOf,
+    attestedCacheFor,
+    storeOf,
+  ])
     mock.mockReset();
 });
 
@@ -88,33 +98,27 @@ describe("the ttl a run may reuse a verdict for", () => {
 
   it("is 24 hours for a local run when nothing says otherwise", () => {
     expect(DEFAULT_LOCAL_TTL_MS).toBe(24 * HOUR);
-    expect(policyTtlOf(rootWith())).toBe(24 * HOUR);
-    expect(policyTtlOf(rootWith({ "gates.yaml": "signing:\n  mode: ssh-key\n" }))).toBe(24 * HOUR);
-    expect(policyTtlOf(rootWith({ "gates.yaml": "" }))).toBe(24 * HOUR);
+    expect(policyTtlOf(undefined)).toBe(24 * HOUR);
+    expect(policyTtlOf("signing:\n  mode: ssh-key\n")).toBe(24 * HOUR);
+    expect(policyTtlOf("")).toBe(24 * HOUR);
   });
 
-  it("is what gates.yaml says: eval.judgeGateTtl before the project-wide line, gates.yml when there is no gates.yaml", () => {
-    expect(policyTtlOf(rootWith({ "gates.yaml": "eval:\n  judgeGateTtl: 30m\n" }))).toBe(1_800_000);
-    expect(policyTtlOf(rootWith({ "gates.yaml": "judgeGateTtl: 2h\n" }))).toBe(2 * HOUR);
-    expect(
-      policyTtlOf(rootWith({ "gates.yaml": "judgeGateTtl: 2h\neval:\n  judgeGateTtl: 7d\n" })),
-    ).toBe(7 * 24 * HOUR);
-    expect(policyTtlOf(rootWith({ "gates.yml": "judgeGateTtl: 5m\n" }))).toBe(300_000);
-    expect(
-      policyTtlOf(
-        rootWith({ "gates.yaml": "judgeGateTtl: 1h\n", "gates.yml": "judgeGateTtl: 5m\n" }),
-      ),
-    ).toBe(HOUR);
+  it("is what gates.yaml says: eval.judgeGateTtl before the project-wide line", () => {
+    expect(policyTtlOf("eval:\n  judgeGateTtl: 30m\n")).toBe(1_800_000);
+    expect(policyTtlOf("judgeGateTtl: 2h\n")).toBe(2 * HOUR);
+    expect(policyTtlOf("judgeGateTtl: 2h\neval:\n  judgeGateTtl: 7d\n")).toBe(7 * 24 * HOUR);
+    expect(policyTtlOf("judgeGateTtl: 5m\n")).toBe(300_000);
   });
 
   it("is 0, never the default, where gates.yaml says something that is no duration", () => {
-    expect(policyTtlOf(rootWith({ "gates.yaml": "judgeGateTtl: 0\n" }))).toBe(0);
-    expect(policyTtlOf(rootWith({ "gates.yaml": "judgeGateTtl: soon\n" }))).toBe(0);
-    expect(policyTtlOf(rootWith({ "gates.yaml": "eval:\n  judgeGateTtl: 12\n" }))).toBe(0);
+    expect(policyTtlOf("judgeGateTtl: 0\n")).toBe(0);
+    expect(policyTtlOf("judgeGateTtl: soon\n")).toBe(0);
+    expect(policyTtlOf("eval:\n  judgeGateTtl: 12\n")).toBe(0);
   });
 
   it("is the option's duration for a local run, and 0 for every gate: the cache is trusted by a person's own run only", () => {
-    const root = rootWith({ "gates.yaml": "judgeGateTtl: 2h\n" });
+    const root = "/p";
+    policyTextOf.mockReturnValue("judgeGateTtl: 2h\n");
     const given = contextOf({ "judge-gate-ttl": "30m" });
 
     expect(ttlOf(given, root, JudgeGateTrigger.Local)).toBe(1_800_000);
@@ -127,11 +131,28 @@ describe("the ttl a run may reuse a verdict for", () => {
       expect(ttlOf(given, root, trigger), trigger).toBe(0);
     expect(ttlOf(contextOf(), root, JudgeGateTrigger.Local)).toBe(2 * HOUR);
     expect(ttlOf(contextOf({ "judge-gate-ttl": "0" }), root, JudgeGateTrigger.Local)).toBe(0);
+    expect(policyTextOf).toHaveBeenCalledWith(expect.anything(), "/p", JudgeGateTrigger.Local);
+  });
+
+  it("is, for a pull request, the policy's ttl up to a day where an attester signed the cache, and 0 where none did", () => {
+    policyTextOf.mockReturnValue("judgeGateTtl: 7d\n");
+    const context = contextOf();
+
+    expect(ttlOf(context, "/p", JudgeGateTrigger.PullRequest)).toBe(0);
+    expect(ttlOf(context, "/p", JudgeGateTrigger.PullRequest, true)).toBe(24 * HOUR);
+    policyTextOf.mockReturnValue("judgeGateTtl: 30m\n");
+    expect(ttlOf(context, "/p", JudgeGateTrigger.PullRequest, true)).toBe(1_800_000);
+    for (const trigger of [
+      JudgeGateTrigger.Protected,
+      JudgeGateTrigger.Release,
+      JudgeGateTrigger.Schedule,
+    ])
+      expect(ttlOf(context, "/p", trigger, true), trigger).toBe(0);
   });
 
   it("is refused when the option is no duration, naming what it got", () => {
     const error = refusal(() =>
-      ttlOf(contextOf({ "judge-gate-ttl": "soon" }), rootWith(), JudgeGateTrigger.Local),
+      ttlOf(contextOf({ "judge-gate-ttl": "soon" }), "/p", JudgeGateTrigger.Local),
     );
 
     expect([error.kind, error.code]).toEqual(["usage", "usage.option-value"]);
@@ -227,33 +248,6 @@ describe("a run that goes without the gate", () => {
       ),
     ).toEqual(["--skip-judge-gate: the model judges were not verified — this run is unverified"]);
     expect(core.checkEvalSuite).not.toHaveBeenCalled();
-  });
-});
-
-describe("the store of verdicts", () => {
-  it("is a folder of the working tree, holding what is written as JSON, with the ttl and the time it was made for", () => {
-    const root = rootWith();
-    const before = Date.now();
-    const store = storeOf(root, 1234);
-
-    expect(store.ttlMs).toBe(1234);
-    expect(store.now.getTime()).toBeGreaterThanOrEqual(before);
-    expect(store.read("key.json")).toBeUndefined();
-
-    store.write("key.json", { a: 1, b: [2] });
-
-    expect(readFileSync(join(root, ".agboss", "eval-cache", "key.json"), "utf8")).toBe(
-      '{\n  "a": 1,\n  "b": [\n    2\n  ]\n}\n',
-    );
-    expect(store.read("key.json")).toEqual({ a: 1, b: [2] });
-  });
-
-  it("reads nothing from a file that is no JSON", () => {
-    const root = rootWith();
-    mkdirSync(join(root, ".agboss", "eval-cache"), { recursive: true });
-    writeFileSync(join(root, ".agboss", "eval-cache", "bad.json"), "{ not json");
-
-    expect(storeOf(root, 0).read("bad.json")).toBeUndefined();
   });
 });
 
@@ -402,12 +396,22 @@ describe("the gate on a suite's judges", () => {
     core.unapprovedFixtureProblems.mockReturnValue([]);
     fixturesFileOf.mockReturnValue({ fixtures: [] });
     analyse.mockResolvedValue({
-      root: rootWith({ "gates.yaml": "judgeGateTtl: 2h\n" }),
+      root: "/p",
       surfaces,
       statuses: [],
       trust: { registry: {} },
     });
     core.gateSuiteJudges.mockResolvedValue([reliable("j1")]);
+    policyTextOf.mockReturnValue("judgeGateTtl: 2h\n");
+    attestedCacheFor.mockReturnValue({ file: undefined, isAttested: false, isReadOnly: false });
+    storeOf.mockImplementation(
+      (root: string, ttlMs: number, file: unknown, isReadOnly: boolean) => ({
+        root,
+        ttlMs,
+        file,
+        isReadOnly,
+      }),
+    );
   });
 
   it("has nothing to say of a suite with no model judge, and analyses nothing", async () => {
@@ -476,6 +480,22 @@ describe("the gate on a suite's judges", () => {
     fixturesFileOf.mockReturnValueOnce({ fixtures: ["x"] });
     expect(options.fixturesOf("j1")).toEqual(["x"]);
     expect(fixturesFileOf).toHaveBeenLastCalledWith("/p/eval-suites/s.eval-suite.ts", "j1");
+  });
+
+  it("reads the cache an attester signed for a pull request, read-only, for up to a day, and none otherwise", async () => {
+    const file = { files: [] };
+    attestedCacheFor.mockReturnValue({ file, isAttested: true, isReadOnly: true });
+    policyTextOf.mockReturnValue("judgeGateTtl: 7d\n");
+    const context = contextOf();
+
+    await judgeGateOf(context, built, found, application, JudgeGateTrigger.PullRequest);
+
+    expect(attestedCacheFor).toHaveBeenCalledWith(context, "/p", JudgeGateTrigger.PullRequest);
+    expect(storeOf).toHaveBeenCalledWith("/p", 24 * 3_600_000, file, true);
+
+    attestedCacheFor.mockReturnValue({ file: undefined, isAttested: false, isReadOnly: false });
+    await judgeGateOf(context, built, found, application, JudgeGateTrigger.PullRequest);
+    expect(storeOf).toHaveBeenLastCalledWith("/p", 0, undefined, false);
   });
 
   it("takes the trigger from the run when none is given: a gate's cache is never read", async () => {
