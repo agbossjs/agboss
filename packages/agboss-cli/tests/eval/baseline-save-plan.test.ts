@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { EvalTier, type EvalRunReport } from "@agboss/core/eval";
+import { EvalBudgetLimit, EvalStopReason, EvalTier, type EvalRunReport } from "@agboss/core/eval";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import type { CommandContext } from "../../src/cli/context.js";
 import { baselineOf, caseOf, sectionOf } from "./baseline-fixtures.js";
@@ -96,8 +96,8 @@ describe("savePlanOf", () => {
   it("is the refusal alone, with no file read, for a run that is no baseline", async () => {
     const cut = asFixture<EvalRunReport>({
       suite: "s",
-      cases: [{ name: "a", stopReason: "budget-exceeded" }],
-      budget: { exceeded: "spend" },
+      cases: [{ name: "a", stopReason: EvalStopReason.BudgetExceeded }],
+      budget: { exceeded: EvalBudgetLimit.Spend },
       summary: { executedRuns: 1, plannedRuns: 2, skippedRuns: 1 },
     });
 
@@ -153,10 +153,11 @@ describe("savePlanOf", () => {
   });
 
   it("leaves the digest out for a suite of one node, and when the application has none", async () => {
+    const target = { name: "n", kind: "agent" };
     const node = asFixture<EvalRunReport>({
       suite: "s",
       cases: [],
-      target: { name: "n", kind: "agent" },
+      target: asFixture<EvalRunReport["target"]>(target),
     });
     await savePlanOf(context(), { report: node, tier: EvalTier.Core, asked: "a.json" });
     mocks.collectSurfaces.mockResolvedValue({

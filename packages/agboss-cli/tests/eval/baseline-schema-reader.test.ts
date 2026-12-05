@@ -4,6 +4,7 @@
  * never reaches the gate half-read.
  */
 import { describe, expect, it } from "vitest";
+import type { CompactBaselineCase } from "../../src/eval/baseline-compact.js";
 import { compactBaselineSchema } from "../../src/eval/baseline-schema.js";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import { baselineOf, caseOf, sectionOf } from "./baseline-fixtures.js";
@@ -38,7 +39,13 @@ const valid = (): Record<string, unknown> =>
       ...baselineOf({
         full: {
           ...sectionOf([
-            { ...caseOf("a"), nodes, branches: ["x"], isInvariant: true, stopReason: undefined },
+            {
+              ...caseOf("a"),
+              nodes: asFixture<CompactBaselineCase["nodes"]>(nodes),
+              branches: ["x"],
+              isInvariant: true,
+              stopReason: undefined,
+            },
           ]),
           runtime: {
             coreVersion: "1",

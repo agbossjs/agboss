@@ -11,6 +11,7 @@ import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import type { CommandContext } from "../../src/cli/context.js";
 import { isCompactBaseline, readBaselineOrRun, sectionFor } from "../../src/eval/baseline-read.js";
 import { baselineOf, caseOf, metricsOf, sectionOf } from "./baseline-fixtures.js";
+import { ComponentKind } from "@agboss/core";
 
 const dir = mkdtempSync(join(tmpdir(), "agboss-baseline-read-"));
 const context = asFixture<CommandContext>({ values: {}, io: { cwd: dir } });
@@ -79,8 +80,12 @@ describe("readBaselineOrRun", () => {
       ],
       {
         profile: "ci",
-        models: [asFixture({ component: "a", kind: "agent", model: "m", provider: "p" })],
-        judges: [asFixture({ component: "j", kind: "judge", model: "m", provider: "p" })],
+        models: [
+          asFixture({ component: "a", kind: ComponentKind.Agent, model: "m", provider: "p" }),
+        ],
+        judges: [
+          asFixture({ component: "j", kind: ComponentKind.Judge, model: "m", provider: "p" }),
+        ],
       },
     );
     const raw = { ...baselineOf({ core: section }), target: { name: "n", kind: "agent" } };

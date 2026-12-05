@@ -30,7 +30,7 @@ const record = (
         itemKind: itemId.split(":")[0],
         surfaceHash,
         previousRecordIds: [],
-        changeKind: over.kind ?? ChangeKind.Approve,
+        changeKind: over.kind ?? ChangeKind.Structural,
         ...(over.sourceDigest === undefined ? {} : { sourceDigest: over.sourceDigest }),
       },
       batch: { timestamp: "2031-05-01T00:00:00Z" },
@@ -195,7 +195,7 @@ describe("trustGateOf", () => {
   it("carries the ledger's own findings by their severity, and the baseline item's", () => {
     trusted(
       ledgerOf(
-        [record("baseline:s", "x", { kind: ChangeKind.Approve })],
+        [record("baseline:s", "x", { kind: ChangeKind.Structural })],
         [
           ledgerFinding(LedgerCode.Revoked, "an error of the ledger", {}, "error"),
           ledgerFinding(LedgerCode.Unsigned, "a warning of the ledger", {}, "warning"),
