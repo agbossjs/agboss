@@ -2,12 +2,35 @@
  * #1468 AC2: the hidden evaluation itself (`holdout-hidden-run.ts`), the part that runs inside the child process, called in this
  * process over the fixtures' scripted desk: a suite of one node and a suite of a workflow, on hidden records, and what refuses.
  */
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { CommandContext } from "../../src/cli/context.js";
 import { passRateOfHidden, preparedOf } from "../../src/eval/holdout-hidden-run.js";
 
+const closed = vi.hoisted(() => ({ count: 0 }));
+vi.mock("../../src/eval/run-shared.js", async (original) => {
+  const real = await original<typeof import("../../src/eval/run-shared.js")>();
+  return {
+    ...real,
+    buildOf: async (...args: Parameters<typeof real.buildOf>) => {
+      const one = await real.buildOf(...args);
+      const close = one.app.close.bind(one.app);
+      one.app.close = async () => {
+        closed.count += 1;
+        await close();
+      };
+      return one;
+    },
+  };
+});
+
 const HOLDOUT = new URL("../fixtures/cli/holdout/holdout.application.ts", import.meta.url).pathname;
+const CASSETTES = new URL(
+  "../fixtures/cli/holdout-cassette/holdout-cassette.application.ts",
+  import.meta.url,
+).pathname;
 const DESK = new URL("../fixtures/cli/gate-eval/gate-eval.application.ts", import.meta.url)
   .pathname;
 
@@ -75,5 +98,55 @@ describe("the hidden evaluation", () => {
     await expect(preparedOf(contextOf(DESK), "missing-eval-suite", [])).rejects.toThrow(
       "run-failed",
     );
+  });
+
+  it("a node suite a limit cut short counts nothing either", async () => {
+    const context = contextOf(HOLDOUT, { "max-tokens": "0" });
+    const prepared = await preparedOf(
+      context,
+      "lookup-agent-eval-suite",
+      hidden({ name: "n", input: "q" }),
+    );
+
+    await expect(passRateOfHidden(context, prepared)).rejects.toThrow("run-failed");
+  });
+
+  it("the project's own .env is not read: it is a file the change under review writes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "agboss-hidden-env-"));
+    writeFileSync(join(dir, "package.json"), "{}");
+    writeFileSync(join(dir, ".env"), "HIDDEN_RUN_ENV_CANARY=1\n");
+    const context = contextOf(join(dir, "app.ts"));
+    writeFileSync(join(dir, "app.ts"), "export class NotAnApplication {}\n");
+
+    await expect(preparedOf(context, "any-eval-suite", [])).rejects.toThrow();
+
+    expect(context.io.env).not.toHaveProperty("HIDDEN_RUN_ENV_CANARY");
+  });
+
+  it("watches where the suite's cassettes are: the folders its model and tool cassettes name, the default one beside the suite", async () => {
+    const named = await preparedOf(contextOf(CASSETTES), "lookup-agent-eval-suite", []);
+    const plain = await preparedOf(contextOf(HOLDOUT), "lookup-agent-eval-suite", []);
+
+    expect(named.cassettes).toEqual(
+      [
+        join(CASSETTES, "..", "eval-suites", "models"),
+        join(CASSETTES, "..", "eval-suites", "tools"),
+      ].map((one) => join(one)),
+    );
+    expect(plain.cassettes).toEqual([join(HOLDOUT, "..", "eval-suites", "__snapshots__")]);
+  });
+
+  it("closes the application it built, whether the run gave a rate or was cut short", async () => {
+    closed.count = 0;
+    const cases = hidden({ name: "w", turns: [{ input: { text: "Where is order 7?" } }] });
+    const prepared = await preparedOf(contextOf(DESK), "steady-eval-suite", cases);
+
+    await passRateOfHidden(contextOf(DESK), prepared);
+    expect(closed.count).toBe(1);
+    await expect(
+      passRateOfHidden(contextOf(DESK, { "max-tokens": "0" }), prepared),
+    ).rejects.toThrow("run-failed");
+
+    expect(closed.count).toBe(2);
   });
 });

@@ -25,7 +25,6 @@ import {
   withoutTrace,
 } from "../../src/eval/holdout-hidden.js";
 import { CHILD_OFF, childEnvOf } from "../../src/eval/holdout-hidden-env.js";
-import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import { holdoutSeamOf } from "../../src/eval/holdout-seam.js";
 import { HIDDEN_CASES } from "../fixtures/cli/holdout/holdout-set.js";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";

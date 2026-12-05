@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createRequire } from "node:module";
@@ -90,22 +90,24 @@ export async function withoutTrace<T>(
   places: readonly string[],
   work: (scratch: string) => Promise<T>,
 ): Promise<T> {
+  // the folder is made private (0700) by `mkdtemp`, whatever the umask
   const scratch = mkdtempSync(join(tmpdir(), "agboss-hidden-"));
-  chmodSync(scratch, 0o700);
   const before = places.map(listingOf);
-  let result: T | undefined;
-  let failed = false;
+  const outcome = await Promise.resolve()
+    .then(() => work(scratch))
+    .then(
+      (value) => ({ value }),
+      () => undefined,
+    );
+  let isLeft: boolean;
   try {
-    result = await work(scratch);
-  } catch {
-    failed = true;
+    isLeft = removeLeft(places, before);
   } finally {
-    if (removeLeft(places, before)) failed = true;
     rmSync(scratch, { recursive: true, force: true });
   }
-  if (failed || result === undefined)
+  if (isLeft || outcome === undefined)
     throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
-  return result;
+  return outcome.value;
 }
 
 /** A hung child is killed: the run is refused, the query stays spent. */
@@ -117,13 +119,18 @@ export interface HiddenChild {
   readonly execArgv?: readonly string[];
   readonly env?: NodeJS.ProcessEnv;
   readonly timeoutMs?: number;
+  /** How a process is started: node's own; a test hands in one that fails to start. */
+  readonly spawn?: typeof spawn;
 }
 
 /** The child's entry: the compiled one beside this module, else (run from source) the source one under tsx. */
-function entryOf(child: HiddenChild): { readonly file: string; readonly argv: readonly string[] } {
+export function entryOf(
+  child: HiddenChild,
+  exists: (file: string) => boolean = existsSync,
+): { readonly file: string; readonly argv: readonly string[] } {
   if (child.entry !== undefined) return { file: child.entry, argv: child.execArgv ?? [] };
   const compiled = fileURLToPath(new URL("./holdout-child.js", import.meta.url));
-  if (existsSync(compiled)) return { file: compiled, argv: child.execArgv ?? [] };
+  if (exists(compiled)) return { file: compiled, argv: child.execArgv ?? [] };
   return {
     file: fileURLToPath(new URL("./holdout-child.ts", import.meta.url)),
     // by its own location: the child's cwd is a private folder, where `tsx` would not be found
@@ -136,7 +143,7 @@ function entryOf(child: HiddenChild): { readonly file: string; readonly argv: re
 }
 
 /** The pass rate the child wrote on its pipe; a refusal for anything else. */
-function rateOf(text: string, total: number): PassRate {
+export function rateOf(text: string, total: number): PassRate {
   const read = JSON.parse(text) as Partial<PassRate>;
   const isCount = (value: unknown): value is number =>
     Number.isInteger(value) && Number(value) >= 0;
@@ -155,30 +162,32 @@ function runChild(
 ): Promise<PassRate> {
   const { file, argv } = entryOf(child);
   return new Promise((done, fail) => {
-    const run = spawn(process.execPath, [...argv, file], {
+    const run = (child.spawn ?? spawn)(process.execPath, [...argv, file], {
       cwd: scratch,
       env: { ...env, ...child.env },
       stdio: ["pipe", "ignore", "ignore", "pipe"],
       timeout: child.timeoutMs ?? HIDDEN_RUN_TIMEOUT_MS,
     });
     let out = "";
+    // Stryker disable next-line OptionalChaining: descriptor 3 is a pipe by the stdio option above, never null
     run.stdio[3]?.on("data", (chunk: Buffer) => {
       out += chunk.toString("utf8");
     });
-    run.on("error", fail);
+    const refuse = (): void => {
+      fail(new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed }));
+    };
+    run.on("error", refuse);
     run.on("close", (code) => {
       try {
-        if (code !== 0) throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
+        if (code !== 0) throw new Error("the child failed");
         done(rateOf(out, total));
-      } catch (error) {
-        fail(
-          error instanceof Error
-            ? error
-            : new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed }),
-        );
+      } catch {
+        refuse();
       }
     });
+    // Stryker disable next-line OptionalChaining: stdin is a pipe by the stdio option above, never null
     run.stdin?.on("error", () => undefined);
+    // Stryker disable next-line OptionalChaining: stdin is a pipe by the stdio option above, never null
     run.stdin?.end(request);
   });
 }

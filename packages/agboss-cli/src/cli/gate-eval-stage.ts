@@ -105,13 +105,25 @@ async function checkNamedSuites(
 }
 
 /** The suites of the run's result, read for the summary. */
-const reportsOf = (outcome: CommandOutcome): readonly EvalRunReport[] =>
+export const reportsOf = (outcome: CommandOutcome): readonly EvalRunReport[] =>
   (outcome.result as { suites?: readonly EvalRunReport[] } | undefined)?.suites ?? [];
 
-const skippedOf = (outcome: CommandOutcome): readonly string[] =>
+export const skippedOf = (outcome: CommandOutcome): readonly string[] =>
   ((outcome.result as { skipped?: readonly { suite: string }[] } | undefined)?.skipped ?? []).map(
     (one) => one.suite,
   );
+
+/** The context `eval run --all` runs in: its own command and no verb, the options of the plan. */
+export const runContextOf = (
+  context: CommandContext,
+  trigger: Trigger,
+  plan: EvalPlan,
+): CommandContext => ({
+  ...context,
+  command: "eval run",
+  positionals: [],
+  values: evalRunValuesOf(context, trigger, plan),
+});
 
 /** The run, once the plan was admitted; the failure it came to, if any. */
 async function ranOf(
@@ -119,19 +131,14 @@ async function ranOf(
   trigger: Trigger,
   plan: EvalPlan,
 ): Promise<CommandOutcome> {
-  const run: CommandContext = {
-    ...context,
-    command: "eval run",
-    positionals: [],
-    values: evalRunValuesOf(context, trigger, plan),
-  };
+  const run = runContextOf(context, trigger, plan);
   const loaded = await loadCliApplication(run);
   const only = typeof plan.selection === "string" ? undefined : plan.selection;
   if (only !== undefined) await checkNamedSuites(run, loaded.application, only, trigger);
   return runAllOf(run, loaded, undefined, {
     trigger: plan.judge,
-    ...(only === undefined ? {} : { only }),
-    ...(plan.driftMinSamples === undefined ? {} : { driftMinSamples: plan.driftMinSamples }),
+    only,
+    driftMinSamples: plan.driftMinSamples,
   });
 }
 

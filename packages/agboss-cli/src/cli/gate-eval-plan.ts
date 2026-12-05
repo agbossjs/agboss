@@ -86,7 +86,7 @@ function limitsOf(
   };
 }
 
-/** Where the replay cache is forbidden — a schedule, a release, a holdout run — and a line of the trigger asks for it: refused. */
+/** Where the replay cache is forbidden — a schedule, a release (the only triggers a holdout run is on) — and a line of the trigger asks for it: refused. */
 function refuseReplay(trigger: Trigger, lines: NonNullable<TriggerGate["eval"]>): void {
   const asked =
     lines.replayCacheTtl === undefined ? 0 : durationOf("replayCacheTtl", lines.replayCacheTtl);
@@ -102,7 +102,8 @@ function replayTtlOf(
   trigger: Trigger,
   lines: NonNullable<TriggerGate["eval"]>,
 ): number {
-  if (trigger === "release" || trigger === "schedule" || lines.holdout === true) {
+  // a hidden set is asked for on a release or a schedule only (the policy refuses it elsewhere), so these two are the forbidden triggers
+  if (trigger === "release" || trigger === "schedule") {
     refuseReplay(trigger, lines);
     return 0;
   }

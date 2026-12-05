@@ -176,6 +176,9 @@ describe("#1467: gate --pr reads the pull request's tree as data", () => {
       pending: string[];
     };
     expect(result.deferred).toContain("eval");
+    expect(result.deferred.filter((one) => one === "eval")).toHaveLength(1);
+    expect(call.stderr).toContain("ok: gate run pull-request --pr — ");
+    expect(call.stderr).toContain("(deferred: language, eval");
     expect(result.stages.map((one) => one.stage)).not.toContain("eval");
     expect(result.pending).not.toContain("eval");
     expect((envelope(call).warnings as string[]).join("\n")).toContain(

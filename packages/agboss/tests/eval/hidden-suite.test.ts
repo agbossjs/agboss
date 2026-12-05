@@ -51,7 +51,7 @@ const recording = (mode: "record" | "auto" | "record-stale" | undefined) => {
 describe("hiddenSuiteOf", () => {
   it("carries over the allow-list and nothing else: the hidden cases only, no dataset, no pin, no cassette", () => {
     const clone = hiddenSuiteOf(NodeSuite, CASES);
-    const meta = clone === undefined ? undefined : evalSuiteOf(clone);
+    const meta = evalSuiteOf(clone);
 
     expect(meta).toMatchObject({
       name: "node-eval-suite",
@@ -70,7 +70,7 @@ describe("hiddenSuiteOf", () => {
       "modelCassette",
     ])
       expect(meta, key).not.toHaveProperty(key);
-    expect(clone?.name).toBe(NodeSuite.name);
+    expect(clone.name).toBe(NodeSuite.name);
   });
 
   it("leaves the suite the project wrote as it is", () => {
@@ -86,7 +86,7 @@ describe("hiddenSuiteOf", () => {
   it("a suite of a workflow keeps its start", () => {
     const clone = hiddenSuiteOf(WorkflowSuite, []);
 
-    expect(clone === undefined ? undefined : evalSuiteOf(clone)).toMatchObject({
+    expect(evalSuiteOf(clone)).toMatchObject({
       name: "workflow-eval-suite",
       start: AskWorkflowStart,
     });
@@ -104,14 +104,11 @@ describe("hiddenSuiteOf", () => {
     },
   );
 
-  it("a class that is no suite has no clone", () => {
-    expect(
-      hiddenSuiteOf(
-        class Plain {
-          readonly x = 1;
-        },
-        CASES,
-      ),
-    ).toBeUndefined();
+  it("a class that is no suite is refused with the code", () => {
+    class Plain {
+      readonly x = 1;
+    }
+
+    expect(() => hiddenSuiteOf(Plain, CASES)).toThrow(HoldoutUnavailableError);
   });
 });

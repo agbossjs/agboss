@@ -59,10 +59,10 @@ function nodeOf(
 const recordsCassette = (meta: EvalSuiteMeta): boolean =>
   meta.modelCassette !== undefined && meta.modelCassette.mode !== "replay";
 
-/** A class of the suite with only `cases` and no cassette; none when `suite` is no `@EvalSuite`. */
-export function hiddenSuiteOf(suite: Class, cases: readonly EvalCase[]): Class | undefined {
+/** A class of the suite with only `cases` and no cassette; a class that is no `@EvalSuite`, or a suite with neither a start nor a target, is refused (`run-failed`). */
+export function hiddenSuiteOf(suite: Class, cases: readonly EvalCase[]): Class {
   const meta = evalSuiteOf(suite);
-  if (meta === undefined) return undefined;
+  if (meta === undefined) throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
   if (recordsCassette(meta))
     throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RecordsCassette });
   class HiddenSuite {
@@ -72,7 +72,8 @@ export function hiddenSuiteOf(suite: Class, cases: readonly EvalCase[]): Class |
   const common = commonOf(meta);
   if (meta.target !== undefined)
     return EvalSuite({ ...common, ...nodeOf(meta), target: meta.target, cases })(HiddenSuite);
-  if (meta.start === undefined) return undefined;
+  if (meta.start === undefined)
+    throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
   return EvalSuite({
     ...common,
     start: meta.start,
