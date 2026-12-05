@@ -21,7 +21,7 @@ export default defineConfig({
     include: [
       "tests/cli/{approve,eval-intent}.test.ts",
       "tests/eval/{intent-attribution,find-provenance,judge-gate-exit-codes,migrate-cases,judge-fixtures-cli}.test.ts",
-      "tests/cli/eval-migrate-cases.test.ts",
+      "tests/cli/eval*.test.ts",
       "tests/cli/{approve-waiver,signers,trust-commands-inprocess}.test.ts",
     ],
     // a hang of an async test is vitest's to end (the mutant is then Killed), never Stryker's Timeout (#1367)
