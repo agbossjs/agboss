@@ -72,10 +72,13 @@ describe("replayReportOf", () => {
   });
 
   it("a decision with an empty list of invalidations says none", () => {
-    const report = replayReportOf(sessionOf([decision({ reason: "x", invalidations: [] })]), "s");
+    const report = replayReportOf(
+      sessionOf([decision({ reason: "manifest", invalidations: [] })]),
+      "s",
+    );
 
     expect(report.decisions).toEqual([
-      { kind: "run", case: "c", run: 1, outcome: "live", reason: "x" },
+      { kind: "run", case: "c", run: 1, outcome: "live", reason: "manifest" },
     ]);
   });
 

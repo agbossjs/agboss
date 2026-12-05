@@ -3,10 +3,13 @@
  * the in-memory saver's write awaits before it stores, so the refusal brackets the await.
  */
 import type { RunnableConfig } from "@langchain/core/runnables";
-import { emptyCheckpoint, type SerializerProtocol } from "@langchain/langgraph";
+import { emptyCheckpoint } from "@langchain/langgraph";
 import { describe, expect, it } from "vitest";
 import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
 import { InMemoryCheckpointSaver } from "../../src/infrastructure/in-memory-checkpoint-saver.js";
+
+/** What the saver serialises with: LangGraph's own serializer protocol, named through the saver's constructor. */
+type Serde = NonNullable<ConstructorParameters<typeof InMemoryCheckpointSaver>[0]>;
 
 /** A saver whose serialising waits for `release()` once `hold()` was called, so an erasure can complete in between. */
 function slowSaver(): {
@@ -24,7 +27,7 @@ function slowSaver(): {
   const reached = new Promise<void>((resolve) => {
     reach = resolve;
   });
-  const serde: SerializerProtocol = {
+  const serde: Serde = {
     dumpsTyped: async (value) => {
       if (held) {
         reach();
@@ -32,7 +35,10 @@ function slowSaver(): {
       }
       return ["json", new TextEncoder().encode(JSON.stringify(value))];
     },
-    loadsTyped: (_type, data) => JSON.parse(new TextDecoder().decode(data)) as unknown,
+    loadsTyped: (_type, data) =>
+      Promise.resolve(
+        JSON.parse(typeof data === "string" ? data : new TextDecoder().decode(data)) as unknown,
+      ),
   };
   return {
     saver: new InMemoryCheckpointSaver(serde),
