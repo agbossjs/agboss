@@ -39,6 +39,8 @@ export default defineConfig({
       "tests/infrastructure/pause-records-shapes-units.test.ts",
       // #1471: the in-memory pause store anonymises an actor
       "tests/infrastructure/pause-store-actors-units.test.ts",
+      // #1471 D25: a pause of an erased tree is refused
+      "tests/infrastructure/sqlite/pause-erased-write.test.ts",
       "tests/channels/pause-step{,-deadline,-working-time}.test.ts",
       // #1356: the answer permit
       "tests/channels/pause-permit-unresolved.test.ts",

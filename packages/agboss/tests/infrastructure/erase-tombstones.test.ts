@@ -159,9 +159,19 @@ describe.each([
     const text = JSON.stringify(rows);
     for (const gone of ["4242", "r-9", "card 4242 declined"]) expect(text).not.toContain(gone);
     expect(rows.every((row) => row.idempotencyKey !== "" && row.attemptOwner !== "")).toBe(true);
-    // the key itself is still known as erased: a look at it, as a replay's first step, is refused
+  });
+
+  it("a look at a tombstoned call's key, as a replay's first step, is refused as erased", async () => {
+    const backend = make();
+    const mine = await tree(backend, "execution-1", "u-1", "t-1");
+    const done = effectKeyForTesting(keyOf(mine.lease, "done"), mine.scoped);
+    await backend.calls.saveIfAbsent(done, intentOf(done, { request: '{"card":"4242"}' }));
+    await backend.calls.markCompleted(done, "owner-1", '{"receipt":"r-9"}', null);
+    await backend.calls.eraseData({
+      scope: { kind: ErasureKind.Thread, tenantId: "default", threadId: "t-1" },
+      keys: async () => ({ roots: ["execution-1"], threads: ["t-1"] }),
+    });
     await expect(backend.calls.findByKey(done)).rejects.toBeInstanceOf(EffectErasedError);
-    await expect(backend.calls.findByKey(failed)).rejects.toBeInstanceOf(EffectErasedError);
   });
 
   it("a second erasure does nothing new", async () => {

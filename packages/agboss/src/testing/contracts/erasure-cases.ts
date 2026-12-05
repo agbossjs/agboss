@@ -144,20 +144,9 @@ const planCase = (target: ErasureTarget): ErasureCase => ({
     }),
 });
 
-/**
- * Writers that, today, a store lets through after its tree's erasure (`erased_at`): each waits for its fix and is registered
- * as one that must fail, so it turns red the day the store refuses it.
- */
-const NO_FENCE =
-  "SQLite store does not check the tree's erased_at in its write (reported to main, #1472)";
-const KNOWN_LATE: ReadonlyMap<string, string> = new Map(
-  ["a pause"].map((name) => [name, NO_FENCE]),
-);
-
 /** An instance frozen inside a write when its tree's owner is erased: when it thaws, the write leaves nothing in the rows. */
 const lateCase = (target: ErasureTarget, writer: LateWriter): ErasureCase => ({
   name: `${writer.name}, written by an instance frozen when its owner's erasure ran, leaves nothing in the rows when it thaws`,
-  ...(KNOWN_LATE.has(writer.name) ? { knownFailing: KNOWN_LATE.get(writer.name) ?? "" } : {}),
   run: () =>
     inWorld(target, async (world) => {
       const leases = await plantAll(world.world.stores, world.ledger);

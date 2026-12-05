@@ -1,3 +1,4 @@
+import { refusedIfErased } from "./sqlite-erasure-late.js";
 import type {
   PauseTimeoutChange,
   PauseNoticeFacts,
@@ -41,6 +42,7 @@ import { SqlitePausePollStore } from "./sqlite-pause-polls.js";
 export class SqlitePauseStore extends SqlitePausePollStore {
   async findOrCreateByStepKey(pause: PauseRecord): Promise<PauseRecord> {
     const found = this.connection.transaction((): PauseRecord => {
+      refusedIfErased(this.connection.database, pause, "openPause");
       const stored = this.pauses.findByStepKey(pause);
       if (stored !== undefined) return stored;
       this.pauses.insert(pause);

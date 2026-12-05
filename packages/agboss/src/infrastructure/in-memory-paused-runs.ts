@@ -1,7 +1,7 @@
 import type { DataMap } from "./data-map.js";
 import { PAUSED_EXECUTION_DATA_MAP } from "./store-data-maps.js";
 import type { PausedExecution } from "../app/paused-runs.js";
-import { threadMapKeyOf } from "./in-memory-database.js";
+import { threadMapKeyOf, type InMemoryDatabase } from "./in-memory-database.js";
 import { assertPausedRunInstants } from "./paused-run-instants.js";
 import { PausedExecutionRepository } from "./paused-execution.repository.js";
 import { InMemoryActors } from "./in-memory-actors.js";
@@ -26,8 +26,11 @@ export abstract class InMemoryPausedRunRepository extends PausedExecutionReposit
    * `actors` is the instance's rewrite table (the in-memory database's own, so every in-memory store of the instance
    * guards its writes by the same rewrites, #1471); a store built by hand has one of its own.
    */
-  constructor(protected readonly actors: InMemoryActors = new InMemoryActors()) {
+  protected readonly actors: InMemoryActors;
+
+  constructor(protected readonly database?: InMemoryDatabase) {
     super();
+    this.actors = database?.actors ?? new InMemoryActors();
   }
 
   ping(): Promise<void> {

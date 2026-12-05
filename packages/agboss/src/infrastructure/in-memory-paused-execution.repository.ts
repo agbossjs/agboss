@@ -44,7 +44,7 @@ export class InMemoryPausedExecutionRepository
   };
 
   constructor(database?: InMemoryDatabase) {
-    super(database?.actors);
+    super(database);
   }
 
   /** The key the write guard works under (#1471). */
