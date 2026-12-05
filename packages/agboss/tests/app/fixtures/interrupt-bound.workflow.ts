@@ -32,7 +32,8 @@ export class BoundNoteDto {
 @Tool({
   name: "hang-tool",
   description: "Waits for an abort",
-  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: BoundNoteDto,
   output: BoundNoteDto,
   deps: [ExecutionContext],
@@ -93,9 +94,7 @@ export class BoundFinish {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   defaults: { models: { maxTokens: 100, temperature: 0 }, tools: { maxToolCalls: 3 } },
-  flow: [onStart(BoundStart)
-    .toAgent(BoundAgent)
-    .toFinish(BoundFinish)],
+  flow: [onStart(BoundStart).toAgent(BoundAgent).toFinish(BoundFinish)],
 })
 export class BoundWorkflow {}
 

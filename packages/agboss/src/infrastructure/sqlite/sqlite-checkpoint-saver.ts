@@ -146,7 +146,7 @@ export class SqliteCheckpointSaver
           );
       });
     });
-    return configOf(threadId, namespace, checkpoint.id);
+    return configOf(threadId, namespace, checkpoint.id, config);
   }
 
   async putWrites(

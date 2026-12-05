@@ -35,3 +35,28 @@ export function rootExecutionIdOf(
 /** The child thread `<parentThreadId>/child/<executionId>`. */
 export const childThreadOf = (parentThreadId: string, executionId: string): string =>
   `${parentThreadId}${CHILD_THREAD_SEPARATOR}${executionId}`;
+
+/**
+ * The tenant a checkpoint config names (Decision 141): none → `undefined` (the default tenant), a non-empty text → it, and
+ * one that is present but empty or no text fails closed — never read as the default tenant.
+ */
+export function tenantIdOf(
+  configurable: Readonly<Record<string, unknown>> | undefined,
+): string | undefined {
+  const tenant: unknown = configurable?.tenant_id;
+  if (tenant === undefined) return undefined;
+  if (typeof tenant === "string" && tenant !== "") return tenant;
+  throw new TypeError("a checkpoint config's configurable.tenant_id must be a non-empty string");
+}
+
+/** The tenant and root a config names, as the keys a returned config carries on (absent ones are not added). */
+export function tenantAndRootOf(
+  configurable: Readonly<Record<string, unknown>> | undefined,
+): Record<string, string> {
+  const tenant = tenantIdOf(configurable);
+  const root: unknown = configurable?.[ROOT_EXECUTION_ID_KEY];
+  return {
+    ...(tenant === undefined ? {} : { tenant_id: tenant }),
+    ...(typeof root === "string" && root !== "" ? { [ROOT_EXECUTION_ID_KEY]: root } : {}),
+  };
+}

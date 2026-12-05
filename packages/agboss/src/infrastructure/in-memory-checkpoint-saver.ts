@@ -13,7 +13,7 @@ import {
   type LatestByStepCheckpointSaver,
 } from "./latest-by-step.js";
 import { erasedWriteOf } from "./erasure-write.js";
-import { ROOT_EXECUTION_ID_KEY, rootExecutionIdOf } from "./checkpoint-threads.js";
+import { ROOT_EXECUTION_ID_KEY, rootExecutionIdOf, tenantAndRootOf } from "./checkpoint-threads.js";
 import { newestFirstByCodePoint } from "./in-memory-checkpoint-order.js";
 
 /** The steps of a thread's namespace by checkpoint id, and the newest by `(step, id)` of them. */
@@ -104,6 +104,7 @@ export class InMemoryCheckpointSaver extends MemorySaver implements LatestByStep
   override async putWrites(
     ...[config, ...rest]: Parameters<MemorySaver["putWrites"]>
   ): Promise<void> {
+    tenantAndRootOf(config.configurable); // a tenant that is present and invalid fails closed
     await this.#bracketed(config, "putCheckpointWrites", () => super.putWrites(config, ...rest));
     this.#noteRoot(config);
   }
@@ -111,6 +112,7 @@ export class InMemoryCheckpointSaver extends MemorySaver implements LatestByStep
   override async put(
     ...[config, checkpoint, metadata]: Parameters<MemorySaver["put"]>
   ): Promise<RunnableConfig> {
+    const named = tenantAndRootOf(config.configurable); // a tenant that is present and invalid fails closed
     const stored = await this.#bracketed(config, "putCheckpoint", () =>
       super.put(config, checkpoint, metadata),
     );
@@ -121,7 +123,7 @@ export class InMemoryCheckpointSaver extends MemorySaver implements LatestByStep
     const index = namespaces.get(namespace) ?? new StepIndex();
     namespaces.set(namespace, index);
     index.note(checkpoint.id, stepOf(metadata));
-    return stored;
+    return { configurable: { ...stored.configurable, ...named } };
   }
 
   /** Executes the data map's erasure for the scope (#1471, ADR-0037): the threads of its trees, whole. */

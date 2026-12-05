@@ -32,14 +32,20 @@ const put = (saver: OrderedCheckpointSaver, parent: RunnableConfig, id: string, 
 describe("#1472: the thread of a config", () => {
   it("keeps the tenant the config names, and names none when it names none", () => {
     expect(threadOf(config("t-a", "r-1"), OUT_OF_ORDER)).toStrictEqual({
-      configurable: { thread_id: "r-1", checkpoint_ns: OUT_OF_ORDER, tenant_id: "t-a" },
+      configurable: {
+        thread_id: "r-1",
+        checkpoint_ns: OUT_OF_ORDER,
+        tenant_id: "t-a",
+        root_execution_id: "r-1",
+      },
     });
     expect(threadOf(config(undefined, "r-1"), "")).toStrictEqual({
-      configurable: { thread_id: "r-1", checkpoint_ns: "" },
+      configurable: { thread_id: "r-1", checkpoint_ns: "", root_execution_id: "r-1" },
     });
-    expect(threadOf({ configurable: { tenant_id: 7, thread_id: "r-1" } }, "")).toStrictEqual({
-      configurable: { thread_id: "r-1", checkpoint_ns: "" },
-    });
+    // present and invalid: fails closed, never read as the default tenant
+    expect(() => threadOf({ configurable: { tenant_id: 7, thread_id: "r-1" } }, "")).toThrow(
+      /tenant_id/,
+    );
   });
 });
 
