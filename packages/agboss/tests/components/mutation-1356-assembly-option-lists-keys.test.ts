@@ -48,6 +48,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "endpoints",
       "executionLimits",
       "isolatedWorker",
+      "deployment",
       "retention",
       "tenantContext",
       "executionContext",
@@ -57,6 +58,9 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "defaults",
     ],
     nested: {
+      deployment: {
+        keys: ["heartbeatInterval", "livenessTtl", "scaleToZero", "allowScaledToZeroOlderBuilds"],
+      },
       executionLimits: {
         keys: ["childClaimTimeout", "shutdownTimeout", "maxConcurrentSteps", "compensationTimeout"],
       },
