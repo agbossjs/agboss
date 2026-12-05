@@ -1093,8 +1093,22 @@ temporary file, then a rename), never through a link; a folder (or one above it)
 (`[eval.cache-tracked-in-git]` at `gate check`), is refused as a whole. The trigger decides whether the cache may be read at
 all: a person's own run, for `eval.replayCacheTtl` of `gates.yaml` (24 hours when it says none); `protected`, only when the
 policy opts in, bounded by that ttl (default `0`: none, so a vendor's silent drift is never masked); a pull request, only from
-a cache an attester signed (not available yet: its replay is off); a release, a schedule and a holdout run, never.
-`--no-replay-cache` turns it off anywhere; `agboss gate run` takes its ttl from the policy alone, never from a flag.
+a cache an attester signed (below), for the ttl of the base branch's policy (never the pull request's own `gates.yaml`) or 24 hours, and never longer than 24 hours; a release, a schedule and a holdout run, never.
+`--no-replay-cache` turns it off anywhere; `agboss gate run` takes its ttl from the policy alone, never from a flag. The ttl
+is `eval.replayCacheTtl` of `gates.yaml`, or `gates.<trigger>.eval.replayCacheTtl` for one trigger.
+
+**The attested cache on a pull request** (decision 142). A pull request cannot trust a cache its own working tree could have
+written, so `agboss gate run protected` signs one: after the eval stage, where `--attest-key` (or `AGBOSS_ATTESTER_KEY_PATH`,
+CI's own key, no hardware) and a `signers.jsonl` are present, it writes `.agboss/eval-cache/cache-attestation.json` — the
+SHA-256 of the raw bytes — taken when this run's stores wrote each file, never read back, and never for a file only read or planted — of the flat cache files (`replay-step-*`, `replay-run-*`, `replay-judge-*`, `judge-gate-*`; never a
+link, a folder or the attestation itself), signed by an `attester` in the SSHSIG namespace `agboss.eval-cache.v1` and bound to
+the registry's genesis and sequence. CI on `main` saves the folder; the pull request's job restores it read-only and never
+writes it. A pull request (`--base <ref>`) checks the signature against the **base branch's** `signers.jsonl` and the external
+pin (`AGBOSS_SIGNERS_ROOT`, `AGBOSS_SIGNERS_CHECKPOINT`) with `node:crypto` alone, then holds the raw bytes of each file to
+its signed digest before parsing it, then makes the usual checks of an entry. A missing, broken, forged or linked attestation,
+a signature of another namespace or registry, a retired or revoked attester, and a file the attestation does not list or one
+changed after it, each leave the cache untrusted: the run goes live (a forged one with a `[eval.cache-attestation]`
+warning), never on an unsigned cache. `agboss eval prune-cache` leaves the attestation in place; a pruned file it lists is a miss.
 
 ## Which nodes a case checked: `agboss eval coverage`
 

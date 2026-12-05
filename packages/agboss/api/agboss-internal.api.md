@@ -548,6 +548,21 @@ export type BundleRead = {
 };
 
 // @public
+export const cacheAttestationPayloadOf: (cacheDigest: string, registryGenesisHash: string, registrySequence: number) => string;
+
+// @public
+export function cacheAttestationProblemOf(file: EvalCacheAttestationFile, registry: VerifiedRegistry): string | undefined;
+
+// @public
+export function cacheBodyOf(entries: Readonly<Record<string, string>>, attestedAt: string, commitHash: string): EvalCacheBody;
+
+// @public
+export const cacheDigestOf: (file: EvalCacheBody) => string;
+
+// @public
+export function cacheEntryProblemOf(file: EvalCacheAttestationFile, name: string, bytes: Uint8Array): string | undefined;
+
+// @public
 export function calibrateJudges(report: EvalRunReport, labels: readonly EvalLabel[]): EvalCalibrationResult;
 
 // @public
@@ -1241,7 +1256,7 @@ export enum DurableExecutionStatus {
 export function durableStatusOf(state: DurableExecutionState): A2ATaskStatus | undefined;
 
 // @public
-export const effectiveTtlOf: (trigger: JudgeGateTrigger, policyTtlMs: number) => number;
+export const effectiveTtlOf: (trigger: JudgeGateTrigger, policyTtlMs: number, isAttested?: boolean) => number;
 
 // @public
 export function envResolverOf(overrides: readonly EnvOverrides<EnvContract>[], processEnv?: NodeJS.ProcessEnv): (contract: EnvContract) => unknown;
@@ -1250,7 +1265,39 @@ export function envResolverOf(overrides: readonly EnvOverrides<EnvContract>[], p
 export type ErrorDetails = Readonly<Record<string, unknown>>;
 
 // @public
+export const EVAL_CACHE_ATTESTATION_FILE = "cache-attestation.json";
+
+// @public
+export const EVAL_CACHE_ATTESTATION_NAMESPACE = "agboss.eval-cache.v1";
+
+// @public
+export const EVAL_CACHE_ATTESTATION_SCHEMA = 1;
+
+// @public
 export const EVAL_DRAFTS_KIND = "agboss.eval-drafts";
+
+// @public
+export interface EvalCacheAttestation {
+    readonly registryGenesisHash: string;
+    readonly registrySequence: number;
+    readonly signature: string;
+    readonly signer: string;
+}
+
+// @public
+export interface EvalCacheAttestationFile extends EvalCacheBody {
+    // (undocumented)
+    readonly attestation: EvalCacheAttestation;
+}
+
+// @public
+export interface EvalCacheBody {
+    readonly attestedAt: string;
+    readonly commitHash: string;
+    readonly entries: Readonly<Record<string, string>>;
+    // (undocumented)
+    readonly schema: typeof EVAL_CACHE_ATTESTATION_SCHEMA;
+}
 
 // @public
 export type EvalCalibrationResult = {
@@ -2289,6 +2336,9 @@ export interface InventoryDifference {
 export function inventoryOf(directory: string): Promise<Record<string, string>>;
 
 // @public
+export const isAttestedCacheName: (name: string) => boolean;
+
+// @public
 export const isCacheBypassed: (ttlMs: number) => boolean;
 
 // @public
@@ -2903,6 +2953,9 @@ export interface PackageProvenanceSummary {
     // (undocumented)
     readonly version: string;
 }
+
+// @public
+export function parseCacheAttestation(raw: unknown): EvalCacheAttestationFile | undefined;
 
 // @public
 export function parseDatasetRecords(path: string, text: string): DatasetRead;
@@ -4717,6 +4770,8 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "records".
 // src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "buckets".
 // src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "intentChangeProposals".
+// src/eval/replay/attestation.ts - (ae-undocumented) Missing documentation for "schema".
+// src/eval/replay/attestation.ts - (ae-undocumented) Missing documentation for "attestation".
 // src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "kind".
 // src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "suite".
 // src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "caseName".

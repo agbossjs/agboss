@@ -120,15 +120,28 @@ export enum JudgeGateTrigger {
   Local = "local",
 }
 
+/** The longest a pull request trusts an attested cache: a day, whatever the policy says (#863 part C). */
+export const PULL_REQUEST_MAX_TTL_MS = 24 * 60 * 60 * 1000;
+
 /**
- * The ttl a trigger allows: `0` on `pull-request`, `protected`, `release` and `schedule`, else the
- * policy's. The cache is read from the working tree, which a change under review can write: only a
- * person's own `local` run may trust it.
+ * The ttl a trigger allows: `0` on `protected`, `release` and `schedule`, else the policy's. The cache is read from the
+ * working tree, which a change under review can write: only a person's own `local` run may trust it, and a `pull-request`
+ * only where an attester signed the files of the cache (`isAttested`, #863 part C: the caller checked the signature
+ * against the base branch's registry).
  */
-export const effectiveTtlOf = (trigger: JudgeGateTrigger, policyTtlMs: number): number =>
-  trigger === JudgeGateTrigger.PullRequest ||
-  trigger === JudgeGateTrigger.Protected ||
-  trigger === JudgeGateTrigger.Release ||
-  trigger === JudgeGateTrigger.Schedule
-    ? 0
-    : policyTtlMs;
+export const effectiveTtlOf = (
+  trigger: JudgeGateTrigger,
+  policyTtlMs: number,
+  isAttested = false,
+): number => {
+  switch (trigger) {
+    case JudgeGateTrigger.PullRequest:
+      return isAttested ? Math.min(policyTtlMs, PULL_REQUEST_MAX_TTL_MS) : 0;
+    case JudgeGateTrigger.Protected:
+    case JudgeGateTrigger.Release:
+    case JudgeGateTrigger.Schedule:
+      return 0;
+    case JudgeGateTrigger.Local:
+      return policyTtlMs;
+  }
+};

@@ -1,5 +1,3 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import {
   checkEvalSuite,
   effectiveTtlOf,
@@ -12,7 +10,6 @@ import {
   unapprovedFixtureProblems,
   type BuiltApplication,
   type FoundEvalSuite,
-  type JudgeGateStore,
   type JudgeGateVerdict,
 } from "@agboss/core/internal";
 import type { Class } from "@agboss/core";
@@ -21,7 +18,10 @@ import { textOption, flagOption, trustedEnvOf, type CommandContext } from "../cl
 import { unapprovedFixturesError } from "./judge-gate-errors.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { analyse } from "./approve-analysis.js";
+import { attestedCacheFor } from "./cache-attestation.js";
 import { fixturesFileOf, requireSignedFixtures } from "./judge-gate-fixtures.js";
+import { policyTextOf } from "./policy-text.js";
+import { storeOf } from "./judge-gate-store.js";
 import { judgeGateTriggerOf } from "./judge-gate-trust.js";
 
 /**
@@ -44,11 +44,10 @@ const COMMAND = "eval run";
 /** What a person's own local run reuses a reliable verdict for when neither `--judge-gate-ttl` nor `gates.yaml` says (decision 96): 24 hours, so a repeat costs $0. */
 export const DEFAULT_LOCAL_TTL_MS = 24 * 60 * 60 * 1000;
 
-/** `judgeGateTtl` of `gates.yaml` (`eval.judgeGateTtl`, else the project-wide line), in milliseconds; the local default where it says none. */
-function policyTtlOf(root: string): number {
-  const file = ["gates.yaml", "gates.yml"].map((name) => join(root, name)).find(existsSync);
-  if (file === undefined) return DEFAULT_LOCAL_TTL_MS;
-  const policy = policyOfYaml(readFileSync(file, "utf8")) as {
+/** `judgeGateTtl` of a `gates.yaml` text (`eval.judgeGateTtl`, else the project-wide line), in milliseconds; the local default where it says none. */
+function policyTtlOf(text: string | undefined): number {
+  if (text === undefined) return DEFAULT_LOCAL_TTL_MS;
+  const policy = policyOfYaml(text) as {
     judgeGateTtl?: unknown;
     eval?: { judgeGateTtl?: unknown };
   } | null;
@@ -56,16 +55,22 @@ function policyTtlOf(root: string): number {
   return given === undefined ? DEFAULT_LOCAL_TTL_MS : (judgeGateTtlOf(given) ?? 0);
 }
 
-export function ttlOf(context: CommandContext, root: string, trigger: JudgeGateTrigger): number {
+export function ttlOf(
+  context: CommandContext,
+  root: string,
+  trigger: JudgeGateTrigger,
+  isAttested = false,
+): number {
   const given = textOption(context.values, "judge-gate-ttl");
-  const ttl = given === undefined ? policyTtlOf(root) : judgeGateTtlOf(given);
+  const ttl =
+    given === undefined ? policyTtlOf(policyTextOf(context, root, trigger)) : judgeGateTtlOf(given);
   if (ttl === undefined)
     throw usageError(
       COMMAND,
       "usage.option-value",
       `option --judge-gate-ttl needs a duration (30m, 24h, 7d) or 0, got "${given ?? ""}"`,
     );
-  return effectiveTtlOf(trigger, ttl);
+  return effectiveTtlOf(trigger, ttl, isAttested);
 }
 
 function runsOf(context: CommandContext): number {
@@ -141,26 +146,6 @@ function coverageProblemsOf(
   );
 }
 
-/** The file store of verdicts in `.agboss/eval-cache/`. */
-export function storeOf(root: string, ttlMs: number): JudgeGateStore {
-  const dir = join(root, ".agboss", "eval-cache");
-  return {
-    ttlMs,
-    now: new Date(),
-    read: (key: string): unknown => {
-      try {
-        return JSON.parse(readFileSync(join(dir, key), "utf8")) as unknown;
-      } catch {
-        return undefined;
-      }
-    },
-    write: (key: string, entry: unknown): void => {
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, key), `${JSON.stringify(entry, null, 2)}\n`);
-    },
-  };
-}
-
 /** The first judge that may not score, as the exit-8 error that says why. */
 function blockOf(verdicts: readonly JudgeGateVerdict[]): CliError | undefined {
   const one = verdicts.find((verdict) => verdict.report.outcome !== JudgeGateOutcome.Reliable);
@@ -193,6 +178,7 @@ export async function judgeGateOf(
       ? JudgeGateProfile.Strict
       : JudgeGateProfile.Bootstrap;
   const analysed = await analyse(context);
+  const attested = attestedCacheFor(context, analysed.root, trigger);
   requireSignedFixtures(
     found.file,
     judges.map((one) => one.meta.name),
@@ -209,7 +195,12 @@ export async function judgeGateOf(
       if (surface === undefined) throw new Error(`no surface for judge ${judge}`);
       return surface.hash;
     },
-    store: storeOf(analysed.root, ttlOf(context, analysed.root, trigger)),
+    store: storeOf(
+      analysed.root,
+      ttlOf(context, analysed.root, trigger, attested.isAttested),
+      attested.file,
+      attested.isReadOnly,
+    ),
   });
   const blocked = blockOf(verdicts);
   if (blocked !== undefined) throw blocked;

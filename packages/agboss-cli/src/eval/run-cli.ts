@@ -20,7 +20,7 @@ import { checkAllOptions, runAllOf } from "./run-all.js";
 import { concurrencyOf, runOptionsOf, runsOf, suiteOf, tierOf } from "./run-options.js";
 import { finishedOf } from "./run-settle.js";
 import { gateWarningsOf, isGateSkipped, triggerOf } from "./judge-gate-cli.js";
-import { runReplayTtlOf, replaySessionOf } from "./replay-cli.js";
+import { attestedOfRun, runReplayTtlOf, replaySessionOf } from "./replay-cli.js";
 import { rootOf } from "./surfaces-cli.js";
 import {
   buildOf,
@@ -54,12 +54,17 @@ async function runOneOf(
   chaos: ChaosOptions | undefined,
 ): Promise<CommandOutcome> {
   const options = runOptionsOf(context, runsOf(context), chaos);
-  const ttlMs = runReplayTtlOf(context, rootOf(context, loaded.path.file), triggerOf(context));
+  const root = rootOf(context, loaded.path.file);
+  const trigger = triggerOf(context);
+  const attested = attestedOfRun(context, root, trigger);
+  const ttlMs = runReplayTtlOf(context, root, trigger, attested);
   const shared: Shared = {
     meter: meterOf(options),
     workers: new EvalWorkers(concurrencyOf(context, chaos)),
     replay:
-      ttlMs > 0 ? await replaySessionOf(context, loaded, [found], { ttlMs, chaos }) : undefined,
+      ttlMs > 0
+        ? await replaySessionOf(context, loaded, [found], { ttlMs, chaos, attested })
+        : undefined,
   };
   if (isNodeSuite(found)) {
     for (const [given, option] of [

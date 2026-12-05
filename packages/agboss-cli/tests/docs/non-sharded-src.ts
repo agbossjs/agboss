@@ -257,6 +257,17 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/eval/replay-cli.ts", "src/eval/replay-store.ts"],
   ),
   ...reviewed(
+    "the CLI's half of the attested eval cache (#863 PR C, decision 142): `cache-attestation.ts` finds the base branch's signers registry at its external pin and hands it, with the attestation read by `cache-attestation-files.ts` (a regular file or nothing, never a link), to the core's `cacheAttestationProblemOf`; `gate-cache-attest.ts` signs at the end of the protected gate — what makes an attestation count (the namespace, the registry's genesis, an attester that is neither retired before nor revoked, the signature, the raw bytes of every listed file) is decided by the core's shard `replay` (`src/eval/replay/attestation.ts`), so these files hold glue and file access; every attack — forged signature, wrong namespace, wrong genesis, retired or revoked signer, a file added or changed after the attestation, a linked attestation, an attestation a pull request wrote itself — is pinned by tests/eval/cache-attestation.test.ts and tests/cli/gate-cache-attest.test.ts",
+    [
+      "src/eval/cache-attestation.ts",
+      "src/eval/cache-attestation-files.ts",
+      "src/eval/judge-gate-store.ts",
+      "src/cli/gate-cache-attest.ts",
+      "src/eval/vouched-cache.ts",
+      "src/eval/policy-text.ts",
+    ],
+  ),
+  ...reviewed(
     "the failure codes of the supply-chain stage (#1485) and of a project's tsconfig a digest or a check cannot take (#1467): `cli-codes` rows (a code, what it means, what to do) that the codes test holds against the source; the stage, the verification and the refusal are mutated by their shards, and these rows decide nothing",
     ["src/cli/cli-codes-source.ts", "src/cli/cli-codes-supply-chain.ts"],
   ),

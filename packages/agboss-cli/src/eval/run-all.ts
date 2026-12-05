@@ -70,7 +70,7 @@ export interface GatedRun {
   /** The policy's `driftMinSamples` (#866): a floor over each suite's own. */
   readonly driftMinSamples?: number;
   /** The policy's `replayCacheTtl` (#863), in milliseconds: the gate's own line, never a flag; `0`: none. */
-  readonly replayTtlMs?: number;
+  readonly replayTtlMs?: number | undefined;
 }
 
 /** The suites `--all` runs, by name; an application with none is an error (a gate that runs nothing is no gate). */

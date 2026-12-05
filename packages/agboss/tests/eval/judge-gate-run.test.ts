@@ -189,6 +189,19 @@ describe("the verdict cache", () => {
     ])
       expect(effectiveTtlOf(trigger, 24 * hour)).toBe(0);
     expect(effectiveTtlOf(JudgeGateTrigger.Local, 24 * hour)).toBe(24 * hour);
+    // a pull request reads the cache only where an attester signed it (#863 part C); no other trigger ever does
+    expect(effectiveTtlOf(JudgeGateTrigger.PullRequest, 24 * hour, true)).toBe(24 * hour);
+    expect(effectiveTtlOf(JudgeGateTrigger.PullRequest, 24 * hour, false)).toBe(0);
+    // ... for at most a day, whatever the policy says
+    expect(effectiveTtlOf(JudgeGateTrigger.PullRequest, 90 * 24 * hour, true)).toBe(24 * hour);
+    expect(effectiveTtlOf(JudgeGateTrigger.PullRequest, 2 * hour, true)).toBe(2 * hour);
+    for (const trigger of [
+      JudgeGateTrigger.Protected,
+      JudgeGateTrigger.Release,
+      JudgeGateTrigger.Schedule,
+    ])
+      expect(effectiveTtlOf(trigger, 24 * hour, true)).toBe(0);
+    expect(effectiveTtlOf(JudgeGateTrigger.Local, 24 * hour, true)).toBe(24 * hour);
   });
 });
 

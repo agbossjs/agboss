@@ -47,8 +47,8 @@ export function attestationOf(
 const problem = (code: BuildCode, message: string): BuildProblem => ({ code, message });
 
 /** The attestation's declared registry sequence lies between its signer's own addition and the registry's head. */
-function sequenceProblemOf(
-  attestation: BuildAttestation,
+export function sequenceProblemOf(
+  attestation: Pick<BuildAttestation, "registrySequence">,
   signer: { readonly id: string },
   registry: VerifiedRegistry,
 ): BuildProblem | undefined {
@@ -68,8 +68,8 @@ function sequenceProblemOf(
 }
 
 /** A retired attester's earlier attestations stay valid (a rotation); those made after its retirement do not. */
-function retiredProblemOf(
-  attestation: BuildAttestation,
+export function retiredProblemOf(
+  attestation: Pick<BuildAttestation, "registrySequence">,
   signer: { readonly id: string; readonly status: string },
   registry: VerifiedRegistry,
 ): BuildProblem | undefined {

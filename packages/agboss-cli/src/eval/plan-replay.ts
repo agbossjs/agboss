@@ -8,7 +8,7 @@ import {
 import type { CliApplication } from "../cli/cli-application.js";
 import type { CommandContext } from "../cli/context.js";
 import type { PlannedSuite, SuiteReplayPlan } from "./plan-cli.js";
-import { replayAskedOf, replaySessionOf, runReplayTtlOf } from "./replay-cli.js";
+import { attestedOfRun, replayAskedOf, replaySessionOf, runReplayTtlOf } from "./replay-cli.js";
 import { isNodeSuite } from "./run-shared.js";
 import { rootOf } from "./surfaces-cli.js";
 
@@ -59,8 +59,10 @@ export async function replayPlansOf(
   trigger: JudgeGateTrigger,
 ): Promise<readonly PlannedSuite[]> {
   if (!replayAskedOf(context)) return planned;
-  const ttlMs = runReplayTtlOf(context, rootOf(context, loaded.path.file), trigger);
-  const session = await replaySessionOf(context, loaded, suites, { ttlMs });
+  const root = rootOf(context, loaded.path.file);
+  const attested = attestedOfRun(context, root, trigger);
+  const ttlMs = runReplayTtlOf(context, root, trigger, attested);
+  const session = await replaySessionOf(context, loaded, suites, { ttlMs, attested });
   return planned.map((one, at) => {
     const found = suites[at];
     // a suite of a workflow has no run to replay as a whole: its judges' verdicts are known after the run

@@ -36,8 +36,11 @@ export interface EvalPlan {
   readonly holdout?: HoldoutAsk;
   /** `driftMinSamples` (#866): the least executed runs a drift verdict reads from; a suite's own, when higher, stands. */
   readonly driftMinSamples?: number;
-  /** How long a replayed step may be reused, in ms: `0` is always live. Nothing replays on a schedule, a release or a holdout run. */
-  readonly replayTtlMs: number;
+  /**
+   * How long a replayed step may be reused, in ms: `0` is always live, `undefined` is a policy that says nothing (a pull
+   * request then replays an attested cache for 24 hours, a protected ref nothing). Nothing replays on a schedule, a release or a holdout run.
+   */
+  readonly replayTtlMs: number | undefined;
 }
 
 const invalid = (message: string): CliError => new CliError("gate", "gates.invalid", message);
@@ -96,12 +99,15 @@ function refuseReplay(trigger: Trigger, lines: NonNullable<TriggerGate["eval"]>)
     );
 }
 
-/** What the project's lines and the trigger's say of the replay cache; where it is forbidden, none, and asking for it is refused. */
+/**
+ * What the project's lines and the trigger's say of the replay cache; where it is forbidden, none, and asking for it is
+ * refused. `undefined`: the policy says nothing — a pull request replays an attested cache for 24 hours then (decision 142).
+ */
 function replayTtlOf(
   policy: GatesPolicy,
   trigger: Trigger,
   lines: NonNullable<TriggerGate["eval"]>,
-): number {
+): number | undefined {
   // a hidden set is asked for on a release or a schedule only (the policy refuses it elsewhere), so these two are the forbidden triggers
   if (trigger === "release" || trigger === "schedule") {
     refuseReplay(trigger, lines);
@@ -109,7 +115,7 @@ function replayTtlOf(
   }
   if (lines.replayCache === false) return 0;
   const given = lines.replayCacheTtl ?? policy.eval?.replayCacheTtl;
-  return given === undefined ? 0 : durationOf("replayCacheTtl", given);
+  return given === undefined ? undefined : durationOf("replayCacheTtl", given);
 }
 
 /** The hidden set's part of the plan, when the trigger asks for any. */

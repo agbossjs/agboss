@@ -13,9 +13,14 @@ import {
 } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join, relative, sep } from "node:path";
-import type { ReplayStore } from "@agboss/core/internal";
+import {
+  cacheEntryProblemOf,
+  type EvalCacheAttestationFile,
+  type ReplayStore,
+} from "@agboss/core/internal";
 import { trackedCachePathsOf } from "../cli/check-eval-cache.js";
 import { CliError } from "../cli/errors.js";
+import { noteWritten } from "./vouched-cache.js";
 
 /**
  * The replay cache's folder, `.agboss/eval-cache/` of the project (#863, decisions 26 and 40): flat files, written whole
@@ -47,6 +52,12 @@ const isLink = (path: string): boolean => {
   }
 };
 
+/** Whether `path` is a regular file (never a link) no larger than an entry may be. */
+function isSmallFile(path: string): boolean {
+  const stat = lstatSync(path);
+  return stat.isFile() && stat.size <= MAX_ENTRY_BYTES;
+}
+
 /** The cache folder of the project at `root`, checked: no link in it or above it, a real path inside the project. */
 export function checkedCacheDirOf(root: string): string {
   const dir = join(root, ...CACHE);
@@ -76,22 +87,34 @@ export function checkedCacheDirOf(root: string): string {
   return dir;
 }
 
-/** The store over the project's cache folder; the folder is checked here, and again when a file is written. */
-export function replayStoreOf(root: string): ReplayStore {
+/**
+ * The store over the project's cache folder; the folder is checked here, and again when a file is written. With `attested`
+ * (a pull request's, #863 part C) the store is read-only and reads only what the attestation lists: a file's raw bytes
+ * are held to the digest the attester signed before they are parsed, and an entry the attestation does not list, or one
+ * changed after it, is no entry. A pull request never writes the cache it replays from, attested or not (`isReadOnly`).
+ */
+export function replayStoreOf(
+  root: string,
+  attested?: EvalCacheAttestationFile,
+  isReadOnly = false,
+): ReplayStore {
   const dir = checkedCacheDirOf(root);
   return {
     read: (file) => {
       if (!NAME.test(file)) return undefined;
       const path = join(dir, file);
       try {
-        const stat = lstatSync(path);
-        if (!stat.isFile() || stat.size > MAX_ENTRY_BYTES) return undefined;
-        return JSON.parse(readFileSync(path, "utf8")) as unknown;
+        if (!isSmallFile(path)) return undefined;
+        const bytes = readFileSync(path);
+        if (attested !== undefined && cacheEntryProblemOf(attested, file, bytes) !== undefined)
+          return undefined;
+        return JSON.parse(bytes.toString("utf8")) as unknown;
       } catch {
         return undefined;
       }
     },
     write: (file, entry) => {
+      if (attested !== undefined || isReadOnly) return;
       if (!NAME.test(file)) throw new Error("not an entry's file name");
       checkedCacheDirOf(root);
       mkdirSync(dir, { recursive: true });
@@ -108,6 +131,7 @@ export function replayStoreOf(root: string): ReplayStore {
         closeSync(handle);
         handle = undefined;
         renameSync(temporary, path);
+        noteWritten(root, file, text);
       } catch (error) {
         if (handle !== undefined) closeSync(handle);
         try {

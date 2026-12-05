@@ -16,4 +16,11 @@ export const GATE_EVAL_CODES: readonly CliCode[] = [
       "git tracks a file of .agboss/eval-cache/: the cache is derived from one machine's runs and is never committed",
     fix: "git rm --cached -r .agboss/eval-cache, and add .agboss/ to .gitignore",
   },
+  {
+    code: "gate.cache-attest-link",
+    kind: "gate",
+    means:
+      "cache-attestation.json is a link: the eval cache is not attested, and the gate never writes through a link",
+    fix: "remove the link; the protected gate writes the attestation again",
+  },
 ];

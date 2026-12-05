@@ -148,7 +148,7 @@ export interface TrustState {
 }
 
 /** CI has no local pin to fall back on: a registry whose root, minimum sequence and head are not all pinned does not count there. */
-function pinFor(env: NodeJS.ProcessEnv, pin: ReturnType<typeof pinOf>): RegistryPin {
+export function pinFor(env: NodeJS.ProcessEnv, pin: ReturnType<typeof pinOf>): RegistryPin {
   const inCi = env.CI !== undefined && !["", "false", "0"].includes(env.CI);
   return inCi ? { ...pin, requirePin: true } : pin;
 }

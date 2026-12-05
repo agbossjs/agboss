@@ -110,6 +110,21 @@ export {
   type ReplayDecision,
   type ReplayStore,
 } from "./replay/session.js";
+export {
+  cacheAttestationPayloadOf,
+  cacheAttestationProblemOf,
+  cacheBodyOf,
+  cacheDigestOf,
+  cacheEntryProblemOf,
+  EVAL_CACHE_ATTESTATION_FILE,
+  EVAL_CACHE_ATTESTATION_NAMESPACE,
+  EVAL_CACHE_ATTESTATION_SCHEMA,
+  isAttestedCacheName,
+  parseCacheAttestation,
+  type EvalCacheAttestation,
+  type EvalCacheAttestationFile,
+  type EvalCacheBody,
+} from "./replay/attestation.js";
 export { runAskOf as replayRunAskOf } from "./replay/run-replay.js";
 export { judgeReplayManifestOf, nodeReplayManifestOf, type ReplayWorld } from "./replay/world.js";
 export { replayReportOf } from "./replay/report.js";

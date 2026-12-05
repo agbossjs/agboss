@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import {
   checkEvalSuite,
   JudgeGateTrigger,
@@ -14,7 +13,6 @@ import {
   type EvalReplay,
   type EvalRunOptions,
   type FoundEvalSuite,
-  type ReplayDecision,
   type ReplayManifest,
   type ReplayWorld,
 } from "@agboss/core/internal";
@@ -22,6 +20,8 @@ import { tsconfigDigestOf } from "../build.js";
 import { assembleApplication, type CliApplication } from "../cli/cli-application.js";
 import { flagOption, textOption, type CommandContext } from "../cli/context.js";
 import { analyse } from "./approve-analysis.js";
+import { attestedCacheFor, NOT_ATTESTED, type AttestedCache } from "./cache-attestation.js";
+import { policyTextOf } from "./policy-text.js";
 import { DEFAULT_LOCAL_TTL_MS, triggerOf } from "./judge-gate-cli.js";
 import { replayStoreOf } from "./replay-store.js";
 import { runtimeIdentityOf } from "./runtime-identity.js";
@@ -37,17 +37,18 @@ import { rootOf } from "./surfaces-cli.js";
  *   when it says none);
  * - `protected` (`main`): only when the policy opts in with `eval.replayCacheTtl`, bounded by it (default `0`: none), so a
  *   silent drift of a vendor's model is never masked for longer than it names;
- * - a pull request: only from a cache an attester signed (not yet: its replay is off until the cache is attested);
+ * - a pull request: only from a cache an attester signed (`cache-attestation.json`, checked against the base branch's
+ *   registry and the external pin: `cache-attestation.ts`), for `eval.replayCacheTtl` or 24 hours; a cache nobody signed, or
+ *   one whose signature does not check, is not read at all, and a pull request never writes it;
  * - `release` and `schedule`, and every holdout run: never. `--no-replay-cache` turns it off anywhere.
  */
 
 const COMMAND = "eval run";
 
-/** `eval.replayCacheTtl` of `gates.yaml` (else the project-wide line), in milliseconds; `undefined` when it says none. */
-function policyTtlOf(root: string): number | undefined {
-  const file = ["gates.yaml", "gates.yml"].map((name) => join(root, name)).find(existsSync);
-  if (file === undefined) return undefined;
-  const policy = policyOfYaml(readFileSync(file, "utf8")) as {
+/** `eval.replayCacheTtl` of a `gates.yaml` text (else the project-wide line), in milliseconds; `undefined` when it says none. */
+function policyTtlOf(text: string | undefined): number | undefined {
+  if (text === undefined) return undefined;
+  const policy = policyOfYaml(text) as {
     replayCacheTtl?: unknown;
     eval?: { replayCacheTtl?: unknown };
   } | null;
@@ -73,11 +74,31 @@ export function replayTtlMsOf(
     case JudgeGateTrigger.Protected:
       return how.policyTtlMs ?? 0;
     case JudgeGateTrigger.PullRequest:
-      return how.isAttested ? (how.policyTtlMs ?? 0) : 0;
+      // a pull request's window is the base branch's policy, never longer than a day (#863 part C)
+      return how.isAttested
+        ? Math.min(how.policyTtlMs ?? DEFAULT_LOCAL_TTL_MS, DEFAULT_LOCAL_TTL_MS)
+        : 0;
     case JudgeGateTrigger.Release:
     case JudgeGateTrigger.Schedule:
       return 0;
   }
+}
+
+/**
+ * What a pull request knows of the attestation of the cache, said once: a forged or broken one is a warning, the run goes
+ * live. Other triggers need none, and read no attestation.
+ */
+export function attestedOfRun(
+  context: CommandContext,
+  root: string,
+  trigger: JudgeGateTrigger,
+): AttestedCache {
+  const attested = attestedCacheFor(context, root, trigger);
+  if (attested.problem !== undefined)
+    context.warn(
+      `[eval.cache-attestation] the replay cache is not trusted: ${attested.problem}; every step runs live`,
+    );
+  return attested;
 }
 
 /** The ttl a `eval run` asks for, from its flags, the trigger and the policy; `0` without `--replay-unchanged`. */
@@ -85,9 +106,13 @@ export function runReplayTtlOf(
   context: CommandContext,
   root: string,
   trigger: JudgeGateTrigger,
+  attested: AttestedCache = NOT_ATTESTED,
 ): number {
   if (!replayAskedOf(context)) return 0;
-  return replayTtlMsOf(trigger, { policyTtlMs: policyTtlOf(root), isAttested: false });
+  return replayTtlMsOf(trigger, {
+    policyTtlMs: policyTtlOf(policyTextOf(context, root, trigger)),
+    isAttested: attested.isAttested,
+  });
 }
 
 /**
@@ -102,11 +127,15 @@ export function gatedReplayTtlOf(
     readonly trigger?: JudgeGateTrigger | undefined;
     readonly replayTtlMs?: number | undefined;
   },
+  attested: AttestedCache = NOT_ATTESTED,
 ): number {
   const trigger = gated.trigger ?? triggerOf(context);
   if (gated.replayTtlMs !== undefined)
-    return replayTtlMsOf(trigger, { policyTtlMs: gated.replayTtlMs, isAttested: false });
-  return runReplayTtlOf(context, rootOf(context, loaded.path.file), trigger);
+    return replayTtlMsOf(trigger, {
+      policyTtlMs: gated.replayTtlMs,
+      isAttested: attested.isAttested,
+    });
+  return runReplayTtlOf(context, rootOf(context, loaded.path.file), trigger, attested);
 }
 
 /** The meter, the workers and the replay session the suites of one run share (#864, #863). */
@@ -121,13 +150,15 @@ export async function sharedOfRun(
     readonly gated: Parameters<typeof gatedReplayTtlOf>[2];
   },
 ): Promise<Shared> {
-  const ttlMs = gatedReplayTtlOf(context, loaded, how.gated);
+  const trigger = how.gated.trigger ?? triggerOf(context);
+  const attested = attestedOfRun(context, rootOf(context, loaded.path.file), trigger);
+  const ttlMs = gatedReplayTtlOf(context, loaded, how.gated, attested);
   return {
     meter: meterOf(how.options),
     workers: new EvalWorkers(how.concurrency),
     replay:
       ttlMs > 0
-        ? await replaySessionOf(context, loaded, suites, { ttlMs, chaos: how.chaos })
+        ? await replaySessionOf(context, loaded, suites, { ttlMs, chaos: how.chaos, attested })
         : undefined,
   };
 }
@@ -139,10 +170,14 @@ export async function replaySessionOf(
   context: CommandContext,
   loaded: CliApplication,
   suites: readonly FoundEvalSuite[],
-  how: { readonly ttlMs: number; readonly chaos?: ChaosOptions | undefined },
+  how: {
+    readonly ttlMs: number;
+    readonly chaos?: ChaosOptions | undefined;
+    readonly attested?: AttestedCache | undefined;
+  },
 ): Promise<EvalReplay> {
   const root = rootOf(context, loaded.path.file);
-  const store = replayStoreOf(root);
+  const store = replayStoreOf(root, how.attested?.file, how.attested?.isReadOnly);
   const profile = textOption(context.values, "profile");
   const assembled = await assembleApplication(context, loaded, profile, { withoutSecrets: true });
   const source = contextOf(root, loaded.path.file);
@@ -168,7 +203,6 @@ export async function replaySessionOf(
         judgeReplayManifestOf(world, judge.cls, meta),
       );
   }
-  const decisions: ReplayDecision[] = [];
   return {
     ttlMs: how.ttlMs,
     now: () => new Date(),
@@ -178,6 +212,6 @@ export async function replaySessionOf(
     caseIdentityOf: (suite, caseName) => analysed.surfaces.get(`case:${suite}/${caseName}`)?.hash,
     manifestOfNode: (suite) => nodes.get(suite),
     manifestOfJudge: (suite, judge) => judges.get(`${suite}\0${judge}`),
-    decisions,
+    decisions: [],
   };
 }

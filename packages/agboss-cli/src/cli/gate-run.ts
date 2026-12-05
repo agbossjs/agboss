@@ -5,7 +5,7 @@ import { CliError, EXIT_CODES, type CliErrorKind } from "./errors.js";
 import type { PackageProvenance } from "@agboss/core/internal";
 import { buildStages } from "./gate-build.js";
 import { gateCheckAsData } from "./gate-check-data.js";
-import { evalStage, withEval } from "./gate-eval-stage.js";
+import { evalStage, stagesOf, withEval } from "./gate-cache-attest.js";
 import type { HoldoutStage } from "./gate-eval-holdout.js";
 import { hiddenRunner } from "../eval/holdout-hidden.js";
 import { holdoutSeamOf } from "../eval/holdout-seam.js";
@@ -223,10 +223,10 @@ async function afterGate(
     : undefined;
   if (evaluated?.stop !== undefined)
     return withEval(
-      outcomeOf(trigger, [...gated, ...tested, evaluated.report], pending, evaluated.stop),
+      outcomeOf(trigger, [...gated, ...tested, ...stagesOf(evaluated)], pending, evaluated.stop),
       evaluated,
     );
-  const ran = [...tested, ...(evaluated === undefined ? [] : [evaluated.report])];
+  const ran = [...tested, ...stagesOf(evaluated)];
   const built = await buildStages(context, trigger, policy, provenance);
   const stages = [...gated, ...ran, ...built.stages];
   const after = [...ran, ...built.stages].map((one) => one.stage);

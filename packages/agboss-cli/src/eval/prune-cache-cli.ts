@@ -1,4 +1,5 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, unlinkSync } from "node:fs";
+import { EVAL_CACHE_ATTESTATION_FILE } from "@agboss/core/internal";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { textOption, type CommandContext, type CommandOutcome } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
@@ -98,10 +99,15 @@ interface CacheFile {
   readonly modifiedAt: number;
 }
 
-/** The regular files directly in `dir`, oldest first; a link, a folder or a file that vanished is not one. */
+/**
+ * The regular files directly in `dir`, oldest first; a link, a folder or a file that vanished is not one, and neither is
+ * the cache's attestation (#863 part C): it is not an entry, it outlives the files it lists — a pruned one is a file the
+ * attestation lists and the folder no longer has, which is a miss — and only the protected gate writes it.
+ */
 function filesOf(dir: string): readonly CacheFile[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
+    .filter((name) => name !== EVAL_CACHE_ATTESTATION_FILE)
     .flatMap((name): CacheFile[] => {
       const path = join(dir, name);
       try {

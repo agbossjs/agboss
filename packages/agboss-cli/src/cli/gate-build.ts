@@ -30,7 +30,7 @@ import type { Stop } from "./gate-stop.js";
  */
 
 /** The file of the attester's private key: `--attest-key`, else `AGBOSS_ATTESTER_KEY_PATH`. */
-function attesterKeyOf(context: CommandContext): string | undefined {
+export function attesterKeyOf(context: CommandContext): string | undefined {
   const given =
     textOption(context.values, "attest-key") ?? trustedEnvOf(context.io).AGBOSS_ATTESTER_KEY_PATH;
   return given === undefined || given === "" ? undefined : given;
@@ -58,7 +58,9 @@ async function builtOf(
 }
 
 /** The registry the attestation is checked against: verified against its pin, with a first record. */
-function registryOf(context: CommandContext): VerifiedRegistry & { readonly genesisHash: string } {
+export function registryOf(
+  context: CommandContext,
+): VerifiedRegistry & { readonly genesisHash: string } {
   const { registry } = readTrust(context, rootOf(context, applicationPathOf(context).file));
   const broken = registry?.findings.find((one) => one.severity === "error");
   if (registry?.genesisHash === undefined || broken !== undefined)
@@ -71,7 +73,7 @@ function registryOf(context: CommandContext): VerifiedRegistry & { readonly gene
 }
 
 /** The registered signer the key at `keyPath` is, when it is an active attester. */
-function attesterOf(registry: VerifiedRegistry, keyPath: string): RegisteredSigner {
+export function attesterOf(registry: VerifiedRegistry, keyPath: string): RegisteredSigner {
   const fingerprint = publicKeyOfLine(publicKeyTextOf(keyPath))?.fingerprint;
   const signer = [...registry.signers.values()].find((one) => one.key.fingerprint === fingerprint);
   if (signer?.role !== SignerRole.Attester || signer.status !== "active")

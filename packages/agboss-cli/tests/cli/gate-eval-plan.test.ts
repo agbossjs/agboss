@@ -61,7 +61,7 @@ describe("#864: the eval stage's plan", () => {
       maxSpendUsd: 2.5,
       maxTokens: 400000,
       judge: JudgeGateTrigger.PullRequest,
-      replayTtlMs: 0,
+      replayTtlMs: undefined, // the policy says nothing: a pull request replays an attested cache for 24 hours
     });
   });
 
