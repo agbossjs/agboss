@@ -34,7 +34,6 @@ data map
     threads: holds none; erasure delete; keys tenant=tenant_id, thread=id
     thread_owners: holds none; erasure delete; keys tenant=tenant_id, thread=thread_id, owner=owner
     terns: holds payload, amount; erasure delete; keys tenant=tenant_id, thread=thread_id, execution=run_id
-    scores: holds none; erasure delete; keys none
     summaries: holds payload, amount; erasure delete; keys tenant=tenant_id, thread=thread_id
     agboss_snapshots: holds none; erasure keep; keys none
     agboss_builds: holds none; erasure keep; keys none
@@ -69,11 +68,11 @@ data map
   MeshRequestRepository → SqliteMeshRequestRepository
     mesh_requests: holds payload; erasure delete; keys tenant=tenant_id
   A2ATaskRepository → SqliteA2ATaskRepository
-    a2a_tasks: holds payload; erasure delete; keys tenant=tenant_id, owner=owner_id
+    a2a_tasks: holds payload; erasure delete; keys tenant=tenant_id, owner=owner_id, thread=context_id, root=task_id
     a2a_messages: holds payload; erasure delete; keys tenant=tenant_id, owner=owner_id
   FileRepository → InlineFileRepository
   A2ADirectMessageRepository → SqliteA2ADirectMessageRepository
-    a2a_direct_messages: holds payload; erasure delete; keys tenant=tenant_id, owner=owner_id
+    a2a_direct_messages: holds payload; erasure delete; keys tenant=tenant_id, owner=owner_id, thread=context_id
   ExecutionHistoryRepository → SqliteExecutionHistoryRepository
     execution_history: holds payload; erasure delete; keys tenant=tenant_id, thread=thread_id, execution=execution_id; actor record
   ChildExecutionQueueRepository → SqliteChildExecutionQueueRepository
