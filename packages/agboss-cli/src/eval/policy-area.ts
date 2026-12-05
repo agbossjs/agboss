@@ -53,9 +53,6 @@ const NEVER_EXCLUDED = [
 /** The default folder of a build's output, when `gates.yaml` names none. */
 const DEFAULT_OUTPUT_DIRECTORY = "dist";
 
-/** The gate policy file names: never excluded, whatever `policy.exclude` says. */
-const GATES_FILES: readonly string[] = ["gates.yaml", "gates.yml"];
-
 export const fail = (path: string, reason: string): SurfaceError =>
   new SurfaceError({ path, reason });
 
@@ -116,7 +113,7 @@ const patternsOf = (value: unknown, where: string): ((path: string) => boolean)[
 /** The path a folder or file named in a setting has below the project root, as POSIX text; none outside it. */
 function insideOf(root: string, name: string, where: string): string {
   const path = relative(root, resolve(root, name)).split(sep).join("/");
-  if (path === "" || path.startsWith("..") || isAbsolute(path))
+  if (path === "" || path === ".." || path.startsWith("../") || isAbsolute(path))
     throw fail(where, "a path outside the project");
   return path;
 }
@@ -167,14 +164,11 @@ export function areaOf(
   const isExcluded = (path: string): boolean =>
     [...defaults, ...secrets, ...asked].some((match) => match(path));
   return {
-    // the registry's and the ledger's own files and the gate's policy are never taken out by a setting
+    // the gate's policy is in whatever the settings say: `policy.exclude` may not name it (`NEVER_EXCLUDED`)
     isIn: (path) =>
       path === ".git" || path.startsWith(".git/")
         ? false
-        : GATES_FILES.includes(path) ||
-          isPinned(path) ||
-          !isExcluded(path) ||
-          forced.some((match) => match(path)),
+        : isPinned(path) || !isExcluded(path) || forced.some((match) => match(path)),
     hasInclude: forced.length > 0,
     isOutput: isOutputPath,
     isSecret: (path) => secrets.some((match) => match(path)),

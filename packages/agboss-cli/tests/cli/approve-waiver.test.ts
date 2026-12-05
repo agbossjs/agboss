@@ -37,6 +37,8 @@ function ledgerOf(dir: string) {
 
 function project() {
   const dir = mkdtempSync(join(tmpdir(), "agboss-waiver-"));
+  // the options the sources of the project's suites are read with (#1467): a trust digest stands on the project's tsconfig.json
+  writeFileSync(join(dir, "tsconfig.json"), "{}");
   writeFileSync(join(dir, "gates.yaml"), "signing:\n  mode: ssh-key\n");
   writeProjectTsconfig(dir);
   execFileSync(
