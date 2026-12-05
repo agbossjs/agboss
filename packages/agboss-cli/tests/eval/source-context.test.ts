@@ -69,6 +69,65 @@ describe("suiteClosureOf", () => {
   });
 });
 
+describe("suiteClosureOf, for what is not a suite and for suites that share a file", () => {
+  const twoSuites = (second: string): string =>
+    [
+      'import { EvalSuite } from "@agboss/core/eval";',
+      '@EvalSuite({ name: "a-eval-suite", cases: [] })',
+      "export class A { x = 1; }",
+      '@EvalSuite({ name: "b-eval-suite", cases: [] })',
+      `export class B { ${second} }`,
+      "",
+    ].join("\n");
+
+  it("is none for a component that is not a suite", () => {
+    const tool = `import { Tool } from "@agboss/core";\n@Tool({ name: "t" })\nexport class T { run() { return 1; } }\n`;
+    const context = contextFor({
+      "eval-suites/a.eval-suite.ts": suite("A"),
+      "src/t.tool.ts": tool,
+      "src/desk.application.ts":
+        'import "../eval-suites/a.eval-suite.js";\nimport "./t.tool.js";\nexport {};\n',
+    });
+
+    expect(context.suiteClosureOf(named("A"))).toMatch(/^[0-9a-f]{64}$/u);
+    expect(context.suiteClosureOf(named("T"))).toBeUndefined();
+  });
+
+  it("does not hold a neighbour suite of its file: that one's own digest covers it", () => {
+    const one = contextFor({ "eval-suites/a.eval-suite.ts": twoSuites("y = 1;") });
+    const two = contextFor({ "eval-suites/a.eval-suite.ts": twoSuites("y = 2;") });
+
+    expect(two.suiteClosureOf(named("B"))).not.toBe(one.suiteClosureOf(named("B")));
+    expect(two.suiteClosureOf(named("A"))).toBe(one.suiteClosureOf(named("A")));
+  });
+
+  it("is none for a name that an incomplete suite and a complete one share, whichever the analyzer meets first", () => {
+    const incomplete = suite("A", "x = import(String(Math.random()));");
+    const both = (first: string, second: string) =>
+      contextFor({
+        "eval-suites/a.eval-suite.ts": first,
+        "eval-suites/b.eval-suite.ts": second,
+        "src/desk.application.ts":
+          'import "../eval-suites/a.eval-suite.js";\nimport "../eval-suites/b.eval-suite.js";\nexport {};\n',
+      });
+
+    expect(both(incomplete, suite("A")).suiteClosureOf(named("A"))).toBeUndefined();
+    expect(both(suite("A"), incomplete).suiteClosureOf(named("A"))).toBeUndefined();
+  });
+
+  it("is none for a suite whose closure may miss code, and does not hold another by that name", () => {
+    const context = contextFor({
+      "eval-suites/a.eval-suite.ts": suite("A", "x = import(String(Math.random()));"),
+      "eval-suites/b.eval-suite.ts": suite("B"),
+      "src/desk.application.ts":
+        'import "../eval-suites/a.eval-suite.js";\nimport "../eval-suites/b.eval-suite.js";\nexport {};\n',
+    });
+
+    expect(context.suiteClosureOf(named("A"))).toBeUndefined();
+    expect(context.suiteClosureOf(named("B"))).toMatch(/^[0-9a-f]{64}$/u);
+  });
+});
+
 describe("closureOf", () => {
   const tool = (body: string) =>
     `import { Tool } from "@agboss/core";\n@Tool({ name: "t" })\nexport class T { run() { return ${body}; } }\n`;
