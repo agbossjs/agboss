@@ -79,6 +79,15 @@ describe.skipIf(!hasOpenSsh)("the registry's lifecycle", () => {
     ]);
   });
 
+  it("init names the first approver `approver` unless --id says otherwise, and writes a genesis record only", async () => {
+    const { key, run, registry } = project();
+
+    const init = await run("signers", "init", "--key", key("first"));
+
+    expect((envelope(init) as { result: { signer: string } }).result.signer).toBe("approver");
+    expect(registry().map((one) => [one.op, one.seq])).toEqual([["genesis", 0]]);
+  });
+
   it("init without a key says how to name one; with a registry already there it refuses to replace it", async () => {
     const { dir, key, run } = project();
 
