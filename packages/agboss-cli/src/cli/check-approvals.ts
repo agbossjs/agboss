@@ -51,7 +51,7 @@ import type { GateCheckTarget, GateDataTarget } from "./gate-check.js";
 const isSet = (value: string | undefined): value is string => value !== undefined && value !== "";
 
 /** A finding's message without the `[code]` it is printed after. */
-const wordsOf = (message: string): string => message.replace(/^\[[^\]]*\] /, "");
+export const wordsOf = (message: string): string => message.replace(/^\[[^\]]*\] /, "");
 
 /**
  * Whether the project signs, or has a baseline: the places the check holds it to its approvals. What the base
@@ -77,7 +77,7 @@ export function isApprovalGated(target: GateDataTarget): boolean {
 }
 
 /** The base names no application: the head's root must be the base's own project root, or the one folder the base keeps trust files in. */
-function unnamedBaseProblems(
+export function unnamedBaseProblems(
   context: GateCheckTarget["context"],
   ref: string,
   headRoot: string,
@@ -96,7 +96,7 @@ function unnamedBaseProblems(
 }
 
 /** A change of the application path or the project root is itself a gated policy change: it is refused, not followed. */
-function movedProjectProblems(
+export function movedProjectProblems(
   context: GateCheckTarget["context"],
   ref: string | undefined,
   root: string,
@@ -120,7 +120,7 @@ function movedProjectProblems(
 }
 
 /** What the trust files say, as problems: the registry against its pin and the base's, the ledger against the registry and the base's; `more` are findings of the ledger the caller derived. */
-function trustProblems(
+export function trustProblems(
   context: GateDataTarget["context"],
   ref: string | undefined,
   paths: ReturnType<typeof trustPathsOf>,
@@ -162,7 +162,7 @@ function trustProblems(
 }
 
 /** What the intent changes say (#1449): the files that do not read, and the intent rules over the verified ledger. */
-function intentFindingsOf(
+export function intentFindingsOf(
   files: IntentFiles,
   ledger: VerifiedLedger | undefined,
 ): readonly LedgerFinding[] {

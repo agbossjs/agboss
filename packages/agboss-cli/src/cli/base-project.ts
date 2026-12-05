@@ -25,7 +25,7 @@ export function baseTrustRootsOf(cwd: string, ref: string): readonly string[] {
     .split("\n")
     .filter((name) => TRUST_FILE.test(name) && !name.split("/").includes("node_modules"))
     .map((name) => name.replace(TRUST_FILE, ""));
-  return [...new Set(roots.map((root) => root.replace(/\/$/, "")))];
+  return [...new Set(roots)];
 }
 
 /** Whether the base tree holds a registry or a ledger anywhere (outside `node_modules`). */

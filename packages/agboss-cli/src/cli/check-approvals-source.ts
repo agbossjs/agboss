@@ -9,6 +9,7 @@ import {
 import { projectRootOf } from "../eval/project-root.js";
 import {
   deferralOf,
+  sourceDigestOf,
   staticDigestsOf,
   type SourceProblem,
   type StaticDigests,
@@ -102,8 +103,7 @@ export function currentSourcesOf(
   }));
   for (const itemId of headsOf(ledger.records).keys()) {
     if (digests.items.has(itemId) || !itemId.startsWith("case:")) continue;
-    const [suite] = itemId.slice("case:".length).split("/");
-    const sourceDigest = suite === undefined ? undefined : digests.dynamicSuites.get(suite);
+    const sourceDigest = sourceDigestOf(digests, itemId);
     if (sourceDigest !== undefined) items.push({ itemId, sourceDigest });
   }
   return items;
