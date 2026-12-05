@@ -23,6 +23,7 @@ import { turnsStoppedRunOf } from "./case-expected-error.js";
 import { writeCaseHistory } from "./case-history.js";
 import type { PromptLoader } from "../../components/prompt-render.js";
 import { runJudgeCheck, type JudgedTurn } from "./judge-check.js";
+import type { EvalReplay } from "../replay/session.js";
 import { judgedTurnOf } from "./judged-thread.js";
 import {
   TRAJECTORY_CHECK,
@@ -79,6 +80,8 @@ export interface SuiteRunParts {
   readonly workerId?: string;
   /** Renders a judge's criterion with the start's workflow's `promptVariables` (#871); absent: no variables. */
   readonly criterionLoader?: () => PromptLoader;
+  /** `--replay-unchanged` (#863): a model judge's verdict may be satisfied from the replay cache. */
+  readonly replay?: EvalReplay;
 }
 
 /** The name of a check in reports. */
@@ -98,6 +101,7 @@ async function runCheck(
   written: EvalCase,
   check: EvalCheck,
   turn: JudgedTurn,
+  run: number,
 ): Promise<EvalCheckResult> {
   if (isJudgeCheck(check))
     return runJudgeCheck(
@@ -106,6 +110,14 @@ async function runCheck(
       turn,
       parts.suite.modelProvider,
       parts.criterionLoader?.(),
+      parts.replay === undefined
+        ? undefined
+        : {
+            replay: parts.replay,
+            suite: parts.suite.name,
+            caseName: written.name,
+            run,
+          },
     );
   if (isRetrievalCheck(check)) {
     const failures = retrievalFailures(written.retrieval, turn.retrievals);
@@ -149,7 +161,7 @@ async function runChecks(
       });
       continue;
     }
-    const result = await runCheck(parts, written, check, turn);
+    const result = await runCheck(parts, written, check, turn, ended.run);
     if (result.status === CheckStatus.Failed) failed ??= result.check;
     results.push(result);
   }

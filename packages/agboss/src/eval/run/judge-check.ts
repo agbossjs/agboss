@@ -26,6 +26,7 @@ import type { Class } from "../../components/injection.js";
 import { judgeBindingOf, type JudgeBinding } from "../../llm/registry.js";
 import { ModelKind } from "../../models/model-kind.js";
 import type { EvalModelUse } from "./ran-on.js";
+import { judgeThroughReplay, markVerdict, type JudgeReplayAsk } from "../replay/judge-replay.js";
 import { CheckStatus } from "../suite/checks.js";
 
 import { judgeFrameOf, type JudgedExecution } from "./case-frame.js";
@@ -171,8 +172,25 @@ export async function judgeVerdictOn(
   return { verdict, spent };
 }
 
-/** Runs one judge check on a case's last turn. */
+/** Runs one judge check on a case's last turn; a model judge's verdict may come from the replay cache (#863). */
 export async function runJudgeCheck(
+  deps: AppDeps,
+  judge: Class<object>,
+  turn: JudgedTurn,
+  suiteProvider?: Class,
+  loader?: PromptLoader,
+  replay?: JudgeReplayAsk,
+): Promise<EvalCheckResult> {
+  const { meta } = checkedJudgeOf(`eval judge`, judge);
+  const live = (): Promise<EvalCheckResult> =>
+    liveJudgeCheck(deps, judge, turn, suiteProvider, loader);
+  // a judge with code may call anything: its verdict is never kept
+  return replay === undefined || isCodeJudge(meta)
+    ? live()
+    : judgeThroughReplay(replay, meta.name, turn, live);
+}
+
+async function liveJudgeCheck(
   deps: AppDeps,
   judge: Class<object>,
   turn: JudgedTurn,
@@ -182,7 +200,7 @@ export async function runJudgeCheck(
   const { meta } = checkedJudgeOf(`eval judge`, judge);
   try {
     const { verdict, spent } = await judgeVerdictOn(deps, judge, turn, suiteProvider, loader);
-    return verdictResult(meta.name, verdict, spent);
+    return markVerdict(verdictResult(meta.name, verdict, spent));
   } catch (error) {
     if (error instanceof JudgeGaveNoVerdict)
       return {

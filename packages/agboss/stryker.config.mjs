@@ -4,6 +4,7 @@ import * as ranges from "../../scripts/stryker-ranges.mjs";
 import * as core from "../../scripts/stryker-ranges-core.mjs";
 import * as a2a from "../../scripts/stryker-ranges-a2a.mjs";
 import * as language from "../../scripts/stryker-ranges-language.mjs";
+import * as replay from "../../scripts/stryker-ranges-replay.mjs";
 
 /**
  * Mutation testing of the payment-relevant modules (#533 item 3, AC3; #626): every mutant is killed
@@ -120,6 +121,8 @@ export const SHARDS = {
   erasure: ranges.erasureShard(),
   // #1468: the holdout in custody — the digest-pinned reference, the signed state and its replay, the budget, the gap, the protected-ref predicate, the one run of a suite
   holdout: ranges.holdoutShard(),
+  // #863: the replay cache — the manifest, the fail-closed entry lookup, the session, the run and the judge verdict through it
+  replay: replay.replayShard(),
 };
 
 const shard = process.env.MUTATION_SHARD ?? "fencing";

@@ -18,6 +18,8 @@ import { casesOfTier, labelsOf } from "./case-labels.js";
 import { runPolicyOf } from "../suite/policy.js";
 import type { EvalTier } from "../suite/tier.js";
 import { runNodeCaseOnce, type NodeRunPlan } from "./node-case-run.js";
+import type { EvalReplayReport } from "./report-replay.js";
+import { replayFieldOf } from "../replay/report.js";
 import type { NodeContext, NodeRunOptions } from "./node-types.js";
 import { plannedRunsOf } from "./plan.js";
 import {
@@ -106,6 +108,7 @@ function reportOf(
     readonly cases: readonly EvalCaseReport[];
     readonly budget: EvalBudgetReport | undefined;
     readonly tier: EvalTier | undefined;
+    readonly replay: EvalReplayReport | undefined;
   },
 ): EvalRunReport {
   const { meta } = ctx;
@@ -136,6 +139,7 @@ function reportOf(
     judges: [],
     ...(ran.isMetamorphic ? { metamorphic: true } : {}),
     ...(ran.budget === undefined ? {} : { budget: ran.budget }),
+    ...(ran.replay === undefined ? {} : { replay: ran.replay }),
   };
 }
 
@@ -161,6 +165,7 @@ export async function runNodeSuite(
     seams: options.seams,
     meter,
     componentDigest: options.componentDigest,
+    ...(options.replay === undefined ? {} : { replay: options.replay }),
   };
   const clock = new SystemClock();
   const startedAt = clock.now();
@@ -184,6 +189,7 @@ export async function runNodeSuite(
     cases,
     budget: budgetReportOf(options, meter),
     tier: options.tier,
+    replay: replayFieldOf(options.replay, meta.name).replay,
   });
 }
 

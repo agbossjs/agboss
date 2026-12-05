@@ -22,6 +22,7 @@ import {
   EvalStopReason,
   type EvalRunReport,
 } from "./report.js";
+import { ReplayedCostSchema, ReplaySchema, replayedCheckShape } from "./read-report-replay.js";
 import { CaseExpectationSchema, DateSchema, ExecutionTraceSchema } from "./trace-schema.js";
 
 /**
@@ -48,9 +49,10 @@ const CheckSchema = z.looseObject({
   metrics: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])).optional(),
   spentUsd: storedUsd.optional(),
   spentTokens: count.optional(),
+  ...replayedCheckShape,
 });
 
-const RunSchema = z.looseObject({
+export const RunSchema = z.looseObject({
   run: z.number().int().positive(),
   threadId: z.string(),
   tenantId: z.string().optional(),
@@ -64,6 +66,7 @@ const RunSchema = z.looseObject({
   totalUsd: storedUsd,
   executionTokens: count.optional(),
   isReplayed: z.boolean().optional(),
+  replayedFrom: ReplayedCostSchema.optional(),
   trace: ExecutionTraceSchema.optional(),
   observed: z
     .looseObject({
@@ -190,6 +193,7 @@ const ReportSchema: z.ZodType<EvalRunReport> = z.looseObject({
   models: z.array(ModelUseSchema).optional(),
   judges: z.array(ModelUseSchema).optional(),
   piiPolicies: z.array(z.string()).optional(),
+  replay: ReplaySchema.optional(),
 });
 
 /** The version this reader reads. */

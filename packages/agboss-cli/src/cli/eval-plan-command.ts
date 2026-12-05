@@ -1,6 +1,7 @@
 /** `agboss eval plan` and the `--affected` option of `eval run` (#863). */
 import type { CommandSpec } from "./command-spec.js";
 import { EVAL_DOCS } from "./eval-docs.js";
+import { REPLAY_OPTIONS } from "./eval-judge-gate-options.js";
 import { APPLICATION, flag, PROFILE, text, type OptionSpec } from "./options.js";
 
 /** `--affected [<base-ref>]`: only the suites a change can have touched. */
@@ -25,7 +26,7 @@ export const EVAL_PLAN_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
     summary:
       "what eval run would do, at $0: the suites it would run and why each affected one is, the runs, variants and model judge calls, and what the baselines say they cost — nothing runs, no key (--json: agboss.eval-plan)",
     usage:
-      "agboss eval plan [--suite <name> | --all | --affected [<base-ref>]] [--tier <core|full>] [--mode <fast-gate|stability>] [--runs <k>] [--metamorphic | --no-metamorphic] [--baseline-dir <dir>] [--json] [--application <path>]",
+      "agboss eval plan [--suite <name> | --all | --affected [<base-ref>]] [--tier <core|full>] [--mode <fast-gate|stability>] [--runs <k>] [--metamorphic | --no-metamorphic] [--replay-unchanged] [--no-replay-cache] [--baseline-dir <dir>] [--json] [--application <path>]",
     options: [
       text("suite", "<name>", "only this suite; optional with one suite"),
       flag("all", "every suite of the application (the default)"),
@@ -52,6 +53,7 @@ export const EVAL_PLAN_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
         "<dir>",
         "where the suites' baselines are (default eval-suites/baselines)",
       ),
+      ...REPLAY_OPTIONS,
       PROFILE,
       APPLICATION,
     ],

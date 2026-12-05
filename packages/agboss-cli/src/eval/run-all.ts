@@ -1,5 +1,4 @@
 import {
-  EvalWorkers,
   loadEvalSuites,
   runSuiteOn,
   type BuiltApplication,
@@ -32,7 +31,8 @@ import { COMMAND, concurrencyOf, runOptionsOf, runsOf, tierOf } from "./run-opti
 import type { Settled } from "./run-settle.js";
 import { settledAllOf } from "./run-all-settle.js";
 import { gateWarningsOf } from "./judge-gate-cli.js";
-import { buildOf, isNodeSuite, meterOf, nodeRanOf, runningOf, type Shared } from "./run-shared.js";
+import { sharedOfRun } from "./replay-cli.js";
+import { buildOf, isNodeSuite, nodeRanOf, runningOf } from "./run-shared.js";
 
 /** `agboss eval run --all` (#864): every suite of the application on one build of it, at most `--concurrency` cases at once. */
 
@@ -69,6 +69,8 @@ export interface GatedRun {
   readonly only?: readonly string[];
   /** The policy's `driftMinSamples` (#866): a floor over each suite's own. */
   readonly driftMinSamples?: number;
+  /** The policy's `replayCacheTtl` (#863), in milliseconds: the gate's own line, never a flag; `0`: none. */
+  readonly replayTtlMs?: number;
 }
 
 /** The suites `--all` runs, by name; an application with none is an error (a gate that runs nothing is no gate). */
@@ -154,7 +156,7 @@ export async function runAllOf(
   const every = await allSuitesOf(context, loaded.application, gated.only);
   const { suites, skipped } = await affectedOf(context, loaded, every, gated.trigger);
   for (const found of suites) baselineOf(context, found.name, tierOf(context));
-  const shared: Shared = { meter: meterOf(options), workers: new EvalWorkers(concurrency) };
+  const shared = await sharedOfRun(context, loaded, suites, { options, concurrency, chaos, gated });
   const built: BuiltApplication | undefined = suites.every(isNodeSuite)
     ? undefined
     : await buildOf(context, loaded.application, chaos);

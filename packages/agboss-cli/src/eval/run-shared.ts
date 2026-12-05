@@ -6,6 +6,7 @@ import {
   suiteDirOf,
   type BuiltApplication,
   type ChaosOptions,
+  type EvalReplay,
   type EvalRunOptions,
   type EvalWorkers,
   type FoundEvalSuite,
@@ -36,6 +37,8 @@ export function buildOf(
 export interface Shared {
   readonly meter: SpendMeter | undefined;
   readonly workers: EvalWorkers;
+  /** `--replay-unchanged` (#863): the session that satisfies unchanged runs and judge verdicts from the cache. */
+  readonly replay?: EvalReplay | undefined;
 }
 
 /** The options of `runSuiteOn` / `runNodeSuite`: how the suite runs, and the meter and the workers it shares. */
@@ -44,6 +47,7 @@ export const runningOf = (options: EvalRunOptions, shared: Shared): EvalRunOptio
   ...options,
   workers: shared.workers,
   ...(shared.meter === undefined ? {} : { meter: shared.meter }),
+  ...(shared.replay === undefined ? {} : { replay: shared.replay }),
 });
 
 /** The meter the limits ask for; none without a limit. */
@@ -79,6 +83,7 @@ export async function nodeRanOf(
     ...(metamorphic === undefined ? {} : { metamorphic }),
     workers: shared.workers,
     ...(shared.meter === undefined ? {} : { meter: shared.meter }),
+    ...(shared.replay === undefined ? {} : { replay: shared.replay }),
     suiteDir: suiteDirOf(found.file),
     ...nodeDigestOptionOf(context, found),
   });

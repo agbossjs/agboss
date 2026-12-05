@@ -24,6 +24,7 @@ import { reasonsLineOf } from "./affected.js";
 import { baselineSourceOf, type BaselineSource } from "./affected-baseline.js";
 import { affectedOptionOf, selectionOf, type SuiteSelection } from "./affected-cli.js";
 import { triggerOf } from "./judge-gate-cli.js";
+import { replayPlansOf } from "./plan-replay.js";
 import { isNodeSuite } from "./run-shared.js";
 import { rootOf } from "./surfaces-cli.js";
 import { metamorphicOf, modeOf, runsOf, suiteOf, tierOf } from "./run-options.js";
@@ -65,6 +66,20 @@ export interface PlannedSuite {
   readonly baseline: { readonly file: string; readonly ref?: string; readonly isPresent: boolean };
   readonly plan: SuitePlan;
   readonly estimate: Estimate;
+  /** `--replay-unchanged` (#863): what a run would take from the cache; absent without it. */
+  readonly replay?: SuiteReplayPlan;
+}
+
+/** What a run of a suite would replay from `.agboss/eval-cache/` and why the rest is live. */
+export interface SuiteReplayPlan {
+  /** The runs of a suite of one node a fresh entry stands for, and the runs that would be live. */
+  readonly runs: { readonly replayed: number; readonly live: number };
+  /** What the replayed runs cost live, which this run would not spend. */
+  readonly savedUsd: number;
+  /** Why a run would be live, one line each, `case#run: tool implementation changed: issue-refund-tool`. */
+  readonly reasons: readonly string[];
+  /** A model judge's verdict is keyed by what it is shown, which only a run produces: its count is known after it. */
+  readonly judges: "known-after-the-run" | "none";
 }
 
 function selectOf(context: CommandContext): Select {
@@ -200,8 +215,9 @@ export async function evalPlanCommand(context: CommandContext): Promise<CommandO
   const planned = suites.map((found) =>
     plannedSuiteOf(context, loaded, found, { tier, options, decided: decided.get(found.name) }),
   );
-  const totals = totalsOf(planned);
-  for (const line of linesOf(planned)) context.say(line);
+  const withReplay = await replayPlansOf(context, loaded, suites, planned, trigger);
+  const totals = totalsOf(withReplay);
+  for (const line of linesOf(withReplay)) context.say(line);
   context.say(
     `\n${String(totals.selected)} of ${String(totals.suites)} suites · ${String(totals.executions)} runs · ${String(totals.judgeCalls)} judge calls · ~${usdText(totals.usd ?? null)} (the baselines' figures; an upper bound: a fast gate stops a case at its first failure)`,
   );
@@ -214,7 +230,7 @@ export async function evalPlanCommand(context: CommandContext): Promise<CommandO
       ...(ref === undefined || ref === "" ? {} : { baseRef: ref }),
       trigger,
       options,
-      suites: planned,
+      suites: withReplay,
       totals,
     },
   };

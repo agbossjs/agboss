@@ -20,6 +20,8 @@ import { casesOfTier, labelsOf } from "./case-labels.js";
 import { runPolicyOf } from "../suite/policy.js";
 import type { EvalTier } from "../suite/tier.js";
 import type { SuiteRunParts } from "./case-run.js";
+import type { EvalReplay } from "../replay/session.js";
+import { replayFieldOf } from "../replay/report.js";
 import { runCaseOnce } from "./case-once.js";
 import { plannedRunsOf } from "./plan.js";
 import {
@@ -91,6 +93,11 @@ export interface EvalRunOptions {
    * in-memory stores (default) or all of them on the instance the suite was given (#884).
    */
   readonly isolateAttempts?: boolean;
+  /**
+   * `--replay-unchanged` (#863): the session that satisfies a model judge's verdict from `.agboss/eval-cache/` when the
+   * judge and everything it was shown are unchanged. Absent: nothing is replayed.
+   */
+  readonly replay?: EvalReplay;
 }
 
 /** The parts every run of the suite shares. */
@@ -102,6 +109,7 @@ function partsOf(
     readonly mode: EvalRunMode;
     readonly meter: SpendMeter;
     readonly isIsolated: boolean;
+    readonly replay?: EvalReplay | undefined;
   },
 ): SuiteRunParts {
   const { application } = built.assembled;
@@ -129,6 +137,7 @@ function partsOf(
     meter: how.meter,
     criterionLoader: criterionLoaderOf(built.assembled, workflow.deps.config.name, process.env),
     ...(how.isIsolated ? { isolation: { built } } : {}),
+    ...(how.replay === undefined ? {} : { replay: how.replay }),
   };
 }
 
@@ -209,13 +218,13 @@ export async function runSuiteOn(
     mode,
     meter,
     isIsolated: options.isolateAttempts !== false,
+    replay: options.replay,
   });
   const planned = plannedRunsOf(options, parts.suite);
   const { clock } = built.infrastructure;
   const startedAt = clock.now();
-  const workers = workersOf(options);
   const covered = casesOfTier(parts.suite.cases, options.tier);
-  const cases = await onWorkers(workers, covered, (written, workerId) =>
+  const cases = await onWorkers(workersOf(options), covered, (written, workerId) =>
     caseReport({ ...parts, workerId }, written, { planned, onRun: options.onRun }),
   );
   const { config } = parts.deps;
@@ -243,5 +252,6 @@ export async function runSuiteOn(
     ...(options.chaos === undefined ? {} : { chaos: modelChaosOf(options.chaos).summary() }),
     ...(isMetamorphic ? { metamorphic: true } : {}),
     ...budgetFieldOf(options, meter),
+    ...replayFieldOf(options.replay, parts.suite.name),
   };
 }

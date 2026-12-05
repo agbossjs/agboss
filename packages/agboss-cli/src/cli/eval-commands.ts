@@ -1,5 +1,5 @@
 /** `agboss eval run | show | calibrate | ui` (#396 S4, #397): one command of subcommands, each its own schema. */
-import { JUDGE_GATE_OPTIONS } from "./eval-judge-gate-options.js";
+import { JUDGE_GATE_OPTIONS, REPLAY_OPTIONS } from "./eval-judge-gate-options.js";
 import { AFFECTED, EVAL_PLAN_SUBCOMMANDS } from "./eval-plan-command.js";
 import { EVAL_COVERAGE_SUBCOMMAND } from "./eval-coverage-command.js";
 import { EVAL_MINE_SUBCOMMANDS } from "./eval-mine-command.js";
@@ -30,7 +30,7 @@ export const EVAL_COMMAND: CommandSpec = {
       summary:
         "run an eval suite: every case up to --runs times (a fast gate stops a case at its first failure; --mode stability runs them all), its checks under the cascade, pass@k / pass^k",
       usage:
-        "agboss eval run [--suite <name> | --all | --affected [<base-ref>]] [--concurrency <n>] [--tier <core|full>] [--runs <k>] [--mode <fast-gate|stability>] [--report <run.json>] [--save-baseline [<file.json>]] [--html <file>] [--baseline <file.json> | --no-baseline] [--baseline-dir <dir>] [--project <dir>] [--base <ref>] [--max-spend <usd>] [--max-tokens <n>] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]] [--metamorphic | --no-metamorphic] [--skip-judge-gate] [--judge-gate-runs <k>] [--judge-gate-ttl <duration>] [--trigger local] [--profile <list>]",
+        "agboss eval run [--suite <name> | --all | --affected [<base-ref>]] [--concurrency <n>] [--tier <core|full>] [--runs <k>] [--mode <fast-gate|stability>] [--report <run.json>] [--save-baseline [<file.json>]] [--html <file>] [--baseline <file.json> | --no-baseline] [--baseline-dir <dir>] [--project <dir>] [--base <ref>] [--max-spend <usd>] [--max-tokens <n>] [--chaos <rate> --chaos-seed <n> [--chaos-failures <list>]] [--metamorphic | --no-metamorphic] [--skip-judge-gate] [--judge-gate-runs <k>] [--judge-gate-ttl <duration>] [--replay-unchanged] [--no-replay-cache] [--trigger local] [--profile <list>]",
       options: [
         text(
           "suite",
@@ -117,7 +117,7 @@ export const EVAL_COMMAND: CommandSpec = {
           "run each case's variants too, each against the relation it declares (check metamorphic); on by default with --mode stability",
         ),
         flag("no-metamorphic", "with --mode stability: do not run the variants"),
-        ...JUDGE_GATE_OPTIONS,
+        ...[...JUDGE_GATE_OPTIONS, ...REPLAY_OPTIONS],
         APPLICATION,
         PROFILE,
       ],

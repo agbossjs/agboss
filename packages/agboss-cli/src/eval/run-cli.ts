@@ -5,8 +5,7 @@ import {
   type ChaosOptions,
   type FoundEvalSuite,
 } from "@agboss/core/internal";
-import type { Class } from "@agboss/core";
-import { loadCliApplication } from "../cli/cli-application.js";
+import { loadCliApplication, type CliApplication } from "../cli/cli-application.js";
 import {
   flagOption,
   loadOptions,
@@ -20,8 +19,18 @@ import { affectedOptionOf } from "./affected-cli.js";
 import { checkAllOptions, runAllOf } from "./run-all.js";
 import { concurrencyOf, runOptionsOf, runsOf, suiteOf, tierOf } from "./run-options.js";
 import { finishedOf } from "./run-settle.js";
-import { gateWarningsOf, isGateSkipped } from "./judge-gate-cli.js";
-import { buildOf, isNodeSuite, meterOf, nodeRanOf, notForNode, runningOf } from "./run-shared.js";
+import { gateWarningsOf, isGateSkipped, triggerOf } from "./judge-gate-cli.js";
+import { runReplayTtlOf, replaySessionOf } from "./replay-cli.js";
+import { rootOf } from "./surfaces-cli.js";
+import {
+  buildOf,
+  isNodeSuite,
+  meterOf,
+  nodeRanOf,
+  notForNode,
+  runningOf,
+  type Shared,
+} from "./run-shared.js";
 
 export { suiteOf } from "./run-options.js";
 
@@ -40,14 +49,17 @@ export { suiteOf } from "./run-options.js";
 /** `eval run --suite <name>` (or the application's one suite). */
 async function runOneOf(
   context: CommandContext,
-  loaded: { readonly application: Class },
+  loaded: CliApplication,
   found: FoundEvalSuite,
   chaos: ChaosOptions | undefined,
 ): Promise<CommandOutcome> {
   const options = runOptionsOf(context, runsOf(context), chaos);
-  const shared = {
+  const ttlMs = runReplayTtlOf(context, rootOf(context, loaded.path.file), triggerOf(context));
+  const shared: Shared = {
     meter: meterOf(options),
     workers: new EvalWorkers(concurrencyOf(context, chaos)),
+    replay:
+      ttlMs > 0 ? await replaySessionOf(context, loaded, [found], { ttlMs, chaos }) : undefined,
   };
   if (isNodeSuite(found)) {
     for (const [given, option] of [

@@ -53,7 +53,7 @@ function coreVersionOf(root: string): string {
 }
 
 /** The runtime-affecting compiler options, digested (decision 80): never part of a node's digest. */
-function tsconfigDigestOf(root: string): string {
+export function tsconfigDigestOf(root: string): string {
   const options = compilerOptionsOf(root);
   if (options === undefined) return "";
   const kept = Object.fromEntries(

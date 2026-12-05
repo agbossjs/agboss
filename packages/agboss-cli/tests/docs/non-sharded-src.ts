@@ -245,8 +245,16 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/eval/status-cli.ts", "src/eval/status-parts.ts"],
   ),
   ...reviewed(
+    "the lines `eval run` prints of what `--replay-unchanged` replayed (#863), and `eval plan`'s forecast of it (`plan-replay.ts`): counts, what the replays would save and why a value would run live, read from the run's report or from the cache at $0; a presentation of a decision the core's shard `replay` makes; the forecast is pinned by tests/cli/eval-plan-replay.test.ts",
+    ["src/eval/replay-lines.ts", "src/eval/plan-replay.ts"],
+  ),
+  ...reviewed(
     "the gate's cache hygiene check (#863, decisions 26 and 40): `[eval.cache-tracked-in-git]` lists what git tracks of `.agboss/eval-cache/` and fails `gate check` (7); a finding that decides no spend, lease or fence — what makes a tracked cache unreadable to a run is the store, `replay-store.ts`; every change is read against tests/cli/gate-eval-cache.test.ts",
     ["src/cli/check-eval-cache.ts"],
+  ),
+  ...reviewed(
+    "`--replay-unchanged` and the cache's folder (#863 PR C): `replay-cli.ts` is the trigger's rule for the ttl (a pure table pinned by tests/eval/replay-policy.test.ts) and the wiring that builds a run's session from the project; `replay-store.ts` reads and writes the derived cache's flat files and refuses a link, a tracked folder and a name that is not an entry's (every attack in tests/eval/replay-store.test.ts) — what stands for a hit is decided by the core's shard `replay`, which checks every entry against its key, payload digest, manifest and age",
+    ["src/eval/replay-cli.ts", "src/eval/replay-store.ts"],
   ),
   ...reviewed(
     "the failure codes of the supply-chain stage (#1485): `cli-codes` rows (a code, what it means, what to do) that the codes test holds against the source; the stage and the verification are mutated by the shard `supply-chain`, and these rows decide nothing",

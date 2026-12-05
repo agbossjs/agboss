@@ -16,6 +16,7 @@ import {
 } from "./report.js";
 import { attemptOf as attemptIdsOf } from "./attempt-scope.js";
 import { spendOf } from "./case-result.js";
+import { runThroughReplay } from "../replay/run-replay.js";
 
 /** One run of one case of a suite of one node (#862): the node run in its own module, the checks, the variants, the hooks around them. */
 
@@ -107,5 +108,18 @@ export function runNodeCaseOnce(
     ...attemptIdsOf(ctx.meta.name, { case: written.name, run: plan.number }, ctx.workerId),
     ...(seed === undefined ? {} : { seed }),
   };
-  return hookOutcomeOf(ctx.meta, written, attempt, () => attemptOf(ctx, written, { ids, plan }));
+  const live = (): Promise<EvalRunResult> => attemptOf(ctx, written, { ids, plan });
+  return hookOutcomeOf(ctx.meta, written, attempt, () =>
+    ctx.replay === undefined
+      ? live()
+      : runThroughReplay(
+          {
+            replay: ctx.replay,
+            suite: ctx.meta.name,
+            caseName: written.name,
+            run: plan.number,
+          },
+          live,
+        ),
+  );
 }

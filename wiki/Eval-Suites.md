@@ -1054,6 +1054,48 @@ first thing that is not in order — a problem of the application, a suite to wr
 to give, a tracked cache to remove — else `agboss gate run pull-request`. A fresh `agboss create demo --yes` project answers
 it with no suite yet: its next step is to write one.
 
+### The replay cache: `--replay-unchanged` (#863)
+
+```bash
+agboss eval run --replay-unchanged         # a run or a judge's verdict that cannot have changed comes from .agboss/eval-cache/
+agboss eval plan --replay-unchanged --json # what a run would replay, and why each other value runs live, at $0
+agboss eval prune-cache --max-age 3d       # the cache is derived: it is pruned, never kept
+```
+
+A step that an earlier run of **the same run of the same case** recorded is replayed when everything it rests on is the
+same, and runs live — saying why — otherwise. What an entry rests on is its **dependency manifest**, built on what already
+exists and never on a hashing of its own: the node's `sourceDigest` with the closure of its code (every in-project helper,
+service and tool it reaches, the same on macOS, Linux and Windows); the rendered prompt and the model identity of every slot
+it runs on (model, snapshot, generation settings, the fallback chain); the transport endpoint of the model and of **every hop
+of its fallback chain**, as the environment resolves it — so a proxy swap is a different manifest even though it is no
+signature; the `@agboss/core` version, the digest of the lockfile and of the runtime `tsconfig` options; the tools, guardrails,
+PII policies and judges the node uses; the data of every `@Rag` (`@Rag({ version })`, or the source's `fingerprint()` —
+`SqliteFtsRagSource` answers a digest of its indexed documents); the `ToolEvalMode`, the sandbox services' code and the
+suite's cassettes; and the case as written (its `given`, expectations and judges). A model `@Judge`'s verdict rests on the
+judge's surface, the runtime fields and the endpoints of its model, and on **everything it was shown** — the output, the task,
+the tool calls, the retrievals, the history, the finish.
+
+**Where it cannot be established, nothing is replayed in silence.** A class whose closure may miss code (a dynamic import), a
+knowledge base with neither `version` nor `fingerprint()`, a provider that is not one of the application's, an endpoint that
+does not resolve, a project with no lockfile: the manifest is *unpinned*, the value runs live, and `eval plan --json` and the
+run's `replay.decisions` name it (`rag:docs cannot be pinned (…): never replayed`). When one dependency changed, the reason
+names it: `tool implementation changed: issue-refund-tool`, `model settings changed: …`, `transport endpoint changed: …`.
+
+**Stochastic soundness.** The key carries the run's index (and the variant, visit, copy, item, quorum group, profile, clock
+epoch and chaos): one recorded sample is replayed for the same run of `1..k` and never for another — `pass^k` keeps its real
+variance. A replayed run says `isReplayed: true`, spends nothing now (`replayedFrom` keeps what it had cost, as telemetry) and
+is never counted by `eval coverage` as a live visit; a model judge's verdict says the same. A run that ended in an error of
+the execution, and a verdict the judge did not give, are never recorded.
+
+**Who may read the cache.** An entry is checked, never trusted by its file: its own key, its key's parts, its payload's digest,
+its age and its shape must all agree, and anything else is a miss that says why. Entries are flat files written whole (a
+temporary file, then a rename), never through a link; a folder (or one above it) that is a link, or a cache that git tracks
+(`[eval.cache-tracked-in-git]` at `gate check`), is refused as a whole. The trigger decides whether the cache may be read at
+all: a person's own run, for `eval.replayCacheTtl` of `gates.yaml` (24 hours when it says none); `protected`, only when the
+policy opts in, bounded by that ttl (default `0`: none, so a vendor's silent drift is never masked); a pull request, only from
+a cache an attester signed (not available yet: its replay is off); a release, a schedule and a holdout run, never.
+`--no-replay-cache` turns it off anywhere; `agboss gate run` takes its ttl from the policy alone, never from a flag.
+
 ## Which nodes a case checked: `agboss eval coverage`
 
 ```bash

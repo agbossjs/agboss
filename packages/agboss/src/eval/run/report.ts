@@ -1,3 +1,4 @@
+import type { EvalReplayedCheck, EvalReplayedRun, EvalReplaySession } from "./report-replay.js";
 import type { EvalBudgetReport } from "./spend-meter.js";
 import { type Usd } from "../../units/index.js";
 import type { JudgeMetrics } from "../../components/judge-decorators.js";
@@ -56,7 +57,7 @@ export enum EvalCheckKind {
 }
 
 /** What one check decided on one run. */
-export interface EvalCheckResult {
+export interface EvalCheckResult extends EvalReplayedCheck {
   /** `trajectory`, `metamorphic`, or the judge's `name`. */
   readonly check: string;
   /** What decided it: a judge named `trajectory` is still a `Judge`. */
@@ -81,7 +82,7 @@ export interface EvalRunError {
 }
 
 /** One run of a case: its turns on one thread, then its checks on the last turn. */
-export interface EvalRunResult {
+export interface EvalRunResult extends EvalReplayedRun {
   /** 1 to `runs`. */
   readonly run: number;
   readonly threadId: string;
@@ -207,7 +208,7 @@ export interface EvalRunSpend {
 }
 
 /** The whole run artifact. */
-export interface EvalRunReport {
+export interface EvalRunReport extends EvalReplaySession {
   readonly kind: typeof EVAL_RUN_KIND;
   readonly schemaVersion: EvalRunSchemaVersion;
   readonly suite: string;

@@ -139,6 +139,7 @@ async function ranOf(
     trigger: plan.judge,
     only,
     driftMinSamples: plan.driftMinSamples,
+    replayTtlMs: plan.replayTtlMs,
   });
 }
 

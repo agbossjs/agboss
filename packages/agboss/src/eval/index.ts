@@ -80,6 +80,14 @@ export {
   type EvalRunSpend,
   type EvalRunSummary,
 } from "./run/report.js";
+export type {
+  EvalReplayDecisionReport,
+  EvalReplayedCheck,
+  EvalReplayedCost,
+  EvalReplayedRun,
+  EvalReplayReport,
+  EvalReplaySession,
+} from "./run/report-replay.js";
 export type { EvalModelUse } from "./run/ran-on.js";
 export type {
   EvalCaseExpectation,

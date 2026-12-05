@@ -275,7 +275,7 @@ export enum EvalCheckKind {
 }
 
 // @public
-export interface EvalCheckResult {
+export interface EvalCheckResult extends EvalReplayedCheck {
     readonly check: string;
     readonly kind: EvalCheckKind;
     readonly metrics?: JudgeMetrics;
@@ -700,6 +700,76 @@ export interface EvalReassignOptions extends EvalPauseOptions {
 }
 
 // @public
+export interface EvalReplayDecisionReport {
+    // (undocumented)
+    readonly case: string;
+    readonly invalidations?: readonly string[];
+    // (undocumented)
+    readonly judge?: string;
+    // (undocumented)
+    readonly kind: "run" | "judge";
+    // (undocumented)
+    readonly outcome: "replayed" | "live";
+    readonly reason?: string;
+    // (undocumented)
+    readonly run: number;
+}
+
+// @public
+export interface EvalReplayedCheck {
+    readonly isReplayed?: boolean;
+    // (undocumented)
+    readonly replayedTokens?: number;
+    // (undocumented)
+    readonly replayedUsd?: Usd;
+}
+
+// @public
+export interface EvalReplayedCost {
+    // (undocumented)
+    readonly executionTokens?: number;
+    // (undocumented)
+    readonly executionUsd: Usd;
+    // (undocumented)
+    readonly judgeUsd: Usd;
+    readonly recordedAt: string;
+    // (undocumented)
+    readonly totalUsd: Usd;
+}
+
+// @public
+export interface EvalReplayedRun {
+    // (undocumented)
+    readonly replayedFrom?: EvalReplayedCost;
+}
+
+// @public
+export interface EvalReplayReport {
+    // (undocumented)
+    readonly decisions: readonly EvalReplayDecisionReport[];
+    // (undocumented)
+    readonly judges: {
+        readonly replayed: number;
+        readonly live: number;
+    };
+    // (undocumented)
+    readonly runs: {
+        readonly replayed: number;
+        readonly live: number;
+    };
+    // (undocumented)
+    readonly savedTokens: number;
+    readonly savedUsd: number;
+    readonly ttlMs: number;
+}
+
+// @public
+export interface EvalReplaySession {
+    // (undocumented)
+    readonly replay?: EvalReplayReport;
+}
+
+// @public
 export interface EvalRetrievalData {
     // (undocumented)
     readonly forbiddenDocIds: readonly string[];
@@ -776,7 +846,7 @@ export interface EvalRunPolicy {
 }
 
 // @public
-export interface EvalRunReport {
+export interface EvalRunReport extends EvalReplaySession {
     readonly agbossVersion?: string;
     // (undocumented)
     readonly application: EvalRunComponent;
@@ -821,7 +891,7 @@ export interface EvalRunReport {
 }
 
 // @public
-export interface EvalRunResult {
+export interface EvalRunResult extends EvalReplayedRun {
     // (undocumented)
     readonly checks: readonly EvalCheckResult[];
     readonly error?: EvalRunError;
@@ -1614,6 +1684,23 @@ export enum VariantRelationKind {
 // src/eval/run/ran-on.ts - (ae-undocumented) Missing documentation for "provider".
 // src/eval/run/report-modes.ts - (ae-undocumented) Missing documentation for "FastGate".
 // src/eval/run/report-modes.ts - (ae-undocumented) Missing documentation for "StabilityMeasurement".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "executionUsd".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "judgeUsd".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "totalUsd".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "executionTokens".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "case".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "run".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "judge".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "outcome".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "runs".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "judges".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "savedTokens".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "decisions".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "replayedUsd".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "replayedTokens".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "replayedFrom".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "replay".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "Tools".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "Judge".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "Metamorphic".

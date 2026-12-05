@@ -6,6 +6,7 @@ import type { EvalCase } from "../suite/cases.js";
 import type { EvalSuiteMeta } from "../suite/eval-suite.decorator.js";
 import type { EvalObserved } from "../suite/variant-relation.js";
 import type { SpendMeter } from "./spend-meter.js";
+import type { EvalReplay } from "../replay/session.js";
 import type { EvalRunOptions } from "./run-suite.js";
 
 /** What a test can script on the node's models before a run (the scripted models of `testAgent`). */
@@ -42,6 +43,8 @@ export interface NodeContext {
   readonly meter?: SpendMeter;
   /** The worker the case runs on (`--concurrency`, #864); absent: the only one. */
   readonly workerId?: string;
+  /** `--replay-unchanged` (#863): a whole run of a case may be satisfied from the replay cache. */
+  readonly replay?: EvalReplay;
 }
 
 /** What one run of a node gave, before its checks. */

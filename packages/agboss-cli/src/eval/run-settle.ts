@@ -27,6 +27,7 @@ import { tierOf } from "./run-options.js";
 import { advisoriesOf } from "./baseline-advisory.js";
 import { chaosLine } from "./chaos-options.js";
 import { printRunTable } from "./run-report.js";
+import { replayLinesOf } from "./replay-lines.js";
 import { attributedOf } from "./intent-attribution.js";
 import { withDrift } from "./drift-cli.js";
 
@@ -90,6 +91,7 @@ export async function settledOf(
 ): Promise<Settled> {
   const baseline = baselineOf(context, found.name, tier);
   printRunTable(context, ran);
+  replayLinesOf(ran).forEach(context.say);
   if (ran.chaos !== undefined) context.say(chaosLine(ran.chaos));
   const comparison = comparedOf(baseline, ran, correlated);
   const compared = comparison === undefined ? ran : { ...ran, baseline: comparison };

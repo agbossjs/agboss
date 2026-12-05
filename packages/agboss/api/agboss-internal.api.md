@@ -1366,6 +1366,22 @@ export type EvalLabelsRead = {
 };
 
 // @public
+export interface EvalReplay {
+    readonly caseIdentityOf: (suite: string, caseName: string) => string | undefined;
+    readonly chaos?: string | undefined;
+    readonly clockEpoch?: string | undefined;
+    readonly decisions: ReplayDecision[];
+    readonly manifestOfJudge: (suite: string, judge: string) => ReplayManifest | undefined;
+    readonly manifestOfNode: (suite: string) => ReplayManifest | undefined;
+    // (undocumented)
+    readonly now: () => Date;
+    readonly profile?: string | undefined;
+    // (undocumented)
+    readonly store: ReplayStore;
+    readonly ttlMs: number;
+}
+
+// @public
 export interface EvalRunOptions {
     readonly chaos?: ChaosOptions;
     readonly concurrency?: number;
@@ -1378,6 +1394,7 @@ export interface EvalRunOptions {
     readonly mode?: EvalRunMode;
     readonly onRun?: (name: string, result: EvalRunResult) => void;
     readonly profile?: string;
+    readonly replay?: EvalReplay;
     readonly runs?: number;
     readonly tier?: EvalTier;
     readonly workers?: EvalWorkers;
@@ -3255,7 +3272,98 @@ export function renderTemplate(text: string, variables: Readonly<Record<string, 
 export function repairedTask(parts: A2ATaskRepairParts, task: A2ATaskRecord): Promise<A2ATaskRecord>;
 
 // @public
+export const REPLAY_ENTRY_SCHEMA = 1;
+
+// @public
 export const REPLAY_MANIFEST_VERSION = 1;
+
+// @public
+export interface ReplayDecision {
+    // (undocumented)
+    readonly caseName: string;
+    readonly invalidations?: readonly Invalidation[];
+    readonly judge?: string;
+    // (undocumented)
+    readonly kind: ReplayKind;
+    // (undocumented)
+    readonly outcome: "replayed" | "live";
+    readonly reason?: ReplayMiss["reason"] | "write-failed" | "not-recorded";
+    // (undocumented)
+    readonly run: number;
+    // (undocumented)
+    readonly savedTokens?: number;
+    readonly savedUsd?: number;
+    // (undocumented)
+    readonly suite: string;
+}
+
+// @public
+export interface ReplayEntry {
+    readonly file: string;
+    // (undocumented)
+    readonly keyParts: ReplayKeyParts;
+    // (undocumented)
+    readonly kind: ReplayKind;
+    // (undocumented)
+    readonly manifest: ReplayManifest;
+    // (undocumented)
+    readonly payload: unknown;
+    readonly payloadDigest: string;
+    readonly recordedAt: string;
+    // (undocumented)
+    readonly schema: typeof REPLAY_ENTRY_SCHEMA;
+}
+
+// @public
+export function replayEntryOf(keyParts: ReplayKeyParts, manifest: ReplayManifest, payload: unknown, now: Date): ReplayEntry | undefined;
+
+// @public
+export const replayFileOf: (parts: ReplayKeyParts) => string;
+
+// @public
+export interface ReplayKeyParts {
+    readonly artifacts: string | null;
+    readonly caseIdentity: string;
+    // (undocumented)
+    readonly caseName: string;
+    readonly chaos: string | null;
+    // (undocumented)
+    readonly clockEpoch: string | null;
+    // (undocumented)
+    readonly copyNumber: number | null;
+    // (undocumented)
+    readonly itemIndex: number | null;
+    readonly judge: string | null;
+    // (undocumented)
+    readonly kind: ReplayKind;
+    readonly manifest: string;
+    // (undocumented)
+    readonly profile: string | null;
+    // (undocumented)
+    readonly quorumGroup: string | null;
+    readonly runIndex: number;
+    // (undocumented)
+    readonly suite: string;
+    // (undocumented)
+    readonly variantIndex: number | null;
+    // (undocumented)
+    readonly visitNumber: number | null;
+}
+
+// @public
+export type ReplayKind = "run" | "judge";
+
+// @public
+export type ReplayLookup<T> = {
+    readonly kind: "hit";
+    readonly payload: T;
+    readonly recordedAt: string;
+} | ({
+    readonly kind: "miss";
+} & ReplayMiss);
+
+// @public
+export function replayLookupOf<T>(raw: unknown, file: string, want: ReplayWant, limits: Limits, payloadOf: (payload: unknown) => T | undefined): ReplayLookup<T>;
 
 // @public
 export interface ReplayManifest {
@@ -3267,6 +3375,40 @@ export interface ReplayManifest {
 
 // @public
 export function replayManifestOf(parts: Readonly<Record<string, string>>, unpinned?: UnpinnedParts): ReplayManifest;
+
+// @public
+export type ReplayMiss = {
+    readonly reason: "disabled";
+} | {
+    readonly reason: "unpinned";
+    readonly invalidations: readonly Invalidation[];
+} | {
+    readonly reason: "absent";
+} | {
+    readonly reason: "malformed" | "wrong-schema" | "wrong-key" | "tampered" | "bad-payload";
+}
+/** The key is made of the manifest's digest: a changed dependency is a key never recorded; the session names it from the last recording. */
+| {
+    readonly reason: "manifest";
+    readonly invalidations: readonly Invalidation[];
+} | {
+    readonly reason: "expired" | "from-the-future";
+};
+
+// @public
+export function replayPreviewOf<T>(replay: EvalReplay, ask: ReplayAsk<T>): Decided;
+
+// @public
+export function replayReportOf(replay: EvalReplay, suite: string): EvalReplayReport;
+
+// @public
+export function replayRunAskOf(ask: RunReplayAsk): ReplayAsk<EvalRunResult>;
+
+// @public
+export interface ReplayStore {
+    read(file: string): unknown;
+    write(file: string, entry: ReplayEntry | ReplayLast): void;
+}
 
 // @public
 export interface ReplayWorld {
@@ -4569,8 +4711,31 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "records".
 // src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "buckets".
 // src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "intentChangeProposals".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "caseName".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "variantIndex".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "visitNumber".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "copyNumber".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "itemIndex".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "quorumGroup".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "profile".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "clockEpoch".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "schema".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "keyParts".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "manifest".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "payload".
 // src/eval/replay/manifest.ts - (ae-undocumented) Missing documentation for "version".
 // src/eval/replay/manifest.ts - (ae-undocumented) Missing documentation for "change".
+// src/eval/replay/session.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/replay/session.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/replay/session.ts - (ae-undocumented) Missing documentation for "caseName".
+// src/eval/replay/session.ts - (ae-undocumented) Missing documentation for "run".
+// src/eval/replay/session.ts - (ae-undocumented) Missing documentation for "outcome".
+// src/eval/replay/session.ts - (ae-undocumented) Missing documentation for "savedTokens".
+// src/eval/replay/session.ts - (ae-undocumented) Missing documentation for "now".
+// src/eval/replay/session.ts - (ae-undocumented) Missing documentation for "store".
 // src/eval/replay/world.ts - (ae-undocumented) Missing documentation for "assembled".
 // src/eval/replay/world.ts - (ae-undocumented) Missing documentation for "runtime".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "visitNumber".
