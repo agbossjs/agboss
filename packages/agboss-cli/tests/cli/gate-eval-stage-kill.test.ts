@@ -65,15 +65,23 @@ const contextOf = (
 
 describe("the options of the run", () => {
   it("are no key for an option the command line did not carry", () => {
-    const plan = evalPlanOf(policyOf("schedule", "{}"), "schedule");
+    const plan = evalPlanOf(policyOf("schedule", "{ maxTokens: 900000 }"), "schedule");
 
     const values = evalRunValuesOf(contextOf(DESK), "schedule", plan);
 
-    expect(values).toStrictEqual({ application: DESK, mode: "stability", all: true });
+    expect(values).toStrictEqual({
+      application: DESK,
+      mode: "stability",
+      all: true,
+      "max-tokens": "900000",
+    });
   });
 
   it("a pull request that selects what changed, with no base, is refused saying which command and what to give", () => {
-    const plan = evalPlanOf(policyOf("pull-request", "{ suites: affected }"), "pull-request");
+    const plan = evalPlanOf(
+      policyOf("pull-request", "{ maxTokens: 900000, suites: affected }"),
+      "pull-request",
+    );
 
     let failure: unknown;
     try {
@@ -90,13 +98,16 @@ describe("the options of the run", () => {
   });
 
   it("a protected ref selects what changed against nothing: it runs whole, so it needs no base", () => {
-    const plan = evalPlanOf(policyOf("protected", "{ suites: affected }"), "protected");
+    const plan = evalPlanOf(
+      policyOf("protected", "{ maxTokens: 900000, suites: affected }"),
+      "protected",
+    );
 
     expect(evalRunValuesOf(contextOf(DESK), "protected", plan)).toMatchObject({ affected: "" });
   });
 
   it("the context the run is in has its own command and no verb", () => {
-    const plan = evalPlanOf(policyOf("schedule", "{}"), "schedule");
+    const plan = evalPlanOf(policyOf("schedule", "{ maxTokens: 900000 }"), "schedule");
 
     const run = runContextOf(contextOf(DESK), "schedule", plan);
 
@@ -125,11 +136,15 @@ describe("what the stage says and sums up", () => {
     const all = contextOf(DESK);
     const named = contextOf(DESK);
 
-    await evalStage(all, "pull-request", policyOf("pull-request", "{ mode: stability }"));
+    await evalStage(
+      all,
+      "pull-request",
+      policyOf("pull-request", "{ maxTokens: 900000, mode: stability }"),
+    );
     await evalStage(
       named,
       "schedule",
-      policyOf("schedule", "{ suites: [steady-eval-suite, second-eval-suite] }"),
+      policyOf("schedule", "{ maxTokens: 900000, suites: [steady-eval-suite, second-eval-suite] }"),
     );
 
     expect(all.said).toContain("running the eval: all (stability)");
@@ -144,11 +159,6 @@ describe("what the stage says and sums up", () => {
       "pull-request",
       policyOf("pull-request", "{ maxSpend: 5 USD, maxTokens: 900000 }"),
     );
-    const unlimited = await evalStage(
-      contextOf(DESK),
-      "pull-request",
-      policyOf("pull-request", "{}"),
-    );
     const tokensOnly = await evalStage(
       contextOf(DESK),
       "pull-request",
@@ -156,7 +166,6 @@ describe("what the stage says and sums up", () => {
     );
 
     expect(limited.summary?.limits).toStrictEqual({ maxSpendUsd: 5, maxTokens: 900000 });
-    expect(unlimited.summary?.limits).toStrictEqual({});
     expect(tokensOnly.summary?.limits).toStrictEqual({ maxTokens: 900000 });
     expect(limited.summary?.spentUsd).toBeGreaterThan(0);
     expect(limited.summary?.skipped).toEqual([]);
@@ -164,7 +173,11 @@ describe("what the stage says and sums up", () => {
   });
 
   it("carries what the run warned of", async () => {
-    const stage = await evalStage(contextOf(DESK), "pull-request", policyOf("pull-request", "{}"));
+    const stage = await evalStage(
+      contextOf(DESK),
+      "pull-request",
+      policyOf("pull-request", "{ maxTokens: 900000 }"),
+    );
 
     expect(stage.warnings.join("\n")).toContain("in-memory cost ledger");
   });
@@ -173,10 +186,28 @@ describe("what the stage says and sums up", () => {
     const naming = await evalStage(
       contextOf(DESK),
       "pull-request",
-      policyOf("pull-request", "{ suites: [renamed-eval-suite] }"),
+      policyOf("pull-request", "{ maxTokens: 900000, suites: [renamed-eval-suite] }"),
     );
-    const empty = await evalStage(contextOf(EMPTY), "pull-request", policyOf("pull-request", "{}"));
+    const empty = await evalStage(
+      contextOf(EMPTY),
+      "pull-request",
+      policyOf("pull-request", "{ maxTokens: 900000 }"),
+    );
 
+    const several = await evalStage(
+      contextOf(DESK),
+      "pull-request",
+      policyOf(
+        "pull-request",
+        "{ maxTokens: 900000, suites: [steady-eval-suite, gone-a, gone-b] }",
+      ),
+    );
+
+    expect(naming.stop?.failure).toMatchObject({ kind: "gate", code: "gates.invalid" });
+    expect(empty.stop?.failure).toMatchObject({ kind: "gate", code: "gates.invalid" });
+    expect(several.stop?.failure.message).toBe(
+      "gates.pull-request.eval.suites names gone-a, gone-b, which the application has no eval suite of",
+    );
     expect(naming.stop?.failure.message).toBe(
       "gates.pull-request.eval.suites names renamed-eval-suite, which the application has no eval suite of",
     );

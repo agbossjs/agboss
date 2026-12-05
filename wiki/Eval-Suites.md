@@ -869,7 +869,7 @@ pass rate itself.
 
 ```yaml
 # gates.yaml
-eval: { holdoutBudget: 10, holdoutMaxGap: 0.1 }
+eval: { holdoutBudget: 10, holdoutMaxGap: 0.1, maxTokens: 2000000 }
 gates:
   release: { eval: { holdout: true }, attest: [prod] }
   schedule: { eval: { holdout: true, every: 7d } }

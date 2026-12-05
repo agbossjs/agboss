@@ -32,8 +32,8 @@ describe("the stages --pr leaves to the pull request's own checkout", () => {
 tests: { command: "true" }
 build: { command: "true", outputDirectory: dist }
 gates:
-  pull-request: { eval: {} }
-  protected: { eval: {} }
+  pull-request: { eval: { maxTokens: 1000 } }
+  protected: { eval: { maxTokens: 1000 } }
   schedule: {}
 `;
 

@@ -144,6 +144,26 @@ gates:
     },
   );
 
+  it("refuses holdoutMaxAge on the pull-request gate as gates.invalid, exit 7, naming where and never more (decision 137)", () => {
+    const error = failureOf("gates:\n  pull-request:\n    eval: { holdoutMaxAge: 30d }\n");
+    expect([error.code, error.kind]).toEqual(["gates.invalid", "gate"]);
+    expect(error.message).toBe(
+      "gates.yaml is not a gate policy — gates.pull-request.eval.holdoutMaxAge: the hidden run's age is checked only on the protected gate",
+    );
+    for (const trigger of ["protected", "release", "schedule"])
+      expect(
+        readGatesPolicy(projectWith(`gates:\n  ${trigger}:\n    eval: { holdoutMaxAge: 30d }\n`)),
+      ).toBeDefined();
+  });
+
+  it("takes the project's token limit, a whole number from 1, for every stage that names none (decision 137)", () => {
+    expect(readGatesPolicy(projectWith("eval: { maxTokens: 500000 }"))?.eval).toEqual({
+      maxTokens: 500000,
+    });
+    for (const bad of ["0", "1.5", "many"])
+      expect(failureOf(`eval: { maxTokens: ${bad} }`).code).toBe("gates.invalid");
+  });
+
   it("leaves holdout: false, and no holdout line, on every gate", () => {
     const policy = readGatesPolicy(
       projectWith(
@@ -176,6 +196,111 @@ gates:
     );
     expect(failureOf("gates:\n  release:\n    eval: { holdoutMaxGap: 0.1 }\n").code).toBe(
       "gates.invalid",
+    );
+  });
+});
+
+describe("the words and the shapes of a refused gates.yaml (mutation shard trust-policy)", () => {
+  const refused = (yaml: string): string => failureOf(yaml).message;
+  const accepted = (yaml: string) => readGatesPolicy(projectWith(yaml));
+
+  it("says where an unknown line is, naming it: one line singular, several plural, the whole refusal joined by '; '", () => {
+    expect(refused("langauge: {}")).toBe(
+      "gates.yaml is not a gate policy — the file: unknown line langauge",
+    );
+    expect(refused("one: 1\ntwo: 2")).toBe(
+      "gates.yaml is not a gate policy — the file: unknown lines one, two",
+    );
+    expect(refused("gates:\n  release: { eval: { maxTokens: 1, nope: 1 } }")).toBe(
+      "gates.yaml is not a gate policy — gates.release.eval: unknown line nope",
+    );
+    const both = refused("one: 1\nlanguage: { warnings: sometimes }");
+    expect(both).toContain("; ");
+    expect(both).toContain("the file: unknown line one");
+    expect(both).toContain("language.warnings: ");
+  });
+
+  it("names the file as the place of a file that is no map, and says a file that is no YAML is no YAML", () => {
+    expect(refused("- a\n- b")).toMatch(/^gates\.yaml is not a gate policy — the file: .+/u);
+    expect(refused("language: [unclosed")).toBe("gates.yaml is not valid YAML");
+  });
+
+  it("takes a duration only whole: digits and a unit, nothing before and nothing after", () => {
+    for (const good of ["0", "5ms", "30s", "15m", "24h", "7d", "100d"])
+      expect(accepted(`cassettes: { maxAge: ${good} }`)?.cassettes?.maxAge).toBe(
+        good === "0" ? 0 : good,
+      );
+    for (const bad of ['"1d x"', '"x 1d"', '"d"', '"1 d"', '"1w"', "1", "true"])
+      expect(failureOf(`cassettes: { maxAge: ${bad} }`).code, bad).toBe("gates.invalid");
+  });
+
+  it("takes a spend only whole: digits, an optional fraction of digits, a space and USD", () => {
+    const spendOf = (text: string) =>
+      accepted(`gates:\n  release:\n    eval: { maxSpend: "${text}" }`)?.gates?.release?.eval
+        ?.maxSpend;
+    for (const good of ["2 USD", "10 USD", "1.5 USD", "0.25 USD", "12.375 USD"])
+      expect(spendOf(good)).toBe(good);
+    for (const bad of [
+      "x2 USD",
+      "2 USDx",
+      "2USD",
+      "2. USD",
+      ".5 USD",
+      "1.x USD",
+      "a.5 USD",
+      "2 EUR",
+    ])
+      expect(() => spendOf(bad), bad).toThrow(CliError);
+  });
+
+  it("takes a drift floor of 5 or more samples, and no fewer", () => {
+    const floorOf = (count: number) =>
+      accepted(`gates:\n  schedule:\n    eval: { driftMinSamples: ${String(count)} }`)?.gates
+        ?.schedule?.eval?.driftMinSamples;
+    expect([5, 6, 40].map(floorOf)).toEqual([5, 6, 40]);
+    expect(() => floorOf(4)).toThrow(CliError);
+  });
+
+  it("takes the project's lines of the eval, the blind-node gate among them, and no other line of a stage", () => {
+    expect(
+      accepted("eval: { noBlindNodes: true, judgeGateTtl: 0, replayCacheTtl: 1h, maxTokens: 5 }")
+        ?.eval,
+    ).toEqual({ noBlindNodes: true, judgeGateTtl: 0, replayCacheTtl: "1h", maxTokens: 5 });
+    for (const line of ["mode: stability", "suites: affected", "holdout: true", "maxSpend: 1 USD"])
+      expect(failureOf(`eval: { ${line} }`).code, line).toBe("gates.invalid");
+  });
+
+  it("takes each value of a closed line, and nothing else: warnings, skills, signing mode", () => {
+    for (const warn of ["warn", "error"])
+      expect(accepted(`language: { warnings: ${warn} }`)?.language?.warnings).toBe(warn);
+    for (const skills of ["warn", "error", "off"])
+      expect(accepted(`skills: ${skills}`)?.skills).toBe(skills);
+    for (const mode of ["hardware", "ssh-key", "none"])
+      expect(accepted(`signing: { mode: ${mode} }`)?.signing?.mode).toBe(mode);
+    for (const yaml of ["language: { warnings: off }", "skills: on", "signing: { mode: pgp }"])
+      expect(failureOf(yaml).code, yaml).toBe("gates.invalid");
+  });
+
+  it("takes the project-policy's paths as non-empty texts of any length", () => {
+    expect(
+      accepted("policy: { exclude: [ab, a/b/c.ts], include: [tests/setup.ts] }")?.policy,
+    ).toEqual({ exclude: ["ab", "a/b/c.ts"], include: ["tests/setup.ts"] });
+    for (const yaml of ["policy: { exclude: [''] }", "policy: { include: [''] }"])
+      expect(failureOf(yaml).code, yaml).toBe("gates.invalid");
+  });
+
+  it("takes a package of the framework only whole, and an expiry only as a date", () => {
+    const line = (name: string, extra = "") =>
+      `supplyChain:\n  allowUnverifiedPackages:\n    - { packageName: "${name}", reason: mirror${extra} }\n`;
+    expect(
+      accepted(line("@agboss/core"))?.supplyChain?.allowUnverifiedPackages?.[0]?.packageName,
+    ).toBe("@agboss/core");
+    expect(accepted(line("@agboss/a.b_c-1"))?.supplyChain).toBeDefined();
+    for (const bad of ["x@agboss/core", "@agboss/core!", "@agboss/", "@agboss/-a", "@other/core"])
+      expect(failureOf(line(bad)).code, bad).toBe("gates.invalid");
+    expect(accepted(line("@agboss/core", ", expiresAt: 2027-01-01"))).toBeDefined();
+    expect(refused(line("@agboss/core", ", expiresAt: tomorrow"))).toBe(
+      "gates.yaml is not a gate policy — supplyChain.allowUnverifiedPackages.0.expiresAt: a date and time",
     );
   });
 });

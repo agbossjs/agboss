@@ -80,7 +80,10 @@ describe("#864: gate run — the eval stage", () => {
   });
 
   it("runs the suites the policy names and no other", async () => {
-    const call = await gate(project(PR("{ suites: [steady-eval-suite] }")), "pull-request");
+    const call = await gate(
+      project(PR("{ maxTokens: 1000000, suites: [steady-eval-suite] }")),
+      "pull-request",
+    );
 
     expect(call.code, call.stderr).toBe(0);
     expect(resultOf(call).eval?.suites).toEqual(["steady-eval-suite"]);
@@ -151,7 +154,10 @@ describe("#864: the stage is not dodged by its suites line", () => {
   });
 
   it("a pull request that selects what changed needs the base branch to say what changed, not the tree under review", async () => {
-    const call = await gate(project(PR("{ suites: affected }")), "pull-request");
+    const call = await gate(
+      project(PR("{ maxTokens: 1000000, suites: affected }")),
+      "pull-request",
+    );
 
     expect(call.code).toBe(2);
     expect(errorOf(call).code).toBe("usage.option-missing");
@@ -216,8 +222,18 @@ describe("#1468: the holdout seam fails closed", () => {
     expect(call.stderr).not.toContain(TABLE);
   });
 
+  it("an age limit on a pull request is gates.invalid, exit 7: a pull request never reads the hidden set (decision 137)", async () => {
+    const call = await gate(project(PR("{ maxTokens: 1000, holdoutMaxAge: 30d }")), "pull-request");
+
+    expect(call.code).toBe(7);
+    expect(errorOf(call).code).toBe("gates.invalid");
+  });
+
   it("an age limit on the hidden set cannot be checked without its store: refused, not ignored", async () => {
-    const call = await gate(project(PR("{ holdoutMaxAge: 30d }")), "pull-request");
+    const call = await gate(
+      project("gates:\n  schedule:\n    eval: { maxTokens: 1000, holdoutMaxAge: 30d }\n"),
+      "schedule",
+    );
 
     expect(call.code).toBe(8);
     expect(errorOf(call).code).toBe("eval.holdout-unavailable");

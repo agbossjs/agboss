@@ -88,7 +88,7 @@ describe("#864: the options of the run the stage builds", () => {
   });
 
   it("select what changed against the base branch's baselines on a pull request; without a base the stage refuses", () => {
-    const { policy, cwd } = policyOf("pull-request", "{ suites: affected }");
+    const { policy, cwd } = policyOf("pull-request", "{ maxTokens: 900000, suites: affected }");
     const plan = evalPlanOf(policy, "pull-request");
 
     expect(
@@ -178,7 +178,7 @@ describe("#1468: the holdout seam", () => {
 describe("#864: a baseline gates the stage, a regression is exit 5", () => {
   it("the suites' baselines in the project gate the run: a case that got worse past its tolerance fails the stage with 5", async () => {
     // (`gate run` itself asks a project that has a baseline for its signers' registry first: the stage is reached directly)
-    const { policy, cwd } = policyOf("pull-request", "{ mode: fast-gate }");
+    const { policy, cwd } = policyOf("pull-request", "{ mode: fast-gate, maxTokens: 900000 }");
     const saved = await agboss(
       ["eval", "run", "--application", APPLICATION, "--all", "--save-baseline"],
       cwd,
@@ -238,12 +238,12 @@ describe("#1468: the limits the hidden run is left", () => {
     const context = contextOf(".", {});
 
     const out = remainingOf(context, plan("{ maxSpend: 1 USD, maxTokens: 10 }"), [spent(4, 90)]);
-    const none = remainingOf(context, plan("{}"), [spent(4, 90)]);
+    const none = remainingOf(context, plan("{ maxTokens: 100 }"), [spent(4, 90)]);
     const noReports = remainingOf(context, plan("{ maxTokens: 10 }"), []);
 
     expect(out.values).toMatchObject({ "max-spend": "0", "max-tokens": "0" });
     expect(none.values).not.toHaveProperty("max-spend");
-    expect(none.values).not.toHaveProperty("max-tokens");
+    expect(none.values).toMatchObject({ "max-tokens": "10" });
     expect(noReports.values).toMatchObject({ "max-tokens": "10" });
   });
 });

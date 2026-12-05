@@ -21,9 +21,7 @@ export function remainingOf(
       ...(plan.maxSpendUsd === undefined
         ? {}
         : { "max-spend": String(Math.max(0, plan.maxSpendUsd - spentUsd)) }),
-      ...(plan.maxTokens === undefined
-        ? {}
-        : { "max-tokens": String(Math.max(0, plan.maxTokens - spentTokens)) }),
+      "max-tokens": String(Math.max(0, plan.maxTokens - spentTokens)),
     },
   };
 }

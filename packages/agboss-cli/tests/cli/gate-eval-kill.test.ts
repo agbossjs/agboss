@@ -55,12 +55,13 @@ describe("whether the trigger asks for the stage", () => {
 });
 
 describe("the plan is exactly what the policy says", () => {
-  it("has no key a policy did not give: no limit, no holdout, no drift line", () => {
-    expect(evalPlanOf(lineOf("pull-request", "{}"), "pull-request")).toStrictEqual({
+  it("has no key a policy did not give: no spend limit, no holdout, no drift line", () => {
+    expect(evalPlanOf(lineOf("pull-request", "{ maxTokens: 5 }"), "pull-request")).toStrictEqual({
       mode: "fast-gate",
       selection: "all",
+      maxTokens: 5,
       judge: JudgeGateTrigger.PullRequest,
-      replayTtlMs: 0,
+      replayTtlMs: undefined,
     });
   });
 
@@ -85,14 +86,17 @@ describe("the plan is exactly what the policy says", () => {
 
 describe("each refusal says what is wrong", () => {
   it("a list of suites with an empty name, among others, names no suite", () => {
-    const failure = refusal(lineOf("protected", '{ suites: ["a", ""] }'), "protected");
+    const failure = refusal(
+      lineOf("protected", '{ maxTokens: 9, suites: ["a", ""] }'),
+      "protected",
+    );
 
     expect(failure.message).toContain("gates.protected.eval.suites names no suite");
     expect(failure.message).toContain("a gate that runs nothing is no gate");
   });
 
   it("the replay cache asked for where it is forbidden", () => {
-    const failure = refusal(lineOf("release", "{ replayCache: true }"), "release");
+    const failure = refusal(lineOf("release", "{ maxTokens: 9, replayCache: true }"), "release");
 
     expect(failure.message).toContain("gates.release.eval asks for the replay cache");
     expect(failure.message).toContain("replay nothing (replayCache: false)");
@@ -102,18 +106,21 @@ describe("each refusal says what is wrong", () => {
     const named = (policy: GatesPolicy, trigger: Trigger): string =>
       refusal(policy, trigger).message;
 
-    expect(named(lineOf("release", "{ replayCacheTtl: 500ms }"), "release")).toContain(
-      "replayCacheTtl is not a duration",
-    );
-    expect(named(lineOf("pull-request", "{ replayCacheTtl: 500ms }"), "pull-request")).toContain(
-      "replayCacheTtl is not a duration",
-    );
     expect(
-      named(lineOf("pull-request", "{}", "eval: { replayCacheTtl: 500ms }"), "pull-request"),
+      named(lineOf("release", "{ maxTokens: 9, replayCacheTtl: 500ms }"), "release"),
     ).toContain("replayCacheTtl is not a duration");
-    expect(named(lineOf("protected", "{ holdoutMaxAge: 500ms }"), "protected")).toContain(
-      "holdoutMaxAge is not a duration",
-    );
+    expect(
+      named(lineOf("pull-request", "{ maxTokens: 9, replayCacheTtl: 500ms }"), "pull-request"),
+    ).toContain("replayCacheTtl is not a duration");
+    expect(
+      named(
+        lineOf("pull-request", "{}", "eval: { maxTokens: 9, replayCacheTtl: 500ms }"),
+        "pull-request",
+      ),
+    ).toContain("replayCacheTtl is not a duration");
+    expect(
+      named(lineOf("protected", "{ maxTokens: 9, holdoutMaxAge: 500ms }"), "protected"),
+    ).toContain("holdoutMaxAge is not a duration");
   });
 });
 

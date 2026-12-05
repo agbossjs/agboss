@@ -72,11 +72,11 @@ const policy = z.strictObject({
   build: z
     .strictObject({ command: z.string().min(1), outputDirectory: z.string().min(1) })
     .optional(),
-  // the project-wide lines of the eval: the judge gate's and the replay cache's time to live, the blind-node gate, and the
+  // the project-wide lines of the eval: the token limit a gate without its own stops at (#1464), the judge gate's and the replay cache's time to live, the blind-node gate, and the
   // holdout's query budget a UTC month (a whole number from 1, default 10; a suite may set its own) and its gap threshold
   // (0 to 1, default 0.10; #1468)
   eval: evalLines
-    .pick({ judgeGateTtl: true, replayCacheTtl: true, noBlindNodes: true })
+    .pick({ judgeGateTtl: true, replayCacheTtl: true, noBlindNodes: true, maxTokens: true })
     .extend({
       holdoutBudget: z.number().int().min(1).optional(),
       holdoutMaxGap: z.number().min(0).max(1).optional(),
@@ -120,15 +120,24 @@ const policy = z.strictObject({
       schedule: gate.optional(),
     })
     .superRefine((gates, context) => {
-      // the hidden cases are read only by a dedicated gate of a protected ref (#1468, decision 127): a pull request or the
+      // the hidden cases are read only by a dedicated gate of a protected ref (#1468, decisions 127, 137): a pull request or the
       // per-merge `protected` gate never runs the holdout, so its monthly budget can never deadlock a merge
       for (const trigger of ["pull-request", "protected"] as const)
         if (gates[trigger]?.eval?.holdout === true)
           context.addIssue({
+            // Stryker disable next-line StringLiteral: equivalent: nothing reads the code of a custom issue, only its path and message
             code: "custom",
             path: [trigger, "eval", "holdout"],
             message: "the holdout runs only on the release and schedule gates",
           });
+      // the age of the newest hidden run is checked on the `protected` gate alone: a pull request never reads the hidden set
+      if (gates["pull-request"]?.eval?.holdoutMaxAge !== undefined)
+        context.addIssue({
+          // Stryker disable next-line StringLiteral: equivalent: nothing reads the code of a custom issue, only its path and message
+          code: "custom",
+          path: ["pull-request", "eval", "holdoutMaxAge"],
+          message: "the hidden run's age is checked only on the protected gate",
+        });
     })
     .optional(),
 });

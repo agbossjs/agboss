@@ -30,7 +30,8 @@ export interface EvalPlan {
   readonly selection: SuiteSelection;
   /** In USD, always beside `maxTokens`. */
   readonly maxSpendUsd?: number;
-  readonly maxTokens?: number;
+  /** Every stage has one (decision 137): the trigger's own or the project's, never a default. */
+  readonly maxTokens: number;
   /** The trigger the Judge Gate and `--affected` decide by: the gate's own, never one guessed from the environment. */
   readonly judge: JudgeGateTrigger;
   readonly holdout?: HoldoutAsk;
@@ -74,18 +75,26 @@ function selectionOf(trigger: Trigger, lines: NonNullable<TriggerGate["eval"]>):
   return [...new Set(named)];
 }
 
-/** The limits: a spend limit has its twin in tokens, since an unpriced provider never reaches a spend limit. */
+/**
+ * The limits (decision 137): every eval stage stops at a limit in tokens, the trigger's own or the project's, and there is no
+ * default — a stage with none would run unbudgeted. A spend limit has its twin in tokens, since an unpriced provider never
+ * reaches a spend limit.
+ */
 function limitsOf(
+  policy: GatesPolicy,
   trigger: Trigger,
   lines: NonNullable<TriggerGate["eval"]>,
 ): Pick<EvalPlan, "maxSpendUsd" | "maxTokens"> {
-  if (lines.maxSpend !== undefined && lines.maxTokens === undefined)
+  const maxTokens = lines.maxTokens ?? policy.eval?.maxTokens;
+  if (maxTokens === undefined)
     throw invalid(
-      `gates.${trigger}.eval.maxSpend has no maxTokens beside it: an unpriced provider never reaches a limit in spend`,
+      lines.maxSpend === undefined
+        ? `gates.${trigger}.eval has no maxTokens (its own or the project's eval.maxTokens): a gate that runs models stops at a limit, and none is assumed`
+        : `gates.${trigger}.eval.maxSpend has no maxTokens beside it: an unpriced provider never reaches a limit in spend`,
     );
   return {
     ...(lines.maxSpend === undefined ? {} : { maxSpendUsd: usdOf(lines.maxSpend) }),
-    ...(lines.maxTokens === undefined ? {} : { maxTokens: lines.maxTokens }),
+    maxTokens,
   };
 }
 
@@ -145,7 +154,7 @@ export function evalPlanOf(policy: GatesPolicy, trigger: Trigger): EvalPlan {
   return {
     mode: lines.mode ?? (trigger === "pull-request" ? "fast-gate" : "stability"),
     selection: selectionOf(trigger, lines),
-    ...limitsOf(trigger, lines),
+    ...limitsOf(policy, trigger, lines),
     judge: JUDGE_TRIGGERS[trigger],
     ...(holdout === undefined ? {} : { holdout }),
     ...(lines.driftMinSamples === undefined ? {} : { driftMinSamples: lines.driftMinSamples }),

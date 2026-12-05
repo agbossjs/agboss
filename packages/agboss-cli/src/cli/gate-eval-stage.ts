@@ -51,7 +51,7 @@ export interface EvalSummary {
   readonly suites: readonly string[];
   readonly skipped: readonly string[];
   readonly spentUsd: number;
-  readonly limits: { readonly maxSpendUsd?: number; readonly maxTokens?: number };
+  readonly limits: { readonly maxSpendUsd?: number; readonly maxTokens: number };
 }
 
 /**
@@ -81,7 +81,7 @@ export function evalRunValuesOf(
     mode: plan.mode,
     ...(plan.selection === "affected" ? { affected: base ?? "" } : { all: true }),
     ...(plan.maxSpendUsd === undefined ? {} : { "max-spend": String(plan.maxSpendUsd) }),
-    ...(plan.maxTokens === undefined ? {} : { "max-tokens": String(plan.maxTokens) }),
+    "max-tokens": String(plan.maxTokens),
   };
 }
 
@@ -172,7 +172,7 @@ function summaryOf(
     spentUsd: reports.reduce((sum, one) => sum + one.spend.totalUsd, 0),
     limits: {
       ...(plan.maxSpendUsd === undefined ? {} : { maxSpendUsd: plan.maxSpendUsd }),
-      ...(plan.maxTokens === undefined ? {} : { maxTokens: plan.maxTokens }),
+      maxTokens: plan.maxTokens,
     },
   };
 }
@@ -216,6 +216,7 @@ export async function evalStage(
       `running the eval: ${typeof plan.selection === "string" ? plan.selection : plan.selection.join(", ")} (${plan.mode})`,
     );
     const outcome = await ranOf(context, trigger, plan);
+    // Stryker disable next-line ArrayDeclaration: equivalent: `eval run --all` always gives its warnings (a list, empty when it has none)
     const warnings = outcome.warnings ?? [];
     const reports = reportsOf(outcome);
     if (outcome.failure !== undefined)
