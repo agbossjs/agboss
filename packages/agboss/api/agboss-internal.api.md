@@ -1834,6 +1834,9 @@ export interface FoundEvalSuite {
 // @public
 export const frameworkPackageJson: () => unknown;
 
+// @public (undocumented)
+export const fromSource: (source: PathSource) => PathBuilder<PathSource>;
+
 // @public
 export type FunctionDigest = (fn: (...args: never[]) => unknown) => string;
 
@@ -4839,6 +4842,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/flow/context/runtime-contexts.ts - (ae-undocumented) Missing documentation for "application".
 // src/flow/context/runtime-contexts.ts - (ae-undocumented) Missing documentation for "tenantContext".
 // src/flow/context/runtime-contexts.ts - (ae-undocumented) Missing documentation for "executionContext".
+// src/flow/path-builder.ts - (ae-undocumented) Missing documentation for "fromSource".
 // src/flow/runtime/start-input.ts - (ae-undocumented) Missing documentation for "start".
 // src/flow/runtime/start-input.ts - (ae-undocumented) Missing documentation for "input".
 // src/graph/deps.ts - (ae-undocumented) Missing documentation for "config".

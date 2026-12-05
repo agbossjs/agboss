@@ -7,6 +7,8 @@
  * contract in review. The CLI depends on the exact same `@agboss/core` version: they ship together.
  */
 export { createStartComponents } from "./app/start-components.js";
+// the path builder without its compile-time checks (#1467): a fixture project that has no generated types builds a flow with it
+export { fromSource } from "./flow/path-builder.js";
 export { renderTemplate } from "./components/render-template.js";
 export {
   COMPONENT_DECORATORS,

@@ -4,6 +4,7 @@
 import {
   Agent,
   Application,
+  ComponentKind,
   inline,
   Tool,
   Ttl,
@@ -11,6 +12,7 @@ import {
   WorkflowFinish,
   WorkflowStart,
 } from "@agboss/core";
+import { fromSource } from "@agboss/core/internal";
 import { Text, WorkflowFinishTextDto } from "@agboss/core/dto";
 import {
   ModelCost,
@@ -22,7 +24,6 @@ import {
 } from "@agboss/core/models";
 import { seconds, usd } from "@agboss/core/units";
 import { TEST_BUDGETS } from "../../../../../agboss/tests/flow/fixtures/budgets.js";
-import { onStart } from "../../../../../agboss/tests/flow/fixtures/paths.js";
 
 export class AskDto {
   @Text({ prompt: "the question" })
@@ -99,7 +100,11 @@ export class AnswerWorkflowFinish {}
   name: "lookup-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
-  flow: [onStart(AskWorkflowStart).toAgent(LookupAgent).toFinish(AnswerWorkflowFinish)],
+  flow: [
+    fromSource({ kind: ComponentKind.WorkflowStart, node: AskWorkflowStart })
+      .toAgent(LookupAgent)
+      .toFinish(AnswerWorkflowFinish),
+  ],
 })
 export class LookupWorkflow {}
 
