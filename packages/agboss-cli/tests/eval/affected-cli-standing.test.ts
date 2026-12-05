@@ -129,6 +129,32 @@ describe("the standing of a suite", () => {
     expect(standing).not.toHaveProperty("unhashable");
   });
 
+  it("does not hold a suite of one node to the application's closure: it runs the node alone", async () => {
+    closure = { App: "incomplete" };
+
+    const standing = (await standingsOf(contextWith(), loaded, [found("s")], EvalTier.Full)).get(
+      "s",
+    );
+
+    expect(standing?.incomplete).toEqual([]);
+    expect(standing?.missing).toEqual([]);
+  });
+
+  it("asks for no digest where the context has none to give: a class is then neither digested nor held to anything", async () => {
+    mocks.contextOf.mockReturnValue({ closureOf: known.closureOf });
+    let asked: unknown = "not asked";
+    mocks.surfacesOfFound.mockImplementation(
+      (_c: unknown, _l: unknown, tracked: { sourceDigestOf: (cls: unknown) => unknown }) => {
+        asked = tracked.sourceDigestOf(ClassA);
+        return Promise.resolve([]);
+      },
+    );
+
+    await standingsOf(contextWith(), loaded, [found("s")], EvalTier.Full);
+
+    expect(asked).toBeUndefined();
+  });
+
   it("is, for a suite of a workflow, the identity of the application it runs on, and the application's own closure", async () => {
     mocks.checkEvalSuite.mockReturnValue({ target: undefined, cases: [] });
     closure = { App: "incomplete" };
