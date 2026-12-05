@@ -20,9 +20,18 @@ import { passRateOf } from "./holdout-seam.js";
 import { runOptionsOf } from "./run-options.js";
 import { buildOf, isNodeSuite, meterOf, nodeRanOf, runningOf, type Shared } from "./run-shared.js";
 
-/** A hidden record as a case: a record is the pure data of one, and its `name` was checked when the set was made (a record that is not is dropped, and the count of the run then no longer matches the set). */
-const isEvalCase = (record: object): record is EvalCase =>
-  typeof Reflect.get(record, "name") === "string";
+/** Whether a hidden record is the pure data of a case: an object with a text `name` (the set was made of such records, and the run re-checks it). */
+const isEvalCase = (record: unknown): record is EvalCase =>
+  typeof record === "object" && record !== null && typeof Reflect.get(record, "name") === "string";
+
+/** The hidden records as cases; a record that is none refuses the run (`eval.holdout-unavailable`, `run-failed`), never runs short. */
+function evalCasesOf(cases: readonly HoldoutCase[]): readonly EvalCase[] {
+  return cases.map((one) => {
+    if (!isEvalCase(one.record))
+      throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
+    return one.record;
+  });
+}
 
 /**
  * The hidden evaluation itself (#1468, AC2), run only inside the child process of `holdout-child.ts`: the application and the
@@ -48,10 +57,7 @@ export async function preparedOf(
   const own = (await loadEvalSuites(loaded.application, loadOptions(context))).find(
     (one) => one.name === suite,
   );
-  const hidden =
-    own === undefined
-      ? undefined
-      : hiddenSuiteOf(own.suite, cases.map((one) => one.record).filter(isEvalCase));
+  const hidden = own === undefined ? undefined : hiddenSuiteOf(own.suite, evalCasesOf(cases));
   if (own === undefined || hidden === undefined)
     throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
   const meta = evalSuiteOf(own.suite);
