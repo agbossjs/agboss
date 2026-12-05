@@ -2,7 +2,7 @@
  * #1471, #1453 decision 61: `agboss eval find-provenance` — which files of the project name what an erasure reached: how the ids
  * are given, which files are read, how an id is told from the text around it, what is said, and what is never printed.
  */
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -89,6 +89,17 @@ describe("what is looked for", () => {
     ]);
   });
 
+  it("is enough when the ids given, in any kinds, add up to something: an execution and a tenant are two needles, not none", async () => {
+    const project = plainWith({ "a.json": '{"tenantId":"t1"}\ne1\n' });
+
+    const found = await find(project, { execution: ["e1"], tenant: ["t1"] });
+
+    expect(found.matches.map((one) => `${one.kind} ${one.id}`)).toEqual([
+      "tenant t1",
+      "execution e1",
+    ]);
+  });
+
   it("is an id found as a text option too: --execution x given once as text", async () => {
     const project = plainWith({ "a.md": "found-it\n" });
 
@@ -150,7 +161,7 @@ describe("the manifest an erasure wrote", () => {
         () => void evalFindProvenanceCommand(contextOf(project, { "from-file": "m.manifest" })),
       );
 
-      expect(error.code, line).toBe("erase.manifest-invalid");
+      expect([error.kind, error.code], line).toEqual(["language", "erase.manifest-invalid"]);
       expect(error.message).toBe(
         `${join(project, "m.manifest")} is not a provenance manifest: a line has no kind and id`,
       );
@@ -250,6 +261,34 @@ describe("the files that are read", () => {
     expect(found.scanned).toBe(2);
   });
 
+  it("leave out a tracked file that is gone from the working tree, and count it for nothing", async () => {
+    const top = repoOf({ "kept/a.md": "needle\n", "gone/b.md": "needle\n" });
+    rmSync(join(top, "gone", "b.md"));
+
+    const found = await find(top, ids);
+
+    expect(found.matches.map((one) => one.file)).toEqual(["kept/a.md"]);
+    expect(found.scanned).toBe(1);
+  });
+
+  it("make no noise of their own where the project is no git checkout: git's complaint is not shown", async () => {
+    const project = plainWith({ "a.md": "needle\n" });
+    const written: string[] = [];
+    const original = process.stderr.write.bind(process.stderr);
+    process.stderr.write = (chunk: string | Uint8Array) => {
+      written.push(String(chunk));
+      return true;
+    };
+
+    try {
+      await find(project, ids);
+    } finally {
+      process.stderr.write = original;
+    }
+
+    expect(written.join("")).not.toContain("fatal");
+  });
+
   it("are read from the project --project names, resolved from the working directory, else the working directory itself", async () => {
     const top = plainWith({ "sub/a.md": "needle\n", "b.md": "needle\n" });
 
@@ -331,6 +370,14 @@ describe("how an id is told from the text around it", () => {
 
     expect(found.matches.map((one) => one.line)).toEqual([1, 2, 3, 4]);
     expect(found.matches.every((one) => one.kind === "tenant" && one.id === "acme")).toBe(true);
+  });
+
+  it("takes no tenant where none was asked for: an empty tenantId is nothing to find", async () => {
+    const project = plainWith({ "a.json": '{"tenantId":""}\n{"tenantId":"x"}\nneedle\n' });
+
+    const found = await find(project, { execution: ["needle"] });
+
+    expect(found.matches.map((one) => one.kind)).toEqual(["execution"]);
   });
 
   it("takes any of the tenants given, each as itself: a dot is no wildcard", async () => {

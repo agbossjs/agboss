@@ -286,6 +286,36 @@ describe("eval deprecate", () => {
       ]);
     });
 
+    it("holds the intent change's scope to the cohorts of the live approvals only: a retirement that replaced nothing is no approval", async () => {
+      mocks.approvedIntentOf.mockReturnValue({ itemId: "intent-change:w/i", current: {} });
+      mocks.analyse.mockResolvedValue(
+        analysisOf([
+          record("case:s/a", { cohorts: ["region:eu"] }),
+          record("case:s/a", { changeKind: ChangeKind.Retire, cohorts: ["region:us"] }),
+        ]),
+      );
+
+      await run(["case:s/a"], { intent: "w/i" });
+
+      expect(mocks.requireCovered.mock.calls[0]?.[2]).toEqual([
+        { itemId: "case:s/a", moves: ["retirement"], baseCohorts: ["region:eu"], invariant: false },
+      ]);
+    });
+
+    it("is retired from a project that has no ledger at all: there is nothing to replace", async () => {
+      mocks.analyse.mockResolvedValue(
+        asFixture({
+          surfaces,
+          cohorts: new Map(),
+          trust: { paths: { ledger: LEDGER }, ledger: undefined },
+        }),
+      );
+
+      await run(["judge:j"]);
+
+      expect(mocks.retirement.mock.calls[0]?.[1]).toEqual(new Map());
+    });
+
     it("is refused an --intent where no item chosen is one", async () => {
       mocks.approvedIntentOf.mockReturnValue({ itemId: "intent-change:w/i", current: {} });
 

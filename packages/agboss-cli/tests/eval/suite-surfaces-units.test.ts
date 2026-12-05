@@ -157,6 +157,12 @@ describe("the surfaces of one suite", () => {
     expect(mocks.assembleApplication).not.toHaveBeenCalled();
   });
 
+  it("give the suite no world of a judge where it names none: there is no judgeWorldOf in its context", async () => {
+    await surfacesOfFound(context, loaded, known, found, {});
+
+    expect("judgeWorldOf" in (mocks.surfacesOfSuite.mock.calls[0]?.[1] as object)).toBe(false);
+  });
+
   it("need the application assembled, once and without secrets, only where the suite names a judge, by itself or in a case", async () => {
     const assembled = { assembled: true };
     mocks.assembleApplication.mockResolvedValue(assembled);

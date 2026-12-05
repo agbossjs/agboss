@@ -45,7 +45,7 @@ export const isInvariantItem = (
   heads: readonly VerifiedRecord[],
   cohorts: readonly string[] | undefined,
 ): boolean =>
-  heads.some((one) => one.entry.isInvariant === true) || (cohorts ?? []).some(isInvariantCohort);
+  heads.some((one) => one.entry.isInvariant === true) || cohorts?.some(isInvariantCohort) === true;
 
 /** The chosen items whose signature would change what is right: a stale or forked case or suite policy whose semantic parts moved. */
 export function semanticItemsOf(
@@ -56,7 +56,7 @@ export function semanticItemsOf(
   return chosen.flatMap((status) => {
     const surface = surfaces.get(status.itemId);
     const heads = liveHeadsOf(status);
-    if (surface === undefined || !isIntentGuarded(surface.kind) || heads.length === 0) return [];
+    if (surface === undefined || !isIntentGuarded(surface.kind)) return [];
     if (status.state !== ItemState.Stale && status.state !== ItemState.Forked) return [];
     const moves = heads
       .map((one) => semanticMovesOf(surface.kind, one.entry.parts, surface.parts))

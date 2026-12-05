@@ -169,9 +169,12 @@ describe("eval approve --baseline", () => {
     expect(await tierOf({ tier: "core" })).toBe("core");
     expect(await tierOf({ tier: "full" })).toBe("full");
 
-    const error = await refusal(approveWaiverCommand(contextOf({ ...GOOD, tier: "gold" })));
-    expect([error?.kind, error?.code]).toEqual(["usage", "usage.option-value"]);
-    expect(error?.message).toBe("--tier is core or full — see agboss help eval approve");
+    for (const tier of ["gold", "constructor", "toString", "__proto__", "undefined", ""]) {
+      const error = await refusal(approveWaiverCommand(contextOf({ ...GOOD, tier })));
+
+      expect([error?.kind, error?.code], tier).toEqual(["usage", "usage.option-value"]);
+      expect(error?.message).toBe("--tier is core or full — see agboss help eval approve");
+    }
   });
 
   it("is refused where the suite has no baseline: a waiver loosens one that exists", async () => {
@@ -196,6 +199,7 @@ describe("eval approve --baseline", () => {
     mocks.existingBaselineOf.mockReturnValue(baselineOf({ full: section() }));
     const asked = await refusal(approveWaiverCommand(contextOf({ ...GOOD, tier: "core" })));
 
+    expect([none?.kind, none?.code]).toEqual(["usage", "usage.option-value"]);
     expect(none?.message).toBe(
       "the baseline eval-suites/baselines/desk.baseline.json has no full or core section to waive — see agboss help eval approve",
     );
@@ -207,7 +211,7 @@ describe("eval approve --baseline", () => {
   it("records the metrics of the anchor as they stand: each case at its anchor, the case that has none as it is", async () => {
     await approveWaiverCommand(contextOf(GOOD));
 
-    expect(mocks.metricsOfSection).toHaveBeenCalledWith({
+    expect(mocks.metricsOfSection.mock.calls[0]?.[0]).toStrictEqual({
       cases: [
         { caseId: "a", metrics: { usd: 2 } },
         { caseId: "b", metrics: { usd: 5 } },

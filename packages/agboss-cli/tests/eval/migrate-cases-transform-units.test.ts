@@ -3,6 +3,7 @@
  * becomes under it, and what is reported when it cannot be trusted: by the NAME of a case and of its fields, never a value.
  */
 import { describe, expect, it } from "vitest";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import {
   migrateRecords,
   namesAfter,
@@ -201,7 +202,7 @@ describe("what makes a migration untrustworthy", () => {
     ).toEqual({ problem: 'the transform threw TypeError on case "c1" of cases.jsonl' });
     expect(
       await problemOf([{ name: "c1" }], () => {
-        throw "plain text";
+        throw asFixture<Error>("plain text");
       }),
     ).toEqual({ problem: 'the transform threw a value on case "c1" of cases.jsonl' });
     expect(await problemOf([{ name: "c1" }], () => Promise.reject(new Error("late")))).toEqual({
@@ -221,7 +222,7 @@ describe("what makes a migration untrustworthy", () => {
       await problemOf(
         [{ name: "s" }],
         () => {
-          throw "x";
+          throw asFixture<Error>("x");
         },
         "class-only",
       ),

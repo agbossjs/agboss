@@ -586,6 +586,16 @@ describe("the run with each failed approved case's attribution", () => {
     expect(mocks.baseRefOf).toHaveBeenCalledWith(expect.anything(), "eval run");
   });
 
+  it("takes no provider as correlated where none is given: the drift of a failed case is told on the case alone", async () => {
+    told();
+    mocks.analyse.mockResolvedValue(analysis());
+    mocks.baseRefOf.mockReturnValue(undefined);
+
+    await attributedOf(contextOf(), report(caseOf("a")), undefined);
+
+    expect(mocks.driftOfFailed.mock.calls[0]?.[3]).toStrictEqual([]);
+  });
+
   it("is the run itself where none of the failed cases is an approved one", async () => {
     told();
     mocks.analyse.mockResolvedValue({ ...analysis(), statuses: [] });

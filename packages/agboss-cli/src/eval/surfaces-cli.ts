@@ -8,6 +8,7 @@ import {
   type CommandOutcome,
 } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
+import { compareText } from "../analysis/closure-text.js";
 import { contextOf } from "./source-context.js";
 import { applicationIdentityOf } from "./application-identity.js";
 import { suiteSurfaces } from "./suite-surfaces-cli.js";
@@ -78,7 +79,7 @@ export async function collectSurfaces(
   const list: Surface[] = [];
   let suiteFiles: ReadonlyMap<string, string> = new Map();
   let cohorts: ReadonlyMap<string, readonly string[]> = new Map();
-  let projectPolicy = "";
+  let projectPolicy: string;
   let sourceProblems: readonly SourceProblem[] = [];
   const intentFiles = readIntentFiles(root);
   try {
@@ -128,22 +129,18 @@ function selectionOf(context: CommandContext): Selection {
   const judge = textOption(context.values, "judge");
   const policyOnly = flagOption(context.values, "policy");
   const chosen = [
-    suite,
-    judge,
-    policyOnly ? "" : undefined,
-    flagOption(context.values, "all") ? "" : undefined,
+    suite !== undefined,
+    judge !== undefined,
+    policyOnly,
+    flagOption(context.values, "all"),
   ];
-  if (chosen.filter((one) => one !== undefined).length > 1)
+  if (chosen.filter(Boolean).length > 1)
     throw usageError(
       COMMAND,
       "usage.option-value",
       "--suite, --judge, --policy and --all are exclusive",
     );
-  return {
-    ...(suite === undefined ? {} : { suite }),
-    ...(judge === undefined ? {} : { judge }),
-    policyOnly,
-  };
+  return { suite, judge, policyOnly };
 }
 
 export async function evalSurfacesCommand(context: CommandContext): Promise<CommandOutcome> {
@@ -154,7 +151,7 @@ export async function evalSurfacesCommand(context: CommandContext): Promise<Comm
   const judge = selection.judge;
   const listed = [...surfaces.values()]
     .filter((one) => judge === undefined || one.itemId === `judge:${judge}`)
-    .sort((a, b) => (a.itemId < b.itemId ? -1 : 1));
+    .sort((a, b) => compareText(a.itemId, b.itemId));
   if (judge !== undefined && listed.length === 0)
     throw usageError(
       COMMAND,

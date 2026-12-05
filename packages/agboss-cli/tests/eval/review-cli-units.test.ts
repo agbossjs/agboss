@@ -195,12 +195,18 @@ describe("eval review", () => {
     mocks.analyse.mockResolvedValue(found({ trust: { registry: undefined } }));
 
     const outcome = await evalReviewCommand(contextOf());
-    mocks.analyse.mockResolvedValue(found());
-    const initialized = await evalReviewCommand(contextOf());
 
     expect(warned).toEqual(["needs signing"]);
     expect((outcome.result as { signingInitialized: boolean }).signingInitialized).toBe(false);
-    expect((initialized.result as { signingInitialized: boolean }).signingInitialized).toBe(true);
+  });
+
+  it("warns of nothing where signing is initialized", async () => {
+    mocks.analyse.mockResolvedValue(found());
+
+    const outcome = await evalReviewCommand(contextOf());
+
+    expect(warned).toEqual([]);
+    expect((outcome.result as { signingInitialized: boolean }).signingInitialized).toBe(true);
   });
 
   it("says what each drafts file holds: how many drafts, how many unresolved, and what is wrong with it", async () => {

@@ -71,7 +71,7 @@ export function itemsToSign(
     return [
       approval(surface, one.heads, found.sourceProblems, {
         reason: how.reason,
-        ...(cohorts === undefined ? {} : { cohorts }),
+        cohorts,
         ...(semantic
           ? { kind: ChangeKind.Semantic, intentChangeId: how.intentChangeId }
           : { kind: how.kind }),

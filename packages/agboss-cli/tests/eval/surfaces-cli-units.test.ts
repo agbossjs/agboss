@@ -188,6 +188,22 @@ describe("the surfaces of the project", () => {
     ]);
   });
 
+  it("are the policy's alone where the selection says so, whatever else it names", async () => {
+    const found = await collectSurfaces(contextWith(), { policyOnly: true, suite: "s" });
+
+    expect([...found.surfaces.keys()]).toEqual(["project-policy"]);
+    expect(mocks.suiteSurfaces).not.toHaveBeenCalled();
+  });
+
+  it("are none where a suite has none and the policy is not asked for: nothing is listed, and no judge is missed", async () => {
+    mocks.suiteSurfaces.mockResolvedValue({ ...SUITES, surfaces: [] });
+
+    const outcome = await evalSurfacesCommand(contextWith({ suite: "s" }));
+
+    expect((outcome.result as { surfaces: unknown[] }).surfaces).toEqual([]);
+    expect(said).toEqual([]);
+  });
+
   it("still tell the project's policy hash, though the selection does not list it", async () => {
     const found = await collectSurfaces(contextWith(), { suite: "s" });
 

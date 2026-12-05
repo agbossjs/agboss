@@ -3,7 +3,7 @@
  * the bytes they are. A file that is counted twice, or one that is missed, changes what is signed.
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -222,6 +222,52 @@ describe("the files the closure cannot see", () => {
       "src/.env.example",
       "src/a.md",
     ]);
+  });
+
+  it("include a profile at the top of the project, where the application is: its path starts with the folder", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "agboss-app-identity-top-")));
+    mkdirSync(join(root, "config"));
+    writeFileSync(join(root, "config", "dev.config.ts"), "profile");
+    writeFileSync(join(root, "config", "helper.ts"), "code");
+    writeFileSync(join(root, "app.ts"), "");
+
+    const found = applicationIdentityOf(root, join(root, "app.ts"), application, contextOf("c"));
+
+    expect(found.digest).toBe(digestOf("c", { "config/dev.config.ts": sha("profile") }));
+  });
+
+  it("leave out what is neither a file nor a folder: a link is not followed", () => {
+    const { root, applicationFile } = projectOf({ "src/real.md": "real" });
+    symlinkSync(join(root, "src", "real.md"), join(root, "src", "link.md"));
+    symlinkSync(join(root, "nowhere.md"), join(root, "src", "broken.md"));
+
+    const found = applicationIdentityOf(root, applicationFile, application, contextOf("c"));
+
+    expect(found.digest).toBe(digestOf("c", { "src/real.md": sha("real") }));
+  });
+
+  it("name a file by its path with a slash even where its own name holds a backslash", () => {
+    const { root, applicationFile } = projectOf({ "src/dir\\file.md": "text" });
+
+    const found = applicationIdentityOf(root, applicationFile, application, contextOf("c"));
+
+    expect(found.digest).toBe(digestOf("c", { "src/dir/file.md": sha("text") }));
+  });
+
+  it("list them in the order of their paths as texts, not of the folders as they are walked", () => {
+    const { root, applicationFile } = projectOf({ "src/a/x.md": "x", "src/a-b.md": "b" });
+
+    const found = applicationIdentityOf(root, applicationFile, application, contextOf("c"));
+
+    expect(found.digest).toBe(
+      canonicalDigest({
+        code: "c",
+        data: [
+          ["src/a-b.md", sha("b")],
+          ["src/a/x.md", sha("x")],
+        ],
+      }),
+    );
   });
 
   it("are listed in order of their path, whatever order the folder is read in", () => {

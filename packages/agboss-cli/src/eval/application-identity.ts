@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { Class } from "@agboss/core";
 import { canonicalDigest } from "@agboss/core/internal";
+import { compareText } from "../analysis/closure-text.js";
 import type { SourceContext } from "./source-context.js";
 
 /**
@@ -22,22 +23,29 @@ const OWN_REASON =
   /^(?:tsconfig[^/]*\.json|package(?:-lock)?\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lock|gates\.ya?ml)$/;
 const SKIPPED = new Set(["node_modules", "dist", "build", "coverage", "eval-suites"]);
 
-/** The files of `dir` the closure cannot see, POSIX paths relative to `root`, sorted. */
-function dataFilesOf(root: string, dir: string): readonly string[] {
-  const found: string[] = [];
+/** A file the closure cannot see: where it is, and its path as the digest names it (POSIX, relative to the root). */
+interface DataFile {
+  readonly path: string;
+  readonly file: string;
+}
+
+/** The files of `dir` the closure cannot see, sorted by their paths. */
+function dataFilesOf(root: string, dir: string): readonly DataFile[] {
+  const found: DataFile[] = [];
   const walk = (at: string): void => {
     for (const entry of readdirSync(at, { withFileTypes: true })) {
       if (entry.isDirectory()) {
         if (!SKIPPED.has(entry.name) && !entry.name.startsWith(".")) walk(join(at, entry.name));
       } else if (entry.isFile()) {
-        const path = relative(root, join(at, entry.name)).split("\\").join("/");
+        const file = join(at, entry.name);
+        const path = relative(root, file).split("\\").join("/");
         if (OWN_REASON.test(entry.name)) continue;
-        if (!CODE.test(entry.name) || PROFILE.test(path)) found.push(path);
+        if (!CODE.test(entry.name) || PROFILE.test(path)) found.push({ path, file });
       }
     }
   };
   walk(dir);
-  return found.sort();
+  return found.sort((a, b) => compareText(a.path, b.path));
 }
 
 /** A file's digest, a text file's line ends read as one so macOS, Linux and Windows agree. */
@@ -59,7 +67,7 @@ export function applicationIdentityOf(
   const code = context.sourceDigestOf?.(application);
   if (code === undefined) return { digest: undefined, isComplete: false };
   const data = dataFilesOf(root, dirname(applicationFile)).map(
-    (path) => [path, fileDigestOf(join(root, path))] as const,
+    (one) => [one.path, fileDigestOf(one.file)] as const,
   );
   return {
     digest: canonicalDigest({ code, data }),

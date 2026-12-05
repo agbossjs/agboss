@@ -91,24 +91,22 @@ function needlesOf(context: CommandContext): Needles {
 /** The project's tracked files (`git ls-files`), or every file under it when it is no git checkout. */
 function filesOf(root: string): string[] {
   try {
-    const listed = execFileSync("git", ["ls-files", "-z"], {
+    // the name after the last separator is empty and no text file: it is read as none
+    return execFileSync("git", ["ls-files", "-z"], {
       cwd: root,
       encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    return listed.split("\0").filter((name) => name !== "");
+      stdio: "pipe",
+    }).split("\0");
   } catch {
-    const found: string[] = [];
-    const walk = (dir: string): void => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        if (SKIPPED.has(entry.name)) continue;
-        const path = join(dir, entry.name);
-        if (entry.isDirectory()) walk(path);
-        else found.push(relative(root, path));
-      }
-    };
-    walk(root);
-    return found;
+    const walk = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true })
+        .filter((entry) => !SKIPPED.has(entry.name))
+        .flatMap((entry) =>
+          entry.isDirectory()
+            ? walk(join(dir, entry.name))
+            : [relative(root, join(dir, entry.name))],
+        );
+    return walk(root);
   }
 }
 
@@ -117,6 +115,7 @@ const tenantPattern = (tenants: ReadonlySet<string>): RegExp | undefined =>
     ? undefined
     : new RegExp(
         `["']?tenantId["']?\\s*:\\s*["'](${[...tenants].map((one) => one.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|")})["']`,
+        // Stryker disable next-line StringLiteral: equivalent: the pattern holds the ids escaped as literals, which the u flag reads as the same text
         "u",
       );
 
@@ -125,7 +124,7 @@ function matchesIn(file: string, text: string, needles: Needles): ProvenanceMatc
   const found: ProvenanceMatch[] = [];
   const tenant = tenantPattern(needles.tenants);
   text.split("\n").forEach((line, at) => {
-    for (const token of line.match(TOKEN) ?? []) {
+    for (const [token] of line.matchAll(TOKEN)) {
       if (needles.executions.has(token))
         found.push({ file, line: at + 1, kind: "execution", id: token });
       if (needles.threads.has(token)) found.push({ file, line: at + 1, kind: "thread", id: token });
@@ -139,7 +138,8 @@ function matchesIn(file: string, text: string, needles: Needles): ProvenanceMatc
 /** `agboss eval find-provenance`. */
 export function evalFindProvenanceCommand(context: CommandContext): Promise<CommandOutcome> {
   const needles = needlesOf(context);
-  const root = resolve(context.io.cwd, textOption(context.values, "project") ?? ".");
+  const project = textOption(context.values, "project");
+  const root = project === undefined ? context.io.cwd : resolve(context.io.cwd, project);
   const matches: ProvenanceMatch[] = [];
   let scanned = 0;
   for (const name of filesOf(root)) {

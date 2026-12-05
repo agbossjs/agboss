@@ -47,12 +47,12 @@ const SIGNABLE: ReadonlySet<ItemState> = new Set([
 function signableOf(
   statuses: readonly ItemStatus[],
   only: readonly string[] | undefined,
-  renamed: readonly string[] = [],
+  renamed?: readonly string[],
 ): ItemStatus[] {
   return statuses.filter(
     (one) =>
       SIGNABLE.has(one.state) &&
-      (only === undefined || only.includes(one.itemId) || renamed.includes(one.itemId)),
+      (only === undefined || only.includes(one.itemId) || renamed?.includes(one.itemId) === true),
   );
 }
 

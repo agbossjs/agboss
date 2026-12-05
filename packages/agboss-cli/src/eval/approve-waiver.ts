@@ -22,13 +22,17 @@ import { MAX_WAIVER_DAYS, metricsOfSection } from "./baseline-waivers.js";
  * newer waiver replaces the one before; after it expires the baseline is expected to be restored.
  */
 
-const TIERS: Readonly<Record<string, EvalTier>> = { core: EvalTier.Core, full: EvalTier.Full };
+const TIERS: ReadonlyMap<string, EvalTier> = new Map([
+  ["core", EvalTier.Core],
+  ["full", EvalTier.Full],
+]);
 
 /** The instant of `--until`: an ISO 8601 date or date-time ahead of now and at most `MAX_WAIVER_DAYS` away; a waiver is never open-ended. */
 function untilOf(context: CommandContext, now: Date): string {
   const given = requiredText(context.values, "until");
   const at = Date.parse(given);
-  if (given === "" || !Number.isFinite(at) || at <= now.getTime())
+  // an empty text is no date: it parses to NaN
+  if (!Number.isFinite(at) || at <= now.getTime())
     throw usageError(
       "eval approve",
       "usage.option-value",
@@ -50,7 +54,7 @@ function sectionOf(
   file: string,
 ): { readonly section: CompactBaselineSection; readonly tier: EvalTier } {
   const asked = textOption(context.values, "tier");
-  const tier = asked === undefined ? undefined : TIERS[asked];
+  const tier = TIERS.get(String(asked));
   if (asked !== undefined && tier === undefined)
     throw usageError("eval approve", "usage.option-value", "--tier is core or full");
   const baseline = existingBaselineOf(context, file);

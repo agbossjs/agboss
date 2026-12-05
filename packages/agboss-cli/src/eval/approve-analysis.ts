@@ -80,12 +80,19 @@ export async function analyse(context: CommandContext, command = "eval review"):
   } = await collectSurfaces(context, {
     withPolicy: true,
     withIntents: true,
-    ...(suite === undefined ? {} : { suite }),
+    suite,
   });
   const trust = readTrust(context, root);
   const none = verifyLedger(
     "",
-    { records: [], genesisHash: undefined, signers: new Map(), findings: [] },
+    {
+      // Stryker disable next-line ArrayDeclaration: equivalent: no text is verified, so no record of the registry is read
+      records: [],
+      genesisHash: undefined,
+      signers: new Map(),
+      // Stryker disable next-line ArrayDeclaration: equivalent: a finding with no severity is no error of the registry, and no text is verified
+      findings: [],
+    },
     trust.mode,
   );
   const statuses = deriveStates(
@@ -93,7 +100,7 @@ export async function analyse(context: CommandContext, command = "eval review"):
     [...surfaces.values()].map((one) => ({
       itemId: one.itemId,
       hash: one.hash,
-      ...(one.sourceDigest === undefined ? {} : { sourceDigest: one.sourceDigest }),
+      sourceDigest: one.sourceDigest,
     })),
   ).filter((one) => suite === undefined || surfaces.has(one.itemId) || inSuite(one.itemId, suite));
   return {

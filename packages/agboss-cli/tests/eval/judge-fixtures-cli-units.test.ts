@@ -2,7 +2,7 @@
  * #871, #1467: a judge's fixtures on their way to a signature — what `eval review --judge --list` shows and what `eval approve
  * --judge --fixture` writes, shows, signs and puts back. The analysis and the signature are given, the files are real.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -172,8 +172,10 @@ describe("eval approve --judge --fixture", () => {
     state?: ItemState | undefined;
     fixtures: string;
     prompt?: string;
+    model?: string;
     surface?: boolean;
     status?: boolean;
+    others?: boolean;
   }) =>
     asFixture({
       trust: { paths: { ledger: "/p/eval/approvals.jsonl" } },
@@ -181,7 +183,12 @@ describe("eval approve --judge --fixture", () => {
       statuses:
         parts.status === false
           ? []
-          : [{ itemId: "judge:j", state: parts.state, heads: [{ entry: { recordId: "r0" } }] }],
+          : [
+              ...(parts.others === true
+                ? [{ itemId: "judge:other", state: ItemState.Stale, heads: [] }]
+                : []),
+              { itemId: "judge:j", state: parts.state, heads: [{ entry: { recordId: "r0" } }] },
+            ],
       surfaces: new Map(
         parts.surface === false
           ? []
@@ -193,7 +200,11 @@ describe("eval approve --judge --fixture", () => {
                   kind: "judge",
                   hash: "surface-hash",
                   sourceDigest: "source-digest",
-                  parts: { fixtures: parts.fixtures, prompt: parts.prompt ?? "p1" },
+                  parts: {
+                    fixtures: parts.fixtures,
+                    prompt: parts.prompt ?? "p1",
+                    ...(parts.model === undefined ? {} : { model: parts.model }),
+                  },
                 },
               ],
             ],
@@ -491,6 +502,134 @@ describe("eval approve --judge --fixture", () => {
       expect(existsSync(files.fixtures)).toBe(false);
       expect(readFileSync(files.drafts, "utf8")).toBe(linesText(fixtureLine("d1")));
     });
+  });
+
+  it("finds the judge among the statuses of other items: the first status is not the judge's", async () => {
+    const { keptText, written } = setup([fixtureLine("d1")]);
+    const text = written(["d1"]);
+    mocks.analyse
+      .mockResolvedValueOnce(
+        analysisOf({
+          state: ItemState.Approved,
+          fixtures: judgeFixturesPartOf(keptText),
+          others: true,
+        }),
+      )
+      .mockResolvedValueOnce(
+        analysisOf({
+          state: ItemState.Approved,
+          fixtures: judgeFixturesPartOf(text),
+          others: true,
+        }),
+      );
+
+    await run({ fixture: "d1" });
+
+    expect(mocks.signAndAppend).toHaveBeenCalledTimes(1);
+    expect(
+      (mocks.signAndAppend.mock.calls[0]?.[3] as { previous: unknown }[])[0]?.previous,
+    ).toEqual([{ entry: { recordId: "r0" } }]);
+  });
+
+  it("names every part that changed besides the fixtures, in the order they are, in the refusal", async () => {
+    const { keptText } = setup([fixtureLine("d1")]);
+    const text = linesText(KEPT, fixtureLine("d1"));
+    mocks.analyse.mockResolvedValueOnce(
+      analysisOf({ state: ItemState.Approved, fixtures: judgeFixturesPartOf(keptText) }),
+    );
+    mocks.analyse.mockResolvedValueOnce(
+      analysisOf({
+        state: ItemState.Approved,
+        fixtures: judgeFixturesPartOf(text),
+        prompt: "p2",
+        model: "m2",
+      }),
+    );
+
+    const error = await run({ fixture: "d1" }).then(
+      () => undefined,
+      (caught: unknown) => caught as CliError,
+    );
+
+    expect(error?.message).toBe(
+      "judge j changed in more than its fixtures while they were approved (prompt, model) — nothing was signed",
+    );
+  });
+
+  it("reads a judge the project has no surface for as one with no parts: whatever it has then besides its fixtures is a change", async () => {
+    const { files, keptText } = setup([fixtureLine("d1")], []);
+    mocks.analyse
+      .mockResolvedValueOnce(
+        analysisOf({ state: ItemState.Approved, fixtures: "x", surface: false }),
+      )
+      .mockResolvedValueOnce(
+        analysisOf({
+          state: ItemState.Approved,
+          fixtures: judgeFixturesPartOf(linesText(fixtureLine("d1"))),
+        }),
+      );
+
+    await expect(run({ fixture: "d1" })).rejects.toMatchObject({
+      code: "eval.surface-changed",
+      message: expect.stringContaining("(prompt)") as string,
+    });
+
+    expect(existsSync(files.fixtures)).toBe(false);
+    expect(keptText).toBe("");
+  });
+
+  it("asks for the judge by the name it has, or by none at all where none was given", async () => {
+    setup([fixtureLine("d1")]);
+    mocks.analyse.mockResolvedValue(analysisOf({ state: ItemState.Stale, fixtures: "x" }));
+
+    await approveJudgeFixturesCommand(contextOf({ fixture: "d1", key: "/k" })).catch(
+      () => undefined,
+    );
+
+    expect(mocks.filesOf).toHaveBeenCalledWith(expect.anything(), "");
+    expect(mocks.requireHuman.mock.calls[0]?.[3]).toBe(
+      "agboss eval approve --judge  --fixture d1 --key <your hardware key>",
+    );
+  });
+
+  it("tells a person every fixture to approve, comma between them, in the command to run again", async () => {
+    setup([fixtureLine("d1"), fixtureLine("d2")]);
+    mocks.analyse.mockResolvedValue(analysisOf({ state: ItemState.Stale, fixtures: "x" }));
+
+    await run().catch(() => undefined);
+
+    expect(mocks.requireHuman.mock.calls[0]?.[3]).toBe(
+      "agboss eval approve --judge j --fixture d1,d2 --key <your hardware key>",
+    );
+  });
+
+  it("puts the files back without a second failure where the signature's failure took the fixtures file away", async () => {
+    const root = dir();
+    const files = {
+      fixtures: join(root, "judges", "j.fixtures.jsonl"),
+      drafts: join(root, "j.fixture-drafts.jsonl"),
+    };
+    mocks.filesOf.mockResolvedValue(files);
+    writeFileSync(files.drafts, linesText(fixtureLine("d1")));
+    mocks.requireRegistry.mockReturnValue(registry);
+    mocks.analyse
+      .mockResolvedValueOnce(
+        analysisOf({ state: ItemState.Approved, fixtures: judgeFixturesPartOf("") }),
+      )
+      .mockResolvedValueOnce(
+        analysisOf({
+          state: ItemState.Approved,
+          fixtures: judgeFixturesPartOf(linesText(fixtureLine("d1"))),
+        }),
+      );
+    mocks.signAndAppend.mockImplementation(() => {
+      rmSync(files.fixtures);
+      throw new CliError("usage", "eval.key-refused", "no key");
+    });
+
+    await expect(run({ fixture: "d1" })).rejects.toMatchObject({ code: "eval.key-refused" });
+
+    expect(existsSync(files.fixtures)).toBe(false);
   });
 
   it("is refused where a draft changes between what was shown and what is signed: nothing is signed", async () => {

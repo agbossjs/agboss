@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-const read = vi.hoisted(() => ({ result: {} as unknown }));
+const read = vi.hoisted(() => ({ result: {} }));
 vi.mock("@agboss/core/internal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@agboss/core/internal")>()),
   readDatasetRecords: () => read.result,
