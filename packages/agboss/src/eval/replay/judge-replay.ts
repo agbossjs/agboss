@@ -40,29 +40,29 @@ export function judgedArtifactsDigestOf(turn: JudgedTurn): string | undefined {
   try {
     return canonicalDigest(
       plainOf({
-      finish: turn.finish?.name ?? null,
-      output: turn.output,
-      task: turn.task,
-      toolCalls: turn.toolCalls.map((call) => ({
-        tool: call.step.component.name,
-        node: call.step.nodeId,
-        visit: call.step.visitNumber,
-        iteration: call.step.toolLoopIteration ?? null,
-        input: call.input,
-        output: call.output ?? null,
-        status: call.status,
-        error: call.error?.code ?? null,
-        isResultTruncated: call.isResultTruncated,
-      })),
-      retrievals: turn.retrievals.map((one) => ({
-        rag: one.rag,
-        query: one.query,
-        results: one.results,
-        mode: one.mode,
-        agent: one.agent,
-        callId: one.callId ?? null,
-      })),
-      history: turn.history,
+        finish: turn.finish?.name ?? null,
+        output: turn.output,
+        task: turn.task,
+        toolCalls: turn.toolCalls.map((call) => ({
+          tool: call.step.component.name,
+          node: call.step.nodeId,
+          visit: call.step.visitNumber,
+          iteration: call.step.toolLoopIteration ?? null,
+          input: call.input,
+          output: call.output ?? null,
+          status: call.status,
+          error: call.error?.code ?? null,
+          isResultTruncated: call.isResultTruncated,
+        })),
+        retrievals: turn.retrievals.map((one) => ({
+          rag: one.rag,
+          query: one.query,
+          results: one.results,
+          mode: one.mode,
+          agent: one.agent,
+          callId: one.callId ?? null,
+        })),
+        history: turn.history,
       }),
     );
   } catch (error) {
