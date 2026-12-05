@@ -43,9 +43,10 @@ function surfacesOfSection(
 ): Record<string, string> {
   const own = new Set(cases.map((found) => `case:${suite}/${found.name}`));
   return Object.fromEntries(
-    Object.entries(all)
-      .filter(([itemId]) => isSuiteLevel(itemId) || own.has(itemId))
-      .sort(([a], [b]) => (a < b ? -1 : 1)),
+    Object.keys(all)
+      .filter((itemId) => isSuiteLevel(itemId) || own.has(itemId))
+      .sort()
+      .map((itemId) => [itemId, all[itemId] as string]),
   );
 }
 

@@ -150,3 +150,81 @@ describe("#864: mergedBaselineOf", () => {
     ).toBe(text);
   });
 });
+
+describe("#1467: what a section records of the run besides its cases", () => {
+  const cases = [reportCase("core-a", EvalTier.Core), reportCase("full-b", EvalTier.Full)];
+  const use = { component: "desk-agent", kind: "chat", model: "m", provider: "p" } as never;
+  const waiver = { recordId: "r-1", expiresAt: "2031-07-01T00:00:00.000Z" };
+
+  it("keeps the profile, the models, the judges and the target a run had, in every section it writes", () => {
+    const report = {
+      ...reportOf(cases),
+      profile: "ci",
+      models: [use],
+      judges: [use],
+      target: { name: "desk-agent", kind: "agent" },
+    } as unknown as EvalRunReport;
+
+    const merged = mergedBaselineOf(report, EvalTier.Full, { surfaces: SURFACES });
+
+    expect(merged.target).toEqual({ name: "desk-agent", kind: "agent" });
+    for (const name of ["core", "full"] as const) {
+      expect(merged.sections[name]).toMatchObject({ profile: "ci", models: [use], judges: [use] });
+    }
+  });
+
+  it("has none of them when the run had none, and no empty waivers", () => {
+    const merged = mergedBaselineOf(reportOf(cases), EvalTier.Full, {
+      surfaces: SURFACES,
+      waivers: [],
+    });
+
+    expect(merged).not.toHaveProperty("target");
+    for (const name of ["core", "full"] as const) {
+      for (const key of ["profile", "models", "judges", "waivers", "runtime"])
+        expect(merged.sections[name]).not.toHaveProperty(key);
+    }
+  });
+
+  it("records the runtime and the waivers that allowed the save, and takes the anchor it is given per tier", () => {
+    const runtime = { coreVersion: "1.2.3", lockfileDigest: "l" };
+    const anchors = { [EvalTier.Core]: { "core-a": { usd: 7, tokens: 1, retryRate: 0 } } };
+
+    const merged = mergedBaselineOf(reportOf(cases), EvalTier.Full, {
+      surfaces: SURFACES,
+      runtime,
+      waivers: [waiver],
+      anchors,
+    });
+
+    expect(merged.sections.core).toMatchObject({ runtime, waivers: [waiver] });
+    expect(merged.sections.full).toMatchObject({ runtime, waivers: [waiver] });
+    expect(merged.sections.core?.anchor).toEqual(anchors.core);
+    expect(merged.sections.full?.anchor).not.toEqual(anchors.core);
+  });
+
+  it("lists a section's surfaces sorted by item, its own cases only", () => {
+    const merged = mergedBaselineOf(reportOf(cases.slice(0, 1)), EvalTier.Core, {
+      surfaces: {
+        "judge:quotes": "j",
+        "suite-policy:desk-eval-suite": "p",
+        "case:desk-eval-suite/other": "o",
+        "case:desk-eval-suite/core-a": "a",
+      },
+    });
+
+    expect(Object.keys(merged.sections.core?.surfaces ?? {})).toEqual([
+      "case:desk-eval-suite/core-a",
+      "judge:quotes",
+      "suite-policy:desk-eval-suite",
+    ]);
+  });
+
+  it("leaves no `full` key at all in a core save that had no full section", () => {
+    const merged = mergedBaselineOf(reportOf(cases.slice(0, 1)), EvalTier.Core, {
+      surfaces: SURFACES,
+    });
+
+    expect(Object.keys(merged.sections)).toEqual(["core"]);
+  });
+});
