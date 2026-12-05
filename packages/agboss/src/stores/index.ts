@@ -160,7 +160,7 @@ export {
   NO_STEP,
   stepOf,
 } from "../infrastructure/latest-by-step.js";
-export { childThreadOf } from "../infrastructure/checkpoint-threads.js";
+export { childThreadOf, rootExecutionIdOf } from "../infrastructure/checkpoint-threads.js";
 export {
   StoreError,
   StoreErrorKind,
@@ -227,11 +227,19 @@ export { heldCursorOf, heldCursorParsed } from "../infrastructure/execution-hold
 export { matchesSearch } from "../infrastructure/execution-history-search.js";
 export {
   ActorGuard,
+  anonymisingMap,
   type ActorGuardKeys,
   type RewriteBook,
   type RewriteRow,
 } from "../core/actors/actor-guard.js";
-export { actorIdsOf, ActorShape } from "../core/actors/actor-shapes.js";
+export {
+  actorIdsOf,
+  ActorShape,
+  rewrittenActors,
+  type ActorMap,
+} from "../core/actors/actor-shapes.js";
+// the tenant an application that passes none has (#1471: what an erasure of its rows names)
+export { DEFAULT_TENANT_ID } from "../flow/context/tenant-context.js";
 export { PiiKeyPurpose } from "../pii/key-hierarchy.js";
 export { dataMapOf, dataMapProblemOf } from "../infrastructure/data-map.js";
 // the keys an erasure job and its block are stored under (#1471)

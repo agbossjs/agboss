@@ -280,6 +280,13 @@ export class ActorKeyMissingError extends AGBossError {
 }
 
 // @public
+export interface ActorMap {
+    // (undocumented)
+    readonly id: (id: string) => string;
+    readonly org: (orgId: string, actorId: string) => string;
+}
+
+// @public
 export enum ActorShape {
     AnswerRecord = "answer-record",
     History = "history",
@@ -344,6 +351,11 @@ export interface AgentExecutionOutput {
     // (undocumented)
     readonly turnId: string;
 }
+
+// @public
+export function anonymisingMap(ring: ActorGuardKeys, tenantId: string, actor: {
+    readonly id: string;
+} & RewriteRow): ActorMap;
 
 // @public
 export interface ApplicationRecord {
@@ -882,6 +894,9 @@ export function dataMapProblemOf(declared: unknown): string | undefined;
 
 // @public
 export function decideChange(pause: PauseRecord, answer: PauseAnswer, at: Date, seen: PauseSeen): PauseTransition | undefined;
+
+// @public
+export const DEFAULT_TENANT_ID = "default";
 
 // @public
 export const DEFAULT_WATCH_LIVENESS: Milliseconds;
@@ -2871,6 +2886,12 @@ export interface RewriteRow {
 }
 
 // @public
+export function rewrittenActors(shape: ActorShape, value: unknown, map: ActorMap): unknown;
+
+// @public
+export function rootExecutionIdOf(configurable: Readonly<Record<string, unknown>> | undefined): string | undefined;
+
+// @public
 export const routeSignatureOf: (path: readonly string[]) => string;
 
 // @public
@@ -3627,6 +3648,7 @@ export interface WrittenLedgerMark {
 // src/core/actors/actor-guard.ts - (ae-undocumented) Missing documentation for "orgPseudonymOf".
 // src/core/actors/actor-guard.ts - (ae-undocumented) Missing documentation for "pseudonym".
 // src/core/actors/actor-guard.ts - (ae-undocumented) Missing documentation for "anonymiseOrgId".
+// src/core/actors/actor-shapes.ts - (ae-undocumented) Missing documentation for "id".
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "name".
