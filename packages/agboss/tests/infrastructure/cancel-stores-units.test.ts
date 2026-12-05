@@ -17,7 +17,9 @@ import {
   laterExpiry,
   prunedCallsAt,
   prunedFencedAt,
+  threadOfStatusKey,
   treeKeyOf,
+  treeOfKey,
   type TreeFenceRow,
 } from "../../src/infrastructure/in-memory-database.js";
 import type { EffectKeyFields } from "../../src/infrastructure/fenced-effect.repository.js";
@@ -431,5 +433,54 @@ describe("#1321c, #1336: the lease and tree-fence tables of the baseline", () =>
       ]),
     );
     expect(connection.columnsOf("execution_cancel_requests")).toEqual([]);
+  });
+});
+
+describe("#1458: the held index of the tree-fence table", () => {
+  it("lists the held trees only: a partial index on the tenant and the root, made when the connection opens", () => {
+    const database = sqlite().database;
+
+    const indexes = database.prepare("PRAGMA index_list(agboss_tree_fences)").all();
+    const held = indexes.find((index) => index.name === "agboss_tree_fences_held");
+
+    expect(held).toMatchObject({ unique: 0, origin: "c", partial: 1 });
+    expect(
+      database
+        .prepare("PRAGMA index_info(agboss_tree_fences_held)")
+        .all()
+        .map((column) => column.name),
+    ).toEqual(["tenant_id", "root_execution_id"]);
+    expect(
+      database
+        .prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?")
+        .get("agboss_tree_fences_held"),
+    ).toEqual({
+      sql: expect.stringContaining("WHERE hold_reason IS NOT NULL") as string,
+    });
+  });
+});
+
+describe("#1471: the key of a tree and of a thread's status log, and what they name", () => {
+  it.each([
+    ["acme", "root-1"],
+    ["t", "a:b/c d"],
+    ["tenant with spaces", "root\u0001x"],
+  ])("a tree's key names its tenant and its root back: %s / %s", (tenantId, rootExecutionId) => {
+    expect(treeOfKey(treeKeyOf(tenantId, rootExecutionId))).toEqual({ tenantId, rootExecutionId });
+  });
+
+  it("splits at the first separator: the tenant before it, everything after it the root", () => {
+    expect(treeOfKey("acme\u0000root-1")).toEqual({ tenantId: "acme", rootExecutionId: "root-1" });
+    expect(treeOfKey("acme\u0000root\u0000more")).toEqual({
+      tenantId: "acme",
+      rootExecutionId: "root\u0000more",
+    });
+  });
+
+  it("a thread's status log keys the tenant and the root as the thread's id", () => {
+    expect(threadOfStatusKey(treeKeyOf("acme", "thread-7"))).toEqual({
+      tenantId: "acme",
+      threadId: "thread-7",
+    });
   });
 });
