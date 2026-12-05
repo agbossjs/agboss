@@ -2,7 +2,6 @@ import {
   HOLDOUT_NAMESPACE,
   HoldoutRefusal,
   HoldoutUnavailableError,
-  parseHoldoutReference,
   publicKeyOfLine,
   SignerRole,
   signedBundleOf,
@@ -33,36 +32,33 @@ export function custodianOf(
   access: ChainAccess,
   keyPath: string,
 ): HoldoutSigner {
-  const fingerprint = publicKeyOfLine(publicKeyTextOf(keyPath))?.fingerprint;
+  const key = publicKeyOfLine(publicKeyTextOf(keyPath));
   const held = [...access.registry.signers.values()].find(
-    (one) => one.key.fingerprint === fingerprint,
+    (one) => one.key.fingerprint === key?.fingerprint,
   );
-  if (fingerprint === undefined || held?.role !== SignerRole.Custodian || held.status !== "active")
+  if (held?.role !== SignerRole.Custodian || held.status !== "active")
     throw usageError(
       "holdout",
       "usage.option-value",
-      "--key is not an active custodian of the signers' registry: agboss signers add --role custodian",
+      "--key is not an active custodian of the signers' registry",
     );
   return {
-    fingerprint,
+    fingerprint: held.key.fingerprint,
     sign: (text) => signWithSshKeygen(keyPath, HOLDOUT_NAMESPACE, text, trustedEnvOf(context.io)),
   };
 }
 
 /** The set of the suite that is in force and newest, held to its digest and to what the custodian signed. */
 export async function latestSetOf(access: ChainAccess, suite: SuiteState): Promise<HoldoutBundle> {
-  const reference = parseHoldoutReference(suite.latestReference);
-  const signed = suite.sets.get(suite.latestReference);
+  // the digest is the last 64 characters of a reference in either form
+  const digest = suite.latestReference.slice(-64);
   let text: string | undefined;
   try {
-    text = reference === undefined ? undefined : await access.store.readBundle(reference.digest);
+    text = await access.store.readBundle(digest);
   } catch {
-    text = undefined;
+    throw unavailableOf(new HoldoutUnavailableError({ reason: HoldoutRefusal.StoreFailed }));
   }
-  const bundle =
-    reference === undefined || signed === undefined
-      ? undefined
-      : signedBundleOf(text, reference.digest, signed);
+  const bundle = signedBundleOf(text, digest, suite.latestItems);
   if (bundle === undefined)
     throw unavailableOf(new HoldoutUnavailableError({ reason: HoldoutRefusal.BundleInvalid }));
   return bundle;

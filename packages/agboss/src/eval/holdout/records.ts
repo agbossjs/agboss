@@ -91,7 +91,10 @@ export const holdoutSignedTextOf = (record: HoldoutRecord): string =>
   canonicalJson(withoutKey(record, "signature"));
 
 /** A payload signed. */
-export const holdoutRecordOf = (payload: HoldoutPayload, signature: string): HoldoutRecord => ({
+export const holdoutRecordOf = <P extends HoldoutPayload>(
+  payload: P,
+  signature: string,
+): HoldoutRecord<P> => ({
   ...payload,
   recordId: holdoutRecordIdOf(payload),
   signature,

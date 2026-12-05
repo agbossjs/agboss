@@ -14,6 +14,7 @@ import {
   type HoldoutRun,
   type HoldoutSigner,
   type PassRate,
+  type VerifiedRegistry,
 } from "@agboss/core/internal";
 import { textOption, trustedEnvOf, type CommandContext } from "../cli/context.js";
 import { CliError } from "../cli/errors.js";
@@ -34,8 +35,8 @@ import { readTrust } from "./trust-store.js";
 export interface HoldoutSuiteRun {
   readonly suite: string;
   readonly holdoutReference: string;
-  readonly holdoutBudget?: number;
-  readonly holdoutMaxGap?: number;
+  readonly holdoutBudget: number | undefined;
+  readonly holdoutMaxGap: number | undefined;
   /** The suite's visible pass rate in this stage. */
   readonly visible: PassRate;
   /** The hash of the judges that score the hidden cases. */
@@ -57,19 +58,21 @@ export const gapFailureOf = (report: HoldoutReport): CliError =>
     details: { suite: report.suite, gap: report.gap, holdoutMaxGap: report.holdoutMaxGap },
   });
 
-/** CI's own attester key: `--attest-key`, else `AGBOSS_ATTESTER_KEY_PATH`, an active attester of the registry. */
-function attesterOf(context: CommandContext, root: string): HoldoutSigner {
+/** CI's own attester key: `--attest-key`, else `AGBOSS_ATTESTER_KEY_PATH`, a key of the registry that is an attester. */
+function attesterOf(context: CommandContext, registry: VerifiedRegistry): HoldoutSigner {
   const env = trustedEnvOf(context.io);
   const path = textOption(context.values, "attest-key") ?? env.AGBOSS_ATTESTER_KEY_PATH;
-  if (path === undefined || path === "")
-    throw new HoldoutUnavailableError({ reason: HoldoutRefusal.NoAttester });
-  const fingerprint = publicKeyOfLine(publicKeyTextOf(path))?.fingerprint;
-  const held = [...(readTrust(context, root).registry?.signers.values() ?? [])].find(
-    (one) => one.key.fingerprint === fingerprint,
+  if (!path) throw new HoldoutUnavailableError({ reason: HoldoutRefusal.NoAttester });
+  const key = publicKeyOfLine(publicKeyTextOf(path));
+  const held = [...registry.signers.values()].find(
+    (one) => one.key.fingerprint === key?.fingerprint,
   );
-  if (fingerprint === undefined || held?.role !== SignerRole.Attester)
+  if (held?.role !== SignerRole.Attester)
     throw new HoldoutUnavailableError({ reason: HoldoutRefusal.NoAttester });
-  return { fingerprint, sign: (text) => signWithSshKeygen(path, HOLDOUT_NAMESPACE, text, env) };
+  return {
+    fingerprint: held.key.fingerprint,
+    sign: (text) => signWithSshKeygen(path, HOLDOUT_NAMESPACE, text, env),
+  };
 }
 
 /** Whether the policy asks this trigger's gate to run the hidden cases (`holdout: true`, valid only on `release` and `schedule`). */
@@ -82,15 +85,16 @@ export const asksHoldoutRun = (policy: GatesPolicy, trigger: Trigger): boolean =
 interface StageInput {
   readonly root: string;
   readonly trigger: Trigger;
-  readonly policy: GatesPolicy;
+  /** The project's `gates.yaml`; none when it has none. */
+  readonly policy: GatesPolicy | undefined;
   readonly suites: readonly HoldoutSuiteRun[];
 }
 
 /** The monthly budget the suite and the project's policy give: the suite's own first. */
-const budgetOfPolicy = (suite: HoldoutSuiteRun, policy: GatesPolicy): HoldoutRun["budget"] => ({
-  ...(suite.holdoutBudget === undefined ? {} : { suite: suite.holdoutBudget }),
-  ...(policy.eval?.holdoutBudget === undefined ? {} : { project: policy.eval.holdoutBudget }),
-});
+const budgetOfPolicy = (
+  suite: HoldoutSuiteRun,
+  policy: GatesPolicy | undefined,
+): HoldoutRun["budget"] => ({ suite: suite.holdoutBudget, project: policy?.eval?.holdoutBudget });
 
 /** The run of one suite: the trusted environment, the registry and the level, the store, the pin and CI's attester. */
 function runOf(context: CommandContext, input: StageInput, suite: HoldoutSuiteRun): HoldoutRun {
@@ -109,10 +113,10 @@ function runOf(context: CommandContext, input: StageInput, suite: HoldoutSuiteRu
     mode,
     ...pinOfEnv(env),
     budget: budgetOfPolicy(suite, input.policy),
-    holdoutMaxGap: maxGapOf(suite.holdoutMaxGap, input.policy.eval?.holdoutMaxGap),
+    holdoutMaxGap: maxGapOf(suite.holdoutMaxGap, input.policy?.eval?.holdoutMaxGap),
     visible: suite.visible,
     holdoutJudgeHash: suite.holdoutJudgeHash,
-    attester: attesterOf(context, input.root),
+    attester: attesterOf(context, registry),
     evaluate: suite.evaluate,
     now: () => new Date(),
   };

@@ -93,11 +93,11 @@ const isLostRace = (error: unknown): boolean =>
  * Builds a record on the state as it is, signs it, checks the chain with it and appends it. `build` throws to refuse (a budget
  * spent since the last read, say): it runs again on every attempt.
  */
-export async function appendHoldoutRecord(
+export async function appendHoldoutRecord<P extends HoldoutPayload>(
   access: ChainAccess,
   signer: HoldoutSigner,
-  build: (state: HoldoutState, place: NextPlace) => HoldoutPayload,
-): Promise<{ readonly record: HoldoutRecord; readonly state: HoldoutState }> {
+  build: (state: HoldoutState, place: NextPlace) => P,
+): Promise<{ readonly record: HoldoutRecord<P>; readonly state: HoldoutState }> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     const { text, state: before } = await verifiedChain(access);
     const place = placeOf(access, before, signer);

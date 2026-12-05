@@ -65,9 +65,7 @@ export class ItemCheckedWorkflowFinish {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   flow: [
-    onStart(StudioItemWorkflowStart)
-      .toAction(CheckItemAction)
-      .toFinish(ItemCheckedWorkflowFinish),
+    onStart(StudioItemWorkflowStart).toAction(CheckItemAction).toFinish(ItemCheckedWorkflowFinish),
   ],
 })
 export class StudioItemWorkflow {}
@@ -90,9 +88,7 @@ export class StudioItemsWorkflowStart {}
 export class SummaryAction {
   execute(input: { readonly results: readonly StudioResultDto[] }): Promise<StudioSummaryDto> {
     return Promise.resolve({
-      text: input.results
-        .map((result) => result.name)
-        .join(", "),
+      text: input.results.map((result) => result.name).join(", "),
     });
   }
 }

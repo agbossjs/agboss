@@ -1,21 +1,19 @@
 import {
   canRunHoldout,
-  evalSuiteOf,
   HoldoutRefusal,
   HoldoutUnavailableError,
   isHoldoutFresh,
-  loadEvalSuites,
   readHoldoutState,
   type HoldoutCase,
   type PassRate,
 } from "@agboss/core/internal";
 import type { EvalRunReport } from "@agboss/core/eval";
 import { applicationPathOf } from "../cli/application-path.js";
-import { loadCliApplication } from "../cli/cli-application.js";
-import { loadOptions, trustedEnvOf, type CommandContext } from "../cli/context.js";
+import { trustedEnvOf, type CommandContext } from "../cli/context.js";
 import { CliError } from "../cli/errors.js";
 import { readGatesPolicy, type Trigger } from "../cli/gates-policy.js";
 import { accessOf, storeOf, unavailableOf, withRefusal } from "./holdout-access.js";
+import { pinnedOf, suitePinsOf } from "./holdout-pins.js";
 import { holdoutStage, type HoldoutSuiteRun } from "./holdout-stage.js";
 import { rootOf } from "./surfaces-cli.js";
 
@@ -33,7 +31,7 @@ export interface HoldoutSeamAsk {
   /** `holdout: true`: this gate runs the hidden cases. */
   readonly isRun: boolean;
   /** `holdoutMaxAge` in ms: the newest hidden run this gate accepts. */
-  readonly maxAgeMs?: number;
+  readonly maxAgeMs?: number | undefined;
 }
 
 /** Runs the hidden cases of `suite` with the suite's judges and says how many passed — never which. */
@@ -62,25 +60,6 @@ export const passRateOf = (summary: {
   readonly passHatK: number;
 }): PassRate => ({ passed: summary.passHatK, total: summary.cases });
 
-/** The suites of the application that pin a hidden set. */
-async function pinnedSuitesOf(context: CommandContext) {
-  const loaded = await loadCliApplication(context);
-  const found = await loadEvalSuites(loaded.application, loadOptions(context));
-  return found.flatMap((one) => {
-    const meta = evalSuiteOf(one.suite);
-    return meta?.holdoutReference === undefined
-      ? []
-      : [
-          {
-            name: one.name,
-            holdoutReference: meta.holdoutReference,
-            ...(meta.holdoutBudget === undefined ? {} : { holdoutBudget: meta.holdoutBudget }),
-            ...(meta.holdoutMaxGap === undefined ? {} : { holdoutMaxGap: meta.holdoutMaxGap }),
-          },
-        ];
-  });
-}
-
 /** Whether the hidden set may be used here: throws the holdout's refusal, or returns. */
 async function admitted(context: CommandContext, ask: HoldoutSeamAsk): Promise<void> {
   // before the registry, the key or the store: a laptop, a pull request or an unprotected ref reads nothing
@@ -91,7 +70,7 @@ async function admitted(context: CommandContext, ask: HoldoutSeamAsk): Promise<v
   if (ask.maxAgeMs === undefined || ask.isRun) return;
   const { maxAgeMs } = ask;
   const now = new Date();
-  const stale = (await pinnedSuitesOf(context)).some(
+  const stale = pinnedOf(await suitePinsOf(context, undefined)).some(
     (one) =>
       !isHoldoutFresh(state, { suite: one.name, reference: one.holdoutReference }, maxAgeMs, now),
   );
@@ -115,7 +94,7 @@ export function holdoutSeamOf(hidden?: HiddenRunner): HoldoutSeam {
       try {
         if (hidden === undefined)
           throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
-        const pins = await pinnedSuitesOf(context);
+        const pins = pinnedOf(await suitePinsOf(context, undefined));
         const runs: HoldoutSuiteRun[] = pins.map((pin) => {
           const report = visible.find((one) => one.suite === pin.name);
           if (report === undefined)
@@ -123,19 +102,18 @@ export function holdoutSeamOf(hidden?: HiddenRunner): HoldoutSeam {
           return {
             suite: pin.name,
             holdoutReference: pin.holdoutReference,
-            ...(pin.holdoutBudget === undefined ? {} : { holdoutBudget: pin.holdoutBudget }),
-            ...(pin.holdoutMaxGap === undefined ? {} : { holdoutMaxGap: pin.holdoutMaxGap }),
+            holdoutBudget: pin.holdoutBudget,
+            holdoutMaxGap: pin.holdoutMaxGap,
             visible: passRateOf(report.summary),
             holdoutJudgeHash: judgeHashOf(report),
             evaluate: (cases) => hidden(context, pin.name, cases),
           };
         });
         const root = rootOf(context, applicationPathOf(context).file);
-        const policy = readGatesPolicy(root) ?? {};
         const outcome = await holdoutStage(context, {
           root,
           trigger: ask.trigger,
-          policy,
+          policy: readGatesPolicy(root),
           suites: runs,
         });
         return outcome.failure;

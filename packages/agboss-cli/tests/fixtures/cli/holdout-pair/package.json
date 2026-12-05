@@ -1,0 +1,5 @@
+{
+  "name": "holdout-pair-fixture",
+  "private": true,
+  "type": "module"
+}

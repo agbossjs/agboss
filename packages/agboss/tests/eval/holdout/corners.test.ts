@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { holdoutRecordOfValue } from "../../../src/eval/holdout/records.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 import { sha256Hex } from "../../../src/trust/canonical.js";
 import {
   bundleOfRecords,
@@ -300,7 +301,7 @@ describe("#1468 corners: the burn and the rotation keep their records exact", ()
     });
     expect(rotated.record).toMatchObject({ retires: [low, high] });
     // the items of a record are sorted by id
-    const ids = (rotated.record as { items: { id: string }[] }).items.map((one) => one.id);
+    const ids = asFixture<{ items: { id: string }[] }>(rotated.record).items.map((one) => one.id);
     expect(ids).toEqual([...ids].sort());
   });
 

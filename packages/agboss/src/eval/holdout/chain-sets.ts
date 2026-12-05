@@ -9,7 +9,7 @@ import type { CustodianPayload, SignedCase } from "./records.js";
  */
 
 /** What the replacements owed depend on: the suite's state so far. */
-type OwedBase = Pick<SuiteState, "owed" | "sets" | "latestReference">;
+type OwedBase = Pick<SuiteState, "owed" | "latestItems">;
 
 const idsOf = (items: readonly SignedCase[]): Set<string> => new Set(items.map((one) => one.id));
 
@@ -17,12 +17,13 @@ const idsOf = (items: readonly SignedCase[]): Set<string> => new Set(items.map((
 export function owedAfter(
   kind: CustodianPayload["kind"],
   items: readonly SignedCase[],
-  state: OwedBase,
+  state: OwedBase | undefined,
 ): number {
+  // the first record of a suite owes nothing
+  if (state === undefined) return 0;
   if (kind === "burn") return state.owed + 1;
   if (kind === "publish") return state.owed;
-  // Stryker disable next-line ArrayDeclaration: equivalent: the newest reference is always among the sets in force
-  const known = idsOf(state.sets.get(state.latestReference) ?? []);
+  const known = idsOf(state.latestItems);
   return Math.max(0, state.owed - items.filter((one) => !known.has(one.id)).length);
 }
 
@@ -57,8 +58,7 @@ function historyProblem(record: CustodianPayload, state: Mutable): string | unde
 
 /** What is wrong with a burn: it takes exactly the burned case out of the newest set and retires every set that held it. */
 function burnProblem(record: CustodianPayload, state: Mutable): string | undefined {
-  // Stryker disable next-line ArrayDeclaration: equivalent: the newest reference is always among the sets in force
-  const before = idsOf(state.sets.get(state.latestReference) ?? []);
+  const before = idsOf(state.latestItems);
   const kept = idsOf(record.items);
   // Stryker disable next-line StringLiteral: equivalent: a burn record always names its case (the parser requires it)
   const burned = record.burnedId ?? "";
@@ -100,11 +100,12 @@ export function applyCustodian(
   state: Mutable | undefined,
   suites: Suites,
 ): void {
-  const next = state ?? freshState(record.timestamp);
+  const next = state ?? freshState(record);
   for (const one of record.retires) next.sets.delete(one);
   next.sets.set(record.holdoutReference, record.items);
   next.everPublished.add(record.holdoutReference);
   next.latestReference = record.holdoutReference;
+  next.latestItems = record.items;
   next.changedAt = record.timestamp;
   next.owed = record.owed;
   if (record.burnedId !== undefined) next.burned.push(record.burnedId);

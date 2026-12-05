@@ -62,12 +62,6 @@ export function custodianPayloadOf(
       owed: owedAfter("burn", items, suite),
     };
   }
-  const base = suite ?? {
-    owed: 0,
-    sets: new Map<string, readonly SignedCase[]>(),
-    // Stryker disable next-line StringLiteral: equivalent: only a rotation reads it, and it finds no set under any name here
-    latestReference: "",
-  };
   return {
     ...place,
     suite: change.suite,
@@ -75,6 +69,6 @@ export function custodianPayloadOf(
     holdoutReference: change.reference,
     items,
     retires: [...(change.retires ?? [])].sort(),
-    owed: owedAfter(change.kind, items, base),
+    owed: owedAfter(change.kind, items, suite),
   };
 }

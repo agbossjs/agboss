@@ -18,8 +18,13 @@ export const SUITE = "lookup-agent-eval-suite";
 /** A published set of the fixture's hidden cases, a project and the environment of a protected release. */
 export async function released(): Promise<{
   readonly dir: string;
-  readonly context: (values?: Record<string, string>, over?: NodeJS.ProcessEnv) => CommandContext;
+  readonly context: (
+    values?: Record<string, string | undefined>,
+    over?: NodeJS.ProcessEnv,
+  ) => CommandContext;
   readonly store: string;
+  readonly ci: string;
+  readonly bob: string;
 }> {
   const dir = mkdtempSync(join(tmpdir(), "agboss-holdout-seam-"));
   writeFileSync(join(dir, "tsconfig.json"), "{}");
@@ -112,31 +117,34 @@ export async function released(): Promise<{
     AGBOSS_SIGNERS_CHECKPOINT: `${String(pin.minimumSequence)}:${pin.minimumHead}`,
     AGBOSS_HOLDOUT_CHECKPOINT: checkpoint,
   };
+  const baseValues: Record<string, string | undefined> = {
+    application: APPLICATION,
+    project: dir,
+    "attest-key": ci,
+    "holdout-store": store,
+  };
   const context = (
-    values: Record<string, string> = {},
+    values: Record<string, string | undefined> = {},
     over: NodeJS.ProcessEnv = {},
-  ): CommandContext => ({
-    command: "gate run",
-    values: {
-      application: APPLICATION,
-      project: dir,
-      "attest-key": ci,
-      "holdout-store": store,
-      ...values,
-    },
-    positionals: [],
-    json: false,
-    io: {
-      cwd: dir,
-      env: { ...env, ...over },
-      trustedEnv: { ...env, ...over },
-      stdinIsTTY: false,
-      stdout: { write: () => true },
-      stderr: { write: () => true },
-      registerTypeScript: false,
-    },
-    say: () => undefined,
-    warn: () => undefined,
-  });
-  return { dir, context, store };
+  ): CommandContext => {
+    const all = { ...baseValues, ...values };
+    return {
+      command: "gate run",
+      values: Object.fromEntries(Object.entries(all).filter(([, value]) => value !== undefined)),
+      positionals: [],
+      json: false,
+      io: {
+        cwd: dir,
+        env: { ...env, ...over },
+        trustedEnv: { ...env, ...over },
+        stdinIsTTY: false,
+        stdout: { write: () => true },
+        stderr: { write: () => true },
+        registerTypeScript: false,
+      },
+      say: () => undefined,
+      warn: () => undefined,
+    };
+  };
+  return { dir, context, store, ci, bob };
 }

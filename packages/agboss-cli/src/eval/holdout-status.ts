@@ -1,6 +1,5 @@
 import {
   budgetOf,
-  parseHoldoutReference,
   signedBundleOf,
   queriesLeftOf,
   queriesUsedOf,
@@ -8,19 +7,13 @@ import {
   type HoldoutState,
   type SuiteState,
 } from "@agboss/core/internal";
+import type { PinnedSuite, SuitePin } from "./holdout-pins.js";
 
 /**
  * What `agboss holdout status` and `verify` say of the signed state and the suites' pinned references (#1468): per suite, the
  * pinned reference and whether the custodian's chain has it in force, the age of the set, the cases burned, the replacements
  * owed and the queries left this UTC month. Never a case name, a case's content or a result of one: only counts.
  */
-
-/** What a suite pins of its holdout, and its own limits. */
-export interface SuitePin {
-  readonly name: string;
-  readonly holdoutReference?: string;
-  readonly holdoutBudget?: number;
-}
 
 /** One suite's holdout, in figures. */
 export interface SuiteStatus {
@@ -50,7 +43,7 @@ function setFiguresOf(held: SuiteState | undefined, now: Date) {
     return { latestReference: null, cases: null, setAgeDays: null, burned: 0, owed: 0 };
   return {
     latestReference: held.latestReference,
-    cases: held.sets.get(held.latestReference)?.length ?? null,
+    cases: held.latestItems.length,
     setAgeDays: Math.max(0, Math.floor((now.getTime() - Date.parse(held.changedAt)) / DAY_MS)),
     burned: held.burned.length,
     owed: held.owed,
@@ -114,19 +107,26 @@ export function statusOf(
   );
 }
 
-/** What does not verify of the pins, as words with no value in them: a pin that is no reference, or names no set in force. */
-export function pinProblemsOf(state: HoldoutState, pins: readonly SuitePin[]): readonly string[] {
-  return pins.flatMap((pin) => {
-    if (pin.holdoutReference === undefined) return [];
-    if (parseHoldoutReference(pin.holdoutReference) === undefined)
-      return [`${pin.name}: holdoutReference is not a digest-pinned reference`];
-    return state.suites.get(pin.name)?.sets.has(pin.holdoutReference) === true
-      ? []
-      : [
-          `${pin.name}: the pinned holdoutReference is not a set the custodian signed and left in force`,
-        ];
-  });
+/** What does not verify of the pins, as words with no value in them: a pin that names no set in force. */
+export function pinProblemsOf(
+  state: HoldoutState,
+  pins: readonly PinnedSuite[],
+): readonly string[] {
+  return pins
+    .filter((pin) => state.suites.get(pin.name)?.sets.has(pin.holdoutReference) !== true)
+    .map(
+      (pin) =>
+        `${pin.name}: the pinned holdoutReference is not a set the custodian signed and left in force`,
+    );
 }
+
+/** What `verify` says when the chain does not verify: each finding, in the order found. */
+export const unverifiedStateMessage = (findings: readonly { readonly message: string }[]): string =>
+  `the holdout's signed state does not verify: ${findings.map((one) => one.message).join("; ")}`;
+
+/** What `verify` says when a pin or a stored set does not hold: each problem, in the order found. */
+export const unverifiedSetsMessage = (problems: readonly string[]): string =>
+  `the holdout does not verify: ${problems.join("; ")}`;
 
 /** The lines `status` prints for one suite. */
 export function statusLinesOf(status: SuiteStatus): readonly string[] {
@@ -144,31 +144,26 @@ export function statusLinesOf(status: SuiteStatus): readonly string[] {
 
 /**
  * What does not verify of each pinned set as the store keeps it: its text is not the text of its digest, or not the cases the
- * custodian signed (a swapped, edited, added or missing case). Words with no value in them; `readBundle` may throw, which is a set not read.
+ * custodian signed (a swapped, edited, added or missing case), or it cannot be read. Words with no value in them.
  */
 export async function storedProblemsOf(
   state: HoldoutState,
-  pins: readonly SuitePin[],
+  pins: readonly PinnedSuite[],
   readBundle: (digest: string) => Promise<string | undefined>,
 ): Promise<readonly string[]> {
   const problems: string[] = [];
   for (const pin of pins) {
-    const reference =
-      pin.holdoutReference === undefined ? undefined : parseHoldoutReference(pin.holdoutReference);
-    const signed =
-      pin.holdoutReference === undefined
-        ? undefined
-        : state.suites.get(pin.name)?.sets.get(pin.holdoutReference);
-    // a pin that is no reference, or no set in force, is `pinProblemsOf`'s
-    if (reference === undefined || signed === undefined) continue;
-    let text: string | undefined;
+    const signed = state.suites.get(pin.name)?.sets.get(pin.holdoutReference);
+    // a pin that names no set in force is `pinProblemsOf`'s
+    if (signed === undefined) continue;
+    // the digest is the last 64 characters of a reference in either form
+    const digest = pin.holdoutReference.slice(-64);
     try {
-      text = await readBundle(reference.digest);
+      if (signedBundleOf(await readBundle(digest), digest, signed) === undefined)
+        problems.push(`${pin.name}: the stored set is not the one the custodian signed`);
     } catch {
-      text = undefined;
+      problems.push(`${pin.name}: the stored set cannot be read`);
     }
-    if (signedBundleOf(text, reference.digest, signed) === undefined)
-      problems.push(`${pin.name}: the stored set is not the one the custodian signed`);
   }
   return problems;
 }

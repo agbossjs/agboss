@@ -7,6 +7,7 @@ import {
   holdoutReferenceOf,
   parseDatasetRecords,
   readHoldoutState,
+  type ChainAccess,
   type HoldoutBundle,
   type SuiteState,
 } from "@agboss/core/internal";
@@ -33,7 +34,7 @@ const COMMAND = "holdout rotate";
 /** The set the command makes: the cases of the file, with the cases already in force unless they are replaced. */
 async function newSetOf(
   context: CommandContext,
-  access: Parameters<typeof latestSetOf>[0],
+  access: ChainAccess,
   held: SuiteState | undefined,
   file: string,
 ): Promise<HoldoutBundle> {
@@ -61,12 +62,6 @@ export async function holdoutRotateCommand(context: CommandContext): Promise<Com
   const suite = requiredText(context.values, "suite");
   const file = requiredText(context.values, "cases");
   const key = requiredText(context.values, "key");
-  if ([suite, file, key].includes(""))
-    throw usageError(
-      COMMAND,
-      "usage.missing-argument",
-      "--suite <name> --cases <file> --key <custodian key> [--replace] [--retire-previous]",
-    );
   requireTerminal(
     context,
     COMMAND,
@@ -86,9 +81,7 @@ export async function holdoutRotateCommand(context: CommandContext): Promise<Com
   const { record } = await appendHoldoutRecord(access, signer, (state, place) =>
     custodianPayloadOf(state, { kind, suite, reference, bundle, retires }, place),
   );
-  context.say(
-    `${kind === "publish" ? "published" : "rotated"} ${reference} (${String(bundle.cases.length)} cases): pin it as holdoutReference of ${suite} in a pull request`,
-  );
+  context.say(`${kind} ${reference} (${String(bundle.cases.length)} cases): pin it in ${suite}`);
   return {
     result: { suite, holdoutReference: reference, cases: bundle.cases.length, seq: record.seq },
   };

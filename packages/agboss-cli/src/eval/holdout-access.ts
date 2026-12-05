@@ -32,11 +32,11 @@ export async function withRefusal<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The directory of the store, when one is named. */
+/** The directory of the store, when one is named: `--holdout-store`, else the process's own environment. */
 export function storeDirOf(context: CommandContext): string | undefined {
   const given =
     textOption(context.values, "holdout-store") ?? trustedEnvOf(context.io).AGBOSS_HOLDOUT_STORE;
-  return given === undefined || given === "" ? undefined : given;
+  return given === "" ? undefined : given;
 }
 
 /** The store of the directory the command names. */
@@ -48,16 +48,13 @@ export function storeOf(context: CommandContext): HoldoutStore {
 }
 
 const isSet = (value: string | undefined): boolean =>
-  value !== undefined && value !== "" && value !== "false" && value !== "0";
+  !["", "false", "0", undefined].includes(value);
 
-/** The pin of the chain's head from the process's own environment. */
+/** The pin of the chain's head from the process's own environment; in CI the head must be pinned, for a chain cut back resets a budget. */
 export function pinOfEnv(env: NodeJS.ProcessEnv): Pick<ChainAccess, "pin" | "requirePin"> {
   const checkpoint = env.AGBOSS_HOLDOUT_CHECKPOINT;
   return {
-    ...(checkpoint === undefined || checkpoint === ""
-      ? {}
-      : { pin: holdoutCheckpointOf(checkpoint) }),
-    // a chain cut back to an older state resets a budget; in CI the head must be pinned
+    pin: checkpoint ? holdoutCheckpointOf(checkpoint) : undefined,
     requirePin: isSet(env.CI),
   };
 }
@@ -66,8 +63,7 @@ export function pinOfEnv(env: NodeJS.ProcessEnv): Pick<ChainAccess, "pin" | "req
 export function accessOf(context: CommandContext, root: string, store: HoldoutStore): ChainAccess {
   const trust = readTrust(context, root);
   const { registry } = trust;
-  const broken = registry?.findings.find((one) => one.severity === "error");
-  if (registry?.genesisHash === undefined || broken !== undefined)
+  if (registry === undefined || registry.findings.some((one) => one.severity === "error"))
     throw unavailableOf(new HoldoutUnavailableError({ reason: HoldoutRefusal.StateInvalid }));
   return {
     store,

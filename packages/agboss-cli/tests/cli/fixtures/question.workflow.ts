@@ -62,9 +62,7 @@ export class LimitWorkflowFinish {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   flow: [
-    onStart(LimitWorkflowStart)
-      .toExternalTask(LimitExternalTask)
-      .toFinish(LimitWorkflowFinish),
+    onStart(LimitWorkflowStart).toExternalTask(LimitExternalTask).toFinish(LimitWorkflowFinish),
   ],
 })
 export class LimitWorkflow {}

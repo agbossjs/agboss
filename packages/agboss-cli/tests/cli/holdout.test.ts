@@ -358,6 +358,8 @@ describe.skipIf(!hasOpenSsh)("the holdout step of the eval stage of gate run", (
       suite: SUITE,
       holdoutReference: reference,
       visible,
+      holdoutBudget: undefined,
+      holdoutMaxGap: undefined,
       holdoutJudgeHash: "judges-v1",
       evaluate: async () => ({ passed, total: 3 }),
     });

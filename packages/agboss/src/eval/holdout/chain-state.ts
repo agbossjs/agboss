@@ -1,4 +1,4 @@
-import type { SignedCase } from "./records.js";
+import type { CustodianPayload, SignedCase } from "./records.js";
 
 /**
  * What the replay of the holdout's chain builds (#1468): the findings, the state of each suite as the replay holds it while it
@@ -50,8 +50,9 @@ export interface ClosedRun {
 export interface SuiteState {
   /** The sets in force: every one published and not retired, by reference. */
   readonly sets: ReadonlyMap<string, readonly SignedCase[]>;
-  /** The reference of the newest custodian record. */
+  /** The reference of the newest custodian record, and its cases. */
   readonly latestReference: string;
+  readonly latestItems: readonly SignedCase[];
   /** The time of the newest custodian record, and of the first one. */
   readonly changedAt: string;
   readonly publishedAt: string;
@@ -69,6 +70,7 @@ export interface SuiteState {
 export interface Mutable {
   sets: Map<string, readonly SignedCase[]>;
   latestReference: string;
+  latestItems: readonly SignedCase[];
   changedAt: string;
   publishedAt: string;
   owed: number;
@@ -85,13 +87,13 @@ export interface Mutable {
 /** The suites' states, one per suite, the way replay builds them. */
 export type Suites = Map<string, Mutable>;
 
-/** A suite that has just had its first record. */
-export const freshState = (at: string): Mutable => ({
+/** A suite that has just had its first record, a publication. */
+export const freshState = (first: CustodianPayload): Mutable => ({
   sets: new Map(),
-  // Stryker disable next-line StringLiteral: equivalent: the first custodian record of the suite sets its newest reference at once
-  latestReference: "",
-  changedAt: at,
-  publishedAt: at,
+  latestReference: first.holdoutReference,
+  latestItems: first.items,
+  changedAt: first.timestamp,
+  publishedAt: first.timestamp,
   owed: 0,
   burned: [],
   everPublished: new Set(),
@@ -105,6 +107,7 @@ export const freshState = (at: string): Mutable => ({
 export const frozen = (state: Mutable): SuiteState => ({
   sets: new Map(state.sets),
   latestReference: state.latestReference,
+  latestItems: state.latestItems,
   changedAt: state.changedAt,
   publishedAt: state.publishedAt,
   owed: state.owed,

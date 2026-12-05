@@ -35,12 +35,7 @@ export class Coder {}
     router: { model: "typesafe/jev-1.13" },
     tools: { maxToolCalls: 2 },
   },
-  flow: [
-    onStart(TestChat)
-      .toAgent(Researcher),
-    onAgent(Coder)
-      .toFinish(TestAnswer),
-  ],
+  flow: [onStart(TestChat).toAgent(Researcher), onAgent(Coder).toFinish(TestAnswer)],
 })
 export class BrokenWorkflow {}
 

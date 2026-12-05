@@ -38,7 +38,7 @@ export interface HoldoutRun {
   readonly mode: ChainAccess["mode"];
   readonly pin?: ChainAccess["pin"];
   /** The monthly budget of the suite: its own, else the project's, else the default. */
-  readonly budget: { readonly suite?: number; readonly project?: number };
+  readonly budget: { readonly suite?: number | undefined; readonly project?: number | undefined };
   readonly holdoutMaxGap: number;
   /** The visible pass rate of the same run, from the figures that gate on it. */
   readonly visible: PassRate;

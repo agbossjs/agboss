@@ -11,4 +11,4 @@ import { LookupAgent } from "@agboss/fixtures/evals.fixture.js";
   modelCassette: { dir: "./models", mode: "replay" },
   cases: [],
 })
-export class LookupAgentCassetteSuite {}
+export class LookupAgentCassetteEvalSuite {}

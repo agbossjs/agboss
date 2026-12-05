@@ -20,35 +20,60 @@ export { OfferDraftDto };
 
 class DeliveryError extends Error {}
 
-@Action({ timeout: seconds(30), name: "deep-first-action", description: "Level 1", effect: "read-only" })
+@Action({
+  timeout: seconds(30),
+  name: "deep-first-action",
+  description: "Level 1",
+  effect: "read-only",
+})
 export class DeepFirstAction {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ timeout: seconds(30), name: "deep-second-action", description: "Level 2", effect: "read-only" })
+@Action({
+  timeout: seconds(30),
+  name: "deep-second-action",
+  description: "Level 2",
+  effect: "read-only",
+})
 export class DeepSecondAction {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ timeout: seconds(30), name: "deep-third-action", description: "Level 3", effect: "read-only" })
+@Action({
+  timeout: seconds(30),
+  name: "deep-third-action",
+  description: "Level 3",
+  effect: "read-only",
+})
 export class DeepThirdAction {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ timeout: seconds(30), name: "deep-fourth-action", description: "Level 4", effect: "read-only" })
+@Action({
+  timeout: seconds(30),
+  name: "deep-fourth-action",
+  description: "Level 4",
+  effect: "read-only",
+})
 export class DeepFourthAction {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ timeout: seconds(30), name: "deep-fifth-action", description: "Level 5", effect: "read-only" })
+@Action({
+  timeout: seconds(30),
+  name: "deep-fifth-action",
+  description: "Level 5",
+  effect: "read-only",
+})
 export class DeepFifthAction {
   async execute(): Promise<void> {
     await Promise.resolve();
@@ -77,8 +102,7 @@ export class DeepFifthAction {
                     toAction(DeepFourthAction)
                       .onError(
                         DeliveryError,
-                        toAction(DeepFifthAction)
-                          .toFinish(DraftKitWorkflowFinish),
+                        toAction(DeepFifthAction).toFinish(DraftKitWorkflowFinish),
                       )
                       .toFinish(DraftKitWorkflowFinish),
                   )
