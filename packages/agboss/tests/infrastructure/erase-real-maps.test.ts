@@ -57,6 +57,8 @@ function file(): DatabaseSync {
     ["t", "k2", "u2", "th1"],
     ["t", "k3", "u2", "th3"],
     ["t", "r1", "u9", "x"],
+    ["t", "k6", "", "th1"],
+    ["t", "k7", "", "th3"],
     ["o", "k1", "u1", "th1"],
   ] as const)
     task.run(...row);
@@ -80,6 +82,7 @@ function file(): DatabaseSync {
     ["t", "u1", "d1", "c"],
     ["t", "u2", "d2", "th1"],
     ["t", "u2", "d3", "th3"],
+    ["t", "", "d5", "th1"],
     ["o", "u1", "d4", "th1"],
   ] as const)
     direct.run(...row);
@@ -134,10 +137,11 @@ describe("#1471 D139: the A2A stores' data maps", () => {
   it("an owner's erasure takes its tasks and those of its trees, their messages, its direct messages; never another owner's of its thread", () => {
     const db = file();
     const report = erasedByMap(db, A2A_TASK_DATA_MAP, owner("u1"));
-    expect(report.erased).toEqual({ a2a_messages: 2, a2a_tasks: 2 });
+    expect(report.erased).toEqual({ a2a_messages: 2, a2a_tasks: 3 });
     expect(column(db, "SELECT tenant_id, task_id FROM a2a_tasks ORDER BY rowid")).toEqual([
       "t/k2",
       "t/k3",
+      "t/k7",
       "o/k1",
     ]);
     expect(column(db, "SELECT message_id FROM a2a_messages ORDER BY rowid")).toEqual([
@@ -145,8 +149,9 @@ describe("#1471 D139: the A2A stores' data maps", () => {
       "m3",
       "m5",
     ]);
+    // a direct message of no owner in the owner's own thread goes too; another owner's in it stays
     expect(erasedByMap(db, A2A_DIRECT_MESSAGE_DATA_MAP, owner("u1")).erased).toEqual({
-      a2a_direct_messages: 1,
+      a2a_direct_messages: 2,
     });
     expect(column(db, "SELECT message_id FROM a2a_direct_messages ORDER BY rowid")).toEqual([
       "d2",
@@ -158,9 +163,10 @@ describe("#1471 D139: the A2A stores' data maps", () => {
   it("a thread's erasure takes the tasks of its context and of its trees, and the messages of those tasks, whoever owns them", () => {
     const db = file();
     const report = erasedByMap(db, A2A_TASK_DATA_MAP, thread("th1"));
-    expect(report.erased).toEqual({ a2a_messages: 3, a2a_tasks: 3 });
+    expect(report.erased).toEqual({ a2a_messages: 3, a2a_tasks: 4 });
     expect(column(db, "SELECT tenant_id, task_id FROM a2a_tasks ORDER BY rowid")).toEqual([
       "t/k3",
+      "t/k7",
       "o/k1",
     ]);
     expect(column(db, "SELECT tenant_id, message_id FROM a2a_messages ORDER BY rowid")).toEqual([
@@ -168,7 +174,7 @@ describe("#1471 D139: the A2A stores' data maps", () => {
       "o/m5",
     ]);
     expect(erasedByMap(db, A2A_DIRECT_MESSAGE_DATA_MAP, thread("th1")).erased).toEqual({
-      a2a_direct_messages: 1,
+      a2a_direct_messages: 2,
     });
     expect(column(db, "SELECT message_id FROM a2a_direct_messages ORDER BY rowid")).toEqual([
       "d1",
@@ -181,7 +187,7 @@ describe("#1471 D139: the A2A stores' data maps", () => {
     const db = file();
     expect(erasedByMap(db, A2A_TASK_DATA_MAP, tenant).erased).toEqual({
       a2a_messages: 4,
-      a2a_tasks: 4,
+      a2a_tasks: 6,
     });
     expect(column(db, "SELECT tenant_id FROM a2a_messages")).toEqual(["o"]);
   });

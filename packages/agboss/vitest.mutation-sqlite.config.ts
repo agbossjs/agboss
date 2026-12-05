@@ -24,6 +24,8 @@ export default defineConfig({
       "tests/infrastructure/pause-fence-units.test.ts",
       // #1471: the outbound-call tombstone and the erasure surface of the call stores
       "tests/infrastructure/erase-tombstones.test.ts",
+      // #1471 D25: each store names its writer in the refusal of a write after an erasure
+      "tests/infrastructure/erasure-late-writes.test.ts",
       "tests/infrastructure/sqlite/mutation-1471-calls-erasure.test.ts",
       // #1336: the tree-fence row, apart from the lease row, on both stores
       "tests/infrastructure/tree-fence-stores.test.ts",

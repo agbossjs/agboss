@@ -167,6 +167,10 @@ function database(): DatabaseSync {
       ('t', 'u2', 'th1', NULL, NULL, 'thread-th1'),
       ('t', 'u1', 'th5', NULL, NULL, 'owned-th5'),
       ('t', 'u1', 'th1', NULL, NULL, 'owned-th1'),
+      ('t', '', 'th5', NULL, NULL, 'empty-owner-th5'),
+      ('t', NULL, 'th1', NULL, NULL, 'null-owner-th1'),
+      ('t', 'u2', 'th5', NULL, NULL, 'foreign-owner-th5'),
+      ('t', '', 'th2', NULL, NULL, 'empty-owner-th2'),
       ('t', 'u3', 'thX', 'r9', 'e9', 'other'),
       ('o', 'u1', NULL, 'r1', 'e9', 'other-tenant');
     INSERT INTO events VALUES ('t', 'th1', 'th1'), ('t', 'th5', 'th5'), ('t', 'th2', 'th2'), ('t', 'null', 'null'), ('o', 'th5', 'o-th5');
@@ -197,12 +201,18 @@ describe("#1471: a data map executed on a SQLite file", () => {
     const db = database();
     const report = erasedByMap(db, MAP, owner("u1"));
     expect(report).toEqual({
-      erased: { things: 5, events: 2, pauses: 1, pause_assignees: 2, terns: 1 },
+      erased: { things: 7, events: 2, pauses: 1, pause_assignees: 2, terns: 1 },
       tombstoned: { tombs: 1, fenced_effect_results: 1 },
       cleared: { notes: 1 },
       notSelected: ["tenant_only", "loose", "keyless"],
     });
-    expect(tags(db, "things")).toEqual(["thread-th1", "other", "other-tenant"]);
+    expect(tags(db, "things")).toEqual([
+      "thread-th1",
+      "foreign-owner-th5",
+      "empty-owner-th2",
+      "other",
+      "other-tenant",
+    ]);
     expect(tags(db, "events")).toEqual(["th2", "null", "o-th5"]);
     expect(tags(db, "pauses", "seq")).toEqual(["2", "3"]);
     expect(tags(db, "pause_assignees", "who")).toEqual(["c", "d"]);
@@ -235,7 +245,7 @@ describe("#1471: a data map executed on a SQLite file", () => {
   it("a thread's scope: its rows, its trees' rows, nothing by owner", () => {
     const db = database();
     const report = erasedByMap(db, MAP, thread("th1"));
-    expect(report.erased).toEqual({ things: 4, events: 1, terns: 1 });
+    expect(report.erased).toEqual({ things: 5, events: 1, terns: 1 });
     expect(report.notSelected).toEqual([
       "pause_assignees",
       "notes",
@@ -244,7 +254,15 @@ describe("#1471: a data map executed on a SQLite file", () => {
       "keyless",
       "pauses",
     ]);
-    expect(tags(db, "things")).toEqual(["own", "owned-th5", "other", "other-tenant"]);
+    expect(tags(db, "things")).toEqual([
+      "own",
+      "owned-th5",
+      "empty-owner-th5",
+      "foreign-owner-th5",
+      "empty-owner-th2",
+      "other",
+      "other-tenant",
+    ]);
     expect(tags(db, "events")).toEqual(["th5", "th2", "null", "o-th5"]);
     expect(tags(db, "terns", "id")).toEqual(["2", "3"]);
   });
@@ -253,7 +271,7 @@ describe("#1471: a data map executed on a SQLite file", () => {
     const db = database();
     const report = erasedByMap(db, MAP, tenant);
     expect(report.erased).toEqual({
-      things: 7,
+      things: 11,
       events: 4,
       tenant_only: 1,
       agboss_actor_index: 1,
@@ -273,13 +291,13 @@ describe("#1471: a data map executed on a SQLite file", () => {
     db.exec("DELETE FROM agboss_tree_fences; DELETE FROM execution_ids");
     const lists = { roots: ["r1"], threads: ["th1", "th5"], executions: ["e1", "r1"] };
     expect(erasedByMap(db, MAP, thread("th1"), lists).erased).toMatchObject({
-      things: 4,
+      things: 5,
       events: 1,
     });
     const again = database();
     again.exec("DELETE FROM agboss_tree_fences; DELETE FROM execution_ids");
     expect(erasedByMap(again, MAP, owner("u1"), lists).erased).toMatchObject({
-      things: 5,
+      things: 7,
       events: 2,
     });
     expect(tags(again, "events")).toEqual(["th2", "null", "o-th5"]);

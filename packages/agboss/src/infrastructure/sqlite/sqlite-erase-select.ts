@@ -50,6 +50,11 @@ export interface Selection {
   readonly roots: IdSet;
   /** The threads an owner's records say it holds; none for a thread's scope, which reaches its own rows by its key. */
   readonly threads: IdSet | undefined;
+  /**
+   * The threads an owner provably holds — those its records own and those its trees were started in: what a row of no owner
+   * (a null or empty owner column) in such a thread is the owner's by. None for a thread's scope.
+   */
+  readonly provenThreads: IdSet | undefined;
   readonly executions: IdSet;
 }
 
@@ -90,11 +95,16 @@ export function selectionOf(
     scope.kind === ErasureKind.Owner
       ? jsonList(ownedThreads(database, map, scope.tenantId, scope.ownerId))
       : undefined;
+  const proven = (fence: IdSet): IdSet | undefined =>
+    owned === undefined
+      ? undefined
+      : { sql: `${owned.sql} UNION ${fence.sql}`, values: [...owned.values, ...fence.values] };
   if (lists !== undefined)
     return {
       scope,
       roots: jsonList(lists.roots),
       threads: owned,
+      provenThreads: proven(jsonList(lists.threads)),
       executions: jsonList(lists.executions),
     };
   const roots: IdSet = {
@@ -105,6 +115,10 @@ export function selectionOf(
     scope,
     roots,
     threads: owned,
+    provenThreads: proven({
+      sql: `SELECT thread_id FROM agboss_tree_fences WHERE tenant_id = ? AND ${column} = ? AND thread_id IS NOT NULL`,
+      values: [scope.tenantId, key],
+    }),
     executions: {
       sql: `SELECT execution_id FROM execution_ids WHERE tenant_id = ? AND root_execution_id IN (${roots.sql})`,
       values: [scope.tenantId, ...roots.values],
@@ -139,6 +153,14 @@ function belowTenant(
   // a thread's scope reaches its own rows through `direct` already, and has no set of threads
   if (thread !== undefined && keys[DataKey.Owner] === undefined && selection.threads !== undefined)
     within(thread, selection.threads);
+  // a row of a collection that names an owner is the scope's when it names none and lies in a thread the owner provably holds;
+  // a row another owner names is never taken through a thread
+  const ownerColumn = keys[DataKey.Owner];
+  if (thread !== undefined && ownerColumn !== undefined && selection.provenThreads !== undefined)
+    alternatives.push({
+      sql: `(${thread} IN (${selection.provenThreads.sql}) AND (${ownerColumn} IS NULL OR ${ownerColumn} = ''))`,
+      values: selection.provenThreads.values,
+    });
   if (alternatives.length === 0) return undefined;
   return [
     {

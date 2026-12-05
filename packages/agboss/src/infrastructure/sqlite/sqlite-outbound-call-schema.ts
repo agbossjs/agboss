@@ -52,7 +52,6 @@ export const AS_READ =
   "status = ? AND json_extract(record, '$.attempt') = ? AND json_extract(record, '$.attemptOwner') = ?";
 
 const RecordRow = z.object({ record: z.string() });
-const ErasedRow = z.looseObject({ erased: z.number() });
 /** What a row's record has at least: an object that names its call and where it is (#1230). */
 const StoredRecord = z.looseObject({ name: z.string(), status: z.string() });
 
@@ -82,7 +81,7 @@ export function recordFound(
       .prepare(`SELECT record, erased FROM outbound_calls WHERE ${where}`)
       .get(...values);
     // an erased key (#1471) keeps its mark and no payload: a replay of it is refused, before any comparison
-    if (row !== undefined && ErasedRow.parse(row).erased === 1) throw new EffectErasedError();
+    if (row !== undefined && row.erased === 1) throw new EffectErasedError();
     if (row !== undefined) return recordOf(row);
   }
   return undefined;
