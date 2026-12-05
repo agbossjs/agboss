@@ -18,6 +18,10 @@ import {
   type ReplayWorld,
 } from "../../../src/eval/replay/world.js";
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
+import { asFixture } from "../../helpers/as-fixture.js";
+import { Injectable } from "../../../src/index.js";
+import type { RuntimeGraph } from "../../../src/flow/runtime/graph-model.js";
+import { readOnlyToolsOf } from "../../../src/eval/replay/step-tools.js";
 import {
   CompanyReviewApplication,
   JobOfferWorkflowStart,
@@ -30,6 +34,7 @@ import {
   DeskWorkflowStart,
   EvalDeskApplication,
   EvalEmailPiiPolicy,
+  DeleteOrderTool,
   GetOrderTool,
   RefundTool,
 } from "../../flow/fixtures/eval-desk.fixture.js";
@@ -316,5 +321,40 @@ describe("stepReplayManifestOf and stepNodesOf (decision 142)", () => {
 
     expect(stepNodesOf(world.assembled, meta())).toEqual([]);
     expect(stepNodesOf(world.assembled, { start: AnswerGroundedJudge })).toEqual([]);
+  });
+});
+
+describe("readOnlyToolsOf (decision 142)", () => {
+  it("names the tools of a workflow's agents declared read-only, and none that writes", async () => {
+    const assembled = await applicationOf(EvalDeskApplication, {}, "test");
+    const [workflow] = assembled.workflows;
+    if (workflow === undefined) throw new Error("no workflow");
+
+    expect([...readOnlyToolsOf(workflow.graph)].sort()).toEqual([
+      "delete-order-tool",
+      "get-order-tool",
+    ]);
+  });
+
+  it("reads agents only, an agent with no tools, and a tool entry only when it is a tool", () => {
+    @Injectable({ effect: "read-only", reason: "a service that only reads" })
+    class Reader {
+      readonly reads = true;
+    }
+    class Undeclared {
+      readonly declared = false;
+    }
+    const node = (kind: ComponentKind, tools?: Class[]) => ({
+      declaration: { kind, options: tools === undefined ? {} : { tools } },
+    });
+    const graph = asFixture<RuntimeGraph>({
+      nodes: new Map([
+        ["a", node(ComponentKind.Agent, [GetOrderTool, RefundTool, Reader, Undeclared])],
+        ["b", node(ComponentKind.Agent)],
+        ["r", node(ComponentKind.Router, [DeleteOrderTool])],
+      ]),
+    });
+
+    expect([...readOnlyToolsOf(graph)]).toEqual(["get-order-tool"]);
   });
 });

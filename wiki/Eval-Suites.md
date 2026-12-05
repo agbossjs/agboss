@@ -1102,8 +1102,9 @@ the budget is not charged. A step is recorded only when it can be written whole 
 paused, one with approvals or undo entries (a pause script and a rollback always run live), a suite that calls its tools
 `ToolEvalMode.Live`, and an outcome that JSON or the strict shape would change in silence (a `NaN`, a `Map`, a `Date`, a field
 the shape does not know) are run live and never kept. A model `@Arbiter` of a quorum is not a step of its own
-and always runs live. A code judge that reads a service a replayed tool would have written reads nothing new: judge such a
-case by the recorded tool calls, or run it with `--no-replay-cache`.
+and always runs live. A step in which a tool ran whose declared `effect` is not `read-only`
+(`idempotent`, `at-least-once`, or a tool this suite does not know) is never recorded and always runs live, so a replay never
+skips an effect: the refund is made again, and a code judge that reads the ledger passes.
 
 The saving is measured, not claimed: `npm run test:benchmark` runs a ten-agent workflow (a diamond in the middle) on a deterministic
 model with no key and no network, 20 suites of 250 cases each, edits one prompt of the last agent and runs

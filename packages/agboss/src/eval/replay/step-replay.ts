@@ -39,6 +39,8 @@ export interface StepReplayAsk {
   /** The turn of the case this execution is, from 0: one execution per turn, each with its own visit numbers. */
   readonly turn: number;
   readonly toolEvalMode: ToolEvalMode | undefined;
+  /** The names of the tools declared `read-only`: a step in which any other tool ran is never recorded. */
+  readonly readOnlyTools: ReadonlySet<string>;
 }
 
 /** What the value is keyed by; one execution per turn, so the turn is part of what the step read. */
@@ -107,7 +109,7 @@ async function stepThroughReplay(
         latencyMs: value.latencyMs,
         retries: value.retries,
       }),
-      isRecordable: (value) => isRecordable(value, ask.toolEvalMode),
+      isRecordable: (value) => isRecordable(value, ask.toolEvalMode, ask.readOnlyTools),
       recordOf: stepPayloadOf,
     },
     ran,

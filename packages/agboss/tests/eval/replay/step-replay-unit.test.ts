@@ -54,6 +54,7 @@ const askOf = (replay: EvalReplay, over: Partial<StepReplayAsk> = {}): StepRepla
   run: 1,
   turn: 0,
   toolEvalMode: undefined,
+  readOnlyTools: new Set<string>(),
   ...over,
 });
 
@@ -416,6 +417,39 @@ describe("a step through the hook", () => {
     expect(result.isReplayed).toBeUndefined();
     expect(store.files.size).toBe(0);
     expect(session.decisions[0]).toMatchObject({ outcome: "live", reason: "not-recorded" });
+  });
+
+  it("a step is kept only when every tool that ran in it is declared read-only", async () => {
+    const call = (tool: string) =>
+      asFixture<NonNullable<NodeOutcome["toolCalls"]>[number]>({
+        step: {
+          component: { name: tool, kind: ComponentKind.Tool },
+          nodeId: "planner-agent",
+          visitNumber: 1,
+          idempotencyKey: "k",
+          copyNumber: 1,
+          validationAttempts: 0,
+        },
+        input: {},
+        output: {},
+        status: ToolCallStatus.Succeeded,
+        isResultTruncated: false,
+        startedAt: "2026-12-05T12:00:00.000Z",
+        endedAt: "2026-12-05T12:00:01.000Z",
+      });
+    const kept = async (tools: string[], readOnly: string[]) => {
+      const store = new MemoryStore();
+      await stepReplayHookOf(askOf(sessionOf(store), { readOnlyTools: new Set(readOnly) })).run(
+        at(),
+        () => Promise.resolve(outcomeOf({ toolCalls: tools.map(call) })),
+      );
+      return store.files.size > 0;
+    };
+
+    expect(await kept(["get-order-tool"], ["get-order-tool"])).toBe(true);
+    expect(await kept([], [])).toBe(true);
+    expect(await kept(["get-order-tool", "refund-tool"], ["get-order-tool"])).toBe(false);
+    expect(await kept(["refund-tool"], [])).toBe(false);
   });
 
   it("a suite that calls its tools live keeps no step; every other mode does", async () => {

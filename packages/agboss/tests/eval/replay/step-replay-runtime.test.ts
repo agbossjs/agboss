@@ -136,6 +136,7 @@ const optionsOf = (replay: EvalReplay, over: Partial<StepReplayAsk> = {}) => ({
     run: 1,
     turn: 0,
     toolEvalMode: undefined,
+    readOnlyTools: new Set<string>(),
     ...over,
   }),
 });
@@ -292,7 +293,7 @@ describe("quorum groups", () => {
       app,
       DealPanelWorkflowStart,
       { name: "Acme" },
-      optionsOf(sessionOf(store)),
+      optionsOf(sessionOf(store), { readOnlyTools: new Set(["wait-tool"]) }),
     );
     await untilWaiting(2);
     await clock.advance(seconds(5));

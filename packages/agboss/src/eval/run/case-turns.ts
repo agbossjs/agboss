@@ -10,6 +10,7 @@ import type { CaseContextValues } from "./case-frame.js";
 import type { SuiteRunParts } from "./case-run.js";
 import type { EvalRunError } from "./report.js";
 import { stepReplayConfigurableOf } from "../replay/step-replay.js";
+import { readOnlyToolsOf } from "../replay/step-tools.js";
 
 /**
  * The turns of one run of a case (#396 PR 2), in order on its thread through the application
@@ -81,6 +82,7 @@ async function runTurn(
             variantIndex: thread.variantIndex,
             turn: options.turn,
             toolEvalMode: parts.suite.toolEvalMode,
+            readOnlyTools: readOnlyToolsOf(parts.bundle.graph),
           }),
         }),
   });

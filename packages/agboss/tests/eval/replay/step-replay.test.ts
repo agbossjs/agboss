@@ -75,6 +75,7 @@ const askOf = (replay: EvalReplay, over: Partial<StepReplayAsk> = {}): StepRepla
   run: 1,
   turn: 0,
   toolEvalMode: undefined,
+  readOnlyTools: new Set<string>(),
   ...over,
 });
 

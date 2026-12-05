@@ -149,11 +149,20 @@ export function costOf(outcome: NodeOutcome): Pick<Stepped, "usd" | "tokens"> {
 export const retriesOf = (outcome: NodeOutcome): number =>
   Math.max(0, ...(outcome.judgeVerdicts ?? []).map((verdict) => verdict.attempt));
 
-/** Whether a live step is worth keeping: it answered, it asked nothing of a person, undid nothing, called no live tool. */
-export function isRecordable(step: Stepped, toolEvalMode: ToolEvalMode | undefined): boolean {
+/**
+ * Whether a live step is worth keeping: it answered, it asked nothing of a person, undid nothing, called no live tool, and every
+ * tool that ran in it is declared `read-only` (#1459): a step that ran any other (idempotent, at-least-once, or one this suite
+ * does not know) is never replayed, so its effect is never skipped.
+ */
+export function isRecordable(
+  step: Stepped,
+  toolEvalMode: ToolEvalMode | undefined,
+  readOnlyTools: ReadonlySet<string>,
+): boolean {
   const { outcome } = step;
   return (
     toolEvalMode !== ToolEvalMode.Live &&
+    (outcome.toolCalls ?? []).every((call) => readOnlyTools.has(call.step.component.name)) &&
     (outcome.approvals ?? []).length === 0 &&
     (outcome.compensations ?? []).length === 0 &&
     stepPayloadOf(step) !== undefined
