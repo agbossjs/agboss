@@ -208,13 +208,6 @@ describe("#396 PR 2: a case's history, turns and contexts", () => {
       ExecutionRecordStatus.Answered,
       ExecutionRecordStatus.Answered,
     ]);
-    const tasks = (found: readonly { readonly task: string }[]) => found.map((turn) => turn.task);
-    const written = 'start desk-workflow-start: {"text":"Never delete my orders."}';
-    expect(tasks(await records.unscored("eval-desk-workflow", undefined, 9))).not.toContain(
-      written,
-    );
-    expect(tasks(await records.recentOriginals("eval-desk-workflow", 9))).not.toContain(written);
-    expect(tasks(await records.recentOriginals("eval-desk-workflow", 9))).toHaveLength(2);
   });
 
   it("a turn that fails ends the run with its error, no checks", async () => {

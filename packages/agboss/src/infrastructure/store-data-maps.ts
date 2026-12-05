@@ -48,7 +48,6 @@ export const EXECUTION_RECORD_DATA_MAP: DataMap = {
           "id, thread_id, bundle, created_at, status, route, prompt_version, model_version, replay_of, config_version, config_hash, run_id, tenant_id",
       },
     ),
-    scores: collection(Delete, {}, { [None]: "tern_id, judge, score, created_at" }),
     summaries: collection(
       Delete,
       { [Tenant]: "tenant_id", [Thread]: "thread_id" },

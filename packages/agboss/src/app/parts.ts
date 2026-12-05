@@ -61,14 +61,12 @@ export function knows(lookup: (name: string) => AnyTool, name: string): boolean 
   }
 }
 
-/** Eval / replay: a Jev judge, its spend counted in the application's budgets. */
+/** The evaluation's stores and gateway: its judge calls count in the application's budgets. */
 export const evaluationFor = (
-  bundle: AssembledWorkflow,
   stores: Pick<EvalDeps, "turns" | "budgets">,
   gateway: ModelGateway,
 ): EvalDeps => ({
   ...stores,
-  judge: defaultRouterOf("judge", bundle.config, gateway),
   gateway,
 });
 

@@ -49,7 +49,7 @@ flowchart LR
 | `src/llm`            | OpenRouter chat factory, Jev client, cache, registry       | config                                           |
 | `src/routers`        | routing strategies (Jev, LLM)                              | config, finops, llm — **only**                   |
 | `src/tools`          | typed tools, registry, MCP facades, LangChain adapter      | config, finops, llm — **only**                   |
-| `src/turns`          | run records, threads, scores (SQLite)                      | nothing in `src` — **isolated**                  |
+| `src/turns`          | run records, threads (SQLite)                             | nothing in `src` — **isolated**                  |
 | `src/guardrails`     | `@InputGuardrail` / `@OutputGuardrail`: levels, rules, run | components, flow, llm, finops                    |
 | `src/pause`          | pause seam types and policy                                | tools (types)                                    |
 | `src/prompts`        | agent, agent-loop, routing, guardrail texts                | config                                           |

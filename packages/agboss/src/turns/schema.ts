@@ -34,8 +34,6 @@ const MIGRATIONS: readonly string[] = [
    CREATE INDEX IF NOT EXISTS terns_version ON terns(bundle, prompt_version);
    CREATE INDEX IF NOT EXISTS terns_status ON terns(status);
    CREATE INDEX IF NOT EXISTS terns_run ON terns(tenant_id, run_id);
-   CREATE TABLE IF NOT EXISTS scores (tern_id TEXT NOT NULL REFERENCES terns(id), judge TEXT NOT NULL,
-     score REAL NOT NULL, created_at TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS summaries (
      id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL DEFAULT 'default', thread_id TEXT NOT NULL,
      bundle TEXT NOT NULL, from_tern TEXT NOT NULL, to_tern TEXT NOT NULL,

@@ -43,7 +43,6 @@ export {
   type Turn,
   type TurnStatus,
   type TurnStep,
-  type OriginalsStore,
   type EndedRun,
   type MemoryStore,
   type NewSummary,
@@ -54,7 +53,6 @@ export {
   type PauseAnswerEntry,
   type TurnRecords,
   type TurnTree,
-  type VersionScore,
 } from "./types.js";
 export {
   NonJsonValueError,

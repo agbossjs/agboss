@@ -39,14 +39,7 @@ const ERRORS = [
 ] as const;
 
 /** The types of the SPI, in the stores report only. */
-const TYPES = [
-  "HoldShift",
-  "ActorGuardKeys",
-  "RewriteBook",
-  "RewriteRow",
-  "ScopeKeys",
-  "OriginalsStore",
-] as const;
+const TYPES = ["HoldShift", "ActorGuardKeys", "RewriteBook", "RewriteRow", "ScopeKeys"] as const;
 
 const report = (name: string): string =>
   readFileSync(new URL(`../../api/${name}.api.md`, import.meta.url), "utf8");

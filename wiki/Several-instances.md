@@ -1650,7 +1650,7 @@ What `@agboss/postgres` needed and the core now gives every store outside it:
 - **Every type a contract names is exported** by the root entry or `@agboss/core/stores` (#890: the
   store-implementer entry, which re-exports the contracts and every type they name, and alone has
   the rows at a store's boundary and the store helpers) — `Turn`, `NewTurn`, `TurnOutcome`,
-  `Summary`, `NewSummary`, `ConfigSnapshot`, `VersionScore`, `ExecutionData`, `CostReport`, `Usd`,
+  `Summary`, `NewSummary`, `ExecutionData`, `CostReport`, `Usd`,
   `Milliseconds`, … — never derived with `Parameters` / `ReturnType`; a test of the core fails when a
   contract's member names one that is not. A ledger sums the entries `saveAll` hands it with the
   core's own **`totalCost(entries)`** (#521, a `Usd`), never a copy of it, over (each of

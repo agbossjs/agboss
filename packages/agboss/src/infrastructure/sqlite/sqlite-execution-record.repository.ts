@@ -19,7 +19,6 @@ import {
   type Summary,
   type Turn,
   type TurnOutcome,
-  type VersionScore,
 } from "../../turns/index.js";
 import type { BuildStore } from "../../turns/index.js";
 import { Clock, IdGenerator, mintedThreadIdsOf } from "../clock.js";
@@ -140,32 +139,8 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     return this.#records.findByTenantIdAndRunId(tenantId, runId);
   }
 
-  byVersion(workflow: string, promptVersion: string, limit: number): Promise<Turn[]> {
-    return this.#records.byVersion(workflow, promptVersion, limit);
-  }
-
-  unscored(workflow: string, promptVersion: string | undefined, limit: number): Promise<Turn[]> {
-    return this.#records.unscored(workflow, promptVersion, limit);
-  }
-
-  saveScore(turnId: string, judge: string, score: number): Promise<void> {
-    return this.#records.saveScore(turnId, judge, score);
-  }
-
-  meanScore(turnIds: readonly string[]): Promise<number | null> {
-    return this.#records.meanScore(turnIds);
-  }
-
-  summary(workflow: string): Promise<VersionScore[]> {
-    return this.#records.summary(workflow);
-  }
-
   get builds(): BuildStore {
     return this.#builds;
-  }
-
-  recentOriginals(workflow: string, limit: number): Promise<Turn[]> {
-    return this.#records.recentOriginals(workflow, limit);
   }
 
   uncovered(tenantId: string, threadId: string, compaction: string): Promise<Turn[]> {

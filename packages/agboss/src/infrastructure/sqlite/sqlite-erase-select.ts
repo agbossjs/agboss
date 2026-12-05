@@ -183,7 +183,6 @@ export const CHILDREN: Readonly<Record<string, ChildLink>> = {
     parent: "a2a_tasks",
     parentColumns: ["tenant_id", "task_id"],
   },
-  scores: { columns: ["tern_id"], parent: "terns", parentColumns: ["id"] },
 };
 
 /** The rows of a child collection: those of the parent rows the scope selects. */

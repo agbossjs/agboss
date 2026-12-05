@@ -35,7 +35,6 @@ export type {
   TurnOutcome,
   TurnStatus,
   TurnStep,
-  VersionScore,
 } from "../index.js";
 
 // what the contracts' members name in turn (also in the root entry): a store needs no other import

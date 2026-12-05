@@ -10,7 +10,6 @@ import type {
   ThreadStatusTransition,
   Turn,
   TurnOutcome,
-  VersionScore,
 } from "../turns/index.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
@@ -110,14 +109,6 @@ export abstract class ExecutionRecordRepository {
    * `undefined` when it wrote none. Read repair finds a task's root record this way.
    */
   abstract findByTenantIdAndRunId(tenantId: string, runId: string): Promise<Turn | undefined>;
-  /** Original (non-replay) records of a prompt version, oldest first; `running` ones left out. */
-  abstract byVersion(workflow: string, promptVersion: string, limit: number): Promise<Turn[]>;
-  /** Answered records without a score, oldest first. */
-  abstract unscored(
-    workflow: string,
-    promptVersion: string | undefined,
-    limit: number,
-  ): Promise<Turn[]>;
   /**
    * The sweep of `@Memory({ ttl })` (#1303): removes each workflow's threads last active before its
    * `cutoffs` entry, with their records, summaries, owners and pause answers — never a thread with a
@@ -128,18 +119,12 @@ export abstract class ExecutionRecordRepository {
     cutoffs: ReadonlyMap<string, Date>,
     isEnded: EndedTree,
   ): Promise<number>;
-  abstract saveScore(turnId: string, judge: string, score: number): Promise<void>;
-  abstract meanScore(turnIds: readonly string[]): Promise<number | null>;
-  /** Mean score and cost per prompt version; `running` records left out (a run in flight is no result). */
-  abstract summary(workflow: string): Promise<VersionScore[]>;
   /**
    * The build store (#1465, ADR-0043): a build saves its resume snapshot once under its hash and takes a monotonic rank
    * per `buildId`; each root execution names the build that started it and the one that took it last; liveness rows
    * say which builds are alive. One property, so a store of its own implements one object (`BuildStore`).
    */
   abstract readonly builds: BuildStore;
-  /** The latest `limit` original answered records of a workflow, oldest first. */
-  abstract recentOriginals(workflow: string, limit: number): Promise<Turn[]>;
   /** Records of the thread after the compaction's last summary, oldest first (#120 PR 3). */
   abstract uncovered(tenantId: string, threadId: string, memory: string): Promise<Turn[]>;
   /** Up to `limit` records right before `turnId`, oldest first. */

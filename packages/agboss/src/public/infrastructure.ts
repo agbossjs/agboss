@@ -133,7 +133,6 @@ export type {
   TurnOutcome,
   TurnStatus,
   TurnStep,
-  VersionScore,
 } from "../turns/index.js";
 export * from "./build-store-types.js";
 export {

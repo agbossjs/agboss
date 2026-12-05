@@ -1,7 +1,6 @@
 import { usd } from "../../../src/units/index.js";
 /**
- * #1366: the SQLite turn store — a version's summary carries its turns, scored count, mean score and spend (running
- * turns left out); a store made without an id generator mints distinct thread ids; `close` closes the connection.
+ * #1366: the SQLite turn store — a store made without an id generator mints distinct thread ids; `close` closes the connection.
  */
 import { describe, expect, it } from "vitest";
 import { createSqliteTurnStore, type NewTurn } from "../../../src/turns/index.js";
@@ -26,27 +25,6 @@ const turn = (overrides: Partial<NewTurn> = {}): NewTurn => ({
   ...overrides,
 });
 
-describe("#1366: a version's summary", () => {
-  it("counts its turns and scores, averages the scores and adds the spend, version by version", async () => {
-    const store = createSqliteTurnStore(":memory:", () => new Date());
-    const thread = await store.createThread({ workflow: "b", tenantId: "default" });
-    const first = await store.append(turn({ threadId: thread, costUsd: usd(0.25) }));
-    const second = await store.append(turn({ threadId: thread, costUsd: usd(0.5) }));
-    await store.append(turn({ threadId: thread, promptVersion: "p2", costUsd: usd(1) }));
-    await store.saveScore(first.id, "judge", 0.5);
-    await store.saveScore(second.id, "judge", 1);
-
-    const summary = await store.summary("b");
-
-    expect(summary).toEqual([
-      { promptVersion: "p1", turns: 2, scored: 2, meanScore: 0.75, costUsd: usd(0.75) },
-      { promptVersion: "p2", turns: 1, scored: 0, meanScore: null, costUsd: usd(1) },
-    ]);
-    expect(await store.meanScore([first.id, second.id])).toBe(0.75);
-    store.close();
-  });
-});
-
 describe("#1366: a store without an id generator", () => {
   it("mints a distinct id for each new thread", async () => {
     const store = createSqliteTurnStore(":memory:", () => new Date());
@@ -69,6 +47,6 @@ describe("#1366: closing the store", () => {
 
     store.close();
 
-    expect(() => store.summary("b")).toThrow(Error);
+    expect(() => store.lastTurns("default", "t", 1)).toThrow(Error);
   });
 });

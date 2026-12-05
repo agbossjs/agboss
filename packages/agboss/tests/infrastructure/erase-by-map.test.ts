@@ -136,7 +136,6 @@ const MAP: DataMap = {
       { [DataKey.Tenant]: "tenant_id", [DataKey.Thread]: "thread_id" },
       { id: DataKind.None, tenant_id: DataKind.None, thread_id: DataKind.None },
     ),
-    scores: collection(ErasureAction.Delete, {}, { tern_id: DataKind.None, v: DataKind.None }),
   },
 };
 
@@ -159,7 +158,6 @@ function database(): DatabaseSync {
     CREATE TABLE pauses (seq INTEGER, tenant_id TEXT, owner_id TEXT);
     CREATE TABLE pause_assignees (seq INTEGER, who TEXT);
     CREATE TABLE terns (id INTEGER, tenant_id TEXT, thread_id TEXT);
-    CREATE TABLE scores (tern_id INTEGER, v TEXT);
     INSERT INTO agboss_tree_fences VALUES ('t', 'r1', 'u1', 'th1'), ('t', 'r2', 'u2', 'th2'), ('t', 'r3', 'u1', NULL), ('o', 'r1', 'u1', 'th1');
     INSERT INTO execution_ids VALUES ('e1', 't', 'r1'), ('r1', 't', 'r1'), ('e2', 't', 'r2'), ('e9', 'o', 'r1');
     INSERT INTO things VALUES
@@ -184,7 +182,6 @@ function database(): DatabaseSync {
     INSERT INTO pauses VALUES (1, 't', 'u1'), (2, 't', 'u2'), (3, 'o', 'u1');
     INSERT INTO pause_assignees VALUES (1, 'a'), (1, 'b'), (2, 'c'), (3, 'd');
     INSERT INTO terns VALUES (1, 't', 'th1'), (2, 't', 'th2'), (3, 'o', 'th1');
-    INSERT INTO scores VALUES (1, 's1'), (1, 's2'), (2, 's3'), (3, 's4');
   `);
   return db;
 }
@@ -200,7 +197,7 @@ describe("#1471: a data map executed on a SQLite file", () => {
     const db = database();
     const report = erasedByMap(db, MAP, owner("u1"));
     expect(report).toEqual({
-      erased: { things: 5, events: 2, pauses: 1, pause_assignees: 2, terns: 1, scores: 2 },
+      erased: { things: 5, events: 2, pauses: 1, pause_assignees: 2, terns: 1 },
       tombstoned: { tombs: 1, fenced_effect_results: 1 },
       cleared: { notes: 1 },
       notSelected: ["tenant_only", "loose", "keyless"],
@@ -238,7 +235,7 @@ describe("#1471: a data map executed on a SQLite file", () => {
   it("a thread's scope: its rows, its trees' rows, nothing by owner", () => {
     const db = database();
     const report = erasedByMap(db, MAP, thread("th1"));
-    expect(report.erased).toEqual({ things: 4, events: 1, terns: 1, scores: 2 });
+    expect(report.erased).toEqual({ things: 4, events: 1, terns: 1 });
     expect(report.notSelected).toEqual([
       "pause_assignees",
       "notes",
@@ -250,7 +247,6 @@ describe("#1471: a data map executed on a SQLite file", () => {
     expect(tags(db, "things")).toEqual(["own", "owned-th5", "other", "other-tenant"]);
     expect(tags(db, "events")).toEqual(["th5", "th2", "null", "o-th5"]);
     expect(tags(db, "terns", "id")).toEqual(["2", "3"]);
-    expect(tags(db, "scores", "v")).toEqual(["s3", "s4"]);
   });
 
   it("a tenant's scope takes every row of the tenant, the tenant-wide ones too, and no other tenant's", () => {
@@ -265,13 +261,11 @@ describe("#1471: a data map executed on a SQLite file", () => {
       pauses: 2,
       pause_assignees: 3,
       terns: 2,
-      scores: 3,
     });
     expect(report.tombstoned).toEqual({ tombs: 2, fenced_effect_results: 2 });
     expect(report.cleared).toEqual({ notes: 2 });
     expect(report.notSelected).toEqual(["loose", "keyless"]);
     expect(tags(db, "things")).toEqual(["other-tenant"]);
-    expect(tags(db, "scores", "v")).toEqual(["s4"]);
   });
 
   it("takes the trees, executions and threads a caller lists where the file has no fence rows of its own", () => {

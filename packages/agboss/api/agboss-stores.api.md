@@ -1292,7 +1292,6 @@ export abstract class ExecutionRecordRepository {
     abstract readonly builds: BuildStore;
     // (undocumented)
     abstract byIds(ids: readonly string[]): Promise<Turn[]>;
-    abstract byVersion(workflow: string, promptVersion: string, limit: number): Promise<Turn[]>;
     abstract complete(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<void>;
     abstract completeIfStatus(turnId: string, expected: ExecutionRecordStatus, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
     abstract completeUnlessInterrupted(turnId: string, outcome: TurnOutcome, context?: StatusContext): Promise<boolean>;
@@ -1306,15 +1305,9 @@ export abstract class ExecutionRecordRepository {
     abstract lastTurns(tenantId: string, threadId: string, limit: number): Promise<Turn[]>;
     abstract latestSummaries(tenantId: string, threadId: string, memory: string, limit: number): Promise<Summary[]>;
     abstract markPauseAnswerNotTaken(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
-    // (undocumented)
-    abstract meanScore(turnIds: readonly string[]): Promise<number | null>;
     abstract ping(): Promise<void>;
-    abstract recentOriginals(workflow: string, limit: number): Promise<Turn[]>;
     abstract savePauseAnswer(tenantId: string, rootExecutionId: string, answer: PauseAnswerRecord): Promise<void>;
-    // (undocumented)
-    abstract saveScore(turnId: string, judge: string, score: number): Promise<void>;
     abstract statusHistory(tenantId: string, threadId: string): Promise<readonly ThreadStatusTransition[]>;
-    abstract summary(workflow: string): Promise<VersionScore[]>;
     // (undocumented)
     abstract summaryCount(tenantId: string, threadId: string, memory: string): Promise<number>;
     abstract threadOwner(workflow: string, tenantId: string, threadId: string): Promise<{
@@ -1323,7 +1316,6 @@ export abstract class ExecutionRecordRepository {
     } | undefined>;
     abstract turnNumber(tenantId: string, threadId: string, turnId: string): Promise<number>;
     abstract uncovered(tenantId: string, threadId: string, memory: string): Promise<Turn[]>;
-    abstract unscored(workflow: string, promptVersion: string | undefined, limit: number): Promise<Turn[]>;
 }
 
 // @public
@@ -1932,11 +1924,6 @@ export function onceNotices(pause: PauseRecord, kind: PauseNoticeKind, facts: Pa
 
 // @public
 export function openingNotices(pause: PauseRecord, sent: PauseRecord, recipients: PauseRecipients): readonly PlannedNotice[];
-
-// @public
-export interface OriginalsStore {
-    readonly recentOriginals: (bundle: string, limit: number) => Promise<Turn[]>;
-}
 
 // @public
 export const originalStepKeyOf: (pause: ReplacementKeyed) => string;
@@ -3570,20 +3557,6 @@ export interface UsageRecord extends TokenUsage {
 }
 
 // @public
-export interface VersionScore {
-    // (undocumented)
-    readonly costUsd: Usd;
-    // (undocumented)
-    readonly meanScore: number | null;
-    // (undocumented)
-    readonly promptVersion: string;
-    // (undocumented)
-    readonly scored: number;
-    // (undocumented)
-    readonly turns: number;
-}
-
-// @public
 export type WaitingPause = PendingPause & {
     readonly pauseId: string;
 };
@@ -3856,8 +3829,6 @@ export interface WrittenLedgerMark {
 // src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "holderInstanceId".
 // src/infrastructure/execution-lease-contract.ts - (ae-undocumented) Missing documentation for "token".
 // src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "byIds".
-// src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "saveScore".
-// src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "meanScore".
 // src/infrastructure/execution-record-contract.ts - (ae-undocumented) Missing documentation for "summaryCount".
 // src/infrastructure/execution-record-status-page.ts - (ae-undocumented) Missing documentation for "status".
 // src/infrastructure/fenced-effect-fingerprint.ts - (ae-undocumented) Missing documentation for "fingerprint".
@@ -4087,11 +4058,6 @@ export interface WrittenLedgerMark {
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "costUsd".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "createdAt".
 // src/turns/types.ts - (ae-undocumented) Missing documentation for "NewSummary".
-// src/turns/types.ts - (ae-undocumented) Missing documentation for "promptVersion".
-// src/turns/types.ts - (ae-undocumented) Missing documentation for "turns".
-// src/turns/types.ts - (ae-undocumented) Missing documentation for "scored".
-// src/turns/types.ts - (ae-undocumented) Missing documentation for "meanScore".
-// src/turns/types.ts - (ae-undocumented) Missing documentation for "costUsd".
 
 // (No @packageDocumentation comment for this package)
 

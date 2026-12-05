@@ -33,7 +33,6 @@ import {
   type TurnOutcome,
   type TurnStore,
   type TurnTree,
-  type VersionScore,
 } from "../turns/index.js";
 import { IN_MEMORY_DATABASE, InMemoryDatabase } from "./in-memory-database.js";
 import { inMemoryInterruptedOf } from "./in-memory-tree-fence.js";
@@ -129,29 +128,11 @@ export class TurnStoreRecordRepository extends ActorTurnRecords {
   findByTenantIdAndRunId(tenantId: string, runId: string): Promise<Turn | undefined> {
     return this.store.findByTenantIdAndRunId(tenantId, runId);
   }
-  byVersion(workflow: string, promptVersion: string, limit: number): Promise<Turn[]> {
-    return this.store.byVersion(workflow, promptVersion, limit);
-  }
-  unscored(workflow: string, promptVersion: string | undefined, limit: number): Promise<Turn[]> {
-    return this.store.unscored(workflow, promptVersion, limit);
-  }
   deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number> {
     return this.store.deleteIdleThreads(cutoffs, isEnded);
   }
-  saveScore(turnId: string, judge: string, score: number): Promise<void> {
-    return this.store.saveScore(turnId, judge, score);
-  }
-  meanScore(turnIds: readonly string[]): Promise<number | null> {
-    return this.store.meanScore(turnIds);
-  }
-  summary(workflow: string): Promise<VersionScore[]> {
-    return this.store.summary(workflow);
-  }
   get builds(): BuildStore {
     return this.store;
-  }
-  recentOriginals(workflow: string, limit: number): Promise<Turn[]> {
-    return this.store.recentOriginals(workflow, limit);
   }
   uncovered(tenantId: string, threadId: string, memory: string): Promise<Turn[]> {
     return this.store.uncovered(tenantId, threadId, memory);

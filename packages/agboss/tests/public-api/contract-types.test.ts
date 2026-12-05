@@ -139,7 +139,6 @@ describe("#511 AC4: every type a public infrastructure contract names is exporte
       "TurnStep",
       "Summary",
       "NewSummary",
-      "VersionScore",
     ]) {
       expect(names.has(name), name).toBe(true);
     }

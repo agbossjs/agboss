@@ -1304,7 +1304,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
   ...reviewed(
     "the turns' store: no money decision (the build store, `builds*.ts`, is mutated by the shard `resume`)",
     [
-      "src/turns/{idle-threads,originals,index,pause-answer-writes,schema,sqlite-store,status-log,status-transition-schema,status-transition,summaries,threads,types,versions,writes}.ts",
+      "src/turns/{idle-threads,index,pause-answer-writes,schema,sqlite-store,status-log,status-transition-schema,status-transition,summaries,threads,types,versions,writes}.ts",
     ].flatMap((glob) => expandBraces(glob)),
   ),
   ...reviewed(

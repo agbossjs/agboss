@@ -57,7 +57,6 @@ describe("#1303c: deleteIdleThreads", () => {
       ownerId: "dana",
     });
     const first = await store.append(turn(thread, "run-1"));
-    await store.saveScore(first.id, "judge", 1);
     await store.addSummary({
       tenantId: "default",
       threadId: thread,
@@ -85,7 +84,6 @@ describe("#1303c: deleteIdleThreads", () => {
     expect(await store.lastTurns("default", thread, 5)).toEqual([]);
     expect(await store.summaryCount("default", thread, "desk-memory")).toBe(0);
     expect(await store.pauseAnswersOf("default", "run-1")).toEqual([]);
-    expect(await store.meanScore([first.id])).toBeNull();
     expect(await store.deleteIdleThreads(cutoffs(now()), ended)).toBe(0);
   });
 

@@ -86,13 +86,6 @@ export interface Summary {
 
 export type NewSummary = Omit<Summary, "id" | "createdAt">;
 
-/** A resolved config as first seen under a version. */
-/** The latest original answered Turns of a workflow. */
-export interface OriginalsStore {
-  /** The latest `limit` original (not replayed) answered Turns of a workflow, oldest first. */
-  readonly recentOriginals: (bundle: string, limit: number) => Promise<Turn[]>;
-}
-
 /**
  * Conversation memory: which turns are not yet summarised, and the summaries. A thread is named by
  * its key, its tenant and its id (#261 S72): the same id in two tenants is two threads.
@@ -142,15 +135,6 @@ export type TurnOutcome = Pick<
   "replyWith" | "status" | "stopReason" | "route" | "steps" | "costUsd"
 >;
 
-/** Mean judge score and total cost of the Turns of one prompt version. */
-export interface VersionScore {
-  readonly promptVersion: string;
-  readonly turns: number;
-  readonly scored: number;
-  readonly meanScore: number | null;
-  readonly costUsd: Usd;
-}
-
 /**
  * One resolved pause of an execution tree as the records keep it (#267 S107): the permanent log
  * behind `ExecutionRecord.pauses`. Turns know nothing of its shape: `record` is its JSON.
@@ -181,7 +165,7 @@ export interface TurnTree {
 }
 
 /** Durable memory of runs: threads, Turns, their quality scores and conversation summaries. */
-export interface TurnStore extends MemoryStore, OriginalsStore, BuildStore {
+export interface TurnStore extends MemoryStore, BuildStore {
   /** Runs `work` on the store's own database (#1471: the erasure of its tables). */
   readonly onDatabase?: <T>(work: (database: DatabaseSync) => T) => T;
   /** A new thread (`NewThread`); its id. */
@@ -230,17 +214,6 @@ export interface TurnStore extends MemoryStore, OriginalsStore, BuildStore {
   readonly byStatus: (status: TurnStatus, limit: number, after?: string) => Promise<Turn[]>;
   /** The latest Turn a run of the tenant wrote (#808); `undefined` when it wrote none. */
   readonly findByTenantIdAndRunId: (tenantId: string, runId: string) => Promise<Turn | undefined>;
-  /** Original (non-replay) Turns of a prompt version, oldest first; a run in flight (`running`) is no result. */
-  readonly byVersion: (bundle: string, promptVersion: string, limit: number) => Promise<Turn[]>;
-  /** Answered Turns without a score, oldest first. */
-  readonly unscored: (
-    bundle: string,
-    promptVersion: string | undefined,
-    limit: number,
-  ) => Promise<Turn[]>;
-  readonly saveScore: (turnId: string, judge: string, score: number) => Promise<void>;
-  readonly meanScore: (turnIds: readonly string[]) => Promise<number | null>;
-  readonly summary: (bundle: string) => Promise<VersionScore[]>;
   /** Keeps a resolved pause's entry once: a second one for its tenant and step key is ignored. */
   readonly appendPauseAnswer: (entry: PauseAnswerEntry) => Promise<void>;
   /**

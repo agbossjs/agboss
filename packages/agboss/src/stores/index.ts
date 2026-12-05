@@ -247,4 +247,3 @@ export {
   ErasureInProgressError,
 } from "../core/erasure-errors.js";
 export { StoreHoldPoint } from "../testing/faults/store-points.js";
-export type { OriginalsStore } from "../turns/index.js";
