@@ -224,9 +224,14 @@ describe("the local pin", () => {
   it("is written with the repository, the root, the sequence, the head and the time of pinning, and ends in a newline", () => {
     const root = folder();
     const env = home();
-    const before = Date.now();
-
-    const file = saveLocalPin(root, env, "g", 3, "h3");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-01-02T03:04:05.000Z"));
+    let file: string;
+    try {
+      file = saveLocalPin(root, env, "g", 3, "h3");
+    } finally {
+      vi.useRealTimers();
+    }
 
     const text = readFileSync(file, "utf8");
     expect(text.endsWith("}\n")).toBe(true);
@@ -237,7 +242,7 @@ describe("the local pin", () => {
       minimumSequence: 3,
       minimumHead: "h3",
     });
-    expect(Date.parse(String(pin.pinnedAt))).toBeGreaterThanOrEqual(before - 1000);
+    expect(pin.pinnedAt).toBe("2026-01-02T03:04:05.000Z");
     expect(Object.keys(pin)).toEqual([
       "canonicalKey",
       "registryGenesisHash",
