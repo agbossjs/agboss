@@ -137,6 +137,85 @@ describe.skipIf(!hasOpenSsh)("the registry's lifecycle", () => {
     expect(registry()).toHaveLength(3);
   });
 
+  it("refuses a key that is no Ed25519 or ECDSA key, as the new signer or as the one that signs, and a record the registry would not verify: nothing is written", async () => {
+    const { dir, key, run, registry } = project();
+    const alice = key("alice");
+    await run("signers", "init", "--key", alice, "--id", "alice");
+    const rsa = join(dir, "rsa");
+    writeFileSync(`${rsa}.pub`, "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQC0 rsa\n");
+
+    const badNew = await run(
+      "signers",
+      "add",
+      "--key",
+      alice,
+      "--new-key",
+      `${rsa}.pub`,
+      "--id",
+      "rsa",
+    );
+    expect(errorOf(badNew)).toMatchObject({ code: "usage.option-value" });
+    expect(errorOf(badNew).message).toBe(
+      "rsa: the key is not an Ed25519 or ECDSA P-256 key — see agboss help signers",
+    );
+    const badSigning = await run(
+      "signers",
+      "add",
+      "--key",
+      rsa,
+      "--new-key",
+      `${key("bob")}.pub`,
+      "--id",
+      "bob",
+    );
+    expect(errorOf(badSigning)).toMatchObject({ code: "usage.option-value" });
+    expect(errorOf(badSigning).message).toBe(
+      "the signing key is not an Ed25519 or ECDSA P-256 key — see agboss help signers add",
+    );
+    const absent = await run(
+      "signers",
+      "add",
+      "--key",
+      join(dir, "no-such"),
+      "--new-key",
+      `${key("c")}.pub`,
+      "--id",
+      "c",
+    );
+    expect(errorOf(absent).message).toBe(
+      `no public key at ${join(dir, "no-such")}.pub — --key names the key file; its .pub sits beside it`,
+    );
+
+    const carol = key("carol");
+    await run(
+      "signers",
+      "add",
+      "--key",
+      alice,
+      "--new-key",
+      `${carol}.pub`,
+      "--id",
+      "carol",
+      "--role",
+      "custodian",
+    );
+    const notApprover = await run(
+      "signers",
+      "add",
+      "--key",
+      carol,
+      "--new-key",
+      `${key("dave")}.pub`,
+      "--id",
+      "dave",
+    );
+    expect(errorOf(notApprover)).toMatchObject({ code: "usage.signing-rejected" });
+    expect(errorOf(notApprover).message).toMatch(
+      /^agboss signers add: the record does not verify \(.+\) — nothing was written — see agboss help signers add$/u,
+    );
+    expect(registry().map((one) => one.op)).toEqual(["genesis", "add"]);
+  });
+
   it("retire says how many approvals the key signed stay valid; an unknown signer or a missing argument is refused", async () => {
     const { key, run, text, registry } = project();
     const alice = key("alice");
