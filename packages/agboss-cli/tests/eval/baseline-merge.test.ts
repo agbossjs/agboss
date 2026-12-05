@@ -16,6 +16,9 @@ import { usd } from "@agboss/core/units";
 import { baselineTextOf } from "../../src/eval/baseline-compact.js";
 import { mergedBaselineOf } from "../../src/eval/baseline-merge.js";
 import { baselineOf, caseOf, sectionOf } from "./baseline-fixtures.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
+import { ComponentKind } from "@agboss/core";
+import type { EvalModelUse } from "@agboss/core/eval";
 
 const reportCase = (name: string, tier: EvalTier): EvalCaseReport => ({
   name,
@@ -153,21 +156,28 @@ describe("#864: mergedBaselineOf", () => {
 
 describe("#1467: what a section records of the run besides its cases", () => {
   const cases = [reportCase("core-a", EvalTier.Core), reportCase("full-b", EvalTier.Full)];
-  const use = { component: "desk-agent", kind: "chat", model: "m", provider: "p" } as never;
+  const use = asFixture<EvalModelUse>({
+    component: "desk-agent",
+    kind: ComponentKind.Agent,
+    model: "m",
+    provider: "p",
+  });
   const waiver = { recordId: "r-1", expiresAt: "2031-07-01T00:00:00.000Z" };
 
+  const target = { name: "desk-agent", kind: "agent" };
+
   it("keeps the profile, the models, the judges and the target a run had, in every section it writes", () => {
-    const report = {
+    const report = asFixture<EvalRunReport>({
       ...reportOf(cases),
       profile: "ci",
       models: [use],
       judges: [use],
-      target: { name: "desk-agent", kind: "agent" },
-    } as unknown as EvalRunReport;
+      target: asFixture<EvalRunReport["target"]>(target),
+    });
 
     const merged = mergedBaselineOf(report, EvalTier.Full, { surfaces: SURFACES });
 
-    expect(merged.target).toEqual({ name: "desk-agent", kind: "agent" });
+    expect(merged.target).toEqual(target);
     for (const name of ["core", "full"] as const) {
       expect(merged.sections[name]).toMatchObject({ profile: "ci", models: [use], judges: [use] });
     }

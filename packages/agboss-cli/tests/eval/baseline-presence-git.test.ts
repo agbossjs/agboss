@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { CommandContext } from "../../src/cli/context.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 
 const asked = vi.hoisted(() => ({ calls: [] as unknown[][] }));
 vi.mock("../../src/eval/policy-git.js", () => ({
@@ -18,7 +19,7 @@ const { hasBaselineOf } = await import("../../src/eval/baseline-presence.js");
 describe("hasBaselineOf without a base ref", () => {
   it("answers from the disk alone and runs no git command", () => {
     const cwd = mkdtempSync(join(tmpdir(), "agboss-presence-git-"));
-    const context = { values: {}, io: { cwd } } as unknown as CommandContext;
+    const context = asFixture<CommandContext>({ values: {}, io: { cwd } });
 
     expect(hasBaselineOf(context, undefined)).toBe(false);
     expect(asked.calls).toEqual([]);

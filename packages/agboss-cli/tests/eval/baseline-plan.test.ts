@@ -19,6 +19,7 @@ import { ChangeKind, type ApprovalLedgerEntry } from "@agboss/core/internal";
 import { planSaveOf, type SavePlanInput } from "../../src/eval/baseline-plan.js";
 import { baselineItemIdOf, type WaiverLedger } from "../../src/eval/baseline-waivers.js";
 import { baselineOf, caseOf, metricsOf, sectionOf } from "./baseline-fixtures.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 
 const NOW = new Date("2031-06-01T00:00:00Z");
 
@@ -274,12 +275,12 @@ describe("#864: planSaveOf", () => {
           batch: { timestamp: "2031-04-20T00:00:00Z" },
         },
       ] as const;
-    const ledger = {
+    const ledger = asFixture<WaiverLedger>({
       records: new Map([
         record("r-1", "cost", "2031-05-01T00:00:00Z"),
         record("r-2", "tokens", "2031-05-02T00:00:00Z"),
       ]),
-    } as unknown as WaiverLedger;
+    });
     const existing = baselineOf({
       full: sectionOf([caseOf("a", { metrics: metricsOf({ usd: 3, tokens: 900 }) })]),
     });

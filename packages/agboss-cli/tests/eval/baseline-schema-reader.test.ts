@@ -5,7 +5,10 @@
  */
 import { describe, expect, it } from "vitest";
 import { compactBaselineSchema } from "../../src/eval/baseline-schema.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import { baselineOf, caseOf, sectionOf } from "./baseline-fixtures.js";
+import { ComponentKind } from "@agboss/core";
+import type { EvalModelUse } from "@agboss/core/eval";
 
 const nodes = {
   "desk-agent": {
@@ -22,7 +25,12 @@ const nodes = {
   },
 };
 
-const modelUse = { component: "desk-agent", kind: "chat", model: "m", provider: "p" };
+const modelUse = asFixture<EvalModelUse>({
+  component: "desk-agent",
+  kind: ComponentKind.Agent,
+  model: "m",
+  provider: "p",
+});
 
 const valid = (): Record<string, unknown> =>
   JSON.parse(
@@ -50,93 +58,101 @@ const valid = (): Record<string, unknown> =>
     }),
   ) as Record<string, unknown>;
 
-type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-const full = (file: Json): Json => (file.sections as Json).full as Json;
+const DELETE = Symbol("delete");
+
+/** sets (or removes) the field a dotted path names in a parsed file */
+function edit(file: unknown, path: string, value: unknown): void {
+  const keys = path.split(".");
+  const last = keys.pop() ?? "";
+  const parent = keys.reduce<unknown>((node, key) => Reflect.get(Object(node), key), file);
+  if (value === DELETE) Reflect.deleteProperty(Object(parent), last);
+  else Reflect.set(Object(parent), last, value);
+}
 
 /** each edit turns one field of a valid file into one the reader must refuse */
-const BROKEN: readonly (readonly [string, (file: Json) => void])[] = [
-  ["kind", (f) => (f.kind = "other")],
-  ["schemaVersion", (f) => (f.schemaVersion = 0)],
-  ["suite", (f) => delete f.suite],
-  ["application", (f) => (f.application = 1)],
-  ["target without a name", (f) => delete f.target.name],
-  ["target name not text", (f) => (f.target.name = 5)],
-  ["target kind unknown", (f) => (f.target.kind = "tool")],
-  ["target kind missing", (f) => delete f.target.kind],
-  ["target not an object", (f) => (f.target = "desk")],
-  ["target null", (f) => (f.target = null)],
-  ["surfaces", (f) => (full(f).surfaces = { a: 1 })],
-  ["surfaces missing", (f) => delete full(f).surfaces],
-  ["runtime coreVersion", (f) => (full(f).runtime.coreVersion = 1)],
-  ["runtime lockfileDigest", (f) => (full(f).runtime.lockfileDigest = 1)],
-  ["runtime projectPolicy", (f) => (full(f).runtime.projectPolicy = 1)],
-  ["runtime applicationDigest", (f) => (full(f).runtime.applicationDigest = 1)],
-  ["pendingRescore false", (f) => (full(f).pendingRescore = false)],
-  ["workflow name", (f) => delete full(f).workflow.name],
-  ["workflow version", (f) => delete full(f).workflow.version],
-  ["start", (f) => delete full(f).start],
-  ["configHash", (f) => delete full(f).configHash],
-  ["runs zero", (f) => (full(f).runs = 0)],
-  ["runs fraction", (f) => (full(f).runs = 1.5)],
-  ["mode", (f) => (full(f).mode = "x")],
-  ["cascade", (f) => (full(f).cascade = "x")],
-  ["summary field", (f) => delete full(f).summary.judgeCalls],
-  ["summary negative", (f) => (full(f).summary.cases = -1)],
-  ["summary fraction", (f) => (full(f).summary.unstable = 0.5)],
-  ["spend executionUsd", (f) => (full(f).spend.executionUsd = -1)],
-  ["spend judgeUsd", (f) => (full(f).spend.judgeUsd = "x")],
-  ["spend totalUsd", (f) => delete full(f).spend.totalUsd],
-  ["profile", (f) => (full(f).profile = 1)],
-  ["models without a text", (f) => delete full(f).models[0].model],
-  ["models not an object", (f) => (full(f).models = ["x"])],
-  ["models null", (f) => (full(f).models = [null])],
-  ["models provider", (f) => (full(f).models[0].provider = 1)],
-  ["models component", (f) => delete full(f).models[0].component],
-  ["models kind", (f) => delete full(f).models[0].kind],
-  ["judges without a text", (f) => delete full(f).judges[0].model],
-  ["anchor metrics", (f) => (full(f).anchor.a = {})],
-  ["anchor tokens", (f) => delete full(f).anchor.a.tokens],
-  ["anchor retryRate", (f) => delete full(f).anchor.a.retryRate],
-  ["anchor latency", (f) => (full(f).anchor.a.latencyMs = "x")],
-  ["waiver recordId", (f) => delete full(f).waivers[0].recordId],
-  ["waiver expiresAt", (f) => (full(f).waivers[0].expiresAt = 1)],
-  ["case caseId", (f) => delete full(f).cases[0].caseId],
-  ["case caseHash", (f) => delete full(f).cases[0].caseHash],
-  ["case tier", (f) => (full(f).cases[0].tier = "x")],
-  ["case cohorts", (f) => (full(f).cases[0].cohorts = [1])],
-  ["case isInvariant", (f) => (full(f).cases[0].isInvariant = "yes")],
-  ["case planned", (f) => (full(f).cases[0].planned = -1)],
-  ["case executed", (f) => delete full(f).cases[0].executed],
-  ["case passed", (f) => (full(f).cases[0].passed = 0.5)],
-  ["case failed", (f) => delete full(f).cases[0].failed],
-  ["case skipped", (f) => delete full(f).cases[0].skipped],
-  ["case stopReason", (f) => (full(f).cases[0].stopReason = "x")],
-  ["case passAtK", (f) => (full(f).cases[0].passAtK = "maybe")],
-  ["case passHatK", (f) => delete full(f).cases[0].passHatK],
-  ["case flaky", (f) => delete full(f).cases[0].flaky],
-  ["case avgSpendUsd", (f) => delete full(f).cases[0].avgSpendUsd],
-  ["case metrics", (f) => (full(f).cases[0].metrics = { usd: 1 })],
-  ["case verdictSummary", (f) => delete full(f).cases[0].verdictSummary],
-  ["case branches", (f) => (full(f).cases[0].branches = [1])],
-  ["node visits", (f) => delete full(f).cases[0].nodes["desk-agent"].visits],
-  ["node replayed", (f) => delete full(f).cases[0].nodes["desk-agent"].replayed],
-  ["node usd negative", (f) => (full(f).cases[0].nodes["desk-agent"].usd = -1)],
-  ["node tokens", (f) => delete full(f).cases[0].nodes["desk-agent"].tokens],
-  ["node inputTokens", (f) => (full(f).cases[0].nodes["desk-agent"].inputTokens = -1)],
-  ["node outputTokens", (f) => (full(f).cases[0].nodes["desk-agent"].outputTokens = -1)],
-  ["node latencyMs", (f) => (full(f).cases[0].nodes["desk-agent"].latencyMs = -1)],
-  ["node retries", (f) => (full(f).cases[0].nodes["desk-agent"].retries = -1)],
-  ["node judgeRetries", (f) => (full(f).cases[0].nodes["desk-agent"].judgeRetries = -1)],
-  ["node assertions", (f) => (full(f).cases[0].nodes["desk-agent"].assertions = { a: -1 })],
-  ["node assertions missing", (f) => delete full(f).cases[0].nodes["desk-agent"].assertions],
-  ["section cases", (f) => (full(f).cases = "x")],
-  ["sections core", (f) => ((f.sections as Json).core = 1)],
+const BROKEN: readonly (readonly [string, string, unknown])[] = [
+  ["kind", "kind", "other"],
+  ["schemaVersion", "schemaVersion", 0],
+  ["suite", "suite", DELETE],
+  ["application", "application", 1],
+  ["target without a name", "target.name", DELETE],
+  ["target name not text", "target.name", 5],
+  ["target kind unknown", "target.kind", "tool"],
+  ["target kind missing", "target.kind", DELETE],
+  ["target not an object", "target", "desk"],
+  ["target null", "target", null],
+  ["surfaces", "sections.full.surfaces", { a: 1 }],
+  ["surfaces missing", "sections.full.surfaces", DELETE],
+  ["runtime coreVersion", "sections.full.runtime.coreVersion", 1],
+  ["runtime lockfileDigest", "sections.full.runtime.lockfileDigest", 1],
+  ["runtime projectPolicy", "sections.full.runtime.projectPolicy", 1],
+  ["runtime applicationDigest", "sections.full.runtime.applicationDigest", 1],
+  ["pendingRescore false", "sections.full.pendingRescore", false],
+  ["workflow name", "sections.full.workflow.name", DELETE],
+  ["workflow version", "sections.full.workflow.version", DELETE],
+  ["start", "sections.full.start", DELETE],
+  ["configHash", "sections.full.configHash", DELETE],
+  ["runs zero", "sections.full.runs", 0],
+  ["runs fraction", "sections.full.runs", 1.5],
+  ["mode", "sections.full.mode", "x"],
+  ["cascade", "sections.full.cascade", "x"],
+  ["summary field", "sections.full.summary.judgeCalls", DELETE],
+  ["summary negative", "sections.full.summary.cases", -1],
+  ["summary fraction", "sections.full.summary.unstable", 0.5],
+  ["spend executionUsd", "sections.full.spend.executionUsd", -1],
+  ["spend judgeUsd", "sections.full.spend.judgeUsd", "x"],
+  ["spend totalUsd", "sections.full.spend.totalUsd", DELETE],
+  ["profile", "sections.full.profile", 1],
+  ["models without a text", "sections.full.models.0.model", DELETE],
+  ["models not an object", "sections.full.models", ["x"]],
+  ["models null", "sections.full.models", [null]],
+  ["models provider", "sections.full.models.0.provider", 1],
+  ["models component", "sections.full.models.0.component", DELETE],
+  ["models kind", "sections.full.models.0.kind", DELETE],
+  ["judges without a text", "sections.full.judges.0.model", DELETE],
+  ["anchor metrics", "sections.full.anchor.a", {}],
+  ["anchor tokens", "sections.full.anchor.a.tokens", DELETE],
+  ["anchor retryRate", "sections.full.anchor.a.retryRate", DELETE],
+  ["anchor latency", "sections.full.anchor.a.latencyMs", "x"],
+  ["waiver recordId", "sections.full.waivers.0.recordId", DELETE],
+  ["waiver expiresAt", "sections.full.waivers.0.expiresAt", 1],
+  ["case caseId", "sections.full.cases.0.caseId", DELETE],
+  ["case caseHash", "sections.full.cases.0.caseHash", DELETE],
+  ["case tier", "sections.full.cases.0.tier", "x"],
+  ["case cohorts", "sections.full.cases.0.cohorts", [1]],
+  ["case isInvariant", "sections.full.cases.0.isInvariant", "yes"],
+  ["case planned", "sections.full.cases.0.planned", -1],
+  ["case executed", "sections.full.cases.0.executed", DELETE],
+  ["case passed", "sections.full.cases.0.passed", 0.5],
+  ["case failed", "sections.full.cases.0.failed", DELETE],
+  ["case skipped", "sections.full.cases.0.skipped", DELETE],
+  ["case stopReason", "sections.full.cases.0.stopReason", "x"],
+  ["case passAtK", "sections.full.cases.0.passAtK", "maybe"],
+  ["case passHatK", "sections.full.cases.0.passHatK", DELETE],
+  ["case flaky", "sections.full.cases.0.flaky", DELETE],
+  ["case avgSpendUsd", "sections.full.cases.0.avgSpendUsd", DELETE],
+  ["case metrics", "sections.full.cases.0.metrics", { usd: 1 }],
+  ["case verdictSummary", "sections.full.cases.0.verdictSummary", DELETE],
+  ["case branches", "sections.full.cases.0.branches", [1]],
+  ["node visits", "sections.full.cases.0.nodes.desk-agent.visits", DELETE],
+  ["node replayed", "sections.full.cases.0.nodes.desk-agent.replayed", DELETE],
+  ["node usd negative", "sections.full.cases.0.nodes.desk-agent.usd", -1],
+  ["node tokens", "sections.full.cases.0.nodes.desk-agent.tokens", DELETE],
+  ["node inputTokens", "sections.full.cases.0.nodes.desk-agent.inputTokens", -1],
+  ["node outputTokens", "sections.full.cases.0.nodes.desk-agent.outputTokens", -1],
+  ["node latencyMs", "sections.full.cases.0.nodes.desk-agent.latencyMs", -1],
+  ["node retries", "sections.full.cases.0.nodes.desk-agent.retries", -1],
+  ["node judgeRetries", "sections.full.cases.0.nodes.desk-agent.judgeRetries", -1],
+  ["node assertions", "sections.full.cases.0.nodes.desk-agent.assertions", { a: -1 }],
+  ["node assertions missing", "sections.full.cases.0.nodes.desk-agent.assertions", DELETE],
+  ["section cases", "sections.full.cases", "x"],
+  ["sections core", "sections.core", 1],
 ];
 
 describe("the compact baseline reader", () => {
   it("reads a whole file as it is, and keeps a field it does not know", () => {
     const file = valid();
-    (file as Json).sections.full.cases[0].future = "kept";
+    edit(file, "sections.full.cases.0.future", "kept");
 
     const read = compactBaselineSchema.safeParse(file);
 
@@ -146,15 +162,15 @@ describe("the compact baseline reader", () => {
 
   it("reads a file with no target, no runtime and a plain section", () => {
     const file = valid();
-    delete (file as Json).target;
-    delete (file as Json).sections.full.runtime;
+    edit(file, "target", DELETE);
+    edit(file, "sections.full.runtime", DELETE);
 
     expect(compactBaselineSchema.safeParse(file).success).toBe(true);
   });
 
-  it.each(BROKEN)("refuses a file whose %s is broken", (_name, edit) => {
+  it.each(BROKEN)("refuses a file whose %s is broken", (_name, path, value) => {
     const file = valid();
-    edit(file);
+    edit(file, path, value);
 
     expect(compactBaselineSchema.safeParse(file).success).toBe(false);
   });

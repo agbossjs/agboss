@@ -46,7 +46,7 @@ function surfacesOfSection(
     Object.keys(all)
       .filter((itemId) => isSuiteLevel(itemId) || own.has(itemId))
       .sort()
-      .map((itemId) => [itemId, all[itemId] as string]),
+      .map((itemId) => [itemId, String(all[itemId])]),
   );
 }
 

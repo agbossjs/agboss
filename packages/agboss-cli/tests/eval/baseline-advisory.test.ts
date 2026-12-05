@@ -8,6 +8,7 @@ import type { EvalRunReport } from "@agboss/core/eval";
 import type { CommandContext } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
 import type { CompactBaselineSection } from "../../src/eval/baseline-compact.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 
 const mocks = vi.hoisted(() => ({
   collectSurfaces: vi.fn(),
@@ -27,9 +28,9 @@ const NOW = [
   surface("case:other/a", "o1"),
 ];
 const SAME = { "suite-policy:s": "p1", "judge:j": "j1", "case:s/a": "a1" };
-const report = { suite: "s", cases: [{ name: "a" }] } as unknown as EvalRunReport;
+const report = asFixture<EvalRunReport>({ suite: "s", cases: [{ name: "a" }] });
 const sectionOf = (surfaces: Record<string, string>) =>
-  ({ surfaces }) as unknown as CompactBaselineSection;
+  asFixture<CompactBaselineSection>({ surfaces });
 const context = {} as CommandContext;
 
 beforeEach(() => {

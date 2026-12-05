@@ -33,7 +33,7 @@ const ledgerOf = (
           changeKind: ChangeKind.Waiver,
           expiresAt: "2031-07-01T00:00:00Z",
           ...over,
-        } as ApprovalLedgerEntry,
+        },
         signer: { status: "active" },
         batch: { timestamp: "2031-06-01T00:00:00Z" },
       },

@@ -3,16 +3,17 @@ import { EvalBudgetLimit, EvalStopReason, type EvalRunReport } from "@agboss/cor
 import { describe, expect, it } from "vitest";
 import { EXIT_CODES } from "../../src/cli/errors.js";
 import { budgetFailure, isCutShort, saveFailureOf } from "../../src/eval/baseline-refusals.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 
 const report = (over: {
   readonly cases?: readonly { name: string; passHatK?: boolean; stopReason?: EvalStopReason }[];
   readonly budget?: Record<string, unknown>;
 }): EvalRunReport =>
-  ({
+  asFixture<EvalRunReport>({
     cases: over.cases ?? [],
     budget: over.budget,
     summary: { executedRuns: 3, plannedRuns: 10, skippedRuns: 7 },
-  }) as unknown as EvalRunReport;
+  });
 
 const cut = { name: "a", stopReason: EvalStopReason.BudgetExceeded };
 
