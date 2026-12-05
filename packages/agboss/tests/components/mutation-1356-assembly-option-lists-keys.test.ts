@@ -241,7 +241,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
     ],
   },
   RAG_KEYS: {
-    keys: ["name", "description", "scope", "topK", "reranker", "deps"],
+    keys: ["name", "description", "scope", "topK", "reranker", "version", "deps"],
   },
   RAG_RERANKER_KEYS: {
     keys: [

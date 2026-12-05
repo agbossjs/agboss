@@ -241,6 +241,14 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     ["src/cli/check-coverage.ts"],
   ),
   ...reviewed(
+    "`agboss eval status` (#863): it reads the project at $0 — the versions, whether the application assembles, each suite's baseline against what `--affected` already decides, the ledger's waiting items, the derived cache's size — and prints a verdict and a next command that decides no signature, spend, lease or fence; the freshness is the shard-less `--affected` machinery's, and `nextStepOf` is pinned by tests/cli/eval-status.test.ts",
+    ["src/eval/status-cli.ts", "src/eval/status-parts.ts"],
+  ),
+  ...reviewed(
+    "the gate's cache hygiene check (#863, decisions 26 and 40): `[eval.cache-tracked-in-git]` lists what git tracks of `.agboss/eval-cache/` and fails `gate check` (7); a finding that decides no spend, lease or fence — what makes a tracked cache unreadable to a run is the store, `replay-store.ts`; every change is read against tests/cli/gate-eval-cache.test.ts",
+    ["src/cli/check-eval-cache.ts"],
+  ),
+  ...reviewed(
     "the failure codes of the supply-chain stage (#1485): `cli-codes` rows (a code, what it means, what to do) that the codes test holds against the source; the stage and the verification are mutated by the shard `supply-chain`, and these rows decide nothing",
     ["src/cli/cli-codes-supply-chain.ts"],
   ),

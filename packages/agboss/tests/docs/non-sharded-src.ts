@@ -1234,6 +1234,7 @@ export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntr
     "src/rag/rerank-checks.ts",
     "src/rag/reranker.decorator.ts",
     "src/rag/sqlite-fts-schema.ts",
+    "src/rag/sqlite-fts-fingerprint.ts",
     "src/rag/sqlite-fts-write.ts",
     "src/rag/sqlite-fts-key.ts",
     "src/rag/sqlite-fts.ts",

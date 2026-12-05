@@ -10,6 +10,7 @@ import { OncePerScope } from "./once-per-scope.js";
 import { RagSource } from "./rag-source.js";
 import { chunkMarkdown, ftsQuery } from "./sqlite-fts-chunks.js";
 import { openSchema, requireFts5 } from "./sqlite-fts-schema.js";
+import { indexFingerprintOf } from "./sqlite-fts-fingerprint.js";
 import { folderOf, type SqliteFtsDirectory } from "./sqlite-fts-directory.js";
 import { deletedScope, writeScope } from "./sqlite-fts-write.js";
 import {
@@ -132,6 +133,13 @@ export class SqliteFtsRagSource extends RagSource {
       skipped: documents.length - changed.length,
       costUsd: usd(0),
     };
+  }
+
+  /** The identity of what the index serves (#863): the digest of every indexed document, the chunk length and the schema version. */
+  override fingerprint(): Promise<string> {
+    return Promise.resolve(
+      indexFingerprintOf(this.open(), this.options.maxChunkLength ?? DEFAULT_CHUNK_LENGTH),
+    );
   }
 
   /** Deletes the scope's passages and files, or every scope of the tenant's (#1471): one transaction; how many passages went. */

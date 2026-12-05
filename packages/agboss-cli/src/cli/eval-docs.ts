@@ -65,6 +65,21 @@ export const EVAL_DOCS = {
     exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
     seeAlso: ["agboss eval run", "agboss gate run <trigger>"],
   },
+  status: {
+    ...EVAL_BASE,
+    category: "Inspect & Plan",
+    description:
+      "Where the project's evaluation stands, at $0: the CLI, @agboss/core and skills versions, whether the application checks, one entry per suite (kind, cases, whether its baseline is there and still measured against what the project is now, and why not), what waits for a signature, the drafts, the size of the derived cache (and whether git tracks it) and the exact next command. Reads the project; nothing runs and no key is needed.",
+    examples: [
+      { command: "agboss eval status" },
+      { command: "agboss eval status --profile staging --json" },
+    ],
+    cost: "free",
+    network: "offline",
+    mutates: "read-only",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
+    seeAlso: ["agboss eval plan", "agboss eval review", "agboss gate check <trigger>"],
+  },
   coverage: {
     ...EVAL_BASE,
     category: "Inspect & Plan",

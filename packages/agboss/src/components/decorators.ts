@@ -223,6 +223,12 @@ export interface RagOptions<D extends readonly Token[] = readonly Token[]> {
   readonly topK: number;
   /** A `@RagReranker` class: fetch its `candidates`, keep `topK`. */
   readonly reranker?: Class;
+  /**
+   * The version of the data it serves, bumped when the corpus changes (#863): an eval replay cache
+   * keys the step on it. A source that implements `fingerprint()` needs none; one with neither is an
+   * unpinned external dependency that an eval never replays.
+   */
+  readonly version?: string;
   readonly deps?: D;
 }
 

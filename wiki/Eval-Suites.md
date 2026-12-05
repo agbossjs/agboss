@@ -1038,6 +1038,22 @@ makes none), and the price the baseline's per-case figures give — `null`, neve
 counts are an upper bound: a fast gate stops a case at its first failure. `--json` is the `agboss.eval-plan` document
 (`schemaVersion`, `select`, `baseRef`, `options`, `suites[]`, `totals`).
 
+### Where the evaluation stands: `agboss eval status`
+
+```bash
+agboss eval status            # versions, the check, each suite and its baseline, what waits, the cache, the next command
+agboss eval status --json     # the agboss.eval-status document
+```
+
+`agboss eval status [--profile <name>] [--json]` reads the project at $0 and with no key. It says the CLI, `@agboss/core`
+and skills versions (and a skew between them), whether the application assembles (`check`), one entry per suite — its kind,
+its cases, and its baseline: `fresh` (measured against what the project is now), `stale` (with the same `reasons` as `eval
+plan --affected`), `missing`, `unreadable`, or `unknown` outside a person's own run — what waits for a signature, the
+drafts, the size of the derived cache `.agboss/eval-cache/` (and whether git tracks it), and the exact **next** step: the
+first thing that is not in order — a problem of the application, a suite to write, a baseline to save or refresh, a signature
+to give, a tracked cache to remove — else `agboss gate run pull-request`. A fresh `agboss create demo --yes` project answers
+it with no suite yet: its next step is to write one.
+
 ## Which nodes a case checked: `agboss eval coverage`
 
 ```bash

@@ -9,4 +9,11 @@ export const GATE_EVAL_CODES: readonly CliCode[] = [
       "a gate asks for the hidden holdout set (holdout: true, holdoutMaxAge) and it cannot be reached here: not a release or a schedule on a protected ref, no holdout store or key, the month's query budget spent, or a reference that does not verify",
     fix: "run the gate on a release or a schedule of a protected ref with the holdout store configured (#1468)",
   },
+  {
+    code: "eval.cache-tracked-in-git",
+    kind: "gate",
+    means:
+      "git tracks a file of .agboss/eval-cache/: the cache is derived from one machine's runs and is never committed",
+    fix: "git rm --cached -r .agboss/eval-cache, and add .agboss/ to .gitignore",
+  },
 ];

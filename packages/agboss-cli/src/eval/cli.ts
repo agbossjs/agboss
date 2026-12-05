@@ -14,6 +14,7 @@ const LOADED: Readonly<Record<string, (context: CommandContext) => Promise<Comma
   approve: async (context) => (await import("./approve-cli.js")).evalApproveCommand(context),
   deprecate: async (context) => (await import("./deprecate-cli.js")).evalDeprecateCommand(context),
   plan: async (context) => (await import("./plan-cli.js")).evalPlanCommand(context),
+  status: async (context) => (await import("./status-cli.js")).evalStatusCommand(context),
   coverage: async (context) => (await import("./coverage-cli.js")).evalCoverageCommand(context),
   "prune-cache": async (context) =>
     (await import("./prune-cache-cli.js")).evalPruneCacheCommand(context),
@@ -29,7 +30,7 @@ const LOADED: Readonly<Record<string, (context: CommandContext) => Promise<Comma
   calibrate: async (context) => (await import("./calibrate-cli.js")).evalCalibrateCommand(context),
 };
 
-/** `agboss eval run | show | plan | …` (#396 S4, #397, #870, #1030, #863): the subcommand the CLI parsed, first of the positionals; an unknown one never gets here (`usage.unknown-command`, exit 2). */
+/** `agboss eval run | show | plan | status | …` (#396 S4, #397, #870, #1030, #863): the subcommand the CLI parsed, first of the positionals; an unknown one never gets here (`usage.unknown-command`, exit 2). */
 export const handle: CommandHandler = async (context) => {
   const [subcommand = ""] = context.positionals;
   const loaded = Object.hasOwn(LOADED, subcommand) ? LOADED[subcommand] : undefined;

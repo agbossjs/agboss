@@ -12,6 +12,7 @@ import { gatesOf, runnerBoundaryWarningOf } from "../eval/project-policy.js";
 import { rootOf } from "../eval/surfaces-cli.js";
 import { CliError } from "./errors.js";
 import { coverageProblems, noBlindNodesRequired } from "./check-coverage.js";
+import { evalCacheTrackedProblems, hasTrackedEvalCache } from "./check-eval-cache.js";
 import { testPresenceProblems, testsRequired } from "./gate-tests.js";
 import { GATES_FILE, type GatesPolicy, type Trigger } from "./gates-policy.js";
 
@@ -116,6 +117,15 @@ export const GATE_CHECKS: readonly GateCheck[] = [
     stage: "gate",
     declaredBy: noBlindNodesRequired,
     run: coverageProblems,
+  },
+  // the derived eval cache is never in the repository (#863, decisions 26 and 40): named where git tracks a file of it;
+  // it reads git's list as data, so `--pr` runs it
+  {
+    name: "eval-cache",
+    stage: "gate",
+    isActive: hasTrackedEvalCache,
+    run: evalCacheTrackedProblems,
+    runAsData: evalCacheTrackedProblems,
   },
   {
     // opt-in: it asks the providers what they serve, over the network (decision 74)

@@ -71,6 +71,7 @@ export interface RagOptions<D extends readonly Token[] = readonly Token[]> {
     readonly reranker?: Class;
     readonly scope: RagScope;
     readonly topK: number;
+    readonly version?: string;
 }
 
 // @public
@@ -149,6 +150,7 @@ export class RagSearchResultsDto {
 // @public
 export abstract class RagSource<TFilter = never> {
     protected deleteScope?(options: RagDeleteOptions): number | Promise<number>;
+    fingerprint?(): Promise<string>;
     protected index?(options: RagIndexOptions): RagIndexReport | Promise<RagIndexReport>;
     resolveScope?(context: ExecutionContext): string;
     protected abstract retrieve(query: string, options: RagRetrieveOptions<TFilter>): RagRetrieval | Promise<RagRetrieval>;
@@ -213,6 +215,7 @@ export class SqliteFtsRagSource extends RagSource {
     constructor(options: SqliteFtsOptions);
     static readonly dataMap: DataMap;
     protected deleteScope(options: RagDeleteOptions): number;
+    fingerprint(): Promise<string>;
     protected index(input: RagIndexOptions): Promise<RagIndexReport>;
     onDestroy(): void;
     // (undocumented)

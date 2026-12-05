@@ -11,6 +11,14 @@ export const AFFECTED: OptionSpec = text(
   { optionalValue: true },
 );
 
+/** `--trigger local`: a person's own run on a terminal. */
+const TRIGGER_LOCAL: OptionSpec = text(
+  "trigger",
+  "<local>",
+  "local: a person's own run on a terminal may trust the baselines in the working tree; any other run needs --affected <base-ref> and reads them from the ref",
+  { choices: ["local"] },
+);
+
 export const EVAL_PLAN_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
   plan: {
     ...EVAL_DOCS.plan,
@@ -22,12 +30,7 @@ export const EVAL_PLAN_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
       text("suite", "<name>", "only this suite; optional with one suite"),
       flag("all", "every suite of the application (the default)"),
       AFFECTED,
-      text(
-        "trigger",
-        "<local>",
-        "local: a person's own run on a terminal may trust the baselines in the working tree; any other run needs --affected <base-ref> and reads them from the ref",
-        { choices: ["local"] },
-      ),
+      TRIGGER_LOCAL,
       text("tier", "<core|full>", "core plans the core cases, full (default) every case", {
         choices: ["core", "full"],
       }),
@@ -44,6 +47,23 @@ export const EVAL_PLAN_SUBCOMMANDS: Readonly<Record<string, CommandSpec>> = {
       ),
       flag("metamorphic", "count each case's variants too; on by default with --mode stability"),
       flag("no-metamorphic", "with --mode stability: do not count the variants"),
+      text(
+        "baseline-dir",
+        "<dir>",
+        "where the suites' baselines are (default eval-suites/baselines)",
+      ),
+      PROFILE,
+      APPLICATION,
+    ],
+  },
+  status: {
+    ...EVAL_DOCS.status,
+    summary:
+      "where the project's evaluation stands, at $0: the CLI, core and skills versions, whether the application checks, each suite (cases, whether its baseline is there and fresh), what waits for a signature, the drafts, the derived cache and the exact next command (--json: agboss.eval-status)",
+    usage:
+      "agboss eval status [--profile <name>] [--baseline-dir <dir>] [--trigger local] [--json] [--application <path>]",
+    options: [
+      TRIGGER_LOCAL,
       text(
         "baseline-dir",
         "<dir>",

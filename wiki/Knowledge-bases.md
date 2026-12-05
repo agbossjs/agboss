@@ -17,6 +17,7 @@ abstract class RagSource<TFilter = never> {
   protected abstract retrieve(query: string, options: RagRetrieveOptions<TFilter>): RagRetrieval | Promise<RagRetrieval>;
   protected index?(options: RagIndexOptions): RagIndexReport | Promise<RagIndexReport>; // optional: build / update one scope's index
   resolveScope?(context: TContext): string; // RagScope.Custom only
+  fingerprint?(): Promise<string>; // an identity of the data it serves (an eval replay keys on it)
   search(query: string, options?: { topK?: number; filter?: TFilter }): Promise<RagSearchResultsDto>;
 }
 interface RagRetrieval {
@@ -78,6 +79,15 @@ export class Faq extends RagSource {
 Dependencies come through the constructor (`@Rag({ deps: [...] })`), like any
 [component](Components) — call `super()` first. The knowledge base is listed in the workflow's
 `providers` when a tool injects it. Swap the implementation in this one file — nothing else changes.
+
+## What the data is, for an eval replay
+
+An eval replays a step from `.agboss/eval-cache/` only when everything the step depended on is unchanged,
+and what a knowledge base returns is such a dependency. A source says which version of its data it serves in
+one of two ways: `@Rag({ version: "2026-12" })`, bumped when the corpus changes, or a `fingerprint()` method
+that answers a digest of the data (`SqliteFtsRagSource` has one: its indexed documents, the chunk length and
+the schema version, so the index is its own proof). A source with neither is an unpinned external dependency:
+the steps that retrieve from it are never replayed, and `agboss eval plan` says so.
 
 ## Using it — two ways, no mode
 

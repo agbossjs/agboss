@@ -93,6 +93,14 @@ export abstract class RagSource<TFilter = never> {
   resolveScope?(context: ExecutionContext): string;
 
   /**
+   * Optional: an identity of the data this source serves, equal exactly when the passages it can
+   * answer with are (#863): a digest of the documents, a corpus revision. An eval replay cache keys
+   * a step that retrieves from the source on it. A source with neither this nor `@Rag({ version })`
+   * is an unpinned external dependency: its steps are never replayed. `SqliteFtsRagSource` has one.
+   */
+  fingerprint?(): Promise<string>;
+
+  /**
    * Searches this knowledge base through the framework's pipeline: inside a tool call or a step.
    * `options.topK` is this call's count (default `@Rag({ topK })`), `options.filter` goes to
    * `retrieve` as it is. The spend and tokens of the retrieval (and the reranker's) join the call's.
