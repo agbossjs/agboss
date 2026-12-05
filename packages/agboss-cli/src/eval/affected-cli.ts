@@ -75,24 +75,16 @@ const hashesOf = (
     surfaces.filter((one) => keep(one.itemId)).map((one) => [one.itemId, one.hash]),
   );
 
-/** The project's policy surface and the classes it asked a digest for; the failure when it cannot be hashed. */
+/** The project's policy surface; the failure when it cannot be hashed. It digests files, never a class: no closure to track. */
 function policyOf(
   root: string,
   known: SourceContext,
-): { readonly surface?: Surface; readonly failure?: string; readonly touched: Touched } {
-  const touched = new Touched();
+): { readonly surface?: Surface; readonly failure?: string } {
   try {
-    const surface = policySurfaceOf(root, {
-      ...known,
-      sourceDigestOf: (cls) => {
-        touched.note(cls);
-        return known.sourceDigestOf?.(cls);
-      },
-    });
-    return { surface, touched };
+    return { surface: policySurfaceOf(root, known) };
   } catch (error) {
     if (!(error instanceof SurfaceError)) throw error;
-    return { failure: error.message, touched };
+    return { failure: error.message };
   }
 }
 
@@ -139,7 +131,7 @@ async function standingOf(
   // a suite's file is not reached from the application: its class needs no digest, only a closure that is incomplete is a finding
   if (known.closureOf(found.suite) === "unknown") touched.classes.delete(found.suite.name);
   const cases = caseIdsOf(loaded.application, found, how.tier);
-  const classes = [...touched.classes.values(), ...policy.touched.classes.values()];
+  const classes = [...touched.classes.values()];
   // a workflow suite runs on the whole application (#863): its identity is in the standing too
   const application = isNode(loaded.application, found)
     ? undefined

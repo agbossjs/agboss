@@ -103,13 +103,35 @@ describe("the baseline in the working tree", () => {
   });
 });
 
+describe("a baseline with several fields wrong", () => {
+  it("names each, by its path, in the order the reader found them, with a semicolon between", () => {
+    const dir = plain();
+    write(dir, FILE, JSON.stringify({ ...JSON.parse(TEXT), suite: 7, application: 8 }));
+
+    const { standing } = baselineSourceOf(context(dir), "s", EvalTier.Core, undefined);
+
+    expect(standing.kind === "unreadable" && standing.message).toMatch(
+      /^suite: .+; application: .+$/u,
+    );
+  });
+});
+
 describe("the baseline at a ref", () => {
-  it("needs a git repository, and a commit the repository has", () => {
+  it("needs a git repository, and a commit the repository has: usage errors of eval run, in their words", () => {
     expect(() => baselineSourceOf(context(plain()), "s", EvalTier.Core, "base")).toThrow(
-      "option --affected <base-ref> needs a git repository",
+      expect.objectContaining({
+        kind: "usage",
+        code: "usage.option-value",
+        message: "option --affected <base-ref> needs a git repository — see agboss help eval run",
+      }),
     );
     expect(() => baselineSourceOf(context(repo({})), "s", EvalTier.Core, "nope")).toThrow(
-      'option --affected: no commit "nope" in this repository',
+      expect.objectContaining({
+        kind: "usage",
+        code: "usage.option-value",
+        message:
+          'option --affected: no commit "nope" in this repository — see agboss help eval run',
+      }),
     );
   });
 

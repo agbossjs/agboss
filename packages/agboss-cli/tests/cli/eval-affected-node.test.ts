@@ -202,6 +202,27 @@ describe("eval plan --affected on a suite of one node", () => {
     ]);
   });
 
+  it("is affected by a surface that cannot be hashed: a hook that reads what is outside it, with the words of the refusal", async () => {
+    const one = await saved();
+    const next = copied(one);
+    next.edit(
+      "eval-suites/node.eval-suite.ts",
+      "@EvalSuite({",
+      "const OUTSIDE = 1;\n\n@EvalSuite({\n  beforeAttempt: () => OUTSIDE,",
+    );
+
+    const found = await planOf(next);
+
+    expect(found.isAffected).toBe(true);
+    expect(found.reasons).toEqual([
+      {
+        code: "surface-unhashable",
+        message:
+          "[eval.surface-uncanonical] (root): a function that reads OUTSIDE from outside itself: its source does not say what they hold",
+      },
+    ]);
+  });
+
   it("is affected by a change of the project policy it was recorded at, naming the part", async () => {
     const one = await saved();
     writeFileSync(join(one.root, "model.config.yaml"), "models: {}\n");
