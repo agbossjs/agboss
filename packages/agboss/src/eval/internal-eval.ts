@@ -79,3 +79,18 @@ export {
 } from "./score/score-types.js";
 export { scoreTraces, type ScoreTracesOptions } from "./score/score-traces.js";
 export { traceScorerOf, type TraceScorer } from "./score/score-trace.js";
+
+/** The dependency manifests of the replay cache (#863 PR B): a suite's node and a model judge, canonical and OS-portable. */
+export {
+  invalidationsOf,
+  invalidationText,
+  isReplayable,
+  manifestDigestOf,
+  portablePartName,
+  replayManifestOf,
+  REPLAY_MANIFEST_VERSION,
+  type Invalidation,
+  type ReplayManifest,
+  type UnpinnedParts,
+} from "./replay/manifest.js";
+export { judgeReplayManifestOf, nodeReplayManifestOf, type ReplayWorld } from "./replay/world.js";

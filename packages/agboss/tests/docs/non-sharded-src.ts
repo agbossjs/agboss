@@ -23,6 +23,10 @@ const expandBraces = (glob: string): string[] => {
 
 export const NON_SHARDED_SRC: Readonly<Record<string, string>> = Object.fromEntries([
   ...reviewed(
+    "the builders of a replay's manifests (#863 PR B): they read the assembled application, a source digest the caller hands in, the runtime's fields and the providers' endpoints and put each into a named part, or into `unpinned` when it cannot be established; no spend, lease, fence or cancel decision is made here — whether a value is replayed is decided by the shard `replay` (the entry's lookup and the session) over the manifest these build; every part and every way of being unpinned is pinned by tests/eval/replay/world.test.ts",
+    ["src/eval/replay/world.ts", "src/eval/replay/world-parts.ts", "src/eval/replay/world-rag.ts"],
+  ),
+  ...reviewed(
     "the types a code judge that injects its own model records and a judge instance carries (#1462): declarations of optional fields, no code; `maxModelCalls` is bounded where it is read — `components/model-call-bound.ts`, mutated by the shard `assembly-bounds`",
     ["src/components/judge-model-fields.ts", "src/components/judge-instance.ts"],
   ),
