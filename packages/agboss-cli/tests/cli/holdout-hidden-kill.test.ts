@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { spawn } from "node:child_process";
 import { describe, expect, it } from "vitest";
+import { HoldoutRefusal, HoldoutUnavailableError } from "@agboss/core/internal";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import type { CommandContext } from "../../src/cli/context.js";
 import {
@@ -151,9 +152,15 @@ describe("the pass rate the child says", () => {
     ['{"passed":1,"total":-2}'],
     ['{"passed":0.5,"total":2}'],
     ['{"passed":"1","total":2}'],
-    ["not json"],
-  ])("is refused: %s", (text) => {
-    expect(() => rateOf(text, 2)).toThrow();
+  ])("is refused as a failed run: %s", (text) => {
+    expect(() => rateOf(text, 2)).toThrow(HoldoutUnavailableError);
+    expect(() => rateOf(text, 2)).toThrow(
+      expect.objectContaining({ reason: HoldoutRefusal.RunFailed }),
+    );
+  });
+
+  it("is refused when it is no JSON", () => {
+    expect(() => rateOf("not json", 2)).toThrow();
   });
 });
 

@@ -15,6 +15,7 @@ import {
   driftContextOf,
   driftOfFailed,
   driftLines,
+  regressedAmong,
   regressedSuitesOf,
   runIdentityChanged,
   withDrift,
@@ -186,6 +187,45 @@ describe("--all: suites that regressed on one model together", () => {
       { name: "a", baseline, ran: runOf({ cases: [caseOf("x", 0, 5)], models: undefined }) },
     ]);
     expect(regressed).toEqual([{ suite: "a", models: [] }]);
+  });
+});
+
+describe("regressedAmong: the suites of --all, by the run beside each", () => {
+  const baseline = runOf({ cases: [caseOf("x", 5, 5)] });
+  const bad = (model: string) =>
+    runOf({ cases: [caseOf("x", 0, 5)], models: [use("agent", model)] });
+  const fine = runOf({ cases: [caseOf("x", 5, 5)] });
+
+  it("holds each run to the baseline of the suite at its place, and names the suites that regressed with what they ran on", () => {
+    const asked: string[] = [];
+    const regressed = regressedAmong(
+      [{ name: "a" }, { name: "b" }, { name: "c" }],
+      [bad("m1"), fine, bad("m2")],
+      (suite) => {
+        asked.push(suite);
+        return suite === "b" ? undefined : baseline;
+      },
+    );
+
+    expect(asked).toEqual(["a", "b", "c"]);
+    expect(regressed).toEqual([
+      { suite: "a", models: [{ provider: "openai", model: "m1" }] },
+      { suite: "c", models: [{ provider: "openai", model: "m2" }] },
+    ]);
+  });
+
+  it("leaves out a run that has no suite beside it, and a suite with no baseline", () => {
+    const asked: string[] = [];
+
+    expect(
+      regressedAmong([{ name: "a" }], [bad("m1"), bad("m2")], (suite) => {
+        asked.push(suite);
+        return baseline;
+      }),
+    ).toEqual([{ suite: "a", models: [{ provider: "openai", model: "m1" }] }]);
+    expect(asked).toEqual(["a"]);
+    expect(regressedAmong([{ name: "a" }], [bad("m1")], () => undefined)).toEqual([]);
+    expect(regressedAmong([], [], () => baseline)).toEqual([]);
   });
 });
 

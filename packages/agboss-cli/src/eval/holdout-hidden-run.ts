@@ -25,7 +25,7 @@ const isEvalCase = (record: unknown): record is EvalCase =>
   typeof record === "object" && record !== null && typeof Reflect.get(record, "name") === "string";
 
 /** The hidden records as cases; a record that is none refuses the run (`eval.holdout-unavailable`, `run-failed`), never runs short. */
-function evalCasesOf(cases: readonly HoldoutCase[]): readonly EvalCase[] {
+export function evalCasesOf(cases: readonly HoldoutCase[]): readonly EvalCase[] {
   return cases.map((one) => {
     if (!isEvalCase(one.record))
       throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
@@ -58,12 +58,13 @@ export async function preparedOf(
     (one) => one.name === suite,
   );
   if (own === undefined) throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
-  const hidden = hiddenSuiteOf(own.suite, evalCasesOf(cases));
   const meta = evalSuiteOf(own.suite);
+  if (meta === undefined) throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
+  const hidden = hiddenSuiteOf(own.suite, evalCasesOf(cases));
   const folder = dirname(own.file);
   const cassettes = [
-    resolve(folder, meta?.modelCassette?.dir ?? "__snapshots__"),
-    ...(meta?.toolCassette === undefined ? [] : [dirname(resolve(folder, meta.toolCassette))]),
+    resolve(folder, meta.modelCassette?.dir ?? "__snapshots__"),
+    ...(meta.toolCassette === undefined ? [] : [dirname(resolve(folder, meta.toolCassette))]),
   ];
   return { found: { ...own, suite: hidden }, application: loaded.application, cassettes };
 }

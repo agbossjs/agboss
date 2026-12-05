@@ -142,13 +142,17 @@ export function entryOf(
   };
 }
 
+/** The one refusal of a hidden run: whatever went wrong, the gate is told the run failed, nothing more. */
+const runFailed = (): HoldoutUnavailableError =>
+  new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
+
 /** The pass rate the child wrote on its pipe; a refusal for anything else. */
 export function rateOf(text: string, total: number): PassRate {
   const read = JSON.parse(text) as Partial<PassRate>;
   const isCount = (value: unknown): value is number =>
     Number.isInteger(value) && Number(value) >= 0;
   if (!isCount(read.passed) || !isCount(read.total) || read.total !== total || read.passed > total)
-    throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
+    throw runFailed();
   return { passed: read.passed, total: read.total };
 }
 
@@ -174,12 +178,15 @@ function runChild(
       out += chunk.toString("utf8");
     });
     const refuse = (): void => {
-      fail(new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed }));
+      fail(runFailed());
     };
     run.on("error", refuse);
     run.on("close", (code) => {
+      if (code !== 0) {
+        refuse();
+        return;
+      }
       try {
-        if (code !== 0) throw new Error("the child failed");
         done(rateOf(out, total));
       } catch {
         refuse();
@@ -211,7 +218,7 @@ export function hiddenRunnerOf(child: HiddenChild = {}): HiddenRunner {
         ),
       );
     } catch {
-      throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
+      throw runFailed();
     }
   };
 }

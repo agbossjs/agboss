@@ -27,9 +27,7 @@ const usesText = (uses: readonly EvalModelUse[] | undefined): string | undefined
   uses === undefined
     ? undefined
     : JSON.stringify(
-        uses
-          .map((one) => [one.component, one.provider, one.model])
-          .sort((a, b) => (a < b ? -1 : 1)),
+        uses.map((one) => JSON.stringify([one.component, one.provider, one.model])).sort(),
       );
 
 /**
@@ -98,7 +96,8 @@ export function regressedSuitesOf(
   }[],
 ): readonly RegressedSuite[] {
   return runs.flatMap((one) =>
-    one.baseline !== undefined && compareEvalRuns(one.baseline, one.ran, "").regressed.length > 0
+    one.baseline !== undefined &&
+    compareEvalRuns(one.baseline, one.ran, one.name).regressed.length > 0
       ? [
           {
             suite: one.name,
