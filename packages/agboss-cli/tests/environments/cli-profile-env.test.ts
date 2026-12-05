@@ -1,10 +1,26 @@
 /**
- * #1324b (review 1426): the placeholder mode is check's and describe's alone, a tool or a service on
- * `deps: [appEnv]` is really built by them, a profile's `configureEnv` counts as set, and `rag index`
- * (a real run) fails on an unset variable and reads the profile's.
+ * #1324b (review 1426), #1464: the placeholder mode is check's, describe's and the gate's alone, a
+ * tool or a service on `deps: [appEnv]` is really built by them, a profile's `configureEnv` counts as
+ * set for the project gate (`agboss gate check` reads the process; `agboss check` never does), and
+ * `rag index` (a real run) fails on an unset variable and reads the profile's.
  */
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { agboss, envelope, fixture, type AgbossCall } from "../cli/agboss.js";
+
+/** `agboss gate check pull-request` in a project of its own, with the given process variables. */
+const gateCheck = (
+  application: string,
+  env: NodeJS.ProcessEnv,
+  ...more: readonly string[]
+): Promise<AgbossCall> =>
+  agboss(
+    ["gate", "check", "pull-request", "--application", application, "--json", ...more],
+    mkdtempSync(join(tmpdir(), "agboss-gate-env-")),
+    env,
+  );
 
 const PING = new URL(
   "../../../agboss/tests/environments/fixtures/profile-env/profile-env.application.ts",
@@ -27,46 +43,39 @@ describe("check and describe build a tool on deps: [appEnv] with nothing set", (
     expect(described.stdout).toContain("ping-tool");
   });
 
-  it("the report lists the variables the tool's deps name, the required one `not set`", async () => {
+  it("the report lists the variables the tool's deps name — by name and use, never whether the process sets them", async () => {
     const call = await agboss(["check", "--application", PING], process.cwd(), {});
 
-    expect(call.stdout).toContain("PROFILE_ENV_REQUIRED  value, not set");
+    expect(call.stdout).toMatch(/PROFILE_ENV_REQUIRED {2}value\n/);
     // read with a default in one place and without in another: required wins
-    expect(call.stdout).toContain("PROFILE_ENV_UPSTREAM  value, not set");
+    expect(call.stdout).toMatch(/PROFILE_ENV_UPSTREAM {2}value\n/);
+    expect(call.stdout).not.toContain("not set");
   });
 });
 
 describe("a component that cannot be built on a placeholder is a problem, not an internal error", () => {
-  it("[environment.placeholder-failed] names the unset variable and carries no error text", async () => {
-    const call = await agboss(["check", "--application", FUSSY, "--json"], process.cwd(), {});
+  it("[environment.placeholder-failed] names the unset variable and carries no error text — the gate's, not the language's", async () => {
+    const language = await agboss(["check", "--application", FUSSY, "--json"], process.cwd(), {});
+    const call = await gateCheck(FUSSY, {});
 
-    expect(call.code).toBe(3);
+    expect(language.code, language.stderr).toBe(0);
+    expect(call.code).toBe(7);
     expect(problemsOf(call)).toContain("[environment.placeholder-failed]");
     expect(problemsOf(call)).toContain("PROFILE_ENV_REQUIRED");
     expect(problemsOf(call)).not.toContain("Invalid URL");
   });
 
-  it("with the variable set the same application checks clean", async () => {
-    const call = await agboss(["check", "--application", FUSSY, "--json"], process.cwd(), {
-      PROFILE_ENV_REQUIRED: "https://set.example",
-    });
+  it("with the variable set the same application passes the gate", async () => {
+    const call = await gateCheck(FUSSY, { PROFILE_ENV_REQUIRED: "https://set.example" });
 
     expect(call.code, call.stdout).toBe(0);
   });
 });
 
-describe("--strict reads the profile's configureEnv and checks what is set", () => {
+describe("agboss gate check reads the profile's configureEnv and checks what is set", () => {
   it("an unset required variable is missing; a profile that gives it makes it set", async () => {
-    const without = await agboss(
-      ["check", "--application", PING, "--strict", "--json"],
-      process.cwd(),
-      {},
-    );
-    const staged = await agboss(
-      ["check", "--application", PING, "--strict", "--profile", "staging", "--json"],
-      process.cwd(),
-      {},
-    );
+    const without = await gateCheck(PING, {});
+    const staged = await gateCheck(PING, {}, "--profile", "staging");
 
     expect(problemsOf(without)).toContain(
       "[environment.missing-variable] PROFILE_ENV_REQUIRED is not set",
@@ -75,11 +84,10 @@ describe("--strict reads the profile's configureEnv and checks what is set", () 
   });
 
   it("a set variable its reference cannot read is [environment.invalid-value], the value never printed", async () => {
-    const call = await agboss(
-      ["check", "--application", PING, "--strict", "--json"],
-      process.cwd(),
-      { PROFILE_ENV_REQUIRED: "x", PROFILE_ENV_RETRIES: "seven-secret" },
-    );
+    const call = await gateCheck(PING, {
+      PROFILE_ENV_REQUIRED: "x",
+      PROFILE_ENV_RETRIES: "seven-secret",
+    });
 
     expect(problemsOf(call)).toContain(
       "[environment.invalid-value] PROFILE_ENV_RETRIES is not an integer",

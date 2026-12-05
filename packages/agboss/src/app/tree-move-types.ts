@@ -33,6 +33,8 @@ export interface TreeMoveParts {
   readonly trees: ExecutionTreeRepository;
   /** The application's clock: when a tree's pauses were cancelled. */
   readonly clock: Clock;
+  /** The business time (#884, #886): when a pause is due and when it expired; absent: `clock`. */
+  readonly business?: Clock;
   /** The audit log, read by a pass that takes a tree over for the passes lost before it (#853). */
   readonly auditLog?: AuditLogReader | undefined;
 }

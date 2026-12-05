@@ -1,3 +1,7 @@
+import { ErasureKind, type ErasureTarget, type StoreErasure } from "./execution-erasure.js";
+import { scopeKeysOf } from "./in-memory-erase.js";
+import type { DataMap } from "./data-map.js";
+import { FILE_DATA_MAP } from "./service-data-maps.js";
 import { fileConflict } from "../files/file-errors.js";
 import { Injectable } from "../components/decorators.js";
 import {
@@ -26,6 +30,9 @@ const ownerRowOf = (owner: FileOwner): string => `${owner.tenantId}\u0000${owner
  */
 @Injectable({ deps: [IN_MEMORY_DATABASE] })
 export class InMemoryFileRepository extends FileRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = FILE_DATA_MAP;
+
   static override readonly store: StoreDescriptor = { backend: "in-memory" };
 
   /**
@@ -110,5 +117,23 @@ export class InMemoryFileRepository extends FileRepository {
       if (file.tenantId === owner.tenantId && file.ownerId === owner.ownerId) files.delete(row);
     this.database.fileCompletions.delete(ownerRowOf(owner));
     return Promise.resolve();
+  }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037): the files of its trees, by their owner. */
+  async eraseData(target: ErasureTarget): Promise<StoreErasure> {
+    const { scope } = target;
+    const owners = new Set(
+      scope.kind === ErasureKind.Tenant ? [] : scopeKeysOf(this.database, scope).executions,
+    );
+    let count = 0;
+    for (const [row, file] of [...this.database.a2aFiles])
+      if (
+        file.tenantId === scope.tenantId &&
+        (scope.kind === ErasureKind.Tenant || owners.has(file.ownerId))
+      ) {
+        this.database.a2aFiles.delete(row);
+        count += 1;
+      }
+    return { erased: { files: count }, tombstoned: {}, cleared: {}, notSelected: [] };
   }
 }

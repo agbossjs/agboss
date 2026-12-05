@@ -19,6 +19,7 @@ const toolWith = (name: string, timeout?: Milliseconds) => {
   @Tool({
     name,
     description: "d",
+    effect: "read-only",
     input: Query,
     output: Query,
     ...(timeout === undefined ? {} : { timeout }),

@@ -99,6 +99,9 @@ function partsOf(lease?: HeldExecutionLease) {
     requestPause: () => Promise.resolve(),
     unpause: () => Promise.resolve(),
     pauseOf: () => Promise.resolve({}),
+    raiseFrameworkHold: () => Promise.reject(new Error("no hold here")),
+    clearFrameworkHold: () => Promise.resolve(),
+    listFrameworkHolds: () => Promise.resolve({ items: [] }),
   };
   const deps: Partial<AppDeps> = {
     log,

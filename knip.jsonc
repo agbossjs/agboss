@@ -12,10 +12,17 @@
     "enumMembers": "off",
   },
   // `diff` is the system tool scripts/api-report.mjs shows a stale report with, not a package
-  "ignoreBinaries": ["diff"],
+  "ignoreBinaries": ["diff", "ssh-keygen"],
   "workspaces": {
     ".": {
-      "entry": ["scripts/*.{mjs,cjs}", "scripts/release/*.mjs", "eslint.tests.js"],
+      // `npm run test:benchmark` (#863): the benchmark's script; its fixture is a project it copies and runs
+      "entry": [
+        "scripts/*.{mjs,cjs}",
+        "scripts/release/*.mjs",
+        "eslint.tests.js",
+        "benchmarks/*.mjs",
+      ],
+      "ignore": ["benchmarks/eval-scale-fixture/**"],
     },
     "packages/agboss": {
       // the entries of package.json#exports (as sources) and the `schema` script
@@ -42,7 +49,7 @@
         "tests/flow/fixtures/*.fixture.ts",
         // loaded by path: the eval suites `agboss eval run` and `agboss check` find (#396)
         "tests/**/eval-suites/*.eval-suite.ts",
-        // loaded by path: the applications `agboss check --federation` is tested on (#398 PR 4)
+        // loaded by path: the applications `agboss check --against` is tested on (#398 PR 4)
         "tests/federation/fixtures/*.application.ts",
         // loaded by path: the contract fixtures a nested vitest runs (#481)
         "tests/fixtures/contracts/*.contract-fixture.ts",
@@ -80,6 +87,8 @@
         "tests/fixtures/**/*.application.ts",
         // loaded by path: the profile files a test names with `--profile`
         "tests/fixtures/**/config/*.config.ts",
+        // loaded by path: the eval suites `agboss eval run --all` finds next to an application (#864)
+        "tests/fixtures/**/eval-suites/*.eval-suite.ts",
       ],
       "project": ["src/**/*.ts", "tests/**/*.ts"],
       // the version a generated project depends on (src/scaffold/project.ts), run by the e2e tests

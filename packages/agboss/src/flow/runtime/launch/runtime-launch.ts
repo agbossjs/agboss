@@ -1,7 +1,13 @@
 import type { Class } from "../../../components/injection.js";
 import type { ArbiterClass, Quorum } from "../../ast.js";
 import { componentModelOf, type ModelResolver } from "../../../models/model-resolver.js";
-import { arbiterOf, hasArbiterModel } from "../../decorators/arbiter.js";
+import {
+  arbiterModelKindsOf,
+  arbiterOf,
+  hasArbiterModel,
+  isDeclarativeArbiter,
+} from "../../decorators/arbiter.js";
+import type { ModelKind } from "../../../models/model-kind.js";
 import {
   EdgeKind,
   type FlowEdge,
@@ -122,6 +128,8 @@ export interface ModelArbiterUse {
   readonly modelProvider?: string;
   /** The provider has no `cost`: its calls are `CostSource.Unpriced` (#1313). */
   readonly unpriced?: true;
+  /** The kind of model its code calls (#1463), named by the token it injects; absent for a declarative arbiter. */
+  readonly modelKind?: ModelKind;
   /** Its `prompt` as assembly read it (#1347); `""` for a use made without one. */
   readonly prompt: string;
 }
@@ -141,10 +149,12 @@ export const modelArbitersOf = (
     if (options === undefined || !hasArbiterModel(options)) return [];
     const key = `arbiters.${options.name}`;
     const own = { model: options.model, provider: options.modelProvider, isRequired: true };
+    const [modelKind] = isDeclarativeArbiter(options) ? [] : arbiterModelKindsOf(options.deps);
     return [
       {
         name: options.name,
         ...componentModelOf(resolver, key, own),
+        ...(modelKind === undefined ? {} : { modelKind }),
         prompt: prompts.get(options.name) ?? "",
       },
     ];

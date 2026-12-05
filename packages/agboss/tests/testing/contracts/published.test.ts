@@ -103,6 +103,8 @@ describe("#481 AC1: the published entry", () => {
       "VirtualClock",
       "runConformanceSabotage",
       "executionLeaseClusterContract",
+      "dataMapContract",
+      "erasureContract",
     ];
     expect(Object.keys(contracts).sort()).toEqual(
       [...named, ...kit, "ragSourceContract", "effectKeyForTesting"].sort(),
@@ -153,6 +155,8 @@ describe("#481 AC1: each contract registers its cases under the target's name", 
         "store set (fixture-store)",
         // #533: the interleaving explorer's cases, over the set's fencing stores
         "interleavings (fixture-store)",
+        // #1472: a set with no erasure target shows its gap as one skipped case, outside any suite
+        undefined,
       ]),
     );
     // #799: but the in-memory queue's watch cases — it has no watchQueued — skipped, never passed
@@ -164,6 +168,7 @@ describe("#481 AC1: each contract registers its cases under the target's name", 
         "skip",
       ],
       ["two watches of one instance are woken alike, and each closes on its own (#777)", "skip"],
+      ["erasure is not proven: no erasure target given", "skip"],
     ]);
   });
 
@@ -277,6 +282,14 @@ describe("#481 AC1: each contract registers its cases under the target's name", 
       "a tree's external pause and fence > #1341c: a pause before the tree's first acquire is a seed row — the first take is token 1, no takeover, and an Immediate pause fences nothing of it",
       "a tree's external pause and fence > #1341c: markedOf carries the pause and the fence with the cancel and stop marks, in one read",
       "a tree's external pause and fence > #1341c: a pause's mode only escalates while it lasts — a repeat asking AfterStep of an Immediate pause keeps Immediate and the reason moves — and a pause after unpause starts again at its own mode",
+      "a tree's framework hold (#1458) > #1458: pauseOf has no hold for a tree never held; raiseFrameworkHold is read by both instances with its reason, build, epoch 1 and no liftAt — and fences the row's current token",
+      "a tree's framework hold (#1458) > #1458: a repeat on a held tree changes nothing — the first reason, heldAt and epoch stay; the hold is no lease operation (the holder renews and releases, the next take is token + 1, above the fence)",
+      "a tree's framework hold (#1458) > #1458: the hold and an operator's pause are two slots — setting one leaves the other, the fence only rises (GREATEST), and an AfterStep pause raises none",
+      "a tree's framework hold (#1458) > #1458: a reclaim while the hold is set inherits the fence — fencedThroughToken is the reclaimed token, read from both instances",
+      "a tree's framework hold (#1458) > #1458: a hold before the tree's first acquire is a seed row — the first take is token 1, no takeover",
+      "a tree's framework hold (#1458) > #1458: clearFrameworkHold removes the hold — pauseOf has none, the fence stays, a clear of a tree not held is a no-op, and a hold raised again is epoch 2",
+      "a tree's framework hold (#1458) > #1458: latchHoldLift latches the lift's start once — none for a tree not held; the first instant stays for every retry, from either instance, and the hold stays set until it is cleared; a hold raised again latches anew",
+      "a tree's framework hold (#1458) > #1458: listFrameworkHolds pages the held trees in (tenantId, rootExecutionId) order with a cursor, filters by tenant, reason and build, and lists nothing for trees never held",
       "the framework's holder of a tree's lease > a holder frozen past the lease loses it to the waiting instance: its signal aborts",
       "the framework's holder of a tree's lease > a live holder renews every third of the lease: the waiting call waits",
       "the framework's holder of a tree's lease > a holder waiting for remote children keeps its tree: renewed, the waiting call waits, the holder goes on at token + 1",

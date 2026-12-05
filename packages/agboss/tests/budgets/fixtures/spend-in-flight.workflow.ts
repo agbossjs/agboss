@@ -1,3 +1,5 @@
+import type { DataMap } from "../../../src/infrastructure/data-map.js";
+import { CHECKPOINT_DATA_MAP } from "../../../src/infrastructure/store-data-maps.js";
 import {
   Action,
   ChildPlacement,
@@ -22,7 +24,7 @@ import type { CostCounter } from "../../../src/infrastructure/cost-ledger.reposi
 import type { UsageRecord } from "../../../src/finops/usage.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart, toWorkflow } from "../../helpers/flow.js";
-import { usd } from "../../../src/units/index.js";
+import { usd, seconds } from "../../../src/units/index.js";
 import {
   ItemDto,
   ItemResultDto,
@@ -89,6 +91,8 @@ const watched = (kind: string, written: unknown): void => {
 /** The checkpoints in memory, every write of them watched for spend the ledger lacks (#727). */
 @Injectable()
 export class WatchedCheckpointSaver extends MemorySaver {
+  static readonly dataMap: DataMap = CHECKPOINT_DATA_MAP;
+
   override put(...written: Parameters<MemorySaver["put"]>): ReturnType<MemorySaver["put"]> {
     watched("put", written[1]);
     return super.put(...written);
@@ -133,8 +137,10 @@ const until = (held: Promise<void>, signal: AbortSignal): Promise<void> =>
 /** A paid step: `costOf(item)` dollars, then — for item `a` on its first step — work until let go. */
 function paidStep(name: string, step: string, costOf: (item: string) => number, works = false) {
   @Action({
+    timeout: seconds(30),
     name: `${name}-action`,
     description: "Pays a service for the item",
+    effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
     input: { item: ItemDto },
     output: ItemDto,
     deps: [SpendRecorder, ExecutionContext],
@@ -162,8 +168,10 @@ function paidStep(name: string, step: string, costOf: (item: string) => number, 
 
 function doneOf(name: string) {
   @Action({
+    timeout: seconds(30),
     name: `${name}-done-action`,
     description: "The item is done",
+    effect: "read-only",
     input: { item: ItemDto },
     output: ItemResultDto,
   })

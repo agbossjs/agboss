@@ -17,6 +17,7 @@ import { Application } from "../../../../src/application/application.js";
 import { seconds, usd } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
 import { onStart, toAction, toFinish } from "../../../helpers/flow.js";
+import { FencedEffectRepository } from "../../../../src/infrastructure/fenced-effect.repository.js";
 
 /**
  * #340 PR 2 — undoable reservations: a seat (undone by its release, committed by its
@@ -98,10 +99,12 @@ async function released(
 }
 
 @Action({
+  timeout: seconds(30),
   name: "release-seat-action",
   description: "Releases the seat",
+  effect: "idempotent",
   input: { seat: SeatDto },
-  deps: [UndoDesk, ExecutionContext, SpendRecorder],
+  deps: [UndoDesk, ExecutionContext, SpendRecorder, FencedEffectRepository],
 })
 export class ReleaseSeatAction {
   constructor(
@@ -117,10 +120,12 @@ export class ReleaseSeatAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "release-room-action",
   description: "Releases the room",
+  effect: "idempotent",
   input: { room: RoomDto },
-  deps: [UndoDesk, ExecutionContext],
+  deps: [UndoDesk, ExecutionContext, FencedEffectRepository],
 })
 export class ReleaseRoomAction {
   constructor(
@@ -134,8 +139,10 @@ export class ReleaseRoomAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "confirm-seat-action",
   description: "Confirms the seat",
+  effect: "read-only",
   input: { seat: SeatDto },
   output: SeatConfirmedDto,
 })
@@ -146,8 +153,10 @@ export class ConfirmSeatAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "reserve-seat-action",
   description: "Reserves a seat; a finish commits it",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { request: UndoRequestDto },
   output: SeatDto,
   compensateWith: ReleaseSeatAction,
@@ -162,8 +171,10 @@ export class ReserveSeatAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "hold-seat-action",
   description: "Holds a seat until it is confirmed",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { request: UndoRequestDto },
   output: SeatDto,
   compensateWith: ReleaseSeatAction,
@@ -179,8 +190,10 @@ export class HoldSeatAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "notify-desk-action",
   description: "Tells a person what could not be undone",
+  effect: "read-only",
   input: { request: UndoRequestDto },
 })
 export class NotifyDeskAction {
@@ -190,8 +203,10 @@ export class NotifyDeskAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "reserve-room-action",
   description: "Reserves a room",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { request: UndoRequestDto },
   output: RoomDto,
   compensateWith: ReleaseRoomAction,
@@ -206,8 +221,10 @@ export class ReserveRoomAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "charge-card-action",
   description: "Charges the card",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { request: UndoRequestDto },
   deps: [UndoDesk],
 })
@@ -237,8 +254,10 @@ export class UndoUnhandledWorkflowStart {}
 export class UndoPathWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "reserved-action",
   description: "Reserved",
+  effect: "read-only",
   input: { seat: SeatDto, room: RoomDto },
   output: ReservedDto,
 })

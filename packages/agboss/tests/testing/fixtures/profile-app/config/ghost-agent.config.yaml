@@ -2,4 +2,4 @@ workflows:
   profile-kid-workflow:
     agents:
       ghost-agent:
-        thinking: low
+        thinking: none

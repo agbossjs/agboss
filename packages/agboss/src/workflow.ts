@@ -21,6 +21,7 @@ import type { LoadedRouter } from "./flow/runtime/routers.js";
 import type { DecisionService, DecisionTargetOf } from "./components/decision-model.js";
 import type { ModelProviderType } from "./models/model-provider.decorator.js";
 import type { ContainerOptions } from "./components/container/container.js";
+import type { Clock } from "./infrastructure/clock.js";
 import type { RuntimeContexts } from "./flow/context/runtime-contexts.js";
 import type { IncompatibleResumePolicy } from "./run/resume-guard.js";
 import type { AssembledReplyInterpreter } from "./channels/discovery.js";
@@ -57,6 +58,8 @@ export interface WorkflowServices {
    * defers on the process's variables.
    */
   readonly deferredEnv?: boolean | ((contract: EnvContract) => unknown);
+  /** The application's clock: it counts the timeout of the code of a pause hook and a channel selector (#1462); absent: no cut. */
+  readonly clock?: Clock;
   /**
    * A model `@Reranker`'s chat model (#703), through the application's model gateway with the
    * workflow's chat defaults; absent where no gateway is (describe, the CLI's index).
@@ -117,6 +120,8 @@ export interface AssembledWorkflow<TName extends string = string> {
     /** Its `prompt` as assembly read it (#1347). */
     readonly prompt?: string;
   })[];
+  /** Its `@Rag` classes (describe prints each one's data map, #1470). */
+  readonly ragClasses?: readonly Class[];
   /** Every knowledge base of the workflow (for `npm run rag:index`). */
   readonly knowledgeBases?: (services: WorkflowServices) => readonly {
     readonly name: string;

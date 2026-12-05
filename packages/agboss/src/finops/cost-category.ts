@@ -29,7 +29,7 @@ const CATEGORY_BY_PREFIX: readonly (readonly [string, CostCategory])[] = [
   ["rag:", CostCategory.Rag],
   ["reranker:", CostCategory.Rag],
   ["files:", CostCategory.Files],
-  ["file-masker:", CostCategory.Files],
+  ["file-redactor:", CostCategory.Files],
   ["file-transcriber:", CostCategory.Files],
   ["guardrail:", CostCategory.Guardrails],
   ["pii:", CostCategory.Pii],
@@ -39,7 +39,7 @@ const CATEGORY_BY_PREFIX: readonly (readonly [string, CostCategory])[] = [
 
 /**
  * Category from the caller name: `tool:*` and `action:*` (tools), `memory:*` (memory), `rag:*` and
- * `reranker:*` (rag), `pii:*` (pii), `files:*`, `file-masker:*` and `file-transcriber:*` (files),
+ * `reranker:*` (rag), `pii:*` (pii), `files:*`, `file-redactor:*` and `file-transcriber:*` (files),
  * `arbiter:*` (arbiters), `channel-interpreter:*` (pauses), `guardrail:*` (guardrails),
  * `router:quality:*` and `judge:*` (review), other `router:*` (routing); an agent's own name.
  */

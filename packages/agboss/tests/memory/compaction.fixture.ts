@@ -10,7 +10,6 @@ import {
   inline,
   Ttl,
   DecidedBy,
-  TokenLimit,
   PiiKind,
   PiiPolicy,
   Router,
@@ -61,7 +60,7 @@ export class QueueMemory {}
   compaction: {
     strategy: CompactionStrategy.SingleSummary,
     model: "test/compactor",
-    summaryMaxTokens: TokenLimit.ModelMax,
+    summaryMaxTokens: 1000,
   },
 })
 export class NoteMemory {}
@@ -140,6 +139,7 @@ export class ContactAgent {}
 export class HelpRouter {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "help-desk-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -172,6 +172,7 @@ export class HelpDeskApplication {}
 export class NoteAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "notes-desk-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -214,6 +215,7 @@ export class ArchiveAgent {}
 export class WindowRouter {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "window-desk-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -261,6 +263,7 @@ export class EagerMemory {}
 export class EagerAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "eager-desk-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

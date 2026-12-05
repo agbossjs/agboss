@@ -14,10 +14,29 @@ export {
   type GuardrailComputedOptions,
   type GuardrailRefusal,
   type GuardrailTextOptions,
+  type InjectableBaseOptions,
   type InjectableOptions,
   type ToolHandler,
+  type ToolBaseOptions,
+  type ToolModelCallsOptions,
   type ToolOptions,
 } from "../components/decorators.js";
+export type { StepEffectClass, StepEffectOptions } from "../components/step-effect.js";
+export type {
+  ExternalEffectOptions,
+  PortEffectOptions,
+  RecordedServiceEffect,
+  ServiceEffectClass,
+  ServiceEffectOptions,
+} from "../components/service-effect.js";
+export { Port } from "../components/port.js";
+export {
+  AllowAmbientEffects,
+  AllowInProcessState,
+  type Allowance,
+  type AllowanceKind,
+  type AllowanceOptions,
+} from "../components/allowances.js";
 export {
   GuardrailVerdict,
   type GuardrailContent,
@@ -26,7 +45,7 @@ export {
 export { ToolInterceptor, type ToolInterceptorOptions } from "../tool-interceptors/decorator.js";
 export { AfterTool, BeforeTool } from "../tool-interceptors/hooks.js";
 export { ToolCall, ToolCallDecision } from "../tool-interceptors/decision.js";
-export { TokenLimit, TurnLimit } from "../config/types.js";
+export { TurnLimit } from "../config/types.js";
 export {
   Memory,
   NoMemory,
@@ -73,6 +92,7 @@ export {
   type TokenizeAction,
 } from "../pii/index.js";
 export { type ModelJudgeOptions } from "../components/judge-declaration.js";
+export { type JudgeOwnModelFields } from "../components/judge-model-fields.js";
 export {
   type CodeJudgeOptions,
   type FailedJudgeVerdict,
@@ -83,7 +103,8 @@ export {
   type JudgedOutput,
   type JudgedValueOf,
   type JudgeMetrics,
-  JudgeModel,
+  JudgeChatModel,
+  JudgeDecisionModel,
   type JudgeOptions,
   type JudgeOutputOf,
   type JudgeOutputShape,
@@ -137,7 +158,11 @@ export {
 } from "../components/prompt-source.js";
 export type { PromptVariables } from "../components/prompt-variables.js";
 export { PauseKind, pauseInputOf, type PendingPauseBase } from "../pause/index.js";
-export { type ChannelAsk, type ChannelHandler } from "../channels/channel-handler.js";
+export {
+  type ChannelAsk,
+  type ChannelHandler,
+  type ChannelPollAsk,
+} from "../channels/channel-handler.js";
 export {
   PauseExpiration,
   PauseExpirationKind,

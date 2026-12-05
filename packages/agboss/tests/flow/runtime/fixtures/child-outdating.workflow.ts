@@ -16,6 +16,7 @@ import { onAgent, onStart, toAgent, toFinish } from "../../../helpers/flow.js";
 import { ItemDto, ItemResultDto } from "./fan-out.workflow.js";
 import { ItemCheckWorkflow, ShopExecutionContext, ShopTenantContext } from "./children.workflow.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /**
  * #263 / #271 AC12 — a child in a loop: the picker gives an item, the child checks it, a code router
@@ -63,6 +64,7 @@ export class PickAgainRouter {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "pick-loop-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

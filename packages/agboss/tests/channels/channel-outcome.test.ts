@@ -7,7 +7,7 @@ import { AutoApproveChannel, AutoRejectChannel } from "../../src/channels/test-c
 import { Channel, Tool } from "../../src/components/decorators.js";
 import { ToolApproval } from "../../src/channels/pause-targets.js";
 import { PauseRespondent } from "../../src/pause/respondent.js";
-import { days, Ttl } from "../../src/units/index.js";
+import { days, Ttl, seconds } from "../../src/units/index.js";
 import type { Class } from "../../src/components/injection.js";
 import { Agent } from "../../src/flow/decorators/agent.js";
 import { Workflow } from "../../src/flow/decorators/workflow.js";
@@ -84,6 +84,8 @@ function applicationWith(name: string, channel: Class): Class {
   @Tool({
     name: "refund-card-tool",
     description: "Refunds",
+    effect: "at-least-once",
+    reason: "a test double: a repeat of its step is harmless",
     input: RefundCardInputDto,
     output: RefundCardOutputDto,
     approval: RefundCardToolApproval,
@@ -111,7 +113,11 @@ function applicationWith(name: string, channel: Class): Class {
     version: "1.0.0",
     historyTtl: Ttl.Forever,
     flow: [onStart(RefundWorkflowStart).toAgent(ClerkAgent).toFinish(RefundWorkflowFinish)],
-    defaults: { router: { model: "typesafe/jev-test" } },
+    defaults: {
+      models: { maxTokens: 1000 },
+      actions: { timeout: seconds(30) },
+      router: { model: "typesafe/jev-test" },
+    },
     providers: [RefundDesk],
   })
   class ChannelWorkflow {}

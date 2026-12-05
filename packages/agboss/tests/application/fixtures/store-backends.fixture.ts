@@ -89,6 +89,7 @@ export class UncheckedEffects extends InMemoryFencedEffectRepository {
   static override readonly store: StoreDescriptor = {
     backend: undefined,
     leaseCheck: LeaseCheck.WithoutDoubleChargeProtection,
+    leaseCheckReason: "a test fixture: the lease is read outside the write",
   };
 }
 
@@ -98,6 +99,7 @@ export class UncheckedRedisEffects extends InMemoryFencedEffectRepository {
   static override readonly store: StoreDescriptor = {
     backend: "redis",
     leaseCheck: LeaseCheck.WithoutDoubleChargeProtection,
+    leaseCheckReason: "a test fixture: the lease is read outside the write",
   };
 }
 
@@ -131,6 +133,7 @@ export class UncheckedCalls extends InMemoryOutboundCallRepository {
   static override readonly store: StoreDescriptor = {
     backend: undefined,
     leaseCheck: LeaseCheck.WithoutDoubleChargeProtection,
+    leaseCheckReason: "a test fixture: the lease is read outside the write",
   };
 }
 
@@ -139,6 +142,7 @@ export class UncheckedRedisCalls extends InMemoryOutboundCallRepository {
   static override readonly store: StoreDescriptor = {
     backend: "redis",
     leaseCheck: LeaseCheck.WithoutDoubleChargeProtection,
+    leaseCheckReason: "a test fixture: the lease is read outside the write",
   };
 }
 

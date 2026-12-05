@@ -83,7 +83,12 @@ export type PauseReplacementInput = Pick<
 };
 
 /** What a replacement never keeps of the old pause: its reference, its assignees and its channel (the replacement says its own). */
-const ALWAYS_DROPPED: readonly string[] = ["externalRef", "assignees", "channel"];
+const ALWAYS_DROPPED: readonly string[] = [
+  ...["externalRef", "assignees", "channel"],
+  // #1492: the replacement is unsent: it is polled only once its own send returned, never on the old pause's schedule
+  ...["nextPollAt", "pollClaimedUntil", "pollClaimToken", "pollAttempts"],
+  ...["pollConsecutiveFailures", "lastPolledAt"],
+];
 
 /** What a replacement that sets a deadline does not keep either: the old deadline, its source and its reminder. */
 const DEADLINE_KEYS: readonly string[] = ["expiresAt", "expiryBound", "remindAt"];

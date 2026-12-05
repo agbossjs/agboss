@@ -41,6 +41,7 @@ const errorsOf = (workflow: abstract new () => unknown, code: string): readonly 
 class DraftHistoryAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "no-draft-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -85,6 +86,7 @@ class ResearchDraftAgent {}
 class ResearchAgainAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "stale-draft-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -111,6 +113,7 @@ class StaleDraftWorkflow {}
 class LimitlessAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "bad-limit-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

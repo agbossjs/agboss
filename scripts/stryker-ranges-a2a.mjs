@@ -20,6 +20,8 @@ export function a2aTasksShard() {
       "src/a2a/tasks/task-status.ts",
       "src/a2a/tasks/a2a-task-projection.ts",
       "src/a2a/tasks/a2a-task-repair.ts",
+      // #1471: the claim of an unstarted task's id, before its execution begins
+      "src/a2a/tasks/a2a-task-claim.ts",
       // #808: the server's admission of a request, its caller and owned task, the end of a task
       // no execution can start under, and the wake-ups of a task's waiters
       "src/a2a/tasks/task-changes.ts",
@@ -131,6 +133,10 @@ export function streamShard() {
       "src/models/{chat-openai,usage-once,event-stream-lines,served-by}.ts",
       "src/a2a/server/a2a-{sse-write,subscriber-queue,artifact-view}.ts",
       "src/models/calls/event-stream-guard.ts",
+      // #1462: the whole stream's ceiling of a transport's call
+      "src/models/transport/transport-stream-limits.ts",
+      // #1298: a transport's settled usage checked before the breaker is told
+      "src/models/transport/usage-shape.ts",
       // #1399: what a stream that failed mid-way had spent — the record, the error's carrier, the counter
       "src/finops/partial-usage.ts",
       "src/models/transport/stream-partial.ts",

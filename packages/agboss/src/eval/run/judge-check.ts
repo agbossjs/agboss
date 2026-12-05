@@ -8,13 +8,16 @@ import {
   type JudgeVerdict,
   type RunnableJudge,
 } from "../../components/judge-decorators.js";
+import type { PromptLoader } from "../../components/prompt-render.js";
 import { checkedJudgeOf, loadedCriterionOf } from "../../components/judge-parts.js";
 import type { DtoClass } from "../../dto/types.js";
-import { totalCost, type UsageRecord } from "../../finops/usage.js";
+import { totalCost, totalTokens, type UsageRecord } from "../../finops/usage.js";
 import { plainOutputClassOf } from "../../flow/finish-output.js";
 import { isJudgedBy, judgedShapeOf } from "../../flow/analyse/rules/text-agents.js";
 import { runInFrame } from "../../flow/context/frame.js";
 import type { ToolCallRecord } from "../../flow/runtime/tool-calls.js";
+import type { RagCallRecord } from "../../flow/runtime/rag-calls.js";
+import type { HistoryTurn } from "../../flow/runtime/history.js";
 import { modelReadingMaskOf } from "../../pii/model-boundary.js";
 import { meteredModel } from "../../graph/agent-loop/judge-model.js";
 import { DEFAULT_MODEL_ALIAS } from "../../models/model-cascade.js";
@@ -23,10 +26,12 @@ import type { Class } from "../../components/injection.js";
 import { judgeBindingOf, type JudgeBinding } from "../../llm/registry.js";
 import { ModelKind } from "../../models/model-kind.js";
 import type { EvalModelUse } from "./ran-on.js";
+import { judgeThroughReplay, markVerdict, type JudgeReplayAsk } from "../replay/judge-replay.js";
 import { CheckStatus } from "../suite/checks.js";
 
 import { judgeFrameOf, type JudgedExecution } from "./case-frame.js";
 import { EvalCheckKind, type EvalCheckResult } from "./report.js";
+import type { TurnToolCalls } from "./trajectory.js";
 
 /**
  * A `@Judge` at run time (#396 PR 2): the judge on the output of the finish the case's last
@@ -44,6 +49,12 @@ export interface JudgedTurn extends JudgedExecution {
   /** The last turn's start line (`start <name>: <input>`). */
   readonly task: string;
   readonly toolCalls: readonly ToolCallRecord[];
+  /** The tool calls of every turn of the case, each turn by its place in the case's `turns`, the last one's included (#886). */
+  readonly toolCallsByTurn: readonly TurnToolCalls[];
+  /** What the knowledge bases gave every agent of the turn's execution tree, in the order the searches ran (#887). */
+  readonly retrievals: readonly RagCallRecord[];
+  /** The thread's turns before the last one (#887). */
+  readonly history: readonly HistoryTurn[];
 }
 
 /** The output class of the finish a run ended at; undefined = not a finish of the workflow. */
@@ -98,26 +109,36 @@ const verdictResult = (
   status: verdict.passed ? CheckStatus.Passed : CheckStatus.Failed,
   ...(verdict.passed ? {} : { reason: verdict.reason }),
   ...(verdict.metrics === undefined ? {} : { metrics: verdict.metrics }),
-  ...(spent.length === 0 ? {} : { spentUsd: totalCost(spent) }),
+  ...(spent.length === 0 ? {} : { spentUsd: totalCost(spent), spentTokens: totalTokens(spent) }),
 });
 
-/** Runs one judge check on a case's last turn. */
-export async function runJudgeCheck(
+/** What one judge gave on a turn: its verdict and what the judge's calls cost. */
+export interface JudgedVerdict {
+  readonly verdict: JudgeVerdict;
+  readonly spent: readonly UsageRecord[];
+}
+
+/** A turn the judge does not judge (`why`) or whose judge threw: no verdict, never a failed answer. */
+export class JudgeGaveNoVerdict extends Error {
+  override name = "JudgeGaveNoVerdict";
+}
+
+/**
+ * The judge's verdict on a turn, or a rejection with `JudgeGaveNoVerdict` (the turn is not one the judge
+ * judges) or the judge's own error: the Judge Gate (#871) must tell a judge that failed an answer from a
+ * run that gave no verdict at all.
+ */
+export async function judgeVerdictOn(
   deps: AppDeps,
   judge: Class<object>,
   turn: JudgedTurn,
   suiteProvider?: Class,
-): Promise<EvalCheckResult> {
+  loader?: PromptLoader,
+): Promise<JudgedVerdict> {
   const { meta } = checkedJudgeOf(`eval judge`, judge);
   const output = turn.finish === undefined ? undefined : finishOutputOf(deps, turn.finish.name);
   const why = notJudged(meta, output, turn.finish?.name);
-  if (why !== undefined || output === undefined)
-    return {
-      check: meta.name,
-      kind: EvalCheckKind.Judge,
-      status: CheckStatus.Failed,
-      reason: why ?? "no output",
-    };
+  if (why !== undefined || output === undefined) throw new JudgeGaveNoVerdict(why ?? "no output");
   const spent: UsageRecord[] = [];
   const binding = bindingOf(deps, meta, suiteProvider);
   // a judge's calls are the yardstick's, not the candidate's: recorded as `judgeUsd`, never billed
@@ -129,22 +150,65 @@ export async function runJudgeCheck(
     modelReadingMaskOf(deps.pii?.workflowPolicies),
   );
   const handler = deps.container.get(judge) as RunnableJudge;
-  const declared = await loadedCriterionOf(meta);
+  const declared = await loadedCriterionOf(meta, loader);
   const input: AnyJudgeInput = {
     variant: output,
     output: turn.output,
     task: turn.task,
     attempt: 0,
     toolCalls: turn.toolCalls,
+    retrievals: turn.retrievals,
+    history: turn.history,
     files: [],
   };
   const frame = judgeFrameOf(deps, turn, { type: judge, name: meta.name });
+  const verdict = await runInFrame(frame, () =>
+    verdictOfJudge(
+      { name: meta.name, handler, declared, binding, maxModelCalls: meta.maxModelCalls },
+      input,
+      model,
+    ),
+  );
+  return { verdict, spent };
+}
+
+/** Runs one judge check on a case's last turn; a model judge's verdict may come from the replay cache (#863). */
+export async function runJudgeCheck(
+  deps: AppDeps,
+  judge: Class<object>,
+  turn: JudgedTurn,
+  suiteProvider?: Class,
+  loader?: PromptLoader,
+  replay?: JudgeReplayAsk,
+): Promise<EvalCheckResult> {
+  const { meta } = checkedJudgeOf(`eval judge`, judge);
+  const live = (): Promise<EvalCheckResult> =>
+    liveJudgeCheck(deps, judge, turn, suiteProvider, loader);
+  // a judge with code may call anything: its verdict is never kept
+  return replay === undefined || isCodeJudge(meta)
+    ? live()
+    : judgeThroughReplay(replay, meta.name, turn, live);
+}
+
+async function liveJudgeCheck(
+  deps: AppDeps,
+  judge: Class<object>,
+  turn: JudgedTurn,
+  suiteProvider?: Class,
+  loader?: PromptLoader,
+): Promise<EvalCheckResult> {
+  const { meta } = checkedJudgeOf(`eval judge`, judge);
   try {
-    const verdict = await runInFrame(frame, () =>
-      verdictOfJudge({ name: meta.name, handler, declared, binding }, input, model),
-    );
-    return verdictResult(meta.name, verdict, spent);
+    const { verdict, spent } = await judgeVerdictOn(deps, judge, turn, suiteProvider, loader);
+    return markVerdict(verdictResult(meta.name, verdict, spent));
   } catch (error) {
+    if (error instanceof JudgeGaveNoVerdict)
+      return {
+        check: meta.name,
+        kind: EvalCheckKind.Judge,
+        status: CheckStatus.Failed,
+        reason: error.message,
+      };
     const reason = `${meta.name} threw: ${error instanceof Error ? error.message : String(error)}`;
     return { check: meta.name, kind: EvalCheckKind.Judge, status: CheckStatus.Failed, reason };
   }

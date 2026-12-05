@@ -444,6 +444,16 @@ describe("#633: the drain", () => {
     expect(mocks.forgetTree).not.toHaveBeenCalled();
   });
 
+  it("#1238: a take whose cancel mark cannot be read rejects the resume: no pass runs, no answer is taken", async () => {
+    const { moves } = partsOf();
+    mocks.endedAtTake.mockRejectedValue(new Error("mark unreadable"));
+
+    await expect(moves.resumed(answerOf("1.0.0"), call)).rejects.toThrow("mark unreadable");
+    expect(mocks.treeResumeNow).not.toHaveBeenCalled();
+    expect(mocks.markTaken).not.toHaveBeenCalled();
+    expect(mocks.observedPass).not.toHaveBeenCalled();
+  });
+
   it("a resume whose answers cannot be read: the lease given back, the error thrown", async () => {
     const { moves, lease } = partsOf();
     mocks.treeResumeNow.mockRejectedValue(new Error("checkpoint unreadable"));

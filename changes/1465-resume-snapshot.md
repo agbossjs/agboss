@@ -1,0 +1,6 @@
+---
+section: Added
+issue: 1465
+---
+
+**`describe --json` carries the resume snapshot** (#1465, ADR-0043): `snapshotFormatVersion: 2`, a `snapshotHash` and, per workflow, `resumeContracts` — the path scope's reachable states at every node, what each node reads, what each edge writes, every DTO's schema, the open-undo contract of each undoable action, the agent loop's tools and answer variants, the contexts' schemas, the launches in their ticket order, the `.onError` table, a router's routes, a child's finishes, the PII policies and the ceilings. `snapshotHash` hashes these facts and nothing else, so a prompt edit keeps it. A new pure relation, `restingProblems(old, new, { workflow, node })`, answers whether an execution resting at a node of one snapshot may continue under another: the path-scope analysis started in mid-path over the new graph, every persisted channel checked (`[resume.incompatible-scope]`, `[resume.missing-value]`, `[resume.incompatible-answer]`, `[resume.incompatible-compensation]`, `[resume.incompatible-agent-loop]`, `[resume.incompatible-context]`, `[resume.incompatible-launch]`, `[resume.incompatible-routing]`, `[resume.pii-policy-changed]`, `[resume.tightened-limit]`, `[resume.node-removed]`, …). A renamed node is a removed one.

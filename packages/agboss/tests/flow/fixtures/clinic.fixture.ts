@@ -17,6 +17,7 @@ import { WorkflowStartTextDto } from "./dtos.js";
 import { onStart } from "./paths.js";
 import { Observer, inline, Ttl } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #261 PR 3 — a clinic: the project's tenant level (its units) and execution level (the clinician
@@ -107,6 +108,7 @@ export class BedsDto {
 @Tool({
   name: "free-beds-tool",
   description: "Free beds in the clinician's unit",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: BedQueryDto,
   output: BedsDto,
   deps: [ClinicExecutionContext, UnitDirectoryService],
@@ -135,6 +137,7 @@ export class FreeBedsTool {
 @Tool({
   name: "book-bed-tool",
   description: "Books a bed",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   approval: OwnerToolApproval,
   input: BedQueryDto,
   output: BedsDto,
@@ -170,8 +173,10 @@ export class BedAgent {}
 
 /** The base tokens give the declared levels too; `ApplicationContext` is the instance's one object. */
 @Action({
+  timeout: seconds(30),
   name: "audit-bed-action",
   description: "Audits the request",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   deps: [TenantContext, ApplicationContext, ExecutionContext],
 })
 export class AuditBedAction {

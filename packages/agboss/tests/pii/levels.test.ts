@@ -200,6 +200,7 @@ class LevelFinish {}
 class LevelAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "lv-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

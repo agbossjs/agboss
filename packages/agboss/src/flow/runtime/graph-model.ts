@@ -1,12 +1,11 @@
 import type { FlowNodeKind, FlowPath } from "../ast.js";
 import { ComponentKind } from "./records.js";
-import { ExecutionCancelledError } from "../../core/errors.js";
 import { ExecutionError } from "../../core/error-families/run-errors.js";
 import type { Class } from "../../components/injection.js";
 import type { DtoClass } from "../../dto/types.js";
 import type { ErrorRecord } from "../../core/error-record.js";
 import { bestHandlerOf } from "./error-handler-rank.js";
-import { isHandOverRecord } from "../../core/error-families/hand-over.js";
+import { isHandOverRecord, isNoHandlerRecord } from "../../core/error-families/hand-over.js";
 import type { FlowAnalysis } from "../analyse/analyse.js";
 import type { ResolvedField } from "../analyse/fields.js";
 import { EdgeKind, type FlowEdge, type FlowNode } from "../analyse/flow-graph.js";
@@ -231,12 +230,6 @@ const ACTION_WRAPPER_CODE = "step.action";
 /** The code every framework error has: a handler on it says nothing about the original's own class. */
 const FRAMEWORK_CODE = "agboss";
 
-/** A record of a cancel (`execution.cancelled`, or a fenced write after it): no `.onError` takes it (#1413). */
-const isCancelRecord = (record: ErrorRecord): boolean =>
-  record.lineage.some(
-    (code) => code === ExecutionCancelledError.code || code === ExecutionError.CancelFenced.code,
-  );
-
 /**
  * The `.onError` handler of a failure: the one whose class matches most specifically — nearest in
  * the error's class line, then nearest in its cause chain; `.onError(Error, …)` only when nothing
@@ -252,7 +245,7 @@ export function errorHandlerOf(
   if (
     record.code === ExecutionError.CompensationFailed.code ||
     isHandOverRecord(record) ||
-    isCancelRecord(record)
+    isNoHandlerRecord(record)
   )
     return undefined;
   const original = record.lineage[0] === ACTION_WRAPPER_CODE ? record.cause : undefined;

@@ -146,7 +146,7 @@ describe("#397 PR 2: a run's trace in the artifact", () => {
 
     const report = await runSuiteOn(built, TracedEvalSuite, { runs: 1 });
 
-    expect(report.schemaVersion).toBe(5);
+    expect(report.schemaVersion).toBe(6);
     expect(report.cases[0]?.expectation).toEqual({
       requiredTools: [{ tool: "get-order-tool", input: { orderId: "9" } }],
       forbiddenTools: ["delete-order-tool"],
@@ -188,7 +188,7 @@ describe("#397 PR 2: a run's trace in the artifact", () => {
 
     const report = await runSuiteOn(built, TracedEvalSuite, { runs: 1, profile: "cheaper" });
 
-    expect(report.schemaVersion).toBe(5);
+    expect(report.schemaVersion).toBe(6);
     expect(report.profile).toBe("cheaper");
     expect(report.agbossVersion).toBe(frameworkVersion());
     expect(report.models).toEqual([

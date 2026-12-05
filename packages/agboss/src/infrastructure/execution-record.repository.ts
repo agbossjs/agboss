@@ -1,3 +1,15 @@
+import { erasedTurns, ownedThreadsOf, reachedRuns, withErasedHistory } from "./turn-store-erase.js";
+import { scopeKeysOf } from "./in-memory-erase.js";
+import {
+  type ErasureReach,
+  type ErasureScope,
+  type ErasureTarget,
+  type StoreErasure,
+} from "./execution-erasure.js";
+import { ActorTurnRecords } from "./actor-turn-records.js";
+import type { ScopeKeys } from "./sqlite/sqlite-erase-by-map.js";
+import type { DataMap } from "./data-map.js";
+import { EXECUTION_RECORD_DATA_MAP } from "./store-data-maps.js";
 import { assertPauseAnswerInstants } from "./pause-answer-instants.js";
 import { statusPageOf, type ExecutionRecordStatusQuery } from "./execution-record-status-page.js";
 import { ExecutionRecordRepository } from "./execution-record-contract.js";
@@ -7,9 +19,9 @@ export { ExecutionRecordRepository } from "./execution-record-contract.js";
 export type { ExecutionRecordStatusQuery } from "./execution-record-status-page.js";
 import {
   createSqliteTurnStore,
+  type BuildStore,
   memoryStatusLog,
   pauseAnswerEntryOf,
-  type ConfigSnapshot,
   type NewSummary,
   type NewTurn,
   type NewThread,
@@ -21,10 +33,9 @@ import {
   type TurnOutcome,
   type TurnStore,
   type TurnTree,
-  type VersionScore,
 } from "../turns/index.js";
 import { IN_MEMORY_DATABASE, InMemoryDatabase } from "./in-memory-database.js";
-import { inMemoryInterruptedOf } from "./in-memory-cancel-mark.js";
+import { inMemoryInterruptedOf } from "./in-memory-tree-fence.js";
 import type { EndedTree } from "./execution-audit-log.repository.js";
 import { Injectable } from "../components/decorators.js";
 import type { PauseAnswerRecord } from "../flow/runtime/execution-record.js";
@@ -41,16 +52,33 @@ export type AnswerArgs = Parameters<ExecutionRecordRepository["savePauseAnswer"]
 const NO_MARKS = (): boolean => false;
 
 /** The records kept in a Turn store: what the built-in default and the SQLite ones build on. */
-export class TurnStoreRecordRepository extends ExecutionRecordRepository {
+export class TurnStoreRecordRepository extends ActorTurnRecords {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_RECORD_DATA_MAP;
+
   /**
    * `isInterrupted` reads a tree's stop and cancel marks on the lease store's backend, inside the
    * Turn store's write (#1341b); a Turn store off that backend sees none (`NO_MARKS`).
    */
   constructor(
-    private readonly store: TurnStore,
+    protected readonly store: TurnStore,
     private readonly isInterrupted: (tree: TurnTree) => boolean = NO_MARKS,
+    private readonly scopeKeys?: (scope: ErasureScope) => ScopeKeys,
+    memory?: InMemoryDatabase,
   ) {
-    super();
+    super(memory);
+  }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  eraseData(target: ErasureTarget): Promise<StoreErasure> {
+    return erasedTurns(this.store, target, this.scopeKeys?.(target.scope));
+  }
+
+  /** The runs the scope reaches through the thread-owner and turn tables (#1471): trees whose fence row has no keys. */
+  reachOfScope(
+    ...args: Parameters<ErasureReach["reachOfScope"]>
+  ): ReturnType<ErasureReach["reachOfScope"]> {
+    return reachedRuns(this.store, ...args);
   }
 
   ping(): Promise<void> {
@@ -100,32 +128,11 @@ export class TurnStoreRecordRepository extends ExecutionRecordRepository {
   findByTenantIdAndRunId(tenantId: string, runId: string): Promise<Turn | undefined> {
     return this.store.findByTenantIdAndRunId(tenantId, runId);
   }
-  byVersion(workflow: string, promptVersion: string, limit: number): Promise<Turn[]> {
-    return this.store.byVersion(workflow, promptVersion, limit);
-  }
-  unscored(workflow: string, promptVersion: string | undefined, limit: number): Promise<Turn[]> {
-    return this.store.unscored(workflow, promptVersion, limit);
-  }
   deleteIdleThreads(cutoffs: ReadonlyMap<string, Date>, isEnded: EndedTree): Promise<number> {
     return this.store.deleteIdleThreads(cutoffs, isEnded);
   }
-  saveScore(turnId: string, judge: string, score: number): Promise<void> {
-    return this.store.saveScore(turnId, judge, score);
-  }
-  meanScore(turnIds: readonly string[]): Promise<number | null> {
-    return this.store.meanScore(turnIds);
-  }
-  summary(workflow: string): Promise<VersionScore[]> {
-    return this.store.summary(workflow);
-  }
-  rememberConfig(...args: Parameters<TurnStore["rememberConfig"]>): Promise<{ drift: boolean }> {
-    return this.store.rememberConfig(...args);
-  }
-  configSnapshots(workflow: string, version: string): Promise<ConfigSnapshot[]> {
-    return this.store.configSnapshots(workflow, version);
-  }
-  recentOriginals(workflow: string, limit: number): Promise<Turn[]> {
-    return this.store.recentOriginals(workflow, limit);
+  get builds(): BuildStore {
+    return this.store;
   }
   uncovered(tenantId: string, threadId: string, memory: string): Promise<Turn[]> {
     return this.store.uncovered(tenantId, threadId, memory);
@@ -169,16 +176,27 @@ export class TurnStoreRecordRepository extends ExecutionRecordRepository {
  */
 @Injectable({ deps: [Clock, IdGenerator, IN_MEMORY_DATABASE] })
 export class InMemoryExecutionRecordRepository extends TurnStoreRecordRepository {
+  readonly #database: InMemoryDatabase;
+
   constructor(
     clock: Clock,
     idGenerator: IdGenerator,
     database: InMemoryDatabase = new InMemoryDatabase(),
   ) {
-    const log: StatusLog = memoryStatusLog(database.statusTransitions);
+    const log: StatusLog = memoryStatusLog(database.statusTransitions, database.actors.guard);
     super(
       createSqliteTurnStore(":memory:", () => clock.now(), mintedThreadIdsOf(idGenerator), log),
       // the marks are the in-memory lease store's, read in the finish's synchronous step (#1341b)
       inMemoryInterruptedOf(database),
+      (scope) => scopeKeysOf(database, scope),
+      database,
     );
+    this.#database = database;
+  }
+
+  /** The turn tables' erasure, and the thread status history of the threads it reached. */
+  override async eraseData(target: ErasureTarget): Promise<StoreErasure> {
+    const owned = ownedThreadsOf(this.store, target.scope);
+    return withErasedHistory(this.#database, target, await super.eraseData(target), owned);
   }
 }

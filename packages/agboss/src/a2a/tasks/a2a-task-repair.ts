@@ -9,6 +9,7 @@ import {
   type A2ATaskStatus,
 } from "../../infrastructure/a2a-task.repository.js";
 import type { Milliseconds } from "../../units/index.js";
+import { claimedUnstarted } from "./a2a-task-claim.js";
 import { taskChanged } from "./task-changes.js";
 import { durableStatusOf } from "./task-status.js";
 
@@ -76,8 +77,7 @@ async function lostStartOf(
 ): Promise<A2ATaskStatus | undefined> {
   const { control, startTimeout } = parts;
   if (!(now.getTime() - task.acceptedAt.getTime() >= startTimeout)) return undefined;
-  if (await control.claimExecutionId({ executionId: task.taskId, tenantId: task.tenantId }))
-    return START_LOST;
+  if (await claimedUnstarted(control, task)) return START_LOST;
   const requestedAt = task.status.cancelRequestedAt;
   if (requestedAt !== undefined)
     return now.getTime() - requestedAt.getTime() >= startTimeout ? START_LOST : undefined;

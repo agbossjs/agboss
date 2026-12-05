@@ -51,6 +51,9 @@ export const INSTANT_REFUSAL_CASES: readonly Case[] = [
         remindAt: { ...made(), remindAt: INVALID() },
         maxExpiresAt: { ...made(), maxExpiresAt: INVALID() },
         boundAt: { ...made(), boundAt: INVALID() },
+        nextPollAt: { ...made(), nextPollAt: INVALID() },
+        pollClaimedUntil: { ...made(), pollClaimedUntil: INVALID() },
+        lastPolledAt: { ...made(), lastPolledAt: INVALID() },
         "trail[0].at": {
           ...made(),
           trail: [{ action: "opened" as const, at: INVALID(), target: "refund-tool-approval" }],

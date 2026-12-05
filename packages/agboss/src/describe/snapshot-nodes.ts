@@ -2,7 +2,6 @@ import { toolInterceptorsAt } from "./tool-interceptors.js";
 import { memoryPlanOf, readerOf } from "../memory/plan.js";
 import type { UncompactedTurns } from "../memory/memory.decorator.js";
 import { promptTextOf } from "../components/prompt-render.js";
-import { DEFAULT_MAX_TOKENS } from "../config/types.js";
 import type { RagScope } from "../rag/types.js";
 import { DecidedBy, isCodeRouter, routesOf } from "../flow/decorators/router.js";
 import { declarationOf } from "../flow/decorators/declaration.js";
@@ -51,7 +50,8 @@ export interface AgentSnapshot {
   /** The model provider its model resolves to (#266). */
   readonly provider: string;
   readonly reasoning: string;
-  readonly maxTokens: number | "max";
+  /** `undefined` only where assembly refuses (`[limits.max-tokens-required]`, #1462). */
+  readonly maxTokens: number | undefined;
   readonly maxModelCalls: number;
   readonly maxToolCalls: number;
   /** What its model reads of one tool result (a tool without its own) and knowledge block, in bytes (#336). */
@@ -126,7 +126,7 @@ function modelSettingsOf(
     model: agent.model,
     provider: providers.get(`agents.${name}`) ?? "",
     reasoning: thinking === undefined ? "provider" : reasoningLabel(reasoningOfThinking(thinking)),
-    maxTokens: agent.maxTokens ?? defaults.models.maxTokens ?? DEFAULT_MAX_TOKENS,
+    maxTokens: agent.maxTokens ?? defaults.models.maxTokens,
     maxModelCalls: limits.modelCalls,
     maxToolCalls: limits.toolCalls,
     maxResultSize: defaultMaxResultSizeOf(defaults.tools?.maxResultSize),

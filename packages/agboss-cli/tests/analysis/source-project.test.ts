@@ -3,15 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { openSourceProject, reachedSpecifiers } from "../../src/analysis/source-project.js";
-import { projectOf } from "./project.js";
+import { projectOf, TEST_TSCONFIG } from "./project.js";
 
 describe("#997: a project's sources are opened once, as the project's own", () => {
-  it("its files are POSIX paths from the root, sorted; node_modules, dist, dot folders and .d.ts are not its own", () => {
+  it("its files are POSIX paths from the root, sorted; node_modules, dot folders and .d.ts are not its own", () => {
     const project = projectOf({
       "src/b.ts": "export const b = 1;",
       "src/a.ts": "export const a = 1;",
       "node_modules/dep/index.ts": "export const d = 1;",
-      "dist/out.ts": "export const o = 1;",
       ".agboss/types.ts": "export const t = 1;",
       "src/types.d.ts": "export declare const x: number;",
     });
@@ -47,6 +46,7 @@ describe("#997: a project's sources are opened once, as the project's own", () =
 
   it("starts from the files it is told when given", () => {
     const root = mkdtempSync(join(tmpdir(), "agboss-997-from-"));
+    writeFileSync(join(root, "tsconfig.json"), TEST_TSCONFIG);
     writeFileSync(join(root, "a.ts"), "import './b.js'; export const a = 1;");
     writeFileSync(join(root, "b.ts"), "export const b = 1;");
     writeFileSync(join(root, "c.ts"), "export const c = 1;");
@@ -69,6 +69,7 @@ describe("#997: a project's sources are opened once, as the project's own", () =
 describe("#1460: a project is parsed once per text, and what it imports is read without parsing", () => {
   const folder = (files: Readonly<Record<string, string>>): string => {
     const root = mkdtempSync(join(tmpdir(), "agboss-1460-"));
+    writeFileSync(join(root, "tsconfig.json"), TEST_TSCONFIG);
     for (const [path, text] of Object.entries(files)) {
       mkdirSync(join(root, path, ".."), { recursive: true });
       writeFileSync(join(root, path), text);

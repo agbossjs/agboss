@@ -1,4 +1,9 @@
-import type { EvalCaseReport, EvalRunReport, EvalRunResult } from "@agboss/core/eval";
+import type {
+  EvalCaseReport,
+  EvalPassOutcome,
+  EvalRunReport,
+  EvalRunResult,
+} from "@agboss/core/eval";
 import { firstFailureOfCase } from "../run-report.js";
 import { ATTEMPT_SYMBOLS, attemptStatusOf } from "./attempts.js";
 import { element, type HtmlElement } from "./html.js";
@@ -47,14 +52,25 @@ function dotOf(caseIndex: number, result: EvalRunResult): HtmlElement {
 const badge = (text: string, tone: string): HtmlElement =>
   element("span", { class: `badge badge-${tone}` }, [text]);
 
+/** pass@k or pass^k as a badge: an unknown one (skipped runs, none passed) is neutral, never passed or failed (#864). */
+function outcomeBadge(label: string, outcome: EvalPassOutcome): HtmlElement {
+  if (outcome === "unknown") return badge(`${label} unknown`, "neutral");
+  return badge(`${label} ${outcome ? "yes" : "no"}`, outcome ? "passed" : "failed");
+}
+
+/** How many runs ran and passed; the skipped ones, and why, when there are some. */
+function runsText(found: EvalCaseReport): string {
+  const ran = `${String(found.passed)} of ${String(found.executed)} runs passed`;
+  if (found.skipped === 0) return ran;
+  return `${ran}; ${String(found.skipped)} of ${String(found.planned)} planned skipped (${found.stopReason ?? "not run"})`;
+}
+
 function badgesOf(found: EvalCaseReport, k: string): HtmlElement {
   return element("p", { class: "badges" }, [
-    badge(`pass@${k} ${found.passAtK ? "yes" : "no"}`, found.passAtK ? "passed" : "failed"),
-    badge(`pass^${k} ${found.passHatK ? "yes" : "no"}`, found.passHatK ? "passed" : "failed"),
+    outcomeBadge(`pass@${k}`, found.passAtK),
+    outcomeBadge(`pass^${k}`, found.passHatK),
     found.isUnstable && badge("unstable", "unstable"),
-    element("span", { class: "muted" }, [
-      `${String(found.passed)} of ${String(found.runs)} runs passed`,
-    ]),
+    element("span", { class: "muted" }, [runsText(found)]),
   ]);
 }
 
@@ -78,7 +94,7 @@ function caseEntry(
     {
       class: "case",
       id: anchor,
-      "data-passes-all": String(found.passHatK),
+      "data-passes-all": String(found.passHatK === true),
       "data-unstable": String(found.isUnstable),
     },
     [
@@ -98,6 +114,7 @@ function caseEntry(
             result,
             isTimelineShown(found, view.timelines),
             view.runExtrasOf?.(index, found, result),
+            view.timelineHrefOf?.(index, result.run),
           ),
         ),
       ]),
@@ -131,7 +148,7 @@ function filtersOf(report: EvalRunReport): HtmlElement {
       filterButton(
         CaseFilter.Failing,
         `Not pass^${k}`,
-        cases.filter((found) => !found.passHatK).length,
+        cases.filter((found) => found.passHatK !== true).length,
       ),
       filterButton(
         CaseFilter.Unstable,

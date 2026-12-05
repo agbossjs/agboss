@@ -10,40 +10,66 @@ import {
 } from "../fixtures/kit.fixture.js";
 import { onStart, toAction } from "../fixtures/paths.js";
 import { Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
-/** `[flow.path-too-deep]` (#272 AC10): a warning past 4 levels, an error under strict. */
+/** `[flow.path-too-deep]` (#272 AC10): a warning past 4 levels, an error where `gates.yaml` promotes warnings. */
 
 class DeliveryError extends Error {}
 
-@Action({ name: "deep-1-action", description: "Level 1" })
+@Action({
+  timeout: seconds(30),
+  name: "deep-1-action",
+  description: "Level 1",
+  effect: "read-only",
+})
 class Deep1Action {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-2-action", description: "Level 2" })
+@Action({
+  timeout: seconds(30),
+  name: "deep-2-action",
+  description: "Level 2",
+  effect: "read-only",
+})
 class Deep2Action {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-3-action", description: "Level 3" })
+@Action({
+  timeout: seconds(30),
+  name: "deep-3-action",
+  description: "Level 3",
+  effect: "read-only",
+})
 class Deep3Action {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-4-action", description: "Level 4" })
+@Action({
+  timeout: seconds(30),
+  name: "deep-4-action",
+  description: "Level 4",
+  effect: "read-only",
+})
 class Deep4Action {
   async execute(): Promise<void> {
     await Promise.resolve();
   }
 }
 
-@Action({ name: "deep-5-action", description: "Level 5" })
+@Action({
+  timeout: seconds(30),
+  name: "deep-5-action",
+  description: "Level 5",
+  effect: "read-only",
+})
 class Deep5Action {
   async execute(): Promise<void> {
     await Promise.resolve();
@@ -64,6 +90,7 @@ const workflowNesting = (
   maxPathDepth?: number,
 ): abstract new () => unknown => {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "nesting-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -91,7 +118,7 @@ const tooDeep = {
   nodes: ["deep-5-action"],
 };
 
-describe("AC10: path too deep — warning, strict error", () => {
+describe("AC10: path too deep — a warning of the language", () => {
   it("a path exactly 4 levels deep passes", () => {
     expect(checkWorkflow(workflowNesting(fourLevels))).toMatchObject({ errors: [], warnings: [] });
   });
@@ -103,11 +130,11 @@ describe("AC10: path too deep — warning, strict error", () => {
     });
   });
 
-  it("under strict the warning is an error", () => {
-    expect(checkWorkflow(workflowNesting(fiveLevels), { strict: true })).toMatchObject({
-      errors: [tooDeep],
-      warnings: [],
-    });
+  it("the analyser takes no strict option: one verdict, a warning is never an error (#1464)", () => {
+    // @ts-expect-error `strict` is gone from AnalyseOptions: only the gate promotes a warning
+    const result = checkWorkflow(workflowNesting(fiveLevels), { strict: true });
+
+    expect(result).toMatchObject({ errors: [], warnings: [tooDeep] });
   });
 
   it("the limit is set in executionLimits.maxPathDepth", () => {

@@ -11,6 +11,7 @@ export function secretViolations(application: string, storage: AssembledStorage)
     ["previousIdempotencySecret", meta.previousIdempotencySecret],
     ["piiSecret", meta.piiSecret],
     ["previousPiiSecret", meta.previousPiiSecret],
+    ["anonymisationSecret", meta.anonymisationSecret],
   ] as const;
   const variables = keys.flatMap(([secret, ref]) =>
     ref === undefined ? [] : [[secret, variableOfSecretRef(ref)] as const],

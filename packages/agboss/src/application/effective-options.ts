@@ -16,7 +16,7 @@ import type { EnvContract } from "../environments/env-ref.js";
 import { isModelProviderClass, modelProviderOf } from "../models/model-provider.decorator.js";
 import type { ModelProviderType } from "../models/model-provider.decorator.js";
 import type { AssembledWorkflow } from "../workflow.js";
-import type { ApplicationAssembly, AssemblyReplacements } from "./assembly-options.js";
+import type { ApplicationAssembly } from "./assembly-options.js";
 import {
   declaredOptionsOf,
   type ApplicationDeclaration,
@@ -41,14 +41,15 @@ import { withIsolatedStorage } from "./isolated-storage.js";
 async function effectiveOptionsOf(
   declaration: Pick<ApplicationDeclaration, "options" | "written">,
   folded: FoldedConfig,
-  replacements: AssemblyReplacements = {},
+  assembly: ApplicationAssembly,
 ): Promise<ApplicationOptions> {
   const own = Object.fromEntries(
-    Object.entries(replacements).filter(([, value]) => value !== undefined),
+    Object.entries(assembly.replacements ?? {}).filter(([, value]) => value !== undefined),
   );
-  // a profile that replaces `storage` is the application's own choice: no temporary file then
+  // a profile that replaces `storage` is the application's own choice: no temporary file then — nor does an
+  // eval attempt need one: its virtual worker runs an isolated child in place (#884)
   const written =
-    folded.replacements.storage === undefined
+    folded.replacements.storage === undefined && assembly.hasVirtualWorker !== true
       ? await withIsolatedStorage(
           declaration.written,
           placementOverridesOf(folded, declaration.written.workflows),
@@ -142,7 +143,7 @@ export async function appliedProfilesOf(
     defaultProfile: assembly.defaultProfile ?? APP_DEFAULT_PROFILE,
   });
   const use = new OverlayUse();
-  const options = await effectiveOptionsOf(declaration, folded, assembly.replacements);
+  const options = await effectiveOptionsOf(declaration, folded, assembly);
   const budgetOverlays = budgetOverlaysOf(folded, options);
   const componentOptions = optionCarrierOf(folded, options);
   return {

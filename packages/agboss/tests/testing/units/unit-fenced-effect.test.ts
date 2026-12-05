@@ -101,8 +101,11 @@ const writeOnce = (store: InMemoryFencedEffectRepository, executionContext: Exec
   store.runOnce(effectKeyOf(executionContext, "charge"), () => "done");
 
 @Action({
+  timeout: seconds(30),
   name: "unleased-charge-action",
   description: "Charges through a store that names no lease store",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   deps: [ExecutionContext, UnleasedFencedEffectRepository],
 })
@@ -118,8 +121,11 @@ class UnleasedChargeAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "misdeclared-charge-action",
   description: "Charges through a store that names no lease store class",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   deps: [ExecutionContext, MisdeclaredFencedEffectRepository],
 })
@@ -135,8 +141,11 @@ class MisdeclaredChargeAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "own-store-charge-action",
   description: "Charges through a project's own in-memory store",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   deps: [ExecutionContext, OwnInMemoryFencedEffectRepository],
 })

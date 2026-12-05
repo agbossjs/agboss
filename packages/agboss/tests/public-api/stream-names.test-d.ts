@@ -74,7 +74,12 @@ describe("#1311: StreamEventKind and StreamDiscardReason", () => {
       EventOf<StreamEventKind.Discarded>["reason"]
     >().toEqualTypeOf<StreamDiscardReason>();
     expectTypeOf<`${StreamDiscardReason}`>().toEqualTypeOf<
-      "judge-rejected" | "tool-turn" | "invalid-answer" | "stream-broken" | "failed"
+      | "judge-rejected"
+      | "tool-turn"
+      | "invalid-answer"
+      | "stream-broken"
+      | "failed"
+      | "model-snapshot-mismatch"
     >();
     const reason: StreamDiscardReason = StreamDiscardReason.JudgeRejected;
     expect(reason).toBeDefined();

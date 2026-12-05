@@ -1,5 +1,5 @@
 /**
- * #1283 (budget-flow shard) — the `ArbiterModel` a hybrid arbiter injects: each call checks the execution's
+ * #1283 (budget-flow shard) — the `ArbiterChatModel` a hybrid arbiter injects: each call checks the execution's
  * budgets first (a spent one stops it before the model is asked), a decision's cost and a chat reply's cost
  * are billed into the answer's spend under `arbiter:<name>`, a decision the provider billed and the questions
  * did not fit is billed too (#1399), a kind it cannot serve is `ConfigError.ModelKind`, and the model reads the
@@ -40,13 +40,13 @@ function callOf(options: { beforeCall?: () => Promise<void>; reading?: unknown }
   };
 }
 
-describe("#1283: a decision of the injected ArbiterModel", () => {
+describe("#1283: a decision of the injected ArbiterDecisionModel", () => {
   const decisions = (outcome: () => Promise<unknown>) => {
     const decide = vi.fn(outcome);
     return {
       decide,
       gateway: { decide, chatModel: vi.fn() } as never,
-      chatDefaults: { temperature: 0 },
+      chatDefaults: { temperature: 0, maxTokens: 1000 },
     };
   };
 
@@ -121,7 +121,7 @@ describe("#1283: a decision of the injected ArbiterModel", () => {
     const none = createArbiterModels(
       "desk-arbiter",
       { kind: "jev", model: "m" },
-      { gateway: {} as never, chatDefaults: { temperature: 0 } },
+      { gateway: {} as never, chatDefaults: { temperature: 0, maxTokens: 1000 } },
       "How to judge.",
     );
     await expect(none.metered(call).decide({ state: "s", questions })).rejects.toThrow(
@@ -156,7 +156,7 @@ describe("#1283: a decision of the injected ArbiterModel", () => {
   });
 });
 
-describe("#1283: a chat call of the injected ArbiterModel", () => {
+describe("#1283: a chat call of the injected ArbiterChatModel", () => {
   const chatting = (reply: AIMessage | Error) => {
     const invoke = vi.fn(() =>
       reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply),
@@ -167,7 +167,7 @@ describe("#1283: a chat call of the injected ArbiterModel", () => {
       chatModel,
       deps: {
         gateway: { chatModel, decide: vi.fn() } as never,
-        chatDefaults: { temperature: 0 },
+        chatDefaults: { temperature: 0, maxTokens: 1000 },
       },
     };
   };
@@ -244,7 +244,10 @@ describe("#1356: what a chat call sends and returns, rule by rule", () => {
     const chatModel = vi.fn((_spec: unknown) => ({ invoke }));
     return {
       invoke,
-      deps: { gateway: { chatModel, decide: vi.fn() } as never, chatDefaults: { temperature: 0 } },
+      deps: {
+        gateway: { chatModel, decide: vi.fn() } as never,
+        chatDefaults: { temperature: 0, maxTokens: 1000 },
+      },
     };
   };
   const llm = { kind: "llm", model: "chat" } as const;
@@ -348,7 +351,7 @@ describe("#1356: what a decision sends and what a failure leaves, rule by rule",
     return {
       decide,
       gateway: { decide, chatModel: vi.fn() } as never,
-      chatDefaults: { temperature: 0 },
+      chatDefaults: { temperature: 0, maxTokens: 1000 },
     };
   };
   const done = () => Promise.resolve({ answers: {}, usage: record(0.25) });

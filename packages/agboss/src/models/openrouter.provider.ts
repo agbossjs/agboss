@@ -90,7 +90,7 @@ export abstract class OpenRouterProvider<
     return servedByFetch(send);
   }
 
-  /** The pinned hosts and quantizations no endpoint of `model` serves (`agboss check --models`). */
+  /** The pinned hosts and quantizations no endpoint of `model` serves (`agboss gate check --models`). */
   async routingProblems(
     model: string,
     connection: ProviderConnection,
@@ -103,8 +103,6 @@ export abstract class OpenRouterProvider<
 
   protected override reasoningFields(reasoning: Reasoning): Readonly<Record<string, unknown>> {
     switch (reasoning.kind) {
-      case "model-decides":
-        return {};
       case "off":
         return { reasoning: { effort: "none", exclude: true } };
       case "on":

@@ -10,12 +10,15 @@ export function fencingShard() {
     configFile: "vitest.mutation.config.ts",
     mutate: [
       "src/infrastructure/{execution-lease.repository,live-lease,clock}.ts",
-      // #1117: the cancel mark on the in-memory lease row, kept by every write of it
-      "src/infrastructure/in-memory-cancel-mark.ts",
-      // #1341b: the stop mark and its fence on the SQLite lease row
+      // #1117, #1336: the cancel mark and the stop on the in-memory tree-fence row, written by no lease operation
+      "src/infrastructure/in-memory-tree-fence.ts",
+      // #1341b: the stop mark and its fence on the SQLite tree-fence row
       "src/infrastructure/sqlite/{sqlite-stop,sqlite-pause}.ts",
-      // #1341c: the pause mark and its fence on the in-memory lease row
+      // #1341c: the pause mark and its fence on the in-memory tree-fence row
       "src/infrastructure/in-memory-pause-mark.ts",
+      // #1458: the framework's hold on both tree-fence rows, its cursor and its reasons
+      "src/infrastructure/{in-memory-hold-mark,in-memory-hold-leases,execution-hold}.ts",
+      "src/infrastructure/sqlite/{sqlite-framework-hold,sqlite-hold-leases}.ts",
       "src/app/{held-lease,lease-fence}.ts",
     ],
   };
@@ -57,8 +60,10 @@ export function sqliteStoresShard() {
     mutate: [
       "src/infrastructure/sqlite/sqlite-execution-lease.repository.ts",
       "src/infrastructure/sqlite/sqlite-fenced-effect.repository.ts",
-      // #1317c: the hold of a runOnce's attempt, and the cancel mark's write
-      "src/infrastructure/sqlite/sqlite-{attempt,cancel}.ts",
+      // #1230: the replay of a stored row, its facts and result read as unreadable when of the wrong type
+      "src/infrastructure/sqlite/sqlite-fenced-effect-replay.ts",
+      // #1317c: the hold of a runOnce's attempt, and the cancel mark's write and the tree's fence checks (#1336)
+      "src/infrastructure/sqlite/sqlite-{attempt,tree-fence}.ts",
     ],
   };
 }
@@ -108,6 +113,7 @@ export function sqliteCallsShard() {
       "src/infrastructure/sqlite/sqlite-{tables,baseline-schema}.ts",
       "src/infrastructure/sqlite/sqlite-child-execution-queue.repository.ts",
       "src/infrastructure/sqlite/sqlite-child-queue-rows.ts",
+      "src/infrastructure/sqlite/sqlite-child-queue-save.ts",
       "src/infrastructure/sqlite/sqlite-isolated-claim.ts",
     ],
   };
@@ -174,7 +180,7 @@ export function undoShard() {
   return {
     configFile: "vitest.mutation-undo.config.ts",
     mutate: [
-      "src/flow/runtime/compensation/{undo,held-undo,registry,durable-order,unwinding-marks,visit-entries,checkpoint-entries}.ts",
+      "src/flow/runtime/compensation/{undo,undo-timeout,held-undo,registry,durable-order,unwinding-marks,visit-entries,checkpoint-entries}.ts",
     ],
   };
 }

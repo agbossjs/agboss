@@ -2,6 +2,7 @@ import { interruptControlsOf } from "./interrupt-controls.js";
 import { runIdOf, treeControlOf, type TreeControl } from "./tree-control.js";
 import { containerInlineFilesOf } from "../files/inline-offload.js";
 import { newThreadOf } from "./new-thread.js";
+import { threadBoundTo } from "./bound-thread.js";
 import { rememberAppWorkflow } from "./app-workflow.js";
 import { workflowIdentityOf } from "../flow/runtime/workflow-keys.js";
 import {
@@ -24,7 +25,7 @@ import { pausedRunBook } from "./paused-runs.js";
 import { knows } from "./parts.js";
 import { LiveRuns, runOptionsOf } from "./live-runs.js";
 import { executionLeasesOf } from "./execution-leases.js";
-import { leasingOf } from "../infrastructure/contracts.js";
+import { businessClockOf, leasingOf } from "../infrastructure/contracts.js";
 import { treeMovesOf } from "./tree-moves.js";
 import {
   contextValuesOf,
@@ -33,7 +34,8 @@ import {
 } from "../flow/context/runtime-contexts.js";
 import { admitRequest, executionEventAt, type ExecutionRequest } from "./run-events.js";
 import { checkedStart, textStartOf } from "./starts.js";
-import type { ExecutionOptions, ExecutionOutput, WorkflowApp } from "./types.js";
+import type { ExecutionOptions, ExecutionOutput } from "./types.js";
+import type { WorkflowApp } from "./workflow-app.js";
 import { ExecutionOperation } from "../core/observability.js";
 import { ApplicationStoppingError } from "../core/errors.js";
 import { orphanEndsOf, type OrphanEnds } from "./orphan-tree.js";
@@ -43,7 +45,8 @@ import { treeToolsOf, treeQuestionAnswersOf } from "./child-deps.js";
 import { resumeOf } from "./resume.js";
 import { answerPartsOf } from "./answer-parts.js";
 import { setPauseTimeoutOf } from "./pause-timeout.js";
-import { reassignPauseOf, replacementSendsOf, resendOf } from "./pause-reassignment.js";
+import { reassignPauseOf, replacementSendsOf } from "./pause-reassignment.js";
+import { timerLooksOf, type TimerLooks } from "./workflow-poll.js";
 import { meshContextValuesOf } from "../mesh/mesh-context-values.js";
 import { checkedCallerId } from "../flow/context/context-values.js";
 
@@ -57,7 +60,7 @@ const STOPPING = "the app is stopping: app.close() was called, no new execution 
  * the running ones, `interrupt(reason)` stops what still runs (the application's graceful stop),
  * `recover` continues one of its interrupted roots (the recovery sweep, #265 S30).
  */
-export interface BuiltApp extends TreeControl, OrphanEnds {
+export interface BuiltApp extends TreeControl, OrphanEnds, TimerLooks {
   readonly app: WorkflowApp;
   readonly deps: AppDeps;
   readonly bundle: AssembledWorkflow;
@@ -67,8 +70,6 @@ export interface BuiltApp extends TreeControl, OrphanEnds {
   readonly recover: RecoverRoot;
   /** Expires the due pauses of one of its resting trees (the expiry look, #941). */
   readonly expire: ExpireRoot;
-  /** Asks the channel again for a reassigned pause of one of its trees, and marks it sent (the re-send look, #946). */
-  readonly resend: ReturnType<typeof resendOf>;
 }
 
 /** One workflow of an application over already assembled parts (a profile applied). */
@@ -86,9 +87,11 @@ export async function buildApp(
   const policy = bundle.onIncompatibleResume;
   const { pausedExecutions: pauses, records: log } = parts.infrastructure;
   const { executionTrees: trees, clock, auditLog } = parts.infrastructure;
+  // pauses are asked, answered and expire on the business time (#884); leases and waits on the runtime's
+  const business = businessClockOf(parts.infrastructure);
   // a cancel and an answer write the notices of their sent pauses (#940)
   const marks = { turns: deps.turns, log: deps.log, notices: deps.pause?.notices };
-  const paused = pausedRunBook({ pauses, answers: log, notices: marks.notices }, current, clock);
+  const paused = pausedRunBook({ pauses, answers: log, notices: marks.notices }, current, business);
   const live = new LiveRuns();
   const leasing = leasingOf(parts.infrastructure);
   const leases = executionLeasesOf(leasing.repository, leasing.clock, {
@@ -101,28 +104,30 @@ export async function buildApp(
   // a pause inside a child (#263) is validated against the child's tool
   const questions = treeQuestionAnswersOf(deps);
   const tools = treeToolsOf(deps);
-  const answers = { pauses, paused, owned, tools, questions, current, policy, ...marks };
-  const replies = answerPartsOf(deps, clock, log);
+  const gate = { ownBuild: parts.ownBuild, rootWorkflow: deps.config.name };
+  const answers = { pauses, paused, owned, tools, questions, current, policy, ...gate, ...marks };
+  const replies = answerPartsOf(deps, business, log);
   const ownerOf = async (tenantId: string, threadId: string): Promise<string | undefined> =>
     (await deps.turns.threadOwner(deps.config.name, tenantId, threadId))?.owner;
-  const newThread = newThreadOf(deps, owned);
+  const newThread = threadBoundTo(newThreadOf(deps, owned), () => byId);
   const inline = containerInlineFilesOf(deps.container, clock, bundle.graph.type);
   const contexts = deps.contexts ?? contextsOutsideExecution(deps.config);
   let closed = false;
   let released = false;
   const admit = <T>(request: ExecutionRequest, checks: () => Promise<T>) =>
     admitRequest(deps.observer, deps, request, checks);
-  const cancelParts = { deps, live, paused, trees, clock, leases, admit, known };
+  const cancelParts = { deps, live, paused, trees, clock, business, leases, admit, known };
   // a caller's wait ends when the stop gives the run up (#954)
   const moves = live.abandonable(treeMovesOf({ ...cancelParts, auditLog }));
   // its trees by id and the ids transports reserve (#807)
   const byId = treeControlOf(parts.infrastructure, cancelParts);
   /** From `app.close()` on (`onStop`), no new execution is accepted; running ones go on (#261). */
   const accepting = (): void => {
+    parts.ownBuild?.assertRegistered();
     if (closed) throw new ApplicationStoppingError({ message: STOPPING });
   };
   const resuming = { ...answers, ...replies, admit, accepting, moves, ownerOf, inline, leases };
-  const resends = replacementSendsOf(resuming, { pauses, clock, deps });
+  const resends = replacementSendsOf(resuming, { pauses, clock: business, deps });
   const app: WorkflowApp = {
     name: deps.config.name,
     version: deps.config.version,
@@ -173,7 +178,7 @@ export async function buildApp(
       );
       // the thread is known before the run starts, so `cancel(threadId)` reaches a new one too
       const threadId = checked.isNew
-        ? await newThread({ tenantId, threadId: call.threadId, ownerId: call.ownerId })
+        ? await newThread({ tenantId, threadId: call.threadId, ownerId: call.ownerId }, runId)
         : (call.threadId ?? "");
       await inline.offloadNew(checked.input, { tenantId, ownerId: runId });
       const origin = values.mesh?.trusted?.origin;
@@ -191,10 +196,10 @@ export async function buildApp(
       // the generated `WorkflowStarts` types the output; at run time it is the finish's validated DTO
       return result as ExecutionOutput<never>;
     },
-    ...interruptControlsOf(cancelParts, moves),
+    ...interruptControlsOf(cancelParts, moves, parts.ownBuild),
     resume: resumeOf(resuming),
-    setPauseTimeout: setPauseTimeoutOf({ pauses, owned, clock, accepting, deps }),
-    reassignPause: reassignPauseOf({ ...resends, owned, accepting }),
+    setPauseTimeout: setPauseTimeoutOf({ pauses, owned, clock: business, accepting, deps, leases }),
+    reassignPause: reassignPauseOf({ ...resends, owned, accepting, leases }),
     close: async () => {
       closed = true;
       if (released) return;
@@ -218,10 +223,10 @@ export async function buildApp(
     interrupt: (reason) => {
       live.interrupt(reason);
     },
-    recover: recoverRootOf({ deps, moves, current, policy }),
+    recover: recoverRootOf({ deps, moves, current, policy, ...gate }),
     ...orphanEndsOf({ deps, paused, trees, clock, leases }, log),
-    expire: expireRootOf({ deps, moves, current, policy }),
-    resend: resendOf(resends),
+    expire: expireRootOf({ deps, moves, current, policy, ...gate }),
+    ...timerLooksOf(resends, leasing.repository),
     ...byId,
   };
 }

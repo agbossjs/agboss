@@ -38,6 +38,7 @@ class KidStart {}
 class KidFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "profile-kid-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -57,6 +58,7 @@ class BossFinish {}
 
 /** Launches `KidWorkflow`, which its application does not list. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "profile-boss-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

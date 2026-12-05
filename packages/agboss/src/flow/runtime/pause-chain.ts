@@ -6,6 +6,7 @@ import { pauseKeyOf, type PauseKind, type PauseRecord } from "../../infrastructu
 import { copyOf } from "../../infrastructure/instants.js";
 import { copiedTrail } from "../../infrastructure/pause-copies.js";
 import { livePauseOf } from "../../run/waiting-pauses.js";
+import { PauseRespondent } from "../../pause/respondent.js";
 
 /** A reassigned pause's chain (#946): what its channel is sent, and the pause a step goes on with. */
 
@@ -94,3 +95,17 @@ export function assertSameQuestion(
     message: `pause ${pauseKeyOf(found.tenantId, found.pauseId)} was found by a step key but asks another question: it is not reused`,
   });
 }
+
+/** What a delegate pause's decision names as its decider: never the actor's id (#1471, #1453 decision 118). */
+export const DELEGATED_APPROVER = "an approver";
+
+/**
+ * Who decided, as a label that names no person: `owner` (the thread's owner) for an owner's pause or an answer with
+ * no actor, else the fixed label of a delegate's. The actor's id stays in the pause's own records.
+ */
+export const deciderOf = (
+  pause: Pick<PauseRecord, "respondent">,
+  actor: unknown,
+  owner: string,
+): string =>
+  actor === undefined || pause.respondent === PauseRespondent.Owner ? owner : DELEGATED_APPROVER;

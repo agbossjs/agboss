@@ -42,6 +42,11 @@ export interface CalendarSite {
   readonly assignees?: readonly string[] | undefined;
   readonly frame: FrameSpec;
   readonly clock: Clock;
+  /**
+   * The clock the calendar's own timeout runs on (#884): the runtime's, so a business time pinned or jumped by
+   * an eval never holds a hung calendar for good. Absent: `clock`.
+   */
+  readonly timer?: Clock | undefined;
   /** The instance's or the run's stop: a calendar cut off by it is no calendar failure. */
   readonly interruption?: AbortSignal | undefined;
   readonly log?: FrameworkLog | undefined;
@@ -86,7 +91,7 @@ async function asked<T>(
       {
         frame: site.frame,
         timeout: calendar.timeout ?? DEFAULT_CALENDAR_TIMEOUT,
-        clock: site.clock,
+        clock: site.timer ?? site.clock,
         interruption: site.interruption,
       },
       async () => ask(),

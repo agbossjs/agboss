@@ -1,3 +1,4 @@
+import type { CodeBound } from "../infrastructure/code-timeout.js";
 import type { ChatDefaults, ModelSettings, RouterModel } from "../config/types.js";
 import type { ModelPricing } from "../models/model-pricing.js";
 import type { ModelGateway } from "../llm/gateway.js";
@@ -62,7 +63,7 @@ export function flowLaunchDeciderFactory(
 
 /**
  * A model arbiter's model (#279): its own `model`, a decision model or a chat model — a declarative
- * arbiter's, or the one a code arbiter injects as `ArbiterModel` (#1283); none for a code arbiter
+ * arbiter's, or the one a code arbiter injects as `ArbiterChatModel` or `ArbiterDecisionModel` (#1283); none for a code arbiter
  * without one.
  */
 export function flowArbiterModelFactory(
@@ -94,8 +95,10 @@ export function flowGuardrailRuntime(
   assembled: AssembledGuardrails | undefined,
   resolve: (cls: Class) => unknown,
   deps: FlowRouterFactoryDeps,
+  codeBound: CodeBound = {},
 ): GuardrailRuntime {
   return guardrailRuntimeOf(assembled, {
+    codeBound,
     resolve,
     modelOf: (model, modelProvider, unpriced) =>
       routerModelOf(model, deps, modelProvider, unpriced),

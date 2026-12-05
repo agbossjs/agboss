@@ -101,10 +101,11 @@ const cloneOf = <TValue extends object>(value: TValue): TValue =>
 function describedBy(options: MetadataOptions): ValueMetadata {
   const visitNumber = options.visitNumber ?? 1;
   const slot = options.slot ?? "value";
-  const parents = (options.parents ?? []).flatMap((parent) => {
-    const known = isValueMetadata(parent) ? parent : of(parent);
-    return known === undefined ? [] : [known];
-  });
+  const parents =
+    options.parents?.flatMap((parent) => {
+      const known = isValueMetadata(parent) ? parent : of(parent);
+      return known === undefined ? [] : [known];
+    }) ?? [];
   return Object.freeze({
     valueId: options.valueId ?? `${options.createdBy.name}:${String(visitNumber)}/${slot}`,
     slot,
@@ -161,9 +162,10 @@ export abstract class Metadata {
 /**
  * The runtime's side: records where `value` came from. A value another visit already recorded is
  * copied first (prototype kept) — one object never holds two sets of facts — and the copy returned.
+ * No facts (`undefined`), or a value that is no object: the value as it is.
  */
-export function trackValue<TValue>(value: TValue, metadata: ValueMetadata): TValue {
-  if (!isObject(value)) return value;
+export function trackValue<TValue>(value: TValue, metadata: ValueMetadata | undefined): TValue {
+  if (metadata === undefined || !isObject(value)) return value;
   const known = metadataOf.get(value);
   const target = known === undefined || known.valueId === metadata.valueId ? value : cloneOf(value);
   metadataOf.set(target, metadata);

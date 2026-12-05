@@ -1,9 +1,17 @@
 import { assertPauseInstants } from "../pause-instants-valid.js";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { PauseResolution, PauseStatus, pauseKeyOf, type PauseRecord } from "../pause-record.js";
+import {
+  PauseResolution,
+  PauseStatus,
+  pauseKeyOf,
+  pauseKeyOfColumns,
+  type PauseRecord,
+} from "../pause-record.js";
 import { pauseRecordOfJson } from "../stored-pause.js";
-import { parsedStoredJson } from "../stored-step.js";
+import { parsedStoredJson, readStoredRow } from "../../core/stored-json.js";
+import { guardedPause, pauseActorIds } from "../actor-pause.js";
+import { PAUSES_ACTORS, actorsOf } from "../../core/actors/sqlite-actors.js";
 
 /**
  * A pause row of `SqlitePausedExecutionRepository` read and written (#267 S35, S107): its columns
@@ -24,6 +32,8 @@ const PauseRow = z.object({
   resolved_at: z.string().nullable(),
   expires_at: z.string().nullable(),
   remind_at: z.string().nullable(),
+  next_poll_at: z.string().nullable(),
+  poll_claimed_until: z.string().nullable(),
 });
 
 /** How a row was resolved: its column, else (a row stored before #267 S107) its status says. */
@@ -42,15 +52,19 @@ const JsonObject = z.record(z.string(), z.unknown());
  * unreadable value names the pause and the field).
  */
 export function toPauseRecord(row: unknown): PauseRecord {
-  const r = PauseRow.parse(row);
+  const r = readStoredRow({
+    what: "pause",
+    row,
+    schema: PauseRow,
+    ids: (columns) => ({ pause: pauseKeyOfColumns(columns) }),
+  });
   return pauseRecordOfJson({
-    ...JsonObject.parse(
-      parsedStoredJson({
-        what: "pause",
-        text: r.pause,
-        ids: { pause: pauseKeyOf(r.tenant_id, r.pause_id) },
-      }),
-    ),
+    ...parsedStoredJson({
+      what: "pause",
+      text: r.pause,
+      ids: { pause: pauseKeyOf(r.tenant_id, r.pause_id) },
+      schema: JsonObject,
+    }),
     tenantId: r.tenant_id,
     pauseId: r.pause_id,
     stepKey: r.step_key,
@@ -70,6 +84,8 @@ export function toPauseRecord(row: unknown): PauseRecord {
     ...(r.resolved_at === null ? {} : { resolvedAt: r.resolved_at }),
     ...(r.expires_at === null ? {} : { expiresAt: r.expires_at }),
     ...(r.remind_at === null ? {} : { remindAt: r.remind_at }),
+    ...(r.next_poll_at === null ? {} : { nextPollAt: r.next_poll_at }),
+    ...(r.poll_claimed_until === null ? {} : { pollClaimedUntil: r.poll_claimed_until }),
   });
 }
 
@@ -104,17 +120,46 @@ const storedOf = (pause: PauseRecord): string => {
     externalRef: pause.externalRef,
     expiryBound: pause.expiryBound,
     boundAt: pause.boundAt,
+    shiftedHoldEpoch: pause.shiftedHoldEpoch,
     expiryProblem: pause.expiryProblem,
     closedFirst: pause.closedFirst,
     assignees: pause.assignees,
     reassignedTo: pause.reassignedTo,
     reassignedFrom: pause.reassignedFrom,
+    pollClaimToken: pause.pollClaimToken,
+    pollAttempts: pause.pollAttempts,
+    pollConsecutiveFailures: pause.pollConsecutiveFailures,
+    lastPolledAt: pause.lastPolledAt,
   });
 };
+
+/** A time as its column keeps it: its ISO text, or none. */
+const isoOf = (at: Date | undefined): string | null => at?.toISOString() ?? null;
+
+/** The columns an update of a pause sets, in the order of its statement. */
+const updatedColumnsOf = (pause: PauseRecord): (string | number | null)[] => [
+  ...[pause.status, pause.isSent ? 1 : 0, storedOf(pause)],
+  ...[pause.answer === undefined ? null : JSON.stringify(pause.answer), pause.resolution ?? null],
+  ...[isoOf(pause.resolvedAt), isoOf(pause.expiresAt), isoOf(pause.remindAt)],
+  ...[isoOf(pause.nextPollAt), isoOf(pause.pollClaimedUntil)],
+];
 
 /** The statements of the pauses, on one connection's database. */
 export class SqlitePauseRows {
   constructor(private readonly database: DatabaseSync) {}
+
+  #guarded(pause: PauseRecord): PauseRecord {
+    return guardedPause(actorsOf(this.database).guard, pause);
+  }
+
+  #indexed(pause: PauseRecord): void {
+    actorsOf(this.database).index(
+      PAUSES_ACTORS,
+      pause.tenantId,
+      [pause.pauseId],
+      pauseActorIds(pause),
+    );
+  }
 
   /** The pause of the step key in the tenant's tree (#663: never another tree's). */
   findByStepKey({ tenantId, rootExecutionId, stepKey }: PauseRecord): PauseRecord | undefined {
@@ -131,10 +176,11 @@ export class SqlitePauseRows {
     return row === undefined ? undefined : toPauseRecord(row);
   }
 
-  insert(pause: PauseRecord): void {
+  insert(written: PauseRecord): void {
+    const pause = this.#guarded(written);
     this.database
       .prepare(
-        "INSERT INTO pauses (tenant_id, pause_id, step_key, root_execution_id, status, is_sent, pause, expires_at, remind_at, target) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO pauses (tenant_id, pause_id, step_key, root_execution_id, status, is_sent, pause, expires_at, remind_at, target, next_poll_at, poll_claimed_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         pause.tenantId,
@@ -144,10 +190,13 @@ export class SqlitePauseRows {
         pause.status,
         pause.isSent ? 1 : 0,
         storedOf(pause),
-        pause.expiresAt?.toISOString() ?? null,
-        pause.remindAt?.toISOString() ?? null,
+        isoOf(pause.expiresAt),
+        isoOf(pause.remindAt),
         pause.target,
+        isoOf(pause.nextPollAt),
+        isoOf(pause.pollClaimedUntil),
       );
+    this.#indexed(pause);
   }
 
   findById(tenantId: string, pauseId: string): PauseRecord | undefined {
@@ -169,24 +218,14 @@ export class SqlitePauseRows {
    * first): its status, flag, answer, resolution, times and JSON — one conditional `UPDATE`, so a
    * row another writer changed is never overwritten. `false` when it is no longer `was`.
    */
-  write(changed: PauseRecord, was: PauseStatus): boolean {
+  write(requested: PauseRecord, was: PauseStatus): boolean {
+    const changed = this.#guarded(requested);
     const { changes } = this.database
       .prepare(
-        "UPDATE pauses SET status = ?, is_sent = ?, pause = ?, answer = ?, resolution = ?, resolved_at = ?, expires_at = ?, remind_at = ? WHERE tenant_id = ? AND pause_id = ? AND status = ?",
+        "UPDATE pauses SET status = ?, is_sent = ?, pause = ?, answer = ?, resolution = ?, resolved_at = ?, expires_at = ?, remind_at = ?, next_poll_at = ?, poll_claimed_until = ? WHERE tenant_id = ? AND pause_id = ? AND status = ?",
       )
-      .run(
-        changed.status,
-        changed.isSent ? 1 : 0,
-        storedOf(changed),
-        changed.answer === undefined ? null : JSON.stringify(changed.answer),
-        changed.resolution ?? null,
-        changed.resolvedAt?.toISOString() ?? null,
-        changed.expiresAt?.toISOString() ?? null,
-        changed.remindAt?.toISOString() ?? null,
-        changed.tenantId,
-        changed.pauseId,
-        was,
-      );
+      .run(...updatedColumnsOf(changed), changed.tenantId, changed.pauseId, was);
+    if (changes > 0) this.#indexed(changed);
     return changes > 0;
   }
 }

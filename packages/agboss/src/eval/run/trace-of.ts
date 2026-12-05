@@ -103,6 +103,7 @@ function stepOf(record: ExecutionStepRecord, calls: readonly ToolCallRecord[]): 
     startedAt: new Date(record.startedAt),
     endedAt: new Date(record.endedAt),
     ...(record.error === undefined ? {} : { error: errorOf(record.error) }),
+    ...(record.isReplayed === true ? { isReplayed: true } : {}),
   };
 }
 

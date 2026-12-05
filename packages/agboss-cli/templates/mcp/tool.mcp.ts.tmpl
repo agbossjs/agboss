@@ -6,6 +6,8 @@ import { {{serverPascal}}Server } from "./{{serverKebab}}.mcp-server.js";
 @Tool({
   name: "{{kebab}}-tool",
   description: "{{description}}",
+  effect: "at-least-once",
+  reason: "{{reason}}",
   input: {{input}},
   output: {{output}},
   deps: [{{serverPascal}}Server],

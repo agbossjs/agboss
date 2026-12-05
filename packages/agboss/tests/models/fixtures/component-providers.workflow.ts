@@ -21,7 +21,7 @@ import { Text } from "../../../src/dto/index.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import { Application } from "../../../src/application/application.js";
 import { ModelCost, ModelProvider, OpenAiCompatibleDriver } from "../../../src/models/index.js";
-import { seconds, usd } from "../../../src/units/index.js";
+import { seconds, usd, minutes } from "../../../src/units/index.js";
 import { onStart, toAgent, toFinish } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 
@@ -34,6 +34,7 @@ export class AnswerDto {
 @ModelProvider({
   driver: OpenAiCompatibleDriver({ baseUrl: "http://alpha.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   models: { default: "alpha/mid", fast: "alpha/small", big: "alpha/large" },
 })
@@ -43,6 +44,7 @@ export class AlphaModels {}
 @ModelProvider({
   driver: OpenAiCompatibleDriver({ baseUrl: "http://beta.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   model: "beta/only",
 })
 export class BetaModels {}
@@ -51,6 +53,7 @@ export class BetaModels {}
 @ModelProvider({
   driver: OpenAiCompatibleDriver({ baseUrl: "http://bad.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   model: "bad/big",
   cost: {
     kind: "from-prices",
@@ -145,6 +148,7 @@ export function componentsApplication(levels: ComponentLevels): Class {
   class LvRouter {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: "lv-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -159,7 +163,12 @@ export function componentsApplication(levels: ComponentLevels): Class {
     ...(levels.workflowProvider === undefined ? {} : { modelProvider: levels.workflowProvider }),
     ...(levels.workflowModel === undefined
       ? {}
-      : { defaults: { models: { temperature: 0, model: levels.workflowModel } } }),
+      : {
+          defaults: {
+            models: { temperature: 0, maxTokens: 1000, model: levels.workflowModel },
+            actions: { timeout: seconds(30) },
+          },
+        }),
   })
   class LvWorkflow {}
 
@@ -197,8 +206,10 @@ export function arbiterApplication(modelProvider?: Class): Class {
   class ArbAgent {}
 
   @Action({
+    timeout: seconds(30),
     name: "arb-finish-action",
     description: "Counts",
+    effect: "read-only",
     input: { answers: listOf(AnswerDto) },
     output: WorkflowFinishTextDto,
   })
@@ -224,6 +235,7 @@ export function arbiterApplication(modelProvider?: Class): Class {
   class ArbFinish {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: "arb-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,

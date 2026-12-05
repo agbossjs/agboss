@@ -17,6 +17,7 @@ import type { Tracked } from "../../../src/index.js";
 import { LedgerReadTool } from "./direct-rules.fixture.js";
 import { TckInputExternalTask } from "../../a2a-tck/tck.application.js";
 import { inline } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 interface Message {
   readonly message: Tracked<WorkflowStartTextDto>;
@@ -26,10 +27,10 @@ interface Message {
 @Tool({
   name: "approved-read-tool",
   description: "Reads, once approved",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: WorkflowStartTextDto,
   output: WorkflowFinishTextDto,
-  readOnly: true,
 })
 export class ApprovedReadTool {
   execute(): Promise<WorkflowFinishTextDto> {
@@ -87,7 +88,15 @@ export class LoopService {}
 loopDeps.push(LoopService);
 
 const action = (name: string, deps: readonly unknown[]) => {
-  @Action({ name, description: name, input: { message: WorkflowStartTextDto }, deps: deps as [] })
+  @Action({
+    timeout: seconds(30),
+    name,
+    description: name,
+    effect: "at-least-once",
+    reason: "a test double: a repeat of its step is harmless",
+    input: { message: WorkflowStartTextDto },
+    deps: deps as [],
+  })
   class Made {
     execute(_input: Message): Promise<void> {
       return Promise.resolve();
@@ -102,8 +111,10 @@ export const CallingAction = action("calling-action", [RuleA2AAgent]);
 export const TokenAction = action("token-action", [REGION, LoopService]);
 
 @Action({
+  timeout: seconds(30),
   name: "confirm-action",
   description: "Confirms",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
 })
 export class ConfirmAction {
@@ -113,8 +124,10 @@ export class ConfirmAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "committed-action",
   description: "Committed, no undo",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   committedBy: ConfirmAction,
 })

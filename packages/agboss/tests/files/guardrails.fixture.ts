@@ -7,7 +7,7 @@ import {
   GuardrailVerdict,
   InputGuardrail,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   OutputGuardrail,
   type GuardrailContent,
@@ -79,9 +79,15 @@ export const judged: { files: FileContent[][]; verdicts: string[] } = {
 };
 
 /** A judge that asks its model whether the reply is grounded in the files, and keeps the files it got. */
-@Judge({ name: "grounded-judge", model: "local/reader", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({
+  maxModelCalls: 4,
+  name: "grounded-judge",
+  model: "local/reader",
+  output: PlainTextDto,
+  deps: [JudgeChatModel],
+})
 export class GroundedJudge implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeChatModel) {}
 
   async judge({ output, files }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     judged.files.push([...files]);

@@ -21,6 +21,8 @@ export interface IncompatibleResume {
   readonly paused: ResumeVersions;
   /** What the resuming app runs. */
   readonly current: ResumeVersions;
+  /** Why the relation between the two builds' snapshots refuses it (#1465); absent when the builds were not compared. */
+  readonly problems?: readonly string[];
 }
 
 /** What an `onIncompatibleResume` policy decides (#1324). */

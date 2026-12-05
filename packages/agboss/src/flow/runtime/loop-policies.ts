@@ -2,6 +2,7 @@ import type { BudgetMeter } from "../../budgets/execution-budgets.js";
 import { fileRuntimeOf, type AnswerFileReading } from "../../files/file-runtime.js";
 import type { AgentDefinition, AgentLoopDeps } from "../../graph/agent-loop/deps.js";
 import { toolInlineFilesOf } from "../../files/inline-offload.js";
+import { snapshotGuardOf } from "../../run/snapshot-guard.js";
 import type { GraphDeps } from "../../graph/deps.js";
 
 /**
@@ -12,7 +13,11 @@ export const loopPoliciesOf = (
   deps: GraphDeps<string>,
   agent: string,
   definition: AgentDefinition,
-): Pick<AgentLoopDeps, "pii" | "guardrails" | "interceptors" | "fileRuntime" | "inlineFiles"> => ({
+): Pick<
+  AgentLoopDeps,
+  "pii" | "guardrails" | "interceptors" | "fileRuntime" | "inlineFiles" | "snapshotGuard"
+> => ({
+  snapshotGuard: snapshotGuardOf(deps.build, `${deps.config.name}/agent:${agent}`),
   fileRuntime: fileRuntimeOf(deps, definition),
   inlineFiles: toolInlineFilesOf(deps),
   ...(deps.pii === undefined ? {} : { pii: deps.pii.policiesOf(agent) }),

@@ -1,3 +1,5 @@
+import { boundedCode, type CodeBound } from "../infrastructure/code-timeout.js";
+import { ComponentKind } from "../flow/runtime/records.js";
 import { StepError } from "../core/error-families/step-errors.js";
 import type { Class } from "../components/injection.js";
 import {
@@ -49,6 +51,7 @@ export const contentOf = (checked: GuardedText): GuardrailContent => ({
 export function codeGuardrailDecision(
   guardrail: LoadedCodeGuardrail,
   resolve: (cls: Class) => unknown,
+  bound: CodeBound = {},
 ): GuardrailDecision {
   return async (checked, spent) => {
     const instance = resolve(guardrail.type);
@@ -60,8 +63,19 @@ export function codeGuardrailDecision(
       });
     let verdict: unknown;
     try {
-      verdict = await instance.check(contentOf(checked));
+      verdict = await boundedCode(
+        {
+          name: guardrail.name,
+          kind: "guardrail",
+          ...bound,
+          ...(guardrail.timeout === undefined ? {} : { timeout: guardrail.timeout }),
+        },
+        ComponentKind.Guardrail,
+        () => instance.check(contentOf(checked)),
+      );
     } catch (error: unknown) {
+      // #1462: past the cascade's timeout the step fails as `CodeTimeout`, as it is
+      if (error instanceof StepError.CodeTimeout) throw error;
       throw new StepError.Guardrail({
         guardrail: guardrail.name,
         usage: [...spent],

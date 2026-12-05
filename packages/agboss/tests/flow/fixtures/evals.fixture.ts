@@ -52,6 +52,7 @@ export class OrderStatusDto {
 @Tool({
   name: "lookup-tool",
   description: "An order's status",
+  effect: "read-only",
   input: OrderLookupDto,
   output: OrderStatusDto,
 })
@@ -66,6 +67,7 @@ export class LookupTool {
   name: "scripted-model-provider",
   description: "Answers by the request: a lookup, then the tool's result",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({ "cli/desk": { inputPerMillion: usd(1), outputPerMillion: usd(1) } }),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 5,
@@ -114,6 +116,7 @@ export class AskWorkflowStart {}
 export class AnswerWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "lookup-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

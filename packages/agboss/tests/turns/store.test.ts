@@ -26,21 +26,6 @@ const turn = (overrides: Partial<NewTurn> = {}): NewTurn => ({
 });
 
 describe("SQLite Turn store", () => {
-  it("#265: a run in flight is no result — summary and byVersion leave out running Terns", async () => {
-    const store = createSqliteTurnStore(":memory:", () => new Date());
-    const thread = await store.createThread({ workflow: "b", tenantId: "default" });
-    await store.append(turn({ threadId: thread, task: "done", costUsd: usd(0.01) }));
-    await store.append(
-      turn({ threadId: thread, task: "moving", status: "running", costUsd: usd(0.5) }),
-    );
-
-    const originals = await store.byVersion("b", "p1", 10);
-    const [summary] = await store.summary("b");
-
-    expect(originals.map((item) => item.task)).toEqual(["done"]);
-    expect(summary).toMatchObject({ promptVersion: "p1", turns: 1, costUsd: usd(0.01) });
-  });
-
   it("#265 S30: pages the Terns with a status, oldest first (recovery's running records)", async () => {
     const store = createSqliteTurnStore(":memory:", () => new Date());
     const thread = await store.createThread({ workflow: "b", tenantId: "default" });
@@ -83,34 +68,6 @@ describe("SQLite Turn store", () => {
     const failed = await store.append(turn({ threadId: thread, status: "failed", replyWith: "" }));
 
     expect((await store.byIds([failed.id]))[0]?.status).toBe("failed");
-  });
-
-  it("scores only answered Terns and summarises by prompt version", async () => {
-    const store = createSqliteTurnStore(":memory:", () => new Date());
-    const thread = await store.createThread({ workflow: "b", tenantId: "default" });
-    const a = await store.append(turn({ threadId: thread }));
-    await store.append(turn({ threadId: thread, status: "failed" }));
-    await store.append(turn({ threadId: thread, promptVersion: "p2" }));
-
-    expect((await store.unscored("b", "p1", 10)).map((item) => item.id)).toEqual([a.id]);
-    expect(await store.unscored("b", undefined, 10)).toHaveLength(2);
-    await store.saveScore(a.id, "judge", 0.8);
-
-    expect(await store.meanScore([a.id])).toBe(0.8);
-    expect(await store.meanScore([])).toBeNull();
-    expect(await store.summary("b")).toEqual([
-      { promptVersion: "p1", turns: 2, scored: 1, meanScore: 0.8, costUsd: usd(0.02) },
-      { promptVersion: "p2", turns: 1, scored: 0, meanScore: null, costUsd: usd(0.01) },
-    ]);
-  });
-
-  it("lists original Terns of a version, not their replays", async () => {
-    const store = createSqliteTurnStore(":memory:", () => new Date());
-    const thread = await store.createThread({ workflow: "b", tenantId: "default" });
-    const original = await store.append(turn({ threadId: thread }));
-    await store.append(turn({ threadId: thread, replayOf: original.id }));
-
-    expect((await store.byVersion("b", "p1", 10)).map((item) => item.id)).toEqual([original.id]);
   });
 
   it("opens an existing database without re-running migrations", async () => {

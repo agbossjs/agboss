@@ -96,8 +96,10 @@ const scoresOf = (input: RefundScoresInput): BatchSummaryDto => ({
 });
 
 @Action({
+  timeout: seconds(30),
   name: "refund-decided-action",
   description: "The counted scores",
+  effect: "read-only",
   input: { scores: listOf(RefundScoreDto) },
   output: BatchSummaryDto,
 })
@@ -115,8 +117,10 @@ export class RefundDecidedAction {
 export class RefundDecidedWorkflowFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "refund-escalated-action",
   description: "The risk agent's scores",
+  effect: "read-only",
   input: { scores: listOf(RefundScoreDto) },
   output: BatchSummaryDto,
 })
@@ -134,6 +138,7 @@ export class RefundEscalatedAction {
 export class RefundEscalatedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "refund-panel-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -155,6 +160,7 @@ export class RefundPanelWorkflow {}
 export class RefundGroupsWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "refund-groups-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -197,6 +203,7 @@ export class RefundPanelApplication {}
 export class RefundRecoveryWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "refund-recovery-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

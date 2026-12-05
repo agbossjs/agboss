@@ -12,7 +12,7 @@ import { Ttl } from "../../src/index.js";
 import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
 import { PauseRespondent } from "../../src/pause/respondent.js";
 import { testWith } from "../../src/testing/index.js";
-import { hours, days } from "../../src/units/index.js";
+import { hours, days, seconds } from "../../src/units/index.js";
 import { PauseError, PauseStatus } from "../../src/index.js";
 import { execute } from "../helpers/flow.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
@@ -75,8 +75,10 @@ class LimStart {}
 })
 class LimFinish {}
 @Action({
+  timeout: seconds(30),
   name: "hunt-lim-action",
   description: "x",
+  effect: "read-only",
   input: { order: ExpiryOrderDto, decision: ExpiryDecisionDto },
   output: ExpiryDoneDto,
 })
@@ -86,6 +88,7 @@ class LimAction {
   }
 }
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "hunt-lim-workflow",
   version: "1.0.0",
   historyTtl: Ttl.None,

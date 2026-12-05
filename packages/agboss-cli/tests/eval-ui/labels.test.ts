@@ -55,7 +55,7 @@ function settingsOf(): EvalUiSettings {
       { tag: "invents-fee", description: "a fee no tool returned" },
     ],
     labeler: "anna",
-    golden: { kind: "off", reason: "no application here" },
+    drafts: { kind: "off", reason: "no application here" },
   };
 }
 

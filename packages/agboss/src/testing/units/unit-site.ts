@@ -19,12 +19,13 @@ import type { ModelGateway } from "../../llm/gateway.js";
 import type { Clock } from "../../infrastructure/clock.js";
 import type { Milliseconds } from "../../units/index.js";
 import { VirtualClock } from "../clock.js";
-import { asError } from "../errors.js";
+import { asError, TestSetupError } from "../errors.js";
 import { testStepOf, testWorkflowOf } from "../execution-context.js";
 import { ScriptBook, type ModelScript } from "../script-book.js";
 import type { TurnFor } from "../script-types.js";
 import { createScriptedGateway } from "../scripted-gateway.js";
-import type { UnitModelScript, UnitOptions, UnitRun } from "./unit-types.js";
+import type { UnitCallOptions, UnitModelScript, UnitOptions, UnitRun } from "./unit-types.js";
+import { testNetworkPolicy, withBlockedNetwork, type NetworkPolicy } from "../network-guard.js";
 import { testFenceLeaseOf } from "../fence.js";
 import { UnitFencedEffects } from "./unit-fenced-effects.js";
 import type { FrameLease } from "../../flow/context/frame.js";
@@ -32,7 +33,7 @@ import type { FrameLease } from "../../flow/context/frame.js";
 /**
  * What a unit runner runs a component on (#262 S55, S62): its own container (the component's
  * `deps`, the `overrides`, the core values — the live `ExecutionContext`, `SpendRecorder`,
- * `JudgeModel`, the runner's `Clock`), an application context of the test environment, the
+ * the injected judge model, the runner's `Clock`), an application context of the test environment, the
  * scripted models of a test, and one frame per call: a step of the component in the execution
  * `test-execution` of the default tenant, with the call's signal (its timeout on the clock).
  */
@@ -45,6 +46,8 @@ export interface UnitFrame {
   readonly callId?: string;
   /** Aborts the call's signal after this long; `reason` is what it aborts with. */
   readonly timeout?: { readonly delay: Milliseconds; readonly reason: () => Error };
+  /** What the call overrides of its runner's contexts and model (`UnitCallOptions`). */
+  readonly over?: Pick<UnitCallOptions, "tenant" | "execution" | "ownerId" | "model">;
 }
 
 /** One call's work: what it gives, the spend it records itself (model calls), the call's signal. */
@@ -59,9 +62,19 @@ export interface UnitCall {
 
 const UNIT_EXECUTION = "test-execution";
 
-/** A call's `timeout` as its frame's: the signal aborts with a `TimeoutError`; none = never. */
-export const callTimeoutOf = (timeout: Milliseconds | undefined): Pick<UnitFrame, "timeout"> =>
-  timeout === undefined ? {} : { timeout: { delay: timeout, reason: timeoutError } };
+/**
+ * A call's options as its frame's: its `timeout` (the signal aborts with a `TimeoutError`; none =
+ * never) and what it overrides of its runner's tenant, execution values, owner and model.
+ */
+export const callFrameOf = (call: UnitCallOptions): Pick<UnitFrame, "timeout" | "over"> => ({
+  ...(call.timeout === undefined ? {} : { timeout: { delay: call.timeout, reason: timeoutError } }),
+  over: {
+    tenant: call.tenant,
+    execution: call.execution,
+    ownerId: call.ownerId,
+    model: call.model,
+  },
+});
 
 /** The application context of a unit test: `test-application` on the `test` profile. */
 function unitContexts(clock: Clock, options: UnitOptions): RuntimeContexts {
@@ -111,6 +124,10 @@ export class UnitSite {
   #gateway: ModelGateway | undefined;
   /** Who the unit's calls are made for (`ownerId`); default none. */
   readonly #ownerId: string | undefined;
+  /** The keys of the models the runner's component calls (its cost callers): a call's `model` goes to the one. */
+  readonly #modelKeys = new Set<string>();
+  /** The hosts its calls may reach: none but the options' `allowNetwork`; a blocked call fails the test. */
+  readonly #network: NetworkPolicy;
 
   constructor(options: UnitOptions, extra: UnitContainerExtras = {}) {
     this.contexts = unitContexts(this.clock, options);
@@ -123,6 +140,7 @@ export class UnitSite {
     });
     this.#fencedEffects = new UnitFencedEffects(this.#lease, options.fence ?? {}, this.clock);
     this.#ownerId = options.ownerId;
+    this.#network = testNetworkPolicy(options.allowNetwork, this.book);
     this.container = unitContainer(
       this.clock,
       this.contexts,
@@ -146,6 +164,7 @@ export class UnitSite {
   /** Scripts the model whose calls are keyed `key` (its cost caller), named `label` in messages. */
   scriptModel<TSelf>(key: string, label: string, model: UnitModelScript<TSelf> | undefined): void {
     this.book.name(key, label);
+    this.#modelKeys.add(key);
     if (model === undefined) return;
     const script: ModelScript = this.book.scriptOf(key);
     const typed: ModelScript<TSelf> = script;
@@ -153,7 +172,12 @@ export class UnitSite {
   }
 
   /** Runs one call in its frame; a failure the scripts reported wins over what the call threw. */
-  async run<TOutput>(frame: UnitFrame, work: UnitWork<TOutput>): Promise<UnitRun<TOutput>> {
+  run<TOutput>(frame: UnitFrame, work: UnitWork<TOutput>): Promise<UnitRun<TOutput>> {
+    // the call's network is its runner's alone: a test running beside it allows its own hosts
+    return withBlockedNetwork(this.#network, () => this.#run(frame, work));
+  }
+
+  async #run<TOutput>(frame: UnitFrame, work: UnitWork<TOutput>): Promise<UnitRun<TOutput>> {
     const spent: UsageRecord[] = [];
     const timeout =
       frame.timeout && timeoutOn(this.clock, frame.timeout.delay, frame.timeout.reason);
@@ -161,6 +185,7 @@ export class UnitSite {
     const reportUsage = (record: UsageRecord): void => {
       spent.push({ ...record, caller: frame.caller });
     };
+    this.#scriptCallModel(frame.over?.model);
     const spec = { ...this.#frameOf(frame, signal), services: { reportUsage } };
     await this.#fencedEffects.hold(this.container);
     try {
@@ -175,17 +200,40 @@ export class UnitSite {
     }
   }
 
+  /** The turns a call brings for the component's model, queued after the runner's. */
+  #scriptCallModel(model: UnitModelScript | undefined): void {
+    if (model === undefined) return;
+    const [key, ...others] = this.#modelKeys;
+    if (key === undefined || others.length > 0)
+      throw new TestSetupError({
+        message:
+          key === undefined
+            ? "a call's model: the component calls no model"
+            : "a call's model: the component calls more than one model — script them with the runner's own options",
+      });
+    this.scriptModel(key, this.book.labelOf(key), model);
+  }
+
   #frameOf(frame: UnitFrame, signal: AbortSignal): FrameSpec {
     const workflow = testWorkflowOf();
+    const over = frame.over;
+    const tenant =
+      over?.tenant === undefined
+        ? this.#tenant
+        : tenantFieldsOf(this.contexts.tenantContext, over.tenant);
+    const values =
+      over?.execution === undefined
+        ? this.#execution
+        : executionFieldsOf(this.contexts.executionContext, over.execution);
     return {
       execution: Object.freeze({
         executionId: UNIT_EXECUTION,
         threadId: UNIT_EXECUTION,
-        ownerId: this.#ownerId,
+        ownerId: over?.ownerId ?? this.#ownerId,
         signal,
         workflow,
-        tenant: tenantOfExecution(this.contexts, this.#tenant),
-        values: this.#execution,
+        tenant: tenantOfExecution(this.contexts, tenant),
+        values,
         lease: this.#lease,
         // a business key's fingerprint under the test's idempotency key (#825), as testWith gives it
         fingerprintKeys: UNIT_FINGERPRINT_KEYS,

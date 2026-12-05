@@ -6,7 +6,11 @@ export class CalendarUnavailableError extends Error {
 }
 
 /** The HR calendar (a service: the I/O); every call carries the step's idempotency key. */
-@Injectable()
+@Injectable({
+  effect: "writes-idempotent",
+  reason:
+    "every call carries the step's Idempotency-Key header: the HR calendar books and releases a slot once per key",
+})
 export class HrCalendarService {
   async bookSlot(offerId: string, idempotencyKey: string): Promise<string> {
     const response: Response = await fetch("https://hr.example.com/onboarding-slots", {

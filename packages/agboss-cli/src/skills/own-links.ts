@@ -48,14 +48,9 @@ export function staysInside(root: string, file: string, place: string): boolean 
   return found !== ".." && !found.startsWith(`..${sep}`) && !isAbsolute(found);
 }
 
-/** The links of `folder` (`.agents/skills/agboss/`, or the 0.1.x one) at `root` that the source does not own, and the warnings. */
-export function ownLinksOf(
-  root: string,
-  name: string,
-  sourcePaths: readonly string[],
-  folder: string = skillFolderOf(name),
-): OwnLinks {
-  // where a kept link is written: always the new folder, whatever folder it is read from
+/** The links of `.agents/skills/<name>/` at `root` that the source does not own, and the warnings. */
+export function ownLinksOf(root: string, name: string, sourcePaths: readonly string[]): OwnLinks {
+  const folder = skillFolderOf(name);
   const kept: KeptFile[] = [];
   const warnings: SkillsWarning[] = [];
   const say = (path: string, text: string): void => {

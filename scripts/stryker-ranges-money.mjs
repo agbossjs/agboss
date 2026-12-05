@@ -49,8 +49,8 @@ const lostPassAndRunSpend = () => [
 
 /**
  * The `cancel-stores` shard (#1356): the cancel fence of the in-memory and SQLite stores (#909, #1117) — the
- * check that refuses a write of a cancelled tree, the mark on the lease row and its seed row, the lease table's
- * schema and the move of the old marks onto it — and the fenced effects' retention.
+ * check that refuses a write of a cancelled tree, the mark on the tree's fence row (#1336: no seed lease row), the erasure check, the lease and
+ * tree-fence tables' schema — and the fenced effects' retention.
  */
 export function cancelStoresShard() {
   return {

@@ -3,7 +3,7 @@ import type { CircuitBreaker } from "./circuit-breaker.js";
 import { readAsStream } from "./calls/json-as-stream.js";
 import { guardedEventStream, type Idle, type StreamEnd } from "./calls/event-stream-guard.js";
 import { runModelCall, type ResilienceOptions } from "./calls/attempt-runner.js";
-import type { Attempt, AttemptCarrier, AttemptLimits, ProviderFetch } from "./calls/model-call.js";
+import type { Attempt, AttemptCarrier, AttemptRun, ProviderFetch } from "./calls/model-call.js";
 import { refusalOfResponse } from "./calls/input-refusal.js";
 import { releasedAtBodyEnd } from "./calls/response-usage.js";
 import {
@@ -92,13 +92,14 @@ async function outcomeOf(
   caller: AbortSignal | null | undefined,
   clock: Clock,
   breaker: CircuitBreaker | undefined,
-  limits: AttemptLimits,
+  limits: AttemptRun,
   signal: AbortSignal,
 ): Promise<Attempt<Response>> {
   if (failure === undefined && isEventStream(response)) {
     return await streamedAttempt(response, caller, breaker, {
       clock: limits.clock,
       timeout: limits.timeout,
+      total: { startedAt: limits.startedAt, limit: limits.maxStreamDuration },
     });
   }
   // a plain answer's body is read here, under the attempt's timeout: a stall after the headers

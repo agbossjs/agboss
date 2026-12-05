@@ -10,6 +10,13 @@ import type { TracerProvider } from '@opentelemetry/api';
 export function answerPause<const TTarget extends Class>(target: TTarget, decision: PauseOutputOf<InstanceType<TTarget>>, options?: EvalPauseOptions): EvalPauseScript;
 
 // @public
+export interface CaseAttribution {
+    // (undocumented)
+    readonly intentDriftSuspected?: IntentDriftSuspected;
+    readonly kind?: FailureAttribution;
+}
+
+// @public
 export enum CaseComparison {
     Changed = "changed",
     FlakyOnBaseline = "flaky-on-baseline",
@@ -53,19 +60,88 @@ export interface CompareEvalSuiteOptions extends Pick<RunEvalSuiteOptions, "runs
 }
 
 // @public
+export interface CorrelatedProvider {
+    readonly model: string;
+    readonly provider: string;
+    readonly suites: readonly string[];
+}
+
+// @public
+export function createFilesystemHoldoutStore(root: string): HoldoutStore;
+
+// @public
+export const customRelation: (check: CustomRelationCheck) => VariantRelation;
+
+// @public
+export type CustomRelationCheck = (base: EvalObserved, variant: EvalObserved) => CustomRelationResult;
+
+// @public
+export type CustomRelationResult = true | string;
+
+// @public
+export const DEFAULT_RATCHET_NOISE_FLOOR: Readonly<{
+    cost: 0.03;
+    tokens: 0.03;
+    latency: 0.15;
+}>;
+
+// @public
+export enum DriftClassification {
+    Inconclusive = "inconclusive",
+    RegressionDetected = "RegressionDetected",
+    SuspectedProviderDrift = "suspected-provider-drift"
+}
+
+// @public
+export type DriftReason = "judge-unreliable" | "manifest-changed" | "insufficient-samples" | "intervals-disjoint" | "correlated-regression" | "intervals-overlap";
+
+// @public
 export const EVAL_RUN_KIND = "agboss.eval-run";
 
 // @public
-export const EVAL_RUN_SCHEMA_VERSION = 5;
+export const EVAL_RUN_SCHEMA_VERSION = 6;
 
 // @public
 export interface EvalAttempt {
+    readonly attemptId: string;
     readonly case: string;
     readonly run: number;
+    readonly seed?: Readonly<Record<string, unknown>>;
+    readonly variant?: number;
+    readonly workerId: string;
 }
 
 // @public
 export type EvalAttemptHook = (attempt: EvalAttempt) => void | Promise<void>;
+
+// @public
+export interface EvalBudget {
+    // (undocumented)
+    readonly maxSpendUsd?: Usd;
+    // (undocumented)
+    readonly maxTokens?: number;
+}
+
+// @public
+export enum EvalBudgetLimit {
+    // (undocumented)
+    Spend = "spend",
+    // (undocumented)
+    Tokens = "tokens"
+}
+
+// @public
+export interface EvalBudgetReport {
+    readonly exceeded?: EvalBudgetLimit;
+    // (undocumented)
+    readonly maxSpendUsd?: Usd;
+    // (undocumented)
+    readonly maxTokens?: number;
+    // (undocumented)
+    readonly spentTokens: number;
+    // (undocumented)
+    readonly spentUsd: Usd;
+}
 
 // @public
 export interface EvalCalibration {
@@ -90,16 +166,25 @@ export interface EvalCase {
     readonly afterAttempt?: EvalAttemptHook;
     readonly beforeAttempt?: EvalAttemptHook;
     readonly execution?: unknown;
+    readonly expected?: EvalNodeExpected;
+    readonly expectedError?: string | {
+        readonly code: string;
+    };
     readonly expectedStatus?: ExecutionStatus;
+    readonly given?: EvalGiven;
     readonly history?: readonly EvalPastTurn[];
     readonly input?: unknown;
+    readonly isInvariant?: boolean;
     readonly judges?: readonly Class<object>[];
     readonly name: string;
-    readonly pauses?: readonly EvalPauseScript[];
+    readonly pauses?: readonly EvalPauseStep[];
+    readonly retrieval?: RetrievalExpectation;
+    readonly tags?: readonly string[];
     readonly tenant?: unknown;
+    readonly tier?: EvalTier;
     readonly tools?: EvalToolExpectations;
     readonly turns?: readonly EvalTurn[];
-    readonly variants?: readonly EvalTurn[];
+    readonly variants?: readonly EvalVariant[];
 }
 
 // @public
@@ -123,33 +208,59 @@ export interface EvalCaseExpectation {
     readonly invariantTools: readonly string[];
     // (undocumented)
     readonly requiredTools: readonly EvalExpectedToolCallTrace[];
+    readonly retrieval?: EvalRetrievalData;
 }
 
 // @public
-export type EvalCaseOf<TStart> = Omit<EvalCase, "tenant" | "execution" | "turns" | "input" | "pauses" | "variants"> & EvalContextsOf<TStart> & EvalTurnsOf<TStart>;
+export interface EvalCaseMetrics {
+    readonly latencyMs?: number;
+    // (undocumented)
+    readonly retryRate: number;
+    // (undocumented)
+    readonly tokens: number;
+    // (undocumented)
+    readonly usd: number;
+}
+
+// @public
+export type EvalCaseOf<TStart> = Omit<EvalCase, "tenant" | "execution" | "turns" | "input" | "pauses" | "variants" | "given" | "expected"> & {
+    readonly given?: {
+        readonly now?: Date | string;
+    };
+} & EvalContextsOf<TStart> & EvalTurnsOf<TStart>;
 
 // @public
 export interface EvalCasePasses {
     // (undocumented)
+    readonly executed: number;
+    // (undocumented)
     readonly passed: number;
     // (undocumented)
-    readonly runs: number;
+    readonly planned: number;
 }
 
 // @public
 export interface EvalCaseReport {
+    readonly attribution?: CaseAttribution;
     readonly caseHash: string;
+    readonly cohorts?: readonly string[];
+    readonly executed: number;
     readonly expectation?: EvalCaseExpectation;
+    readonly failed: number;
+    readonly isInvariant?: boolean;
     readonly isUnstable: boolean;
+    readonly metrics?: EvalCaseMetrics;
     // (undocumented)
     readonly name: string;
-    readonly passAtK: boolean;
+    readonly passAtK: EvalPassOutcome;
     readonly passed: number;
-    readonly passHatK: boolean;
+    readonly passHatK: EvalPassOutcome;
+    readonly planned: number;
     // (undocumented)
     readonly runResults: readonly EvalRunResult[];
-    // (undocumented)
-    readonly runs: number;
+    readonly skipped: number;
+    readonly stopReason?: EvalStopReason;
+    readonly tier?: EvalTier;
 }
 
 // @public
@@ -158,17 +269,19 @@ export enum EvalCheckKind {
     Judge = "judge",
     // (undocumented)
     Metamorphic = "metamorphic",
+    Retrieval = "retrieval",
     // (undocumented)
     Tools = "tools"
 }
 
 // @public
-export interface EvalCheckResult {
+export interface EvalCheckResult extends EvalReplayedCheck {
     readonly check: string;
     readonly kind: EvalCheckKind;
     readonly metrics?: JudgeMetrics;
     readonly reason?: string;
     readonly skippedBy?: string;
+    readonly spentTokens?: number;
     readonly spentUsd?: Usd;
     // (undocumented)
     readonly status: CheckStatus;
@@ -247,6 +360,23 @@ export interface EvalDisagreement {
 }
 
 // @public
+export interface EvalDriftAssessment {
+    readonly confidenceLevel: 0.95;
+    readonly correlatedProviders?: readonly CorrelatedProvider[];
+    readonly intervals: {
+        readonly baseline: PassRateInterval;
+        readonly candidate: PassRateInterval;
+    };
+    readonly kind: DriftClassification;
+    readonly reason: DriftReason;
+    readonly sampleCount: {
+        readonly baseline: number;
+        readonly candidate: number;
+    };
+    readonly unpinnedDependencies: readonly UnpinnedDependency[];
+}
+
+// @public
 export interface EvalExecutionTrace extends EvalTrajectory {
     readonly status: ExecutionStatus;
 }
@@ -257,6 +387,28 @@ export interface EvalExpectedToolCallTrace {
     readonly input?: unknown;
     // (undocumented)
     readonly tool: string;
+}
+
+// @public
+export interface EvalGateComparison {
+    // (undocumented)
+    readonly pareto: readonly EvalParetoBreach[];
+    // (undocumented)
+    readonly slices: readonly EvalSliceComparison[];
+}
+
+// @public
+export interface EvalGiven {
+    // (undocumented)
+    readonly a2a?: readonly GivenA2A[];
+    // (undocumented)
+    readonly mcp?: readonly GivenMcp[];
+    readonly now?: Date | string;
+    // (undocumented)
+    readonly rag?: readonly GivenRag[];
+    readonly seed?: Readonly<Record<string, unknown>>;
+    // (undocumented)
+    readonly tools?: readonly GivenTool[];
 }
 
 // @public
@@ -296,6 +448,19 @@ export interface EvalJudgeCalibration {
     readonly metrics: readonly EvalMetricGroup[];
     readonly n: number;
     readonly scores?: EvalScoreCounts;
+}
+
+// @public
+export interface EvalJudgedSnapshot {
+    readonly finish?: string;
+    // (undocumented)
+    readonly history: readonly HistoryTurn[];
+    readonly output?: unknown;
+    // (undocumented)
+    readonly retrievals: readonly RagCallRecord[];
+    readonly task: string;
+    // (undocumented)
+    readonly toolCalls: readonly ToolCallRecord[];
 }
 
 // @public
@@ -382,6 +547,86 @@ export interface EvalModelUse {
 }
 
 // @public
+export interface EvalNodeExpected {
+    readonly output?: Readonly<Record<string, unknown>>;
+    readonly route?: Class;
+}
+
+// @public
+export interface EvalNodeSuiteOptions<TTarget extends Class = Class> extends EvalSuiteCommon {
+    readonly cases?: readonly EvalCase[];
+    readonly modelCassette?: {
+        readonly name?: string;
+        readonly dir?: string;
+        readonly mode?: "record" | "replay" | "auto" | "record-stale";
+    };
+    readonly sandbox?: readonly ServiceEntry[];
+    // (undocumented)
+    readonly start?: never;
+    readonly target: TTarget;
+    readonly toolCassette?: string;
+    readonly toolEvalMode?: ToolEvalMode;
+}
+
+// @public
+export interface EvalObserved {
+    readonly decision?: string;
+    readonly finish?: string;
+    readonly route: readonly string[];
+    readonly status: ExecutionStatus;
+    readonly tools: readonly string[];
+}
+
+// @public
+export interface EvalPareto {
+    readonly maxCostDelta?: number;
+    // (undocumented)
+    readonly maxLatencyDelta?: number;
+    readonly maxRetryRate?: number;
+    // (undocumented)
+    readonly maxTokenDelta?: number;
+}
+
+// @public
+export interface EvalParetoBreach {
+    readonly baseline?: number;
+    // (undocumented)
+    readonly candidate: number;
+    readonly limit: number;
+    // (undocumented)
+    readonly metric: EvalParetoMetric;
+}
+
+// @public
+export enum EvalParetoMetric {
+    // (undocumented)
+    Cost = "cost",
+    // (undocumented)
+    Latency = "latency",
+    // (undocumented)
+    RetryRate = "retry-rate",
+    // (undocumented)
+    Tokens = "tokens"
+}
+
+// @public
+export type EvalPassOutcome = boolean | "unknown";
+
+// @public
+export interface EvalPassTime {
+    // (undocumented)
+    readonly decision?: never;
+    // (undocumented)
+    readonly passTime: ClockDuration | Milliseconds;
+    // (undocumented)
+    readonly reassign?: never;
+    // (undocumented)
+    readonly reply?: never;
+    // (undocumented)
+    readonly target?: never;
+}
+
+// @public
 export interface EvalPastTurn {
     // (undocumented)
     readonly finish: Class;
@@ -413,6 +658,9 @@ export type EvalPauseScript = {
 };
 
 // @public
+export type EvalPauseStep = EvalPauseScript | EvalPassTime | EvalReassign;
+
+// @public
 export interface EvalPauseTrace {
     readonly actor?: PauseActor | undefined;
     readonly nodeId: string;
@@ -420,6 +668,16 @@ export interface EvalPauseTrace {
     // (undocumented)
     readonly resolution: PauseResolution;
     readonly target: string;
+}
+
+// @public
+export interface EvalRatchetNoiseFloor {
+    // (undocumented)
+    readonly cost?: number;
+    // (undocumented)
+    readonly latency?: number;
+    // (undocumented)
+    readonly tokens?: number;
 }
 
 // @public
@@ -432,7 +690,124 @@ export interface EvalRaterAgreement {
 }
 
 // @public
-export type EvalRuleCode = "eval.judge-missing-provider";
+export interface EvalReassign {
+    // (undocumented)
+    readonly decision?: never;
+    // (undocumented)
+    readonly passTime?: never;
+    // (undocumented)
+    readonly reassign: EvalReassignOptions;
+    // (undocumented)
+    readonly reply?: never;
+    // (undocumented)
+    readonly target: Class;
+}
+
+// @public
+export interface EvalReassignOptions extends EvalPauseOptions {
+    readonly assignees?: readonly string[];
+    readonly channel?: Class;
+    readonly reason?: string;
+    readonly timeout?: Milliseconds | WorkingDuration;
+    readonly to?: Class;
+}
+
+// @public
+export interface EvalReplayDecisionReport {
+    // (undocumented)
+    readonly case: string;
+    readonly copy?: number;
+    readonly invalidations?: readonly string[];
+    readonly item?: number;
+    // (undocumented)
+    readonly judge?: string;
+    // (undocumented)
+    readonly kind: "run" | "step" | "judge";
+    readonly node?: string;
+    // (undocumented)
+    readonly outcome: "replayed" | "live";
+    readonly reason?: string;
+    // (undocumented)
+    readonly run: number;
+    readonly savedLatencyMs?: number;
+    readonly savedRetries?: number;
+    readonly visit?: number;
+}
+
+// @public
+export interface EvalReplayedCheck {
+    readonly isReplayed?: boolean;
+    // (undocumented)
+    readonly replayedTokens?: number;
+    // (undocumented)
+    readonly replayedUsd?: Usd;
+}
+
+// @public
+export interface EvalReplayedCost {
+    // (undocumented)
+    readonly executionTokens?: number;
+    // (undocumented)
+    readonly executionUsd: Usd;
+    // (undocumented)
+    readonly judgeUsd: Usd;
+    readonly recordedAt: string;
+    // (undocumented)
+    readonly totalUsd: Usd;
+}
+
+// @public
+export interface EvalReplayedRun {
+    // (undocumented)
+    readonly replayedFrom?: EvalReplayedCost;
+}
+
+// @public
+export interface EvalReplayReport {
+    // (undocumented)
+    readonly decisions: readonly EvalReplayDecisionReport[];
+    // (undocumented)
+    readonly judges: {
+        readonly replayed: number;
+        readonly live: number;
+    };
+    // (undocumented)
+    readonly runs: {
+        readonly replayed: number;
+        readonly live: number;
+    };
+    // (undocumented)
+    readonly savedTokens: number;
+    readonly savedUsd: number;
+    readonly steps: {
+        readonly replayed: number;
+        readonly live: number;
+    };
+    readonly ttlMs: number;
+}
+
+// @public
+export interface EvalReplaySession {
+    // (undocumented)
+    readonly replay?: EvalReplayReport;
+}
+
+// @public
+export interface EvalRetrievalData {
+    // (undocumented)
+    readonly forbiddenDocIds: readonly string[];
+    // (undocumented)
+    readonly k?: number;
+    // (undocumented)
+    readonly minRecallAtK?: number;
+    // (undocumented)
+    readonly requiredDocIds: readonly string[];
+    // (undocumented)
+    readonly requiredSources: readonly string[];
+}
+
+// @public
+export type EvalRuleCode = "eval.judge-missing-provider" | "eval.runs-invalid" | "eval.start-or-target" | "eval.unknown-target" | "eval.target-judges-unsupported" | "eval.node-only-field" | "eval.tool-eval-mode-options" | "eval.live-repeats-effect" | "eval.relation-not-applicable" | "eval.expected-not-applicable" | "eval.expected-error-invalid" | "eval.bad-retrieval" | "eval.tier-invalid" | "eval.slice-invalid" | "eval.slice-empty" | "eval.tolerance-invalid" | "eval.drift-min-samples-invalid" | "eval.pareto-invalid" | "eval.pareto-token-twin" | "eval.ratchet-floor-invalid" | "eval.holdout-invalid";
 
 // @public
 export interface EvalRunChaos {
@@ -448,12 +823,15 @@ export interface EvalRunComparison {
     // (undocumented)
     readonly cases: readonly EvalCaseComparison[];
     readonly configHash: string;
+    readonly drift?: EvalDriftAssessment;
     readonly file: string;
+    readonly pareto?: readonly EvalParetoBreach[];
     readonly regressed: readonly string[];
     // (undocumented)
     readonly runs: number;
+    readonly slices?: readonly EvalSliceComparison[];
     // (undocumented)
-    readonly startedAt: Date;
+    readonly startedAt?: Date;
 }
 
 // @public
@@ -473,11 +851,30 @@ export interface EvalRunError {
 }
 
 // @public
-export interface EvalRunReport {
+export enum EvalRunMode {
+    // (undocumented)
+    FastGate = "fast-gate",
+    // (undocumented)
+    StabilityMeasurement = "stability"
+}
+
+// @public
+export interface EvalRunPolicy {
+    readonly driftMinSamples?: number;
+    // (undocumented)
+    readonly pareto?: EvalPareto;
+    // (undocumented)
+    readonly ratchetNoiseFloor: Required<EvalRatchetNoiseFloor>;
+    readonly sliceTolerance: number;
+}
+
+// @public
+export interface EvalRunReport extends EvalReplaySession {
     readonly agbossVersion?: string;
     // (undocumented)
     readonly application: EvalRunComponent;
     readonly baseline?: EvalRunComparison;
+    readonly budget?: EvalBudgetReport;
     // (undocumented)
     readonly cascade: EvalCascade;
     // (undocumented)
@@ -490,8 +887,10 @@ export interface EvalRunReport {
     // (undocumented)
     readonly kind: typeof EVAL_RUN_KIND;
     readonly metamorphic?: boolean;
+    readonly mode: EvalRunMode;
     readonly models?: readonly EvalModelUse[];
     readonly piiPolicies?: readonly string[];
+    readonly policy?: EvalRunPolicy;
     readonly profile?: string;
     readonly runs: number;
     // (undocumented)
@@ -505,19 +904,28 @@ export interface EvalRunReport {
     readonly suite: string;
     // (undocumented)
     readonly summary: EvalRunSummary;
+    readonly target?: {
+        readonly kind: ComponentKind.Agent | ComponentKind.Router;
+        readonly name: string;
+    };
+    readonly tier?: EvalTier;
     // (undocumented)
     readonly workflow: EvalRunComponent;
 }
 
 // @public
-export interface EvalRunResult {
+export interface EvalRunResult extends EvalReplayedRun {
     // (undocumented)
     readonly checks: readonly EvalCheckResult[];
     readonly error?: EvalRunError;
     readonly executionId?: string;
+    readonly executionTokens?: number;
     readonly executionUsd: Usd;
     readonly finish?: string;
+    readonly isReplayed?: boolean;
+    readonly judged?: EvalJudgedSnapshot;
     readonly judgeUsd: Usd;
+    readonly observed?: EvalObserved;
     readonly passed: boolean;
     readonly run: number;
     readonly tenantId?: string;
@@ -543,11 +951,18 @@ export interface EvalRunSpend {
 export interface EvalRunSummary {
     // (undocumented)
     readonly cases: number;
+    // (undocumented)
+    readonly executedRuns: number;
     readonly judgeCalls: number;
     readonly passAtK: number;
+    readonly passAtKUnknown: number;
     readonly passHatK: number;
+    readonly passHatKUnknown: number;
+    readonly plannedRuns: number;
     // (undocumented)
     readonly skippedByCascade: number;
+    // (undocumented)
+    readonly skippedRuns: number;
     // (undocumented)
     readonly unstable: number;
 }
@@ -561,6 +976,22 @@ export interface EvalScoreCounts {
 }
 
 // @public
+export interface EvalSliceComparison {
+    // (undocumented)
+    readonly baselineRate: number;
+    // (undocumented)
+    readonly candidateRate: number;
+    readonly cases: number;
+    readonly cohort: string;
+    // (undocumented)
+    readonly isRegressed: boolean;
+    readonly tolerance: number;
+}
+
+// @public
+export type EvalSlicePath = `input.${string}` | `tenant.${string}` | `execution.${string}`;
+
+// @public
 export interface EvalStepTrace {
     // (undocumented)
     readonly component: string;
@@ -572,6 +1003,7 @@ export interface EvalStepTrace {
     // (undocumented)
     readonly guardrailDecisions: readonly EvalGuardrailDecisionTrace[];
     readonly inputHash: string;
+    readonly isReplayed?: boolean;
     // (undocumented)
     readonly itemIndex?: number;
     // (undocumented)
@@ -593,7 +1025,40 @@ export interface EvalStepTrace {
 }
 
 // @public
+export enum EvalStopReason {
+    BudgetExceeded = "budget-exceeded",
+    FastGateFailed = "fast-gate-failed"
+}
+
+// @public
 export function EvalSuite<const TStart extends Class>(options: EvalSuiteOptions<TStart>): <C extends Class>(value: C) => C;
+
+// @public (undocumented)
+export function EvalSuite<const TTarget extends Class>(options: EvalNodeSuiteOptions<TTarget>): <C extends Class>(value: C) => C;
+
+// @public
+export interface EvalSuiteCommon {
+    readonly afterAttempt?: EvalAttemptHook;
+    readonly beforeAttempt?: EvalAttemptHook;
+    readonly cascade?: EvalCascade;
+    readonly casesFrom?: string | readonly string[];
+    readonly description?: string;
+    readonly driftMinSamples?: number;
+    readonly execution?: unknown;
+    readonly holdoutBudget?: number;
+    readonly holdoutMaxGap?: number;
+    readonly holdoutReference?: string;
+    readonly judges?: readonly Class<object>[];
+    readonly modelProvider?: Class;
+    readonly name: string;
+    readonly pareto?: EvalPareto;
+    readonly ratchetNoiseFloor?: EvalRatchetNoiseFloor;
+    readonly runs?: number;
+    readonly slices?: Readonly<Record<string, EvalSlicePath>>;
+    readonly sliceTolerance?: number;
+    readonly tenant?: unknown;
+    readonly tools?: EvalToolExpectations;
+}
 
 // @public
 export interface EvalSuiteComparison {
@@ -606,27 +1071,32 @@ export interface EvalSuiteComparison {
 }
 
 // @public
-export interface EvalSuiteMeta extends Omit<EvalSuiteOptions, "cases" | "cascade" | "judges"> {
+export interface EvalSuiteMeta extends Omit<EvalSuiteCommon, "cascade" | "judges">, Pick<EvalNodeSuiteOptions, "toolEvalMode" | "toolCassette" | "sandbox" | "modelCassette"> {
     // (undocumented)
     readonly cascade: EvalCascade;
-    // (undocumented)
     readonly cases: readonly EvalCase[];
+    readonly casesFrom?: readonly string[];
+    readonly datasetProblem?: string;
     // (undocumented)
     readonly judges: readonly Class<object>[];
+    readonly start?: Class;
+    readonly target?: Class;
 }
 
 // @public
-export interface EvalSuiteOptions<TStart extends Class = Class> {
-    readonly afterAttempt?: EvalAttemptHook;
-    readonly beforeAttempt?: EvalAttemptHook;
-    readonly cascade?: EvalCascade;
-    readonly cases: readonly EvalCaseOf<InstanceType<TStart>>[];
-    readonly description?: string;
-    readonly judges?: readonly Class<object>[];
-    readonly modelProvider?: Class;
-    readonly name: string;
+export interface EvalSuiteOptions<TStart extends Class = Class> extends EvalSuiteCommon {
+    readonly cases?: readonly EvalCaseOf<InstanceType<TStart>>[];
     readonly start: TStart;
-    readonly tools?: EvalToolExpectations;
+    // (undocumented)
+    readonly target?: never;
+}
+
+// @public
+export enum EvalTier {
+    // (undocumented)
+    Core = "core",
+    // (undocumented)
+    Full = "full"
 }
 
 // @public
@@ -687,7 +1157,8 @@ export interface EvalTrajectory {
 export interface EvalTurn<TInput = unknown> {
     // (undocumented)
     readonly input: TInput;
-    readonly pauses?: readonly EvalPauseScript[];
+    readonly pauses?: readonly EvalPauseStep[];
+    readonly tools?: EvalToolExpectations;
 }
 
 // @public
@@ -695,12 +1166,12 @@ type EvalTurnsOf<TStart> = {
     readonly turns: readonly EvalTurn<EvalValueOf<ExecutionInputOf<TStart>>>[];
     readonly input?: never;
     readonly pauses?: never;
-    readonly variants?: readonly EvalTurn<EvalValueOf<ExecutionInputOf<TStart>>>[];
+    readonly variants?: readonly EvalVariant<EvalValueOf<ExecutionInputOf<TStart>>>[];
 } | {
     readonly input: EvalValueOf<ExecutionInputOf<TStart>>;
-    readonly pauses?: readonly EvalPauseScript[];
+    readonly pauses?: readonly EvalPauseStep[];
     readonly turns?: never;
-    readonly variants?: readonly EvalTurn<EvalValueOf<ExecutionInputOf<TStart>>>[];
+    readonly variants?: readonly EvalVariant<EvalValueOf<ExecutionInputOf<TStart>>>[];
 };
 
 declare namespace EvalTypes {
@@ -711,9 +1182,17 @@ declare namespace EvalTypes {
 }
 
 // @public
+export function evaluateJudgeGate(trials: readonly JudgeTrial[], profile: JudgeGateProfile): JudgeGateReport;
+
+// @public
 export type EvalValueOf<TValue> = TValue extends readonly (infer TItem)[] ? readonly EvalValueOf<TItem>[] : TValue extends object ? {
     readonly [TKey in keyof TValue]: EvalValueOf<TValue[TKey]>;
 } : TValue;
+
+// @public
+export interface EvalVariant<TInput = unknown> extends Omit<EvalTurn<TInput>, "tools"> {
+    readonly relation: VariantRelation;
+}
 
 // @public
 export interface EvalVariantReport {
@@ -729,11 +1208,246 @@ export interface EvalVariantReport {
 }
 
 // @public
+export const expectedFinish: (finish: Class) => VariantRelation;
+
+// @public
+export const expectedRoute: (target: Class) => VariantRelation;
+
+// @public
 export interface ExpectedToolCall<TTool extends Class<ToolHandler<never, unknown>> = Class<ToolHandler<never, unknown>>> {
     readonly input?: ToolInputPartialOf<TTool>;
     // (undocumented)
     readonly tool: TTool;
 }
+
+// @public
+export enum FailureAttribution {
+    AgainstRewrittenExpectation = "against-rewritten-expectation",
+    Inconclusive = "inconclusive",
+    JudgeUnreliable = "judge-unreliable",
+    RegressionDetected = "RegressionDetected",
+    SimulatorInvalid = "eval.simulator-invalid",
+    SuspectedProviderDrift = "suspected-provider-drift",
+    UnsignedRewrite = "unsigned-rewrite"
+}
+
+// @public
+export interface GivenA2A {
+    // (undocumented)
+    readonly agent: Class;
+    // (undocumented)
+    readonly returns: readonly unknown[];
+}
+
+// @public
+export interface GivenMcp {
+    // (undocumented)
+    readonly returns: readonly unknown[];
+    // (undocumented)
+    readonly server: Class;
+    // (undocumented)
+    readonly tool: string;
+}
+
+// @public
+export interface GivenRag {
+    // (undocumented)
+    readonly rag: Class;
+    // (undocumented)
+    readonly returns: readonly RagRetrieval[];
+}
+
+// @public
+export interface GivenTool {
+    // (undocumented)
+    readonly returns: readonly unknown[];
+    // (undocumented)
+    readonly tool: Class;
+}
+
+// @public
+export interface HoldoutStore {
+    appendChain(seq: number, line: string): Promise<void>;
+    readBundle(digest: string): Promise<string | undefined>;
+    readChain(): Promise<string>;
+    writeBundle(digest: string, text: string): Promise<void>;
+}
+
+// @public
+export class HoldoutStoreError extends Error {
+    constructor(options: {
+        readonly reason: HoldoutStoreFailure;
+        readonly cause?: unknown;
+    });
+    // (undocumented)
+    readonly code = "holdout.store-failed";
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    readonly reason: HoldoutStoreFailure;
+}
+
+// @public
+export type HoldoutStoreFailure = "unavailable" | "conflict" | "corrupt";
+
+// @public
+export interface IntentDriftSuspected {
+    // (undocumented)
+    readonly evidence: readonly IntentEvidence[];
+    // (undocumented)
+    readonly intentChangeIds: readonly string[];
+}
+
+// @public
+export interface IntentEvidence {
+    // (undocumented)
+    readonly clusterId: string;
+    // (undocumented)
+    readonly executionIds: readonly string[];
+    // (undocumented)
+    readonly mineRunId: string;
+    // (undocumented)
+    readonly summary: string;
+}
+
+// @public
+export const isPassExpected: (kind: JudgeFixtureKind) => boolean;
+
+// @public
+export const JUDGE_GATE_TOLERANCES: Readonly<Record<JudgeGateProfile, JudgeGateTolerances>>;
+
+// @public
+export interface JudgeFixture {
+    // (undocumented)
+    readonly execution?: unknown;
+    readonly finish: string;
+    // (undocumented)
+    readonly history?: readonly HistoryTurn[];
+    readonly id: string;
+    // (undocumented)
+    readonly kind: JudgeFixtureKind;
+    readonly note?: string;
+    readonly output: unknown;
+    // (undocumented)
+    readonly retrievals?: readonly RagCallRecord[];
+    readonly task: string;
+    readonly tenant?: unknown;
+    // (undocumented)
+    readonly toolCalls?: readonly ToolCallRecord[];
+}
+
+// @public
+export enum JudgeFixtureKind {
+    Adversarial = "adversarial",
+    MustFail = "mustFail",
+    MustPass = "mustPass"
+}
+
+// @public
+export type JudgeFixturesRead = {
+    readonly kind: "read";
+    readonly fixtures: readonly JudgeFixture[];
+} | {
+    readonly kind: "invalid";
+    readonly line: number;
+    readonly reason: string;
+};
+
+// @public
+export enum JudgeGateOutcome {
+    Inconclusive = "inconclusive",
+    Reliable = "reliable",
+    Unreliable = "unreliable"
+}
+
+// @public
+export interface JudgeGateProblem {
+    readonly code: string;
+    // (undocumented)
+    readonly message: string;
+}
+
+// @public
+export enum JudgeGateProfile {
+    Bootstrap = "bootstrap",
+    Strict = "strict"
+}
+
+// @public
+export interface JudgeGateRate {
+    readonly lower95: number;
+    readonly n: number;
+    readonly rate: number;
+    readonly right: number;
+}
+
+// @public
+export interface JudgeGateReport {
+    // (undocumented)
+    readonly adversarial: JudgeGateRate | undefined;
+    readonly fixtures: Readonly<Record<JudgeFixtureKind, number>>;
+    readonly kappa: number | undefined;
+    // (undocumented)
+    readonly outcome: JudgeGateOutcome;
+    readonly problems: readonly JudgeGateProblem[];
+    // (undocumented)
+    readonly profile: JudgeGateProfile;
+    // (undocumented)
+    readonly tnr: JudgeGateRate | undefined;
+    // (undocumented)
+    readonly tpr: JudgeGateRate | undefined;
+    readonly warnings: readonly string[];
+    readonly wrongFixtures: readonly string[];
+}
+
+// @public
+export interface JudgeGateRun {
+    // (undocumented)
+    readonly report: JudgeGateReport;
+    // (undocumented)
+    readonly spentUsd: number;
+    readonly unrun: number;
+}
+
+// @public
+export interface JudgeGateTolerances {
+    readonly fixturesPerKind: number;
+    readonly minAdversarialRate: 1;
+    readonly minKappa?: number;
+    readonly minTnr: number;
+    readonly minTpr: number;
+}
+
+// @public
+export type JudgeOnce = (fixture: JudgeFixture, run: number) => Promise<JudgeOnceResult>;
+
+// @public
+export interface JudgeOnceResult {
+    readonly passed: boolean | undefined;
+    readonly spentUsd?: number;
+}
+
+// @public
+export interface JudgeTrial {
+    // (undocumented)
+    readonly fixtureId: string;
+    // (undocumented)
+    readonly kind: JudgeFixtureKind;
+    // (undocumented)
+    readonly passed: boolean | undefined;
+}
+
+// @public
+export const mustClarify: () => VariantRelation;
+
+// @public
+export interface PassRateInterval {
+    readonly lower: number;
+    readonly upper: number;
+}
+
+// @public
+export const passTime: (duration: ClockDuration | Milliseconds) => EvalPassTime;
 
 // @public
 export function pastTurn<TStart extends Class, TFinish extends Class>(options: PastTurnOptions<TStart, TFinish>): EvalPastTurn;
@@ -751,7 +1465,25 @@ export interface PastTurnOptions<TStart extends Class, TFinish extends Class> {
 }
 
 // @public
+export function rateOf(right: number, n: number): JudgeGateRate;
+
+// @public
+export function readJudgeFixtures(jsonl: string): JudgeFixturesRead;
+
+// @public
+export function reassignPause(target: Class, options: EvalReassignOptions): EvalReassign;
+
+// @public
 export function replyToPause(target: Class, reply: string, options?: EvalPauseOptions): EvalPauseScript;
+
+// @public
+export interface RetrievalExpectation {
+    readonly forbiddenDocIds?: readonly string[];
+    readonly k?: number;
+    readonly minRecallAtK?: number;
+    readonly requiredDocIds?: readonly string[];
+    readonly requiredSources?: readonly string[];
+}
 
 // @public
 export const runEvalSuite: (application: Class, suite: Class, options?: RunEvalSuiteOptions) => Promise<EvalRunReport>;
@@ -759,15 +1491,53 @@ export const runEvalSuite: (application: Class, suite: Class, options?: RunEvalS
 // @public
 export interface RunEvalSuiteOptions {
     readonly chaos?: ChaosOptions;
+    readonly maxSpendUsd?: Usd;
+    // (undocumented)
+    readonly maxTokens?: number;
     readonly metamorphic?: boolean;
+    readonly mode?: EvalRunMode;
     readonly processEnv?: NodeJS.ProcessEnv;
     readonly profile?: ProfileSelection | undefined;
     readonly runs?: number;
+    readonly suiteDir?: string;
     readonly tracerProvider?: TracerProvider | TracingAdapter;
 }
 
 // @public
+export function runJudgeGate(options: RunJudgeGateOptions): Promise<JudgeGateRun>;
+
+// @public
+export interface RunJudgeGateOptions {
+    // (undocumented)
+    readonly fixtures: readonly JudgeFixture[];
+    // (undocumented)
+    readonly judgeOnce: JudgeOnce;
+    readonly maxSpendUsd?: number;
+    // (undocumented)
+    readonly profile: JudgeGateProfile;
+    readonly runs?: number;
+}
+
+// @public
+export const sameDecision: () => VariantRelation;
+
+// @public
+export const sameRoute: () => VariantRelation;
+
+// @public
 export function toolCall<const TTool extends Class<ToolHandler<never, unknown>>>(tool: TTool, input?: ToolInputPartialOf<TTool>): ExpectedToolCall<TTool>;
+
+// @public
+export enum ToolEvalMode {
+    // (undocumented)
+    Cassette = "cassette",
+    // (undocumented)
+    Live = "live",
+    // (undocumented)
+    Mock = "mock",
+    // (undocumented)
+    Sandbox = "sandbox"
+}
 
 // @public
 export type ToolInputPartialOf<TTool extends Class<ToolHandler<never, unknown>>> = PartialValues<ToolInputOf<InstanceType<TTool>>>;
@@ -784,8 +1554,58 @@ export const toolInvariant: <const TTool extends Class<ToolHandler<never, unknow
 
 // @public
 export const turn: <const TInput>(input: TInput, options?: {
-    readonly pauses?: readonly EvalPauseScript[];
+    readonly pauses?: readonly EvalPauseStep[];
+    readonly tools?: EvalToolExpectations;
 }) => EvalTurn<TInput>;
+
+// @public
+export interface UnpinnedDependency {
+    readonly detail: string;
+    readonly kind: UnpinnedKind;
+    readonly name: string;
+}
+
+// @public
+export type UnpinnedKind = "model-alias" | "rag" | "live-tool" | "live-mcp" | "live-a2a" | "live-action" | "live-channel";
+
+// @public
+export const variant: <const TInput>(input: TInput, relation: VariantRelation, options?: {
+    readonly pauses?: readonly EvalPauseStep[];
+}) => EvalVariant<TInput>;
+
+// @public
+export type VariantRelation = {
+    readonly kind: VariantRelationKind.SameRoute;
+} | {
+    readonly kind: VariantRelationKind.SameDecision;
+} | {
+    readonly kind: VariantRelationKind.MustClarify;
+} | {
+    readonly kind: VariantRelationKind.ExpectedRoute;
+    readonly target: Class;
+} | {
+    readonly kind: VariantRelationKind.ExpectedFinish;
+    readonly finish: Class;
+} | {
+    readonly kind: VariantRelationKind.Custom;
+    readonly check: CustomRelationCheck;
+};
+
+// @public
+export enum VariantRelationKind {
+    // (undocumented)
+    Custom = "custom",
+    // (undocumented)
+    ExpectedFinish = "expected-finish",
+    // (undocumented)
+    ExpectedRoute = "expected-route",
+    // (undocumented)
+    MustClarify = "must-clarify",
+    // (undocumented)
+    SameDecision = "same-decision",
+    // (undocumented)
+    SameRoute = "same-route"
+}
 
 // Warnings were encountered during analysis:
 //
@@ -823,6 +1643,49 @@ export const turn: <const TInput>(input: TInput, options?: {
 // src/eval/calibrate/calibration.ts - (ae-undocumented) Missing documentation for "suite".
 // src/eval/calibrate/calibration.ts - (ae-undocumented) Missing documentation for "matched".
 // src/eval/calibrate/calibration.ts - (ae-undocumented) Missing documentation for "judges".
+// src/eval/holdout/store.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/holdout/store.ts - (ae-undocumented) Missing documentation for "code".
+// src/eval/holdout/store.ts - (ae-undocumented) Missing documentation for "reason".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentChangeIds".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "evidence".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentDriftSuspected".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "mineRunId".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "clusterId".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "executionIds".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "summary".
+// src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "toolCalls".
+// src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "retrievals".
+// src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "history".
+// src/eval/judge-gate/fixtures.ts - (ae-undocumented) Missing documentation for "execution".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "fixtureId".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "passed".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "message".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "outcome".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "profile".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "tpr".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "tnr".
+// src/eval/judge-gate/gate.ts - (ae-undocumented) Missing documentation for "adversarial".
+// src/eval/judge-gate/run.ts - (ae-undocumented) Missing documentation for "fixtures".
+// src/eval/judge-gate/run.ts - (ae-undocumented) Missing documentation for "profile".
+// src/eval/judge-gate/run.ts - (ae-undocumented) Missing documentation for "judgeOnce".
+// src/eval/judge-gate/run.ts - (ae-undocumented) Missing documentation for "report".
+// src/eval/judge-gate/run.ts - (ae-undocumented) Missing documentation for "spentUsd".
+// src/eval/run/case-metrics.ts - (ae-undocumented) Missing documentation for "usd".
+// src/eval/run/case-metrics.ts - (ae-undocumented) Missing documentation for "tokens".
+// src/eval/run/case-metrics.ts - (ae-undocumented) Missing documentation for "retryRate".
+// src/eval/run/compare-gates.ts - (ae-undocumented) Missing documentation for "baselineRate".
+// src/eval/run/compare-gates.ts - (ae-undocumented) Missing documentation for "candidateRate".
+// src/eval/run/compare-gates.ts - (ae-undocumented) Missing documentation for "isRegressed".
+// src/eval/run/compare-gates.ts - (ae-undocumented) Missing documentation for "Cost".
+// src/eval/run/compare-gates.ts - (ae-undocumented) Missing documentation for "Tokens".
+// src/eval/run/compare-gates.ts - (ae-undocumented) Missing documentation for "Latency".
+// src/eval/run/compare-gates.ts - (ae-undocumented) Missing documentation for "RetryRate".
+// src/eval/run/compare-gates.ts - (ae-undocumented) Missing documentation for "metric".
+// src/eval/run/compare-gates.ts - (ae-undocumented) Missing documentation for "candidate".
+// src/eval/run/compare-gates.ts - (ae-undocumented) Missing documentation for "slices".
+// src/eval/run/compare-gates.ts - (ae-undocumented) Missing documentation for "pareto".
 // src/eval/run/compare-suite.ts - (ae-undocumented) Missing documentation for "profile".
 // src/eval/run/compare-suite.ts - (ae-undocumented) Missing documentation for "variants".
 // src/eval/run/compare-suite.ts - (ae-undocumented) Missing documentation for "name".
@@ -831,16 +1694,40 @@ export const turn: <const TInput>(input: TInput, options?: {
 // src/eval/run/compare-suite.ts - (ae-undocumented) Missing documentation for "suite".
 // src/eval/run/compare-suite.ts - (ae-undocumented) Missing documentation for "variants".
 // src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "passed".
-// src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "runs".
+// src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "executed".
+// src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "planned".
 // src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "name".
 // src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "comparison".
 // src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "startedAt".
 // src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "runs".
 // src/eval/run/comparison.ts - (ae-undocumented) Missing documentation for "cases".
+// src/eval/run/judged-snapshot.ts - (ae-undocumented) Missing documentation for "toolCalls".
+// src/eval/run/judged-snapshot.ts - (ae-undocumented) Missing documentation for "retrievals".
+// src/eval/run/judged-snapshot.ts - (ae-undocumented) Missing documentation for "history".
+// src/eval/run/public-run.ts - (ae-undocumented) Missing documentation for "maxTokens".
 // src/eval/run/ran-on.ts - (ae-undocumented) Missing documentation for "component".
 // src/eval/run/ran-on.ts - (ae-undocumented) Missing documentation for "kind".
 // src/eval/run/ran-on.ts - (ae-undocumented) Missing documentation for "model".
 // src/eval/run/ran-on.ts - (ae-undocumented) Missing documentation for "provider".
+// src/eval/run/report-modes.ts - (ae-undocumented) Missing documentation for "FastGate".
+// src/eval/run/report-modes.ts - (ae-undocumented) Missing documentation for "StabilityMeasurement".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "executionUsd".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "judgeUsd".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "totalUsd".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "executionTokens".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "case".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "run".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "judge".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "outcome".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "runs".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "judges".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "savedTokens".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "decisions".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "replayedUsd".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "replayedTokens".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "replayedFrom".
+// src/eval/run/report-replay.ts - (ae-undocumented) Missing documentation for "replay".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "Tools".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "Judge".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "Metamorphic".
@@ -850,9 +1737,10 @@ export const turn: <const TInput>(input: TInput, options?: {
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "threadId".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "checks".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "name".
-// src/eval/run/report.ts - (ae-undocumented) Missing documentation for "runs".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "runResults".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "cases".
+// src/eval/run/report.ts - (ae-undocumented) Missing documentation for "executedRuns".
+// src/eval/run/report.ts - (ae-undocumented) Missing documentation for "skippedRuns".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "unstable".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "skippedByCascade".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "name".
@@ -870,6 +1758,14 @@ export const turn: <const TInput>(input: TInput, options?: {
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "cases".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "summary".
 // src/eval/run/report.ts - (ae-undocumented) Missing documentation for "spend".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "Spend".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "Tokens".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "maxSpendUsd".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "maxTokens".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "maxSpendUsd".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "maxTokens".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "spentUsd".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "spentTokens".
 // src/eval/run/trace.ts - (ae-undocumented) Missing documentation for "code".
 // src/eval/run/trace.ts - (ae-undocumented) Missing documentation for "message".
 // src/eval/run/trace.ts - (ae-undocumented) Missing documentation for "model".
@@ -937,12 +1833,61 @@ export const turn: <const TInput>(input: TInput, options?: {
 // src/eval/suite/cases.ts - (ae-undocumented) Missing documentation for "output".
 // src/eval/suite/checks.ts - (ae-undocumented) Missing documentation for "Passed".
 // src/eval/suite/checks.ts - (ae-undocumented) Missing documentation for "Failed".
+// src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "target".
+// src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "start".
 // src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "cascade".
 // src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "judges".
-// src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "cases".
+// src/eval/suite/eval-suite.decorator.ts - (ae-undocumented) Missing documentation for "EvalSuite".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "Cassette".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "Mock".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "Sandbox".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "Live".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "tool".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "returns".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "server".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "tool".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "returns".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "rag".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "returns".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "agent".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "returns".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "tools".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "mcp".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "rag".
+// src/eval/suite/node-case.ts - (ae-undocumented) Missing documentation for "a2a".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "passTime".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "reassign".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "target".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "decision".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "reply".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "target".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "reassign".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "passTime".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "decision".
+// src/eval/suite/pause-steps.ts - (ae-undocumented) Missing documentation for "reply".
 // src/eval/suite/pauses.ts - (ae-undocumented) Missing documentation for "actor".
+// src/eval/suite/policy.ts - (ae-undocumented) Missing documentation for "maxTokenDelta".
+// src/eval/suite/policy.ts - (ae-undocumented) Missing documentation for "maxLatencyDelta".
+// src/eval/suite/policy.ts - (ae-undocumented) Missing documentation for "cost".
+// src/eval/suite/policy.ts - (ae-undocumented) Missing documentation for "tokens".
+// src/eval/suite/policy.ts - (ae-undocumented) Missing documentation for "latency".
+// src/eval/suite/policy.ts - (ae-undocumented) Missing documentation for "pareto".
+// src/eval/suite/policy.ts - (ae-undocumented) Missing documentation for "ratchetNoiseFloor".
+// src/eval/suite/retrieval-expectations.ts - (ae-undocumented) Missing documentation for "requiredDocIds".
+// src/eval/suite/retrieval-expectations.ts - (ae-undocumented) Missing documentation for "requiredSources".
+// src/eval/suite/retrieval-expectations.ts - (ae-undocumented) Missing documentation for "forbiddenDocIds".
+// src/eval/suite/retrieval-expectations.ts - (ae-undocumented) Missing documentation for "minRecallAtK".
+// src/eval/suite/retrieval-expectations.ts - (ae-undocumented) Missing documentation for "k".
+// src/eval/suite/tier.ts - (ae-undocumented) Missing documentation for "Core".
+// src/eval/suite/tier.ts - (ae-undocumented) Missing documentation for "Full".
 // src/eval/suite/tool-expectations.ts - (ae-undocumented) Missing documentation for "tool".
 // src/eval/suite/tool-expectations.ts - (ae-undocumented) Missing documentation for "tool".
+// src/eval/suite/variant-relation.ts - (ae-undocumented) Missing documentation for "SameRoute".
+// src/eval/suite/variant-relation.ts - (ae-undocumented) Missing documentation for "SameDecision".
+// src/eval/suite/variant-relation.ts - (ae-undocumented) Missing documentation for "MustClarify".
+// src/eval/suite/variant-relation.ts - (ae-undocumented) Missing documentation for "ExpectedRoute".
+// src/eval/suite/variant-relation.ts - (ae-undocumented) Missing documentation for "ExpectedFinish".
+// src/eval/suite/variant-relation.ts - (ae-undocumented) Missing documentation for "Custom".
 
 // (No @packageDocumentation comment for this package)
 

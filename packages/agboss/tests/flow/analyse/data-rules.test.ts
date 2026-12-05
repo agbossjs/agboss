@@ -22,6 +22,7 @@ import { onAction, onStart, toAgent, toAction } from "../fixtures/paths.js";
 import { OfferWorkflow } from "../fixtures/offer.fixture.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** The data rules of #270 (AC7, AC19, AC22) on the abstract scopes. */
 
@@ -40,6 +41,7 @@ import { TestDecisionsModelProvider } from "../../../src/testing/test-model-prov
 class NeedsUnrelatedAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "missing-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -60,6 +62,7 @@ class MissingWorkflow {}
 class RedraftKitAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "dead-store-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -89,6 +92,7 @@ class DeadStoreWorkflow {}
 class BranchRouter {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "read-on-one-branch-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -115,8 +119,10 @@ class ReadOnOneBranchWorkflow {}
 class DraftsAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "collect-drafts-action",
   description: "Collects the drafts, when there are any",
+  effect: "read-only",
   input: {
     drafts: optional(listOf(OfferDraftDto)),
   },
@@ -151,6 +157,7 @@ class DraftsRouter {}
 class ShortlistKitWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "optional-list-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -165,6 +172,7 @@ class ShortlistKitWorkflowFinish {}
 class OptionalListWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "no-list-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

@@ -31,6 +31,19 @@ export class StreamStalledError extends Error {
   }
 }
 
+/**
+ * A streamed answer still running past the provider's `maxStreamDuration`, whatever data it sent
+ * (#1462): a trickle of chunks never trips the stall bound, this one ends it. Named `TimeoutError`,
+ * so it reads as `ModelFailure.Timeout`.
+ */
+export class StreamTooLongError extends Error {
+  override name = "TimeoutError";
+
+  constructor(readonly limit: Milliseconds) {
+    super(`the model's stream ran past its ${String(limit)} ms ceiling`);
+  }
+}
+
 /** The most that is read waiting for the first content before the client gets the stream as it is. */
 const MOST_PEEKED = 1_048_576;
 
@@ -86,12 +99,24 @@ async function readWithin(
   quiet: Quiet,
 ): Promise<Awaited<ReturnType<Reader["read"]>>> {
   if (idle === undefined) return await reader.read();
-  const left = idle.timeout - quiet.waited;
-  const stall = (): StreamStalledError => new StreamStalledError(idle.timeout);
-  const timer = timeoutOn(idle.clock, Math.max(0, left) as Milliseconds, stall);
+  const stallLeft = idle.timeout - quiet.waited;
+  const totalLeft =
+    idle.total === undefined
+      ? Infinity
+      : idle.total.limit - (idle.clock.monotonicNow() - idle.total.startedAt);
+  const { total } = idle;
+  const stall = (): Error =>
+    total !== undefined && totalLeft <= stallLeft
+      ? new StreamTooLongError(total.limit)
+      : new StreamStalledError(idle.timeout);
+  const timer = timeoutOn(
+    idle.clock,
+    Math.max(0, Math.min(stallLeft, totalLeft)) as Milliseconds,
+    stall,
+  );
   const stalled = new Promise<never>((_resolve, reject) => {
     timer.signal.addEventListener("abort", () => {
-      reject(timer.signal.reason as StreamStalledError); // what the timer aborted with, made above
+      reject(timer.signal.reason as Error); // what the timer aborted with, made above
     });
   });
   const startedAt = idle.clock.monotonicNow();
@@ -175,10 +200,15 @@ function replayed(
   });
 }
 
-/** The longest a streamed answer may be quiet between two chunks (#1125), counted on the clock. */
+/** The longest a streamed answer may be quiet between two chunks (#1125) and run in all (#1462), counted on the clock. */
 export interface Idle {
   readonly clock: Clock;
   readonly timeout: Milliseconds;
+  /**
+   * The provider's `maxStreamDuration` (#1462): the answer's total wall-clock ceiling from
+   * `startedAt` (the clock's monotonic time at the request), whatever data keeps coming.
+   */
+  readonly total?: { readonly startedAt: number; readonly limit: Milliseconds };
 }
 
 /** What watches a guarded body to its end. */

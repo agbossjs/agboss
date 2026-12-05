@@ -14,6 +14,7 @@ import { TEST_BUDGETS } from "../../../../../agboss/tests/flow/fixtures/budgets.
 import { SplitWorkflow } from "../../../../../agboss/tests/flow/runtime/fixtures/recursion.workflow.js";
 import { onStart, toWorkflow } from "../../../../../agboss/tests/helpers/flow.js";
 import { TestModelProvider } from "../../../../../agboss/src/testing/test-model-provider.js";
+import { seconds } from "@agboss/core/units";
 
 export class StudioItemDto {
   @Text({ prompt: "the item" })
@@ -38,8 +39,10 @@ export class StudioSummaryDto {
 export class StudioItemWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "check-item-action",
   description: "Checks one item",
+  effect: "read-only",
   input: { item: StudioItemDto },
   output: StudioResultDto,
 })
@@ -77,16 +80,17 @@ export class StudioItemWorkflow {}
 export class StudioItemsWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "summary-action",
   description: "Lists what was checked",
+  effect: "read-only",
   input: { results: listOf(StudioResultDto) },
   output: StudioSummaryDto,
 })
 export class SummaryAction {
   execute(input: { readonly results: readonly StudioResultDto[] }): Promise<StudioSummaryDto> {
     return Promise.resolve({
-      text: input.results
-        .map((result) => result.name)
+      text: input.results.map((result) => result.name)
         .join(", "),
     });
   }

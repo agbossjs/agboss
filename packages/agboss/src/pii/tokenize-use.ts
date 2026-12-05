@@ -1,6 +1,6 @@
 import type { Class } from "../components/injection.js";
 import { fieldsOf } from "../dto/metadata.js";
-import type { DtoClass } from "../dto/types.js";
+import type { DtoClass, FieldSpec } from "../dto/types.js";
 import { PiiActionKind } from "./actions.js";
 import { isCustomPolicy } from "./pii-policy.decorator.js";
 import { piiPolicyMetaOf } from "./policy-checks.js";
@@ -25,14 +25,18 @@ export function policiesTokenizing(policies: readonly Class[]): readonly string[
   });
 }
 
-/** `Dto.field` of every `sensitive: PiiAction.tokenize()` field of the DTOs, nested ones included (a cycle once). */
-export function tokenizeFieldsOf(dtos: readonly DtoClass[]): readonly string[] {
+/** `Dto.field` of every field of the DTOs (nested ones included, a cycle once) that `keep` accepts. */
+function fieldsWhere(
+  dtos: readonly DtoClass[],
+  keep: (sensitive: NonNullable<FieldSpec["settings"]["sensitive"]>) => boolean,
+  skip: (dto: DtoClass) => boolean = () => false,
+): readonly string[] {
   const seen = new Set<DtoClass>();
   const walk = (dto: DtoClass): string[] => {
-    if (seen.has(dto)) return [];
+    if (seen.has(dto) || skip(dto)) return [];
     seen.add(dto);
     return fieldsOf(dto).flatMap((field) => [
-      ...(field.settings.sensitive?.kind === PiiActionKind.Tokenize
+      ...(field.settings.sensitive !== undefined && keep(field.settings.sensitive)
         ? [`${dto.name}.${field.name}`]
         : []),
       ...(field.element?.kind === "dto" ? walk(field.element.dto) : []),
@@ -40,3 +44,13 @@ export function tokenizeFieldsOf(dtos: readonly DtoClass[]): readonly string[] {
   };
   return dtos.flatMap(walk);
 }
+
+/** `Dto.field` of every `sensitive: PiiAction.tokenize()` field of the DTOs, nested ones included (a cycle once). */
+export const tokenizeFieldsOf = (dtos: readonly DtoClass[]): readonly string[] =>
+  fieldsWhere(dtos, (sensitive) => sensitive.kind === PiiActionKind.Tokenize);
+
+/** `Dto.field` of every `sensitive: PiiAction.*` field of the DTOs, whatever its action, but not those of `skip` (#1401). */
+export const sensitiveFieldsOf = (
+  dtos: readonly DtoClass[],
+  skip?: (dto: DtoClass) => boolean,
+): readonly string[] => fieldsWhere(dtos, () => true, skip);

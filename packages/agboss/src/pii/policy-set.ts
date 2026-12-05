@@ -2,11 +2,12 @@ import { PiiError } from "../core/error-families/limit-errors.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { PiiActionKind, type MaskingPiiAction } from "./actions.js";
 import type { PiiKind } from "./kinds.js";
-import { isCustomPolicy, PiiFileAction } from "./pii-policy.decorator.js";
+import { PiiFileAction } from "./pii-policy.decorator.js";
 import { maskedText, withoutOverlaps, type MaskedText, type PiiFinding } from "./masking.js";
 import { DetectionMode, type RuntimePiiPolicy } from "./runtime-policy.js";
 import type { PiiTokenMap } from "./tokens.js";
 import { PiiKeyPurpose, purposeDigestOf } from "./key-hierarchy.js";
+import { hashableOf, hashedPoliciesOf, policyKeyIdsOf } from "./policy-hash.js";
 
 /**
  * The policies in effect at one place (an agent's or a router's model, the observability layer),
@@ -99,14 +100,9 @@ export class PiiPolicySet {
     );
   }
 
-  /** The policies as hashed: their rules or action, model detection and file action. */
+  /** The policies as hashed (`hashedPoliciesOf`). */
   private get hashedPolicies(): readonly unknown[] {
-    return this.policies.map(({ meta }) => ({
-      name: meta.name,
-      masks: isCustomPolicy(meta) ? meta.action : meta.rules,
-      model: isCustomPolicy(meta) ? null : (meta.model ?? null),
-      files: meta.files ?? null,
-    }));
+    return hashedPoliciesOf(this.policies);
   }
 
   /**
@@ -126,15 +122,17 @@ export class PiiPolicySet {
    */
   get previousFingerprint(): string | undefined {
     const { fieldKey, rootKey } = this.previous;
-    return fieldKey === undefined && rootKey === undefined
+    const isPolicyRotating = this.policies.some((policy) => policy.previousKey !== undefined);
+    return fieldKey === undefined && rootKey === undefined && !isPolicyRotating
       ? undefined
-      : this.fingerprintUnder(fieldKey ?? this.fieldKey, rootKey ?? this.rootKey);
+      : this.fingerprintUnder(fieldKey ?? this.fieldKey, rootKey ?? this.rootKey, true);
   }
 
-  private fingerprintUnder(fieldKey: string, rootKey: string): string {
+  private fingerprintUnder(fieldKey: string, rootKey: string, isPrevious = false): string {
     const values = this.values.map(({ value, label, action }) => [label, value, action]);
     const tokenKey = purposeDigestOf(fieldKey, PiiKeyPurpose.KeyId, "");
-    const text = JSON.stringify([this.hashedPolicies, tokenKey, values]);
+    const policyKeys = policyKeyIdsOf(this.policies, isPrevious);
+    const text = JSON.stringify([this.hashedPolicies, tokenKey, policyKeys, values], hashableOf);
     return purposeDigestOf(rootKey, PiiKeyPurpose.PolicyHash, text).slice(0, 32);
   }
 
@@ -154,7 +152,7 @@ export class PiiPolicySet {
   }
 
   private redactionDigestUnder(rootKey: string, sent: readonly string[]): string {
-    const text = JSON.stringify([this.hashedPolicies, [...sent].sort()]);
+    const text = JSON.stringify([this.hashedPolicies, [...sent].sort()], hashableOf);
     return purposeDigestOf(rootKey, PiiKeyPurpose.FileCache, text).slice(0, 32);
   }
 

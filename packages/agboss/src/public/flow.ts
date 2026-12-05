@@ -80,10 +80,11 @@ export {
   type ToStep,
 } from "../flow/ast.js";
 export { Agent, type AgentExecutionLimits, type AgentOptions } from "../flow/decorators/agent.js";
-export { Action, type ActionOptions } from "../flow/decorators/action.js";
+export { Action, type ActionBaseOptions, type ActionOptions } from "../flow/decorators/action.js";
 export {
   Arbiter,
-  ArbiterModel,
+  ArbiterChatModel,
+  ArbiterDecisionModel,
   Arbitrate,
   type AnswerJudgement,
   type ArbitratedAnswerOf,
@@ -107,6 +108,7 @@ export { WorkflowStart, type WorkflowStartOptions } from "../flow/decorators/wor
 export { WorkflowFinish, type WorkflowFinishOptions } from "../flow/decorators/workflow-finish.js";
 export {
   Workflow,
+  type ActionDefaults,
   type GuardrailDefaults,
   type ModelDefaults,
   type RouterDefaults,

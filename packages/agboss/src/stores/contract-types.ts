@@ -16,6 +16,7 @@ export {
   MeshRequestRepository,
   OutboundCallRepository,
   PausedExecutionRepository,
+  PausePollRepository,
   PauseClosedReason,
   ExpiryProblem,
   RateLimitRepository,
@@ -24,7 +25,6 @@ export {
 // the records ExecutionRecordRepository's members name (also in the root entry)
 export type {
   Compacted,
-  ConfigSnapshot,
   NewSummary,
   NewThread,
   NewTurn,
@@ -35,7 +35,6 @@ export type {
   TurnOutcome,
   TurnStatus,
   TurnStep,
-  VersionScore,
 } from "../index.js";
 
 // what the contracts' members name in turn (also in the root entry): a store needs no other import
@@ -96,9 +95,10 @@ export type {
   ExecutionAuditEventRecord,
   ExecutionContextRecord,
   ExecutionData,
-  ExecutionHistoryQuery,
+  ExecutionHistorySearch,
+  ExecutionFeedbackEntry,
+  ExecutionAnomalyMark,
   ExecutionRecordStatusQuery,
-  TenantExecutionHistoryQuery,
   ExecutionHistoryRecord,
   ExecutionIdentity,
   ExecutionLease,

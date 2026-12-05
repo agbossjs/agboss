@@ -102,10 +102,11 @@ describe("[limits.child-concurrency-above-parent]: a child's own cap cannot exce
     expect(warningsOf(BatchWorkflow)).toEqual([]);
   });
 
-  it("under --strict the warning is an error", () => {
-    const strict = checkWorkflow(tree(2, cappedTask(3)), { strict: true });
+  it("the language reports it as a warning, never an error (#1464)", () => {
+    const { errors, warnings } = checkWorkflow(tree(2, cappedTask(3)));
 
-    expect(strict.errors.map((found) => found.code)).toContain(CHILD_ABOVE);
+    expect(errors).toEqual([]);
+    expect(warnings.map((found) => found.code)).toContain(CHILD_ABOVE);
   });
 });
 

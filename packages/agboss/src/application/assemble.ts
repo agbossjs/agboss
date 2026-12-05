@@ -21,16 +21,16 @@ import {
 import type { BudgetOverlays, OverlaidBudgets } from "../budgets/budget-overlay.js";
 import { applicationRuleViolations, budgetsOfApplication } from "./application-rules.js";
 import { carrierRuleViolations } from "./carrier-rules.js";
+import { deploymentOf, type ApplicationDeployment } from "./deployment.js";
 import { assembledRetentionsOf, retentionOf } from "./retention.js";
 import { sharedStorageSecretViolations } from "./storage-secret-sharing.js";
+import { piiSecretRequiredViolations } from "./pii-secret-rule.js";
 import { idempotencyKeyViolations, keyFieldsOf } from "./assembled-keys.js";
 import { storageFieldsOf, type StorageFields } from "../storage/storage-fields.js";
 import { crossWorkflowViolations } from "./workflow-rules.js";
 import { throwIfAny } from "./application-errors.js";
 import { unknownOptionViolations } from "./unknown-option-rules.js";
 import type { ExecutionContextClass, TenantContextClass } from "../flow/context/context-values.js";
-import { ExecutionContext } from "../flow/context/execution-context.js";
-import { TenantContext } from "../flow/context/tenant-context.js";
 import { contextTokensOf } from "../components/context-tokens.js";
 import { checkContextFields } from "../flow/context/context-rules.js";
 import { checkObservers } from "../components/observer-checks.js";
@@ -41,6 +41,7 @@ import type { ProfileSelection } from "../config/profile-names.js";
 import { meshOptionsOf } from "../mesh/mesh-assembly.js";
 import type { MeshMeta } from "../mesh/mesh.decorator.js";
 import { OutboundMasking } from "../app/outbound-masking.js";
+import { declaredContextsOf, hasPiiPolicies, listedOf } from "./assemble-fields.js";
 
 /**
  * The assembly of an `@Application` (#261): its own rules (names, its workflows, budgets, where the
@@ -80,6 +81,8 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields {
   readonly auditLogRetention?: Milliseconds | undefined;
   /** How long an entry of the cost ledger is kept (`retention.costLedgerEntries`, #771). */
   readonly ledgerEntryRetention?: Milliseconds | undefined;
+  /** How long a memory thread may sit idle when its workflow's `@Memory({ ttl })` says nothing (`retention.idleThreadTtl`, #1030); unset = kept. */
+  readonly idleThreadTtl?: Milliseconds | undefined;
   /** How long a trusted mesh request's answer is kept (`@Mesh({ deduplicationTtl })`, #398). */
   readonly meshAnswerRetention: Milliseconds;
   /** Each automatic undo action's bound (`@Application({ executionLimits: { compensationTimeout } })`, #340). */
@@ -96,6 +99,8 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields {
   readonly profileSelection?: ProfileSelection;
   /** `@Application({ executionLimits: { maxConcurrentSteps } })` (#332): the instance's cap on steps; absent = none. */
   readonly maxConcurrentSteps?: number;
+  /** `@Application({ deployment })` (#1465): the liveness row's interval and time to live, and the scale-to-zero rules. */
+  readonly deployment: ApplicationDeployment;
   /** `@Mesh({ maxHops })` (#398): the longest call chain it accepts. */
   readonly maxMeshHops: number;
   /** `@Application({ mesh })` (#398 PR 2, #1320): its `@Mesh`, as recorded. */
@@ -176,37 +181,19 @@ async function assembleWorkflows(
   return { assembled, errors };
 }
 
-/** What the application lists besides its workflows, each list empty when it lists none. */
-const listedOf = (
-  options: ApplicationOptions,
-  budgetOverlays: OverlaidBudgets["budgetOverlays"],
-): Pick<AssembledApplication, "providers" | "budgets" | "observers" | "healthChecks"> => ({
-  providers: options.providers ?? [],
-  budgets: budgetsOfApplication({ ...options, budgetOverlays }),
-  observers: options.observers ?? [],
-  healthChecks: options.healthChecks ?? [],
-});
-
-/** The context classes an application declares, else the built-in ones (#261). */
-export const declaredContextsOf = (
-  options: Pick<ApplicationOptions, "tenantContext" | "executionContext">,
-): Pick<AssembledApplication, "tenantContext" | "executionContext"> => ({
-  tenantContext: options.tenantContext ?? TenantContext,
-  executionContext: options.executionContext ?? ExecutionContext,
-});
-
-/** Whether anything stored must be masked: the application or a workflow lists PII policies. */
-const hasPiiPolicies = (
-  options: ApplicationOptions,
-  workflows: readonly AssembledWorkflow[],
-): boolean =>
-  (options.piiPolicies ?? []).length > 0 ||
-  workflows.some((workflow) => (workflow.pii?.observability ?? []).length > 0);
-
 /** The declared contexts and observers, each checked (the first rule broken throws). */
 function checkedOptions(options: ApplicationOptions): void {
   checkContextFields(options);
   checkObservers(options.observers ?? []);
+}
+
+/** The rules that need the assembled application whole, then its profile environment remembered. */
+function checkAssembled(result: AssembledApplication, assembly: ApplicationAssembly): void {
+  // the storage's secrets are read by nothing else (#1324b): needs the assembled workflows and options
+  throwIfAny(sharedStorageSecretViolations(result), []);
+  // a durable database with a PII surface needs the key a checkpoint is sealed under (#1401); a test's assembly has its own
+  if (assembly.withoutIdempotencyKeys !== true) throwIfAny(piiSecretRequiredViolations(result), []);
+  rememberProfileEnv(result.workflows, result.envOverrides);
 }
 
 export async function applicationOf(
@@ -234,7 +221,7 @@ export async function applicationOf(
     assembly.withoutIdempotencyKeys === true,
   );
   // its A2A contracts and the files where every instance reads them (#859, #1320), as the profiles leave them
-  const files = carrierRuleViolations(options, applied.componentOptions);
+  const files = carrierRuleViolations(options, applied.componentOptions, assembly);
   throwIfAny([...own, ...crossWorkflowViolations(assembled), ...keys, ...files], errors);
   const result: AssembledApplication = {
     application,
@@ -247,6 +234,7 @@ export async function applicationOf(
     workflows: assembled,
     ...P.profileFieldsOf(applied),
     ...limitFieldsOf(options),
+    deployment: deploymentOf(options.deployment),
     ...assembledRetentionsOf(retentionOf(options.retention)),
     ...storageFieldsOf(options.storage),
     outboundMasking: new OutboundMasking({ requiresMask: hasPiiPolicies(options, assembled) }),
@@ -257,8 +245,6 @@ export async function applicationOf(
     hasTenantContext: options.tenantContext !== undefined,
     ...keyFieldsOf(options),
   };
-  // the storage's secrets are read by nothing else (#1324b): needs the assembled workflows and options
-  throwIfAny(sharedStorageSecretViolations(result), []);
-  rememberProfileEnv(assembled, result.envOverrides);
+  checkAssembled(result, assembly);
   return result;
 }

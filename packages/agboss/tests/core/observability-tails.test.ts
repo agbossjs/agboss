@@ -34,6 +34,7 @@ import { buildApplication } from "../../src/application/create-app.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../src/testing/test-model-provider.js";
+import { seconds } from "../../src/units/index.js";
 
 class ToolInput {
   @Text() text!: string;
@@ -111,6 +112,7 @@ class SafeOutputGuardrail {}
 @Tool({
   name: "safe-tool",
   description: "Does things",
+  effect: "read-only",
   input: ToolInput,
   output: ToolInput,
 })
@@ -129,7 +131,12 @@ class SafeTool {
 })
 class SafeAgent {}
 
-@Action({ name: "format-action", description: "Formats" })
+@Action({
+  timeout: seconds(30),
+  name: "format-action",
+  description: "Formats",
+  effect: "read-only",
+})
 class FormatAction {
   async execute(): Promise<void> {
     await Promise.resolve();

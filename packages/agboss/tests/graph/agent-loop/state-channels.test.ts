@@ -51,6 +51,7 @@ const APPENDED = [
   "seen",
   "messages",
   "trajectory",
+  "retrievals",
   "judgeVerdicts",
   "guardrailDecisions",
 ] as const;

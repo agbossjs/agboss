@@ -12,14 +12,12 @@ async function startOwnComponents(
   });
 }
 
-/** A workflow on its own starts its components, then writes its config snapshot. */
+/** A workflow on its own starts its components itself (it registers no build: no drift is told). */
 export async function startedOwn(
   isOwn: boolean,
   created: unknown[],
   resources: Parameters<typeof releaseOf>,
-  snapshot: { readonly rememberConfig: () => Promise<void> },
 ): Promise<void> {
   if (!isOwn) return;
   await startOwnComponents(created, ...resources);
-  await snapshot.rememberConfig();
 }

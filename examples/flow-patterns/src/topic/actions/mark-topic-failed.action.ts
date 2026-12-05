@@ -6,6 +6,7 @@ import { TopicDto } from "../dto/topic.dto.js";
 @Action({
   name: "mark-topic-failed-action",
   description: "Records that a topic could not be researched",
+  effect: "read-only",
   input: {
     topic: TopicDto,
   },

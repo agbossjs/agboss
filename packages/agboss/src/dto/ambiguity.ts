@@ -13,9 +13,16 @@ const isRequired = (field: FieldSpec): boolean =>
 /** Whether two element specs of a field can hold no value in common. */
 function elementsConflict(x: ElementSpec | undefined, y: ElementSpec | undefined): boolean {
   if (x === undefined || y === undefined) return x !== y;
-  if (x.kind === "dto") return y.kind !== "dto" || x.dto !== y.dto;
-  if (x.kind === "scalar") return y.kind !== "scalar" || x.scalar !== y.scalar;
-  return y.kind !== "enum" || !shareValue(x.values, y.values);
+  if (x.kind !== y.kind) return true;
+  // the kinds are the same: `y` is read as `x`'s own kind
+  switch (x.kind) {
+    case "dto":
+      return x.dto !== (y as typeof x).dto;
+    case "scalar":
+      return x.scalar !== (y as typeof x).scalar;
+    case "enum":
+      return !shareValue(x.values, (y as typeof x).values);
+  }
 }
 
 const shareValue = (a: readonly string[], b: readonly string[]): boolean => {
@@ -23,10 +30,13 @@ const shareValue = (a: readonly string[], b: readonly string[]): boolean => {
   return b.some((value) => mine.has(value));
 };
 
+/** The values a choice field allows; none when it names none. */
+const valuesOf = (field: FieldSpec): readonly string[] => field.settings.values ?? [];
+
 /** Whether two fields of one name can hold no value in common. */
 function conflict(a: FieldSpec, b: FieldSpec): boolean {
   if (a.kind !== b.kind) return true;
-  if (a.kind === "one-of") return !shareValue(a.settings.values ?? [], b.settings.values ?? []);
+  if (a.kind === "one-of") return !shareValue(valuesOf(a), valuesOf(b));
   return elementsConflict(a.element, b.element);
 }
 

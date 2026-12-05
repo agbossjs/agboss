@@ -200,7 +200,7 @@ describe("the default gateway's decide", () => {
   });
 });
 
-describe("the eval judge (compareProfiles) is defaults.router: a decisions provider, or a clear startup error", () => {
+describe("the default router (defaults.router): a decisions provider, or a clear startup error", () => {
   const config = (router: { kind: "jev" } | { kind: "llm" }, modelProvider?: string) => ({
     name: "c",
     version: "1",

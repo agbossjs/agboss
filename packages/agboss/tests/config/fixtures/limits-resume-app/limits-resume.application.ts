@@ -40,6 +40,7 @@ export class TaskPlannerAgent {}
 
 /** Declares a cap of 3; the profile `narrow` lowers it to 1. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "gated-batch-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

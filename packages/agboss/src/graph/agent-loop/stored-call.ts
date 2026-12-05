@@ -2,6 +2,7 @@ import { meshLimitBodyOf } from "../../mesh/mesh-wire.js";
 import type { ToolOutput } from "../../tools/index.js";
 import type { StoredToolCall, StoredToolFiles, ToolTask } from "./state.js";
 import type { ToolCallStop } from "./tool-stops.js";
+import type { RagCallBody } from "../../flow/runtime/rag-calls.js";
 
 /** How a guarded call ended, as far as the stored call needs it. */
 export interface EndedToolCall {
@@ -11,6 +12,8 @@ export interface EndedToolCall {
   readonly stop?: ToolCallStop;
   /** The files of its result its model reads (#899). */
   readonly files?: StoredToolFiles;
+  /** The searches of knowledge bases it made (#887). */
+  readonly searches?: readonly RagCallBody[];
 }
 
 /**
@@ -31,5 +34,8 @@ export function storedCallOf(
     ...(stop === undefined ? {} : { stop }),
     ...(meshLimit === undefined ? {} : { meshLimit }),
     ...(ended.files === undefined ? {} : { files: ended.files }),
+    ...(ended.searches === undefined || ended.searches.length === 0
+      ? {}
+      : { searches: ended.searches }),
   };
 }

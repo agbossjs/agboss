@@ -2,10 +2,12 @@ import { ConfigError } from "../core/error-families/config-errors.js";
 import type { AgentsConfigOf } from "../config/types.js";
 import type { AssembledWorkflow, WorkflowServices } from "../workflow.js";
 import { DEFAULT_MODEL_ALIAS } from "../models/model-cascade.js";
+import { ModelKind } from "../models/model-kind.js";
 import { modelProviderOf } from "../models/model-provider.decorator.js";
 import {
   isCodeJudge,
   isDeclarativeJudge,
+  judgeModelKindsOf,
   type JudgeInstance,
   type JudgeRecord,
   type RunnableJudge,
@@ -32,7 +34,7 @@ function emptyModelProblemOf(judge: string, meta: JudgeRecord): string | undefin
 }
 
 /**
- * `[judge.model-on-code-judge]`: a judge that injects no `JudgeModel` names no model; `[judge.no-model]`:
+ * `[judge.model-on-code-judge]`: a judge that injects no judge model names no model; `[judge.no-model]`:
  * a model named as an empty string (a model left out is its provider's role, #1313).
  */
 function modelProblemOf(cls: Class, meta: JudgeRecord): string | undefined {
@@ -44,9 +46,11 @@ function modelProblemOf(cls: Class, meta: JudgeRecord): string | undefined {
   // forbidden by the type; plain JS still reaches here
   const { model, modelProvider }: { readonly model?: unknown; readonly modelProvider?: unknown } =
     meta;
+  if (judgeModelKindsOf(meta).length > 1)
+    return `[judge.both-model-kinds] ${judge}: injects JudgeChatModel and JudgeDecisionModel — a judge calls one model of one kind: keep the token of the kind its judge() calls`;
   if (!isCodeJudge(meta)) return emptyModelProblemOf(judge, meta);
   if (model === undefined && modelProvider === undefined) return undefined;
-  return `[judge.model-on-code-judge] ${judge}: names a model, but it does not inject JudgeModel — a judge with no JudgeModel in deps is decided by code alone: remove model and modelProvider, or add JudgeModel to deps`;
+  return `[judge.model-on-code-judge] ${judge}: names a model, but it injects neither JudgeChatModel nor JudgeDecisionModel — a judge with no judge model in deps is decided by code alone: remove model and modelProvider, or add JudgeChatModel (or JudgeDecisionModel) to deps`;
 }
 
 const isPromptPart = (part: unknown): boolean =>
@@ -79,7 +83,7 @@ function declarativeProblemOf(cls: Class, meta: JudgeRecord): string | undefined
 }
 
 /**
- * A `@Judge` class with its settings, checked: a judge that injects no `JudgeModel` (a `$0` code
+ * A `@Judge` class with its settings, checked: a judge that injects no judge model (a `$0` code
  * judge) names no model. `where` names who lists it (`@Agent "x"`, `testJudge`).
  */
 export function checkedJudgeOf(where: string, cls: Class): JudgeClass {
@@ -122,8 +126,14 @@ export function judgeClassesOf(agents: readonly AgentMeta[]): ReadonlyMap<string
   return byName;
 }
 
+/** The kind of model a hybrid judge's token names; none for a declarative judge, whose provider's driver says. */
+function kindOf(meta: JudgeRecord): { readonly kind?: ModelKind } {
+  const [kind] = judgeModelKindsOf(meta);
+  return kind === undefined ? {} : { kind };
+}
+
 /**
- * The judges' models as the config holds them (`judges.<name>`): a judge that injects `JudgeModel` has
+ * The judges' models as the config holds them (`judges.<name>`): a judge that injects a judge model has
  * one — the role its provider maps when it names none (#1313); a code judge has none.
  */
 export function judgeSettingsOf(
@@ -137,6 +147,7 @@ export function judgeSettingsOf(
             name,
             {
               model: meta.model ?? DEFAULT_MODEL_ALIAS,
+              ...kindOf(meta),
               ...(meta.modelProvider === undefined
                 ? {}
                 : { modelProvider: modelProviderOf(meta.modelProvider).name }),
@@ -182,13 +193,14 @@ export async function withPromptsOf(
 
 /**
  * One declarative judge's criterion outside a workflow assembly (an eval check, a unit test): read as
- * at assembly, with no workflow variables. A judge with code has none.
+ * at assembly — with the variables of the `loader` it is given (a workflow's `promptVariables` over its
+ * application's, #871), else with none. A judge with code has none.
  */
 export async function loadedCriterionOf(
   meta: JudgeRecord,
+  loader: PromptLoader = new PromptLoader(),
 ): Promise<{ readonly prompt: string; readonly threshold?: number } | undefined> {
   if (meta.prompt === undefined) return undefined;
-  const loader = new PromptLoader();
   const prompt = await loader.load({
     label: `@Judge "${meta.name}"`,
     options: { prompt: meta.prompt },
@@ -220,6 +232,8 @@ export function judgePartsOf(
             handler: container.get(cls) as RunnableJudge,
             output: meta.output,
             hasModel: !isCodeJudge(meta),
+            ...(meta.maxModelCalls === undefined ? {} : { maxModelCalls: meta.maxModelCalls }),
+            ...(meta.timeout === undefined ? {} : { timeout: meta.timeout }),
             ...declaredOf(prompts.get(name), meta.threshold),
           },
         ]),

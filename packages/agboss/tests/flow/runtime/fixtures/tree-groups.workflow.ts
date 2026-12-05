@@ -16,6 +16,7 @@ import {
   TaskWorkflow,
   treeLog,
 } from "./tree-task.workflow.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /**
  * #264 PR 2 — groups of tasks, three levels deep: a group closes once its tasks are done (a parent
@@ -23,8 +24,10 @@ import {
  */
 
 @Action({
+  timeout: seconds(30),
   name: "group-tasks-action",
   description: "The group's tasks",
+  effect: "read-only",
   input: { group: GroupDto },
   output: listOf(TaskDto),
 })
@@ -35,8 +38,10 @@ export class GroupTasksAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "close-group-action",
   description: "Closes the group once its tasks are done",
+  effect: "read-only",
   input: { group: GroupDto, done: listOf(TaskDoneDto) },
   output: GroupDoneDto,
 })
@@ -91,8 +96,10 @@ export class NarrowGroupWorkflow {}
 export class GroupsWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "groups-done-action",
   description: "Every group done",
+  effect: "read-only",
   input: { done: listOf(GroupDoneDto) },
   output: GroupDoneDto,
 })

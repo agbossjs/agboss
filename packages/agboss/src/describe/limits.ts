@@ -4,7 +4,8 @@ import { maxConcurrencyUnder } from "../flow/decorators/workflow.js";
 import { stepsRangeOf } from "../flow/analyse/steps.js";
 import type { WorstCase } from "../flow/analyse/worst-case.js";
 import type { AssembledWorkflow } from "../workflow.js";
-import { worstCaseReportLines, type WorstCaseLimits } from "./worst-case-report.js";
+import { notCountedLine, worstCaseReportLines, type WorstCaseLimits } from "./worst-case-report.js";
+import { treeBoundsOf, workflowBoundsOf, type TreeBounds } from "./worst-bounds.js";
 
 /**
  * The count limits `agboss describe` shows (#261): `maxSteps` (set, or the default (agents + routers +
@@ -23,6 +24,8 @@ export interface DescribedLimits {
   /** Each node with `maxVisits`, by node id. */
   readonly maxVisits: Readonly<Record<string, number>>;
   readonly worstCases: readonly WorstCase[];
+  /** Each start's worst case in time and output tokens over its tree, with its pauses apart (#1462). */
+  readonly bounds: readonly TreeBounds[];
   /** How many executions of its tree work at once (#264): set, or the default 10. */
   readonly maxConcurrency: number;
   readonly isMaxConcurrencySet: boolean;
@@ -30,7 +33,14 @@ export interface DescribedLimits {
   readonly maxDepth?: number;
 }
 
-export function describedLimitsOf(bundle: AssembledWorkflow): DescribedLimits {
+/**
+ * The workflow's limits; `siblings` are the workflows of its application, which its child workflows
+ * are read from for the worst case in time and tokens (alone: a child is "not known here").
+ */
+export function describedLimitsOf(
+  bundle: AssembledWorkflow,
+  siblings: readonly AssembledWorkflow[] = [bundle],
+): DescribedLimits {
   const range = stepsRangeOf(bundle.graph.analysis.graph);
   const visits = [...bundle.graph.nodes.values()].flatMap((node) =>
     node.maxVisits === undefined ? [] : [[node.id, node.maxVisits] as const],
@@ -45,6 +55,9 @@ export function describedLimitsOf(bundle: AssembledWorkflow): DescribedLimits {
     steps: { least: range.least, most: range.most },
     maxVisits: Object.fromEntries(visits),
     worstCases: bundle.graph.analysis.worstCases,
+    bounds: bundle.graph.analysis.worstCases.map((worst) =>
+      treeBoundsOf(workflowBoundsOf(siblings), worst),
+    ),
     maxConcurrency: maxConcurrencyUnder(limitsOf, bundle.graph.type),
     isMaxConcurrencySet: own.maxConcurrency !== undefined,
     ...(maxDepth === undefined ? {} : { maxDepth }),
@@ -52,10 +65,14 @@ export function describedLimitsOf(bundle: AssembledWorkflow): DescribedLimits {
 }
 
 /** What the worst-case report of a workflow's starts reads of its limits. */
-export const worstCaseLimitsOf = (limits: DescribedLimits): WorstCaseLimits => ({
-  maxConcurrency: limits.maxConcurrency,
-  ...(limits.maxDepth === undefined ? {} : { maxDepth: limits.maxDepth }),
-});
+export const worstCaseLimitsOf = (limits: DescribedLimits, worst?: WorstCase): WorstCaseLimits => {
+  const bounds = limits.bounds.find((one) => one.start === worst?.start);
+  return {
+    maxConcurrency: limits.maxConcurrency,
+    ...(limits.maxDepth === undefined ? {} : { maxDepth: limits.maxDepth }),
+    ...(bounds === undefined ? {} : { bounds }),
+  };
+};
 
 /** `maxConcurrency 6 (set)` — for a workflow that launches children: it has a tree. */
 function concurrencyLines(bundle: AssembledWorkflow, limits: DescribedLimits): string[] {
@@ -90,7 +107,8 @@ export function limitLines(bundle: AssembledWorkflow): string[] {
     ...depthLines(limits),
     ...concurrencyLines(bundle, limits),
     ...limits.worstCases.flatMap((worst) =>
-      worstCaseReportLines(worst, worstCaseLimitsOf(limits)).map((line) => `  ${line}`),
+      worstCaseReportLines(worst, worstCaseLimitsOf(limits, worst)).map((line) => `  ${line}`),
     ),
+    ...(limits.worstCases.length === 0 ? [] : [`  ${notCountedLine()}`]),
   ];
 }

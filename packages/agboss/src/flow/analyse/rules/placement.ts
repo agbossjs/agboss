@@ -1,4 +1,5 @@
 import { ComponentKind } from "../../runtime/records.js";
+import { definedOf } from "../../../infrastructure/clock.js";
 import { violation, type RuleViolation } from "../../../graph/rule-error.js";
 import type { ComponentName } from "../../registry.js";
 import type { FlowNode } from "../flow-graph.js";
@@ -66,7 +67,11 @@ export function placementRules(context: AnalysisContext): readonly RuleViolation
       return [];
     const found = placementOf(
       node,
-      counts.get(node.name) ?? { entries: 0, inline: 0, ownPaths: 0 },
+      definedOf(
+        counts.get(node.name),
+        // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+        "every node of the graph was mentioned",
+      ),
     );
     return found === undefined ? [] : [found];
   });

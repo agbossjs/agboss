@@ -47,6 +47,8 @@ export const AGENT_KEYS = optionKeys<AgentOptions>()(
 export const ACTION_KEYS = optionKeys<ActionOptions>()([
   "name",
   "description",
+  "effect",
+  "reason",
   "input",
   "output",
   "compensateWith",
@@ -66,6 +68,7 @@ export const ROUTER_KEYS = optionKeys<RouterOptions>()([
   "modelProvider",
   "prompt",
   "promptVariables",
+  "timeout",
   "deps",
   "guardrails",
   "excludeGuardrails",
@@ -93,5 +96,7 @@ export const ARBITER_KEYS = optionKeys<ArbiterOptions>()([
   "modelProvider",
   "prompt",
   "criteria",
+  "maxModelCalls",
+  "timeout",
   "deps",
 ]);

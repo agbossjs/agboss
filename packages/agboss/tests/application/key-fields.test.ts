@@ -237,7 +237,7 @@ describe("#825 AC7: an idempotency key where business keys can be made", () => {
   });
 
   it("an InjectionToken whose value is a writer: refused at assembly", async () => {
-    const WRITER = new InjectionToken<Idempotency>("WRITER");
+    const WRITER = new InjectionToken<Idempotency>("WRITER", { effect: "writes-db" });
     const writer: Idempotency = Object.create(Idempotency.prototype);
     @Injectable({ deps: [WRITER] })
     class ByTokenService {

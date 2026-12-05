@@ -1,12 +1,14 @@
 /**
  * `@agboss/core/internal` — the framework internals the `agboss` CLI (packages/agboss-cli) is built
- * on (#205): environment and model checks, describe data, golden sets, replay, the template renderer.
+ * on (#205): environment and model checks, describe data, the template renderer.
  *
  * Not public API: no semver promise, and examples and projects may not import it — the
  * `agboss/no-internal-import` rule of `@agboss/core/eslint` refuses it (#818). Its API report (api/agboss-internal.api.md) shows the CLI's
  * contract in review. The CLI depends on the exact same `@agboss/core` version: they ship together.
  */
 export { createStartComponents } from "./app/start-components.js";
+// the path builder without its compile-time checks (#1467): a fixture project that has no generated types builds a flow with it
+export { fromSource } from "./flow/path-builder.js";
 export { renderTemplate } from "./components/render-template.js";
 export {
   COMPONENT_DECORATORS,
@@ -27,6 +29,11 @@ export {
   ruleExplanationOf,
   type RuleExplanation,
 } from "./core/diagnostics/rule-catalog.js";
+export {
+  GUARANTEE_TITLES,
+  ruleStatementOf,
+  type RuleStatement,
+} from "./core/diagnostics/rule-statements.js";
 export { diagnosticOfViolation } from "./graph/rule-diagnostic.js";
 export { describeServices } from "./describe/describe-workflow.js";
 export { workflowSnapshotOf, type WorkflowSnapshot } from "./describe/snapshot.js";
@@ -63,6 +70,7 @@ export {
 } from "./describe/pii-policies.js";
 export {
   WorstCaseMeasure,
+  notCountedLine,
   worstCaseReportLines,
   worstCaseRowsOf,
   type WorstCaseLimits,
@@ -76,14 +84,22 @@ export {
   type InvalidVariable,
 } from "./application/referenced-variables.js";
 export { VariableUse, type ProcessVariable } from "./environments/process-variable.js";
-export { compareBundleProfiles } from "./eval/compare-profiles.js";
-export { formatComparison } from "./eval/compare-report.js";
-export { evaluate } from "./eval/eval.js";
 export { checkEvalSuite, evalSuiteWarningsOf } from "./eval/suite/check-suite.js";
+export { cohortsOf } from "./eval/suite/cohorts.js";
 export { runSuiteOn, type EvalRunOptions } from "./eval/run/run-suite.js";
+export { SpendMeter } from "./eval/run/spend-meter.js";
+export { EvalWorkers } from "./eval/run/eval-workers.js";
+export { summaryOf } from "./eval/run/report.js";
+export { builtForEvalOf } from "./eval/run/attempt-isolation.js";
 export { runEvalSuiteWith } from "./eval/run/public-run.js";
+export * from "./eval/internal-eval.js";
 export { compareEvalSuiteWith } from "./eval/run/compare-suite.js";
-export { loadEvalSuites, type FoundEvalSuite } from "./loader/load-eval-suites.js";
+export {
+  evalSuiteFilesOf,
+  loadEvalSuites,
+  type FoundEvalSuite,
+} from "./loader/load-eval-suites.js";
+export { resolvedName } from "./flow/names.js";
 export {
   builtApplicationOf,
   createAppWith,
@@ -110,18 +126,7 @@ export {
   historyRecordsOf,
   type HistoryExportQuery,
 } from "./infrastructure/execution-history-export.js";
-export { compareEvalRuns } from "./eval/run/compare-runs.js";
-export type { ChaosOptions } from "./eval/chaos/chaos-failure.js";
-export { evalRunReportOf, type EvalRunReportRead } from "./eval/run/read-report.js";
-export { isJudgeResult } from "./eval/run/report.js";
-export { calibrateJudges, type EvalCalibrationResult } from "./eval/calibrate/calibrate.js";
-export {
-  evalLabelOf,
-  evalLabelsOf,
-  labelsWith,
-  type EvalLabelRead,
-  type EvalLabelsRead,
-} from "./eval/calibrate/labels.js";
+export * from "./internal-eval-reports.js";
 export {
   failureTaxonomyOf,
   type EvalFailureTag,
@@ -132,8 +137,6 @@ export {
   AttemptDivergenceReason,
   type AttemptDivergence,
 } from "./eval/run/divergence.js";
-export { goldenFile, goldenFromRecent, loadGolden, saveGolden } from "./eval/golden.js";
-export { replay } from "./eval/replay.js";
 export { CostCategory, CostSource, type CostLine, CostReport } from "./finops/usage.js";
 export { flowLines } from "./flow/print.js";
 export { childLines, inputLines } from "./describe/inputs.js";
@@ -164,18 +167,13 @@ export {
   type FlowTypesResult,
   type FlowTypesWrite,
 } from "./flow/types/write.js";
-export { checkModelUses } from "./models/check.js";
-export { problemLine } from "./models/problems.js";
-export { ModelProviderDirectory } from "./models/resolve.js";
-export { type ProviderFetch } from "./models/resilient-fetch.js";
-export { modelUsesOf, type ModelUse } from "./models/uses.js";
-export { directoryOf, modelSummaryOf } from "./models/workflow-models.js";
-export { applicationModelUsesOf, resolvedModelUsesOf } from "./models/resolution.js";
+export * from "./internal-models.js";
 export { frameworkPackageJson } from "./package-json.js";
 export { type ExecutionStreamEvent, type StreamStep } from "./run/types.js";
 export { childSourcesIn, configSnapshot, type ChildSnapshotSources } from "./run/versions.js";
 export { shortVersion, versionOf } from "./turns/index.js";
 export { isMcpFacade } from "./tools/index.js";
+export { allowancesOf } from "./components/allowances.js";
 export { applicationOf, type AssembledApplication } from "./application/assemble.js";
 export { deferredEnvResolverOf, envResolverOf, profileEnvOf } from "./application/env-overrides.js";
 export { migratedDatabaseOf, type DatabaseMigrationRun } from "./storage/storage-migrate.js";
@@ -183,7 +181,6 @@ export { startsOfApplication, type ApplicationStart } from "./application/applic
 export { startInputIssuesOf } from "./flow/runtime/start-input-issues.js";
 // public in `@agboss/core/testing` too (#818); the CLI's `agboss studio` takes it from here
 export { studioOf, studioOfWith, type StudioGraphs, type StudioOptions } from "./studio.js";
-export { compareProfilesWith } from "./eval/compare-profiles.js";
 export type { KnowledgeRetrieval, KnowledgeRetrieve, KnowledgeSource } from "./rag/types.js";
 export {
   cassetteFilesUnder,
@@ -206,3 +203,6 @@ export { OBSERVER_HOOKS, type ObserverClass, type ObserverHook } from "./core/ob
 export type { HookResult } from "./core/hook-result.js";
 export type { AuditLogHooks } from "./flow/observers/audit-log.js";
 export * from "./internal-cancel.js";
+export * from "./internal-trust.js";
+export * from "./internal-holdout.js";
+export * from "./internal-manifest.js";

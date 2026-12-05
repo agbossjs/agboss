@@ -27,6 +27,8 @@ function statusLine(skill: SkillSyncResult): string {
       return `${skill.folder}: ${String(skill.written.length + skill.removed.length)} file(s) damaged — a sync repairs them`;
     case SkillsSyncStatus.Preserved:
       return `${skill.folder}: kept at ${shown}`;
+    case SkillsSyncStatus.NeedsSync:
+      return `${skill.folder}: needs-sync — its manifest is old or unreadable; a sync rewrites it as ${shown}`;
     default:
       return `${skill.folder}: ${skill.status}`;
   }
@@ -38,7 +40,7 @@ export const handle: CommandHandler = async (context) => {
   if (project === undefined)
     throw new CliError(
       "usage",
-      "skills.no-project",
+      "usage.not-in-project",
       'not an AGBoss project: no package.json with an "agboss" field here or above',
     );
   const skew = versionSkew(versionsOf(context.io.cwd, project.root));

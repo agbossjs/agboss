@@ -40,6 +40,22 @@ export interface GuardrailDefaults {
   readonly model: string;
 }
 
+/**
+ * What every action and code step of a workflow gets where it sets nothing of its own (#1462): the
+ * wall-clock bound of its user code. There is no built-in value — a number chosen by the framework is
+ * wrong for almost any project — so an application whose action has neither its own `timeout` nor this
+ * one does not assemble (`[limits.timeout-required]`).
+ */
+export interface ActionDefaults {
+  /**
+   * How long one call of user code may run, with units: `timeout: seconds(30)`, above 0 and at most 24
+   * hours (`[limits.timeout-invalid]`). It bounds an `@Action` (its own `timeout` wins), a code `@Router`,
+   * `@Judge` and `@Arbiter`, a code guardrail, `@ChannelSelector.selectChannel` and the async hooks of
+   * `@ToolApproval` and `@ExternalTask`.
+   */
+  readonly timeout?: Milliseconds;
+}
+
 export interface ToolDefaults {
   readonly maxToolCalls?: number;
   /**
@@ -60,6 +76,8 @@ export interface WorkflowDefaults {
   readonly router?: RouterDefaults;
   readonly guardrail?: GuardrailDefaults;
   readonly tools?: ToolDefaults;
+  /** The wall-clock bound of user code that sets none (#1462): required of every action through this cascade. */
+  readonly actions?: ActionDefaults;
 }
 
 /** What `@Application({ defaults: { workflows } })` sets for the child workflows that set nothing (#1286). */

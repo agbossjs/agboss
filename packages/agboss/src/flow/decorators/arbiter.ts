@@ -1,9 +1,11 @@
+import type { Milliseconds } from "../../units/index.js";
 import type { ComponentKind } from "../runtime/records.js";
 import { ConfigError } from "../../core/error-families/config-errors.js";
 import { recordOptionKeys } from "../../components/option-keys.js";
 import { ARBITER_KEYS } from "../../components/decorator-options.js";
 import "../../polyfills/symbol-metadata.js";
 import type { ModelMessage } from "../../models/messages.js";
+import { ModelKind } from "../../models/model-kind.js";
 import { callerFile } from "../../components/call-site.js";
 import type { Class, ResolvedAll, Token } from "../../components/injection.js";
 import type { PromptSource } from "../../components/prompt-source.js";
@@ -22,7 +24,7 @@ import type { Tracked } from "../metadata.js";
  * decides follows from what it declares:
  * - `criteria` (+ `prompt`, `model`) — a declarative model arbiter: its model judges each answer by
  *   the criterion of the target that gave it;
- * - `@Arbitrate(…targets)` methods — an arbiter of code (`$0`); with `ArbiterModel` in `deps` also
+ * - `@Arbitrate(…targets)` methods — an arbiter of code (`$0`); with `ArbiterChatModel` / `ArbiterDecisionModel` in `deps` also
  *   its own model, asked only where the code needs it.
  * Every target of the launch is covered (`[arbiter.unhandled-target]`).
  */
@@ -36,6 +38,8 @@ export interface ArbiterCriterion {
 
 /** `@Arbiter({ criteria, prompt })`: one decision per answer, by its target's criterion. */
 export interface ModelArbiterOptions {
+  /** A model decides within its provider's `timeout`: this bound is for code. */
+  readonly timeout?: never;
   /** Kebab-case; the class name in kebab-case when left out (`ValidScore` → `valid-score`). */
   readonly name?: string;
   readonly description?: string;
@@ -54,32 +58,71 @@ export interface ModelArbiterOptions {
 }
 
 /**
- * The injectable model of a hybrid arbiter (#1283), through the model gateway: every call is in the
- * run's cost report under `arbiter:<name>`, behind the execution's budget check, its spend kept
- * when the call fails. Injected through the constructor (`deps: [ArbiterModel]`); each call goes to
- * the model of the arbiter whose `@Arbitrate` method is running.
+ * What a hybrid arbiter's own model offers behind the injected tokens: both calls, each throwing
+ * `ConfigError.ModelKind` on a model of the other kind. The tokens below show one each, so a call of
+ * the wrong kind does not compile.
  */
-export abstract class ArbiterModel {
+export interface ArbiterModelCalls {
   /** The model id (`@Arbiter({ model })`). */
-  abstract readonly model: string;
+  readonly model: string;
   /** One chat call; returns the reply's text. On a decision model: `ConfigError.ModelKind`. */
-  abstract invoke(input: string | readonly ModelMessage[]): Promise<string>;
+  invoke(input: string | readonly ModelMessage[]): Promise<string>;
   /**
    * One decision (questions from `Decision.choice / boolean / score`), its answers typed by them. On
    * a chat model: `ConfigError.ModelKind`.
+   */
+  decide<const Q extends DecisionQuestions>(request: DecisionRequest<Q>): Promise<AnswersOf<Q>>;
+}
+
+/**
+ * The injectable chat model of a hybrid arbiter (#1283), through the model gateway: every call is in
+ * the run's cost report under `arbiter:<name>`, behind the execution's budget check, its spend kept
+ * when the call fails. Injected through the constructor (`deps: [ArbiterChatModel]`); each call goes
+ * to the model of the arbiter whose `@Arbitrate` method is running. A provider with a decisions
+ * driver is `[model.incompatible-provider]` at assembly.
+ */
+export abstract class ArbiterChatModel {
+  /** The model id (`@Arbiter({ model })`). */
+  abstract readonly model: string;
+  /** One chat call; returns the reply's text. */
+  abstract invoke(input: string | readonly ModelMessage[]): Promise<string>;
+}
+
+/**
+ * The injectable decision model of a hybrid arbiter (#1283), metered like `ArbiterChatModel`.
+ * Injected through the constructor (`deps: [ArbiterDecisionModel]`); a provider with a chat driver is
+ * `[model.incompatible-provider]` at assembly.
+ */
+export abstract class ArbiterDecisionModel {
+  /** The model id (`@Arbiter({ model })`). */
+  abstract readonly model: string;
+  /**
+   * One decision (questions from `Decision.choice / boolean / score`), its answers typed by them.
    */
   abstract decide<const Q extends DecisionQuestions>(
     request: DecisionRequest<Q>,
   ): Promise<AnswersOf<Q>>;
 }
 
-/** The `model` / `modelProvider` an arbiter may name: only one that injects `ArbiterModel` has a model. */
+/** The kinds of model an arbiter's `deps` inject: `ArbiterChatModel` is a chat one, `ArbiterDecisionModel` a decision one. */
+export const arbiterModelKindsOf = (deps: readonly Token[] | undefined): readonly ModelKind[] => [
+  ...((deps ?? []).includes(ArbiterChatModel) ? [ModelKind.Chat] : []),
+  ...((deps ?? []).includes(ArbiterDecisionModel) ? [ModelKind.Decisions] : []),
+];
+
+/** The `model` / `modelProvider` an arbiter may name: only one that injects an arbiter model has a model. */
 export type HybridArbiterModelOptions<TDeps extends readonly Token[]> = [
-  Extract<TDeps[number], typeof ArbiterModel>,
+  Extract<TDeps[number], typeof ArbiterChatModel | typeof ArbiterDecisionModel>,
 ] extends [never]
-  ? { readonly model?: never; readonly modelProvider?: never }
+  ? { readonly model?: never; readonly modelProvider?: never; readonly maxModelCalls?: never }
   : {
-      /** The arbiter's own model: a chat model or a decision model; a role of its provider when left out. */
+      /**
+       * How many calls of its own model one `@Arbitrate` method may make (#1462): a whole number from
+       * 1, required — the call past it throws `LimitError.Agent` before any request
+       * (`[limits.max-model-calls-required]`).
+       */
+      readonly maxModelCalls: number;
+      /** The arbiter's own model: the token in `deps` says its kind; a role of its provider when left out. */
       readonly model?: string;
       /** The `@ModelProvider` that serves it: its workflow's, its application's when left out. */
       readonly modelProvider?: Class;
@@ -87,7 +130,7 @@ export type HybridArbiterModelOptions<TDeps extends readonly Token[]> = [
 
 /**
  * `@Arbiter({ name?, deps? })` of an arbiter its class decides: `@Arbitrate(…targets)` methods —
- * by code alone (`$0`), or, with `ArbiterModel` in `deps`, by code and its own model.
+ * by code alone (`$0`), or, with `ArbiterChatModel` / `ArbiterDecisionModel` in `deps`, by code and its own model.
  */
 export interface CodeArbiterOptions<TDeps extends readonly Token[] = readonly Token[]> {
   /** Kebab-case; the class name in kebab-case when left out (`GoodScore` → `good-score`). */
@@ -97,12 +140,19 @@ export interface CodeArbiterOptions<TDeps extends readonly Token[] = readonly To
   readonly deps?: TDeps;
   readonly prompt?: never;
   readonly criteria?: never;
+  /**
+   * How long its code may run, with units: `timeout: seconds(5)`, above 0 and at most 24 hours. Left out: the
+   * cascade's `defaults.actions.timeout` (`[limits.timeout-required]` when neither is set, #1462). Past it the
+   * step fails as `StepError.CodeTimeout`: this code changes nothing, so nothing is unknown.
+   */
+  readonly timeout?: Milliseconds;
 }
 
 /** What `@Arbiter` records of a class its code decides. */
 export type RecordedCodeArbiterOptions = CodeArbiterOptions & {
   readonly model?: string;
   readonly modelProvider?: Class;
+  readonly maxModelCalls?: number;
 };
 
 /** `@Arbiter` options as recorded: declarative, or by code. */
@@ -133,7 +183,7 @@ export type ArbiterDecorator<TDeps extends readonly Token[]> = <
 
 /** An arbiter its model decides: `criteria` per target. */
 export function Arbiter(options: ModelArbiterOptions): ArbiterDecorator<[]>;
-/** An arbiter its class decides: `@Arbitrate(…targets)` methods, `deps` in its constructor; `ArbiterModel` in `deps` adds a model. */
+/** An arbiter its class decides: `@Arbitrate(…targets)` methods, `deps` in its constructor; `ArbiterChatModel` / `ArbiterDecisionModel` in `deps` adds a model. */
 export function Arbiter<const TDeps extends readonly Token[] = []>(
   options?: CodeArbiterOptions<TDeps> & HybridArbiterModelOptions<TDeps>,
 ): ArbiterDecorator<TDeps>;
@@ -160,9 +210,9 @@ export const isDeclarativeArbiter = (options: ArbiterOptions): options is ModelA
 export const isCodeArbiter = (options: ArbiterOptions): options is RecordedCodeArbiterOptions =>
   options.criteria === undefined;
 
-/** Whether an arbiter has a model: a declarative one always, a code one when it injects `ArbiterModel`. */
+/** Whether an arbiter has a model: a declarative one always, a code one when it injects an arbiter model. */
 export const hasArbiterModel = (options: ArbiterOptions): boolean =>
-  isDeclarativeArbiter(options) || (options.deps ?? []).includes(ArbiterModel);
+  isDeclarativeArbiter(options) || arbiterModelKindsOf(options.deps).length > 0;
 
 /**
  * The answer an `@Arbitrate(Target)` method takes: the target's output as a plain DTO — an

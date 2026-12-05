@@ -12,7 +12,7 @@ import { Action } from "../../../../src/flow/decorators/action.js";
 import { Workflow } from "../../../../src/flow/decorators/workflow.js";
 import { WorkflowFinish } from "../../../../src/flow/decorators/workflow-finish.js";
 import { WorkflowStart } from "../../../../src/flow/decorators/workflow-start.js";
-import { hours, Ttl } from "../../../../src/units/index.js";
+import { hours, Ttl, seconds } from "../../../../src/units/index.js";
 import { onStart } from "../../../helpers/flow.js";
 
 @WorkflowStart({ name: "cutoff-workflow-start", description: "s", input: WorkflowStartTextDto })
@@ -50,8 +50,10 @@ class ForeverWorkflow {}
 class PlainWorkflow {}
 
 @Action({
+  timeout: seconds(30),
   name: "cutoff-action",
   description: "An action",
+  effect: "read-only",
   input: { text: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
 })

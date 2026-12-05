@@ -41,13 +41,35 @@ export { type EvalCaseIssue } from "./eval/suite/errors.js";
 export { NotPausedError } from "./run/resume-agent.js";
 export { ModelKind } from "./llm/decision-errors.js";
 export { ApplicationStoppingError } from "./core/errors.js";
+export {
+  CheckpointUnsealError,
+  UnsealReason,
+  type CheckpointUnsealErrorOptions,
+} from "./app/sealed-checkpointer.js";
 export { cancelFencedErrorOf } from "./app/handed-over.js";
-export type { CancelFencedFacts } from "./core/error-families/run-error-facts.js";
+export type {
+  CancelFencedFacts,
+  HeldVariant,
+  HoldUndoBlockedVariant,
+} from "./core/error-families/run-error-facts.js";
 export type { DefaultedOptions } from "./core/error-families/family.js";
-export type { PauseExpiredFacts, StepDefaulted } from "./core/error-families/step-error-specs.js";
+export type {
+  CodeKind,
+  CodeTimeoutFacts,
+  PauseExpiredFacts,
+  StepDefaulted,
+} from "./core/error-families/step-error-specs.js";
 export {
   fencedRefusalOf,
   ExecutionLeaseLostError,
   type ExecutionLeaseLostErrorOptions,
   type FencedWriteRefusal,
 } from "./app/lease-lost.js";
+
+// an erasure (#1471): the start it refuses, the effect whose result it erased, the actor key a guard is missing or sees changed
+export {
+  ActorKeyMismatchError,
+  ActorKeyMissingError,
+  EffectErasedError,
+  ErasureInProgressError,
+} from "./core/erasure-errors.js";

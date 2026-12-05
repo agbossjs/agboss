@@ -126,6 +126,7 @@ export class OptedOutSqliteFencedEffectRepository extends SqliteFencedEffectRepo
   static override readonly store: StoreDescriptor = {
     ...SqliteFencedEffectRepository.store,
     leaseCheck: LeaseCheck.WithoutDoubleChargeProtection,
+    leaseCheckReason: "a test fixture: the lease is read outside the write",
   };
 }
 

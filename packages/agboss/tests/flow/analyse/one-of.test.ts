@@ -7,7 +7,9 @@ import { Action } from "../../../src/flow/decorators/action.js";
 import { Agent } from "../../../src/flow/decorators/agent.js";
 import { Workflow } from "../../../src/flow/decorators/workflow.js";
 import { WorkflowFinish } from "../../../src/flow/decorators/workflow-finish.js";
-import { oneOf, optional } from "../../../src/flow/dto-wrappers.js";
+import { historyOf, listOf, oneOf, optional } from "../../../src/flow/dto-wrappers.js";
+import { resolveOneOf } from "../../../src/flow/analyse/one-of.js";
+import { variantsOf } from "../../../src/flow/analyse/rules/one-of.js";
 import { pathLines } from "../../../src/flow/print.js";
 import {
   ChangesRequestedDto,
@@ -27,6 +29,7 @@ import {
 } from "../fixtures/kit.fixture.js";
 import { onStart, side, toAction, toAgent, toFinish } from "../fixtures/paths.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * `.toOneOf([…branches])` names no DTO: each branch takes the variant its entry consumer reads,
@@ -54,8 +57,10 @@ class ChangesEditAgent {}
 class SecondEditAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "approved-send-action",
   description: "Sends the approved offer",
+  effect: "read-only",
   input: { approved: DraftApprovedDto, draft: OfferDraftDto },
   output: OfferSentDto,
 })
@@ -66,8 +71,10 @@ class ApprovedSendAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "ping-kit-action",
   description: "Pings, reads nothing",
+  effect: "read-only",
 })
 class PingKitAction {
   async execute(): Promise<void> {
@@ -76,8 +83,10 @@ class PingKitAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "both-kit-action",
   description: "Reads both variants",
+  effect: "read-only",
   input: { changes: optional(ChangesRequestedDto), approved: optional(DraftApprovedDto) },
 })
 class BothKitAction {
@@ -109,7 +118,13 @@ const edits = () => toAgent(ChangesEditAgent).toFinish(DraftKitWorkflowFinish);
 const sends = () => toAction(ApprovedSendAction).toFinish(SentKitWorkflowFinish);
 
 const check = (flow: ReturnType<typeof reviewed>[], name: string) => {
-  @Workflow({ name, version: "1.0.0", historyTtl: Ttl.Forever, flow })
+  @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
+    name,
+    version: "1.0.0",
+    historyTtl: Ttl.Forever,
+    flow,
+  })
   class Checked {}
   return checkWorkflow(Checked);
 };
@@ -293,5 +308,194 @@ describe("the AST and its print", () => {
     expect(() => reviewed().toOneOf([edits(), onStart(KitWorkflowStart)])).toThrow(
       "takes side paths",
     );
+  });
+});
+
+@Agent({
+  name: "history-changes-agent",
+  description: "Reads the requested changes with their history",
+  prompt: inline("Edit it."),
+  model: "moonshotai/kimi-k2.6",
+  input: { changes: historyOf(ChangesRequestedDto) },
+  output: OfferDraftDto,
+})
+class HistoryChangesAgent {}
+
+@Agent({
+  name: "list-changes-agent",
+  description: "Reads a list of the requested changes",
+  prompt: inline("Edit it."),
+  model: "moonshotai/kimi-k2.6",
+  input: { changes: listOf(ChangesRequestedDto) },
+  output: OfferDraftDto,
+})
+class ListChangesAgent {}
+
+describe("#1457 which variant a branch takes, and what is said when none can be told", () => {
+  const triaged = () => onStart(KitWorkflowStart).toAgent(DraftKitAgent).toAgent(TriageKitAgent);
+  const messagesOf = (flow: ReturnType<typeof reviewed>[], name: string) =>
+    check(flow, name)
+      .errors.filter(({ code }) => code.startsWith("flow.one-of"))
+      .map(({ code, message, nodes }) => ({
+        code,
+        nodes,
+        message: message.replace(`${name}: `, ""),
+      }));
+
+  it("a branch with no step of its own is named by its place; the variants left are listed", () => {
+    expect(messagesOf([triaged().toOneOf([edits(), side()])], "one-of-empty-workflow")).toEqual([
+      {
+        code: "flow.one-of-ambiguous",
+        nodes: ["triage-kit-agent"],
+        message:
+          "triage-kit-agent gives oneOf(ChangesRequestedDto, DraftApprovedDto, ResumeMissingDto): branch 2 reads no variant and DraftApprovedDto, ResumeMissingDto are left for it — one branch may read none (it takes the variant left), for condition-based routing use .toRouter(R).onRoute(…)",
+      },
+    ]);
+  });
+
+  it("no variant left for a branch that reads none is said so, with the branch's own call", () => {
+    const flow = [
+      reviewed().toOneOf([
+        edits(),
+        sends(),
+        toAction(SendKitAction).toFinish(SentKitWorkflowFinish),
+      ]),
+    ];
+
+    expect(messagesOf(flow, "one-of-none-left-workflow")).toEqual([
+      {
+        code: "flow.one-of-ambiguous",
+        nodes: ["review-kit-agent"],
+        message:
+          "review-kit-agent gives oneOf(ChangesRequestedDto, DraftApprovedDto): toAction(SendKitAction) reads no variant and no variant is left for it — one branch may read none (it takes the variant left), for condition-based routing use .toRouter(R).onRoute(…)",
+      },
+    ]);
+  });
+
+  it("two branches that read none are both named, though one variant is left", () => {
+    const fallback = () => toAction(SendKitAction).toFinish(SentKitWorkflowFinish);
+    const other = () => toAction(NotifyKitAction).toFinish(SentKitWorkflowFinish);
+
+    expect(
+      messagesOf(
+        [reviewed().toOneOf([edits(), fallback(), other()])],
+        "one-of-two-loose-workflow",
+      ).map(({ message }) => message),
+    ).toEqual([
+      expect.stringContaining(
+        "toAction(NotifyKitAction) reads no variant and DraftApprovedDto are left for it",
+      ),
+      expect.stringContaining(
+        "toAction(SendKitAction) reads no variant and DraftApprovedDto are left for it",
+      ),
+    ]);
+  });
+
+  it("a branch that reads both variants claims neither: only it is ambiguous", () => {
+    const both = toAction(BothKitAction).toFinish(SentKitWorkflowFinish);
+
+    expect(messagesOf([reviewed().toOneOf([both, edits()])], "one-of-both-claim-workflow")).toEqual(
+      [
+        {
+          code: "flow.one-of-ambiguous",
+          nodes: ["review-kit-agent"],
+          message:
+            "review-kit-agent gives oneOf(ChangesRequestedDto, DraftApprovedDto): toAction(BothKitAction) reads ChangesRequestedDto and DraftApprovedDto, variants of one oneOf — a branch takes exactly one",
+        },
+      ],
+    );
+  });
+
+  it("a leading action that reads nothing is skipped to the consumer behind it", () => {
+    const behind = () =>
+      toAction(PingKitAction).toAgent(SecondEditAgent).toFinish(DraftKitWorkflowFinish);
+
+    expect(
+      messagesOf([reviewed().toOneOf([edits(), behind()])], "one-of-skip-workflow").map(
+        ({ code, message }) => ({ code, message }),
+      ),
+    ).toEqual([
+      {
+        code: "flow.one-of-ambiguous",
+        message:
+          "review-kit-agent gives oneOf(ChangesRequestedDto, DraftApprovedDto): toAgent(ChangesEditAgent) and toAction(PingKitAction) both read ChangesRequestedDto — a variant has one branch",
+      },
+      {
+        code: "flow.one-of-not-exhaustive",
+        message:
+          "review-kit-agent gives oneOf(ChangesRequestedDto, DraftApprovedDto): no branch reads DraftApprovedDto — add one whose first step takes it as input",
+      },
+    ]);
+  });
+
+  it("a history field reads its Dto, a list field reads no variant", () => {
+    const history = () => toAgent(HistoryChangesAgent).toFinish(DraftKitWorkflowFinish);
+    const list = () => toAgent(ListChangesAgent).toFinish(DraftKitWorkflowFinish);
+
+    expect(
+      messagesOf([reviewed().toOneOf([history(), sends()])], "one-of-history-workflow"),
+    ).toEqual([]);
+    expect(
+      messagesOf([triaged().toOneOf([list(), sends()])], "one-of-list-workflow").map(
+        ({ code }) => code,
+      ),
+    ).toEqual(["flow.one-of-ambiguous"]);
+  });
+
+  it("the variant of each branch: its own, the one left to the one loose branch, none where it is told by nothing", () => {
+    const stepOf = (flow: ReturnType<typeof reviewed>) => {
+      const step = flow.steps.at(-1);
+      if (step?.kind !== StepKind.OneOf) throw new Error("no oneOf");
+      return step;
+    };
+    const variants = [ChangesRequestedDto, DraftApprovedDto];
+    const fallback = () => toAction(SendKitAction).toFinish(SentKitWorkflowFinish);
+    const other = () => toAction(NotifyKitAction).toFinish(SentKitWorkflowFinish);
+
+    const given = (...branches: ReturnType<typeof edits>[]) =>
+      resolveOneOf(variants, stepOf(reviewed().toOneOf(branches))).variants;
+
+    expect(given(edits(), sends())).toEqual([ChangesRequestedDto, DraftApprovedDto]);
+    expect(given(edits(), fallback())).toEqual([ChangesRequestedDto, DraftApprovedDto]);
+    expect(given(fallback(), edits())).toEqual([DraftApprovedDto, ChangesRequestedDto]);
+    expect(given(fallback(), other())).toEqual([undefined, undefined]);
+    expect(given(toAction(BothKitAction).toFinish(SentKitWorkflowFinish), fallback())).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(given(edits(), fallback(), other())).toEqual([
+      ChangesRequestedDto,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("a oneOf output has its variants; no output, a Dto or a list has none", () => {
+    expect(variantsOf(oneOf(ChangesRequestedDto, DraftApprovedDto))).toEqual([
+      ChangesRequestedDto,
+      DraftApprovedDto,
+    ]);
+    expect(variantsOf(undefined)).toEqual([]);
+    expect(variantsOf(ChangesRequestedDto)).toEqual([]);
+    expect(variantsOf(listOf(ChangesRequestedDto))).toEqual([]);
+  });
+
+  it("a .toOneOf([…]) after a step with no output says so; its violations name the step", () => {
+    const flow = [onStart(KitWorkflowStart).toAction(PingKitAction).toOneOf([edits(), sends()])];
+
+    expect(messagesOf(flow, "one-of-no-output-workflow")).toEqual([
+      {
+        code: "flow.one-of-ambiguous",
+        nodes: ["ping-kit-action"],
+        message:
+          "ping-kit-action has no output, not a oneOf — .toOneOf([…]) follows a step with a oneOf output; continue with .to…(…) after it instead",
+      },
+    ]);
+    expect(
+      messagesOf(
+        [reviewed().toAction(SendKitAction).toFinish(SentKitWorkflowFinish)],
+        "one-of-unbranched-nodes-workflow",
+      ).map(({ nodes }) => nodes),
+    ).toEqual([["review-kit-agent"]]);
   });
 });

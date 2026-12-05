@@ -8,7 +8,7 @@ describe("the transport provider answers by the request", () => {
     messages,
     tools: [],
     temperature: 0,
-    maxTokens: undefined,
+    maxTokens: 1000,
     reasoning: { kind: "off" },
     promptCaching: { kind: "off" },
     signal: new AbortController().signal,

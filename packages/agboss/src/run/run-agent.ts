@@ -1,5 +1,6 @@
+import { newRunId } from "./new-run-id.js";
 import { usd } from "../units/index.js";
-import { systemClock, unkeptExecutionIds } from "../infrastructure/clock.js";
+import { systemClock } from "../infrastructure/clock.js";
 import type { UsageRecord } from "../finops/usage.js";
 import { executionGraphOf } from "../flow/runtime/build.js";
 import { storedStartLine } from "../pii/final-output-mask.js";
@@ -100,6 +101,16 @@ const budgetLeftOf = (meter: { budgetUsd(): number; remainingTokens(): number })
   budgetTokensLeft: meter.remainingTokens(),
 });
 
+/** A root's `running` record, and the build that starts it named on it: a later build tells from this what wrote its checkpoint (#1465). */
+async function openedRecord<TName extends string>(
+  deps: AgentExecutionDeps<TName>,
+  turn: Parameters<AgentExecutionDeps<TName>["turns"]["append"]>[0],
+): Promise<string> {
+  const { id } = await deps.turns.append(turn);
+  if (turn.runId !== null) await deps.buildStamp?.stamp(turn.tenantId, turn.runId);
+  return id;
+}
+
 async function runOnce<TName extends string>(
   given: unknown,
   deps: AgentExecutionDeps<TName>,
@@ -112,8 +123,7 @@ async function runOnce<TName extends string>(
   const { tenantId } = contexts.tenant;
   // a run of its own (a replay, a comparison) keeps its new id first, as `execute` does (#591)
   const runId =
-    options.executionId ??
-    (await (deps.executionIds ?? unkeptExecutionIds).newExecutionId(tenantId));
+    options.executionId ?? (await newRunId(deps, tenantId, { ...options, threadId: requested }));
   // a thread it continues must exist; a new one is created only once the budgets pass
   const known = await knownThreadOf(deps, { tenantId, runId, requested });
   // before the first step: an exhausted budget rejects the execution — no thread, record or call
@@ -137,7 +147,7 @@ async function runOnce<TName extends string>(
     // the compactions due run before the thread is read: a CompactionError fails it here (S132)
     const read = await memoryBeforeRun(deps, before);
     // the record is `running` while the tree moves: what recovery continues (#265 S30)
-    turnId = (await deps.turns.append({ ...base, ...runningOutcome([], usd(0)) })).id;
+    turnId = await openedRecord(deps, { ...base, ...runningOutcome([], usd(0)) });
     const graph = executionGraphOf(deps, { budgets: budgets.meter });
     const memory = { history: read.history, memory: read.memory, usage: [...read.usage] };
     const kept = { budgetUsd, budgets: budgets.records, ...memory, runId };

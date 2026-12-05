@@ -20,7 +20,7 @@ import { Workflow } from "../../../src/flow/decorators/workflow.js";
 import { WorkflowFinish } from "../../../src/flow/decorators/workflow-finish.js";
 import { WorkflowStart } from "../../../src/flow/decorators/workflow-start.js";
 import type { InputOf, OutputOf } from "../../../src/flow/generated-types.js";
-import { days, hours, Ttl } from "../../../src/units/index.js";
+import { days, hours, Ttl, seconds } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "./budgets.js";
 import { Application } from "../../../src/application/application.js";
 import { WorkflowStartTextDto } from "./dtos.js";
@@ -120,6 +120,7 @@ export class PtPayoutChannel {
 @Tool({
   name: "pt-payout-tool",
   description: "Pays out",
+  effect: "read-only",
   input: PtPayoutDto,
   output: PtPayoutDoneDto,
   approval: PtPayoutToolApproval,
@@ -157,6 +158,7 @@ export class PtLimitChannel {
 @Tool({
   name: "pt-note-tool",
   description: "Writes a note",
+  effect: "read-only",
   input: PtLimitAskDto,
   output: PtPayoutDoneDto,
   approval: PtAnyToolApproval,
@@ -185,6 +187,7 @@ export class PtPayoutWorkflowStart {}
 export class PtPayoutWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "pt-payout-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -201,6 +204,7 @@ export class PtLimitWorkflowStart {}
 export class PtLimitWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "pt-limit-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

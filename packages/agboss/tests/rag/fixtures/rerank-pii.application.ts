@@ -104,9 +104,9 @@ function workflowWith(
   @Tool({
     name: `search-${ragMeta(rag).name}-tool`,
     description: "Searches the docs",
+    effect: "read-only",
     input: RagQueryDto,
     output: RagSearchResultsDto,
-    readOnly: true,
     deps: [rag],
   })
   class SearchTool {
@@ -143,7 +143,10 @@ function workflowWith(
     version: "1.0.0",
     historyTtl: Ttl.Forever,
     flow: [onStart(Start).toAgent(ReaderAgent).toFinish(Finish)],
-    defaults: { models: { temperature: 0 }, router: { model: "typesafe/jev-1.13" } },
+    defaults: {
+      models: { maxTokens: 1000, temperature: 0 },
+      router: { model: "typesafe/jev-1.13" },
+    },
     providers: [rag, SearchTool],
   })
   class ReaderWorkflow {}

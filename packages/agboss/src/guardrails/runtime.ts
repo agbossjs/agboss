@@ -1,3 +1,4 @@
+import type { CodeBound } from "../infrastructure/code-timeout.js";
 import { StepError } from "../core/error-families/step-errors.js";
 import { GuardrailError } from "../core/error-families/limit-errors.js";
 import type { Class } from "../components/injection.js";
@@ -60,6 +61,8 @@ export interface GuardrailRuntimeParts {
   readonly resolve: (cls: Class) => unknown;
   readonly modelOf: (model: string, modelProvider?: string, unpriced?: true) => RouterModel;
   readonly deciderDeps: LaunchDeciderDeps;
+  /** The cascade's timeout and the clock that counts it, for a code guardrail's `check` (#1462); none: no cut. */
+  readonly codeBound?: CodeBound;
 }
 
 const hasRefusal = (value: unknown): value is GuardrailRefusal =>
@@ -88,7 +91,7 @@ export function runtimeGuardrailOf(
 ): RuntimeGuardrail {
   const decide: GuardrailDecision = isModelGuardrail(guardrail)
     ? modelDecisionOf(guardrail, parts)
-    : codeGuardrailDecision(guardrail, parts.resolve);
+    : codeGuardrailDecision(guardrail, parts.resolve, parts.codeBound);
   return { guardrail, decide, refusal: refusalOf(guardrail, parts.resolve) };
 }
 

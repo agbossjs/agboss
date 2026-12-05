@@ -1,3 +1,8 @@
+import type { DataMap } from "../../src/infrastructure/data-map.js";
+import {
+  CHECKPOINT_DATA_MAP,
+  PAUSED_EXECUTION_DATA_MAP,
+} from "../../src/infrastructure/store-data-maps.js";
 import { MemorySaver } from "@langchain/langgraph";
 import type { PausedExecution } from "../../src/app/paused-runs.js";
 import { Injectable } from "../../src/components/decorators.js";
@@ -55,6 +60,8 @@ export const sharedPausedRun = (
 /** Checkpoints in the shared database: every instance reads the same storage. */
 @Injectable()
 export class SharedCheckpointSaver extends MemorySaver {
+  static readonly dataMap: DataMap = CHECKPOINT_DATA_MAP;
+
   constructor() {
     super();
     this.storage = database.checkpoints.storage;
@@ -67,6 +74,8 @@ type Args<K extends keyof PausedExecutionRepository> = Parameters<PausedExecutio
 
 @Injectable()
 export class SharedPausedExecutionRepository extends PausedExecutionRepository {
+  static readonly dataMap: DataMap = PAUSED_EXECUTION_DATA_MAP;
+
   ping(): Promise<void> {
     return Promise.resolve();
   }
@@ -110,6 +119,12 @@ export class SharedPausedExecutionRepository extends PausedExecutionRepository {
     ...args: Args<"findAllByTenantIdAndRootExecutionId">
   ): ReturnType<PausedExecutionRepository["findAllByTenantIdAndRootExecutionId"]> {
     return database.pauses.findAllByTenantIdAndRootExecutionId(...args);
+  }
+
+  shiftForHoldByTenantIdAndPauseId(
+    ...args: Args<"shiftForHoldByTenantIdAndPauseId">
+  ): ReturnType<PausedExecutionRepository["shiftForHoldByTenantIdAndPauseId"]> {
+    return database.pauses.shiftForHoldByTenantIdAndPauseId(...args);
   }
 
   reassignByTenantIdAndPauseId(
@@ -170,6 +185,32 @@ export class SharedPausedExecutionRepository extends PausedExecutionRepository {
     ...args: Args<"remindByTenantIdAndPauseId">
   ): ReturnType<PausedExecutionRepository["remindByTenantIdAndPauseId"]> {
     return database.pauses.remindByTenantIdAndPauseId(...args);
+  }
+
+  findDuePolls(
+    ...args: Args<"findDuePolls">
+  ): ReturnType<PausedExecutionRepository["findDuePolls"]> {
+    return database.pauses.findDuePolls(...args);
+  }
+
+  claimPoll(...args: Args<"claimPoll">): ReturnType<PausedExecutionRepository["claimPoll"]> {
+    return database.pauses.claimPoll(...args);
+  }
+
+  reschedulePoll(
+    ...args: Args<"reschedulePoll">
+  ): ReturnType<PausedExecutionRepository["reschedulePoll"]> {
+    return database.pauses.reschedulePoll(...args);
+  }
+
+  releasePoll(...args: Args<"releasePoll">): ReturnType<PausedExecutionRepository["releasePoll"]> {
+    return database.pauses.releasePoll(...args);
+  }
+
+  resolveOnPollByTenantIdAndPauseId(
+    ...args: Args<"resolveOnPollByTenantIdAndPauseId">
+  ): ReturnType<PausedExecutionRepository["resolveOnPollByTenantIdAndPauseId"]> {
+    return database.pauses.resolveOnPollByTenantIdAndPauseId(...args);
   }
 
   noticeOnceByTenantIdAndPauseId(

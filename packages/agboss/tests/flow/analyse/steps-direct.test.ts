@@ -439,7 +439,7 @@ describe("#1366: what the bounds read of a graph's edges", () => {
     expect(found(graph, 1)).toEqual([]);
   });
 
-  it("counts the branches of a join only on a join edge, not on a join-error edge", () => {
+  it("counts the branches of a join on a join-error edge in the upper bound only, not in the shortest path (#1456)", () => {
     const launch = { branches: [branch("B", 3, true)] };
     const graph = graphOf(
       [start("S"), agent("L"), action("H"), agent("M"), agent("B"), finish("F")],
@@ -455,7 +455,7 @@ describe("#1366: what the bounds read of a graph's edges", () => {
     const errorEdge = graph.edges[2];
 
     expect(found(graph, 3)).toEqual([]);
-    expect(errorEdge && mostRunning(graph, errorEdge)).toBe(0);
+    expect(errorEdge && mostRunning(graph, errorEdge)).toBe(3);
   });
 
   it("leaves a node with no way to a finish out of the bounds", () => {

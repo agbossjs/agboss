@@ -1,8 +1,10 @@
+import type { Milliseconds } from "../../units/index.js";
 import type { DeclaredCriterion } from "../../judges/declarative-judge.js";
 import { UNREADABLE_ARGUMENTS } from "../../prompts/agents.js";
 import type { BudgetCheck } from "../../budgets/execution-budgets.js";
 import type { ExecutionObserverManager } from "../../core/observer-manager.js";
-import type { AIMessage } from "@langchain/core/messages";
+import type { AIMessage, AIMessageChunk } from "@langchain/core/messages";
+import type { HeldStepError } from "../../flow/runtime/hold-errors.js";
 import type { JudgeBinding, ModelBinding } from "../../llm/registry.js";
 import type { KnowledgeSource } from "../../rag/types.js";
 import type { AnyTool } from "../../tools/index.js";
@@ -51,6 +53,10 @@ export interface AgentJudge {
   readonly output: JudgeOutputShape;
   /** Its model; none for a code judge (`$0`). */
   readonly binding?: JudgeBinding;
+  /** How many calls of its own model one `judge()` may make (#1462). */
+  readonly maxModelCalls?: number;
+  /** A code judge's wall-clock bound: the cascade's `defaults.actions.timeout` (#1462); none: no cut. */
+  readonly codeTimeout?: Milliseconds;
   /** A declarative judge's criterion (#1290): its model decides it, its class has no code. */
   readonly declared?: DeclaredCriterion;
 }
@@ -64,6 +70,8 @@ export interface AgentLoopDeps {
   /** Set only with a pause seam: which calls wait for a decision, and how it is asked. */
   readonly approval?: ToolCallApproval | undefined;
   readonly judges: JudgePoints;
+  /** Holds the reply of a model whose served snapshot is not the sealed one (#1461): the error to raise, or none. */
+  readonly snapshotGuard?: ((response: AIMessageChunk) => HeldStepError | undefined) | undefined;
   /** The PII policies at the agent's model (#120): masked into it, revealed out of it. */
   readonly pii?: PiiPolicySet;
   /** Its input guardrails (#120): on what its model reads of the visit, masked, before the first call. */

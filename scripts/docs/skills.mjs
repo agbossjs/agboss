@@ -12,7 +12,7 @@
 //   4. a skill file names project commands only — `npx agboss …` (its options checked like every
 //      doc's) and `npm test`, never the repo's `npm run …` or `make …`; `npm test` may be prefixed
 //      only by `AGBOSS_VCR_MODE=<mode>`, a value of `VcrMode` (#395 S5:
-//      `AGBOSS_VCR_MODE=record-stale npm test` beside `npx agboss check --cassettes`).
+//      `AGBOSS_VCR_MODE=record-stale npm test` beside `npx agboss gate check`).
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -147,7 +147,7 @@ function headerProblems(doc, markdown, version) {
 
 /** `VcrMode`'s values, from the source: what `AGBOSS_VCR_MODE` may be set to. */
 function vcrModesOf(repo) {
-  const source = readFileSync(join(repo, "packages/agboss/src/testing/vcr.ts"), "utf8");
+  const source = readFileSync(join(repo, "packages/agboss/src/testing/vcr-mode.ts"), "utf8");
   const body = /export enum VcrMode \{([^}]+)\}/.exec(source)?.[1] ?? "";
   return new Set([...body.matchAll(/^\s*\w+ = "([^"]+)",/gm)].map((match) => match[1]));
 }

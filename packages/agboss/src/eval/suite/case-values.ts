@@ -94,3 +94,19 @@ export const caseValueIssues = (
   cases.flatMap((written) =>
     caseIssues(start, contexts, written).map((issue) => ({ case: written.name, ...issue })),
   );
+
+/** The issues of a node suite's cases: their contexts, and that each gives an `input` (#862). */
+export const nodeCaseValueIssues = (
+  contexts: CaseContexts,
+  cases: readonly EvalCase[],
+): readonly EvalCaseIssue[] =>
+  cases.flatMap((written) => {
+    const found: DtoIssue[] = [
+      ...issuesOf("tenant", () => tenantFieldsOf(contexts.tenantContext, written.tenant)),
+      ...issuesOf("execution", () =>
+        executionFieldsOf(contexts.executionContext, written.execution),
+      ),
+    ];
+    if (!("input" in written)) found.push({ path: "input", reason: "a node case gives its input" });
+    return found.map((issue) => ({ case: written.name, ...issue }));
+  });

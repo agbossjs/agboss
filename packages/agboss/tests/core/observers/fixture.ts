@@ -44,6 +44,7 @@ export class AuditService {
 @Tool({
   name: "echo-tool",
   description: "Echoes the text",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: EchoInput,
   output: EchoInput,
   deps: [AuditService],
@@ -76,7 +77,7 @@ export function workflowWith(name: string, providers: readonly Provider[] = []):
     version: "1",
     historyTtl: Ttl.Forever,
     defaults: {
-      models: { temperature: 0, cache: true },
+      models: { maxTokens: 1000, temperature: 0, cache: true },
       router: { model: "typesafe/jev-1.13" },
       tools: { maxToolCalls: 2 },
     },

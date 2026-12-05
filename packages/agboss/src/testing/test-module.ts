@@ -1,8 +1,10 @@
 import { ComponentKind } from "../flow/runtime/records.js";
+import type { AgentCallOptions, AgentInput, AgentRun, RenderedPrompt } from "./agent-types.js";
 import type { UnitRun } from "./units/unit-types.js";
 import type { TestRunOptions, ToolClassOf } from "./slices.js";
 import { Application, type ApplicationOptions } from "../application/application.js";
 import type { Class, Resolved, Token } from "../components/injection.js";
+import type { ArbiterAnswerOf } from "../flow/decorators/arbiter.js";
 import type { McpServerClient, ServerTools } from "../components/mcp-client.js";
 import { declarationOf } from "../flow/decorators/declaration.js";
 import type { ToolOutput } from "../tools/index.js";
@@ -45,8 +47,14 @@ export interface TestModule {
   readonly clock: VirtualClock;
   /** The module's app, for what the slices do not cover (`execute`, `resume`, `cancel`). */
   readonly app: TestApp;
-  /** The agent's reply to an input message: its text, or its answer's JSON. */
-  runAgent(agent: Class, input: string, options?: TestRunOptions): Promise<UnitRun<string>>;
+  /** The agent's reply to an input: its text, or its answer's JSON, with what its visit decided. */
+  runAgent(agent: Class, input: AgentInput, options?: AgentCallOptions): Promise<AgentRun>;
+  /** What the agent would read for an input — its instructions and its input message — with no model call. */
+  renderAgentPrompt(
+    agent: Class,
+    input: AgentInput,
+    options?: TestRunOptions,
+  ): Promise<RenderedPrompt>;
   /** The action's `execute(input)`, in a step's frame. */
   runAction(action: Class, input: unknown, options?: TestRunOptions): Promise<UnitRun<unknown>>;
   /** The tool as an agent gets it: validated, with its timeout, errors as results. */
@@ -55,8 +63,17 @@ export interface TestModule {
     input: TInput,
     options?: TestRunOptions,
   ): Promise<UnitRun<ToolOutput<TOutput>>>;
+  /** Whether an `@Arbiter` of the slice counts an answer of `target`, as a launch's quorum asks it (#862). */
+  runArbiter<TTarget extends Class>(
+    arbiter: Class,
+    target: TTarget,
+    answer: ArbiterAnswerOf<TTarget>,
+    options?: TestRunOptions,
+  ): Promise<UnitRun<boolean>>;
   /** The component a router chooses for an input message. */
   runRouter(router: Class, input: string, options?: TestRunOptions): Promise<UnitRun<Class>>;
+  /** Builds the module's app now (a run does it on its first call): what `get` reads needs it (#862). */
+  ready(): Promise<void>;
   /** What the module's container holds for a token. */
   get<TToken extends Token>(token: TToken): Resolved<TToken>;
   /** The script of an agent, a router or a `@Judge`'s model (by class). */
@@ -142,9 +159,12 @@ export async function testModule(options: TestModuleOptions): Promise<TestModule
     clock: environment.clock,
     app,
     runAgent: (agent, input, call) => app.runAgent(agent, input, call),
+    renderAgentPrompt: (agent, input, call) => app.renderAgentPrompt(agent, input, call),
     runAction: (action, input, call) => app.runAction(action, input, call),
     runTool: (tool, input, call) => app.runTool(tool, input, call),
+    runArbiter: (arbiter, target, answer, call) => app.runArbiter(arbiter, target, answer, call),
     runRouter: (router, input, call) => app.runRouter(router, input, call),
+    ready: () => app.ready(),
     get: (token) => app.get(token),
     mockModel: (component) => environment.mockModel(component),
     mockTool: (tool) => environment.mocks.mockTool(tool),

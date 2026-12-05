@@ -231,7 +231,7 @@ describe("#1356: which arbiter is given a model", () => {
     const seen: unknown[] = [];
 
     const out = await judgeAnswer(
-      codeArbiter([SkillsAgent], seen, { deps: ["ArbiterModel"] }) as never,
+      codeArbiter([SkillsAgent], seen, { deps: ["ArbiterChatModel"] }) as never,
       { node: "skills-agent", answer: { a: 1 } },
       depsOf(),
     );

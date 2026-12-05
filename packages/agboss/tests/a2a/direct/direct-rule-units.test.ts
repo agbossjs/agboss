@@ -65,6 +65,7 @@ function skillOf(nodes: readonly Class[]): { readonly start: Class; readonly wor
     path =
       declarationOf(node)?.kind === ComponentKind.Agent ? path.toAgent(node) : path.toAction(node);
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: `${id}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -311,6 +312,7 @@ describe("#1319: the effect a component's deps reach", () => {
 describe("#1319: the classes an application can bind to a port", () => {
   it("its providers and services, then those of its workflows and their children", () => {
     @Workflow({
+      defaults: { models: { maxTokens: 1000 } },
       name: "reach-bound-workflow",
       version: "1.0.0",
       historyTtl: Ttl.Forever,

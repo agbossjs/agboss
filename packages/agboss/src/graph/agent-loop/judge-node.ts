@@ -11,8 +11,8 @@ import { isWrapper, Wrapper } from "../../flow/dto-wrappers.js";
 import { hydratedIfDto as asInstance } from "../../dto/hydrate.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import { StepError } from "../../core/error-families/step-errors.js";
-import { LimitError } from "../../core/error-families/limit-errors.js";
 import type { JudgeRejection } from "../step-coordinates.js";
+import { judgeFailureOf } from "./judge-failure.js";
 import { retryPrompt } from "./judge-retry-prompt.js";
 import type { AsyncNode } from "../types.js";
 import type { AgentJudge, AgentLoopDeps } from "./deps.js";
@@ -28,21 +28,22 @@ import { loopUsage, type AgentLoopStateType, type AgentLoopUpdate } from "./stat
 import type { FileContent } from "../../files/file-bytes.js";
 import { countBoundOf } from "../count-limit.js";
 import type { JudgedFiles } from "./judge-files.js";
-import { lazyLoad } from "../../infrastructure/clock.js";
+import { lazyLoad, type Clock } from "../../infrastructure/clock.js";
+import { extractRunContext } from "../../core/run-context.js";
 import { agentStreamOf } from "../../run/stream/agent-stream.js";
 import { StreamDiscardReason } from "../../run/types.js";
 import { AgentRetryReason, reportAgentRetry } from "./retry-event.js";
 
 /**
  * The class of each value of the answer (#262 S125): the class of the answer tool it was answered
- * with, by its position among the agent's answer tools — never by a name, never by the shape.
+ * with, by its name among the agent's answer tools (#1465) — never by a position, never by the shape.
  */
 function answeredClassesOf(state: AgentLoopStateType, deps: AgentLoopDeps): readonly DtoClass[] {
   const { tools } = deps.agent.answerTools;
-  return state.answeredWith.map((position) => {
-    const tool = tools[position];
+  return state.answeredWith.map((name) => {
+    const tool = tools.find((candidate) => candidate.name === name);
     if (tool === undefined) {
-      throw new TypeError(`${deps.agent.name}: no answer tool at position ${String(position)}`);
+      throw new TypeError(`${deps.agent.name}: no answer tool named ${name}`);
     }
     return tool.dto;
   });
@@ -95,6 +96,8 @@ function judgedInputOf(
     task: state.inputMessage,
     attempt: state.retries,
     toolCalls: state.trajectory,
+    retrievals: state.retrievals,
+    history: state.history,
     files,
   };
   if (state.answer === null) return { ...base, variant: PlainTextDto, output: { text } };
@@ -142,6 +145,7 @@ async function rejectionsOf(
   text: string,
   spent: { readonly usage: UsageRecord[]; readonly verdicts: JudgeVerdictRecord[] },
   judges: NonNullable<AgentLoopDeps["agent"]["judges"]>,
+  clock: Clock,
 ): Promise<JudgeRejection[]> {
   const agent = deps.agent.name;
   const rejected: JudgeRejection[] = [];
@@ -161,14 +165,9 @@ async function rejectionsOf(
       seen.pieces,
       judgeBudgetCheckOf(state, deps, spent.usage),
     );
-    const verdict: JudgeVerdict = await verdictOfJudge(judge, input, model).catch(
+    const verdict: JudgeVerdict = await verdictOfJudge(judge, input, model, clock).catch(
       (error: unknown) => {
-        if (error instanceof LimitError.Budget) throw error;
-        throw new StepError.Agent({
-          agent,
-          usage: [...loopUsage(state), ...spent.usage],
-          cause: error,
-        });
+        throw judgeFailureOf(agent, [...loopUsage(state), ...spent.usage], error);
       },
     );
     spent.verdicts.push(verdictRecordOf(judge.name, state.retries, verdict));
@@ -199,6 +198,7 @@ export function makeJudgeNode(deps: AgentLoopDeps): AsyncNode<AgentLoopStateType
       state.reply,
       { usage: judged, verdicts },
       judges,
+      extractRunContext(config, state.runId).clock,
     );
     // counted at once (#338), in the ledger at once (#727)
     const usage = [...deps.budgets.tally(judged, state.flowPath)];

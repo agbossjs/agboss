@@ -41,6 +41,7 @@ export class ClauseQueryDto {
 @Tool({
   name: "clause-text-tool",
   description: "The text of a contract clause",
+  effect: "read-only",
   input: ClauseQueryDto,
   output: LegalReviewDto,
 })
@@ -100,6 +101,7 @@ export class ReviewWorkflowFinish {}
 export class ReadingWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "review-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -110,6 +112,7 @@ export class ReadingWorkflowFinish {}
 export class ReviewWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "reading-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -124,6 +127,7 @@ export class ReadingWorkflow {}
   description: "An OpenAI-compatible server, stubbed",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://wire.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "wire/model": { inputPerMillion: usd(1), outputPerMillion: usd(1) },
   }),

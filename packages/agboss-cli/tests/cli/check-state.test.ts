@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { agboss, envelope, fixture } from "./agboss.js";
 
 const STATEFUL = fixture("cli/stateful.application.ts");
+const ALLOWED = fixture("cli/stateful-allowed.application.ts");
 
 interface Problem {
   readonly file: string;
@@ -32,5 +33,18 @@ describe("#1460: agboss check reports state a component keeps, with no ESLint ru
     expect(state.find((one) => one.message.includes("`seen`"))?.file).toMatch(
       /stateful\.application\.ts$/,
     );
+  });
+});
+
+describe("#1460 AC3: @AllowInProcessState accepts the marked component and nothing else", () => {
+  it("its field, its static and the module-level state it reaches are not problems; a sibling's field still is", async () => {
+    const call = await agboss(["check", "--json", "--application", ALLOWED], process.cwd());
+
+    expect(call.code).toBe(3);
+    const result = envelope(call).result as { problems: Problem[] };
+    const state = result.problems.filter((one) => one.code.startsWith("state."));
+    expect(state.map((one) => [one.code, one.message.split(" ")[0]])).toEqual([
+      ["state.instance-field", "Counter"],
+    ]);
   });
 });

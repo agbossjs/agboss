@@ -53,7 +53,7 @@ describe("#1366: the usage of a model's reading", () => {
     const arbiter = createArbiterModel(
       "desk-arbiter",
       { kind: "llm", model: "m" },
-      { gateway: gateway as never, chatDefaults: { temperature: 0 } },
+      { gateway: gateway as never, chatDefaults: { temperature: 0, maxTokens: 1000 } },
     );
 
     const verdict = await arbiter.judge(

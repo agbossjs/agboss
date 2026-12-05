@@ -310,3 +310,49 @@ describe("0.1.0 is refused, never defaulted", () => {
     );
   });
 });
+
+describe("#1492: the poll fields of a stored pause", () => {
+  const text = (at: Date): string => at.toISOString();
+  const stored = (extra: Record<string, unknown>): unknown => ({ ...PAUSE, ...extra });
+
+  it("read back as the record has them: the instants as Dates, the counts as numbers, the token as text", () => {
+    const read = pauseRecordOfJson(
+      stored({
+        nextPollAt: text(new Date("2026-01-05T11:05:00.000Z")),
+        pollClaimedUntil: text(new Date("2026-01-05T11:06:00.000Z")),
+        pollClaimToken: "token-1",
+        pollAttempts: 3,
+        pollConsecutiveFailures: 2,
+        lastPolledAt: text(new Date("2026-01-05T11:04:00.000Z")),
+      }),
+    );
+
+    expect(read).toMatchObject({
+      nextPollAt: new Date("2026-01-05T11:05:00.000Z"),
+      pollClaimedUntil: new Date("2026-01-05T11:06:00.000Z"),
+      pollClaimToken: "token-1",
+      pollAttempts: 3,
+      pollConsecutiveFailures: 2,
+      lastPolledAt: new Date("2026-01-05T11:04:00.000Z"),
+    });
+  });
+
+  it("a pause with none of them reads with none", () => {
+    const read = pauseRecordOfJson(stored({}));
+
+    expect(read).not.toHaveProperty("nextPollAt");
+    expect(read).not.toHaveProperty("pollClaimToken");
+  });
+
+  it.each([
+    ["a negative attempt count", { pollAttempts: -1 }],
+    ["a fractional attempt count", { pollAttempts: 1.5 }],
+    ["a negative failure count", { pollConsecutiveFailures: -1 }],
+    ["a claim token that is no text", { pollClaimToken: 5 }],
+    ["a next poll that is no instant", { nextPollAt: "tomorrow" }],
+    ["a claim until that is no instant", { pollClaimedUntil: 12 }],
+    ["a last poll that is not a canonical instant", { lastPolledAt: "2026-01-05 11:04" }],
+  ])("%s is refused as an unreadable record", (_name, extra) => {
+    expect(() => pauseRecordOfJson(stored(extra))).toThrow(StoreError.UnreadableRecord);
+  });
+});

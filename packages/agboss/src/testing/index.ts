@@ -22,7 +22,8 @@ export type { TestApp } from "./test-app.js";
 export type { A2AServerFixture, A2ATestServer } from "./a2a-server.js";
 export type { McpServerFixture, McpServerFixtureOptions, McpTestServer } from "./mcp-server.js";
 export type { A2AStub, BoundaryStub, RagStub } from "./boundary-stubs.js";
-export type { AgentSlice, RouterSlice, ToolSlice, ToolClassOf, TestRunOptions } from "./slices.js";
+export type { RouterSlice, ToolSlice, ToolClassOf, TestRunOptions } from "./slices.js";
+export type * from "./agent-types.js";
 export {
   replyWith,
   callTool,
@@ -134,16 +135,18 @@ export {
   type TestModuleApplicationOptions,
   type TestModuleOptions,
 } from "./test-module.js";
-export { testAgent, type AgentRunner, type TestAgentOptions } from "./test-agent.js";
+export * from "./test-agent.js";
 export type { ActionSlice } from "./slices.js";
 export {
   testUnit,
   type FailClosed,
+  type IsComponentUnit,
   type IsFlowNode,
   type OtherUnitRunners,
   type UnitRunnerOf,
 } from "./units/test-unit.js";
 export type { ToolInstance, ToolRunner } from "./units/test-tool.js";
+export type { ComponentRunner } from "./units/test-component.js";
 export type { ToolInputOf, ToolOutputOf } from "../tools/index.js";
 export type { ActionInputOf, ActionOutputOf, ActionRunner } from "./units/test-action.js";
 export type { JudgeRunner } from "./units/test-judge.js";
@@ -155,7 +158,7 @@ export type {
 export type { PiiRunner } from "./units/test-pii.js";
 export type { RouterRunner } from "./units/test-router.js";
 export type { ArbiterRunner } from "./units/test-arbiter.js";
-export type { RagCallOptions, RagRunner } from "./units/test-rag.js";
+export type { RagCallOptions, RagRunner, RagUnitOptions } from "./units/test-rag.js";
 export type {
   GuardrailCallOptions,
   GuardrailCheck,
@@ -191,6 +194,8 @@ export {
 } from "./child-matchers.js";
 export { type CompensationMatchers, type ExpectedCompensation } from "./compensation-matchers.js";
 export { type ToolCallExpectation, type ToolCallMatchers } from "./tool-call-matchers.js";
+export * from "./retrieval.js";
+export type { RetrievalMatchers } from "./retrieval-matchers.js";
 export { UNSCRIPTED_SUMMARY } from "./scripted-gateway.js";
 // #818: the graphs `agboss studio` serves, for a test that renders or inspects them
 export { studioOf, type StudioGraph, type StudioGraphs, type StudioOptions } from "../studio.js";

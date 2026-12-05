@@ -9,6 +9,8 @@ import {
   type WorkflowPatch,
 } from "./profiled.js";
 import { validateAgentsConfig } from "../config/types.js";
+import { throwIfViolated } from "../graph/rule-error.js";
+import { configBoundViolations } from "../models/token-bound-rules.js";
 import { analyseWorkflow, type FlowAnalysis } from "../flow/analyse/analyse.js";
 import { maxStepsOf as stepsLimitOf } from "../flow/analyse/steps.js";
 import { agentMetasOf } from "../flow/runtime/agents.js";
@@ -108,6 +110,12 @@ function toolClassesOf(
   return { ...tools, questions };
 }
 
+/** The config's bounds — a ceiling that is no whole number, a thinking with no budget (#1462) — before its schema reads it. */
+function validatedConfig(config: AgentsConfigOf<string>, names: readonly string[]): void {
+  throwIfViolated(configBoundViolations(config));
+  validateAgentsConfig(config, names);
+}
+
 /** Steps per execution: `executionLimits.maxSteps` as the profiles leave it, else (agents + routers + actions + external tasks) × 3. */
 const maxStepsOf = (
   workflow: Class,
@@ -204,7 +212,7 @@ export async function workflowOf(
   const names = toolNames(tools, resultSizeViolations(bundle, tools));
   const plain = withAgentFiles(configOf(bundle, agents, names, judges, memories), files);
   const config = cascadedConfigOf(patchedConfig(plain, owner?.patch), bundle, agents, resolver);
-  validateAgentsConfig(config, [...names.values()]);
+  validatedConfig(config, [...names.values()]);
   return {
     config,
     graph,
@@ -220,7 +228,7 @@ export async function workflowOf(
     routers,
     prompts: patchedPrompts(await promptsOf(agents, loader), owner?.patch),
     tools: toolBuilder(bundle, tools),
-    ...(rags.length === 0 ? {} : ragParts(bundle, agents, rags)),
+    ...(rags.length === 0 ? {} : { ragClasses: rags, ...ragParts(bundle, agents, rags) }),
     ...judgePartsOf(bundle, judges),
     ...mcpPartsOf(mcp),
     toolDependencies: toolDependenciesOf(bundle, tools.local, names),

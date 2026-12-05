@@ -146,6 +146,29 @@ export class S3FileSweeps {
     return removed;
   }
 
+  /**
+   * Every file of every owner of a tenant removed (an erasure, #1471): the owners are read from the tenant's
+   * part of the index first, then each is removed as `removedOwner` does; the number of files that were there.
+   */
+  async erasedTenant(tenantId: string): Promise<number> {
+    const owners = new Map<string, FileOwner>();
+    const folder = `${this.#prefix}owners/${segmentOf(tenantId)}/`;
+    for await (const key of this.#client.keys(folder)) {
+      const entry = indexEntryOf(key.slice(this.#prefix.length));
+      if (entry === undefined) continue;
+      if (owners.has(entry.owner)) continue;
+      const owner = await this.#ownerOf(key, entry);
+      if (owner?.tenantId === tenantId) owners.set(entry.owner, owner);
+    }
+    let removed = 0;
+    for (const owner of owners.values())
+      removed += await this.removedOwner(
+        { ...owner, workflow: "", completedAt: new Date(0) },
+        false,
+      );
+    return removed;
+  }
+
   /** The owner of an index entry: from its key, else (a digest) from its body. */
   async #ownerOf(key: string, entry: IndexEntry): Promise<FileOwner | undefined> {
     const tenantId = textOf(entry.tenant);

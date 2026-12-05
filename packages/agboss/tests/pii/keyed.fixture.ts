@@ -91,7 +91,7 @@ export class KeyedFinish {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   flow: [onStart(KeyedStart).toAgent(KeyedAgent).toFinish(KeyedFinish)],
-  defaults: { models: { temperature: 0 } },
+  defaults: { models: { maxTokens: 1000, temperature: 0 } },
   piiPolicies: [EmployeeTokenPiiPolicy, OwnKeyPiiPolicy, AppKeyPiiPolicy],
   providers: [EmployeeDirectory],
 })

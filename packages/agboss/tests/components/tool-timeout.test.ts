@@ -13,7 +13,14 @@ class Query {
   query!: string;
 }
 
-@Tool({ name: "quick-tool", description: "d", input: Query, output: Query, timeout: seconds(5) })
+@Tool({
+  name: "quick-tool",
+  description: "d",
+  effect: "read-only",
+  input: Query,
+  output: Query,
+  timeout: seconds(5),
+})
 class QuickTool {
   execute(input: Query): Promise<Query> {
     return Promise.resolve(input);

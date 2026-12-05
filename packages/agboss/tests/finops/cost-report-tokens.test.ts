@@ -40,7 +40,7 @@ describe("costCategoryOf: every caller prefix has a category", () => {
     ["reranker:docs", CostCategory.Rag],
     ["pii:cards", CostCategory.Pii],
     ["files:transcriber", CostCategory.Files],
-    ["file-masker:scans", CostCategory.Files],
+    ["file-redactor:scans", CostCategory.Files],
     ["file-transcriber:scans", CostCategory.Files],
     ["arbiter:quorum", CostCategory.Arbiters],
     ["channel-interpreter:mail", CostCategory.Pauses],

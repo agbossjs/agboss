@@ -176,8 +176,9 @@ version.
 - **AGBoss:**
   - A stopping pod waits for its running step bodies. It releases a tree's lease only once they
     returned, so no other pod reruns a step that is still running here (#367).
-  - Recovery continues a tree only on a version whose config hash matches, unless the workflow's
-    `onIncompatibleResume` says `ResumeDecision.Resume`.
+  - Recovery continues a tree only on a build whose snapshot is the same or provably compatible at the node it rests at,
+    and whose `buildSequence` is not below the build that took it last ([ADR-0043](ADR-0043-Resume-across-a-deployment-is-a-proof-between-two-snapshots)),
+    unless the workflow's `onIncompatibleResume` says `ResumeDecision.Resume` for what the relation refuses.
   - A changed request shape under the same business key is a different fingerprint:
     `IdempotencyError.KeyConflict`, refused, never charged.
 - **Guarantee:** P1, P3. Assumptions: A1, A6.

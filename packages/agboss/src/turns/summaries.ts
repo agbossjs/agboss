@@ -2,6 +2,7 @@ import { usd } from "../units/index.js";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { z } from "zod";
+import { idsOfColumns, readStoredRow } from "../core/stored-json.js";
 import { storedTextOf, textOf, toTurn } from "./schema.js";
 import type { MemoryStore, Summary, Turn } from "./types.js";
 
@@ -20,7 +21,12 @@ const SummaryRow = z.object({
 });
 
 const toSummary = (row: unknown): Summary => {
-  const r = SummaryRow.parse(row);
+  const r = readStoredRow({
+    what: "turn summary",
+    row,
+    schema: SummaryRow,
+    ids: (columns) => idsOfColumns(columns, { summaryId: "id", threadId: "thread_id" }),
+  });
   return {
     id: r.id,
     tenantId: r.tenant_id,

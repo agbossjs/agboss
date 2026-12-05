@@ -1,3 +1,5 @@
+import type { DataMap } from "../../../src/infrastructure/data-map.js";
+import { CHECKPOINT_DATA_MAP } from "../../../src/infrastructure/store-data-maps.js";
 import { MemorySaver } from "@langchain/langgraph";
 import {
   ApplicationContext,
@@ -84,6 +86,8 @@ const errorPoints = ([config, writes]: PutWrites): readonly [DurablePoint, Durab
 /** The checkpoints in shared memory, with the test's hook around each durable end. */
 @Injectable()
 export class MatrixCheckpointSaver extends MemorySaver {
+  static readonly dataMap: DataMap = CHECKPOINT_DATA_MAP;
+
   /** Its instance's place in the test's `apps`: each instance's container makes its saver in order. */
   private readonly index = (shared.savers += 1) - 1;
 

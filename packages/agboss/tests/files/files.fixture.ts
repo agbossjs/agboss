@@ -1,4 +1,4 @@
-import { hours, Ttl } from "../../src/units/index.js";
+import { hours, Ttl, seconds } from "../../src/units/index.js";
 /**
  * #899: an agent that reads a document its start gives it and a tool that returns another file —
  * the same application with and without a PII policy; a code router in front of the agent; an
@@ -48,6 +48,7 @@ export class ScanResultDto {
 @Tool({
   name: "scan-tool",
   description: "Returns a scanned file",
+  effect: "read-only",
   input: ScanQueryDto,
   output: ScanResultDto,
 })
@@ -134,7 +135,7 @@ export class ReaderFilePolicy {}
       .toRouter(ReaderRouter)
       .onRoute(toAgent(ReaderAgent).toFinish(ReaderFinish)),
   ],
-  defaults: { models: { temperature: 0 } },
+  defaults: { actions: { timeout: seconds(30) }, models: { maxTokens: 1000, temperature: 0 } },
 })
 export class ReaderWorkflow {}
 

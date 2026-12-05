@@ -96,7 +96,7 @@ holds from its type**, not guess it from the name.
   Every chat model inherits `defaults.chat`; each router names its own `model` or takes
   `defaults.router.model`; guardrails take `defaults.guardrail.model` (Jev), never the router's —
   `defaults` cascade application → workflow → component (#261). Model choice is config, never code. Reference: Wiki → Configuration.
-- **`TokenLimit.ModelMax` is the only way to say "no output cap"** — never a magic large number.
+- **A model call is always bounded (#1462)**: `maxTokens` is a whole number through the cascade (`defaults.models.maxTokens` of the workflow or the application; there is no built-in value and no "model's maximum"), and thinking is `Reasoning.off()` or `Reasoning.on({ budget })` — `[limits.max-tokens-required]`, `[limits.reasoning-unbounded]`.
 - **Models come from model providers** (`@ModelProvider({ driver, … })`, `@agboss/core/models`, #151,
   #1313): application infrastructure, an empty class whose driver speaks one protocol; there is no
   built-in provider and no provider is picked by a model's name. A component reaches one through
@@ -111,7 +111,7 @@ holds from its type**, not guess it from the name.
   state — slots, per-minute windows, the 429 pause, the open breaker — in the application's
   `RateLimitRepository`, never in process memory, and read the time from its `Clock`.
 - **Settings must fit their models**: checked against the provider's capabilities at startup and
-  by `agboss check --models` (in `make check`), all problems at once; nothing is silently substituted.
+  by `agboss gate check --models` (in `make check`), all problems at once; nothing is silently substituted.
 - **Prompts are files first** (#1347): `prompt` is a `PromptSource` — a path to a `.prompt.md` file
   (`./`, `../` or `/`), `inline("…")` or `` inline`…` `` (the common indentation is removed), or a list of those; a
   bare string that is no path does not compile (`[prompt.bare-text]` for a JavaScript caller).
@@ -197,7 +197,7 @@ $40`). Limit errors are one class per limit, all `LimitError`s: `LimitError.Step
   - **Nothing is reserved**: a budget protects from draining money, it is not exact accounting —
     parallel executions of one tenant may overrun it a little, and a budget is exceeded by at most
     the calls in flight when it was exhausted (their cost is known only after them; with
-    `TokenLimit.ModelMax` one call is bounded only by the model), plus (#664) the spend of the
+    `maxTokens` one call is bounded by its ceiling and its reasoning budget), plus (#664) the spend of the
     steps it never holds back — the undos, automatic or a side path's, and the actions of the side
     path that took a limit, step by step (no check bounds what they cost) —, plus, across
     instances, what the steps spend — other trees' and the tree's own on another instance — that
@@ -214,8 +214,8 @@ $40`). Limit errors are one class per limit, all `LimitError`s: `LimitError.Step
   - `maxSteps` is checked at assembly: `[limits.max-steps-too-low]` (no finish fits in a hand-set
     `maxSteps`, or the default (agents + routers) × 3 cannot hold the worst case of a per-item
     launch — set `maxSteps`), `[limits.branch-exceeds-max-steps]`, `[limits.max-steps-unused]`; a hand-set `maxSteps` below the
-    worst case of a flow whose every loop `maxVisits` bounds warns `[limits.max-steps-below-worst-case]`
-    (#643: the run would fail with `LimitError.Steps` before the loop's `.onError(LimitError.Visits, …)` ends it; an error under `--strict`).
+    worst case of a flow whose every loop `maxVisits` bounds is the error `[limits.max-steps-below-worst-case]`
+    (#643: the run would fail with `LimitError.Steps` before the loop's `.onError(LimitError.Visits, …)` ends it; a warning before 0.1.2, an error since #1455).
   - A provider's fallback (`circuitBreakerPolicy.fallback`) maps each used model to its own
     (`fallbackModels`, checked at startup: `model.fallback-unmapped` / `model.fallback-no-price`);
     a fallback call is sent and recorded as that model, at the fallback's prices.

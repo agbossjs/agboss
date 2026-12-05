@@ -86,6 +86,7 @@ const endedChild: EndedChildRecord = {
   path: [],
   spend: CostReport.fromUsage([]),
   toolCalls: [],
+  retrievals: [],
   steps: [],
   children: [],
 };

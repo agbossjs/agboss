@@ -9,6 +9,7 @@ import { VendorDto } from "../dto/vendor.dto.js";
 @Action({
   name: "mark-vendor-failed-action",
   description: "Records that a vendor could not be checked",
+  effect: "read-only",
   input: {
     vendor: VendorDto,
   },

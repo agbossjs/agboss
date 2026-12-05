@@ -3,16 +3,19 @@ import { LeaseGate, rememberLeaseGate } from "./leases.js";
 import type { BuiltApplication } from "../application/create-app.js";
 import type { AnyTenantApp } from "../app/types.js";
 import type { Class, Resolved, Token } from "../components/injection.js";
+import type { ArbiterAnswerOf } from "../flow/decorators/arbiter.js";
 import type { AgentsConfigOf } from "../config/types.js";
 import type { VirtualClock } from "./clock.js";
 import type { TestEnvironment } from "./environment.js";
 import { TestFailure } from "./errors.js";
+import type { AgentCallOptions, AgentInput, AgentRun, RenderedPrompt } from "./agent-types.js";
 import type { TestRunOptions, ToolClassOf } from "./slices.js";
 import type { UnitRun } from "./units/unit-types.js";
 import type { ToolOutput } from "../tools/index.js";
 import { isListedProvider, rememberListedProviders } from "../application/listed-providers.js";
 import { meshSettingsOf, rememberMeshSettings } from "../mesh/mesh-settings.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import { erasureProbesOf } from "./test-app-erase.js";
 import {
   checked,
   forwardedControlOf,
@@ -46,6 +49,13 @@ export interface TestApp extends Pick<
   | "outboundCallsOf"
   | "pendingOutboundCallsOf"
   | "listPauses"
+  | "recordFeedback"
+  | "listHeld"
+  | "liftHold"
+  | "cancelHeld"
+  | "eraseData"
+  | "cancelErasure"
+  | "erasureStatus"
   | "resolve"
 > {
   readonly clock: VirtualClock;
@@ -68,10 +78,25 @@ export interface TestApp extends Pick<
   get<TToken extends Token>(token: TToken): Resolved<TToken>;
   /** One action of the app on its own, as its step runs it: its input in, its output out (#1328). */
   runAction(action: Class, input: unknown, options?: TestRunOptions): Promise<UnitRun<unknown>>;
-  /** One agent of the app on its own: an input message in, its reply out — its text, or its answer's JSON. */
-  runAgent(agent: Class, input: string, options?: TestRunOptions): Promise<UnitRun<string>>;
+  runAgent(agent: Class, input: AgentInput, options?: AgentCallOptions): Promise<AgentRun>;
+  /** What one agent of the app would read for an input — its instructions and its input message — with no model call. */
+  renderAgentPrompt(
+    agent: Class,
+    input: AgentInput,
+    options?: TestRunOptions,
+  ): Promise<RenderedPrompt>;
   /** One router of the app on its own: an input message in, the component it chooses out. */
   runRouter(router: Class, input: string, options?: TestRunOptions): Promise<UnitRun<Class>>;
+  /**
+   * One `@Arbiter` of the app on one answer of `target` (the node it arbitrates), as a launch's
+   * quorum judges it: `output` is whether the answer counts (#862).
+   */
+  runArbiter<TTarget extends Class>(
+    arbiter: Class,
+    target: TTarget,
+    answer: ArbiterAnswerOf<TTarget>,
+    options?: TestRunOptions,
+  ): Promise<UnitRun<boolean>>;
   /** One tool of the app, as the agents get it (validation, timeout, errors as results). */
   runTool<TInput, TOutput>(
     tool: ToolClassOf<TInput, TOutput>,
@@ -161,6 +186,7 @@ export function createTestApp(environment: TestEnvironment): TestApp {
     ...runsOf(environment, built),
     ...controlsOf(environment, built),
     ...probesOf(environment, probed),
+    ...erasureProbesOf((work) => checked(environment, work), probed),
     ready: () =>
       checked(environment, async () => {
         await built();

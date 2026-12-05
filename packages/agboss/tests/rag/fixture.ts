@@ -49,9 +49,9 @@ export function bundleWith(use: Class, reading: Reading): Class {
   @Tool({
     name: "search-handbook",
     description: "Searches the team handbook",
+    effect: "read-only",
     input: RagQueryDto,
     output: RagSearchResultsDto,
-    readOnly: true,
     deps: [use as typeof Handbook],
   })
   class SearchHandbook {

@@ -5,4 +5,5 @@ workflows:
     version: 1.0.0-low-thinking
     agents:
       kid-agent:
-        thinking: low
+        thinking:
+          budgetTokens: 1000

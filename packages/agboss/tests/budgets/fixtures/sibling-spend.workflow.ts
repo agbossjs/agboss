@@ -20,7 +20,7 @@ import {
 import type { CostCounter } from "../../../src/infrastructure/cost-ledger.repository.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart, toWorkflow } from "../../helpers/flow.js";
-import { usd } from "../../../src/units/index.js";
+import { usd, seconds } from "../../../src/units/index.js";
 import {
   ItemDto,
   ItemResultDto,
@@ -115,8 +115,10 @@ const untilStopped = (signal: AbortSignal): Promise<void> =>
   });
 
 @Action({
+  timeout: seconds(30),
   name: "sibling-pay-action",
   description: "Item a pays $60 once b's grandchild is about to be queued, then works on",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemDto,
   deps: [SpendRecorder, ExecutionContext],
@@ -141,8 +143,10 @@ export class SiblingPayAction {
 
 function grandPayOf(step: string) {
   @Action({
+    timeout: seconds(30),
     name: `grand-${step}-action`,
     description: "The grandchild pays $50",
+    effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
     input: { item: ItemDto },
     output: ItemDto,
     deps: [SpendRecorder],
@@ -163,8 +167,10 @@ const GrandOne = grandPayOf("one");
 const GrandTwo = grandPayOf("two");
 
 @Action({
+  timeout: seconds(30),
   name: "grand-done-action",
   description: "The item is done",
+  effect: "read-only",
   input: { item: ItemDto },
   output: ItemResultDto,
 })

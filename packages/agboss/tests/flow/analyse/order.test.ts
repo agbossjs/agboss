@@ -35,6 +35,7 @@ import { Ttl } from "../../../src/index.js";
 /** Position never carries meaning (#272 AC9): only the order of steps inside a path does. */
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "support-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -52,6 +53,7 @@ import { Ttl } from "../../../src/index.js";
 class ReorderedSupportWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "offer-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

@@ -9,10 +9,12 @@ import type {
 } from "../suite/tool-expectations.js";
 
 /**
- * `checkTrajectory()` at run time (#396 PR 2): a case's `tools` against the tool calls of its last
- * turn (`result.toolCalls`) — deterministic, no model, $0. A required tool needs a call the tool
- * ran (succeeded, failed or timed out) with the partial's arguments; a forbidden tool any call at
- * all, even one that never ran; an invariant holds on every call with checked arguments.
+ * `checkTrajectory()` at run time (#396 PR 2, #886): a case's `tools` against the tool calls of every
+ * turn of its thread (`result.toolCalls` of each) — deterministic, no model, $0. A required tool needs
+ * a call the tool ran (succeeded, failed or timed out) with the partial's arguments, in any turn; a
+ * forbidden tool any call at all, in any turn, even one that never ran; an invariant holds on every
+ * call with checked arguments, in every turn. A turn's own expectations (`turn(input, { tools })`)
+ * are checked against that turn's calls alone.
  */
 
 /** Calls the tool ran: neither refused before it (invalid, declined, blocked) nor answered for it. */
@@ -77,4 +79,52 @@ export function ranToolNames(calls: readonly ToolCallRecord[]): readonly string[
     .filter((call) => RAN.has(call.status))
     .map((call) => call.step.component.name);
   return [...new Set(names)].sort();
+}
+
+/** The tool calls of one turn of a case, by its place in the case's `turns` (from 0). */
+export interface TurnToolCalls {
+  readonly turn: number;
+  readonly calls: readonly ToolCallRecord[];
+}
+
+/** The expectations a call in any one turn can break: all but `required`, which the whole thread meets. */
+const bindingOf = (expectations: EvalToolExpectations): EvalToolExpectations => ({
+  ...(expectations.forbidden === undefined ? {} : { forbidden: expectations.forbidden }),
+  ...(expectations.invariants === undefined ? {} : { invariants: expectations.invariants }),
+});
+
+/** The case's expectations over every turn: `required` over all the calls, the rest turn by turn, naming the turn. */
+function ofThread(
+  expectations: EvalToolExpectations,
+  turns: readonly TurnToolCalls[],
+): readonly string[] {
+  const all = turns.flatMap((one) => one.calls);
+  const required = (expectations.required ?? []).flatMap((expected) =>
+    missingRequired(expected, all),
+  );
+  const binding = bindingOf(expectations);
+  const broken = turns.flatMap((one) =>
+    trajectoryFailures(binding, one.calls).map((reason) =>
+      turns.length > 1 ? `${reason} in turn ${String(one.turn)}` : reason,
+    ),
+  );
+  return [...required, ...broken];
+}
+
+/**
+ * Why the thread's trajectory fails (#886): the case's (and the suite's) `tools` over the calls of every
+ * turn, then each turn's own `tools` over its calls alone; none = it passes.
+ */
+export function threadTrajectoryFailures(
+  expectations: EvalToolExpectations | undefined,
+  turns: readonly TurnToolCalls[],
+  own: readonly (EvalToolExpectations | undefined)[],
+): readonly string[] {
+  const shared = expectations === undefined ? [] : ofThread(expectations, turns);
+  const alone = turns.flatMap((one) =>
+    trajectoryFailures(own[one.turn], one.calls).map(
+      (reason) => `turn ${String(one.turn)}: ${reason}`,
+    ),
+  );
+  return [...shared, ...alone];
 }

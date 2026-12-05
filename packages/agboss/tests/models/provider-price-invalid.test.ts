@@ -27,6 +27,7 @@ const options = (name: string, cost: ModelCost): TransportModelProviderOptions =
   name,
   description: "A transport with a price table",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost,
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 1,

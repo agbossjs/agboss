@@ -13,6 +13,7 @@ The nodes used below (ordinary components):
 import { oneOf } from "@agboss/core";
 import { inline, Action, Agent, DecidedBy, Router, WorkflowFinish, WorkflowStart, type ActionHandler, type InputOf } from "@agboss/core";
 import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "@agboss/core/dto";
+import { seconds } from "@agboss/core/units";
 const model = "moonshotai/kimi-k2.6";
 export class TicketDto {
   @Text({ prompt: "the ticket" })
@@ -44,7 +45,7 @@ export class RefundAgent {}
 export class ChatAgent {}
 @Agent({ name: "triage-agent", description: "Summarises the message as a ticket", prompt: inline("Summarise the message."), model, input: { message: WorkflowStartTextDto }, output: TicketDto, executionLimits: { maxVisits: 2 } })
 export class TriageAgent {}
-@Action({ name: "open-ticket-action", description: "Opens a ticket", input: { ticket: TicketDto }, output: AnswerDto })
+@Action({ name: "open-ticket-action", description: "Opens a ticket", effect: "at-least-once", reason: "a duplicate ticket is acceptable: the desk merges tickets with one subject", input: { ticket: TicketDto }, output: AnswerDto, timeout: seconds(30) })
 export class OpenTicketAction implements ActionHandler<OpenTicketAction> {
   execute(input: InputOf<OpenTicketAction>): Promise<AnswerDto> {
     return Promise.resolve({ text: `ticket opened: ${input.ticket.summary}` });
@@ -187,19 +188,20 @@ no matching text ([Routers → Routers decided by code](Routers#routers-decided-
 import { inline, Action, Agent, type ActionHandler, type InputOf, type OutputOf } from "@agboss/core";
 import { Bool, WorkflowStartTextDto } from "@agboss/core/dto";
 import { AnswerDto } from "./nodes.js";
+import { seconds } from "@agboss/core/units";
 export class PriorityDto {
   @Bool({ prompt: "whether the customer cannot work until it is fixed" })
   isUrgent!: boolean;
 }
 @Agent({ name: "priority-agent", description: "Reads how urgent the message is", prompt: inline("How urgent is it?"), model: "moonshotai/kimi-k2.6", input: { message: WorkflowStartTextDto }, output: PriorityDto })
 export class PriorityAgent {}
-@Action({ name: "page-on-call-action", description: "Pages the on-call engineer", input: { priority: PriorityDto }, output: AnswerDto })
+@Action({ name: "page-on-call-action", description: "Pages the on-call engineer", effect: "at-least-once", reason: "paging the on-call engineer twice is acceptable: a second page is a reminder", input: { priority: PriorityDto }, output: AnswerDto, timeout: seconds(30) })
 export class PageOnCallAction implements ActionHandler<PageOnCallAction> {
   execute(): Promise<OutputOf<PageOnCallAction>> {
     return Promise.resolve({ text: "the on-call engineer is paged" });
   }
 }
-@Action({ name: "queue-ticket-action", description: "Queues the ticket", input: { priority: PriorityDto }, output: AnswerDto })
+@Action({ name: "queue-ticket-action", description: "Queues the ticket", effect: "at-least-once", reason: "the queue deduplicates tickets by subject, so a repeat is one ticket", input: { priority: PriorityDto }, output: AnswerDto, timeout: seconds(30) })
 export class QueueTicketAction implements ActionHandler<QueueTicketAction> {
   execute(input: InputOf<QueueTicketAction>): Promise<OutputOf<QueueTicketAction>> {
     return Promise.resolve({ text: `queued (urgent: ${String(input.priority.isUrgent)})` });
@@ -212,6 +214,7 @@ export class QueueTicketAction implements ActionHandler<QueueTicketAction> {
 import { toAction } from "@agboss/core";
 import { Ttl } from "@agboss/core";
 import { DecidedBy, Router, Workflow, onStart, type InputOf, type Route, type RouterHandler } from "@agboss/core";
+import { seconds } from "@agboss/core/units";
 import { WorkflowStartTextDto } from "@agboss/core/dto";
 import { AnswerDto, AnswerWorkflowFinish, TicketWorkflowStart } from "./nodes.js";
 import { PageOnCallAction, PriorityAgent, PriorityDto, QueueTicketAction } from "./rule.parts.js";
@@ -222,6 +225,7 @@ import { PageOnCallAction, PriorityAgent, PriorityDto, QueueTicketAction } from 
   name: "priority-router",
   description: "Pages the on-call engineer for urgent messages, queues the rest",
   decidedBy: DecidedBy.Code,
+  timeout: seconds(30), // a code router has no built-in timeout
   input: { priority: PriorityDto },
   routes: [PageOnCallAction, QueueTicketAction],
 })

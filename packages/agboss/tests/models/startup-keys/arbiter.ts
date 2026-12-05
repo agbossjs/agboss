@@ -14,6 +14,7 @@ import {
 import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import { onStart, toAgent } from "../../helpers/flow.js";
 import { LocalModelProvider } from "../providers.fixture.js";
+import { seconds } from "../../../src/units/index.js";
 
 export class AnswerDto {
   @Text({ prompt: "an answer" })
@@ -46,8 +47,10 @@ export function arbiterWorkflow(model: string, modelProvider: Class): Class {
   })
   class AnsStart {}
   @Action({
+    timeout: seconds(30),
     name: "ans-finish-action",
     description: "f",
+    effect: "read-only",
     input: { answers: listOf(AnswerDto) },
     output: WorkflowFinishTextDto,
   })
@@ -66,6 +69,7 @@ export function arbiterWorkflow(model: string, modelProvider: Class): Class {
   })
   class AnsFinish {}
   @Workflow({
+    defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: "ans-workflow",
     modelProvider: LocalModelProvider,
     version: "1.0.0",

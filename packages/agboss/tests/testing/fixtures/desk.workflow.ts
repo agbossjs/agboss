@@ -9,7 +9,6 @@ import {
   Workflow,
   type OnStart,
   type OnStop,
-  TokenLimit,
   Tool,
   DecidedBy,
   Router,
@@ -32,7 +31,7 @@ import {
   BudgetScope,
   type BudgetHandler,
 } from "../../../src/budgets/budget.js";
-import { usd, type Usd } from "../../../src/units/index.js";
+import { usd, type Usd, seconds } from "../../../src/units/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
 
@@ -68,6 +67,7 @@ export class OrderInfo {
 @Tool({
   name: "order-status-tool",
   description: "The status of an order",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: OrderQuery,
   output: OrderInfo,
   deps: [OrderBook],
@@ -142,6 +142,7 @@ const notePath = (title: string): string => join(NOTES_DIR, `${title}.md`);
 @Tool({
   name: "save-note-tool",
   description: "Saves a note",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   approval: OwnerToolApproval,
   input: Note,
   output: NoteRef,
@@ -159,6 +160,7 @@ export class SaveNote {
 @Tool({
   name: "read-note-tool",
   description: "Reads a note",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: NoteRef,
   output: NoteText,
   deps: [NotesServer],
@@ -255,10 +257,11 @@ export class MainRouter {}
       .onRoute(toFinish(NoReply)),
   ],
   defaults: {
+    actions: { timeout: seconds(30) },
     models: {
       temperature: 0,
-      maxTokens: TokenLimit.ModelMax,
-      reasoning: Reasoning.modelDecides(),
+      maxTokens: 1000,
+      reasoning: Reasoning.off(),
       cache: true,
     },
     router: { model: "typesafe/jev-1.13" },

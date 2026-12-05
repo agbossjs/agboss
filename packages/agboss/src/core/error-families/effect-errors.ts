@@ -2,6 +2,7 @@ import { defineFamily, type ErrorVariant, type FamilyConstructor } from "./famil
 import type { Bytes } from "../../units/index.js";
 import type { DtoIssue } from "../../dto/errors.js";
 import type { KeyTextRule } from "../errors.js";
+import type { UnprotectedWriteFacts } from "./effect-guard-facts.js";
 export { OutboundCallError, OutboundCallErrorKind } from "./outbound-call-errors.js";
 
 /** The kinds of `IdempotencyError`: `switch (error.kind)` is exhaustive. */
@@ -20,6 +21,8 @@ export enum IdempotencyErrorKind {
   TransactionPoisoned = "transaction-poisoned",
   HoldTooLong = "hold-too-long",
   ExternalCallInTransaction = "external-call-in-transaction",
+  UnprotectedWrite = "unprotected-write",
+  NestedEffect = "nested-effect",
 }
 
 /** A once-only effect (`Idempotency.runOnce`, a fenced effect) was refused or misused. */
@@ -37,7 +40,9 @@ export type IdempotencyError =
   | IdempotencyError.NestedTransaction
   | IdempotencyError.TransactionPoisoned
   | IdempotencyError.HoldTooLong
-  | IdempotencyError.ExternalCallInTransaction;
+  | IdempotencyError.ExternalCallInTransaction
+  | IdempotencyError.UnprotectedWrite
+  | IdempotencyError.NestedEffect;
 
 /** The variants of `IdempotencyError`, each with the facts it carries. */
 export declare namespace IdempotencyError {
@@ -142,6 +147,15 @@ export declare namespace IdempotencyError {
     IdempotencyErrorKind.ExternalCallInTransaction,
     "idempotency.external-call-in-transaction"
   >;
+  export type UnprotectedWrite = ErrorVariant<
+    IdempotencyErrorKind.UnprotectedWrite,
+    "idempotency.unprotected-write"
+  > &
+    UnprotectedWriteFacts;
+  export type NestedEffect = ErrorVariant<
+    IdempotencyErrorKind.NestedEffect,
+    "idempotency.nested-effect"
+  > & { readonly scope: string };
 }
 
 /** `IdempotencyError`: the family's constructor and its variants'. */
@@ -162,6 +176,8 @@ export const IdempotencyError: FamilyConstructor<
     TransactionPoisoned: IdempotencyError.TransactionPoisoned;
     HoldTooLong: IdempotencyError.HoldTooLong;
     ExternalCallInTransaction: IdempotencyError.ExternalCallInTransaction;
+    UnprotectedWrite: IdempotencyError.UnprotectedWrite;
+    NestedEffect: IdempotencyError.NestedEffect;
   }
 > = defineFamily({
   name: "IdempotencyError",
@@ -182,6 +198,8 @@ export const IdempotencyError: FamilyConstructor<
     TransactionPoisoned: ["a statement of the runOnce transaction failed: it can only roll back"],
     HoldTooLong: ["the runOnce transaction was held past the store's cap"],
     ExternalCallInTransaction: ["an external call was made inside a transaction"],
+    UnprotectedWrite: ["a call on a service was made where an idempotent step may not make it"],
+    NestedEffect: ["an Idempotency call was made inside the callback of another"],
   },
 });
 

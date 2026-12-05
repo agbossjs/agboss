@@ -146,7 +146,8 @@ export type McpServerConfig = McpStdioConfig | McpHttpConfig;
 export type McpServerOptions<TTools extends ServerTools> = {
     readonly name: string;
     readonly tools: TTools;
-} & McpServerConfig;
+    readonly toolEffects?: Readonly<Partial<Record<keyof TTools & string, "reads" | "writes-external" | "writes-idempotent">>>;
+} & McpServerConfig & ExternalEffectOptions;
 
 // @public
 export interface McpServerTarget {

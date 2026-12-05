@@ -40,6 +40,32 @@ export interface ChannelAsk<TTarget> {
 }
 
 /**
+ * What a channel's `poll` is asked (#1492): the pause as the channel knows it — its id (the channel's stable
+ * idempotency key), the reference its system gave it, what it asks — and how the polling stands. `signal` aborts when the
+ * call's `timeout` passes or the instance stops: hand it to the call to the channel's system.
+ */
+export interface ChannelPollAsk<TTarget> {
+  /** The pause's id, as in `ChannelAsk`. */
+  readonly pauseId: string;
+  /** What `send` (or an earlier `poll`) returned as `externalRef`; absent when none did. */
+  readonly externalRef?: string;
+  /** What the pause asks, typed by the target. */
+  readonly input: PauseInputOf<TTarget>;
+  /** The tool call an approval waits on; absent for an external task. */
+  readonly toolCall?: PauseToolCallSummary;
+  /** When the pause was asked. */
+  readonly askedAt: Date;
+  /** When the pause expires; absent: it waits without a deadline. */
+  readonly expiresAt?: Date;
+  /** This poll's number, counting from 1: a poll that failed or timed out and runs again has the next number. */
+  readonly attempt: number;
+  /** When the last poll ended; absent before the first. */
+  readonly lastPolledAt?: Date;
+  /** Aborted when the call's `timeout` passes or the instance stops. */
+  readonly signal: AbortSignal;
+}
+
+/**
  * The channel contract (#267, #1307): `send`, and the optional notices (#940, #942) —
  * `onPauseClosed`, `onPauseAnswerNotTaken`, `onPauseTimeoutChanged`, `onPauseReassigned` and
  * `onPauseExpiring`, told at least once of what happened to a pause the channel sent. All types
@@ -49,6 +75,15 @@ export interface ChannelAsk<TTarget> {
  */
 export interface ChannelHandler<TTarget> {
   readonly send: (ask: ChannelAsk<TTarget>) => Promise<ChannelOutcome<TTarget>>;
+  /**
+   * Optional, with `pollInterval` on the `@Channel` (#1492): asks the channel's own system how a pause it sent stands —
+   * a CI run, a batch job, a ticket with no webhook, or a webhook lost. `ChannelOutcome.decided(answer)` answers the
+   * pause (as an `app.resume` would: of the two exactly one does); `ChannelOutcome.awaitReply({ nextPollIn?,
+   * externalRef? })` waits on. A throw or a call past the `timeout` never fails the workflow: the poll is retried with a
+   * growing pause. It reads only: no write through a port, which `agboss check` rejects, and it may be called more than
+   * once for one pause, by any instance.
+   */
+  readonly poll?: (ask: ChannelPollAsk<TTarget>) => Promise<ChannelOutcome<TTarget>>;
   /**
    * Called at least once whenever a pause this channel sent closes — answered (by whom, with the
    * answer, masked), expired, cancelled, withdrawn, its tree ended — in the pause's execution

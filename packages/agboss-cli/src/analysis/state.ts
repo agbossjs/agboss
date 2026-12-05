@@ -1,5 +1,6 @@
 import ts from "typescript";
 import { closureOfStatement } from "./closure.js";
+import { decoratorNamed } from "./effects/declared.js";
 import type { SourceComponent } from "./components.js";
 import { writesIn, type Write } from "./writes.js";
 import type { SourceProject } from "./source-project.js";
@@ -224,3 +225,11 @@ export function stateOf(
     return true;
   });
 }
+
+/**
+ * Whether the component carries `@AllowInProcessState` (#1460, decision 79): the state it keeps —
+ * its fields, its statics, the module-level state it or a helper it reaches writes — is reported
+ * as the allowance (`describe` prints it), not as a problem. It lifts nothing else.
+ */
+export const allowsInProcessState = (component: SourceComponent): boolean =>
+  decoratorNamed(component.declaration, "AllowInProcessState") !== undefined;

@@ -36,6 +36,7 @@ import { WorkflowStartTextDto } from "./dtos.js";
 import { onStart, toWorkflow } from "./paths.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #267 PR 3 — free-text replies: a payout approved by a finance desk that passes the manager's
@@ -325,6 +326,7 @@ export class PayoutLimitToolInterceptor {
 @Tool({
   name: "pay-out-tool",
   description: "Pays a payee",
+  effect: "read-only",
   input: PayoutRequestDto,
   output: ReplyDeskDoneDto,
   approval: PayoutToolApproval,
@@ -340,6 +342,7 @@ export class PayOutTool {
 @Tool({
   name: "book-expense-tool",
   description: "Books an expense",
+  effect: "read-only",
   input: ExpenseRequestDto,
   output: ReplyDeskDoneDto,
   approval: ExpenseToolApproval,
@@ -354,6 +357,7 @@ export class BookExpenseTool {
 @Tool({
   name: "return-deposit-tool",
   description: "Returns a deposit",
+  effect: "read-only",
   input: DepositReturnDto,
   output: ReplyDeskDoneDto,
   approval: DepositToolApproval,
@@ -368,6 +372,7 @@ export class ReturnDepositTool {
 @Tool({
   name: "transfer-tool",
   description: "Transfers money",
+  effect: "read-only",
   input: TransferRequestDto,
   output: ReplyDeskDoneDto,
   approval: TransferToolApproval,
@@ -409,7 +414,11 @@ export class TreasuryWorkflowFinish {}
   flow: [onStart(TreasuryWorkflowStart)
     .toAgent(TreasurerAgent)
     .toFinish(TreasuryWorkflowFinish)],
-  defaults: { tools: { maxToolCalls: 3 } },
+  defaults: {
+    models: { maxTokens: 1000 },
+    actions: { timeout: seconds(30) },
+    tools: { maxToolCalls: 3 },
+  },
   memory: Window2Memory,
   providers: [ExpenseButtonCodes],
 })
@@ -431,6 +440,7 @@ export class TreasuryDeskWorkflowFinish {}
 
 /** The treasury as a child (#263): its pauses are read in the child's execution frame. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "treasury-desk-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -450,8 +460,10 @@ export class TreasuryDeskWorkflow {}
 export class TreasuryBatchWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "split-requests-action",
   description: "One request per line",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: listOf(WorkflowStartTextDto),
 })
@@ -480,6 +492,7 @@ export class TreasuryBatchWorkflowFinish {}
 
 /** One treasury child per line (#263): each child's pauses are its own record's (#267 S124 c). */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "treasury-batch-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

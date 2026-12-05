@@ -78,3 +78,16 @@ export const applicationContextOf = (
   values: ApplicationContextValues,
   host: HostContext = currentHost(),
 ): ApplicationContext => new FrozenApplicationContext(values, host);
+
+/** The same instance as another one sees it: its description with the instance id given (an eval attempt's virtual worker, #884). */
+export const applicationContextAs = (
+  context: ApplicationContext,
+  instanceId: string,
+): ApplicationContext =>
+  applicationContextOf({
+    name: context.name,
+    version: context.version,
+    instanceId,
+    startedAt: context.startedAt,
+    profiles: context.profiles,
+  });

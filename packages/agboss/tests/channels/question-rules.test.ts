@@ -30,7 +30,7 @@ import {
   SpendingLimitQuestionExternalTask,
 } from "../flow/fixtures/questions.fixture.js";
 import { PauseRespondent } from "../../src/pause/respondent.js";
-import { days } from "../../src/units/index.js";
+import { days, seconds } from "../../src/units/index.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../src/testing/test-model-provider.js";
 
@@ -49,6 +49,7 @@ const violationsOf = async (application: Class): Promise<unknown> => {
 /** An application asking `role` from a flow step, with `providers`. */
 function askingApplication(name: string, role: Class, providers: readonly Class[]): Class {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: `${name}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -128,6 +129,7 @@ describe("#659 AC1: a question role's name and implementation", () => {
     @Tool({
       name: "limit-tool",
       description: "d",
+      effect: "read-only",
       input: PurchaseQuestionDto,
       output: PurchasePlacedDto,
       approval: SpendingLimitQuestionExternalTask,
@@ -148,6 +150,7 @@ describe("#659 AC1: a question role's name and implementation", () => {
     })
     class LimitAgent {}
     @Workflow({
+      defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
       name: "tool-question-workflow",
       version: "1.0.0",
       historyTtl: Ttl.Forever,

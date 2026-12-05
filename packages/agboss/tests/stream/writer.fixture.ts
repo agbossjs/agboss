@@ -6,7 +6,7 @@
 import {
   Agent,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   Workflow,
   WorkflowFinish,
@@ -26,9 +26,15 @@ import { ContactPiiPolicy } from "../pii/pii.fixture.js";
 import { LocalModelProvider } from "../models/providers.fixture.js";
 
 /** What the judge's model is asked: it answers `PASS…` or `FAIL…`. */
-@Judge({ name: "audit-judge", model: "local/judge", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({
+  maxModelCalls: 4,
+  name: "audit-judge",
+  model: "local/judge",
+  output: PlainTextDto,
+  deps: [JudgeChatModel],
+})
 export class AuditJudge implements JudgeHandler<PlainTextDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeChatModel) {}
 
   async judge({ output }: JudgeInput<PlainTextDto>): Promise<JudgeVerdict> {
     const said = await this.judgeModel.invoke(`INTERNAL RUBRIC. Is this fine? ${output.text}`);

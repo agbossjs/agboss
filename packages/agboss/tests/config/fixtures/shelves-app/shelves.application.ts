@@ -28,6 +28,7 @@ import { onStart, toAgent } from "../../../helpers/flow.js";
   driver: OpenAiCompatibleDriver({ baseUrl: "http://models.test/v1" }),
   models: { default: "base/default", fast: "base/fast", slow: "base/slow" },
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
 })
 export class ShelfModels {}
 
@@ -36,6 +37,7 @@ export class ShelfModels {}
   driver: OpenAiCompatibleDriver({ baseUrl: "http://other.test/v1" }),
   models: { default: "other/default", fast: "other/fast", slow: "other/slow" },
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
 })
 export class ShelfOtherModels {}
 
@@ -151,6 +153,7 @@ class ShelfRouter {}
 class ShelfGuardrail {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "shelf-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

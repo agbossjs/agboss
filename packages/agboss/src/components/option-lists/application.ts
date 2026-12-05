@@ -3,8 +3,10 @@ import type {
   ApplicationExecutionLimits,
   ApplicationOptions,
 } from "../../application/application.js";
+import type { ApplicationDeploymentOptions } from "../../application/deployment.js";
 import type { FileDefaults } from "../../files/model-files.js";
 import type {
+  ActionDefaults,
   ApplicationDefaults,
   ChildWorkflowDefaults,
   GuardrailDefaults,
@@ -29,6 +31,8 @@ const ROUTER_DEFAULTS = optionKeys<RouterDefaults>()(["model"]);
 
 const GUARDRAIL_DEFAULTS = optionKeys<GuardrailDefaults>()(["model"]);
 
+const ACTION_DEFAULTS = optionKeys<ActionDefaults>()(["timeout"]);
+
 const TOOL_DEFAULTS = optionKeys<ToolDefaults>()(["maxToolCalls", "maxResultSize"]);
 
 const FILE_DEFAULTS = optionKeys<FileDefaults>()([
@@ -49,24 +53,26 @@ const FILE_DEFAULTS = optionKeys<FileDefaults>()([
 const CHILD_DEFAULTS = optionKeys<ChildWorkflowDefaults>()(["placement"]);
 
 const WORKFLOW_DEFAULTS = optionKeys<WorkflowDefaults>()(
-  ["files", "models", "router", "guardrail", "tools"],
+  ["files", "models", "router", "guardrail", "tools", "actions"],
   {
     files: FILE_DEFAULTS,
     models: MODEL_DEFAULTS,
     router: ROUTER_DEFAULTS,
     guardrail: GUARDRAIL_DEFAULTS,
     tools: TOOL_DEFAULTS,
+    actions: ACTION_DEFAULTS,
   },
 );
 
 const APPLICATION_DEFAULTS = optionKeys<ApplicationDefaults>()(
-  ["files", "models", "router", "guardrail", "tools", "workflows"],
+  ["files", "models", "router", "guardrail", "tools", "actions", "workflows"],
   {
     files: FILE_DEFAULTS,
     models: MODEL_DEFAULTS,
     router: ROUTER_DEFAULTS,
     guardrail: GUARDRAIL_DEFAULTS,
     tools: TOOL_DEFAULTS,
+    actions: ACTION_DEFAULTS,
     workflows: CHILD_DEFAULTS,
   },
 );
@@ -91,6 +97,7 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
     "endpoints",
     "executionLimits",
     "isolatedWorker",
+    "deployment",
     "retention",
     "tenantContext",
     "executionContext",
@@ -105,6 +112,12 @@ export const APPLICATION_KEYS = optionKeys<ApplicationOptions>()(
       "shutdownTimeout",
       "maxConcurrentSteps",
       "compensationTimeout",
+    ]),
+    deployment: optionKeys<ApplicationDeploymentOptions>()([
+      "heartbeatInterval",
+      "livenessTtl",
+      "scaleToZero",
+      "allowScaledToZeroOlderBuilds",
     ]),
     defaults: APPLICATION_DEFAULTS,
   },

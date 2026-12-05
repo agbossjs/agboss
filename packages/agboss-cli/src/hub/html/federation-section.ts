@@ -4,7 +4,7 @@ import type { DeclaredEdge, FederationView, UnstableReach } from "../federation-
 
 /**
  * Blast Radius & Federation (#401 PR 7): the contracts the snapshots declare, consumer → producer;
- * the problems `agboss check --federation` reports on them (the same function), each with the
+ * the problems `agboss check --against` reports on them (the same function), each with the
  * consumer's workflows and tools it breaks; and who calls an application whose latest eval run lost
  * pass^k — by a declared contract or a call the records saw.
  */
@@ -46,7 +46,7 @@ const declaredRow = (edge: DeclaredEdge): HtmlElement =>
 function problemsOf(view: FederationView): HtmlElement {
   if (view.problems.length === 0)
     return element("p", { class: "muted" }, [
-      "agboss check --federation finds no problem between these snapshots.",
+      "agboss check --against finds no problem between these snapshots.",
     ]);
   return element(
     "ul",

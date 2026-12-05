@@ -21,7 +21,7 @@ import type {
 } from "../../../src/infrastructure/cost-ledger.repository.js";
 import { InMemoryCostLedgerRepository } from "../../../src/infrastructure/cost-ledger.repository.js";
 import type { UsageRecord } from "../../../src/finops/usage.js";
-import { usd, type Usd } from "../../../src/units/index.js";
+import { usd, type Usd, seconds } from "../../../src/units/index.js";
 
 /**
  * #685 — a tree of paid steps planned by the test: every node of the plan pays a service through
@@ -114,8 +114,11 @@ const pay = (spendRecorder: SpendRecorder, cents: number): void => {
 };
 
 @Action({
+  timeout: seconds(30),
   name: "pay-level-action",
   description: "Pays the level's own cost; its children here",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { node: SpendNodeDto },
   output: listOf(SpendItemDto),
   deps: [SpendRecorder],
@@ -134,8 +137,10 @@ export class PayLevelAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "remote-items-action",
   description: "The level's children on any instance",
+  effect: "read-only",
   input: { node: SpendNodeDto, notes: listOf(SpendNoteDto) },
   output: listOf(SpendRemoteItemDto),
 })
@@ -150,8 +155,11 @@ export class RemoteItemsAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "pay-after-action",
   description: "Pays what follows the children; the next level, else a note",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { node: SpendNodeDto, notes: listOf(SpendNoteDto) },
   output: oneOf(SpendNodeDto, SpendNoteDto),
   deps: [SpendRecorder],
@@ -170,8 +178,11 @@ export class PayAfterAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "pay-close-action",
   description: "Pays the level's close once the next level returned",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { node: SpendNodeDto, note: SpendNoteDto },
   output: SpendNoteDto,
   deps: [SpendRecorder],
@@ -188,8 +199,11 @@ export class PayCloseAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "pay-item-action",
   description: "Pays a child's cost",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { item: SpendItemDto },
   output: SpendNoteDto,
   deps: [SpendRecorder],
@@ -205,8 +219,11 @@ export class PayItemAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "pay-remote-item-action",
   description: "Pays a remote child's cost; half of it in its own child here",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { item: SpendRemoteItemDto },
   output: SpendItemDto,
   deps: [SpendRecorder],
@@ -224,8 +241,11 @@ export class PayRemoteItemAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "hold-item-action",
   description: "Holds a remote child after its payment, until the test lets it go",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { item: SpendItemDto },
   deps: [ApplicationContext],
 })

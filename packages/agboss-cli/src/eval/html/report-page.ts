@@ -39,6 +39,7 @@ function bodyOf(
   const view: ReportView = {
     timelines,
     ...(options.runExtrasOf === undefined ? {} : { runExtrasOf: options.runExtrasOf }),
+    ...(options.timelineHrefOf === undefined ? {} : { timelineHrefOf: options.timelineHrefOf }),
   };
   const shown = SECTIONS.filter((section) => section.isShownFor(report)).map((section) =>
     section.render(report, view),
@@ -56,7 +57,7 @@ function bodyOf(
 export { TimelineDetail } from "./sections.js";
 
 /** How the page is rendered: whose timelines it shows, and a link back when a server serves it. */
-export interface ReportPageOptions extends Pick<ReportView, "runExtrasOf"> {
+export interface ReportPageOptions extends Pick<ReportView, "runExtrasOf" | "timelineHrefOf"> {
   readonly timelines?: TimelineDetail;
   /** Sections of the server's own, before the cases (#397 PR 4: the calibration). */
   readonly sections?: readonly HtmlElement[];

@@ -1,7 +1,7 @@
 import type { DtoClass } from "../../dto/types.js";
 import type { Brand } from "../../types/brand.js";
 import type { InputFieldShape } from "../decorators/declaration.js";
-import { Wrapper, type ListWrapper, type ValueShape } from "../dto-wrappers.js";
+import { isOptionalWrapper, Wrapper, type ListWrapper, type ValueShape } from "../dto-wrappers.js";
 import type { ComponentName } from "../registry.js";
 import type { ValueWrite } from "./flow-graph.js";
 import { dtoLabel, sortedVariants } from "./labels.js";
@@ -122,7 +122,7 @@ export interface WrittenValue {
 }
 
 export const writtenValue = (shape: ValueShape): WrittenValue =>
-  typeof shape !== "function" && shape.kind === Wrapper.Optional
+  isOptionalWrapper(shape)
     ? { value: shape.inner, isOptional: true }
     : { value: shape, isOptional: false };
 

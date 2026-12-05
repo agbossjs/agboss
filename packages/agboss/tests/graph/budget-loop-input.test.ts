@@ -92,6 +92,7 @@ function setup(options: { withRuntime?: boolean; guardrails?: unknown[] } = {}) 
   vi.mocked(gatherKnowledge).mockResolvedValue({
     block: "",
     records: [record(0.125, "rag")],
+    searches: [],
   });
   vi.mocked(filePiecesOf).mockResolvedValue(pieces());
   return { node: makeInputNode(deps as never), tally, check };
@@ -121,7 +122,7 @@ describe("#1366: the input's spend is counted at once", () => {
 
   it("an input with no knowledge, guardrail or file spends nothing, and is still tallied once", async () => {
     const { node, tally } = setup();
-    vi.mocked(gatherKnowledge).mockResolvedValue({ block: "", records: [] });
+    vi.mocked(gatherKnowledge).mockResolvedValue({ block: "", records: [], searches: [] });
 
     const out = await node(stateOf(), undefined);
 
@@ -249,7 +250,7 @@ describe("#1366: the request the input step builds", () => {
 
   it("the knowledge block is trimmed and joined to the input message after a blank line", async () => {
     const { node } = setup();
-    vi.mocked(gatherKnowledge).mockResolvedValue({ block: "  K  \n", records: [] });
+    vi.mocked(gatherKnowledge).mockResolvedValue({ block: "  K  \n", records: [], searches: [] });
 
     const out = await node(stateOf(), undefined);
 

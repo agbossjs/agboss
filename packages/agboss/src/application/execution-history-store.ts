@@ -26,13 +26,16 @@ export interface OpenedExecutionHistory {
 /** Opens the execution history of `application` under its `profile`. */
 export async function openExecutionHistory(
   application: Class,
-  options: Pick<BuildApplicationOptions, "profile" | "processEnv"> = {},
+  options: Pick<BuildApplicationOptions, "profile" | "processEnv"> & {
+    /** The command that opens it, as an assembly error names it (default `agboss executions export`). */
+    readonly command?: string;
+  } = {},
 ): Promise<OpenedExecutionHistory> {
   const processEnv = options.processEnv ?? process.env;
   const assembled = await applicationOf(
     application,
     { profile: options.profile, processEnv, withoutIdempotencyKeys: true },
-    "agboss executions export",
+    options.command ?? "agboss executions export",
   );
   const created: unknown[] = [];
   const onCreate = (instance: unknown): void => {

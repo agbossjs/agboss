@@ -3,7 +3,6 @@ import { Window4Memory } from "../helpers/window-memory.js";
 import {
   Agent,
   Workflow,
-  TokenLimit,
   Tool,
   WorkflowFinish,
   WorkflowStart,
@@ -20,6 +19,7 @@ import { onStart, toFinish } from "../helpers/flow.js";
 import { Application } from "../../src/application/application.js";
 import { TestApplicationDailyBudget, TestTenantDailyBudget } from "../flow/fixtures/budgets.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { seconds } from "../../src/units/index.js";
 
 export class Payment {
   @Text() item!: string;
@@ -39,6 +39,7 @@ export class PurchaseDto {
 @Tool({
   name: "pay-tool",
   description: "Pays for an item",
+  effect: "read-only",
   input: Payment,
   output: Receipt,
   approval: OwnerToolApproval,
@@ -50,7 +51,8 @@ export class Pay {
 }
 
 const defaults = {
-  models: { temperature: 0, maxTokens: TokenLimit.ModelMax, cache: true },
+  actions: { timeout: seconds(30) },
+  models: { temperature: 0, maxTokens: 1000, cache: true },
   router: { model: "typesafe/jev-1.13" },
   tools: { maxToolCalls: 4 },
 } as const;

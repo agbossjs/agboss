@@ -17,7 +17,7 @@ export interface ApprovalDecision {
   readonly approved: boolean;
   readonly reason?: string;
   readonly overrideInput?: Readonly<Record<string, unknown>>;
-  /** Who answered: the resume's `answeredBy`, the thread's owner, or the channel that decided. */
+  /** Who answered, as a label that names no person (`"an approver"`, the thread's owner, or the channel that decided; #1471). */
   readonly by: string;
   /** What reading the reply cost (its interpreter's model calls, #267 PR 3): the step's spend. */
   readonly usage: readonly UsageRecord[];

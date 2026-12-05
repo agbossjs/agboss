@@ -38,15 +38,15 @@ import {
 } from "./broken-fencing-stores.js";
 
 /**
- * `database` as the fencing stores see it with no cancel mark on any lease row (#1117): a fence
- * check that ignores the lease row's mark — the fence reverted. The rows' lease state is read as
- * stored.
+ * `database` as the fencing stores see it with no cancel mark on any tree-fence row (#1336): a fence
+ * check that ignores the fence row's mark — the fence reverted. The rows' other marks and the lease
+ * state are read as stored.
  */
 const withoutCancels = (database: InMemoryDatabase): InMemoryDatabase =>
   new Proxy(database, {
     get: (target, property) => {
-      if (property !== "executionLeases") return Reflect.get(target, property, target) as unknown;
-      return new Proxy(target.executionLeases, {
+      if (property !== "treeFences") return Reflect.get(target, property, target) as unknown;
+      return new Proxy(target.treeFences, {
         get: (leases, method) => {
           if (method === "get")
             return (key: string) => {

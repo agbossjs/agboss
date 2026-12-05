@@ -84,6 +84,7 @@ const childOf = (
   path: [],
   spend: CostReport.fromUsage([]),
   toolCalls,
+  retrievals: [],
   steps: [],
   pauses: [],
   children: [],

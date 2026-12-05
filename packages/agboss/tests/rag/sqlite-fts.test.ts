@@ -136,6 +136,25 @@ describe("SQLite FTS5 connector (reference implementation)", () => {
     expect(retrieval.costUsd).toBe(0);
   });
 
+  it("#887: a chunk's id is <source>#<chunkIndex> from 0, the same on every build", async () => {
+    const { folder, connector } = await docs();
+
+    const found = await retrieve(connector, "nimbus onboarding show-and-tell", {
+      topK: 10,
+      ...asDefault,
+    });
+    const again = await retrieve(
+      new SqliteFtsRagSource({ directory: folder, path: join(folder, "other", "fts.sqlite") }),
+      "nimbus onboarding show-and-tell",
+      { topK: 10, ...asDefault },
+    );
+
+    const ids = found.results.map((r) => r.id).sort();
+    expect(ids.every((id) => /^(onboarding|product)\.md#\d+$/.test(id ?? ""))).toBe(true);
+    expect(ids).toContain("product.md#0");
+    expect(again.results.map((r) => r.id).sort()).toEqual(ids);
+  });
+
   it("no terms or no match → no results; k larger than the corpus returns what there is", async () => {
     const { connector } = await docs();
 

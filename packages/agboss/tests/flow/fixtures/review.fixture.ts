@@ -16,6 +16,7 @@ import { TEST_BUDGETS } from "./budgets.js";
 import { inline, Ttl } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #271 — the review loop (`caseOf(…)` after the reviewer, #299) and a polish
@@ -101,6 +102,7 @@ export const storyPaths = [
 ] as const;
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "story-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -133,8 +135,10 @@ export class PolishAgent {}
 
 /** A code critic: its answers are about the draft it read (`OutputOf<Self>` is the list). */
 @Action({
+  timeout: seconds(30),
   name: "critique-action",
   description: "Lists what is wrong with the draft",
+  effect: "read-only",
   input: {
     draft: DraftDto,
   },
@@ -171,6 +175,7 @@ export class PolishedWorkflowFinish {}
 export class CritiqueRouter {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "polish-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

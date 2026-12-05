@@ -46,7 +46,12 @@ describe("#272: a model router decides on its input only", () => {
   it("an option that is not a route fails the run with StepError.RouterDecision and a failed Turn", async () => {
     const deps = await fakeDeps({ "test/router": [routeTo("ghost-agent")] });
 
-    const run = runText("hello", deps);
+    const threadId = await deps.turns.createThread({
+      workflow: "test-bundle-workflow",
+      tenantId: "default",
+    });
+
+    const run = runText("hello", deps, { threadId });
 
     await expect(run).rejects.toBeInstanceOf(StepError.RouterDecision);
     await expect(run).rejects.toMatchObject({
@@ -54,8 +59,9 @@ describe("#272: a model router decides on its input only", () => {
       nodeId: "main-router",
       visitNumber: 1,
     });
-    const [summary] = await deps.turns.summary("test-bundle-workflow");
-    expect(summary).toMatchObject({ turns: 1 });
+    expect(
+      (await deps.turns.lastTurns("default", threadId, 10)).map((turn) => turn.status),
+    ).toEqual(["failed"]);
   });
 
   it("a model reply that is not a decision is an invalid decision, not retried (S19)", async () => {

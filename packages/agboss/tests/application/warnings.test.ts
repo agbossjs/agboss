@@ -1,7 +1,7 @@
 /**
  * #261 AC14 — assembly warnings: tenant or application budgets on the built-in in-memory cost ledger,
  * and pauses possible with the built-in in-memory paused executions or checkpoints. In `app.warnings` and the start log; errors
- * under `agboss check --strict` (the CLI's tests); silent in tests (`testWith`).
+ * where `gates.yaml` promotes warnings (the CLI's tests); silent in tests (`testWith`).
  */
 import { createTestAppWith } from "../../src/testing/create-app-with.js";
 import { beforeEach, describe, expect, it } from "vitest";

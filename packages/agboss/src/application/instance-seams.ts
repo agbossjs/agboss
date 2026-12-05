@@ -1,3 +1,4 @@
+import type { StartedBuild } from "../manifest/build-status.js";
 import type { ExecutionObserver } from "../core/observer-hooks.js";
 import type { Class } from "../components/injection.js";
 import type { Clock, IdGenerator, StoreClock } from "../infrastructure/clock.js";
@@ -14,10 +15,21 @@ import type { ForkLauncher } from "../app/remote/isolated-supervisor.js";
  * application lists: tests never run on real time. In production the listed ones, else built-in.
  */
 export interface InstanceSeams {
+  /** The program's entry file the build check holds to the attested files (#1461); absent = `process.argv[1]`. */
+  readonly entry?: string | undefined;
+  /** `false`: the instance saves no snapshot and takes no rank (#1465): an operator's read of the builds (`agboss snapshots`). */
+  readonly registersBuild?: boolean | undefined;
+  /** The build an instance was checked as (#1461): a rebuild of the same assembly keeps it and checks nothing again. */
+  readonly build?: StartedBuild | undefined;
   readonly reused?: ReadonlyMap<Class, unknown>;
   readonly instanceId?: string;
   readonly database?: InMemoryDatabase;
   readonly clock?: Clock;
+  /**
+   * The business time (#884): pause deadlines, budgets' windows, memory TTLs, history's times, what a
+   * component injecting `Clock` reads. Absent = `clock`, the runtime's — production and `testWith`.
+   */
+  readonly businessClock?: Clock;
   /** The stores' time (#533, `testWith`: the test's clock, unskewed); absent = the database's. */
   readonly storeClock?: StoreClock;
   readonly idGenerator?: IdGenerator;
@@ -44,6 +56,11 @@ export interface InstanceSeams {
     readonly executionId: string;
     readonly onEnded: () => void;
   };
+  /**
+   * An eval attempt (#884, decisions 54 and 61): a virtual worker of its own claims what the instance's
+   * child queue holds for another worker and for isolated children, and no process is forked.
+   */
+  readonly virtualWorker?: boolean;
   /** Starts the process of an isolated child (#1286b): a test's recorder; absent = a child process. */
   readonly isolatedLauncher?: ForkLauncher;
   /** A test's gate over the instance's lease (#471, `leases.freeze`): its store and its timers. */

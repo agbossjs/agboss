@@ -71,8 +71,10 @@ export interface ApprovalChannels {
   /** Who hears of a pause's change (#940). */
   readonly notices?: PauseNotices | undefined;
   readonly observer?: ExecutionObserverManager;
-  /** The application's clock: when each pause was asked and decided (default: the system's). */
+  /** The application's business clock: when each pause was asked and decided (default: the system's). */
   readonly clock?: Clock;
+  /** The runtime's clock: the timeout of a working calendar's answer runs on it (#884); absent: `clock`. */
+  readonly timer?: Clock | undefined;
   /** Where a working calendar that fails is logged (#944). */
   readonly log?: FrameworkLog | undefined;
 }
@@ -165,6 +167,7 @@ async function seamAnswer(
             frame,
             signal,
             clock: channels.clock ?? systemClock,
+            timer: channels.timer,
             validate: ask.validate,
             onSend,
             notices: channels.notices,

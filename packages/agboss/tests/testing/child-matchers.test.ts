@@ -169,11 +169,11 @@ describe("toHaveHandledError", () => {
       at: ItemCheckWorkflow,
       by: OneFailedAction,
     });
-    expect(reviews).toHaveHandledError(LimitError.Steps, {
+    expect(reviews).toHaveHandledError(LimitError.Visits, {
       at: ItemReviewWorkflow,
       by: ReviewRescueAgent,
     });
-    expect(reviews).toHaveChildExecutions(ItemReviewWorkflow, [{ failedWith: LimitError.Steps }]);
+    expect(reviews).toHaveChildExecutions(ItemReviewWorkflow, [{ failedWith: LimitError.Visits }]);
     expect(none).not.toHaveHandledError(Error);
   });
 });

@@ -1,11 +1,20 @@
 import { planAgent, planRouter, planWorkflowFinish, planWorkflowStart } from "./generate-flow.js";
 import { planArbiter } from "./generate-arbiter.js";
 import { ScaffoldUsageError } from "./errors.js";
+import {
+  planAction,
+  planGuardrail,
+  planJudge,
+  planPiiPolicy,
+  planService,
+} from "./generate-components.js";
+import { planChannel, planEvalSuite } from "./generate-bound.js";
 import { planMcp, planRag, planTool } from "./generate-parts.js";
 import { planOpenApi } from "./openapi.js";
 import { planNewWorkflow } from "./generate-workflow.js";
+import { draftTestFile } from "./test-drafts.js";
 import { placeTests } from "./test-location.js";
-import type { Changes } from "./write.js";
+import type { Changes, FileToWrite } from "./write.js";
 
 export const KINDS = [
   "workflow",
@@ -18,6 +27,13 @@ export const KINDS = [
   "mcp",
   "rag",
   "openapi",
+  "action",
+  "service",
+  "channel",
+  "guardrail",
+  "pii-policy",
+  "judge",
+  "eval-suite",
 ] as const;
 export type Kind = (typeof KINDS)[number];
 
@@ -47,6 +63,8 @@ export interface GenerateOptions {
   readonly folder?: string | undefined;
   readonly url?: string | undefined;
   readonly operations?: string | undefined;
+  /** `channel`: the `@ToolApproval` / `@ExternalTask` class it serves. */
+  readonly target?: string | undefined;
 }
 
 const PLANS: Readonly<
@@ -62,6 +80,13 @@ const PLANS: Readonly<
   mcp: planMcp,
   rag: planRag,
   openapi: (root, name, o) => planOpenApi(root, name, o),
+  action: planAction,
+  service: planService,
+  channel: planChannel,
+  guardrail: planGuardrail,
+  "pii-policy": planPiiPolicy,
+  judge: planJudge,
+  "eval-suite": planEvalSuite,
 };
 
 /**
@@ -79,5 +104,33 @@ export async function planGenerate(
   if (!(KINDS as readonly string[]).includes(resolved))
     throw new ScaffoldUsageError(`Unknown kind "${kind}" — one of: ${KINDS.join(", ")}`);
   const plan = await PLANS[resolved as Kind](root, name, options);
-  return { create: placeTests(root, plan.create), modify: plan.modify };
+  return { create: placeTests(root, withDrafts(plan.create)), modify: plan.modify };
+}
+
+/** The decorator each kind of generated file carries, by its file name. */
+const DECORATOR_OF_SUFFIX: readonly (readonly [string, string])[] = [
+  [".agent.ts", "Agent"],
+  [".router.ts", "Router"],
+  [".arbiter.ts", "Arbiter"],
+  [".mcp-tool.ts", "Tool"],
+];
+
+/**
+ * A draft test (#998) for every generated behavioural component the plan brings no test for: a file of
+ * `todo`s, so the project gate says it is not tested yet, never a test that passes by itself.
+ */
+function withDrafts(files: readonly FileToWrite[]): FileToWrite[] {
+  const drafts = files.flatMap((file) => {
+    const decorator = DECORATOR_OF_SUFFIX.find(([suffix]) => file.path.endsWith(suffix))?.[1];
+    const className = /export class (\w+)/u.exec(file.content)?.[1];
+    const test = file.path.replace(/\.ts$/u, ".test.ts");
+    if (
+      decorator === undefined ||
+      className === undefined ||
+      files.some((one) => one.path === test)
+    )
+      return [];
+    return [draftTestFile(test, file.path, [{ className, decorator }])];
+  });
+  return [...files, ...drafts];
 }

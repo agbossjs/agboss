@@ -1,4 +1,5 @@
 import type { PausedExecution } from "../app/paused-runs.js";
+import type { HoldShift } from "./pause-hold-shift.js";
 import type {
   PauseFilter,
   PauseNoticeClaim,
@@ -21,6 +22,7 @@ import type {
   PauseUntakenResolution,
 } from "./pause-record.js";
 import type { Milliseconds } from "../units/index.js";
+import { PausePollRepository } from "./pause-poll.repository.js";
 
 export {
   PauseResolution,
@@ -53,7 +55,7 @@ export {
  * memory. A pause survives a restart only when this repository and the checkpointer
  * (`BaseCheckpointSaver`) are both durable. Your own `extends PausedExecutionRepository`.
  */
-export abstract class PausedExecutionRepository {
+export abstract class PausedExecutionRepository extends PausePollRepository {
   /**
    * Whether the store answers (#300): resolves when it is reachable, rejects with why not. One fast
    * round trip (`SELECT 1`, a `PING`), never a scan — `app.checkReadiness()` calls it under a
@@ -107,12 +109,16 @@ export abstract class PausedExecutionRepository {
    * `answerNotTaken` to the same. Returns whether the pause is still `Pending`. Serves I7, I8.
    * With `externalRef` (what the channel's own system calls the pause, from `awaitReply({ externalRef })`)
    * the pause keeps it, and so does its newest chain-of-custody entry; the same write, only while `isSent` was false.
+   * With `nextPollAt` (a polling channel's `send` returned `awaitReply`, #1492) a pause still `Pending` is scheduled for its
+   * first poll in the same write — a pause is never polled before its send returned, so a poll never races an unfinished
+   * `send` or the re-send look.
    */
   abstract markSentByTenantIdAndPauseId(
     tenantId: string,
     pauseId: string,
     recipients: PauseRecipients,
     externalRef?: string,
+    nextPollAt?: Date,
   ): Promise<boolean>;
 
   /**
@@ -214,6 +220,23 @@ export abstract class PausedExecutionRepository {
     change: PauseTimeoutChange,
     at: Date,
     recipients: PauseRecipients,
+  ): Promise<PauseRecord | undefined>;
+
+  /**
+   * Atomic: shifts an open pause's deadlines at the lift of its tree's framework hold (#1458, `app.liftHold`):
+   * `expiresAt`, `remindAt` and `maxExpiresAt` move later by `shift.delta` — the time the tree was held — once per
+   * hold epoch: a pause with `shiftedHoldEpoch >= shift.holdEpoch` is left as it is (a lift retried after a crash
+   * never shifts twice), and the pause records `shiftedHoldEpoch = shift.holdEpoch` in the same write. A pause
+   * whose deadline was at or before `shift.heldAt` expired before the hold: only marked, never revived. A shifted
+   * `expiresAt` is clamped to the immovable `boundAt` (the run's or a quorum's deadline), and a shifted `remindAt`
+   * at or after the clamped deadline is cleared. Only while `Pending`. Returns the shifted pause, `undefined` when
+   * it did not apply (not open, or already shifted for this epoch). No notice, no chain-of-custody entry: it is the
+   * framework's, not a person's.
+   */
+  abstract shiftForHoldByTenantIdAndPauseId(
+    tenantId: string,
+    pauseId: string,
+    shift: HoldShift,
   ): Promise<PauseRecord | undefined>;
 
   /**

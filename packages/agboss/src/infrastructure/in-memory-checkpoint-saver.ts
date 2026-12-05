@@ -1,3 +1,6 @@
+import type { ErasureTarget, StoreErasure } from "./execution-erasure.js";
+import type { DataMap } from "./data-map.js";
+import { CHECKPOINT_DATA_MAP } from "./store-data-maps.js";
 import type { RunnableConfig } from "@langchain/core/runnables";
 import { MemorySaver, type CheckpointTuple } from "@langchain/langgraph";
 import type { CheckpointListOptions } from "./in-memory-checkpoint-order.js";
@@ -9,7 +12,8 @@ import {
   stepOf,
   type LatestByStepCheckpointSaver,
 } from "./latest-by-step.js";
-import { ROOT_EXECUTION_ID_KEY, rootExecutionIdOf } from "./checkpoint-threads.js";
+import { erasedWriteOf } from "./erasure-write.js";
+import { ROOT_EXECUTION_ID_KEY, rootExecutionIdOf, tenantAndRootOf } from "./checkpoint-threads.js";
 import { newestFirstByCodePoint } from "./in-memory-checkpoint-order.js";
 
 /** The steps of a thread's namespace by checkpoint id, and the newest by `(step, id)` of them. */
@@ -47,10 +51,45 @@ const place = (config: RunnableConfig): [string, string] => [
 /** The default checkpointer: LangGraph's `MemorySaver` — a pause is lost on restart. */
 @Injectable()
 export class InMemoryCheckpointSaver extends MemorySaver implements LatestByStepCheckpointSaver {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = CHECKPOINT_DATA_MAP;
+
   /** Each thread's namespaces' step indexes (#962), kept by `put`. */
   readonly #threads = new Map<string, Map<string, StepIndex>>();
   /** Each thread's tree: its root execution id, kept with its first checkpoint or write (#1321d). */
   readonly #roots = new Map<string, string>();
+  /** The threads and trees an erasure took (#1471): a write that comes later for one of them is refused. */
+  readonly #erased = new Map<string, string>();
+
+  #refuseErased(config: RunnableConfig, writer: string): void {
+    const [thread] = place(config);
+    const root = rootExecutionIdOf(config.configurable) ?? this.#roots.get(thread) ?? thread;
+    const tenantId = this.#erased.get(thread) ?? this.#erased.get(root);
+    if (tenantId !== undefined) throw erasedWriteOf({ tenantId, rootExecutionId: root }, writer);
+  }
+
+  /**
+   * `super`'s write awaits before it stores, so an erasure can complete inside it: it fails on the thread the erasure
+   * took, or lands after it. Either way the write is refused, and what landed is taken back.
+   */
+  async #bracketed<T>(config: RunnableConfig, writer: string, write: () => Promise<T>): Promise<T> {
+    this.#refuseErased(config, writer);
+    let written: T;
+    try {
+      written = await write();
+    } catch (error) {
+      this.#refuseErased(config, writer);
+      throw error;
+    }
+    try {
+      this.#refuseErased(config, writer);
+    } catch (error) {
+      await super.deleteThread(place(config)[0]);
+      this.#threads.delete(place(config)[0]);
+      throw error;
+    }
+    return written;
+  }
 
   #noteRoot(config: RunnableConfig): void {
     const [thread] = place(config);
@@ -65,14 +104,18 @@ export class InMemoryCheckpointSaver extends MemorySaver implements LatestByStep
   override async putWrites(
     ...[config, ...rest]: Parameters<MemorySaver["putWrites"]>
   ): Promise<void> {
-    await super.putWrites(config, ...rest);
+    tenantAndRootOf(config.configurable); // a tenant that is present and invalid fails closed
+    await this.#bracketed(config, "putCheckpointWrites", () => super.putWrites(config, ...rest));
     this.#noteRoot(config);
   }
 
   override async put(
     ...[config, checkpoint, metadata]: Parameters<MemorySaver["put"]>
   ): Promise<RunnableConfig> {
-    const stored = await super.put(config, checkpoint, metadata);
+    const named = tenantAndRootOf(config.configurable); // a tenant that is present and invalid fails closed
+    const stored = await this.#bracketed(config, "putCheckpoint", () =>
+      super.put(config, checkpoint, metadata),
+    );
     this.#noteRoot(config);
     const [thread, namespace] = place(config);
     const namespaces = this.#threads.get(thread) ?? new Map<string, StepIndex>();
@@ -80,7 +123,25 @@ export class InMemoryCheckpointSaver extends MemorySaver implements LatestByStep
     const index = namespaces.get(namespace) ?? new StepIndex();
     namespaces.set(namespace, index);
     index.note(checkpoint.id, stepOf(metadata));
-    return stored;
+    return { configurable: { ...stored.configurable, ...named } };
+  }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037): the threads of its trees, whole. */
+  async eraseData(target: ErasureTarget): Promise<StoreErasure> {
+    const { roots, threads } = await target.keys();
+    const isRoot = new Set(roots);
+    const isThread = new Set(threads);
+    const doomed = [...this.#roots]
+      .filter(([thread, root]) => isRoot.has(root) || isThread.has(thread) || isRoot.has(thread))
+      .map(([thread]) => thread);
+    for (const thread of doomed) await this.deleteThread(thread);
+    for (const each of [...doomed, ...roots]) this.#erased.set(each, target.scope.tenantId);
+    return {
+      erased: { checkpoints: doomed.length, checkpoint_writes: doomed.length },
+      tombstoned: {},
+      cleared: {},
+      notSelected: [],
+    };
   }
 
   /** The thread and every thread of the tree it roots (#1321d): by the stored root, never by the shape of an id. */

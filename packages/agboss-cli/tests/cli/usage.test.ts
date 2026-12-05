@@ -11,16 +11,14 @@ describe("agboss help (#104)", () => {
   });
 
   it("AC2: one command's usage and all its options; unknown → undefined", () => {
-    const compare = helpFor("compare") ?? "";
+    const run = helpFor("run") ?? "";
 
-    expect(compare).toContain(
-      "agboss compare — profiles side by side on the same tasks of a start's workflow",
-    );
-    expect(compare).toContain(
-      "Usage: agboss compare [--start <name>] --profiles base,<p>… [--golden <name> | --last N]",
-    );
-    expect(compare).toMatch(/--profiles <list>\s+comma-separated/);
-    expect(helpFor("help")).toContain("Usage: agboss help [<command>]");
+    expect(run).toContain(`agboss run — ${COMMANDS.run?.summary ?? ""}`);
+    expect(run).toContain(`Usage: ${COMMANDS.run?.usage ?? ""}`);
+    expect(run).toMatch(/--start <name>\s+the workflow start/);
+    // the retired commands are no commands (#863): golden, replay and compare leave no help behind
+    for (const gone of ["compare", "golden", "replay"]) expect(helpFor(gone)).toBeUndefined();
+    expect(helpFor("help")).toContain("Usage: agboss help [<command> [<subcommand>]] [--json]");
     expect(helpFor("nope")).toBeUndefined();
   });
 

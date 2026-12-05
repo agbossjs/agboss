@@ -8,7 +8,6 @@ import {
   Workflow,
   WorkflowFinish,
   WorkflowStart,
-  TokenLimit,
   inline,
 } from "../../../src/index.js";
 import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
@@ -17,6 +16,7 @@ import { LocalModelProvider, TestDecisionsProvider } from "../../models/provider
 import { onStart } from "../../helpers/flow.js";
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** What the recaller recalled. */
 export class RecallDto {
@@ -78,7 +78,8 @@ export class Answer {}
 export class Recalled {}
 
 const DEFAULTS = {
-  models: { temperature: 0, maxTokens: TokenLimit.ModelMax },
+  models: { temperature: 0, maxTokens: 1000 },
+  actions: { timeout: seconds(30) },
   tools: { maxToolCalls: 2 },
 } as const;
 

@@ -32,7 +32,7 @@ import { retrieveOf } from "../../src/rag/rag-source.js";
 import { rerankedRetrieval } from "../../src/rag/rerank.js";
 import { RagScope, RerankFailurePolicy } from "../../src/rag/types.js";
 import { ModelProvider, OpenAiCompatibleDriver } from "../../src/models/index.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, minutes } from "../../src/units/index.js";
 
 vi.mock("../../src/components/metadata.js", async (original) => ({
   ...(await original<typeof import("../../src/components/metadata.js")>()),
@@ -240,12 +240,14 @@ describe("#1366: the rerankers of knowledge bases", () => {
   model: "fast/default",
   models: { cheap: "fast/cheap" },
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
 })
 class Fast {}
 
 @ModelProvider({
   driver: OpenAiCompatibleDriver({ baseUrl: "http://bare.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
 })
 class Bare {}
 

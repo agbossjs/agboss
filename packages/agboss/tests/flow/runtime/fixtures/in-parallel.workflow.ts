@@ -20,6 +20,7 @@ import { WorkflowStartTextDto } from "../../fixtures/dtos.js";
 import { onStart, toAction, toAgent, toRouter } from "../../../helpers/flow.js";
 import { skip } from "../../../../src/flow/builder.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /**
  * #1279a — `.inParallel([…])` with branches of mixed kinds: an action that answers, an action that
@@ -59,8 +60,10 @@ export class BranchBrokenError extends AGBossError {
 export class InParallelWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "first-action",
   description: "Answers",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: FirstDto,
 })
@@ -73,8 +76,10 @@ export class FirstAction {
 export const behaviour = { fails: true };
 
 @Action({
+  timeout: seconds(30),
   name: "second-action",
   description: "Fails when told to",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: SecondDto,
 })
@@ -96,8 +101,10 @@ export class SecondAction {
 export class ThirdAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "summarise-action",
   description: "Puts the join's values together",
+  effect: "read-only",
   input: { first: FirstDto, second: optional(SecondDto), third: ThirdDto },
   output: SummaryDto,
 })
@@ -116,6 +123,7 @@ export class SummariseAction {
 export class SummaryWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "in-parallel-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -152,6 +160,7 @@ export class UnskippedWorkflowStart {}
 
 /** The same launch with no `skip()`: the broken branch fails the launch. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "unskipped-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -187,8 +196,10 @@ export class ChosenBDto {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "chosen-a-action",
   description: "A route of the router",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: ChosenADto,
 })
@@ -199,8 +210,10 @@ export class ChosenAAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "chosen-b-action",
   description: "Another route of the router",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: ChosenBDto,
 })
@@ -229,8 +242,10 @@ export class ChooserRouter {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "chosen-summary-action",
   description: "What the join gave",
+  effect: "read-only",
   input: { first: FirstDto, a: optional(ChosenADto), b: optional(ChosenBDto) },
   output: SummaryDto,
 })
@@ -254,6 +269,7 @@ export class ChosenSummaryAction {
 export class ChooserWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "chooser-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -302,6 +318,7 @@ export class ModelChooserRouter {}
 export class ModelChooserWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "model-chooser-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

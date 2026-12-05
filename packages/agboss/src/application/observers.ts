@@ -14,6 +14,7 @@ import type { MeterProvider } from "@opentelemetry/api";
 import type { StepCapacity } from "../app/step-slots.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
 import { lazyLoad } from "../infrastructure/clock.js";
+import type { StartedBuild } from "../manifest/build-status.js";
 import type { InstanceMetrics } from "../metrics/instance-metrics.js";
 import { auditLogWriterOf, type AuditLogWriter } from "../app/execution-leases.js";
 import type { ObservabilityMask } from "../pii/observability-mask.js";
@@ -49,6 +50,8 @@ export interface MeteredParts {
     readonly notices?: { readonly tallyTo: (tally: PauseTally) => void };
   };
   readonly created: unknown[];
+  /** The build the instance runs (#1461): the metrics tell which. */
+  readonly build?: StartedBuild | undefined;
 }
 
 /** What an instance's observers and audit log are made of. */
@@ -68,7 +71,12 @@ export async function observersOf(
   parts: ObservedParts,
   options: ContainerOptions,
   { meterProvider }: { readonly meterProvider?: MeterProvider | undefined },
-): Promise<{ readonly observer: ExecutionObserverManager; readonly auditLog: AuditLogWriter }> {
+): Promise<{
+  readonly observer: ExecutionObserverManager;
+  readonly auditLog: AuditLogWriter;
+  /** Counts an execution left to a newer build for its snapshot's format (#1465); none without a meter provider. */
+  readonly onNewerFormat: (() => void) | undefined;
+}> {
   const { assembled, shared, log, seams, mask, infrastructure } = parts;
   const metrics = await instanceMetricsOf(meterProvider, parts);
   // from now on a store call that times out is logged and counted (#928)
@@ -87,6 +95,12 @@ export async function observersOf(
   return {
     observer,
     auditLog: auditLogWriterOf(infrastructure, { observer, mask, log, heldLeases }),
+    onNewerFormat:
+      metrics === undefined
+        ? undefined
+        : () => {
+            metrics.resumeSkippedNewerFormat.add(1);
+          },
   };
 }
 
@@ -96,15 +110,16 @@ export async function observersOf(
  */
 export async function instanceMetricsOf(
   meterProvider: MeterProvider | undefined,
-  { infrastructure, log, instance, created }: MeteredParts,
+  { infrastructure, log, instance, created, build }: MeteredParts,
 ): Promise<InstanceMetrics | undefined> {
   if (meterProvider === undefined) return undefined;
   const { InstanceMetrics: Metrics } = await lazyLoad(import("../metrics/instance-metrics.js"));
   const { childQueue: queue, clock } = infrastructure;
   const pauses = infrastructure.pausedExecutions;
   const metrics = new Metrics({
-    ...{ meterProvider, queue, pauses, clock, log },
+    ...{ meterProvider, queue, pauses, clock, log, holds: infrastructure.executionLeases },
     stepSlots: instance.stepSlots,
+    build,
   });
   created.push(metrics);
   instance.notices?.tallyTo(metrics.pauses);

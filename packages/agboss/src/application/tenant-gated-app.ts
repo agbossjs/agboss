@@ -67,6 +67,10 @@ const pointCallsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => (
     need(TenantOperation.GetStatusHistory, tenantIdOf(options));
     return app.getStatusHistory(threadId, options);
   },
+  recordFeedback: async (request) => {
+    need(TenantOperation.RecordFeedback, tenantIdOf(request));
+    return app.recordFeedback(request);
+  },
 });
 
 /** The reads of `app` over a tenant's data, gated. */
@@ -80,6 +84,25 @@ const readsOf = (app: AnyTenantApp, need: Need): Partial<AnyTenantApp> => ({
     const { allTenants } = (query ?? {}) as { readonly allTenants?: unknown };
     if (allTenants !== true) need(TenantOperation.ListPauses, tenantIdOf(query));
     return app.listPauses(query);
+  },
+  listHeld: async (query) => {
+    const { allTenants } = (query ?? {}) as { readonly allTenants?: unknown };
+    if (allTenants !== true) need(TenantOperation.ListHeld, tenantIdOf(query));
+    return app.listHeld(query);
+  },
+  liftHold: async (command) => {
+    const { allTenants } = (command ?? {}) as { readonly allTenants?: unknown };
+    if (allTenants !== true) need(TenantOperation.LiftHold, tenantIdOf(command));
+    return app.liftHold(command);
+  },
+  cancelHeld: async (command) => {
+    const { allTenants } = (command ?? {}) as { readonly allTenants?: unknown };
+    if (allTenants !== true) need(TenantOperation.CancelHeld, tenantIdOf(command));
+    return app.cancelHeld(command);
+  },
+  eraseData: async (selection, options) => {
+    need(TenantOperation.EraseData, tenantIdOf(selection));
+    return app.eraseData(selection, options);
   },
   auditLogOf: async (tree) => {
     need(TenantOperation.AuditLogOf, tenantIdOf(tree));

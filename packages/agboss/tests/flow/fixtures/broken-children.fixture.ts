@@ -44,6 +44,7 @@ export class FullGradeWorkflowStart {}
 export class CompanyGraderAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "twin-grade-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -66,6 +67,7 @@ export class TwinGradeWorkflow {}
 export class BrokenReviewWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "broken-review-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

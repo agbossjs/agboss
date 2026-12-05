@@ -14,12 +14,14 @@ import { onStart } from "../../flow/fixtures/paths.js";
 import { OrderWorkflowStart } from "../../flow/fixtures/order.fixture.js";
 import { NotifyRecruiterAction } from "../../flow/fixtures/offer.fixture.js";
 import { Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 class Undeclared {
   readonly undeclared = true;
 }
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "capped-1366h-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -29,6 +31,7 @@ class Undeclared {
 class Capped {}
 
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "uncapped-1366h-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

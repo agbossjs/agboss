@@ -48,6 +48,7 @@ export class ChunkWorkflowStart {}
 export class ChunkWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "chunk-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

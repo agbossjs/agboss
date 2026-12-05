@@ -11,10 +11,12 @@ import type { ExecutionObserver } from "../core/observer-hooks.js";
 import type { UnknownCostTally } from "../core/observer-manager.js";
 import type { ChildExecutionQueueRepository } from "../infrastructure/child-execution-queue.repository.js";
 import type { Clock } from "../infrastructure/clock.js";
+import type { ExecutionLeaseRepository } from "../infrastructure/execution-lease.repository.js";
 import type { FrameworkLog } from "../infrastructure/logger.js";
 import { frameworkPackageJson } from "../package-json.js";
 import type { PausedExecutionRepository } from "../infrastructure/paused-execution.repository.js";
 import type { PauseTally } from "../pause/pause-tally.js";
+import { BuildStatus, UNATTESTED_BUILD, type StartedBuild } from "../manifest/build-status.js";
 import { METRICS, type MetricSpec } from "./metric-catalog.js";
 import { pauseTallyOn } from "./pause-metrics.js";
 import { counterOf, metricsObserverOf, unknownCostTallyOf } from "./metrics-observer.js";
@@ -37,10 +39,34 @@ export interface MetricSources {
   readonly queue: ChildExecutionQueueRepository;
   /** The pause store: its mailboxes are counted at collection (#943). */
   readonly pauses: Pick<PausedExecutionRepository, "countNotices">;
+  /** The lease store: the trees the framework holds are counted at collection (#1458). */
+  readonly holds?: { readonly listFrameworkHolds: ExecutionLeaseRepository["listFrameworkHolds"] };
   readonly clock: Clock;
   readonly log: FrameworkLog;
   /** The instance's step slots; absent = no `maxConcurrentSteps`, no slot gauges. */
   readonly stepSlots?: StepCapacity | undefined;
+  /** The build the instance runs (#1461); none = an unattested one. */
+  readonly build?: StartedBuild | undefined;
+}
+
+/** The labels of the build gauge: the build's id, whether it is attested and — when it is not — why. */
+export function buildLabelsOf(build: StartedBuild): Readonly<Record<string, string | boolean>> {
+  const attested = build.status === BuildStatus.Attested;
+  return {
+    build_id: attested ? (build.buildId ?? "none") : "none",
+    attested,
+    ...(attested ? {} : { unattested_reason: build.reason ?? "not-attested" }),
+  };
+}
+
+/** The build gauge: `1`, read at each collection, so a scrape always says which build runs. */
+function buildGaugeOf(meter: Meter, sources: MetricSources): Registration {
+  const gauge = gaugeOf(meter, METRICS.instanceBuild);
+  const labels = buildLabelsOf(sources.build ?? UNATTESTED_BUILD);
+  const callback: BatchObservableCallback = (result) => {
+    result.observe(gauge, 1, labels);
+  };
+  return { callback, observables: [gauge] };
 }
 
 const versionOf = (): string => {
@@ -109,6 +135,39 @@ function noticeGaugesOf(meter: Meter, sources: MetricSources): Registration {
   return { callback, observables: [waiting, dead] };
 }
 
+/** The most held trees one collection counts: a page of this size, a few pages at most. */
+const HELD_PAGE = 500;
+const HELD_PAGES = 20;
+
+/** The cluster's held trees (#1458): one store read per collection; a failed read reports none. */
+function heldGaugeOf(meter: Meter, sources: MetricSources): Registration {
+  const held = gaugeOf(meter, METRICS.heldExecutions);
+  let isFailing = false;
+  const callback: BatchObservableCallback = async (result) => {
+    const { holds } = sources;
+    if (holds === undefined) return;
+    try {
+      let count = 0;
+      let after: string | undefined;
+      for (let page = 0; page < HELD_PAGES; page += 1) {
+        const found = await holds.listFrameworkHolds({ limit: HELD_PAGE, after });
+        count += found.items.length;
+        after = found.next;
+        if (after === undefined) break;
+      }
+      isFailing = false;
+      result.observe(held, count);
+    } catch (error) {
+      if (!isFailing) {
+        const message = `the held executions could not be counted for the metrics: ${String(error)}`;
+        sources.log.warn("metrics.held-unreadable", message);
+      }
+      isFailing = true;
+    }
+  };
+  return { callback, observables: [held] };
+}
+
 /** The instance's own gauges: its held leases, and its step slots when it caps them. */
 function instanceGaugesOf(
   meter: Meter,
@@ -148,6 +207,8 @@ export class InstanceMetrics {
   readonly pauses: PauseTally;
   /** Where a store call given up at its bound is counted (#928). */
   readonly storeCallsTimedOut: Counter;
+  /** Where an execution left to a newer build, for a snapshot format this one does not read, is counted (#1465). */
+  readonly resumeSkippedNewerFormat: Counter;
   readonly #meter: Meter;
   readonly #registrations: readonly Registration[];
 
@@ -155,11 +216,14 @@ export class InstanceMetrics {
     this.#meter = sources.meterProvider.getMeter(METER_NAME, versionOf());
     this.observer = metricsObserverOf(this.#meter);
     this.storeCallsTimedOut = counterOf(this.#meter, METRICS.storeCallsTimedOut);
+    this.resumeSkippedNewerFormat = counterOf(this.#meter, METRICS.resumeSkippedNewerFormat);
     this.unknownCosts = unknownCostTallyOf(this.#meter, sources.log);
     this.pauses = pauseTallyOn(this.#meter, sources.log);
     this.#registrations = [
       clusterGaugesOf(this.#meter, sources),
       noticeGaugesOf(this.#meter, sources),
+      heldGaugeOf(this.#meter, sources),
+      buildGaugeOf(this.#meter, sources),
       instanceGaugesOf(this.#meter, sources, this.heldLeases),
     ];
     for (const { callback, observables } of this.#registrations)

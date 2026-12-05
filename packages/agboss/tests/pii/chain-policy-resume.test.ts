@@ -29,6 +29,7 @@ import {
   Ttl,
 } from "../../src/index.js";
 import { ExecutionStatus } from "../../src/app/types.js";
+import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 import { childSourcesIn, configSnapshot } from "../../src/run/versions.js";
 import { versionOf } from "../../src/turns/index.js";
 import { callTool, replyWith } from "../../src/testing/index.js";
@@ -105,6 +106,7 @@ function deployment({ application = [], root = [], own = [] }: Policies): {
   readonly root: Class;
 } {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "cr-child-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -114,6 +116,7 @@ function deployment({ application = [], root = [], own = [] }: Policies): {
   class CrChild {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "cr-root-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -149,6 +152,7 @@ async function describedHash(app: Class): Promise<string> {
 /** A root → a middle workflow with no agent, listing `middle` → the mailer child. */
 function nested(middle: readonly Class[]): Class {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "cr-leaf-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -171,6 +175,7 @@ function nested(middle: readonly Class[]): Class {
   class CrMiddleFinish {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "cr-middle-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -180,6 +185,7 @@ function nested(middle: readonly Class[]): Class {
   class CrMiddle {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "cr-root-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -211,15 +217,19 @@ async function resumedAcross(before: Policies, after: Policies) {
   const book = scripted();
   const options = () => ({ processEnv: {}, gateway: createScriptedGateway(book) });
   const first = await createTestAppWith(deployment(before).app, options());
-  const paused = await execute(first, CrRootStart, { text: "Email the boss" });
-  await first.close();
-  expect(paused.status).toBe(ExecutionStatus.Paused);
-  expect(paused.pending[0]?.childExecutionId).toBeDefined();
-  const next = await createTestAppWith(deployment(after).app, options());
   try {
-    return await next.resume(answerOf(paused, { approved: true }));
+    const paused = await execute(first, CrRootStart, { text: "Email the boss" });
+    expect(paused.status).toBe(ExecutionStatus.Paused);
+    expect(paused.pending[0]?.childExecutionId).toBeDefined();
+    // `first` stays alive until the resume is answered: a rolling deployment, where the old build is the compatible one
+    const next = await createTestAppWith(deployment(after).app, options());
+    try {
+      return await next.resume(answerOf(paused, { approved: true }));
+    } finally {
+      await next.close();
+    }
   } finally {
-    await next.close();
+    await first.close();
   }
 }
 
@@ -266,6 +276,37 @@ describe("#1150: a policy a child inherits is in its root's configHash", () => {
 
     expect(done.status).toBe(ExecutionStatus.Finished);
     expect(sent).toEqual(["boss@example.com"]);
+  });
+});
+
+/** Lets the background looks of a just-started instance run: store calls only, no timer. */
+async function looked(): Promise<void> {
+  for (let turn = 0; turn < 200; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+}
+
+describe("#1465: with no live build that can continue it, a tree paused in a child is held for what its root hands down", () => {
+  it("the root's policy changed and the old build is gone: held NoCompatibleBuild, an answer is ExecutionError.Held", async () => {
+    const book = scripted();
+    const options = () => ({ processEnv: {}, gateway: createScriptedGateway(book) });
+    const first = await createTestAppWith(deployment({ root: [RootAllow] }).app, options());
+    const paused = await execute(first, CrRootStart, { text: "Email the boss" });
+    await first.close();
+    const next = await createTestAppWith(deployment({ root: [RootMask] }).app, options());
+    try {
+      await looked();
+
+      const held = await next.listHeld();
+
+      expect(held.items.map((one) => [one.executionId, one.reason])).toEqual([
+        [paused.executionId, HoldReason.NoCompatibleBuild],
+      ]);
+      await expect(next.resume(answerOf(paused, { approved: true }))).rejects.toBeInstanceOf(
+        ExecutionError.Held,
+      );
+      expect(sent).toEqual([]);
+    } finally {
+      await next.close();
+    }
   });
 });
 

@@ -39,6 +39,7 @@ export class OwnerApproval {}
 @Tool({
   name: "send-email-tool",
   description: "Sends an email",
+  effect: "at-least-once", reason: "a repeated email is a duplicate the recipient can ignore",
   input: EmailDraft,
   output: EmailSent,
   approval: OwnerApproval, // the call waits for the owner's decision

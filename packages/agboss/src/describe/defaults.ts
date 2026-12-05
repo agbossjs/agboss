@@ -4,7 +4,6 @@ import {
   uncompactedTurnsSourceOf,
   type DefaultSource,
 } from "../config/defaults.js";
-import { DEFAULT_MAX_TOKENS } from "../config/types.js";
 import { CUSTOM_COMPACTION, CompactionStrategy } from "../memory/memory.decorator.js";
 import { memoryPlanOf, type CompactionInUse } from "../memory/plan.js";
 import type { LoadedRouter } from "../flow/runtime/routers.js";
@@ -72,11 +71,11 @@ export function maxResultSizeLabel(bundle: AssembledWorkflow, tool: AnyTool): st
 export function agentDefaultsLine(bundle: AssembledWorkflow, agent: AgentSettings): string {
   const { defaults } = bundle.config;
   const temperature = agent.temperature ?? defaults.models.temperature;
-  const maxTokens = agent.maxTokens ?? defaults.models.maxTokens ?? DEFAULT_MAX_TOKENS;
+  const maxTokens = agent.maxTokens ?? defaults.models.maxTokens;
   const window = agent.uncompactedTurns ?? defaults.uncompactedTurns;
   const parts = [
     `temperature ${String(temperature)} ${sourceLabel(agent.temperature !== undefined, sourceOf(bundle, "models", "temperature"))}`,
-    `maxTokens ${String(maxTokens)} ${sourceLabel(agent.maxTokens !== undefined, sourceOf(bundle, "models", "maxTokens"))}`,
+    `maxTokens ${maxTokens === undefined ? "unset" : String(maxTokens)} ${sourceLabel(agent.maxTokens !== undefined, sourceOf(bundle, "models", "maxTokens"))}`,
     `uncompactedTurns ${String(window)} ${sourceLabel(agent.uncompactedTurns !== undefined, windowSourceOf(bundle))}`,
   ];
   return `    defaults: ${parts.join(" · ")}`;

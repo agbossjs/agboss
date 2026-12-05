@@ -3,6 +3,7 @@ import { A2A_AGENT_KEYS } from "../components/decorator-options.js";
 import { recordComponent } from "../components/metadata.js";
 import { recordInjectAs, type InjectAs, type PortInstances } from "../components/injection.js";
 import type { ResolvedAll, Token } from "../components/injection.js";
+import type { ExternalEffectOptions, ServiceEffectClass } from "../components/service-effect.js";
 import type { DtoClass } from "../dto/types.js";
 import type { HeaderSecretTemplate } from "../environments/define-env.js";
 import type { EnvRef, SecretRef } from "../environments/env-ref.js";
@@ -80,18 +81,19 @@ export type A2AAgentConfig<
   readonly deps?: D;
   /** The abstract ports this agent's client is the implementation of (#1324). */
   readonly injectAs?: TPorts;
-} & (
-  | {
-      /** What `execute(input)` takes: the skill's input, validated before it is sent. */
-      readonly input: TIn;
-      /** What `execute` gives back: the task's output, validated when it comes. */
-      readonly output: TOut;
-    }
-  | {
-      readonly input?: undefined;
-      readonly output?: undefined;
-    }
-);
+} & ExternalEffectOptions &
+  (
+    | {
+        /** What `execute(input)` takes: the skill's input, validated before it is sent. */
+        readonly input: TIn;
+        /** What `execute` gives back: the task's output, validated when it comes. */
+        readonly output: TOut;
+      }
+    | {
+        readonly input?: undefined;
+        readonly output?: undefined;
+      }
+  );
 
 /** What `@A2AAgent` records of its class. */
 export interface A2AAgentMeta {
@@ -106,7 +108,41 @@ export interface A2AAgentMeta {
   readonly mesh?: A2AMesh;
   readonly allowedOrigins?: readonly (string | EnvRef<string>)[];
   readonly deps: readonly Token[];
+  /** What the agent says it does (#1459); none: it counts as `writes-external`. */
+  readonly effect?: ServiceEffectClass;
+  readonly reason?: string;
 }
+
+/** What `@A2AAgent` records of its class, from what it was given. */
+function metaOf<
+  TIn extends DtoClass,
+  TOut extends DtoClass,
+  D extends readonly Token[],
+  TPorts extends InjectAs,
+>(config: A2AAgentConfig<TIn, TOut, D, TPorts>): A2AAgentMeta {
+  return {
+    name: config.name,
+    url: config.url,
+    ...(config.headers === undefined ? {} : { headers: config.headers }),
+    ...(config.timeout === undefined ? {} : { timeout: config.timeout }),
+    ...(config.target === undefined ? {} : { target: config.target }),
+    ...(config.input === undefined ? {} : { input: config.input, output: config.output }),
+    ...(config.costPerCall === undefined ? {} : { costPerCall: config.costPerCall }),
+    ...(config.mesh === undefined ? {} : { mesh: config.mesh }),
+    ...(config.allowedOrigins === undefined ? {} : { allowedOrigins: [...config.allowedOrigins] }),
+    deps: config.deps ?? [],
+    ...statementOf(config),
+  };
+}
+
+/** The statement of an agent's options: only what was said. */
+const statementOf = (config: {
+  readonly effect?: ServiceEffectClass | undefined;
+  readonly reason?: string | undefined;
+}): Pick<A2AAgentMeta, "effect" | "reason"> => ({
+  ...(config.effect === undefined ? {} : { effect: config.effect }),
+  ...(config.reason === undefined ? {} : { reason: config.reason }),
+});
 
 /**
  * An A2A v1.0 agent as a declared contract (#809): `@A2AAgent({ name, url, target?, input?, output?,
@@ -129,20 +165,7 @@ export function A2AAgent<
     value: C,
   ): C => {
     recordOptionKeys(value, "A2AAgent", config, A2A_AGENT_KEYS);
-    const meta: A2AAgentMeta = {
-      name: config.name,
-      url: config.url,
-      ...(config.headers === undefined ? {} : { headers: config.headers }),
-      ...(config.timeout === undefined ? {} : { timeout: config.timeout }),
-      ...(config.target === undefined ? {} : { target: config.target }),
-      ...(config.input === undefined ? {} : { input: config.input, output: config.output }),
-      ...(config.costPerCall === undefined ? {} : { costPerCall: config.costPerCall }),
-      ...(config.mesh === undefined ? {} : { mesh: config.mesh }),
-      ...(config.allowedOrigins === undefined
-        ? {}
-        : { allowedOrigins: [...config.allowedOrigins] }),
-      deps: config.deps ?? [],
-    };
+    const meta = metaOf(config);
     recordComponent(value, { kind: "a2a-agent", meta });
     recordInjectAs(value, config.injectAs);
     return value;

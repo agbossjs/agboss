@@ -46,7 +46,7 @@ class BookingWorkflow {}
 })
 class BookingApplication {}
 
-const assembled = await applicationOf(BookingApplication);
+const assembled = await applicationOf(BookingApplication, { withoutIdempotencyKeys: true });
 const [booking] = assembled.workflows;
 if (booking === undefined) throw new TypeError("the application lists one workflow");
 
@@ -74,7 +74,9 @@ describe("#339 AC4: describe shows declared compensation", () => {
 describe("#340: a launched action's undo is automatic on a failed join", () => {
   it("the text says so after its compensateWith", async () => {
     const { UndoApplication } = await import("../flow/runtime/fixtures/undo.workflow.js");
-    const lines = describeAssembledApplication(await applicationOf(UndoApplication));
+    const lines = describeAssembledApplication(
+      await applicationOf(UndoApplication, { withoutIdempotencyKeys: true }),
+    );
 
     expect(lines).toContain(
       "  reserve-room-action  compensateWith release-room-action  (on a failed join: automatic)",

@@ -68,7 +68,7 @@ function inMemory(): Store {
     check: (key) => {
       checkInMemoryCancel(database, key);
     },
-    mode: () => database.executionLeases.get(treeKeyOf("t1", "root"))?.externalPause?.mode,
+    mode: () => database.treeFences.get(treeKeyOf("t1", "root"))?.externalPause?.mode,
   };
 }
 

@@ -34,7 +34,13 @@ class JobKept {
   kept!: string[];
 }
 
-@Tool({ name: "keep-jobs-tool", description: "Keeps the jobs.", input: JobPick, output: JobKept })
+@Tool({
+  name: "keep-jobs-tool",
+  description: "Keeps the jobs.",
+  effect: "read-only",
+  input: JobPick,
+  output: JobKept,
+})
 class KeepJobs {
   readonly seen: JobPick[] = [];
   execute(pick: JobPick): Promise<JobKept> {
@@ -82,7 +88,13 @@ describe("tools on DTOs (#118)", () => {
       @Text() query!: string;
       extra!: string;
     }
-    @Tool({ name: "loose-tool", description: "d", input: Loose, output: JobKept })
+    @Tool({
+      name: "loose-tool",
+      description: "d",
+      effect: "read-only",
+      input: Loose,
+      output: JobKept,
+    })
     class LooseTool {
       execute(): Promise<JobKept> {
         return Promise.resolve({ kept: [] });

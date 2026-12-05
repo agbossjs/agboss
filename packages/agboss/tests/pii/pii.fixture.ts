@@ -27,6 +27,7 @@ import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { usd } from "../../src/units/index.js";
+import { seconds } from "../../src/units/index.js";
 
 /** The variable the test key is read from. */
 export const PII_KEY_VARIABLE = "PII_TEST_PSEUDONYM_KEY";
@@ -107,6 +108,8 @@ export class EmailSent {
 @Tool({
   name: "send-email-tool",
   description: "Sends an email",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: EmailSend,
   output: EmailSent,
   deps: [Outbox, ExecutionContext],
@@ -171,7 +174,11 @@ export class OpenStart {}
 })
 export class OpenFinish {}
 
-const defaults = { models: { temperature: 0 }, tools: { maxToolCalls: 3 } } as const;
+const defaults = {
+  actions: { timeout: seconds(30) },
+  models: { maxTokens: 1000, temperature: 0 },
+  tools: { maxToolCalls: 3 },
+} as const;
 
 @Workflow({
   name: "pii-workflow",

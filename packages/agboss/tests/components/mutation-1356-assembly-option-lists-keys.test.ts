@@ -48,6 +48,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "endpoints",
       "executionLimits",
       "isolatedWorker",
+      "deployment",
       "retention",
       "tenantContext",
       "executionContext",
@@ -57,11 +58,14 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
       "defaults",
     ],
     nested: {
+      deployment: {
+        keys: ["heartbeatInterval", "livenessTtl", "scaleToZero", "allowScaledToZeroOlderBuilds"],
+      },
       executionLimits: {
         keys: ["childClaimTimeout", "shutdownTimeout", "maxConcurrentSteps", "compensationTimeout"],
       },
       defaults: {
-        keys: ["files", "models", "router", "guardrail", "tools", "workflows"],
+        keys: ["files", "models", "router", "guardrail", "tools", "actions", "workflows"],
         nested: {
           files: {
             keys: [
@@ -90,6 +94,9 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
           },
           tools: {
             keys: ["maxToolCalls", "maxResultSize"],
+          },
+          actions: {
+            keys: ["timeout"],
           },
           workflows: {
             keys: ["placement"],
@@ -122,7 +129,7 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
     ],
     nested: {
       defaults: {
-        keys: ["files", "models", "router", "guardrail", "tools"],
+        keys: ["files", "models", "router", "guardrail", "tools", "actions"],
         nested: {
           files: {
             keys: [
@@ -151,6 +158,9 @@ const APPLICATION: Readonly<Record<string, Shape>> = {
           },
           tools: {
             keys: ["maxToolCalls", "maxResultSize"],
+          },
+          actions: {
+            keys: ["timeout"],
           },
         },
       },
@@ -182,6 +192,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
     keys: [
       "name",
       "description",
+      "timeout",
       "deps",
       "prompt",
       "promptVariables",
@@ -192,7 +203,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
     ],
   },
   INJECTABLE_KEYS: {
-    keys: ["deps", "injectAs"],
+    keys: ["deps", "injectAs", "effect", "reason"],
   },
   JUDGE_KEYS: {
     keys: [
@@ -203,6 +214,8 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
       "threshold",
       "model",
       "modelProvider",
+      "maxModelCalls",
+      "timeout",
       "deps",
     ],
   },
@@ -232,7 +245,7 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
     ],
   },
   RAG_KEYS: {
-    keys: ["name", "description", "scope", "topK", "reranker", "deps"],
+    keys: ["name", "description", "scope", "topK", "reranker", "version", "deps"],
   },
   RAG_RERANKER_KEYS: {
     keys: [
@@ -255,9 +268,11 @@ const COMPONENTS: Readonly<Record<string, Shape>> = {
       "name",
       "description",
       "approval",
-      "readOnly",
+      "effect",
+      "reason",
       "timeout",
       "maxResultSize",
+      "maxModelCalls",
       "toolInterceptors",
       "excludeToolInterceptors",
       "input",
@@ -271,6 +286,8 @@ const FLOW: Readonly<Record<string, Shape>> = {
     keys: [
       "name",
       "description",
+      "effect",
+      "reason",
       "input",
       "output",
       "compensateWith",
@@ -313,7 +330,17 @@ const FLOW: Readonly<Record<string, Shape>> = {
     },
   },
   ARBITER_KEYS: {
-    keys: ["name", "description", "model", "modelProvider", "prompt", "criteria", "deps"],
+    keys: [
+      "name",
+      "description",
+      "model",
+      "modelProvider",
+      "prompt",
+      "criteria",
+      "maxModelCalls",
+      "timeout",
+      "deps",
+    ],
   },
   ROUTER_KEYS: {
     keys: [
@@ -327,6 +354,7 @@ const FLOW: Readonly<Record<string, Shape>> = {
       "modelProvider",
       "prompt",
       "promptVariables",
+      "timeout",
       "deps",
       "guardrails",
       "excludeGuardrails",
@@ -357,6 +385,8 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
       "injectAs",
       "input",
       "output",
+      "effect",
+      "reason",
     ],
   },
   A2A_ENDPOINT_KEYS: {
@@ -385,6 +415,7 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
       "previousIdempotencySecret",
       "piiSecret",
       "previousPiiSecret",
+      "anonymisationSecret",
     ],
   },
   DECISIONS_DRIVER_KEYS: {
@@ -395,13 +426,30 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
       "name",
       "description",
       "start",
+      "target",
+      "tenant",
+      "execution",
+      "toolEvalMode",
+      "toolCassette",
+      "sandbox",
+      "modelCassette",
       "judges",
       "tools",
       "modelProvider",
       "beforeAttempt",
       "afterAttempt",
+      "runs",
       "cascade",
+      "slices",
+      "sliceTolerance",
+      "driftMinSamples",
+      "pareto",
+      "ratchetNoiseFloor",
       "cases",
+      "casesFrom",
+      "holdoutReference",
+      "holdoutMaxGap",
+      "holdoutBudget",
     ],
   },
   HTTP_AUTHENTICATOR_KEYS: {
@@ -414,6 +462,9 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
     keys: [
       "name",
       "tools",
+      "toolEffects",
+      "effect",
+      "reason",
       "injectAs",
       "transport",
       "target",
@@ -446,6 +497,7 @@ const INFRASTRUCTURE: Readonly<Record<string, Shape>> = {
       "name",
       "description",
       "timeout",
+      "maxStreamDuration",
       "cost",
       "retryPolicy",
       "rateLimitPolicy",
@@ -482,13 +534,22 @@ const PAUSES: Readonly<Record<string, Shape>> = {
     keys: ["name", "description", "model", "modelProvider", "prompt", "promptVariables", "deps"],
   },
   CHANNEL_KEYS: {
-    keys: ["name", "description", "deps", "target", "ttl", "timeout"],
+    keys: [
+      "name",
+      "description",
+      "deps",
+      "target",
+      "ttl",
+      "timeout",
+      "pollInterval",
+      "maxPollInterval",
+    ],
   },
   CHANNEL_LISTENER_KEYS: {
     keys: ["name", "description", "deps", "includePauseIds"],
   },
   CHANNEL_SELECTOR_KEYS: {
-    keys: ["name", "description", "target", "deps"],
+    keys: ["name", "description", "target", "timeout", "deps"],
   },
   EXTERNAL_TASK_KEYS: {
     keys: [

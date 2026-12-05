@@ -71,9 +71,9 @@ describe("agboss generate openapi", () => {
     expect(tsc.out).toBe("");
     const tests = run(bin("vitest/vitest.mjs"), ["run", "--root", project]);
     expect(tests.ok, tests.out).toBe(true);
-    // the generated tests (stubbed API), the project's ApiService test (#239) and the hand-written
-    // testWith check all ran
-    expect(tests.out).toMatch(/Tests\s+7 passed/);
+    // the generated tests (stubbed API), the project's ApiService test (#239), the three budgets' and the two
+    // agents' tests (#998) and the hand-written testWith check all ran
+    expect(tests.out).toMatch(/Tests\s+12 passed/);
     const lint = run(bin("eslint/bin/eslint.js"), ["--no-ignore", join(project, "src")], repo);
     expect(lint.ok, lint.out).toBe(true);
     // the files it writes and the rewired agent (the workflow module is not prettier-clean from `agboss create`)
@@ -219,7 +219,7 @@ describe("agboss generate openapi", () => {
     expect(again.status, again.out).toBe(4);
 
     expect(helpFor("generate")).toMatch(
-      /<workflow\|agent\|router\|arbiter\|tool\|mcp\|rag\|openapi\|eval-case>/,
+      /<workflow\|agent\|router\|arbiter\|tool\|action\|service\|channel\|guardrail\|pii-policy\|judge\|eval-suite\|mcp\|rag\|openapi\|eval-case>/,
     );
     expect(helpFor("generate")).toContain("--url <file|url>");
     expect(helpFor("generate")).toContain("--operations <ids>");

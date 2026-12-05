@@ -10,6 +10,7 @@ import { passesThrough } from "../errors.js";
 import { readInput, type NodeValue } from "../scope.js";
 import { reportNodeEvent } from "../../observers/execution-event.js";
 import { currentFrame, runInFrame, type FrameSpec } from "../../context/frame.js";
+import { inComponent } from "../../../app/effect-guard.js";
 import { isHandedOver } from "../../../app/handed-over.js";
 import { IdempotencyError } from "../../../core/error-families/effect-errors.js";
 import { OutboundCallError } from "../../../core/error-families/outbound-call-errors.js";
@@ -132,7 +133,11 @@ function inStepFrame(
   return runInFrame(spec, work);
 }
 
-const outcomeUnknown = (action: string, timeout: Milliseconds): StepError.ActionOutcomeUnknown =>
+/** The failure of an action (or of an automatic undo) past its timeout: its effect may have happened. */
+export const outcomeUnknown = (
+  action: string,
+  timeout: Milliseconds,
+): StepError.ActionOutcomeUnknown =>
   new StepError.ActionOutcomeUnknown({
     ...stepCoordinatesOf(action, ComponentKind.Action),
     action,
@@ -177,7 +182,10 @@ const failure = (node: string, error: unknown): unknown =>
 export function actionRunner(node: RuntimeNode, deps: GraphDeps<string>): NodeRunner {
   const { declaration } = node;
   if (declaration.kind !== ComponentKind.Action) throw new TypeError(`${node.id} is not an action`);
-  const { output, timeout } = declaration.options;
+  const { output } = declaration.options;
+  // #1462: its own timeout, else the cascade's `defaults.actions.timeout` (the rule refuses neither missing)
+  const timeout = (declaration.options.timeout ?? deps.config.defaults.actions?.timeout) as
+    Milliseconds | undefined;
   return async (state) => {
     const instance: unknown = deps.container.get(node.component);
     if (!isAction(instance))
@@ -192,7 +200,7 @@ export function actionRunner(node: RuntimeNode, deps: GraphDeps<string>): NodeRu
     // a holder past its lease runs nothing (a hand-over: the new holder runs it)
     currentFrame()?.execution.lease?.assertHeld();
     const result = await executed(
-      () => instance.execute(input.fields),
+      () => inComponent(name, declaration.options.effect, () => instance.execute(input.fields)),
       node.id,
       timeout,
       deps.clock,

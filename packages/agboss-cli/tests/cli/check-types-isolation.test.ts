@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { CommandContext } from "../../src/cli/context.js";
 import { regenerateFlowTypes } from "../../src/cli/flow-types.js";
 import { agboss, envelope, fixture } from "./agboss.js";
+import { writeProjectTsconfig } from "./project-tsconfig.js";
 
 /** #468: checking another application never rewrites the project's own `.agboss/types.d.ts`. */
 
@@ -25,6 +26,7 @@ const projectOf = (application: string | undefined): string => {
   projects.push(directory);
   const agbossField = application === undefined ? {} : { agboss: { application } };
   writeFileSync(join(directory, "package.json"), JSON.stringify({ name: "p", ...agbossField }));
+  writeProjectTsconfig(directory);
   return directory;
 };
 const typesOf = (directory: string): string => join(directory, ".agboss/types.d.ts");
@@ -275,10 +277,10 @@ describe("#468: a broken setting in package.json does not fail --application", (
     expect(existsSync(join(cwd, ".agboss"))).toBe(false);
   });
 
-  it("a package.json that is not JSON is the project's to fix, also with --application", async () => {
+  it("a package.json that is not JSON is the project's to fix, also with --application (the language never reads it: --sync-only does)", async () => {
     const cwd = brokenProject('{"name":"p","agboss":');
 
-    const call = await agboss(["check", "--application", STAR], cwd);
+    const call = await agboss(["check", "--sync-only", "--application", STAR], cwd);
 
     expect(call.code).toBe(3);
     expect(call.stderr).toContain("package.json: Unexpected end of JSON input");

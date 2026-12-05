@@ -76,7 +76,7 @@ export function walkLaunch(
   step: InParallelStep | ForEachItemStep,
   cursor: Cursor,
 ): Cursor {
-  const router = step.kind === StepKind.InParallel ? chooserOf(step) : undefined;
+  const router = chooserOf(step);
   // a router that picks branches is entered first; it launches (`chooseMany`, #1279b)
   const at =
     router === undefined

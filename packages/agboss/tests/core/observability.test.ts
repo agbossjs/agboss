@@ -96,6 +96,7 @@ class GlobalObserver {
 @Tool({
   name: "obs-tool",
   description: "Does things",
+  effect: "read-only",
   input: ToolInput,
   output: ToolInput,
 })

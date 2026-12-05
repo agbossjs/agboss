@@ -1,7 +1,8 @@
+import type { ActorKeyring } from "./actor-keys.js";
 import { BaseCheckpointSaver } from "@langchain/langgraph";
 import { InMemoryCheckpointSaver } from "./in-memory-checkpoint-saver.js";
-import type { Class } from "../components/injection.js";
-import { Clock, IdGenerator, RandomIdGenerator, SystemClock } from "./clock.js";
+import type { Class, InjectionToken } from "../components/injection.js";
+import { Clock, IdGenerator, RandomIdGenerator, RUNTIME_CLOCK, SystemClock } from "./clock.js";
 import { ConsoleLogger, Logger, SilentLogger } from "./logger.js";
 import { CostLedgerRepository, InMemoryCostLedgerRepository } from "./cost-ledger.repository.js";
 import {
@@ -47,6 +48,7 @@ import { FileRedactor, ModelImageRedactor } from "../files/file-redactor.js";
 import { FileTranscriber, ModelFileTranscriber } from "../files/file-transcriber.js";
 import { Files } from "../a2a/files/files.service.js";
 import { OrderedCheckpointSaver } from "../app/leased-checkpointer.js";
+import { SealingCheckpointSaver } from "../app/sealed-checkpointer.js";
 import { targetOf } from "../app/store-call-bound.js";
 
 /**
@@ -132,6 +134,19 @@ export const BOUNDED_CONTRACTS = new Set<Class>(
   ),
 );
 
+/**
+ * The contracts whose stores keep rows (#1470): every infrastructure contract but the time, the ids,
+ * the log and the two file transformers. A store class extending one declares its `static dataMap`.
+ */
+export const STORE_CONTRACTS: readonly Class[] = [...INFRASTRUCTURE_DEFAULTS.keys()].filter(
+  (contract) =>
+    contract !== Clock &&
+    contract !== IdGenerator &&
+    contract !== Logger &&
+    contract !== FileTranscriber &&
+    contract !== FileRedactor,
+);
+
 /** The contract of `cls` whose calls are bounded (#928); `undefined` for any other class. */
 export const boundedContractOf = (cls: Class): Class | undefined => {
   const contract = infrastructureContractOf(cls);
@@ -140,8 +155,18 @@ export const boundedContractOf = (cls: Class): Class | undefined => {
 
 /** What an application instance runs on: one instance per contract. */
 export interface Infrastructure {
-  /** The instance's time (#262): the listed `Clock`, else the system's; a test's `VirtualClock`. */
+  /** The key an actor's anonymisation works under (#1471), the one the stores' write guards were told; none when the application names no key for it. */
+  readonly actorKeyring?: ActorKeyring | undefined;
+  /**
+   * The instance's runtime time (#262, #884): the listed `Clock`, else the system's; a test's
+   * `VirtualClock`. What leases, the provider gate, rate limits and every wait read.
+   */
   readonly clock: Clock;
+  /**
+   * The business time (#884): pause deadlines, budgets' windows, memory TTLs, history's times, what a
+   * component injecting `Clock` reads. Absent = `clock` (production, `testWith`).
+   */
+  readonly businessClock?: Clock;
   /** The ids it mints (#313): the listed `IdGenerator`, else random; a test's sequential one. */
   readonly idGenerator: IdGenerator;
   /** Where the framework's log goes: the listed `Logger`, else `ConsoleLogger` (standard error). */
@@ -192,8 +217,11 @@ export const leasingOf = (infrastructure: Infrastructure): Leasing =>
   };
 
 /** The infrastructure from the application's container (a listed class, else the default). */
-export const infrastructureOf = (resolve: (contract: Class) => unknown): Infrastructure => ({
-  clock: resolve(Clock) as Clock,
+export const infrastructureOf = (
+  resolve: (contract: Class | InjectionToken<unknown>) => unknown,
+): Infrastructure => ({
+  clock: resolve(RUNTIME_CLOCK) as Clock,
+  businessClock: resolve(Clock) as Clock,
   idGenerator: resolve(IdGenerator) as IdGenerator,
   logger: resolve(Logger) as Logger,
   // each contract resolves to an instance of a class that extends it (registrations by inheritance)
@@ -233,9 +261,17 @@ export const reusableInfrastructure = (
       // the listed checkpointer itself, under the ordered one the instance reads through (#682)
       const reused = infrastructure[part];
       // …and under the proxy that bounded it: the next instance bounds it with its own clock (#928)
-      const instance = targetOf(reused instanceof OrderedCheckpointSaver ? reused.saver : reused);
+      const ordered = reused instanceof SealingCheckpointSaver ? reused.saver : reused;
+      const instance = targetOf(
+        ordered instanceof OrderedCheckpointSaver ? ordered.saver : ordered,
+      );
       return isSqliteImplementation(instance) ? [] : [[instance.constructor as Class, instance]];
     }),
   );
 
 export { InMemoryCheckpointSaver };
+
+/** The business time of an instance (#884): its `businessClock`, else the one clock it has. */
+export const businessClockOf = (
+  infrastructure: Pick<Infrastructure, "clock" | "businessClock">,
+): Clock => infrastructure.businessClock ?? infrastructure.clock;

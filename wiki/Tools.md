@@ -32,6 +32,7 @@ export class IssueList {
 @Tool({
   name: "search-issues-tool",
   description: "Search the team's issues",
+  effect: "read-only",
   input: IssueQuery,
   output: IssueList,
   timeout: seconds(10), // with units — there is no timeoutMs
@@ -71,6 +72,124 @@ the constructor: `deps: [ExecutionContext]` gives `executionId`, `threadId`, `ow
 `DecisionModel` is recorded as the tool's; what it pays a service that is not a model it records
 with `deps: [SpendRecorder]` — `this.spendRecorder.record({ service, cost: usd(…) })`, counted in
 the money limits ([FinOps](FinOps)).
+
+## Effect
+
+Every `@Tool` says what a repeat of its call does — the one required option `effect` (#1459):
+
+- `effect: "read-only"` — it changes nothing outside the run. Only such tools may be called by an agent
+  of a direct-reply A2A skill (`[a2a.message-skill-tool]`), and `agboss check` refuses it over a service
+  that writes (`[effect.read-only-reaches-write]`).
+- `effect: "idempotent"` — every write goes through `Idempotency` (`runOnce`, `sendOnce`) or a mesh
+  `@A2AAgent`, so a takeover or a timeout that runs the call again repeats nothing
+  (`[effect.idempotent-unprotected]` when it reaches none of them). A `FencedEffectRepository` protects the
+  step's own database writes (`writes-db`, `writes-idempotent`), never a call that leaves the system:
+  next to a `writes-external` service it is not enough — that call needs `Idempotency.sendOnce` or a mesh peer.
+- `effect: "at-least-once", reason: "a duplicate notice is acceptable"` — the call may repeat and its
+  author accepts it, in words `agboss describe` prints; a blank reason is `[effect.reason-required]`.
+
+A tool that says nothing is `[effect.undeclared]`, and `@Tool({ readOnly })` of 0.1.1 is gone. The
+same option, with the same three values, is on `@Action`.
+
+### What a service says it does
+
+A tool's statement is checked against what it reaches through `deps` (#1459). That needs one
+statement about each client, made once, where the client is held — on the service, on the abstract
+port, on the `InjectionToken`, on the MCP server and on the A2A agent. `check` takes it on trust;
+everything above it is checked:
+
+```ts
+import { Injectable, InjectionToken, Port, Tool } from "@agboss/core";
+import { Text } from "@agboss/core/dto";
+
+class MailQueryDto {
+  @Text({ prompt: "the address" })
+  address!: string;
+}
+
+class MailAnswerDto {
+  @Text({ prompt: "what was found" })
+  found!: string;
+}
+
+/** A client of a mail API: one statement, for every tool that holds it. */
+@Injectable({ effect: "writes-external" })
+export class MailClient {
+  send(address: string): Promise<string> {
+    return Promise.resolve(`sent to ${address}`);
+  }
+}
+
+/** The reading half of an API and its writing half are two ports of one class. */
+@Port({ effect: "reads" })
+export abstract class MailLookup {
+  abstract find(address: string): Promise<string>;
+}
+
+@Port({ effect: "writes-external" })
+export abstract class MailSender {
+  abstract send(address: string): Promise<string>;
+}
+
+@Injectable({ effect: "writes-external", injectAs: [MailLookup, MailSender] })
+export class MailDesk implements MailLookup, MailSender {
+  find(address: string): Promise<string> {
+    return Promise.resolve(`found ${address}`);
+  }
+  send(address: string): Promise<string> {
+    return Promise.resolve(`sent to ${address}`);
+  }
+}
+
+/** A client held in a token says what it does, or the token holds pure data. */
+export const SENDER = new InjectionToken<{ send(address: string): Promise<string> }>("sender", {
+  effect: "writes-external",
+});
+
+/** Reads only: it injects the reading port, so it passes `agboss check`; `MailSender` would not. */
+@Tool({
+  name: "find-mail-tool",
+  description: "Looks an address up",
+  effect: "read-only",
+  input: MailQueryDto,
+  output: MailAnswerDto,
+  deps: [MailLookup],
+})
+export class FindMailTool {
+  constructor(private readonly lookup: MailLookup) {}
+
+  async execute({ address }: MailQueryDto): Promise<MailAnswerDto> {
+    return { found: await this.lookup.find(address) };
+  }
+}
+```
+
+- `effect` on a service, port, token, `@McpServer` (with `toolEffects` for the tools that differ) or
+  `@A2AAgent` is one of `"pure"`, `"reads"`, `"writes-idempotent"` (with a `reason`, printed by
+  `agboss describe`: an SQL `UPSERT`, an HTTP `PUT` or a call with the client's own key),
+  `"writes-db"` (the application's own database, inside `Idempotency.runOnce`) or
+  `"writes-external"` (a call that does something, inside `Idempotency.sendOnce`).
+- An implementation says at least what each port it serves says (`[effect.port-incompatible]`). A
+  tool that injects a port is checked against the port's statement alone.
+- A service that holds a client must say so: `[effect.service-undeclared]` when its constructor or
+  `deps` reach a port, a token, a third-party client or a framework token that does I/O, or its code
+  or a helper module it imports uses `fetch`, `process.env` and the like, or loads a runtime
+  import outside `@agboss/*` and the pure Node modules. A service that touches nothing says nothing.
+- A tool or an action that does I/O itself (`fetch`, `node:http`, a file write, a child process),
+  or through a helper module, is `[effect.ambient-io]` unless it carries
+  `@AllowAmbientEffects({ reason })` — a reason that is never empty and is printed by
+  `agboss describe`. The hatch exempts nothing from declaring `effect`.
+- A component that is read-only by kind — a router, a judge, a guardrail, a `@ToolApproval` or
+  `@ExternalTask` and its async hooks — injects nothing that writes (`[effect.read-only-kind]`).
+- In an `idempotent` tool or action a write goes through `Idempotency` callback of its kind: a
+  `writes-db` call inside `runOnce`, a `writes-external` call inside `sendOnce`'s `send`, a
+  `writes-idempotent` call inside `fenced` or `runOnce`; anything else is
+  `[effect.unprotected-write]`.
+- The same rule holds at run time ([ADR-0041](ADR-0041-A-write-is-checked-twice)): the container hands a
+  class a service that says what it does behind a guard, and a call an `idempotent` step makes outside the
+  callback of its kind — or a second external call in one `sendOnce` — throws
+  `IdempotencyError.UnprotectedWrite` before the service runs. `Idempotency.fenced(name, fn)` is the
+  lightweight fence for a `writes-idempotent` write; an `at-least-once` step is not wrapped.
 
 ## Names
 
@@ -124,6 +243,7 @@ import { kilobytes, seconds } from "@agboss/core/units";
 @Tool({
   name: "fetch-page-tool",
   description: "Fetches a web page as text",
+  effect: "read-only",
   input: PageQuery,
   output: PageContent,
   timeout: seconds(10),
@@ -381,7 +501,7 @@ export class CityJobs {
   @Text({ prompt: "the jobs" })
   listing!: string;
 }
-@Tool({ name: "city-jobs-tool", description: "Jobs in a city", input: CityQuery, output: CityJobs })
+@Tool({ name: "city-jobs-tool", description: "Jobs in a city", effect: "read-only", input: CityQuery, output: CityJobs })
 export class CityJobsTool {
   execute({ city }: CityQuery): Promise<CityJobs> {
     return Promise.resolve({ listing: `Engineer in ${city}` });
@@ -431,7 +551,7 @@ npm run describe
 ```
 
 ```
-  notes  moonshotai/kimi-k2.6 · thinking default · history 5 turns + 10 summaries
+  notes  moonshotai/kimi-k2.6 · reasoning off · history 5 turns + 10 summaries
     · note_search (read, local) ← NOTES_FILE — Find the user's saved notes …
     · note_save (write, local, waits for approval) ← NOTES_FILE — Save a note for the user.
 unassigned tools: none
@@ -525,6 +645,7 @@ export class SlackRefundApprovalChannel {
 @Tool({
   name: "refund-card-tool",
   description: "Refunds a card payment",
+  effect: "at-least-once", reason: "the payment service takes the call's idempotency key, so a repeat is one refund",
   input: RefundCardInputDto,
   output: RefundCardOutputDto,
   approval: RefundToolApproval,
@@ -592,7 +713,7 @@ export class IssuesApi {
 }
 class IssueQuery { @Text() query!: string; }
 class IssueCount { @Text() summary!: string; }
-@Tool({ name: "count-issues-tool", description: "Counts issues", input: IssueQuery, output: IssueCount, deps: [ExecutionContext, IssuesApi] })
+@Tool({ name: "count-issues-tool", description: "Counts issues", effect: "read-only", input: IssueQuery, output: IssueCount, deps: [ExecutionContext, IssuesApi] })
 class CountIssues {
   constructor(private readonly executionContext: ExecutionContext, private readonly issuesApi: IssuesApi) {}
   async execute({ query }: IssueQuery): Promise<IssueCount> {

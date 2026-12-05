@@ -53,7 +53,7 @@ class ToldWorkflowFinish {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 2 },
-  defaults: { models: { temperature: 0 } },
+  defaults: { models: { maxTokens: 1000, temperature: 0 } },
   memory: Window1Memory,
   flow: [onStart(TellWorkflowStart).toAgent(TellerAgent).toFinish(ToldWorkflowFinish)],
 })
@@ -171,15 +171,18 @@ describe("#261 M1: describe shows the application", () => {
     });
     const lines = describeAssembledApplication(tellApplication);
     const at = lines.indexOf("limits");
-    expect(lines.slice(at, at + 8)).toEqual([
+    expect(lines.slice(at, at + 10)).toEqual([
       "limits",
       "  maxSteps 2 (set) · steps 1–1",
       "  maxVisits teller-agent 2",
       "  Worst case of one tell-workflow-start call",
-      "    workflow executions  1  1 tell-workflow",
-      "    at the same time     1  1 tell-workflow",
-      "    steps                1  1 in tell-workflow (longest path)",
-      "    nesting depth        1  tell-workflow",
+      "    workflow executions  1      1 tell-workflow",
+      "    at the same time     1      1 tell-workflow",
+      "    steps                1      1 in tell-workflow (longest path)",
+      // #1462: 12 model calls of 5 min and 20 tool calls of 30 s
+      "    seconds              4200   1 h 10 min · teller-agent: 12 model calls (1 × 5 min) + 20 tool calls × 30 s",
+      "    output tokens        12000  teller-agent: 12 model calls (1 × 5 min) + 20 tool calls × 30 s",
+      "    nesting depth        1      tell-workflow",
     ]);
   });
 });

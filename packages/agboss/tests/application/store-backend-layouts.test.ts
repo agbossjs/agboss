@@ -3,8 +3,8 @@
  * Redis layout (leases, rate limits, the child queue) on "redis", the audit log anywhere: it
  * assembles; a fenced-effect or outbound-call store is refused there unless it is on "redis" too or
  * declares `LeaseCheck.WithoutDoubleChargeProtection` — which is not checked, and warns
- * `[application.lease-check-not-atomic]` at the start (`app.warnings`, `agboss check`, an error
- * under `--strict`), naming the store and the guarantee it gives up.
+ * `[application.lease-check-not-atomic]` at the start (`app.warnings`, `agboss check`, promoted by
+ * `language: { warnings: error }`), naming the store and the guarantee it gives up.
  */
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { createTestAppWith } from "../../src/testing/create-app-with.js";
@@ -69,7 +69,7 @@ async function codesOf(providers: readonly Provider[]): Promise<readonly string[
 const NOT_ATOMIC = "application.lease-check-not-atomic";
 
 const notAtomicText = (store: string): string =>
-  `[${NOT_ATOMIC}] ${store} declares LeaseCheck.WithoutDoubleChargeProtection: it checks the lease outside its write's transaction, so a holder whose lease was taken over can still write — no protection against a double charge or a second owner's write; it passes no fencing case of storeConformance and must never back payments (Wiki → Your-own-store#an-opted-out-store-and-storeconformance-543)`;
+  `[${NOT_ATOMIC}] ${store} declares LeaseCheck.WithoutDoubleChargeProtection: it checks the lease outside its write's transaction, so a holder whose lease was taken over can still write — no protection against a double charge or a second owner's write; it passes no fencing case of storeConformance and must never back payments; P2 and P3 do not hold on it. Its reason: a test fixture: the lease is read outside the write (Wiki → Your-own-store#an-opted-out-store-and-storeconformance-543)`;
 
 describe("#526 AC1: a Redis layout — coordination stores on Redis", () => {
   it("leases, rate limits and the queue on Redis, the audit log on SQLite: it assembles", async () => {
@@ -136,7 +136,7 @@ describe("#526 AC1: the opt-out, LeaseCheck.WithoutDoubleChargeProtection", () =
     ]);
   });
 
-  it("agboss check reads the warning from the declaration (an error under --strict)", async () => {
+  it("agboss check reads the warning from the declaration (promoted by `language: { warnings: error }`)", async () => {
     const assembled = await applicationOf(storesApplication([UncheckedRedisEffects, RedisLeases]));
 
     expect(applicationWarningsOf(assembled).map(({ code }) => code)).toContain(NOT_ATOMIC);

@@ -1,3 +1,7 @@
+import { scrubbingOn } from "./sqlite-scrub.js";
+import { erasingOn } from "./sqlite-erase-by-map.js";
+import type { DataMap } from "../data-map.js";
+import { OUTBOUND_CALL_DATA_MAP } from "../service-data-maps.js";
 import type { StoreDescriptor } from "../execution-lease.repository.js";
 import type { OutboundCallLeaseState } from "../execution-audit-log.repository.js";
 import type { Page } from "../../app/page.js";
@@ -37,6 +41,9 @@ import { checkSqliteFence, raiseSqliteMark } from "./sqlite-fenced-effect.reposi
  */
 @Injectable({ deps: [SqliteConnection, StoreClock] })
 export class SqliteOutboundCallRepository extends OutboundCallRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = OUTBOUND_CALL_DATA_MAP;
+
   static override readonly store: StoreDescriptor = { backend: "sqlite" };
 
   constructor(
@@ -77,7 +84,7 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
       const record = pendingOutboundCallOf(key, intent, this.clock.now());
       const { changes } = this.connection.database
         .prepare(
-          `INSERT OR IGNORE INTO outbound_calls (${OUTBOUND_CALL_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+          `INSERT OR IGNORE INTO outbound_calls (${OUTBOUND_CALL_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
         )
         .run(
           key.scopeKey,
@@ -88,6 +95,8 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
           record.status,
           JSON.stringify(record),
           key.businessKey ?? null,
+          key.ownerId ?? null,
+          key.threadId ?? null,
         );
       // the row was read absent in this transaction, so the insert cannot be ignored
       return oneRowChanged(changes);
@@ -226,6 +235,12 @@ export class SqliteOutboundCallRepository extends OutboundCallRepository {
       return work();
     });
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, OUTBOUND_CALL_DATA_MAP);
+
+  /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
+  readonly scrubStorage = scrubbingOn(() => this.connection);
 }
 
 sqliteImplementation(SqliteOutboundCallRepository);

@@ -4,7 +4,6 @@
  */
 import { Agent, Workflow, inline, Ttl } from "../../src/index.js";
 import type { Class } from "../../src/components/injection.js";
-import { TokenLimit } from "../../src/config/types.js";
 import { ChatStart, Reply } from "../channels/approval.workflow.js";
 import { onStart } from "../helpers/flow.js";
 import {
@@ -16,6 +15,7 @@ import {
   type BedrockDesk,
 } from "../models/transport/bedrock-apps.fixture.js";
 import { AuditCardPiiPolicy, ForbiddenWordGuardrail } from "./guarded.fixture.js";
+import { seconds } from "../../src/units/index.js";
 
 export { ForbiddenWordGuardrail };
 
@@ -58,7 +58,7 @@ export function heldApplication(
     version: "1.0.0",
     historyTtl: Ttl.Forever,
     flow: [onStart(ChatStart).toAgent(HeldAgent).toFinish(Reply)],
-    defaults: { models: { temperature: 0, maxTokens: TokenLimit.ModelMax } },
+    defaults: { actions: { timeout: seconds(30) }, models: { temperature: 0, maxTokens: 1000 } },
   })
   class HeldWorkflow {}
 

@@ -25,7 +25,7 @@ import {
   OpenAiCompatibleDriver,
 } from "../../src/models/index.js";
 import { modelPricingOf, directoryOf } from "../../src/models/workflow-models.js";
-import { seconds, usd } from "../../src/units/index.js";
+import { seconds, usd, minutes } from "../../src/units/index.js";
 import { instanceCalls } from "./gateway.js";
 import { providerStub } from "./stub.js";
 
@@ -33,6 +33,7 @@ import { providerStub } from "./stub.js";
   name: "priced-model-provider",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://priced.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "p/model": { inputPerMillion: usd(10), outputPerMillion: usd(20) },
   }),
@@ -44,6 +45,7 @@ class PricedProvider {}
   name: "other-model-provider",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://other.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "p/model": { inputPerMillion: usd(1000), outputPerMillion: usd(2000) },
   }),
@@ -54,6 +56,7 @@ class OtherProvider {}
   name: "bare-model-provider",
   driver: OpenAiCompatibleDriver({ baseUrl: "http://bare.test/v1" }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
 })
 class BareProvider {}
 
@@ -84,7 +87,7 @@ const priced = { model: "p/model", modelProvider: "priced-model-provider" } as c
 const config: AgentsConfigOf<string> = {
   name: "kinds-workflow",
   version: "1.0.0",
-  defaults: { models: { temperature: 0 }, uncompactedTurns: 5 },
+  defaults: { models: { temperature: 0, maxTokens: 1000 }, uncompactedTurns: 5 },
   agents: {
     "other-agent": {
       description: "Answers elsewhere",
@@ -103,7 +106,7 @@ describe("bughunt #2: each kind of model use is priced by its own provider and m
   it("a router, guardrail, arbiter or launch decider on a chat model (routerModelOf)", () => {
     const deps = {
       gateway: fakeGateway(),
-      chatDefaults: { temperature: 0 },
+      chatDefaults: { temperature: 0, maxTokens: 1000 },
       chatModelSettings: chatModelSettingsOf(pricing),
     };
     const model = routerModelOf("p/model", deps, "priced-model-provider");

@@ -20,6 +20,7 @@ import { ClassLocator } from "../../../src/flow/types/locate.js";
 import { packageModules } from "../../../src/flow/types/write.js";
 import { onStart } from "../../helpers/flow.js";
 import { Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 @WorkflowStart({
   name: "file-out-workflow-start",
@@ -29,8 +30,10 @@ import { Ttl } from "../../../src/index.js";
 export class FileOutWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "file-out-action",
   description: "Answers with a file",
+  effect: "read-only",
   input: { text: WorkflowStartTextDto },
   output: WorkflowFinishFileDto,
 })

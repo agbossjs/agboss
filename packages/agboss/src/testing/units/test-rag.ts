@@ -8,7 +8,8 @@ import { checkRags } from "../../rag/rag-checks.js";
 import { rerankerKeyOf } from "../scripted-gateway.js";
 import type { ExecutionContext } from "../../flow/context/execution-context.js";
 import type { TenantContext } from "../../flow/context/tenant-context.js";
-import { callTimeoutOf, UnitSite } from "./unit-site.js";
+import { fixtureFetchOf, type RagFixtureDocument } from "./unit-rag-documents.js";
+import { callFrameOf, UnitSite } from "./unit-site.js";
 import type { UnitCallOptions, UnitClock, UnitModelOptions, UnitRun } from "./unit-types.js";
 
 /** What one search of a unit runner takes besides its query. */
@@ -17,6 +18,19 @@ export interface RagCallOptions extends UnitCallOptions {
   readonly topK?: number;
   /** What the source's `retrieve` gets as `options.filter`. */
   readonly filter?: unknown;
+}
+
+/** `testUnit(Rag, options)`: the model options of its reranker, and inline documents. */
+export interface RagUnitOptions<
+  TExecution extends ExecutionContext = ExecutionContext,
+  TTenant extends TenantContext = TenantContext,
+> extends UnitModelOptions<unknown, TExecution, TTenant> {
+  /**
+   * Inline documents in place of the source's own: its `retrieve` is not called, an in-memory
+   * SQLite FTS5 index of these answers (the scope of each call picks the documents of its
+   * `tenantId` / `scopeId`); the reranker, the scope and the cost stay the pipeline's.
+   */
+  readonly documents?: readonly RagFixtureDocument[];
 }
 
 /** One knowledge base searched: `await search("remote TypeScript")` → `{ output, spend }`. */
@@ -34,10 +48,13 @@ export interface RagRunner extends UnitClock {
 export function ragUnit<
   TExecution extends ExecutionContext = ExecutionContext,
   TTenant extends TenantContext = TenantContext,
->(rag: Class<RagSource>, options: UnitModelOptions<unknown, TExecution, TTenant> = {}): RagRunner {
+>(rag: Class<RagSource>, options: RagUnitOptions<TExecution, TTenant> = {}): RagRunner {
   const { meta } = requireComponent(rag, "rag", "testUnit");
   checkRags([rag]); // as assembly does
-  const site = new UnitSite(options);
+  const site = new UnitSite(
+    options,
+    options.documents === undefined ? {} : { ragFetch: fixtureFetchOf(options.documents) },
+  );
   const found = meta.reranker === undefined ? undefined : componentOf(meta.reranker);
   if (found?.kind === "reranker")
     site.scriptModel(rerankerKeyOf(found.meta.name), found.meta.name, options.model);
@@ -46,7 +63,7 @@ export function ragUnit<
     // the container creates the class itself: an instance of the knowledge base, with its pipeline
     const source = site.instanceOf(rag);
     const runtime = ragRuntimeOf(source as object);
-    const frame = { component: rag, caller, ...callTimeoutOf(call.timeout) };
+    const frame = { component: rag, caller, ...callFrameOf(call) };
     return site.run(frame, async ({ signal, spent }) => {
       if (runtime === undefined) throw new TypeError(`testUnit: ${rag.name} is no RagSource`);
       const retrieval = await runtime.retrieve(query, {

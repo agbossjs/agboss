@@ -257,7 +257,7 @@ describe("masked transcriptions", () => {
       batchOf(runtimeOf(settings), [source(PDF_BYTES, "application/pdf", "a.pdf")], { mask }),
     );
 
-    const key = `${sha256Of(PDF_BYTES)}:t:${String(baseSettings.transcriptionMaxTokens)}:p`;
+    const key = `${sha256Of(PDF_BYTES)}:t:${String(baseSettings.transcriptionMaxTokens ?? "inherited")}:p`;
     expect(built.transcripts).toEqual({ [key]: `[read ${String(PDF_BYTES.byteLength)}]` });
     expect(built.maskedTexts).toEqual([`[read ${String(PDF_BYTES.byteLength)}]`]);
     expect(built.pieces).toHaveLength(2);
@@ -277,7 +277,7 @@ describe("masked transcriptions", () => {
   });
 
   it("keeps nothing for a transcription that came from the cache", async () => {
-    const key = `${sha256Of(PDF_BYTES)}:t:${String(baseSettings.transcriptionMaxTokens)}:`;
+    const key = `${sha256Of(PDF_BYTES)}:t:${String(baseSettings.transcriptionMaxTokens ?? "inherited")}:`;
 
     const built = await filePiecesOf(
       batchOf(runtimeOf(settings), [source(PDF_BYTES, "application/pdf", "a.pdf")], {

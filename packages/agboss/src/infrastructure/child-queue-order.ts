@@ -1,4 +1,6 @@
 import { ExecutionRecordStatus } from "./execution-record.repository.js";
+import { ChildPlacement } from "../flow/child-placement.js";
+import { mayClaim, type ChildClaimEligibility } from "./child-claim.js";
 import type {
   ChildExecutionQueueCounts,
   QueuedChildExecution,
@@ -24,3 +26,52 @@ export function queueCountsOf(children: Iterable<QueuedChildExecution>): ChildEx
 /** The order of the claims: the deepest first, then the longest waiting. */
 export const claimOrder = (left: QueuedChildExecution, right: QueuedChildExecution): number =>
   right.depth - left.depth || left.queuedAt.getTime() - right.queuedAt.getTime();
+
+/** A `Paused` child (resumed) or a `Running` claim whose worker lost its lease may be queued again. */
+export const canRequeue = (stored: QueuedChildExecution, next: QueuedChildExecution): boolean =>
+  stored.status === ExecutionRecordStatus.Paused ||
+  (stored.status === ExecutionRecordStatus.Running &&
+    next.claimedAt !== undefined &&
+    stored.claimedAt?.getTime() === next.claimedAt.getTime());
+
+/** The `Queued` rows the general claim may take, in claim order: not `IsolatedWorker`, not excluded for `instanceId`, within the build's eligibility (#1465). */
+export const generalClaimable = (
+  children: Iterable<QueuedChildExecution>,
+  instanceId: string,
+  eligibility: ChildClaimEligibility | undefined,
+): QueuedChildExecution[] =>
+  [...children]
+    .filter(
+      (child) =>
+        child.status === ExecutionRecordStatus.Queued &&
+        child.placement !== ChildPlacement.IsolatedWorker &&
+        child.excludeInstanceId !== instanceId &&
+        mayClaim(child, eligibility),
+    )
+    .sort(claimOrder);
+
+/** The `Queued` `IsolatedWorker` rows in claim order, within the build's eligibility (#1465). */
+export const isolatedClaimable = (
+  children: Iterable<QueuedChildExecution>,
+  eligibility: ChildClaimEligibility | undefined,
+): QueuedChildExecution[] =>
+  [...children]
+    .filter(
+      (child) =>
+        child.status === ExecutionRecordStatus.Queued &&
+        child.placement === ChildPlacement.IsolatedWorker &&
+        mayClaim(child, eligibility),
+    )
+    .sort(claimOrder);
+
+/** The row as the instance `instanceId` claimed it at `at`: `Running`, with who claimed it and when. */
+export const claimedRow = (
+  child: QueuedChildExecution,
+  instanceId: string,
+  at: Date,
+): QueuedChildExecution => ({
+  ...child,
+  status: ExecutionRecordStatus.Running,
+  instanceId,
+  claimedAt: at,
+});

@@ -65,7 +65,7 @@ async function bodyOf(bind?: (model: BaseChatModel) => Runnable<BaseLanguageMode
   });
   const model = provider.chat({
     settings,
-    reasoning: Reasoning.modelDecides(),
+    reasoning: Reasoning.off(),
     promptCaching: PromptCaching.off(),
     connection,
   });
@@ -177,7 +177,7 @@ describe("AC6: prompts are normalised at load and sent normalised", () => {
       historyTtl: Ttl.Forever,
       flow: [onStart(Start).toAgent(Writer).toFinish(Finish)],
       defaults: {
-        models: { temperature: 0 },
+        models: { maxTokens: 1000, temperature: 0 },
         router: { model: "typesafe/jev-1.13" },
       },
       memory: Window1Memory,

@@ -1,0 +1,1361 @@
+[
+  {
+    "name": "accepted|",
+    "verdict": "accepted",
+    "codes": [],
+    "program": {
+      "name": "corpus1",
+      "path": {
+        "steps": [],
+        "end": {
+          "t": "finish",
+          "finish": {
+            "id": "f1",
+            "reads": "m"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "rejected-data|flow.unused-output,input.missing-on-path",
+    "verdict": "rejected-data",
+    "codes": ["flow.unused-output", "input.missing-on-path"],
+    "program": {
+      "name": "corpus22",
+      "path": {
+        "steps": [],
+        "end": {
+          "t": "finish",
+          "finish": {
+            "id": "f1",
+            "reads": "0"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "rejected-data|flow.unused-output,input.missing-on-path,input.never-produced",
+    "verdict": "rejected-data",
+    "codes": ["flow.unused-output", "input.missing-on-path", "input.never-produced"],
+    "program": {
+      "name": "corpus339",
+      "path": {
+        "steps": [
+          {
+            "t": "par",
+            "branches": [
+              {
+                "action": {
+                  "id": "a1",
+                  "reads": [
+                    {
+                      "slot": "m",
+                      "optional": false
+                    },
+                    {
+                      "slot": "1",
+                      "optional": true
+                    },
+                    {
+                      "slot": "4",
+                      "optional": false
+                    }
+                  ],
+                  "writes": "4"
+                },
+                "skip": true
+              },
+              {
+                "action": {
+                  "id": "a2",
+                  "reads": [
+                    {
+                      "slot": "m",
+                      "optional": true
+                    }
+                  ],
+                  "writes": "0"
+                },
+                "skip": true
+              },
+              {
+                "action": {
+                  "id": "a3",
+                  "reads": [
+                    {
+                      "slot": "m",
+                      "optional": false
+                    }
+                  ],
+                  "writes": "3"
+                },
+                "skip": false
+              }
+            ]
+          }
+        ],
+        "end": {
+          "t": "finish",
+          "finish": {
+            "id": "f1",
+            "reads": "3"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "rejected-data|flow.unused-output,input.missing-on-path,input.never-produced,input.outdated-on-path",
+    "verdict": "rejected-data",
+    "codes": [
+      "flow.unused-output",
+      "input.missing-on-path",
+      "input.never-produced",
+      "input.outdated-on-path"
+    ],
+    "program": {
+      "name": "corpus17",
+      "path": {
+        "steps": [],
+        "end": {
+          "t": "route",
+          "router": {
+            "id": "r1"
+          },
+          "routes": [
+            {
+              "steps": [
+                {
+                  "t": "act",
+                  "action": {
+                    "id": "a1",
+                    "reads": [
+                      {
+                        "slot": "m",
+                        "optional": false
+                      },
+                      {
+                        "slot": "0",
+                        "optional": false
+                      }
+                    ],
+                    "writes": "1"
+                  }
+                },
+                {
+                  "t": "act",
+                  "action": {
+                    "id": "a2",
+                    "reads": [
+                      {
+                        "slot": "1",
+                        "optional": false
+                      },
+                      {
+                        "slot": "2",
+                        "optional": true
+                      },
+                      {
+                        "slot": "m",
+                        "optional": false
+                      }
+                    ],
+                    "writes": "3"
+                  },
+                  "onError": {
+                    "steps": [],
+                    "end": {
+                      "t": "finish",
+                      "finish": {
+                        "id": "f1",
+                        "reads": "1"
+                      }
+                    }
+                  }
+                }
+              ],
+              "end": {
+                "t": "route",
+                "router": {
+                  "id": "r2"
+                },
+                "routes": [
+                  {
+                    "steps": [
+                      {
+                        "t": "act",
+                        "action": {
+                          "id": "a3",
+                          "reads": [
+                            {
+                              "slot": "3",
+                              "optional": false
+                            }
+                          ],
+                          "writes": "1"
+                        }
+                      },
+                      {
+                        "t": "act",
+                        "action": {
+                          "id": "a4",
+                          "reads": [
+                            {
+                              "slot": "1",
+                              "optional": false
+                            }
+                          ],
+                          "writes": "2"
+                        }
+                      }
+                    ],
+                    "end": {
+                      "t": "finish",
+                      "finish": {
+                        "id": "f2",
+                        "reads": "3"
+                      }
+                    }
+                  },
+                  {
+                    "steps": [
+                      {
+                        "t": "act",
+                        "action": {
+                          "id": "a5",
+                          "reads": [
+                            {
+                              "slot": "3",
+                              "optional": true
+                            },
+                            {
+                              "slot": "m",
+                              "optional": false
+                            }
+                          ],
+                          "writes": "0"
+                        }
+                      }
+                    ],
+                    "end": {
+                      "t": "finish",
+                      "finish": {
+                        "id": "f3",
+                        "reads": "0"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "steps": [],
+              "end": {
+                "t": "finish",
+                "finish": {
+                  "id": "f4",
+                  "reads": "m"
+                }
+              }
+            },
+            {
+              "steps": [
+                {
+                  "t": "act",
+                  "action": {
+                    "id": "a6",
+                    "reads": [
+                      {
+                        "slot": "m",
+                        "optional": false
+                      }
+                    ],
+                    "writes": "0"
+                  }
+                }
+              ],
+              "end": {
+                "t": "finish",
+                "finish": {
+                  "id": "f5",
+                  "reads": "0"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "rejected-data|flow.unused-output,input.missing-on-path,input.never-produced,input.several-on-path",
+    "verdict": "rejected-data",
+    "codes": [
+      "flow.unused-output",
+      "input.missing-on-path",
+      "input.never-produced",
+      "input.several-on-path"
+    ],
+    "program": {
+      "name": "corpus357",
+      "path": {
+        "steps": [
+          {
+            "t": "par",
+            "branches": [
+              {
+                "action": {
+                  "id": "a1",
+                  "reads": [
+                    {
+                      "slot": "m",
+                      "optional": false
+                    }
+                  ],
+                  "writes": "3"
+                },
+                "skip": true
+              },
+              {
+                "action": {
+                  "id": "a2",
+                  "reads": [
+                    {
+                      "slot": "m",
+                      "optional": false
+                    }
+                  ],
+                  "writes": "0"
+                },
+                "skip": true
+              },
+              {
+                "action": {
+                  "id": "a3",
+                  "reads": [
+                    {
+                      "slot": "m",
+                      "optional": true
+                    }
+                  ],
+                  "writes": "0"
+                },
+                "skip": false
+              }
+            ]
+          },
+          {
+            "t": "act",
+            "action": {
+              "id": "a4",
+              "reads": [
+                {
+                  "slot": "3",
+                  "optional": true
+                },
+                {
+                  "slot": "0",
+                  "optional": true
+                }
+              ],
+              "writes": "1"
+            },
+            "onError": {
+              "steps": [
+                {
+                  "t": "act",
+                  "action": {
+                    "id": "a5",
+                    "reads": [
+                      {
+                        "slot": "3",
+                        "optional": true
+                      }
+                    ],
+                    "writes": "1"
+                  }
+                },
+                {
+                  "t": "act",
+                  "action": {
+                    "id": "a6",
+                    "reads": [
+                      {
+                        "slot": "1",
+                        "optional": false
+                      }
+                    ],
+                    "writes": "1"
+                  }
+                }
+              ],
+              "end": {
+                "t": "finish",
+                "finish": {
+                  "id": "f1",
+                  "reads": "1"
+                }
+              }
+            }
+          }
+        ],
+        "end": {
+          "t": "finish",
+          "finish": {
+            "id": "f2",
+            "reads": "3"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "rejected-data|flow.unused-output,input.missing-on-path,input.outdated-on-path",
+    "verdict": "rejected-data",
+    "codes": ["flow.unused-output", "input.missing-on-path", "input.outdated-on-path"],
+    "program": {
+      "name": "corpus106",
+      "path": {
+        "steps": [
+          {
+            "t": "act",
+            "action": {
+              "id": "a1",
+              "reads": [
+                {
+                  "slot": "m",
+                  "optional": false
+                },
+                {
+                  "slot": "2",
+                  "optional": false
+                }
+              ],
+              "writes": "4"
+            }
+          },
+          {
+            "t": "par",
+            "branches": [
+              {
+                "action": {
+                  "id": "a2",
+                  "reads": [
+                    {
+                      "slot": "4",
+                      "optional": true
+                    }
+                  ],
+                  "writes": "2"
+                },
+                "skip": true
+              },
+              {
+                "action": {
+                  "id": "a3",
+                  "reads": [
+                    {
+                      "slot": "4",
+                      "optional": true
+                    }
+                  ],
+                  "writes": "3"
+                },
+                "skip": true
+              }
+            ]
+          },
+          {
+            "t": "act",
+            "action": {
+              "id": "a4",
+              "reads": [
+                {
+                  "slot": "2",
+                  "optional": true
+                },
+                {
+                  "slot": "3",
+                  "optional": true
+                }
+              ],
+              "writes": "4"
+            },
+            "onError": {
+              "steps": [
+                {
+                  "t": "act",
+                  "action": {
+                    "id": "a5",
+                    "reads": [
+                      {
+                        "slot": "4",
+                        "optional": false
+                      }
+                    ],
+                    "writes": "2"
+                  },
+                  "onError": {
+                    "steps": [
+                      {
+                        "t": "act",
+                        "action": {
+                          "id": "a6",
+                          "reads": [],
+                          "writes": "3"
+                        }
+                      }
+                    ],
+                    "end": {
+                      "t": "finish",
+                      "finish": {
+                        "id": "f1",
+                        "reads": "3"
+                      }
+                    }
+                  }
+                }
+              ],
+              "end": {
+                "t": "finish",
+                "finish": {
+                  "id": "f2",
+                  "reads": "2"
+                }
+              }
+            }
+          }
+        ],
+        "end": {
+          "t": "finish",
+          "finish": {
+            "id": "f3",
+            "reads": "2"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "rejected-data|flow.unused-output,input.missing-on-path,launch.branch-outdates-sibling",
+    "verdict": "rejected-data",
+    "codes": ["flow.unused-output", "input.missing-on-path", "launch.branch-outdates-sibling"],
+    "program": {
+      "name": "corpus190",
+      "path": {
+        "steps": [
+          {
+            "t": "act",
+            "action": {
+              "id": "a1",
+              "reads": [
+                {
+                  "slot": "m",
+                  "optional": true
+                }
+              ],
+              "writes": "4"
+            },
+            "onError": {
+              "steps": [],
+              "end": {
+                "t": "route",
+                "router": {
+                  "id": "r1"
+                },
+                "routes": [
+                  {
+                    "steps": [
+                      {
+                        "t": "act",
+                        "action": {
+                          "id": "a2",
+                          "reads": [],
+                          "writes": "2"
+                        }
+                      },
+                      {
+                        "t": "act",
+                        "action": {
+                          "id": "a3",
+                          "reads": [
+                            {
+                              "slot": "2",
+                              "optional": true
+                            },
+                            {
+                              "slot": "m",
+                              "optional": false
+                            }
+                          ],
+                          "writes": "1"
+                        }
+                      }
+                    ],
+                    "end": {
+                      "t": "finish",
+                      "finish": {
+                        "id": "f1",
+                        "reads": "1"
+                      }
+                    }
+                  },
+                  {
+                    "steps": [],
+                    "end": {
+                      "t": "finish",
+                      "finish": {
+                        "id": "f2",
+                        "reads": "0"
+                      }
+                    }
+                  },
+                  {
+                    "steps": [],
+                    "end": {
+                      "t": "finish",
+                      "finish": {
+                        "id": "f3",
+                        "reads": "3"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "t": "act",
+            "action": {
+              "id": "a4",
+              "reads": [
+                {
+                  "slot": "4",
+                  "optional": true
+                },
+                {
+                  "slot": "m",
+                  "optional": false
+                }
+              ],
+              "writes": "4"
+            }
+          },
+          {
+            "t": "par",
+            "branches": [
+              {
+                "action": {
+                  "id": "a5",
+                  "reads": [
+                    {
+                      "slot": "4",
+                      "optional": true
+                    }
+                  ],
+                  "writes": "4"
+                },
+                "skip": false
+              },
+              {
+                "action": {
+                  "id": "a6",
+                  "reads": [
+                    {
+                      "slot": "4",
+                      "optional": true
+                    },
+                    {
+                      "slot": "m",
+                      "optional": false
+                    }
+                  ],
+                  "writes": "1"
+                },
+                "skip": true
+              }
+            ]
+          }
+        ],
+        "end": {
+          "t": "finish",
+          "finish": {
+            "id": "f4",
+            "reads": "1"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "rejected-data|input.missing-on-path",
+    "verdict": "rejected-data",
+    "codes": ["input.missing-on-path"],
+    "program": {
+      "name": "corpus192",
+      "path": {
+        "steps": [
+          {
+            "t": "act",
+            "action": {
+              "id": "a1",
+              "reads": [
+                {
+                  "slot": "m",
+                  "optional": true
+                },
+                {
+                  "slot": "4",
+                  "optional": false
+                }
+              ],
+              "writes": "0"
+            }
+          }
+        ],
+        "end": {
+          "t": "finish",
+          "finish": {
+            "id": "f1",
+            "reads": "0"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "rejected-data|input.missing-on-path,input.never-produced",
+    "verdict": "rejected-data",
+    "codes": ["input.missing-on-path", "input.never-produced"],
+    "program": {
+      "name": "corpus281",
+      "path": {
+        "steps": [
+          {
+            "t": "par",
+            "branches": [
+              {
+                "action": {
+                  "id": "a1",
+                  "reads": [
+                    {
+                      "slot": "m",
+                      "optional": false
+                    }
+                  ],
+                  "writes": "3"
+                },
+                "skip": false
+              },
+              {
+                "action": {
+                  "id": "a2",
+                  "reads": [
+                    {
+                      "slot": "m",
+                      "optional": false
+                    },
+                    {
+                      "slot": "4",
+                      "optional": true
+                    }
+                  ],
+                  "writes": "1"
+                },
+                "skip": false
+              }
+            ],
+            "onError": {
+              "steps": [],
+              "end": {
+                "t": "finish",
+                "finish": {
+                  "id": "f1",
+                  "reads": "2"
+                }
+              }
+            }
+          },
+          {
+            "t": "act",
+            "action": {
+              "id": "a3",
+              "reads": [
+                {
+                  "slot": "3",
+                  "optional": true
+                },
+                {
+                  "slot": "1",
+                  "optional": true
+                },
+                {
+                  "slot": "0",
+                  "optional": false
+                }
+              ],
+              "writes": "1"
+            },
+            "onError": {
+              "steps": [],
+              "end": {
+                "t": "finish",
+                "finish": {
+                  "id": "f2",
+                  "reads": "1"
+                }
+              }
+            }
+          }
+        ],
+        "end": {
+          "t": "finish",
+          "finish": {
+            "id": "f3",
+            "reads": "1"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "rejected-data|input.missing-on-path,input.outdated-on-path",
+    "verdict": "rejected-data",
+    "codes": ["input.missing-on-path", "input.outdated-on-path"],
+    "program": {
+      "name": "corpus36",
+      "path": {
+        "steps": [
+          {
+            "t": "act",
+            "action": {
+              "id": "a1",
+              "reads": [
+                {
+                  "slot": "m",
+                  "optional": false
+                }
+              ],
+              "writes": "0"
+            }
+          },
+          {
+            "t": "par",
+            "branches": [
+              {
+                "action": {
+                  "id": "a2",
+                  "reads": [
+                    {
+                      "slot": "0",
+                      "optional": false
+                    }
+                  ],
+                  "writes": "4"
+                },
+                "skip": true
+              },
+              {
+                "action": {
+                  "id": "a3",
+                  "reads": [
+                    {
+                      "slot": "0",
+                      "optional": false
+                    }
+                  ],
+                  "writes": "2"
+                },
+                "skip": false
+              }
+            ]
+          }
+        ],
+        "end": {
+          "t": "route",
+          "router": {
+            "id": "r1"
+          },
+          "routes": [
+            {
+              "steps": [
+                {
+                  "t": "act",
+                  "action": {
+                    "id": "a4",
+                    "reads": [
+                      {
+                        "slot": "2",
+                        "optional": false
+                      }
+                    ],
+                    "writes": "0"
+                  },
+                  "onError": {
+                    "steps": [
+                      {
+                        "t": "act",
+                        "action": {
+                          "id": "a5",
+                          "reads": [
+                            {
+                              "slot": "0",
+                              "optional": true
+                            }
+                          ],
+                          "writes": "1"
+                        }
+                      }
+                    ],
+                    "end": {
+                      "t": "finish",
+                      "finish": {
+                        "id": "f1",
+                        "reads": "1"
+                      }
+                    }
+                  }
+                },
+                {
+                  "t": "act",
+                  "action": {
+                    "id": "a6",
+                    "reads": [
+                      {
+                        "slot": "0",
+                        "optional": false
+                      },
+                      {
+                        "slot": "2",
+                        "optional": true
+                      }
+                    ],
+                    "writes": "3"
+                  }
+                }
+              ],
+              "end": {
+                "t": "finish",
+                "finish": {
+                  "id": "f2",
+                  "reads": "3"
+                }
+              }
+            },
+            {
+              "steps": [],
+              "end": {
+                "t": "finish",
+                "finish": {
+                  "id": "f3",
+                  "reads": "4"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "rejected-other|flow.unused-output",
+    "verdict": "rejected-other",
+    "codes": ["flow.unused-output"],
+    "program": {
+      "name": "corpus189",
+      "path": {
+        "steps": [
+          {
+            "t": "act",
+            "action": {
+              "id": "a1",
+              "reads": [],
+              "writes": "0"
+            }
+          }
+        ],
+        "end": {
+          "t": "finish",
+          "finish": {
+            "id": "f1",
+            "reads": "0"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "rejected-other|flow.unused-output,input.never-produced",
+    "verdict": "rejected-other",
+    "codes": ["flow.unused-output", "input.never-produced"],
+    "program": {
+      "name": "corpus37",
+      "path": {
+        "steps": [
+          {
+            "t": "act",
+            "action": {
+              "id": "a1",
+              "reads": [
+                {
+                  "slot": "m",
+                  "optional": false
+                }
+              ],
+              "writes": "2"
+            }
+          },
+          {
+            "t": "par",
+            "branches": [
+              {
+                "action": {
+                  "id": "a2",
+                  "reads": [
+                    {
+                      "slot": "2",
+                      "optional": false
+                    },
+                    {
+                      "slot": "4",
+                      "optional": true
+                    }
+                  ],
+                  "writes": "1"
+                },
+                "skip": false
+              },
+              {
+                "action": {
+                  "id": "a3",
+                  "reads": [
+                    {
+                      "slot": "2",
+                      "optional": false
+                    }
+                  ],
+                  "writes": "3"
+                },
+                "skip": false
+              }
+            ]
+          }
+        ],
+        "end": {
+          "t": "finish",
+          "finish": {
+            "id": "f1",
+            "reads": "3"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "rejected-other|flow.unused-output,input.several-on-path",
+    "verdict": "rejected-other",
+    "codes": ["flow.unused-output", "input.several-on-path"],
+    "program": {
+      "name": "corpus360",
+      "path": {
+        "steps": [
+          {
+            "t": "act",
+            "action": {
+              "id": "a1",
+              "reads": [
+                {
+                  "slot": "m",
+                  "optional": false
+                }
+              ],
+              "writes": "4"
+            },
+            "onError": {
+              "steps": [
+                {
+                  "t": "act",
+                  "action": {
+                    "id": "a2",
+                    "reads": [],
+                    "writes": "0"
+                  }
+                }
+              ],
+              "end": {
+                "t": "route",
+                "router": {
+                  "id": "r1"
+                },
+                "routes": [
+                  {
+                    "steps": [],
+                    "end": {
+                      "t": "finish",
+                      "finish": {
+                        "id": "f1",
+                        "reads": "0"
+                      }
+                    }
+                  },
+                  {
+                    "steps": [
+                      {
+                        "t": "act",
+                        "action": {
+                          "id": "a3",
+                          "reads": [
+                            {
+                              "slot": "0",
+                              "optional": true
+                            },
+                            {
+                              "slot": "m",
+                              "optional": false
+                            }
+                          ],
+                          "writes": "1"
+                        }
+                      },
+                      {
+                        "t": "par",
+                        "branches": [
+                          {
+                            "action": {
+                              "id": "a4",
+                              "reads": [
+                                {
+                                  "slot": "1",
+                                  "optional": false
+                                }
+                              ],
+                              "writes": "4"
+                            },
+                            "skip": false
+                          },
+                          {
+                            "action": {
+                              "id": "a5",
+                              "reads": [
+                                {
+                                  "slot": "1",
+                                  "optional": false
+                                },
+                                {
+                                  "slot": "m",
+                                  "optional": false
+                                }
+                              ],
+                              "writes": "3"
+                            },
+                            "skip": false
+                          },
+                          {
+                            "action": {
+                              "id": "a6",
+                              "reads": [
+                                {
+                                  "slot": "1",
+                                  "optional": true
+                                },
+                                {
+                                  "slot": "0",
+                                  "optional": true
+                                }
+                              ],
+                              "writes": "4"
+                            },
+                            "skip": true
+                          }
+                        ]
+                      }
+                    ],
+                    "end": {
+                      "t": "finish",
+                      "finish": {
+                        "id": "f2",
+                        "reads": "4"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "end": {
+          "t": "finish",
+          "finish": {
+            "id": "f3",
+            "reads": "4"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "rejected-other|flow.unused-output,launch.branch-outdates-sibling",
+    "verdict": "rejected-other",
+    "codes": ["flow.unused-output", "launch.branch-outdates-sibling"],
+    "program": {
+      "name": "corpus359",
+      "path": {
+        "steps": [
+          {
+            "t": "act",
+            "action": {
+              "id": "a1",
+              "reads": [
+                {
+                  "slot": "m",
+                  "optional": false
+                }
+              ],
+              "writes": "4"
+            },
+            "onError": {
+              "steps": [
+                {
+                  "t": "act",
+                  "action": {
+                    "id": "a2",
+                    "reads": [],
+                    "writes": "0"
+                  }
+                },
+                {
+                  "t": "act",
+                  "action": {
+                    "id": "a3",
+                    "reads": [
+                      {
+                        "slot": "0",
+                        "optional": true
+                      },
+                      {
+                        "slot": "m",
+                        "optional": false
+                      }
+                    ],
+                    "writes": "0"
+                  },
+                  "onError": {
+                    "steps": [
+                      {
+                        "t": "act",
+                        "action": {
+                          "id": "a4",
+                          "reads": [
+                            {
+                              "slot": "0",
+                              "optional": false
+                            }
+                          ],
+                          "writes": "3"
+                        }
+                      },
+                      {
+                        "t": "par",
+                        "branches": [
+                          {
+                            "action": {
+                              "id": "a5",
+                              "reads": [
+                                {
+                                  "slot": "3",
+                                  "optional": false
+                                },
+                                {
+                                  "slot": "0",
+                                  "optional": false
+                                }
+                              ],
+                              "writes": "4"
+                            },
+                            "skip": false
+                          },
+                          {
+                            "action": {
+                              "id": "a6",
+                              "reads": [
+                                {
+                                  "slot": "3",
+                                  "optional": false
+                                }
+                              ],
+                              "writes": "0"
+                            },
+                            "skip": false
+                          }
+                        ]
+                      }
+                    ],
+                    "end": {
+                      "t": "finish",
+                      "finish": {
+                        "id": "f1",
+                        "reads": "0"
+                      }
+                    }
+                  }
+                }
+              ],
+              "end": {
+                "t": "finish",
+                "finish": {
+                  "id": "f2",
+                  "reads": "0"
+                }
+              }
+            }
+          }
+        ],
+        "end": {
+          "t": "finish",
+          "finish": {
+            "id": "f3",
+            "reads": "4"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "rejected-other|input.never-produced",
+    "verdict": "rejected-other",
+    "codes": ["input.never-produced"],
+    "program": {
+      "name": "corpus135",
+      "path": {
+        "steps": [
+          {
+            "t": "act",
+            "action": {
+              "id": "a1",
+              "reads": [
+                {
+                  "slot": "m",
+                  "optional": false
+                },
+                {
+                  "slot": "4",
+                  "optional": true
+                }
+              ],
+              "writes": "1"
+            }
+          }
+        ],
+        "end": {
+          "t": "finish",
+          "finish": {
+            "id": "f1",
+            "reads": "1"
+          }
+        }
+      }
+    }
+  }
+]

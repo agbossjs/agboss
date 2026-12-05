@@ -1,11 +1,4 @@
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createWorkflowDeps } from "../src/app/app-deps.js";
-import { standaloneApplicationOf } from "../src/application/application-container.js";
-import { TurnStoreRecordRepository } from "../src/infrastructure/execution-record.repository.js";
-import { providerStub } from "./models/stub.js";
-import { TestWorkflow } from "./fixtures/test-workflow/test.workflow.js";
-import { workflowOf } from "../src/testing/workflow-of.js";
 import { createSqliteTurnStore } from "../src/turns/index.js";
 import { executionVersions } from "../src/run/versions.js";
 import { routeTo, fakeDeps, runText } from "./helpers.js";
@@ -86,49 +79,22 @@ describe("config versions", () => {
     expect(turn?.configHash).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it("AC2: the same version with other content is drift; snapshots are kept", async () => {
+  it("AC2: the same version with other content is drift, told by the build's registration (#1465)", async () => {
     const store = createSqliteTurnStore(":memory:", () => new Date());
+    const register = (buildId: string, configHash: string) =>
+      store.registerBuild({
+        application: "app",
+        buildId,
+        snapshotHash: "snap",
+        snapshotFormatVersion: 2,
+        payload: "{}",
+        workflowConfigs: { b: { version: "1.0.0", configHash } },
+      });
 
-    expect(await store.rememberConfig("b", "1.0.0", "h1", "{a}")).toEqual({ drift: false });
-    expect(await store.rememberConfig("b", "1.0.0", "h1", "{a}")).toEqual({ drift: false });
-    expect(await store.rememberConfig("b", "1.0.0", "h2", "{b}")).toEqual({ drift: true });
-    expect((await store.configSnapshots("b", "1.0.0")).map((s) => s.hash)).toEqual(["h1", "h2"]);
-  });
-
-  it("AC4: a 12-character hash from before canonical JSON is not comparable — no drift", async () => {
-    const store = createSqliteTurnStore(":memory:", () => new Date());
-
-    await store.rememberConfig("b", "1.0.0", "a".repeat(12), "{old}");
-    expect(await store.rememberConfig("b", "1.0.0", "b".repeat(64), "{new}")).toEqual({
-      drift: false,
-    });
-    expect(await store.rememberConfig("b", "1.0.0", "c".repeat(64), "{newer}")).toEqual({
-      drift: true,
-    });
-  });
-
-  it("AC2: a config changed without a version bump warns on start", async () => {
-    const base = await workflowOf(TestWorkflow);
-    const providerFetch = providerStub([], [{ id: "test/researcher" }, { id: "test/coder" }]).fetch;
-    // the records outlive the app instance: a durable repository both starts share
-    const infrastructure = {
-      ...standaloneApplicationOf(base, {}).infrastructure,
-      records: new TurnStoreRecordRepository(createSqliteTurnStore(":memory:", () => new Date())),
-    };
-    const options = { processEnv: {}, providerFetch };
-    const first = await createWorkflowDeps(base, options, { infrastructure });
-    await first.close();
-    const changed = {
-      ...base,
-      prompts: { ...base.prompts, "coder-agent": "A different coder prompt." },
-    };
-
-    const second = await createWorkflowDeps(changed, options, { infrastructure });
-    await second.close();
-
-    expect(first.warnings).toEqual([]);
-    expect(second.warnings[0]).toMatch(
-      /config "test-workflow" 1\.0\.0 changed without a version bump \(hash [0-9a-f]{8}\)$/,
-    );
+    expect((await register("one", "h1")).drift).toEqual([]);
+    expect((await register("one", "h1")).drift).toEqual([]);
+    expect((await register("two", "h2")).drift).toEqual([
+      { workflow: "b", version: "1.0.0", configHash: "h2" },
+    ]);
   });
 });

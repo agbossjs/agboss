@@ -1,3 +1,4 @@
+import type { Milliseconds } from "../units/index.js";
 import { ComponentKind } from "../flow/runtime/records.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import type { AgentSettingsOf, AgentsConfigOf } from "../config/types.js";
@@ -26,13 +27,25 @@ function judgesOf<TName extends string>(
     const judge = deps.judges?.get(name);
     if (judge === undefined)
       throw new ConfigError.Component({ message: `Judge "${name}" has no instance` });
-    const { handler, output, declared } = judge;
-    // a code judge has no model; a judge with `JudgeModel` always has its binding
-    if (!judge.hasModel) return { name, handler, output };
+    const { handler, output, declared, maxModelCalls } = judge;
+    // #1462: its own timeout, else the cascade's
+    const timeout = (judge.timeout ?? deps.config.defaults.actions?.timeout) as
+      Milliseconds | undefined;
+    // a code judge has no model; a judge with a judge model in deps always has its binding
+    const codeTimeout = timeout === undefined ? {} : { codeTimeout: timeout };
+    if (!judge.hasModel) return { name, handler, output, ...codeTimeout };
     const binding = deps.registry.judges.get(name);
     if (binding === undefined)
       throw new ConfigError.Component({ message: `Judge "${name}" has no model` });
-    return { name, handler, output, binding, ...(declared === undefined ? {} : { declared }) };
+    return {
+      name,
+      handler,
+      output,
+      binding,
+      ...codeTimeout,
+      ...(declared === undefined ? {} : { declared }),
+      ...(maxModelCalls === undefined ? {} : { maxModelCalls }),
+    };
   });
   return { judges, maxRetries: agent?.maxRetries ?? 0 };
 }

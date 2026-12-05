@@ -1,3 +1,6 @@
+import { erasing, erasedA2aDirectMessages } from "./in-memory-erase.js";
+import type { DataMap } from "./data-map.js";
+import { A2A_DIRECT_MESSAGE_DATA_MAP } from "./service-data-maps.js";
 import { Injectable } from "../components/decorators.js";
 import {
   A2ADirectMessageRepository,
@@ -115,6 +118,9 @@ const asStored = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
  */
 @Injectable({ deps: [IN_MEMORY_DATABASE] })
 export class InMemoryA2ADirectMessageRepository extends A2ADirectMessageRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = A2A_DIRECT_MESSAGE_DATA_MAP;
+
   static override readonly store: StoreDescriptor = { backend: "in-memory" };
 
   /**
@@ -245,4 +251,7 @@ export class InMemoryA2ADirectMessageRepository extends A2ADirectMessageReposito
     this.database.a2aDirectMessages.set(row, structuredClone(written));
     return Promise.resolve(structuredClone(written));
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasing(() => this.database, erasedA2aDirectMessages);
 }

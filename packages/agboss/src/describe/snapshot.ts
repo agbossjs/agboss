@@ -8,6 +8,7 @@ import { configSnapshot, type ChildSnapshotSources } from "../run/versions.js";
 import { modelComponentRecordsOf } from "../flow/runtime/model-component-keys.js";
 import type { ComponentRecord } from "../flow/runtime/records.js";
 import { versionOf } from "../turns/index.js";
+import { effectsOfGraph, type EffectSnapshot } from "./effects.js";
 import { defaultMaxResultSizeOf, type AnyTool } from "../tools/index.js";
 import {
   edgesOf,
@@ -65,6 +66,8 @@ export interface WorkflowSnapshot {
    */
   readonly modelComponents: readonly ComponentRecord[];
   readonly schemas: SchemasSnapshot;
+  /** What a repeat of each tool and action does (#1459): `read-only`, `idempotent` or `at-least-once` with its reason. */
+  readonly effects: readonly EffectSnapshot[];
 }
 
 const toolSchemaOf = (tool: AnyTool, maxResultSize: number): ToolSchemaSnapshot => {
@@ -115,5 +118,6 @@ export function workflowSnapshotOf(
     launches: launchesOfGraph(bundle.graph, bundle.arbiters),
     modelComponents: modelComponentRecordsOf(bundle),
     schemas: schemasOf(bundle, resolveTools(bundle, services)),
+    effects: effectsOfGraph(bundle.graph),
   };
 }

@@ -1,0 +1,102 @@
+import { DataKind, dataMapOf, ErasureAction } from "../../infrastructure/data-map.js";
+import { CANARY_MARK, type Canary, type ErasureStores, type RawRow } from "./erasure-data.js";
+
+/**
+ * The canary sweep (#1472): the raw rows of a backend, read for the canaries a plan planted — where each one is, which of a
+ * data map's payload and identity columns the plan reached, and which a store's rows still hold after an erasure.
+ */
+
+/** Where a canary was found: the collection and column of a raw row. */
+export interface Hit {
+  readonly canary: Canary;
+  readonly collection: string;
+  readonly column: string;
+}
+
+/** Every place of `rows` where one of `canaries` is (a canary is found as text inside a cell, a JSON document's too). */
+export function hitsOf(rows: readonly RawRow[], canaries: readonly Canary[]): readonly Hit[] {
+  return rows.flatMap(({ collection, cells }) =>
+    Object.entries(cells).flatMap(([column, text]) =>
+      canaries
+        .filter((canary) => text.includes(canary.text))
+        .map((canary) => ({ canary, collection, column })),
+    ),
+  );
+}
+
+/** The `collection.column` of every cell of `rows` that holds some canary. */
+export function plantedColumns(rows: readonly RawRow[]): ReadonlySet<string> {
+  return new Set(
+    rows.flatMap(({ collection, cells }) =>
+      Object.entries(cells)
+        .filter(([, text]) => text.includes(CANARY_MARK))
+        .map(([column]) => `${collection}.${column}`),
+    ),
+  );
+}
+
+const STORE_NAMES: readonly (keyof ErasureStores)[] = [
+  "leases",
+  "records",
+  "pausedExecutions",
+  "executionTrees",
+  "checkpointer",
+  "meshRequests",
+  "a2aTasks",
+  "a2aFiles",
+  "a2aDirectMessages",
+  "executionHistory",
+  "childQueue",
+  "fencedEffects",
+  "outboundCalls",
+];
+
+/** The columns a store's data map says hold a payload or an identity, in collections an erasure acts on. */
+export function sensitiveColumnsOf(stores: ErasureStores): readonly string[] {
+  const found = new Set<string>();
+  for (const name of STORE_NAMES) {
+    const store = stores[name];
+    const map = store === undefined ? undefined : dataMapOf(store.constructor);
+    for (const [collection, declared] of Object.entries(map?.collections ?? {})) {
+      if (declared.erasure === ErasureAction.Keep) continue;
+      for (const [column, kind] of Object.entries(declared.columns))
+        if (kind === DataKind.Payload || kind === DataKind.Identity)
+          found.add(`${collection}.${column}`);
+    }
+  }
+  return [...found].sort();
+}
+
+/**
+ * The columns the data map calls sensitive that no canary reached: the plan is blind there, so a store that forgets the
+ * column would pass. Each is a failure (AC1) unless the contract reviewed it as `unplantable`, with a reason.
+ */
+export const gapsOf = (
+  stores: ErasureStores,
+  rows: readonly RawRow[],
+  unplantable: ReadonlySet<string>,
+): readonly string[] => {
+  const planted = plantedColumns(rows);
+  return sensitiveColumnsOf(stores).filter(
+    (column) => !planted.has(column) && !unplantable.has(column),
+  );
+};
+
+/**
+ * The collections that hold an actor's identity (an `Identity` column or `actorColumns`): a leftover in one of them is never
+ * excused by a report's `notSelected` — an identity that outlives its erasure is a leak, said aloud or not.
+ */
+export function actorBearingOf(stores: ErasureStores): ReadonlySet<string> {
+  const found = new Set<string>();
+  for (const name of STORE_NAMES) {
+    const store = stores[name];
+    const map = store === undefined ? undefined : dataMapOf(store.constructor);
+    for (const [collection, declared] of Object.entries(map?.collections ?? {}))
+      if (
+        (declared.actorColumns ?? []).length > 0 ||
+        Object.values(declared.columns).includes(DataKind.Identity)
+      )
+        found.add(collection);
+  }
+  return found;
+}

@@ -1,0 +1,51 @@
+import { EXIT } from "./command-spec.js";
+import type { CommandDoc } from "./command-spec.js";
+import type { Category } from "./command-spec.js";
+
+/** What `agboss help eval diff | migrate-cases` says beyond the options (#1031). */
+type EvolveDoc = CommandDoc & { readonly category: Category };
+
+const EVAL_BASE = { layer: "eval", interactive: "headless" } as const;
+
+export const EVAL_EVOLVE_DOCS = {
+  "migrate-cases": {
+    ...EVAL_BASE,
+    category: "Bootstrap & Review",
+    description:
+      "Runs a script of yours over every record of the casesFrom datasets of a suite, a workflow or all suites and rewrites the datasets (JSONL lines it did not change stay byte for byte; YAML is written whole). It never signs and never keeps an approval over changed content: an item whose surface changed is stale until a person signs the batch with agboss eval approve, a renamed case is a new draft and the old one orphaned, a dropped case is orphaned until it is retired; a semantic change (expected, pauses, tools, judges, cohorts, ...) is signed under an approved intent change (#1449). The ledger, the signers' registry and gates.yaml are sealed for the run: a script that touches one is undone and the migration refused. Cases written in a suite's source are listed and not rewritten (agboss eval extract-cases makes them a dataset). Reports name cases and fields, never a value. --dry-run writes nothing.",
+    examples: [
+      {
+        command:
+          "agboss eval migrate-cases --suite refunds-eval-suite --transform scripts/rename-field.ts --dry-run --json",
+      },
+      { command: "agboss eval migrate-cases --all --transform scripts/rename-field.ts --json" },
+    ],
+    cost: "free",
+    network: "offline",
+    mutates: "writes-repo",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.language],
+    seeAlso: ["agboss eval extract-cases", "agboss eval review", "agboss eval approve"],
+  },
+  diff: {
+    ...EVAL_BASE,
+    category: "Run & Compare",
+    description:
+      "Compares two saved runs or compact baselines of one suite at the workflow's boundary (WorkflowStart to WorkflowFinish), so a refactoring that split or merged graph nodes still compares: each case by name, the pass rate of each cohort (an invariant may not fall), the cost, tokens, latency p50 and p95 and retry rate of the whole. Exit 5 when a case, a cohort or a Pareto budget regressed. With --base-snapshot (agboss describe --json, or agboss snapshots export, which counts the executions resting at each point) and --candidate-snapshot (agboss describe --json) it also says, for each point where an execution of the base build rests, whether the candidate build can continue it (the relation of ADR-0043, never a hash), by node and field, never a value. Reads files only: no application, no model.",
+    examples: [
+      { command: "agboss eval diff runs/before.json runs/after.json --json" },
+      {
+        command:
+          "agboss eval diff runs/before.json runs/after.json --base-snapshot live.json --candidate-snapshot candidate.json --json",
+      },
+    ],
+    cost: "free",
+    network: "offline",
+    mutates: "read-only",
+    exitCodes: [EXIT.ok, EXIT.usage, EXIT.quality],
+    seeAlso: [
+      "agboss eval show <run.json>",
+      "agboss snapshots export",
+      "agboss check --against <path>",
+    ],
+  },
+} as const satisfies Record<string, EvolveDoc>;

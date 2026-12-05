@@ -6,7 +6,7 @@ import {
 } from "@langchain/core/language_models/chat_models";
 import { AIMessage, AIMessageChunk, type BaseMessage } from "@langchain/core/messages";
 import { ChatGenerationChunk, type ChatResult } from "@langchain/core/outputs";
-import { TokenLimit, type ResolvedModelSettings } from "../../config/types.js";
+import type { ResolvedModelSettings } from "../../config/types.js";
 import { runModelCall, type ResilienceOptions } from "../calls/attempt-runner.js";
 import { systemClock } from "../../infrastructure/clock.js";
 import type { PromptCaching } from "../prompt-caching.js";
@@ -68,7 +68,7 @@ export class TransportChatModel extends BaseChatModel {
       ls_provider: provider,
       ls_model_name: settings.model,
       ls_temperature: settings.temperature,
-      ...(settings.maxTokens === TokenLimit.ModelMax ? {} : { ls_max_tokens: settings.maxTokens }),
+      ls_max_tokens: settings.maxTokens,
     };
   }
 
@@ -80,7 +80,7 @@ export class TransportChatModel extends BaseChatModel {
       messages: providerMessagesOf(messages, provider),
       tools: this.tools,
       temperature: settings.temperature,
-      maxTokens: settings.maxTokens === TokenLimit.ModelMax ? undefined : settings.maxTokens,
+      maxTokens: settings.maxTokens,
       reasoning,
       promptCaching,
     };
@@ -98,6 +98,7 @@ export class TransportChatModel extends BaseChatModel {
       provider,
       clock: resilience.clock ?? systemClock,
       timeout: resilience.timeout,
+      maxStreamDuration: resilience.maxStreamDuration,
       breaker: resilience.breaker,
     };
     const carrier = transportStreamCarrier(stream, this.requestOf(messages), signal, limits);

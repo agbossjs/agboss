@@ -10,7 +10,7 @@ import { hours } from "@agboss/core/units";
 import { ChargeResultDto } from "../dto/charge-result.dto.js";
 import { CreditApprovalDto } from "../dto/credit-approval.dto.js";
 import { CreditOrderDto } from "../dto/credit-order.dto.js";
-import { PaymentLedgerRepository } from "../repositories/payment-ledger.repository.js";
+import { PaymentLedgerWrites } from "../repositories/payment-ledger.repository.js";
 
 /**
  * Charges the customer's card for the order; reached from the router and from the approval. A
@@ -27,17 +27,18 @@ import { PaymentLedgerRepository } from "../repositories/payment-ledger.reposito
 @Action({
   name: "charge-card-action",
   description: "Charges the customer's card for the order",
+  effect: "idempotent",
   input: {
     order: CreditOrderDto,
     approval: optional(CreditApprovalDto), // present after ApprovalAgent
   },
   output: ChargeResultDto,
-  deps: [Idempotency, PaymentLedgerRepository],
+  deps: [Idempotency, PaymentLedgerWrites],
 })
 export class ChargeCardAction implements ActionHandler<ChargeCardAction> {
   constructor(
     private readonly idempotency: Idempotency,
-    private readonly paymentLedgerRepository: PaymentLedgerRepository,
+    private readonly paymentLedgerWrites: PaymentLedgerWrites,
   ) {}
 
   async execute(input: InputOf<ChargeCardAction>): Promise<OutputOf<ChargeCardAction>> {
@@ -47,7 +48,7 @@ export class ChargeCardAction implements ActionHandler<ChargeCardAction> {
       key: `credit:${applicationId}`,
       fingerprint: { customerId, total },
       ttl: hours(24),
-      execute: () => this.paymentLedgerRepository.recordCharge({ customerId, total }),
+      execute: () => this.paymentLedgerWrites.recordCharge({ customerId, total }),
     });
     return { chargeId: result.chargeId };
   }

@@ -72,7 +72,7 @@ export class ArchiveAgent {}
 Both take a `prompt` (a file, `inline(…)` or a list — none → the strategy's built-in prompt), a
 `model` and `modelProvider` (the cascade as for an agent; a chat model — a decision model is refused)
 and `summaryMaxTokens`, the summarising call's `max_tokens`, counted by the model's server
-(`TokenLimit.ModelMax` = what the model allows; reasoning is off on that call, so it does not spend
+(left out, the cascade's `defaults.models.maxTokens`; with neither it is `[limits.max-tokens-required]`; reasoning is off on that call, so it does not spend
 the same limit). The summary is cut at the limit → one "shorter" retry, then `StepError.Memory`
 (`memory`; `details.summaryMaxTokens`) — never a cut summary. Memory with neither `compaction` nor
 `compact()` keeps the window only.

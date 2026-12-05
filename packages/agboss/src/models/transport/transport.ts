@@ -88,8 +88,8 @@ export interface ModelProviderRequest {
   /** Empty when the caller binds none. */
   readonly tools: readonly ModelProviderToolDefinition[];
   readonly temperature: number;
-  /** `undefined` = `TokenLimit.ModelMax`: no ceiling of the framework's own. */
-  readonly maxTokens: number | undefined;
+  /** The output ceiling of the call (completion tokens; a reasoning budget is counted besides): always set, #1462. */
+  readonly maxTokens: number;
   /** The component's, else the provider's (`Reasoning.off()` when it sets none). */
   readonly reasoning: Reasoning;
   /** The component's, else the provider's (automatic caching where supported when it sets none). */

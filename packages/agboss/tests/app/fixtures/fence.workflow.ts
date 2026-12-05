@@ -26,6 +26,8 @@ import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart, toFinish } from "../../helpers/flow.js";
 import { RecoveryLog } from "../../infrastructure/fixtures/recovery.workflow.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
+import { seconds, hours } from "../../../src/units/index.js";
 
 /**
  * #471 — a release that stages an artifact in an external ledger, fenced by the step's lease: the
@@ -232,8 +234,12 @@ export async function release(
 }
 
 @Action({
+  timeout: hours(1),
   name: "release-action",
   description: "Stages the release in the ledger, fenced by the lease",
+  effect: "at-least-once",
+  reason:
+    "its ledger write is fenced by the lease but not keyed: a repeat after a takeover stages the release again",
   input: { message: WorkflowStartTextDto },
   output: ReceiptDto,
   deps: [ExecutionContext, ArtifactLedger],
@@ -258,6 +264,8 @@ export class StageQuery {
 @Tool({
   name: "stage-tool",
   description: "Stages an artifact in the ledger",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: StageQuery,
   output: StageQuery,
   deps: [ExecutionContext, ArtifactLedger],
@@ -277,6 +285,8 @@ export class StageTool {
 @Tool({
   name: "approved-stage-tool",
   description: "Stages an artifact once approved",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   approval: OwnerToolApproval,
   input: StageQuery,
   output: StageQuery,
@@ -335,10 +345,12 @@ export class BookingDto {
 }
 
 @Action({
+  timeout: hours(1),
   name: "unbook-action",
   description: "Undoes the booking under the lease",
+  effect: "idempotent",
   input: { booking: BookingDto },
-  deps: [ExecutionContext],
+  deps: [ExecutionContext, FencedEffectRepository],
 })
 export class UnbookAction {
   constructor(private readonly executionContext: ExecutionContext) {}
@@ -353,8 +365,11 @@ export class UnbookAction {
 }
 
 @Action({
+  timeout: hours(1),
   name: "book-action",
   description: "Books a slot; undone when the release fails",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: BookingDto,
   compensateWith: UnbookAction,
@@ -366,8 +381,10 @@ export class BookAction {
 }
 
 @Action({
+  timeout: hours(1),
   name: "failing-release-action",
   description: "Fails: the booking before it is undone",
+  effect: "read-only",
   input: { booking: BookingDto },
   output: ReceiptDto,
 })
@@ -399,6 +416,7 @@ export class BookedReleaseWorkflowFinish {}
 export class NotReleasedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "booked-release-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -436,6 +454,7 @@ export class ReleaseWorkflowFinish {}
 export class AgentReleaseWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "release-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

@@ -71,8 +71,10 @@ export class SecondVoterAgent {}
 export class VoteWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "voted-action",
   description: "The vote decided",
+  effect: "read-only",
   input: { task: TaskDto, votes: listOf(VoteDto) },
   output: VotedDto,
 })
@@ -91,8 +93,10 @@ export class VotedAction {
 export class VotedWorkflowFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "not-voted-action",
   description: "The vote did not come in time",
+  effect: "read-only",
   input: { task: TaskDto },
   output: NotVotedDto,
 })
@@ -111,6 +115,7 @@ export class NotVotedAction {
 export class NotVotedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "vote-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -157,6 +162,7 @@ export class MixedVotedWorkflowFinish {}
 export class MixedNotVotedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "mixed-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -184,8 +190,10 @@ export class MixedWorkflow {}
 export class VotingWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "voting-done-action",
   description: "Every item done",
+  effect: "read-only",
   input: { results: listOf(NotVotedDto, TaskDoneDto, VotedDto) },
   output: GroupDoneDto,
 })
@@ -206,6 +214,7 @@ export class VotingDoneWorkflowFinish {}
 
 /** One execution of the tree at work at a time. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "voting-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

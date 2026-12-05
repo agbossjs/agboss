@@ -282,8 +282,10 @@ export class ExpiryWorkflowFinish {}
 
 /** Records the answer the order goes on with. */
 @Action({
+  timeout: seconds(30),
   name: "record-expiry-action",
   description: "Records the decision",
+  effect: "read-only",
   input: { order: ExpiryOrderDto, decision: ExpiryDecisionDto },
   output: ExpiryDoneDto,
 })
@@ -297,8 +299,10 @@ export class RecordExpiryAction implements ActionHandler<RecordExpiryAction> {
 
 /** Records the director's decision: the escalation's own step. */
 @Action({
+  timeout: seconds(30),
   name: "record-escalated-action",
   description: "Records the director's decision",
+  effect: "read-only",
   input: { order: ExpiryOrderDto, decision: ExpiryDecisionDto },
   output: ExpiryDoneDto,
 })
@@ -315,6 +319,7 @@ export class RecordEscalatedAction implements ActionHandler<RecordEscalatedActio
 
 /** The manager has 24 hours; a pause that expires asks the director. */
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "expiry-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -342,6 +347,7 @@ export class ShortExpiryWorkflowStart {}
 
 /** The manager has 4 hours, not the 24 of the usual one: nothing catches the failure. */
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "short-expiry-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -356,8 +362,10 @@ export class ShortExpiryWorkflow {}
 
 /** The escalation of a slow desk (#1071): a step of 30 s on the injected clock (a model call, a slow tool). */
 @Action({
+  timeout: seconds(30),
   name: "slow-escalation-action",
   description: "Escalates, slowly",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { order: ExpiryOrderDto },
   output: ExpiryDoneDto,
   deps: [Clock],
@@ -382,6 +390,7 @@ export class SlowExpiryWorkflowStart {}
 
 /** The manager has 3 seconds; the failure goes to a 30 s escalation step. */
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "slow-expiry-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -404,6 +413,7 @@ export class ReviewerWorkflowStart {}
 
 /** A reviewer whose channel has no expiry handler: the expiry fails the run. */
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "reviewer-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -451,6 +461,7 @@ export class OwnerWorkflowStart {}
 
 /** The owner has 10 minutes: what an A2A caller is asked and may be too late to answer. */
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "owner-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -476,6 +487,7 @@ export class PlainWorkflowStart {}
 
 /** The director has no deadline: a pause of a role with no `expiresIn` and a run with no deadline never expires. */
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "plain-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

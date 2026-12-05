@@ -16,8 +16,8 @@ import {
   CheckedIdGenerator,
   Clock,
   IdGenerator,
+  clockEntriesOf,
   StoreClock,
-  StoreTimeSource,
 } from "../infrastructure/clock.js";
 import { IN_MEMORY_DATABASE } from "../infrastructure/in-memory-database.js";
 import { InMemoryDatabase } from "../infrastructure/in-memory-database.js";
@@ -43,8 +43,10 @@ import { applicationDeclarationOf, applicationsListing } from "./application.js"
 /** What the shared container of an application instance is built from besides its providers. */
 export interface ApplicationContainerSources {
   readonly modules: readonly ProviderModule[];
-  /** The instance's clock, created first (`clockOf`): every part of the instance reads it. */
+  /** The instance's clock, created first (`clockOf`): the runtime's — leases, rate limits, timeouts, waits. */
   readonly clock: Clock;
+  /** The business time (#884): what a component injecting `Clock` reads; absent = `clock`. */
+  readonly businessClock?: Clock | undefined;
   /** The time the stores decide a lease's expiry by (#533): a test's clock, else the database's. */
   readonly storeClock?: StoreClock | undefined;
   /**
@@ -87,8 +89,7 @@ export function applicationContainerOf(
   return {
     modules: sources.modules,
     core: new Map<Token, unknown>([
-      [Clock, clock],
-      [StoreClock, sources.storeClock ?? new StoreClock(StoreTimeSource.Database, clock)],
+      ...clockEntriesOf(sources, sources.storeClock),
       [IdGenerator, idGenerator],
       [IN_MEMORY_DATABASE, sources.database ?? new InMemoryDatabase()],
       ...settingsEntriesOf(sources.storage),

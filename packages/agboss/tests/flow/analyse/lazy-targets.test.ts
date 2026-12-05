@@ -94,6 +94,7 @@ describe("#1271b: a router with thunk targets is one router", () => {
 
   it("a thunk's route set is still checked against the flow: [router.routes-mismatch]", () => {
     @Workflow({
+      defaults: { models: { maxTokens: 1000 } },
       name: "lazy-mismatch-workflow",
       version: "1.0.0",
       historyTtl: Ttl.Forever,

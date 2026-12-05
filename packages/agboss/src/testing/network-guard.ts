@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import http from "node:http";
 import https from "node:https";
 import { syncBuiltinESMExports } from "node:module";
@@ -7,6 +8,11 @@ import { LiveCallBlockedError } from "./errors.js";
 export interface NetworkPolicy {
   readonly allowed: readonly string[];
   readonly onBlocked: (error: LiveCallBlockedError) => void;
+  /**
+   * A policy that opens hosts for every test (a loopback server a fixture started): consulted by a
+   * call of any test, besides the test's own policy. Its `onBlocked` is never called.
+   */
+  readonly isShared?: boolean;
 }
 
 const LOOPBACK = ["localhost", "127.0.0.1", "::1", "[::1]"];
@@ -16,19 +22,25 @@ const expand = (hosts: readonly string[]): string[] =>
   hosts.flatMap((host) => (LOOPBACK.includes(host) ? LOOPBACK : [host]));
 
 const active = new Set<NetworkPolicy>();
+/** The policy of the test whose code makes a call: concurrent tests never see each other's hosts. */
+const scope = new AsyncLocalStorage<NetworkPolicy>();
 let restore: (() => void) | undefined;
 
 /** A host one of the allowed hosts covers. */
 export const isHostAllowed = (allowed: readonly string[], host: string): boolean =>
   expand(allowed).includes(host);
 
-/** A request to a host no active test allows: the failure, reported to every active test. */
+/** A request to a host the calling test does not allow: the failure, reported to that test. */
 function blocked(host: string, via: string): LiveCallBlockedError | undefined {
-  if ([...active].some((policy) => isHostAllowed(policy.allowed, host))) return undefined;
+  const own = scope.getStore();
+  // a call made inside a test's scope answers to that test's policy (and the shared ones) alone;
+  // one made outside any scope (a timer an earlier test left) to every active test's
+  const judges = own === undefined ? [...active] : [own, ...[...active].filter((p) => p.isShared)];
+  if (judges.some((policy) => isHostAllowed(policy.allowed, host))) return undefined;
   const error = new LiveCallBlockedError({
     message: `${via} to ${host} — the network is blocked in tests; allow it with testWith(…, { allowNetwork: ["${host}"] })`,
   });
-  active.forEach((policy) => {
+  (own === undefined ? [...active] : [own]).forEach((policy) => {
     policy.onBlocked(error);
   });
   return error;
@@ -103,3 +115,32 @@ export function blockNetwork(policy: NetworkPolicy): () => void {
     }
   };
 }
+
+/**
+ * Runs `work` with the network blocked for it alone (every host but `policy.allowed`): calls it
+ * makes, and every async step it starts, answer to `policy` — a concurrent test's hosts are not
+ * its own. Nested in the same policy, it only runs.
+ */
+export async function withBlockedNetwork<TResult>(
+  policy: NetworkPolicy,
+  work: () => Promise<TResult>,
+): Promise<TResult> {
+  if (scope.getStore() === policy) return work();
+  const unblock = blockNetwork(policy);
+  try {
+    return await scope.run(policy, work);
+  } finally {
+    unblock();
+  }
+}
+
+/** A test's policy: the hosts it allows, a blocked call reported to the test's `book`. */
+export const testNetworkPolicy = (
+  allowed: readonly string[] | undefined,
+  book: { report(failure: Error): Error },
+): NetworkPolicy => ({
+  allowed: allowed ?? [],
+  onBlocked: (error) => {
+    book.report(error);
+  },
+});

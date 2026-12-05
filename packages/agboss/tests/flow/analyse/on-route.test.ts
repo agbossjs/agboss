@@ -18,6 +18,7 @@ import { Ttl } from "../../../src/index.js";
 /** #1278a: `.onRoute(subPath)` is the same choice as `.chooseOne(route(…)…)`, so the same graph. */
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "chat-on-route-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

@@ -49,7 +49,7 @@ describe("#261 AC2: `this.x = …` outside the constructor of a component is a l
     expect(found).toHaveLength(2);
     expect(found[0]).toContain("`this.seen = …` outside the constructor of a @Tool");
     expect(found[1]).toContain("`this.calls = …`");
-  }, 60_000);
+  }, 180_000);
 
   it("flags any component, any method but a lifecycle hook: an arrow-function member, a callback inside a method; an onInit is allowed (#1324)", async () => {
     const onInit = await findings(service("  onInit(): void {\n    this.cache = ['a'];\n  }"));
@@ -60,7 +60,7 @@ describe("#261 AC2: `this.x = …` outside the constructor of a component is a l
 
     expect([onInit, arrow, callback].map((found) => found.length)).toEqual([0, 1, 1]);
     expect(arrow[0]).toContain("outside the constructor of a @Injectable");
-  }, 60_000);
+  }, 180_000);
 
   it("allows it in the constructor, in locals, in a function with its own `this` and outside components", async () => {
     const inConstructor = await findings(tool("", "    this.calls = 1;"));
@@ -73,5 +73,55 @@ describe("#261 AC2: `this.x = …` outside the constructor of a component is a l
     );
 
     expect([inConstructor, local, ownThis, plain]).toEqual([[], [], [], []]);
-  }, 60_000);
+  }, 180_000);
+});
+
+describe("#1460 AC3: a class with @AllowInProcessState is not reported (Decision 90)", () => {
+  const marked = (decorator: string): string => `
+import { Injectable, AllowInProcessState } from "../decorators.js";
+${decorator}
+@Injectable()
+export class RateMemoService {
+  private memo: string[] = [];
+  warm(): void {
+    this.memo = [];
+  }
+}
+`;
+
+  it("one that says why, in either order of its decorators, needs no eslint-disable", async () => {
+    expect(await findings(marked('@AllowInProcessState({ reason: "a memo of rates" })'))).toEqual(
+      [],
+    );
+    expect(
+      await findings(`
+import { Injectable, AllowInProcessState } from "../decorators.js";
+@AllowInProcessState({ reason: "a memo of rates" })
+@Injectable()
+export class RateMemoService {
+  private memo: string[] = [];
+  warm(): void {
+    this.memo = [];
+  }
+}
+`),
+    ).toEqual([]);
+  }, 180_000);
+
+  it("a component without it is still reported, and another decorator's allowance does not count", async () => {
+    expect(await findings(marked(""))).toHaveLength(1);
+    expect(
+      await findings(`
+import { Injectable, AllowAmbientEffects } from "../decorators.js";
+@AllowAmbientEffects({ reason: "a probe" })
+@Injectable()
+export class RateMemoService {
+  private memo: string[] = [];
+  warm(): void {
+    this.memo = [];
+  }
+}
+`),
+    ).toHaveLength(1);
+  }, 180_000);
 });

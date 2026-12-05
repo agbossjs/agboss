@@ -5,6 +5,7 @@
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { describe, expect, it } from "vitest";
 import { applicationOf } from "../../src/application/assemble.js";
+import { assemblyWarningsOf } from "../../src/application/start-log.js";
 import {
   StoreClock,
   ExecutionLeaseRepository,
@@ -18,6 +19,7 @@ import {
 } from "../../src/index.js";
 import { IN_MEMORY_DATABASE } from "../../src/infrastructure/in-memory-database.js";
 import {
+  leaseCheckReasonOf,
   optsOutOfLeaseCheck,
   storeDescriptorOf,
 } from "../../src/infrastructure/store-descriptor.js";
@@ -105,5 +107,95 @@ describe("#825: a static store that is no StoreDescriptor", () => {
       backend: undefined,
       leaseCheck: LeaseCheck.Atomic,
     });
+  });
+});
+
+@Injectable({ deps: DEPS })
+class SilentOptOutEffects extends InMemoryFencedEffectRepository {
+  static override readonly store = declared({
+    backend: "in-memory",
+    leaseCheck: LeaseCheck.WithoutDoubleChargeProtection,
+  });
+}
+
+@Injectable({ deps: DEPS })
+class BlankReasonEffects extends InMemoryFencedEffectRepository {
+  static override readonly store = declared({
+    backend: "in-memory",
+    leaseCheck: LeaseCheck.WithoutDoubleChargeProtection,
+    leaseCheckReason: "  ",
+  });
+}
+
+@Injectable({ deps: DEPS })
+class ReasonedOptOutEffects extends InMemoryFencedEffectRepository {
+  static override readonly store: StoreDescriptor = {
+    backend: "in-memory",
+    leaseCheck: LeaseCheck.WithoutDoubleChargeProtection,
+    leaseCheckReason: "the ledger is a read replica: a late write is reconciled by the nightly job",
+  };
+}
+
+@Injectable({ deps: DEPS })
+class ReasonOnAtomicEffects extends InMemoryFencedEffectRepository {
+  static override readonly store = declared({
+    backend: "in-memory",
+    leaseCheck: LeaseCheck.Atomic,
+    leaseCheckReason: "not an opt-out",
+  });
+}
+
+@Injectable({ deps: DEPS })
+class NumberReasonEffects extends InMemoryFencedEffectRepository {
+  static override readonly store = declared({
+    backend: "in-memory",
+    leaseCheck: LeaseCheck.WithoutDoubleChargeProtection,
+    leaseCheckReason: 7,
+  });
+}
+
+describe("#1455 (Decision 104): an opt-out of the atomic lease check says why", () => {
+  it.each([SilentOptOutEffects, BlankReasonEffects])(
+    "%o without a non-empty leaseCheckReason is [application.lease-check-not-atomic], an error at assembly",
+    async (store) => {
+      const found = (await codesOf([store])).filter((line) =>
+        line.startsWith("[application.lease-check-not-atomic]"),
+      );
+
+      expect(found).toHaveLength(1);
+      expect(found[0]).toContain(
+        `${store.name} declares LeaseCheck.WithoutDoubleChargeProtection without a leaseCheckReason`,
+      );
+    },
+  );
+
+  it("with a reason it assembles, the start warns and the warning carries the reason", async () => {
+    expect((await codesOf([ReasonedOptOutEffects])).join("\n")).not.toContain(
+      "lease-check-not-atomic",
+    );
+    const app = await applicationOf(storesApplication([ReasonedOptOutEffects]));
+    expect(
+      assemblyWarningsOf(app)
+        .map((warning) => `${warning.code} ${warning.message}`)
+        .join("\n"),
+    ).toMatch(/application\.lease-check-not-atomic .*the ledger is a read replica/u);
+  });
+
+  it("a reason on a store that does not opt out, or one that is no text, is a descriptor error", async () => {
+    expect(await codesOf([ReasonOnAtomicEffects])).toContainEqual(
+      `[application.store-descriptor-invalid] ReasonOnAtomicEffects's static store gives a leaseCheckReason without opting out of the lease check: declare static store: StoreDescriptor = { backend: "postgres" } (leaseCheck: LeaseCheck.WithoutDoubleChargeProtection only to opt out)`,
+    );
+    expect(await codesOf([NumberReasonEffects])).toContainEqual(
+      `[application.store-descriptor-invalid] NumberReasonEffects's static store names a leaseCheckReason that is no text (number): declare static store: StoreDescriptor = { backend: "postgres" } (leaseCheck: LeaseCheck.WithoutDoubleChargeProtection only to opt out)`,
+    );
+  });
+
+  it("the reason is read trimmed; none or blank reads as none", () => {
+    expect(leaseCheckReasonOf(ReasonedOptOutEffects)).toBe(
+      "the ledger is a read replica: a late write is reconciled by the nightly job",
+    );
+    expect(leaseCheckReasonOf(BlankReasonEffects)).toBeUndefined();
+    expect(leaseCheckReasonOf(SilentOptOutEffects)).toBeUndefined();
+    expect(leaseCheckReasonOf(FencedEffectRepository)).toBeUndefined();
   });
 });

@@ -21,13 +21,14 @@ describe("executeAgent writes Terns", () => {
   it("records a failed run too", async () => {
     const deps = await fakeDeps({});
 
-    await expect(runText("Anything", deps)).rejects.toThrow();
-
-    const [turn] = await deps.turns.unscored("test-bundle-workflow", undefined, 10);
-    expect(turn).toBeUndefined();
-    expect((await deps.turns.summary("test-bundle-workflow"))[0]).toMatchObject({
-      turns: 1,
-      scored: 0,
+    const threadId = await deps.turns.createThread({
+      workflow: "test-bundle-workflow",
+      tenantId: "default",
     });
+
+    await expect(runText("Anything", deps, { threadId })).rejects.toThrow();
+
+    const turns = await deps.turns.lastTurns("default", threadId, 10);
+    expect(turns.map((turn) => turn.status)).toEqual(["failed"]);
   });
 });

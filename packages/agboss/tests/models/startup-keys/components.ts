@@ -1,4 +1,4 @@
-import { hours, days } from "../../../src/units/index.js";
+import { hours, days, seconds } from "../../../src/units/index.js";
 import {
   Agent,
   CompactionStrategy,
@@ -8,19 +8,15 @@ import {
   InputGuardrail,
   FileView,
   Judge,
-  JudgeModel,
   ModelFiles,
-  JudgeVerdict,
   PiiKind,
   PiiPolicy,
   Router,
   Tool,
-  TokenLimit,
   Workflow,
   WorkflowFinish,
   WorkflowStart,
   type Class,
-  type JudgeHandler,
   inline,
   ToolApproval,
   PauseRespondent,
@@ -71,13 +67,9 @@ export function everyKindWorkflows(
     model: models.judges,
     modelProvider: providers.judges,
     output: PlainTextDto,
-    deps: [JudgeModel],
+    prompt: inline("The reply is polite."),
   })
-  class ToneJudge implements JudgeHandler<PlainTextDto> {
-    judge(): Promise<JudgeVerdict> {
-      return Promise.resolve(JudgeVerdict.passed());
-    }
-  }
+  class ToneJudge {}
   @RagReranker({
     name: "docs-reranker",
     description: "Reranks",
@@ -137,6 +129,7 @@ export function everyKindWorkflows(
   @Tool({
     name: "file-note-tool",
     description: "Files a note",
+    effect: "read-only",
     input: NoteDto,
     output: AnswerDto,
     approval: NoteToolApproval,
@@ -254,7 +247,8 @@ export function everyKindWorkflows(
         .onRoute(toAgent(DeskMaskerAgent).toFinish(DeskFinish)),
     ],
     defaults: {
-      models: { temperature: 0, maxTokens: TokenLimit.ModelMax },
+      actions: { timeout: seconds(30) },
+      models: { temperature: 0, maxTokens: 1000 },
       router: { model: models.defaults },
       // the built-in transcriber of files is a model use of its own (#899)
       files: { transcriptionModel: models.fileTranscribers, redactionModel: models.fileMaskers },

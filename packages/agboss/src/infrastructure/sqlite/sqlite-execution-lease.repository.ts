@@ -15,8 +15,8 @@ import {
   type TreeMarks,
 } from "../execution-lease.repository.js";
 import type { InterruptMode } from "../../app/interrupt-types.js";
-import { SqliteClusterMirror } from "./sqlite-cluster-mirror.js";
-import { pauseMarksOf, pausedOn, reclaimedFenceSql, unpausedOn } from "./sqlite-pause.js";
+import { SqliteErasureLeases } from "./sqlite-erasure-leases.js";
+import { pauseMarksOf, pausedOn, reclaimedUnderFence, unpausedOn } from "./sqlite-pause.js";
 import { marksOf, stopModeOf, stopRequestedOn } from "./sqlite-stop.js";
 import type { NewStatusTransition } from "../../turns/index.js";
 import type { ExecutionTree } from "../execution-tree.repository.js";
@@ -51,6 +51,9 @@ const sameLease = ({ tenantId, rootExecutionId, holderInstanceId, token }: Execu
 /** `sameLease`, then the time (ms) it must still be live at: `HELD_BY`'s parameters. */
 const heldBy = (lease: ExecutionLease, now: number) => [...sameLease(lease), now] as const;
 
+const RECLAIM = `UPDATE execution_leases SET lease_epoch = lease_epoch + 1, expires_at = ?,
+  yielded = 0 WHERE ${HELD_BY}`;
+
 const LeaseRow = z.object({
   holder_instance_id: z.string(),
   lease_epoch: z.number(),
@@ -74,12 +77,12 @@ const isRefused = ({ released, expires_at }: z.infer<typeof LeaseRow>, now: numb
  * take, renewal and yield answers the time left. Listed in `@Application({ providers })`.
  */
 @Injectable({ deps: [SqliteConnection, StoreClock, ApplicationContext] })
-export class SqliteExecutionLeaseRepository extends SqliteClusterMirror {
+export class SqliteExecutionLeaseRepository extends SqliteErasureLeases {
   static override readonly store: StoreDescriptor = { backend: "sqlite" };
 
   constructor(
     connection: SqliteConnection,
-    private readonly clock: Pick<StoreClock, "now">,
+    protected readonly clock: Pick<StoreClock, "now">,
     private readonly applicationContext: ApplicationContext,
   ) {
     super(connection);
@@ -91,9 +94,11 @@ export class SqliteExecutionLeaseRepository extends SqliteClusterMirror {
 
   /** Loaded on first use (#591): the root import stays as it was. */
   async claimExecutionId(identity: ExecutionIdentity): Promise<boolean> {
-    const { savedExecutionId } = await lazyLoad(import("./sqlite-execution-ids.js"));
+    const { claimedWithKeys } = await lazyLoad(import("./sqlite-erasure-claim.js"));
     // after the await the gate no longer covers this call: served again (sqlite-served.ts)
-    return this.connection.serve(() => savedExecutionId(this.connection, identity));
+    return this.connection.serve(() =>
+      this.connection.transaction(() => claimedWithKeys(this.connection.database, identity)),
+    );
   }
 
   acquire(
@@ -126,7 +131,7 @@ export class SqliteExecutionLeaseRepository extends SqliteClusterMirror {
       };
       database
         .prepare(
-          // an upsert, never a replace: the row's cancel mark stays (#1117)
+          // an upsert, never a replace (the epoch is read and written in one transaction)
           `INSERT INTO execution_leases (tenant_id, root_execution_id,
            holder_instance_id, lease_epoch, expires_at, released, yielded)
            VALUES (?, ?, ?, ?, ?, 0, 0)
@@ -235,16 +240,11 @@ export class SqliteExecutionLeaseRepository extends SqliteClusterMirror {
   ): Promise<ExecutionLease | undefined> {
     const now = this.clock.now().getTime();
     const expiresAt = now + duration;
-    const { changes } = this.connection.database
-      .prepare(
-        // one statement: under an `Immediate` pause the new token inherits the fence (#1341c)
-        `UPDATE execution_leases SET lease_epoch = lease_epoch + 1, expires_at = ?, yielded = 0,
-         ${reclaimedFenceSql("lease_epoch + 1")}
-         WHERE ${HELD_BY}`,
-      )
-      .run(expiresAt, ...heldBy(executionLease, now));
-    if (Number(changes) !== 1) return Promise.resolve(undefined);
     const { tenantId, rootExecutionId, holderInstanceId, token } = executionLease;
+    const isReclaimed = reclaimedUnderFence(this.connection, executionLease, () =>
+      this.connection.database.prepare(RECLAIM).run(expiresAt, ...heldBy(executionLease, now)),
+    );
+    if (!isReclaimed) return Promise.resolve(undefined);
     const reclaimed = { tenantId, rootExecutionId, holderInstanceId, token: token + 1 };
     return Promise.resolve({ ...reclaimed, expiresAt: new Date(expiresAt), remaining: duration });
   }

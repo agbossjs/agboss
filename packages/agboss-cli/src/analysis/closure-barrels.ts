@@ -1,5 +1,5 @@
 import ts from "typescript";
-import { importedNameOf } from "./closure-imports.js";
+import { aliasDeclarationOf, importedNameOf } from "./closure-imports.js";
 import { importTargetOf } from "./module-graph.js";
 import type { SourceProject } from "./source-project.js";
 
@@ -31,16 +31,14 @@ export function aliasChainFiles(project: SourceProject, symbol: ts.Symbol): ts.S
     !seen.has(current)
   ) {
     seen.add(current);
-    const declaration = current.declarations?.[0];
-    if (declaration !== undefined) {
-      files.push(declaration.getSourceFile());
-      const imported = importedNameOf(declaration);
-      const module =
-        imported === undefined
-          ? undefined
-          : projectFileOf(project, declaration.getSourceFile(), imported.specifier);
-      if (module !== undefined) files.push(module);
-    }
+    const declaration = aliasDeclarationOf(current);
+    files.push(declaration.getSourceFile());
+    const imported = importedNameOf(declaration);
+    const module =
+      imported === undefined
+        ? undefined
+        : projectFileOf(project, declaration.getSourceFile(), imported.specifier);
+    if (module !== undefined) files.push(module);
     current = project.checker.getImmediateAliasedSymbol(current);
   }
   return files;
@@ -53,11 +51,14 @@ export function starPathFiles(
   targets: ReadonlySet<ts.SourceFile>,
 ): ts.SourceFile[] {
   const through: ts.SourceFile[] = [];
-  const visited = new Set<ts.SourceFile>();
+  // what each file was found to lead to: a file two paths pass through leads where it led the first time
+  const leads = new Map<ts.SourceFile, boolean>();
   const reaches = (file: ts.SourceFile): boolean => {
     if (targets.has(file)) return true;
-    if (visited.has(file)) return false;
-    visited.add(file);
+    const known = leads.get(file);
+    if (known !== undefined) return known;
+    // a path that comes back to a file it is still walking leads nowhere new
+    leads.set(file, false);
     let found = false;
     for (const statement of file.statements) {
       if (!ts.isExportDeclaration(statement) || statement.moduleSpecifier === undefined) continue;
@@ -65,6 +66,7 @@ export function starPathFiles(
       const next = projectFileOf(project, file, statement.moduleSpecifier.text);
       if (next !== undefined && reaches(next)) found = true;
     }
+    leads.set(file, found);
     if (found) through.push(file);
     return found;
   };

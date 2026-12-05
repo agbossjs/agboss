@@ -19,6 +19,8 @@ import { assemblyWarningsOf, warningText, type AssemblyWarning } from "../applic
 import { budgetOf, BudgetScope, type BudgetMeta } from "../budgets/budget.js";
 import type { Class } from "../components/injection.js";
 import { tokenName } from "../components/injection.js";
+import { allowanceLines, describedAllowancesOf, type DescribedAllowance } from "./allowances.js";
+import { dataMapLines, describedDataMapsOf, type DescribedDataMap } from "./data-map.js";
 import { modelProvidersOfApplication, type DescribedModelProvider } from "./model-providers.js";
 import { listenersOf, channelListenerOf } from "../pause/channel-listener.js";
 
@@ -63,6 +65,10 @@ export interface ApplicationFacts {
   /** Every workflow it runs: the listed ones, then the children they launch. */
   readonly workflows: readonly string[];
   readonly implementations: readonly ImplementationChoice[];
+  /** What each store keeps of a person (#1470): its collections, how erasure treats them, the keys they carry. */
+  readonly dataMap: readonly DescribedDataMap[];
+  /** What any component of the application allowed (#1460, Decision 90): `@AllowAmbientEffects` and `@AllowInProcessState`, each with its reason. */
+  readonly allowances: readonly DescribedAllowance[];
   /** `@Application({ storage })` (#1321): each storage component with its driver; absent = none declared. */
   readonly storage?: readonly DescribedStorage[];
   readonly modelProviders: readonly DescribedModelProvider[];
@@ -102,7 +108,7 @@ function executionBudgetOf(
 }
 
 /**
- * The assembly warnings of an application (`agboss check`, errors under `--strict`): its budgets on
+ * The assembly warnings of an application (`agboss check`, errors under `language: { warnings: error }`): its budgets on
  * an in-memory ledger, its pauses in memory.
  */
 export const applicationWarningsOf = (
@@ -120,14 +126,20 @@ export function describedApplicationOf(assembled: AssembledApplication): Applica
     workflows: assembled.workflows.map((workflow) => workflow.graph.type),
     budgetOverlays: assembled.budgetOverlays,
   }).flatMap((budget) => budgetOf(budget) ?? []);
+  const implementations = implementationsOf(
+    assembled.providers,
+    assembled.storage === undefined ? undefined : storageProvidersOf(assembled.storage).owned,
+  );
   return {
     name: assembled.name,
     version: assembled.version,
     workflows: assembled.workflows.map((workflow) => workflow.config.name),
-    implementations: implementationsOf(
-      assembled.providers,
-      assembled.storage === undefined ? undefined : storageProvidersOf(assembled.storage).owned,
+    implementations,
+    dataMap: describedDataMapsOf(
+      implementations,
+      assembled.workflows.flatMap((workflow) => workflow.ragClasses ?? []),
     ),
+    allowances: describedAllowancesOf(assembled),
     ...(assembled.storage === undefined ? {} : { storage: storageLinesOf(assembled.storage) }),
     modelProviders: modelProvidersOfApplication(assembled),
     budgets: budgets.map((meta) => describedBudget(meta, nameOf)),
@@ -220,6 +232,8 @@ export function applicationLines(described: ApplicationFacts): string[] {
         ]),
     "implementations",
     ...described.implementations.map((choice) => `  ${implementationLine(choice)}`),
+    ...dataMapLines(described.dataMap),
+    ...allowanceLines(described.allowances),
     "model providers",
     ...described.modelProviders.map(modelProviderLine),
     ...budgetLines(described),

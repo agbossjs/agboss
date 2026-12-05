@@ -1,6 +1,8 @@
-import { readdirSync } from "node:fs";
-import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
+import { isAbsolute, relative, resolve } from "node:path";
 import ts from "typescript";
+import { strictConfigOf } from "./source-config.js";
+
+export { SourceConfigError, type SourceConfigFailure } from "./source-config.js";
 
 /**
  * The source analysis every static check reads (#997, wave 1a): a project's TypeScript sources
@@ -13,9 +15,12 @@ import ts from "typescript";
 export interface SourceProjectOptions {
   /** The project's root directory: every path the analysis tells is POSIX and relative to it. */
   readonly root: string;
-  /** The `tsconfig` to take compiler options and files from, relative to `root`; default `tsconfig.json` when present. */
+  /**
+   * The `tsconfig` to take compiler options and files from, relative to `root`; default `tsconfig.json` in `root`, never one above it.
+   * It has to be there, be read and be parsed, else a `SourceConfigError`: nothing is read with options that were guessed.
+   */
   readonly tsconfig?: string;
-  /** The files to start from, relative to `root`; default: the `tsconfig`'s, else every `.ts` under `root`. */
+  /** The files to start from, relative to `root`; default: the `tsconfig`'s. */
   readonly files?: readonly string[];
 }
 
@@ -34,59 +39,32 @@ export interface SourceProject {
   readonly pathOf: (file: ts.SourceFile) => string | undefined;
 }
 
-const DEFAULT_OPTIONS: ts.CompilerOptions = {
-  target: ts.ScriptTarget.ES2022,
-  module: ts.ModuleKind.NodeNext,
-  moduleResolution: ts.ModuleResolutionKind.NodeNext,
-  experimentalDecorators: true,
-  skipLibCheck: true,
-  noEmit: true,
-  types: [],
-};
+/** The compiler options and root files of the project's tsconfig, read whole (a `SourceConfigError` when it cannot be). */
+const configOf = (
+  root: string,
+  path: string | undefined,
+): Pick<ts.ParsedCommandLine, "options" | "fileNames"> =>
+  strictConfigOf(root, path ?? "tsconfig.json");
 
-const isSkipped = (name: string): boolean =>
-  name === "node_modules" || name === "dist" || name.startsWith(".");
+/** The path of `name` from `root`, POSIX. */
+export const fromRoot = (root: string, name: string): string =>
+  relative(root, name).split("\\").join("/");
 
-/** Every `.ts` source under `dir`, absolute. */
-function walk(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    if (isSkipped(entry.name)) return [];
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return walk(path);
-    return /\.(ts|tsx)$/.test(entry.name) && !entry.name.endsWith(".d.ts") ? [path] : [];
-  });
-}
+/** Whether a POSIX path from the root lies outside it, or under a `node_modules`. */
+export const isOutside = (path: string): boolean =>
+  isAbsolute(path) || path.startsWith("..") || path.split("/").includes("node_modules");
 
-/** The compiler options and root files of the `tsconfig` at `path`, else the defaults. */
-function configOf(root: string, path: string | undefined): ts.ParsedCommandLine {
-  const found =
-    path === undefined
-      ? ts.findConfigFile(root, (file) => ts.sys.fileExists(file))
-      : resolve(root, path);
-  const read =
-    found === undefined ? undefined : ts.readConfigFile(found, (file) => ts.sys.readFile(file));
-  if (found === undefined || read?.config === undefined)
-    return { options: DEFAULT_OPTIONS, fileNames: walk(root), errors: [] };
-  const parsed = ts.parseJsonConfigFileContent(
-    read.config,
-    ts.sys,
-    dirname(found),
-    undefined,
-    found,
-  );
-  return { ...parsed, options: { ...parsed.options, noEmit: true } };
-}
+/** The name of a declaration file: `a.d.ts`, `a.d.mts`, `a.d.cts`. */
+const DECLARATION_FILE = /\.d\.[cm]?ts$/;
 
 /** Whether a file is a TypeScript source (not a declaration) outside `root` or under `node_modules`. */
 function isForeignSource(root: string, name: string): boolean {
-  if (/\.d\.[cm]?ts$/.test(name) || !/\.[cm]?tsx?$/.test(name)) return false;
-  const path = relative(root, name).split("\\").join("/");
-  return isAbsolute(path) || path.startsWith("..") || path.split("/").includes("node_modules");
+  if (DECLARATION_FILE.test(name) || !/\.[cm]?tsx?$/.test(name)) return false;
+  return isOutside(fromRoot(root, name));
 }
 
-/** The compiler options a parsed and bound source file depends on (the compiler's own list, plus `strict`). */
+/** The compiler options a parsed and bound source file depends on (the compiler's own list, plus `strict`; the target is in the file's own parse options). */
 const FILE_AFFECTING: readonly (keyof ts.CompilerOptions)[] = [
-  "target",
   "module",
   "jsx",
   "importHelpers",
@@ -116,16 +94,13 @@ function parsedKey(
   file: ts.ScriptTarget | ts.CreateSourceFileOptions,
 ): string {
   const settings = FILE_AFFECTING.map((key) => options[key]);
-  const parse =
-    typeof file === "number"
-      ? [file]
-      : [file.languageVersion, file.impliedNodeFormat, file.jsDocParsingMode];
-  return JSON.stringify([name, settings, parse]);
+  // the version a file is parsed for, alone or with the format of its module and how its comments are read
+  return JSON.stringify([name, settings, file]);
 }
 
 /** A compiler host that never parses a foreign source, and parses any other file once per text. */
 function hostOf(root: string, options: ts.CompilerOptions): ts.CompilerHost {
-  const host = ts.createCompilerHost(options, true);
+  const host = ts.createCompilerHost(options);
   host.getSourceFile = (name, file, onError) => {
     // a source outside the project (a sibling package's, a dependency's) is never analysed: it is
     // not parsed either, which keeps a project that imports a framework from its sources cheap
@@ -146,29 +121,12 @@ function hostOf(root: string, options: ts.CompilerOptions): ts.CompilerHost {
 }
 
 /** Whether a file is the project's own source, as `pathOf` tells it: inside `root`, not under `node_modules`, not a declaration file. */
-function isOwnSource(root: string, name: string): boolean {
-  const path = relative(root, name).split("\\").join("/");
-  return (
-    !/\.d\.[cm]?ts$/.test(name) &&
-    !isAbsolute(path) &&
-    !path.startsWith("..") &&
-    !path.split("/").includes("node_modules")
-  );
-}
+const isOwnSource = (root: string, name: string): boolean =>
+  !DECLARATION_FILE.test(name) && !isOutside(fromRoot(root, name));
 
-/** The specifiers each file was last read to write, with its text: a file read again unchanged is not scanned again. */
-const SCANNED = new Map<
-  string,
-  { readonly text: string; readonly specifiers: readonly string[] }
->();
-
-function specifiersIn(file: string, text: string): readonly string[] {
-  const known = SCANNED.get(file);
-  if (known?.text === text) return known.specifiers;
-  const specifiers = ts.preProcessFile(text, true, true).importedFiles.map((one) => one.fileName);
-  SCANNED.set(file, { text, specifiers });
-  return specifiers;
-}
+/** The module specifiers a text writes, read without parsing it. */
+const specifiersIn = (text: string): readonly string[] =>
+  ts.preProcessFile(text, true, true).importedFiles.map((one) => one.fileName);
 
 /**
  * Every module specifier written in the project's own sources the start files reach, read without
@@ -188,7 +146,7 @@ export function reachedSpecifiers(options: SourceProjectOptions): ReadonlySet<st
   for (const file of seen) {
     const text = ts.sys.readFile(file);
     if (text === undefined) continue;
-    for (const fileName of specifiersIn(file, text)) {
+    for (const fileName of specifiersIn(text)) {
       found.add(fileName);
       const resolved = ts.resolveModuleName(
         fileName,
@@ -212,15 +170,9 @@ export function openSourceProject(options: SourceProjectOptions): SourceProject 
   const host = hostOf(root, config.options);
   const program = ts.createProgram({ rootNames: roots, options: config.options, host });
   const pathOf = (file: ts.SourceFile): string | undefined => {
-    const path = relative(root, file.fileName).split("\\").join("/");
-    const own =
-      !isAbsolute(path) &&
-      !path.startsWith("..") &&
-      !path.split("/").includes("node_modules") &&
-      !file.isDeclarationFile;
-    return own && !program.isSourceFileFromExternalLibrary(file)
-      ? posix.normalize(path)
-      : undefined;
+    const path = fromRoot(root, file.fileName);
+    const own = !isOutside(path) && !file.isDeclarationFile;
+    return own && !program.isSourceFileFromExternalLibrary(file) ? path : undefined;
   };
   const files = program
     .getSourceFiles()

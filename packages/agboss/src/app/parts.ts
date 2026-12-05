@@ -1,3 +1,5 @@
+import type { Milliseconds } from "../units/index.js";
+import type { Clock } from "../infrastructure/clock.js";
 import { ConfigError } from "../core/error-families/config-errors.js";
 import { ComponentOptions } from "../components/component-options.js";
 import { BranchErrors } from "../flow/runtime/launch/branch-end.js";
@@ -59,14 +61,12 @@ export function knows(lookup: (name: string) => AnyTool, name: string): boolean 
   }
 }
 
-/** Eval / replay: a Jev judge, its spend counted in the application's budgets. */
+/** The evaluation's stores and gateway: its judge calls count in the application's budgets. */
 export const evaluationFor = (
-  bundle: AssembledWorkflow,
   stores: Pick<EvalDeps, "turns" | "budgets">,
   gateway: ModelGateway,
 ): EvalDeps => ({
   ...stores,
-  judge: defaultRouterOf("judge", bundle.config, gateway),
   gateway,
 });
 
@@ -77,7 +77,9 @@ export const servicesFor = (
   contexts: RuntimeContexts,
   container: ContainerOptions,
   pricing: ModelPricing,
+  clock?: Clock,
 ): WorkflowServices => ({
+  ...(clock === undefined ? {} : { clock }),
   router: (name) => defaultRouterOf(name, bundle.config, gateway),
   decide: decisionServiceOf(bundle, gateway),
   contexts,
@@ -124,11 +126,19 @@ export const guardrailsFor = (
   gateway: ModelGateway,
   pricing: ModelPricing,
 ): GuardrailRuntime =>
-  flowGuardrailRuntime(bundle.guardrails, bundle.resolve(services), {
-    gateway,
-    chatDefaults: config.defaults.models,
-    chatModelSettings: chatModelSettingsOf(pricing),
-  });
+  flowGuardrailRuntime(
+    bundle.guardrails,
+    bundle.resolve(services),
+    {
+      gateway,
+      chatDefaults: config.defaults.models,
+      chatModelSettings: chatModelSettingsOf(pricing),
+    },
+    {
+      timeout: config.defaults.actions?.timeout as Milliseconds | undefined,
+      clock: services.clock,
+    },
+  );
 
 /** The workflow's guardrails (#120) and its tool interceptors (#384), their classes from its container. */
 export const policiesFor = (

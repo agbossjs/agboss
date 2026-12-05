@@ -10,7 +10,7 @@ import { ChannelOutcome } from "../../src/channels/channel-outcome.js";
 import { PiiAction, PiiPolicy, type PiiMatch, type PiiPolicyHandler } from "../../src/pii/index.js";
 import {
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   type JudgeHandler,
 } from "../../src/components/judge-decorators.js";
@@ -34,7 +34,7 @@ import {
   Plain as PlainAgent,
   applicationWith,
 } from "./fixture/deps-contract.workflow.js";
-import { days } from "../../src/units/index.js";
+import { days, seconds } from "../../src/units/index.js";
 import { PauseRespondent } from "../../src/pause/respondent.js";
 import { TestDecisionsModelProvider } from "../../src/testing/test-model-provider.js";
 
@@ -66,7 +66,14 @@ class NeedsPolicy implements PiiPolicyHandler {
   }
 }
 
-@Action({ name: "needs-action", description: "Needs", deps: [MISSING] })
+@Action({
+  timeout: seconds(30),
+  name: "needs-action",
+  description: "Needs",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
+  deps: [MISSING],
+})
 class NeedsAction {
   constructor(readonly value: string) {}
   execute(): Promise<void> {
@@ -99,6 +106,7 @@ class Approved {
 @Tool({
   name: "approved-tool",
   description: "d",
+  effect: "read-only",
   input: Approved,
   output: Approved,
   approval: NeedsToolApproval,
@@ -112,7 +120,13 @@ class ApprovedTool {
 @Agent({ name: "approving-agent", description: "d", model: "test/a", tools: [ApprovedTool] })
 class ApprovingAgent {}
 
-@Judge({ name: "needs-judge", model: "test/j", output: PlainTextDto, deps: [MISSING, JudgeModel] })
+@Judge({
+  maxModelCalls: 4,
+  name: "needs-judge",
+  model: "test/j",
+  output: PlainTextDto,
+  deps: [MISSING, JudgeChatModel],
+})
 class NeedsJudge implements JudgeHandler<PlainTextDto> {
   constructor(readonly value: string) {}
   judge(): Promise<JudgeVerdict> {
@@ -190,7 +204,14 @@ describe("#183: providers are decorated classes or provide() values", () => {
 
   it("@Action deps are checked against the constructor by the compiler", () => {
     // @ts-expect-error — the constructor takes a string; MISSING gives a string, Plain an instance
-    @Action({ name: "mismatch-action", description: "Mismatch", deps: [Plain] })
+    @Action({
+      timeout: seconds(30),
+      name: "mismatch-action",
+      description: "Mismatch",
+      effect: "at-least-once",
+      reason: "a test double: a repeat of its step is harmless",
+      deps: [Plain],
+    })
     class Mismatch {
       constructor(readonly value: string) {}
       execute(): Promise<void> {

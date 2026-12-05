@@ -18,8 +18,6 @@ import {
 /** A cheap vision model: what the built-in transcriber and redactor call unless set. */
 export const DEFAULT_FILE_MODEL = "google/gemini-2.5-flash-lite";
 
-export const DEFAULT_TRANSCRIPTION_MAX_TOKENS = 4096;
-
 /**
  * An agent's files settings with every field set: what the loop and the start checks read. Whether a
  * level set `allowedMediaTypes` (`isTypesExplicit`) decides if the types are checked strictly at start
@@ -45,7 +43,8 @@ export interface ResolvedModelFiles {
   redactionValues: RedactionValues;
   /** Whether the exact values go to the redaction model: decided where the providers are known; absent = no. */
   redactionSendsValues?: boolean;
-  transcriptionMaxTokens: number;
+  /** Left unset: the transcriber's model takes `defaults.models.maxTokens` (#1462) — no built-in value. */
+  transcriptionMaxTokens?: number | undefined;
 }
 
 /** The levels one agent's files are resolved from. */
@@ -77,7 +76,9 @@ function behaviourOf(layered: FileDefaults) {
     transcriptionModel: layered.transcriptionModel ?? DEFAULT_FILE_MODEL,
     redactionModel: layered.redactionModel ?? DEFAULT_FILE_MODEL,
     redactionValues: layered.redactionValues ?? RedactionValues.SameProvider,
-    transcriptionMaxTokens: layered.transcriptionMaxTokens ?? DEFAULT_TRANSCRIPTION_MAX_TOKENS,
+    ...(layered.transcriptionMaxTokens === undefined
+      ? {}
+      : { transcriptionMaxTokens: layered.transcriptionMaxTokens }),
   };
 }
 

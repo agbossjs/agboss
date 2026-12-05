@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 
 /**
  * The tests Stryker runs on the cancel fence of the in-memory and SQLite stores (#1356, shard `cancel-stores`
- * of `stryker.config.mjs`): the check, the mark and its seed row, the lease schema and its migration, the fenced
+ * of `stryker.config.mjs`): the check, the mark on the tree's fence row (#1336), the erasure check, the lease and tree-fence schema, the fenced
  * effects' retention. One process, no nested vitest and no pods.
  */
 export default defineConfig({
@@ -19,6 +19,7 @@ export default defineConfig({
       // the SQLite connection (sqlite-connection.ts is mutated whole): its busy retry, its options, its schema helpers
       "tests/infrastructure/sqlite/{sqlite-connection,sqlite-path,sqlite-instances,sqlite-schema-version}.test.ts",
       "tests/infrastructure/sqlite/sqlite-cancel-child.test.ts",
+      "tests/infrastructure/tree-fence-stores.test.ts",
     ],
   },
 });

@@ -1,3 +1,4 @@
+import type { SupplyChainPorts } from "../supply-chain/verify-package.js";
 import type { CliError } from "./errors.js";
 
 /** Where a CLI call reads and writes: the process in `agboss`, buffers in tests. */
@@ -5,14 +6,30 @@ export interface CliIo {
   readonly stdout: { readonly write: (text: string) => unknown };
   readonly stderr: { readonly write: (text: string) => unknown };
   readonly env: NodeJS.ProcessEnv;
+  /**
+   * The process environment as the CLI was started with, a copy taken before any `.env` is merged into `env`:
+   * what says which CI runs the command and why (`triggerOf`, `--affected`). The project's `.env` is a file a
+   * change under review can write, so it never speaks for the trigger.
+   */
+  readonly trustedEnv?: NodeJS.ProcessEnv;
   readonly cwd: string;
   readonly stdinIsTTY?: boolean;
   /** false where TypeScript is already compiled (tests); the CLI registers tsx itself by default. */
   readonly registerTypeScript?: boolean;
+  /**
+   * What the supply-chain stage of `gate run` reaches the world through (#1485): the registry's attestations and
+   * the Sigstore trusted root. The process sets none and the stage uses the network's; a test hands in recorded ones.
+   */
+  readonly supplyChain?: SupplyChainPorts;
 }
 
-/** Parsed option values: strings and booleans, by long name. */
-export type OptionValues = Readonly<Record<string, string | boolean | undefined>>;
+/** The environment the trigger of a run is read from: the process's own, never the project's `.env`. */
+export const trustedEnvOf = (io: CliIo): NodeJS.ProcessEnv => io.trustedEnv ?? io.env;
+
+/** Parsed option values by long name: a string, a boolean, or — for a `multiple` option — the strings given, in order. */
+export type OptionValues = Readonly<
+  Record<string, string | boolean | readonly string[] | undefined>
+>;
 
 /** What a command handler gets. */
 export interface CommandContext {
@@ -43,6 +60,12 @@ export type CommandHandler = (context: CommandContext) => Promise<CommandOutcome
 export const textOption = (values: OptionValues, name: string): string | undefined => {
   const value = values[name];
   return typeof value === "string" ? value : undefined;
+};
+
+/** A `multiple` option's values, in the order given; empty when it was not. */
+export const listOption = (values: OptionValues, name: string): readonly string[] => {
+  const value = values[name];
+  return Array.isArray(value) ? (value as readonly string[]) : [];
 };
 
 /** A string option with a default in its schema (always set after parsing). */

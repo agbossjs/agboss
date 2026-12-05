@@ -22,11 +22,14 @@ import {
   Ttl,
   ValidationError,
 } from "../../src/index.js";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import { HoldReason } from "../../src/infrastructure/execution-hold.js";
+import { ExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
 import { PausedExecutionRepository } from "../../src/infrastructure/paused-execution.repository.js";
 import { PauseRespondent } from "../../src/pause/respondent.js";
 import { testWith } from "../../src/testing/index.js";
 import type { TestApp } from "../../src/testing/test-app.js";
-import { days, hours, Timeout } from "../../src/units/index.js";
+import { days, hours, Timeout, seconds } from "../../src/units/index.js";
 import { until } from "../channels/fixtures/pause-scripts.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import {
@@ -111,8 +114,10 @@ class GatedStart {}
 class GatedFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "record-gated-action",
   description: "Records the decision",
+  effect: "read-only",
   input: { order: ExpiryOrderDto, decision: ExpiryDecisionDto },
   output: ExpiryDoneDto,
 })
@@ -130,6 +135,7 @@ class RecordGatedAction {
 class GatedEmailPolicy {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "gated-workflow",
   piiPolicies: [GatedEmailPolicy],
   version: "1.0.0",
@@ -431,5 +437,30 @@ describe("a first send still in flight", () => {
     expect(told.permitted).toHaveLength(1);
     expect((await pauseOf(app, pauseId)).status).toBe(PauseStatus.Pending);
     expect(applied.expiresAt).toBeInstanceOf(Date);
+  });
+});
+
+describe("a tree the framework holds takes no change of its pause (#1458)", () => {
+  test("the refusal is asked of the pause's own tree: its tree held refuses, another tree held does not", async ({
+    app,
+  }) => {
+    const pauseId = await opened(app);
+    const pause = await pauseOf(app, pauseId);
+    const leases = app.resolve(ExecutionLeaseRepository);
+    await leases.raiseFrameworkHold(
+      { tenantId: "default", rootExecutionId: "another-run" },
+      { reason: HoldReason.RequiredInputMissing },
+    );
+    const untouched = await app.setPauseTimeout({ pauseId, timeout: hours(10) }, operator);
+    await leases.raiseFrameworkHold(
+      { tenantId: "default", rootExecutionId: pause.rootExecutionId },
+      { reason: HoldReason.RequiredInputMissing },
+    );
+
+    const refused = await failureOf(app.setPauseTimeout({ pauseId, timeout: hours(5) }, operator));
+
+    expect(untouched.expiresAt).toBeInstanceOf(Date);
+    expect(refused).toBeInstanceOf(ExecutionError.Held);
+    expect(new Date((await pauseOf(app, pauseId)).expiresAt ?? "")).toEqual(untouched.expiresAt);
   });
 });

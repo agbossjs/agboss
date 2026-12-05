@@ -1,7 +1,7 @@
 /**
  * #1356 (cancel-stores shard) — the cancel fence of the in-memory and SQLite stores on its own: which keys a
- * mark of a tree refuses, the seed row of a cancel before the first acquire, the old marks moved onto the lease
- * rows, and the retention of the fenced effects.
+ * mark of a tree refuses, the tree's own fence row (#1336: no seed lease row for a cancel before the first
+ * acquire), the erasure that refuses every write, and the retention of the fenced effects.
  */
 import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { describe, expect, it } from "vitest";
@@ -12,18 +12,20 @@ import {
 } from "../../src/app/lease-stopped.js";
 import {
   checkInMemoryCancel,
+  checkInMemoryErased,
   InMemoryDatabase,
   laterExpiry,
   prunedCallsAt,
   prunedFencedAt,
   treeKeyOf,
-  type ExecutionLeaseRow,
+  type TreeFenceRow,
 } from "../../src/infrastructure/in-memory-database.js";
 import type { EffectKeyFields } from "../../src/infrastructure/fenced-effect.repository.js";
 import {
   checkSqliteCancel,
   markedCancelRequested,
 } from "../../src/infrastructure/sqlite/sqlite-connection.js";
+import { checkSqliteErased } from "../../src/infrastructure/sqlite/sqlite-tree-fence.js";
 import { effectKeyForTesting } from "../../src/testing/contracts/effect-key.js";
 import { connectionTo, temporarySqlitePath } from "./contracts/store-kinds.js";
 
@@ -39,21 +41,17 @@ const FIELDS: Omit<EffectKeyFields, "expiresAt"> = {
 const key = (changes: Partial<EffectKeyFields> = {}, undo = false) =>
   effectKeyForTesting({ ...FIELDS, ...(undo ? { isCompensation: true as const } : {}) }, changes);
 
-const leaseRow = (cancelRequestedAt?: number): ExecutionLeaseRow =>
-  ({
-    lease: {},
-    released: false,
-    ...(cancelRequestedAt === undefined ? {} : { cancelRequestedAt }),
-  }) as never;
+const fenceRow = (cancelRequestedAt?: number): TreeFenceRow =>
+  cancelRequestedAt === undefined ? {} : { cancelRequestedAt };
 
 describe("#1356: the cancel check of the in-memory stores", () => {
   const database = (tenant: string, root: string, at?: number) => {
     const found = new InMemoryDatabase();
-    found.executionLeases.set(treeKeyOf(tenant, root), leaseRow(at));
+    found.treeFences.set(treeKeyOf(tenant, root), fenceRow(at));
     return found;
   };
 
-  it("refuses a key whose tree's lease row carries the mark — the mark at 0 as well", () => {
+  it("refuses a key whose tree's fence row carries the mark — the mark at 0 as well", () => {
     expect(() => {
       checkInMemoryCancel(database("t1", "root", 5), key());
     }).toThrow(ExecutionError.CancelFenced);
@@ -95,14 +93,19 @@ describe("#1356: the cancel check of the in-memory stores", () => {
 });
 
 describe("#1341b, #1341c: the stop and the pause fences of the in-memory stores", () => {
-  const rowOf = (changes: Record<string, unknown>): ExecutionLeaseRow =>
-    ({ lease: { token: 5 }, released: false, ...changes }) as never;
-  const databaseOf = (row: ExecutionLeaseRow | undefined) => {
+  /** A tree's fence row, and (`rootToken`) the root's lease row its children's check reads. */
+  const rowOf = (changes: TreeFenceRow, rootToken = 5) => ({ fence: changes, rootToken });
+  const databaseOf = (row: ReturnType<typeof rowOf> | undefined) => {
     const found = new InMemoryDatabase();
-    if (row !== undefined) found.executionLeases.set(treeKeyOf("t1", "root"), row);
+    if (row === undefined) return found;
+    found.treeFences.set(treeKeyOf("t1", "root"), row.fence);
+    found.executionLeases.set(treeKeyOf("t1", "root"), {
+      lease: { token: row.rootToken },
+      released: false,
+    } as never);
     return found;
   };
-  const refusalOf = (row: ExecutionLeaseRow | undefined, given = key()): unknown => {
+  const refusalOf = (row: ReturnType<typeof rowOf> | undefined, given = key()): unknown => {
     try {
       checkInMemoryCancel(databaseOf(row), given);
     } catch (error) {
@@ -131,13 +134,21 @@ describe("#1341b, #1341c: the stop and the pause fences of the in-memory stores"
   });
 
   it("a child's write is refused while the root's current token is the fenced one or lower, whatever the child's own token", () => {
-    const fenced = (rootToken: number) =>
-      rowOf({ fencedThroughToken: 5, lease: { token: rootToken } });
+    const fenced = (rootToken: number) => rowOf({ fencedThroughToken: 5 }, rootToken);
 
     expect(refusalOf(fenced(5), key({ token: 99 }))).toBeInstanceOf(ExecutionPauseFencedError);
     expect(refusalOf(fenced(4), key({ token: 99 }))).toBeInstanceOf(ExecutionPauseFencedError);
     expect(refusalOf(fenced(6), key({ token: 1 }))).toBeUndefined();
     expect(refusalOf(fenced(6), key({ token: 99 }))).toBeUndefined();
+  });
+
+  it("a fence on a tree with no lease row yet fences a child's write: the root's token is 0", () => {
+    const database = new InMemoryDatabase();
+    database.treeFences.set(treeKeyOf("t1", "root"), { fencedThroughToken: 0 });
+
+    expect(() => {
+      checkInMemoryCancel(database, key({ token: 99 }));
+    }).toThrow(ExecutionPauseFencedError);
   });
 
   it("a row with no fence, and a tree with no row, fence nothing", () => {
@@ -221,18 +232,18 @@ describe("#1366, #1317: the expiry of the in-memory outbound calls", () => {
   });
 });
 
-/** A connection to a new file with the lease table made. */
+/** A connection to a new file with the lease and tree-fence tables made. */
 function sqlite() {
   return connectionTo(temporarySqlitePath());
 }
 
-const rowOf = (connection: ReturnType<typeof sqlite>, root: string) =>
+const rowOf = (connection: ReturnType<typeof sqlite>, root: string, table = "agboss_tree_fences") =>
   connection.database
-    .prepare("SELECT * FROM execution_leases WHERE tenant_id = 't1' AND root_execution_id = ?")
+    .prepare(`SELECT * FROM ${table} WHERE tenant_id = 't1' AND root_execution_id = ?`)
     .get(root);
 
 describe("#1356: the cancel mark and check of the SQLite stores", () => {
-  it("marks a tree with no row by a seed row: token 0, released, never held, no holder", () => {
+  it("marks a tree with no lease on its fence row alone: no seed lease row, every other column empty", () => {
     const connection = sqlite();
 
     markedCancelRequested(connection.database, { tenantId: "t1", rootExecutionId: "root" }, 7);
@@ -240,38 +251,44 @@ describe("#1356: the cancel mark and check of the SQLite stores", () => {
     expect({ ...rowOf(connection, "root") }).toEqual({
       tenant_id: "t1",
       root_execution_id: "root",
-      holder_instance_id: "",
-      lease_epoch: 0,
-      expires_at: 0,
-      released: 1,
-      yielded: 0,
       cancel_requested_at: 7,
       stop_requested_at: null,
       stop_mode: null,
       is_externally_paused: 0,
       external_pause_reason: null,
-      fenced_through_token: null,
       external_pause_mode: null,
+      fenced_through_token: null,
+      erased_at: null,
+      held_at: null,
+      lift_at: null,
+      hold_epoch: 0,
+      hold_reason: null,
+      hold_build: null,
+      owner_id: null,
+      thread_id: null,
     });
+    expect(rowOf(connection, "root", "execution_leases")).toBeUndefined();
   });
 
-  it("marks the row a lease has, once: a repeat keeps the first time and no other column changes", () => {
+  it("marks the tree once: a repeat keeps the first time, and the lease row the tree has is not touched", () => {
     const connection = sqlite();
     connection.database.exec(
-      "INSERT INTO execution_leases VALUES ('t1', 'root', 'holder', 4, 99, 0, 1, NULL, NULL, NULL, 0, NULL, NULL, NULL)",
+      "INSERT INTO execution_leases VALUES ('t1', 'root', 'holder', 4, 99, 0, 1)",
     );
     const tree = { tenantId: "t1", rootExecutionId: "root" };
 
     markedCancelRequested(connection.database, tree, 7);
     markedCancelRequested(connection.database, tree, 9);
 
-    expect({ ...rowOf(connection, "root") }).toMatchObject({
+    expect({ ...rowOf(connection, "root") }).toMatchObject({ cancel_requested_at: 7 });
+    expect({ ...rowOf(connection, "root", "execution_leases") }).toEqual({
+      tenant_id: "t1",
+      root_execution_id: "root",
       holder_instance_id: "holder",
       lease_epoch: 4,
       expires_at: 99,
       released: 0,
       yielded: 1,
-      cancel_requested_at: 7,
     });
   });
 
@@ -281,13 +298,14 @@ describe("#1356: the cancel mark and check of the SQLite stores", () => {
     markedCancelRequested(connection.database, { tenantId: "t2", rootExecutionId: "root" }, 7);
 
     expect(rowOf(connection, "root")).toBeUndefined();
+    expect(rowOf(connection, "root", "execution_leases")).toBeUndefined();
   });
 
   it("refuses the key of a marked tree, the mark at 0 as well, and lets through the rest", () => {
     const connection = sqlite();
     connection.database.exec(
-      `INSERT INTO execution_leases VALUES ('t1', 'root', 'h', 1, 1, 0, 0, 0, NULL, NULL, 0, NULL, NULL, NULL),
-         ('t1', 'free', 'h', 1, 1, 0, 0, NULL, NULL, NULL, 0, NULL, NULL, NULL), ('t2', 'other', 'h', 1, 1, 0, 0, 5, NULL, NULL, 0, NULL, NULL, NULL)`,
+      `INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, cancel_requested_at)
+         VALUES ('t1', 'root', 0), ('t1', 'free', NULL), ('t2', 'other', 5)`,
     );
     const database = connection.database;
 
@@ -312,12 +330,105 @@ describe("#1356: the cancel mark and check of the SQLite stores", () => {
   });
 });
 
-describe("#1321c: the lease table of the baseline", () => {
-  it("is made when the connection opens, with the yielded column and the cancel mark, and no table of marks of its own", () => {
+describe("#1336: the erasure check of the stores refuses every write of an erased tree", () => {
+  /** A key whose scope is a real scope key: the refusal is built from it. */
+  const erasedKey = (changes: Partial<EffectKeyFields> = {}, undo = false) =>
+    key({ scopeKey: "t1:child", ...changes }, undo);
+  const erased = (changes: TreeFenceRow = {}) => {
+    const found = new InMemoryDatabase();
+    found.treeFences.set(treeKeyOf("t1", "root"), { erasedAt: 3, ...changes });
+    return found;
+  };
+
+  it("in memory: refuses a key of the tree as a hand-over, an undo's too, and none of another tree or tenant", () => {
+    expect(() => {
+      checkInMemoryErased(erased(), erasedKey());
+    }).toThrow(ExecutionError.Erased);
+    expect(() => {
+      checkInMemoryErased(erased(), erasedKey({}, true));
+    }).toThrow(ExecutionError.Erased);
+    expect(() => {
+      checkInMemoryErased(
+        erased(),
+        erasedKey({ rootExecutionId: undefined, leaseExecutionId: "root" }),
+      );
+    }).toThrow(ExecutionError.Erased);
+    expect(() => {
+      checkInMemoryErased(erased(), erasedKey({ rootExecutionId: "other" }));
+    }).not.toThrow();
+    expect(() => {
+      checkInMemoryErased(erased(), erasedKey({ tenantId: "t2" }));
+    }).not.toThrow();
+    expect(() => {
+      checkInMemoryErased(new InMemoryDatabase(), erasedKey());
+    }).not.toThrow();
+  });
+
+  it("in memory: a cancelled or fenced tree that is not erased is not refused by it, and erased_at at 0 still refuses", () => {
+    const found = new InMemoryDatabase();
+    found.treeFences.set(treeKeyOf("t1", "root"), { cancelRequestedAt: 1, fencedThroughToken: 9 });
+
+    expect(() => {
+      checkInMemoryErased(found, erasedKey());
+    }).not.toThrow();
+    expect(() => {
+      checkInMemoryErased(erased({ erasedAt: 0 }), erasedKey());
+    }).toThrow(ExecutionError.Erased);
+  });
+
+  it("on SQLite: the same, read from erased_at of the fence row", () => {
+    const connection = sqlite();
+    connection.database.exec(
+      `INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, cancel_requested_at, erased_at)
+         VALUES ('t1', 'root', NULL, 0), ('t1', 'live', 1, NULL), ('t2', 'other', NULL, 5)`,
+    );
+    const { database } = connection;
+
+    expect(() => {
+      checkSqliteErased(database, erasedKey());
+    }).toThrow(ExecutionError.Erased);
+    expect(() => {
+      checkSqliteErased(database, erasedKey({}, true));
+    }).toThrow(ExecutionError.Erased);
+    expect(() => {
+      checkSqliteErased(
+        database,
+        erasedKey({ rootExecutionId: undefined, leaseExecutionId: "root" }),
+      );
+    }).toThrow(ExecutionError.Erased);
+    expect(() => {
+      checkSqliteErased(database, erasedKey({ rootExecutionId: "live" }));
+    }).not.toThrow();
+    expect(() => {
+      checkSqliteErased(database, erasedKey({ rootExecutionId: "other" }));
+    }).not.toThrow();
+    expect(() => {
+      checkSqliteErased(database, erasedKey({ rootExecutionId: "none" }));
+    }).not.toThrow();
+  });
+});
+
+describe("#1321c, #1336: the lease and tree-fence tables of the baseline", () => {
+  it("are made when the connection opens: the lease row holds the lease alone, the fence row every mark, and no table of marks of its own", () => {
     const connection = sqlite();
 
-    expect(connection.columnsOf("execution_leases")).toEqual(
-      expect.arrayContaining(["yielded", "cancel_requested_at"]),
+    expect(connection.columnsOf("execution_leases")).toEqual([
+      "tenant_id",
+      "root_execution_id",
+      "holder_instance_id",
+      "lease_epoch",
+      "expires_at",
+      "released",
+      "yielded",
+    ]);
+    expect(connection.columnsOf("agboss_tree_fences")).toEqual(
+      expect.arrayContaining([
+        "cancel_requested_at",
+        "stop_mode",
+        "is_externally_paused",
+        "fenced_through_token",
+        "erased_at",
+      ]),
     );
     expect(connection.columnsOf("execution_cancel_requests")).toEqual([]);
   });

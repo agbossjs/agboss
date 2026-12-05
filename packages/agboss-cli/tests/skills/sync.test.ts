@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MANIFEST_FILE, readManifest } from "../../src/skills/manifest.js";
 import { cliSkillsSource } from "../../src/skills/source.js";
+import { apiLineOf } from "../../src/skills/versions.js";
 import { REAL_REPLACE_OPS, type ReplaceOps } from "../../src/skills/replace.js";
 import { LinkStatus, SkillsSyncStatus, SkillsWarningCode } from "../../src/skills/status.js";
 import { skillsLines } from "../../src/skills/sync.js";
@@ -47,7 +48,12 @@ function downgrade(root: string, to: string): void {
   const manifest = readManifest(folderOf(root));
   writeFileSync(
     join(folderOf(root), MANIFEST_FILE),
-    JSON.stringify({ version: to, files: manifest?.files ?? {} }),
+    JSON.stringify({
+      version: to,
+      apiLine: apiLineOf(to) ?? to,
+      revision: 0,
+      files: manifest?.files ?? {},
+    }),
   );
 }
 
@@ -118,6 +124,8 @@ describe("#305 AC4: the skills sync", () => {
       join(folderOf(root), MANIFEST_FILE),
       JSON.stringify({
         version: "0.0.1",
+        apiLine: "0.0",
+        revision: 0,
         files: { ...manifest?.files, "references/99-gone.md": "sha256-x" },
       }),
     );

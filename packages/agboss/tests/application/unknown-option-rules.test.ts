@@ -27,6 +27,7 @@ import {
 } from "../../src/index.js";
 import { ItemDto } from "../flow/runtime/fixtures/fan-out.workflow.js";
 import { onStart } from "../helpers/flow.js";
+import { seconds } from "../../src/units/index.js";
 
 /** A value no message may carry. */
 const SECRET = "sk-live-do-not-print";
@@ -193,7 +194,7 @@ describe("[decorator.unknown-option]: flow decorators", () => {
   });
 
   it("checks @Action", () => {
-    @Action(loose({ name: "u-act-action", description: "d", timeOut: 1 }))
+    @Action(loose({ timeout: seconds(30), name: "u-act-action", description: "d", timeOut: 1 }))
     class Act {
       execute(): undefined {
         return undefined;
@@ -228,7 +229,7 @@ describe("[decorator.unknown-option]: components", () => {
     const found = messagesOf(OneTool, Service, Guard, Mem, Interceptor, Limit);
 
     expect(found).toEqual([
-      "OneTool: readonly is not an option of @Tool — did you mean readOnly?",
+      "OneTool: readonly is not an option of @Tool",
       "Service: dependencies is not an option of @Injectable",
       "Guard: treshold is not an option of @InputGuardrail — did you mean threshold?",
       "Mem: window is not an option of @Memory",
@@ -303,6 +304,7 @@ describe("[decorator.unknown-option]: @Application", () => {
     @WorkflowFinish({ name: "u-asm-workflow-finish", description: "d", output: ItemDto })
     class Finish {}
     @Workflow({
+      defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
       name: "u-asm-workflow",
       version: "1.0.0",
       historyTtl: Ttl.Forever,

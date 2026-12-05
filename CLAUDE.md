@@ -56,8 +56,8 @@ failureWindow, openDuration, halfOpenProbes? })` (or `.exponential`) — its sta
     `Decision.boolean` / `Decision.choice` / `Decision.score` / `Decision.image` (typed answers), and a `@Tool` or
     `@Action` with `deps: [DecisionModel]` calls `decide({ state, questions }, { model?, modelProvider? })` the same way;
     `invoke` or `decide` on the wrong kind of model → `ConfigError.ModelKind`.
-  - Agents: cheap chat models, each with `maxTokens` (`TokenLimit.ModelMax` = model's maximum), `reasoning`
-    (`Reasoning.on({ effort })`, `@agboss/core/models`), `cache`, and `executionLimits: { maxVisits, maxModelCalls,
+  - Agents: cheap chat models, each with `maxTokens` (through the cascade `defaults.models.maxTokens`: no built-in value, `[limits.max-tokens-required]`), `reasoning`
+    (`Reasoning.off()` or `Reasoning.on({ budget, effort? })`, `@agboss/core/models`), `cache`, and `executionLimits: { maxVisits, maxModelCalls,
 maxToolCalls, maxRetries }`.
   - Everything is set in the workflow's components (`@Workflow` with its `flow` of paths,
     `@Router`, `@Agent`) and its application (`@Application`, its `@Budget`s) — reference: Architecture below (compiled by `make check`), then Wiki →
@@ -84,10 +84,24 @@ maxToolCalls, maxRetries }`.
 | `npm run studio`                       | LangGraph Studio on flow-patterns (`agboss studio`: no `studio.ts` / `langgraph.json`)   |
 | `scripts/langfuse.sh up\|down\|status` | local Langfuse for tracing; writes keys to `.env`                                        |
 
+Every command is a `CommandSpec` (#1494, `packages/agboss-cli/src/cli/command-spec.ts`) and TypeScript requires
+its documentation: a `category`, `description`, copyable `examples`, `layer`, `cost` (`free` | `llm`), `network`,
+`mutates`, `interactive` (`humanOnly` for a hardware-key touch), `exitCodes`, and `environmentVariables?` /
+`seeAlso?` — `agboss help` lists the commands by group, `agboss help <command>` prints all of it and
+`agboss help --json` (`result: { versions, commands }`) is the schema for an agent. A command added by any
+wave is a leaf `CommandSpec` or a `GroupCommandSpec` of them; `tests/cli/command-completeness.test.ts`
+runs every example through `parseCommand` and fails on a missing field or a flag the help names and the
+command does not take. `OptionSpec` has `multiple` (`--against a --against b`) and `choices` (checked, the
+closest named); `--quiet` is a common option; `Envelope.error` is `{ code, exitCode, message, hint?,
+nextCommand?, humanActionRequired?, explainCommand?, details? }` (a `CliError` takes the advice as its last
+argument), every failure code a command can end with is in `cli/cli-codes.ts` (`agboss explain --list --json`
+lists them with their layer and exit code; a test holds the list against the source), a hardware-key command
+stops at once where nobody can touch one (`humanTouchError`), and a bulk change needs `--dry-run` or `--yes`
+(`usage.confirmation-required`).
+
 The CLI works on one application (#268): its path is set once in the project's `package.json` —
 `"agboss": { "application": "src/flow-patterns.application.ts" }` — or given with `--application <path>`
-(neither → exit 3 saying where to set it; there is no `--workflow <path>`). `chat`, `run`, `eval score`,
-`replay`, `golden add` and `compare` run one workflow, chosen by its start's full name —
+(neither → exit 3 saying where to set it; there is no `--workflow <path>`). `chat` and `run` run one workflow, chosen by its start's full name —
 `--start chat-workflow-start` (optional with one start; with several and none given, or an unknown
 name, exit 2 with the starts listed and a `Did you mean "…"?`, nothing runs); `run` takes a text
 (`"<task>"`, a start taking `WorkflowStartTextDto`), `--input '<json>'` or `--input-file <file>`,
@@ -101,11 +115,11 @@ without pass^k — and writes the run artifact (`kind: "agboss.eval-run"`, `sche
 `EvalRunReport` & co. public in `@agboss/core/eval`); `--baseline <run.json>` compares each case with the
 same case of an earlier artifact (`CaseComparison`: `Regressed` = pass^k there and not now,
 `FlakyOnBaseline` quarantined, `Changed` = another `caseHash`, not compared; `New`, `Removed`,
-`Improved`, `Unchanged`), and with `--fail-on-regression` a regression is exit 5 (`quality`,
-`eval.regressed`); `--profile <name>` runs it on the application's profiles (`src/config/`); the case's history turns are kept
-`ExecutionRecordStatus.Written`, never scored by `eval score` nor saved by `golden add`; `agboss eval
-score` is the Jev scoring of recorded runs (the bare `agboss eval` before, which now lists both and
-exits 2); `agboss eval run … --html <file>` and `agboss eval show <run.json> [--html <file>]` (#397 PR 1)
+`Improved`, `Unchanged`), and a suite that has a baseline (`eval-suites/baselines/<suite>.baseline.json`) is
+gated by it: a regression is exit 5 (`quality`, `eval.regressed`); `--all` runs every suite on one build,
+`--concurrency` cases at once, `--max-spend` / `--max-tokens` end the run (exit 8, `eval.budget-exceeded`); `--profile <name>` runs it on the application's profiles (`src/config/`); the case's history turns are kept
+`ExecutionRecordStatus.Written`, never read as a production run; the bare `agboss eval` lists its subcommands and
+exits 2; `agboss eval run … --html <file>` and `agboss eval show <run.json> [--html <file>]` (#397 PR 1)
 render a run artifact — `show` reads a saved one, runs nothing — as its table and one self-contained
 HTML page (inline style and script, no request, a CSP by hash; header, summary, the baseline diff
 when the artifact has one, unstable cases with the node where their attempts part ways
@@ -119,12 +133,8 @@ each case's `expectation`; version 1 artifacts are still read by the one reader 
 `eval.no-runs` for a missing folder; #397 PR 4: a form per judge verdict writes a label — passed / failed, a
 1–4 score, tags of `eval/failure-taxonomy.yaml`, a note — to `eval/labels/<suite>.jsonl`, the same run, judge and
 labeler replaced, atomically, and the page's calibration is `calibrateJudges` on every load; a POST needs
-the token in its form and the page's own origin; `eval.taxonomy-invalid`; #397 PR 5: "save as golden case" on a run
-with an `executionId` drafts its kept execution — the record on the run's thread, of the run's `tenantId`
-(#397 PR 5b) — (`--application`: the history only, nothing runs) with
-`evalCaseDraftOf` and `withEvalCase` — one builder with `generate eval-case` — and writes it into the suite's file
-atomically, only while the file's ETag is the page's (else 409), never over a case of that name (409); an
-application without `retention.executionRecords`, none at all or one that does not load turns the button into why) — a `schemaVersion` 3 artifact also names its `profile`,
+the token in its form and the page's own origin; `eval.taxonomy-invalid`; #870: "save as draft" on a run writes what it observed (no input, no expectation) into the suite's
+`<suite>.eval-drafts.json` beside its file from the report alone — whole and atomically, only while the file's ETag is the page's (else 409), never over a draft of that name (409) or a file that is no drafts file; a draft gates nothing — a `schemaVersion` 3 artifact also names its `profile`,
 `agbossVersion`, `models` and `piiPolicies` for the header, a version 4 each run's `tenantId` (#397 PR 5b); rendered in `agboss-cli`
 (`src/eval/html/`, loaded on demand); `agboss eval calibrate --report <run.json> [--labels
 <labels.jsonl>]` (#396 PR 4) reads a saved run's judges against people's labels (`EvalLabel`, one JSON
@@ -132,10 +142,7 @@ line each, `eval/labels/<suite>.jsonl` by default: `runId` `<case>#<run>`, `exec
 `labeler`, `passed`, `score?` 1–4, `failureTags`, `note?`) — pairwise Cohen's κ (the judge with each
 labeler, the labelers with each other), a confusion matrix per labeler, the disagreements and the
 rubric (the judge's `metrics` keys over disagreements and agreements), `EvalCalibration` under
-`--json`; runs nothing (`eval.labels-not-found` / `eval.labels-invalid`); `agboss compare` (and
-`compareProfiles(Application, { start, profiles, tasks })`, on the workflow `start` opens) judges each
-task's pair of answers in both orders (#396 PR 5) — agreeing verdicts are a win or a loss, anything
-else a tie, a verdict for the same position both times also a `positionFlips`; `agboss eval run --chaos <rate> --chaos-seed <n> [--chaos-failures <list>]` (#396 PR 6) injects
+`--json`; runs nothing (`eval.labels-not-found` / `eval.labels-invalid`); `agboss eval run --chaos <rate> --chaos-seed <n> [--chaos-failures <list>]` (#396 PR 6) injects
 `ChaosFailure`s (`rate-limited`, `timeout`, `truncated-response`) into the run's model calls at the
 provider's HTTP client and a transport's `complete()`, under the retry policy, the rate limit and the
 breaker, on the real budgets — seeded, the rate and the seed together; the artifact's `chaos`
@@ -160,7 +167,7 @@ record's `decision`, `route:` / `launch:` / `variant:` / `answer:<hash>`), a can
 ≥ 0.95 and no failing eval —, one self-contained page in the eval report's shell; `agboss hub ui
 <path…> [--port N]` (#401 PR 6) serves the same files read-only on `eval ui`'s server (`startLocalUi`,
 its token, `Host` and CSP rules; `/records` search, `/api/mesh|applications|trees|records|radar|blast-radius`);
-both draw each contract a snapshot declares as an edge consumer → producer and list `check --federation`'s
+both draw each contract a snapshot declares as an edge consumer → producer and list `check --against`'s
 problems with their blast radius — the same `checkFederation` over each application's newest snapshot —
 and who calls an application whose latest eval run lost pass^k (#401 PR 7); no project, nothing runs; `agboss check` assembles the suites too (`eval-suites` in its checks). `agboss dev` reruns `agboss
 check` in a short-lived child on every change of the application's `src/` (debounced);
@@ -206,14 +213,14 @@ before a release the maintainer runs every example there against the candidate w
 `--profile <name>` (`src/config/<name>.config.ts|yaml`, `a,b` layered left to right) and `--thread <id>`.
 
 In `examples/flow-patterns/` (#295, the zero-cost harness of the public surface, #419; scripted tests,
-no model key): `npm run check` (`agboss check --strict --cassettes` on its offline `src/desk.application.ts`
-`--federation snapshots/` — its A2A export against its checked-in `describe --json`, its VCR
-cassette `tests/desk/workflows/desk/__snapshots__/desk-lookup.cassette.json` (recorded offline through the transport,
-#439; replayed by `tests/desk/workflows/desk/desk-cassette.test.ts`) against its prompts and schemas — and on its
-application's workflows `--federation` against the desk's fresh `describe --json`, then
-`--models`, then `eslint .` with `@agboss/core/eslint`, then `npm run eval:check` — the desk's
+no model key): `npm run check` (`agboss gate run pull-request` on its offline `src/desk.application.ts` under its
+`gates.yaml` — `language: { warnings: error }`, its VCR cassette `tests/desk/workflows/desk/__snapshots__/desk-lookup.cassette.json` (recorded offline through the transport,
+#439; replayed by `tests/desk/workflows/desk/desk-cassette.test.ts`) against its prompts and schemas — then
+the compatibility stage of its `gates.yaml` (`compatibility: { against: [snapshots/] }`: its A2A export against its checked-in `describe --json`), and on its
+application's workflows `agboss check --against` the desk's fresh `describe --json`, then
+`gate check --models`, then `eslint .` with `@agboss/core/eslint`, then `npm run eval:check` — the desk's
 eval suite run offline against its baseline `eval/runs/desk-eval-suite.json`
-with `--fail-on-regression`, `eval show --html` and `eval calibrate` on `eval/labels/`, then `npm
+(a regression is exit 5), `eval show --html` and `eval calibrate` on `eval/labels/`, then `npm
 run records:check` — the desk keeps its executions (`retention.executionRecords`, #401, in
 `.agboss/desk-offline.sqlite`): one run, `agboss executions export`, `agboss generate
 eval-case --from-execution --dry-run` (#396 PR 8, what `eval ui`'s "Save as golden case" writes,
@@ -297,6 +304,7 @@ import { OrderInfo, OrderQuery } from "./order-status.dto.js";
 @Tool({
   name: "order-status-tool",
   description: "The status of an order",
+  effect: "read-only",
   input: OrderQuery,
   output: OrderInfo,
   deps: [ExecutionContext, OrderBook],
@@ -416,7 +424,8 @@ import { minutes } from "@agboss/core/units";
     apiKey: secret("OPENROUTER_API_KEY"),
     baseUrl: env("OPENROUTER_BASE_URL", { default: "https://openrouter.ai/api/v1" }),
   }),
-  timeout: minutes(2), // per attempt
+  timeout: minutes(2),
+  maxStreamDuration: minutes(5), // per attempt
   cost: ModelCost.fromResponse(), // OpenRouter returns usage.cost; no cost → unpriced calls, no retry, no breaker
 })
 export class OpenRouterModelProvider {}
@@ -527,7 +536,7 @@ import { OpenRouterModelProvider } from "./model-providers/openrouter.model-prov
   workflows: [DeskWorkflow],
   modelProvider: OpenRouterModelProvider, // every chat model; the router names the decisions provider itself
   providers: [OpenRouterModelProvider, DecisionsModelProvider],
-  defaults: { models: { temperature: 0 } },
+  defaults: { models: { temperature: 0, maxTokens: 1000 } },
   executionLimits: { maxConcurrentSteps: 16 }, // agent, router and action steps of one instance at once
   budgets: [ApplicationDailyBudget, TenantDailyBudget, ExecutionBudget],
 })
@@ -657,7 +666,7 @@ name>": 0.9 })`); all no launches none of them (`[]` is an answer, S23).
   after a per-item launch the join gives `listOf(…)` (S53: one polymorphic list). Errors:
   `.onError(E, …)` right after `.toWorkflow(W)` or `onWorkflow(W)`, and right after the join (the
   join's own handler). A per-item child with no finish reachable from one of its
-  `.onError` side paths warns `[graph.child-without-failure-finish]` (an error under `--strict`).
+  `.onError` side paths warns `[graph.child-without-failure-finish]` (an error under `language: { warnings: error }`).
   Any side path that can catch a `LimitError` (the class, a subclass, a parent such as
   `AGBossError`) leads only to actions and finishes — `[graph.limit-handler-uses-model]`. A child
   may handle a failure too: `.onError(E, toWorkflow(W)…)` (S85), one more side-path starter. A
@@ -792,7 +801,7 @@ workflows: { placement } } })`, else `CurrentProcess`; `OtherWorker` is never cl
   `.inParallel([…])`. `criteria: [{ target, prompt }]` with `model` and `prompt` — a model arbiter, one
   entry per target of the launch; `@Arbitrate(A, B, …) isMeaningful(answer: XDto): boolean` — an
   arbiter of code, a method per one or more targets (copy / item through `deps: [ExecutionContext]`);
-  `deps: [ArbiterModel]` (+ `model`) lets that code ask its own model where it must (charged under
+  `deps: [ArbiterChatModel]` (`invoke`) or `[ArbiterDecisionModel]` (`decide`), plus `model`, lets that code ask its own model where it must (the token names the kind; a provider of the other kind is `[model.incompatible-provider]`, #1463) (charged under
   `arbiter:<name>`, behind the budget check, partial spend kept); a missing target is
   `[arbiter.unhandled-target]`, an extra one `[arbiter.unknown-target]`, two `[arbiter.duplicate-target]`.
   What the counted answers give is derived from the launch (a repeated class or a shared
@@ -891,6 +900,7 @@ workflows: { placement } } })`, else `CurrentProcess`; `OtherWorker` is never cl
 import { Action, Agent, LimitError, Workflow, WorkflowFinish, WorkflowStart, onAgent, onStart, toAction, toAgent, toFinish, inline, Ttl } from "@agboss/core";
 import { Bool, Text } from "@agboss/core/dto";
 import { oneOf } from "@agboss/core";
+import { seconds } from "@agboss/core/units";
 
 export class ShortlistDto {
   @Text({ prompt: "the shortlisted candidates" })
@@ -920,11 +930,11 @@ export class DraftAgent {}
 export class ReviewerAgent {}
 @Agent({ name: "editor-agent", description: "Rewrites the draft", prompt: inline("Rewrite the draft."), model: "moonshotai/kimi-k2.6", input: { draft: OfferDraftDto, changes: ChangesRequestedDto }, output: OfferDraftDto, executionLimits: { maxVisits: 2 } })
 export class EditorAgent {}
-@Action({ name: "notify-recruiter-action", description: "Tells the recruiter", input: { draft: OfferDraftDto } })
+@Action({ name: "notify-recruiter-action", description: "Tells the recruiter", effect: "at-least-once", reason: "a duplicate notice to the recruiter is acceptable", input: { draft: OfferDraftDto }, timeout: seconds(30) })
 export class NotifyRecruiterAction {
   async execute(): Promise<void> {}
 }
-@Action({ name: "send-offer-action", description: "Sends the offer", input: { draft: OfferDraftDto }, output: OfferSentDto })
+@Action({ name: "send-offer-action", description: "Sends the offer", effect: "at-least-once", reason: "a repeated offer mail is a duplicate the candidate can ignore", input: { draft: OfferDraftDto }, output: OfferSentDto, timeout: seconds(30) })
 export class SendOfferAction {
   execute(): Promise<OfferSentDto> {
     return Promise.resolve({ delivered: true });
@@ -1061,6 +1071,7 @@ export const launchPaths = [
 import { Action, Agent, StepError, Workflow, WorkflowFinish, WorkflowStart, onStart, toAction, toAgent, toFinish, toWorkflow, inline, Ttl } from "@agboss/core";
 import { Bool, Text, WorkflowStartTextDto } from "@agboss/core/dto";
 import { listOf, oneOf } from "@agboss/core";
+import { seconds } from "@agboss/core/units";
 
 export class VendorDto {
   @Text({ prompt: "the vendor's name" })
@@ -1086,7 +1097,7 @@ export class VendorRankingDto {
 export class VendorCheckWorkflowStart {}
 @Agent({ name: "vendor-checker-agent", description: "Checks a vendor", prompt: inline("Check it."), model: "moonshotai/kimi-k2.6", input: { vendor: VendorDto }, output: oneOf(VendorScoreDto, VendorRejectedDto) })
 export class VendorCheckerAgent {}
-@Action({ name: "mark-vendor-failed-action", description: "Records a failed check", input: { vendor: VendorDto }, output: VendorCheckFailedDto })
+@Action({ name: "mark-vendor-failed-action", description: "Records a failed check", effect: "read-only", input: { vendor: VendorDto }, output: VendorCheckFailedDto, timeout: seconds(30) })
 export class MarkVendorFailedAction {
   execute(): Promise<VendorCheckFailedDto> {
     return Promise.resolve({ failed: true });
@@ -1370,7 +1381,7 @@ registered …`); a class in `providers` without a decorator fails with `[di.und
   `[di.ambiguous-implementation]`) — or, for the stores, given by **storage components** (#1321): `@Application({ storage:
 AppDatabaseStorage })` or `storage: { database, cluster?, objects? }`, each a decorated class that holds its driver —
   `@DatabaseStorage({ name?, description?, driver: SqliteDriver({ path: env("…") }), auditLogTtl, ledgerEntriesTtl,
-idempotencySecret?, piiSecret?, previousIdempotencySecret?, previousPiiSecret? })` (`SqliteDriver.inMemory()` for a
+idempotencySecret?, piiSecret?, previousIdempotencySecret?, previousPiiSecret?, anonymisationSecret? })` (`SqliteDriver.inMemory()` for a
   test; the store packages bring `PostgresDriver`, `MongoDriver` — `defineStorageDriver` from `@agboss/core/stores` —;
   `InMemoryDatabaseStorage` is the built-in in-memory database an application with no `storage` gets), `@ClusterStorage({ driver:
 RedisDriver(…) })` (the leases, the child queue and the rate limits; its lease keeps its execution ids in the
@@ -1563,7 +1574,13 @@ origin, callChain, … })` (`@agboss/core/testing`, the real client's `_meta["ag
 - **Components keep no state:** another instance may continue an execution after a pause, so a
   component reads the execution from `ExecutionContext`, data that outlive a step live in the graph
   state, caches and deduplication are your own service over external storage. Lint
-  (`agboss/no-component-state`) flags `this.x = …` outside the constructor of any component.
+  (`agboss/no-component-state`) flags `this.x = …` outside the constructor of any component, and `agboss check` reads the source
+  (`[state.instance-field]`, `[state.static-field]`, `[state.module-binding]`, #1460). The one
+  escape hatch is `@AllowInProcessState({ reason })` (#1460, decision 79): a class decorator in the
+  grammar of `@AllowAmbientEffects`, a non-empty reason, recorded in the `allowancesOf(cls)` list,
+  printed by `agboss describe`/`--json` and covered by `configHash`; the statelessness check
+  accepts the marked component (its fields, statics and the module-level state it or its helpers
+  write) and nothing else — another component writing the same helper state is still reported.
 
 <!-- snippet-context
 import { Injectable } from "@agboss/core";
@@ -1601,7 +1618,15 @@ export class SeenJobsRepository {
   tools keep the server's names (`read_text_file`, in `@McpServer({ tools })`). Every name a model
   sees fits `[a-zA-Z0-9_-]`, at most 64 characters (`[tool.name-too-long]`, `[tool.name-invalid]`),
   and is unique over local, MCP, knowledge-base and answer tools (`answer-<dto>`) — else
-  `[tool.duplicate-name]`. A tool's `timeout` has units: `@Tool({ timeout: seconds(5) })` (default
+  `[tool.duplicate-name]`. A tool's `effect` is required (#1459): `"read-only"`, `"idempotent"` or `"at-least-once"` with a
+  `reason` — the same option on `@Action`; `agboss check` verifies it against what the class reaches
+  through `deps` (`[effect.undeclared]`, `[effect.read-only-reaches-write]`,
+  `[effect.idempotent-unprotected]`, `[effect.undo-not-idempotent]`, …) and `readOnly` is gone. A
+  service, an abstract `@Port`, an `InjectionToken`, an `@McpServer` and an `@A2AAgent` say what they do
+  with the same option (`"pure"`, `"reads"`, `"writes-idempotent"` + `reason`, `"writes-db"`,
+  `"writes-external"`): the one statement `check` takes on trust; `[effect.service-undeclared]`,
+  `[effect.ambient-io]`, `[effect.read-only-kind]` and `[effect.unprotected-write]` read the source,
+  and `@AllowAmbientEffects({ reason })` is the narrow hatch (it does not exempt a class from declaring `effect`). A run-time guard (ADR-0041, an `AsyncLocalStorage` scope stack and a per-port proxy the container puts on a service that says what it does) refuses, before the service runs, a call an `idempotent` step makes outside the `Idempotency` callback of its kind (`IdempotencyError.UnprotectedWrite`); `Idempotency.fenced(name, fn)` fences a `writes-idempotent` write. A tool's `timeout` has units: `@Tool({ timeout: seconds(5) })` (default
   30 s; there is no `timeoutMs`). What a model reads of one result is bounded (#336):
   `maxResultSize: kilobytes(256)` on `@Tool`, else `defaults.tools.maxResultSize`
   (application → workflow), else 128 KB, in bytes of UTF-8 — a longer rendered result (an error's,
@@ -1775,7 +1800,7 @@ IdempotencyRunEventOutcome` — `Ran` / `Replayed` / `Joined` / `Refused` —, `
   (`[application.in-memory-cost-ledger]`), possible pauses on in-memory paused executions or
   checkpoints (`[application.in-memory-pauses]`), children on any instance on the in-memory child
   queue (`[application.in-memory-child-queue]`) — are in
-  `app.warnings` and the start log, errors under `agboss check --strict`, silent in tests.
+  `app.warnings` and the start log, errors under `language: { warnings: error }`, silent in tests.
 - **Memory (#1303, #120 PR 3):** a turn of a thread is a finished root execution
   (`start <name>: <input>` / `finish <name>: <output>`). What a workflow, an agent or a model router
   remembers of its thread is a `@Memory` class (`memories/*.memory.ts`, `-memory`), named by `memory: X`
@@ -1798,7 +1823,7 @@ IdempotencyRunEventOutcome` — `Ran` / `Replayed` / `Joined` / `Refused` —, `
   use it (a profile may set an agent's own window), so no one loses a turn: a reader sees in full its
   window and every turn its memory has not summarised yet, and only the summaries its turns do not
   cover. `summaryMaxTokens` is the summary call's `max_tokens` (counted by the model's server,
-  `TokenLimit.ModelMax` allowed, reasoning off): cut there → one "shorter" retry, then
+  default `defaults.models.maxTokens`, reasoning off): cut there → one "shorter" retry, then
   `StepError.Memory` (`memory`; `details.summaryMaxTokens`; a failed call is one too, as its `cause`;
   a `compact()` that throws or gives no summary likewise) — never a cut summary. A compaction runs
   lazily, before a new execution's first read of its thread (#120 S132), never after a turn: a
@@ -1899,7 +1924,7 @@ candidates` (`[rag.rerank-invalid]`); `onFailure` defaults to `RerankFailurePoli
   `target.finishes` names, each a finish of the skill, `[a2a.unknown-finish]`, also at assembly for
   a name no `@WorkflowFinish` could have, an empty list or an untyped agent; a task that ends at
   another finish is `A2AError.UnexpectedFinish`, `a2a.unexpected-finish`, for `.onError`, before its
-  output is read; `describe` / `--json` show the list, `check --federation` compares only those,
+  output is read; `describe` / `--json` show the list, `check --against` compares only those,
   `[federation.unknown-finish]`), every interface on the `url`'s origin or `allowedOrigins` (`A2AError.OriginRefused`;
   no request, no header goes elsewhere, a redirect elsewhere refused). Inside an execution the accept
   (`SendMessage`, `returnImmediately`, a messageId derived from the step's key) goes through
@@ -1986,7 +2011,7 @@ cardFileFields? })` (`a2a/*.a2a-expose.ts`; one typed `skills` list, no `exports
   ignored; `SendStreamingMessage` one frame, the message; `GetTask` / a follow-up naming it `-32001`; a
   message naming no skill runs `defaultSkill`) — a stateless workflow, checked on every node at assembly
   (`[a2a.message-skill-pause]`, `-effect` — an idempotent write, `Idempotency` or an `@A2AAgent` any `deps`
-  reach —, `-tool` — only `@Tool({ readOnly: true })` —, `-compensation`, `-child`;
+  reach —, `-tool` — only `@Tool({ effect: "read-only" })` —, `-compensation`, `-child`;
   `[a2a.unknown-skill-option]`); its reply kept in `A2ADirectMessageRepository` (in memory by default,
   `SqliteA2ADirectMessageRepository`, PostgreSQL / MongoDB ones; `a2aDirectMessageContract`) on its task
   store's backend (`[a2a.message-store-not-shared]`), its id claimed among the task store's messages in
@@ -2019,22 +2044,22 @@ decision }` or a text reply; another task's pause `-32602`; a resume that loses 
 [A2A_MESH_EXTENSION].code`) and that code's fixed text, anything unexpected `-32603` "the request
   failed". `agboss describe --json` lists both sides
   under `application.contracts` (`exports`, `imports` with `usedBy`, each DTO's `schemaHash`, `schemas`);
-  `agboss check --federation <snapshot…>` (#398 PR 4; files or folders of neighbours' `describe
+  `agboss check --against <path>` (repeatable; #398 PR 4; files or folders of neighbours' `describe
 --json`, no network; `checkFederation` in `@agboss/core/internal`) compares every consumed contract whose
   target is among them, structurally — `[federation.missing-target]`,
   `[federation.incompatible-schema]` with its blast radius (the consumer's workflows and tools),
   `[federation.snapshot-schema]`, `[federation.duplicate-application]`, and with the project's own
-  earlier snapshot `[federation.version-not-bumped]` (a warning, an error under `--strict`).
+  earlier snapshot `[federation.version-not-bumped]` (a warning, an error under `language: { warnings: error }`).
   **Federation is keyed by skill (#812):** an `@A2AAgent` is paired by `(target.application,
 target.skill)` with the export whose `skill` — the exported start's name — it names
   (`A2AExportContract.skill`, `A2AImportContract.target.skill`; the Hub CLI's edges the same); a
   snapshot written before (exports and targets named `start`) is read as skills. An `@A2AAgent`
   without `target.application` (a foreign A2A agent) is listed in `imports` with `foreign: true`
   (`A2AForeignImportContract`: `target: null`, and `input` / `output` `null` when untyped), never
-  compared — `check --federation` skips it and `[federation.missing-target]` does not apply to it.
+  compared — `check --against` skips it and `[federation.missing-target]` does not apply to it.
   The assembly rules of an A2A side: `[a2a.endpoint-description-required]` (a blank `description`),
   `[a2a.skill-tags]` (a warning: a skill with no `tags`, its card says the application's name),
-  `[a2a.unpriced-foreign-peer]` (a warning: a foreign `@A2AAgent` without `costPerCall`), with the store,
+  `[a2a.unpriced-foreign-peer]` (an error since #1455: a foreign `@A2AAgent` without `costPerCall`), with the store,
   file and direct-reply rules above; a resend of a follow-up whose reply was lost is told apart by
   its kept message and gets its task, not `a2a.task-over` (#939). The wire is A2A v1: `target.skill` names the
   callee's skill, `cancel(taskId)` cancels a task, `A2AOperation` names the call (`SendMessage` with a `taskId` is a
@@ -2069,7 +2094,7 @@ target.skill)` with the export whose `skill` — the exported start's name — i
   no storage — `InMemoryDatabaseStorage` too — supplies one; the test key is refused under `NODE_ENV=production`). Anything that tokenizes —
   a `tokenize()` rule or action without its own `secret`, a `sensitive: PiiAction.tokenize()`
   field — with no key fails the start, `[pii.secret-required]`, naming the policy or `Dto.field`
-  (the built-in `WorkflowStartTextDto.author` is `mask()`, so a text start needs no key). Nothing
+  (the built-in `WorkflowStartTextDto.author` is `mask()`, so a text start needs no key); a durable database with any `@PiiPolicy`, `@Rag` or project `sensitive: PiiAction.*` field needs it too (#1401, the checkpoint is sealed under it). Nothing
   tokenizes and no key → a key of the instance masks its logs and traces. **Rotation (#1301):**
   `previousSecret` of a policy / `previousPiiSecret` of the storage is the key rotated out
   (`secret.optional(…)` may be unset): a value a thread already holds a token for under it keeps
@@ -2261,11 +2286,11 @@ A problem is `ConfigError.Environment` (`config.environment`), every one at once
 variable and the key, never a value: `[environment.missing-variable] DATABASE_URL is not set (databaseUrl)`,
 `[environment.invalid-value] PORT is not an integer (port)`. `agboss check` needs no variable and no key (it builds on
 placeholders) and lists the process variables of the application's `defineEnv` references, by name, marked value / secret
-(`optional`, `has a default`, `not set`), never a value; `--strict` fails on a required one that is unset.
+(`optional`, `has a default`), never a value and never whether the process sets it; `agboss gate check` fails on a required one that is unset.
 `ApplicationContext` has `name`, `version`, `instanceId`, `startedAt`, `profiles` and `host` — no settings.
 Dev / prod parity: the same `providers` in every profile, only values differ. Model provider keys, a storage
 driver's connection and its keys are references of the driver (`secret("OPENROUTER_API_KEY")`, #266, #1313), read when the
-application starts; `agboss check` reads only the shape (`--strict` verifies the variables, a secret's only with `--models`),
+application starts; `agboss check` reads only the shape (`agboss gate check` verifies the variables, a secret's only with `--models`),
 so `npm run types` needs no key. A base URL is
 `env("OPENROUTER_BASE_URL", { default })`. README → Environments has more.
 
@@ -2288,19 +2313,19 @@ value or the other way round) fails assembly with `[judge.wrong-output]`. Verdic
 `StepError.QualityGate` (`rejections: [{ judge, reason }]`). `testUnit(Judge, …)({ variant, output,
 task, attempt })` takes `output` as a plain object, typed by the judge (a `variant` with another
 class's value does not compile). A judge's own model is a chat
-model (`judgeModel.invoke`, `deps: [JudgeModel]`) or a **decision model**
-(`judgeModel.decide({ state, questions })` with
+model (`judgeModel.invoke`, `deps: [JudgeChatModel]`) or a **decision model**
+(`judgeModel.decide({ state, questions })`, `deps: [JudgeDecisionModel]` — the token names the kind, and a provider of the other kind is `[model.incompatible-provider]` at assembly, #1463 — with
 `Decision.boolean` / `Decision.choice` / `Decision.score`, answers typed by the questions; `DECISION_MODELS`
-served by a `DecisionsDriver` provider). The wrong call for the model's kind throws `ConfigError.ModelKind`.
+served by a `DecisionsDriver` provider). A call of the wrong kind (plain JavaScript or a cast) throws `ConfigError.ModelKind`.
 Routers and guardrails use decision models too. README → Quality gates has a full judge. **Code
-judges (#396):** a `@Judge` with no `JudgeModel` in its `deps` (no `DecidedBy`; `model` / `modelProvider`
-compile only with `JudgeModel` in `deps` — then a hybrid, `model` left out = its provider's default role) decides by its `judge(input)` alone — no model call, cost 0, its services and the
-execution through `deps`; a `model` without `JudgeModel` is `[judge.model-on-code-judge]` at
-assembly (a `JudgeModel` reached through a service throws it when called); `WorkflowFinishTextDto extends PlainTextDto`, so one `PlainTextDto` judge serves a text agent and a text finish; it works in an agent's
+judges (#396):** a `@Judge` with no `JudgeChatModel` / `JudgeDecisionModel` in its `deps` (no `DecidedBy`; `model` / `modelProvider`
+compile only with one of them in `deps` — then a hybrid, `model` left out = its provider's default role) decides by its `judge(input)` alone — no model call, cost 0, its services and the
+execution through `deps`; a `model` without a judge model is `[judge.model-on-code-judge]` at
+assembly (a judge model reached through a service throws it when called); `WorkflowFinishTextDto extends PlainTextDto`, so one `PlainTextDto` judge serves a text agent and a text finish; it works in an agent's
 quality gate beside model judges, `mockModel(CodeJudge)` names why it has no script, `testUnit(J)`
 takes no `model` (one is a `TestSetupError`). A model judge whose model has its judged agent's vendor prefix (`openai` of
 `openai/gpt-6`; a suite's judge: any agent of its start's workflow) warns `[judge.same-model-family]`
-(an error under `--strict`, #396 PR 5). **Eval suites (#396 PR 1, `@agboss/core/eval`):**
+(an error under `language: { warnings: error }`, #396 PR 5). **Eval suites (#396 PR 1, `@agboss/core/eval`):**
 `@EvalSuite({ name: "-eval-suite", description?, start, judges?, tools?, modelProvider?, cascade?, cases })` — the
 cases' `tools` first, then `judges` (`@Judge` classes) in order, `cascade?: EvalCascade.StopAtFirstFailure (default) | RunAll`
 (skipped checks are `CheckStatus.Skipped`); `modelProvider` pins the model judges' provider (the judge's own wins), a run's `executionUsd` / `judgeUsd` / `totalUsd` are reported apart (schema 5); `evalCase({ name, tenant?, execution?, history?:
@@ -2801,7 +2826,7 @@ const readiness: HealthReport = await app.checkReadiness();
   hand-set `maxSteps`, or the default cannot hold the worst case of a per-item launch — set
   `maxSteps`), `[limits.branch-exceeds-max-steps]`, `[limits.max-steps-unused]`, and the warning
   `[limits.max-steps-above-0.1.0-default]` (#1278: a flow without `maxSteps` whose worst case takes
-  more steps than 0.1.0's default — (agents + routers) × 3 — allowed), `[limits.max-steps-below-worst-case]` (#643: a hand-set `maxSteps` below the worst case of a flow
+  more steps than 0.1.0's default — (agents + routers) × 3 — allowed), `[limits.max-steps-below-worst-case]` (#643, an error since #1455: a hand-set `maxSteps` below the worst case of a flow
   whose every loop `maxVisits` bounds — each component of a loop counted at its nodes' `maxVisits`
   and its other nodes between them —, which would end a run with `LimitError.Steps` before
   the loop's `.onError(LimitError.Visits, …)` does; not when a side path takes the steps
@@ -3064,8 +3089,8 @@ file of each project — `unit`, `faults` — ran a test, at least its `minFiles
 vitest 3 skips a `singleFork` project whole when another fork of the pool rejects, as one held 60 s by
 a synchronous child process does — so the package's tests await theirs, `tests/helpers/process.ts`,
 ESLint refusing `spawnSync` / `execFileSync` / `execSync` there),
-`agboss check --strict` on flow-patterns' two applications (warnings are errors, `--federation`
-between them) and its own lint and `agboss check --models` on flow-patterns (`npm run check:models`). CI's separate `mutation` jobs (#533, #626) run Stryker per shard of `packages/agboss/stryker.config.mjs` (`MUTATION_SHARD`): `fencing` (the leases, the fence, the held lease, the fenced effect, the outbound call's protocol and in-memory store, the store's clock; `vitest.mutation.config.ts`), `sqlite-stores` (the SQLite lease and fenced-effect stores, the attempt and the cancel mark), `sqlite-tx` (the file's mutex, the hold, the transaction handle), `sqlite-gate` (the gate, the guard, the open and the cluster's lease mirror) and `sqlite-calls` (the lock wait, the outbound-call store and its tables, the queue's claim; all four `vitest.mutation-sqlite.config.ts`, split by file in #1356) `keys-and-calls` (the business-key identity, `keyTextRuleOf` and its rules, the outbound call's runtime; `vitest.mutation-calls.config.ts`), `takeover` (the lease's yields, attempts and takes, the hand-over) and `recovery` (the sweep, a root taken over, a tree's end and moves; both `vitest.mutation-takeover.config.ts`), `undo` (the undo entries, marks and their undo once) and `unwind` (a step's, a child's, a join's and the root's unwind; both `vitest.mutation-undo.config.ts`) and `money` (the budget meter, the cost ledgers and the checkpoint write that waits for the pass's spend, `SettledSpendCheckpointSaver`; `vitest.mutation-money.config.ts`, #633, #776) and `spend` (the usage record and its multiset key, a call's and a service's cost, the usage a checkpoint restores and a response reports, a queued child's spend, the budget's rules, periods and deadline, the run's budgets; `vitest.mutation-spend.config.ts`, #1356), `cancel` (the cancel of a thread and of a resting tree, what a lease reports and releases when it is lost; `vitest.mutation-takeover.config.ts`) and `fenced-reach` (the fenced effects a component injects, the fence a step reads, the components that reach a writer under business keys; `vitest.mutation-fenced-reach.config.ts`, #1356), `pauses` (the built-in in-memory pause store: its transitions, closers, mailboxes, scans and reassignment; `vitest.mutation-pauses.config.ts`), `pauses-sqlite` (the SQLite pause store and its migrations; `vitest.mutation-pauses-sqlite.config.ts`), `pause-notices` (the delivery of a pause's notices; `vitest.mutation-pause-notices.config.ts`) and `rate-limits` (the built-in rate limit stores and the policy; `vitest.mutation-rate-limits.config.ts`, #1356), `cancel-stores` (the cancel fence, mark and seed row of the in-memory and SQLite stores, the lease table's schema; `vitest.mutation-cancel-stores.config.ts`, #1356), `money-runtime` (which visits the budgets check, a service's and a router's spend counted at once, a child's own spend and its failure, the ledger ids of lost passes, the spend a failure carries; `vitest.mutation-money-runtime.config.ts`, #1356) `mesh-charge` (what a call across the mesh is charged and under which ledger identity; `vitest.mutation-mesh-charge.config.ts`, #1356), `fence-checkpoint` (the checkpoint written only after the lease was renewed, the thread's latest checkpoint after a clock step back, a leg announced only while its lease is held; `vitest.mutation-fence-checkpoint.config.ts`, #1366, #1165), `fence-tree` (the end of a tree whose instance died, the pause deadline's move and drain, a child's failure announced by the pass that holds the tree; `vitest.mutation-fence-tree.config.ts`, #1366, #1065), `fence-workers` (the queued children's workers under a lease each, the lease and slots a step runs under; `vitest.mutation-fence-workers.config.ts`, #1366), `fence-config` (the pairing of a fencing store with the lease store at assembly, the retentions above the lease; `vitest.mutation-fence-config.config.ts`, #1366), `cancel-x-runs` (the runs a cancel aborts by thread and by tree, a branch's cancelled end, the remote task cancelled at its deadline; `vitest.mutation-cancel-x-runs.config.ts`, #1366) and `cancel-x-pauses` (a tree's end that closes its pauses, the expiry a cancel beats, the pauses a launch withdraws, the pause step's answer; `vitest.mutation-cancel-x-pauses.config.ts`, #1366), `once-state` (the channels of an execution's and of an agent loop's state: the spend appended and the counters added; `vitest.mutation-once-state.config.ts`, #1366), `once-child` (a child's step in its parent, a child on any instance as its parent waits for it, the queued child's pass and the end its worker announces; `vitest.mutation-once-child.config.ts`, #1366) and `once-mesh` (an outbound call's envelope, a trusted MCP call that runs once and the once-only claim of the in-memory and SQLite mesh request stores under it; `vitest.mutation-once-mesh.config.ts`, #1366, #1374), `ledger-run` (the spend a run records as it is made and a turn's cost, what a recovered or resumed pass starts from; `vitest.mutation-ledger-run.config.ts`), `ledger-memory` (the spend of a thread's memory: the strategies' update and the compactions; `vitest.mutation-ledger-memory.config.ts`), `ledger-branch` (the spend of one branch of a launch; `vitest.mutation-ledger-branch.config.ts`), `ledger-a2a-client` (what one call of the A2A client charges and settles; `vitest.mutation-ledger-a2a-client.config.ts`) and `ledger-retention` (what the sweep removes past its retention, the ledger's entries and a knowledge base's search spend; `vitest.mutation-ledger-retention.config.ts`, #1366), `budget-loop` (an agent's loop and its budgets: the checks around a model call, the limits, the exhausted signal, the spend counted at once, the check before a question; `vitest.mutation-budget-loop.config.ts`), `budget-flow` (a visit's limits and spend, the exhausted signal of a branch, an arbiter's check before its call, the guardrails' check of an answer's files; `vitest.mutation-budget-flow.config.ts`) and `budget-reply` (the reading of a free-text reply against the tree's budgets; `vitest.mutation-budget-reply.config.ts`, #1366), `assembly-rules` (the assembly's rules on a limit and a deadline, each file mutated whole: the application's rule list and limits, the count limits, a question's deadline and working time, a tool's expiry; `vitest.mutation-assembly-rules.config.ts`, #1366), `assembly-flow` (a flow's step and concurrency limits, the limit handler that may not spend; `vitest.mutation-assembly-flow.config.ts`), `assembly-infra` (a provider's price, timeout and mode, the health check's timers, the storage assembly, the tenant gate; `vitest.mutation-assembly-infra.config.ts`), `assembly-options` (the rule that refuses an option a decorator does not take; `vitest.mutation-assembly-options.config.ts`) and `assembly-option-lists` (the key lists of the decorators' options; `vitest.mutation-assembly-option-lists.config.ts`, #1356: the one shard hit the 4 h limit of a CI job in a cold run) — a file of `src/` that no shard mutates is named, with its reason, in `tests/docs/non-sharded-src.ts` (a file that holds a rule of money, a lease or a cancel and is not mutated says so in its reason), and `tests/docs/mutation-shard-coverage.test.ts` fails one that is in neither (#1356), and fails a file named there that declares or registers an assembly rule on a money or limit code (`*.price-invalid`, `limits.*`, `budget*` of `RuleCode`, #1366); a file that holds a number, a limit, a deadline, a step count, spend, a ledger id, a fence or a cancel is mutated whole — a declaration left out is named in `wholeFile(file, { name: reason })` (`scripts/stryker-ranges-whole.mjs`) as plumbing with its reason, never a range cut by what looks like bookkeeping (#1366) — each incremental from its last run, every shard cold nightly (`mutation-nightly.yml`), failing below 100 %: every mutant killed, or justified where it stands (`// Stryker disable next-line <mutator>: <reason>`, one mutator, exactly one mutant under it and it equivalent — no `disable all`, no range, no `restore`, no disable that hides nothing; `scripts/stryker-disables.mjs`, run by `npm run check:suppressions` on the instrumenter Stryker itself uses, #619, #1353); locally `MUTATION_SHARD=<shard> npm run test:mutation -w @agboss/core`. Compiled docs (`scripts/check-docs.mjs`) typecheck
+`agboss gate run pull-request` on flow-patterns' two applications (`gates.yaml`: warnings are errors; `agboss check --against`
+between them) and its own lint and `agboss gate check --models` on flow-patterns (`npm run check:models`). CI's separate `mutation` jobs (#533, #626) run Stryker per shard of `packages/agboss/stryker.config.mjs` (`MUTATION_SHARD`): `fencing` (the leases, the fence, the held lease, the fenced effect, the outbound call's protocol and in-memory store, the store's clock; `vitest.mutation.config.ts`), `sqlite-stores` (the SQLite lease and fenced-effect stores, the attempt and the cancel mark), `sqlite-tx` (the file's mutex, the hold, the transaction handle), `sqlite-gate` (the gate, the guard, the open and the cluster's lease mirror) and `sqlite-calls` (the lock wait, the outbound-call store and its tables, the queue's claim; all four `vitest.mutation-sqlite.config.ts`, split by file in #1356) `keys-and-calls` (the business-key identity, `keyTextRuleOf` and its rules, the outbound call's runtime; `vitest.mutation-calls.config.ts`), `takeover` (the lease's yields, attempts and takes, the hand-over) and `recovery` (the sweep, a root taken over, a tree's end and moves; both `vitest.mutation-takeover.config.ts`), `undo` (the undo entries, marks and their undo once) and `unwind` (a step's, a child's, a join's and the root's unwind; both `vitest.mutation-undo.config.ts`) and `money` (the budget meter, the cost ledgers and the checkpoint write that waits for the pass's spend, `SettledSpendCheckpointSaver`; `vitest.mutation-money.config.ts`, #633, #776) and `spend` (the usage record and its multiset key, a call's and a service's cost, the usage a checkpoint restores and a response reports, a queued child's spend, the budget's rules, periods and deadline, the run's budgets; `vitest.mutation-spend.config.ts`, #1356), `cancel` (the cancel of a thread and of a resting tree, what a lease reports and releases when it is lost; `vitest.mutation-takeover.config.ts`) and `fenced-reach` (the fenced effects a component injects, the fence a step reads, the components that reach a writer under business keys; `vitest.mutation-fenced-reach.config.ts`, #1356), `pauses` (the built-in in-memory pause store: its transitions, closers, mailboxes, scans and reassignment; `vitest.mutation-pauses.config.ts`), `pauses-sqlite` (the SQLite pause store and its migrations; `vitest.mutation-pauses-sqlite.config.ts`), `pause-notices` (the delivery of a pause's notices; `vitest.mutation-pause-notices.config.ts`) and `rate-limits` (the built-in rate limit stores and the policy; `vitest.mutation-rate-limits.config.ts`, #1356), `cancel-stores` (the cancel fence, mark and seed row of the in-memory and SQLite stores, the lease table's schema; `vitest.mutation-cancel-stores.config.ts`, #1356), `money-runtime` (which visits the budgets check, a service's and a router's spend counted at once, a child's own spend and its failure, the ledger ids of lost passes, the spend a failure carries; `vitest.mutation-money-runtime.config.ts`, #1356) `mesh-charge` (what a call across the mesh is charged and under which ledger identity; `vitest.mutation-mesh-charge.config.ts`, #1356), `fence-checkpoint` (the checkpoint written only after the lease was renewed, the thread's latest checkpoint after a clock step back, a leg announced only while its lease is held; `vitest.mutation-fence-checkpoint.config.ts`, #1366, #1165), `fence-tree` (the end of a tree whose instance died, the pause deadline's move and drain, a child's failure announced by the pass that holds the tree; `vitest.mutation-fence-tree.config.ts`, #1366, #1065), `fence-workers` (the queued children's workers under a lease each, the lease and slots a step runs under; `vitest.mutation-fence-workers.config.ts`, #1366), `fence-config` (the pairing of a fencing store with the lease store at assembly, the retentions above the lease; `vitest.mutation-fence-config.config.ts`, #1366), `cancel-x-runs` (the runs a cancel aborts by thread and by tree, a branch's cancelled end, the remote task cancelled at its deadline; `vitest.mutation-cancel-x-runs.config.ts`, #1366) and `cancel-x-pauses` (a tree's end that closes its pauses, the expiry a cancel beats, the pauses a launch withdraws, the pause step's answer; `vitest.mutation-cancel-x-pauses.config.ts`, #1366), `once-state` (the channels of an execution's and of an agent loop's state: the spend appended and the counters added; `vitest.mutation-once-state.config.ts`, #1366), `once-child` (a child's step in its parent, a child on any instance as its parent waits for it, the queued child's pass and the end its worker announces; `vitest.mutation-once-child.config.ts`, #1366) and `once-mesh` (an outbound call's envelope, a trusted MCP call that runs once and the once-only claim of the in-memory and SQLite mesh request stores under it; `vitest.mutation-once-mesh.config.ts`, #1366, #1374), `ledger-run` (the spend a run records as it is made and a turn's cost, what a recovered or resumed pass starts from; `vitest.mutation-ledger-run.config.ts`), `ledger-memory` (the spend of a thread's memory: the strategies' update and the compactions; `vitest.mutation-ledger-memory.config.ts`), `ledger-branch` (the spend of one branch of a launch; `vitest.mutation-ledger-branch.config.ts`), `ledger-a2a-client` (what one call of the A2A client charges and settles; `vitest.mutation-ledger-a2a-client.config.ts`) and `ledger-retention` (what the sweep removes past its retention, the ledger's entries and a knowledge base's search spend; `vitest.mutation-ledger-retention.config.ts`, #1366), `budget-loop` (an agent's loop and its budgets: the checks around a model call, the limits, the exhausted signal, the spend counted at once, the check before a question; `vitest.mutation-budget-loop.config.ts`), `budget-flow` (a visit's limits and spend, the exhausted signal of a branch, an arbiter's check before its call, the guardrails' check of an answer's files; `vitest.mutation-budget-flow.config.ts`) and `budget-reply` (the reading of a free-text reply against the tree's budgets; `vitest.mutation-budget-reply.config.ts`, #1366), `assembly-rules` (the assembly's rules on a limit and a deadline, each file mutated whole: the application's rule list and limits, the count limits, a question's deadline and working time, a tool's expiry; `vitest.mutation-assembly-rules.config.ts`, #1366), `assembly-flow` (a flow's step and concurrency limits, the limit handler that may not spend; `vitest.mutation-assembly-flow.config.ts`), `assembly-infra` (a provider's price, timeout and mode, the health check's timers, the storage assembly, the tenant gate; `vitest.mutation-assembly-infra.config.ts`), `assembly-options` (the rule that refuses an option a decorator does not take; `vitest.mutation-assembly-options.config.ts`) and `assembly-option-lists` (the key lists of the decorators' options; `vitest.mutation-assembly-option-lists.config.ts`, #1356: the one shard hit the 4 h limit of a CI job in a cold run) — a file of `src/` that no shard mutates is named, with its reason, in `tests/docs/non-sharded-src.ts` (a file that holds a rule of money, a lease or a cancel and is not mutated says so in its reason), and `tests/docs/mutation-shard-coverage.test.ts` fails one that is in neither (#1356), and fails a file named there that declares or registers an assembly rule on a money or limit code (`*.price-invalid`, `limits.*`, `budget*` of `RuleCode`, #1366); a file that holds a number, a limit, a deadline, a step count, spend, a ledger id, a fence or a cancel is mutated whole — a declaration left out is named in `wholeFile(file, { name: reason })` (`scripts/stryker-ranges-whole.mjs`) as plumbing with its reason, never a range cut by what looks like bookkeeping (#1366) — each incremental from its last run, every shard cold nightly (`mutation-nightly.yml`), failing below 100 %: every mutant killed, or justified where it stands (`// Stryker disable next-line <mutator>: <reason>`, one mutator, exactly one mutant under it and it equivalent — no `disable all`, no range, no `restore`, no disable that hides nothing; `scripts/stryker-disables.mjs`, run by `npm run check:suppressions` on the instrumenter Stryker itself uses, #619, #1353); locally `MUTATION_SHARD=<shard> npm run test:mutation -w @agboss/core`. The CLI's trust-model code has its shards the same way (#1485): `packages/agboss-cli/stryker-shards.mjs` (`stream`, `supply-chain`, `source-digest-grammar`, `source-digest-closure`, `source-digest`), run as `cli-<shard>` in the same jobs, plan, nightly and timeout check (`scripts/stryker-timeouts-ms.mjs` has their `cli-<shard>` entries), locally `MUTATION_SHARD=<shard> npm run test:mutation -w @agboss/cli`; a file of the CLI's `src/` no shard mutates is named, with its reason, in `packages/agboss-cli/tests/docs/non-sharded-src.ts`, and `packages/agboss-cli/tests/docs/mutation-shard-coverage.test.ts` fails one that is in neither. Compiled docs (`scripts/check-docs.mjs`) typecheck
 every ` ```ts ` block of README, CLAUDE, QUALITY and WORKFLOW (and `docs/`) against the built
 package — a doc whose snippets declare a `@Workflow` gets its `.agboss/types.d.ts` written first —
 and check that every `scripts/…`, `npm run …`, `make …` and `agboss …` they mention — and every
@@ -3213,12 +3238,12 @@ packages/agboss/        the framework (npm package `@agboss/core`; builds to dis
     loader/, describe/   loadWorkflow (tsx); describeApplication (`agboss describe`, through @agboss/core/internal)
                     and its parts — the tree, channels, PII policies, the worst-case report;
                     describeWorkflow (internal: one workflow's part); studio.ts (studioOf: the graphs of agboss studio, public in /testing)
-    federation/     `agboss check --federation` (#398 PR 4): the snapshots read, the contracts compared
+    federation/     `agboss check --against` (#398 PR 4): the snapshots read, the contracts compared
                     (federation.ts) and JSON Schemas compared structurally (schema-compat.ts), through @agboss/core/internal
     eval/           `@agboss/core/eval` (index.ts, #396): suite/ — @EvalSuite, the case and check builders, their
                     assembly (check-suite.ts, through @agboss/core/internal); run/ — `agboss eval run`'s
-                    runner (run-suite.ts) and its artifact (report.ts); eval.ts, golden, replay, compare —
-                    the CLI's eval, golden, replay and compare (through @agboss/core/internal)
+                    runner (run-suite.ts) and its artifact (report.ts); eval.ts — the evaluation
+                    dependencies of an app's parts (through @agboss/core/internal)
     eslint/         `@agboss/core/eslint` (#388): `agbossPlugin` (`agboss/no-component-state`,
                     `agboss/no-direct-time`) and `FLOW_CHAIN_RULE` — for the eslint.config.js `agboss
                     create` writes and for this repo's own config (so lint runs on the build)

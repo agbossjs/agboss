@@ -27,7 +27,7 @@ import {
   UndoRequestDto,
 } from "./undo.workflow.js";
 import { UnwindLog } from "./unwind.workflow.js";
-import { days } from "../../../../src/units/index.js";
+import { days, seconds } from "../../../../src/units/index.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
 
 /**
@@ -60,6 +60,7 @@ export class GuestInboxChannel {
 @Tool({
   name: "ask-guest-tool",
   description: "Asks the guest to approve",
+  effect: "read-only",
   input: UndoRequestDto,
   output: UndoRequestDto,
   approval: GuestToolApproval,
@@ -97,6 +98,7 @@ export class UnwindGuestWorkflowStart {}
 
 /** A room, then the guest's approval. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "unwind-guest-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -118,8 +120,10 @@ export class UnwindGuestWorkflow {}
 export class UnwindPausedWorkflowStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "seat-reserved-action",
   description: "The seat and the guest's room",
+  effect: "read-only",
   input: { seat: SeatDto, reserved: ReservedDto },
   output: ReservedDto,
 })
@@ -141,6 +145,7 @@ export class SeatReservedWorkflowFinish {}
 
 /** A seat, then the child that waits for the guest. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "unwind-paused-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

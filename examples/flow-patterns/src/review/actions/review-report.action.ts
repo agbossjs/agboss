@@ -8,6 +8,7 @@ import { StyleNotesDto } from "../dto/style-notes.dto.js";
 @Action({
   name: "review-report-action",
   description: "The review",
+  effect: "read-only",
   input: {
     plan: EditorialPlanDto,
     style: StyleNotesDto,

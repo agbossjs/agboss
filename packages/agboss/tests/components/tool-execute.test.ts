@@ -19,14 +19,14 @@ class Found {
   found!: string;
 }
 
-@Tool({ name: "sync-lookup", description: "d", input: Query, output: Found })
+@Tool({ name: "sync-lookup", description: "d", effect: "read-only", input: Query, output: Found })
 class SyncLookup {
   execute({ query }: Query): Found {
     return { found: query.toUpperCase() };
   }
 }
 
-@Tool({ name: "async-lookup", description: "d", input: Query, output: Found })
+@Tool({ name: "async-lookup", description: "d", effect: "read-only", input: Query, output: Found })
 class AsyncLookup {
   execute({ query }: Query): Promise<Found> {
     return Promise.resolve({ found: query });

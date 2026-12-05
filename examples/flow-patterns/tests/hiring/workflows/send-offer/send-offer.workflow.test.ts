@@ -36,7 +36,7 @@ import { FlowPatternsApplication } from "../../../../src/flow-patterns.applicati
  * the side path that undoes both, newest first, each undo in `result.compensations`
  * (`CompensationReason.SidePath`); a failure, a limit or a cancel no path takes is undone
  * automatically, newest first, before the execution ends (#340 PR 3).
- * `agboss check --strict` (`npm run check`) proves the side path complete.
+ * `agboss gate run pull-request` (`npm run check`) proves the side path complete.
  */
 
 const test = testWith(FlowPatternsApplication);

@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
 import type { FileMetadata, FileOwner, FileOwnerCompletion } from "../file.repository.js";
 import { parsedStoredJson } from "../stored-step.js";
+import {
+  StoredFileCompletion,
+  StoredFileExpiry,
+  StoredFileMetadata,
+  StoredFileOwner,
+} from "../stored-file-schemas.js";
 
 /**
  * How `S3FileRepository` lays its files out in a bucket (#859, #904): every key within what S3
@@ -111,10 +117,13 @@ export function objectBodyOf(stored: StoredMetadata, bytes: Uint8Array): Uint8Ar
 export function storedMetadataOf(head: Uint8Array): StoredMetadata | undefined {
   const end = head.indexOf(NEWLINE);
   if (end < 0) return undefined;
-  return parsedStoredJson({
+  // the fields a read needs are checked; the rest is what the store wrote
+  const checked: unknown = parsedStoredJson({
     what: "a2a file metadata",
     text: Buffer.from(head.subarray(0, end)).toString("utf8"),
-  }) as StoredMetadata;
+    schema: StoredFileMetadata,
+  });
+  return checked as StoredMetadata;
 }
 
 /** A file's bytes, from its whole object. */
@@ -131,7 +140,8 @@ export const ownerOfEntryBody = (body: Uint8Array): FileOwner => {
   const parsed = parsedStoredJson({
     what: "a2a file index entry",
     text: Buffer.from(body).toString("utf8"),
-  }) as FileOwner;
+    schema: StoredFileOwner,
+  });
   return { tenantId: parsed.tenantId, ownerId: parsed.ownerId };
 };
 
@@ -167,13 +177,10 @@ export function completionOfBody(body: Uint8Array): FileOwnerCompletion {
   const parsed = parsedStoredJson({
     what: "file completion",
     text: Buffer.from(body).toString("utf8"),
-  }) as {
-    tenantId: string;
-    ownerId: string;
-    workflow: string;
-    completedAt: string;
-  };
-  return { ...parsed, completedAt: new Date(parsed.completedAt) };
+    schema: StoredFileCompletion,
+  });
+  const { tenantId, ownerId, workflow } = parsed;
+  return { tenantId, ownerId, workflow, completedAt: new Date(parsed.completedAt) };
 }
 
 /** An expiry entry's body: the file, and the completion it ages from. */
@@ -192,8 +199,7 @@ export function expiryOfBody(body: Uint8Array): {
   const { fileId } = parsedStoredJson({
     what: "file expiry",
     text: Buffer.from(body).toString("utf8"),
-  }) as {
-    fileId: string;
-  };
+    schema: StoredFileExpiry,
+  });
   return { completion, fileId };
 }

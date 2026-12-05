@@ -52,6 +52,7 @@ const APPENDED = [
   "launches",
   "approvals",
   "toolCalls",
+  "retrievals",
   "stepRecords",
   "children",
   "handledErrors",

@@ -81,6 +81,18 @@ export interface RagIndexOptions {
   readonly signal: AbortSignal;
 }
 
+/**
+ * What an erasure asks a source to delete (#1471, ADR-0037): the passages of one scope of a tenant
+ * (`scopeId` — an owner's, or the tenant's own id for `RagScope.Tenant`), or of every scope of the tenant
+ * (no `scopeId`: a tenant's erasure). Never the shared corpus.
+ */
+export interface RagDeleteOptions {
+  readonly tenantId: string;
+  readonly scopeId?: string;
+  /** The `@Rag`'s declared scope: `Tenant`, `Owner` or `Custom`. */
+  readonly scope: RagScope;
+}
+
 /** What `RagSource.search` takes besides the query. */
 export interface RagSearchOptions<TFilter = never> {
   /** Results for this call; default `@Rag({ topK })`. */

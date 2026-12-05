@@ -1,0 +1,20 @@
+import { callTool, replyWith, testAgent } from "@agboss/core/testing";
+import { describe, expect, it } from "vitest";
+import { {{agent}} } from "{{agentFrom}}";
+import { {{serverPascal}}Server } from "./{{serverKebab}}.mcp-server.js";
+import { {{pascal}}Tool } from "./{{kebab}}.mcp-tool.js";
+
+describe("{{kebab}}-tool", () => {
+  it("is called by the agent and reads what the server answers", async () => {
+    // the server is a stub: nothing is started, the call is scripted
+    const agent = await testAgent({{agent}});
+    agent.mockMcp({{serverPascal}}Server).thenReturn({ {{serverTool}}: () => Promise.resolve({{answer}}) });
+    agent.mockModel().thenReturn(callTool({{pascal}}Tool, {{input}}), replyWith("Done."));
+
+    const run = await agent.run("Hello");
+
+    expect(run.output).toBe("Done.");
+    expect(run.toolCalls).toHaveLength(1);
+    await agent.close();
+  });
+});

@@ -18,14 +18,31 @@ export {
 } from "./status-transition.js";
 export { memoryStatusLog, sqliteStatusLog, type StatusLog } from "./status-log.js";
 export { STATUS_TRANSITIONS_SCHEMA } from "./status-transition-schema.js";
+export type {
+  BuildBeat,
+  BuildDrift,
+  BuildRef,
+  BuildRegistration,
+  BuildStamp,
+  BuildStore,
+  ExecutionBuild,
+  ListedBuild,
+  LiveBuild,
+  RegisteredBuild,
+  RestingCount,
+  RestingRoot,
+  RestingRootPage,
+  StampOutcome,
+  StoredSnapshot,
+  StrandedQuery,
+  BuildWorkflowConfig,
+} from "./build-types.js";
 export {
   TURN_STATUSES,
   type NewTurn,
   type Turn,
   type TurnStatus,
   type TurnStep,
-  type ConfigSnapshot,
-  type ConfigStore,
   type EndedRun,
   type MemoryStore,
   type NewSummary,
@@ -36,7 +53,6 @@ export {
   type PauseAnswerEntry,
   type TurnRecords,
   type TurnTree,
-  type VersionScore,
 } from "./types.js";
 export {
   NonJsonValueError,

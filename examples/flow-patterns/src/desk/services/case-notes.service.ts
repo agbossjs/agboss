@@ -4,7 +4,7 @@ import { Injectable, type CompactionTurn } from "@agboss/core";
  * Where `case-notes-memory` keeps a thread's old turns (#382): one line per turn here; a real
  * one writes the facts to a CRM and returns what the desk's agent should remember.
  */
-@Injectable()
+@Injectable({ effect: "pure" })
 export class CaseNotesService {
   notesOf(
     previous: readonly string[],

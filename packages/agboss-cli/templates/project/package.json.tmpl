@@ -9,7 +9,7 @@
     "test": "vitest run --project unit --project integration",
     "test:suites": "vitest run --project suites",
     "lint": "eslint .",
-    "postinstall": "npm run types",
+    "postinstall": "agboss check --sync-only",
     "check": "npm run types && tsc --noEmit && npm run lint && npm test"
   },
   "dependencies": {

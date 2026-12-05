@@ -15,6 +15,7 @@ import { testWith } from "../../../src/testing/index.js";
 import { execute, onAction, onStart, toAction, toFinish } from "../../helpers/flow.js";
 import { TEST_BUDGETS } from "../fixtures/budgets.js";
 import { WorkflowStartTextDto } from "../fixtures/dtos.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #1278b (D8): an action and an external task count toward `maxSteps`, like an agent and a router.
@@ -34,8 +35,10 @@ class SpinDto {
 class SpinStart {}
 
 @Action({
+  timeout: seconds(30),
   name: "spin-action",
   description: "Does one turn",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: SpinDto,
 })
@@ -56,8 +59,10 @@ class SpinFinish {}
 class SpinRecoveredFinish {}
 
 @Action({
+  timeout: seconds(30),
   name: "spin-recover-action",
   description: "Reacts to the steps limit",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: SpinDto,
 })
@@ -91,20 +96,39 @@ const loop = [
 ];
 
 /** No `maxSteps`: the default is (1 action + 1 router) × 3 = 6. */
-@Workflow({ name: "spin-default-workflow", version: "1.0.0", historyTtl: Ttl.Forever, flow: loop })
+@Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
+  name: "spin-default-workflow",
+  version: "1.0.0",
+  historyTtl: Ttl.Forever,
+  flow: loop,
+})
 class SpinDefaultWorkflow {}
 
+/**
+ * A `maxSteps` below the worst case is an error unless the flow takes the steps limit (#1455, S5):
+ * the action's own step does, and the refused visit is the router's, which no handler takes.
+ */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "spin-short-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   executionLimits: { maxSteps: 5 },
-  flow: loop,
+  flow: [
+    onStart(SpinStart).toAction(SpinAction),
+    onAction(SpinAction)
+      .onError(LimitError.Steps, toAction(SpinRecoverAction).toFinish(SpinRecoveredFinish))
+      .toRouter(SpinRouter)
+      .onRoute(toAction(SpinAction))
+      .onRoute(toFinish(SpinFinish)),
+  ],
 })
 class SpinShortWorkflow {}
 
 /** The router takes the steps limit into an action: it runs past the limit it reacts to. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "spin-recovering-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

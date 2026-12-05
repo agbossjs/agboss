@@ -1,18 +1,26 @@
+import { scrubbingOn } from "./sqlite-scrub.js";
+import { erasingOn } from "./sqlite-erase-by-map.js";
+import type { ActorKeyring } from "../actor-keys.js";
+import type { ActorAnonymisation, ErasureReach } from "../execution-erasure.js";
+import { ANSWERS_ACTORS, TRANSITIONS_ACTORS, actorsOf } from "../../core/actors/sqlite-actors.js";
+import { anonymisedOnSqlite } from "./sqlite-actor-anonymise.js";
+import { reachedRuns } from "../turn-store-erase.js";
+import type { DataMap } from "../data-map.js";
+import { EXECUTION_RECORD_DATA_MAP } from "../store-data-maps.js";
 import type { Page } from "../../app/page.js";
 import { Injectable } from "../../components/decorators.js";
 import { ApplicationContext } from "../../flow/context/application-context.js";
 import type { PauseAnswerRecord } from "../../flow/runtime/execution-record.js";
 import {
   sharedTurnStore,
-  type ConfigSnapshot,
   type NewSummary,
   type NewThread,
   type NewTurn,
   type Summary,
   type Turn,
   type TurnOutcome,
-  type VersionScore,
 } from "../../turns/index.js";
+import type { BuildStore } from "../../turns/index.js";
 import { Clock, IdGenerator, mintedThreadIdsOf } from "../clock.js";
 import {
   ExecutionRecordRepository,
@@ -22,6 +30,7 @@ import {
 import type { EndedTree } from "../execution-audit-log.repository.js";
 import type { StatusContext, ThreadStatusTransition } from "../../turns/index.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
+import { servedBuildStore } from "./sqlite-served-builds.js";
 import { sqliteInterruptedOf } from "./sqlite-stop.js";
 
 /**
@@ -38,8 +47,13 @@ import { sqliteInterruptedOf } from "./sqlite-stop.js";
  */
 @Injectable({ deps: [SqliteConnection, Clock, ApplicationContext, IdGenerator] })
 export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_RECORD_DATA_MAP;
+
   private readonly connection: SqliteConnection;
   readonly #records: TurnStoreRecordRepository;
+  /** The build store, each call an operation of the connection: it waits for another process's lock (#1465). */
+  readonly #builds: BuildStore;
 
   constructor(
     connection: SqliteConnection,
@@ -60,6 +74,7 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
       // the lease rows of this file, read inside the finish's own `BEGIN IMMEDIATE` (#1341b)
       sqliteInterruptedOf(connection.database),
     );
+    this.#builds = servedBuildStore(this.#records.builds, connection);
   }
 
   ping(): Promise<void> {
@@ -124,38 +139,8 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     return this.#records.findByTenantIdAndRunId(tenantId, runId);
   }
 
-  byVersion(workflow: string, promptVersion: string, limit: number): Promise<Turn[]> {
-    return this.#records.byVersion(workflow, promptVersion, limit);
-  }
-
-  unscored(workflow: string, promptVersion: string | undefined, limit: number): Promise<Turn[]> {
-    return this.#records.unscored(workflow, promptVersion, limit);
-  }
-
-  saveScore(turnId: string, judge: string, score: number): Promise<void> {
-    return this.#records.saveScore(turnId, judge, score);
-  }
-
-  meanScore(turnIds: readonly string[]): Promise<number | null> {
-    return this.#records.meanScore(turnIds);
-  }
-
-  summary(workflow: string): Promise<VersionScore[]> {
-    return this.#records.summary(workflow);
-  }
-
-  rememberConfig(
-    ...args: Parameters<ExecutionRecordRepository["rememberConfig"]>
-  ): Promise<{ readonly drift: boolean }> {
-    return this.#records.rememberConfig(...args);
-  }
-
-  configSnapshots(workflow: string, version: string): Promise<ConfigSnapshot[]> {
-    return this.#records.configSnapshots(workflow, version);
-  }
-
-  recentOriginals(workflow: string, limit: number): Promise<Turn[]> {
-    return this.#records.recentOriginals(workflow, limit);
+  get builds(): BuildStore {
+    return this.#builds;
   }
 
   uncovered(tenantId: string, threadId: string, compaction: string): Promise<Turn[]> {
@@ -205,6 +190,30 @@ export class SqliteExecutionRecordRepository extends ExecutionRecordRepository {
     ...args: Parameters<ExecutionRecordRepository["findPauseAnswersByTenantIdAndRootExecutionId"]>
   ): Promise<PauseAnswerRecord[]> {
     return this.#records.findPauseAnswersByTenantIdAndRootExecutionId(...args);
+  }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, EXECUTION_RECORD_DATA_MAP);
+
+  /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
+  readonly scrubStorage = scrubbingOn(() => this.connection);
+
+  /** The key the write guard works under (#1471). */
+  readonly bindActorKeyring = (keyring: ActorKeyring | undefined): void => {
+    actorsOf(this.connection.database).keyring = keyring;
+  };
+
+  /** Replaces the actor in the pause answers and the thread status history, found by the actor index (#1471). */
+  readonly anonymiseActor = (
+    request: ActorAnonymisation,
+  ): Promise<Readonly<Record<string, number>>> =>
+    anonymisedOnSqlite(this.connection, [ANSWERS_ACTORS, TRANSITIONS_ACTORS], request);
+
+  /** The runs the scope reaches through the thread-owner and turn tables (#1471): trees whose fence row has no keys. */
+  reachOfScope(
+    ...args: Parameters<ErasureReach["reachOfScope"]>
+  ): ReturnType<ErasureReach["reachOfScope"]> {
+    return reachedRuns({ onDatabase: (work) => work(this.connection.database) }, ...args);
   }
 }
 

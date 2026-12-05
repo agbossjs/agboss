@@ -22,7 +22,21 @@ export type ExecutionIdStore = Pick<
   | "requestPause"
   | "unpause"
   | "pauseOf"
+  | "raiseFrameworkHold"
+  | "latchHoldLift"
+  | "clearFrameworkHold"
+  | "listFrameworkHolds"
   | "markedOf"
+  | "openErasure"
+  | "actorRewriteOf"
+  | "erasureJobOf"
+  | "unfinishedErasures"
+  | "claimErasure"
+  | "saveErasureState"
+  | "finishErasure"
+  | "cancelErasure"
+  | "treesOfScope"
+  | "markErased"
 > &
   ClusterLeaseMirror;
 

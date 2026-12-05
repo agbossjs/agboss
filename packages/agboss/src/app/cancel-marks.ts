@@ -2,7 +2,7 @@ import { StatusTrigger, ThreadStatus, type NewStatusTransition } from "../turns/
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import { ExecutionRecordStatus } from "../infrastructure/execution-record.repository.js";
 import { rootRecordOf } from "./ended-tree.js";
-import { markedInterruptOf } from "./interrupt-requests.js";
+import { markedInterruptOf, markedInterruptStrictOf } from "./interrupt-requests.js";
 import type { ExecutionLeases } from "./execution-leases.js";
 import type { CancelParts } from "./cancel-requests.js";
 import type { TreeState } from "./tree-move-types.js";
@@ -21,20 +21,27 @@ export async function isCancelMarked(
   return (await markedInterruptOf(leases, tree)) !== undefined;
 }
 
+/** Whether the mark is on the lease row, a store error rethrown: a lease take never reads it as none (#1238). */
+const isCancelMarkedAtTake = async (
+  leases: ExecutionLeases,
+  tree: ExecutionTree,
+): Promise<boolean> => (await markedInterruptStrictOf(leases, tree)) !== undefined;
+
 /** The statuses of a root whose tree is still alive: moving, or resting at its pause. */
 const ALIVE: readonly string[] = [ExecutionRecordStatus.Running, ExecutionRecordStatus.Paused];
 
 /**
  * Whether the tree's cancel mark is set and its root's record is not over: the mark is permanent
  * (#1117) and outlives the tree's end, so a take reads it only for a tree not yet ended — an ended
- * one has its end finished already (#1152).
+ * one has its end finished already (#1152). Read at a lease take, so a store error rejects (#1238):
+ * a mark or a record that cannot be read is no proof of no cancel, and the late answer is not taken.
  */
 export async function isMarkedAlive(
   parts: Pick<CancelParts, "deps" | "leases">,
   state: TreeState,
 ): Promise<boolean> {
-  if (!(await isCancelMarked(parts.leases, treeOf(state)))) return false;
-  const record = await rootRecordOf(parts.deps, state).catch(() => undefined);
+  if (!(await isCancelMarkedAtTake(parts.leases, treeOf(state)))) return false;
+  const record = await rootRecordOf(parts.deps, state);
   return record !== undefined && ALIVE.includes(record.status);
 }
 

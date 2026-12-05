@@ -13,7 +13,7 @@ import type { EvalPastTurn } from "../suite/cases.js";
  * running — each as a finished turn of the workflow (`start <name>: <input>` / `finish <name>:
  * <output>`), no model call, no cost — so the first turn's memory (and its compaction, which runs
  * before it reads the thread) sees them as it would see real ones. Each is kept `written` (#396
- * S6): a turn of its thread, never a run `agboss eval score` scores or `agboss golden add` saves.
+ * S6): a turn of its thread, never a run `agboss eval mine-traces` mines.
  */
 
 /** The thread a case's turns run on, in its tenant. */

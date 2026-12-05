@@ -6,6 +6,7 @@ import { captureCallSite } from "../../core/diagnostics/source-span.js";
 import type { Class, ResolvedAll, Token } from "../../components/injection.js";
 import type { Milliseconds } from "../../units/index.js";
 import type { OutputShape } from "../dto-wrappers.js";
+import type { StepEffectOptions } from "../../components/step-effect.js";
 import { declared, recordDeclaration, type InputFields } from "./declaration.js";
 
 /**
@@ -14,7 +15,7 @@ import { declared, recordDeclaration, type InputFields } from "./declaration.js"
  * done for its side effect and the flow goes straight to the next `.to…`. `implements
  * ActionHandler<Self>` is optional: it only checks the signature.
  */
-export interface ActionOptions<TDeps extends readonly Token[] = readonly Token[]> {
+export interface ActionBaseOptions<TDeps extends readonly Token[] = readonly Token[]> {
   /** Ends with `-action` (`send-offer-action`). */
   readonly name: string;
   readonly description: string;
@@ -33,8 +34,10 @@ export interface ActionOptions<TDeps extends readonly Token[] = readonly Token[]
    */
   readonly committedBy?: Class<ExecuteMethod>;
   /**
-   * How long `execute` may run. An action has NO timeout by default (a tool's is 30 s): set one for
-   * a call that can hang on a socket.
+   * How long `execute` may run, with units: `timeout: seconds(30)`, above 0 and at most 24 hours
+   * (`[limits.timeout-invalid]`). Left out, the cascade gives it: `@Workflow({ defaults: { actions:
+   * { timeout } } })`, else `@Application({ defaults: { actions: { timeout } } })`. There is no built-in
+   * value: an action with neither is `[limits.timeout-required]` (#1462).
    *
    * A timed-out action may STILL FINISH: the framework cannot stop your code, only stop waiting for
    * it. So `execute` must honour `executionContext.signal` (inject `ExecutionContext`): it aborts at
@@ -52,6 +55,16 @@ export interface ActionOptions<TDeps extends readonly Token[] = readonly Token[]
   /** Constructor dependencies, in order; checked against the constructor by the compiler. */
   readonly deps?: TDeps;
 }
+
+/**
+ * The options of `@Action`. `effect` is required (#1459): `"read-only"` (it changes nothing
+ * outside), `"idempotent"` (every write goes through `Idempotency`: a takeover that runs the step
+ * again repeats nothing) or `"at-least-once"` with a `reason` (a repeat is accepted). `agboss check`
+ * verifies it against what the action reaches; an undo (`compensateWith`) is `"idempotent"`, and a
+ * `"read-only"` action has none.
+ */
+export type ActionOptions<TDeps extends readonly Token[] = readonly Token[]> =
+  ActionBaseOptions<TDeps> & StepEffectOptions;
 
 /**
  * What an action's class has: `execute(input)` — sync or async, or `execute()` when it takes no input;

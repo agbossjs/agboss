@@ -14,7 +14,7 @@ const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor",
 
 function hydratedField(field: FieldSpec, value: unknown): unknown {
   const element = field.element;
-  if (element?.kind !== "dto" || value === undefined || value === null) return value;
+  if (element?.kind !== "dto") return value;
   return Array.isArray(value)
     ? value.map((item: unknown) => hydrated(element.dto, item))
     : hydrated(element.dto, value);

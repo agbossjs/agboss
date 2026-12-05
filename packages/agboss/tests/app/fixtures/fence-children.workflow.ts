@@ -14,7 +14,7 @@ import {
   Ttl,
 } from "../../../src/index.js";
 import { Application } from "../../../src/application/application.js";
-import { usd, type Usd } from "../../../src/units/index.js";
+import { usd, type Usd, seconds, hours } from "../../../src/units/index.js";
 import { onStart } from "../../helpers/flow.js";
 import { RecoveryLog } from "../../infrastructure/fixtures/recovery.workflow.js";
 import { fenceSeenOf, ReceiptDto, type FenceSeen } from "./fence.workflow.js";
@@ -67,8 +67,11 @@ function recordScope(executionContext: ExecutionContext, at: string): ReceiptDto
 }
 
 @Action({
+  timeout: hours(1),
   name: "scope-root-action",
   description: "Records the root's fence",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: WorkflowStartTextDto,
   deps: [ExecutionContext],
@@ -85,8 +88,11 @@ export class ScopeRootAction {
 }
 
 @Action({
+  timeout: hours(1),
   name: "scope-near-child-action",
   description: "Records a CurrentProcess child's fence",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: ReceiptDto,
   deps: [ExecutionContext],
@@ -100,8 +106,11 @@ export class ScopeNearChildAction {
 }
 
 @Action({
+  timeout: hours(1),
   name: "scope-far-child-action",
   description: "Records an AnyWorker child's fence",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: ReceiptDto,
   deps: [ExecutionContext],

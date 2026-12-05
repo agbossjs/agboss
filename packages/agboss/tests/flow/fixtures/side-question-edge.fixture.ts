@@ -35,7 +35,7 @@ import {
 import { FlakyCheckAction } from "./side-question.fixture.js";
 import { PauseRespondent } from "../../../src/pause/respondent.js";
 import { ExternalTask } from "../../../src/channels/pause-targets.js";
-import { days, Ttl } from "../../../src/units/index.js";
+import { days, Ttl, seconds } from "../../../src/units/index.js";
 
 /**
  * #933 — tests of the shipped `toQuestion` starter, and the edge case of one question role used on
@@ -51,6 +51,7 @@ import { days, Ttl } from "../../../src/units/index.js";
 export class PublicStarterWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "public-starter-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -77,8 +78,10 @@ export class EdgeCalls {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "fail-first-place-action",
   description: "Fails its first call, places after",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { question: PurchaseQuestionDto, answer: SpendingLimitAnswerDto },
   output: PurchasePlacedDto,
   deps: [EdgeCalls],
@@ -217,6 +220,7 @@ export const inlineTwiceEdgeFlow = (
 ];
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "edge-once-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -226,6 +230,7 @@ export const inlineTwiceEdgeFlow = (
 export class EdgeOnceWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "edge-twice-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

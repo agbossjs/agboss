@@ -27,6 +27,7 @@ import {
   TripSeatDto,
   TripSummaryDto,
 } from "./trip-undo-parts.js";
+import { seconds } from "../../../src/units/index.js";
 
 export * from "./trip-undo-parts.js";
 
@@ -57,8 +58,10 @@ export class TripDesk {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "reserve-car-action",
   description: "Reserves a car; nothing undoes it",
+  effect: "read-only",
   input: { request: TripRequestDto },
   output: CarDto,
 })
@@ -69,8 +72,10 @@ export class ReserveCarAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "confirm-trip-action",
   description: "Names the trip by its seat and room; it commits nothing",
+  effect: "read-only",
   input: { seat: TripSeatDto, room: TripRoomDto },
   output: TripDto,
 })
@@ -84,8 +89,10 @@ export class ConfirmTripAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "charge-trip-action",
   description: "Charges the card for the trip",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { trip: TripDto },
   output: TripSummaryDto,
   deps: [TripDesk],
@@ -100,8 +107,10 @@ export class ChargeTripAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "review-trip-action",
   description: "Reads what the quorum counted",
+  effect: "read-only",
   input: { trip: optional(TripDto), car: optional(CarDto) },
   output: TripSummaryDto,
 })
@@ -119,6 +128,7 @@ export class TripChildWorkflowFinish {}
 
 /** Two undoable reservations and a finish: nothing of its own commits them. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "trip-child-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -141,6 +151,7 @@ export class RemoteTripWorkflowFinish {}
 
 /** The same trip on any instance: its moved entries come back with its finish's state. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   placement: ChildPlacement.AnyWorker,
   name: "remote-trip-workflow",
   version: "1.0.0",
@@ -164,6 +175,7 @@ export class MiddleTripWorkflowFinish {}
 
 /** A child that only runs the trip child: what it holds is its own child's. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "middle-trip-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -248,6 +260,7 @@ const startOf = (name: string): ReturnType<typeof WorkflowStart> =>
 export class QuorumTripWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "quorum-trip-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -267,6 +280,7 @@ export class QuorumTripWorkflow {}
 export class RefusedTripWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "refused-trip-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -286,6 +300,7 @@ export class RefusedTripWorkflow {}
 export class CommitTripWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "commit-trip-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -301,6 +316,7 @@ export class CommitTripWorkflow {}
 export class ChargedTripWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "charged-trip-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -319,6 +335,7 @@ export class DeclinedTripWorkflowStart {}
 
 /** #1281 (10): the charge fails and an `.onError` takes it: the child's reservations are undone first. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "declined-trip-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -337,6 +354,7 @@ export class DeclinedTripWorkflow {}
 export class NestedQuorumTripWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "nested-quorum-trip-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -356,6 +374,7 @@ export class NestedQuorumTripWorkflow {}
 export class NestedChargedTripWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "nested-charged-trip-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -373,6 +392,7 @@ export class NestedChargedTripWorkflow {}
 export class RemoteQuorumTripWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "remote-quorum-trip-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -392,6 +412,7 @@ export class RemoteQuorumTripWorkflow {}
 export class RemoteChargedTripWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "remote-charged-trip-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

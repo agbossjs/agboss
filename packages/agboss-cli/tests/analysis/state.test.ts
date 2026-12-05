@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { componentsOf } from "../../src/analysis/components.js";
-import { stateOf } from "../../src/analysis/state.js";
+import { allowsInProcessState, stateOf } from "../../src/analysis/state.js";
 import type { SourceProject } from "../../src/analysis/source-project.js";
 import { projectOf } from "./project.js";
 
@@ -202,5 +202,44 @@ export class T { constructor(private readonly svc: Svc) {} run() { this.svc.reme
 
   it("a component that keeps no state has no findings", () => {
     expect(stateIn(toolWith("  run(x: number) { return x + 1; }"), "T")).toEqual([]);
+  });
+});
+
+describe("#1460 AC3: only the framework's @AllowInProcessState marks a component", () => {
+  const allowedBy = (head: string, decorator: string): boolean => {
+    const project = projectOf({
+      "src/a.ts": `${head}\n${decorator}\n@Injectable()\nexport class S { n = 0; bump() { return ++this.n; } }`,
+    });
+    const [component] = componentsOf(project);
+    if (component === undefined) throw new Error("no component");
+    return allowsInProcessState(component);
+  };
+
+  it("the framework's decorator counts, under an alias too; another allowance, or a project's own decorator of that name, does not", () => {
+    const reason = '({ reason: "a memo" })';
+    expect(
+      allowedBy(
+        'import { Injectable, AllowInProcessState } from "@agboss/core";',
+        `@AllowInProcessState${reason}`,
+      ),
+    ).toBe(true);
+    expect(
+      allowedBy(
+        'import { Injectable, AllowInProcessState as Keep } from "@agboss/core";',
+        `@Keep${reason}`,
+      ),
+    ).toBe(true);
+    expect(
+      allowedBy(
+        'import { Injectable, AllowAmbientEffects } from "@agboss/core";',
+        `@AllowAmbientEffects${reason}`,
+      ),
+    ).toBe(false);
+    expect(
+      allowedBy(
+        'import { Injectable } from "@agboss/core";\nconst AllowInProcessState = (_: unknown) => (c: unknown) => c;',
+        `@AllowInProcessState${reason}`,
+      ),
+    ).toBe(false);
   });
 });

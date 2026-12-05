@@ -22,7 +22,7 @@ import {
   Ttl,
 } from "../../../../src/index.js";
 import { env } from "../../../../src/environments/index.js";
-import { hours, usd, days } from "../../../../src/units/index.js";
+import { hours, usd, days, seconds } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { ItemDto, ItemResultDto } from "../../../flow/runtime/fixtures/fan-out.workflow.js";
 import { onStart } from "../../../helpers/flow.js";
@@ -43,8 +43,11 @@ const log = (entry: Record<string, unknown>): void => {
 };
 
 @Action({
+  timeout: hours(1),
   name: "isolated-probe-action",
   description: "Logs where it ran, pays a service, and holds on request",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemResultDto,
   deps: [ExecutionContext, ApplicationContext, SpendRecorder],
@@ -109,8 +112,11 @@ export class IsolatedChannel {
 }
 
 @Action({
+  timeout: hours(1),
   name: "isolated-record-action",
   description: "Records the decision",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { result: ItemResultDto, decision: IsolatedDecisionDto },
   output: ItemResultDto,
   deps: [ApplicationContext],
@@ -139,6 +145,7 @@ export class IsolatedItemWorkflowFinish {}
 
 /** The child that runs the probe in a process of its own. */
 @Workflow({
+  defaults: { actions: { timeout: hours(1) } },
   name: "isolated-run-child-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -159,6 +166,7 @@ export class IsolatedRunChildWorkflow {}
 export class IsolatedRunRootWorkflowStart {}
 
 @Workflow({
+  defaults: { actions: { timeout: hours(1) } },
   name: "isolated-run-root-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -175,6 +183,7 @@ export class IsolatedAskWorkflowStart {}
 
 /** The child that probes, then pauses at a question in its own process. */
 @Workflow({
+  defaults: { actions: { timeout: hours(1) } },
   name: "isolated-ask-child-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -197,6 +206,7 @@ export class IsolatedAskChildWorkflow {}
 export class IsolatedAskRootWorkflowStart {}
 
 @Workflow({
+  defaults: { actions: { timeout: hours(1) } },
   name: "isolated-ask-root-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

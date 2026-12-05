@@ -51,7 +51,7 @@ export const UNSTABLE_SECTION: ReportSection = {
   render: (report: EvalRunReport, view: ReportView) =>
     sectionOf("unstable", "Unstable cases", [
       element("p", {}, [
-        `Each passed at least once in ${String(report.runs)} runs, but not every time. Do not grow the prompt: move the check into deterministic code — a tool interceptor, a code guardrail, a code router or arbiter, an action.`,
+        `Each passed at least once and failed at least once in ${String(report.runs)} planned runs. Do not grow the prompt: move the check into deterministic code — a tool interceptor, a code guardrail, a code router or arbiter, an action.`,
       ]),
       element(
         "ul",
@@ -61,7 +61,7 @@ export const UNSTABLE_SECTION: ReportSection = {
             ? [
                 element("li", {}, [
                   element("a", { href: `#${caseAnchor(index)}` }, [found.name]),
-                  ` — ${String(found.passed)} of ${String(found.runs)} runs passed`,
+                  ` — ${String(found.passed)} of ${String(found.executed)} runs passed`,
                   ...divergenceOf(found, index, view.timelines),
                 ]),
               ]

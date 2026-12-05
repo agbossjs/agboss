@@ -10,7 +10,7 @@ import { ModelKind } from "../../../llm/decision-errors.js";
 import type { AnswersOf, DecisionQuestions, DecisionRequest } from "../../../llm/decisions.js";
 import { resolveSettings } from "../../../llm/registry.js";
 import type { ModelReadingMask } from "../../../pii/model-boundary.js";
-import type { ArbiterModel } from "../../decorators/arbiter.js";
+import type { ArbiterModelCalls } from "../../decorators/arbiter.js";
 import {
   arbiterCaller,
   createArbiterModel,
@@ -19,7 +19,7 @@ import {
 import type { LaunchDeciderDeps } from "./launch-decider.js";
 
 /**
- * The metered model behind the injected `ArbiterModel` of a code arbiter (#1283, `arbiter-live.ts`):
+ * The metered model behind the injected arbiter model of a code arbiter (#1283, `arbiter-live.ts`):
  * its `invoke` / `decide` go through the gateway, under the cost caller `arbiter:<name>`. Every call
  * checks the execution's budgets first, and what it spent — a failed call's partial spend too
  * (#1399) — goes into the answer's spend (`ArbiterCall.spent`).
@@ -39,8 +39,8 @@ export interface ArbiterCall {
 export interface ArbiterModels extends DeclarativeArbiterModel {
   /** The arbiter's `prompt` as assembly read it: how its model judges (#1347). */
   readonly instructions: string;
-  /** The `ArbiterModel` of one judged answer, its spend into `call.spent`. */
-  readonly metered: (call: ArbiterCall) => ArbiterModel;
+  /** The `ArbiterModelCalls` of one judged answer, its spend into `call.spent`. */
+  readonly metered: (call: ArbiterCall) => ArbiterModelCalls;
 }
 
 /** A reading of a call's texts (#708), loaded on first use: only an answer with PII policies needs it. */
@@ -55,7 +55,7 @@ function invokeOf(
   model: RouterModel,
   deps: LaunchDeciderDeps,
   call: ArbiterCall,
-): ArbiterModel["invoke"] {
+): ArbiterModelCalls["invoke"] {
   return async (asGiven) => {
     const given = typeof asGiven === "string" ? asGiven : chatMessagesOf(asGiven);
     if (model.kind !== "llm")
@@ -90,7 +90,7 @@ function decideOf(
   model: RouterModel,
   deps: LaunchDeciderDeps,
   call: ArbiterCall,
-): ArbiterModel["decide"] {
+): ArbiterModelCalls["decide"] {
   return async <const Q extends DecisionQuestions>(
     request: DecisionRequest<Q>,
   ): Promise<AnswersOf<Q>> => {
@@ -127,7 +127,7 @@ function decideOf(
   };
 }
 
-/** The model arbiter `name` on its model: judging by `criteria`, and the `ArbiterModel` its code injects. */
+/** The model arbiter `name` on its model: judging by `criteria`, and the arbiter model its code injects. */
 export function createArbiterModels(
   name: string,
   model: RouterModel,

@@ -1,4 +1,5 @@
 import { ComponentKind } from "../runtime/records.js";
+import { definedOf } from "../../infrastructure/clock.js";
 import type { Class } from "../../components/injection.js";
 import { violation, type RuleViolation } from "../../graph/rule-error.js";
 import {
@@ -67,9 +68,14 @@ class FlowWalker implements LaunchRecorder, BranchRecorder {
     steps.forEach((step, index) => {
       cursor = this.walkStep(step, cursor, index < steps.length - 1);
     });
-    if (cursor.launch !== undefined && cursor.join === undefined && cursor.current !== undefined) {
-      const message = `${cursor.current}: a parallel launch is followed by .join() — the branches' values meet there`;
-      this.violations.push(violation("launch.join-required", message, [cursor.current]));
+    if (cursor.launch !== undefined && cursor.join === undefined) {
+      const current = definedOf(
+        cursor.current,
+        // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+        "a launch is the step of a node",
+      );
+      const message = `${current}: a parallel launch is followed by .join() — the branches' values meet there`;
+      this.violations.push(violation("launch.join-required", message, [current]));
     }
     return steps.some((step) => step.kind === StepKind.To || isGroupsJoin(step));
   }

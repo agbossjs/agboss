@@ -3,7 +3,6 @@ import {
   Agent,
   DecidedBy,
   Injectable,
-  TokenLimit,
   Router,
   Workflow,
   WorkflowFinish,
@@ -105,8 +104,8 @@ export class Unused {}
   defaults: {
     models: {
       temperature: 0,
-      maxTokens: TokenLimit.ModelMax,
-      reasoning: Reasoning.modelDecides(),
+      maxTokens: 1000,
+      reasoning: Reasoning.off(),
       cache: true,
     },
     router: { model: "typesafe/jev-1.13" },

@@ -4,6 +4,7 @@ import { hours } from "../../../src/units/index.js";
 import { InMemoryFencedEffectRepository } from "../../../src/index.js";
 import { IN_MEMORY_DATABASE } from "../../../src/infrastructure/in-memory-database.js";
 import {
+  ExecutionHistoryStatus,
   InMemoryExecutionHistoryRepository,
   type ExecutionHistoryRecord,
 } from "../../../src/infrastructure/execution-history.repository.js";
@@ -47,7 +48,9 @@ export class QuietTrees extends InMemoryExecutionTreeRepository {
 @Injectable({ deps: [IN_MEMORY_DATABASE] })
 export class QuietHistory extends InMemoryExecutionHistoryRepository {
   override save(record: ExecutionHistoryRecord): Promise<void> {
-    if (!quiet.history) return super.save(record);
+    // the header row of a starting execution (#1030) is not the terminal record this fixture holds
+    if (!quiet.history || record.status === ExecutionHistoryStatus.Running)
+      return super.save(record);
     quiet.historyCalls += 1;
     return new Promise<void>(() => undefined);
   }

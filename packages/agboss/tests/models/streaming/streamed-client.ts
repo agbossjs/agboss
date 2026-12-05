@@ -26,7 +26,7 @@ export async function clientOn(server: SseServer): Promise<BaseChatModel> {
   await loadChatOpenAI(); // inside an application the client is loaded: `chat()` returns it
   return handlerOf(StreamOpenRouterProvider).chat({
     settings: { model: "stream/model", temperature: 0, maxTokens: 1000 },
-    reasoning: Reasoning.modelDecides(),
+    reasoning: Reasoning.off(),
     promptCaching: PromptCaching.off(),
     connection: {
       provider: "stream-or-1231-model-provider",

@@ -31,6 +31,7 @@ import { onStart } from "../../helpers/flow.js";
 import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds, hours } from "../../../src/units/index.js";
 
 /** One observer event: the hook, the run and thread it carried, and what else the test checks. */
 export interface SeenEvent {
@@ -75,7 +76,13 @@ export class Query {
 }
 
 /** A read tool. */
-@Tool({ name: "lookup-tool", description: "Looks jobs up", input: Query, output: Query })
+@Tool({
+  name: "lookup-tool",
+  description: "Looks jobs up",
+  effect: "read-only",
+  input: Query,
+  output: Query,
+})
 export class Lookup {
   execute(input: Query): Promise<Query> {
     return Promise.resolve(input);
@@ -86,6 +93,7 @@ export class Lookup {
 @Tool({
   name: "apply-tool",
   description: "Applies for a job",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: Query,
   output: Query,
@@ -107,7 +115,12 @@ export class Apply {
 })
 export class Clerk {}
 
-@Action({ name: "file-action", description: "Files the applications" })
+@Action({
+  timeout: hours(1),
+  name: "file-action",
+  description: "Files the applications",
+  effect: "read-only",
+})
 export class FileAway {
   execute(): Promise<void> {
     return Promise.resolve();

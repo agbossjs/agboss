@@ -99,7 +99,7 @@ export interface ProviderHandler extends Omit<ModelProviderHandler, "decide" | "
   ) => Promise<ModelCapabilities | undefined>;
   /**
    * What of the provider's host routing no endpoint of `model` can serve (#395 PR 6: OpenRouter's
-   * pinned hosts and quantizations) — asked only by `agboss check --models`, over the network.
+   * pinned hosts and quantizations) — asked only by `agboss gate check --models`, over the network.
    */
   readonly routingProblems?: (
     model: string,

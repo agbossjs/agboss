@@ -1,5 +1,5 @@
 /**
- * #262 PR 3 (S55, S62): `testUnit` — a judge on its own: its injected `JudgeModel` is its own
+ * #262 PR 3 (S55, S62): `testUnit` — a judge on its own: its injected `JudgeChatModel` is its own
  * model answering by script (`decideWith` on a decision model, `replyWith` on a chat model).
  * PR 4 (S115): its `reply` is a plain object of the judge's `reply` DTO, typed by the judge.
  */

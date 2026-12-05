@@ -31,6 +31,7 @@ import {
   NoLegalAdviceGuardrail,
   PromptInjectionGuardrail,
 } from "./guardrails.fixture.js";
+import { seconds } from "../../src/units/index.js";
 
 const JEV = "typesafe/jev-1.13";
 
@@ -251,6 +252,7 @@ class GuardedAgent {}
 class GuardedRouter {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "gr-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

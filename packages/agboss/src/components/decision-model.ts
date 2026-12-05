@@ -4,6 +4,7 @@ import { decisionSpendOf } from "../finops/failed-decision.js";
 import type { AnswersOf, DecisionQuestions, DecisionRequest } from "../llm/decisions.js";
 import type { DecisionOutcome } from "../llm/decision-response.js";
 import type { Class } from "./injection.js";
+import { takeModelCall } from "./model-call-bound.js";
 import { SpendOutsideStepError } from "./spend-recorder.js";
 
 /**
@@ -77,6 +78,8 @@ export class LiveDecisionModel extends DecisionModel {
     if (this.service === undefined) {
       throw new TypeError(`${this.consumer}: this application has no model gateway for decisions`);
     }
+    // a tool's `maxModelCalls` (#1462): the call past it is refused before any request
+    takeModelCall();
     // an exhausted budget (or a cancel) aborts the execution's signal: no request is made after it
     const { report, signal } = live;
     if (signal.aborted) throw signal.reason;

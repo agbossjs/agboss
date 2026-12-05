@@ -1,3 +1,15 @@
+import type {
+  ErasureCancelOutcome,
+  ErasureJob,
+  ErasureOpen,
+  ActorRewriteRecord,
+  ErasureScope,
+  ErasureStatus,
+  ScopedTreePage,
+  TreeKeys,
+} from "../infrastructure/execution-erasure.js";
+import type { DataMap } from "../infrastructure/data-map.js";
+import { EXECUTION_LEASE_DATA_MAP } from "../infrastructure/store-data-maps.js";
 import type { InterruptMode } from "../app/interrupt-types.js";
 import type { NewStatusTransition } from "../turns/index.js";
 import {
@@ -5,6 +17,10 @@ import {
   type ExecutionIdentity,
   type ExecutionLease,
   type PauseMarks,
+  type FrameworkHold,
+  type FrameworkHoldRequest,
+  type HeldTreePage,
+  type HeldTreeQuery,
   type PauseRequest,
   type StopMark,
   type TreeMarks,
@@ -15,6 +31,9 @@ import type { LeaseGate } from "./leases.js";
 
 /** The instance's lease store behind its gate: every call waits while the instance is frozen. */
 export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = EXECUTION_LEASE_DATA_MAP;
+
   constructor(
     private readonly repository: ExecutionLeaseRepository,
     private readonly gate: LeaseGate,
@@ -106,6 +125,85 @@ export class GatedExecutionLeaseRepository extends ExecutionLeaseRepository {
 
   pauseOf(tree: ExecutionTree): Promise<PauseMarks> {
     return this.repository.pauseOf(tree);
+  }
+
+  async raiseFrameworkHold(
+    tree: ExecutionTree,
+    request: FrameworkHoldRequest,
+    transition?: NewStatusTransition,
+  ): Promise<FrameworkHold> {
+    await this.gate.passed();
+    return this.repository.raiseFrameworkHold(tree, request, transition);
+  }
+
+  async latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined> {
+    await this.gate.passed();
+    return this.repository.latchHoldLift(tree);
+  }
+
+  async clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void> {
+    await this.gate.passed();
+    return this.repository.clearFrameworkHold(tree, transition);
+  }
+
+  listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage> {
+    return this.repository.listFrameworkHolds(query);
+  }
+
+  async openErasure(request: ErasureOpen): Promise<ErasureJob> {
+    await this.gate.passed();
+    return this.repository.openErasure(request);
+  }
+
+  actorRewriteOf(
+    tenantId: string,
+    lookupHashes: readonly string[],
+  ): Promise<ActorRewriteRecord | undefined> {
+    return this.repository.actorRewriteOf(tenantId, lookupHashes);
+  }
+
+  erasureJobOf(jobId: string): Promise<ErasureJob | undefined> {
+    return this.repository.erasureJobOf(jobId);
+  }
+
+  unfinishedErasures(limit: number): Promise<readonly ErasureJob[]> {
+    return this.repository.unfinishedErasures(limit);
+  }
+
+  async claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined> {
+    await this.gate.passed();
+    return this.repository.claimErasure(jobId, duration);
+  }
+
+  async saveErasureState(
+    job: ErasureJob,
+    next: { readonly status: ErasureStatus; readonly state: string },
+    duration: Milliseconds,
+  ): Promise<boolean> {
+    await this.gate.passed();
+    return this.repository.saveErasureState(job, next, duration);
+  }
+
+  async finishErasure(job: ErasureJob, report: string): Promise<boolean> {
+    await this.gate.passed();
+    return this.repository.finishErasure(job, report);
+  }
+
+  async cancelErasure(jobId: string): Promise<ErasureCancelOutcome> {
+    await this.gate.passed();
+    return this.repository.cancelErasure(jobId);
+  }
+
+  treesOfScope(
+    scope: ErasureScope,
+    page: { readonly after?: string | undefined; readonly limit: number },
+  ): Promise<ScopedTreePage> {
+    return this.repository.treesOfScope(scope, page);
+  }
+
+  async markErased(tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">): Promise<boolean> {
+    await this.gate.passed();
+    return this.repository.markErased(tree);
   }
 
   override markedOf(tree: ExecutionTree): Promise<TreeMarks> {

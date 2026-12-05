@@ -1,5 +1,5 @@
-import type { BuildOptions, WorkflowDepsParts } from "../app/app-deps.js";
-import { buildApp, type BuiltApp } from "../app/create-app.js";
+import type { BuildOptions } from "../app/app-deps.js";
+import type { BuiltApp } from "../app/create-app.js";
 import type { CreateAppOptions } from "../app/create-app-options.js";
 import type { App, AnyTenantApp } from "../app/types.js";
 import type { ContainerOptions } from "../components/container/container.js";
@@ -7,14 +7,13 @@ import type { Class } from "../components/injection.js";
 import { contextsOf } from "./instance-contexts.js";
 import { withEnvOverrides } from "./env-overrides.js";
 import type { Infrastructure } from "../infrastructure/contracts.js";
+import { keyedInfrastructureOf } from "./actor-keyring.js";
 import { gatedInfrastructure } from "./lease-gate.js";
 import { applicationContainerOf, clockOf, resolveInfrastructure } from "./application-container.js";
 import { instanceAppOf } from "./compose-app.js";
-import { startMeshSigner } from "../mesh/mesh-start.js";
 import { closeOnStopSignals } from "./stop-signals.js";
 import { sourcesOf } from "./instance-sources.js";
 import { applicationOf, type AssembledApplication } from "./assemble.js";
-import { createListed } from "./create-listed.js";
 import { productionOptionsOf } from "./app-options.js";
 import type { InstanceSeams } from "./instance-seams.js";
 
@@ -25,15 +24,15 @@ import { attachedBudgetsOf, budgetsOfApplication } from "../budgets/budget-rules
 import type { BudgetListing } from "../app/app-deps.js";
 import { withExecutionControl as byId } from "../app/tree-control.js";
 import type { ApplicationClass } from "./types.js";
-import type { applicationPiiMaskOf } from "./application-pii.js";
 import { instancePiiOf } from "./instance-pii.js";
 import { applicationIdempotencyKeysOf } from "./idempotency-key.js";
-import type { GraphDeps } from "../graph/deps.js";
 import type * as InstanceSteps from "./instance-steps.js";
-import { childrenFirst } from "../flow/analyse/child-workflow.js";
-import { lazyLoad } from "../infrastructure/clock.js";
-import { releaseAll, startAll } from "./instance-lifecycle.js";
-import { isolatedPartsOf } from "./instance-workers.js";
+import { lazyLoad, type Clock } from "../infrastructure/clock.js";
+import type { RuntimeContexts } from "../flow/context/runtime-contexts.js";
+import { startWorkflows } from "./start-workflows.js";
+import { surfaceOf } from "./instance-workers.js";
+import { buildOf } from "./instance-build.js";
+import { ownBuildOf, withBuild } from "./instance-own-build.js";
 
 /** An application instance with the parts it was built from (the testing toolkit reads them). */
 export interface BuiltApplication {
@@ -45,44 +44,18 @@ export interface BuiltApplication {
   readonly closed: Promise<void>;
   /** The instance's log (its `Logger`, stamped by its clock). */
   readonly log: FrameworkLog;
+  /**
+   * Another instance of the same application, built the same way (its options, its seams) with
+   * `change` applied: what an eval attempt builds for itself (#884). It never listens for stop
+   * signals; the caller closes it.
+   */
+  readonly rebuild: (change?: BuiltApplicationChange) => Promise<BuiltApplication>;
 }
 
-/**
- * Builds every workflow of the application into `built`: every child before its parents (#336: a
- * parent's `configHash` covers its children's deps, read at its build), then `built` in the
- * application's order; a parent compiles its children's graphs from their deps, looked up by class
- * when it runs (#263).
- */
-async function buildWorkflows(
-  assembled: AssembledApplication,
-  options: BuildOptions,
-  parts: Omit<WorkflowDepsParts, "childDepsOf">,
-  built: BuiltApp[],
-  mask: ReturnType<typeof applicationPiiMaskOf>, // each workflow's policies join its union (#1130)
-): Promise<void> {
-  const { clock } = parts.infrastructure;
-  // #1320: the mesh's keys before any handshake; a key that is no Ed25519 key fails the start
-  startMeshSigner(assembled, parts.contexts?.application, {
-    clock,
-    processEnv: options.processEnv ?? process.env,
-  });
-  const byClass = new Map<Class, GraphDeps<string>>();
-  const childDepsOf = (workflow: Class): GraphDeps<string> | undefined => byClass.get(workflow);
-  const bundles = new Map(assembled.workflows.map((bundle) => [bundle.graph.type, bundle]));
-  for (const type of childrenFirst([...bundles.keys()])) {
-    const bundle = bundles.get(type);
-    if (bundle === undefined) continue;
-    const history = historyOf(assembled, parts.infrastructure);
-    const workflow = await buildApp(bundle, options, { ...parts, ...history, childDepsOf });
-    byClass.set(type, workflow.deps);
-    built.push(workflow);
-    mask.withWorkflow(workflow.deps.pii);
-  }
-  const order = [...bundles.keys()];
-  built.sort(
-    (left, right) => order.indexOf(left.bundle.graph.type) - order.indexOf(right.bundle.graph.type),
-  );
-  parts.notices?.bind(built);
+/** What a `rebuild` changes: the assembled application, and the seams over the instance's own. */
+export interface BuiltApplicationChange {
+  readonly assembled?: AssembledApplication;
+  readonly seams?: InstanceSeams;
 }
 
 /** The instance's step slots and running step bodies (#332, #367), loaded with the instance. */
@@ -112,71 +85,116 @@ export const budgetsOf = (assembled: AssembledApplication): BudgetListing => {
  * infrastructure first, then every workflow's components), then `onInit` → `onStart` of every
  * component the container created — once, for all the workflows.
  */
-export const buildApplication = (
+export const buildApplication = async (
   assembled: AssembledApplication,
   options: BuildOptions = {},
   seams: InstanceSeams = {},
 ): Promise<BuiltApplication> =>
   // the profiles' `configureEnv` values stand in for the process's, per defineEnv key
-  builtOn(assembled, withEnvOverrides(options, assembled.envOverrides), seams);
+  builtOn(assembled, withEnvOverrides(options, assembled.envOverrides), {
+    ...seams,
+    // #1461: before anything starts — a build that is not the attested one fails closed here, with nothing to close
+    build: seams.build ?? (await buildOf(assembled, options, seams)),
+  });
+
+/** `rebuild`: the same assembly keeps the build it was checked as, another one is checked as it starts (#1461). */
+const rebuilderOf =
+  (assembled: AssembledApplication, options: BuildOptions, seams: InstanceSeams) =>
+  async (change: BuiltApplicationChange = {}): Promise<BuiltApplication> =>
+    builtOn(change.assembled ?? assembled, options, {
+      ...seams,
+      build:
+        change.assembled === undefined
+          ? seams.build
+          : await buildOf(change.assembled, options, seams),
+      ...change.seams,
+    });
+
+/** The container's `onCreate`: keeps each instance the container creates for the lifecycle, then tells the caller's hook. */
+const createdIn =
+  (created: unknown[], options: BuildOptions) =>
+  (instance: unknown): void => {
+    created.push(instance);
+    options.container?.onCreate?.(instance);
+  };
+
+/** The application's container: one per instance, over the sources of its contexts and the seams. */
+function sharedOf(
+  assembled: AssembledApplication,
+  options: BuildOptions,
+  seams: InstanceSeams,
+  parts: {
+    readonly clock: Clock;
+    readonly contexts: RuntimeContexts;
+    readonly processEnv: NodeJS.ProcessEnv;
+    readonly onCreate: (instance: unknown) => void;
+  },
+) {
+  const { clock, contexts, processEnv, onCreate } = parts;
+  const sources = sourcesOf(assembled, { clock, contexts, seams, processEnv });
+  const { database, reused: instances, quiet, storeClock } = seams;
+  return applicationContainerOf(
+    {
+      ...sources,
+      ...{ database, instances, quiet, storeClock, businessClock: seams.businessClock },
+      ...{ outboundMasking: assembled.outboundMasking },
+    },
+    { ...options.container, onCreate },
+  );
+}
 
 async function builtOn(
   assembled: AssembledApplication,
   options: BuildOptions,
   seams: InstanceSeams,
 ): Promise<BuiltApplication> {
+  const { build } = seams;
   const created: unknown[] = [];
-  const onCreate = (instance: unknown): void => {
-    created.push(instance);
-    options.container?.onCreate?.(instance);
-  };
+  const onCreate = createdIn(created, options);
   // the clock first: the contexts read their start from it
   const clock = seams.clock ?? clockOf(assembled.modules, { ...options.container, onCreate });
   const contexts = contextsOf(assembled, options, seams, clock);
   const processEnv = options.processEnv ?? process.env;
-  const sources = sourcesOf(assembled, { clock, contexts, seams, processEnv });
-  const { database, reused: instances, quiet, storeClock, idempotencyTestKeys: testKeys } = seams;
-  const shared = applicationContainerOf(
-    {
-      ...sources,
-      ...{ database, instances, quiet, storeClock },
-      ...{ outboundMasking: assembled.outboundMasking },
-    },
-    { ...options.container, onCreate },
-  );
+  const shared = sharedOf(assembled, options, seams, { clock, contexts, processEnv, onCreate });
   const container: ContainerOptions = { ...options.container, application: shared };
   const resolved = resolveInfrastructure(shared, { ...container, onCreate });
-  const infrastructure = gatedInfrastructure(resolved, seams.leaseGate);
+  const gated = gatedInfrastructure(resolved, seams.leaseGate);
   const { piiKey, mask, log } = instancePiiOf(assembled, {
-    ...{ shared, processEnv, seams, contexts, clock, infrastructure },
+    ...{ shared, processEnv, seams, contexts, clock, infrastructure: gated },
     container: { ...container, onCreate },
   });
+  // #1401: with a `piiSecret` named, a checkpoint reaches its store sealed
+  const infrastructure = keyedInfrastructureOf(gated, assembled, { env: processEnv, piiKey });
   const instance = await instancePartsOf(assembled, clock, log, infrastructure, contexts);
   const workflows: BuiltApp[] = [];
-  const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure };
-  const { observer, auditLog } = await observersOf(seen, { ...container, onCreate }, options);
-  const common = { infrastructure, created, auditLog, processEnv, ...instance };
-  try {
-    // #825: its business-key fingerprints' keys, a Secret of their own (a test's when unset)
-    const keys = applicationIdempotencyKeysOf(assembled, processEnv, testKeys);
-    const parts = { ...common, contexts, observer, piiKey, budgets: budgetsOf(assembled), ...keys };
-    await buildWorkflows(assembled, { ...options, container }, parts, workflows, mask);
-    createListed(assembled, workflows);
-    await startAll(created, workflows);
-  } catch (error) {
-    await releaseAll(workflows);
-    throw error;
-  }
-  const isolated = isolatedPartsOf(seams);
-  const surface = { ...common, observer, log, contexts, quiet, isolated };
-  return { ...byId(instanceAppOf(assembled, workflows, surface), workflows), assembled, workflows };
+  const seen = { assembled, shared, log, seams, mask, created, instance, infrastructure, build };
+  const observed = await observersOf(seen, { ...container, onCreate }, options);
+  const { observer, auditLog, onNewerFormat } = observed;
+  const registers = seams.registersBuild;
+  const ownBuild = ownBuildOf(assembled, build, {
+    infrastructure,
+    log,
+    contexts,
+    onNewerFormat,
+    registers,
+  });
+  const common = withBuild(
+    { ...{ infrastructure, created, auditLog, processEnv, build }, ownBuild },
+    instance,
+  );
+  // #825: its business-key fingerprints' keys, a Secret of their own (a test's when unset)
+  const keys = applicationIdempotencyKeysOf(assembled, processEnv, seams.idempotencyTestKeys);
+  const parts = { ...common, contexts, observer, piiKey, budgets: budgetsOf(assembled), ...keys };
+  await startWorkflows(
+    assembled,
+    { options: { ...options, container }, parts, mask, created },
+    workflows,
+  );
+  const surface = surfaceOf(common, { observer, log, contexts }, seams);
+  const rebuild = rebuilderOf(assembled, options, seams);
+  const app = byId(instanceAppOf(assembled, workflows, surface), workflows);
+  return { ...app, assembled, workflows, rebuild };
 }
-
-/** The store of the root executions' history, when the application keeps it (#401). */
-const historyOf = (assembled: AssembledApplication, infrastructure: Infrastructure) =>
-  assembled.executionRecordRetention === undefined
-    ? {}
-    : { executionHistory: infrastructure.executionHistory };
 
 /**
  * Builds an `@Application` into an app instance: every workflow assembled (all assembly errors at

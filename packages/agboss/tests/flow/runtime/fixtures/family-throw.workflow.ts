@@ -15,6 +15,7 @@ import { TestModelProvider } from "../../../../src/testing/test-model-provider.j
 import { onStart, toFinish } from "../../../helpers/flow.js";
 import { TEST_BUDGETS } from "../../fixtures/budgets.js";
 import { A2ATaskEnd } from "../../../../src/a2a/client/a2a-task-errors.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /** What the action throws: an error of a family that is none of the step's own (#1325b). */
 export class ThrowDto {
@@ -46,8 +47,10 @@ export function thrownOf(what: ThrowDto["throws"]): Error {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "remote-call-action",
   description: "Calls a remote agent",
+  effect: "read-only",
   input: { call: ThrowDto },
   output: DoneDto,
 })

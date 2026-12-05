@@ -61,6 +61,7 @@ class FilesReaderFinish {}
 
 /** A workflow whose agent reads files: its limits are those of its policy. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "files-reader-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -92,6 +93,7 @@ export class FilesConfigApplication {}
 
 /** A workflow that handles files and declares no policy: only a profile can give it one. */
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "files-bare-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

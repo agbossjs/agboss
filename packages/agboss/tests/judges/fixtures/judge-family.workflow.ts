@@ -2,7 +2,8 @@ import {
   Agent,
   DecidedBy,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
+  JudgeDecisionModel,
   JudgeVerdict,
   Workflow,
   WorkflowFinish,
@@ -12,7 +13,7 @@ import {
   Ttl,
 } from "../../../src/index.js";
 import { ModelProvider, OpenAiCompatibleDriver } from "../../../src/models/index.js";
-import { seconds } from "../../../src/units/index.js";
+import { seconds, minutes } from "../../../src/units/index.js";
 import {
   PlainTextDto,
   WorkflowFinishTextDto,
@@ -28,17 +29,18 @@ import { TestDecisionsModelProvider } from "../../../src/testing/test-model-prov
 
 const passes = (): Promise<JudgeVerdict> => Promise.resolve(JudgeVerdict.passed());
 
-@Judge({ name: "open-ai-judge", model: "openai/gpt-6", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({ maxModelCalls: 4, name: "open-ai-judge", model: "openai/gpt-6", output: PlainTextDto, deps: [JudgeChatModel] })
 export class OpenAiJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;
 }
 
 @Judge({
+  maxModelCalls: 4,
   name: "jev-judge",
   model: "typesafe/jev-1.13",
   modelProvider: TestDecisionsModelProvider,
   output: PlainTextDto,
-  deps: [JudgeModel],
+  deps: [JudgeDecisionModel],
 })
 export class JevJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;
@@ -49,7 +51,7 @@ export class LengthJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;
 }
 
-@Judge({ name: "bare-judge", model: "mistral-large", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({ maxModelCalls: 4, name: "bare-judge", model: "mistral-large", output: PlainTextDto, deps: [JudgeChatModel] })
 export class BareJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;
 }
@@ -81,7 +83,7 @@ export class FamilyReply {}
   flow: [onStart(FamilyTaskStart)
     .toAgent(FamilyWriter)
     .toFinish(FamilyReply)],
-  defaults: { router: { model: "typesafe/jev-1.13" } },
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) }, router: { model: "typesafe/jev-1.13" } },
 })
 export class JudgeFamilyWorkflow {}
 
@@ -91,22 +93,24 @@ export class JudgeFamilyWorkflow {}
   driver: OpenAiCompatibleDriver({ baseUrl: "http://alias.test/v1" }),
   models: { default: "gpt-6", fast: "gpt-6-mini" },
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
 })
 export class AliasProvider {}
 
 @Judge({
+  maxModelCalls: 4,
   name: "alias-judge",
   model: "fast",
   modelProvider: AliasProvider,
   output: PlainTextDto,
-  deps: [JudgeModel],
+  deps: [JudgeChatModel],
 })
 export class AliasJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;
 }
 
 /** A judge of a bare `claude-…` id, a writer on a bare `gpt-…` id: two vendors. */
-@Judge({ name: "claude-judge", model: "claude-sonnet-5", output: PlainTextDto, deps: [JudgeModel] })
+@Judge({ maxModelCalls: 4, name: "claude-judge", model: "claude-sonnet-5", output: PlainTextDto, deps: [JudgeChatModel] })
 export class ClaudeJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;
 }
@@ -127,6 +131,7 @@ export class AliasWriter {}
   driver: OpenAiCompatibleDriver({ baseUrl: "http://mirror.test/v1" }),
   model: "shared-model",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
 })
 export class MirrorProvider {}
 
@@ -135,14 +140,16 @@ export class MirrorProvider {}
   driver: OpenAiCompatibleDriver({ baseUrl: "http://other.test/v1" }),
   model: "shared-model",
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
 })
 export class OtherProvider {}
 
 @Judge({
+  maxModelCalls: 4,
   name: "mirror-judge",
   modelProvider: MirrorProvider,
   output: PlainTextDto,
-  deps: [JudgeModel],
+  deps: [JudgeChatModel],
 })
 export class MirrorJudge implements JudgeHandler<PlainTextDto> {
   judge = passes;

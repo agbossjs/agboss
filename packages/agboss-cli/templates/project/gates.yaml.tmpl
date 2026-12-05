@@ -1,0 +1,12 @@
+# The project gate (agboss gate): what a pull request, a protected ref, a release and a schedule each
+# must hold. `agboss gate check` reads the repository and runs nothing; `agboss gate run <trigger>` runs
+# the stages in order and fails closed.
+#
+# tests: every component with code of its own has a test that asserts something (`agboss generate test
+# --missing` writes drafts for the ones that have none), and `npm test` passes.
+tests: { required: true, command: "npm test" }
+gates:
+  pull-request: {}
+  protected: {}
+  release: {}
+  schedule: {}

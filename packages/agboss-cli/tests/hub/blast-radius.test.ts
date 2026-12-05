@@ -1,7 +1,7 @@
 /**
  * #401 PR 7 — Blast Radius & Federation: the contracts each snapshot declares, drawn as edges
  * consumer → producer (a producer outside the inputs dangling), the problems `agboss check
- * --federation` reports between the snapshots — the same function, so the same problems — each with
+ * --against` reports between the snapshots — the same function, so the same problems — each with
  * its blast radius, and who calls an application whose latest eval run lost pass^k.
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -73,14 +73,14 @@ describe("#401 PR 7: declared edges and the blast radius", () => {
     expect(page).toContain("mesh-edge mesh-edge-declared");
   });
 
-  it("a contract changed under its consumer: check --federation's own problems, with their blast radius", async () => {
+  it("a contract changed under its consumer: check --against's own problems, with their blast radius", async () => {
     const cwd = await hubFolder("changed");
 
     const result = await showOf(cwd);
     const check = await agboss(
       [
         "check",
-        "--federation",
+        "--against",
         join("hub", "shop", "describe.json"),
         "--application",
         fixture("../federation/fixtures/changed-billing.workflow.ts"),

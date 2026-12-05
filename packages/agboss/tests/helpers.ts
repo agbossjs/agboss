@@ -5,7 +5,6 @@ import { createAppDeps, type AppDeps } from "../src/app/app-deps.js";
 import { workflowOf } from "../src/components/assemble.js";
 import type { Class } from "../src/components/injection.js";
 import { type AgentsConfigOf } from "../src/config/types.js";
-import { TokenLimit } from "../src/config/types.js";
 import { randomUUID } from "node:crypto";
 import { CostSource, type UsageRecord } from "../src/finops/usage.js";
 import {
@@ -16,7 +15,7 @@ import {
 } from "../src/infrastructure/cost-ledger.repository.js";
 import { Budget, BudgetScope, type BudgetHandler } from "../src/budgets/budget.js";
 import type { ApplicationBudgets } from "../src/budgets/execution-budgets.js";
-import { usd, type Usd } from "../src/units/index.js";
+import { seconds, usd, type Usd } from "../src/units/index.js";
 import { systemClock } from "../src/infrastructure/clock.js";
 import { TestApplicationDailyBudget, TestTenantDailyBudget } from "./flow/fixtures/budgets.js";
 import type { WorkflowDefaults } from "../src/flow/decorators/workflow.js";
@@ -45,7 +44,7 @@ export const testConfig: AgentsConfigOf<TestAgent> = {
   name: "test-bundle",
   version: "1.0.0",
   defaults: {
-    models: { temperature: 0, maxTokens: TokenLimit.ModelMax, thinking: "default", cache: true },
+    models: { temperature: 0, maxTokens: 1000, cache: true },
     router: testRouter,
     tools: { maxToolCalls: 3 },
     uncompactedTurns: 2,
@@ -66,9 +65,10 @@ export const testConfig: AgentsConfigOf<TestAgent> = {
 export { StarWorkflow };
 
 export const testDefaults: WorkflowDefaults = {
-  models: { temperature: 0, maxTokens: TokenLimit.ModelMax, cache: true },
+  models: { temperature: 0, maxTokens: 1000, cache: true },
   router: { model: "typesafe/jev-test" },
   tools: { maxToolCalls: 3 },
+  actions: { timeout: seconds(30) },
 };
 
 /** Scripted responses per model slug. */

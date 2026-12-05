@@ -31,6 +31,7 @@ import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 import { usd } from "../../../src/units/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** Scripted models and in-memory stores: nothing external. */
 export const offline = (book = new ScriptBook()): BuildApplicationOptions => ({
@@ -77,7 +78,8 @@ export class Plain {}
 const base = {
   version: "1.0.0",
   defaults: {
-    models: { temperature: 0, reasoning: Reasoning.modelDecides(), cache: true },
+    actions: { timeout: seconds(30) },
+    models: { maxTokens: 1000, temperature: 0, reasoning: Reasoning.off(), cache: true },
     router: { model: "typesafe/jev-1.13" },
     tools: { maxToolCalls: 2 },
   },

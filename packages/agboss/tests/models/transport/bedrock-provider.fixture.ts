@@ -84,6 +84,7 @@ export const answer = (
   name: "bedrock-model-provider",
   description: "AWS Bedrock through its SDK",
   timeout: seconds(30),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "bedrock/claude": { inputPerMillion: usd(3), outputPerMillion: usd(15) },
   }),

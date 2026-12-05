@@ -21,6 +21,7 @@ import { Application } from "../../../src/application/application.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { HttpAuthResult, HttpAuthenticator } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../src/units/index.js";
 
 export class LookupQuery {
   @Text({ prompt: "the order id" })
@@ -39,6 +40,7 @@ export const slowLookups = { started: (): void => undefined };
 @Tool({
   name: "slow-lookup-tool",
   description: "Looks up an order slowly",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: LookupQuery,
   output: LookupResult,
   deps: [ExecutionContext],
@@ -61,6 +63,7 @@ export class SlowLookup {
 @Tool({
   name: "quick-lookup-tool",
   description: "Looks up an order",
+  effect: "read-only",
   input: LookupQuery,
   output: LookupResult,
 })
@@ -101,7 +104,8 @@ export class SingleTenantAuthenticator {
 }
 
 const defaults = {
-  models: { temperature: 0, cache: true },
+  actions: { timeout: seconds(30) },
+  models: { maxTokens: 1000, temperature: 0, cache: true },
   router: { model: "typesafe/jev-1.13" },
   tools: { maxToolCalls: 2 },
 } as const;

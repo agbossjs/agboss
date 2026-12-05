@@ -37,6 +37,7 @@ import { onStart, toAgent } from "../helpers/flow.js";
 import { modelGuardrailsOf } from "../../src/guardrails/loaded.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
 import { TestDecisionsModelProvider } from "../../src/testing/test-model-provider.js";
+import { seconds } from "../../src/units/index.js";
 
 @WorkflowStart({
   name: "ask-workflow-start",
@@ -121,7 +122,7 @@ const guardrails = [PromptInjectionGuardrail, PersonalDataGuardrail];
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   flow: flowThrough(AskRouter),
-  defaults: { models: { temperature: 0.3 } },
+  defaults: { actions: { timeout: seconds(30) }, models: { temperature: 0.3 } },
   memory: Window7Memory,
   guardrails,
 })
@@ -150,7 +151,10 @@ class AskApplication {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   flow: flowThrough(OwnRouter),
-  defaults: { router: { model: "typesafe/jev-workflow" } },
+  defaults: {
+    actions: { timeout: seconds(30) },
+    router: { model: "typesafe/jev-workflow" },
+  },
   memory: Window1Memory,
 })
 class OwnDefaultsWorkflow {}
@@ -167,6 +171,7 @@ class OwnDefaultsApplication {}
 
 /** A router model and no guardrail model anywhere. */
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "bare-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -194,6 +199,7 @@ class BareApplication {}
 
 /** A model router and no model anywhere: the cascade's rule, not a router's own (#1279). */
 @Workflow({
+  defaults: { actions: { timeout: seconds(30) } },
   name: "bare-router-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

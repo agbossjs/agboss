@@ -1,6 +1,6 @@
 import type { ExecutionTree } from "../infrastructure/execution-tree.repository.js";
 import type { ExecutionLeases } from "./execution-leases.js";
-import type { InterruptMode } from "./interrupt-types.js";
+import { InterruptMode } from "./interrupt-types.js";
 import { ExecutionPausedError } from "./lease-stopped.js";
 
 /** What a holder aborts its run with when its tree is paused from outside (#1341c); the reason rides in `details`. */
@@ -21,6 +21,11 @@ export async function pausedTreeOf(
   threadId: string,
 ): Promise<{ readonly mode: InterruptMode; readonly error: ExecutionPausedError } | undefined> {
   const marks = await leases?.pauseOf(tree).catch(() => undefined);
-  if (marks?.pause === undefined) return undefined;
+  if (marks?.pause === undefined) {
+    // the framework's hold (#1458) is an `Immediate` freeze: the run is aborted, the pass parks the tree as held
+    return marks?.hold === undefined
+      ? undefined
+      : { mode: InterruptMode.Immediate, error: pausedErrorOf(threadId) };
+  }
   return { mode: marks.pause.mode, error: pausedErrorOf(threadId, marks.pause.reason) };
 }

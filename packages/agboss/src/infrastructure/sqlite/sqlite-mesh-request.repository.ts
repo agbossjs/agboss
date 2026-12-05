@@ -1,3 +1,7 @@
+import { scrubbingOn } from "./sqlite-scrub.js";
+import { erasingOn } from "./sqlite-erase-by-map.js";
+import type { DataMap } from "../data-map.js";
+import { MESH_REQUEST_DATA_MAP } from "../service-data-maps.js";
 import { z } from "zod";
 import { Injectable } from "../../components/decorators.js";
 import {
@@ -7,6 +11,7 @@ import {
 } from "../mesh-request.repository.js";
 import { SqliteConnection, sqliteImplementation } from "./sqlite-connection.js";
 import { parsedStoredJson } from "../stored-step.js";
+import { idsOfColumns, readStoredRow } from "../../core/stored-json.js";
 
 const Row = z.object({
   tenant_id: z.string(),
@@ -30,6 +35,9 @@ const KEY = "tenant_id = ? AND peer = ? AND idempotency_key = ?";
  */
 @Injectable({ deps: [SqliteConnection] })
 export class SqliteMeshRequestRepository extends MeshRequestRepository {
+  /** What the store keeps of a person (#1470, ADR-0037). */
+  static readonly dataMap: DataMap = MESH_REQUEST_DATA_MAP;
+
   constructor(private readonly connection: SqliteConnection) {
     super();
   }
@@ -83,7 +91,12 @@ export class SqliteMeshRequestRepository extends MeshRequestRepository {
       .prepare(`SELECT * FROM mesh_requests WHERE ${KEY}`)
       .get(key.tenantId, key.peer, key.idempotencyKey);
     if (row === undefined) return Promise.resolve(undefined);
-    const parsed = Row.parse(row);
+    const parsed = readStoredRow({
+      what: "mesh request",
+      row,
+      schema: Row,
+      ids: (columns) => idsOfColumns(columns, { peer: "peer", idempotencyKey: "idempotency_key" }),
+    });
     const record: MeshRequestRecord = {
       tenantId: parsed.tenant_id,
       peer: parsed.peer,
@@ -144,6 +157,12 @@ export class SqliteMeshRequestRepository extends MeshRequestRepository {
       .run(at, at);
     return Promise.resolve(Number(changes));
   }
+
+  /** Executes the data map's erasure for the scope (#1471, ADR-0037). */
+  readonly eraseData = erasingOn(() => this.connection, MESH_REQUEST_DATA_MAP);
+
+  /** Clears the file's write-ahead log of what an erasure overwrote (#1471 AC7). */
+  readonly scrubStorage = scrubbingOn(() => this.connection);
 }
 
 sqliteImplementation(SqliteMeshRequestRepository);

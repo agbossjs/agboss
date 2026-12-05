@@ -9,7 +9,7 @@ interface Described {
   readonly name: string;
   readonly options: readonly { readonly flag: string; readonly required: boolean }[];
   readonly commonOptions: readonly { readonly flag: string }[];
-  /** A command made of subcommands (#396: `eval run | score`): each one described the same way. */
+  /** A command made of subcommands (#396: `eval run | show`): each one described the same way. */
   readonly subcommands?: readonly Described[];
 }
 
@@ -37,7 +37,12 @@ describe("#198 AC1: every command has --help and a --json description", () => {
       expect(described.options.map((o) => o.flag)).toEqual(
         (COMMANDS[name]?.options ?? []).map((o) => `--${o.name}`),
       );
-      expect(described.commonOptions.map((o) => o.flag)).toEqual(["--json", "--debug", "--help"]);
+      expect(described.commonOptions.map((o) => o.flag)).toEqual([
+        "--json",
+        "--quiet",
+        "--debug",
+        "--help",
+      ]);
     },
   );
 
@@ -50,12 +55,13 @@ describe("#198 AC1: every command has --help and a --json description", () => {
     const taking = (flag: string): string[] => all.filter((c) => takes(c, flag)).map((c) => c.name);
 
     expect(all.map((c) => c.name)).toEqual(Object.keys(COMMANDS));
-    expect(taking("--start")).toEqual(["chat", "run", "eval", "replay", "golden", "compare"]);
+    expect(taking("--start")).toEqual(["chat", "run"]);
     expect(
       all.map((c) => c.name).filter((name) => !taking("--application").includes(name)),
-    ).toEqual(["hub", "explain", "skills", "create", "help"]); // the hub reads files, never a project (#401); explain reads a catalog (#1325c); skills works on the project's folders (#999); migrate db takes one (#1321f)
+    ).toEqual(["hub", "signers", "explain", "skills", "create", "help"]); // the hub reads files, never a project (#401); signers reads the registry in the working directory (#1467); explain reads a catalog (#1325c); skills works on the project's folders (#999); migrate db takes one (#1321f)
     // generate's --workflow is a workflow's full name, found in the application (#268 AC8)
-    expect(taking("--workflow")).toEqual(["generate"]);
+    // and eval mine-traces' --workflow is the workflow whose kept executions are mined (#1030)
+    expect(taking("--workflow")).toEqual(["eval", "generate"]);
   });
 
   it("agboss describe --json: every workflow of the application as data, only the envelope on stdout", async () => {

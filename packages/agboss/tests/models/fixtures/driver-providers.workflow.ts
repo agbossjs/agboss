@@ -1,7 +1,6 @@
 import { Window1Memory } from "../../helpers/window-memory.js";
 import {
   Agent,
-  TokenLimit,
   Workflow,
   WorkflowFinish,
   WorkflowStart,
@@ -31,7 +30,7 @@ const breaker = CircuitBreakerPolicy.fixed({
   openDuration: seconds(30),
 });
 const common = {
-  timeout: seconds(5),
+  timeout: seconds(5), maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
   circuitBreakerPolicy: breaker,
 };
@@ -66,6 +65,7 @@ export class BareChatModels {}
 /** A decisions provider. */
 @ModelProvider({
   ...common,
+  maxStreamDuration: undefined,
   driver: DecisionsDriver({ baseUrl: "http://decide.test/v1", knownModels: ["decide/one"] }),
   model: "decide/one",
 })
@@ -196,7 +196,7 @@ export class DecStart {}
 })
 export class DecFinish {}
 
-const defaults = { models: { temperature: 0, maxTokens: TokenLimit.ModelMax } };
+const defaults = { actions: { timeout: seconds(30) }, models: { temperature: 0, maxTokens: 1000 } };
 
 @Workflow({
   name: "fast-workflow",

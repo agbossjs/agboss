@@ -153,7 +153,7 @@ describe("#398 PR 3: describe --json lists the declared contracts", () => {
         usedBy: [],
         input: { dto: "InvoiceQuestionDto", schemaHash: expect.any(String) },
         output: { dto: "InvoiceAnswerDto", schemaHash: expect.any(String) },
-        costPerCall: null,
+        costPerCall: 0,
       },
       {
         kind: "a2a",
@@ -163,7 +163,7 @@ describe("#398 PR 3: describe --json lists the declared contracts", () => {
         usedBy: [],
         input: null,
         output: null,
-        costPerCall: null,
+        costPerCall: 0,
       },
       {
         kind: "mcp",

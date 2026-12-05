@@ -9,15 +9,16 @@ import {
 } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { stopSignal } from "../cli/stop-signal.js";
-import type { GoldenSource } from "./ui/golden-case.js";
+import { draftSourceOf, draftsLine } from "./ui/draft-case.js";
 import type { EvalUiOptions } from "./ui/ui-server.js";
 
 /**
  * `agboss eval ui [--dir <folder>] [--port N] [--labels-dir <folder>] [--taxonomy <file>] [--labeler
  * <name>]` (#397 PR 3–4, S2 Q1): the run artifacts of a folder served on 127.0.0.1 — the list of
  * runs, each run's report page with its label forms and calibration — behind a token it prints,
- * until Ctrl+C — and "save as golden case" (PR 5): a run's kept execution written into its suite's
- * file. It builds and runs nothing; it writes only the labels files and the suites' files.
+ * until Ctrl+C — and "save as draft" (#870): a run of the report written into its suite's
+ * `<suite>.eval-drafts.json` (a draft gates nothing). It builds and runs nothing and reads no execution
+ * history; it writes only the labels files and the drafts files.
  */
 
 const COMMAND = "eval ui";
@@ -42,12 +43,6 @@ function folderOf(context: CommandContext): string {
   );
 }
 
-/** What "save as golden case" will do, in one line. */
-const goldenLine = (golden: GoldenSource): string =>
-  golden.kind === "kept"
-    ? "golden cases: saved into the suites' files"
-    : `golden cases: off — ${golden.reason}`;
-
 /** The server, until Ctrl+C. */
 async function served(
   context: CommandContext,
@@ -58,7 +53,7 @@ async function served(
   const ui = await startEvalUi(options);
   context.say(`eval ui: ${ui.url}   (Ctrl+C to stop)`);
   context.say(`runs: ${relative(context.io.cwd, options.folder) || "."} · ${files}`);
-  context.say(goldenLine(options.golden));
+  context.say(draftsLine(options.drafts));
   const { signal, release } = stopSignal();
   try {
     await new Promise<void>((done) => {
@@ -81,22 +76,23 @@ export async function evalUiCommand(context: CommandContext): Promise<CommandOut
   const { taxonomyTagsOf } = await import("./ui/taxonomy-file.js");
   const tags = taxonomyTagsOf(resolve(context.io.cwd, taxonomyGiven), taxonomyGiven);
   const labeler = textOption(context.values, "labeler") ?? userInfo().username;
-  const { goldenSourceOf } = await import("./ui/golden-source.js");
-  const golden = await goldenSourceOf(context);
-  try {
-    return await served(
-      context,
-      {
-        folder,
-        port,
-        labelsFolder: resolve(context.io.cwd, labelsGiven),
-        tags,
-        labeler,
-        golden: golden.source,
-      },
-      `labels: ${labelsGiven} · taxonomy: ${tags === undefined ? `none (${taxonomyGiven} not found)` : `${taxonomyGiven} (${String(tags.length)} tags)`}`,
-    );
-  } finally {
-    await golden.close();
-  }
+  const drafts = draftSourceOf(context, textOption(context.values, "application"));
+  const { reviewSummaryOf } = await import("./ui/review-summary.js");
+  const review = await reviewSummaryOf(context);
+  const { coverageSummaryOf } = await import("./ui/coverage-summary.js");
+  const coverage = await coverageSummaryOf(context, folder);
+  return served(
+    context,
+    {
+      folder,
+      port,
+      labelsFolder: resolve(context.io.cwd, labelsGiven),
+      tags,
+      labeler,
+      drafts,
+      review,
+      coverage,
+    },
+    `labels: ${labelsGiven} · taxonomy: ${tags === undefined ? `none (${taxonomyGiven} not found)` : `${taxonomyGiven} (${String(tags.length)} tags)`}`,
+  );
 }

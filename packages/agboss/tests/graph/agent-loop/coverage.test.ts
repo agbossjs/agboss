@@ -173,7 +173,7 @@ describe("agent-loop coverage", () => {
   });
 
   it("servicesFor router fallback", () => {
-    const bundle = { config: { defaults: { router: "test", models: {} } } };
+    const bundle = { config: { defaults: { router: "test", models: { maxTokens: 1000 } } } };
     const services = servicesFor(bundle, {}, {}, {});
     const router = services.router("main");
     expect(router).toBeDefined();

@@ -242,22 +242,32 @@ const sourceOf = (file: string): string => readFileSync(join(SRC, file), "utf8")
  * database is listed here with its reason; a new one fails the test until it is reviewed.
  */
 const OUTSIDE_THE_GATE: Readonly<Record<string, string>> = {
+  "core/actors/sqlite-actors.ts":
+    "the actor index and rewrites of the file a store's own gated operation runs on (#1471): the statements of its writes, no operation of their own",
   "infrastructure/live-lease.ts":
     "a helper taking the database; its caller is a gated outbound-call store operation",
+  "rag/sqlite-fts-fingerprint.ts":
+    "one read-only SELECT over the RAG index's own file (see sqlite-fts-schema), never a write",
   "rag/sqlite-fts-schema.ts":
     "the RAG index is its own file with its own DatabaseSync and busy timeout, not the application's connection",
   "rag/sqlite-fts-write.ts": "the RAG index's own file (see sqlite-fts-schema)",
   "rag/sqlite-fts.ts": "the RAG index's own file (see sqlite-fts-schema)",
-  "turns/configs.ts":
+  "testing/units/unit-rag-documents.ts":
+    "a test's own in-memory index (`:memory:`, #996): no file, no other connection, so no lock to wait on",
+  "turns/builds-executions.ts": "the turns store's own file (see turns/sqlite-store)",
+  "turns/builds-rows.ts": "the turns store's own file (see turns/sqlite-store)",
+  "turns/builds.ts": "the turns store's own file (see turns/sqlite-store)",
+  "turns/idle-threads.ts": "the turns store's own file (see turns/sqlite-store)",
+  "turns/pause-answer-writes.ts": "the turns store's own file (see turns/sqlite-store)",
+  "turns/schema.ts": "the turns store's own file (see turns/sqlite-store)",
+  "turns/types.ts":
+    "the turns store's type: hands its database to the erasure of its tables (#1471), no statement of its own",
+  "turns/sqlite-store.ts":
     "the turns store is its own file with its own DatabaseSync, not the application's connection",
-  "turns/idle-threads.ts": "the turns store's own file (see turns/configs)",
-  "turns/pause-answer-writes.ts": "the turns store's own file (see turns/configs)",
-  "turns/schema.ts": "the turns store's own file (see turns/configs)",
-  "turns/sqlite-store.ts": "the turns store's own file (see turns/configs)",
-  "turns/status-log.ts": "the turns store's own file (see turns/configs)",
-  "turns/summaries.ts": "the turns store's own file (see turns/configs)",
-  "turns/threads.ts": "the turns store's own file (see turns/configs)",
-  "turns/writes.ts": "the turns store's own file (see turns/configs)",
+  "turns/status-log.ts": "the turns store's own file (see turns/sqlite-store)",
+  "turns/summaries.ts": "the turns store's own file (see turns/sqlite-store)",
+  "turns/threads.ts": "the turns store's own file (see turns/sqlite-store)",
+  "turns/writes.ts": "the turns store's own file (see turns/sqlite-store)",
 };
 
 /** Classes of `infrastructure/sqlite` that use their connection and are not registered themselves. */
@@ -267,6 +277,8 @@ const REACHED_THROUGH_A_GATED_CLASS: Readonly<Record<string, string>> = {
   "infrastructure/sqlite/sqlite-paused-runs.repository.ts":
     "base of SqlitePauseStore (see sqlite-pause-store)",
   "infrastructure/sqlite/sqlite-pause-queries.repository.ts":
+    "base of SqlitePauseStore (see sqlite-pause-store)",
+  "infrastructure/sqlite/sqlite-pause-polls.ts":
     "base of SqlitePauseStore (see sqlite-pause-store)",
   "infrastructure/sqlite/sqlite-connection.ts":
     "the connection: the gate itself, and the startup schema work on its startup busy_timeout",

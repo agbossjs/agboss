@@ -73,7 +73,7 @@ export type A2AAgentConfig<TIn extends DtoClass = DtoClass, TOut extends DtoClas
     readonly allowedOrigins?: readonly (string | EnvRef<string>)[];
     readonly deps?: D;
     readonly injectAs?: TPorts;
-} & ({
+} & ExternalEffectOptions & ({
     readonly input: TIn;
     readonly output: TOut;
 } | {
@@ -112,6 +112,7 @@ export interface A2AAgentMeta {
     readonly costPerCall?: Usd;
     // (undocumented)
     readonly deps: readonly Token[];
+    readonly effect?: ServiceEffectClass;
     // (undocumented)
     readonly headers?: A2AAgentConfig["headers"];
     // (undocumented)
@@ -122,6 +123,8 @@ export interface A2AAgentMeta {
     readonly name: string;
     // (undocumented)
     readonly output?: DtoClass;
+    // (undocumented)
+    readonly reason?: string;
     // (undocumented)
     readonly target?: A2ATarget;
     // (undocumented)
@@ -721,6 +724,7 @@ export const DEFAULT_A2A_FILE_MEDIA_TYPES: readonly string[];
 // src/a2a/a2a-decorator.ts - (ae-undocumented) Missing documentation for "mesh".
 // src/a2a/a2a-decorator.ts - (ae-undocumented) Missing documentation for "allowedOrigins".
 // src/a2a/a2a-decorator.ts - (ae-undocumented) Missing documentation for "deps".
+// src/a2a/a2a-decorator.ts - (ae-undocumented) Missing documentation for "reason".
 // src/a2a/a2a-types.ts - (ae-undocumented) Missing documentation for "metadata".
 // src/a2a/a2a-types.ts - (ae-undocumented) Missing documentation for "kind".
 // src/a2a/a2a-types.ts - (ae-undocumented) Missing documentation for "text".

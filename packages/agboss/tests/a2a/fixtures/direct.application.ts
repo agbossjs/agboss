@@ -1,4 +1,4 @@
-import { hours, minutes, Ttl } from "../../../src/units/index.js";
+import { hours, minutes, Ttl, seconds } from "../../../src/units/index.js";
 // #860 — an application with a direct-reply skill: a quote agent (one read-only tool) that answers
 // with a direct A2A `Message`, beside an ordinary task skill (an action). The quote skill is the
 // expose's `defaultSkill`. Stores: the in-memory defaults (DirectApplication), the SQLite files of
@@ -36,9 +36,9 @@ export class PriceDto {
 @Tool({
   name: "price-lookup-tool",
   description: "The price of a product",
+  effect: "read-only",
   input: SkuDto,
   output: PriceDto,
-  readOnly: true,
 })
 export class PriceLookupTool {
   execute(input: SkuDto): Promise<PriceDto> {
@@ -70,6 +70,7 @@ export class QuoteWorkflowStart {}
 export class QuoteWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "quote-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -79,8 +80,11 @@ export class QuoteWorkflow {}
 
 /** A direct reply with a file (#859 in a Message, #860): the quote as a text file. */
 @Action({
+  timeout: seconds(30),
   name: "quote-file-action",
   description: "Writes the quote as a file",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishFileDto,
   deps: [Files],
@@ -116,6 +120,7 @@ export class QuoteFileWorkflowFinish {}
 export class QuoteFilePolicy {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "quote-file-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -128,8 +133,10 @@ export class QuoteFileWorkflow {}
 
 /** The task skill beside it: an acknowledgement. */
 @Action({
+  timeout: seconds(30),
   name: "ack-action",
   description: "Acknowledges the message",
+  effect: "read-only",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
 })
@@ -156,6 +163,7 @@ export class AckWorkflowStart {}
 export class AckWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "ack-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

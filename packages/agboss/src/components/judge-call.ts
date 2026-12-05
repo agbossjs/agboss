@@ -2,28 +2,48 @@ import { ConfigError } from "../core/error-families/config-errors.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ModelMessage } from "../models/messages.js";
 import type { AnswersOf, DecisionQuestions, DecisionRequest } from "../llm/decisions.js";
-import { JudgeModel } from "./judge-decorators.js";
+import type { JudgeChatModel, JudgeDecisionModel } from "./judge-decorators.js";
+import { ModelCallBound } from "./model-call-bound.js";
+
+/**
+ * What a judge's own model offers behind the injected tokens: both calls, each throwing
+ * `ConfigError.ModelKind` on a model of the other kind. The tokens below show one each, so a call of
+ * the wrong kind does not compile.
+ */
+export interface JudgeModelCalls {
+  /** The model id (`@Judge({ model })`). */
+  readonly model: string;
+  /** One chat call; returns the reply's text. On a decision model: `ConfigError.ModelKind`. */
+  invoke(input: string | readonly ModelMessage[]): Promise<string>;
+  /**
+   * One decision (questions from `Decision.choice / boolean / score`), its answers typed by them. On a
+   * chat model: `ConfigError.ModelKind`.
+   */
+  decide<const Q extends DecisionQuestions>(request: DecisionRequest<Q>): Promise<AnswersOf<Q>>;
+}
 
 /**
  * Which judge is judging now (#280): the agent loop runs each `judge()` with that judge's metered
- * model; the injected `JudgeModel` sends every call to it. One per async context, so judges of
+ * model; the injected `JudgeChatModel` / `JudgeDecisionModel` sends every call to it. One per async context, so judges of
  * parallel agents never mix.
  */
-const judging = new AsyncLocalStorage<JudgeModel>();
+const judging = new AsyncLocalStorage<JudgeModelCalls>();
 
 /**
- * Runs one judge's `judge()` — sync or async — with its model as the current `JudgeModel`. A sync
+ * Runs one judge's `judge()` — sync or async — with its model as the current judge model. A sync
  * throw is a rejection, so the loop handles both alike.
  */
 export const runJudgeCall = <TResult>(
-  model: JudgeModel,
+  model: JudgeModelCalls,
   work: () => TResult | Promise<TResult>,
 ): Promise<TResult> => judging.run(model, async () => work());
 
-/** The injected `JudgeModel`: the model of the judge whose `judge()` runs now. */
-export class LiveJudgeModel extends JudgeModel {
+/**
+ * The injected `JudgeChatModel` / `JudgeDecisionModel`: the model of the judge whose `judge()` runs now.
+ * Each token is this one class; the token's type shows the call of its kind.
+ */
+export class LiveJudgeModel implements JudgeChatModel, JudgeDecisionModel {
   constructor(private readonly consumer: string) {
-    super();
     Object.freeze(this);
   }
 
@@ -39,13 +59,38 @@ export class LiveJudgeModel extends JudgeModel {
     return this.current("decide").decide(request);
   }
 
-  private current(member: string): JudgeModel {
+  private current(member: string): JudgeModelCalls {
     const model = judging.getStore();
     if (model === undefined) {
       throw new ConfigError.Component({
-        message: `[judge.model-outside-judge] ${this.consumer} used judgeModel.${member} outside a judge's judge() — inject JudgeModel only into a @Judge and call it from judge()`,
+        message: `[judge.model-outside-judge] ${this.consumer} used judgeModel.${member} outside a judge's judge() — inject JudgeChatModel or JudgeDecisionModel only into a @Judge and call it from judge()`,
       });
     }
     return model;
   }
+}
+
+/**
+ * A judge's model that counts the calls of one `judge()` (#1462): the call past `maxModelCalls` throws
+ * `LimitError.Agent` before any request is made.
+ */
+export function boundedJudgeModel(
+  model: JudgeModelCalls,
+  judge: string,
+  maxModelCalls: number,
+): JudgeModelCalls {
+  const bound = new ModelCallBound(`judges.${judge}`, maxModelCalls);
+  return {
+    get model(): string {
+      return model.model;
+    },
+    invoke: async (input) => {
+      bound.take();
+      return model.invoke(input);
+    },
+    decide: async (request) => {
+      bound.take();
+      return model.decide(request);
+    },
+  };
 }

@@ -7,6 +7,7 @@ import type {
   QueuedChildExecution,
 } from "../../../infrastructure/child-execution-queue.repository.js";
 import type { Clock } from "../../../infrastructure/clock.js";
+import type { BuildRef } from "../../../turns/index.js";
 import type { RateLimitRepository } from "../../../infrastructure/rate-limit.repository.js";
 import { treeKeyOf } from "../../../infrastructure/in-memory-database.js";
 import { seconds, type Milliseconds } from "../../../units/index.js";
@@ -48,6 +49,11 @@ export interface RemoteChildren {
    * before its parent fails with `StepError.ChildWorkerUnavailable` (#1286, D9).
    */
   readonly claimTimeout: Milliseconds;
+  /**
+   * The build of the instance that queues (#1465, ADR-0043): named on each row it queues, so a claim by another build
+   * takes it only when that build may continue it. Absent (or `undefined` before the build registers): the row names none.
+   */
+  readonly build?: (() => BuildRef | undefined) | undefined;
   /** Yields the holder's lease in `ExecutionLeaseRepository` while waiting for remote children (#333 PR 4). */
   readonly yieldWhile?: (<T>(wait: () => Promise<T>) => Promise<T>) | undefined;
 }
@@ -65,6 +71,8 @@ export interface RemoteChildSite {
   readonly parentExecutionId: string;
   /** The application's workflow whose tree it is (the root's). */
   readonly rootWorkflow: string;
+  /** The workflow that holds the launching node (the root's, for a direct child of it). */
+  readonly parentWorkflow: string;
   /** The child workflow's name. */
   readonly workflow: string;
   readonly depth: number;

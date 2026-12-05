@@ -30,6 +30,13 @@ beforeAll(async () => {
   const opened = await openExecutionHistory(SqliteHistoryApplication, { processEnv: ENV });
   for (const record of REFUND_THREAD) await opened.history.save(record);
   await opened.history.save(historyRecordOf("e1", { tenantId: "globex" }));
+  await opened.history.save(
+    historyRecordOf("compacted", {
+      threadId: "thread-compacted",
+      payloadCompacted: true,
+      input: null,
+    }),
+  );
   await opened.close();
 });
 
@@ -47,6 +54,28 @@ const plannedSuite = (stdout: string): PlannedFile | undefined => {
   const result = (JSON.parse(stdout) as { result: { plan: { modify: PlannedFile[] } } }).result;
   return result.plan.modify.find((file) => file.path === SUITE_FILE);
 };
+
+describe("#865: a compacted execution is not promoted", () => {
+  it("refuses with eval.trace-payload-compacted (exit 3), no case drafted from a record that holds no payload", async () => {
+    const call = await agboss(
+      [
+        ...GENERATE,
+        "from-compacted",
+        "--from-execution",
+        "compacted",
+        "--tenant",
+        "acme",
+        "--dry-run",
+        "--json",
+      ],
+      ROOT,
+      ENV,
+    );
+
+    expect(call.code).toBe(3);
+    expect(envelope(call)).toMatchObject({ error: { code: "eval.trace-payload-compacted" } });
+  });
+});
 
 describe("#396 PR 8: agboss generate eval-case --from-execution", () => {
   it("the kept execution drafted into the suite: turn, contexts, history, calls; classes imported", async () => {

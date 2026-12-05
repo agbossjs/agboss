@@ -62,6 +62,7 @@ const reviewPaths = (handled = LimitError.Visits as abstract new (...args: never
 
 function reviewWith(maxSteps: number, handled?: abstract new (...args: never[]) => Error) {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "review-steps-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -74,6 +75,7 @@ function reviewWith(maxSteps: number, handled?: abstract new (...args: never[]) 
 
 function offerWith(maxSteps: number) {
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: "offer-steps-workflow",
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -85,18 +87,18 @@ function offerWith(maxSteps: number) {
 }
 
 const warningsOf = (workflow: abstract new () => unknown) =>
-  checkWorkflow(workflow).warnings.filter(
+  checkWorkflow(workflow).errors.filter(
     (found) => found.code === "limits.max-steps-below-worst-case",
   );
 
-describe("#643 AC1: a maxSteps below the bounded worst case of a loop warns", () => {
+describe("#643 AC1: a maxSteps below the bounded worst case of a loop is an error (S5, #1455)", () => {
   it("AC1: officer 4 + rewriter 3 + draft 1 + send 1 = 9 steps; maxSteps 7 names the loop", () => {
     expect(warningsOf(reviewWith(7)).map((found) => found.message)).toEqual([
       "review-steps-workflow: the worst case from offer-workflow-start takes 9 steps — through " +
         "officer-agent (maxVisits 4), rewriter-agent (maxVisits 3), but maxSteps is 7: a run that long " +
         "fails with LimitError.Steps before its maxVisits ends it — set maxSteps: 9",
     ]);
-    expect(checkWorkflow(reviewWith(7)).errors).toEqual([]);
+    expect(checkWorkflow(reviewWith(7)).warnings).toEqual([]);
   });
 
   it("AC1: an unbounded node between the bounded visits counts once per bounded visit and once more", () => {
@@ -108,10 +110,11 @@ describe("#643 AC1: a maxSteps below the bounded worst case of a loop warns", ()
     ]);
   });
 
-  it("AC1: under --strict it is an error", () => {
-    expect(
-      checkWorkflow(reviewWith(7), { strict: true }).errors.map((found) => found.code),
-    ).toEqual(["limits.max-steps-below-worst-case"]);
+  it("AC1: it is an error of the language, no warning a policy has to promote (#1455)", () => {
+    const { errors, warnings } = checkWorkflow(reviewWith(7));
+
+    expect(errors.map((found) => found.code)).toEqual(["limits.max-steps-below-worst-case"]);
+    expect(warnings).toEqual([]);
   });
 });
 
@@ -127,6 +130,7 @@ describe("#643 AC2: what is not warned", () => {
 
   it("AC2: without a hand-set maxSteps nothing new is checked", () => {
     @Workflow({
+      defaults: { models: { maxTokens: 1000 } },
       name: "review-default-workflow",
       version: "1.0.0",
       historyTtl: Ttl.Forever,

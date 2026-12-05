@@ -9,6 +9,7 @@ import type { PauseDeliveredEvent } from "../pause/notice-events.js";
  */
 export interface ChannelSender {
   send(ask: ChannelSenderSend): Promise<unknown>;
+  poll?(ask: ChannelSenderPoll): Promise<unknown>;
   onPauseClosed?(event: ChannelSenderClosed): Promise<void>;
   onPauseAnswerNotTaken?(event: ChannelSenderNotTaken): Promise<void>;
   onPauseTimeoutChanged?(event: ChannelSenderTimeoutChanged): Promise<void>;
@@ -32,6 +33,16 @@ export interface ChannelSenderSend extends ChannelSenderAsk {
   readonly assignees?: readonly string[];
   readonly trail: readonly PauseTrailEntry[];
   readonly replaces?: { readonly pauseId: string };
+}
+
+/** The ask of a poll as the framework builds it (#1492): the pause's id and question, and how the polling stands. */
+export interface ChannelSenderPoll extends ChannelSenderAsk {
+  readonly externalRef?: string;
+  readonly askedAt: Date;
+  readonly expiresAt?: Date;
+  readonly attempt: number;
+  readonly lastPolledAt?: Date;
+  readonly signal: AbortSignal;
 }
 
 /** A close as the framework builds it, typed per role by the channel's own signature. */

@@ -1,0 +1,11 @@
+import { testUnit } from "@agboss/core/testing";
+import { describe, expect, it } from "vitest";
+import { {{pascal}} } from "../../src/budgets/{{file}}.budget.js";
+
+describe("{{file}}-budget", () => {
+  it("limits what it says it limits: a spend above nothing", async () => {
+    const { output } = await testUnit({{pascal}}).run((budget) => budget.maxSpend());
+
+    expect(output).toBeGreaterThan(0);
+  });
+});

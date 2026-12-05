@@ -28,7 +28,7 @@ import { attemptDivergenceOf, AttemptDivergenceReason } from "../../src/eval/run
 import { evalRunReportOf } from "../../src/eval/run/read-report.js";
 import { caseReportOf, type EvalRunResult } from "../../src/eval/run/report.js";
 import type { EvalExecutionTrace, EvalStepTrace } from "../../src/eval/run/trace.js";
-import { CheckStatus, EvalCascade, EvalCheckKind } from "../../src/eval/index.js";
+import { CheckStatus, EvalCascade, EvalCheckKind, EvalRunMode } from "../../src/eval/index.js";
 
 const component = (name: string, kind: ComponentKind): ComponentRecord => ({
   name,
@@ -87,6 +87,7 @@ const CHILD: ChildExecutionRecord = {
   path: ["check-workflow-start"],
   spend: CostReport.fromUsage([]),
   toolCalls: [],
+  retrievals: [],
   steps: [visitOf(stepOf("check-workflow-start", ComponentKind.WorkflowStart))],
   pauses: [],
   children: [],
@@ -126,6 +127,7 @@ const RECORD: ExecutionRecord = {
       endedAt: "2026-01-05T09:00:04.000Z",
     },
   ],
+  retrievals: [],
   toolCalls: [
     {
       step: stepOf("refund-tool", ComponentKind.Tool, {
@@ -292,8 +294,7 @@ const runWith = (run: number, trace?: EvalExecutionTrace): EvalRunResult => ({
 const divergenceOf = (...traces: (EvalExecutionTrace | undefined)[]) =>
   attemptDivergenceOf(
     caseReportOf(
-      "c",
-      "h",
+      { name: "c", caseHash: "h", planned: traces.length },
       traces.map((trace, index) => runWith(index + 1, trace)),
     ),
   );
@@ -353,7 +354,7 @@ describe("#397 PR 2: where unstable attempts part ways", () => {
 describe("#397 PR 2: the one reader on both versions", () => {
   const v1 = {
     kind: "agboss.eval-run",
-    schemaVersion: 5,
+    schemaVersion: 6,
     suite: "s-eval-suite",
     application: { name: "a", version: "1" },
     workflow: { name: "w", version: "1" },
@@ -361,6 +362,7 @@ describe("#397 PR 2: the one reader on both versions", () => {
     start: "s",
     environment: "dev",
     runs: 1,
+    mode: EvalRunMode.FastGate,
     cascade: EvalCascade.RunAll,
     startedAt: new Date("2026-01-05T09:00:00.000Z"),
     endedAt: new Date("2026-01-05T09:00:00.000Z"),
@@ -368,8 +370,11 @@ describe("#397 PR 2: the one reader on both versions", () => {
       {
         name: "c",
         caseHash: "h",
+        planned: 1,
+        executed: 1,
         passed: 1,
-        runs: 1,
+        failed: 0,
+        skipped: 0,
         passAtK: true,
         passHatK: true,
         isUnstable: false,
@@ -388,11 +393,23 @@ describe("#397 PR 2: the one reader on both versions", () => {
         ],
       },
     ],
-    summary: { cases: 1, passAtK: 1, passHatK: 1, unstable: 0, judgeCalls: 0, skippedByCascade: 0 },
+    summary: {
+      cases: 1,
+      passAtK: 1,
+      passAtKUnknown: 0,
+      plannedRuns: 1,
+      executedRuns: 1,
+      skippedRuns: 0,
+      passHatK: 1,
+      passHatKUnknown: 0,
+      unstable: 0,
+      judgeCalls: 0,
+      skippedByCascade: 0,
+    },
     spend: { executionUsd: usd(0), judgeUsd: usd(0), totalUsd: usd(0) },
   };
 
-  it("a version 5 artifact reads back as written: Dates, spend split, kinds", () => {
+  it("a version 6 artifact reads back as written: Dates, spend split, kinds", () => {
     expect(evalRunReportOf(v1)).toEqual({ kind: "read", report: v1 });
   });
 
@@ -401,7 +418,7 @@ describe("#397 PR 2: the one reader on both versions", () => {
     expect(evalRunReportOf(written)).toEqual({ kind: "read", report: v1 });
     expect(evalRunReportOf({ ...v1, schemaVersion: 4 })).toEqual({
       kind: "invalid",
-      reason: "schemaVersion 4 — this agboss reads 5 only",
+      reason: "schemaVersion 4 — this agboss reads 6 only",
     });
   });
 
@@ -409,7 +426,7 @@ describe("#397 PR 2: the one reader on both versions", () => {
     const [found] = v1.cases;
     const broken = {
       ...v1,
-      schemaVersion: 5,
+      schemaVersion: 6,
       cases: [{ ...found, runResults: [{ ...found?.runResults[0], trace: { executionId: "e" } }] }],
     };
 

@@ -42,7 +42,13 @@ export class DocsRag extends RagSource {
 }
 
 // @ts-expect-error -- run gets the tool's whole input DTO, not a narrower one
-@Tool({ name: "narrow-lookup-tool", description: "Looks up", input: QueryDto, output: QueryDto })
+@Tool({
+  name: "narrow-lookup-tool",
+  description: "Looks up",
+  effect: "read-only",
+  input: QueryDto,
+  output: QueryDto,
+})
 export class NarrowLookupTool {
   execute(input: NarrowQuery): Promise<QueryDto> {
     return Promise.resolve(input);
@@ -84,7 +90,7 @@ const providerOptions = {
   description: "A local server",
   timeout: seconds(5),
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 5,

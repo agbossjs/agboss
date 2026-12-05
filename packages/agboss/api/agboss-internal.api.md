@@ -10,6 +10,7 @@ import { BaseCheckpointSaver } from '@langchain/langgraph';
 import { CheckpointTuple } from '@langchain/langgraph';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Graph } from '@langchain/core/runnables/graph';
+import { KeyObject } from 'node:crypto';
 import type { MessageContent } from '@langchain/core/messages';
 import type { MeterProvider } from '@opentelemetry/api';
 import type { RunnableConfig } from '@langchain/core/runnables';
@@ -69,6 +70,9 @@ export interface AgentExecutionOptions {
 }
 
 // @public
+export const allowancesOf: (cls: Class) => readonly Allowance[];
+
+// @public
 export interface AppDeps extends AgentExecutionDeps<string> {
     readonly close: (executionsDone?: () => Promise<void>) => Promise<void>;
     // (undocumented)
@@ -77,8 +81,8 @@ export interface AppDeps extends AgentExecutionDeps<string> {
     readonly log: FrameworkLog;
     readonly models: readonly string[];
     readonly observer: ExecutionObserverManager;
-    readonly rememberConfig: () => Promise<void>;
     readonly replies: ReplyReaderParts;
+    readonly warnDrift: (drift: readonly BuildDrift[]) => void;
     readonly warnings: readonly string[];
 }
 
@@ -95,6 +99,12 @@ export interface AppDepsOptions {
     readonly tracerProvider?: TracerProvider | TracingAdapter;
     readonly transport?: TransportFactory;
 }
+
+// @public
+export function appendHoldoutRecord<P extends HoldoutPayload>(access: ChainAccess, signer: HoldoutSigner, build: (state: HoldoutState, place: NextPlace) => P): Promise<{
+    readonly record: HoldoutRecord<P>;
+    readonly state: HoldoutState;
+}>;
 
 // @public
 export interface ApplicationContracts {
@@ -120,8 +130,10 @@ export interface ApplicationDescription {
 
 // @public
 export interface ApplicationFacts {
+    readonly allowances: readonly DescribedAllowance[];
     // (undocumented)
     readonly budgets: readonly DescribedBudget[];
+    readonly dataMap: readonly DescribedDataMap[];
     // (undocumented)
     readonly executionBudgets: readonly DescribedExecutionBudget[];
     // (undocumented)
@@ -163,6 +175,36 @@ export interface ApplicationStart {
 // @public
 export const applicationWarningsOf: (assembled: AssembledApplication) => readonly AssemblyWarning[];
 
+// @public (undocumented)
+export const APPROVAL_NAMESPACE = "agboss.approval.v1";
+
+// @public
+export interface ApprovalLedgerEntry {
+    // (undocumented)
+    readonly changeKind: ChangeKind;
+    readonly cohorts?: readonly string[];
+    // (undocumented)
+    readonly expiresAt?: string;
+    readonly intentChangeId?: string;
+    readonly isInvariant?: boolean;
+    // (undocumented)
+    readonly itemId: string;
+    readonly itemKind: string;
+    readonly parts?: Readonly<Record<string, string>>;
+    readonly preLooseningMetric?: unknown;
+    readonly previousRecordIds: readonly string[];
+    // (undocumented)
+    readonly reason?: string;
+    // (undocumented)
+    readonly recordId: string;
+    readonly renamedTo?: string;
+    readonly sourceDigest?: string;
+    readonly surfaceHash: string;
+}
+
+// @public
+export function approvedSigningLevelOf(ledgerText: string, registry: VerifiedRegistry, start?: SigningMode): SigningMode | undefined;
+
 // @public
 export interface AssembledApplication extends StorageFields, P.ProfileFields {
     // (undocumented)
@@ -174,12 +216,14 @@ export interface AssembledApplication extends StorageFields, P.ProfileFields {
     readonly childClaimTimeout: Milliseconds;
     readonly childPlacement?: ChildPlacement;
     readonly compensationTimeout: Milliseconds;
+    readonly deployment: ApplicationDeployment;
     readonly endpoints: readonly Class[];
     // (undocumented)
     readonly executionContext: ExecutionContextClass;
     readonly executionRecordRetention?: Milliseconds;
     readonly hasTenantContext: boolean;
     readonly healthChecks: readonly Class[];
+    readonly idleThreadTtl?: Milliseconds | undefined;
     readonly isolatedWorker?: IsolatedWorkerOptions;
     readonly ledgerEntryRetention?: Milliseconds | undefined;
     readonly maxConcurrentSteps?: number;
@@ -238,6 +282,7 @@ export interface AssembledWorkflow<TName extends string = string> {
     readonly pii?: AssembledPii;
     // (undocumented)
     readonly prompts: AgentPrompts<TName>;
+    readonly ragClasses?: readonly Class[];
     readonly replyInterpreters?: readonly AssembledReplyInterpreter[];
     readonly rerankers?: readonly (RerankerModelUse & {
         readonly prompt?: string;
@@ -276,10 +321,37 @@ export enum AttemptDivergenceReason {
 }
 
 // @public
+export function attestationOf(manifest: BuildManifest | BuildManifestBody, key: {
+    readonly privateKey: KeyObject;
+    readonly publicKey: SshPublicKey;
+}, registry: {
+    readonly genesisHash: string;
+    readonly sequence: number;
+}): BuildAttestation;
+
+// @public
+export const attestationPayloadOf: (manifestHash: string, registryGenesisHash: string, registrySequence: number) => string;
+
+// @public
+export function attestationProblemOf(manifest: BuildManifest, registry: VerifiedRegistry): BuildProblem | undefined;
+
+// @public
+export function attributeFailure(facts: FailureFacts): CaseAttribution;
+
+// @public
 export type AuditLogHooks = Pick<ExecutionObserver, "onExecutionLeaseTakeover" | "onStepHandedOver" | "onIdempotencyRun" | "onOutboundCall">;
 
 // @public
 export function backtraceModeOf(env?: NodeJS.ProcessEnv): BacktraceMode;
+
+// @public
+export const baselineItemIdOf: (suite: string) => string;
+
+// @public
+export const batchFingerprintOf: (batch: LedgerBatch) => string;
+
+// @public
+export function batchPayloadOf(registryGenesisHash: string, signerFingerprint: string, timestamp: string, items: readonly ItemToSign[], batchId?: string): LedgerPayload;
 
 // @public
 export interface BlastRadiusEntry {
@@ -292,6 +364,28 @@ export interface BlastRadiusEntry {
 }
 
 // @public
+export const bodyOf: (manifest: BuildManifest | BuildManifestBody) => BuildManifestBody;
+
+// @public
+export interface BoundFinding {
+    // (undocumented)
+    readonly current?: string;
+    // (undocumented)
+    readonly itemId: string;
+    // (undocumented)
+    readonly reason: BoundMismatch;
+    // (undocumented)
+    readonly recorded?: string;
+}
+
+// @public
+export enum BoundMismatch {
+    Changed = "changed",
+    Removed = "removed",
+    Unbound = "unbound"
+}
+
+// @public
 export interface BudgetListing extends OverlaidBudgets {
     // (undocumented)
     readonly applicationName: string;
@@ -300,7 +394,90 @@ export interface BudgetListing extends OverlaidBudgets {
 }
 
 // @public
+export const budgetOf: (own: number | undefined, project: number | undefined) => number;
+
+// @public
+export const BUILD_ATTESTATION_NAMESPACE = "agboss.build-attestation.v1";
+
+// @public
 export interface BuildApplicationOptions extends CreateAppOptions, BuildOptions {
+}
+
+// @public
+export interface BuildAttestation {
+    readonly registryGenesisHash: string;
+    readonly registrySequence: number;
+    readonly signature: string;
+    readonly signer: string;
+}
+
+// @public
+export interface BuildCheckInput {
+    // (undocumented)
+    readonly assembled: AssembledApplication;
+    // (undocumented)
+    readonly cwd?: string;
+    readonly entry?: string | undefined;
+    // (undocumented)
+    readonly env: NodeJS.ProcessEnv;
+}
+
+// @public
+export enum BuildCode {
+    // (undocumented)
+    AttestationInvalid = "build.attestation-invalid",
+    // (undocumented)
+    CoreVersion = "build.core-version",
+    // (undocumented)
+    EntryNotInBuild = "build.entry-not-in-build",
+    // (undocumented)
+    FilesDiffer = "build.files-differ",
+    // (undocumented)
+    FormatUnsupported = "build.format-unsupported",
+    // (undocumented)
+    ManifestInvalid = "build.manifest-invalid",
+    // (undocumented)
+    ManifestMissing = "build.manifest-missing",
+    // (undocumented)
+    NodeModulesInOutput = "build.node-modules-in-output",
+    // (undocumented)
+    NotAttested = "build.not-attested",
+    // (undocumented)
+    OverrideInvalid = "build.override-invalid",
+    // (undocumented)
+    PackageProvenance = "build.package-provenance",
+    // (undocumented)
+    ProfileDiffers = "build.profile-differs",
+    // (undocumented)
+    ProfileNotAttested = "build.profile-not-attested",
+    // (undocumented)
+    RegistryInvalid = "build.registry-invalid",
+    // (undocumented)
+    RegistryMissing = "build.registry-missing",
+    // (undocumented)
+    SymbolicLink = "build.symbolic-link"
+}
+
+// @public
+export interface BuildManifest extends BuildManifestBody {
+    // (undocumented)
+    readonly attestation?: BuildAttestation;
+}
+
+// @public
+export interface BuildManifestBody {
+    readonly coreVersion: string;
+    readonly files: Readonly<Record<string, string>>;
+    // (undocumented)
+    readonly formatVersion: number;
+    readonly lockfileDigest: string;
+    // (undocumented)
+    readonly packageProvenance: PackageProvenance | null;
+    readonly policyAttestedProfiles: readonly string[];
+    readonly profiles: Readonly<Record<string, ProfileManifest>>;
+    readonly runtimeArtifactDigest: string;
+    readonly sourceDigests: Readonly<Record<string, string>>;
+    readonly tsconfigDigest: string;
 }
 
 // @public
@@ -308,6 +485,21 @@ export interface BuildOptions extends AppDepsOptions {
     readonly chaos?: ChaosOptions;
     readonly envOverrides?: readonly EnvOverrides<EnvContract>[];
     readonly gatewayOverProviders?: (real: () => ModelGateway) => ModelGateway;
+}
+
+// @public
+export interface BuildProblem {
+    // (undocumented)
+    readonly code: BuildCode;
+    // (undocumented)
+    readonly message: string;
+}
+
+// @public
+export enum BuildStatus {
+    Attested = "attested",
+    Overridden = "overridden",
+    Unattested = "unattested"
 }
 
 // @public
@@ -320,6 +512,7 @@ export interface BuiltApplication {
     // (undocumented)
     readonly infrastructure: Infrastructure;
     readonly log: FrameworkLog;
+    readonly rebuild: (change?: BuiltApplicationChange) => Promise<BuiltApplication>;
     // (undocumented)
     readonly workflows: readonly BuiltApp[];
 }
@@ -328,11 +521,109 @@ export interface BuiltApplication {
 export function builtApplicationOf(application: Class, options?: BuildApplicationOptions, seams?: InstanceSeams): Promise<BuiltApplication>;
 
 // @public
+export function builtForEvalOf(application: Class, options?: BuildApplicationOptions, suite?: string): Promise<BuiltApplication>;
+
+// @public
+export function bundleOfRecords(records: readonly unknown[]): BundleRead;
+
+// @public
+export enum BundleProblem {
+    // (undocumented)
+    DuplicateName = "duplicate-name",
+    // (undocumented)
+    Empty = "empty",
+    // (undocumented)
+    NoName = "no-name",
+    // (undocumented)
+    NotARecord = "not-a-record",
+    // (undocumented)
+    Unreadable = "unreadable"
+}
+
+// @public (undocumented)
+export type BundleRead = {
+    readonly bundle: HoldoutBundle;
+} | {
+    readonly problem: BundleProblem;
+};
+
+// @public
+export const cacheAttestationPayloadOf: (cacheDigest: string, registryGenesisHash: string, registrySequence: number) => string;
+
+// @public
+export function cacheAttestationProblemOf(file: EvalCacheAttestationFile, registry: VerifiedRegistry): string | undefined;
+
+// @public
+export function cacheBodyOf(entries: Readonly<Record<string, string>>, attestedAt: string, commitHash: string): EvalCacheBody;
+
+// @public
+export const cacheDigestOf: (file: EvalCacheBody) => string;
+
+// @public
+export function cacheEntryProblemOf(file: EvalCacheAttestationFile, name: string, bytes: Uint8Array): string | undefined;
+
+// @public
 export function calibrateJudges(report: EvalRunReport, labels: readonly EvalLabel[]): EvalCalibrationResult;
 
 // @public
+export function canarySweep(roots: readonly string[], markers: readonly string[], base?: string): readonly string[];
+
+// @public
+export const canonicalDigest: (value: unknown, options?: CanonicalOptions) => string;
+
+// @public
+export function canonicalJson(value: unknown, options?: CanonicalOptions): string;
+
+// @public
+export interface CanonicalOptions {
+    readonly classId?: (cls: abstract new (...args: never[]) => unknown) => string;
+    readonly functionDigest?: FunctionDigest;
+}
+
+// @public
+export const canonicalProfileKeyOf: (selection: string) => string;
+
+// @public
+export const canRunHoldout: (trigger: string, env: NodeJS.ProcessEnv) => boolean;
+
+// @public
+export const carriesCanary: (text: string, markers: readonly string[]) => boolean;
+
+// @public
+export function carriesCanaryBytes(bytes: Uint8Array, markers: readonly string[]): boolean;
+
+// @public
+export interface CaseAttribution {
+    // (undocumented)
+    readonly intentDriftSuspected?: IntentDriftSuspected;
+    readonly kind?: FailureAttribution;
+}
+
+// @public
+export interface CaseEvidence {
+    readonly attachments?: Readonly<Record<string, string>>;
+    readonly modelCassette?: string;
+    readonly toolCassette?: string;
+}
+
+// @public
+export const caseIdOf: (surfaceHash: string) => string;
+
+// @public
+export interface CasePlan {
+    readonly executions: number;
+    readonly judgeCalls: number;
+    // (undocumented)
+    readonly name: string;
+    readonly runs: number;
+    readonly variants: number;
+}
+
+// @public
+export function caseSurfaceOf(suite: Pick<EvalSuiteMeta, "name" | "tenant" | "execution">, written: EvalCase, context?: SurfaceContext, evidence?: CaseEvidence): Surface;
+
+// @public
 export interface CassetteCheck {
-    readonly hints: readonly string[];
     // (undocumented)
     readonly stale: readonly StaleCassette[];
     readonly unreadable: readonly {
@@ -343,6 +634,44 @@ export interface CassetteCheck {
 
 // @public
 export function cassetteFilesUnder(root: string): string[];
+
+// @public
+export interface ChainAccess {
+    // (undocumented)
+    readonly mode: SigningMode;
+    readonly now: () => Date;
+    // (undocumented)
+    readonly pin?: HoldoutVerifyOptions["pin"] | undefined;
+    // (undocumented)
+    readonly registry: VerifiedRegistry;
+    // (undocumented)
+    readonly requirePin?: boolean | undefined;
+    // (undocumented)
+    readonly store: HoldoutStore;
+}
+
+// @public
+export interface ChangeGroup {
+    // (undocumented)
+    readonly count: number;
+    // (undocumented)
+    readonly itemIds: readonly string[];
+    // (undocumented)
+    readonly itemKind: string;
+    readonly kind: string;
+    readonly parts: readonly string[];
+}
+
+// @public
+export enum ChangeKind {
+    Calibration = "calibration",
+    InvariantRetire = "invariant-retire",
+    Rename = "rename",
+    Retire = "retire",
+    Semantic = "semantic",
+    Structural = "structural",
+    Waiver = "waiver"
+}
 
 // @public
 export enum ChannelImplementationReason {
@@ -357,6 +686,9 @@ export interface ChaosOptions {
 }
 
 // @public
+export function checkBuildAtStart(input: BuildCheckInput): Promise<StartedBuild>;
+
+// @public
 export function checkCassettes(files: readonly string[], workflows: readonly CassetteHashSource[]): CassetteCheck;
 
 // @public
@@ -369,6 +701,12 @@ export function checkFederation(current: FederationMember, others: readonly Fede
 export function checkModelUses(uses: readonly ModelUse[], directory: ModelProviderDirectory, options: ModelCheckOptions): Promise<readonly ModelProblem[]>;
 
 // @public
+export function checkpointOf(text: string): {
+    readonly minimumSequence: number;
+    readonly minimumHead: string;
+};
+
+// @public
 export function childLines(analysis: FlowAnalysis): readonly string[];
 
 // @public
@@ -378,18 +716,23 @@ export type ChildSnapshotSources = (workflow: Class) => SnapshotSource | undefin
 export function childSourcesIn(workflows: readonly SnapshotSource[]): ChildSnapshotSources;
 
 // @public
-export function compareBundleProfiles(bundleOf: (profile: string) => Promise<AssembledWorkflow>, names: readonly string[], options: AppDepsOptions, tasksOf: (base: AppDeps) => Promise<readonly string[]>): Promise<ProfileComparison>;
+export function classIdOf(cls: abstract new (...args: never[]) => unknown): string;
+
+// @public
+export function classifyRegression(facts: RegressionFacts): EvalDriftAssessment;
+
+// @public
+export function cohortsOf(suite: {
+    readonly slices?: Readonly<Record<string, string>> | undefined;
+    readonly tenant?: unknown;
+    readonly execution?: unknown;
+}, written: EvalCase): readonly string[];
 
 // @public
 export function compareEvalRuns(baseline: EvalRunReport, candidate: EvalRunReport, file: string): EvalRunComparison;
 
 // @public
 export function compareEvalSuiteWith(application: Class, suite: Class, options: CompareEvalSuiteOptions & Pick<NonNullable<CompareSeams>, "seams">): Promise<EvalSuiteComparison>;
-
-// @public
-export function compareProfilesWith<TApplication extends Class>(application: ApplicationClass<TApplication>, options: CompareProfilesOptions & {
-    readonly gateway?: ModelGateway;
-}): Promise<ProfileComparison>;
 
 // @public
 export const completedStatusOf: (finish: string, output: unknown, spentUsd: Usd, spentTokens?: number) => A2ATaskStatus;
@@ -417,6 +760,9 @@ export type ContinueOptions = Omit<AgentExecutionOptions, "replayOf" | "runId" |
 
 // @public
 export function contractsOf(assembled: AssembledApplication): ApplicationContracts;
+
+// @public
+export function correlatedProvidersOf(regressed: readonly RegressedSuite[]): readonly CorrelatedProvider[];
 
 // @public
 export enum CostCategory {
@@ -502,15 +848,86 @@ export function createAppDeps(bundle: AssembledWorkflow, given?: AppDepsOptions)
 export function createAppWith(application: Class, options?: BuildApplicationOptions): Promise<AnyTenantApp>;
 
 // @public
+export function createFilesystemHoldoutStore(root: string): HoldoutStore;
+
+// @public
 export function createStartComponents(bundle: AssembledWorkflow, services: WorkflowServices): void;
+
+// @public
+export function createSurrogates(options: SurrogateOptions): Surrogates;
 
 // @public (undocumented)
 export function createWorkflowDeps(bundle: AssembledWorkflow, options: BuildOptions, parts: WorkflowDepsParts): Promise<AppDeps>;
 
 // @public
+export interface CurrentIntent {
+    // (undocumented)
+    readonly hash: string;
+    // (undocumented)
+    readonly intent: IntentChange;
+}
+
+// @public
+export interface CurrentItem {
+    readonly hash?: string;
+    // (undocumented)
+    readonly itemId: string;
+    readonly sourceDigest?: string;
+}
+
+// @public
+export type CustodianChange = {
+    readonly kind: "publish" | "rotate";
+    readonly suite: string;
+    readonly reference: string;
+    readonly bundle: HoldoutBundle;
+    readonly retires?: readonly string[];
+} | {
+    readonly kind: "burn";
+    readonly suite: string;
+    readonly reference: string;
+    readonly remaining: HoldoutBundle;
+    readonly burnedId: string;
+};
+
+// @public
+export interface CustodianPayload extends RecordBase {
+    readonly burnedId?: string;
+    // (undocumented)
+    readonly holdoutReference: string;
+    readonly items: readonly SignedCase[];
+    // (undocumented)
+    readonly kind: CustodianKind;
+    readonly owed: number;
+    readonly retires: readonly string[];
+}
+
+// @public
+export function custodianPayloadOf(state: HoldoutState, change: CustodianChange, place: NextPlace): CustodianPayload;
+
+// @public
+export const cutoffDigestOf: (batchIds: readonly string[]) => string;
+
+// @public
 export interface DatabaseMigrationRun extends StorageMigration {
     readonly backend: string;
 }
+
+// @public
+export type DatasetRead = {
+    readonly records: readonly unknown[];
+} | {
+    readonly problem: string;
+};
+
+// @public
+export const DEFAULT_DRIFT_MIN_SAMPLES = 5;
+
+// @public
+export const DEFAULT_HOLDOUT_BUDGET = 10;
+
+// @public
+export const DEFAULT_HOLDOUT_MAX_GAP = 0.1;
 
 // @public
 export enum DefaultsLevel {
@@ -541,6 +958,26 @@ export function defaultSourceOf(levels: DefaultsLevels, section: Section, field:
 
 // @public
 export function deferredEnvResolverOf(overrides: readonly EnvOverrides<EnvContract>[], processEnv: NodeJS.ProcessEnv): (contract: EnvContract) => unknown;
+
+// @public
+export interface DependencyFacts {
+    readonly liveBoundaries?: readonly {
+        readonly kind: LiveBoundaryKind;
+        readonly name: string;
+    }[];
+    readonly models?: readonly {
+        readonly component: string;
+        readonly model: string;
+        readonly modelSnapshot?: string | undefined;
+    }[];
+    readonly rags?: readonly {
+        readonly name: string;
+        readonly isPinned: boolean;
+    }[];
+}
+
+// @public
+export function deriveStates(ledger: VerifiedLedger, current: readonly CurrentItem[], options?: DeriveOptions): readonly ItemStatus[];
 
 // @public
 export function describeAssembledApplication(assembled: AssembledApplication, description?: ApplicationDescription): string[];
@@ -595,6 +1032,9 @@ export interface DescribedChild {
 }
 
 // @public
+export function describedDataOf(assembled: AssembledApplication, profile: string): DescribedApplicationData;
+
+// @public
 export interface DescribedExecutionBudget {
     // (undocumented)
     readonly isOwn: boolean;
@@ -615,6 +1055,7 @@ export interface DescribedLaunch {
 
 // @public
 export interface DescribedLimits {
+    readonly bounds: readonly TreeBounds[];
     // (undocumented)
     readonly isMaxConcurrencySet: boolean;
     readonly isMaxStepsSet: boolean;
@@ -632,8 +1073,8 @@ export interface DescribedLimits {
     readonly worstCases: readonly WorstCase[];
 }
 
-// @public (undocumented)
-export function describedLimitsOf(bundle: AssembledWorkflow): DescribedLimits;
+// @public
+export function describedLimitsOf(bundle: AssembledWorkflow, siblings?: readonly AssembledWorkflow[]): DescribedLimits;
 
 // @public
 export interface DescribedModelProvider {
@@ -709,8 +1150,34 @@ export interface Diagnostic {
 // @public
 export function diagnosticOfViolation(violation: RuleViolation): Diagnostic;
 
+// @public (undocumented)
+export const differenceOf: (sealed: Readonly<Record<string, string>>, live: Readonly<Record<string, string>>) => InventoryDifference;
+
+// @public
+export function diffParts(before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>): PartsDiff;
+
 // @public
 export const directoryOf: (providers: readonly ModelProviderType[]) => ModelProviderDirectory;
+
+// @public
+export const DISAGREEMENT_KIND = "agboss.judge-human-disagreement";
+
+// @public
+export function disagreementLineOf(record: ExecutionHistoryRecord, signal: Signal): string;
+
+// @public
+export const DRAFTED_BUCKETS: ReadonlySet<MiningBucket>;
+
+// @public
+export interface DraftIntent {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly intent: IntentChange;
+}
+
+// @public
+export function draftOfRun(report: EvalRunReport, result: EvalRunResult, name: string): EvalDraft;
 
 // @public
 export interface DraftPause {
@@ -722,6 +1189,9 @@ export interface DraftPause {
     // (undocumented)
     readonly target: string;
 }
+
+// @public
+export function draftsOf(samples: readonly ClusterSample[], options: DraftOptions): EvalDraftsFile;
 
 // @public
 export interface DraftToolCall {
@@ -738,6 +1208,15 @@ export interface DraftTurn {
     // (undocumented)
     readonly pauses?: readonly DraftPause[];
 }
+
+// @public
+export type DriftContext = Pick<RegressionFacts, "manifestChanged" | "judgeUnreliable" | "minSampleCount" | "unpinnedDependencies" | "correlatedProviders">;
+
+// @public
+export function driftOfCase(one: EvalCaseComparison, context: DriftContext): EvalDriftAssessment | undefined;
+
+// @public
+export function driftOfComparison(comparison: Pick<EvalRunComparison, "cases" | "regressed">, context: DriftContext): EvalDriftAssessment | undefined;
 
 // @public (undocumented)
 export type DurableExecutionState = {
@@ -777,10 +1256,48 @@ export enum DurableExecutionStatus {
 export function durableStatusOf(state: DurableExecutionState): A2ATaskStatus | undefined;
 
 // @public
+export const effectiveTtlOf: (trigger: JudgeGateTrigger, policyTtlMs: number, isAttested?: boolean) => number;
+
+// @public
 export function envResolverOf(overrides: readonly EnvOverrides<EnvContract>[], processEnv?: NodeJS.ProcessEnv): (contract: EnvContract) => unknown;
 
 // @public
 export type ErrorDetails = Readonly<Record<string, unknown>>;
+
+// @public
+export const EVAL_CACHE_ATTESTATION_FILE = "cache-attestation.json";
+
+// @public
+export const EVAL_CACHE_ATTESTATION_NAMESPACE = "agboss.eval-cache.v1";
+
+// @public
+export const EVAL_CACHE_ATTESTATION_SCHEMA = 1;
+
+// @public
+export const EVAL_DRAFTS_KIND = "agboss.eval-drafts";
+
+// @public
+export interface EvalCacheAttestation {
+    readonly registryGenesisHash: string;
+    readonly registrySequence: number;
+    readonly signature: string;
+    readonly signer: string;
+}
+
+// @public
+export interface EvalCacheAttestationFile extends EvalCacheBody {
+    // (undocumented)
+    readonly attestation: EvalCacheAttestation;
+}
+
+// @public
+export interface EvalCacheBody {
+    readonly attestedAt: string;
+    readonly commitHash: string;
+    readonly entries: Readonly<Record<string, string>>;
+    // (undocumented)
+    readonly schema: typeof EVAL_CACHE_ATTESTATION_SCHEMA;
+}
 
 // @public
 export type EvalCalibrationResult = {
@@ -809,6 +1326,49 @@ export interface EvalCaseDraft {
 
 // @public
 export function evalCaseDraftOf(name: string, observed: ObservedExecution): EvalCaseDraft;
+
+// @public
+export function evalCasesSchemaOf(meta: Pick<EvalSuiteMeta, "name" | "start">): Readonly<Record<string, unknown>>;
+
+// @public
+export interface EvalDraft {
+    readonly input?: unknown;
+    // (undocumented)
+    readonly name: string;
+    readonly needs: readonly "input"[];
+    // (undocumented)
+    readonly observed?: EvalDraftObserved;
+    readonly provenance?: EvalDraftProvenance;
+    // (undocumented)
+    readonly source: EvalDraftSource;
+}
+
+// @public
+export class EvalDraftNameTakenError extends Error {
+    constructor(options: PlainErrorOptions);
+    // (undocumented)
+    static readonly code: "eval.draft-name-taken";
+    // (undocumented)
+    readonly code: "eval.draft-name-taken";
+    // (undocumented)
+    name: string;
+}
+
+// @public
+export interface EvalDraftsFile {
+    // (undocumented)
+    readonly drafts: readonly EvalDraft[];
+    // (undocumented)
+    readonly kind: typeof EVAL_DRAFTS_KIND;
+    // (undocumented)
+    readonly schemaVersion: typeof EVAL_DRAFTS_SCHEMA_VERSION;
+    // (undocumented)
+    readonly suite: string;
+    // (undocumented)
+    readonly target: string;
+    // (undocumented)
+    readonly unresolved: readonly EvalDraftUnresolved[];
+}
 
 // @public
 export interface EvalFailureTag {
@@ -853,12 +1413,39 @@ export type EvalLabelsRead = {
 };
 
 // @public
+export interface EvalReplay {
+    readonly caseIdentityOf: (suite: string, caseName: string) => string | undefined;
+    readonly chaos?: string | undefined;
+    readonly clockEpoch?: string | undefined;
+    readonly decisions: ReplayDecision[];
+    readonly manifestOfJudge: (suite: string, judge: string) => ReplayManifest | undefined;
+    readonly manifestOfNode: (suite: string) => ReplayManifest | undefined;
+    readonly manifestOfStep: (suite: string, node: string) => ReplayManifest | undefined;
+    // (undocumented)
+    readonly now: () => Date;
+    readonly profile?: string | undefined;
+    // (undocumented)
+    readonly store: ReplayStore;
+    readonly ttlMs: number;
+}
+
+// @public
 export interface EvalRunOptions {
     readonly chaos?: ChaosOptions;
+    readonly concurrency?: number;
+    readonly isolateAttempts?: boolean;
+    readonly maxSpendUsd?: Usd;
+    // (undocumented)
+    readonly maxTokens?: number;
     readonly metamorphic?: boolean;
+    readonly meter?: SpendMeter;
+    readonly mode?: EvalRunMode;
     readonly onRun?: (name: string, result: EvalRunResult) => void;
     readonly profile?: string;
-    readonly runs: number;
+    readonly replay?: EvalReplay;
+    readonly runs?: number;
+    readonly tier?: EvalTier;
+    readonly workers?: EvalWorkers;
 }
 
 // @public
@@ -874,13 +1461,21 @@ export type EvalRunReportRead = {
 };
 
 // @public
-export function evalSuiteWarningsOf(application: Class, suite: Class): readonly RuleViolation[];
+export const evalSuiteFilesOf: (root: string) => readonly string[];
 
 // @public
-export function evaluate(deps: EvalDeps, bundle: string, options: {
-    readonly promptVersion?: string;
-    readonly limit: number;
-}): Promise<ScoringReport>;
+export const evalSuiteOf: (cls: Class) => EvalSuiteMeta | undefined;
+
+// @public
+export function evalSuiteWarningsOf(application: Class, suite: Class): readonly RuleViolation[];
+
+// @public (undocumented)
+export class EvalWorkers {
+    constructor(size: number);
+    run<T>(task: (workerId: string) => Promise<T>): Promise<T>;
+    // (undocumented)
+    readonly size: number;
+}
 
 // @public
 export type EventMask = (event: unknown) => Promise<unknown>;
@@ -1120,6 +1715,14 @@ export function executionVersions<TName extends string>(deps: AgentExecutionDeps
 };
 
 // @public
+export enum ExpectationChange {
+    RewrittenUnderIntent = "rewritten-under-intent",
+    RewrittenUnsigned = "rewritten-unsigned",
+    // (undocumented)
+    Unchanged = "unchanged"
+}
+
+// @public
 export const explainedRuleCodes: () => readonly string[];
 
 // @public
@@ -1127,6 +1730,31 @@ export const exportedRecordLine: (record: ExecutionHistoryRecord) => string;
 
 // @public
 export function failedStatusOf(error: Error): A2ATaskStatus;
+
+// @public
+export enum FailureAttribution {
+    AgainstRewrittenExpectation = "against-rewritten-expectation",
+    Inconclusive = "inconclusive",
+    JudgeUnreliable = "judge-unreliable",
+    RegressionDetected = "RegressionDetected",
+    SimulatorInvalid = "eval.simulator-invalid",
+    SuspectedProviderDrift = "suspected-provider-drift",
+    UnsignedRewrite = "unsigned-rewrite"
+}
+
+// @public
+export interface FailureFacts {
+    readonly cohorts: readonly string[];
+    readonly drafts: readonly DraftIntent[];
+    readonly drift?: DriftClassification | undefined;
+    // (undocumented)
+    readonly expectation: ExpectationChange;
+    // (undocumented)
+    readonly judgeUnreliable?: boolean;
+    readonly manifestChanged: boolean;
+    // (undocumented)
+    readonly simulatorInvalid?: boolean;
+}
 
 // @public
 export const failureMessageOf: (code: string) => string;
@@ -1193,6 +1821,24 @@ export interface FederationReport {
 }
 
 // @public
+export type FieldSurrogateGenerator = (facts: {
+    readonly dto: string;
+    readonly field: string;
+    readonly stream: SurrogateStream;
+}) => unknown;
+
+// @public
+export function findingsOfStatuses(statuses: readonly ItemStatus[], options: {
+    readonly hasBaseline: boolean;
+}): readonly LedgerFinding[];
+
+// @public
+export const fingerprintOf: (blob: Buffer) => string;
+
+// @public
+export function fixtureJudgeOf(built: BuiltApplication, judge: Class<object>, suiteProvider?: Class): JudgeOnce;
+
+// @public
 export const flowLines: (flow: readonly FlowPath[], label?: ComponentLabel) => readonly string[];
 
 // @public
@@ -1221,7 +1867,7 @@ export interface FlowTypesWrite {
 }
 
 // @public
-export function formatComparison(tasks: number, rows: readonly ProfileReport[]): string[];
+export const forkFindingsOf: (records: ReadonlyMap<string, VerifiedRecord>) => readonly LedgerFinding[];
 
 // @public
 export interface FoundEvalSuite {
@@ -1236,14 +1882,26 @@ export interface FoundEvalSuite {
 // @public
 export const frameworkPackageJson: () => unknown;
 
+// @public (undocumented)
+export const fromSource: (source: PathSource) => PathBuilder<PathSource>;
+
+// @public
+export type FunctionDigest = (fn: (...args: never[]) => unknown) => string;
+
+// @public
+export const functionSourceDigest: (fn: (...args: never[]) => unknown) => string;
+
+// @public
+export const gapOf: (visible: PassRate, hidden: PassRate) => number;
+
+// @public
+export function gateSuiteJudges(built: BuiltApplication, meta: EvalSuiteMeta, options: SuiteGateOptions): Promise<readonly JudgeGateVerdict[]>;
+
 // @public
 export const GENERATED_TYPES_FILE = ".agboss/types.d.ts";
 
-// @public (undocumented)
-export const goldenFile: (root: string, bundle: string, name: string) => string;
-
 // @public
-export function goldenFromRecent(turns: TurnRecords, bundle: string, name: string, limit: number, now?: () => Date): Promise<GoldenSet>;
+export const genesisHashOf: (first: RegistryRecord) => string;
 
 // @public
 export interface GraphDeps<TName extends string> {
@@ -1251,6 +1909,9 @@ export interface GraphDeps<TName extends string> {
     readonly arbiters?: readonly ModelArbiterUse[];
     readonly branchErrors?: BranchErrors;
     readonly branchScheduler?: BranchScheduler;
+    readonly build?: StartedBuild | undefined;
+    readonly buildStamp?: ExecutionBuildStamp | undefined;
+    readonly businessClock?: Clock | undefined;
     readonly channelNames?: readonly string[];
     readonly channelOf?: (channelName: string) => PauseChannel;
     readonly childDepsOf?: (workflow: Class) => GraphDeps<string> | undefined;
@@ -1293,19 +1954,267 @@ export interface GraphDeps<TName extends string> {
 }
 
 // @public
+export function groupChanges(waiting: readonly Waiting[]): readonly ChangeGroup[];
+
+// @public
+export const GUARANTEE_TITLES: Readonly<Record<StaticGuarantee, string>>;
+
+// @public
 export const hasLatestByStep: (saver: BaseCheckpointSaver) => saver is LatestByStepCheckpointSaver;
+
+// @public
+export function headsOf(records: ReadonlyMap<string, VerifiedRecord>): ReadonlyMap<string, readonly VerifiedRecord[]>;
+
+// @public
+export function hiddenSuiteOf(suite: Class, cases: readonly EvalCase[]): Class;
 
 // @public
 export interface HistoryExportQuery {
     // (undocumented)
     readonly from: Date;
+    readonly includeRunning?: boolean;
     readonly tenantId: string | undefined;
     // (undocumented)
     readonly to: Date;
+    readonly workflow?: string;
 }
 
 // @public
 export function historyRecordsOf(history: ExecutionHistoryRepository, query: HistoryExportQuery): AsyncGenerator<ExecutionHistoryRecord>;
+
+// @public
+export const HOLDOUT_NAMESPACE = "agboss.holdout.v1";
+
+// @public
+export const HOLDOUT_UNAVAILABLE = "eval.holdout-unavailable";
+
+// @public
+export interface HoldoutBundle {
+    // (undocumented)
+    readonly cases: readonly HoldoutCase[];
+    // (undocumented)
+    readonly digest: string;
+    readonly text: string;
+}
+
+// @public
+export interface HoldoutCase {
+    readonly id: string;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly record: Readonly<Record<string, unknown>>;
+    readonly surfaceHash: string;
+}
+
+// @public
+export function holdoutCheckpointOf(text: string): {
+    readonly minimumSequence: number;
+    readonly minimumHead: string;
+};
+
+// @public
+export enum HoldoutCode {
+    // (undocumented)
+    Chain = "holdout.chain-broken",
+    // (undocumented)
+    Malformed = "holdout.record-malformed",
+    // (undocumented)
+    Query = "holdout.query-invalid",
+    // (undocumented)
+    RecordId = "holdout.record-id",
+    // (undocumented)
+    Registry = "holdout.registry-mismatch",
+    // (undocumented)
+    Rollback = "holdout.rollback",
+    // (undocumented)
+    Sequence = "holdout.sequence-broken",
+    // (undocumented)
+    Set = "holdout.set-invalid",
+    // (undocumented)
+    Signature = "holdout.signature-invalid",
+    // (undocumented)
+    SignatureLevel = "holdout.signature-level",
+    // (undocumented)
+    SignerInactive = "holdout.signer-inactive",
+    // (undocumented)
+    SignerRetired = "holdout.signer-retired",
+    // (undocumented)
+    Time = "holdout.time-invalid",
+    // (undocumented)
+    UnknownSigner = "holdout.signer-unknown",
+    // (undocumented)
+    Unpinned = "holdout.unpinned",
+    // (undocumented)
+    WrongRole = "holdout.signer-role"
+}
+
+// @public
+export interface HoldoutFinding {
+    // (undocumented)
+    readonly code: HoldoutCode;
+    // (undocumented)
+    readonly message: string;
+    // (undocumented)
+    readonly seq?: number;
+}
+
+// @public
+export const holdoutGapMessage: (report: HoldoutReport) => string;
+
+// @public (undocumented)
+export type HoldoutPayload = CustodianPayload | QueryPayload;
+
+// @public
+export type HoldoutRecord<P extends HoldoutPayload = HoldoutPayload> = P & {
+    readonly recordId: string;
+    readonly signature: string;
+};
+
+// @public
+export const holdoutRecordOf: <P extends HoldoutPayload>(payload: P, signature: string) => HoldoutRecord<P>;
+
+// @public
+export interface HoldoutReference {
+    readonly digest: string;
+    readonly scheme: string;
+    readonly uri?: string;
+}
+
+// @public
+export const holdoutReferenceOf: (digest: string) => string;
+
+// @public
+export enum HoldoutRefusal {
+    // (undocumented)
+    BudgetExhausted = "budget-exhausted",
+    BundleInvalid = "bundle-invalid",
+    Conflict = "conflict",
+    NoAttester = "no-attester",
+    // (undocumented)
+    NoStore = "no-store",
+    NotProtected = "not-protected",
+    RecordsCassette = "records-cassette",
+    ReferenceInvalid = "reference-invalid",
+    RunFailed = "run-failed",
+    Stale = "stale",
+    StateInvalid = "state-invalid",
+    StoreFailed = "store-failed"
+}
+
+// @public
+export interface HoldoutReport {
+    readonly gap: number;
+    // (undocumented)
+    readonly holdoutMaxGap: number;
+    // (undocumented)
+    readonly suite: string;
+    // (undocumented)
+    readonly verdict: "pass" | "fail";
+}
+
+// @public
+export function holdoutReportOf(suite: string, visible: PassRate, hidden: PassRate, holdoutMaxGap: number): HoldoutReport;
+
+// @public
+export interface HoldoutRun {
+    readonly attester: HoldoutSigner;
+    readonly budget: {
+        readonly suite?: number | undefined;
+        readonly project?: number | undefined;
+    };
+    readonly env: NodeJS.ProcessEnv;
+    readonly evaluate: (cases: readonly HoldoutCase[]) => Promise<PassRate>;
+    readonly holdoutJudgeHash: string;
+    // (undocumented)
+    readonly holdoutMaxGap: number;
+    readonly holdoutReference: string;
+    // (undocumented)
+    readonly mode: ChainAccess["mode"];
+    readonly now: () => Date;
+    // (undocumented)
+    readonly pin?: ChainAccess["pin"];
+    // (undocumented)
+    readonly registry: VerifiedRegistry;
+    readonly store: HoldoutStore | undefined;
+    // (undocumented)
+    readonly suite: string;
+    readonly trigger: string;
+    readonly visible: PassRate;
+}
+
+// @public
+export interface HoldoutSigner {
+    // (undocumented)
+    readonly fingerprint: string;
+    // (undocumented)
+    readonly sign: (text: string) => string | Promise<string>;
+}
+
+// @public
+export interface HoldoutState {
+    // (undocumented)
+    readonly findings: readonly HoldoutFinding[];
+    readonly head?: {
+        readonly seq: number;
+        readonly recordId: string;
+    };
+    readonly ok: boolean;
+    // (undocumented)
+    readonly records: readonly HoldoutRecord[];
+    // (undocumented)
+    readonly suites: ReadonlyMap<string, SuiteState>;
+}
+
+// @public
+export interface HoldoutStore {
+    appendChain(seq: number, line: string): Promise<void>;
+    readBundle(digest: string): Promise<string | undefined>;
+    readChain(): Promise<string>;
+    writeBundle(digest: string, text: string): Promise<void>;
+}
+
+// @public
+export class HoldoutStoreError extends Error {
+    constructor(options: {
+        readonly reason: HoldoutStoreFailure;
+        readonly cause?: unknown;
+    });
+    // (undocumented)
+    readonly code = "holdout.store-failed";
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    readonly reason: HoldoutStoreFailure;
+}
+
+// @public
+export const holdoutTextToSign: (payload: HoldoutPayload) => string;
+
+// @public
+export class HoldoutUnavailableError extends Error {
+    constructor(options: {
+        readonly reason: HoldoutRefusal;
+        readonly cause?: unknown;
+    });
+    // (undocumented)
+    readonly code = "eval.holdout-unavailable";
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    readonly reason: HoldoutRefusal;
+}
+
+// @public
+export interface HoldoutVerifyOptions {
+    readonly mode: SigningMode;
+    readonly now: Date;
+    readonly pin?: {
+        readonly minimumSequence: number;
+        readonly minimumHead: string;
+    } | undefined;
+    readonly requirePin?: boolean | undefined;
+}
 
 // @public
 export type HookResult = Promise<void> | void;
@@ -1314,7 +2223,92 @@ export type HookResult = Promise<void> | void;
 export function inputLines(analysis: FlowAnalysis): readonly string[];
 
 // @public
+export const INTENT_CHANGES_DIR = "eval-suites/intent-changes";
+
+// @public
+export const INTENT_FILE_SUFFIX = ".intent.yaml";
+
+// @public
+export interface IntentChange {
+    // (undocumented)
+    readonly evidence?: readonly IntentEvidence[];
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly scope: {
+        readonly cohorts: readonly string[];
+        readonly nodes?: readonly string[];
+    };
+    readonly statement: string;
+    readonly supersedes?: string;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export interface IntentCheckInput {
+    readonly intents: ReadonlyMap<string, CurrentIntent>;
+    // (undocumented)
+    readonly ledger: VerifiedLedger;
+}
+
+// @public
+export function intentCovers(intent: IntentChange, cohorts: readonly string[]): boolean;
+
+// @public
+export function intentDraftOf(proposal: IntentChangeProposal, mineRunId: string): IntentChange;
+
+// @public
+export interface IntentDriftSuspected {
+    // (undocumented)
+    readonly evidence: readonly IntentEvidence[];
+    // (undocumented)
+    readonly intentChangeIds: readonly string[];
+}
+
+// @public
+export interface IntentEvidence {
+    // (undocumented)
+    readonly clusterId: string;
+    // (undocumented)
+    readonly executionIds: readonly string[];
+    // (undocumented)
+    readonly mineRunId: string;
+    // (undocumented)
+    readonly summary: string;
+}
+
+// @public
+export function intentFindings(input: IntentCheckInput): readonly LedgerFinding[];
+
+// @public
+export const intentItemIdOf: (intent: Pick<IntentChange, "workflow" | "id">) => string;
+
+// @public
+export const intentPathOf: (intent: Pick<IntentChange, "workflow" | "id">) => string;
+
+// @public
+export function intentSurfaceOf(intent: IntentChange): Surface;
+
+// @public
+export const intentTextOf: (intent: IntentChange) => string;
+
+// @public
 export const INTERNAL_FAILURE = "internal";
+
+// @public
+export interface Invalidation {
+    // (undocumented)
+    readonly change: "changed" | "added" | "removed" | "unpinned";
+    readonly message: string;
+    readonly part: string;
+}
+
+// @public
+export function invalidationsOf(recorded: ReplayManifest | undefined, now: ReplayManifest): readonly Invalidation[];
+
+// @public
+export const invalidationText: (list: readonly Invalidation[]) => string;
 
 // @public
 export interface InvalidVariable {
@@ -1330,13 +2324,237 @@ export interface InvalidVariable {
 export function invalidVariablesOf(assembled: AssembledApplication, processEnv: NodeJS.ProcessEnv): readonly InvalidVariable[];
 
 // @public
+export interface InventoryDifference {
+    // (undocumented)
+    readonly missing: readonly string[];
+    // (undocumented)
+    readonly modified: readonly string[];
+    // (undocumented)
+    readonly unexpected: readonly string[];
+}
+
+// @public
+export function inventoryOf(directory: string): Promise<Record<string, string>>;
+
+// @public
+export const isAttestedCacheName: (name: string) => boolean;
+
+// @public
+export const isCacheBypassed: (ttlMs: number) => boolean;
+
+// @public
 export const isExecutionCancelled: (error: unknown) => error is ExecutionCancelledError | ExecutionError.CancelFenced;
+
+// @public
+export const isHoldoutBudget: (value: unknown) => value is number;
+
+// @public
+export function isHoldoutFresh(state: HoldoutState, pinned: {
+    readonly suite: string;
+    readonly reference: string;
+}, maxAgeMs: number, now: Date): boolean;
+
+// @public
+export const isHoldoutMaxGap: (value: unknown) => value is number;
+
+// @public
+export const isIntentGuarded: (itemKind: string) => boolean;
+
+// @public
+export function isInvariantCohort(cohort: string): boolean;
 
 // @public
 export const isJudgeResult: (check: EvalCheckResult) => boolean;
 
 // @public (undocumented)
 export const isMcpFacade: (tool: Tool) => tool is McpFacade;
+
+// @public
+export const isPassRate: (rate: PassRate) => boolean;
+
+// @public
+export const isReplayable: (manifest: ReplayManifest) => boolean;
+
+// @public
+export const isRetirement: (kind: ChangeKind) => boolean;
+
+// @public (undocumented)
+export const isSame: (difference: InventoryDifference) => boolean;
+
+// @public
+export const itemIdOf: {
+    readonly case: (suite: string, name: string) => string;
+    readonly suitePolicy: (suite: string) => string;
+    readonly judge: (judge: string) => string;
+    readonly intentChange: (workflow: string, id: string) => string;
+    readonly projectPolicy: "project-policy";
+};
+
+// @public
+export enum ItemState {
+    Approved = "approved",
+    Draft = "draft",
+    Forked = "forked",
+    Orphaned = "orphaned",
+    Retired = "retired",
+    Stale = "stale"
+}
+
+// @public
+export interface ItemStatus {
+    readonly current?: string;
+    readonly heads: readonly VerifiedRecord[];
+    // (undocumented)
+    readonly itemId: string;
+    // (undocumented)
+    readonly state: ItemState;
+    // (undocumented)
+    readonly why?: "surface-changed" | "source-changed" | "signer-revoked";
+}
+
+// @public
+export interface ItemToSign {
+    // (undocumented)
+    readonly changeKind: ChangeKind;
+    readonly cohorts?: readonly string[];
+    readonly expiresAt?: string;
+    // (undocumented)
+    readonly intentChangeId?: string;
+    // (undocumented)
+    readonly isInvariant?: boolean;
+    // (undocumented)
+    readonly itemId: string;
+    // (undocumented)
+    readonly itemKind: string;
+    // (undocumented)
+    readonly parts?: Readonly<Record<string, string>>;
+    readonly preLooseningMetric?: Readonly<Record<string, number>>;
+    // (undocumented)
+    readonly previous: readonly VerifiedRecord[];
+    // (undocumented)
+    readonly reason?: string;
+    readonly renamedTo?: string;
+    readonly sourceDigest?: string;
+    // (undocumented)
+    readonly surfaceHash: string;
+}
+
+// @public
+export interface JudgeEvidence {
+    readonly fixtures?: unknown;
+    readonly modelIdentityDigest?: string;
+    readonly promptIdentityDigest?: string;
+    readonly sourceDigest?: string;
+    // (undocumented)
+    readonly tolerances?: unknown;
+}
+
+// @public
+export function judgeEvidenceOf(record: Pick<JudgeRecord, "prompt" | "source" | "output">, read: (path: string) => string, renderedPrompt?: string): {
+    readonly promptIdentityDigest: string;
+} | undefined;
+
+// @public
+export const judgeFixturesPartOf: (text: string) => string;
+
+// @public
+export interface JudgeFixtureStanding {
+    // (undocumented)
+    readonly fixtures: readonly JudgeFixture[];
+    readonly isApproved: boolean | undefined;
+    // (undocumented)
+    readonly judge: string;
+}
+
+// @public
+export interface JudgeGateCacheEntry {
+    readonly at: string;
+    readonly fixturesDigest: string;
+    // (undocumented)
+    readonly itemId: string;
+    // (undocumented)
+    readonly profile: JudgeGateProfile;
+    // (undocumented)
+    readonly report: JudgeGateReport;
+    // (undocumented)
+    readonly schema: typeof JUDGE_GATE_CACHE_SCHEMA;
+    // (undocumented)
+    readonly surfaceHash: string;
+}
+
+// @public
+export function judgeGateCacheEntryOf(itemId: string, surfaceHash: string, fixturesDigest: string, report: JudgeGateReport, now: Date): JudgeGateCacheEntry | undefined;
+
+// @public
+export function judgeGateCacheHitOf(entry: unknown, want: JudgeGateCacheWant, now: Date, ttlMs: number): JudgeGateReport | undefined;
+
+// @public
+export const judgeGateCacheKey: (itemId: string, surfaceHash: string, fixturesDigest: string, profile: JudgeGateProfile) => string;
+
+// @public
+export interface JudgeGateCacheWant {
+    // (undocumented)
+    readonly fixturesDigest: string;
+    // (undocumented)
+    readonly itemId: string;
+    // (undocumented)
+    readonly profile: JudgeGateProfile;
+    // (undocumented)
+    readonly surfaceHash: string;
+}
+
+// @public
+export interface JudgeGateStore {
+    // (undocumented)
+    readonly now: Date;
+    // (undocumented)
+    readonly read: (key: string) => unknown;
+    readonly ttlMs: number;
+    // (undocumented)
+    readonly write: (key: string, entry: unknown) => void;
+}
+
+// @public
+export enum JudgeGateTrigger {
+    Local = "local",
+    // (undocumented)
+    Protected = "protected",
+    // (undocumented)
+    PullRequest = "pull-request",
+    // (undocumented)
+    Release = "release",
+    // (undocumented)
+    Schedule = "schedule"
+}
+
+// @public
+export function judgeGateTtlOf(value: unknown): number | undefined;
+
+// @public
+export interface JudgeGateVerdict {
+    // (undocumented)
+    readonly itemId: string;
+    // (undocumented)
+    readonly judge: string;
+    // (undocumented)
+    readonly report: JudgeGateReport;
+    // (undocumented)
+    readonly source: "cache" | "run";
+    // (undocumented)
+    readonly spentUsd: number;
+}
+
+// @public
+export function judgeReplayManifestOf(world: ReplayWorld, judge: Class, suite: Pick<EvalSuiteMeta, "modelProvider">): ReplayManifest;
+
+// @public
+export type JudgeRescorer = (target: RescoreTarget, artifacts: JudgedArtifacts) => Promise<EvalCheckResult | undefined>;
+
+// @public
+export function judgeSurfaceOf(record: Pick<JudgeRecord, "name" | "deps" | "prompt" | "threshold" | "model" | "modelProvider">, evidence: JudgeEvidence, context?: SurfaceContext): Surface;
+
+// @public
+export function judgeWorldsOf(assembled: AssembledApplication, meta: EvalSuiteMeta, env: NodeJS.ProcessEnv): Promise<ReadonlyMap<Class, JudgeWorld>>;
 
 // @public
 export interface KnowledgeRetrieval extends RagRetrieval {
@@ -1370,6 +2588,85 @@ export interface LatestByStepCheckpointSaver extends BaseCheckpointSaver {
 }
 
 // @public
+export interface LedgerBatch extends LedgerPayload {
+    // (undocumented)
+    readonly signature: string;
+}
+
+// @public
+export enum LedgerCode {
+    // (undocumented)
+    ChainBroken = "eval.approval-chain-broken",
+    // (undocumented)
+    Forked = "eval.approval-forked",
+    IntentChain = "eval.intent-chain",
+    IntentCoversInvariant = "eval.intent-covers-invariant",
+    IntentEdited = "eval.intent-edited",
+    IntentInvalid = "eval.intent-invalid",
+    IntentNotApproved = "eval.intent-not-approved",
+    IntentRequired = "eval.intent-required",
+    IntentScope = "eval.intent-scope",
+    // (undocumented)
+    Malformed = "eval.ledger-malformed",
+    // (undocumented)
+    NotAppended = "eval.ledger-not-appended",
+    // (undocumented)
+    Orphaned = "eval.approval-orphaned",
+    // (undocumented)
+    PartsMismatch = "eval.approval-parts-mismatch",
+    // (undocumented)
+    RecordId = "eval.approval-record-id",
+    RenameInvalid = "eval.rename-invalid",
+    // (undocumented)
+    Retired = "eval.approval-signer-retired",
+    // (undocumented)
+    Revoked = "eval.approval-signer-revoked",
+    // (undocumented)
+    SignatureInvalid = "eval.approval-signature-invalid",
+    // (undocumented)
+    SignatureLevel = "eval.approval-signature-level",
+    // (undocumented)
+    Stale = "eval.approval-stale",
+    // (undocumented)
+    UnknownSigner = "eval.approval-signer-unknown",
+    // (undocumented)
+    Unsigned = "eval.approval-unsigned",
+    // (undocumented)
+    WrongRegistry = "eval.approval-registry-mismatch",
+    // (undocumented)
+    WrongRole = "eval.approval-signer-role"
+}
+
+// @public
+export interface LedgerFinding {
+    // (undocumented)
+    readonly batchId?: string;
+    // (undocumented)
+    readonly code: LedgerCode;
+    // (undocumented)
+    readonly itemId?: string;
+    // (undocumented)
+    readonly message: string;
+    // (undocumented)
+    readonly recordId?: string;
+    // (undocumented)
+    readonly severity: "error" | "warning";
+}
+
+// @public (undocumented)
+export const ledgerFinding: (code: LedgerCode, message: string, where?: {
+    itemId?: string;
+    batchId?: string;
+    recordId?: string;
+}, severity?: "error" | "warning") => LedgerFinding;
+
+// @public
+export const lineOfBatch: (payload: LedgerPayload, signature: string) => string;
+
+// @public
+export function linesMissingFrom(baseText: string, currentText: string): readonly string[];
+
+// @public
 export function loadApplicationClass(path: string, options?: {
     readonly typescript?: boolean;
 }): Promise<Class>;
@@ -1379,13 +2676,53 @@ export function loadEvalSuites(application: Class, options?: {
     readonly typescript?: boolean;
 }): Promise<readonly FoundEvalSuite[]>;
 
-// @public (undocumented)
-export function loadGolden(file: string): Promise<GoldenSet>;
-
 // @public
 export const loadWorkflow: (path: string, options?: {
     readonly typescript?: boolean;
 }) => Promise<AssembledWorkflow>;
+
+// @public
+export const MANIFEST_FILE = "agboss.manifest.json";
+
+// @public
+export const MANIFEST_FORMAT_VERSION = 1;
+
+// @public
+export const manifestDigestOf: (manifest: ReplayManifest) => string;
+
+// @public
+export const manifestHashOf: (manifest: BuildManifest | BuildManifestBody) => string;
+
+// @public
+export interface ManifestModel extends ManifestModelHop {
+    readonly fallbackChain: readonly ManifestModelHop[];
+    readonly generationParameters: Readonly<Record<string, unknown>>;
+    readonly modelIdentityDigest: string;
+}
+
+// @public
+export interface ManifestModelHop {
+    // (undocumented)
+    readonly model: string;
+    // (undocumented)
+    readonly modelSnapshot?: string;
+    // (undocumented)
+    readonly provider: string;
+    // (undocumented)
+    readonly snapshotKind: SnapshotKind;
+}
+
+// @public
+export interface ManifestPrompt {
+    // (undocumented)
+    readonly renderedPromptDigest: string;
+}
+
+// @public
+export const MAX_DATASET_RECORDS = 20000;
+
+// @public
+export const maxGapOf: (own: number | undefined, project: number | undefined) => number;
 
 // @public
 export type McpConnect = (bundle: AssembledWorkflow, config: AgentsConfigOf<string>, env: NodeJS.ProcessEnv, identity: McpIdentity) => Promise<McpConnections>;
@@ -1398,6 +2735,67 @@ export interface MessageErrorOptions extends AGBossErrorOptions {
 
 // @public
 export function migratedDatabaseOf(storage: AssembledStorage | undefined, processEnv: NodeJS.ProcessEnv, options: StorageMigrationOptions): Promise<DatabaseMigrationRun | undefined>;
+
+// @public
+export class Miner {
+    constructor(options: MiningOptions);
+    add(record: ExecutionHistoryRecord, onDisagreement?: (record: ExecutionHistoryRecord, signal: Signal) => void): void;
+    report(): MiningReport;
+    samples(buckets: ReadonlySet<MiningBucket>): readonly ClusterSample[];
+}
+
+// @public
+export enum MiningBucket {
+    Abandonment = "abandonment",
+    Incident = "incident",
+    JudgeHumanDisagreement = "judge-human-disagreement",
+    NegativeFeedback = "negative-feedback",
+    ToolApprovalCorrection = "tool-approval-correction"
+}
+
+// @public
+export interface MiningReport {
+    // (undocumented)
+    readonly buckets: Readonly<Record<MiningBucket, {
+        readonly executions: number;
+        readonly clusters: readonly MinedCluster[];
+    }>>;
+    // (undocumented)
+    readonly intentChangeProposals: readonly IntentChangeProposal[];
+    // (undocumented)
+    readonly kind: typeof MINE_REPORT_KIND;
+    // (undocumented)
+    readonly records: number;
+    // (undocumented)
+    readonly schemaVersion: typeof MINE_REPORT_SCHEMA_VERSION;
+    readonly skippedCompacted: number;
+}
+
+// @public
+export interface ModelHop {
+    // (undocumented)
+    readonly dialect?: string;
+    readonly endpoint?: string;
+    // (undocumented)
+    readonly generationParameters?: Readonly<Record<string, unknown>>;
+    // (undocumented)
+    readonly model: string;
+    readonly modelSnapshot?: string;
+    // (undocumented)
+    readonly provider: string;
+}
+
+// @public
+export interface ModelIdentity extends ModelHop {
+    // (undocumented)
+    readonly fallbackChain?: readonly ModelHop[];
+}
+
+// @public
+export function modelIdentityDigest(identity: ModelIdentity): string;
+
+// @public
+export function modelJudgesOf(meta: EvalSuiteMeta): readonly SuiteJudge[];
 
 // @public
 export class ModelProviderDirectory {
@@ -1424,11 +2822,61 @@ export interface ModelUse {
     readonly needs?: readonly InputNeed[];
     // (undocumented)
     readonly purpose: ModelKind;
-    readonly settings?: ResolvedModelSettings;
+    readonly settings?: CascadedModelSettings;
 }
 
 // @public
 export function modelUsesOf(config: AgentsConfigOf<string>, routers: readonly ModelNamingRouter[], components?: ModelNamingComponents, kinds?: ProviderKinds): readonly ModelUse[];
+
+// @public
+export const monthOf: (timestamp: string) => string;
+
+// @public
+export interface NewRegistryRecord {
+    readonly coRevoke?: readonly string[];
+    readonly coRevokedCutoffs?: Readonly<Record<string, string>>;
+    readonly ledgerCutoffDigest?: string;
+    // (undocumented)
+    readonly op: RegistryOp;
+    // (undocumented)
+    readonly reaffirm?: readonly string[];
+    readonly signer: RegistrySigner;
+    // (undocumented)
+    readonly timestamp: string;
+}
+
+// @public
+export interface NextPlace {
+    // (undocumented)
+    readonly previousRecordId: string | null;
+    // (undocumented)
+    readonly registryGenesisHash: string;
+    // (undocumented)
+    readonly seq: number;
+    // (undocumented)
+    readonly signer: string;
+    // (undocumented)
+    readonly timestamp: string;
+}
+
+// @public
+export function nextRegistryPayload(last: RegistryRecord | undefined, genesisHash: string | undefined, next: NewRegistryRecord, signedBy: string): RegistryPayload;
+
+// @public
+export function nodeReplayManifestOf(world: ReplayWorld, meta: EvalSuiteMeta): Promise<ReplayManifest | undefined>;
+
+// @public
+export interface NodeRunOptions extends EvalRunOptions {
+    readonly componentDigest?: string;
+    readonly seams?: NodeRunSeams;
+    readonly suiteDir?: string;
+}
+
+// @public
+export function notAppendedFindings(baseText: string, currentText: string): readonly LedgerFinding[];
+
+// @public
+export const notCountedLine: () => string;
 
 // @public
 export interface ObservedExecution {
@@ -1481,10 +2929,133 @@ export interface OpenedExecutionHistory {
 }
 
 // @public
-export function openExecutionHistory(application: Class, options?: Pick<BuildApplicationOptions, "profile" | "processEnv">): Promise<OpenedExecutionHistory>;
+export function openExecutionHistory(application: Class, options?: Pick<BuildApplicationOptions, "profile" | "processEnv"> & {
+    readonly command?: string;
+}): Promise<OpenedExecutionHistory>;
+
+// @public
+export const OVERRIDE_VARIABLE = "AGBOSS_UNATTESTED_START_REASON";
+
+// @public
+export function overrideReasonOf(env: NodeJS.ProcessEnv): string | undefined;
+
+// @public
+export interface PackageProvenance {
+    // (undocumented)
+    readonly packages: Readonly<Record<string, {
+        readonly version: string;
+        readonly integrity: string;
+        readonly developmentOnly: boolean;
+        readonly status: "verified" | "overridden";
+        readonly repository: string;
+        readonly workflow: string;
+        readonly commitHash: string;
+        readonly transparencyLogEntry: string;
+        readonly verifiedAt: string;
+        readonly overrideReason?: string;
+    }>>;
+}
+
+// @public
+export interface PackageProvenanceSummary {
+    // (undocumented)
+    readonly commitHash: string;
+    // (undocumented)
+    readonly name: string;
+    // (undocumented)
+    readonly overrideReason?: string;
+    // (undocumented)
+    readonly status: "verified" | "overridden";
+    // (undocumented)
+    readonly version: string;
+}
+
+// @public
+export function parseCacheAttestation(raw: unknown): EvalCacheAttestationFile | undefined;
+
+// @public
+export function parseDatasetRecords(path: string, text: string): DatasetRead;
+
+// @public
+export type ParsedIntent = {
+    readonly ok: true;
+    readonly intent: IntentChange;
+} | {
+    readonly ok: false;
+    readonly reason: string;
+};
+
+// @public
+export function parseHoldoutChain(text: string): {
+    readonly records: readonly HoldoutRecord[];
+    readonly badLine?: number;
+};
+
+// @public
+export function parseHoldoutReference(text: string): HoldoutReference | undefined;
+
+// @public
+export function parseIntentChange(text: string, where: {
+    readonly workflow: string;
+    readonly id: string;
+}): ParsedIntent;
+
+// @public
+export function parseLedger(text: string): {
+    batches: LedgerBatch[];
+    findings: LedgerFinding[];
+};
+
+// @public
+export function parseRegistry(text: string): {
+    readonly records: readonly RegistryRecord[];
+    readonly findings: readonly RegistryFinding[];
+};
+
+// @public
+export interface PartsDiff {
+    // (undocumented)
+    readonly added: readonly string[];
+    // (undocumented)
+    readonly changed: readonly string[];
+    // (undocumented)
+    readonly removed: readonly string[];
+}
+
+// @public
+export interface PassRate {
+    // (undocumented)
+    readonly passed: number;
+    // (undocumented)
+    readonly total: number;
+}
 
 // @public
 export function pausedStatusOf(pending: readonly PendingPause[]): A2ATaskStatus;
+
+// @public
+export const perBucket: <T>(make: (bucket: MiningBucket) => T) => Readonly<Record<MiningBucket, T>>;
+
+// @public
+export function planOfSuite(meta: EvalSuiteMeta, options?: PlanOptions): SuitePlan;
+
+// @public
+export interface PlanOptions {
+    // (undocumented)
+    readonly metamorphic?: boolean;
+    // (undocumented)
+    readonly mode?: EvalRunMode;
+    // (undocumented)
+    readonly runs?: number;
+    // (undocumented)
+    readonly tier?: EvalTier;
+}
+
+// @public
+export const policyOfYaml: (text: string) => unknown;
+
+// @public
+export function portablePartName(name: string): string;
 
 // @public (undocumented)
 export const problemLine: (problem: ModelProblem) => string;
@@ -1525,6 +3096,22 @@ export enum ProfileErrorReason {
 }
 
 // @public
+export const profileKeyOf: (assembled: Pick<AssembledApplication, "profileSelection">) => string;
+
+// @public
+export interface ProfileManifest {
+    // (undocumented)
+    readonly models: Readonly<Record<string, ManifestModel>>;
+    // (undocumented)
+    readonly prompts: Readonly<Record<string, ManifestPrompt>>;
+    readonly runtimeConfigHash: string;
+    readonly workflows: Readonly<Record<string, string>>;
+}
+
+// @public
+export function profileManifestOf(assembled: AssembledApplication): ProfileManifest;
+
+// @public
 export interface ProfileProblem {
     // (undocumented)
     readonly file: string;
@@ -1538,10 +3125,207 @@ export interface ProfileProblem {
 export function profileProblemsOf(application: Class, where: string): Promise<readonly ProfileProblem[]>;
 
 // @public
+export interface ProjectPolicyEvidence {
+    readonly files?: Readonly<Record<string, string>>;
+    readonly policy?: unknown;
+    readonly signatureLevel?: string;
+}
+
+// @public
+export function projectPolicySurfaceOf(evidence: ProjectPolicyEvidence, context?: SurfaceContext): Surface;
+
+// @public
+export interface PromptIdentity {
+    readonly renderedPromptDigest: string;
+    readonly schemaHash: string;
+    readonly templateDigest: string;
+    readonly variablesDigest: string;
+}
+
+// @public
+export function promptIdentityDigest(identity: PromptIdentity): string;
+
+// @public
 export type ProviderFetch = typeof fetch;
 
 // @public
+export function publicKeyOfLine(line: string): SshPublicKey | undefined;
+
+// @public
+export const queriesLeftOf: (budget: number, used: number) => number;
+
+// @public
+export const queriesUsedOf: (state: SuiteState | undefined, month: string) => number;
+
+// @public
+export interface QueryPayload extends RecordBase {
+    readonly holdoutGap?: number;
+    readonly holdoutJudgeHash: string;
+    // (undocumented)
+    readonly holdoutReference: string;
+    // (undocumented)
+    readonly kind: "query";
+    readonly month: string;
+    // (undocumented)
+    readonly phase: "open" | "close";
+    readonly queryId: string;
+    // (undocumented)
+    readonly verdict?: "pass" | "fail";
+}
+
+// @public
+export function readBundle(path: string, text: string): BundleRead;
+
+// @public
+export function readDatasetRecords(file: string, root: string): DatasetRead;
+
+// @public
+export function readHoldoutState(access: ChainAccess): Promise<HoldoutState>;
+
+// @public
+export function readResumeSnapshots(text: string): ResumeReading;
+
+// @public
+export function readStoredBundle(text: string, digest: string): BundleRead;
+
+// @public
+export const recordIdOf: (batchId: string, entry: Pick<ApprovalLedgerEntry, "itemId" | "surfaceHash" | "sourceDigest" | "previousRecordIds" | "changeKind">) => string;
+
+// @public
 export function referencedVariablesOf(assembled: AssembledApplication): readonly ProcessVariable[];
+
+// @public
+export interface RegisteredSigner {
+    readonly addedBy: string;
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly key: SshPublicKey;
+    readonly ledgerCutoffDigest?: string;
+    readonly revokedAt?: string;
+    // (undocumented)
+    readonly role: SignerRole;
+    // (undocumented)
+    readonly status: "active" | "retired" | "revoked";
+}
+
+// @public
+export enum RegistryCode {
+    // (undocumented)
+    Chain = "signers.chain-broken",
+    // (undocumented)
+    CoRevoke = "signers.revoke-incomplete",
+    // (undocumented)
+    Cutoff = "signers.retire-cutoff-missing",
+    // (undocumented)
+    Duplicate = "signers.duplicate-signer",
+    // (undocumented)
+    Empty = "signers.registry-empty",
+    // (undocumented)
+    HardwareCutoff = "signers.hardware-cutoff-missing",
+    // (undocumented)
+    HardwareRatchet = "signers.hardware-ratchet-invalid",
+    // (undocumented)
+    Malformed = "signers.record-malformed",
+    // (undocumented)
+    NotAppended = "signers.registry-not-appended",
+    // (undocumented)
+    NotApprover = "signers.signed-by-no-approver",
+    // (undocumented)
+    Rollback = "signers.rollback",
+    // (undocumented)
+    RootMismatch = "signers.root-mismatch",
+    // (undocumented)
+    Sequence = "signers.sequence-broken",
+    // (undocumented)
+    Signature = "signers.signature-invalid",
+    // (undocumented)
+    SoftwareApprover = "signers.approver-not-hardware",
+    // (undocumented)
+    UnknownSigner = "signers.unknown-signer",
+    // (undocumented)
+    Unpinned = "signers.root-unpinned"
+}
+
+// @public
+export interface RegistryFinding {
+    // (undocumented)
+    readonly code: RegistryCode;
+    // (undocumented)
+    readonly message: string;
+    // (undocumented)
+    readonly seq?: number;
+    readonly severity: "error" | "warning";
+}
+
+// @public
+export function registryNotExtendedFindings(baseText: string, currentText: string): readonly RegistryFinding[];
+
+// @public
+export interface RegistryPayload extends NewRegistryRecord {
+    readonly previous: string | null;
+    readonly registryGenesisHash: string | null;
+    // (undocumented)
+    readonly seq: number;
+    readonly signedBy: string;
+}
+
+// @public
+export const registryPayloadOf: (record: RegistryPayload | RegistryRecord) => string;
+
+// @public
+export interface RegistryPin {
+    readonly genesisHash?: string;
+    readonly minimumHead?: string;
+    readonly minimumSequence?: number;
+    readonly requirePin?: boolean;
+}
+
+// @public
+export interface RegistryRecord extends RegistryPayload {
+    readonly signature: string;
+}
+
+// @public
+export const registryRecordHash: (record: RegistryRecord) => string;
+
+// @public
+export interface RegistrySigner {
+    readonly id: string;
+    // (undocumented)
+    readonly kind: SignerKind;
+    readonly publicKey: string;
+    // (undocumented)
+    readonly role: SignerRole;
+}
+
+// @public
+export interface RegressedSuite {
+    // (undocumented)
+    readonly models: readonly {
+        readonly provider: string;
+        readonly model: string;
+    }[];
+    // (undocumented)
+    readonly suite: string;
+}
+
+// @public
+export interface RegressionFacts {
+    // (undocumented)
+    readonly baseline: PassCounts;
+    // (undocumented)
+    readonly candidate: PassCounts;
+    readonly correlatedProviders: readonly CorrelatedProvider[];
+    readonly judgeUnreliable?: boolean;
+    readonly manifestChanged: boolean;
+    readonly minSampleCount?: number;
+    // (undocumented)
+    readonly unpinnedDependencies: readonly UnpinnedDependency[];
+}
+
+// @public
+export function renameMovedWhy(live: readonly Pick<ApprovalLedgerEntry, "isInvariant" | "cohorts" | "parts">[], renamed: Pick<ApprovalLedgerEntry, "itemId" | "itemKind" | "isInvariant" | "cohorts" | "parts">): string | undefined;
 
 // @public
 export function renderDiagnostic(diagnostic: Diagnostic, options?: RenderOptions): string;
@@ -1560,10 +3344,217 @@ export function renderTemplate(text: string, variables: Readonly<Record<string, 
 export function repairedTask(parts: A2ATaskRepairParts, task: A2ATaskRecord): Promise<A2ATaskRecord>;
 
 // @public
-export function replay<TName extends string>(run: AgentExecutionDeps<TName>, evaluation: EvalDeps, options: {
-    readonly promptVersion: string;
-    readonly limit: number;
-}): Promise<ReplayReport>;
+export const REPLAY_ENTRY_SCHEMA = 1;
+
+// @public
+export const REPLAY_MANIFEST_VERSION = 1;
+
+// @public
+export interface ReplayDecision {
+    // (undocumented)
+    readonly caseName: string;
+    readonly copy?: number;
+    readonly invalidations?: readonly Invalidation[];
+    readonly item?: number;
+    readonly judge?: string;
+    // (undocumented)
+    readonly kind: ReplayKind;
+    readonly node?: string;
+    // (undocumented)
+    readonly outcome: "replayed" | "live";
+    readonly reason?: ReplayMiss["reason"] | "write-failed" | "not-recorded";
+    // (undocumented)
+    readonly run: number;
+    readonly savedLatencyMs?: number;
+    readonly savedRetries?: number;
+    // (undocumented)
+    readonly savedTokens?: number;
+    readonly savedUsd?: number;
+    // (undocumented)
+    readonly suite: string;
+    readonly visit?: number;
+}
+
+// @public
+export interface ReplayEntry {
+    readonly file: string;
+    // (undocumented)
+    readonly keyParts: ReplayKeyParts;
+    // (undocumented)
+    readonly kind: ReplayKind;
+    // (undocumented)
+    readonly manifest: ReplayManifest;
+    // (undocumented)
+    readonly payload: unknown;
+    readonly payloadDigest: string;
+    readonly recordedAt: string;
+    // (undocumented)
+    readonly schema: typeof REPLAY_ENTRY_SCHEMA;
+}
+
+// @public
+export function replayEntryOf(keyParts: ReplayKeyParts, manifest: ReplayManifest, payload: unknown, now: Date): ReplayEntry;
+
+// @public
+export const replayFileOf: (parts: ReplayKeyParts) => string;
+
+// @public
+export interface ReplayKeyParts {
+    readonly artifacts: string | null;
+    readonly caseIdentity: string;
+    // (undocumented)
+    readonly caseName: string;
+    readonly chaos: string | null;
+    // (undocumented)
+    readonly clockEpoch: string | null;
+    // (undocumented)
+    readonly copyNumber: number | null;
+    // (undocumented)
+    readonly itemIndex: number | null;
+    readonly judge: string | null;
+    // (undocumented)
+    readonly kind: ReplayKind;
+    readonly manifest: string;
+    readonly node: string | null;
+    // (undocumented)
+    readonly profile: string | null;
+    // (undocumented)
+    readonly quorumGroup: string | null;
+    readonly runIndex: number;
+    readonly stepInputDigest: string | null;
+    // (undocumented)
+    readonly suite: string;
+    // (undocumented)
+    readonly variantIndex: number | null;
+    // (undocumented)
+    readonly visitNumber: number | null;
+}
+
+// @public
+export type ReplayKind = "run" | "step" | "judge";
+
+// @public
+export type ReplayLookup<T> = {
+    readonly kind: "hit";
+    readonly payload: T;
+    readonly recordedAt: string;
+} | ({
+    readonly kind: "miss";
+} & ReplayMiss);
+
+// @public
+export function replayLookupOf<T>(raw: unknown, file: string, want: ReplayWant, limits: Limits, payloadOf: (payload: unknown) => T | undefined): ReplayLookup<T>;
+
+// @public
+export interface ReplayManifest {
+    readonly parts: Readonly<Record<string, string>>;
+    readonly unpinned: UnpinnedParts;
+    // (undocumented)
+    readonly version: typeof REPLAY_MANIFEST_VERSION;
+}
+
+// @public
+export function replayManifestOf(parts: Readonly<Record<string, string>>, unpinned?: UnpinnedParts): ReplayManifest;
+
+// @public
+export type ReplayMiss = {
+    readonly reason: "disabled";
+} | {
+    readonly reason: "unpinned";
+    readonly invalidations: readonly Invalidation[];
+} | {
+    readonly reason: "absent";
+} | {
+    readonly reason: "malformed" | "wrong-schema" | "wrong-key" | "tampered" | "bad-payload";
+}
+/** The key is made of the manifest's digest: a changed dependency is a key never recorded; the session names it from the last recording. */
+| {
+    readonly reason: "manifest";
+    readonly invalidations: readonly Invalidation[];
+} | {
+    readonly reason: "expired" | "from-the-future";
+};
+
+// @public
+export function replayPreviewOf<T>(replay: EvalReplay, ask: ReplayAsk<T>): Decided;
+
+// @public
+export function replayReportOf(replay: EvalReplay, suite: string): EvalReplayReport;
+
+// @public
+export function replayRunAskOf(ask: RunReplayAsk): ReplayAsk<EvalRunResult>;
+
+// @public
+export interface ReplayStore {
+    read(file: string): unknown;
+    write(file: string, entry: ReplayEntry | ReplayLast): void;
+}
+
+// @public
+export interface ReplayWorld {
+    // (undocumented)
+    readonly assembled: AssembledApplication;
+    readonly closureOf: (cls: Class) => "complete" | "incomplete" | "unknown";
+    readonly env: Readonly<Record<string, string | undefined>>;
+    readonly files: SuiteFiles;
+    readonly judgeSurfaceOf: (name: string) => string | undefined;
+    // (undocumented)
+    readonly runtime: {
+        readonly coreVersion?: string | undefined;
+        readonly lockfileDigest?: string | undefined;
+        readonly tsconfigDigest: string;
+    };
+    readonly sourceDigestOf: (cls: Class) => string | undefined;
+}
+
+// @public
+export class RescoreBudgetExceeded extends Error {
+    constructor(options: PlainErrorOptions);
+    // (undocumented)
+    static readonly code: "eval.rescore-budget-exceeded";
+    // (undocumented)
+    readonly code: "eval.rescore-budget-exceeded";
+    // (undocumented)
+    name: string;
+}
+
+// @public
+export interface RescoreLive {
+    // (undocumented)
+    readonly built: BuiltApplication;
+    // (undocumented)
+    readonly meter: SpendMeter;
+}
+
+// @public
+export interface RescoreOutcome {
+    readonly missing: readonly RescoreTarget[];
+    // (undocumented)
+    readonly report?: EvalRunReport;
+    readonly rescored: number;
+    readonly withoutInputs: readonly RescoreTarget[];
+}
+
+// @public
+export function rescoreReport(report: EvalRunReport, judges: ReadonlySet<string>, rescorer: JudgeRescorer): Promise<RescoreOutcome>;
+
+// @public
+export function rescorerOf(suite: Class, how: {
+    readonly application: Class;
+    readonly suiteName: string;
+    readonly replay?: EvalReplay | undefined;
+    readonly live?: RescoreLive | undefined;
+}): JudgeRescorer;
+
+// @public
+export interface RescoreTarget {
+    // (undocumented)
+    readonly caseName: string;
+    // (undocumented)
+    readonly judge: string;
+    // (undocumented)
+    readonly run: number;
+}
 
 // @public
 export const reservedExecutionIdOf: (options: object) => string | undefined;
@@ -1571,11 +3562,57 @@ export const reservedExecutionIdOf: (options: object) => string | undefined;
 // @public
 export function resolvedModelUsesOf(workflow: WorkflowModels_2): readonly ResolvedModelUse[];
 
+// @public
+export function resolvedName(explicit: string | undefined, cls: {
+    readonly name: string;
+}): string;
+
 // @public (undocumented)
 export const resolveTools: (bundle: AssembledWorkflow, services: WorkflowServices) => readonly AnyTool[];
 
 // @public
+export const restingPointsOf: (old: ResumeSnapshot) => readonly RestingPoint[];
+
+// @public
+export function restingProblems(old: ResumeSnapshot, next: ResumeSnapshot, point: RestingPoint, root?: string): readonly ResumeProblem[];
+
+// @public
 export function resumeAgent<TName extends string>(paused: AgentExecutionOutput, resume: TreeResume, deps: AgentExecutionDeps<TName>, options?: ContinueOptions): Promise<AgentExecutionOutput>;
+
+// @public
+export enum ResumeProblemCode {
+    AnalysisTooLarge = "resume.analysis-too-large",
+    BuildUnregistered = "resume.build-unregistered",
+    IncompatibleAgentLoop = "resume.incompatible-agent-loop",
+    IncompatibleAnswer = "resume.incompatible-answer",
+    IncompatibleCompensation = "resume.incompatible-compensation",
+    IncompatibleContext = "resume.incompatible-context",
+    IncompatibleLaunch = "resume.incompatible-launch",
+    IncompatibleRouting = "resume.incompatible-routing",
+    IncompatibleScope = "resume.incompatible-scope",
+    MissingValue = "resume.missing-value",
+    NewerSnapshotFormat = "resume.newer-snapshot-format",
+    NodeChanged = "resume.node-changed",
+    NodeRemoved = "resume.node-removed",
+    NodeUnknown = "resume.node-unknown",
+    OlderBuild = "resume.older-build",
+    PiiPolicyChanged = "resume.pii-policy-changed",
+    SnapshotMissing = "resume.snapshot-missing",
+    TightenedLimit = "resume.tightened-limit",
+    WorkflowRemoved = "resume.workflow-removed"
+}
+
+// @public
+export type ResumeReading = {
+    readonly kind: "snapshots";
+    readonly snapshots: readonly ReadSnapshot[];
+} | {
+    readonly kind: "none";
+} | {
+    readonly kind: "invalid";
+    readonly reason: string;
+    readonly isNewer?: true;
+};
 
 // @public
 export interface RouteOption {
@@ -1639,12 +3676,39 @@ export interface RuleExplanation {
 export const ruleExplanationOf: (code: string) => RuleExplanation | undefined;
 
 // @public
+export interface RuleStatement {
+    readonly promotedIn?: "0.1.2";
+    // (undocumented)
+    readonly serves: RuleClass;
+    readonly severity?: "error" | "warning";
+    readonly since: "0.1.0" | "0.1.1" | "0.1.2";
+}
+
+// @public
+export const ruleStatementOf: (code: string) => RuleStatement | undefined;
+
+// @public
 export function runEvalSuiteWith(application: Class, suite: Class, options?: RunEvalSuiteOptions & {
-    readonly seams?: Pick<BuildApplicationOptions, "gateway">;
+    readonly seams?: Pick<BuildApplicationOptions, "gateway"> & NodeRunSeams;
 }): Promise<EvalRunReport>;
 
 // @public
+export function runHoldout(run: HoldoutRun): Promise<HoldoutReport>;
+
+// @public
+export function runNodeSuite(application: Class, suite: Class, options?: NodeRunOptions): Promise<EvalRunReport>;
+
+// @public
 export function runSuiteOn(built: BuiltApplication, suite: Class, options: EvalRunOptions): Promise<EvalRunReport>;
+
+// @public
+export const RUNTIME_COMPILER_OPTIONS: readonly ["target", "module", "useDefineForClassFields", "experimentalDecorators", "emitDecoratorMetadata", "verbatimModuleSyntax", "jsx"];
+
+// @public
+export const runtimeArtifactDigestOf: (files: Readonly<Record<string, string>>) => string;
+
+// @public
+export function runtimeConfigHashOf(assembled: AssembledApplication): string;
 
 // @public
 export interface RuntimeContexts {
@@ -1656,11 +3720,119 @@ export interface RuntimeContexts {
     readonly tenantContext: TenantContextClass;
 }
 
+// @public
+export function scopeProblemsOf(intent: IntentChange): readonly string[];
+
+// @public
+export const SCORE_ANOMALY_CODE = "score-traces.failed";
+
 // @public (undocumented)
-export function saveGolden(file: string, set: GoldenSet): Promise<void>;
+export function scoreTraces(records: AsyncIterable<ExecutionHistoryRecord>, options: ScoreTracesOptions): Promise<TraceScoresSummary>;
+
+// @public
+export interface ScoreTracesOptions {
+    readonly concurrency?: number;
+    readonly markAnomaly?: (record: ExecutionHistoryRecord, code: string) => Promise<boolean>;
+    // (undocumented)
+    readonly meter: SpendMeter;
+    readonly modelJudges: boolean;
+    // (undocumented)
+    readonly onScore: (score: TraceScore) => void;
+    readonly sample: number;
+    readonly scorers: readonly TraceScorer[];
+    // (undocumented)
+    readonly showText: boolean;
+}
+
+// @public
+export const SEED_COUNTS: Readonly<Record<"strict" | "bootstrap", Readonly<Record<JudgeFixtureKind, number>>>>;
+
+// @public
+export function seedGeneratorOf(deps: AppDeps, judge: JudgeRecord, choice: {
+    readonly model?: string | undefined;
+    readonly provider?: string | undefined;
+}): SeedGenerator;
+
+// @public
+export function seedJudgeDrafts(options: SeedJudgeOptions): Promise<SeedJudgeResult>;
+
+// @public
+export interface SeedJudgeResult {
+    // (undocumented)
+    readonly drafts: readonly JudgeFixture[];
+    // (undocumented)
+    readonly refused: readonly SeedRefusal[];
+}
+
+// @public
+export function seedSuite(meta: EvalSuiteMeta, options?: SeedOptions): EvalDraftsFile;
+
+// @public
+export function seedWorldOf(built: BuiltApplication, judge: Class<object>, env: NodeJS.ProcessEnv): Promise<SeedWorld | undefined>;
+
+// @public
+export function semanticMovesOf(itemKind: string, before: Readonly<Record<string, string>> | undefined, after: Readonly<Record<string, string>> | undefined): readonly string[] | undefined;
+
+// @public
+export const sha256Hex: (text: string | Uint8Array) => string;
 
 // @public
 export const shortVersion: (version: string) => string;
+
+// @public
+export interface Signal {
+    // (undocumented)
+    readonly bucket: MiningBucket;
+    readonly humans?: readonly string[];
+    // (undocumented)
+    readonly signal: string;
+}
+
+// @public
+export function signedBundleOf(text: string | undefined, digest: string, signed: readonly {
+    readonly id: string;
+    readonly surfaceHash: string;
+}[]): HoldoutBundle | undefined;
+
+// @public
+export interface SignedCase {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly surfaceHash: string;
+}
+
+// @public
+export function signedCasesOf(bundle: HoldoutBundle): readonly SignedCase[];
+
+// @public
+export enum SignerRole {
+    // (undocumented)
+    Approver = "approver",
+    // (undocumented)
+    Attester = "attester",
+    // (undocumented)
+    Custodian = "custodian"
+}
+
+// @public
+export const SIGNERS_NAMESPACE = "agboss.signers.v1";
+
+// @public
+export type SigningMode = "hardware" | "ssh-key" | "none";
+
+// @public
+export function signSshsig(privateKey: KeyObject, publicKey: SshPublicKey, message: Buffer | string, namespace: string): string;
+
+// @public
+export enum SnapshotKind {
+    Observed = "observed",
+    Pinned = "pinned",
+    UnversionedAlias = "unversioned-alias"
+}
+
+// @public
+export const snapshotKindOf: (model: string, modelSnapshot: string | undefined) => SnapshotKind;
 
 // @public
 export type SnapshotReading = {
@@ -1671,10 +3843,24 @@ export type SnapshotReading = {
     readonly reason: string;
 };
 
+// @public (undocumented)
+export class SpendMeter {
+    constructor(budget?: EvalBudget);
+    charge(spend: {
+        readonly usd: number;
+        readonly tokens: number;
+    }): EvalBudgetLimit | undefined;
+    isExceeded(): boolean;
+    // (undocumented)
+    report(): EvalBudgetReport;
+}
+
 // @public
 export class SqliteCheckpointSaver extends BaseCheckpointSaver implements LatestByStepCheckpointSaver {
     constructor(connection: SqliteConnection);
+    static readonly dataMap: DataMap;
     deleteThread(threadId: string): Promise<void>;
+    readonly eraseData: (target: ErasureTarget) => Promise<StoreErasure>;
     // (undocumented)
     getTuple(config: RunnableConfig): Promise<CheckpointTuple | undefined>;
     // (undocumented)
@@ -1686,6 +3872,16 @@ export class SqliteCheckpointSaver extends BaseCheckpointSaver implements Latest
     put(config: RunnableConfig, checkpoint: Parameters<BaseCheckpointSaver["put"]>[1], metadata: Parameters<BaseCheckpointSaver["put"]>[2]): Promise<RunnableConfig>;
     // (undocumented)
     putWrites(...input: Parameters<BaseCheckpointSaver["putWrites"]>): Promise<void>;
+    readonly scrubStorage: () => Promise<StorageScrub>;
+}
+
+// @public
+export interface SshPublicKey {
+    readonly blob: Buffer;
+    readonly fingerprint: string;
+    readonly hardware: boolean;
+    // (undocumented)
+    readonly type: SshKeyType;
 }
 
 // @public
@@ -1697,6 +3893,17 @@ export interface StaleCassette {
     // (undocumented)
     readonly file: string;
     readonly message: string;
+}
+
+// @public
+export interface StartedBuild {
+    readonly buildId?: string;
+    readonly models?: ProfileManifest["models"];
+    readonly packages?: readonly PackageProvenanceSummary[];
+    readonly problems?: readonly string[];
+    readonly reason?: string;
+    // (undocumented)
+    readonly status: BuildStatus;
 }
 
 // @public
@@ -1712,6 +3919,15 @@ export interface StartRequest {
 
 // @public
 export function startsOfApplication(application: Class, where?: string): readonly ApplicationStart[];
+
+// @public
+export function stepNodesOf(assembled: AssembledApplication, meta: Pick<EvalSuiteMeta, "start">): readonly StepNode[];
+
+// @public
+export function stepReplayManifestOf(world: ReplayWorld, meta: EvalSuiteMeta, node: {
+    readonly component: Class;
+    readonly kind: ComponentKind.Agent | ComponentKind.Router;
+}): Promise<ReplayManifest>;
 
 // @public
 export interface StepsRange {
@@ -1755,12 +3971,298 @@ export interface StudioOptions {
 }
 
 // @public
+export const suiteDirOf: (file: string) => string;
+
+// @public
+export interface SuiteFiles {
+    readonly dir?: string;
+    // (undocumented)
+    readonly read?: (path: string) => string;
+}
+
+// @public (undocumented)
+export interface SuiteGateOptions {
+    // (undocumented)
+    readonly fixturesOf: (judge: string) => readonly JudgeFixture[];
+    // (undocumented)
+    readonly profile: JudgeGateProfile;
+    // (undocumented)
+    readonly runs?: number;
+    // (undocumented)
+    readonly store?: JudgeGateStore;
+    readonly surfaceHashOf: (judge: string) => string;
+}
+
+// @public
+export interface SuitePlan {
+    // (undocumented)
+    readonly cases: readonly CasePlan[];
+    // (undocumented)
+    readonly executions: number;
+    // (undocumented)
+    readonly isMetamorphic: boolean;
+    readonly isUpperBound: true;
+    // (undocumented)
+    readonly judgeCalls: number;
+    // (undocumented)
+    readonly mode: EvalRunMode;
+    readonly runsPerCase: number;
+    // (undocumented)
+    readonly suite: string;
+    // (undocumented)
+    readonly tier: EvalTier | undefined;
+}
+
+// @public
+export function suitePolicySurfaceOf(meta: Pick<EvalSuiteMeta, "name" | "start" | "target" | "toolEvalMode" | "sandbox" | "modelProvider" | "beforeAttempt" | "afterAttempt" | "judges" | "tools" | "runs" | "cascade" | "slices" | "sliceTolerance" | "driftMinSamples" | "pareto" | "ratchetNoiseFloor" | "holdoutReference" | "holdoutMaxGap" | "holdoutBudget">, context?: SurfaceContext): Surface;
+
+// @public
+export interface SuiteState {
+    readonly burned: readonly string[];
+    readonly changedAt: string;
+    // (undocumented)
+    readonly latestItems: readonly SignedCase[];
+    readonly latestReference: string;
+    readonly owed: number;
+    // (undocumented)
+    readonly publishedAt: string;
+    readonly queries: ReadonlyMap<string, ReadonlySet<string>>;
+    readonly runs: readonly ClosedRun[];
+    readonly sets: ReadonlyMap<string, readonly SignedCase[]>;
+}
+
+// @public
+export function summaryOf(cases: readonly EvalCaseReport[]): EvalRunSummary;
+
+// @public
+export interface Surface {
+    // (undocumented)
+    readonly formatVersion: number;
+    readonly hash: string;
+    readonly itemId: string;
+    // (undocumented)
+    readonly kind: SurfaceKind;
+    readonly parts: Readonly<Record<string, string>>;
+    readonly sourceDigest?: string;
+}
+
+// @public
+export const SURFACE_FORMAT_VERSION = 1;
+
+// @public
+export interface SurfaceContext {
+    readonly functionDigest?: FunctionDigest;
+    readonly judgeWorldOf?: (cls: Class) => JudgeWorld | undefined;
+    readonly sourceDigestOf?: (cls: Class) => string | undefined;
+}
+
+// @public
+export class SurfaceError extends Error {
+    constructor(options: {
+        readonly path: string;
+        readonly reason: string;
+        readonly cause?: unknown;
+    });
+    // (undocumented)
+    static readonly code: "eval.surface-uncanonical";
+    // (undocumented)
+    readonly code: "eval.surface-uncanonical";
+    readonly path: string;
+    readonly reason: string;
+}
+
+// @public
+export enum SurfaceKind {
+    // (undocumented)
+    Case = "case",
+    IntentChange = "intent-change",
+    // (undocumented)
+    Judge = "judge",
+    // (undocumented)
+    ProjectPolicy = "project-policy",
+    // (undocumented)
+    SuitePolicy = "suite-policy"
+}
+
+// @public
+export function surfaceOf(kind: SurfaceKind, itemId: string, parts: Readonly<Record<string, unknown>>, options?: CanonicalOptions): Surface;
+
+// @public
+export function surfacesOfSuite(meta: EvalSuiteMeta, context?: SurfaceContext, files?: SuiteFiles): readonly Surface[];
+
+// @public
+export interface Surrogated<T> {
+    // (undocumented)
+    readonly draft: T;
+    readonly synthesizedPiiKinds: readonly string[];
+}
+
+// @public
+export function surrogatedCaseDraft(draft: EvalCaseDraft, surrogates: Surrogates, shapes?: SurrogateShapes): Surrogated<EvalCaseDraft>;
+
+// @public
+export function surrogatedSeedDraft(draft: EvalDraft, surrogates: Surrogates, shapes?: {
+    readonly input?: DtoClass;
+    readonly answer?: DtoClass;
+    readonly tools?: SurrogateShapes["tools"];
+}): Surrogated<EvalDraft>;
+
+// @public
+export interface SurrogateOptions {
+    readonly generators?: Readonly<Record<string, FieldSurrogateGenerator>> | undefined;
+    readonly labels?: readonly string[] | undefined;
+    readonly salt: string;
+    // (undocumented)
+    readonly tenantId: string;
+    readonly traceId?: string | undefined;
+}
+
+// @public
+export interface Surrogates {
+    readonly synthesizedPiiKinds: () => readonly string[];
+    readonly text: (text: string) => string;
+    readonly value: (value: unknown, dto?: DtoClass) => unknown;
+}
+
+// @public
+export const surrogateSaltFingerprint: (salt: string) => string;
+
+// @public
+export function surrogateSaltOf(applicationName: string, override?: string): string;
+
+// @public
+export interface SurrogateShapes {
+    readonly decisions?: Readonly<Record<string, DtoClass>>;
+    // (undocumented)
+    readonly execution?: DtoClass | undefined;
+    readonly finishes?: Readonly<Record<string, DtoClass>>;
+    readonly starts?: Readonly<Record<string, DtoClass>>;
+    // (undocumented)
+    readonly tenant?: DtoClass | undefined;
+    readonly tools?: Readonly<Record<string, DtoClass>>;
+}
+
+// @public
+export interface SurrogateStream {
+    // (undocumented)
+    readonly alphanumeric: (count: number) => string;
+    readonly attempt: (index: number) => SurrogateStream;
+    readonly below: (bound: number) => number;
+    readonly between: (low: number, high: number) => number;
+    // (undocumented)
+    readonly digit: () => number;
+    // (undocumented)
+    readonly digits: (count: number) => string;
+    // (undocumented)
+    readonly hex: (count: number) => string;
+    // (undocumented)
+    readonly letters: (count: number) => string;
+    // (undocumented)
+    readonly pick: <T>(list: readonly T[]) => T;
+}
+
+// @public
+export interface TargetIdentity {
+    readonly digest?: string;
+    readonly unpinned: Readonly<Record<string, string>>;
+}
+
+// @public
+export function targetIdentityOf(world: TargetWorld, meta: EvalSuiteMeta): Promise<TargetIdentity | undefined>;
+
+// @public
 export function textRequestOf(graph: RuntimeGraph, text: string): StartRequest;
+
+// @public
+export const textToSign: (payload: LedgerPayload) => string;
 
 // @public
 export function toolOf<TInput, TOutput>(instance: {
     execute: (input: TInput) => TOutput | Promise<TOutput>;
 }): Tool<string, TInput, TOutput>;
+
+// @public
+export const TRACE_SCORE_KIND = "agboss.trace-score";
+
+// @public
+export interface TraceCheckScore {
+    // (undocumented)
+    readonly check: string;
+    // (undocumented)
+    readonly kind: EvalCheckKind;
+    readonly reason?: UntrustedText;
+    readonly skippedBecause?: TraceCheckSkip;
+    readonly spentUsd?: number;
+    // (undocumented)
+    readonly status: CheckStatus;
+}
+
+// @public
+export enum TraceCheckSkip {
+    BudgetExceeded = "budget-exceeded",
+    Cascade = "cascade",
+    ModelJudgesOff = "model-judges-off",
+    NoFinish = "no-finish",
+    SampledOut = "sampled-out"
+}
+
+// @public
+export interface TraceScore {
+    // (undocumented)
+    readonly checks: readonly TraceCheckScore[];
+    // (undocumented)
+    readonly executionId: string;
+    // (undocumented)
+    readonly kind: typeof TRACE_SCORE_KIND;
+    readonly passed: boolean | undefined;
+    // (undocumented)
+    readonly schemaVersion: typeof TRACE_SCORE_SCHEMA_VERSION;
+    // (undocumented)
+    readonly spentTokens: number;
+    // (undocumented)
+    readonly spentUsd: number;
+    // (undocumented)
+    readonly startedAt: string;
+    // (undocumented)
+    readonly status: ExecutionHistoryStatus;
+    // (undocumented)
+    readonly suite: string;
+    // (undocumented)
+    readonly tenantId: string;
+    // (undocumented)
+    readonly workflow: string;
+}
+
+// @public
+export interface TraceScorer {
+    readonly criterionLoader: () => PromptLoader;
+    readonly deps: AppDeps;
+    readonly suite: Pick<EvalSuiteMeta, "name" | "judges" | "tools" | "cascade" | "modelProvider">;
+    readonly workflow: string;
+}
+
+// @public
+export function traceScorerOf(built: BuiltApplication, suite: Class): TraceScorer;
+
+// @public
+export interface TraceScoresSummary {
+    readonly budgetExceeded?: "spend" | "tokens";
+    // (undocumented)
+    readonly failed: number;
+    readonly marked: number;
+    // (undocumented)
+    readonly passed: number;
+    readonly scored: number;
+    readonly skipped: {
+        readonly payloadCompacted: number;
+        readonly noSuite: number;
+    };
+    // (undocumented)
+    readonly spentTokens: number;
+    // (undocumented)
+    readonly spentUsd: number;
+    readonly unchecked: number;
+}
 
 // @public
 export interface TreeResume {
@@ -1774,6 +4276,12 @@ export interface TreeResume {
 }
 
 // @public
+export function unapprovedFixtureProblems(standing: JudgeFixtureStanding, profile: JudgeGateProfile): readonly JudgeGateProblem[];
+
+// @public
+export const UNATTESTED_BUILD: StartedBuild;
+
+// @public
 export interface UnknownCostTally {
     recorded(workflow: string, count: number): void;
     unrecorded(workflow: string): void;
@@ -1783,7 +4291,22 @@ export interface UnknownCostTally {
 export const unmasked: EventMask;
 
 // @public
+export const unmatchedMessageOf: (what: string, findings: readonly BoundFinding[]) => string;
+
+// @public
+export function unmatchedSurfaces(recorded: Readonly<Record<string, string>>, current: Readonly<Record<string, string>>): readonly BoundFinding[];
+
+// @public
+export function unpinnedDependenciesOf(facts: DependencyFacts): readonly UnpinnedDependency[];
+
+// @public
+export type UnpinnedParts = Readonly<Record<string, string>>;
+
+// @public
 export function unsetVariablesOf(assembled: AssembledApplication, processEnv: NodeJS.ProcessEnv): readonly ProcessVariable[];
+
+// @public
+export const utcMonthOf: (at: Date) => string;
 
 // @public
 export enum VariableUse {
@@ -1794,18 +4317,93 @@ export enum VariableUse {
 }
 
 // @public
+export interface VerifiedLedger {
+    readonly batches: readonly LedgerBatch[];
+    // (undocumented)
+    readonly findings: readonly LedgerFinding[];
+    // (undocumented)
+    readonly records: ReadonlyMap<string, VerifiedRecord>;
+}
+
+// @public
+export interface VerifiedRecord {
+    // (undocumented)
+    readonly batch: LedgerBatch;
+    // (undocumented)
+    readonly entry: ApprovalLedgerEntry;
+    readonly signer: RegisteredSigner;
+}
+
+// @public
+export interface VerifiedRegistry {
+    // (undocumented)
+    readonly findings: readonly RegistryFinding[];
+    // (undocumented)
+    readonly genesisHash: string | undefined;
+    readonly hardwareCutoffDigest?: string;
+    readonly hardwareSince?: number;
+    // (undocumented)
+    readonly records: readonly RegistryRecord[];
+    // (undocumented)
+    readonly signers: ReadonlyMap<string, RegisteredSigner>;
+}
+
+// @public
+export function verifyHoldoutChain(text: string, registry: VerifiedRegistry, options: HoldoutVerifyOptions): HoldoutState;
+
+// @public
+export function verifyLedger(text: string, registry: VerifiedRegistry, mode?: SigningMode): VerifiedLedger;
+
+// @public
+export function verifyRegistry(text: string, pin?: RegistryPin, mode?: SigningMode): VerifiedRegistry;
+
+// @public
+export function verifySshsig(armored: string, message: Buffer | string, options: VerifyOptions): SshsigResult;
+
+// @public
 export const versionOf: (value: unknown) => string;
+
+// @public
+export interface Waiting {
+    // (undocumented)
+    readonly before?: Readonly<Record<string, string>>;
+    // (undocumented)
+    readonly itemId: string;
+    // (undocumented)
+    readonly itemKind: string;
+    // (undocumented)
+    readonly parts?: Readonly<Record<string, string>>;
+    readonly since?: string;
+    // (undocumented)
+    readonly state: ItemState;
+}
+
+// @public
+export const waitingOf: (statuses: readonly ItemStatus[], surfaces: ReadonlyMap<string, SurfaceParts>) => readonly Waiting[];
+
+// @public
+export function wilsonInterval(counts: PassCounts): PassRateInterval;
+
+// @public
+export function withDraft(existing: EvalDraftsFile | undefined, report: EvalRunReport, draft: EvalDraft): EvalDraftsFile;
+
+// @public
+export function withoutCase(bundle: HoldoutBundle, id: string): {
+    readonly burned: HoldoutCase;
+    readonly remaining: HoldoutBundle;
+} | undefined;
 
 // @public
 export function withReservedExecutionId<TOptions extends object>(options: TOptions, executionId: string): TOptions;
 
 // @public
-export function workflowDataOf(bundle: AssembledWorkflow, profile?: string, children?: ChildSnapshotSources): DescribedWorkflow;
+export function workflowDataOf(bundle: AssembledWorkflow, profile: string, children: ChildSnapshotSources | undefined, assembled: Pick<AssembledApplication, "tenantContext" | "executionContext">): DescribedWorkflow;
 
 // @public
 export interface WorkflowDepsParts {
     readonly auditLog?: AuditLogWriter;
     readonly budgets?: BudgetListing;
+    readonly build?: StartedBuild;
     readonly childDepsOf?: (workflow: Class) => GraphDeps<string> | undefined;
     readonly compensation?: CompensationParts;
     readonly contexts?: RuntimeContexts;
@@ -1816,6 +4414,8 @@ export interface WorkflowDepsParts {
     readonly infrastructure: Infrastructure;
     readonly notices?: PauseNoticeHub;
     readonly observer?: ExecutionObserverManager;
+    // (undocumented)
+    readonly ownBuild?: OwnBuild;
     readonly piiKey?: ApplicationPiiKey;
     readonly remoteChildren?: RemoteChildren;
     readonly stepEntries?: StepEntries;
@@ -1827,6 +4427,7 @@ export const workflowOf: (workflow: Class, application?: readonly ProviderModule
 
 // @public
 export interface WorkflowServices {
+    readonly clock?: Clock;
     readonly container?: ContainerOptions;
     readonly contexts?: RuntimeContexts;
     readonly decide?: DecisionService;
@@ -1842,6 +4443,7 @@ export interface WorkflowSnapshot {
     readonly configHash: string;
     // (undocumented)
     readonly edges: readonly EdgeSnapshot[];
+    readonly effects: readonly EffectSnapshot[];
     // (undocumented)
     readonly finishes: readonly string[];
     // (undocumented)
@@ -1892,12 +4494,13 @@ export interface WorstCaseChild {
 
 // @public
 export interface WorstCaseLimits {
+    readonly bounds?: TreeBounds;
     readonly maxConcurrency: number;
     readonly maxDepth?: number;
 }
 
 // @public
-export const worstCaseLimitsOf: (limits: DescribedLimits) => WorstCaseLimits;
+export const worstCaseLimitsOf: (limits: DescribedLimits, worst?: WorstCase) => WorstCaseLimits;
 
 // @public
 export enum WorstCaseMeasure {
@@ -1907,8 +4510,11 @@ export enum WorstCaseMeasure {
     Depth = "nesting depth",
     // (undocumented)
     Executions = "workflow executions",
+    Rollback = "rollback seconds",
     // (undocumented)
-    Steps = "steps"
+    Steps = "steps",
+    Time = "seconds",
+    Tokens = "output tokens"
 }
 
 // @public
@@ -1930,6 +4536,9 @@ export function worstCaseRowsOf(worst: WorstCase, limits: WorstCaseLimits): read
 // @public
 export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult>;
 
+// @public
+export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
+
 // Warnings were encountered during analysis:
 //
 // src/a2a/tasks/a2a-task-repair.ts - (ae-undocumented) Missing documentation for "tasks".
@@ -1937,6 +4546,7 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/a2a/tasks/a2a-task-repair.ts - (ae-undocumented) Missing documentation for "clock".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "evaluation".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "container".
+// src/app/app-deps.ts - (ae-undocumented) Missing documentation for "ownBuild".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "infrastructure".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "executionHistory".
 // src/app/app-deps.ts - (ae-undocumented) Missing documentation for "applicationName".
@@ -2001,6 +4611,7 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/core/diagnostics/render-diagnostic.ts - (ae-undocumented) Missing documentation for "notes".
 // src/core/diagnostics/render-diagnostic.ts - (ae-undocumented) Missing documentation for "help".
 // src/core/diagnostics/render-diagnostic.ts - (ae-undocumented) Missing documentation for "RenderOptions".
+// src/core/diagnostics/rule-statements.ts - (ae-undocumented) Missing documentation for "serves".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "cause".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "details".
 // src/core/error-options.ts - (ae-undocumented) Missing documentation for "message".
@@ -2065,7 +4676,6 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/describe/limits.ts - (ae-undocumented) Missing documentation for "steps".
 // src/describe/limits.ts - (ae-undocumented) Missing documentation for "worstCases".
 // src/describe/limits.ts - (ae-undocumented) Missing documentation for "isMaxConcurrencySet".
-// src/describe/limits.ts - (ae-undocumented) Missing documentation for "describedLimitsOf".
 // src/describe/model-providers.ts - (ae-undocumented) Missing documentation for "name".
 // src/describe/model-providers.ts - (ae-undocumented) Missing documentation for "className".
 // src/describe/model-providers.ts - (ae-undocumented) Missing documentation for "reason".
@@ -2117,11 +4727,237 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/eval/case-from-execution.ts - (ae-undocumented) Missing documentation for "history".
 // src/eval/case-from-execution.ts - (ae-undocumented) Missing documentation for "turns".
 // src/eval/case-from-execution.ts - (ae-undocumented) Missing documentation for "required".
-// src/eval/golden.ts - (ae-undocumented) Missing documentation for "goldenFile".
-// src/eval/golden.ts - (ae-undocumented) Missing documentation for "loadGolden".
-// src/eval/golden.ts - (ae-undocumented) Missing documentation for "saveGolden".
+// src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "tenant".
+// src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "execution".
+// src/eval/case-surrogates.ts - (ae-undocumented) Missing documentation for "draft".
+// src/eval/drift/classify-regression.ts - (ae-undocumented) Missing documentation for "baseline".
+// src/eval/drift/classify-regression.ts - (ae-undocumented) Missing documentation for "candidate".
+// src/eval/drift/classify-regression.ts - (ae-undocumented) Missing documentation for "unpinnedDependencies".
+// src/eval/drift/correlation.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/drift/correlation.ts - (ae-undocumented) Missing documentation for "models".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "store".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "registry".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "mode".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "pin".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "requirePin".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "fingerprint".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "sign".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "seq".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "previousRecordId".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "registryGenesisHash".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "signer".
+// src/eval/holdout/append.ts - (ae-undocumented) Missing documentation for "timestamp".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "record".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "cases".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "digest".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "Unreadable".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "Empty".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "NotARecord".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "NoName".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "DuplicateName".
+// src/eval/holdout/bundle.ts - (ae-undocumented) Missing documentation for "BundleRead".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Malformed".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Sequence".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Chain".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "RecordId".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Registry".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "UnknownSigner".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "WrongRole".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "SignerInactive".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "SignerRetired".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Signature".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "SignatureLevel".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Time".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Set".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Query".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Rollback".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "Unpinned".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "code".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "seq".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "message".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "latestItems".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "publishedAt".
+// src/eval/holdout/chain.ts - (ae-undocumented) Missing documentation for "findings".
+// src/eval/holdout/chain.ts - (ae-undocumented) Missing documentation for "records".
+// src/eval/holdout/chain.ts - (ae-undocumented) Missing documentation for "suites".
+// src/eval/holdout/gap.ts - (ae-undocumented) Missing documentation for "passed".
+// src/eval/holdout/gap.ts - (ae-undocumented) Missing documentation for "total".
+// src/eval/holdout/gap.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/holdout/gap.ts - (ae-undocumented) Missing documentation for "holdoutMaxGap".
+// src/eval/holdout/gap.ts - (ae-undocumented) Missing documentation for "verdict".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "id".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "surfaceHash".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "holdoutReference".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "phase".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "holdoutReference".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "verdict".
+// src/eval/holdout/records.ts - (ae-undocumented) Missing documentation for "HoldoutPayload".
+// src/eval/holdout/refusal.ts - (ae-undocumented) Missing documentation for "NoStore".
+// src/eval/holdout/refusal.ts - (ae-undocumented) Missing documentation for "BudgetExhausted".
+// src/eval/holdout/refusal.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/holdout/refusal.ts - (ae-undocumented) Missing documentation for "code".
+// src/eval/holdout/refusal.ts - (ae-undocumented) Missing documentation for "reason".
+// src/eval/holdout/run.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/holdout/run.ts - (ae-undocumented) Missing documentation for "registry".
+// src/eval/holdout/run.ts - (ae-undocumented) Missing documentation for "mode".
+// src/eval/holdout/run.ts - (ae-undocumented) Missing documentation for "pin".
+// src/eval/holdout/run.ts - (ae-undocumented) Missing documentation for "holdoutMaxGap".
+// src/eval/holdout/store.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/holdout/store.ts - (ae-undocumented) Missing documentation for "code".
+// src/eval/holdout/store.ts - (ae-undocumented) Missing documentation for "reason".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "Unchanged".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "id".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intent".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "judgeUnreliable".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "simulatorInvalid".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "expectation".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentChangeIds".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "evidence".
+// src/eval/intent/failure-attribution.ts - (ae-undocumented) Missing documentation for "intentDriftSuspected".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "mineRunId".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "clusterId".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "executionIds".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "summary".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "id".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "scope".
+// src/eval/intent/intent-change.ts - (ae-undocumented) Missing documentation for "evidence".
+// src/eval/intent/intent-check-types.ts - (ae-undocumented) Missing documentation for "intent".
+// src/eval/intent/intent-check-types.ts - (ae-undocumented) Missing documentation for "hash".
+// src/eval/intent/intent-check-types.ts - (ae-undocumented) Missing documentation for "ledger".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "schema".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "itemId".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "surfaceHash".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "profile".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "report".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "itemId".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "surfaceHash".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "fixturesDigest".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "profile".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "PullRequest".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "Protected".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "Release".
+// src/eval/judge-gate/cache.ts - (ae-undocumented) Missing documentation for "Schedule".
+// src/eval/judge-gate/coverage.ts - (ae-undocumented) Missing documentation for "judge".
+// src/eval/judge-gate/coverage.ts - (ae-undocumented) Missing documentation for "fixtures".
+// src/eval/judge-gate/seed-judge.ts - (ae-undocumented) Missing documentation for "drafts".
+// src/eval/judge-gate/seed-judge.ts - (ae-undocumented) Missing documentation for "refused".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "now".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "read".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "write".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "SuiteGateOptions".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "profile".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "runs".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "fixturesOf".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "store".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "judge".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "itemId".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "report".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "source".
+// src/eval/judge-gate/suite-gate.ts - (ae-undocumented) Missing documentation for "spentUsd".
+// src/eval/mine/mine-signals.ts - (ae-undocumented) Missing documentation for "bucket".
+// src/eval/mine/mine-signals.ts - (ae-undocumented) Missing documentation for "signal".
+// src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "schemaVersion".
+// src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "records".
+// src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "buckets".
+// src/eval/mine/mine-types.ts - (ae-undocumented) Missing documentation for "intentChangeProposals".
+// src/eval/replay/attestation.ts - (ae-undocumented) Missing documentation for "schema".
+// src/eval/replay/attestation.ts - (ae-undocumented) Missing documentation for "attestation".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "caseName".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "variantIndex".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "visitNumber".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "copyNumber".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "itemIndex".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "quorumGroup".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "profile".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "clockEpoch".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "schema".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "keyParts".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "manifest".
+// src/eval/replay/entry.ts - (ae-undocumented) Missing documentation for "payload".
+// src/eval/replay/manifest.ts - (ae-undocumented) Missing documentation for "version".
+// src/eval/replay/manifest.ts - (ae-undocumented) Missing documentation for "change".
+// src/eval/replay/session.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/replay/session.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/replay/session.ts - (ae-undocumented) Missing documentation for "caseName".
+// src/eval/replay/session.ts - (ae-undocumented) Missing documentation for "run".
+// src/eval/replay/session.ts - (ae-undocumented) Missing documentation for "outcome".
+// src/eval/replay/session.ts - (ae-undocumented) Missing documentation for "savedTokens".
+// src/eval/replay/session.ts - (ae-undocumented) Missing documentation for "now".
+// src/eval/replay/session.ts - (ae-undocumented) Missing documentation for "store".
+// src/eval/replay/world.ts - (ae-undocumented) Missing documentation for "assembled".
+// src/eval/replay/world.ts - (ae-undocumented) Missing documentation for "runtime".
+// src/eval/rescore/rescore-report.ts - (ae-undocumented) Missing documentation for "caseName".
+// src/eval/rescore/rescore-report.ts - (ae-undocumented) Missing documentation for "run".
+// src/eval/rescore/rescore-report.ts - (ae-undocumented) Missing documentation for "judge".
+// src/eval/rescore/rescore-report.ts - (ae-undocumented) Missing documentation for "report".
+// src/eval/rescore/rescorer.ts - (ae-undocumented) Missing documentation for "built".
+// src/eval/rescore/rescorer.ts - (ae-undocumented) Missing documentation for "meter".
+// src/eval/rescore/rescorer.ts - (ae-undocumented) Missing documentation for "code".
+// src/eval/rescore/rescorer.ts - (ae-undocumented) Missing documentation for "code".
+// src/eval/rescore/rescorer.ts - (ae-undocumented) Missing documentation for "name".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "visitNumber".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "reason".
+// src/eval/run/eval-workers.ts - (ae-undocumented) Missing documentation for "EvalWorkers".
+// src/eval/run/eval-workers.ts - (ae-undocumented) Missing documentation for "size".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "mode".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "tier".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "runs".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "metamorphic".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "mode".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "tier".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "isMetamorphic".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "cases".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "executions".
+// src/eval/run/plan.ts - (ae-undocumented) Missing documentation for "judgeCalls".
+// src/eval/run/run-suite.ts - (ae-undocumented) Missing documentation for "maxTokens".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "SpendMeter".
+// src/eval/run/spend-meter.ts - (ae-undocumented) Missing documentation for "report".
+// src/eval/score/score-traces.ts - (ae-undocumented) Missing documentation for "meter".
+// src/eval/score/score-traces.ts - (ae-undocumented) Missing documentation for "showText".
+// src/eval/score/score-traces.ts - (ae-undocumented) Missing documentation for "onScore".
+// src/eval/score/score-traces.ts - (ae-undocumented) Missing documentation for "scoreTraces".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "check".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "status".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "schemaVersion".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "executionId".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "workflow".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "startedAt".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "status".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "checks".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "spentUsd".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "spentTokens".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "passed".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "failed".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "spentUsd".
+// src/eval/score/score-types.ts - (ae-undocumented) Missing documentation for "spentTokens".
+// src/eval/seed/draft-of-run.ts - (ae-undocumented) Missing documentation for "code".
+// src/eval/seed/draft-of-run.ts - (ae-undocumented) Missing documentation for "code".
+// src/eval/seed/draft-of-run.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "name".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "source".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "observed".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "kind".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "schemaVersion".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "suite".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "target".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "drafts".
+// src/eval/seed/draft.ts - (ae-undocumented) Missing documentation for "unresolved".
+// src/eval/surface/judge-surface.ts - (ae-undocumented) Missing documentation for "tolerances".
+// src/eval/surface/suite-surfaces.ts - (ae-undocumented) Missing documentation for "read".
 // src/federation/federation-types.ts - (ae-undocumented) Missing documentation for "name".
 // src/federation/federation-types.ts - (ae-undocumented) Missing documentation for "version".
 // src/federation/federation-types.ts - (ae-undocumented) Missing documentation for "file".
@@ -2165,6 +5001,7 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/flow/context/runtime-contexts.ts - (ae-undocumented) Missing documentation for "application".
 // src/flow/context/runtime-contexts.ts - (ae-undocumented) Missing documentation for "tenantContext".
 // src/flow/context/runtime-contexts.ts - (ae-undocumented) Missing documentation for "executionContext".
+// src/flow/path-builder.ts - (ae-undocumented) Missing documentation for "fromSource".
 // src/flow/runtime/start-input.ts - (ae-undocumented) Missing documentation for "start".
 // src/flow/runtime/start-input.ts - (ae-undocumented) Missing documentation for "input".
 // src/graph/deps.ts - (ae-undocumented) Missing documentation for "config".
@@ -2180,11 +5017,61 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/loader/load-eval-suites.ts - (ae-undocumented) Missing documentation for "file".
 // src/loader/load-eval-suites.ts - (ae-undocumented) Missing documentation for "suite".
 // src/loader/load-eval-suites.ts - (ae-undocumented) Missing documentation for "name".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "ManifestMissing".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "ManifestInvalid".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "FormatUnsupported".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "ProfileNotAttested".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "NotAttested".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "RegistryMissing".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "RegistryInvalid".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "AttestationInvalid".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "FilesDiffer".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "ProfileDiffers".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "CoreVersion".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "SymbolicLink".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "NodeModulesInOutput".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "EntryNotInBuild".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "OverrideInvalid".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "PackageProvenance".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "code".
+// src/manifest/build-error.ts - (ae-undocumented) Missing documentation for "message".
+// src/manifest/build-status.ts - (ae-undocumented) Missing documentation for "name".
+// src/manifest/build-status.ts - (ae-undocumented) Missing documentation for "version".
+// src/manifest/build-status.ts - (ae-undocumented) Missing documentation for "status".
+// src/manifest/build-status.ts - (ae-undocumented) Missing documentation for "commitHash".
+// src/manifest/build-status.ts - (ae-undocumented) Missing documentation for "overrideReason".
+// src/manifest/build-status.ts - (ae-undocumented) Missing documentation for "status".
+// src/manifest/inventory.ts - (ae-undocumented) Missing documentation for "modified".
+// src/manifest/inventory.ts - (ae-undocumented) Missing documentation for "missing".
+// src/manifest/inventory.ts - (ae-undocumented) Missing documentation for "unexpected".
+// src/manifest/inventory.ts - (ae-undocumented) Missing documentation for "differenceOf".
+// src/manifest/inventory.ts - (ae-undocumented) Missing documentation for "isSame".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "provider".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "model".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "modelSnapshot".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "snapshotKind".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "renderedPromptDigest".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "models".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "prompts".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "packages".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "formatVersion".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "packageProvenance".
+// src/manifest/manifest-types.ts - (ae-undocumented) Missing documentation for "attestation".
+// src/manifest/start-check.ts - (ae-undocumented) Missing documentation for "assembled".
+// src/manifest/start-check.ts - (ae-undocumented) Missing documentation for "env".
+// src/manifest/start-check.ts - (ae-undocumented) Missing documentation for "cwd".
 // src/models/problems.ts - (ae-undocumented) Missing documentation for "problemLine".
 // src/models/resolve.ts - (ae-undocumented) Missing documentation for "providers".
 // src/models/uses.ts - (ae-undocumented) Missing documentation for "model".
 // src/models/uses.ts - (ae-undocumented) Missing documentation for "purpose".
 // src/models/uses.ts - (ae-undocumented) Missing documentation for "isNeedStrict".
+// src/pii/surrogate/engine.ts - (ae-undocumented) Missing documentation for "tenantId".
+// src/pii/surrogate/stream.ts - (ae-undocumented) Missing documentation for "digit".
+// src/pii/surrogate/stream.ts - (ae-undocumented) Missing documentation for "digits".
+// src/pii/surrogate/stream.ts - (ae-undocumented) Missing documentation for "hex".
+// src/pii/surrogate/stream.ts - (ae-undocumented) Missing documentation for "alphanumeric".
+// src/pii/surrogate/stream.ts - (ae-undocumented) Missing documentation for "letters".
+// src/pii/surrogate/stream.ts - (ae-undocumented) Missing documentation for "pick".
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "name".
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "topK".
 // src/rag/types.ts - (ae-undocumented) Missing documentation for "retrieve".
@@ -2205,6 +5092,119 @@ export function writeFlowTypes(request: FlowTypesWrite): Promise<FlowTypesResult
 // src/testing/vcr-check.ts - (ae-undocumented) Missing documentation for "changes".
 // src/testing/vcr-check.ts - (ae-undocumented) Missing documentation for "stale".
 // src/tools/mcp/facade.ts - (ae-undocumented) Missing documentation for "isMcpFacade".
+// src/trust/batch.ts - (ae-undocumented) Missing documentation for "itemId".
+// src/trust/batch.ts - (ae-undocumented) Missing documentation for "itemKind".
+// src/trust/batch.ts - (ae-undocumented) Missing documentation for "surfaceHash".
+// src/trust/batch.ts - (ae-undocumented) Missing documentation for "parts".
+// src/trust/batch.ts - (ae-undocumented) Missing documentation for "previous".
+// src/trust/batch.ts - (ae-undocumented) Missing documentation for "changeKind".
+// src/trust/batch.ts - (ae-undocumented) Missing documentation for "reason".
+// src/trust/batch.ts - (ae-undocumented) Missing documentation for "intentChangeId".
+// src/trust/batch.ts - (ae-undocumented) Missing documentation for "isInvariant".
+// src/trust/batch.ts - (ae-undocumented) Missing documentation for "itemKind".
+// src/trust/batch.ts - (ae-undocumented) Missing documentation for "count".
+// src/trust/batch.ts - (ae-undocumented) Missing documentation for "itemIds".
+// src/trust/batch.ts - (ae-undocumented) Missing documentation for "itemId".
+// src/trust/batch.ts - (ae-undocumented) Missing documentation for "itemKind".
+// src/trust/batch.ts - (ae-undocumented) Missing documentation for "state".
+// src/trust/batch.ts - (ae-undocumented) Missing documentation for "parts".
+// src/trust/batch.ts - (ae-undocumented) Missing documentation for "before".
+// src/trust/canonical.ts - (ae-undocumented) Missing documentation for "code".
+// src/trust/canonical.ts - (ae-undocumented) Missing documentation for "code".
+// src/trust/digests.ts - (ae-undocumented) Missing documentation for "provider".
+// src/trust/digests.ts - (ae-undocumented) Missing documentation for "dialect".
+// src/trust/digests.ts - (ae-undocumented) Missing documentation for "model".
+// src/trust/digests.ts - (ae-undocumented) Missing documentation for "generationParameters".
+// src/trust/digests.ts - (ae-undocumented) Missing documentation for "fallbackChain".
+// src/trust/ledger-state.ts - (ae-undocumented) Missing documentation for "itemId".
+// src/trust/ledger-state.ts - (ae-undocumented) Missing documentation for "state".
+// src/trust/ledger-state.ts - (ae-undocumented) Missing documentation for "why".
+// src/trust/ledger-state.ts - (ae-undocumented) Missing documentation for "itemId".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "recordId".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "itemId".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "changeKind".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "reason".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "expiresAt".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "signature".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "Stale".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "Orphaned".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "Unsigned".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "Forked".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "NotAppended".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "Malformed".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "SignatureInvalid".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "UnknownSigner".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "WrongRole".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "WrongRegistry".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "RecordId".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "ChainBroken".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "Retired".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "SignatureLevel".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "Revoked".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "PartsMismatch".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "code".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "itemId".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "batchId".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "recordId".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "message".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "severity".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "ledgerFinding".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "entry".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "batch".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "records".
+// src/trust/ledger.ts - (ae-undocumented) Missing documentation for "findings".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "APPROVAL_NAMESPACE".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "Approver".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "Custodian".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "Attester".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "role".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "kind".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "op".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "timestamp".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "reaffirm".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "seq".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "Empty".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "Malformed".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "Sequence".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "Chain".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "Signature".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "NotApprover".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "Unpinned".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "RootMismatch".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "Rollback".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "NotAppended".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "Duplicate".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "UnknownSigner".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "CoRevoke".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "Cutoff".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "HardwareCutoff".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "HardwareRatchet".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "SoftwareApprover".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "code".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "seq".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "message".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "id".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "role".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "key".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "status".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "records".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "genesisHash".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "signers".
+// src/trust/registry.ts - (ae-undocumented) Missing documentation for "findings".
+// src/trust/ssh-key.ts - (ae-undocumented) Missing documentation for "type".
+// src/trust/surface.ts - (ae-undocumented) Missing documentation for "Case".
+// src/trust/surface.ts - (ae-undocumented) Missing documentation for "SuitePolicy".
+// src/trust/surface.ts - (ae-undocumented) Missing documentation for "Judge".
+// src/trust/surface.ts - (ae-undocumented) Missing documentation for "ProjectPolicy".
+// src/trust/surface.ts - (ae-undocumented) Missing documentation for "kind".
+// src/trust/surface.ts - (ae-undocumented) Missing documentation for "formatVersion".
+// src/trust/surface.ts - (ae-undocumented) Missing documentation for "changed".
+// src/trust/surface.ts - (ae-undocumented) Missing documentation for "added".
+// src/trust/surface.ts - (ae-undocumented) Missing documentation for "removed".
+// src/trust/surface.ts - (ae-undocumented) Missing documentation for "itemId".
+// src/trust/surface.ts - (ae-undocumented) Missing documentation for "reason".
+// src/trust/surface.ts - (ae-undocumented) Missing documentation for "recorded".
+// src/trust/surface.ts - (ae-undocumented) Missing documentation for "current".
 // src/workflow.ts - (ae-undocumented) Missing documentation for "config".
 // src/workflow.ts - (ae-undocumented) Missing documentation for "prompts".
 // src/workflow.ts - (ae-undocumented) Missing documentation for "tools".

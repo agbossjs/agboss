@@ -30,6 +30,7 @@ import { InMemoryFileRepository } from "../../src/infrastructure/in-memory-file.
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { seconds } from "../../src/units/index.js";
 
 /** What a caller sends: a document, more pages, a note. */
 export class BundleDto {
@@ -59,6 +60,7 @@ export const FETCHABLE = new Map<string, FileDto>();
 @Tool({
   name: "fetch-tool",
   description: "Fetches a file",
+  effect: "read-only",
   input: FetchQueryDto,
   output: FetchedDto,
 })
@@ -179,7 +181,11 @@ export function readerApplication(options: ReaderOptions = {}): ReaderApp {
     memory: Window5Memory,
     filePolicy: ReaderFilePolicy,
     flow: [flowOf(options.output, ReaderStart, ReaderAgent, ReaderFinish)],
-    defaults: { models: { temperature: 0 }, ...options.defaults },
+    defaults: {
+      actions: { timeout: seconds(30) },
+      models: { maxTokens: 1000, temperature: 0 },
+      ...options.defaults,
+    },
   })
   class ReaderWorkflow {}
 

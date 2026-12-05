@@ -63,6 +63,7 @@ function queryOf(context: CommandContext): HistoryExportQuery {
     tenantId: tenantOf(context),
     from: dateOption(context, "since", EARLIEST),
     to: dateOption(context, "until", LATEST),
+    includeRunning: flagOption(context.values, "include-running"),
   };
 }
 
@@ -103,7 +104,7 @@ export const handle: CommandHandler = async (context) => {
   try {
     if (!opened.isKept)
       throw new CliError(
-        "project",
+        "language",
         "records.not-kept",
         `${opened.application} keeps no execution records: set @Application({ retention: { executionRecords } }) to keep them`,
       );

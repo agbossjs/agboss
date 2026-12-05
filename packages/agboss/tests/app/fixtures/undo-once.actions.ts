@@ -1,3 +1,5 @@
+import type { DataMap } from "../../../src/infrastructure/data-map.js";
+import { CHECKPOINT_DATA_MAP } from "../../../src/infrastructure/store-data-maps.js";
 import { LimitError } from "../../../src/core/error-families/limit-errors.js";
 import { MemorySaver } from "@langchain/langgraph";
 import {
@@ -25,7 +27,7 @@ import {
   IN_MEMORY_DATABASE,
   type InMemoryDatabase,
 } from "../../../src/infrastructure/in-memory-database.js";
-import { usd } from "../../../src/units/index.js";
+import { usd, seconds, hours } from "../../../src/units/index.js";
 import { ItemDto, ItemResultDto } from "../../flow/runtime/fixtures/fan-out.workflow.js";
 import { BookingDto } from "./finished-undo.workflow.js";
 
@@ -97,10 +99,12 @@ async function reached(at: UndoPoint, key: string, instanceId: string): Promise<
 }
 
 @Action({
+  timeout: hours(1),
   name: "refund-booking-action",
   description: "Refunds the booking, once per undo key",
+  effect: "idempotent",
   input: { booking: BookingDto },
-  deps: [ExecutionContext, FencedEffectRepository],
+  deps: [ExecutionContext, FencedEffectRepository, FencedEffectRepository],
 })
 export class RefundBookingAction {
   constructor(
@@ -125,8 +129,11 @@ export class RefundBookingAction {
 }
 
 @Action({
+  timeout: hours(1),
   name: "paid-booking-action",
   description: "Books the item (paid; refunded by its undo)",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: BookingDto,
   compensateWith: RefundBookingAction,
@@ -144,8 +151,11 @@ export class PaidBookingAction {
 
 /** Spends past every budget: the next step is refused with `LimitError.Budget`. */
 @Action({
+  timeout: hours(1),
   name: "overspend-action",
   description: "Calls a paid service that costs more than the budgets allow",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemResultDto,
   deps: [SpendRecorder],
@@ -161,8 +171,11 @@ export class OverspendAction {
 
 /** One level deeper from the root; the second level fails. */
 @Action({
+  timeout: hours(1),
   name: "level-item-action",
   description: "Goes one level deeper from the root, its booking made; fails on the level below",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto, booking: BookingDto },
   output: oneOf(ItemDto, ItemResultDto),
   deps: [ExecutionContext],
@@ -183,6 +196,8 @@ export class LevelItemAction {
 /** The checkpoints in shared memory: every instance resumes from the same ones. */
 @Injectable()
 export class SharedCheckpointSaver extends MemorySaver {
+  static readonly dataMap: DataMap = CHECKPOINT_DATA_MAP;
+
   constructor() {
     super();
     this.storage = shared.saver.storage;

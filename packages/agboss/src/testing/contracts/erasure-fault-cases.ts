@@ -1,0 +1,166 @@
+import { expect } from "vitest";
+import { eraseDataIn, resumedErasures } from "../../app/erase-data.js";
+import { ErasureBlockedByPausesError } from "../../app/erase-scope.js";
+import type { EraseSurface } from "../../app/erase-surface.js";
+import { ErasureInProgressError } from "../../core/erasure-errors.js";
+import { ErasureStatus } from "../../infrastructure/execution-erasure.js";
+import { PauseKind } from "../../infrastructure/pause-record.js";
+import { PauseStatus } from "../../infrastructure/paused-execution.repository.js";
+import { pauseOf } from "./paused-execution-data.js";
+import type { ErasureCase } from "./erasure-cases.js";
+import { ACTORS, SUBJECTS, type ErasureContractTarget } from "./erasure-data.js";
+import { plantAll } from "./erasure-plant.js";
+import { hitsOf } from "./erasure-sweep.js";
+import { expectNone, inWorld, treeCanaries, where, type Case } from "./erasure-world.js";
+
+/**
+ * The fault cases of the erasure contract (#1472, #1453 decisions 25 and 46): an instance that dies mid-erasure is finished by
+ * another to the one same state and one report; a start meanwhile is refused for the erased keys and only those; an erasure
+ * asked again changes nothing; an actor who is the one assignee of an open pause is never anonymised half-way.
+ */
+
+/** `store` whose member `name` throws at its first call (the instance died); every other member as it is. */
+function dying<T extends object>(store: T, name: string): T {
+  let calls = 0;
+  return new Proxy(store, {
+    get: (target, key) => {
+      const value: unknown = Reflect.get(target, key, target);
+      if (typeof value !== "function" || key === "constructor") return value;
+      const call = value as (...args: unknown[]) => unknown;
+      if (key !== name) return (...args: unknown[]) => call.apply(target, args);
+      return (...args: unknown[]) => {
+        if (calls++ === 0) throw new Error("the instance died");
+        return call.apply(target, args);
+      };
+    },
+  });
+}
+
+/** The surface with its `at`-th store dying inside `eraseData` (phase 2), or its lease store at `requestCancel` (phase 1). */
+const crashing = (world: Case, at: number): EraseSurface => {
+  const surface = world.surface();
+  const entries = Object.entries(surface.stores);
+  return {
+    ...surface,
+    stores: Object.fromEntries(
+      entries.map(([name, store], index) => [
+        name,
+        index === at ? dying(store, "eraseData") : store,
+      ]),
+    ),
+  };
+};
+
+const STORE_COUNT = 12;
+const lateOf = async (world: Case): Promise<void> => {
+  await world.clock.advance("61s");
+  expect(
+    await resumedErasures(world.surface(), { failed: new Map(), onFailure: () => undefined }),
+  ).toBe(1);
+};
+
+const crashCase = (target: ErasureContractTarget, at: number): ErasureCase => ({
+  name: `an instance that dies inside store ${String(at)} of an tenant's erasure is finished by another: nothing of the tenant left, the others' kept, one report`,
+  run: () =>
+    inWorld(target, async (world) => {
+      await plantAll(world.world.stores, world.ledger);
+      const stores = Object.keys(world.surface().stores).length;
+      expect(stores).toBeGreaterThan(0);
+      if (at >= stores) return;
+      const before = await world.world.rawRows();
+      await expect(eraseDataIn(crashing(world, at), { tenantId: "t-a" })).rejects.toThrow(
+        "the instance died",
+      );
+      const [job] = await world.world.stores.leases.unfinishedErasures(5);
+      expect(job?.status, "the dead instance's job is still open").toBe(ErasureStatus.Erasing);
+      await lateOf(world);
+      const after = await world.world.rawRows();
+      const gone = treeCanaries(world.ledger, (who) => who.startsWith("t-a/"));
+      const others = treeCanaries(world.ledger, (who) => who.startsWith("t-b/"));
+      expectNone(where(hitsOf(after, gone)), "left after the recovery finished it");
+      expect(where(hitsOf(after, others)).length).toBe(where(hitsOf(before, others)).length);
+      expect(await world.world.stores.leases.unfinishedErasures(5)).toStrictEqual([]);
+      expect(
+        await resumedErasures(world.surface(), { failed: new Map(), onFailure: () => undefined }),
+        "a second look finds nothing to finish: one report",
+      ).toBe(0);
+    }),
+});
+
+const startCase = (target: ErasureContractTarget): ErasureCase => ({
+  name: "a start for the erased owner meanwhile is refused until the erasure completes; another owner's and another tenant's go through",
+  run: () =>
+    inWorld(target, async (world) => {
+      await plantAll(world.world.stores, world.ledger);
+      await expect(
+        eraseDataIn(crashing(world, 0), { tenantId: "t-a", ownerId: "o-1" }),
+      ).rejects.toThrow("the instance died");
+      const { leases } = world.world.stores;
+      const claim = (tenantId: string, ownerId: string, id: string) =>
+        leases.claimExecutionId({ executionId: id, tenantId, ownerId, threadId: `th-${id}` });
+      await expect(claim("t-a", "o-1", "new-1")).rejects.toBeInstanceOf(ErasureInProgressError);
+      expect(await claim("t-a", "o-2", "new-2")).toBe(true);
+      expect(await claim("t-b", "o-1", "new-3")).toBe(true);
+      await lateOf(world);
+      expect(await claim("t-a", "o-1", "new-4"), "after it completed, a new start is allowed").toBe(
+        true,
+      );
+    }),
+});
+
+const againCase = (target: ErasureContractTarget): ErasureCase => ({
+  name: "an erasure asked again after it completed changes no row",
+  run: () =>
+    inWorld(target, async (world) => {
+      await plantAll(world.world.stores, world.ledger);
+      await eraseDataIn(world.surface(), { tenantId: "t-a" });
+      const rowsOf = async () =>
+        (await world.world.rawRows()).filter(
+          (row) => !row.collection.startsWith("agboss_erasure_"),
+        );
+      const first = await rowsOf();
+      const again = await eraseDataIn(world.surface(), { tenantId: "t-a" });
+      expect(again.status).toBe("completed");
+      expect(await rowsOf(), "no row came or went").toStrictEqual(first);
+    }),
+});
+
+const soleCase = (target: ErasureContractTarget): ErasureCase => ({
+  name: "an actor who is the one assignee of an open pause is refused fail-closed, nothing anonymised, unless the pauses are reassigned",
+  run: () =>
+    inWorld(target, async (world) => {
+      await plantAll(world.world.stores, world.ledger);
+      const [actor] = ACTORS;
+      const [subject] = SUBJECTS;
+      if (actor === undefined || subject === undefined) throw new Error("the plan has none");
+      await world.world.stores.pausedExecutions?.findOrCreateByStepKey({
+        ...pauseOf("pause-sole", `${subject.rootExecutionId}:sole:1:call-1`),
+        tenantId: subject.tenantId,
+        threadId: subject.threadId,
+        rootExecutionId: subject.rootExecutionId,
+        executionId: subject.rootExecutionId,
+        kind: PauseKind.Approval,
+        status: PauseStatus.Pending,
+        assignees: [actor.actorId],
+      });
+      const before = await world.world.rawRows();
+      await expect(
+        eraseDataIn(world.surface(), { tenantId: actor.tenantId, actorId: actor.actorId }),
+      ).rejects.toBeInstanceOf(ErasureBlockedByPausesError);
+      const after = await world.world.rawRows();
+      expect(
+        where(hitsOf(after, [{ subject: "actor", field: "actor", text: actor.actorId }])),
+        "a refused request anonymised nothing",
+      ).toStrictEqual(
+        where(hitsOf(before, [{ subject: "actor", field: "actor", text: actor.actorId }])),
+      );
+    }),
+});
+
+/** The fault cases for `target`. */
+export const erasureFaultCases = (target: ErasureContractTarget): readonly ErasureCase[] => [
+  ...Array.from({ length: STORE_COUNT }, (_, at) => crashCase(target, at)),
+  startCase(target),
+  againCase(target),
+  soleCase(target),
+];

@@ -54,7 +54,13 @@ export class EchoQuery {
   text!: string;
 }
 
-@Tool({ name: "echo-tool", description: "Echoes", input: EchoQuery, output: EchoQuery })
+@Tool({
+  name: "echo-tool",
+  description: "Echoes",
+  effect: "read-only",
+  input: EchoQuery,
+  output: EchoQuery,
+})
 export class EchoTool {
   execute(input: EchoQuery): Promise<EchoQuery> {
     return Promise.resolve(input);

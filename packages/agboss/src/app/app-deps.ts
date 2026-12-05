@@ -1,4 +1,7 @@
+import type { StartedBuild } from "../manifest/build-status.js";
+import { buildDepsOf, type OwnBuild } from "./own-build.js";
 import type { MeterProvider, TracerProvider } from "@opentelemetry/api";
+import type { BuildDrift } from "../turns/index.js";
 import { withChainedChildren } from "./pii-chain.js";
 import { type AssembledWorkflow } from "../workflow.js";
 import { historySourcesOf } from "./history-sources.js";
@@ -39,6 +42,7 @@ import {
   connectConfigured,
   mcpIdentityOf,
   observedBy,
+  clockPartsOf,
   treeDepsOf,
 } from "./app-deps-parts.js";
 import { tracingFor } from "./tracing-for.js";
@@ -49,9 +53,8 @@ import { componentsAtStart } from "./start-components.js";
 import { piiFor } from "./pii-parts.js";
 
 import type { ApplicationPiiKey } from "../application/application-pii.js";
-import type { Infrastructure } from "../infrastructure/contracts.js";
+import { businessClockOf, type Infrastructure } from "../infrastructure/contracts.js";
 import type { AuditLogWriter } from "./execution-leases.js";
-import type { Clock } from "../infrastructure/clock.js";
 import type { BranchScheduler } from "../flow/runtime/launch/branch-schedule.js";
 import type { ApplicationBudgets } from "../budgets/execution-budgets.js";
 import type { BudgetHandler } from "../budgets/budget.js";
@@ -76,11 +79,11 @@ export interface AppDeps extends AgentExecutionDeps<string> {
   /** Startup warnings, e.g. a config changed without a version bump. */
   readonly warnings: readonly string[];
   /**
-   * Writes the config snapshot and adds its drift warning to `warnings` (#747): run by the
-   * application once every component started — no store is called before its `onInit` —, already
-   * run for a workflow that starts its own components.
+   * Adds the drift warnings of this workflow to `warnings` (#747, #1465): the application's build registers once every
+   * component started — no store is called before its `onInit` — and tells which workflows' versions another build
+   * registered with another config hash.
    */
-  readonly rememberConfig: () => Promise<void>;
+  readonly warnDrift: (drift: readonly BuildDrift[]) => void;
   /** One line per model use: its provider, reasoning and caching (the startup log). */
   readonly models: readonly string[];
   /** The reply interpreters of its tree's channel roles (#267 PR 3): `app.resume({ reply })`. */
@@ -163,6 +166,9 @@ export interface BuildOptions extends AppDepsOptions {
  * list its container's instances go into.
  */
 export interface WorkflowDepsParts {
+  /** The instance's build (#1461), checked at start. */
+  readonly build?: StartedBuild;
+  readonly ownBuild?: OwnBuild;
   readonly infrastructure: Infrastructure;
   /** The application's instances in creation order; absent = this workflow runs its own hooks. */
   readonly created?: unknown[];
@@ -208,7 +214,6 @@ const budgetsOf = (
   listing: BudgetListing | undefined,
   container: { readonly get: <T>(token: Class<T>) => T },
   infrastructure: Infrastructure,
-  clock: Clock,
 ): ApplicationBudgets | undefined =>
   listing === undefined
     ? undefined
@@ -216,7 +221,7 @@ const budgetsOf = (
         ...listing,
         resolve: (budget) => container.get(budget as Class<BudgetHandler>),
         ledger: infrastructure.costLedger,
-        clock,
+        clock: businessClockOf(infrastructure), // a budget's day and month are the business time (#884)
       };
 
 /**
@@ -251,7 +256,7 @@ export async function createWorkflowDeps(
   const started = await appModelsFor(bundle, options, parts);
   const { gateway, pricing, ...models } = started;
   const lifecycle = lifecycleOf(options.container, parts.infrastructure, parts.created);
-  const services = servicesFor(bundle, gateway, contexts, lifecycle.options, pricing);
+  const services = servicesFor(bundle, gateway, contexts, lifecycle.options, pricing, clock);
   const { tools, config } = await startedModels(bundle, started, services, lifecycle);
   const connect = options.connectMcp ?? connectConfigured(options.transport);
   const mcp = await connect(bundle, config, env, mcpIdentityOf(contexts));
@@ -259,7 +264,7 @@ export async function createWorkflowDeps(
   const pii = piiFor(bundle, config, { gateway, pricing, services, contexts, env }, parts);
   const tracing = await tracingFor(options, pii.observability, config.name, parts);
   const components = componentsAtStart(bundle, services);
-  const budgets = budgetsOf(parts.budgets, components.container, parts.infrastructure, clock);
+  const budgets = budgetsOf(parts.budgets, components.container, parts.infrastructure);
   const own = ownNoticesOf(parts.notices);
   const deps = {
     config,
@@ -274,21 +279,21 @@ export async function createWorkflowDeps(
     ...components,
     pii,
     budgets,
+    ...buildDepsOf(parts),
     turns,
-    evaluation: evaluationFor(bundle, { turns, budgets }, gateway),
+    evaluation: evaluationFor({ turns, budgets }, gateway),
     tracing,
     contexts,
-    clock,
+    ...clockPartsOf(parts.infrastructure),
     replies: repliesFor(bundle, config, gateway, pricing, components.container),
-    ...observedBy(parts.observer, parts.infrastructure.logger, clock, pii.observability),
+    ...observedBy(parts.observer, parts.infrastructure, pii.observability),
     ...treeDepsOf(parts.infrastructure, withChainedChildren(parts, pii)), // #1150
     ...historyKeeperOf(historySourcesOf(parts, bundle), { clock, contexts, pii, answers: turns }),
     close: closeOf(parts.created === undefined ? lifecycle.created : undefined, mcp, tracing),
   };
-  const snapshot = configKeeperOf(deps);
-  // with an application its stores start later: it writes the snapshot then (#747)
-  await startedOwn(parts.created === undefined, lifecycle.created, [mcp, tracing], snapshot);
-  return own.made({ ...deps, models: models.summary, ...snapshot });
+  // with an application its stores start later: its build registers then (#747, #1465)
+  await startedOwn(parts.created === undefined, lifecycle.created, [mcp, tracing]);
+  return own.made({ ...deps, models: models.summary, ...configKeeperOf(deps) });
 }
 
 export { createAppDeps } from "./standalone-deps.js";

@@ -1,10 +1,10 @@
 import { ComponentKind } from "../records.js";
+import { boundedCode, codeSite, type CodeBound } from "../../../infrastructure/code-timeout.js";
 import { StepError } from "../../../core/error-families/step-errors.js";
 import type { ModelReadingMask } from "../../../pii/model-boundary.js";
 import type { Class } from "../../../components/injection.js";
 import { normalisePromptText } from "../../../components/prompt-render.js";
 import type { UsageRecord } from "../../../finops/usage.js";
-import { WorkflowFinishTextDto } from "../../../dto/standard/framework.js";
 import type { ArbiterClass } from "../../ast.js";
 import {
   answerMethodsOf,
@@ -15,17 +15,18 @@ import {
   type ModelArbiterOptions,
 } from "../../decorators/arbiter.js";
 import { declarationOf } from "../../decorators/declaration.js";
-import { Metadata } from "../../metadata.js";
 import { passesThrough } from "../errors.js";
 import type { ArbiterModels } from "./arbiter-call.js";
-import { runArbiterCall } from "./arbiter-live.js";
+import type { ModelCallBound } from "../../../components/model-call-bound.js";
+import { modelCallBoundOf, runArbiterCall } from "./arbiter-live.js";
+import { trackedAnswer } from "./arbiter-answers.js";
 import { observedJudging } from "./arbiter-events.js";
 
 /**
  * The arbiter of a branch (#279 AC12, #1282): run inside the branch, under its slot and in its
  * frame, on the answer its target gave — one `.arbitratedBy(A)` per launch. A code arbiter's
  * `@Arbitrate(…targets)` method gets the answer (tracked as given by that target); with
- * `ArbiterModel` injected it may ask its own model; a declarative arbiter asks its model with the
+ * an arbiter model injected it may ask its own model; a declarative arbiter asks its model with the
  * target's criterion. An arbiter that throws, returns something other than a boolean or whose model
  * does not answer fails the branch with `StepError.Arbiter` — never a rejection — carrying what its model
  * calls spent. A limit or a cancel passes through as it is, its spend handed to `keepSpend`. Once
@@ -42,6 +43,8 @@ export interface ArbiterDeps {
   readonly modelOf?: (arbiter: ArbiterClass) => ArbiterModels | undefined;
   /** Checks the execution's budgets before a model call, with what the check spent so far. */
   readonly beforeModelCall: (spent: readonly UsageRecord[]) => Promise<void>;
+  /** The cascade's timeout and the clock that counts it, for a code arbiter's method (#1462); none: no cut. */
+  readonly codeBound?: CodeBound;
   /** The launch's signal: aborted once the quorum is decided. */
   readonly signal: AbortSignal;
   /** How a model arbiter's model reads the answer (#708): the answering target's PII policies. */
@@ -90,26 +93,6 @@ function untilDecided(work: Promise<unknown>, signal: AbortSignal): Promise<unkn
 /** What a check ends with when its launch is decided before a model call it would make: its answer does not count. */
 class Abandoned extends Error {}
 
-/** The answer as the method reads it: tracked as given by its target (`Metadata.createdBy`, #1274). */
-function trackedAnswer(answer: unknown, target: Class): unknown {
-  if (typeof answer !== "object" || answer === null) return answer;
-  if (Metadata.has(answer)) return answer;
-  return Metadata.with(isTextAgent(target) ? asTextDto(answer) : answer, { createdBy: target });
-}
-
-/** A text agent (an `@Agent` without `output`) answers with its reply: a `WorkflowFinishTextDto` (#1283b). */
-const isTextAgent = (target: Class): boolean => {
-  const declaration = declarationOf(target);
-  return declaration?.kind === ComponentKind.Agent && declaration.options.output === undefined;
-};
-
-/** The reply `{ text }` as the class the method's parameter names, so `answer instanceof WorkflowFinishTextDto` holds. */
-function asTextDto(answer: object): object {
-  return answer instanceof WorkflowFinishTextDto
-    ? answer
-    : Object.assign(Object.create(WorkflowFinishTextDto.prototype) as object, answer);
-}
-
 /** The method judging `site`'s target, with that target. */
 function methodFor(arbiter: ArbiterClass, site: JudgedAnswer) {
   for (const method of answerMethodsOf(arbiter)) {
@@ -125,12 +108,15 @@ async function byCodeWithModel(
   run: () => unknown,
   spent: UsageRecord[],
   deps: ArbiterDeps,
+  bound: ModelCallBound | undefined,
 ): Promise<unknown> {
   // once the launch is decided it asks no more
   const metered = models.metered({
     spent,
     reading: deps.reading,
     beforeCall: async () => {
+      // the arbiter's `maxModelCalls` (#1462): the call past it is refused before any request
+      bound?.take();
       if (deps.signal.aborted) throw new Abandoned();
       await deps.beforeModelCall(spent);
     },
@@ -156,11 +142,17 @@ async function byCode(
   if (typeof judge !== "function") throw new TypeError(`${method.method} is not a method`);
   const answer = trackedAnswer(site.answer, target);
   const models = hasArbiterModel(options) ? deps.modelOf?.(arbiter) : undefined;
-  const run = (): unknown => Reflect.apply(judge, instance, [answer]);
+  // #1462: the method's code runs against the cascade's timeout: past it the branch fails as `StepError.CodeTimeout`
+  const bounded = (): Promise<unknown> =>
+    boundedCode(
+      codeSite(arbiterNameOf(arbiter), "arbiter", deps.codeBound ?? {}, options.timeout),
+      ComponentKind.Arbiter,
+      () => Reflect.apply(judge, instance, [answer]) as unknown,
+    );
   const passed =
     models === undefined
-      ? await untilDecided(Promise.resolve().then(run), deps.signal)
-      : await byCodeWithModel(models, run, spent, deps);
+      ? await untilDecided(bounded(), deps.signal)
+      : await byCodeWithModel(models, bounded, spent, deps, modelCallBoundOf(arbiter, options));
   // Stryker disable next-line BooleanLiteral: equivalent: a launch decided meanwhile ends the check whatever this arbiter said (`judgeAnswer` reads the signal first)
   if (passed === ABANDONED) return false;
   return booleanOf(passed, method.method);
@@ -216,7 +208,12 @@ async function judgeOnce(
       ? await byCode(arbiter, options, site, spent, deps)
       : await byModel(arbiter, options, site, spent, deps);
   } catch (error) {
-    if (passesThrough(error) || error instanceof StepError.Arbiter) throw error;
+    if (
+      passesThrough(error) ||
+      error instanceof StepError.Arbiter ||
+      error instanceof StepError.CodeTimeout
+    )
+      throw error;
     throw new StepError.Arbiter({
       arbiter: arbiterNameOf(arbiter),
       cause: error,

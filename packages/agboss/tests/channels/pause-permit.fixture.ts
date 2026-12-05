@@ -16,7 +16,7 @@ import {
 import { Application } from "../../src/application/application.js";
 import type { AnswerPermissionContext } from "../../src/channels/pause-contexts.js";
 import { Text, WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
-import { days, hours } from "../../src/units/index.js";
+import { days, hours, seconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import {
@@ -95,6 +95,8 @@ export class PermitRefunds {
 @Tool({
   name: "gated-refund-tool",
   description: "Refunds an order",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: PermitRefundDto,
   output: PermitRefundDoneDto,
   approval: GatedRefundToolApproval,
@@ -122,6 +124,8 @@ export class OwnerRefundToolApproval {}
 @Tool({
   name: "owner-refund-tool",
   description: "Refunds an order the owner confirmed",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: PermitRefundDto,
   output: PermitRefundDoneDto,
   approval: OwnerRefundToolApproval,
@@ -198,7 +202,11 @@ export class OwnerFinish {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   flow: [onStart(GatedStart).toAgent(GatedClerkAgent).toFinish(GatedFinish)],
-  defaults: { models: { temperature: 0 }, tools: { maxToolCalls: 2 } },
+  defaults: {
+    actions: { timeout: seconds(30) },
+    models: { maxTokens: 1000, temperature: 0 },
+    tools: { maxToolCalls: 2 },
+  },
   providers: [PermitPolicy, PermitRefunds],
 })
 export class GatedRefundWorkflow {}
@@ -208,12 +216,17 @@ export class GatedRefundWorkflow {}
   version: "1.0.0",
   historyTtl: Ttl.Forever,
   flow: [onStart(OwnerStart).toAgent(OwnerClerkAgent).toFinish(OwnerFinish)],
-  defaults: { models: { temperature: 0 }, tools: { maxToolCalls: 2 } },
+  defaults: {
+    actions: { timeout: seconds(30) },
+    models: { maxTokens: 1000, temperature: 0 },
+    tools: { maxToolCalls: 2 },
+  },
   providers: [PermitRefunds],
 })
 export class OwnerRefundWorkflow {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "silent-purchase-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

@@ -20,12 +20,13 @@ export class OptedOutEffects extends InMemoryFencedEffectRepository {
   static override readonly store: StoreDescriptor = {
     backend: undefined,
     leaseCheck: LeaseCheck.WithoutDoubleChargeProtection,
+    leaseCheckReason: "a test fixture: the lease is read outside the write",
   };
 }
 
 /**
  * `agboss check` fixture (#526 AC1, acceptance): the opt-out is not checked against the leases —
- * a warning, `[application.lease-check-not-atomic]`, an error under `--strict`.
+ * a warning, `[application.lease-check-not-atomic]`, promoted by `language: { warnings: error }`.
  */
 @Application({
   modelProvider: TestModelProvider,

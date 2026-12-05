@@ -118,7 +118,10 @@ describe("#1356: the fence and the cancel are read again after the work", () => 
       await Promise.resolve();
       connection
         .requireTransaction()
-        .prepare("UPDATE execution_leases SET cancel_requested_at = 1")
+        .prepare(
+          `INSERT INTO agboss_tree_fences (tenant_id, root_execution_id, cancel_requested_at)
+           SELECT tenant_id, root_execution_id, 1 FROM execution_leases`,
+        )
         .run();
       return "late";
     });

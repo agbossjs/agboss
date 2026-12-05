@@ -1,5 +1,4 @@
 import { Window2Memory } from "../../helpers/window-memory.js";
-import { TokenLimit } from "../../../src/config/types.js";
 import { Workflow } from "../../../src/flow/decorators/workflow.js";
 import type { Class } from "../../../src/components/injection.js";
 import type { ToolHandlerClass } from "../../../src/components/decorators.js";
@@ -22,7 +21,7 @@ import { PricedTestModelProvider } from "../priced-test-model-provider.js";
   historyTtl: Ttl.Forever,
   flow: testPaths,
   defaults: {
-    models: { temperature: 0, maxTokens: TokenLimit.ModelMax, cache: true },
+    models: { temperature: 0, maxTokens: 1000, cache: true },
     tools: { maxToolCalls: 3 },
   },
   memory: Window2Memory,
@@ -70,6 +69,7 @@ export function toolWorkflowOf(options: ToolWorkflowOptions): Class {
       .toAgent(ToolAlpha)
       .toFinish(TestAnswer)],
     defaults: {
+      models: { maxTokens: 1000 },
       tools: { maxToolCalls: 3 },
       router: { model: "typesafe/jev-test" },
     },

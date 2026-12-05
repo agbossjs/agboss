@@ -217,7 +217,7 @@ describe("#1313b: the provider a component resolved to says what its model is", 
   const gateway = partialGateway as FlowRouterFactoryDeps["gateway"];
   const deps: FlowRouterFactoryDeps = {
     gateway,
-    chatDefaults: { temperature: 0 },
+    chatDefaults: { temperature: 0, maxTokens: 1000 },
     chatModelSettings: (model) => ({ model }),
   };
 

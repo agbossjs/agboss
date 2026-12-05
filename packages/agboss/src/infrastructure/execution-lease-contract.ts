@@ -1,8 +1,26 @@
+import type {
+  ErasureCancelOutcome,
+  ErasureJob,
+  ErasureOpen,
+  ActorRewriteRecord,
+  ErasureScope,
+  ErasureStatus,
+  ScopedTreePage,
+  TreeKeys,
+} from "./execution-erasure.js";
 import type { Milliseconds } from "../units/index.js";
 import type { InterruptMode } from "../app/interrupt-types.js";
 import type { NewStatusTransition } from "../turns/index.js";
 import type { ExecutionTree } from "./execution-tree.repository.js";
 import { waitOf } from "./clock.js";
+import type {
+  FrameworkHold,
+  FrameworkHoldRequest,
+  HeldTreePage,
+  HeldTreeQuery,
+} from "./execution-hold.js";
+
+export type { FrameworkHold, FrameworkHoldRequest, HeldTreePage, HeldTreeQuery };
 
 export { optsOutOfLeaseCheck, storeDescriptorOf } from "./store-descriptor.js";
 
@@ -56,6 +74,14 @@ export interface ExecutionIdentity {
   readonly executionId: string;
   /** The tenant it was made for (kept, never part of the key). */
   readonly tenantId: string;
+  /**
+   * Where an erasure finds the tree (#1471): the owner and the thread it is started for, and — for a
+   * child or a recursion level — the root it belongs to (absent: the id is a root's). The claim
+   * refuses a start an erasure blocks (`ErasureInProgressError`) in its own transaction.
+   */
+  readonly ownerId?: string | undefined;
+  readonly threadId?: string | undefined;
+  readonly rootExecutionId?: string | undefined;
 }
 
 /** Who held a lease that expired before another `acquire` took it over (#501). */
@@ -98,8 +124,10 @@ export enum LeaseCheck {
   /**
    * The explicit opt-out: the lease is read outside the write's transaction, maybe on another
    * backend — so a holder whose lease was just taken over can still write. **No protection against
-   * a double charge or a second owner's write.** Not checked at assembly; the start warns
-   * `[application.lease-check-not-atomic]` (an error under `agboss check --strict`).
+   * a double charge or a second owner's write.** Not checked at assembly. It takes a `leaseCheckReason`
+   * (Decision 104): without one, assembly fails `[application.lease-check-not-atomic]` (exit 3); with
+   * one, the start warns it (an error under `language: { warnings: error }`) and `agboss describe`
+   * prints the reason — P2 and P3 do not hold on that store.
    */
   WithoutDoubleChargeProtection = "without-double-charge-protection",
 }
@@ -108,23 +136,32 @@ export enum LeaseCheck {
  * What a store class declares about its rows (#526, #825: `static store`, one descriptor in place of
  * separate statics) — read by assembly, `storeConformance` and the unit runners.
  */
-export interface StoreDescriptor {
-  /**
-   * The backend the store's rows live in: `"<kind>"` or `"<kind>:<database>"` — `"postgres"`,
-   * `"postgres:billing"` for a second database of one kind. Two stores share one transactional
-   * backend exactly when they declare the same text: a listed fenced-effect or outbound-call store
-   * checks the lease in its own transaction, so its `backend` must be its lease store's
-   * (`[application.store-backend-mismatch]`, `[application.store-backend-undeclared]`); a unit
-   * runner holds its lease in the lease store of that backend. `undefined`: undeclared.
-   */
-  readonly backend: string | undefined;
-  /**
-   * How a fenced-effect or an outbound-call store checks the lease against its write: `Atomic` (the
-   * default when absent, checked at assembly) or the opt-out `WithoutDoubleChargeProtection`, which
-   * names what is lost. A lease store has no lease to check: it leaves it out.
-   */
-  readonly leaseCheck?: LeaseCheck;
-}
+export type StoreDescriptor =
+  | {
+      /**
+       * The backend the store's rows live in: `"<kind>"` or `"<kind>:<database>"` — `"postgres"`,
+       * `"postgres:billing"` for a second database of one kind. Two stores share one transactional
+       * backend exactly when they declare the same text: a listed fenced-effect or outbound-call store
+       * checks the lease in its own transaction, so its `backend` must be its lease store's
+       * (`[application.store-backend-mismatch]`, `[application.store-backend-undeclared]`); a unit
+       * runner holds its lease in the lease store of that backend. `undefined`: undeclared.
+       */
+      readonly backend: string | undefined;
+      /**
+       * `Atomic`: the lease is checked in the write's own transaction (the default when absent, checked at
+       * assembly). A lease store has no lease to check: it leaves it out.
+       */
+      readonly leaseCheck?: LeaseCheck.Atomic;
+      readonly leaseCheckReason?: never;
+    }
+  | {
+      /** The backend, as in the atomic form. */
+      readonly backend: string | undefined;
+      /** The explicit opt-out: it names what is lost, and `leaseCheckReason` says why (Decision 104). */
+      readonly leaseCheck: LeaseCheck.WithoutDoubleChargeProtection;
+      /** Why this store checks the lease outside its write: required, non-empty, printed by `agboss describe`. */
+      readonly leaseCheckReason: string;
+    };
 
 /**
  * Infrastructure (#265, Q58): one lease per execution tree, keyed by `(tenantId,
@@ -284,8 +321,110 @@ export abstract class ExecutionLeaseRepository {
    */
   abstract unpause(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
 
-  /** The tree's external pause and its fence (#1341c), from its own lease row. */
+  /** The tree's external pause and its fence (#1341c), and its framework hold (#1458), from its own fence row. */
   abstract pauseOf(tree: ExecutionTree): Promise<PauseMarks>;
+
+  /**
+   * Freezes the tree with the framework's hold (#1458, `frameworkHold`): its own slot beside an
+   * operator's pause, on the tree's fence row (a seed row before the first `acquire`), durable once this
+   * resolves. With the hold raised, `fencedThroughToken` becomes `GREATEST(itself, the root lease's
+   * current token)` in the same step (`InterruptMode.Immediate`): a write of the tree's root lease at
+   * that token or below is refused — a stale step in flight is fenced —, and a `reclaim` while the hold
+   * is set inherits the fence. `holdEpoch` rises by one and `heldAt` is the store's clock, only when this
+   * call raised the hold: a repeat on a held tree changes nothing and returns the hold as it is (the
+   * first reason stays). The thread's history row, when given, is written in the same transaction, once.
+   */
+  abstract raiseFrameworkHold(
+    tree: ExecutionTree,
+    request: FrameworkHoldRequest,
+    transition?: NewStatusTransition,
+  ): Promise<FrameworkHold>;
+
+  /**
+   * Latches the start of a lift of the tree's framework hold (#1458, `app.liftHold`): `lift_at =
+   * COALESCE(lift_at, now)` on the hold row, durable once this resolves — a lift that died half way and is
+   * retried reads the very same `liftAt`, so the time a hold took (`liftAt - heldAt`) is never counted twice
+   * nor longer. Returns the hold with its `liftAt`; `undefined` for a tree that is not held. The hold stays
+   * set (and the tree frozen) until `clearFrameworkHold`.
+   */
+  abstract latchHoldLift(tree: ExecutionTree): Promise<FrameworkHold | undefined>;
+
+  /**
+   * Clears the tree's framework hold (#1458): the hold's reason, build, `heldAt` and `liftAt` are removed in
+   * one step with the thread's history row, once; `holdEpoch` stays (it only rises) and so does the fence
+   * (`fencedThroughToken` is lifted only by a lease at a higher token). A tree not held is a no-op, no
+   * history row either. Called when a lift completes and when a held tree ends (`app.stop`, `app.cancelHeld`).
+   */
+  abstract clearFrameworkHold(tree: ExecutionTree, transition?: NewStatusTransition): Promise<void>;
+
+  /**
+   * The trees the framework holds (#1458), in the order of `(tenantId, rootExecutionId)`: one page of at
+   * most `limit`, after the cursor, filtered by tenant, reason and build. What `app.listHeld`, the held
+   * gauge and the health component read.
+   */
+  abstract listFrameworkHolds(query: HeldTreeQuery): Promise<HeldTreePage>;
+
+  /**
+   * Opens an erasure request (#1471, ADR-0037): in one transaction, the durable job and — for a
+   * tenant, an owner or a thread — the block that refuses `claimExecutionId` for its keys. An
+   * unfinished request for the same selector is returned as it is (one job, one report).
+   */
+  abstract openErasure(request: ErasureOpen): Promise<ErasureJob>;
+
+  /**
+   * The rewrite of an anonymised actor of the tenant under one of the lookup hashes (the current key's first, then
+   * the previous one's, #1471): its pseudonym and whether its organisation goes too; `undefined` when none.
+   */
+  abstract actorRewriteOf(
+    tenantId: string,
+    lookupHashes: readonly string[],
+  ): Promise<ActorRewriteRecord | undefined>;
+
+  /** The request by its id; `undefined` when unknown. */
+  abstract erasureJobOf(jobId: string): Promise<ErasureJob | undefined>;
+
+  /** Up to `limit` requests not completed, oldest first: what the recovery sweep finishes and `agboss erase status` shows. */
+  abstract unfinishedErasures(limit: number): Promise<readonly ErasureJob[]>;
+
+  /**
+   * Takes the runner's lease on a request for `duration` (the store's clock): `undefined` while
+   * another runner's lease is live or the request is complete; else the job with its epoch raised, so
+   * a runner that was taken over is refused by `saveErasureState` and `finishErasure`.
+   */
+  abstract claimErasure(jobId: string, duration: Milliseconds): Promise<ErasureJob | undefined>;
+
+  /** Saves what the runner has done, if its epoch is still the job's and its lease live; `false` otherwise. */
+  abstract saveErasureState(
+    job: ErasureJob,
+    next: { readonly status: ErasureStatus; readonly state: string },
+    duration: Milliseconds,
+  ): Promise<boolean>;
+
+  /** Completes the request and releases its block in one transaction, if the runner's epoch is current; `false` otherwise. */
+  abstract finishErasure(job: ErasureJob, report: string): Promise<boolean>;
+
+  /**
+   * Calls a request off (#1453 decision 116), atomically: only a request still in phase 1 (`Blocked`) becomes
+   * `Cancelled` and releases its block; in phase 2 (`Erasing`) or completed it is refused, an unknown id says so.
+   * The runner's epoch is raised, so a runner still draining finds its next save refused.
+   */
+  abstract cancelErasure(jobId: string): Promise<ErasureCancelOutcome>;
+
+  /** One page of the trees a scope reaches, ordered by root execution id, from their fence rows. */
+  abstract treesOfScope(
+    scope: ErasureScope,
+    page: { readonly after?: string | undefined; readonly limit: number },
+  ): Promise<ScopedTreePage>;
+
+  /**
+   * Phase 2's mark (#1471): `erased_at` on the tree's fence row, irreversible, in a transaction of
+   * that row alone, with the free-text pause reason cleared; `true` when this call set it. The owner and
+   * thread the tree is known by (a run the record store ties to the scope) are kept on the row where it has
+   * none, so a crashed erasure finds the tree again by its keys.
+   */
+  abstract markErased(
+    tree: ExecutionTree & Pick<TreeKeys, "ownerId" | "threadId">,
+  ): Promise<boolean>;
 
   /**
    * Both marks of the tree's lease row in one read (#1341b): what a take of the lease asks, so a
@@ -316,6 +455,8 @@ export interface PauseRequest {
 
 /** A tree's external pause (#1341c): the mark while it is set, and the fence that outlives it. */
 export interface PauseMarks {
+  /** Present while the framework holds the tree (#1458): its own slot, beside `pause`. */
+  readonly hold?: FrameworkHold;
   /** Present while the tree is paused from outside. */
   readonly pause?: { readonly reason?: string; readonly mode: InterruptMode };
   /** The highest token of the tree's root lease an `Immediate` pause fenced; never lowered. */

@@ -1,10 +1,11 @@
 import { defineFamily, type ErrorVariant, type FamilyConstructor } from "./family.js";
-import type { CancelFencedFacts } from "./run-error-facts.js";
+import type { CancelFencedFacts, HeldVariant, HoldUndoBlockedVariant } from "./run-error-facts.js";
 import type { KeyTextRule } from "../key-text-rule.js";
 import {
   cancelFencedMessageOf,
   compensationFailedMessageOf,
   duplicateExecutionIdMessageOf,
+  erasedMessageOf,
   incompatibleResumeMessageOf,
   invalidMintedIdMessageOf,
   invalidThreadIdMessageOf,
@@ -16,8 +17,11 @@ import type { ResumeVersions } from "../../run/resume-guard.js";
 /** The kinds of `ExecutionError`: `switch (error.kind)` is exhaustive. */
 export enum ExecutionErrorKind {
   CancelFenced = "cancel-fenced",
+  Erased = "erased",
   Fenced = "fenced",
   ExternallyPaused = "externally-paused",
+  Held = "held",
+  HoldUndoBlocked = "hold-undo-blocked",
   AlreadyTerminal = "already-terminal",
   IncompatibleResume = "incompatible-resume",
   UnknownThread = "unknown-thread",
@@ -37,8 +41,11 @@ export enum ExecutionErrorKind {
 /** An execution or a thread could not be started, continued or settled. `Fenced` is a hand-over (as are `ExecutionLeaseLostError` and `ApplicationStoppingError`, standalone classes); `CancelFenced` is a cancel: both reach no `.onError`. */
 export type ExecutionError =
   | ExecutionError.CancelFenced
+  | ExecutionError.Erased
   | ExecutionError.Fenced
   | ExecutionError.ExternallyPaused
+  | ExecutionError.Held
+  | ExecutionError.HoldUndoBlocked
   | ExecutionError.AlreadyTerminal
   | ExecutionError.IncompatibleResume
   | ExecutionError.UnknownThread
@@ -62,6 +69,9 @@ export declare namespace ExecutionError {
     "execution.cancelled.fenced"
   > &
     CancelFencedFacts;
+  /** The execution's tree was erased (#1336, ADR-0037) and every write of it is refused for good: no hand-over (another instance cannot continue it) and no cancel (no undo runs), and no `.onError` takes it. */
+  export type Erased = ErrorVariant<ExecutionErrorKind.Erased, "execution.erased"> &
+    CancelFencedFacts;
   /** An external system refused a write of this execution. */
   export type Fenced = ErrorVariant<ExecutionErrorKind.Fenced, "execution.lease-lost.fenced"> & {
     readonly scopeKey: string;
@@ -75,6 +85,14 @@ export declare namespace ExecutionError {
     ExecutionErrorKind.ExternallyPaused,
     "execution.externally-paused"
   >;
+  /** The framework holds the execution (#1458): `app.resume` of its pause is refused until an operator lifts the hold (`app.liftHold`). */
+  export type Held = HeldVariant;
+  /**
+   * `app.cancel` of a held execution could not undo it (#1458): its checkpoint is unreadable (#1401, no key opens
+   * it) or an undo step is incompatible with the running build — nothing was changed, the checkpoint and the hold
+   * are as they were and `forgetTree` did not run. `app.stop` overrides the hold when the key is lost for good.
+   */
+  export type HoldUndoBlocked = HoldUndoBlockedVariant;
   /** The execution already ended. */
   export type AlreadyTerminal = ErrorVariant<
     ExecutionErrorKind.AlreadyTerminal,
@@ -91,6 +109,8 @@ export declare namespace ExecutionError {
     readonly paused: ResumeVersions;
     /** What this application runs. */
     readonly current: ResumeVersions;
+    /** Why the relation between the two builds' snapshots refuses it (#1465): `[resume.…]` lines by node and field, never a value. */
+    readonly problems?: readonly string[];
   };
   /** No such thread. */
   export type UnknownThread = ErrorVariant<
@@ -166,8 +186,11 @@ export const ExecutionError: FamilyConstructor<
   ExecutionError,
   {
     CancelFenced: ExecutionError.CancelFenced;
+    Erased: ExecutionError.Erased;
     Fenced: ExecutionError.Fenced;
     ExternallyPaused: ExecutionError.ExternallyPaused;
+    Held: ExecutionError.Held;
+    HoldUndoBlocked: ExecutionError.HoldUndoBlocked;
     AlreadyTerminal: ExecutionError.AlreadyTerminal;
     IncompatibleResume: ExecutionError.IncompatibleResume;
     UnknownThread: ExecutionError.UnknownThread;
@@ -189,8 +212,11 @@ export const ExecutionError: FamilyConstructor<
   kinds: ExecutionErrorKind,
   variants: {
     CancelFenced: [cancelFencedMessageOf, "execution.cancelled.fenced"],
+    Erased: [erasedMessageOf, "execution.erased"],
     Fenced: ["an external system refused a write of this execution", "execution.lease-lost.fenced"],
     ExternallyPaused: ["the execution is paused from outside"],
+    Held: ["the execution is held by the framework"],
+    HoldUndoBlocked: ["the held execution cannot be undone: its checkpoint is unreadable"],
     AlreadyTerminal: ["the execution already ended"],
     IncompatibleResume: [incompatibleResumeMessageOf],
     UnknownThread: ["no such thread"],

@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { type AgentsConfigOf } from "../../src/config/types.js";
-import { TokenLimit } from "../../src/config/types.js";
 import { checkModelUses, resolutionProblems } from "../../src/models/check.js";
 import { secret } from "../../src/environments/secret.js";
-import { seconds } from "../../src/units/index.js";
+import { seconds, minutes } from "../../src/units/index.js";
 import {
   DecisionsDriver,
   ModelCost,
@@ -93,7 +92,7 @@ describe("AC6: fail fast — settings must fit their models, all problems at onc
           model: "local/llama",
           modelProvider: LOCAL,
           description: "l",
-          maxTokens: TokenLimit.ModelMax,
+          maxTokens: 1000,
         },
       }),
     ).toEqual([]);
@@ -197,12 +196,12 @@ describe("AC6: fail fast — settings must fit their models, all problems at onc
         modelProvider: OPENROUTER,
         description: "w",
         temperature: 0,
-        thinking: "xhigh",
+        thinking: Reasoning.on({ effort: ReasoningEffort.ExtraHigh, budget: { tokens: 2000 } }),
       },
     });
 
     expect(problems.find((p) => p.key === "agents.writer.thinking")).toMatchObject({
-      value: "on(effort xhigh)",
+      value: "on(effort xhigh, budget 2000 tokens)",
       supported: "efforts high, medium, low, minimal; budget yes; effort with budget no",
     });
   });
@@ -220,7 +219,7 @@ describe("AC6: fail fast — settings must fit their models, all problems at onc
             model: "plain/model",
             modelProvider: OPENROUTER,
             description: "p",
-            thinking: "low",
+            thinking: { budgetTokens: 2000 },
             cache: PromptCaching.on({
               retention: CacheRetention.OneDay,
               cachedParts: [CachedPart.Tools],
@@ -262,6 +261,8 @@ describe("AC6: fail fast — settings must fit their models, all problems at onc
       resolutionProblems(uses, listed)
         .filter((p) => p.code === "model.incompatible-provider")
         .map((p) => [p.key, p.supported]),
-    ).toEqual([["agents.c", `${DECISIONS} does not serve chat models`]]);
+    ).toEqual([
+      ["agents.c", `${DECISIONS} does not serve chat models (it is a decisions provider)`],
+    ]);
   });
 });

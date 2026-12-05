@@ -61,6 +61,7 @@ export class RoutedChargeWorkflowStart {}
 export class OrderRouter {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "routed-charge-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

@@ -174,7 +174,7 @@ async function expiredPause(
     pause.tenantId,
     pause.pauseId,
     expiry,
-    parts.clock.now(),
+    (parts.business ?? parts.clock).now(),
     recipientsIn(stores, pause),
   );
   if (applied === undefined) return false;

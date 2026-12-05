@@ -14,6 +14,8 @@ import { ReleaseOnboardingSlotAction } from "./release-onboarding-slot.action.js
 @Action({
   name: "book-onboarding-slot-action",
   description: "Books the candidate's onboarding slot in the HR calendar",
+  effect: "at-least-once",
+  reason: "the HR calendar books by the step's idempotency key, so a repeat books one slot",
   input: { offer: RegisteredOfferDto },
   output: OnboardingSlotDto,
   compensateWith: ReleaseOnboardingSlotAction,

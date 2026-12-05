@@ -7,7 +7,7 @@ import {
   ExecutionContext,
   Injectable,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   PiiKind,
   PiiPolicy,
@@ -118,6 +118,7 @@ export class RefundLedger {
 @Tool({
   name: "get-order-tool",
   description: "An order's status",
+  effect: "read-only",
   input: OrderQueryDto,
   output: OrderInfoDto,
 })
@@ -130,6 +131,7 @@ export class GetOrderTool {
 @Tool({
   name: "refund-tool",
   description: "Refunds an order",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: RefundRequestDto,
   output: RefundDoneDto,
   deps: [RefundLedger],
@@ -146,6 +148,7 @@ export class RefundTool {
 @Tool({
   name: "delete-order-tool",
   description: "Deletes an order",
+  effect: "read-only",
   input: OrderQueryDto,
   output: OrderInfoDto,
 })
@@ -184,6 +187,7 @@ export class DeskWorkflowFinish {}
 export class HandOverWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "eval-desk-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -233,14 +237,15 @@ export class RefundRecordedJudge {
 
 /** A model judge of the desk's answer (never of a hand-over): its chat model says "yes" or not. */
 @Judge({
+  maxModelCalls: 4,
   name: "answer-grounded-judge",
   description: "The answer says what the tools found",
   model: "test/judge",
   output: DeskAnswerDto,
-  deps: [JudgeModel],
+  deps: [JudgeChatModel],
 })
 export class AnswerGroundedJudge implements JudgeHandler<DeskAnswerDto> {
-  constructor(private readonly judgeModel: JudgeModel) {}
+  constructor(private readonly judgeModel: JudgeChatModel) {}
 
   async judge({ output }: JudgeInput<DeskAnswerDto>): Promise<JudgeVerdict> {
     const answer = await this.judgeModel.invoke(`Is this grounded? ${output.text}`);
@@ -265,8 +270,9 @@ export class EvalEmailPiiPolicy {}
     apiKey: secret("EVAL_DESK_API_KEY"),
   }),
   timeout: seconds(5),
+  maxStreamDuration: minutes(5),
   cost: ModelCost.fromResponse(),
-  reasoning: Reasoning.modelDecides(),
+  reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
   circuitBreakerPolicy: CircuitBreakerPolicy.fixed({
     failureThreshold: 3,

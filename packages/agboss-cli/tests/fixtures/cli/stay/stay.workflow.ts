@@ -12,6 +12,7 @@ import { TEST_BUDGETS } from "../../../../../agboss/tests/flow/fixtures/budgets.
 import { onStart } from "../../../../../agboss/tests/flow/fixtures/paths.js";
 import { BookingDto as HotelBookingDto, HotelWorkflowStart } from "./hotel.workflow.js";
 import { TestModelProvider } from "../../../../../agboss/src/testing/test-model-provider.js";
+import { seconds } from "@agboss/core/units";
 
 export class BookingDto {
   @Text({ prompt: "the stay confirmed" })
@@ -19,8 +20,10 @@ export class BookingDto {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "confirm-action",
   description: "Confirms the stay",
+  effect: "read-only",
   input: { booking: HotelBookingDto },
   output: BookingDto,
 })
@@ -37,11 +40,9 @@ export class StayWorkflowFinish {}
   name: "stay-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
-  flow: [
-    onStart(HotelWorkflowStart)
-      .toAction(ConfirmAction)
-      .toFinish(StayWorkflowFinish),
-  ],
+  flow: [onStart(HotelWorkflowStart)
+    .toAction(ConfirmAction)
+    .toFinish(StayWorkflowFinish)],
 })
 export class StayWorkflow {}
 

@@ -34,7 +34,11 @@ const sourcesOf = (changes: Partial<RetentionSources> = {}) => {
   };
   const stores = {
     meshRequests: store("deleteExpired"),
-    executionHistory: store("deleteExpired"),
+    executionHistory: {
+      ...store("deleteExpired"),
+      // the header rows of executions that no longer run (#1030): none here
+      query: vi.fn(() => Promise.resolve({ items: [] })),
+    },
     fencedEffects: store("deleteExpired"),
     auditLog: {
       ...store("deleteExpired"),

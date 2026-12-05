@@ -98,7 +98,7 @@ interface ChildrenCase {
 
 /** Where an execution stands in its tree: the workflows above it, its own, its depth from 1. */
 interface Place {
-  readonly above: readonly Class[];
+  readonly above: ReadonlySet<Class>;
   readonly self: Class;
   readonly depth: number;
   /** The limits of each workflow as the profiles leave them: a child's are read here, not from its decorator. */
@@ -140,9 +140,10 @@ function widthOf(edge: FlowEdge): Width {
 /** The worst case of one execution of a child workflow: its worst start's. */
 function childCaseOf(workflow: Class, at: Place): WorstCase | undefined {
   const declaration = declarationOf(workflow);
-  if (declaration?.kind !== ComponentKind.Workflow || at.above.includes(workflow)) return undefined;
+  if (declaration?.kind !== ComponentKind.Workflow || at.above.has(workflow)) return undefined;
   const { graph } = walkFlow(declaration.options.flow, workflow);
-  const below = { ...at, above: [...at.above, workflow], self: workflow, depth: at.depth + 1 };
+  const above = new Set([...at.above, workflow]);
+  const below = { ...at, above, self: workflow, depth: at.depth + 1 };
   const cases = worstCasesBelow(graph, at.limitsOf(workflow), below);
   return cases.reduce<WorstCase | undefined>(
     (worst, next) => (worst === undefined || next.executions > worst.executions ? next : worst),
@@ -155,9 +156,9 @@ function childCaseOf(workflow: Class, at: Place): WorstCase | undefined {
  * last level (`maxDepth`), where a recursive launch is never offered or fails before it starts.
  */
 function recursiveCaseOf(at: Place, maxDepth: number | undefined): WorstCase | undefined {
-  const { self } = at;
   if (maxDepth === undefined || at.depth >= maxDepth) return undefined;
-  return childCaseOf(self, { ...at, above: at.above.filter((above) => above !== self) });
+  const above = new Set([...at.above].filter((other) => other !== at.self));
+  return childCaseOf(at.self, { ...at, above });
 }
 
 /** Every child execution one call of `start` can launch (#263), itself included (#264). */
@@ -244,7 +245,7 @@ export function worstCasesOf(
   self: Class,
   limitsOf: ExecutionLimitsOf,
 ): readonly WorstCase[] {
-  return worstCasesBelow(graph, limits, { above: [], self, depth: 1, limitsOf });
+  return worstCasesBelow(graph, limits, { above: new Set(), self, depth: 1, limitsOf });
 }
 
 /** The start log's line (#261): `Worst case of one x-workflow-start call: 1 workflow execution, …`. */

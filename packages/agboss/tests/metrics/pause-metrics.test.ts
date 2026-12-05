@@ -298,6 +298,7 @@ describe("#943 AC2: the sites that close without a request", () => {
       timeoutChanged: (pause) => told.push(`timeout-changed ${pause.pauseId}`),
       reassigned: (pause) => told.push(`reassigned ${pause.pauseId}`),
       answerNotTaken: (pause) => told.push(`not-taken ${pause.pauseId} ${pause.resolution ?? "?"}`),
+      pollFailed: (pause) => told.push(`poll-failed ${pause.pauseId}`),
     };
   }
 

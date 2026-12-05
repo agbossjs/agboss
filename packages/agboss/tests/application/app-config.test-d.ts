@@ -36,11 +36,15 @@ describe("#834 AC1: one retention group", () => {
   it("the group has exactly its fields, each a Milliseconds", () => {
     expectTypeOf<ApplicationOptions["retention"]>().toEqualTypeOf<RetentionOptions | undefined>();
     expectTypeOf<keyof RetentionOptions>().toEqualTypeOf<
-      "pauseRecords" | "executionRecords" | "auditLog" | "costLedgerEntries"
+      "pauseRecords" | "executionRecords" | "auditLog" | "costLedgerEntries" | "idleThreadTtl"
     >();
     expectTypeOf<
-      Required<RetentionOptions>[keyof RetentionOptions]
+      Required<RetentionOptions>[Exclude<keyof RetentionOptions, "idleThreadTtl">]
     >().toEqualTypeOf<Units.Milliseconds>();
+    // #1030: the idle-thread fallback is a duration or Ttl.Forever
+    expectTypeOf<RetentionOptions["idleThreadTtl"]>().toEqualTypeOf<
+      Units.Milliseconds | Units.Ttl.Forever | undefined
+    >();
   });
 });
 

@@ -24,7 +24,7 @@ export interface ModelCheckOptions {
   readonly transports?: Pick<TransportResolver, "instanceOf">;
   /**
    * Also each provider's host routing against the endpoints of every model it serves (#395 PR 6:
-   * OpenRouter's pinned hosts and quantizations) — `agboss check --models` only, never at startup.
+   * OpenRouter's pinned hosts and quantizations) — `agboss gate check --models` only, never at startup.
    */
   readonly endpoints?: boolean;
 }
@@ -162,7 +162,7 @@ async function fallbackInputs(
 /**
  * Checks every model use against what its provider says the model supports — **all** problems at
  * once, each with the setting's key, its value, the model and what the model supports. Nothing is
- * replaced by a nearby setting. Runs at startup and in `agboss check --models`, before any model call.
+ * replaced by a nearby setting. Runs at startup and in `agboss gate check --models`, before any model call.
  */
 export async function checkModelUses(
   uses: readonly ModelUse[],

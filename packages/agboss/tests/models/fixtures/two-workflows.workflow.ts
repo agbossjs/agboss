@@ -1,7 +1,6 @@
 import { Window1Memory } from "../../helpers/window-memory.js";
 import {
   Agent,
-  TokenLimit,
   Workflow,
   WorkflowFinish,
   WorkflowStart,
@@ -18,11 +17,13 @@ import {
   TestOpenRouterProvider,
   TestDecisionsProvider,
 } from "../providers.fixture.js";
+import { seconds } from "../../../src/units/index.js";
 
 /** #266 AC8: `agboss check --models` on one workflow checks every model of its application. */
 
 const defaults = {
-  models: { temperature: 0, maxTokens: TokenLimit.ModelMax },
+  actions: { timeout: seconds(30) },
+  models: { temperature: 0, maxTokens: 1000 },
 } as const;
 
 @WorkflowFinish({

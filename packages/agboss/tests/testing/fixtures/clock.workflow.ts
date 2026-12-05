@@ -101,6 +101,7 @@ export class Query {
 @Tool({
   name: "stamp-tool",
   description: "The time",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Query,
   deps: [StampService],
@@ -119,6 +120,7 @@ export class Stamp {
 @Tool({
   name: "slow-lookup-tool",
   description: "Looks something up, slowly",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Query,
   timeout: seconds(5),
@@ -168,7 +170,11 @@ const flow = [onStart(ClockWorkflowStart)
   .toAgent(ClockClerk)
   .toFinish(ClockReceiptWorkflowFinish)];
 
-const defaults = { models: { maxTokens: 100, temperature: 0 }, tools: { maxToolCalls: 4 } };
+const defaults = {
+  actions: { timeout: seconds(30) },
+  models: { maxTokens: 100, temperature: 0 },
+  tools: { maxToolCalls: 4 },
+};
 
 @Workflow({
   name: "clock-workflow",

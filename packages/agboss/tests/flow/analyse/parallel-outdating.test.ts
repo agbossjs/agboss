@@ -14,6 +14,7 @@ import type { PathSource } from "../../../src/flow/ast.js";
 import type { PathBuilder } from "../../../src/flow/path-builder.js";
 import { CritiqueDto, PlanDto, ResearchDto } from "../fixtures/review-dtos.js";
 import { inline, Ttl } from "../../../src/index.js";
+import { seconds } from "../../../src/units/index.js";
 
 /**
  * #271 AC9 (rule 10, S13), built by #273 PR 1: a parallel branch sees the scope at the launch, and a
@@ -102,8 +103,10 @@ class CompanyPlannerAgent {}
 class CompaniesAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "replan-action",
   description: "Writes a new plan",
+  effect: "read-only",
   input: { plan: PlanDto },
   output: PlanDto,
 })
@@ -114,8 +117,10 @@ class ReplanAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "research-action",
   description: "Researches the plan",
+  effect: "read-only",
   input: { plan: PlanDto },
   output: ResearchDto,
 })
@@ -145,6 +150,7 @@ let count = 0;
 function errorsOf(flow: WorkflowOptions["flow"]): readonly { code: string; message: string }[] {
   count += 1;
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: `outdating-case-${String(count)}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,

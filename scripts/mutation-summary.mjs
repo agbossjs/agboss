@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A mutation report (Stryker's JSON, packages/agboss/reports/mutation/<shard>.json) as text an agent can read:
+// A mutation report (Stryker's JSON, packages/agboss/reports/mutation/<shard>.json, or the CLI's packages/agboss-cli/reports/mutation/cli-<shard>.json) as text an agent can read:
 // the score, the counts by status and the Survived / NoCoverage mutants as `file:line mutator -> replacement`.
 //
 //   node scripts/mutation-summary.mjs [--shard <name>] [--summary] <report.json | folder of reports>...
@@ -29,7 +29,7 @@ function reportsIn(path) {
   return readdirSync(path, { withFileTypes: true }).flatMap((entry) => {
     const full = join(path, entry.name);
     if (entry.isDirectory()) return reportsIn(full);
-    return entry.name.endsWith(".json") && !entry.name.startsWith("cli-") ? [full] : [];
+    return entry.name.endsWith(".json") ? [full] : [];
   });
 }
 

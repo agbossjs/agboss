@@ -17,7 +17,7 @@ import type { Class } from "../../src/components/injection.js";
 import { applicationOf } from "../../src/application/assemble.js";
 import { retentionSourcesOf } from "../../src/application/retention-sources.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
-import { hours } from "../../src/units/index.js";
+import { hours, type Milliseconds } from "../../src/units/index.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart } from "../helpers/flow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
@@ -49,6 +49,7 @@ const workflowOf = (name: string, memory?: Class) => {
   })
   class Replier {}
   @Workflow({
+    defaults: { models: { maxTokens: 1000 } },
     name: `${name}-workflow`,
     version: "1.0.0",
     historyTtl: Ttl.Forever,
@@ -59,13 +60,18 @@ const workflowOf = (name: string, memory?: Class) => {
   return Named;
 };
 
-const ttlsOf = async (workflows: readonly Class[], records: object) => {
+const ttlsOf = async (
+  workflows: readonly Class[],
+  records: object,
+  retention?: { readonly idleThreadTtl: Milliseconds | Ttl.Forever },
+) => {
   @Application({
     name: "ttl-application",
     modelProvider: TestModelProvider,
     version: "1.0.0",
     workflows,
     budgets: TEST_BUDGETS,
+    ...(retention === undefined ? {} : { retention }),
   })
   class TtlApplication {}
   const assembled = await applicationOf(TtlApplication);
@@ -88,5 +94,30 @@ describe("#1303c: the ttl of a workflow's memory reaches the sweep", () => {
 
     expect(forever.threadTtls).toEqual(new Map());
     expect(stateless.threadTtls).toEqual(new Map());
+  });
+});
+
+describe("#1030: retention.idleThreadTtl is the fallback of the workflows with no memory of their own", () => {
+  it("covers a stateless workflow; a workflow's own memory wins, a duration and Ttl.Forever alike", async () => {
+    const sources = await ttlsOf(
+      [workflowOf("plain"), workflowOf("hour", HourMemory), workflowOf("forever", ForeverMemory)],
+      {},
+      { idleThreadTtl: hours(24) },
+    );
+
+    expect(sources.threadTtls).toEqual(
+      new Map([
+        ["plain-workflow", hours(24)],
+        ["hour-workflow", hours(1)],
+      ]),
+    );
+  });
+
+  it("is Ttl.Forever by default: nothing listed for a workflow with no memory, and Ttl.Forever says so too", async () => {
+    const none = await ttlsOf([workflowOf("plain")], {});
+    const forever = await ttlsOf([workflowOf("plain")], {}, { idleThreadTtl: Ttl.Forever });
+
+    expect(none.threadTtls).toEqual(new Map());
+    expect(forever.threadTtls).toEqual(new Map());
   });
 });

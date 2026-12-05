@@ -45,8 +45,10 @@ export type RuleCode =
   | "arbiter.unknown-target"
   | "arbiter.duplicate-target"
   | "arbiter.branch-has-no-output"
-  // a code arbiter that names a model or a provider without `ArbiterModel` in `deps` (#1283b)
+  // a code arbiter that names a model or a provider without `ArbiterChatModel` or `ArbiterDecisionModel` in `deps` (#1283b)
   | "arbiter.model-without-arbiter-model"
+  // a code arbiter that injects both ArbiterChatModel and ArbiterDecisionModel (#1463)
+  | "arbiter.both-model-kinds"
   // child workflows (#263 PR 1), reported by `src/flow/analyse`
   | "graph.no-matching-start"
   | "graph.ambiguous-start"
@@ -75,16 +77,38 @@ export type RuleCode =
   | "limits.max-mesh-hops-invalid"
   // a timer-backed duration above its documented maximum (#1141): it would fire at once
   | "limits.timeout-invalid"
+  // user code with no wall-clock bound through the cascade (#1462, decision 83)
+  | "limits.timeout-required"
+  // a model call with no output ceiling through the cascade, or a thinking with no bound (#1462)
+  | "limits.max-tokens-required"
+  | "limits.max-tokens-invalid"
+  | "limits.reasoning-unbounded"
+  // a component that asks its own model without a bound on its calls (#1462)
+  | "limits.max-model-calls-required"
+  | "limits.max-model-calls-invalid"
   // the fenced effects' settings (#500), and their store beside its lease store
   | "application.store-backend-mismatch"
   | "application.store-backend-undeclared"
   // a listed store's static store that is no StoreDescriptor (#825)
   | "application.store-descriptor-invalid"
+  // a listed store that opts out of the atomic lease check says no reason (#1455, Decision 104)
+  | "application.lease-check-not-atomic"
+  // a listed store with no data map (#1470)
+  | "store.data-map-missing"
   | "application.idempotency-key-required"
   // an application serving A2A keeps its tasks where its instances share them (#824)
   | "a2a.endpoint-description-required"
   | "a2a.task-store-not-shared"
   | "a2a.message-store-not-shared"
+  // effects of tools and actions (#1459)
+  | "effect.undeclared"
+  | "effect.invalid"
+  | "effect.reason-required"
+  | "effect.read-only-reaches-write"
+  | "effect.idempotent-unprotected"
+  | "effect.port-incompatible"
+  | "effect.undo-not-idempotent"
+  | "effect.read-only-with-undo"
   | "a2a.message-skill-pause"
   | "a2a.message-skill-effect"
   | "a2a.message-skill-tool"
@@ -98,6 +122,8 @@ export type RuleCode =
   | "a2a.unknown-finish"
   // an @A2AAgent costPerCall that is no finite number of dollars from 0 (#1382)
   | "a2a.cost-per-call-invalid"
+  // a foreign peer with no price (#1455: an error, its spend is invisible to the budgets)
+  | "a2a.unpriced-foreign-peer"
   // every retention of @Application({ retention }) (#834)
   | "application.retention-invalid"
   | "mesh.not-a-mesh"
@@ -197,6 +223,10 @@ export type RuleCode =
   // pause targets (#267 PR 1, #1307): tools name their approval, a target's times and calendar
   | "channel.wrong-tool"
   | "channel.shared-interpreter"
+  // a channel's poll (#1492): the method, its interval and its ceiling
+  | "channel.poll-interval-required"
+  | "channel.poll-handler-missing"
+  | "channel.poll-interval-too-short"
   | "pause.remind-before-invalid"
   | "pause.remind-before-below-tick"
   // working time (#944): a calendar for every working duration, a grid that has working time
@@ -206,9 +236,9 @@ export type RuleCode =
   | "di.ambiguous-implementation"
   // typed judges (#262 PR 4, S115): every class an agent answers with is one its judges judge
   | "judge.wrong-output"
-  // a judge of its own model family (#396 PR 5): a warning, an error under --strict
+  // a judge of its own model family (#396 PR 5): a warning, an error under `language: { warnings: error }`
   | "judge.same-model-family"
-  // an agent with judges and no retries (#1290): a warning, an error under --strict
+  // an agent with judges and no retries (#1290): a warning, an error under `language: { warnings: error }`
   | "judge.zero-retries"
   // eval suites (#396 PR 1), reported when a suite is assembled on its application
   | "eval.unknown-start"

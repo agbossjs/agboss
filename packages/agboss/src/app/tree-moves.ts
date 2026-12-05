@@ -26,6 +26,8 @@ import type { ExecutionOutput } from "./types.js";
 import { isUnwinding } from "../flow/runtime/compensation/unwinding-marks.js";
 import { unpausedMove } from "./unpause-move.js";
 import { drainTree } from "./tree-drain.js";
+import { heldAtPlan } from "./framework-hold.js";
+import { keepRunningHeader } from "./execution-history.js";
 
 /** Cancel requests (#360), loaded with the first pass. */
 const cancelRequests = () => lazyLoad(import("./cancel-requests.js"));
@@ -54,6 +56,8 @@ class TreeMover implements TreeMoves {
     // #860: a run no recovery continues says so before its first pass, in its tree's keys
     await markedIfWithoutRecovery(call, this.parts.trees, treeOf(state));
     const lease = await this.parts.leases.hold(treeOf(state));
+    // #1030: the history's header row, before the first step — feedback finds the execution from now on
+    await keepRunningHeader(this.parts.deps, state);
     return startedOrSaid(lease, this.drained(state, call, lease, { pass }));
   }
 
@@ -84,10 +88,15 @@ class TreeMover implements TreeMoves {
       // and the paused run of the rest before still stored — no pass moves an ended tree
       await refusedIfFailed(this.parts, state, { lease, pauseId: pause.pauseId });
       const call = await callWithLostPasses(this.parts, state, given);
+      let held: ExecutionOutput | undefined;
       const next = await takenPassOf(this.parts, state, call).catch(async (error: unknown) => {
+        // a checkpoint no key opens (#1401) holds the tree (#1458); anything else releases and rejects
+        held = await heldAtPlan(this.parts, state, lease, error);
+        if (held !== undefined) return undefined;
         await lease.release();
         throw error;
       });
+      if (held !== undefined) return held;
       if (next === undefined) {
         await lease.release();
         return await currentOutputOf(deps, paused, state);
@@ -114,12 +123,16 @@ class TreeMover implements TreeMoves {
     const lease = await this.parts.leases.tryHold(treeOf(state), take);
     if (lease === undefined) return undefined;
     if ((await this.endedAtTake(state, lease)) !== undefined) return undefined;
+    let held: ExecutionOutput | undefined;
     const recovery = await recoveryPassOf(this.parts, interrupted, call).catch(
       async (error: unknown) => {
+        held = await heldAtPlan(this.parts, state, lease, error);
+        if (held !== undefined) return undefined;
         await lease.release();
         throw error;
       },
     );
+    if (held !== undefined) return held;
     if (recovery === undefined) {
       await lease.release();
       return undefined;

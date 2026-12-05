@@ -109,7 +109,7 @@ export class DeskRouter {}
       .onRoute(toAgent(DeskAgent).toFinish(DeskFinish))
       .onRoute(toFinish(HandOverFinish)),
   ],
-  defaults: { models: { temperature: 0 } },
+  defaults: { models: { maxTokens: 1000, temperature: 0 } },
 })
 export class SensitiveWorkflow {}
 

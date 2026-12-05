@@ -20,14 +20,14 @@ import { Reasoning } from "../../../../src/models/reasoning.js";
 import { transportStreamCarrier } from "../../../../src/models/transport/transport-stream.js";
 import { VirtualClock } from "../../../../src/testing/clock.js";
 import type { Milliseconds } from "../../../../src/units/index.js";
-import { seconds } from "../../../../src/units/index.js";
+import { seconds, minutes } from "../../../../src/units/index.js";
 
 const REQUEST: Omit<ModelProviderRequest, "signal"> = {
   model: "m",
   messages: [],
   tools: [],
   temperature: 0,
-  maxTokens: undefined,
+  maxTokens: 1000,
   reasoning: Reasoning.off(),
   promptCaching: PromptCaching.off(),
 };
@@ -98,13 +98,19 @@ function carrierOf(
     },
     REQUEST,
     caller,
-    { provider: "p", clock, timeout: seconds(5), breaker },
+    { provider: "p", clock, timeout: seconds(5), maxStreamDuration: minutes(5), breaker },
   );
   return { carrier, clock, breaker, seen };
 }
 
 const sendOn = (opened: Opened, signal: AbortSignal = new AbortController().signal) =>
-  opened.carrier.send(signal, { gate: undefined, timeout: seconds(5), clock: opened.clock });
+  opened.carrier.send(signal, {
+    gate: undefined,
+    startedAt: 0,
+    timeout: seconds(5),
+    maxStreamDuration: minutes(5),
+    clock: opened.clock,
+  });
 
 /** Opens, holds the room into `released`, and returns the answer. */
 async function held(opened: Opened) {

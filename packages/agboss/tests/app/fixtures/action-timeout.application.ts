@@ -59,6 +59,7 @@ interface Message {
 @Action({
   name: "unguarded-action",
   description: "Hangs past its timeout, then writes",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
   timeout: seconds(5),
@@ -97,6 +98,7 @@ export class UnguardedAction {
 @Action({
   name: "guarded-action",
   description: "Charges once per key",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   output: WorkflowFinishTextDto,
   timeout: seconds(5),
@@ -134,7 +136,12 @@ const mixedOptions = {
   deps: [Idempotency],
 } as const;
 
-@Action({ ...mixedOptions, name: "mixed-action" })
+@Action({
+  ...mixedOptions,
+  effect: "at-least-once",
+  reason: "it mixes a runOnce with a raw effect: the raw part runs again",
+  name: "mixed-action",
+})
 export class MixedAction {
   constructor(private readonly idempotency: Idempotency) {}
 
@@ -160,10 +167,20 @@ export class MixedAction {
 }
 
 /** The same code as `MixedAction` as the first try and as the explicit retry: one class is one node. */
-@Action({ ...mixedOptions, name: "mixed-first-action" })
+@Action({
+  ...mixedOptions,
+  effect: "at-least-once",
+  reason: "it mixes a runOnce with a raw effect: the raw part runs again",
+  name: "mixed-first-action",
+})
 export class MixedFirstAction extends MixedAction {}
 
-@Action({ ...mixedOptions, name: "mixed-retry-action" })
+@Action({
+  ...mixedOptions,
+  effect: "at-least-once",
+  reason: "it mixes a runOnce with a raw effect: the raw part runs again",
+  name: "mixed-retry-action",
+})
 export class MixedRetryAction extends MixedAction {}
 
 @WorkflowStart({

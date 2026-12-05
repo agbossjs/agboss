@@ -25,6 +25,7 @@ import { minutes, seconds, usd } from "../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../flow/fixtures/budgets.js";
 import { onStart, toAction } from "../../helpers/flow.js";
 import { CircuitBreakerPolicy } from "../../../src/models/circuit-breaker-policy.js";
+import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
 
 /**
  * #396 PR 6 — what chaos exercises: a reservation (undone by its release, #340), then an agent on a
@@ -48,10 +49,12 @@ export class ChaosDesk {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "release-action",
   description: "Releases the reservation",
+  effect: "idempotent",
   input: { reservation: ReservationDto },
-  deps: [ChaosDesk],
+  deps: [ChaosDesk, FencedEffectRepository],
 })
 export class ReleaseAction {
   constructor(private readonly chaosDesk: ChaosDesk) {}
@@ -63,8 +66,10 @@ export class ReleaseAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "reserve-action",
   description: "Reserves a seat",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   output: ReservationDto,
   compensateWith: ReleaseAction,
 })
@@ -105,6 +110,7 @@ export class ConfirmedWorkflowFinish {}
 export class ReleasedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "chaos-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -122,7 +128,7 @@ export class ChaosWorkflow {}
 
 const PROVIDER = {
   driver: OpenAiCompatibleDriver({ baseUrl: "http://chaos.test/v1" }),
-  timeout: seconds(5),
+  timeout: seconds(5), maxStreamDuration: minutes(5),
   cost: ModelCost.fromPrices({
     "chaos/model": { inputPerMillion: usd(1), outputPerMillion: usd(1) },
   }),

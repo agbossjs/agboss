@@ -7,10 +7,12 @@ import { AGBossError, type MessageErrorOptions } from "../core/errors.js";
  * scope (a tenant's, an owner's, a custom one, or the one key of a shared corpus). The index is
  * derived data — the documents are its source — so a file of an older version is rebuilt, never
  * migrated: its tables are dropped and the next retrieval (or `agboss rag index`) indexes again.
+ * A chunk's `id` is `<source>#<chunkIndex>` (the index counted from 0 within its document): it does
+ * not depend on a row id, so a retrieval expectation's `requiredDocIds` / `forbiddenDocIds` name it.
  */
 
 /** The version this source writes (`PRAGMA user_version`). */
-export const FTS_SCHEMA_VERSION = 2;
+export const FTS_SCHEMA_VERSION = 3;
 
 /** An index file of a later version than this connector knows: it is never rewritten. */
 export class RagIndexVersionError extends AGBossError {
@@ -63,7 +65,7 @@ export function requireFts5(db: Fts5Probe, nodeVersion: string = process.version
 const Version = z.object({ user_version: z.number() });
 const Table = z.object({ name: z.string() });
 
-const CREATE = `CREATE VIRTUAL TABLE IF NOT EXISTS chunks USING fts5(scope_id UNINDEXED, source, text);
+const CREATE = `CREATE VIRTUAL TABLE IF NOT EXISTS chunks USING fts5(scope_id UNINDEXED, id UNINDEXED, source, text);
   CREATE TABLE IF NOT EXISTS files (
     scope_id TEXT NOT NULL,
     source TEXT NOT NULL,

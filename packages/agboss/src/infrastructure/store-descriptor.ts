@@ -15,10 +15,13 @@ function descriptorIn(declared: unknown): StoreDescriptor {
   // a declaration that is no object (none at all, `null`, a number) throws here: undeclared
   const backend: unknown = Reflect.get(declared as object, "backend");
   const leaseCheck: unknown = Reflect.get(declared as object, "leaseCheck");
+  const reason: unknown = Reflect.get(declared as object, "leaseCheckReason");
+  // a read descriptor is what the class says: the pairing of an opt-out and its reason is `leaseCheckReasonOf`'s and the rule's
   return {
     backend: typeof backend === "string" ? backend : undefined,
     ...(isLeaseCheck(leaseCheck) ? { leaseCheck } : {}),
-  };
+    ...(typeof reason === "string" ? { leaseCheckReason: reason } : {}),
+  } as StoreDescriptor;
 }
 
 const isLeaseCheck = (value: unknown): value is LeaseCheck =>
@@ -27,3 +30,9 @@ const isLeaseCheck = (value: unknown): value is LeaseCheck =>
 /** Whether a store class opts out of the atomic lease check (#526: `leaseCheck` of its `store`). */
 export const optsOutOfLeaseCheck = (store: object): boolean =>
   storeDescriptorOf(store).leaseCheck === LeaseCheck.WithoutDoubleChargeProtection;
+
+/** The reason a store gives for opting out of the atomic lease check (Decision 104): its trimmed text, `undefined` when none or blank. */
+export function leaseCheckReasonOf(store: object): string | undefined {
+  const reason = storeDescriptorOf(store).leaseCheckReason?.trim();
+  return reason === undefined || reason === "" ? undefined : reason;
+}

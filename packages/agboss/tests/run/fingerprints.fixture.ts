@@ -12,7 +12,7 @@ import {
   Ttl,
   DecidedBy,
   Judge,
-  JudgeModel,
+  JudgeChatModel,
   JudgeVerdict,
   PiiKind,
   PiiPolicy,
@@ -28,6 +28,7 @@ import type { Class } from "../../src/components/injection.js";
 import { TEST_BUDGETS } from "../flow/fixtures/budgets.js";
 import { onStart, toAgent } from "../helpers/flow.js";
 import { TestModelProvider } from "../../src/testing/test-model-provider.js";
+import { seconds } from "../../src/units/index.js";
 
 /** What one variant changes; nothing set = the base desk. */
 export interface DeskVariant {
@@ -95,10 +96,11 @@ function memoryOf(variant: DeskVariant): Class {
 function judgesOf(variant: DeskVariant): readonly Class<object>[] {
   if (variant.judgeModel === undefined) return [];
   @Judge({
+    maxModelCalls: 4,
     name: "polite-judge",
     model: variant.judgeModel,
     output: PlainTextDto,
-    deps: [JudgeModel],
+    deps: [JudgeChatModel],
   })
   class PoliteJudge implements JudgeHandler<PlainTextDto> {
     judge(): Promise<JudgeVerdict> {
@@ -149,6 +151,7 @@ export function deskApplicationOf(variant: DeskVariant = {}): Class {
   class HelpRouter {}
 
   @Workflow({
+    defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
     name: "desk-workflow",
     modelProvider: TestModelProvider,
     version: "1.0.0",

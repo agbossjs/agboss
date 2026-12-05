@@ -33,6 +33,7 @@ import {
 import { HoldCheckedWorkflowFinish, HoldCheckWorkflowStart } from "./child-recovery.workflow.js";
 import { RecoverableItemAction, recoveryRuns } from "./launch-recovery.workflow.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /**
  * #333 PR 4 — remote children (`ChildPlacement.AnyWorker`) that pause, yield the parent's root
@@ -53,8 +54,10 @@ export function resetRemoteRecoverySeen(): void {
 
 /** First step of the recoverable remote child: checkpoints before the second step holds. */
 @Action({
+  timeout: seconds(30),
   name: "remote-prep-item-action",
   description: "Prepares one item before the step that may hold",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemDto,
   deps: [ApplicationContext],

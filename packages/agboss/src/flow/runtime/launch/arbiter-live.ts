@@ -1,28 +1,39 @@
 import { ConfigError } from "../../../core/error-families/config-errors.js";
+import { ModelCallBound } from "../../../components/model-call-bound.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ModelMessage } from "../../../models/messages.js";
 import type { AnswersOf, DecisionQuestions, DecisionRequest } from "../../../llm/decisions.js";
-import { ArbiterModel } from "../../decorators/arbiter.js";
+import {
+  arbiterOf,
+  isCodeArbiter,
+  type ArbiterChatModel,
+  type ArbiterDecisionModel,
+  type ArbiterModelCalls,
+  type ArbiterOptions,
+} from "../../decorators/arbiter.js";
+import type { ArbiterClass } from "../../ast.js";
 
 /**
- * The injected `ArbiterModel` (#1283): the model of the arbiter whose `@Arbitrate` method runs now.
+ * The injected arbiter model (#1283): the model of the arbiter whose `@Arbitrate` method runs now.
  * A module of its own, small: the root loads it (the container resolves it), the metering behind it
  * (`arbiter-call.ts`) loads with the runtime.
  */
 
 /** Which arbiter's model is current: one per async context, so arbiters of parallel branches never mix. */
-const arbiting = new AsyncLocalStorage<ArbiterModel>();
+const arbiting = new AsyncLocalStorage<ArbiterModelCalls>();
 
-/** Runs one `@Arbitrate` method — sync or async — with its arbiter's model as the current `ArbiterModel`. */
+/** Runs one `@Arbitrate` method — sync or async — with its arbiter's model as the current arbiter model. */
 export const runArbiterCall = <TResult>(
-  model: ArbiterModel,
+  model: ArbiterModelCalls,
   work: () => TResult | Promise<TResult>,
 ): Promise<TResult> => arbiting.run(model, async () => work());
 
-/** The injected `ArbiterModel`: the model of the arbiter whose `@Arbitrate` method runs now. */
-export class LiveArbiterModel extends ArbiterModel {
+/**
+ * The injected `ArbiterChatModel` / `ArbiterDecisionModel`: the model of the arbiter whose `@Arbitrate`
+ * method runs now. Each token is this one class; the token's type shows the call of its kind.
+ */
+export class LiveArbiterModel implements ArbiterChatModel, ArbiterDecisionModel {
   constructor(private readonly consumer: string) {
-    super();
     Object.freeze(this);
   }
 
@@ -38,13 +49,23 @@ export class LiveArbiterModel extends ArbiterModel {
     return this.current("decide").decide(request);
   }
 
-  private current(member: string): ArbiterModel {
+  private current(member: string): ArbiterModelCalls {
     const model = arbiting.getStore();
     if (model === undefined) {
       throw new ConfigError.Component({
-        message: `[arbiter.model-outside-arbiter] ${this.consumer} used arbiterModel.${member} outside an @Arbitrate method — inject ArbiterModel only into an @Arbiter and call it from its @Arbitrate methods`,
+        message: `[arbiter.model-outside-arbiter] ${this.consumer} used arbiterModel.${member} outside an @Arbitrate method — inject ArbiterChatModel or ArbiterDecisionModel only into an @Arbiter and call it from its @Arbitrate methods`,
       });
     }
     return model;
   }
+}
+
+/** One `@Arbitrate` method's bound on its own model's calls (#1462): none for an arbiter that declares none. */
+export function modelCallBoundOf(
+  arbiter: ArbiterClass,
+  options: ArbiterOptions,
+): ModelCallBound | undefined {
+  const max = isCodeArbiter(options) ? options.maxModelCalls : undefined;
+  const name = arbiterOf(arbiter)?.options.name ?? arbiter.name;
+  return max === undefined ? undefined : new ModelCallBound(`arbiters.${name}`, max);
 }

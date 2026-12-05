@@ -1,3 +1,5 @@
+import type { DataMap } from "../../../src/infrastructure/data-map.js";
+import { CHECKPOINT_DATA_MAP } from "../../../src/infrastructure/store-data-maps.js";
 import { MemorySaver } from "@langchain/langgraph";
 import { Injectable } from "../../../src/index.js";
 import { Application } from "../../../src/application/application.js";
@@ -50,6 +52,8 @@ async function reached(at: RootEndPoint): Promise<void> {
 /** The checkpoints in shared memory, with the test's hook at the root's end. */
 @Injectable()
 export class RootWindowCheckpointSaver extends MemorySaver {
+  static readonly dataMap: DataMap = CHECKPOINT_DATA_MAP;
+
   constructor() {
     super();
     this.storage = window.saver.storage;

@@ -14,6 +14,7 @@ export default defineConfig({
     expect: { requireAssertions: true },
     setupFiles: ["./src/testing/setup.ts"],
     include: [
+      "tests/infrastructure/sqlite/stored-wrong-json-sites.test.ts",
       "tests/mesh/outbound-mesh.units.test.ts",
       "tests/mcp/mcp-dedupe.units.test.ts",
       // the claim of the stores themselves, in memory and in SQLite

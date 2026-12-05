@@ -1,7 +1,7 @@
 /**
  * #812 AC5: what an application's A2A side says on its card, checked at assembly from the
  * declarations — `[a2a.endpoint-description-required]` (an error: a blank description),
- * `[a2a.skill-tags]` and `[a2a.unpriced-foreign-peer]` (warnings).
+ * `[a2a.skill-tags]` (a warning) and `[a2a.unpriced-foreign-peer]` (an error since #1455).
  */
 import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { describe, expect, it } from "vitest";
@@ -102,23 +102,24 @@ describe("#812 AC5: [a2a.skill-tags] (a warning)", () => {
   });
 });
 
-describe("#812 AC5: [a2a.unpriced-foreign-peer] (a warning)", () => {
-  const unpriced = (warnings: readonly string[]) =>
-    warnings.filter((warning) => warning.startsWith("[a2a.unpriced-foreign-peer]"));
+describe("#812 AC5: [a2a.unpriced-foreign-peer] (an error since #1455: a budget guarantee rests on it)", () => {
+  it("a foreign agent with no price is refused at assembly, and named", async () => {
+    const built = applicationOf(applicationWith({}, [WeatherA2AAgent]), {
+      withoutIdempotencyKeys: true,
+    });
 
-  it("a foreign agent with no price is named", async () => {
-    const warnings = await warningsOf(applicationWith({}, [WeatherA2AAgent]));
-
-    expect(unpriced(warnings)).toEqual([
-      expect.stringContaining("weather-a2a-agent calls a peer that is not an AGBoss application"),
-    ]);
+    await expect(built).rejects.toBeInstanceOf(ConfigError.GraphRules);
+    await expect(built).rejects.toThrow(
+      /\[a2a\.unpriced-foreign-peer\] .*weather-a2a-agent calls a peer that is not an AGBoss application/,
+    );
   });
 
-  it("not for a priced one, or for an AGBoss peer's", async () => {
-    const priced = await warningsOf(applicationWith({}, [PaidA2AAgent]));
-    const agboss = await warningsOf(applicationWith({}, [BillingDeskA2AAgent]));
-
-    expect(unpriced(priced)).toEqual([]);
-    expect(unpriced(agboss)).toEqual([]);
+  it("not for a priced one (even at no cost), or for an AGBoss peer's", async () => {
+    await expect(
+      applicationOf(applicationWith({}, [PaidA2AAgent]), { withoutIdempotencyKeys: true }),
+    ).resolves.toBeDefined();
+    await expect(
+      applicationOf(applicationWith({}, [BillingDeskA2AAgent]), { withoutIdempotencyKeys: true }),
+    ).resolves.toBeDefined();
   });
 });

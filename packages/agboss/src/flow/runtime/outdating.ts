@@ -1,3 +1,4 @@
+import { definedOf } from "../../infrastructure/clock.js";
 import { twinSlotsOf } from "../analyse/slices.js";
 import type { SlotKey } from "../analyse/scope.js";
 import {
@@ -92,7 +93,11 @@ export function writeAndOutdate(scope: ScopeRecords, written: ScopeRecords): Wri
       const reason = replaced.has(record.valueId)
         ? OutdatedReason.Replaced
         : OutdatedReason.BuiltFromReplaced;
-      const root = rootOf.get(record.valueId)?.valueId ?? "";
+      const root = definedOf(
+        rootOf.get(record.valueId),
+        // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+        "an outdated value has the root that outdated it",
+      ).valueId;
       return { ...record, outdated: { byValueId: root, reason } };
     })
     .sort(inReportOrder);

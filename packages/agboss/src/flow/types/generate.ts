@@ -191,7 +191,7 @@ function brandWorkflows(
 }
 
 export function generateFlowTypes(request: FlowTypesRequest): FlowTypes {
-  // `agboss check --strict` reads the warnings as errors itself (#769): generation never does
+  // whether a warning fails the project is the gate's policy (#1464): generation never does
   const options: AnalyseOptions = { modules: request.modules };
   const applications = applicationOptionsOf(request);
   const { all, owners, checks } = checkedWorkflows(request, applications, options);

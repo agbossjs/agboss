@@ -64,9 +64,12 @@ export async function wireBodies(
  * builds it from an environment file that sets them; for tests of the providers' HTTP side.
  */
 export async function appWithKeys(application: Class, options: BuildOptions = {}): Promise<App> {
-  const built = await buildApplication(await applicationOf(application, {}), {
-    processEnv: ENV,
-    ...options,
-  });
+  const built = await buildApplication(
+    await applicationOf(application, { withoutIdempotencyKeys: true }),
+    {
+      processEnv: ENV,
+      ...options,
+    },
+  );
   return built.app;
 }

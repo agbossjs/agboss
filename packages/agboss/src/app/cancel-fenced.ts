@@ -40,6 +40,21 @@ export const cancelFencedOf = (key: CancelFencedKey): ExecutionError.CancelFence
   });
 
 /**
+ * The refusal of the write `key` names after its tree was erased (#1336, ADR-0037): nothing was written or
+ * sent, an undo's write included. Neither a hand-over nor a cancel — no instance continues the tree, no undo
+ * runs, no `.onError` takes it. A store builds it with `erasedFencedOf(key)`; never throws, never names a business key.
+ */
+export const erasedFencedOf = (key: CancelFencedKey): ExecutionError.Erased =>
+  new ExecutionError.Erased({
+    scopeKey: key.scopeKey,
+    tenantId: key.tenantId,
+    leaseExecutionId: key.leaseExecutionId,
+    rootExecutionId: key.rootExecutionId ?? key.leaseExecutionId,
+    token: key.token,
+    effect: key.name,
+  });
+
+/**
  * The refusal of the write `key` names while its tree's `Immediate` pause fences the lease (#1341c):
  * nothing was written or sent. The core takes it as the pause it is, never as a cancel. A store builds
  * it with `pauseFencedOf(key)`; the class stays internal, so the type is `AGBossError`.

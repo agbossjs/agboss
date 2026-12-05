@@ -1,3 +1,5 @@
+import type { StepCoordinates } from "../../graph/step-coordinates.js";
+import type { Milliseconds } from "../../units/index.js";
 import { plainly } from "./family.js";
 import { ComponentKind } from "../../flow/runtime/records.js";
 import type { PauseKind } from "../../infrastructure/pause-record.js";
@@ -130,4 +132,18 @@ export interface PauseExpiredFacts {
   readonly pauseKind?: PauseKind | undefined;
   /** The deadline that passed; in the error's `details` an ISO 8601 text. */
   readonly expiresAt?: Date | undefined;
+}
+
+/** The read-only components whose code is cut at the cascade's timeout (#1462). */
+export type CodeKind =
+  "router" | "arbiter" | "judge" | "guardrail" | "channel-selector" | "pause-hook";
+
+/** What a code component's timeout carries beyond the step's coordinates (`StepError.CodeTimeout`). */
+export interface CodeTimeoutFacts extends StepCoordinates {
+  /** The component whose code ran past its timeout. */
+  readonly codeName: string;
+  /** What kind of component it is. */
+  readonly codeKind: CodeKind;
+  /** The timeout it ran past. */
+  readonly timeout: Milliseconds;
 }

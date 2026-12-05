@@ -4,9 +4,9 @@ import { Application, Injectable } from "@agboss/core";
 import { TestModelProvider } from "../../../../agboss/src/testing/test-model-provider.js";
 import { TEST_BUDGETS } from "../../../../agboss/tests/flow/fixtures/budgets.js";
 import { remember } from "./stateful-helper.js";
-import { StepsBelowWorkflow } from "./steps-below.workflow.js";
+import { StepsFitWorkflow } from "./steps-fit.workflow.js";
 
-export { StepsBelowWorkflow };
+export { StepsFitWorkflow };
 
 const seen = new Set<string>();
 
@@ -26,7 +26,7 @@ export class Tally {
   modelProvider: TestModelProvider,
   name: "stateful-application",
   version: "1.0.0",
-  workflows: [StepsBelowWorkflow],
+  workflows: [StepsFitWorkflow],
   services: [Tally],
   budgets: TEST_BUDGETS,
 })

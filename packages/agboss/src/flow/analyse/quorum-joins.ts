@@ -1,7 +1,7 @@
 import type { Class } from "../../components/injection.js";
 import type { CountQuorum } from "../ast.js";
 import { declarationOf } from "../decorators/declaration.js";
-import { optional, Wrapper, type ValueShape } from "../dto-wrappers.js";
+import { optional, Wrapper, type OptionalWrapper, type ValueShape } from "../dto-wrappers.js";
 import type { ComponentName } from "../registry.js";
 import type { FlowLaunch } from "./flow-graph.js";
 import { joinGroupsOf, type JoinGroup, type NodeLookup } from "./join-groups.js";
@@ -21,7 +21,7 @@ export const isWholeQuorum = (launch: FlowLaunch, quorum: CountQuorum): boolean 
 /** A single required answer the quorum may leave out becomes `optional(…)`; lists stay lists. */
 function mayBeLeftOut(group: JoinGroup): JoinGroup {
   const { shape } = group;
-  if (shape === undefined || group.isSeveral || typeof shape !== "function") return group;
+  if (group.isSeveral || typeof shape !== "function") return group;
   return { ...group, shape: optional(shape) };
 }
 
@@ -35,8 +35,11 @@ export function countQuorumGroupsOf(
   return isWholeQuorum(launch, quorum) ? groups : groups.map(mayBeLeftOut);
 }
 
-const required = (shape: ValueShape): ValueShape =>
-  typeof shape !== "function" && shape.kind === Wrapper.Optional ? shape.inner : shape;
+/** `optional(…)`: a class reads no `kind`, so no test of its own is needed. */
+const isOptionalShape = (shape: object): shape is OptionalWrapper =>
+  Reflect.get(shape, "kind") === Wrapper.Optional;
+
+const required = (shape: ValueShape): ValueShape => (isOptionalShape(shape) ? shape.inner : shape);
 
 /** The values of one group: the join's values its agents give — present, a list stays a list. */
 export function groupQuorumGroupsOf(

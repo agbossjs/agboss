@@ -15,8 +15,8 @@ import { CassetteMissingError } from "./errors.js";
 /**
  * A cassette file (#395 PR 4): version 2 keeps, with every interaction, the component that made the
  * call and that component's `promptHash` / `schemaHash` at recording — what a replay and
- * `agboss check --cassettes` compare with the application's to find a stale recording. A version 1
- * file (no hashes) still replays, without stale detection.
+ * `agboss gate check` compare with the application's to find a stale recording. A version 1
+ * file (no hashes) is no longer read: it is re-recorded.
  */
 
 /** A model's reply as a cassette keeps it: enough to rebuild the `AIMessage` it returned. */
@@ -75,25 +75,34 @@ export type Interaction = z.infer<typeof Interaction>;
 export const CASSETTE_VERSION = 2;
 
 const CassetteFile = z.strictObject({
-  version: z.union([z.literal(1), z.literal(CASSETTE_VERSION)]),
+  version: z.literal(CASSETTE_VERSION),
   interactions: z.array(Interaction),
 });
 
 /** A cassette as read: its format version and its interactions. */
 export interface CassetteContent {
-  readonly version: 1 | typeof CASSETTE_VERSION;
+  readonly version: typeof CASSETTE_VERSION;
   readonly interactions: Interaction[];
 }
 
 /** How to record a cassette from scratch (a missing or unreadable one). */
 export const RE_RECORD = "re-record it: run the test with vcr mode RECORD (and a model key)";
 
+const isVersion1 = (raw: unknown): boolean =>
+  typeof raw === "object" && raw !== null && "version" in raw && raw.version === 1;
+
 /** The cassette in `file`; a missing or unreadable one fails here, before the test runs. */
 export function readCassette(file: string): CassetteContent {
   if (!fs.existsSync(file)) {
     throw new CassetteMissingError({ message: `no cassette ${file} — ${RE_RECORD}` });
   }
-  const parsed = CassetteFile.safeParse(JSON.parse(fs.readFileSync(file, "utf8")));
+  const raw: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (isVersion1(raw)) {
+    throw new CassetteMissingError({
+      message: `${file} is a version 1 cassette (no prompt or schema hashes), which is no longer read — ${RE_RECORD}`,
+    });
+  }
+  const parsed = CassetteFile.safeParse(raw);
   if (!parsed.success) {
     throw new CassetteMissingError({
       message: `${file} is not a cassette (${parsed.error.message}) — ${RE_RECORD}`,
@@ -108,7 +117,3 @@ export function writeCassette(file: string, interactions: readonly Interaction[]
   const content = { version: CASSETTE_VERSION, interactions };
   fs.writeFileSync(file, `${JSON.stringify(JSON.parse(stableJson(content)), null, 2)}\n`);
 }
-
-/** The hint a version 1 cassette prints once: it replays, but a change cannot be seen in it. */
-export const v1HintOf = (file: string): string =>
-  `${file} is a version 1 cassette: it replays, but without stale detection (no prompt or schema hashes) — re-record it once with AGBOSS_VCR_MODE=record npm test`;

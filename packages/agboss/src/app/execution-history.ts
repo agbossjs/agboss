@@ -7,10 +7,10 @@ import { currentAuditEventOf } from "../infrastructure/execution-audit-log.repos
 import { errorRecordOf } from "../core/error-record.js";
 import { CostReport, type UsageRecord } from "../finops/usage.js";
 import { compensationRecordsOf, type CompensationRecord } from "../flow/compensation.js";
-import { DEFAULT_CONTEXT_VALUES } from "../flow/context/context-values.js";
 import { withChildPauses } from "../flow/runtime/child-records.js";
 import type { ExecutionStateType } from "../flow/runtime/state.js";
 import { nodeRecordIn } from "../flow/runtime/workflow-keys.js";
+import { bareRecordOf, ComponentKind } from "../flow/runtime/records.js";
 import { finishPartOf } from "./history-finish.js";
 import {
   ExecutionHistoryStatus,
@@ -23,7 +23,10 @@ import type { AppDeps } from "./app-deps.js";
 import type { ExecutionHistoryKeeper } from "./app-deps-parts.js";
 
 export { historyKeeperOf, type ExecutionHistoryKeeper } from "./app-deps-parts.js";
+export { EMPTY_STATE, type RecordedState } from "./recorded-state.js";
+import { EMPTY_STATE, type RecordedState } from "./recorded-state.js";
 import { executionEventAt } from "./run-events.js";
+import { keptValuesOf } from "./checkpoint-readable.js";
 import type { TreeState } from "./tree-move-types.js";
 import { ExecutionStatus } from "./types.js";
 
@@ -86,49 +89,6 @@ export const historyEndOf = (
   ...(lostUsage.length === 0 ? {} : { lostUsage }),
 });
 
-/** The channels a record reads. */
-export type RecordedState = Pick<
-  ExecutionStateType,
-  | "start"
-  | "startInput"
-  | "startedAt"
-  | "contexts"
-  | "path"
-  | "scope"
-  | "outdatedValues"
-  | "lastError"
-  | "finish"
-  | "output"
-  | "usage"
-  | "children"
-  | "compensations"
-  | "toolCalls"
-  | "stepRecords"
-  | "launches"
-  | "handledErrors"
->;
-
-/** Those channels as a state before its first write holds them. */
-export const EMPTY_STATE: RecordedState = {
-  start: "",
-  startInput: undefined,
-  startedAt: "",
-  contexts: DEFAULT_CONTEXT_VALUES,
-  path: [],
-  scope: {},
-  outdatedValues: [],
-  lastError: null,
-  finish: "",
-  output: undefined,
-  usage: [],
-  children: [],
-  compensations: [],
-  toolCalls: [],
-  stepRecords: [],
-  launches: [],
-  handledErrors: [],
-};
-
 /** The root's last checkpoint state, every channel a record reads present. */
 export async function checkpointStateOf(deps: AppDeps, state: TreeState): Promise<RecordedState> {
   const snapshot = await readingGraphOf(deps).getState(runConfig(state.runId));
@@ -151,6 +111,7 @@ const recordPartOf = (values: RecordedState, end: HistoryEnd) => ({
   pauses: [],
   compensations: compensationRecordsOf(values.compensations),
   toolCalls: values.toolCalls,
+  retrievals: values.retrievals,
   steps: values.stepRecords,
   ...originOf(values.contexts.mesh?.trusted),
 });
@@ -194,6 +155,9 @@ function historyRecordOf(
     ...finishPartOf(deps, values),
     contexts: { tenant: values.contexts.tenant, execution: values.contexts.execution },
     ...(end.error === undefined ? {} : { error: errorRecordOf(end.error) }),
+    // the store keeps what people said and what was marked (#1030): a save never carries it
+    feedback: [],
+    anomalies: [],
   };
 }
 
@@ -233,6 +197,49 @@ async function maskedRecordOf(
     : { ...masked, auditLog: auditLog.map(currentAuditEventOf) };
 }
 
+/**
+ * The header row of a root that starts (#1030): `Running`, its identity and the time it started,
+ * and nothing it has not yet done — no input, no step, no pause. Whoever gives feedback while it
+ * runs finds the execution, and its workflow, here.
+ */
+function headerOf(
+  deps: AppDeps,
+  keeper: ExecutionHistoryKeeper,
+  state: TreeState,
+): ExecutionHistoryRecord {
+  return {
+    ...recordPartOf(EMPTY_STATE, historyRestOf(ExecutionStatus.Paused)),
+    ...identityOf(deps, keeper, state),
+    status: ExecutionHistoryStatus.Running,
+    startedAt: keeper.clock.now().toISOString(),
+    start: bareRecordOf(deps.config.name, ComponentKind.Workflow),
+    // no input: a header says nothing of what was asked (a stored `undefined` would not read back)
+    input: null,
+    contexts: { tenant: {}, execution: {} },
+    feedback: [],
+    anomalies: [],
+  };
+}
+
+/**
+ * Writes the header row of a root before its first step, when the application keeps its history. A
+ * failed write is a warning, as a failed save is: the execution runs without its header (its
+ * feedback is then refused until its first save).
+ */
+export async function keepRunningHeader(deps: AppDeps, state: TreeState): Promise<void> {
+  const keeper = deps.executionHistory;
+  if (keeper === undefined) return;
+  try {
+    await keeper.repository.save(headerOf(deps, keeper, state));
+  } catch (error) {
+    const text = `the history of execution ${state.runId} could not be started: ${String(error)}`;
+    deps.log.warn("execution-history.failed", text, {
+      executionId: state.runId,
+      tenantId: state.tenantId,
+    });
+  }
+}
+
 /** Saves the tree's record as it stands now, when the application keeps its history. */
 export async function keepExecutionRecord(
   deps: AppDeps,
@@ -242,8 +249,10 @@ export async function keepExecutionRecord(
   const keeper = deps.executionHistory;
   if (keeper === undefined) return;
   try {
-    const values = await checkpointStateOf(deps, state);
-    const record = historyRecordOf(deps, keeper, state, values, end);
+    // a checkpoint no key opens (#1401) cannot give a record: the header only, flagged (#1458: `app.stop`
+    // is the escape hatch when the key is lost for good), so the execution still ends with a record
+    const { values, flag } = await keptValuesOf(deps, state);
+    const record = { ...historyRecordOf(deps, keeper, state, values, end), ...flag };
     await keeper.repository.save(await maskedRecordOf(deps, keeper, record));
   } catch (error) {
     const text = `the history of execution ${state.runId} could not be saved: ${String(error)}`;

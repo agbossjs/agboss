@@ -30,7 +30,7 @@ import {
   SummaryWorkflowFinish,
   SummaryAction,
 } from "../../flow/runtime/fixtures/fan-out.workflow.js";
-import { days } from "../../../src/units/index.js";
+import { days, seconds, hours } from "../../../src/units/index.js";
 import { PauseRespondent } from "../../../src/pause/respondent.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
 
@@ -100,8 +100,11 @@ async function passGate(executionContext: ExecutionContext, name: string): Promi
 }
 
 @Action({
+  timeout: hours(1),
   name: "gated-item-action",
   description: "Processes one item; a gate item waits until the test opens the gate",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { item: ItemDto },
   output: ItemResultDto,
   deps: [ExecutionContext],
@@ -122,8 +125,11 @@ export class GatedItemAction {
 }
 
 @Action({
+  timeout: hours(1),
   name: "gated-result-action",
   description: "Passes a reviewed item on; a gate item waits until the test opens the gate",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { result: ItemResultDto },
   output: ItemResultDto,
   deps: [ExecutionContext],
@@ -164,6 +170,7 @@ export class ItemConfirmDto {
 @Tool({
   name: "confirm-item-tool",
   description: "Confirms an item",
+  effect: "read-only",
   approval: RecordingToolApproval,
   input: ItemConfirmDto,
   output: ItemConfirmDto,
@@ -200,6 +207,7 @@ export class YieldCheckWorkflowStart {}
 export class YieldCheckedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   placement: ChildPlacement.AnyWorker,
   name: "yield-check-workflow",
   version: "1.0.0",
@@ -227,6 +235,7 @@ export class YieldReviewWorkflowStart {}
 export class YieldReviewedWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   placement: ChildPlacement.AnyWorker,
   name: "yield-review-workflow",
   version: "1.0.0",
@@ -255,6 +264,7 @@ export class YieldOneWorkflowStart {}
 export class YieldOneWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "yield-one-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -274,6 +284,7 @@ export class YieldOneWorkflow {}
 export class YieldReviewsWorkflowStart {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: hours(1) } },
   name: "yield-reviews-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

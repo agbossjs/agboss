@@ -7,13 +7,19 @@ describe("interrupted runs", () => {
       "test/router": [routeTo("alpha-agent")],
       "test/alpha": ["ok"],
     });
+    const threadId = await deps.turns.createThread({
+      workflow: "test-bundle-workflow",
+      tenantId: "default",
+    });
     const controller = new AbortController();
     controller.abort();
 
-    await expect(runText("Hi", deps, { signal: controller.signal })).rejects.toThrow(
+    await expect(runText("Hi", deps, { signal: controller.signal, threadId })).rejects.toThrow(
       "the run was cancelled",
     );
 
-    expect((await deps.turns.summary("test-bundle-workflow"))[0]).toMatchObject({ turns: 1 });
+    expect(
+      (await deps.turns.lastTurns("default", threadId, 10)).map((turn) => turn.status),
+    ).toEqual(["cancelled"]);
   });
 });

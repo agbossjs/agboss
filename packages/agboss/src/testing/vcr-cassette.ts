@@ -11,7 +11,6 @@ import {
 import {
   RE_RECORD,
   readCassette,
-  v1HintOf,
   writeCassette,
   type CassetteContent,
   type Interaction,
@@ -37,25 +36,11 @@ enum CassetteMode {
   RecordStale = "record-stale",
 }
 
-/** The version 1 cassettes this process was told about: each hint once. */
-const hinted = new Set<string>();
-
-function hintVersion1(file: string, content: CassetteContent): void {
-  if (content.version !== 1 || hinted.has(file)) return;
-  hinted.add(file);
-  process.emitWarning(v1HintOf(file), { code: "vcr.v1-cassette" });
-}
-
-/** The stale components of a cassette by name; a version 1 one has every component stale. */
+/** The stale components of a cassette by name. */
 function staleOf(content: CassetteContent, hashes: CassetteHashes): Map<string, StaleComponent> {
-  const found =
-    content.version === 1
-      ? [...new Set(content.interactions.map((i) => componentOfKey(i.key)))].map((component) => ({
-          component,
-          changes: [],
-        }))
-      : staleComponentsOf(content.interactions, hashes);
-  return new Map(found.map((stale) => [stale.component, stale]));
+  return new Map(
+    staleComponentsOf(content.interactions, hashes).map((stale) => [stale.component, stale]),
+  );
 }
 
 /** The component an interaction belongs to. */
@@ -90,9 +75,7 @@ export class Cassette {
     report: (failure: Error) => Error,
   ): Cassette {
     const content = readCassette(file);
-    hintVersion1(file, content);
-    // a version 1 cassette has no hashes: it replays as it is, nothing is stale
-    const stale = content.version === 1 ? new Map() : staleOf(content, hashes);
+    const stale = staleOf(content, hashes);
     return new Cassette(file, CassetteMode.Replay, content.interactions, hashes, stale, report);
   }
 
@@ -103,8 +86,7 @@ export class Cassette {
 
   /**
    * Replays `file` but records the calls of its stale components anew (`VcrMode.RecordStale`):
-   * their old recordings are dropped, the others kept as they are. A version 1 cassette has no
-   * hashes, so all of it is recorded again (as version 2).
+   * their old recordings are dropped, the others kept as they are.
    */
   static recordingStale(
     file: string,
@@ -117,10 +99,16 @@ export class Cassette {
     return new Cassette(file, CassetteMode.RecordStale, kept, hashes, stale, report);
   }
 
-  /** Whether a call under `key` goes to the real model and is recorded. */
-  records(key: string): boolean {
+  /**
+   * Whether a call under `key` with this `request` goes to the real model and is recorded: every one
+   * while recording; under `RecordStale`, those of a stale component, and those of a component kept
+   * as it was recorded whose request shifted because a stale upstream was recorded anew — no
+   * recording of it is left to replay.
+   */
+  records(key: string, request: string): boolean {
     if (this.mode === CassetteMode.Record) return true;
-    return this.mode === CassetteMode.RecordStale && this.stale.has(componentOfKey(key));
+    if (this.mode !== CassetteMode.RecordStale) return false;
+    return this.stale.has(componentOfKey(key)) || !this.#hasUnused(key, request);
   }
 
   chat(key: string, request: string): StoredReply {
@@ -146,7 +134,21 @@ export class Cassette {
   record(call: RecordedCall): void {
     const interaction: Interaction = { ...call, ...this.hashes.of(call.key) };
     this.interactions.push(interaction);
+    // a call recorded now is a call made: the next equal request takes the next recording, as a replay's does
+    const id = `${call.kind} ${call.key} ${call.request}`;
+    this.#used.set(id, (this.#used.get(id) ?? 0) + 1);
     writeCassette(this.file, this.interactions);
+  }
+
+  /** Whether a recording of this request is left that no call of this test has taken. */
+  #hasUnused(key: string, request: string): boolean {
+    const kinds = ["chat", "decision", "decide"] as const;
+    const recorded = this.interactions.filter((i) => i.key === key && i.request === request).length;
+    const taken = kinds.reduce(
+      (sum, kind) => sum + (this.#used.get(`${kind} ${key} ${request}`) ?? 0),
+      0,
+    );
+    return recorded > taken;
   }
 
   #take(kind: Interaction["kind"], key: string, request: string): Interaction | undefined {

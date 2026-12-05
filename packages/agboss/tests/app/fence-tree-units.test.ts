@@ -263,6 +263,7 @@ const stateOf = (usage: readonly unknown[] = []) =>
     usage,
     path: ["a"],
     toolCalls: [],
+    retrievals: [],
     stepRecords: [],
     children: [],
     piiTokens: { t: 1 },

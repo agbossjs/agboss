@@ -58,3 +58,12 @@ export type TenantListArgs<TApp, TQuery extends object = object> =
   HasTenantContext<TApp> extends false
     ? [query?: TQuery & { readonly tenantId?: string }]
     : [query: TQuery & TenantListScope];
+
+/**
+ * The one argument of a call that carries its tenant in it (`recordFeedback`): `tenantId` is
+ * optional while the application has no `tenantContext`, else required.
+ */
+export type TenantRequestArgs<TApp, TRequest extends object> =
+  HasTenantContext<TApp> extends false
+    ? [request: TRequest & { readonly tenantId?: string }]
+    : [request: TRequest & TenantIdOption];

@@ -94,6 +94,7 @@ export class Query {
 @Tool({
   name: "charge-tool",
   description: "Charges the card",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: Query,
   output: Query,
@@ -109,6 +110,7 @@ export class Charge {
 @Tool({
   name: "hold-tool",
   description: "Waits",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Query,
   deps: [ExecutionContext],
@@ -139,6 +141,7 @@ const treeOf = (context: ExecutionContext) => ({
 @Tool({
   name: "claim-tool",
   description: "Claims a key",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Query,
   deps: [ExecutionTreeRepository, ExecutionContext],
@@ -166,6 +169,7 @@ export class Claim {
 @Tool({
   name: "recall-tool",
   description: "Reads a key",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: Query,
   output: Query,
   deps: [ExecutionTreeRepository, ExecutionContext],

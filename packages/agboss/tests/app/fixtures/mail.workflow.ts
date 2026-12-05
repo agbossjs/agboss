@@ -26,6 +26,7 @@ import {
 } from "../../helpers/shared-infrastructure.js";
 import { Ttl } from "../../../src/index.js";
 import { TestModelProvider } from "../../../src/testing/test-model-provider.js";
+import { seconds, hours } from "../../../src/units/index.js";
 
 /** Emails the tool really sent, in order (the tests reset it). */
 export const sent: string[] = [];
@@ -74,6 +75,7 @@ export class Sent {
 @Tool({
   name: "send-email-tool",
   description: "Sends an email",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: Email,
   output: Sent,
@@ -112,6 +114,7 @@ const workflow = {
   name: "mail-workflow",
   historyTtl: Ttl.Forever,
   defaults: {
+    actions: { timeout: hours(1) },
     models: { maxTokens: 100, temperature: 0 },
     tools: { maxToolCalls: 2 },
   },

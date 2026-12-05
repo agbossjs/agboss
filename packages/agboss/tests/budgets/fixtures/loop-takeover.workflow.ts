@@ -48,6 +48,7 @@ export class HoldNoteDto {
 @Tool({
   name: "loop-hold-tool",
   description: "Holds the first time it runs",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: HoldNoteDto,
   output: HoldNoteDto,
   deps: [ApplicationContext, ExecutionContext],
@@ -92,6 +93,7 @@ export class LoopPayWorkflowStart {}
 export class LoopPaidWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   placement: ChildPlacement.AnyWorker,
   name: "loop-pay-workflow",
   version: "1.0.0",
@@ -109,6 +111,7 @@ export class LoopParentWorkflowStart {}
 export class LoopParentWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "loop-parent-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

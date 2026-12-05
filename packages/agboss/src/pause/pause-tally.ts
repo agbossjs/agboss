@@ -17,6 +17,8 @@ export interface PauseTally {
   reassigned(pause: PauseRecord): void;
   /** `pause` is the record `closeUntaken` returned: an answer no step took. */
   answerNotTaken(pause: PauseRecord): void;
+  /** A poll of the pause's channel failed (a throw, a timeout, a bad outcome; #1492): it is retried with a growing pause. */
+  pollFailed(pause: PauseRecord): void;
 }
 
 /** The tally of a seam, when the application counts (a meter provider was given). */

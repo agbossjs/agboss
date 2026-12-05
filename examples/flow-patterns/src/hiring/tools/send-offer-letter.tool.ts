@@ -6,6 +6,9 @@ import { LetterDelivered, LetterDelivery } from "../dto/send-offer-letter.dto.js
 @Tool({
   name: "send-offer-letter-tool",
   description: "Sends the offer letter once the recruiter approves it",
+  effect: "at-least-once",
+  reason:
+    "the letter's id is the call's idempotency key, so a mail service that keys on it sends one letter",
   input: LetterDelivery,
   output: LetterDelivered,
   approval: RecruiterToolApproval,

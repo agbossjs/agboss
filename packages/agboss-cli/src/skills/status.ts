@@ -9,7 +9,7 @@ export const CLAUDE_SKILLS_ROOT = ".claude/skills";
 /** The project's folder of the skill `name`, relative to its root: the one managed copy, committed (#983, #999). */
 export const skillFolderOf = (name: string): string => `${SKILLS_ROOT}/${name}`;
 
-/** The local link Claude Code and Cline find the skill `name` through (for `agboss` also the folder 0.1.x wrote). */
+/** The local link Claude Code and Cline find the skill `name` through. */
 export const claudeLinkOf = (name: string): string => `${CLAUDE_SKILLS_ROOT}/${name}`;
 
 /** The prefix of the atomic swap's temporary folders, in `.agents/` (never in a scanned `skills/`). */
@@ -21,6 +21,8 @@ export enum SkillsSyncStatus {
   Current = "current",
   /** The folder (or its manifest) was missing: written. */
   Installed = "installed",
+  /** The folder's manifest is old (no `revision` or `files`) or broken: `skills status` says so, a sync rewrites it (#999). */
+  NeedsSync = "needs-sync",
   /** Another `agboss` version than the manifest's: the folder replaced. */
   Updated = "updated",
   /** The same version, a file missing or edited by hand: restored. */
@@ -41,13 +43,10 @@ export enum SkillsWarningCode {
   UnmanagedFile = "skills.unmanaged-file",
   SyncFailed = "skills.sync-failed",
   NoFramework = "skills.no-framework",
-  Moved = "skills.moved",
   LinkBlocked = "skills.link-blocked",
   LinkFailed = "skills.link-failed",
   Shadowed = "skills.shadowed",
   OutsideProject = "skills.outside-project",
-  /** A complete install that carries no file hashes: kept, not verified (#999). */
-  Unverified = "skills.unverified",
   /** A newer revision whose files no longer match its own hashes: kept, with how to recover (#999). */
   CorruptRevision = "skills.corrupt-revision",
   /** The skills on disk are for a newer `@agboss/core` than the project's: kept (#999). */
@@ -98,8 +97,6 @@ export interface SkillSyncResult {
   readonly removed: readonly string[];
   /** The Claude link; unset when off, not synced, or the copy was not written. */
   readonly link?: SkillsLink;
-  /** Set on the run that moved the 0.1.x folder `.claude/skills/agboss` to `folder`. */
-  readonly moved?: { readonly from: string };
 }
 
 /** `result.skills` of `agboss check --sync-only --json` / `agboss skills sync --json` / `agboss generate --json`: every skill of the bundle. */

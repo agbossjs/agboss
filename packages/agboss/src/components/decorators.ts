@@ -14,6 +14,9 @@ import type { Bytes, Milliseconds } from "../units/index.js";
 import type { Class, ResolvedAll, Token } from "./injection.js";
 import type { McpServerClient, ServerTools } from "./mcp-client.js";
 import { recordComponent } from "./metadata.js";
+import type { DecisionModel } from "./decision-model.js";
+import type { StepEffectOptions } from "./step-effect.js";
+import type { ExternalEffectOptions, ServiceEffectOptions } from "./service-effect.js";
 import { recordInjectAs, type InjectAs, type PortInstances } from "./injection.js";
 
 /**
@@ -45,7 +48,8 @@ const withDeps = <O extends { readonly deps?: readonly Token[] }>(options: O) =>
   deps: options.deps ?? [],
 });
 
-export interface ToolOptions<
+/** The options of `@Tool` but its `effect` statement (#1459). */
+export interface ToolBaseOptions<
   In extends DtoClass,
   Out extends DtoClass,
   D extends readonly Token[],
@@ -54,12 +58,6 @@ export interface ToolOptions<
   readonly description: string;
   /** The `@ToolApproval` this tool's calls wait for (#1307); none: its calls run without a pause. */
   readonly approval?: Class;
-  /**
-   * Whether the tool only reads (#860): it changes nothing outside — no write, no payment, no
-   * message sent. An agent of a skill that answers with a direct A2A message (`A2AReply.Message`)
-   * may call only such tools (`[a2a.message-skill-tool]`). Unset: it may change things.
-   */
-  readonly readOnly?: boolean;
   /** How long one call may run, with units: `timeout: seconds(5)` (default 30 s), at most 24 hours (`[limits.timeout-invalid]`, #1141). */
   readonly timeout?: Milliseconds;
   /**
@@ -80,6 +78,29 @@ export interface ToolOptions<
   readonly deps?: D;
 }
 
+/**
+ * The options of `@Tool`. `effect` is required (#1459): `"read-only"` (it changes nothing outside;
+ * what an agent of a direct-reply A2A skill may call, `[a2a.message-skill-tool]`), `"idempotent"`
+ * (every write goes through `Idempotency`) or `"at-least-once"` with a `reason` (a repeat after a
+ * takeover or a timeout is accepted). `agboss check` verifies it against what the tool reaches.
+ */
+export type ToolOptions<
+  In extends DtoClass,
+  Out extends DtoClass,
+  D extends readonly Token[],
+> = ToolBaseOptions<In, Out, D> & StepEffectOptions & ToolModelCallsOptions<D>;
+
+/**
+ * `maxModelCalls` of a tool (#1462): a whole number from 1 — how many decisions one call of the tool
+ * may ask — required of a tool that injects `DecisionModel` (`[limits.max-model-calls-required]`),
+ * and not taken by one that does not.
+ */
+export type ToolModelCallsOptions<D extends readonly Token[]> = [
+  Extract<D[number], typeof DecisionModel>,
+] extends [never]
+  ? { readonly maxModelCalls?: never }
+  : { readonly maxModelCalls: number };
+
 /** A tool: one class with an `execute` method, dependencies through the constructor. */
 export function Tool<
   In extends DtoClass,
@@ -92,13 +113,25 @@ export function Tool<
     value: C,
   ): C => {
     recordOptionKeys(value, "Tool", options, TOOL_KEYS);
-    recordComponent(value, { kind: "tool", meta: withDeps(options) });
+    // `maxModelCalls` is `number` for a tool that injects `DecisionModel`, `never` for one that does not
+    const { maxModelCalls } = options as { readonly maxModelCalls?: number };
+    const own: ToolBaseOptions<In, Out, D> & StepEffectOptions = options;
+    recordComponent(value, {
+      kind: "tool",
+      meta: { ...withDeps(own), ...(maxModelCalls === undefined ? {} : { maxModelCalls }) },
+    });
     return value;
   };
 }
 
 /** The options of `@Injectable`. */
-export interface InjectableOptions<
+export type InjectableOptions<
+  D extends readonly Token[],
+  TPorts extends InjectAs = readonly [],
+> = InjectableBaseOptions<D, TPorts> & ServiceEffectOptions;
+
+/** The options of `@Injectable` but its `effect` statement (#1459). */
+export interface InjectableBaseOptions<
   D extends readonly Token[],
   TPorts extends InjectAs = readonly [],
 > {
@@ -120,7 +153,14 @@ export function Injectable<
 >(options: InjectableOptions<D, TPorts> = {}) {
   return <C extends new (...args: ResolvedAll<D>) => PortInstances<TPorts>>(value: C): C => {
     recordOptionKeys(value, "Injectable", options, INJECTABLE_KEYS);
-    recordComponent(value, { kind: "injectable", meta: { deps: options.deps ?? [] } });
+    recordComponent(value, {
+      kind: "injectable",
+      meta: {
+        deps: options.deps ?? [],
+        ...(options.effect === undefined ? {} : { effect: options.effect }),
+        ...(options.reason === undefined ? {} : { reason: options.reason }),
+      },
+    });
     recordInjectAs(value, options.injectAs);
     return value;
   };
@@ -132,7 +172,15 @@ export type McpServerOptions<TTools extends ServerTools> = {
   readonly name: string;
   /** The server tools the application calls, which type the class's `call`. */
   readonly tools: TTools;
-} & McpServerConfig;
+  /**
+   * What one server tool does when it is not what the server says (#1459): `{ read_file: "reads" }`
+   * on a server that `writes-external`. A tool of no entry takes the server's `effect`.
+   */
+  readonly toolEffects?: Readonly<
+    Partial<Record<keyof TTools & string, "reads" | "writes-external" | "writes-idempotent">>
+  >;
+} & McpServerConfig &
+  ExternalEffectOptions;
 
 /**
  * An MCP server the application connects to: its connection and the server tools it calls
@@ -146,8 +194,20 @@ export function McpServer<
 >(options: McpServerOptions<TTools> & { readonly injectAs?: TPorts }) {
   return <C extends new () => McpServerClient<TTools> & PortInstances<TPorts>>(value: C): C => {
     recordOptionKeys(value, "McpServer", options, MCP_SERVER_KEYS);
-    const { name, tools, injectAs, ...config } = options;
-    recordComponent(value, { kind: "mcp-server", meta: { name, config, tools } });
+    const { name, tools, injectAs, effect, reason, toolEffects, ...config } = options;
+    recordComponent(value, {
+      kind: "mcp-server",
+      meta: {
+        name,
+        config,
+        tools,
+        ...(effect === undefined ? {} : { effect }),
+        ...(reason === undefined ? {} : { reason }),
+        ...(toolEffects === undefined
+          ? {}
+          : { toolEffects: toolEffects as Readonly<Record<string, string>> }),
+      },
+    });
     recordInjectAs(value, injectAs);
     return value;
   };
@@ -163,6 +223,12 @@ export interface RagOptions<D extends readonly Token[] = readonly Token[]> {
   readonly topK: number;
   /** A `@RagReranker` class: fetch its `candidates`, keep `topK`. */
   readonly reranker?: Class;
+  /**
+   * The version of the data it serves, bumped when the corpus changes (#863): an eval replay cache
+   * keys the step on it. A source that implements `fingerprint()` needs none; one with neither is an
+   * unpinned external dependency that an eval never replays.
+   */
+  readonly version?: string;
   readonly deps?: D;
 }
 
@@ -195,8 +261,19 @@ export interface ChannelOptions<D extends readonly Token[] = readonly Token[]> {
    * (#1307): more than the execution lease (30 s).
    */
   readonly ttl: Milliseconds;
-  /** How long one call of the channel may run (#1307); default 30 s. */
+  /** How long one call of the channel (`send`, `poll`) may run (#1307); default 30 s. */
   readonly timeout?: Milliseconds;
+  /**
+   * How often the channel's `poll()` asks its system how a sent, pending pause stands (#1492): at least `seconds(5)`,
+   * and the channel has a `poll` method (`[channel.poll-interval-required]`, `[channel.poll-handler-missing]`,
+   * `[channel.poll-interval-too-short]`). Left out: the channel is never polled. An outcome's `nextPollIn` overrides it.
+   */
+  readonly pollInterval?: Milliseconds;
+  /**
+   * The longest pause between two polls after failures (#1492): a poll that throws or times out is retried after
+   * `pollInterval`, twice that, four times, … up to this. Default `max(pollInterval * 4, minutes(10))`; at least `pollInterval`.
+   */
+  readonly maxPollInterval?: Milliseconds;
 }
 
 /**

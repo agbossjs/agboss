@@ -1,10 +1,13 @@
+import { boundedCode, codeSite } from "../infrastructure/code-timeout.js";
+import { ComponentKind } from "../flow/runtime/records.js";
+import type { Clock } from "../infrastructure/clock.js";
+import type { Milliseconds } from "../units/index.js";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { runJudgeCall } from "../components/judge-call.js";
+import { boundedJudgeModel, runJudgeCall, type JudgeModelCalls } from "../components/judge-call.js";
 import {
   JudgeVerdict,
   type AnyJudgeInput,
-  type JudgeModel,
   type RunnableJudge,
 } from "../components/judge-decorators.js";
 import type { JudgeBinding } from "../llm/registry.js";
@@ -171,7 +174,7 @@ export function decisionVerdictOf(judge: DeclaredJudge, probability: number): Ju
 export async function declarativeVerdictOf(
   judge: DeclaredJudge,
   judged: JudgedAnswer,
-  model: JudgeModel,
+  model: JudgeModelCalls,
 ): Promise<JudgeVerdict> {
   const nonce = newNonce();
   const state = judgedTextOf(judged, nonce);
@@ -203,20 +206,34 @@ export interface RunnableJudgeOf {
   readonly handler: RunnableJudge;
   readonly declared?: DeclaredCriterion | undefined;
   readonly binding?: JudgeBinding | undefined;
+  /** How many calls of its own model one `judge()` may make (#1462). */
+  readonly maxModelCalls?: number | undefined;
+  /** A code judge's wall-clock bound (#1462): its own `timeout`, else the cascade's. */
+  readonly codeTimeout?: Milliseconds | undefined;
 }
 
 /**
  * One judge's verdict on an input, whoever runs it (an agent's quality gate, an eval check, a unit
- * test): a class with `judge(input)` decides in its own code with its metered model as `JudgeModel`;
+ * test): a class with `judge(input)` decides in its own code with its metered model as the injected judge model (`JudgeChatModel` or `JudgeDecisionModel`);
  * a declarative judge has its model decide the criterion (#1290). A throw is a rejection.
  */
 export function verdictOfJudge(
   judge: RunnableJudgeOf,
   input: AnyJudgeInput,
-  model: JudgeModel,
+  model: JudgeModelCalls,
+  clock?: Clock,
 ): Promise<JudgeVerdict> {
   const { declared, binding } = judge;
-  if (declared === undefined) return runJudgeCall(model, () => judge.handler.judge(input));
+  if (declared === undefined) {
+    const calls = judge.maxModelCalls;
+    const bounded = calls === undefined ? model : boundedJudgeModel(model, judge.name, calls);
+    // #1462: past the timeout the step fails as `StepError.CodeTimeout`
+    return boundedCode(
+      codeSite(judge.name, "judge", { clock }, judge.codeTimeout),
+      ComponentKind.Agent,
+      () => runJudgeCall(bounded, () => judge.handler.judge(input)),
+    );
+  }
   if (binding === undefined) {
     return Promise.reject(new TypeError(`judge "${judge.name}": a declarative judge has a model`));
   }

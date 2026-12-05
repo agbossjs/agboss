@@ -1,17 +1,19 @@
 import { ComponentKind } from "../../runtime/records.js";
+import { definedOf } from "../../../infrastructure/clock.js";
 import { violation, type RuleViolation } from "../../../graph/rule-error.js";
 import type { Class } from "../../../components/injection.js";
 import type { ArbiterClass } from "../../ast.js";
 import {
   answerMethodsOf,
   arbiterOf,
-  ArbiterModel,
+  arbiterModelKindsOf,
   isCodeArbiter,
   type ArbiterDeclaration,
 } from "../../decorators/arbiter.js";
 import { kebabNameProblem } from "../../names.js";
+import { modelCallsProblemOf } from "../../../components/model-calls-rules.js";
 import type { ComponentName } from "../../registry.js";
-import type { FlowLaunch } from "../flow-graph.js";
+import type { FlowLaunch, FlowNode } from "../flow-graph.js";
 import { launchLabel } from "../join-groups.js";
 import { classLabel } from "../labels.js";
 import { groupTargetNames } from "../quorum-joins.js";
@@ -84,21 +86,31 @@ function coverage(judging: Judging, targetClassOf: TargetClassOf): readonly Rule
 }
 
 function duplicates(judging: Judging): readonly RuleViolation[] {
-  const byTarget = new Map<ComponentName, Judged[]>();
-  for (const one of judging.judged)
-    byTarget.set(nameOf(one.target), [...(byTarget.get(nameOf(one.target)) ?? []), one]);
+  const byTarget = new Map<ComponentName, { readonly target: Class; readonly all: Judged[] }>();
+  for (const one of judging.judged) {
+    const key = nameOf(one.target);
+    const found = byTarget.get(key) ?? { target: one.target, all: [] };
+    found.all.push(one);
+    byTarget.set(key, found);
+  }
   return [...byTarget.values()]
-    .filter((group) => group.length > 1)
-    .flatMap(([first, ...rest]) => {
-      if (first === undefined) return [];
-      const target = classLabel(first.target);
-      const methods = [first, ...rest].map((one) => one.method ?? "").join(", ");
+    .filter(({ all }) => all.length > 1)
+    .map(({ target: targetClass, all }) => {
+      const target = classLabel(targetClass);
       const message = judging.isCode
-        ? `${judging.name} has ${String(rest.length + 1)} @Arbitrate(${target}) methods (${methods}) — one method per target class; share a rule through a private method`
-        : `${judging.name} has ${String(rest.length + 1)} criteria for ${target} — one criterion per target class`;
-      return [violation("arbiter.duplicate-target", message, [judging.name])];
+        ? `${judging.name} has ${String(all.length)} @Arbitrate(${target}) methods (${all.map(({ method }) => String(method)).join(", ")}) — one method per target class; share a rule through a private method`
+        : `${judging.name} has ${String(all.length)} criteria for ${target} — one criterion per target class`;
+      return violation("arbiter.duplicate-target", message, [judging.name]);
     });
 }
+
+/** The node a launch's branch names: every branch is a node of the graph. */
+const launchedNode = (context: AnalysisContext, name: ComponentName): FlowNode =>
+  definedOf(
+    context.graph.nodes.get(name),
+    // Stryker disable next-line StringLiteral: the invariant's text, never read while it holds
+    "a launch's branch is a node of the graph",
+  );
 
 /** The class name of a launched target, for messages. */
 type TargetClassOf = (target: ComponentName) => string;
@@ -110,9 +122,8 @@ function voidBranches(
   targetClassOf: TargetClassOf,
 ): readonly RuleViolation[] {
   return judging.launch.branches.flatMap(({ node }) => {
-    const found = context.graph.nodes.get(node);
-    const declaration = found?.declaration;
-    if (declaration?.kind !== ComponentKind.Action || declaration.options.output !== undefined)
+    const { declaration } = launchedNode(context, node);
+    if (declaration.kind !== ComponentKind.Action || declaration.options.output !== undefined)
       return [];
     const message = `${judging.name} judges ${targetClassOf(node)} (${launchLabel(judging.launch)}), an @Action without an output — give it an output, or leave it out of the launch`;
     return [violation("arbiter.branch-has-no-output", message, [judging.name])];
@@ -120,19 +131,37 @@ function voidBranches(
 }
 
 /**
- * A code arbiter has a model only when it injects `ArbiterModel`: `model` / `modelProvider` without it
+ * A code arbiter has a model only when it injects an arbiter model: `model` / `modelProvider` without it
  * would name a model nothing can call (the types forbid it; plain JS and parsed options do not).
  */
 function modelWithoutArbiterModel(declaration: ArbiterDeclaration): readonly RuleViolation[] {
   const { options } = declaration;
-  if (!isCodeArbiter(options) || (options.deps ?? []).includes(ArbiterModel)) return [];
+  if (!isCodeArbiter(options) || arbiterModelKindsOf(options.deps).length > 0) return [];
   const named = [
     ...(options.model === undefined ? [] : ["model"]),
     ...(options.modelProvider === undefined ? [] : ["modelProvider"]),
   ];
   if (named.length === 0) return [];
-  const message = `${options.name} names ${named.join(" and ")} but does not inject ArbiterModel — add ArbiterModel to deps (a hybrid arbiter), or drop ${named.join(" and ")} (a code arbiter has no model)`;
+  const message = `${options.name} names ${named.join(" and ")} but does not inject ArbiterChatModel or ArbiterDecisionModel — add one to deps (a hybrid arbiter), or drop ${named.join(" and ")} (a code arbiter has no model)`;
   return [violation("arbiter.model-without-arbiter-model", message, [options.name])];
+}
+
+/** A hybrid arbiter calls one model of one kind: both tokens in `deps` name two (#1463). */
+function bothModelKinds(declaration: ArbiterDeclaration): readonly RuleViolation[] {
+  const { options } = declaration;
+  if (!isCodeArbiter(options) || arbiterModelKindsOf(options.deps).length < 2) return [];
+  const message = `${options.name} injects ArbiterChatModel and ArbiterDecisionModel — an arbiter calls one model of one kind: keep the token of the kind its @Arbitrate methods call`;
+  return [violation("arbiter.both-model-kinds", message, [options.name])];
+}
+
+/** A hybrid arbiter's `maxModelCalls` (#1462): a whole number from 1 — the model calls of one `@Arbitrate` method. */
+function modelCallsBound(declaration: ArbiterDeclaration): readonly RuleViolation[] {
+  const { options } = declaration;
+  if (!isCodeArbiter(options) || arbiterModelKindsOf(options.deps).length === 0) return [];
+  const problem = modelCallsProblemOf(options.maxModelCalls);
+  if (problem === undefined) return [];
+  const message = `${options.name} (code @Arbiter): ${problem.message}`;
+  return [violation(problem.code, message, [options.name])];
 }
 
 function oneArbiter(
@@ -153,6 +182,8 @@ function oneArbiter(
   return [
     ...(suffix === undefined ? [] : [violation(suffix.code, suffix.message, [name])]),
     ...modelWithoutArbiterModel(declaration),
+    ...bothModelKinds(declaration),
+    ...modelCallsBound(declaration),
     ...coverage(judging, targetClassOf),
     ...duplicates(judging),
     ...voidBranches(judging, context, targetClassOf),
@@ -164,10 +195,8 @@ export function arbiterViolations(
   context: AnalysisContext,
   launch: FlowLaunch,
 ): readonly RuleViolation[] {
-  const targetClassOf: TargetClassOf = (target) => {
-    const node = context.graph.nodes.get(target);
-    return node === undefined ? target : classLabel(node.component);
-  };
+  const targetClassOf: TargetClassOf = (target) =>
+    classLabel(launchedNode(context, target).component);
   return launch.arbitratedBy === undefined
     ? []
     : oneArbiter(launch.arbitratedBy, launch, context, targetClassOf);

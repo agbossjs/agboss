@@ -12,6 +12,8 @@ import type { EvalRunReport } from "@agboss/core/eval";
 export enum HubInputKind {
   Describe = "describe",
   EvalRun = "agboss.eval-run",
+  /** A compact baseline (#864): read, counted and left out of the mesh — it keeps no run, no time. */
+  EvalBaseline = "agboss.eval-baseline",
   ExecutionRecord = "agboss.execution-record",
 }
 
@@ -56,7 +58,7 @@ export interface DescribedApplication {
   readonly file: string;
   readonly workflows: readonly DescribedWorkflow[];
   readonly channels: readonly DescribedChannel[];
-  /** The file's text, for the readers that compare snapshots (`check --federation`'s, #398). */
+  /** The file's text, for the readers that compare snapshots (`check --against`'s, #398). */
   readonly text: string;
 }
 

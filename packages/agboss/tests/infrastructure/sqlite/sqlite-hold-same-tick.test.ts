@@ -8,6 +8,7 @@ import { emptyCheckpoint, type CheckpointMetadata } from "@langchain/langgraph";
 import { beforeAll, describe, expect, it } from "vitest";
 import { applicationContextOf } from "../../../src/flow/context/application-context.js";
 import { randomIdGenerator } from "../../../src/infrastructure/clock.js";
+import { HoldReason } from "../../../src/infrastructure/execution-hold.js";
 import { OutboundCallStatus } from "../../../src/infrastructure/outbound-call-status.js";
 import {
   ExecutionAuditEventKind,
@@ -214,7 +215,7 @@ describe("#1317: a hold opened in the same tick as a SQLite method never fails i
   beforeAll(async () => {
     await import("../../../src/infrastructure/outbound-call-changes.js");
     await import("../../../src/infrastructure/live-lease.js");
-    await import("../../../src/infrastructure/sqlite/sqlite-execution-ids.js");
+    await import("../../../src/infrastructure/sqlite/sqlite-erasure-claim.js");
   });
 
   it.each([...OUTBOUND, ...CHECKPOINTS, ...SWEEPS])("$name", async ({ call, answer }) => {
@@ -235,5 +236,37 @@ describe("#1317: a hold opened in the same tick as a SQLite method never fails i
     await holding;
 
     expect(await settled).toEqual({ value: answer });
+  });
+});
+
+describe("#1458: the hold's methods wait behind a hold already open on the file", () => {
+  const TREE = { tenantId: "default", rootExecutionId: "root-1" };
+  const REQUEST = { reason: HoldReason.CheckpointUnreadable };
+
+  it.each([
+    ["raiseFrameworkHold", (s: Stores) => s.leases.raiseFrameworkHold(TREE, REQUEST)],
+    ["latchHoldLift", (s: Stores) => s.leases.latchHoldLift(TREE)],
+    ["clearFrameworkHold", (s: Stores) => s.leases.clearFrameworkHold(TREE)],
+    ["listFrameworkHolds", (s: Stores) => s.leases.listFrameworkHolds({ limit: 5 })],
+  ] as const)("%s", async (_name, call) => {
+    const connection = connectionTo(temporarySqlitePath());
+    const stores = storesOf(connection);
+    await stores.leases.raiseFrameworkHold(TREE, REQUEST);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holding = connection.held(() => gate);
+    await turns();
+
+    const calling = call(stores).then(
+      (value: unknown) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    await turns();
+    release();
+    await holding;
+
+    expect(await calling).not.toHaveProperty("error");
   });
 });

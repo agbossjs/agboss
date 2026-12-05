@@ -19,6 +19,7 @@ import {
   StoredOutdatedValue,
   StoredScopeValue,
   StoredStepRecord,
+  StoredRagCall,
   StoredToolCall,
 } from "./stored-record-parts.js";
 import { StoredPauseToolCall } from "./stored-pause.js";
@@ -89,6 +90,7 @@ const StoredData: z.ZodType<ExecutionData> = z.object({
   handledErrors: z.array(StoredHandledError).optional(),
   compensations: z.array(StoredCompensationEntry).optional(),
   toolCalls: z.array(StoredToolCall).optional(),
+  retrievals: z.array(StoredRagCall).default([]),
   steps: z.array(StoredExecutionStep).optional(),
   origin: StoredOrigin.optional(),
 });

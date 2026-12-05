@@ -29,6 +29,7 @@ import {
   SummaryAction,
 } from "./fan-out.workflow.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /**
  * #273 PR 2 — launches over time: one inside a loop (each pass its own launch id and records), a
@@ -67,8 +68,10 @@ export class LoopPlannerAgent {}
 export class LoopCriticAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "critiques-action",
   description: "The last critiques",
+  effect: "read-only",
   input: { critiques: listOf(CritiqueDto) },
   output: SummaryDto,
 })
@@ -105,6 +108,7 @@ export class PlanLoopRouter {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "plan-loop-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -142,6 +146,7 @@ export class ItemConfirmation {
 @Tool({
   name: "confirm-item-tool",
   description: "Confirms an item",
+  effect: "read-only",
   approval: OwnerToolApproval,
   input: ItemConfirmation,
   output: ItemConfirmation,
@@ -164,6 +169,7 @@ export class ConfirmItemTool {
 export class ItemClerkAgent {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "clerk-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -238,6 +244,7 @@ export class TiredLoopRouter {
 }
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "tired-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

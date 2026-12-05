@@ -18,7 +18,7 @@ import { checkGuardrail, runtimeGuardrailOf } from "../../guardrails/runtime.js"
 import type { UsageRecord } from "../../finops/usage.js";
 import { TestSetupError } from "../errors.js";
 import { guardrailKeyOf } from "../scripted-gateway.js";
-import { callTimeoutOf, UnitSite } from "./unit-site.js";
+import { callFrameOf, UnitSite } from "./unit-site.js";
 import { modelProviderOf } from "../../models/model-provider.decorator.js";
 import { UNIT_DECISION_MODEL, unitRouterDeps } from "./unit-models.js";
 import type { UnitCallOptions, UnitClock, UnitModelOptions, UnitRun } from "./unit-types.js";
@@ -116,7 +116,7 @@ export function guardrailUnit<
     const frame = {
       component: guardrail,
       caller: guardrailKeyOf(name),
-      ...callTimeoutOf(call.timeout),
+      ...callFrameOf(call),
     };
     return site.run(frame, async ({ spent }) => {
       const component = bareRecordOf(call.element ?? "test-agent", ComponentKind.Agent);

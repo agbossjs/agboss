@@ -8,7 +8,7 @@ export interface CreditLimitRequest {
 }
 
 /** The customers' credit limits, in whole dollars (a service: the I/O a code router calls). */
-@Injectable()
+@Injectable({ effect: "reads" })
 export class CreditService {
   limitOf({ customerId }: CreditLimitRequest): Promise<number> {
     return Promise.resolve(customerId === "big-spender" ? 10_000 : 100);

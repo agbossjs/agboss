@@ -9,7 +9,7 @@ import { index } from "../../../agboss/tests/rag/access.js";
 import { fixture } from "./agboss.js";
 
 /**
- * #891 D1: a real SIGINT during the write phase of `agboss rag index` (a real process, a real
+ * #891 D1: a real SIGINT (sent by the child to itself at its first slice boundary under the write lock, so no timing decides) during the write phase of `agboss rag index` (a real process, a real
  * SQLite file) stops it within a slice, exits 1 with `rag.interrupted`, and leaves the earlier index
  * whole — it was ignored until the whole transaction had committed, then exited 0.
  */
@@ -20,19 +20,6 @@ const DOCUMENTS = 1500;
 const names = Array.from({ length: DOCUMENTS }, (_, n) => `d${String(n)}.md`);
 const text = (name: string, version: string): string =>
   `# ${name}\n\n${`${version} secret of ${name} is amber. `.repeat(40)}\n\n${"more words. ".repeat(60)}`;
-
-/** The write lock is held: another connection cannot begin a write now (the write phase runs). */
-function writing(sqlitePath: string): boolean {
-  const probe = new DatabaseSync(sqlitePath);
-  try {
-    probe.exec("PRAGMA busy_timeout = 0; BEGIN IMMEDIATE; ROLLBACK");
-    return false;
-  } catch {
-    return true;
-  } finally {
-    probe.close();
-  }
-}
 
 describe("#891 D1: SIGINT in the write phase of agboss rag index", () => {
   it("D1: exit 1, rag.interrupted, the old index whole and SQLite intact", async () => {
@@ -70,13 +57,7 @@ describe("#891 D1: SIGINT in the write phase of agboss rag index", () => {
     );
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
     const exited = new Promise<number | null>((resolve) => child.once("exit", resolve));
-    const deadline = Date.now() + 60_000;
-    while (!writing(sqlitePath)) {
-      if (Date.now() > deadline) throw new Error("the write phase did not start in 60 s");
-      await new Promise((resolve) => setTimeout(resolve, 2));
-    }
-    child.kill("SIGINT");
-
+    // the child interrupts itself with a real SIGINT once its write lock is held (the fixture)
     expect(await exited).toBe(1);
     expect(JSON.parse(stdout)).toMatchObject({ ok: false, error: { code: "rag.interrupted" } });
     const db = new DatabaseSync(sqlitePath);

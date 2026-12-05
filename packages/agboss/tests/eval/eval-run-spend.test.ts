@@ -4,9 +4,21 @@
  * budget agree with the ledger on what the suite cost.
  */
 import { afterEach, describe, expect, it } from "vitest";
+import { asFixture } from "../helpers/as-fixture.js";
+import { CheckStatus } from "../../src/eval/suite/checks.js";
+import { EvalCheckKind, type EvalRunResult } from "../../src/eval/run/report.js";
 import { BudgetScope } from "../../src/budgets/budget.js";
-import { EvalCascade, EvalSuite, evalCase, turn } from "../../src/eval/index.js";
+import {
+  EvalCascade,
+  EvalSuite,
+  evalCase,
+  sameDecision,
+  turn,
+  variant,
+} from "../../src/eval/index.js";
 import { runSuiteOn } from "../../src/eval/run/run-suite.js";
+import { EvalBudgetLimit, SpendMeter } from "../../src/eval/run/spend-meter.js";
+import { runTokensOf } from "../../src/eval/run/case-result.js";
 import { TestEnvironment } from "../../src/testing/environment.js";
 import { replyWith } from "../../src/testing/index.js";
 import { judgeKeyOf } from "../../src/testing/scripted-gateway.js";
@@ -33,7 +45,7 @@ const TENANT = { tenantId: "eval-acme", plan: "pro" } as const;
       tenant: TENANT,
       execution: { userId: "eval-user-1" },
       turns: [turn({ text: "Where is order 9?" })],
-      variants: [turn({ text: "Order 9, where is it?" })],
+      variants: [variant({ text: "Order 9, where is it?" }, sameDecision())],
       judges: [AnswerGroundedJudge],
     }),
   ],
@@ -63,7 +75,7 @@ describe("#1366: the spend of an eval run", () => {
     env.book.name(key, AnswerGroundedJudge.name);
     env.book.scriptOf(key).thenReturn(replyWith("yes", { cost: usd(0.125) }));
 
-    const report = await runSuiteOn(built, SpendEvalSuite, { runs: 1 });
+    const report = await runSuiteOn(built, SpendEvalSuite, { runs: 1, isolateAttempts: false });
 
     const [run] = report.cases[0]?.runResults ?? [];
     expect(run?.checks.map((check) => [check.check, check.spentUsd])).toEqual([
@@ -113,5 +125,44 @@ describe("#1366: the spend of an eval run", () => {
     // the variants' turns are the candidate's spend, not the judges'
     expect(run?.executionUsd).toBeCloseTo(0.75);
     expect(run?.judgeUsd).toBeCloseTo(0.125);
+  });
+
+  it("the checks of a run carry the tokens of their own calls, as they carry their dollars (#884)", async () => {
+    const { env, built } = await evalApp();
+    env
+      .mockModel(DeskAgent)
+      .thenReturn(
+        replyWith(DeskAnswerDto, { text: "Order 9 shipped." }, { cost: usd(0.25) }),
+        replyWith(DeskAnswerDto, { text: "Shipped." }, { cost: usd(0.5) }),
+      );
+    const key = judgeKeyOf("answer-grounded-judge");
+    env.book.name(key, AnswerGroundedJudge.name);
+    env.book.scriptOf(key).thenReturn(replyWith("yes", { cost: usd(0.125) }));
+
+    const report = await runSuiteOn(built, SpendEvalSuite, { runs: 1, metamorphic: true });
+
+    const [run] = report.cases[0]?.runResults ?? [];
+    // a scripted model counts no tokens, but both checks that call a model say so: a number, never absent
+    expect(run?.checks.map((check) => [check.check, check.spentTokens])).toEqual([
+      ["answer-grounded-judge", 0],
+      ["metamorphic", 0],
+    ]);
+  });
+
+  it("--max-tokens counts every token a run used: the turns', each judge's and each variant's (#884)", () => {
+    const check = (spentTokens?: number) => ({
+      check: "c",
+      kind: EvalCheckKind.Judge,
+      status: CheckStatus.Passed,
+      ...(spentTokens === undefined ? {} : { spentTokens }),
+    });
+    const run = (executionTokens: number | undefined, spent: readonly (number | undefined)[]) =>
+      asFixture<EvalRunResult>({ executionTokens, checks: spent.map(check) });
+
+    expect(runTokensOf(run(100, [20, undefined, 3]))).toBe(123);
+    expect(runTokensOf(run(undefined, []))).toBe(0);
+    const meter = new SpendMeter({ maxTokens: 120 });
+    expect(meter.charge({ usd: 0, tokens: runTokensOf(run(100, [10])) })).toBeUndefined();
+    expect(meter.charge({ usd: 0, tokens: runTokensOf(run(5, [5])) })).toBe(EvalBudgetLimit.Tokens);
   });
 });

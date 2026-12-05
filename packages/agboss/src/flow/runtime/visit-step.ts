@@ -3,6 +3,7 @@ import type { RunnableConfig } from "@langchain/core/runnables";
 import { errorRecordOf, type ErrorRecord } from "../../core/error-record.js";
 import { carriedRecordsOf, carryRecords } from "./carried-records.js";
 import type { ToolCallRecord } from "./tool-calls.js";
+import type { RagCallRecord } from "./rag-calls.js";
 import { extractRunContext } from "../../core/run-context.js";
 import type { UsageRecord } from "../../finops/usage.js";
 import { versionOf } from "../../turns/index.js";
@@ -61,7 +62,7 @@ function inputOf(site: VisitSite): unknown {
 export interface VisitEnd {
   readonly outcome?: Pick<
     NodeOutcome,
-    "judgeVerdicts" | "guardrailDecisions" | "route" | "launch" | "value"
+    "judgeVerdicts" | "guardrailDecisions" | "route" | "launch" | "value" | "isReplayed"
   >;
   readonly usage: readonly UsageRecord[];
   readonly error?: ErrorRecord;
@@ -91,6 +92,7 @@ export function visitStepsOf(site: VisitSite, end: VisitEnd): ExecutionStepRecor
       guardrailDecisions: end.outcome?.guardrailDecisions,
       startedAt: site.startedAt,
       endedAt: site.endedAt,
+      isReplayed: end.outcome?.isReplayed,
       ...(end.error === undefined ? {} : { error: end.error }),
     }),
   ];
@@ -103,6 +105,7 @@ export const succeededStepsOf = (site: VisitSite, outcome: NodeOutcome): Executi
 /** What a failed visit records (#395 S6): the tool calls and the step its failure carries. */
 export interface FailedVisitRecords {
   readonly toolCalls: ToolCallRecord[];
+  readonly retrievals: RagCallRecord[];
   readonly stepRecords: ExecutionStepRecord[];
 }
 
@@ -114,9 +117,18 @@ export function failedVisitOf(
 ): FailedVisitRecords {
   const carried = carriedRecordsOf(error);
   // a branch that failed before its frame was made: nothing of its visit to record
-  if (site === undefined) return { toolCalls: [...carried.toolCalls], stepRecords: [] };
+  if (site === undefined)
+    return {
+      toolCalls: [...carried.toolCalls],
+      retrievals: [...carried.retrievals],
+      stepRecords: [],
+    };
   const end = { outcome: carried, usage, error: errorRecordOf(error) };
-  return { toolCalls: [...carried.toolCalls], stepRecords: visitStepsOf(site, end) };
+  return {
+    toolCalls: [...carried.toolCalls],
+    retrievals: [...carried.retrievals],
+    stepRecords: visitStepsOf(site, end),
+  };
 }
 
 /**

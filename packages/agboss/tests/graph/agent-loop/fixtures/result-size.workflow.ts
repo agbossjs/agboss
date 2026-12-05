@@ -26,6 +26,7 @@ import { kilobytes } from "../../../../src/units/index.js";
 import { TEST_BUDGETS } from "../../../flow/fixtures/budgets.js";
 import { onStart } from "../../../helpers/flow.js";
 import { TestModelProvider } from "../../../../src/testing/test-model-provider.js";
+import { seconds } from "../../../../src/units/index.js";
 
 /** What the observer saw of each tool call, and every text the PII detector read (tests reset both). */
 export const toolEnds: ToolEndEvent[] = [];
@@ -53,6 +54,7 @@ export class PageContent {
 @Tool({
   name: "fetch-page-tool",
   description: "Fetches a web page as text",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: PageQuery,
   output: PageContent,
   maxResultSize: kilobytes(256),
@@ -70,6 +72,7 @@ export class FetchPageTool {
 @Tool({
   name: "read-notes-tool",
   description: "Reads the notes of a page",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: PageQuery,
   output: PageContent,
   deps: [PageReader],
@@ -86,6 +89,7 @@ export class ReadNotesTool {
 @Tool({
   name: "broken-page-tool",
   description: "Fails",
+  effect: "at-least-once", reason: "a test double: a repeat of its step is harmless",
   input: PageQuery,
   output: PageContent,
   deps: [PageReader],
@@ -172,6 +176,7 @@ export class ContextStart {}
 export class PageFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 }, actions: { timeout: seconds(30) } },
   name: "page-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,
@@ -214,6 +219,7 @@ export class BoundedPageApplication {}
 @Tool({
   name: "zero-bound-tool",
   description: "Bound to nothing",
+  effect: "read-only",
   input: PageQuery,
   output: PageContent,
   maxResultSize: kilobytes(0),
@@ -247,7 +253,11 @@ export class ZeroBoundStart {}
   flow: [onStart(ZeroBoundStart)
     .toAgent(ZeroBoundAgent)
     .toFinish(PageFinish)],
-  defaults: { tools: { maxResultSize: kilobytes(0.1) } },
+  defaults: {
+    models: { maxTokens: 1000 },
+    actions: { timeout: seconds(30) },
+    tools: { maxResultSize: kilobytes(0.1) },
+  },
 })
 export class ZeroBoundWorkflow {}
 

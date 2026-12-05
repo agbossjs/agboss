@@ -1,4 +1,4 @@
-import { hours, minutes, Ttl } from "../../../src/units/index.js";
+import { hours, minutes, Ttl, seconds } from "../../../src/units/index.js";
 // #860 AC3 — workflows a direct-reply skill may not run (each breaks one rule of
 // `[a2a.message-skill-*]`), and an application that exposes one start of them as `A2AReply.Message`
 // on given stores.
@@ -51,9 +51,9 @@ export class LedgerService {
 @Tool({
   name: "ledger-read-tool",
   description: "Reads the ledger",
+  effect: "read-only",
   input: WorkflowStartTextDto,
   output: WorkflowFinishTextDto,
-  readOnly: true,
   deps: [LedgerService],
 })
 export class LedgerReadTool {
@@ -74,8 +74,10 @@ export class LedgerReadTool {
 export class BusyAgent {}
 
 @Action({
+  timeout: seconds(30),
   name: "charge-action",
   description: "Charges through Idempotency.sendOnce",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   deps: [Idempotency],
 })
@@ -88,8 +90,10 @@ export class ChargeAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "pay-action",
   description: "Pays once, through Idempotency.runOnce",
+  effect: "idempotent",
   input: { message: WorkflowStartTextDto },
   deps: [Idempotency],
 })
@@ -101,7 +105,14 @@ export class PayAction {
   }
 }
 
-@Action({ name: "refund-action", description: "Refunds", input: { message: WorkflowStartTextDto } })
+@Action({
+  timeout: seconds(30),
+  name: "refund-action",
+  description: "Refunds",
+  effect: "idempotent",
+  deps: [FencedEffectRepository],
+  input: { message: WorkflowStartTextDto },
+})
 export class RefundAction {
   execute(_input: Message): Promise<void> {
     return Promise.resolve();
@@ -109,8 +120,11 @@ export class RefundAction {
 }
 
 @Action({
+  timeout: seconds(30),
   name: "reserve-action",
   description: "Reserves, undone by a refund",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
   input: { message: WorkflowStartTextDto },
   compensateWith: RefundAction,
 })
@@ -139,6 +153,7 @@ export class BusyAgentWorkflowStart {}
 export class BusyWorkflowFinish {}
 
 @Workflow({
+  defaults: { models: { maxTokens: 1000 } },
   name: "busy-workflow",
   version: "1.0.0",
   historyTtl: Ttl.Forever,

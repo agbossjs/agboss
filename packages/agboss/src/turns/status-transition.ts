@@ -20,6 +20,8 @@ export enum ThreadStatus {
   ExternallyPaused = "externally-paused",
   /** Frozen by an operator while a business pause is open too: both must be lifted. */
   DualPaused = "dual-paused",
+  /** The framework froze it (#1458): it could not continue it safely; `app.liftHold` or `app.cancelHeld` decides. */
+  Held = "held",
   /** An operator's `app.stop` was requested and the lease holder still winds down. */
   Stopping = "stopping",
   /** Halted where it stood (`ExecutionStatus.Stopped`): terminal. */
@@ -46,6 +48,10 @@ export enum StatusTrigger {
   Pause = "pause",
   /** `app.unpause`. */
   Unpause = "unpause",
+  /** The framework held the execution (#1458). */
+  Hold = "hold",
+  /** `app.liftHold` (#1458). */
+  LiftHold = "lift-hold",
   /** `app.stop`. */
   Stop = "stop",
   /** `app.cancel`. */

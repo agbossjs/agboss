@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { hashOf, MANIFEST_FILE, type SkillsManifest } from "./manifest.js";
+import { hasManifestFile, hashOf, MANIFEST_FILE, type SkillsManifest } from "./manifest.js";
 import { filesUnder, type SkillFile } from "./source.js";
 import { SkillsSyncStatus } from "./status.js";
 import { apiLineOf, compareVersions } from "./versions.js";
@@ -12,18 +12,16 @@ import { apiLineOf, compareVersions } from "./versions.js";
  * - the folder is for an older `agboss` (or a manifest that is no version, another API line, an older
  *   revision): replaced;
  * - for a newer `agboss` than the project's: kept, `newer-than-core`;
- * - the same version at a newer revision: kept when its own hashes hold (`verified`), when it is a
- *   complete install that carries no hashes (`unverified`), and kept with a flag when its files no
- *   longer match its hashes (`corrupt`); an unhashed install that lacks a file is replaced;
- * - the same version and revision: a missing file or a sha256 mismatch repairs that file.
+ * - the same version at a newer revision: kept when its own hashes hold (`verified`), and kept with a
+ *   flag when its files no longer match its hashes (`corrupt`);
+ * - the same version and revision: a missing file or a sha256 mismatch repairs that file;
+ * - a manifest file that is old (no `revision` or `files`) or broken: `needs-sync`, a sync rewrites it.
  */
 
 /** Why a plan keeps what is on disk. */
 export enum Kept {
   /** A newer revision of this version whose files match its manifest's hashes. */
   Verified = "verified",
-  /** A complete newer revision with no hashes to check it by. */
-  Unverified = "unverified",
   /** A newer revision with a file that does not match its manifest's hash: not repaired, said. */
   Corrupt = "corrupt",
   /** Skills of a newer `agboss` than the project's. */
@@ -36,7 +34,8 @@ export interface SyncPlan {
     | SkillsSyncStatus.Installed
     | SkillsSyncStatus.Updated
     | SkillsSyncStatus.Repaired
-    | SkillsSyncStatus.Preserved;
+    | SkillsSyncStatus.Preserved
+    | SkillsSyncStatus.NeedsSync;
   /** The files to write (all on install and update, the damaged ones on repair, none when preserved). */
   readonly written: readonly string[];
   /** The old manifest's files the source no longer has. */
@@ -84,7 +83,6 @@ type Verdict = "replace" | "same" | Kept;
 function verdictOf(
   target: string,
   manifest: SkillsManifest,
-  files: readonly SkillFile[],
   source: PlanSource,
 ): { readonly verdict: Verdict; readonly corrupt: readonly string[] } {
   const order = compareVersions(manifest.version, source.version);
@@ -93,10 +91,6 @@ function verdictOf(
   if (manifest.apiLine !== apiLineOf(source.version)) return { verdict: "replace", corrupt: [] };
   if (manifest.revision < source.revision) return { verdict: "replace", corrupt: [] };
   if (manifest.revision === source.revision) return { verdict: "same", corrupt: [] };
-  if (manifest.files === undefined) {
-    const isComplete = files.every((file) => existsSync(join(target, file.path)));
-    return { verdict: isComplete ? Kept.Unverified : "replace", corrupt: [] };
-  }
   const corrupt = mismatchesOf(target, manifest.files);
   return { verdict: corrupt.length === 0 ? Kept.Verified : Kept.Corrupt, corrupt };
 }
@@ -121,8 +115,13 @@ export function planSync(
   const unmanaged = onDisk.filter((path) => !(path in managed) && !sourcePaths.has(path));
   const all = files.map((file) => file.path);
   const base = { removed, edited, unmanaged, corrupt: [] };
-  if (manifest === undefined) return { status: SkillsSyncStatus.Installed, written: all, ...base };
-  const { verdict, corrupt } = verdictOf(target, manifest, files, source);
+  if (manifest === undefined)
+    return {
+      status: hasManifestFile(target) ? SkillsSyncStatus.NeedsSync : SkillsSyncStatus.Installed,
+      written: all,
+      ...base,
+    };
+  const { verdict, corrupt } = verdictOf(target, manifest, source);
   if (verdict === "replace") return { status: SkillsSyncStatus.Updated, written: all, ...base };
   if (verdict !== "same")
     // what a newer revision keeps is its own: nothing is written, removed or called an edit

@@ -100,8 +100,8 @@ const registered = new WeakSet<DtoClass>();
 export const DTO_PROTOTYPE: unique symbol = Symbol.for("agboss.dto-prototype");
 
 /** Whether a value is a registered DTO class (a hydrated value's prototype names it). */
-export const isDtoClass = (value: unknown): value is DtoClass =>
-  typeof value === "function" && registered.has(value as DtoClass);
+// a WeakSet holds only the classes registered: it never has a value that is no object
+export const isDtoClass = (value: unknown): value is DtoClass => registered.has(value as DtoClass);
 
 /**
  * The startup check of a DTO class (once per class): every own field is decorated, and the class is
