@@ -28,8 +28,10 @@ function project() {
     );
     return join(keys, name);
   };
-  const text = (...argv: string[]): Promise<AgbossCall> => agboss(argv, dir);
-  const run = (...argv: string[]): Promise<AgbossCall> => agboss([...argv, "--json"], dir);
+  // the pin of the registry goes to a config folder of the test, never the person's own
+  const env = { XDG_CONFIG_HOME: join(keys, "config") };
+  const text = (...argv: string[]): Promise<AgbossCall> => agboss(argv, dir, env);
+  const run = (...argv: string[]): Promise<AgbossCall> => agboss([...argv, "--json"], dir, env);
   const registry = (): (Record<string, unknown> & { op: string; seq: number })[] =>
     readFileSync(join(dir, "signers.jsonl"), "utf8")
       .trim()

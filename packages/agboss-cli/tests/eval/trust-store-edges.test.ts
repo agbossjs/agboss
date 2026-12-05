@@ -21,10 +21,15 @@ import type { CommandContext } from "../../src/cli/context.js";
 import { CliError } from "../../src/cli/errors.js";
 
 const mocks = vi.hoisted(() => ({
+  home: "",
   verifyRegistry: vi.fn(),
   verifyLedger: vi.fn(),
   approvedSigningLevelOf: vi.fn(),
 }));
+vi.mock("node:os", async (importActual) => {
+  const actual = await importActual<typeof import("node:os")>();
+  return { ...actual, homedir: () => (mocks.home === "" ? actual.homedir() : mocks.home) };
+});
 vi.mock("@agboss/core/internal", async (importActual) => ({
   ...(await importActual<typeof import("@agboss/core/internal")>()),
   verifyRegistry: mocks.verifyRegistry,
@@ -243,17 +248,11 @@ describe("the local pin", () => {
 
   it("is kept in the home folder's .config when XDG_CONFIG_HOME names none", () => {
     const root = folder();
-    const fakeHome = folder();
-    const saved = process.env.HOME;
-    process.env.HOME = fakeHome;
-    try {
-      const file = saveLocalPin(root, {}, "g", 1, "h1");
+    mocks.home = folder();
 
-      expect(file).toBe(join(fakeHome, ".config", "agboss", "pins", `${repoIdOf(root).id}.json`));
-    } finally {
-      if (saved === undefined) Reflect.deleteProperty(process.env, "HOME");
-      else process.env.HOME = saved;
-    }
+    const file = saveLocalPin(root, {}, "g", 1, "h1");
+
+    expect(file).toBe(join(mocks.home, ".config", "agboss", "pins", `${repoIdOf(root).id}.json`));
   });
 });
 

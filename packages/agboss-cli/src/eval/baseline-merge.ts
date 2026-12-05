@@ -111,31 +111,45 @@ function keptFull(
   return movedSuiteLevel(full, now) ? { ...full, pendingRescore: true } : full;
 }
 
-/** The baseline after a save of `report` at `tier`. */
+/** The baseline after a save of `report` at `tier`, and the sections the save wrote (a core save leaves the full one as it was). */
 export function mergedBaselineOf(
   report: EvalRunReport,
   tier: EvalTier,
   inputs: SaveInputs,
-): CompactEvalBaseline {
+): {
+  readonly baseline: CompactEvalBaseline;
+  readonly written: readonly (readonly [EvalTier, CompactBaselineSection])[];
+} {
   const core = report.cases.filter((found) => (found.tier ?? EvalTier.Core) === EvalTier.Core);
-  const sections =
-    tier === EvalTier.Full
-      ? {
-          core: sectionOf(report, core, inputs, EvalTier.Core),
-          full: sectionOf(report, report.cases, inputs, EvalTier.Full),
-        }
-      : {
-          core: sectionOf(report, core, inputs, EvalTier.Core),
-          ...optional("full", keptFull(inputs.existing?.sections.full, inputs.surfaces)),
-        };
-  return {
-    kind: EVAL_BASELINE_KIND,
-    schemaVersion: EVAL_BASELINE_SCHEMA_VERSION,
-    suite: report.suite,
-    application: report.application.name,
-    ...(report.target === undefined ? {} : { target: report.target }),
-    sections,
-  };
+  const coreSection = sectionOf(report, core, inputs, EvalTier.Core);
+  const result = (
+    sections: CompactEvalBaseline["sections"],
+    written: readonly (readonly [EvalTier, CompactBaselineSection])[],
+  ) => ({
+    baseline: {
+      kind: EVAL_BASELINE_KIND,
+      schemaVersion: EVAL_BASELINE_SCHEMA_VERSION,
+      suite: report.suite,
+      application: report.application.name,
+      ...(report.target === undefined ? {} : { target: report.target }),
+      sections,
+    },
+    written,
+  });
+  if (tier === EvalTier.Full) {
+    const full = sectionOf(report, report.cases, inputs, EvalTier.Full);
+    return result({ core: coreSection, full }, [
+      [EvalTier.Core, coreSection],
+      [EvalTier.Full, full],
+    ]);
+  }
+  return result(
+    {
+      core: coreSection,
+      ...optional("full", keptFull(inputs.existing?.sections.full, inputs.surfaces)),
+    },
+    [[EvalTier.Core, coreSection]],
+  );
 }
 
 const optional = <K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> =>

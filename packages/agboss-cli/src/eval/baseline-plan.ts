@@ -47,17 +47,17 @@ const textOf = (found: readonly RatchetFinding[]): string =>
 const writtenSections = (tier: EvalTier): readonly EvalTier[] =>
   tier === EvalTier.Full ? [EvalTier.Core, EvalTier.Full] : [EvalTier.Core];
 
+type Written = readonly (readonly [EvalTier, CompactBaselineSection])[];
+
 /** The ratchet's findings over every section the save writes, and the waivers that allowed what they found. */
 function ratchetOver(
-  merged: CompactEvalBaseline,
+  written: Written,
   input: SavePlanInput,
 ): { readonly findings: readonly RatchetFinding[]; readonly used: readonly ActiveWaiver[] } {
   const floor = { ...DEFAULT_RATCHET_NOISE_FLOOR, ...input.report.policy?.ratchetNoiseFloor };
-  const results = writtenSections(input.tier).map((name) => {
-    const candidate = merged.sections[name];
-    if (candidate === undefined) return { findings: [], used: [] };
-    return ratchetOf(input.existing?.sections[name], candidate, { floor, waivers: input.waivers });
-  });
+  const results = written.map(([name, candidate]) =>
+    ratchetOf(input.existing?.sections[name], candidate, { floor, waivers: input.waivers }),
+  );
   const used = new Map(
     results.flatMap((one) => one.used).map((one) => [one.recordId, one] as const),
   );
@@ -106,12 +106,12 @@ export function planSaveOf(
         `no baseline was saved: ${expired.map((one) => `waiver ${one.recordId} expired ${one.expiredAt} and ${one.metric} is still worse than it recorded`).join("; ")} — restore the baseline, or sign a new waiver`,
       ),
     };
-  const merged = mergedBaselineOf(input.report, input.tier, {
+  const { baseline: merged, written } = mergedBaselineOf(input.report, input.tier, {
     surfaces: input.surfaces,
     runtime: input.runtime,
     existing: input.existing,
   });
-  const { findings, used } = ratchetOver(merged, input);
+  const { findings, used } = ratchetOver(written, input);
   if (findings.length > 0)
     return {
       failure: gate(
@@ -120,12 +120,10 @@ export function planSaveOf(
       ),
     };
   const sections = Object.fromEntries(
-    writtenSections(input.tier).flatMap((name) => {
-      const candidate = merged.sections[name];
-      return candidate === undefined
-        ? []
-        : [[name, settled(input.existing?.sections[name], candidate, used)] as const];
-    }),
+    written.map(([name, candidate]) => [
+      name,
+      settled(input.existing?.sections[name], candidate, used),
+    ]),
   );
   return { baseline: { ...merged, sections: { ...merged.sections, ...sections } } };
 }

@@ -93,7 +93,7 @@ export function comparisonLines(comparison: EvalRunComparison): string[] {
   ]);
   const header = ["case", "baseline", "candidate", "verdict"];
   const widths = header.map((title, column) =>
-    Math.max(title.length, ...rows.map((row) => row[column]?.length ?? 0)),
+    Math.max(title.length, ...rows.map((row) => String(row[column]).length)),
   );
   const table = [header, ...rows].map((row) =>
     row.map((cell, column) => (column === 3 ? cell : cell.padEnd(widths[column] ?? 0))).join("  "),
@@ -110,7 +110,7 @@ const rateText = (rate: number): string => rate.toFixed(2);
 
 /** One line per cohort that fell past its tolerance, and per Pareto budget the run is over. */
 export function gateLines(comparison: EvalRunComparison): string[] {
-  const slices = (comparison.slices ?? []).filter((one) => one.isRegressed);
+  const slices = comparison.slices?.filter((one) => one.isRegressed) ?? [];
   const pareto = comparison.pareto ?? [];
   return [
     ...slices.map(
@@ -141,7 +141,7 @@ function countsLine(comparison: EvalRunComparison): string {
 /** The quality failure (exit 5): a case, a cohort or a Pareto budget regressed against the baseline. */
 export function regressionFailure(comparison: EvalRunComparison): CliError | undefined {
   const { regressed } = comparison;
-  const slices = (comparison.slices ?? []).filter((one) => one.isRegressed);
+  const slices = comparison.slices?.filter((one) => one.isRegressed) ?? [];
   const pareto = comparison.pareto ?? [];
   // the cases that regressed are the cause the cohorts and budgets show; the table lists them all
   const parts =

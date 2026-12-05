@@ -159,6 +159,20 @@ describe("baselineOf", () => {
     });
   });
 
+  it("refuses a baseline --baseline names that is not there, though the suite has none of its own", () => {
+    const cwd = project();
+
+    expect(() =>
+      baselineOf(contextOf(cwd, { baseline: "nope.json" }), "desk-eval-suite", EvalTier.Core),
+    ).toThrow(
+      expect.objectContaining({
+        kind: "usage",
+        code: "eval.run-not-found",
+        message: "no run artifact at nope.json",
+      }),
+    );
+  });
+
   it("refuses a baseline of another suite, naming both", () => {
     const cwd = project();
     write(cwd, "mine.json", "other-eval-suite");

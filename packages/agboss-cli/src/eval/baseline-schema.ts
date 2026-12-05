@@ -115,11 +115,11 @@ const section = z.looseObject({
   cases: z.array(caseSchema),
 });
 
-/** The compact baseline in a parsed file; the first thing wrong with it otherwise. */
 /** What is wrong with a baseline that does not read: each field that is not what it holds, by its path, in the reader's words. */
 export const issueTextOf = (error: z.ZodError): string =>
   error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ");
 
+/** The compact baseline in a parsed file; the first thing wrong with it otherwise. */
 export const compactBaselineSchema: z.ZodType<CompactEvalBaseline> = z.looseObject({
   kind: z.literal(EVAL_BASELINE_KIND),
   schemaVersion: z.literal(EVAL_BASELINE_SCHEMA_VERSION),

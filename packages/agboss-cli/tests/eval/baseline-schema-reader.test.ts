@@ -175,6 +175,20 @@ describe("the compact baseline reader", () => {
     expect(compactBaselineSchema.safeParse(file).success).toBe(true);
   });
 
+  it("reads a target that is an agent or a router, and no other kind", () => {
+    for (const [kind, ok] of [
+      ["agent", true],
+      ["router", true],
+      ["workflow", false],
+      ["", false],
+    ] as const) {
+      const file = valid();
+      edit(file, "target.kind", kind);
+
+      expect(compactBaselineSchema.safeParse(file).success, kind).toBe(ok);
+    }
+  });
+
   it.each(BROKEN)("refuses a file whose %s is broken", (_name, path, value) => {
     const file = valid();
     edit(file, path, value);

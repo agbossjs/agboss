@@ -185,11 +185,15 @@ describe("#864: where a baseline goes", () => {
     const cwd = mkdtempSync(join(tmpdir(), "agboss-save-"));
     const baseline = baselineOf({ core: sectionOf([compactCase("a")]) });
 
-    const written = writeSavedBaseline(contextOf(cwd, {}), {
-      file: "out/b.json",
-      baseline,
-      notes: [],
-    });
+    const said: string[] = [];
+    const written = writeSavedBaseline(
+      { ...contextOf(cwd, {}), say: (text) => said.push(text) },
+      {
+        file: "out/b.json",
+        baseline,
+        notes: [],
+      },
+    );
     const failed = writeSavedBaseline(contextOf(cwd, {}), {
       file: "out/none.json",
       failure: new CliError("quality", "eval.baseline-broken", "x"),
@@ -197,6 +201,7 @@ describe("#864: where a baseline goes", () => {
     });
 
     expect(written).toBe("out/b.json");
+    expect(said).toEqual(["baseline → out/b.json"]);
     expect(JSON.parse(readFileSync(join(cwd, "out", "b.json"), "utf8"))).toMatchObject({
       kind: "agboss.eval-baseline",
       suite: "desk-eval-suite",

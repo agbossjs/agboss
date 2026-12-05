@@ -8,7 +8,6 @@ import {
   type EvalRunReport,
 } from "@agboss/core/eval";
 import type { CommandContext } from "../cli/context.js";
-import { CliError } from "../cli/errors.js";
 import {
   EVAL_BASELINE_KIND,
   type CompactBaselineCase,
@@ -108,26 +107,25 @@ function readCompactBaseline(file: string, raw: unknown, tier: EvalTier): Baseli
   return { report, compact: { raw: baseline, section, tier } };
 }
 
-/** The file at `path` as a baseline: parsed once, read as a compact baseline or as a run artifact. */
+/** The JSON of a file; none for a file that is not there or is no JSON (the artifact reader says which). */
+function jsonOf(file: string): unknown {
+  try {
+    // Stryker disable next-line StringLiteral: with no encoding the file is read as bytes, and `JSON.parse` takes their UTF-8 text: the same text
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    // none
+  }
+  return undefined;
+}
+
+/** The file at `path` as a baseline: read as a compact baseline or as a run artifact. */
 export function readBaselineOrRun(
   context: CommandContext,
   path: string,
   tier: EvalTier,
 ): BaselineRead {
-  const full = resolve(context.io.cwd, path);
-  let text: string;
-  try {
-    // Stryker disable next-line StringLiteral: with no encoding the file is read as bytes, and `JSON.parse` takes their UTF-8 text: the same text
-    text = readFileSync(full, "utf8");
-  } catch {
-    throw new CliError("usage", "eval.run-not-found", `no run artifact at ${path}`);
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    // not JSON: no baseline, so the artifact reader below refuses it, as it refuses any file that is no artifact
-  }
+  const parsed = jsonOf(resolve(context.io.cwd, path));
   if (isCompactBaseline(parsed)) return readCompactBaseline(path, parsed, tier);
+  // a file that is not there, not JSON, or no artifact is refused by the artifact reader, in its words
   return { report: readRunArtifact(context, path) };
 }

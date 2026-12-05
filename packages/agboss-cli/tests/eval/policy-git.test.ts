@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   gitListOf,
@@ -91,11 +91,14 @@ describe("the git the gate runs", () => {
     mkdirSync(inRefused);
     fakeGit(inRefused, "refused");
     refuseCodeFrom(refused);
-    const relative = folder("rel");
-    fakeGit(relative, "relative");
+    // a relative entry: the folder with a git of its own, named from where the process is
+    const relativeDir = folder("rel");
+    fakeGit(relativeDir, "relative");
+    const relativeEntry = relative(process.cwd(), relativeDir);
 
-    process.env.PATH = ["rel", installed, `${installedSlash}/`, inRefused, good].join(delimiter);
-    process.chdir(join(relative, ".."));
+    process.env.PATH = [relativeEntry, installed, `${installedSlash}/`, inRefused, good].join(
+      delimiter,
+    );
 
     expect(lines(runTrustedGit(good, []), "tag=")).toEqual(["good"]);
   });

@@ -106,13 +106,9 @@ export function trustGateOf(
   if (trust.registry === undefined || trust.ledger === undefined)
     return { blocking: [], notes: [NO_REGISTRY], ledger: undefined };
   const ran = new Set(suite.ran.map((name) => `case:${suite.name}/${name}`));
-  const current = [...suite.surfaces.values()]
-    .filter((one) => isOfSuite(one.itemId, suite.name, ran))
-    .map((one) => ({
-      itemId: one.itemId,
-      hash: one.hash,
-      ...(one.sourceDigest === undefined ? {} : { sourceDigest: one.sourceDigest }),
-    }));
+  const current = [...suite.surfaces.values()].filter((one) =>
+    isOfSuite(one.itemId, suite.name, ran),
+  );
   const statuses = deriveStates(trust.ledger, current).filter(
     (one) => isOfSuite(one.itemId, suite.name, ran) || one.itemId.startsWith(`case:${suite.name}/`),
   );

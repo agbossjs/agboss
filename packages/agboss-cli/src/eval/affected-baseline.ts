@@ -25,7 +25,7 @@ export interface BaselineSource {
 }
 
 const git = (cwd: string, args: readonly string[]): string =>
-  execFileSync("git", [...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", [...args], { cwd, encoding: "utf8", stdio: "pipe" });
 
 /** The text of `file` at `ref`: none when the ref has no such file; a usage error when there is no such ref or no repository. */
 function textAtRef(cwd: string, ref: string, file: string): string | undefined {
@@ -54,8 +54,9 @@ function textAtRef(cwd: string, ref: string, file: string): string | undefined {
   try {
     return git(cwd, ["show", `${ref}:${path}`]);
   } catch {
-    return undefined;
+    // the ref has no such file
   }
+  return undefined;
 }
 
 /** The tier's section of a baseline's text; the first thing wrong with it otherwise. */
@@ -83,7 +84,7 @@ export function baselineSourceOf(
   ref: string | undefined,
 ): BaselineSource {
   const file = defaultBaselinePathOf(context, suite);
-  const at = ref === undefined || ref === "" ? undefined : ref;
+  const at = ref === "" ? undefined : ref;
   const none: BaselineStanding = { kind: "none", tier };
   if (at !== undefined) {
     const text = textAtRef(context.io.cwd, at, file);
@@ -98,5 +99,6 @@ export function baselineSourceOf(
   }
   const full = resolve(context.io.cwd, file);
   if (!existsSync(full)) return { file, standing: none };
+  // Stryker disable next-line StringLiteral: with no encoding the file is read as bytes, and `JSON.parse` takes their UTF-8 text: the same text
   return { file, standing: standingOfText(readFileSync(full, "utf8"), tier) };
 }

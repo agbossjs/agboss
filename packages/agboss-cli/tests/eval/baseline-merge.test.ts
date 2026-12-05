@@ -14,7 +14,7 @@ import {
 } from "@agboss/core/eval";
 import { usd } from "@agboss/core/units";
 import { baselineTextOf } from "../../src/eval/baseline-compact.js";
-import { mergedBaselineOf } from "../../src/eval/baseline-merge.js";
+import { mergedBaselineOf as mergedWithWritten } from "../../src/eval/baseline-merge.js";
 import { baselineOf, caseOf, sectionOf } from "./baseline-fixtures.js";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 import { ComponentKind } from "@agboss/core";
@@ -72,6 +72,9 @@ const SURFACES = {
   "case:desk-eval-suite/core-a": "c-a",
   "case:desk-eval-suite/full-b": "c-b",
 };
+
+const mergedBaselineOf = (...args: Parameters<typeof mergedWithWritten>) =>
+  mergedWithWritten(...args).baseline;
 
 describe("#864: mergedBaselineOf", () => {
   const cases = [reportCase("core-a", EvalTier.Core), reportCase("full-b", EvalTier.Full)];
