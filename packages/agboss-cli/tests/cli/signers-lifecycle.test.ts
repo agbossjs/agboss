@@ -211,7 +211,7 @@ describe.skipIf(!hasOpenSsh)("the registry's lifecycle", () => {
     );
     expect(errorOf(notApprover)).toMatchObject({ code: "usage.signing-rejected" });
     expect(errorOf(notApprover).message).toMatch(
-      /^agboss signers add: the record does not verify \(.+\) — nothing was written — see agboss help signers add$/u,
+      /^agboss signers add: the record does not verify \(.+\) — nothing was written$/u,
     );
     expect(registry().map((one) => one.op)).toEqual(["genesis", "add"]);
   });
