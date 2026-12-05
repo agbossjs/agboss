@@ -8,7 +8,7 @@ import { AGBossError } from "../../src/core/errors.js";
 import { cancelHeldIn, liftedTree, liftHeldIn } from "../../src/app/hold-changes.js";
 import { PauseStatus } from "../../src/infrastructure/pause-record.js";
 import { StatusTrigger, ThreadStatus } from "../../src/turns/index.js";
-import { listHeldIn, type HoldSurface } from "../../src/app/hold-commands.js";
+import { HoldLiftRefused, listHeldIn, type HoldSurface, type LiftBuild } from "../../src/app/hold-commands.js";
 import { HeldChangeOutcome } from "../../src/app/hold-types.js";
 import { StoreClock, StoreTimeSource } from "../../src/infrastructure/clock.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
@@ -507,5 +507,77 @@ describe("#1458: what the commands ask of the stores, exactly", () => {
     );
     expect(refused).toBeInstanceOf(AGBossError);
     expect((refused as AGBossError).code).toBe("hold.invalid-argument");
+  });
+});
+
+describe("#1465: lifting a NoCompatibleBuild hold checks the lifting build's rank", () => {
+  const buildOf = (
+    rank: number,
+    latestRank: (tenantId: string, rootExecutionId: string) => number | undefined,
+  ): LiftBuild => ({
+    rank: () => Promise.resolve(rank),
+    latestRank: (tenantId, rootExecutionId) => Promise.resolve(latestRank(tenantId, rootExecutionId)),
+  });
+
+  it.each([
+    [
+      "another hold reason with a lower-ranked build",
+      HoldReason.CheckpointUnreadable,
+      buildOf(1, () => 5),
+    ],
+    ["NoCompatibleBuild when no build is wired on the surface", HoldReason.NoCompatibleBuild, undefined],
+    [
+      "NoCompatibleBuild when no previous build rank is recorded",
+      HoldReason.NoCompatibleBuild,
+      buildOf(1, () => undefined),
+    ],
+    [
+      "NoCompatibleBuild when the lifting build equals the latest rank",
+      HoldReason.NoCompatibleBuild,
+      buildOf(5, () => 5),
+    ],
+    [
+      "NoCompatibleBuild when the lifting build ranks above the latest",
+      HoldReason.NoCompatibleBuild,
+      buildOf(6, () => 5),
+    ],
+  ])("lifts for %s", async (_case, reason, build) => {
+    clock.at = T0;
+    const { surface, leases } = surfaceOf(plain);
+    const hold = await leases.raiseFrameworkHold(tree("run-a"), { reason });
+
+    await expect(liftedTree({ ...surface, build }, { ...tree("run-a"), hold })).resolves.toBe(true);
+    expect((await leases.pauseOf(tree("run-a"))).hold).toBeUndefined();
+  });
+
+  it("refuses with HoldLiftRefused when lifting NoCompatibleBuild below the latest rank", async () => {
+    clock.at = T0;
+    const { surface, leases } = surfaceOf(plain);
+    const hold = await leases.raiseFrameworkHold(tree("run-rank", "acme"), {
+      reason: HoldReason.NoCompatibleBuild,
+    });
+    const build = buildOf(4, (tenantId, rootExecutionId) =>
+      tenantId === "acme" && rootExecutionId === "run-rank" ? 5 : undefined,
+    );
+
+    const refused: unknown = await liftedTree(
+      { ...surface, build },
+      { ...tree("run-rank", "acme"), hold },
+    ).catch((error: unknown) => error);
+
+    expect(refused).toBeInstanceOf(HoldLiftRefused);
+    expect((refused as HoldLiftRefused).code).toBe("hold.lift-refused");
+    expect((refused as HoldLiftRefused).message).toBe(
+      "no build alive has the rank of the one that took run-rank last (5): run agboss snapshots activate --build <buildId> for the build that can continue it, then lift",
+    );
+    expect((await leases.pauseOf(tree("run-rank", "acme"))).hold).toBeDefined();
+
+    const bulk = await liftHeldIn({ ...surface, build }, { tenantId: "acme" });
+    expect(bulk).toMatchObject({ matched: 1, changed: 0 });
+    expect(bulk.items[0]).toMatchObject({
+      executionId: "run-rank",
+      outcome: HeldChangeOutcome.Failed,
+      code: "hold.lift-refused",
+    });
   });
 });
