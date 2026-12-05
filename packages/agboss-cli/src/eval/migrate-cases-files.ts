@@ -47,10 +47,13 @@ export function textAfter(source: DatasetSource, outcomes: readonly RecordOutcom
     return stringify(kept, { lineWidth: 0 });
   }
   const replaced = new Map<number, string | undefined>();
-  for (const [index, one] of outcomes.entries()) {
-    const at = linesOf(source.text)[index]?.at;
-    if (at === undefined || one.change === RecordChange.Unchanged) continue;
-    replaced.set(at, one.change === RecordChange.Dropped ? undefined : JSON.stringify(one.record));
+  for (const [index, line] of linesOf(source.text).entries()) {
+    const one = outcomes[index];
+    if (one === undefined || one.change === RecordChange.Unchanged) continue;
+    replaced.set(
+      line.at,
+      one.change === RecordChange.Dropped ? undefined : JSON.stringify(one.record),
+    );
   }
   const eol = source.text.includes("\r\n") ? "\r\n" : "\n";
   return source.text

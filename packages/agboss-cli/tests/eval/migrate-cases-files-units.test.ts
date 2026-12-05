@@ -165,6 +165,25 @@ describe("the text of a dataset after its outcomes", () => {
     ).toBe('{"name":"a2"}\n{"name":"b"}\n');
   });
 
+  it("takes a dropped record's line away whatever the outcome carries beside it", () => {
+    const text = '{"name":"a"}\n{"name":"b"}\n';
+
+    expect(
+      textAfter(jsonl(text), [
+        outcome(0, RecordChange.Unchanged),
+        outcome(1, RecordChange.Dropped, { name: "still here?" }),
+      ]),
+    ).toBe('{"name":"a"}\n');
+  });
+
+  it("leaves the lines that no outcome stands for as they are: a migration that answered for fewer records", () => {
+    const text = '{"name":"a"}\n{"name":"b"}\n{"name":"c"}\n';
+
+    expect(textAfter(jsonl(text), [outcome(0, RecordChange.Rewritten, { name: "a2" })])).toBe(
+      '{"name":"a2"}\n{"name":"b"}\n{"name":"c"}\n',
+    );
+  });
+
   it("ignores an outcome that has no line to stand for", () => {
     const text = '{"name":"a"}\n';
 

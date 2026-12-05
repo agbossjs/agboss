@@ -296,6 +296,19 @@ describe("the names a migration leaves", () => {
     ).toEqual({ names: ["b", "z", "c"], twice: [] });
   });
 
+  it("name the ones that are twice in the order of the names, not of the records", () => {
+    expect(
+      namesAfter([
+        outcome("z", RecordChange.Unchanged),
+        outcome("a", RecordChange.Unchanged),
+        outcome("z", RecordChange.Unchanged),
+        outcome("a", RecordChange.Unchanged),
+        outcome("m", RecordChange.Unchanged),
+        outcome("m", RecordChange.Unchanged),
+      ]).twice,
+    ).toEqual(["a", "m", "z"]);
+  });
+
   it("name each that is twice, once, sorted: a dropped record's name does not count", () => {
     expect(
       namesAfter([

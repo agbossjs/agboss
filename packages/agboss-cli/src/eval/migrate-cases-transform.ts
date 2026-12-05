@@ -79,48 +79,41 @@ const errorNameOf = (error: unknown): string => (error instanceof Error ? error.
  */
 export type ErrorDetail = "visible" | "class-only";
 
-const thrownText = (error: unknown, name: string, dataset: string, detail: ErrorDetail): string =>
+const thrownText = (
+  error: unknown,
+  name: string,
+  dataset: string,
+  detail: ErrorDetail | undefined,
+): string =>
   detail === "class-only"
     ? `the transform threw ${errorNameOf(error)}`
     : `the transform threw ${errorNameOf(error)}${error instanceof Error && error.message !== "" ? `: ${error.message}` : ""} on case "${name}" of ${dataset}`;
 
-type Returned =
-  | { readonly kind: "drop" }
-  | { readonly kind: "record"; readonly record: Record<string, unknown> }
-  | { readonly kind: "problem"; readonly problem: string };
+/** What the transform returned for one record: the record, `null` for a dropped one, or — as text — why it is neither. */
+type Returned = Record<string, unknown> | string | null;
 
-/** What the transform returned for one record, as a record, `null` (dropped) or the reason it is not either. */
 async function returnedBy(
   transform: CaseTransform,
   record: Record<string, unknown>,
+  name: string,
   site: RecordSite,
-  detail: ErrorDetail,
+  detail: ErrorDetail | undefined,
 ): Promise<Returned> {
   const at = `record ${String(site.index + 1)} of ${site.dataset}`;
   let returned: unknown;
   try {
     returned = await transform(structuredClone(record), site);
   } catch (error) {
-    return {
-      kind: "problem",
-      problem: thrownText(error, nameOf(record) ?? "", site.dataset, detail),
-    };
+    return thrownText(error, name, site.dataset, detail);
   }
-  if (returned === null) return { kind: "drop" };
-  if (!isRecord(returned))
-    return { kind: "problem", problem: `the transform returned no record and not null for ${at}` };
+  if (returned === null) return null;
+  if (!isRecord(returned)) return `the transform returned no record and not null for ${at}`;
   const notData = notDataAt(returned);
   if (notData !== undefined)
-    return {
-      kind: "problem",
-      problem: `the transform returned something that is not data at ${notData} of ${at}`,
-    };
+    return `the transform returned something that is not data at ${notData} of ${at}`;
   if (nameOf(returned) === undefined)
-    return {
-      kind: "problem",
-      problem: `the transform returned a record with no text name for ${at}`,
-    };
-  return { kind: "record", record: returned };
+    return `the transform returned a record with no text name for ${at}`;
+  return returned;
 }
 
 /** The outcome of one record the transform kept, from the record before and after. */
@@ -149,22 +142,22 @@ export async function migrateRecords(
   records: readonly unknown[],
   transform: CaseTransform,
   at: { readonly suite: string; readonly dataset: string },
-  detail: ErrorDetail = "visible",
+  detail?: ErrorDetail,
 ): Promise<readonly RecordOutcome[] | TransformProblem> {
   const outcomes: RecordOutcome[] = [];
   for (const [index, record] of records.entries()) {
     const site: RecordSite = { ...at, index };
-    if (!isRecord(record) || nameOf(record) === undefined)
+    const name = isRecord(record) ? nameOf(record) : undefined;
+    if (!isRecord(record) || name === undefined)
       return {
         problem: `record ${String(index + 1)} of ${at.dataset} is not a case with a text name`,
       };
-    const name = nameOf(record) ?? "";
-    const returned = await returnedBy(transform, record, site, detail);
-    if (returned.kind === "problem") return { problem: returned.problem };
+    const returned = await returnedBy(transform, record, name, site, detail);
+    if (typeof returned === "string") return { problem: returned };
     outcomes.push(
-      returned.kind === "drop"
+      returned === null
         ? { index, name, change: RecordChange.Dropped, fields: [] }
-        : keptOutcome(index, name, record, returned.record),
+        : keptOutcome(index, name, record, returned),
     );
   }
   return outcomes;

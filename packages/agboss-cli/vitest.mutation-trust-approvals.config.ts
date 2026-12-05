@@ -34,6 +34,7 @@ export default defineConfig({
       "tests/eval/suite-surfaces-units.test.ts",
       "tests/eval/signers-pin-units.test.ts",
       "tests/eval/intent-files-seal.test.ts",
+      "tests/eval/intent-files-order.test.ts",
       "tests/eval/migrate-cases-transform-units.test.ts",
       "tests/eval/migrate-cases-files-units.test.ts",
       "tests/eval/migrate-cases-files-race.test.ts",

@@ -22,7 +22,7 @@ export function restoreSealed(sealed: Sealed): boolean {
   for (const [file, text] of sealed) {
     if (textOf(file) === text) continue;
     touched = true;
-    if (text === undefined) rmSync(file, { force: true });
+    if (text === undefined) rmSync(file);
     else writeFileSync(file, text);
   }
   return touched;
