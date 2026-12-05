@@ -371,3 +371,22 @@ describe("#1470: the built-in RAG source's map is its index file's", () => {
     expect(SQLITE_FTS_DATA_MAP.collections.chunks?.keyDescription).toContain("[tenantId, scopeId]");
   });
 });
+
+describe("#1471: a mailbox's recipient is no actor", () => {
+  it("the data map keeps it as a name (None, not an actor column) and a recipient is built only from a channel's or a listener's configured name", async () => {
+    const { PAUSED_EXECUTION_DATA_MAP } =
+      await import("../../src/infrastructure/store-data-maps.js");
+    const { PauseNoticeKind, recipientKeysOf } =
+      await import("../../src/infrastructure/pause-notices.js");
+    const notices = PAUSED_EXECUTION_DATA_MAP.collections["pause_notices"];
+    expect(notices?.columns["recipient"]).toBe(DataKind.None);
+    expect(notices?.actorColumns ?? []).not.toContain("recipient");
+    // whatever name an application gives, the key carries the prefix of its kind: an actor id never stands alone there
+    for (const kind of Object.values(PauseNoticeKind))
+      for (const keys of [
+        recipientKeysOf({ channel: "emp-7", listeners: ["emp-7", "u@x"] }, kind),
+        recipientKeysOf({ listeners: ["emp-7"] }, kind),
+      ])
+        for (const key of keys) expect(key).toMatch(/^(channel|listener):/);
+  });
+});

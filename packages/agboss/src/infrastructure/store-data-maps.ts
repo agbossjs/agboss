@@ -126,12 +126,11 @@ export const PAUSED_EXECUTION_DATA_MAP: DataMap = {
       Delete,
       { [Tenant]: "tenant_id" },
       {
-        [Identity]: "recipient",
         [Payload]: "notices, problem",
+        // `recipient` is a configured channel's or listener's name (`channel:<name>`, `listener:<name>`), never an actor
         [None]:
-          "tenant_id, pause_id, delivered, attempts, next_attempt_at, head_written_at, is_dead, claim_token, claimed_until",
+          "tenant_id, pause_id, recipient, delivered, attempts, next_attempt_at, head_written_at, is_dead, claim_token, claimed_until",
       },
-      ["recipient"],
     ),
     ...ACTOR_COLLECTIONS,
   },

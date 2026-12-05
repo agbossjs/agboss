@@ -146,7 +146,7 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       ).rejects.toThrow(ExecutionError.Erased);
     });
 
-    it("a pause written for the tree after phase 1 goes with it in phase 2", async () => {
+    it("a pause written for the tree after its erased mark is refused (D25); nothing of it is left after the sweep", async () => {
       const backend = make();
       await seed(backend);
       const stores = Object.fromEntries(
@@ -158,11 +158,14 @@ describe.each(BACKENDS.map((make) => [make().name, make] as const))(
       await expect(
         eraseDataIn(surfaceOver(backend, { stores }), { ownerId: "u-1" }),
       ).rejects.toThrow("the instance died");
-      await backend.pauses.findOrCreateByStepKey({
-        ...pauseOf("p-late", "run-a:s:9:late"),
-        rootExecutionId: "run-a",
-        executionId: "run-a",
-      });
+      // phase 2 set the tree's irreversible mark before its stores were asked to erase: a late write is refused
+      await expect(
+        backend.pauses.findOrCreateByStepKey({
+          ...pauseOf("p-late", "run-a:s:9:late"),
+          rootExecutionId: "run-a",
+          executionId: "run-a",
+        }),
+      ).rejects.toThrow(ExecutionError.Erased);
       await backend.clock.advance("61s");
       await swept(backend.surface());
       expect(await backend.pauses.findByTenantIdAndPauseId("default", "p-late")).toBeUndefined();
