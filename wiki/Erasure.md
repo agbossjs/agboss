@@ -126,3 +126,11 @@ stores keep their keys. A collection a request cannot select (`notSelected` in t
 that holds an actor's identity. The fault cases freeze a writer inside each payload-writing store, finish an erasure another instance
 began, refuse a start meanwhile, ask twice and refuse an actor who is the one assignee of an open pause. A column the data map calls
 personal that no canary reaches fails by name, so a store that gains a field has to give it a case.
+
+The cases that need the application's layer run over the same stores: the `OrderedCheckpointSaver` a loop writes through when the
+host's clock steps back (its out-of-order sentinel must carry the run's tenant and be erased with it), an undo that has not drained
+(the request fails closed with nothing erased and its block kept; `abandonUndo` goes on and names the tree; a request asked again
+after the undo drained completes by itself), and the cancel mark a lease take reads (#1238: a read that fails is an error at a take,
+none for a sweep's look). A set's local-disk file store is read from its folder, a file's bytes and its metadata as rows. The in-memory
+stores have no raw-row reader: their state is private (the record store is an in-memory SQLite database), so `erasure (in-memory)` is
+not offered; the SQLite file is the proof for the core.

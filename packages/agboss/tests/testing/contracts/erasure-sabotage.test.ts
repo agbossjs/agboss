@@ -38,7 +38,7 @@ const broken = (change: (stores: ErasureStores) => ErasureStores): ErasureTarget
 const NOTHING: StoreErasure = { erased: {}, tombstoned: {}, cleared: {}, notSelected: [] };
 
 const failureOf = async (target: ErasureTarget, fragment: string): Promise<string> => {
-  const cases = erasureCases(target).filter((one) => one.knownFailing === undefined);
+  const cases = erasureCases(target, false).filter((one) => one.knownFailing === undefined);
   const failures: string[] = [];
   for (const one of cases)
     await one.run().catch((error: unknown) => {

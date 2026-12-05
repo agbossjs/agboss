@@ -1,6 +1,7 @@
 import { expect } from "vitest";
 import type { EraseSelection } from "../../app/erase-types.js";
 import { ACTORS, CanaryLedger, SUBJECTS, type Canary, type ErasureTarget } from "./erasure-data.js";
+import { erasureAppCases } from "./erasure-app-cases.js";
 import { erasureFaultCases } from "./erasure-fault-cases.js";
 import { LATE_WRITERS, type LateWriter } from "./erasure-late.js";
 import { plantAll } from "./erasure-plant.js";
@@ -185,11 +186,16 @@ const lateCase = (target: ErasureTarget, writer: LateWriter): ErasureCase => ({
 });
 
 /** Every case of the erasure contract for `target`. */
-export const erasureCases = (target: ErasureTarget): readonly ErasureCase[] => [
+export const erasureCases = (target: ErasureTarget, withFaults = true): readonly ErasureCase[] => [
   planCase(target),
   ...SCOPES.map((scope) => scopeCase(target, scope)),
   ...SCOPES.slice(1).map((scope) => strictCase(target, scope)),
   actorCase(target),
-  ...LATE_WRITERS.map((writer) => lateCase(target, writer)),
-  ...erasureFaultCases(target),
+  ...(withFaults
+    ? [
+        ...LATE_WRITERS.map((writer) => lateCase(target, writer)),
+        ...erasureFaultCases(target),
+        ...erasureAppCases(target),
+      ]
+    : []),
 ];

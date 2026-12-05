@@ -73,7 +73,9 @@ describe("#543 AC1: an opted-out store without acceptWithoutDoubleChargeProtecti
         found.file === REFUSED &&
         !found.suites[0]?.startsWith("outbound call contract") &&
         !found.suites[0]?.startsWith("store set") &&
-        !found.suites[0]?.startsWith("interleavings"),
+        !found.suites[0]?.startsWith("interleavings") &&
+        // #1472: the set gives no erasure target: its gap is one skipped case
+        found.suites[0] !== undefined,
     );
 
     expect(named(outbound, "pass").length).toBeGreaterThan(20);
@@ -107,7 +109,8 @@ describe("#543 AC1: the opt-out accepted", () => {
       (found) =>
         found.file === ACCEPTED &&
         found.state === "skip" &&
-        found.suites[0]?.startsWith("store set") !== true,
+        found.suites[0]?.startsWith("store set") !== true &&
+        found.suites[0] !== undefined,
     );
 
     expect(skipped.length).toBeGreaterThan(10);

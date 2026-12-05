@@ -155,6 +155,8 @@ describe("#481 AC1: each contract registers its cases under the target's name", 
         "store set (fixture-store)",
         // #533: the interleaving explorer's cases, over the set's fencing stores
         "interleavings (fixture-store)",
+        // #1472: a set with no erasure target shows its gap as one skipped case, outside any suite
+        undefined,
       ]),
     );
     // #799: but the in-memory queue's watch cases — it has no watchQueued — skipped, never passed
@@ -166,6 +168,7 @@ describe("#481 AC1: each contract registers its cases under the target's name", 
         "skip",
       ],
       ["two watches of one instance are woken alike, and each closes on its own (#777)", "skip"],
+      ["erasure is not proven: no erasure target given", "skip"],
     ]);
   });
 

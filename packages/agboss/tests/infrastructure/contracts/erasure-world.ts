@@ -1,5 +1,8 @@
+import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { SQLOutputValue } from "node:sqlite";
 import { randomIdGenerator } from "../../../src/infrastructure/clock.js";
+import { LocalDiskFileRepository } from "../../../src/infrastructure/local-disk-file.repository.js";
 import { SqliteA2ADirectMessageRepository } from "../../../src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.js";
 import { SqliteA2ATaskRepository } from "../../../src/infrastructure/sqlite/sqlite-a2a-task.repository.js";
 import { SqliteCheckpointSaver } from "../../../src/infrastructure/sqlite/sqlite-checkpoint-saver.js";
@@ -42,7 +45,24 @@ function rowsOf(database: ReturnType<typeof connectionTo>["database"]): readonly
   });
 }
 
-/** The SQLite target: one file per test. */
+/** The files of a local-disk folder as raw rows: a `.bin` is a file's bytes, a `.json` its metadata (the completion marks are not files). */
+function filesOf(folder: string): readonly RawRow[] {
+  const found: RawRow[] = [];
+  const walk = (directory: string): void => {
+    for (const name of readdirSync(directory)) {
+      const path = join(directory, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else if (name.endsWith(".bin"))
+        found.push({ collection: "files", cells: { bytes: readFileSync(path).toString("utf8") } });
+      else if (name.endsWith(".json"))
+        found.push({ collection: "files", cells: { metadata: readFileSync(path, "utf8") } });
+    }
+  };
+  walk(folder);
+  return found;
+}
+
+/** The SQLite target: one file per test, and the local-disk file store beside it in the same temporary folder. */
 export const sqliteErasureTarget = (): ErasureTarget => {
   let path = temporarySqlitePath();
   return {
@@ -52,6 +72,8 @@ export const sqliteErasureTarget = (): ErasureTarget => {
     },
     world: ({ clock, storeClock, application }): ErasureWorld => {
       const connection = connectionTo(path);
+      const folder = join(dirname(path), "files");
+      mkdirSync(folder, { recursive: true });
       return {
         stores: {
           leases: new SqliteExecutionLeaseRepository(connection, storeClock, application),
@@ -65,6 +87,7 @@ export const sqliteErasureTarget = (): ErasureTarget => {
           executionTrees: new SqliteExecutionTreeRepository(connection),
           checkpointer: new SqliteCheckpointSaver(connection),
           meshRequests: new SqliteMeshRequestRepository(connection),
+          a2aFiles: new LocalDiskFileRepository({ kind: "local-disk", directory: folder }),
           a2aTasks: new SqliteA2ATaskRepository(connection),
           a2aDirectMessages: new SqliteA2ADirectMessageRepository(connection),
           executionHistory: new SqliteExecutionHistoryRepository(connection),
@@ -72,7 +95,7 @@ export const sqliteErasureTarget = (): ErasureTarget => {
           fencedEffects: new SqliteFencedEffectRepository(connection, storeClock),
           outboundCalls: new SqliteOutboundCallRepository(connection, storeClock),
         },
-        rawRows: () => Promise.resolve(rowsOf(connection.database)),
+        rawRows: () => Promise.resolve([...rowsOf(connection.database), ...filesOf(folder)]),
       };
     },
   };

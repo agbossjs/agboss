@@ -1,3 +1,4 @@
+import { it } from "vitest";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import type { ChildExecutionQueueRepository } from "../../infrastructure/child-execution-queue.repository.js";
 import type { CostLedgerRepository } from "../../infrastructure/cost-ledger.repository.js";
@@ -115,8 +116,7 @@ export interface StoreConformanceOptions {
   /**
    * The erasure proof (#1472): the set's stores over one backing store, and a reader of its raw rows. A canary is planted in
    * every field of every record they can hold, one scope is erased and the rows are read — registered as `erasure (<name>)`.
-   * Left out, the set proves nothing of its erasure (no case is registered: a set that backs an application which erases
-   * personal data gives it).
+   * Left out, the set shows one skipped case, `erasure is not proven`, never nothing (#799): a gap a report names.
    */
   readonly erasure?: ErasureTarget;
 }
@@ -140,6 +140,17 @@ function targetOf<TStore>(
       ? {}
       : { capabilities: capabilities as readonly StoreCapability[] }),
   };
+}
+
+/** The erasure proof (#1472) when the set gives a target, else its gap as one skipped case (#799). */
+function registerErasure(target: ErasureTarget | undefined): void {
+  if (target !== undefined) {
+    erasureContract(target);
+    return;
+  }
+  it("erasure is not proven: no erasure target given", (context) => {
+    context.skip("no erasure target: no raw-row proof that an erasure leaves nothing of a subject");
+  });
 }
 
 /** Registers one contract's suite when the set gives its store. */
@@ -188,7 +199,7 @@ export function storeConformance(options: StoreConformanceOptions): void {
   });
   each(set, stores.pausedExecution, pausedExecutionContract);
   each(set, stores.rateLimit, rateLimitContract);
-  if (set.erasure !== undefined) erasureContract(set.erasure);
+  registerErasure(set.erasure);
   const interleavings = executionLease === undefined ? undefined : (set.interleavings ?? {});
   registerStoreSet(
     set.name,
