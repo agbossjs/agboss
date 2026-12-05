@@ -181,6 +181,7 @@ describe.skipIf(!hasOpenSsh)("holdout rotate", () => {
     const dup = join(w.keys, "dup.jsonl");
     writeFileSync(dup, `${JSON.stringify({ name: "a" })}\n${JSON.stringify({ name: "a" })}\n`);
     const twice = await w.holdout(["rotate", "--suite", SUITE, "--cases", dup, "--key", w.bob]);
+    expect(errorOf(twice).code).toBe("usage.option-value");
     expect(errorOf(twice).message).toBe(
       "the set cannot be made of these cases (duplicate-name): each is an object with a unique non-empty name, and there is at least one — see agboss help holdout rotate",
     );

@@ -95,8 +95,9 @@ export function holdoutSeamOf(hidden?: HiddenRunner): HoldoutSeam {
         if (hidden === undefined)
           throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
         const pins = pinnedOf(await suitePinsOf(context, undefined));
+        const reportsBySuite = new Map(visible.map((one) => [one.suite, one]));
         const runs: HoldoutSuiteRun[] = pins.map((pin) => {
-          const report = visible.find((one) => one.suite === pin.name);
+          const report = reportsBySuite.get(pin.name);
           if (report === undefined)
             throw new HoldoutUnavailableError({ reason: HoldoutRefusal.RunFailed });
           return {

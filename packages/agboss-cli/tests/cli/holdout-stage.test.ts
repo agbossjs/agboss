@@ -60,10 +60,7 @@ describe.skipIf(!hasOpenSsh)("the holdout step", () => {
 
   it("takes CI's attester key from the environment when the command line names none", async () => {
     const { dir, context, ci } = await released();
-    const byEnv = context(
-      { "attest-key": undefined as unknown as string },
-      { AGBOSS_ATTESTER_KEY_PATH: ci },
-    );
+    const byEnv = context({ "attest-key": undefined }, { AGBOSS_ATTESTER_KEY_PATH: ci });
     const outcome = await holdoutStage(byEnv, {
       root: dir,
       trigger: "release",

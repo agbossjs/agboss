@@ -87,9 +87,13 @@ describe.skipIf(!hasOpenSsh)("the eval stage's holdout seam", () => {
   });
 
   it("refuses to run with no hidden runner wired, and with no visible report of a pinned suite: fail closed", async () => {
-    const { context } = await released();
+    const { context, store } = await released();
     const refusal = "[eval.holdout-unavailable] the holdout is not available here (run-failed)";
+    const records = () => readdirSync(join(store, "chain")).length;
+    const before = records();
     const bare = await holdoutSeamOf().run(context(), ask(), visible(10));
+    // refused before a query is opened: nothing is signed
+    expect(records()).toBe(before);
     expect(bare).toMatchObject({ kind: "eval-blocked", code: "eval.holdout-unavailable" });
     expect(bare?.message).toBe(refusal);
     const seam = holdoutSeamOf(async (_c, _s, cases) => ({
@@ -281,14 +285,11 @@ describe("what the seam does not turn into a refusal", () => {
 
   it("lets an error that is not the holdout's through, from admit and from run", async () => {
     const seam = holdoutSeamOf(async () => ({ passed: 1, total: 1 }));
-    const admit = await Promise.resolve(seam.admit(stub, ask({ isRun: false }))).catch(
-      (error: unknown) => error,
+    await expect(Promise.resolve(seam.admit(stub, ask({ isRun: false })))).rejects.toBeInstanceOf(
+      TypeError,
     );
-    expect(admit).toBeInstanceOf(TypeError);
-    expect(admit).not.toBeInstanceOf(CliError);
-    const run = await Promise.resolve(seam.run(stub, ask(), visible(10))).catch(
-      (error: unknown) => error,
+    await expect(Promise.resolve(seam.run(stub, ask(), visible(10)))).rejects.toBeInstanceOf(
+      TypeError,
     );
-    expect(run).toBeInstanceOf(TypeError);
   });
 });

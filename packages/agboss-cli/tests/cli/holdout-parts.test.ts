@@ -174,6 +174,17 @@ describe.skipIf(!hasOpenSsh)("the registry a chain is read under", () => {
     expect(access.store).toBe(store);
     expect(access.now()).toBeInstanceOf(Date);
     expect(access.requirePin).toBe(false);
+    // a warning (the root is pinned nowhere) does not refuse
+    const unpinned = accessOf(
+      contextOf(
+        {},
+        { XDG_CONFIG_HOME: mkdtempSync(join(tmpdir(), "agboss-holdout-pins-")) },
+        w.dir,
+      ),
+      w.dir,
+      store,
+    );
+    expect(unpinned.registry.findings.map((one) => one.severity)).toEqual(["warning"]);
     // a registry whose root is pinned to another: an error finding
     const refusal = (env: NodeJS.ProcessEnv, root = w.dir): string => {
       try {
