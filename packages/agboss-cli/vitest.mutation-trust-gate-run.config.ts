@@ -28,6 +28,8 @@ export default defineConfig({
       "tests/cli/holdout*.test.ts",
       "tests/eval/holdout*.test.ts",
       "tests/eval/judge-gate-exit-codes.test.ts",
+      "tests/eval/judge-gate-cli*.test.ts",
+      "tests/eval/run-all*.test.ts",
     ],
     // a hang of an async test is vitest's to end (the mutant is then Killed), never Stryker's Timeout (#1367)
     testTimeout: 30_000,

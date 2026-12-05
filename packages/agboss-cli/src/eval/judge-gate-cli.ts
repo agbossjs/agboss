@@ -45,7 +45,7 @@ const COMMAND = "eval run";
 export const DEFAULT_LOCAL_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** `judgeGateTtl` of a `gates.yaml` text (`eval.judgeGateTtl`, else the project-wide line), in milliseconds; the local default where it says none. */
-function policyTtlOf(text: string | undefined): number {
+export function policyTtlOf(text: string | undefined): number {
   if (text === undefined) return DEFAULT_LOCAL_TTL_MS;
   const policy = policyOfYaml(text) as {
     judgeGateTtl?: unknown;
@@ -73,7 +73,7 @@ export function ttlOf(
   return effectiveTtlOf(trigger, ttl, isAttested);
 }
 
-function runsOf(context: CommandContext): number {
+export function runsOf(context: CommandContext): number {
   const given = textOption(context.values, "judge-gate-runs");
   if (given === undefined) return 1;
   const runs = Number(given);
@@ -124,7 +124,7 @@ export function isGateSkipped(context: CommandContext): boolean {
 }
 
 /** The coverage problems of the suite's judges: too few fixtures, or a judge the ledger has not signed. */
-function coverageProblemsOf(
+export function coverageProblemsOf(
   analysed: Awaited<ReturnType<typeof analyse>>,
   found: FoundEvalSuite,
   judges: ReturnType<typeof modelJudgesOf>,
@@ -147,7 +147,7 @@ function coverageProblemsOf(
 }
 
 /** The first judge that may not score, as the exit-8 error that says why. */
-function blockOf(verdicts: readonly JudgeGateVerdict[]): CliError | undefined {
+export function blockOf(verdicts: readonly JudgeGateVerdict[]): CliError | undefined {
   const one = verdicts.find((verdict) => verdict.report.outcome !== JudgeGateOutcome.Reliable);
   if (one === undefined) return undefined;
   const unreliable = one.report.outcome === JudgeGateOutcome.Unreliable;
