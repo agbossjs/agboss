@@ -253,6 +253,47 @@ if (process.env.LANGCHAIN_TRACING_V2 !== "false" || process.env.OTEL_TRACES_EXPO
     );
   });
 
+  it("a declared NODE_OPTIONS, LD_PRELOAD, DYLD_INSERT_LIBRARIES or PATH never reaches the child, GITHUB_TOKEN does, and each refusal is a finding that names no value", async () => {
+    const entry = entryOf(`
+const names = Object.keys(process.env).filter((name) => !name.startsWith("__CF")).sort().join(",");
+if (names !== "AGBOSS_VCR_MODE,AGBOSS_VCR_RECORD_IN_CI,GITHUB_TOKEN,HOME,LANGCHAIN_TRACING_V2,LANGSMITH_TRACING,OTEL_LOGS_EXPORTER,OTEL_METRICS_EXPORTER,OTEL_SDK_DISABLED,OTEL_TRACES_EXPORTER,PATH,TMPDIR") process.exit(31);
+if (process.env.GITHUB_TOKEN !== "github-secret") process.exit(32);
+`);
+    const said: string[] = [];
+    const context = {
+      ...contextOf(
+        {},
+        {
+          ...parentEnv,
+          NODE_OPTIONS: "--require /evil-secret.js",
+          LD_PRELOAD: "/evil-secret.so",
+          DYLD_INSERT_LIBRARIES: "/evil-secret.dylib",
+        },
+      ),
+      warn: (line: string) => said.push(line),
+    };
+    const declare = (): Promise<readonly string[]> =>
+      Promise.resolve([
+        "NODE_OPTIONS",
+        "LD_PRELOAD",
+        "GITHUB_TOKEN",
+        "DYLD_INSERT_LIBRARIES",
+        "PATH",
+      ]);
+
+    await expect(
+      hiddenRunnerOf({ entry, declared: declare })(context, SUITE, cases),
+    ).resolves.toEqual({ passed: 1, total: 1 });
+
+    expect(said).toEqual(
+      ["NODE_OPTIONS", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PATH"].map(
+        (name) =>
+          `hidden run: ${name} is declared by a model provider and is not passed to the child — it changes how a process runs`,
+      ),
+    );
+    expect(said.join("\n")).not.toContain("secret");
+  });
+
   it("a suite whose application cannot be read is refused with the code, and no child is started", async () => {
     const start = vi.fn();
     const runner = hiddenRunnerOf({

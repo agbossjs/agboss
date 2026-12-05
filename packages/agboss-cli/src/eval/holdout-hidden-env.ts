@@ -32,9 +32,36 @@ export const CHILD_OFF: Readonly<Record<string, string>> = {
   AGBOSS_VCR_RECORD_IN_CI: "0",
 };
 
+/** The names whose value changes how the child process runs, besides everything that starts `NODE_`, `LD_` or `DYLD_`. */
+const PROCESS_VARIABLES: ReadonlySet<string> = new Set([
+  ...CHILD_INFRASTRUCTURE,
+  ...Object.keys(CHILD_OFF),
+  "HOME",
+  "TMPDIR",
+  "SHELL",
+]);
+
+/** `NODE_OPTIONS` and every other `NODE_*` (the runtime's), `LD_*` and `DYLD_*` (the loader's). */
+const LOADER_PREFIX = /^(?:NODE_|LD_|DYLD_)/u;
+
 /**
- * The environment of the child: the infrastructure names and the `declared` ones the parent has, the switches that win over them,
- * and the private folder as HOME and TMPDIR.
+ * Whether a declared name may never be the child's: it changes how a process runs (`NODE_OPTIONS`, `LD_PRELOAD`,
+ * `DYLD_INSERT_LIBRARIES`, `PATH`, `HOME`, `TMPDIR`, `SHELL`), or the child has it already, fixed (the infrastructure names) or
+ * forced (the switches). A key's name is its own business: `GITHUB_TOKEN` is allowed. Case does not matter: some systems read a
+ * name without it.
+ */
+function isRefused(name: string): boolean {
+  const upper = name.toUpperCase();
+  return PROCESS_VARIABLES.has(upper) || LOADER_PREFIX.test(upper);
+}
+
+/** The declared names the child never gets, in the order declared: a finding of the run, the name and never a value. */
+export const refusedOf = (declared: readonly string[]): readonly string[] =>
+  declared.filter(isRefused);
+
+/**
+ * The environment of the child: the infrastructure names and the `declared` ones the parent has (but a name that changes how a
+ * process runs, `refusedOf`), the switches that win over them, and the private folder as HOME and TMPDIR.
  */
 export function childEnvOf(
   env: NodeJS.ProcessEnv,
@@ -42,7 +69,7 @@ export function childEnvOf(
   declared: readonly string[],
 ): NodeJS.ProcessEnv {
   const taken = Object.fromEntries(
-    [...CHILD_INFRASTRUCTURE, ...declared].flatMap((name) => {
+    [...CHILD_INFRASTRUCTURE, ...declared.filter((name) => !isRefused(name))].flatMap((name) => {
       const value = env[name];
       return value === undefined ? [] : [[name, value]];
     }),

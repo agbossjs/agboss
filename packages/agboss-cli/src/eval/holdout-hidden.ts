@@ -8,7 +8,7 @@ import { HoldoutRefusal, HoldoutUnavailableError, type PassRate } from "@agboss/
 import { applicationPathOf } from "../cli/application-path.js";
 import { textOption, type CommandContext, type OptionValues } from "../cli/context.js";
 import { declaredEnvOf } from "./holdout-hidden-declared.js";
-import { childEnvOf } from "./holdout-hidden-env.js";
+import { childEnvOf, refusedOf } from "./holdout-hidden-env.js";
 import type { HiddenRunner } from "./holdout-seam.js";
 import { rootOf } from "./surfaces-cli.js";
 
@@ -212,19 +212,20 @@ export function hiddenRunnerOf(child: HiddenChild = {}): HiddenRunner {
     ];
     const application = applicationPathOf(context).file;
     try {
-      return await withoutTrace(places, async (scratch) =>
-        runChild(
+      return await withoutTrace(places, async (scratch) => {
+        const declared = await (child.declared ?? declaredEnvOf)(context, suite);
+        for (const name of refusedOf(declared))
+          context.warn(
+            `hidden run: ${name} is declared by a model provider and is not passed to the child — it changes how a process runs`,
+          );
+        return runChild(
           child,
           JSON.stringify({ values: { ...values, application }, suite, cases }),
           scratch,
-          childEnvOf(
-            context.io.trustedEnv ?? context.io.env,
-            scratch,
-            await (child.declared ?? declaredEnvOf)(context, suite),
-          ),
+          childEnvOf(context.io.trustedEnv ?? context.io.env, scratch, declared),
           cases.length,
-        ),
-      );
+        );
+      });
     } catch {
       throw runFailed();
     }

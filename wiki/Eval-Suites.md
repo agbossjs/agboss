@@ -860,7 +860,10 @@ the headers of a driver (`secret("ACME_TOKEN")`, `env("ACME_URL")`), what a tran
 deps — whatever their names, down to the providers a call falls back to. The suite's calls are the providers every model use of the
 application resolves to, and its model judges' (the judge's own provider, else the suite's `modelProvider`, else the
 application's). A provider the application lists and nothing calls, and any secret nothing declares (a cloud credential, a CI
-token, another vendor's key), never reaches the child, whatever the name. The gate reads the names from the application's static
+token, another vendor's key), never reaches the child, whatever the name. A declared name that changes how the child runs is refused
+and reported as a finding of the run, by name and never a value: `NODE_OPTIONS` and every other `NODE_*`, `LD_*`, `DYLD_*`, `PATH`,
+`HOME`, `TMPDIR`, `SHELL`, and the names the child has already, fixed or forced; an ordinary key name such as `GITHUB_TOKEN` stays
+allowed. The gate reads the names from the application's static
 assembly — what the profile resolves, no secret read, no model called — in the parent. The switches of the tracers win over
 every allowed name: the OpenTelemetry SDK and its exporters, LangChain's and LangSmith's tracing are off and the VCR is in
 `replay`, whatever the application declares or the gate had.

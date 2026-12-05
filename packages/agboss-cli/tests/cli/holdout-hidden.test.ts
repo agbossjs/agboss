@@ -24,7 +24,7 @@ import {
   listingOf,
   withoutTrace,
 } from "../../src/eval/holdout-hidden.js";
-import { CHILD_OFF, childEnvOf } from "../../src/eval/holdout-hidden-env.js";
+import { CHILD_OFF, childEnvOf, refusedOf } from "../../src/eval/holdout-hidden-env.js";
 import { holdoutSeamOf } from "../../src/eval/holdout-seam.js";
 import { HIDDEN_CASES } from "../fixtures/cli/holdout/holdout-set.js";
 import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
@@ -272,6 +272,71 @@ describe("the environment of the child is an allow-list", () => {
     const env = childEnvOf(hostile, "/s", Object.keys(hostile));
 
     expect(env).toEqual({ ...CHILD_OFF, HOME: "/s", TMPDIR: "/s" });
+  });
+
+  it("a declared name that changes how the child runs never reaches it: the runtime's, the loader's, the path, the shell", () => {
+    const hostile: NodeJS.ProcessEnv = {
+      NODE_OPTIONS: "--require /evil.js",
+      NODE_PATH: "/evil",
+      LD_PRELOAD: "/evil.so",
+      LD_LIBRARY_PATH: "/evil",
+      DYLD_INSERT_LIBRARIES: "/evil.dylib",
+      DYLD_LIBRARY_PATH: "/evil",
+      PATH: "/evil/bin",
+      SHELL: "/evil/sh",
+      node_options: "--require /evil.js",
+    };
+
+    const env = childEnvOf(hostile, "/s", Object.keys(hostile));
+
+    expect(env).toEqual({ PATH: "/evil/bin", ...CHILD_OFF, HOME: "/s", TMPDIR: "/s" });
+    expect(env).not.toHaveProperty("NODE_OPTIONS");
+    expect(env).not.toHaveProperty("node_options");
+    expect(env).not.toHaveProperty("NODE_PATH");
+    expect(env).not.toHaveProperty("LD_PRELOAD");
+    expect(env).not.toHaveProperty("LD_LIBRARY_PATH");
+    expect(env).not.toHaveProperty("DYLD_INSERT_LIBRARIES");
+    expect(env).not.toHaveProperty("DYLD_LIBRARY_PATH");
+    expect(env).not.toHaveProperty("SHELL");
+  });
+
+  it("an ordinary key name stays allowed, GITHUB_TOKEN as well, and so does a name that only contains a loader's prefix", () => {
+    const keys = ["GITHUB_TOKEN", "ACME_TOKEN", "MY_NODE_KEY", "GOLD_KEY", "OLD_DYLD_KEY"];
+    const parent = Object.fromEntries(keys.map((name) => [name, `v-${name}`]));
+
+    const env = childEnvOf(parent, "/s", keys);
+
+    for (const name of keys) expect(env[name], name).toBe(`v-${name}`);
+    expect(refusedOf(keys)).toEqual([]);
+  });
+
+  it.each([
+    ["NODE_OPTIONS"],
+    ["NODE_PATH"],
+    ["NODE_EXTRA_CA_CERTS"],
+    ["node_options"],
+    ["LD_PRELOAD"],
+    ["ld_library_path"],
+    ["DYLD_INSERT_LIBRARIES"],
+    ["dyld_library_path"],
+    ["PATH"],
+    ["path"],
+    ["HOME"],
+    ["TMPDIR"],
+    ["SHELL"],
+    ["HTTPS_PROXY"],
+    ["HTTP_PROXY"],
+    ["NO_PROXY"],
+    ["OTEL_SDK_DISABLED"],
+    ["OTEL_TRACES_EXPORTER"],
+    ["OTEL_METRICS_EXPORTER"],
+    ["OTEL_LOGS_EXPORTER"],
+    ["LANGCHAIN_TRACING_V2"],
+    ["LANGSMITH_TRACING"],
+    ["AGBOSS_VCR_MODE"],
+    ["AGBOSS_VCR_RECORD_IN_CI"],
+  ])("%s is refused, and named as a finding", (name) => {
+    expect(refusedOf(["ACME_TOKEN", name, "GITHUB_TOKEN"])).toEqual([name]);
   });
 
   it("turns off what is set up in code and is on by default, over whatever the parent says", () => {
