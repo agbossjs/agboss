@@ -20,7 +20,7 @@ export default defineConfig({
   test: {
     include: [
       "tests/cli/{approve,eval-intent}.test.ts",
-      "tests/eval/{intent-attribution,intent-attribution-units,find-provenance,judge-gate-exit-codes,migrate-cases,judge-fixtures-cli,judge-fixtures-cli-units}.test.ts",
+      "tests/eval/{intent-attribution,intent-attribution-units,find-provenance,judge-gate-exit-codes,migrate-cases,judge-fixtures-cli,judge-fixtures-cli-units,seed-judge-cli-units}.test.ts",
       "tests/cli/eval*.test.ts",
       "tests/eval/application-identity*.test.ts",
       "tests/cli/{approve-waiver,signers,trust-commands-inprocess}.test.ts",
