@@ -74,7 +74,13 @@ export function signWithSshKeygen(
   const result = spawnSync(sshKeygenOf(env), ["-Y", "sign", "-f", key, "-n", namespace], {
     input: text,
     encoding: "utf8",
-    stdio: ["pipe", "pipe", "inherit"],
+    // Stryker disable next-line ArrayDeclaration: the touch and the passphrase are asked on the person's terminal (stderr inherited): not seen from a test, the signature comes through stdout
+    stdio: [
+      "pipe",
+      "pipe",
+      // Stryker disable next-line StringLiteral: the same: the child's stderr is the terminal's, and a test cannot read a terminal
+      "inherit",
+    ],
   });
   if (result.error !== undefined)
     throw new CliError(

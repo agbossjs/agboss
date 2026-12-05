@@ -79,7 +79,8 @@ export function readLines(
       `${file} is not a fixtures file: line ${String(read.line)}: ${read.reason}`,
     );
   const lines = text.split("\n").filter((one) => one.trim() !== "");
-  return read.fixtures.map((fixture, index) => ({ fixture, line: lines[index] ?? "" }));
+  // a line for every fixture: the reader skips the blank lines and so does the filter above
+  return read.fixtures.map((fixture, index) => ({ fixture, line: String(lines[index]) }));
 }
 
 export const countsOf = (fixtures: readonly JudgeFixture[]): Record<string, number> =>
@@ -126,7 +127,7 @@ export const digestOfLines = (lines: readonly string[]): string =>
 export function describeDraft(fixture: JudgeFixture, line: string): readonly string[] {
   const field = (name: string, value: unknown): string => {
     const json = typeof value === "string" ? value : (JSON.stringify(value) as string | undefined);
-    return `    ${name}: ${printable(json ?? "undefined")}`;
+    return `    ${name}: ${printable(String(json))}`;
   };
   return [
     `  fixture ${printable(fixture.id)}  (sha256 ${digestOfLines([line]).slice(0, 16)})`,

@@ -119,7 +119,7 @@ export async function signersRevokeCommand(context: CommandContext): Promise<Com
     signer: who,
     ledgerCutoffDigest: cutoffDigestOf(signedBy(context, who)),
     ...(coRevoke === undefined ? {} : { coRevoke, coRevokedCutoffs }),
-    ...(reaffirm === undefined ? {} : { reaffirm }),
+    ...(reaffirm && { reaffirm }),
     timestamp: new Date().toISOString(),
   });
   context.say(

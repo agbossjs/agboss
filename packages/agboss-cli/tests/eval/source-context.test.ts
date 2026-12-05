@@ -93,6 +93,19 @@ describe("suiteClosureOf, for what is not a suite and for suites that share a fi
     expect(context.suiteClosureOf(named("T"))).toBeUndefined();
   });
 
+  it("is none for a stub (an @Injectable) as for any component that is not a suite", () => {
+    const stub = `import { Injectable } from "@agboss/core";\n@Injectable()\nexport class Stub { run() { return 1; } }\n`;
+    const context = contextFor({
+      "eval-suites/a.eval-suite.ts": suite("A"),
+      "src/stub.ts": stub,
+      "src/desk.application.ts":
+        'import "../eval-suites/a.eval-suite.js";\nimport "./stub.js";\nexport {};\n',
+    });
+
+    expect(context.suiteClosureOf(named("A"))).toMatch(/^[0-9a-f]{64}$/u);
+    expect(context.suiteClosureOf(named("Stub"))).toBeUndefined();
+  });
+
   it("does not hold a neighbour suite of its file: that one's own digest covers it", () => {
     const one = contextFor({ "eval-suites/a.eval-suite.ts": twoSuites("y = 1;") });
     const two = contextFor({ "eval-suites/a.eval-suite.ts": twoSuites("y = 2;") });

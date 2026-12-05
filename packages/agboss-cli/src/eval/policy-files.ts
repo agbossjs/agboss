@@ -86,10 +86,12 @@ function addAncestorDigests(
   area: Area,
   git: GitList,
 ): void {
-  for (const path of (git?.ancestors ?? []).sort()) {
+  // outside git the scan stops at the project root
+  if (git === undefined) return;
+  for (const path of git.ancestors.sort()) {
     const name = path.slice(path.lastIndexOf("/") + 1);
     if (area.isSecret(name)) {
-      if (git?.trackedAncestors.has(path) === true) throw secretFail(path);
+      if (git.trackedAncestors.has(path)) throw secretFail(path);
       continue;
     }
     const digest = fileDigestOf(root, path);

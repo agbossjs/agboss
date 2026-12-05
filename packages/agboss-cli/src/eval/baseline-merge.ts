@@ -125,7 +125,7 @@ export function mergedBaselineOf(
   const result = (
     sections: CompactEvalBaseline["sections"],
     written: readonly (readonly [EvalTier, CompactBaselineSection])[],
-  ) => ({
+  ): { readonly baseline: CompactEvalBaseline; readonly written: typeof written } => ({
     baseline: {
       kind: EVAL_BASELINE_KIND,
       schemaVersion: EVAL_BASELINE_SCHEMA_VERSION,

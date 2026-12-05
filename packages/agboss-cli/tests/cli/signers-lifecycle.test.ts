@@ -500,3 +500,45 @@ describe.skipIf(!hasOpenSsh)("the registry's lifecycle", () => {
       });
   });
 });
+
+describe("a hardware-key project, where nobody can touch the key", () => {
+  it.each([
+    [["signers", "init", "--key", "/keys/me"], "init", "agboss signers init --key /keys/me"],
+    [
+      ["signers", "add", "--key", "/keys/me", "--new-key", "/keys/you", "--id", "you"],
+      "add",
+      "agboss signers add --key /keys/me --new-key /keys/you --id you",
+    ],
+    [
+      ["signers", "retire", "--key", "/keys/me", "--id", "you"],
+      "retire",
+      "agboss signers retire --key /keys/me --id you",
+    ],
+    [
+      ["signers", "revoke", "--key", "/keys/me", "--id", "you", "--reaffirm", "me"],
+      "revoke",
+      "agboss signers revoke --key /keys/me --id you",
+    ],
+    [
+      ["signers", "require-hardware", "--key", "/keys/me"],
+      "require-hardware",
+      "agboss signers require-hardware --key /keys/me",
+    ],
+  ])("%j is refused with the command a person runs", async (argv, sub, next) => {
+    const dir = mkdtempSync(join(tmpdir(), "agboss-signers-hw-"));
+    writeFileSync(join(dir, "tsconfig.json"), "{}");
+
+    const call = await agboss([...argv, "--json"], dir, {
+      XDG_CONFIG_HOME: join(dir, "..", "unused-config"),
+    });
+
+    expect(call.code).toBe(2);
+    const error = errorOf(call);
+    expect(error.code).toBe("usage.human-touch-required");
+    expect(error.message).toBe(
+      `this project requires a hardware key and nobody can touch one here (humanActionRequired). A person runs: ${next} — see agboss help signers ${sub}`,
+    );
+    expect(call.stdout).toContain(`"nextCommand": "${next}"`);
+    expect(existsSync(join(dir, "signers.jsonl"))).toBe(false);
+  });
+});

@@ -16,7 +16,8 @@ vi.mock("@agboss/core/internal", async (importActual) => ({
   evalSuiteOf: mocks.evalSuiteOf,
 }));
 
-const { nodeDigestOptionOf } = await import("../../src/eval/node-digest.js");
+const { componentDigestOptionOf, nodeDigestOptionOf } =
+  await import("../../src/eval/node-digest.js");
 
 const SOURCE = `import { Agent } from "@agboss/core";
 
@@ -60,14 +61,24 @@ describe("nodeDigestOptionOf", () => {
     expect(nodeDigestOptionOf(context, found).componentDigest).toMatch(/^[0-9a-f]{64}$/u);
   });
 
-  it("is none for a suite with no target, and for a class the project does not hold", () => {
-    const { context } = project();
+  it("is none, with no key at all, for a suite with no target, and for a class the project does not hold", () => {
+    const { context, root } = project();
     mocks.evalSuiteOf.mockReturnValue({ target: undefined });
-    expect(nodeDigestOptionOf(context, found)).toEqual({});
+    expect(nodeDigestOptionOf(context, found)).toStrictEqual({});
     mocks.evalSuiteOf.mockReturnValue(undefined);
-    expect(nodeDigestOptionOf(context, found)).toEqual({});
+    expect(nodeDigestOptionOf(context, found)).toStrictEqual({});
     mocks.evalSuiteOf.mockReturnValue({ target: Nobody });
-    expect(nodeDigestOptionOf(context, found)).toEqual({});
+    expect(nodeDigestOptionOf(context, found)).toStrictEqual({});
+    expect(componentDigestOptionOf(root, join(root, "src", "app.ts"), Nobody)).toStrictEqual({});
+    expect(componentDigestOptionOf(root, join(root, "src", "app.ts"), undefined)).toStrictEqual({});
+  });
+
+  it("is the same digest whichever way it is asked for", () => {
+    const { context, root } = project();
+
+    expect(componentDigestOptionOf(root, join(root, "src", "app.ts"), DigestAgent)).toStrictEqual(
+      nodeDigestOptionOf(context, found),
+    );
   });
 
   it("reads a project once: a run of many suites sees the sources as they were at the first", () => {

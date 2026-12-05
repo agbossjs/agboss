@@ -16,7 +16,7 @@ export function componentDigestOptionOf(
   target: Class | undefined,
 ): { readonly componentDigest?: string } {
   if (target === undefined) return {};
-  const digest = contextOf(root, applicationFile).sourceDigestOf?.(target);
+  const digest = contextOf(root, applicationFile).sourceDigestOf(target);
   return digest === undefined ? {} : { componentDigest: digest };
 }
 
@@ -35,6 +35,6 @@ export function nodeDigestOptionOf(
   const key = `${root}\0${file}`;
   const known = contexts.get(key) ?? contextOf(root, file);
   contexts.set(key, known);
-  const digest = known.sourceDigestOf?.(target);
+  const digest = known.sourceDigestOf(target);
   return digest === undefined ? {} : { componentDigest: digest };
 }

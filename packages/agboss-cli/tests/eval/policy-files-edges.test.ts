@@ -108,6 +108,17 @@ describe("a project in git", () => {
     expect(Object.keys(policyFilesOf(top, {}))).toEqual(["keep.txt"]);
   });
 
+  it("leaves out a file above the project that is gone from the working tree", () => {
+    const top = repo();
+    put(top, "gone.txt");
+    put(top, "kept.txt");
+    put(top, "app/own.txt");
+    git(top, "add", "gone.txt", "kept.txt");
+    rmSync(join(top, "gone.txt"));
+
+    expect(Object.keys(policyFilesOf(join(top, "app"), {}))).toEqual(["own.txt", "../kept.txt"]);
+  });
+
   it("refuses a tracked secrets file, naming it, and leaves an untracked one out", () => {
     const top = repo();
     put(top, ".env.local");

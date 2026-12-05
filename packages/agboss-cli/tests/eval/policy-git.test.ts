@@ -5,10 +5,12 @@
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
   renameSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -181,6 +183,37 @@ describe("the git the gate runs", () => {
     }
   });
 
+  it("is the first git that can be run: one that is not executable, or is a folder, is passed over", () => {
+    const first = folder();
+    fakeGit(first, "locked");
+    chmodSync(join(first, "git"), 0o644);
+    const second = folder();
+    mkdirSync(join(second, "git"));
+    const third = folder();
+    fakeGit(third, "runnable");
+    process.env.PATH = [first, second, third].join(delimiter);
+
+    expect(lines(runTrustedGit(third, []), "tag=")).toEqual(["runnable"]);
+  });
+
+  it("never takes a git from the working directory: an empty PATH, or one with nothing trusted left, has none", () => {
+    const here = join(process.cwd(), "git");
+    if (existsSync(here)) throw new Error("a git in the package folder: not the test's to replace");
+    fakeGit(process.cwd(), "in-the-working-directory");
+    try {
+      for (const path of ["", delimiter, "relative", `relative${delimiter}`, undefined]) {
+        if (path === undefined) Reflect.deleteProperty(process.env, "PATH");
+        else process.env.PATH = path;
+
+        expect(() => runTrustedGit(folder(), []), String(path)).toThrow(
+          "git is not installed on a trusted PATH",
+        );
+      }
+    } finally {
+      rmSync(here);
+    }
+  });
+
   it("is none where git is not on the PATH, and says so", () => {
     process.env.PATH = folder();
 
@@ -268,7 +301,8 @@ describe("the files git lists", () => {
     expect(() => gitListOf(top)).toThrow(
       expect.objectContaining({
         name: "SurfaceError",
-        message: expect.stringContaining("a list of the project's files that git could not give"),
+        path: "git ls-files",
+        reason: "a list of the project's files that git could not give",
       }),
     );
   });

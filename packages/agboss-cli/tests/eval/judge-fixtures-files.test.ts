@@ -64,7 +64,7 @@ describe("the files of a judge", () => {
     mocks.loadEvalSuites.mockResolvedValue([
       { file: "/p/eval-suites/a.eval-suite.ts", suite: { judges: ["other"] } },
       { file: "/p/eval-suites/b.eval-suite.ts", suite: { judges: ["x", "quotes"] } },
-      { file: "/p/eval-suites/c.eval-suite.ts", suite: { judges: ["quotes"] } },
+      { file: "/q/other-suites/c.eval-suite.ts", suite: { judges: ["quotes"] } },
     ]);
 
     expect(await filesOf(context, "quotes")).toEqual({
@@ -157,6 +157,18 @@ describe("chosenOf", () => {
       code: "usage.option-value",
       message: "no draft with the id x, y for quotes — see agboss help eval approve",
     });
+  });
+
+  it("refuses a draft whose id is any of those already approved, not only the first", () => {
+    const files = {
+      fixtures: put("kept3.jsonl", [line("k1"), line("k2")].join("\n")),
+      drafts: "unused",
+    };
+
+    expect(caught(() => chosenOf("quotes", ["k2"], files, draftsOf("k2", "b")))).toMatchObject({
+      message: "a fixture k2 is already approved for quotes — see agboss help eval approve",
+    });
+    expect(chosenOf("quotes", ["b"], files, draftsOf("k2", "b")).kept).toHaveLength(2);
   });
 
   it("refuses a draft whose id is already approved", () => {

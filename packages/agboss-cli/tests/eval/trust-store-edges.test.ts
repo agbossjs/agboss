@@ -164,6 +164,42 @@ describe("what is pinned", () => {
     expect(pinOf(root, { ...env, AGBOSS_SIGNERS_CHECKPOINT: "7:x" })).toEqual({ source: "none" });
   });
 
+  it("is a local pin with no head when the file has none: the sequence alone", () => {
+    const root = folder();
+    const env = home();
+    const file = saveLocalPin(root, env, "genesis-1", 4, "head-4");
+    writeFileSync(file, JSON.stringify({ registryGenesisHash: "genesis-1", minimumSequence: 4 }));
+
+    const pin = pinOf(root, env);
+
+    expect(pin).toStrictEqual({ genesisHash: "genesis-1", minimumSequence: 4, source: "local" });
+  });
+
+  it("is kept where the system keeps a user's config: APPDATA on Windows (or the home's AppData/Roaming), else XDG_CONFIG_HOME", () => {
+    const root = folder();
+    const saved = process.platform;
+    const id = repoIdOf(root).id;
+    try {
+      Object.defineProperty(process, "platform", { value: "win32" });
+      const appData = folder();
+      expect(saveLocalPin(root, { APPDATA: appData }, "g", 1, "h1")).toBe(
+        join(appData, "agboss", "pins", `${id}.json`),
+      );
+      mocks.home = folder();
+      expect(saveLocalPin(root, {}, "g", 1, "h1")).toBe(
+        join(mocks.home, "AppData", "Roaming", "agboss", "pins", `${id}.json`),
+      );
+      Object.defineProperty(process, "platform", { value: "linux" });
+      const xdg = folder();
+      expect(saveLocalPin(root, { APPDATA: appData, XDG_CONFIG_HOME: xdg }, "g", 1, "h1")).toBe(
+        join(xdg, "agboss", "pins", `${id}.json`),
+      );
+    } finally {
+      Object.defineProperty(process, "platform", { value: saved });
+      mocks.home = "";
+    }
+  });
+
   it("is the local pin of the repository, in the config folder: agboss/pins/<id>.json", () => {
     const root = folder();
     const env = home();

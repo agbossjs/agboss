@@ -5,27 +5,30 @@ import { devNull } from "node:os";
 import { fail } from "./policy-area.js";
 
 /** Trees whose code this process must never run: a pull request's checkout (`gate --pr`, #1467). */
-const untrustedRoots: string[] = [];
+const untrustedRoots = new Set<string>();
 
 /** From now on no executable under `dir` is run as `git`, whatever `PATH` says. */
 export function refuseCodeFrom(dir: string): void {
-  untrustedRoots.push(resolve(dir));
+  untrustedRoots.add(resolve(dir));
 }
 
 /** Whether `entry` is `dir` or lies under it (a folder named `..x` under it is under it; `..` and `../x` are not). */
 export const isUnder = (dir: string, entry: string): boolean => {
   const path = relative(dir, resolve(entry));
-  return path === "" || (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path));
+  return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
 };
 
-/** `PATH` without a relative entry (the working directory), without the folders a package installs executables into and without a refused tree. */
-function trustedPathOf(path: string): string {
-  return path
+/**
+ * The folders of `PATH` that may hold the git: no relative entry (the working directory, an empty one included), none of the folders
+ * a package installs executables into (an absolute path always has a separator before them), none under a refused tree.
+ */
+function trustedDirsOf(path: string | undefined): readonly string[] {
+  // an unset PATH reads as one entry that is not absolute: none is kept
+  return String(path)
     .split(delimiter)
     .filter((entry) => isAbsolute(entry))
-    .filter((entry) => !untrustedRoots.some((dir) => isUnder(dir, entry)))
-    .filter((entry) => !/(?:^|[\\/])node_modules[\\/]\.bin[\\/]?$/u.test(entry))
-    .join(delimiter);
+    .filter((entry) => ![...untrustedRoots].some((dir) => isUnder(dir, entry)))
+    .filter((entry) => !/[\\/]node_modules[\\/]\.bin[\\/]?$/u.test(entry));
 }
 
 const isExecutable = (file: string): boolean => {
@@ -33,23 +36,21 @@ const isExecutable = (file: string): boolean => {
     accessSync(file, constants.X_OK);
     return statSync(file).isFile();
   } catch {
-    return false;
+    // not there, or not to be run
   }
+  return false;
 };
 
 /** The git the process's own `PATH` holds, as an absolute file, with an environment a change under review cannot steer; none when git is not installed. */
 function trustedGitOf(): { readonly file: string; readonly env: NodeJS.ProcessEnv } | undefined {
-  const path = trustedPathOf(process.env.PATH ?? "");
+  const dirs = trustedDirsOf(process.env.PATH);
   const names = process.platform === "win32" ? ["git.exe", "git.cmd"] : ["git"];
-  const file = path
-    .split(delimiter)
-    .flatMap((dir) => names.map((name) => join(dir, name)))
-    .find(isExecutable);
+  const file = dirs.flatMap((dir) => names.map((name) => join(dir, name))).find(isExecutable);
   if (file === undefined) return undefined;
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env))
     if (!key.toUpperCase().startsWith("GIT_")) env[key] = value;
-  env.PATH = path;
+  env.PATH = dirs.join(delimiter);
   env.GIT_OPTIONAL_LOCKS = "0";
   env.GIT_TERMINAL_PROMPT = "0";
   return { file, env };
@@ -60,9 +61,10 @@ function gitRunnerOf(
   root: string,
   git: { readonly file: string; readonly env: NodeJS.ProcessEnv },
 ): (args: readonly string[]) => string {
+  const { file, env } = git;
   return (args) =>
     execFileSync(
-      git.file,
+      file,
       [
         "-c",
         "core.fsmonitor=false",
@@ -74,7 +76,7 @@ function gitRunnerOf(
       ],
       {
         cwd: root,
-        env: git.env,
+        env,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
         maxBuffer: 1 << 28,

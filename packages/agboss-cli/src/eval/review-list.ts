@@ -52,6 +52,7 @@ export function draftsOf(suiteFiles: ReadonlyMap<string, string>): readonly Draf
     if (!existsSync(path)) continue;
     const base = { suite, file: path, next: NEXT_STEP };
     try {
+      // Stryker disable next-line StringLiteral: with no encoding the file is read as bytes, and `JSON.parse` takes their UTF-8 text: the same text
       const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
       const list =
         (parsed as { kind?: unknown; drafts?: unknown; unresolved?: unknown } | null) ?? {};
@@ -74,7 +75,8 @@ export function draftsOf(suiteFiles: ReadonlyMap<string, string>): readonly Draf
         drafts: 0,
         needInput: 0,
         unresolved: 0,
-        problem: error instanceof Error ? error.message : "unreadable",
+        // the reader's own error, or the one thrown above: an Error either way
+        problem: (error as Error).message,
       });
     }
   }

@@ -47,7 +47,8 @@ export function signingModeOf(root: string): SigningMode {
   if (gates === undefined) return "hardware";
   const mode = (policyOfYaml(readFileSync(gates, "utf8")) as { signing?: { mode?: string } } | null)
     ?.signing?.mode;
-  return mode === "ssh-key" || mode === "none" || mode === "hardware" ? mode : "hardware";
+  // anything but a level the gate knows is the strictest (and `hardware` itself)
+  return mode === "ssh-key" || mode === "none" ? mode : "hardware";
 }
 
 /** `<repo-id>`: the hash of the real path of the git common directory (the same in every worktree), else of the root. */
@@ -56,9 +57,9 @@ export function repoIdOf(root: string): { readonly id: string; readonly canonica
   try {
     raw = runTrustedGit(root, ["rev-parse", "--git-common-dir"]).trim();
   } catch {
-    raw = "";
+    // no git, or not in a repository: the root is the key
   }
-  const canonicalKey = realpathSync(raw === "" ? root : resolve(root, raw));
+  const canonicalKey = realpathSync(resolve(root, raw));
   return { id: createHash("sha256").update(canonicalKey).digest("hex").slice(0, 24), canonicalKey };
 }
 
@@ -130,11 +131,13 @@ export function saveLocalPin(
   return file;
 }
 
-const STRICTNESS: readonly SigningMode[] = ["none", "ssh-key", "hardware"];
-
-/** The stricter of two signature levels. */
-const stricter = (a: SigningMode, b: SigningMode): SigningMode =>
-  STRICTNESS.indexOf(a) >= STRICTNESS.indexOf(b) ? a : b;
+/** The stricter of two signature levels (`none` < `ssh-key` < `hardware`); none given is `none`. */
+const stricter = (a: SigningMode, b: SigningMode | undefined): SigningMode =>
+  a === "hardware" || b === "hardware"
+    ? "hardware"
+    : a === "ssh-key" || b === "ssh-key"
+      ? "ssh-key"
+      : "none";
 
 /** Everything read from the trust files. */
 export interface TrustState {
@@ -168,8 +171,7 @@ function levelAndRegistry(
   const base = verifyRegistry(registryText, pinned, declared);
   const approved = approvedSigningLevelOf(ledgerText, base, declared);
   // the registry's own ratchet (a hardware genesis, a `require-hardware` record) is a floor `gates.yaml` cannot lower
-  const floor: SigningMode = base.hardwareSince === undefined ? "none" : "hardware";
-  const mode = stricter(floor, approved === undefined ? declared : stricter(declared, approved));
+  const mode = base.hardwareSince === undefined ? stricter(declared, approved) : "hardware";
   return { mode, registry: mode === declared ? base : verifyRegistry(registryText, pinned, mode) };
 }
 

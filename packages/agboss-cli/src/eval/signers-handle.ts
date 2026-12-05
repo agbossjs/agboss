@@ -10,18 +10,20 @@ import {
   signersRevokeCommand,
 } from "./signers-cli.js";
 
-/** `agboss signers <subcommand>`: the one the CLI parsed, first of the positionals. */
+const COMMANDS = new Map<string, CommandHandler>([
+  ["init", signersInitCommand],
+  ["add", signersAddCommand],
+  ["retire", signersRetireCommand],
+  ["revoke", signersRevokeCommand],
+  ["require-hardware", signersRequireHardwareCommand],
+  ["list", signersListCommand],
+  ["pin", signersPinCommand],
+]);
+
+/** `agboss signers <subcommand>`: the one the CLI parsed, first of the positionals (a name no table holds, `constructor` included, is none). */
 export const handle: CommandHandler = async (context) => {
   const [subcommand] = context.positionals;
-  const run = {
-    init: signersInitCommand,
-    add: signersAddCommand,
-    retire: signersRetireCommand,
-    revoke: signersRevokeCommand,
-    "require-hardware": signersRequireHardwareCommand,
-    list: signersListCommand,
-    pin: signersPinCommand,
-  }[subcommand ?? ""];
+  const run = COMMANDS.get(String(subcommand));
   if (run === undefined)
     throw usageError(
       "signers",

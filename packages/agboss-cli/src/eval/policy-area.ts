@@ -29,9 +29,9 @@ const DEFAULT_EXCLUDED = [
 /** A secrets file: out of the area when untracked; tracked in git it fails closed (a leak and a policy input at once). */
 const SECRETS = [".env", ".env.local", ".env.*.local"] as const;
 
-/** Runner, bundler, linter and compiler configs: in the area wherever they are, even under `src/**` or `tests/**` and whatever `policy.exclude` says. */
+/** Runner, bundler, linter and compiler configs (the last name of a path: it has no `/`): in the area wherever they are, even under `src/**` or `tests/**` and whatever `policy.exclude` says. */
 const PINNED_NAME =
-  /^(?:vitest\.(?:config|workspace)|vite\.config|eslint\.config)\.[^/]+$|^tsconfig(?:\.[^/]+)?\.json$/u;
+  /^(?:vitest\.(?:config|workspace)|vite\.config|eslint\.config)\..+|^tsconfig(?:\..+)?\.json$/u;
 
 /** Paths a `policy.exclude` may never take out: the gate policy, CI, scripts, the manifest and the lockfiles. */
 const NEVER_EXCLUDED = [
@@ -63,10 +63,8 @@ export function globMatcherOf(pattern: unknown, where: string): (path: string) =
   if (typeof pattern !== "string" || pattern === "")
     throw fail(where, "a pattern that is not a non-empty text");
   const segments = pattern.split("/");
-  if (
-    pattern.startsWith("/") ||
-    segments.some((one) => one === "" || one === "." || one === ".." || !SEGMENT.test(one))
-  )
+  // an empty segment (a leading, a trailing or a doubled `/`) is no name: `SEGMENT` wants one character at least
+  if (segments.some((one) => one === "." || one === ".." || !SEGMENT.test(one)))
     throw fail(where, "a pattern the policy area cannot read (only names, * and ** are allowed)");
   const literal = (text: string): string => text.replace(/[.+^$|]/gu, "\\$&");
   const body = segments
@@ -77,7 +75,9 @@ export function globMatcherOf(pattern: unknown, where: string): (path: string) =
     })
     .join("");
   // a pattern that names a folder takes what is in it
-  const regex = new RegExp(`^${body}(?:/.+)?$`, "u");
+  const source = `^${body}(?:/.+)?$`;
+  // Stryker disable next-line StringLiteral: the patterns are names, `*` and `**`, each character escaped: they mean the same with or without the `u` flag
+  const regex = new RegExp(source, "u");
   return (path) => regex.test(path);
 }
 
@@ -148,6 +148,7 @@ export function areaOf(
       (dir) => path === dir || path.startsWith(`${dir}/`),
     );
   const defaults = [...DEFAULT_EXCLUDED, `${outputDirectory}/**`].map((one) =>
+    // Stryker disable next-line StringLiteral: the place is said only of a pattern that cannot be read; these are the module's own, all readable
     globMatcherOf(one, "the default exclusions"),
   );
   const asked = patternsOf(settings.exclude, "policy.exclude");
@@ -157,7 +158,10 @@ export function areaOf(
         "policy.exclude",
         "a pattern that takes out the gate policy, CI, scripts, the manifest or a lockfile",
       );
-  const secrets = SECRETS.map((one) => globMatcherOf(one, "the default exclusions"));
+  const secrets = SECRETS.map((one) =>
+    // Stryker disable next-line StringLiteral: the place is said only of a pattern that cannot be read; these are the module's own, all readable
+    globMatcherOf(one, "the default exclusions"),
+  );
   const forced = patternsOf(settings.include, "policy.include");
   const isPinned = (path: string): boolean =>
     PINNED_NAME.test(path.slice(path.lastIndexOf("/") + 1)) && !isOutputPath(path);
