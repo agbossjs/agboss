@@ -378,8 +378,8 @@ describe("#1471: a mailbox's recipient is no actor", () => {
       await import("../../src/infrastructure/store-data-maps.js");
     const { PauseNoticeKind, recipientKeysOf } =
       await import("../../src/infrastructure/pause-notices.js");
-    const notices = PAUSED_EXECUTION_DATA_MAP.collections["pause_notices"];
-    expect(notices?.columns["recipient"]).toBe(DataKind.None);
+    const notices = PAUSED_EXECUTION_DATA_MAP.collections.pause_notices;
+    expect(notices?.columns.recipient).toBe(DataKind.None);
     expect(notices?.actorColumns ?? []).not.toContain("recipient");
     // whatever name an application gives, the key carries the prefix of its kind: an actor id never stands alone there
     for (const kind of Object.values(PauseNoticeKind))
