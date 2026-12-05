@@ -116,6 +116,34 @@ class LongBookAction {
 }
 
 @Action({
+  name: "inheriting-cancel-action",
+  description:
+    "Cancels, with no bound of its own: the application's compensationTimeout is its bound",
+  effect: "idempotent",
+  input: {},
+})
+class InheritingCancelAction {
+  execute(): Promise<unknown> {
+    return Promise.resolve();
+  }
+}
+
+@Action({
+  timeout: seconds(30),
+  name: "inheriting-book-action",
+  description: "Books",
+  effect: "at-least-once",
+  reason: "a test double: a repeat of its step is harmless",
+  input: {},
+  compensateWith: InheritingCancelAction,
+})
+class InheritingBookAction {
+  execute(): Promise<unknown> {
+    return Promise.resolve();
+  }
+}
+
+@Action({
   timeout: seconds(30),
   name: "plain-action",
   description: "Nothing to undo",
@@ -175,6 +203,7 @@ function siteOf(options: SiteOptions = {}): UndoSite {
     ["book-action", { component: BookAction }],
     ["slow-book-action", { component: SlowBookAction }],
     ["long-book-action", { component: LongBookAction }],
+    ["inheriting-book-action", { component: InheritingBookAction }],
     ["plain-action", { component: PlainAction }],
     ["odd-action", { component: OddAction }],
     ["not-an-action", { component: Object }],
@@ -437,6 +466,27 @@ describe("#1462: an undo is bound by its own action's timeout", () => {
     const { record } = await outcome;
 
     expect(record.status).toBe(CompensationStatus.Failed);
+    expect(record.error?.message).toContain("ran past its timeout of 15000 ms");
+  });
+});
+
+describe("#1462: an undo whose action has no timeout of its own is bound by compensationTimeout", () => {
+  const inheriting = entryOf("root-1:inheriting-book-action:1", {
+    action: "inheriting-book-action",
+    compensator: "inheriting-cancel-action",
+  });
+
+  it("an undo that never returns ends at the application's 15 s, its outcome unknown", async () => {
+    const clock = new VirtualClock();
+    behaviour.run = () => new Promise<unknown>(() => undefined);
+
+    const outcome = undone(inheriting, siteOf({ clock }));
+    await clock.advance(seconds(14));
+    await clock.advance(seconds(1));
+    const { record } = await outcome;
+
+    expect(record.status).toBe(CompensationStatus.Failed);
+    expect(record.error?.name).toBe("StepError.ActionOutcomeUnknown");
     expect(record.error?.message).toContain("ran past its timeout of 15000 ms");
   });
 });
