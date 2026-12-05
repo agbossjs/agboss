@@ -22,6 +22,9 @@ export default defineConfig({
       // #1356: the behavioral tests that kill the mutants of the four sqlite shards
       "tests/infrastructure/sqlite/mutation-1356-sqlite-*.test.ts",
       "tests/infrastructure/pause-fence-units.test.ts",
+      // #1471: the outbound-call tombstone and the erasure surface of the call stores
+      "tests/infrastructure/erase-tombstones.test.ts",
+      "tests/infrastructure/sqlite/mutation-1471-calls-erasure.test.ts",
       // #1336: the tree-fence row, apart from the lease row, on both stores
       "tests/infrastructure/tree-fence-stores.test.ts",
       // the open of a database: its path, its pragmas in order, the busy timeout last
