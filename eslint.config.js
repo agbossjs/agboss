@@ -25,6 +25,9 @@ export default tseslint.config(
       "**/.agboss",
       // the official A2A TCK's clone and venv (scripts/a2a-tck.mjs, #811)
       ".a2a-tck",
+      // the project `npm run test:benchmark` copies, runs and measures (#863): its types are the ones `agboss check` writes
+      // beside a project, which a benchmark's copy has none of; it is checked by running it
+      "benchmarks/eval-scale-fixture/**",
     ],
   },
   js.configs.recommended,
@@ -90,7 +93,7 @@ export default tseslint.config(
     ...tseslint.configs.disableTypeChecked,
   },
   {
-    files: ["scripts/**/*.mjs"],
+    files: ["scripts/**/*.mjs", "benchmarks/*.mjs"],
     languageOptions: { globals: { process: "readonly", console: "readonly", URL: "readonly" } },
     // plain JS (lint rules, checks): no type annotations to give
     rules: { "no-console": "off", "@typescript-eslint/explicit-module-boundary-types": "off" },

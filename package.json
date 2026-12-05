@@ -73,7 +73,8 @@
     "check:docs": "node scripts/check-docs.mjs",
     "check:wiki": "scripts/wiki.sh check",
     "api:update": "node scripts/api-report.mjs --write",
-    "check:packed": "npm run build && node scripts/check-packed.mjs"
+    "check:packed": "npm run build && node scripts/check-packed.mjs",
+    "test:benchmark": "node --import tsx benchmarks/eval-scale.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",

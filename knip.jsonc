@@ -15,7 +15,14 @@
   "ignoreBinaries": ["diff", "ssh-keygen"],
   "workspaces": {
     ".": {
-      "entry": ["scripts/*.{mjs,cjs}", "scripts/release/*.mjs", "eslint.tests.js"],
+      // `npm run test:benchmark` (#863): the benchmark's script; its fixture is a project it copies and runs
+      "entry": [
+        "scripts/*.{mjs,cjs}",
+        "scripts/release/*.mjs",
+        "eslint.tests.js",
+        "benchmarks/*.mjs",
+      ],
+      "ignore": ["benchmarks/eval-scale-fixture/**"],
     },
     "packages/agboss": {
       // the entries of package.json#exports (as sources) and the `schema` script

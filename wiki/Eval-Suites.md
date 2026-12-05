@@ -1102,6 +1102,11 @@ the shape does not know) are run live and never kept. A model `@Arbiter` of a qu
 and always runs live. A code judge that reads a service a replayed tool would have written reads nothing new: judge such a
 case by the recorded tool calls, or run it with `--no-replay-cache`.
 
+The saving is measured, not claimed: `npm run test:benchmark` runs a ten-agent workflow (a diamond in the middle) on a deterministic
+model with no key and no network, 20 suites of 250 cases each, edits one prompt of the last agent and runs
+`eval run --affected --replay-unchanged`; it fails unless more than 80 % of the steps and of the judge's calls are replayed (the
+model answers by what it was asked, so the edit keeps the behaviour — which is what a replay may take for unchanged).
+
 **Where it cannot be established, nothing is replayed in silence.** A class whose closure may miss code (a dynamic import), a
 knowledge base with neither `version` nor `fingerprint()`, a provider that is not one of the application's, an endpoint that
 does not resolve, a project with no lockfile: the manifest is *unpinned*, the value runs live, and `eval plan --json` and the
