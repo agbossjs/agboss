@@ -71,7 +71,7 @@ function projectAt(trigger: Trigger) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "agboss-forged-cache-")));
   writeFileSync(
     join(root, "gates.yaml"),
-    `eval: { judgeGateTtl: 24h, replayCacheTtl: 1h }\ngates:\n  ${trigger}:\n    eval: {}\n`,
+    `eval: { judgeGateTtl: 24h, replayCacheTtl: 1h, maxTokens: 100000 }\ngates:\n  ${trigger}:\n    eval: {}\n`,
   );
   const policy = readGatesPolicy(root);
   if (policy === undefined) throw new Error("no policy");
