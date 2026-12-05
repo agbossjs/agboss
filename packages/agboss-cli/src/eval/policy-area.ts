@@ -31,7 +31,7 @@ const SECRETS = [".env", ".env.local", ".env.*.local"] as const;
 
 /** Runner, bundler, linter and compiler configs (the last name of a path: it has no `/`): in the area wherever they are, even under `src/**` or `tests/**` and whatever `policy.exclude` says. */
 const PINNED_NAME =
-  /^(?:vitest\.(?:config|workspace)|vite\.config|eslint\.config)\..+|^tsconfig(?:\..+)?\.json$/u;
+  /^(?:vitest\.(?:config|workspace)|vite\.config|eslint\.config)\..|^tsconfig(?:\..+)?\.json$/u;
 
 /** Paths a `policy.exclude` may never take out: the gate policy, CI, scripts, the manifest and the lockfiles. */
 const NEVER_EXCLUDED = [

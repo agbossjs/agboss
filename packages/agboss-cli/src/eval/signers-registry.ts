@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   genesisHashOf,
@@ -57,10 +57,11 @@ export function heldSigner(context: CommandContext, id: string, command: string)
 }
 
 /** The records already in the registry file, verified; none when there is no file. */
-function recordsOf(context: CommandContext, file: string): readonly RegistryRecord[] {
-  if (!existsSync(file)) return [];
+function recordsOf(context: CommandContext): readonly RegistryRecord[] {
   const trust = readTrust(context, context.io.cwd);
-  return verifyRegistry(trust.registryText ?? "", {}, trust.mode).records;
+  return trust.registryText === undefined
+    ? []
+    : verifyRegistry(trust.registryText, {}, trust.mode).records;
 }
 
 /** Signs and appends one record; the chain is verified with the record in it before anything is written. */
@@ -71,7 +72,7 @@ export function appendRecord(
   next: NewRegistryRecord,
 ): { readonly record: RegistryRecord; readonly file: string } {
   const { signers: file } = trustPathsOf(context, context.io.cwd);
-  const before = recordsOf(context, file);
+  const before = recordsOf(context);
   const signing = publicKeyOfLine(publicKeyTextOf(signerKey));
   if (signing === undefined)
     throw usageError(
@@ -96,11 +97,7 @@ export function appendRecord(
     ),
   };
   const text = `${[...before, record].map((one) => JSON.stringify(one)).join("\n")}\n`;
-  const after = verifyRegistry(
-    text,
-    { genesisHash: genesisHashOf(first ?? record) },
-    readTrust(context, context.io.cwd).mode,
-  );
+  const after = verifyRegistry(text, {}, readTrust(context, context.io.cwd).mode);
   const broken = after.findings.filter((one) => one.severity === "error");
   if (broken.length > 0)
     throw new CliError(

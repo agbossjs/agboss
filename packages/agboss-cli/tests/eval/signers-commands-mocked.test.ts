@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   requireHuman: vi.fn(),
   signerOf: vi.fn(),
   publicKeyTextOf: vi.fn(),
+  publicKeyOfLine: vi.fn(),
 }));
 vi.mock("../../src/eval/trust-store.js", () => ({ readTrust: mocks.readTrust }));
 vi.mock("../../src/eval/signers-registry.js", () => ({
@@ -26,7 +27,7 @@ vi.mock("../../src/eval/signers-registry.js", () => ({
 vi.mock("../../src/eval/ssh-sign.js", () => ({ publicKeyTextOf: mocks.publicKeyTextOf }));
 vi.mock("@agboss/core/internal", async (importActual) => ({
   ...(await importActual<typeof import("@agboss/core/internal")>()),
-  publicKeyOfLine: (line: string) => ({ fingerprint: `FP(${line})`, type: "ssh-ed25519" }),
+  publicKeyOfLine: mocks.publicKeyOfLine,
   batchFingerprintOf: (batch: { id: string }) => batch.id,
   cutoffDigestOf: (ids: readonly string[]) => `cutoff[${ids.join(",")}]`,
 }));
@@ -59,6 +60,10 @@ beforeEach(() => {
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.appendRecord.mockReturnValue({ record: { seq: 7 }, file: "/p/signers.jsonl" });
   mocks.publicKeyTextOf.mockImplementation((path: string) => `pub(${path})`);
+  mocks.publicKeyOfLine.mockImplementation((line: string) => ({
+    fingerprint: `FP(${line})`,
+    type: "ssh-ed25519",
+  }));
 });
 
 describe("signers retire", () => {
@@ -94,6 +99,25 @@ describe("signers retire", () => {
       ledgerCutoffDigest: "cutoff[b1,b3]",
       timestamp: expect.stringMatching(/^\d{4}-\d\d-\d\dT/u),
     });
+  });
+
+  it("counts no approval for a held key the analyzer cannot read, whatever the ledger holds or lacks", async () => {
+    mocks.heldSigner.mockReturnValue({
+      id: "bob",
+      publicKey: "garbage",
+      role: "approver",
+      kind: "ssh-key",
+    });
+    mocks.publicKeyOfLine.mockReturnValue(undefined);
+
+    for (const ledger of [undefined, { batches: [batch("b1", "FP(garbage)")] }]) {
+      said.length = 0;
+      mocks.readTrust.mockReturnValue({ ledger });
+
+      await commands.signersRetireCommand(contextOf({ key: "alice", id: "bob" }));
+
+      expect(said).toEqual(["bob retired (record 7); 0 approvals it signed stay valid"]);
+    }
   });
 
   it("is a record with no approval in its cutoff where the ledger holds none", async () => {

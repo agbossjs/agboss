@@ -55,7 +55,7 @@ export function policySurfaceOf(root: string, context: SurfaceContext): Surface 
 }
 
 /** A name in the project's folder (it has no `/`) of a runner's config. */
-const RUNNER_CONFIG = /^(?:vitest\.(?:config|workspace)|vite\.config)\..+/u;
+const RUNNER_CONFIG = /^(?:vitest\.(?:config|workspace)|vite\.config)\../u;
 
 /** A runner config in the project and no `policy.include`: the residual boundary (ADR-0038) said out loud; none otherwise. */
 export function runnerBoundaryWarningOf(root: string, gates: unknown): string | undefined {

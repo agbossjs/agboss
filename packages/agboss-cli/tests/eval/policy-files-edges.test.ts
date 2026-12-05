@@ -5,7 +5,15 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -173,6 +181,22 @@ describe("a project outside git", () => {
       "dist/out.js",
       "keep/b.txt",
     ]);
+  });
+});
+
+describe("the walk of a project outside git", () => {
+  it("does not enter a folder of output, so a folder in it that cannot be read is no matter (and is, where policy.include asks for the folder)", () => {
+    const root = folder();
+    put(root, "a.txt");
+    put(root, "dist/b.js");
+    const locked = join(root, "dist", "locked");
+    mkdirSync(locked);
+    chmodSync(locked, 0o000);
+    try {
+      expect(Object.keys(policyFilesOf(root, {}))).toEqual(["a.txt"]);
+    } finally {
+      chmodSync(locked, 0o755);
+    }
   });
 });
 

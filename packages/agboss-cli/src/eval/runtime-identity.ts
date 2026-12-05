@@ -41,7 +41,7 @@ function lockfileDigestOf(path: string): string {
 /** One lockfile's digest as it is; several (by folder and name, so a copy and the original differ from either alone) as one. */
 function lockfilesDigestOf(root: string, paths: readonly string[]): string {
   const digests = paths.map(lockfileDigestOf);
-  if (digests.length === 1) return digests.join("");
+  if (digests.length === 1) return String(digests[0]);
   const lines = paths.map((path, at) => `${relative(root, path)}\n${String(digests[at])}`);
   return createHash("sha256").update(lines.join("\n")).digest("hex");
 }
