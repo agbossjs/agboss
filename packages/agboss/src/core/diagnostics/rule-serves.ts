@@ -121,7 +121,7 @@ advice:
   pause.remind-before-below-tick
 other-layer:
   a2a.no-contract a2a.no-url application.endpoint-unlisted environment.invalid-value
-  environment.missing-variable federation.duplicate-application federation.incompatible-schema
+  environment.missing-variable eval.cache-tracked-in-git federation.duplicate-application federation.incompatible-schema
   federation.missing-target federation.snapshot-schema federation.version-not-bumped
   http.not-an-authenticator model.no-matching-endpoint skills.link-blocked skills.link-failed
   skills.local-edit skills.no-framework skills.outside-project skills.setting-invalid
