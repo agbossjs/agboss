@@ -128,6 +128,12 @@ function meansOf(
 const withMetrics = (found: EvalCaseReport) =>
   found.metrics === undefined || found.executed === 0 ? [] : [{ found, metrics: found.metrics }];
 
+/** The pairs both sides executed with metrics: a case one side did not execute moves neither mean (#864). */
+const executedOnBoth = (
+  pairs: readonly { readonly before: EvalCaseReport; readonly now: EvalCaseReport }[],
+) =>
+  pairs.filter((pair) => withMetrics(pair.before).length > 0 && withMetrics(pair.now).length > 0);
+
 /** A relative budget: the candidate may cost, take or spend this share more than the baseline. */
 function overshootOf(
   metric: EvalParetoMetric,
@@ -148,8 +154,9 @@ function paretoOf(
   budget: NonNullable<EvalRunReport["policy"]>["pareto"],
 ): readonly EvalParetoBreach[] {
   if (budget === undefined) return [];
-  const before = meansOf(pairs.flatMap((pair) => withMetrics(pair.before)));
-  const now = meansOf(pairs.flatMap((pair) => withMetrics(pair.now)));
+  const common = executedOnBoth(pairs);
+  const before = meansOf(common.flatMap((pair) => withMetrics(pair.before)));
+  const now = meansOf(common.flatMap((pair) => withMetrics(pair.now)));
   const retryRate = now.runs === 0 ? 0 : now.retried / now.runs;
   return [
     ...overshootOf(

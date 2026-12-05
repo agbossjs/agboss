@@ -193,6 +193,29 @@ describe("#864: Pareto budgets", () => {
     });
   });
 
+  it("a case executed on one side only moves no mean either way (the means are over the cases both executed)", () => {
+    const budget = { pareto: { maxCostDelta: 0.1, maxTokenDelta: 0.1, maxRetryRate: 0.25 } };
+    const ran = (name: string, over: Partial<EvalCaseMetrics>) =>
+      caseOf(name, { metrics: metrics(over) });
+    const skipped = (name: string) => caseOf(name, { executed: 0, metrics: metrics({}) });
+    // the case "b" is dear and retried, but only one side executed it
+    const dear = ran("b", { usd: 50, tokens: 5000, retryRate: 1 });
+
+    const same = runOf([ran("a", {}), skipped("b")]);
+    const sameWith = runOf([ran("a", {}), dear], budget);
+    expect(compareEvalRuns(same, sameWith, "f").pareto).toEqual([]);
+
+    const sameNow = runOf([ran("a", {}), skipped("b")], budget);
+    const baseWith = runOf([ran("a", {}), dear]);
+    expect(compareEvalRuns(baseWith, sameNow, "f").pareto).toEqual([]);
+
+    // and a real increase of the case both executed is still seen
+    const worse = runOf([ran("a", { usd: 2 }), skipped("b")], budget);
+    expect(compareEvalRuns(baseWith, worse, "f").pareto?.map((one) => one.metric)).toEqual([
+      EvalParetoMetric.Cost,
+    ]);
+  });
+
   it("within the budget, or with none declared, nothing is over", () => {
     const base = runOf([withMetrics({})]);
     const within = runOf([withMetrics({ usd: 1.1 })], {
