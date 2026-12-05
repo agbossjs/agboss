@@ -14,6 +14,7 @@ import { activeWaiversOf } from "../../src/eval/baseline-waivers.js";
 import type { ApprovalLedgerEntry } from "@agboss/core/internal";
 import { baselineOf, caseOf, metricsOf, sectionOf } from "../eval/baseline-fixtures.js";
 import { agboss, envelope } from "./agboss.js";
+import { writeProjectTsconfig } from "./project-tsconfig.js";
 
 const APPLICATION = new URL("../../../agboss/tests/flow/fixtures/evals.fixture.ts", import.meta.url)
   .pathname;
@@ -37,6 +38,7 @@ function ledgerOf(dir: string) {
 function project() {
   const dir = mkdtempSync(join(tmpdir(), "agboss-waiver-"));
   writeFileSync(join(dir, "gates.yaml"), "signing:\n  mode: ssh-key\n");
+  writeProjectTsconfig(dir);
   execFileSync(
     "ssh-keygen",
     ["-t", "ed25519", "-N", "", "-q", "-f", join(dir, "alice"), "-C", "a"],

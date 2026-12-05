@@ -11,7 +11,7 @@ import { specFromFlags } from "../../src/scaffold/flags.js";
 import type { WorkflowSpec } from "../../src/scaffold/plan.js";
 import { planProject } from "../../src/scaffold/project.js";
 import { applyChanges } from "../../src/scaffold/write.js";
-import { agbossIn, type Ran } from "../scaffold/project-checks.js";
+import { agboss, type AgbossCall } from "./agboss.js";
 
 const tmp = new URL("../../.scaffold-tmp", import.meta.url).pathname;
 const project = join(tmp, `gate-tests-${String(process.pid)}`);
@@ -43,16 +43,25 @@ interface Envelope {
   readonly warnings?: readonly string[];
 }
 
-/** `gate <verb> pull-request` on the project, with the policy given. */
-function gate(verb: "run" | "check", policy: string): { call: Ran; json: Envelope } {
+/**
+ * `gate <verb> pull-request` on the project, with the policy given: in this process, so a mutant of the CLI's source
+ * is seen (a child process runs the built `dist`, and the sandbox of the mutation run has none).
+ */
+async function gate(
+  verb: "run" | "check",
+  policy: string,
+): Promise<{ call: AgbossCall & { ok: boolean; out: string }; json: Envelope }> {
   writeFileSync(join(project, "gates.yaml"), policy);
-  const call = agbossIn(project, ["gate", verb, "pull-request", "--json"]);
-  return { call, json: JSON.parse(call.stdout) as Envelope };
+  const call = await agboss(["gate", verb, "pull-request", "--json"], project);
+  return {
+    call: { ...call, ok: call.code === 0, out: `${call.stdout}${call.stderr}` },
+    json: JSON.parse(call.stdout) as Envelope,
+  };
 }
 
 describe("#997: agboss gate run — the tests stage", () => {
-  it("runs tests.command in the project's root after the gate passed; it is no longer pending", () => {
-    const { call, json } = gate("run", `${PASSES}\n${TRIGGER}`);
+  it("runs tests.command in the project's root after the gate passed; it is no longer pending", async () => {
+    const { call, json } = await gate("run", `${PASSES}\n${TRIGGER}`);
 
     expect(call.ok, call.out).toBe(true);
     expect(json.result.stages).toEqual([
@@ -64,10 +73,10 @@ describe("#997: agboss gate run — the tests stage", () => {
     expect((json.warnings ?? []).join("\n")).not.toContain("gate.stage-pending");
   });
 
-  it("a command that fails is exit 7, tests.command-failed, at the tests stage", () => {
-    const { call, json } = gate("run", `${FAILS}\n${TRIGGER}`);
+  it("a command that fails is exit 7, tests.command-failed, at the tests stage", async () => {
+    const { call, json } = await gate("run", `${FAILS}\n${TRIGGER}`);
 
-    expect(call.status).toBe(7);
+    expect(call.code).toBe(7);
     expect(json.error).toMatchObject({ code: "tests.command-failed", exitCode: 7 });
     expect(json.result).toMatchObject({
       stages: [
@@ -79,22 +88,25 @@ describe("#997: agboss gate run — the tests stage", () => {
     });
   });
 
-  it("tests required and no command to run them is exit 7: nothing passes by not being run", () => {
-    const { call, json } = gate("run", `tests: { required: true }\n${TRIGGER}`);
+  it("tests required and no command to run them is exit 7: nothing passes by not being run", async () => {
+    const { call, json } = await gate("run", `tests: { required: true }\n${TRIGGER}`);
 
-    expect(call.status).toBe(7);
+    expect(call.code).toBe(7);
     expect(json.error).toMatchObject({ code: "gate.tests-command-missing" });
   });
 
-  it("a trigger that asks tests: required takes the project's command", () => {
-    const { call, json } = gate("run", `${PASSES}\ngates: { pull-request: { tests: required } }`);
+  it("a trigger that asks tests: required takes the project's command", async () => {
+    const { call, json } = await gate(
+      "run",
+      `${PASSES}\ngates: { pull-request: { tests: required } }`,
+    );
 
     expect(call.ok, call.out).toBe(true);
     expect(json.result.stages.at(-1)).toEqual({ stage: "tests", status: "passed", exitCode: 0 });
   });
 
-  it("a project without a tests line has no tests stage", () => {
-    const { call, json } = gate("run", TRIGGER);
+  it("a project without a tests line has no tests stage", async () => {
+    const { call, json } = await gate("run", TRIGGER);
 
     expect(call.ok, call.out).toBe(true);
     expect(json.result.stages.map((stage) => stage.stage)).toEqual(["language", "gate"]);
@@ -102,20 +114,20 @@ describe("#997: agboss gate run — the tests stage", () => {
 });
 
 describe("#997: agboss gate check — the test contract", () => {
-  it("is a check of the gate where the policy requires tests, and a project that declared none is told nothing", () => {
-    const required = gate("check", `tests: { required: true }\n${TRIGGER}`);
-    const undeclared = gate("check", TRIGGER);
+  it("is a check of the gate where the policy requires tests, and a project that declared none is told nothing", async () => {
+    const required = await gate("check", `tests: { required: true }\n${TRIGGER}`);
+    const undeclared = await gate("check", TRIGGER);
 
     expect(required.json.result.checks).toContain("tests");
     expect(undeclared.json.result.checks).not.toContain("tests");
   });
 
-  it("names a component with no test, with the way to get a draft", () => {
+  it("names a component with no test, with the way to get a draft", async () => {
     rmSync(join(project, "tests/budgets/execution.budget.test.ts"));
-    const { call, json } = gate("check", `tests: { required: true }\n${TRIGGER}`);
+    const { call, json } = await gate("check", `tests: { required: true }\n${TRIGGER}`);
     const problems = json.result.problems ?? [];
 
-    expect(call.status).toBe(7);
+    expect(call.code).toBe(7);
     expect(problems.map((problem) => problem.code)).toContain("test.missing");
     expect(problems.map((problem) => problem.message).join("\n")).toContain(
       "agboss generate test --missing",
