@@ -234,6 +234,8 @@ export {
 export { actorIdsOf, ActorShape } from "../core/actors/actor-shapes.js";
 export { PiiKeyPurpose } from "../pii/key-hierarchy.js";
 export { dataMapOf, dataMapProblemOf } from "../infrastructure/data-map.js";
+// the keys an erasure job and its block are stored under (#1471)
+export { blockKeyOf, selectorKeyOf } from "../infrastructure/execution-erasure.js";
 export {
   erasedByMap,
   erasedOnSqlite,

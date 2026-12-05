@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { eligibilityOf } from "../../src/app/remote/child-eligibility.js";
 import { OwnBuild, RANK_REFRESH_EVERY } from "../../src/app/own-build.js";
+import { ms } from "../../src/units/index.js";
 import {
   SNAPSHOT_FORMAT_VERSION,
   type ResumeNode,
@@ -217,11 +218,11 @@ describe("what a build may claim of the child queue", () => {
     if (eligibility === undefined) throw new Error("a build has an eligibility");
 
     await eligibility();
-    await clock.advance(RANK_REFRESH_EVERY - 1);
+    await clock.advance(ms(RANK_REFRESH_EVERY - 1));
     await eligibility();
     expect(listed).toBe(1);
 
-    await clock.advance(1);
+    await clock.advance(ms(1));
     await eligibility();
     expect(listed).toBe(2);
   });

@@ -92,7 +92,7 @@ describe("#1492 pollGateOf over a build store: the node the tree rests at is ask
         clock,
         log: { info: () => undefined, warn: () => undefined, error: () => undefined },
       });
-      await build.register();
+      await build.register({});
       return build;
     };
     const first = await own("build-1", {}, "pod-1");

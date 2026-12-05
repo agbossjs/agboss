@@ -89,6 +89,54 @@ export const effectKeyForTesting: (fields: Omit<EffectKeyFields, "expiresAt"> & 
 }, changes?: Partial<EffectKeyFields>) => EffectKey;
 
 // @public
+export function erasureContract(target: ErasureTarget): void;
+
+// @public
+export interface ErasureStores {
+    // (undocumented)
+    readonly a2aDirectMessages?: A2ADirectMessageRepository;
+    // (undocumented)
+    readonly a2aFiles?: FileRepository;
+    // (undocumented)
+    readonly a2aTasks?: A2ATaskRepository;
+    // (undocumented)
+    readonly checkpointer?: BaseCheckpointSaver;
+    // (undocumented)
+    readonly childQueue?: ChildExecutionQueueRepository;
+    // (undocumented)
+    readonly executionHistory?: ExecutionHistoryRepository;
+    // (undocumented)
+    readonly executionTrees?: ExecutionTreeRepository;
+    // (undocumented)
+    readonly fencedEffects?: FencedEffectRepository;
+    // (undocumented)
+    readonly leases: ExecutionLeaseRepository;
+    // (undocumented)
+    readonly meshRequests?: MeshRequestRepository;
+    // (undocumented)
+    readonly outboundCalls?: OutboundCallRepository;
+    // (undocumented)
+    readonly pausedExecutions?: PausedExecutionRepository;
+    // (undocumented)
+    readonly records?: ExecutionRecordRepository;
+}
+
+// @public
+export interface ErasureTarget {
+    readonly name: string;
+    reset?(): void | Promise<void>;
+    world(context: StoreInstanceContext): ErasureWorld | Promise<ErasureWorld>;
+}
+
+// @public
+export interface ErasureWorld {
+    close?(): void | Promise<void>;
+    rawRows(): Promise<readonly RawRow[]>;
+    // (undocumented)
+    readonly stores: ErasureStores;
+}
+
+// @public
 export function executionAuditLogContract(target: ContractTarget<ExecutionAuditLogRepository>): void;
 
 // @public
@@ -184,6 +232,14 @@ export interface RagSourceContractTarget<TSource extends object = object> {
 export function rateLimitContract(target: ContractTarget<RateLimitRepository>): void;
 
 // @public
+export interface RawRow {
+    // (undocumented)
+    readonly cells: Readonly<Record<string, string>>;
+    // (undocumented)
+    readonly collection: string;
+}
+
+// @public
 export function runConformanceSabotage(options: ConformanceSabotageOptions): Promise<SabotageRun>;
 
 // @public
@@ -242,6 +298,7 @@ export interface StoreConformanceErrorOptions {
 // @public
 export interface StoreConformanceOptions {
     readonly acceptWithoutDoubleChargeProtection?: boolean;
+    readonly erasure?: ErasureTarget;
     readonly interleavings?: InterleavingOptions | false;
     readonly name: string;
     reset?(): void | Promise<void>;
@@ -316,6 +373,22 @@ export interface VirtualClockOptions {
 //
 // src/testing/contracts/a2a-direct-message-data.ts - (ae-undocumented) Missing documentation for "messages".
 // src/testing/contracts/a2a-direct-message-data.ts - (ae-undocumented) Missing documentation for "tasks".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "leases".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "records".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "pausedExecutions".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "executionTrees".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "checkpointer".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "meshRequests".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "a2aTasks".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "a2aFiles".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "a2aDirectMessages".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "executionHistory".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "childQueue".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "fencedEffects".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "outboundCalls".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "collection".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "cells".
+// src/testing/contracts/erasure-data.ts - (ae-undocumented) Missing documentation for "stores".
 // src/testing/contracts/rag-source-data.ts - (ae-undocumented) Missing documentation for "text".
 // src/testing/contracts/rag-source-data.ts - (ae-undocumented) Missing documentation for "rerank".
 // src/testing/contracts/sabotage-run.ts - (ae-undocumented) Missing documentation for "name".

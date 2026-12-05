@@ -261,14 +261,22 @@ export function actorIdsOf(shape: ActorShape, value: unknown): readonly string[]
 export class ActorKeyMismatchError extends AGBossError {
     constructor(options?: AGBossErrorOptions);
     // (undocumented)
-    static readonly code: string;
+    static readonly code: "erasure.actor-key-mismatch";
+    // (undocumented)
+    readonly code: typeof ActorKeyMismatchError.code;
+    // (undocumented)
+    name: string;
 }
 
 // @public
 export class ActorKeyMissingError extends AGBossError {
     constructor(options?: AGBossErrorOptions);
     // (undocumented)
-    static readonly code: string;
+    static readonly code: "erasure.actor-key-missing";
+    // (undocumented)
+    readonly code: typeof ActorKeyMissingError.code;
+    // (undocumented)
+    name: string;
 }
 
 // @public
@@ -377,6 +385,9 @@ export interface AuditEventStep {
     // (undocumented)
     readonly visitNumber: number;
 }
+
+// @public
+export function blockKeyOf(scope: ErasureScope): string;
 
 // @public
 export interface BranchRecord {
@@ -903,7 +914,11 @@ export interface DriverTimeouts {
 export class EffectErasedError extends AGBossError {
     constructor(options?: AGBossErrorOptions);
     // (undocumented)
-    static readonly code: string;
+    static readonly code: "idempotency.erased";
+    // (undocumented)
+    readonly code: typeof EffectErasedError.code;
+    // (undocumented)
+    name: string;
 }
 
 // @public
@@ -1005,7 +1020,11 @@ export const erasingOn: (connection: () => Parameters<typeof erasedOnSqlite>[0],
 export class ErasureInProgressError extends AGBossError {
     constructor(options?: AGBossErrorOptions);
     // (undocumented)
-    static readonly code: string;
+    static readonly code: "execution.erasure-in-progress";
+    // (undocumented)
+    readonly code: typeof ErasureInProgressError.code;
+    // (undocumented)
+    name: string;
 }
 
 // @public
@@ -2894,6 +2913,9 @@ export interface ScopeValueRecord {
 export const seenOf: (pause: PauseRecord) => PauseSeen;
 
 // @public
+export function selectorKeyOf(selector: ErasureSelector): string;
+
+// @public
 export interface SetAsideMailbox {
     // (undocumented)
     readonly pauseId: string;
@@ -3607,8 +3629,16 @@ export interface WrittenLedgerMark {
 // src/core/actors/actor-guard.ts - (ae-undocumented) Missing documentation for "anonymiseOrgId".
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "name".
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "name".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "name".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "name".
 // src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "OutcomeUnknown".
 // src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "CallTimeout".
 // src/core/error-families/store-errors.ts - (ae-undocumented) Missing documentation for "UnreadableRecord".

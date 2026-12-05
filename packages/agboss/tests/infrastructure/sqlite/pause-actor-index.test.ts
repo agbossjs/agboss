@@ -25,7 +25,7 @@ describe("#1471: the index of a pause row", () => {
       ...pauseOf("p-1", "run-1:p-1:1:call-1"),
       assignees,
       ...(answer === undefined ? {} : { answer }),
-    }) as never;
+    }) as ReturnType<typeof pauseOf>;
 
   it("an insert names the pause's assignees under its id, and no other pause's", () => {
     const db = file();

@@ -6,7 +6,9 @@ import { AGBossError, type AGBossErrorOptions } from "./errors.js";
  * in the transaction that would keep it. No hand-over: the start is refused, not moved to another instance.
  */
 export class ErasureInProgressError extends AGBossError {
-  static override readonly code: string = "execution.erasure-in-progress";
+  static override readonly code = "execution.erasure-in-progress" as const;
+  declare readonly code: typeof ErasureInProgressError.code;
+  override name = "ErasureInProgressError";
 
   constructor(options: AGBossErrorOptions = {}) {
     super("an erasure blocks this start: nothing was started", options);
@@ -19,7 +21,9 @@ export class ErasureInProgressError extends AGBossError {
  * replay is compared, which would read the payload.
  */
 export class EffectErasedError extends AGBossError {
-  static override readonly code: string = "idempotency.erased";
+  static override readonly code = "idempotency.erased" as const;
+  declare readonly code: typeof EffectErasedError.code;
+  override name = "EffectErasedError";
 
   constructor(options: AGBossErrorOptions = {}) {
     super(
@@ -36,7 +40,9 @@ export class EffectErasedError extends AGBossError {
  * and so is a new actor request, until the key is back (fail closed, Decision 122).
  */
 export class ActorKeyMismatchError extends AGBossError {
-  static override readonly code: string = "erasure.actor-key-mismatch";
+  static override readonly code = "erasure.actor-key-mismatch" as const;
+  declare readonly code: typeof ActorKeyMismatchError.code;
+  override name = "ActorKeyMismatchError";
 
   constructor(options: AGBossErrorOptions = {}) {
     super(
@@ -52,7 +58,9 @@ export class ActorKeyMismatchError extends AGBossError {
  * checked against the rewrites, so it is refused — never written with a raw id that may belong to an erased person.
  */
 export class ActorKeyMissingError extends AGBossError {
-  static override readonly code: string = "erasure.actor-key-missing";
+  static override readonly code = "erasure.actor-key-missing" as const;
+  declare readonly code: typeof ActorKeyMissingError.code;
+  override name = "ActorKeyMissingError";
 
   constructor(options: AGBossErrorOptions = {}) {
     super(

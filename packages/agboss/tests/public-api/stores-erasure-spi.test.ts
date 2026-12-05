@@ -20,6 +20,8 @@ const STORE_VALUES = [
   "ActorShape",
   "PiiKeyPurpose",
   "dataMapOf",
+  "blockKeyOf",
+  "selectorKeyOf",
   "dataMapProblemOf",
   "erasedByMap",
   "erasedOnSqlite",

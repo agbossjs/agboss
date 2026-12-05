@@ -96,14 +96,22 @@ export interface ActorKeyBound {
 export class ActorKeyMismatchError extends AGBossError {
     constructor(options?: AGBossErrorOptions);
     // (undocumented)
-    static readonly code: string;
+    static readonly code: "erasure.actor-key-mismatch";
+    // (undocumented)
+    readonly code: typeof ActorKeyMismatchError.code;
+    // (undocumented)
+    name: string;
 }
 
 // @public
 export class ActorKeyMissingError extends AGBossError {
     constructor(options?: AGBossErrorOptions);
     // (undocumented)
-    static readonly code: string;
+    static readonly code: "erasure.actor-key-missing";
+    // (undocumented)
+    readonly code: typeof ActorKeyMissingError.code;
+    // (undocumented)
+    name: string;
 }
 
 // @public
@@ -2618,7 +2626,11 @@ export interface DynamicWorkingCalendarOptions<TDeps extends readonly Token[] = 
 export class EffectErasedError extends AGBossError {
     constructor(options?: AGBossErrorOptions);
     // (undocumented)
-    static readonly code: string;
+    static readonly code: "idempotency.erased";
+    // (undocumented)
+    readonly code: typeof EffectErasedError.code;
+    // (undocumented)
+    name: string;
 }
 
 // @public
@@ -2849,7 +2861,11 @@ export type ErasureCancelOutcome = {
 export class ErasureInProgressError extends AGBossError {
     constructor(options?: AGBossErrorOptions);
     // (undocumented)
-    static readonly code: string;
+    static readonly code: "execution.erasure-in-progress";
+    // (undocumented)
+    readonly code: typeof ErasureInProgressError.code;
+    // (undocumented)
+    name: string;
 }
 
 // @public
@@ -11414,8 +11430,16 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/core/diagnostics/source-span.ts - (ae-undocumented) Missing documentation for "label".
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "name".
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
 // src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "name".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "name".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "code".
+// src/core/erasure-errors.ts - (ae-undocumented) Missing documentation for "name".
 // src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "GraphRules".
 // src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "FlowSyntax".
 // src/core/error-families/config-errors.ts - (ae-undocumented) Missing documentation for "NotAWorkflowStart".
