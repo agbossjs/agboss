@@ -8,6 +8,7 @@ import {
   writeRecordedLockfile,
 } from "../supply-chain/recorded.js";
 import { agboss, envelope, fixture, type AgbossCall } from "./agboss.js";
+import { writeProjectTsconfig } from "./project-tsconfig.js";
 
 const WORKFLOW = fixture("test-workflow/test.workflow.ts");
 const BROKEN = fixture("cli/broken.workflow.ts");
@@ -27,6 +28,7 @@ gates:
 function project(policy?: string): string {
   const root = mkdtempSync(join(tmpdir(), "agboss-gate-"));
   writeFileSync(join(root, "package.json"), JSON.stringify({ name: "desk", agboss: {} }));
+  writeProjectTsconfig(root);
   if (policy !== undefined) writeFileSync(join(root, "gates.yaml"), policy);
   writeRecordedLockfile(root);
   installRecorded(root, "@agboss/core");

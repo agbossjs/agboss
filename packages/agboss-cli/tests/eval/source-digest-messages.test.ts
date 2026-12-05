@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -209,28 +209,84 @@ describe("the suites", () => {
 });
 
 describe("what the project is", () => {
-  it("a project with no tsconfig, with its words", () => {
+  /** The problems for a project at a fresh root whose tsconfig.json is `text` (none: not written). */
+  const problemsWith = (text: string | undefined): readonly { file: string; message: string }[] => {
     const outer = mkdtempSync(join(tmpdir(), "agboss-1467-msg-"));
-    for (const [path, text] of Object.entries({
+    for (const [path, body] of Object.entries({
       ...FILES,
       "package.json": "{}",
       "src/desk.application.ts": "export {};\n",
+      ...(text === undefined ? {} : { "tsconfig.json": text }),
     })) {
       mkdirSync(join(outer, path, ".."), { recursive: true });
-      writeFileSync(join(outer, path), text);
+      writeFileSync(join(outer, path), body);
     }
-    const found = staticDigestsOf({
+    return staticDigestsOf({
       root: outer,
       applicationFile: join(outer, "src", "desk.application.ts"),
-    });
-    expect(found.problems).toEqual([
-      {
-        file: "tsconfig.json",
-        message:
-          "the project has no tsconfig.json at its root: the options its code is read with are not known",
-      },
-    ]);
+    }).problems;
+  };
+
+  it.each([
+    [
+      "no tsconfig",
+      undefined,
+      "[source.tsconfig-missing] the project has no tsconfig.json at its root: add one, the options its code is read with are not known (tsconfig.json is not there)",
+    ],
+    [
+      "a tsconfig that is no JSON",
+      "{ nope",
+      "[source.tsconfig-invalid] the project's tsconfig.json cannot be parsed: the options its code is read with are not known (",
+    ],
+    [
+      "a tsconfig with an option that does not hold",
+      '{ "compilerOptions": { "target": "ES9000" } }',
+      "[source.tsconfig-invalid] the project's tsconfig.json cannot be parsed: the options its code is read with are not known (Argument for '--target' option must be",
+    ],
+    [
+      "a tsconfig that extends one that is not there",
+      '{ "extends": "./base.json" }',
+      "[source.tsconfig-invalid] the project's tsconfig.json cannot be parsed: the options its code is read with are not known (Cannot read file '",
+    ],
+  ])("%s refuses every digest, with its own code and its words", (_name, text, message) => {
+    const problems = problemsWith(text);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]?.file).toBe("tsconfig.json");
+    expect(problems[0]?.message.startsWith(message)).toBe(true);
   });
+
+  it.skipIf(process.getuid?.() === 0)(
+    "a tsconfig that cannot be read refuses every digest, as unreadable",
+    () => {
+      const outer = mkdtempSync(join(tmpdir(), "agboss-1467-msg-"));
+      for (const [path, body] of Object.entries({
+        ...FILES,
+        "package.json": "{}",
+        "src/desk.application.ts": "export {};\n",
+        "tsconfig.json": "{}",
+      })) {
+        mkdirSync(join(outer, path, ".."), { recursive: true });
+        writeFileSync(join(outer, path), body);
+      }
+      chmodSync(join(outer, "tsconfig.json"), 0o000);
+      try {
+        expect(
+          staticDigestsOf({
+            root: outer,
+            applicationFile: join(outer, "src", "desk.application.ts"),
+          }).problems,
+        ).toEqual([
+          {
+            file: "tsconfig.json",
+            message:
+              "[source.tsconfig-unreadable] the project's tsconfig.json cannot be read: the options its code is read with are not known (tsconfig.json cannot be read)",
+          },
+        ]);
+      } finally {
+        chmodSync(join(outer, "tsconfig.json"), 0o644);
+      }
+    },
+  );
 
   it("a suite file that is outside the root", () => {
     const outer = sourceProject({ ...FILES });

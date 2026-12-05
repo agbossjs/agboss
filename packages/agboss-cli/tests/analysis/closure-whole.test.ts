@@ -6,6 +6,7 @@ import {
   declarationNamed,
 } from "../../src/analysis/closure.js";
 import { projectOf, defined } from "./project.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 
 /**
  * #1467: a whole-file walk. Which imports load their module for what it does — by the names an import binds and by which of them
@@ -120,12 +121,9 @@ describe("the statement a root is in is the root's own text; a statement of anot
     ].join("\n"),
   });
   const file = defined(project.sourceFile("a.ts"));
-  const [first, expression, options, after] = file.statements as unknown as [
-    ts.VariableStatement,
-    ts.ExpressionStatement,
-    ts.VariableStatement,
-    ts.ExpressionStatement,
-  ];
+  const [first, expression, options, after] = asFixture<
+    [ts.VariableStatement, ts.ExpressionStatement, ts.VariableStatement, ts.ExpressionStatement]
+  >(file.statements);
   const initializer = options.declarationList.declarations[0]?.initializer as ts.Node;
 
   it("a root inside a statement keeps that statement out, the others of its file in", () => {

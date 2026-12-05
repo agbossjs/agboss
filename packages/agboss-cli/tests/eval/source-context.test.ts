@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import ts from "typescript";
+import { describe, expect, it, vi } from "vitest";
+import { CliError } from "../../src/cli/errors.js";
 import { contextOf } from "../../src/eval/source-context.js";
 import { sourceProject } from "./source-digest-project.js";
 
@@ -77,5 +81,58 @@ describe("withSuiteClosure", () => {
     expect(some.functionDigest?.(fn)).not.toBe(other.functionDigest?.(fn));
     const plain = withSuiteClosure(base, named("A"));
     expect(plain.functionDigest).toBeDefined();
+  });
+});
+
+describe("a project whose tsconfig cannot be taken has no digest, with a code of its own (#1467)", () => {
+  const failureOf = (text: string | undefined): CliError => {
+    const project = sourceProject({
+      "src/desk.application.ts": 'import "../eval-suites/a.eval-suite.js";\nexport {};\n',
+      "eval-suites/a.eval-suite.ts": suite("A"),
+    });
+    if (text === undefined) rmSync(join(project.root, "tsconfig.json"));
+    else writeFileSync(join(project.root, "tsconfig.json"), text);
+    const context = contextOf(project.root, project.applicationFile);
+    for (const ask of [
+      () => context.sourceDigestOf?.(named("A")),
+      () => context.closureOf(named("A")),
+      () => context.suiteClosureOf(named("A")),
+    ]) {
+      try {
+        ask();
+      } catch (error) {
+        if (error instanceof CliError) return error;
+        throw error;
+      }
+      throw new Error("a digest was given");
+    }
+    throw new Error("unreachable");
+  };
+
+  it.each([
+    ["is missing", undefined, "source.tsconfig-missing", "add a tsconfig.json"],
+    ["is no JSON", "{ nope", "source.tsconfig-invalid", "fix the project's tsconfig.json"],
+  ])("a tsconfig that %s: language error %s", (_name, text, code, hint) => {
+    const error = failureOf(text);
+    expect(error.kind).toBe("language");
+    expect(error.code).toBe(code);
+    expect(error.message.startsWith("tsconfig.json: ")).toBe(true);
+    expect(error.advice.hint).toContain(hint);
+  });
+
+  it("what is no failure of the tsconfig is not turned into one: it passes through as it is", () => {
+    const project = sourceProject({
+      "src/desk.application.ts": 'import "../eval-suites/a.eval-suite.js";\nexport {};\n',
+      "eval-suites/a.eval-suite.ts": suite("A"),
+    });
+    const read = vi.spyOn(ts.sys, "readFile").mockImplementation(() => {
+      throw new RangeError("the disk went away");
+    });
+    try {
+      const context = contextOf(project.root, project.applicationFile);
+      expect(() => context.sourceDigestOf?.(named("A"))).toThrow(RangeError);
+    } finally {
+      read.mockRestore();
+    }
   });
 });

@@ -8,6 +8,7 @@ import {
 } from "../../src/eval/source-digest/types.js";
 import { decoratorOfMarker, markerOf } from "../../src/eval/source-digest/opaque.js";
 import type { SourceComponent } from "../../src/analysis/components.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 
 /** #1467: how an item finds its deferral and its digest, and the small notes a run keeps. */
 
@@ -104,7 +105,7 @@ describe("the notes of a run", () => {
 });
 
 describe("the marker of a component", () => {
-  const component = { decorator: "Judge", className: "Refunds" } as unknown as SourceComponent;
+  const component = asFixture<SourceComponent>({ decorator: "Judge", className: "Refunds" });
   it("is its decorator and its class, and gives the decorator back", () => {
     expect(markerOf(component)).toBe("component:Judge:Refunds");
     expect(decoratorOfMarker("component:Judge:Refunds")).toBe("Judge");

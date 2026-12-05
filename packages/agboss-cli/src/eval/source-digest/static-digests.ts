@@ -1,10 +1,15 @@
-import { existsSync, lstatSync, realpathSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { lstatSync, realpathSync } from "node:fs";
+import { dirname, relative, resolve } from "node:path";
 import { evalSuiteFilesOf } from "@agboss/core/internal";
 import { present } from "../../analysis/present.js";
 import { componentsOf } from "../../analysis/components.js";
 import { checkSuiteFiles } from "./suite-files.js";
-import { openSourceProject, type SourceProject } from "../../analysis/source-project.js";
+import {
+  openSourceProject,
+  SourceConfigError,
+  type SourceConfigFailure,
+  type SourceProject,
+} from "../../analysis/source-project.js";
 import { digestJudges } from "./judge-digests.js";
 import { opaqueOf } from "./opaque.js";
 import { decoratorOptionsOf, stringOf, valueOf } from "./suite-options.js";
@@ -126,6 +131,31 @@ const refusedOutright = (file: string, message: string): StaticDigests => ({
   problems: [{ file, message }],
 });
 
+/** What a project's config that cannot be taken says, by the code the gate reads it under, and what to do. */
+const CONFIG_REFUSALS: Readonly<Record<SourceConfigFailure, string>> = {
+  missing:
+    "[source.tsconfig-missing] the project has no tsconfig.json at its root: add one, the options its code is read with are not known",
+  unreadable:
+    "[source.tsconfig-unreadable] the project's tsconfig.json cannot be read: the options its code is read with are not known",
+  invalid:
+    "[source.tsconfig-invalid] the project's tsconfig.json cannot be parsed: the options its code is read with are not known",
+};
+
+/** The project of the suites opened with its own tsconfig, or the refusal for one that cannot be taken. */
+function openProject(root: string, files: readonly string[]): SourceProject | StaticDigests {
+  try {
+    return openSourceProject({
+      root,
+      tsconfig: "tsconfig.json",
+      files: files.map((file) => relative(resolve(root), file)),
+      requireConfig: true,
+    });
+  } catch (error) {
+    if (!(error instanceof SourceConfigError)) throw error;
+    return refusedOutright(error.file, `${CONFIG_REFUSALS[error.failure]} (${error.message})`);
+  }
+}
+
 function digestsOf(input: {
   readonly root: string;
   readonly applicationFile: string;
@@ -138,17 +168,11 @@ function digestsOf(input: {
       ".",
       `the project has ${String(files.length)} suite files, more than the ${String(LIMITS.suiteFiles)} the gate reads`,
     );
-  // the compiler options are the project's own: a tsconfig above the checkout is not the checkout's
-  if (!existsSync(join(input.root, "tsconfig.json")))
-    return refusedOutright(
-      "tsconfig.json",
-      "the project has no tsconfig.json at its root: the options its code is read with are not known",
-    );
-  const project = openSourceProject({
-    root: input.root,
-    tsconfig: "tsconfig.json",
-    files: files.map((file) => relative(resolve(input.root), file)),
-  });
+  // the compiler options are the project's own: a tsconfig above the checkout is not the checkout's, and one that is missing, cannot
+  // be read or parsed is no reason to read the code with other options: the digest would cover something else
+  const opened = openProject(input.root, files);
+  if ("problems" in opened) return opened;
+  const project = opened;
   const suiteFiles = new Set<string>();
   const run = runOf(project, suiteFiles);
   const kept = refusedFiles(run, files);

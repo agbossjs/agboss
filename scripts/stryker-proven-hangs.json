@@ -375,7 +375,7 @@
     "replacement": "statement.importClause.namedBindings",
     "anchor": "bind(statement.importClause?.namedBindings, found);",
     "kind": "runtime-error",
-    "reason": "the mutated code throws while a test file loads or sets up, outside any test, which Stryker counts as an error, not a kill (seen in the cold run)"
+    "reason": "the mutated code throws while a test file loads or sets up, outside any test, which Stryker counts as an error, not a kill (seen in the cold run, and again run alone on its file)"
   },
   {
     "shard": "cli-source-digest-closure",
@@ -384,7 +384,7 @@
     "replacement": "declaration.name.text",
     "anchor": "className: declaration.name?.text ?? \"default\",",
     "kind": "runtime-error",
-    "reason": "the mutated code throws while a test file loads or sets up, outside any test, which Stryker counts as an error, not a kill (seen in the cold run)"
+    "reason": "the mutated code throws while a test file loads or sets up, outside any test, which Stryker counts as an error, not a kill (seen in the cold run, and again run alone on its file)"
   },
   {
     "shard": "cli-source-digest-closure",
@@ -393,7 +393,7 @@
     "replacement": "true",
     "anchor": "node !== undefined && ts.isStringLiteralLike(node) ? node.text : undefined;",
     "kind": "runtime-error",
-    "reason": "the mutated code throws while a test file loads or sets up, outside any test, which Stryker counts as an error, not a kill (seen in the cold run)"
+    "reason": "the mutated code throws while a test file loads or sets up, outside any test, which Stryker counts as an error, not a kill (seen in the cold run, and again run alone on its file)"
   },
   {
     "shard": "cli-source-digest-closure",
@@ -402,15 +402,6 @@
     "replacement": "\"\"",
     "anchor": "digest: createHash(\"sha256\").update(text).digest(\"hex\"),",
     "kind": "runtime-error",
-    "reason": "the mutated code throws while a test file loads or sets up, outside any test, which Stryker counts as an error, not a kill (seen in the cold run)"
-  },
-  {
-    "shard": "cli-source-digest",
-    "file": "src/eval/source-digest/static-digests.ts",
-    "mutator": "StringLiteral",
-    "replacement": "\"\"",
-    "anchor": "tsconfig: \"tsconfig.json\",",
-    "kind": "wall-clock",
-    "reason": "an empty tsconfig name leaves the source project reading without end, a synchronous hang that no timer of vitest or Stryker can end and Stryker's hit counter does not count; run alone with the shard's tests: no end in 300 s, where the whole shard run takes 80 s"
+    "reason": "the mutated code throws while a test file loads or sets up, outside any test, which Stryker counts as an error, not a kill (seen in the cold run, and again run alone on its file)"
   }
 ]

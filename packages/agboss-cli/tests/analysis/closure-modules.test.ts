@@ -8,6 +8,7 @@ import {
   reachableImports,
 } from "../../src/analysis/module-graph.js";
 import { projectOf, defined } from "./project.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 
 /**
  * #997, #1467: the import graph, one function at a time — the package a specifier names, where an import leads, each form an import
@@ -137,7 +138,7 @@ describe("importsOf: each way a file loads a module", () => {
 describe("reachableFiles and reachableImports", () => {
   const project = projectOf({
     "src/a.ts":
-      'import "./b.js";\nimport type { T } from "./typed.js";\nexport const a = 1;\nvoid (null as unknown as T);',
+      'import "./b.js";\nimport type { T } from "./typed.js";\nexport const a = 1;\ndeclare const t: T;\nvoid t;',
     "src/b.ts": 'import "./c.js";\nimport "./a.js";\nimport "got";\n',
     "src/c.ts": "export const c = 1;\n",
     "src/typed.ts": 'import "./far.js";\nexport type T = number;\n',

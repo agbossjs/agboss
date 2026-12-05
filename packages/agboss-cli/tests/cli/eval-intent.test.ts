@@ -28,6 +28,7 @@ import {
 } from "@agboss/core/internal";
 import { signWithSshKeygen } from "../../src/eval/ssh-sign.js";
 import { agboss, envelope, type AgbossCall } from "./agboss.js";
+import { writeProjectTsconfig } from "./project-tsconfig.js";
 
 const app = (version: "v1" | "v2"): string =>
   new URL(`../fixtures/cli/intent/${version}/intent.application.ts`, import.meta.url).pathname;
@@ -48,6 +49,7 @@ ${extra}`;
 function project() {
   const dir = mkdtempSync(join(tmpdir(), "agboss-intent-"));
   writeFileSync(join(dir, "gates.yaml"), "signing:\n  mode: ssh-key\n");
+  writeProjectTsconfig(dir);
   const keys = mkdtempSync(join(tmpdir(), "agboss-intent-keys-"));
   const key = (name: string): string => {
     execFileSync(

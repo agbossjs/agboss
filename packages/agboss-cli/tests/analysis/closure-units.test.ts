@@ -12,6 +12,7 @@ import {
 } from "../../src/analysis/closure-imports.js";
 import type { SourceProject } from "../../src/analysis/source-project.js";
 import { projectOf, defined } from "./project.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 
 /**
  * #1467, decision 80 of #1453: the small parts of the closure's walk, one by one — what an import alias takes from which module,
@@ -382,7 +383,7 @@ describe("present and aliasDeclarationOf", () => {
     });
     const alias = importIn(project, "src/a.ts", "x");
     expect(aliasDeclarationOf(alias)).toBe(alias.declarations?.[0]);
-    expect(() => aliasDeclarationOf({ declarations: [] } as unknown as ts.Symbol)).toThrow(
+    expect(() => aliasDeclarationOf(asFixture<ts.Symbol>({ declarations: [] }))).toThrow(
       "a value the analysis relies on is missing",
     );
     expect(() => aliasDeclarationOf({} as ts.Symbol)).toThrow(

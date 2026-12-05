@@ -1,6 +1,9 @@
 import { readdirSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import ts from "typescript";
+import { strictConfigOf } from "./source-config.js";
+
+export { SourceConfigError, type SourceConfigFailure } from "./source-config.js";
 
 /**
  * The source analysis every static check reads (#997, wave 1a): a project's TypeScript sources
@@ -17,6 +20,12 @@ export interface SourceProjectOptions {
   readonly tsconfig?: string;
   /** The files to start from, relative to `root`; default: the `tsconfig`'s, else every `.ts` under `root`. */
   readonly files?: readonly string[];
+  /**
+   * Fail closed (a digest a trust decision stands on): the project's own `tsconfig` (the one named, else the one in `root`, never one
+   * above it) has to be there, be read and be parsed, else a `SourceConfigError`; left out, a missing or unreadable one reads as an
+   * empty config and the compiler's defaults, for the checks that only warn.
+   */
+  readonly requireConfig?: boolean;
 }
 
 /** A project's sources: its program, its checker and which files are its own. */
@@ -58,11 +67,13 @@ function walk(dir: string, found: string[] = []): string[] {
   return found;
 }
 
-/** The compiler options and root files of the `tsconfig` at `path`, else the defaults. */
+/** The compiler options and root files of the `tsconfig` at `path`, else the defaults; strictly, none of that is guessed. */
 function configOf(
   root: string,
   path: string | undefined,
+  required: boolean,
 ): Pick<ts.ParsedCommandLine, "options" | "fileNames"> {
+  if (required) return strictConfigOf(root, path ?? "tsconfig.json");
   const found =
     path === undefined
       ? ts.findConfigFile(root, (file) => ts.sys.fileExists(file))
@@ -168,7 +179,7 @@ const specifiersIn = (text: string): readonly string[] =>
  */
 export function reachedSpecifiers(options: SourceProjectOptions): ReadonlySet<string> {
   const root = resolve(options.root);
-  const config = configOf(root, options.tsconfig);
+  const config = configOf(root, options.tsconfig, options.requireConfig === true);
   const starts = options.files?.map((file) => resolve(root, file)) ?? config.fileNames;
   const cache = ts.createModuleResolutionCache(root, (name) => name, config.options);
   const found = new Set<string>();
@@ -195,7 +206,7 @@ export function reachedSpecifiers(options: SourceProjectOptions): ReadonlySet<st
 /** Opens the project at `root`. */
 export function openSourceProject(options: SourceProjectOptions): SourceProject {
   const root = resolve(options.root);
-  const config = configOf(root, options.tsconfig);
+  const config = configOf(root, options.tsconfig, options.requireConfig === true);
   const roots = options.files?.map((file) => resolve(root, file)) ?? config.fileNames;
   const host = hostOf(root, config.options);
   const program = ts.createProgram({ rootNames: roots, options: config.options, host });

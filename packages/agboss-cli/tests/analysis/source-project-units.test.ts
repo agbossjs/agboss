@@ -1,9 +1,15 @@
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { fromRoot, isOutside, openSourceProject } from "../../src/analysis/source-project.js";
+import {
+  fromRoot,
+  isOutside,
+  openSourceProject,
+  reachedSpecifiers,
+  SourceConfigError,
+} from "../../src/analysis/source-project.js";
 
 /**
  * #997, #1460: how a project is opened — which files it starts from, what compiler options it has, which file is its own, how a
@@ -250,5 +256,100 @@ describe("the host that reads a source", () => {
     expect(at(options(ts.ScriptTarget.ES2022))).toBe(at(options(ts.ScriptTarget.ES2022)));
     expect(at(options(ts.ScriptTarget.ES2022))).not.toBe(at(options(ts.ScriptTarget.ES2020)));
     expect(at(options(ts.ScriptTarget.ES2022))).not.toBe(at(ts.ScriptTarget.ES2022));
+  });
+});
+
+describe("a project opened with its tsconfig required fails closed, never guesses", () => {
+  const OWN = '{ "compilerOptions": { "experimentalDecorators": false } }';
+  const failureOf = (
+    open: () => unknown,
+  ): { failure: string; file: string; message: string; name: string } => {
+    try {
+      open();
+    } catch (error) {
+      if (error instanceof SourceConfigError)
+        return {
+          failure: error.failure,
+          file: error.file,
+          message: error.message,
+          name: error.name,
+        };
+      throw error;
+    }
+    throw new Error("opened");
+  };
+
+  it("takes the project's own tsconfig as it is", () => {
+    const root = folder({ "a.ts": "export const a = 1;", "tsconfig.json": OWN });
+    const project = openSourceProject({ root, requireConfig: true });
+    expect(project.options.experimentalDecorators).toBe(false);
+    expect(project.options.noEmit).toBe(true);
+    expect(project.files).toEqual(["a.ts"]);
+  });
+
+  it("takes the one it is named, from the root", () => {
+    const root = folder({ "a.ts": "export const a = 1;", "tsconfig.app.json": OWN });
+    expect(
+      openSourceProject({ root, tsconfig: "tsconfig.app.json", requireConfig: true }).options
+        .experimentalDecorators,
+    ).toBe(false);
+  });
+
+  it.each([
+    ["is not there", { "a.ts": "export const a = 1;" }, "missing", "tsconfig.json is not there"],
+    [
+      "is above the root, not in it",
+      { "../tsconfig.json": OWN, "a.ts": "export const a = 1;" },
+      "missing",
+      "tsconfig.json is not there",
+    ],
+    ["is a folder", null, "missing", "tsconfig.json is not there"],
+  ])("a tsconfig that %s is refused as missing", (_name, files, failure, message) => {
+    const root = folder(files ?? { "a.ts": "export const a = 1;" });
+    if (files === null) mkdirSync(join(root, "tsconfig.json"));
+    expect(failureOf(() => openSourceProject({ root, requireConfig: true }))).toEqual({
+      failure,
+      file: "tsconfig.json",
+      message,
+      name: "SourceConfigError",
+    });
+  });
+
+  it.each([
+    ["is no JSON", "{ nope"],
+    ["holds an option that does not hold", '{ "compilerOptions": { "target": "ES9000" } }'],
+    ["extends a file that is not there", '{ "extends": "./base.json" }'],
+    ["has a file list of the wrong kind", '{ "files": "a.ts" }'],
+  ])("a tsconfig that %s is refused as invalid, by any way in", (_name, text) => {
+    const root = folder({ "a.ts": "export const a = 1;", "tsconfig.json": text });
+    const opened = failureOf(() => openSourceProject({ root, requireConfig: true }));
+    expect(opened).toMatchObject({ failure: "invalid", file: "tsconfig.json" });
+    expect(opened.message).toMatch(/\S/);
+    expect(
+      failureOf(() => reachedSpecifiers({ root, files: ["a.ts"], requireConfig: true })).failure,
+    ).toBe("invalid");
+  });
+
+  it("a tsconfig that cannot be read is refused as unreadable", () => {
+    const root = folder({ "a.ts": "export const a = 1;", "tsconfig.json": OWN });
+    chmodSync(join(root, "tsconfig.json"), 0o000);
+    try {
+      if (process.getuid?.() === 0) return;
+      expect(failureOf(() => openSourceProject({ root, requireConfig: true }))).toEqual({
+        failure: "unreadable",
+        file: "tsconfig.json",
+        message: "tsconfig.json cannot be read",
+        name: "SourceConfigError",
+      });
+    } finally {
+      chmodSync(join(root, "tsconfig.json"), 0o644);
+    }
+  });
+
+  it("a config with no root file found is no failure: the files are given", () => {
+    const root = folder({ "a.ts": "export const a = 1;", "tsconfig.json": '{ "files": [] }' });
+    expect(openSourceProject({ root, files: ["a.ts"], requireConfig: true }).files).toEqual([
+      "a.ts",
+    ]);
   });
 });

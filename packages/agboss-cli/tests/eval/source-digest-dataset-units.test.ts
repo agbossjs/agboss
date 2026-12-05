@@ -8,6 +8,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { datasetCasesOf, datasetPathsOf } from "../../src/eval/source-digest/dataset-digests.js";
 import type { Run } from "../../src/eval/source-digest/types.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 
 /**
  * #1467, decision 117 rule 3: the digest of a dataset's record is its canonical text, the files it names and the cassettes — read
@@ -16,7 +17,7 @@ import type { Run } from "../../src/eval/source-digest/types.js";
 
 const expressionOf = (code: string): ts.Expression => {
   const file = ts.createSourceFile("a.ts", `const x = ${code};`, ts.ScriptTarget.ES2022, true);
-  const [statement] = file.statements as unknown as [ts.VariableStatement];
+  const [statement] = asFixture<[ts.VariableStatement]>(file.statements);
   return defined(statement.declarationList.declarations[0]?.initializer);
 };
 
@@ -41,11 +42,11 @@ const write = (path: string, text: string): void => {
   writeFileSync(join(base, path), text);
 };
 const runOf = () =>
-  ({
+  asFixture<Run & { problems: { file: string; message: string }[] }>({
     project: { root: base },
     realRoot: base,
-    problems: [] as { file: string; message: string }[],
-  }) as unknown as Run & { problems: { file: string; message: string }[] };
+    problems: [],
+  });
 
 const input = (paths: readonly string[], more: { cassettes?: string[]; limit?: number } = {}) => ({
   file: "eval-suites/desk.eval-suite.ts",

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { Class } from "@agboss/core";
 import { describe, expect, it } from "vitest";
 import { componentDigestOptionOf } from "../../src/eval/node-digest.js";
+import { writeProjectTsconfig } from "./project-tsconfig.js";
 
 /** Read as text by the source analyzer: never loaded, so it needs no more than the decorator. */
 const SOURCE = `import { Agent } from "@agboss/core";
@@ -21,6 +22,7 @@ const APP = "src/app.ts";
 function project(source: string): string {
   const root = mkdtempSync(join(tmpdir(), "agboss-digest-"));
   writeFileSync(join(root, "package.json"), '{ "name": "digest-project", "private": true }');
+  writeProjectTsconfig(root);
   mkdirSync(join(root, "src"));
   writeFileSync(join(root, "src", "app.ts"), source);
   return root;

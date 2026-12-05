@@ -53,7 +53,7 @@ export const SHARDS = {
   "source-digest-closure": {
     configFile: "vitest.mutation-source-digest.config.ts",
     mutate: [
-      "src/analysis/{ambient,closure-barrels,closure-entry,closure-imports,closure-types,module-graph,normalize-types,present,source-digest,source-project,components}.ts",
+      "src/analysis/{ambient,source-config,closure-barrels,closure-entry,closure-imports,closure-types,module-graph,normalize-types,present,source-digest,source-project,components}.ts",
       "src/analysis/closure.ts",
       "src/analysis/closure-text.ts",
       "src/analysis/closure-walk.ts",

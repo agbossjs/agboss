@@ -5,6 +5,7 @@ import { bindsValue, isOpaque, type Cx } from "../../src/eval/source-digest/gram
 import { staticDigestsOf } from "../../src/eval/source-digest/static-digests.js";
 import { projectOf } from "../analysis/project.js";
 import { FILES, TSCONFIG, sourceProject } from "./source-digest-project.js";
+import { asFixture } from "../../../agboss/tests/helpers/as-fixture.js";
 
 /**
  * #1467, Decision 125: what makes a name a value of the project's own (`bindsValue`), what is a component the walk does not enter
@@ -99,7 +100,7 @@ describe("isOpaque: a declaration inside a component the walk does not enter", (
     "src/a.ts": "export class Held { run() { return 1; } }\nexport const other = 1;\n",
   });
   const file = defined(project.sourceFile("src/a.ts"));
-  const [held, other] = file.statements as unknown as [ts.ClassDeclaration, ts.VariableStatement];
+  const [held, other] = asFixture<[ts.ClassDeclaration, ts.VariableStatement]>(file.statements);
   const asked: ts.Statement[] = [];
   const cx: Cx = {
     project,
