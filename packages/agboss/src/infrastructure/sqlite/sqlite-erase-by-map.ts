@@ -86,8 +86,6 @@ function whereAll(
 ): readonly Where[] | undefined {
   const direct = whereOf(collection, scope, selection);
   const viaParent = childWhereOf(name, map, scope, selection);
-  // a tenant's erasure takes the collection whole by its tenant key; the parent is for one that has none
-  if (selection === undefined) return direct ?? viaParent;
   return direct === undefined && viaParent === undefined
     ? undefined
     : [...(direct ?? []), ...(viaParent ?? [])];
