@@ -68,6 +68,29 @@ export class InMemoryCheckpointSaver extends MemorySaver implements LatestByStep
     if (tenantId !== undefined) throw erasedWriteOf({ tenantId, rootExecutionId: root }, writer);
   }
 
+  /**
+   * `super`'s write awaits before it stores, so an erasure can complete inside it: it fails on the thread the erasure
+   * took, or lands after it. Either way the write is refused, and what landed is taken back.
+   */
+  async #bracketed<T>(config: RunnableConfig, writer: string, write: () => Promise<T>): Promise<T> {
+    this.#refuseErased(config, writer);
+    let written: T;
+    try {
+      written = await write();
+    } catch (error) {
+      this.#refuseErased(config, writer);
+      throw error;
+    }
+    try {
+      this.#refuseErased(config, writer);
+    } catch (error) {
+      await super.deleteThread(place(config)[0]);
+      this.#threads.delete(place(config)[0]);
+      throw error;
+    }
+    return written;
+  }
+
   #noteRoot(config: RunnableConfig): void {
     const [thread] = place(config);
     // the config's own root wins; the config `put` returns names none, so a thread keeps the one it had
@@ -81,16 +104,16 @@ export class InMemoryCheckpointSaver extends MemorySaver implements LatestByStep
   override async putWrites(
     ...[config, ...rest]: Parameters<MemorySaver["putWrites"]>
   ): Promise<void> {
-    this.#refuseErased(config, "putCheckpointWrites");
-    await super.putWrites(config, ...rest);
+    await this.#bracketed(config, "putCheckpointWrites", () => super.putWrites(config, ...rest));
     this.#noteRoot(config);
   }
 
   override async put(
     ...[config, checkpoint, metadata]: Parameters<MemorySaver["put"]>
   ): Promise<RunnableConfig> {
-    this.#refuseErased(config, "putCheckpoint");
-    const stored = await super.put(config, checkpoint, metadata);
+    const stored = await this.#bracketed(config, "putCheckpoint", () =>
+      super.put(config, checkpoint, metadata),
+    );
     this.#noteRoot(config);
     const [thread, namespace] = place(config);
     const namespaces = this.#threads.get(thread) ?? new Map<string, StepIndex>();
