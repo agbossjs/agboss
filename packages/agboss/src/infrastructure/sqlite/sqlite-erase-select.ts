@@ -127,6 +127,29 @@ export function selectionOf(
 }
 
 /**
+ * What a thread column of `collection` adds: a collection that carries the owner is selected by it (and by root and
+ * execution), never by a thread id another claim named; a thread's scope reaches its own rows through `direct` already,
+ * and has no set of threads; a row of a collection that names an owner is the scope's when it names none and lies in a
+ * thread the owner provably holds, and a row another owner names is never taken through a thread.
+ */
+function throughThreads(keys: DataMapCollection["keys"], selection: Selection): readonly Where[] {
+  const thread = keys[DataKey.Thread];
+  if (thread === undefined) return [];
+  const ownerColumn = keys[DataKey.Owner];
+  if (ownerColumn === undefined)
+    return selection.threads === undefined
+      ? []
+      : [{ sql: `${thread} IN (${selection.threads.sql})`, values: selection.threads.values }];
+  if (selection.provenThreads === undefined) return [];
+  return [
+    {
+      sql: `(${thread} IN (${selection.provenThreads.sql}) AND (${ownerColumn} IS NULL OR ${ownerColumn} = ''))`,
+      values: selection.provenThreads.values,
+    },
+  ];
+}
+
+/**
  * `collection` below a tenant: every way its keys reach the scope, any of them selecting the row — by its
  * tree's root, by any execution of the tree, by the scope's own key, by a thread of the scope.
  */
@@ -148,19 +171,7 @@ function belowTenant(
   if (execution !== undefined) within(execution, selection.executions);
   const direct = keys[own];
   if (direct !== undefined) alternatives.push({ sql: `${direct} = ?`, values: [key] });
-  const thread = keys[DataKey.Thread];
-  // a collection that carries the owner is selected by it (and by root and execution), never by a thread id another claim named;
-  // a thread's scope reaches its own rows through `direct` already, and has no set of threads
-  if (thread !== undefined && keys[DataKey.Owner] === undefined && selection.threads !== undefined)
-    within(thread, selection.threads);
-  // a row of a collection that names an owner is the scope's when it names none and lies in a thread the owner provably holds;
-  // a row another owner names is never taken through a thread
-  const ownerColumn = keys[DataKey.Owner];
-  if (thread !== undefined && ownerColumn !== undefined && selection.provenThreads !== undefined)
-    alternatives.push({
-      sql: `(${thread} IN (${selection.provenThreads.sql}) AND (${ownerColumn} IS NULL OR ${ownerColumn} = ''))`,
-      values: selection.provenThreads.values,
-    });
+  alternatives.push(...throughThreads(keys, selection));
   if (alternatives.length === 0) return undefined;
   return [
     {

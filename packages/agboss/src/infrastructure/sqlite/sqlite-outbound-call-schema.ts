@@ -81,7 +81,7 @@ export function recordFound(
       .prepare(`SELECT record, erased FROM outbound_calls WHERE ${where}`)
       .get(...values);
     // an erased key (#1471) keeps its mark and no payload: a replay of it is refused, before any comparison
-    if (row !== undefined && row.erased === 1) throw new EffectErasedError();
+    if (row?.erased === 1) throw new EffectErasedError();
     if (row !== undefined) return recordOf(row);
   }
   return undefined;
