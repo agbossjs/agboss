@@ -101,8 +101,8 @@ export interface AppDepsOptions {
 }
 
 // @public
-export function appendHoldoutRecord(access: ChainAccess, signer: HoldoutSigner, build: (state: HoldoutState, place: NextPlace) => HoldoutPayload): Promise<{
-    readonly record: HoldoutRecord;
+export function appendHoldoutRecord<P extends HoldoutPayload>(access: ChainAccess, signer: HoldoutSigner, build: (state: HoldoutState, place: NextPlace) => P): Promise<{
+    readonly record: HoldoutRecord<P>;
     readonly state: HoldoutState;
 }>;
 
@@ -2021,7 +2021,7 @@ export type HoldoutRecord<P extends HoldoutPayload = HoldoutPayload> = P & {
 };
 
 // @public
-export const holdoutRecordOf: (payload: HoldoutPayload, signature: string) => HoldoutRecord;
+export const holdoutRecordOf: <P extends HoldoutPayload>(payload: P, signature: string) => HoldoutRecord<P>;
 
 // @public
 export interface HoldoutReference {
@@ -2069,8 +2069,8 @@ export function holdoutReportOf(suite: string, visible: PassRate, hidden: PassRa
 export interface HoldoutRun {
     readonly attester: HoldoutSigner;
     readonly budget: {
-        readonly suite?: number;
-        readonly project?: number;
+        readonly suite?: number | undefined;
+        readonly project?: number | undefined;
     };
     readonly env: NodeJS.ProcessEnv;
     readonly evaluate: (cases: readonly HoldoutCase[]) => Promise<PassRate>;
@@ -3315,7 +3315,7 @@ export interface ReplayEntry {
 }
 
 // @public
-export function replayEntryOf(keyParts: ReplayKeyParts, manifest: ReplayManifest, payload: unknown, now: Date): ReplayEntry | undefined;
+export function replayEntryOf(keyParts: ReplayKeyParts, manifest: ReplayManifest, payload: unknown, now: Date): ReplayEntry;
 
 // @public
 export const replayFileOf: (parts: ReplayKeyParts) => string;
@@ -3882,6 +3882,8 @@ export function suitePolicySurfaceOf(meta: Pick<EvalSuiteMeta, "name" | "start" 
 export interface SuiteState {
     readonly burned: readonly string[];
     readonly changedAt: string;
+    // (undocumented)
+    readonly latestItems: readonly SignedCase[];
     readonly latestReference: string;
     readonly owed: number;
     // (undocumented)
@@ -4627,6 +4629,7 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "code".
 // src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "seq".
 // src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "message".
+// src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "latestItems".
 // src/eval/holdout/chain-state.ts - (ae-undocumented) Missing documentation for "publishedAt".
 // src/eval/holdout/chain.ts - (ae-undocumented) Missing documentation for "findings".
 // src/eval/holdout/chain.ts - (ae-undocumented) Missing documentation for "records".
