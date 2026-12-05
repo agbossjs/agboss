@@ -1,6 +1,7 @@
 import type { BuiltApplication } from "../../application/create-app.js";
 import { requireApplication } from "../../application/application.js";
 import { startsOfApplication } from "../../application/application-starts.js";
+import { causeOptionOf, type PlainErrorOptions } from "../../core/errors.js";
 import type { Class } from "../../components/injection.js";
 import { checkedJudgeOf } from "../../components/judge-parts.js";
 import { criterionLoaderOf } from "../judge-gate/judge-world.js";
@@ -28,7 +29,13 @@ export interface RescoreLive {
 
 /** The meter's limit was reached before a live verdict: the rescore stops, nothing is saved. */
 export class RescoreBudgetExceeded extends Error {
+  static readonly code = "eval.rescore-budget-exceeded" as const;
+  readonly code = RescoreBudgetExceeded.code;
   override name = "RescoreBudgetExceeded";
+
+  constructor(options: PlainErrorOptions) {
+    super(options.message, causeOptionOf(options.cause));
+  }
 }
 
 /** A verdict that is not in the cache, where no judge may be run. */
@@ -86,7 +93,7 @@ async function liveVerdictOf(
 ) {
   const { built } = live;
   if (live.meter.isExceeded())
-    throw new RescoreBudgetExceeded("the limit of the rescore was reached");
+    throw new RescoreBudgetExceeded({ message: "the limit of the rescore was reached" });
   const { application } = built.assembled;
   const start = startsOfApplication(application).find((found) => found.component === meta.start);
   const workflow = built.workflows.find((found) => found.deps.config.name === start?.workflow);
