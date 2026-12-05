@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  renameSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -151,6 +152,30 @@ describe("the git the gate runs", () => {
     }
 
     expect(caught).toMatchObject({ status: 3, stderr: null });
+  });
+
+  it("looks for git.exe and git.cmd on Windows, and for git alone elsewhere", () => {
+    const windows = folder();
+    fakeGit(windows, "x");
+    renameSync(join(windows, "git"), join(windows, "git.cmd"));
+    const exe = folder();
+    fakeGit(exe, "y");
+    renameSync(join(exe, "git"), join(exe, "git.exe"));
+    const saved = process.platform;
+    try {
+      Object.defineProperty(process, "platform", { value: "win32" });
+      process.env.PATH = windows;
+      expect(lines(runTrustedGit(folder(), []), "tag=")).toEqual(["x"]);
+      process.env.PATH = exe;
+      expect(lines(runTrustedGit(folder(), []), "tag=")).toEqual(["y"]);
+      Object.defineProperty(process, "platform", { value: "linux" });
+      process.env.PATH = exe;
+      expect(() => runTrustedGit(folder(), [])).toThrow("git is not installed on a trusted PATH");
+      process.env.PATH = windows;
+      expect(() => runTrustedGit(folder(), [])).toThrow("git is not installed on a trusted PATH");
+    } finally {
+      Object.defineProperty(process, "platform", { value: saved });
+    }
   });
 
   it("is none where git is not on the PATH, and says so", () => {

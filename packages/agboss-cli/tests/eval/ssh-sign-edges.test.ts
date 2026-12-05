@@ -115,6 +115,34 @@ describe("the ssh-keygen that is looked up", () => {
   });
 });
 
+describe("what to install, by the system", () => {
+  const messageOn = async (platform: string): Promise<string> => {
+    const saved = process.platform;
+    Object.defineProperty(process, "platform", { value: platform });
+    try {
+      vi.resetModules();
+      const fresh = await import("../../src/eval/ssh-sign.js");
+      mocks.present.add("/nowhere");
+      try {
+        fresh.sshKeygenOf({});
+      } catch (error) {
+        return error instanceof Error ? error.message : "";
+      }
+      return "";
+    } finally {
+      Object.defineProperty(process, "platform", { value: saved });
+    }
+  };
+
+  it.each([
+    ["darwin", "install OpenSSH with FIDO2 support: brew install openssh"],
+    ["win32", "install Win32-OpenSSH 8.9 or newer: winget install Microsoft.OpenSSH.Beta"],
+    ["linux", "install an OpenSSH 8.2 or newer built with FIDO2 support (libfido2)"],
+  ])("on %s says to %s", async (platform, install) => {
+    expect((await messageOn(platform)).endsWith(`; PATH is not searched — ${install}`)).toBe(true);
+  });
+});
+
 describe("the public key of a key", () => {
   it("is the text of the .pub beside the key, or of the .pub named, trimmed", () => {
     writeFileSync(join(dir, "k1.pub"), "  ssh-ed25519 AAAA k1\n");
