@@ -6,7 +6,8 @@ import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { HoldoutRefusal, HoldoutUnavailableError, type PassRate } from "@agboss/core/internal";
 import { applicationPathOf } from "../cli/application-path.js";
-import { textOption, type OptionValues } from "../cli/context.js";
+import { textOption, type CommandContext, type OptionValues } from "../cli/context.js";
+import { declaredEnvOf } from "./holdout-hidden-declared.js";
 import { childEnvOf } from "./holdout-hidden-env.js";
 import type { HiddenRunner } from "./holdout-seam.js";
 import { rootOf } from "./surfaces-cli.js";
@@ -15,7 +16,8 @@ import { rootOf } from "./surfaces-cli.js";
  * The hidden run of the eval stage (#1468, AC2): the suite's judges on the hidden cases, and only a count comes out. It is made
  * here, not by convention. The evaluation runs in a child process (`holdout-child.ts`) that loads the application and the suite
  * itself, so nothing the parent built — an exporter's singleton, a tracer, a logger — is in it; its environment is an allow-list
- * (`CHILD_ENV`), its cwd, HOME and TMPDIR a private folder (0700) removed whatever happens, its stdout and stderr discarded, the
+ * (the fixed infrastructure names and the model-provider variables the suite's components declare, `declaredEnvOf`; the off-switches
+ * of the tracers win over both), its cwd, HOME and TMPDIR a private folder (0700) removed whatever happens, its stdout and stderr discarded, the
  * cases handed in on stdin and the pass rate taken back on a pipe. The parent lists the project tree before and after as a second
  * line of defence: a new or changed path is removed and the run refused (`eval.holdout-unavailable`, `run-failed`), whether the
  * child succeeded or not.
@@ -121,6 +123,8 @@ export interface HiddenChild {
   readonly timeoutMs?: number;
   /** How a process is started: node's own; a test hands in one that fails to start. */
   readonly spawn?: typeof spawn;
+  /** The model-provider variables the suite declares: read from the application; a test whose application is none hands in the names. */
+  readonly declared?: (context: CommandContext, suite: string) => Promise<readonly string[]>;
 }
 
 /** The child's entry: the compiled one beside this module, else (run from source) the source one under tsx. */
@@ -208,12 +212,16 @@ export function hiddenRunnerOf(child: HiddenChild = {}): HiddenRunner {
     ];
     const application = applicationPathOf(context).file;
     try {
-      return await withoutTrace(places, (scratch) =>
+      return await withoutTrace(places, async (scratch) =>
         runChild(
           child,
           JSON.stringify({ values: { ...values, application }, suite, cases }),
           scratch,
-          childEnvOf(context.io.trustedEnv ?? context.io.env, scratch),
+          childEnvOf(
+            context.io.trustedEnv ?? context.io.env,
+            scratch,
+            await (child.declared ?? declaredEnvOf)(context, suite),
+          ),
           cases.length,
         ),
       );

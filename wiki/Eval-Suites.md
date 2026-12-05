@@ -851,6 +851,29 @@ is `release` or `schedule`, the process's own `CI` is set, the event is no pull 
 that fails it, or finds no store or key, or a state that does not verify, ends `[eval.holdout-unavailable]`, exit 8, with a reason
 word and nothing from the store.
 
+**The hidden run and its environment.** The hidden cases are scored in a child process that loads the application and the suite
+itself, so nothing the gate built — an exporter's singleton, a tracer, a logger — is in it; its working directory, `HOME` and
+`TMPDIR` are one private folder removed whatever happens, its output is discarded, and only a pass count comes back. Its
+environment is an allow-list, not the gate's: the fixed infrastructure names (`PATH`, `NODE_EXTRA_CA_CERTS`, `HTTPS_PROXY`,
+`HTTP_PROXY`, `NO_PROXY`), and **exactly the variables the model providers the suite calls declare** — the key, the base URL and
+the headers of a driver (`secret("ACME_TOKEN")`, `env("ACME_URL")`), what a transport provider reads through its `defineEnv`
+deps — whatever their names, down to the providers a call falls back to. The suite's calls are the providers every model use of the
+application resolves to, and its model judges' (the judge's own provider, else the suite's `modelProvider`, else the
+application's). A provider the application lists and nothing calls, and any secret nothing declares (a cloud credential, a CI
+token, another vendor's key), never reaches the child, whatever the name. The gate reads the names from the application's static
+assembly — what the profile resolves, no secret read, no model called — in the parent. The switches of the tracers win over
+every allowed name: the OpenTelemetry SDK and its exporters, LangChain's and LangSmith's tracing are off and the VCR is in
+`replay`, whatever the application declares or the gate had.
+
+```ts no-check: the provider's key is the project's own variable; the application and suite around it are the project's
+@ModelProvider({
+  name: "auditor-model-provider",
+  driver: OpenAiCompatibleDriver({ baseUrl: env("AUDITOR_URL"), apiKey: secret("AUDITOR_TOKEN") }),
+  // …
+})
+export class AuditorModelProvider {} // a suite whose judge is on it: AUDITOR_URL and AUDITOR_TOKEN reach the hidden run
+```
+
 **The signed state** (`agboss.holdout.v1`) is an append-only chain in the store, outside git: one record a line, each with its
 `seq`, the `recordId` of the one before and the `registryGenesisHash`, verified with the same pure-`node:crypto` SSHSIG verifier
 as the approval ledger. The **custodian** (a hardware key in `signers.jsonl` with the role `custodian`) signs `publish`, `burn`

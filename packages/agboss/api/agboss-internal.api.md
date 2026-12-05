@@ -10,6 +10,7 @@ import { BaseCheckpointSaver } from '@langchain/langgraph';
 import { CheckpointTuple } from '@langchain/langgraph';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Graph } from '@langchain/core/runnables/graph';
+import { inspect } from 'node:util';
 import { KeyObject } from 'node:crypto';
 import type { MessageContent } from '@langchain/core/messages';
 import type { MeterProvider } from '@opentelemetry/api';
@@ -1763,6 +1764,9 @@ export const failureMessageOf: (code: string) => string;
 export function failureTaxonomyOf(content: string): EvalFailureTaxonomyRead;
 
 // @public
+export function fallbackClassesOf(classes: readonly Class[]): readonly Class[];
+
+// @public
 export interface FederationMember {
     // (undocumented)
     readonly contracts: ApplicationContracts;
@@ -2808,6 +2812,9 @@ export class ModelProviderDirectory {
 }
 
 // @public
+export function modelProviderOf(cls: object): KeptModelProviderOptions;
+
+// @public
 export function modelSummaryOf(uses: readonly ModelUse[], directory: ModelProviderDirectory): readonly string[];
 
 // @public
@@ -2938,6 +2945,16 @@ export const OVERRIDE_VARIABLE = "AGBOSS_UNATTESTED_START_REASON";
 
 // @public
 export function overrideReasonOf(env: NodeJS.ProcessEnv): string | undefined;
+
+// @public
+export interface OwnedReference {
+    // (undocumented)
+    readonly owner: string;
+    // (undocumented)
+    readonly path: string;
+    // (undocumented)
+    readonly reference: Reference;
+}
 
 // @public
 export interface PackageProvenance {
@@ -3072,6 +3089,9 @@ export interface ProcessVariable {
 }
 
 // @public
+export function processVariableOf(field: string, value: ProcessValue): ProcessVariable;
+
+// @public
 export const profileEnvOf: (workflow: object) => AssembledApplication["envOverrides"];
 
 // @public
@@ -3193,6 +3213,9 @@ export const recordIdOf: (batchId: string, entry: Pick<ApprovalLedgerEntry, "ite
 
 // @public
 export function referencedVariablesOf(assembled: AssembledApplication): readonly ProcessVariable[];
+
+// @public
+export function referencesOf(assembled: AssembledApplication): readonly OwnedReference[];
 
 // @public
 export interface RegisteredSigner {
@@ -3506,6 +3529,9 @@ export interface ReplayWorld {
     };
     readonly sourceDigestOf: (cls: Class) => string | undefined;
 }
+
+// @public
+export function requireApplication(cls: Class, where: string): ApplicationDeclaration;
 
 // @public
 export class RescoreBudgetExceeded extends Error {
@@ -4592,6 +4618,9 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/application/create-app.ts - (ae-undocumented) Missing documentation for "workflows".
 // src/application/create-app.ts - (ae-undocumented) Missing documentation for "infrastructure".
 // src/application/execution-history-store.ts - (ae-undocumented) Missing documentation for "history".
+// src/application/referenced-variables.ts - (ae-undocumented) Missing documentation for "owner".
+// src/application/referenced-variables.ts - (ae-undocumented) Missing documentation for "path".
+// src/application/referenced-variables.ts - (ae-undocumented) Missing documentation for "reference".
 // src/application/referenced-variables.ts - (ae-undocumented) Missing documentation for "variable".
 // src/application/referenced-variables.ts - (ae-undocumented) Missing documentation for "field".
 // src/application/referenced-variables.ts - (ae-undocumented) Missing documentation for "expected".

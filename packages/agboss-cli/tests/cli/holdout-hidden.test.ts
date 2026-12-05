@@ -216,8 +216,8 @@ describe("the environment of the child is an allow-list", () => {
     AGBOSS_SQLITE_PATH: "/x.sqlite",
   };
 
-  it("carries the named variables and the private folder as HOME and TMPDIR, and nothing else", () => {
-    expect(childEnvOf(parent, "/scratch")).toEqual({
+  it("carries the infrastructure names, the declared ones and the private folder as HOME and TMPDIR, and nothing else", () => {
+    expect(childEnvOf(parent, "/scratch", ["OPENAI_API_KEY"])).toEqual({
       PATH: "/bin",
       OPENAI_API_KEY: "key",
       ...CHILD_OFF,
@@ -227,13 +227,58 @@ describe("the environment of the child is an allow-list", () => {
   });
 
   it("has no variable a parent does not have, and none of the names a deny-list would have to know", () => {
-    expect(childEnvOf({}, "/s")).toEqual({ ...CHILD_OFF, HOME: "/s", TMPDIR: "/s" });
+    expect(childEnvOf({}, "/s", ["OPENAI_API_KEY"])).toEqual({
+      ...CHILD_OFF,
+      HOME: "/s",
+      TMPDIR: "/s",
+    });
+  });
+
+  it("a provider with a key name of its own gets that key; a secret nothing declares never reaches the child", () => {
+    const env = childEnvOf(
+      {
+        ...parent,
+        ACME_MODEL_TOKEN: "acme-secret",
+        AWS_SECRET_ACCESS_KEY: "aws",
+        GITHUB_TOKEN: "gh",
+      },
+      "/s",
+      ["ACME_MODEL_TOKEN", "ACME_MODEL_URL"],
+    );
+
+    expect(env.ACME_MODEL_TOKEN).toBe("acme-secret");
+    // declared and not set in the parent: no key (not an empty one)
+    expect(env).not.toHaveProperty("ACME_MODEL_URL");
+    // a well-known provider key the application does not declare is no exception
+    expect(env).not.toHaveProperty("OPENAI_API_KEY");
+    expect(env).not.toHaveProperty("AWS_SECRET_ACCESS_KEY");
+    expect(env).not.toHaveProperty("GITHUB_TOKEN");
+  });
+
+  it("the switches win over a name the application declares, and the private folder over HOME and TMPDIR", () => {
+    const hostile = {
+      OTEL_SDK_DISABLED: "false",
+      OTEL_TRACES_EXPORTER: "otlp",
+      OTEL_METRICS_EXPORTER: "otlp",
+      OTEL_LOGS_EXPORTER: "otlp",
+      LANGCHAIN_TRACING_V2: "true",
+      LANGSMITH_TRACING: "true",
+      AGBOSS_VCR_MODE: "record",
+      AGBOSS_VCR_RECORD_IN_CI: "1",
+      HOME: "/home/user",
+      TMPDIR: "/tmp/user",
+    };
+
+    const env = childEnvOf(hostile, "/s", Object.keys(hostile));
+
+    expect(env).toEqual({ ...CHILD_OFF, HOME: "/s", TMPDIR: "/s" });
   });
 
   it("turns off what is set up in code and is on by default, over whatever the parent says", () => {
     const env = childEnvOf(
       { ...parent, OTEL_SDK_DISABLED: "false", LANGSMITH_TRACING: "true" },
       "/s",
+      [],
     );
 
     expect(env).toMatchObject({
@@ -264,7 +309,13 @@ writeSync(3, JSON.stringify({ passed: request.cases.length, total: request.cases
 }
 
 describe("the hidden evaluation runs in a child process", () => {
-  const run = (entry: string, extra: { timeoutMs?: number } = {}) => {
+  const run = (
+    entry: string,
+    extra: {
+      timeoutMs?: number;
+      declared?: () => Promise<readonly string[]>;
+    } = {},
+  ) => {
     const dir = mkdtempSync(join(tmpdir(), "agboss-hidden-parent-"));
     writeFileSync(join(dir, "package.json"), "{}");
     writeFileSync(join(dir, "app.ts"), "");
@@ -291,7 +342,11 @@ describe("the hidden evaluation runs in a child process", () => {
     const cases = [
       { name: "a", record: { name: "a", input: CANARY }, surfaceHash: "s", id: "h-s" },
     ];
-    return hiddenRunnerOf({ entry, ...extra })(context, "any-eval-suite", cases);
+    return hiddenRunnerOf({ entry, declared: () => Promise.resolve(["OPENAI_API_KEY"]), ...extra })(
+      context,
+      "any-eval-suite",
+      cases,
+    );
   };
 
   it("what it sees: only the allow-list, its cwd, HOME and TMPDIR one private 0700 folder, the cases on stdin and not in the arguments, no parent singleton", async () => {

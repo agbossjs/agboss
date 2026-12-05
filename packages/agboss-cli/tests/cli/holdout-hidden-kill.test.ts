@@ -19,43 +19,33 @@ import {
   rateOf,
   withoutTrace,
 } from "../../src/eval/holdout-hidden.js";
-import { childEnvOf } from "../../src/eval/holdout-hidden-env.js";
+import { CHILD_INFRASTRUCTURE, childEnvOf } from "../../src/eval/holdout-hidden-env.js";
+
+/** The hidden runner's declared variables of a test whose application is none: nothing is declared. */
+const NONE_DECLARED = (): Promise<readonly string[]> => Promise.resolve([]);
 
 describe("what the child is handed of the parent's environment", () => {
-  const NAMES = [
-    "PATH",
-    "NODE_EXTRA_CA_CERTS",
-    "HTTPS_PROXY",
-    "HTTP_PROXY",
-    "NO_PROXY",
-    "OPENAI_API_KEY",
-    "OPENAI_BASE_URL",
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_BASE_URL",
-    "GOOGLE_API_KEY",
-    "GEMINI_API_KEY",
-    "MISTRAL_API_KEY",
-    "COHERE_API_KEY",
-    "GROQ_API_KEY",
-    "OPENROUTER_API_KEY",
-    "OPEN_ROUTER_KEY",
-    "AZURE_OPENAI_API_KEY",
-    "AZURE_OPENAI_ENDPOINT",
-  ];
+  const NAMES = ["PATH", "NODE_EXTRA_CA_CERTS", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"];
 
-  it("is each of the named variables, by name, and no other of the parent's", () => {
+  it("the fixed infrastructure names are these five, no more", () => {
+    expect([...CHILD_INFRASTRUCTURE]).toEqual(NAMES);
+  });
+
+  it("is each of the infrastructure names, by name, and no other of the parent's", () => {
     const parent = Object.fromEntries(
-      [...NAMES, "SOMETHING_ELSE"].map((name) => [name, `v-${name}`]),
+      [...NAMES, "SOMETHING_ELSE", "OPENAI_API_KEY"].map((name) => [name, `v-${name}`]),
     );
 
-    const env = childEnvOf(parent, "/s");
+    const env = childEnvOf(parent, "/s", []);
 
     for (const name of NAMES) expect(env[name], name).toBe(`v-${name}`);
     expect(env).not.toHaveProperty("SOMETHING_ELSE");
+    // a provider key is the child's only when a component declares it
+    expect(env).not.toHaveProperty("OPENAI_API_KEY");
   });
 
   it("has no key for a variable the parent lacks", () => {
-    expect(Object.keys(childEnvOf({ PATH: "/bin" }, "/s")).sort()).toEqual(
+    expect(Object.keys(childEnvOf({ PATH: "/bin" }, "/s", ["ACME_TOKEN"])).sort()).toEqual(
       [
         "AGBOSS_VCR_MODE",
         "AGBOSS_VCR_RECORD_IN_CI",
@@ -193,7 +183,7 @@ describe("a process that does not do what it was started for", () => {
       values: { application: join(dir, "app.ts"), project: dir },
       io: { env: {}, cwd: dir },
     });
-    return hiddenRunnerOf({ spawn: spawnChild })(context, "s", []);
+    return hiddenRunnerOf({ spawn: spawnChild, declared: NONE_DECLARED })(context, "s", []);
   };
 
   it("one that does not start is refused with the code", async () => {
@@ -253,7 +243,10 @@ writeSync(3, JSON.stringify({ passed: 0, total: 0 }));
     const { root, context } = project();
 
     await expect(
-      hiddenRunnerOf({ entry: writer('request.values.project + "/trace.json"') })(context, "s", []),
+      hiddenRunnerOf({
+        entry: writer('request.values.project + "/trace.json"'),
+        declared: NONE_DECLARED,
+      })(context, "s", []),
     ).rejects.toThrow("run-failed");
 
     expect(existsSync(join(root, "trace.json"))).toBe(false);
@@ -264,7 +257,9 @@ writeSync(3, JSON.stringify({ passed: 0, total: 0 }));
     const { cwd, context } = project();
     const entry = writer(JSON.stringify(join(cwd, "log.txt")));
 
-    await expect(hiddenRunnerOf({ entry })(context, "s", [])).rejects.toThrow("run-failed");
+    await expect(
+      hiddenRunnerOf({ entry, declared: NONE_DECLARED })(context, "s", []),
+    ).rejects.toThrow("run-failed");
 
     expect(existsSync(join(cwd, "log.txt"))).toBe(false);
   });
