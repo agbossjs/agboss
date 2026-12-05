@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { ComponentKind } from "../../../agboss/src/flow/runtime/records.js";
-import type { EvalModelUse, EvalRunReport } from "@agboss/core/eval";
+import { EvalRunMode, type EvalModelUse, type EvalRunReport } from "@agboss/core/eval";
 import { environmentWarningsOf } from "../../src/eval/baseline.js";
 
 const use = (component: string, model: string, provider = "openrouter"): EvalModelUse => ({
@@ -84,6 +84,38 @@ describe("#1328d: what a baseline ran on", () => {
     ]);
     expect(environmentWarningsOf(reportOf({}), reportOf({ profile: "prod" }))).toEqual([
       "the baseline ran on profile none, this run on prod",
+    ]);
+  });
+
+  it("a baseline measured in another mode is said, as a warning, and the runs are compared anyway (decision 137)", () => {
+    const fast = reportOf({ mode: EvalRunMode.FastGate });
+    const stable = reportOf({ mode: EvalRunMode.StabilityMeasurement });
+
+    expect(environmentWarningsOf(fast, stable)).toEqual([
+      "the baseline was measured in fast-gate mode, this run in stability mode: the runs are compared anyway",
+    ]);
+    expect(environmentWarningsOf(stable, fast)).toEqual([
+      "the baseline was measured in stability mode, this run in fast-gate mode: the runs are compared anyway",
+    ]);
+    expect(environmentWarningsOf(fast, fast)).toEqual([]);
+  });
+
+  it("names the profile first, then the mode, then the models", () => {
+    const baseline = reportOf({
+      profile: "prod",
+      mode: EvalRunMode.FastGate,
+      models: [use("a", "m1")],
+    });
+    const run = reportOf({
+      profile: "economy",
+      mode: EvalRunMode.StabilityMeasurement,
+      models: [use("a", "m2")],
+    });
+
+    expect(environmentWarningsOf(baseline, run)).toEqual([
+      "the baseline ran on profile prod, this run on economy",
+      "the baseline was measured in fast-gate mode, this run in stability mode: the runs are compared anyway",
+      "model drift: a ran on openrouter/m1 in the baseline, on openrouter/m2 now",
     ]);
   });
 });

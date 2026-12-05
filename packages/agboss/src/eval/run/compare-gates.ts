@@ -94,15 +94,19 @@ function slicesOf(
   });
 }
 
-type Summed = Readonly<Record<"usd" | "tokens" | "latencyMs", number>> & {
+type Means = Readonly<Record<"usd" | "tokens" | "latencyMs", number>> & {
   readonly retried: number;
   readonly runs: number;
 };
 
-/** The metrics of cases summed, a case's mean counted once per run it executed. */
-function sumOf(
+/**
+ * The cost, tokens and latency of cases as the mean of one executed run, and the runs retried and executed: a case's mean
+ * counts once per run it executed, and the sum is divided by those runs, so a stability run (k = 3) and a fast-gate baseline
+ * (k = 1) of the same code compare equal (#1464, #866, decision 137). Nothing executed has no mean: 0.
+ */
+function meansOf(
   pairs: readonly { readonly found: EvalCaseReport; readonly metrics: EvalCaseMetrics }[],
-): Summed {
+): Means {
   const total = { usd: 0, tokens: 0, latencyMs: 0, retried: 0, runs: 0 };
   for (const { found, metrics } of pairs) {
     total.usd += metrics.usd * found.executed;
@@ -111,7 +115,14 @@ function sumOf(
     total.retried += metrics.retryRate * found.executed;
     total.runs += found.executed;
   }
-  return total;
+  if (total.runs === 0) return total;
+  return {
+    usd: total.usd / total.runs,
+    tokens: total.tokens / total.runs,
+    latencyMs: total.latencyMs / total.runs,
+    retried: total.retried,
+    runs: total.runs,
+  };
 }
 
 const withMetrics = (found: EvalCaseReport) =>
@@ -137,8 +148,8 @@ function paretoOf(
   budget: NonNullable<EvalRunReport["policy"]>["pareto"],
 ): readonly EvalParetoBreach[] {
   if (budget === undefined) return [];
-  const before = sumOf(pairs.flatMap((pair) => withMetrics(pair.before)));
-  const now = sumOf(pairs.flatMap((pair) => withMetrics(pair.now)));
+  const before = meansOf(pairs.flatMap((pair) => withMetrics(pair.before)));
+  const now = meansOf(pairs.flatMap((pair) => withMetrics(pair.now)));
   const retryRate = now.runs === 0 ? 0 : now.retried / now.runs;
   return [
     ...overshootOf(

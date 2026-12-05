@@ -332,7 +332,10 @@ Against a baseline ([below](#against-a-baseline-baselines-all-and-the-limits)) a
 over the cases both have (`eval.slice-regressed`), or a Pareto budget is over: `maxCostDelta`,
 `maxTokenDelta`, `maxLatencyDelta` are the share more a run may cost, spend in tokens or take than the
 baseline over the same cases, `maxRetryRate` the share of runs that may need a retry
-(`eval.pareto-regressed`; a baseline of $0 has no cost to be over, the tokens' twin still gates). The
+(`eval.pareto-regressed`; a baseline of $0 has no cost to be over, the tokens' twin still gates). Cost,
+tokens and latency are compared as the mean of one executed run over the cases both runs have, so a stability run
+(`k = 3`) and a fast-gate baseline (`k = 1`) of the same code are no regression; a baseline measured in the other mode
+is a warning, and the runs are compared anyway. The
 budgets gate the run and never move the baseline: what `--save-baseline` writes is held by the ratchet.
 
 ## Running a suite: `agboss eval run`

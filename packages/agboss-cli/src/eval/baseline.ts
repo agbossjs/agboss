@@ -207,7 +207,7 @@ function driftOf(
 }
 
 /**
- * What `--baseline` warns of besides the cases: the profile, the candidate's models and the judges
+ * What `--baseline` warns of besides the cases: the profile, the mode, the candidate's models and the judges
  * the baseline ran on that this run did not. A judge that changed is the one that matters — the
  * yardstick moved, so a case that "regressed" or "improved" may only have been judged differently.
  */
@@ -218,8 +218,17 @@ export function environmentWarningsOf(baseline: EvalRunReport, run: EvalRunRepor
       : [
           `the baseline ran on profile ${baseline.profile ?? "none"}, this run on ${run.profile ?? "none"}`,
         ];
+  // one baseline file serves a pull request (fast-gate) and a protected ref (stability): the runs are compared anyway, a different
+  // measurement is said (decision 137); the cost, tokens and latency are compared per executed run, so k does not move them
+  const mode =
+    baseline.mode === run.mode
+      ? []
+      : [
+          `the baseline was measured in ${baseline.mode} mode, this run in ${run.mode} mode: the runs are compared anyway`,
+        ];
   return [
     ...profile,
+    ...mode,
     ...driftOf("model", baseline.models, run.models),
     ...driftOf("judge", baseline.judges, run.judges),
   ];
