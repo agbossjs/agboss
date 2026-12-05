@@ -1019,14 +1019,23 @@ agboss eval plan --affected origin/main --json   # the same decision at $0, for 
 suite runs, with its reason. The analyzer must prove a suite unchanged — what it cannot prove, runs:
 
 - its baseline (on disk, or at `<base-ref>`) has a section for the tier of the run, readable, not waiting for a rescore;
-- the surfaces that section was measured against are exactly the surfaces now — the suite's policy together with the
-  source closure of its target, its judges, its cases (`agboss eval surfaces`);
+- the surfaces that section was measured against are exactly the surfaces now — the suite's policy, its judges, its cases
+  (`agboss eval surfaces`);
 - the baseline's `runtime` matches: the `@agboss/core` version, the digest of the lockfile (line ends read as one, so
   every OS agrees), the hash of the project's policy surface — `gates.yaml` and every file of the project outside its code, tests and
   suites (the runner's config, `package.json`, `tsconfig*.json`, scripts), so **a tsconfig change invalidates every suite** — and, for a suite of a
   workflow, the identity of the application it runs on: the source closure of the `@Application` class and the bytes of
-  the files the closure cannot see (profiles `config/<name>.config.*`, prompt texts, yaml/json/markdown data). A suite of
-  one node depends on its own target's closure only. A baseline saved by `--save-baseline` records all of it;
+  the files the closure cannot see (profiles `config/<name>.config.*`, prompt texts, yaml/json/markdown data); for a suite
+  of one node, `targetDigest` — the identity of the node it runs: the source closure of the target and of its bound tools,
+  judges, guardrails and policies (its own and the application's), the identity of its knowledge bases (`@Rag({ version })`
+  or `fingerprint()`), the prompt and the model its slot resolves to, the code of a transport provider that is a class, and
+  the application's operational configuration — and no endpoint, no core version or lockfile (they are fields of their own).
+  A change of the prompt, code, model, tool or knowledge base of the target makes the suite affected (`runtime-changed:
+  targetDigest`) and asks for no signature: the digest is in the baseline's `runtime`, not in the suite's policy surface a
+  person signs, so a change of the system under test never makes the policy stale. A change of a judge alone leaves it as
+  it was, which is what lets `eval rescore-baseline` score the judge again. A baseline written before the digest existed
+  records none and is affected; a target that cannot be pinned (a knowledge base with neither `version` nor `fingerprint()`)
+  is `target-unpinned` and always runs. A baseline saved by `--save-baseline` records all of it;
 - the analyzer saw every symbol the code uses: a dynamic `import()` with a computed argument, or a component the
   project's files do not reach, runs the suite (`closure-incomplete`, `closure-missing`); a surface that cannot be hashed
   runs it too (`surface-unhashable`).

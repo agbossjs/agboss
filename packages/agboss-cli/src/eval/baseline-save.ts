@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { EvalRunReport, EvalTier } from "@agboss/core/eval";
+import type { TargetIdentity } from "@agboss/core/internal";
 import { textOption, type CommandContext } from "../cli/context.js";
 import type { CliError } from "../cli/errors.js";
 import { defaultBaselinePathOf } from "./baseline.js";
@@ -49,6 +50,11 @@ export function existingBaselineOf(
   return read.data;
 }
 
+const targetDigestPart = (
+  identity: TargetIdentity | undefined,
+): { readonly targetDigest?: string } =>
+  identity?.digest === undefined ? {} : { targetDigest: identity.digest };
+
 const applicationDigestPart = (
   digest: string | undefined,
 ): { readonly applicationDigest?: string } =>
@@ -67,9 +73,10 @@ export async function savePlanOf(
   const file = asked === "" ? defaultBaselinePathOf(context, report.suite) : asked;
   const refused = saveFailureOf(report);
   if (refused !== undefined) return { file, failure: refused, notes: [] };
-  const { surfaces, root, projectPolicy, applicationDigestOf } = await collectSurfaces(context, {
-    suite: report.suite,
-  });
+  const { surfaces, root, projectPolicy, applicationDigestOf, targetIdentityOf } =
+    await collectSurfaces(context, {
+      suite: report.suite,
+    });
   const existing = existingBaselineOf(context, file);
   const gate = trustGateOf(context, root, {
     name: report.suite,
@@ -86,8 +93,10 @@ export async function savePlanOf(
     runtime: {
       ...runtimeIdentityOf(root),
       projectPolicy,
-      // a suite of one node runs the node alone: its target's surface is its code
-      ...(report.target === undefined ? applicationDigestPart(applicationDigestOf()) : {}),
+      // a suite of one node runs the node alone: its identity is the target's digest (decision 145), a workflow suite's the application's
+      ...(report.target === undefined
+        ? applicationDigestPart(applicationDigestOf())
+        : targetDigestPart(await targetIdentityOf(report.suite))),
     },
     blocking: gate.blocking,
     ledger: gate.ledger,

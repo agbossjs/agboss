@@ -55,23 +55,51 @@ describe("affectedReasonsOf", () => {
     ]);
   });
 
-  it.each(["projectPolicy", "lockfileDigest", "coreVersion", "applicationDigest"] as const)(
-    "a changed %s is a reason of its own",
-    (part) => {
-      const reasons = affectedReasonsOf(
-        standing({ runtime: { ...RUNTIME, [part]: "other" } }),
-        baseline(),
-      );
-      expect(reasons).toEqual([
-        {
-          code: "runtime-changed",
-          part,
-          recorded: RUNTIME[part as keyof typeof RUNTIME],
-          current: "other",
-        },
-      ]);
-    },
-  );
+  it.each([
+    "projectPolicy",
+    "lockfileDigest",
+    "coreVersion",
+    "applicationDigest",
+    "targetDigest",
+  ] as const)("a changed %s is a reason of its own", (part) => {
+    const reasons = affectedReasonsOf(
+      standing({ runtime: { ...RUNTIME, [part]: "other" } }),
+      baseline(),
+    );
+    expect(reasons).toEqual([
+      {
+        code: "runtime-changed",
+        part,
+        recorded: RUNTIME[part as keyof typeof RUNTIME],
+        current: "other",
+      },
+    ]);
+  });
+
+  it("a node suite's baseline from before the target's digest existed is affected: undefined is not the digest now (decision 145)", () => {
+    const reasons = affectedReasonsOf(
+      standing({ runtime: { ...RUNTIME, targetDigest: "t1" } }),
+      baseline(),
+    );
+
+    expect(reasons).toEqual([
+      { code: "runtime-changed", part: "targetDigest", recorded: undefined, current: "t1" },
+    ]);
+  });
+
+  it("a target that cannot be pinned is affected whatever the baseline recorded, naming the parts in order", () => {
+    const now = standing({ targetUnpinned: ["rag:Kb", "code:LookupAgent"] });
+
+    for (const runtime of [RUNTIME, { ...RUNTIME, targetDigest: "t1" }])
+      expect(affectedReasonsOf(now, baseline({ runtime }))).toContainEqual({
+        code: "target-unpinned",
+        parts: ["code:LookupAgent", "rag:Kb"],
+      });
+    expect(
+      reasonsLineOf([{ code: "target-unpinned", parts: ["code:LookupAgent", "rag:Kb"] }]),
+    ).toBe("the target of the suite cannot be pinned (code:LookupAgent, rag:Kb)");
+    expect(affectedReasonsOf(standing({ targetUnpinned: [] }), baseline())).toEqual([]);
+  });
 
   it("a baseline that records no runtime proves nothing about it", () => {
     const found = baseline({ runtime: undefined });

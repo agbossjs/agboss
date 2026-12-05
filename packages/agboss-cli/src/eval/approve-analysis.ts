@@ -25,7 +25,7 @@ import { publicKeyTextOf, signWithSshKeygen } from "./ssh-sign.js";
 import { baseRefOf, hasBaselineOf } from "./baseline-presence.js";
 
 export { hasBaselineIn } from "./baseline-presence.js";
-import { collectSurfaces } from "./surfaces-cli.js";
+import { collectSurfaces, type CollectedSurfaces } from "./surfaces-cli.js";
 import type { SourceProblem } from "./source-digest/static-digests.js";
 import type { IntentFiles } from "./intent-files.js";
 import { readTrust, type TrustState } from "./trust-store.js";
@@ -70,6 +70,8 @@ export interface Analysis {
   /** What a baseline records of the project's policy and the application a workflow suite runs on (#863), for the attribution of a failed case (#1449). */
   readonly projectPolicy: string;
   readonly applicationDigestOf: () => string | undefined;
+  /** The identity of the node a suite of one node runs (decision 145). */
+  readonly targetIdentityOf: CollectedSurfaces["targetIdentityOf"];
   /** What the static source analysis could not vouch for (#1467). */
   readonly sourceProblems: readonly SourceProblem[];
 }
@@ -93,6 +95,7 @@ export async function analyse(context: CommandContext, command = "eval review"):
     intentFiles,
     projectPolicy,
     applicationDigestOf,
+    targetIdentityOf,
     sourceProblems,
   } = await collectSurfaces(context, {
     withPolicy: true,
@@ -119,6 +122,7 @@ export async function analyse(context: CommandContext, command = "eval review"):
     intentFiles,
     projectPolicy,
     applicationDigestOf,
+    targetIdentityOf,
     sourceProblems,
   };
 }

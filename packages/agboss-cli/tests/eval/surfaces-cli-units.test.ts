@@ -21,6 +21,7 @@ const { mocks, lazy } = vi.hoisted(() => {
     runnerBoundaryWarningOf: vi.fn(),
     readIntentFiles: vi.fn(),
     projectRootOf: vi.fn(),
+    targetIdentityReaderOf: vi.fn(),
   };
   const lazy =
     (name: keyof typeof mocks) =>
@@ -42,6 +43,9 @@ vi.mock("../../src/eval/project-policy.js", () => ({
   runnerBoundaryWarningOf: lazy("runnerBoundaryWarningOf"),
 }));
 vi.mock("../../src/eval/intent-files.js", () => ({ readIntentFiles: lazy("readIntentFiles") }));
+vi.mock("../../src/eval/target-identity.js", () => ({
+  targetIdentityReaderOf: lazy("targetIdentityReaderOf"),
+}));
 vi.mock("../../src/eval/project-root.js", () => ({ projectRootOf: lazy("projectRootOf") }));
 
 const { collectSurfaces, evalSurfacesCommand, rootOf } =
@@ -145,6 +149,22 @@ describe("the surfaces of the project", () => {
       { name: "App" },
       { source: true },
     );
+  });
+
+  it("read the identity of a suite's target on demand (decision 145): the reader is made for the application, with its source context, and reads nothing until asked", async () => {
+    const reader = vi.fn();
+    mocks.targetIdentityReaderOf.mockReturnValue(reader);
+    const context = contextWith();
+
+    const found = await collectSurfaces(context);
+
+    expect(found.targetIdentityOf).toBe(reader);
+    expect(mocks.targetIdentityReaderOf).toHaveBeenCalledWith(
+      context,
+      { application: { name: "App" }, path: { file: "/p/src/app.ts" } },
+      { source: true },
+    );
+    expect(reader).not.toHaveBeenCalled();
   });
 
   it("add the intent changes where the selection asks for them: those of review, approve and the gate", async () => {

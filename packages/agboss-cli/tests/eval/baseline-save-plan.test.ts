@@ -87,6 +87,7 @@ describe("savePlanOf", () => {
       root: "/project",
       projectPolicy: "policy-1",
       applicationDigestOf: () => "app-digest",
+      targetIdentityOf: () => Promise.resolve({ digest: "target-digest", unpinned: {} }),
     });
     mocks.trustGateOf.mockReturnValue({ blocking: ["b"], notes: ["n"], ledger: undefined });
     mocks.runtimeIdentityOf.mockReturnValue({ coreVersion: "9" });
@@ -152,23 +153,57 @@ describe("savePlanOf", () => {
     });
   });
 
-  it("leaves the digest out for a suite of one node, and when the application has none", async () => {
-    const target = { name: "n", kind: "agent" };
-    const node = asFixture<EvalRunReport>({
-      suite: "s",
-      cases: [],
-      target: asFixture<EvalRunReport["target"]>(target),
-    });
+  const target = { name: "n", kind: "agent" };
+  const node = asFixture<EvalRunReport>({
+    suite: "s",
+    cases: [],
+    target: asFixture<EvalRunReport["target"]>(target),
+  });
+
+  it("records the target's digest, and not the application's, for a suite of one node (decision 145)", async () => {
     await savePlanOf(context(), { report: node, tier: EvalTier.Core, asked: "a.json" });
+
+    expect(mocks.planSaveOf.mock.calls[0]?.[0].runtime).toStrictEqual({
+      coreVersion: "9",
+      projectPolicy: "policy-1",
+      targetDigest: "target-digest",
+    });
+  });
+
+  it("records the application's digest, and not the target's, for a workflow suite", async () => {
+    const identityOf = vi.fn();
     mocks.collectSurfaces.mockResolvedValue({
       surfaces: new Map(),
       root: "/project",
       projectPolicy: "policy-1",
-      applicationDigestOf: () => undefined,
+      applicationDigestOf: () => "app-digest",
+      targetIdentityOf: identityOf,
     });
     await savePlanOf(context(), { report, tier: EvalTier.Core, asked: "a.json" });
 
-    for (const call of mocks.planSaveOf.mock.calls)
-      expect(call[0].runtime).toStrictEqual({ coreVersion: "9", projectPolicy: "policy-1" });
+    expect(mocks.planSaveOf.mock.calls[0]?.[0].runtime).toStrictEqual({
+      coreVersion: "9",
+      projectPolicy: "policy-1",
+      applicationDigest: "app-digest",
+    });
+    expect(identityOf).not.toHaveBeenCalled();
+  });
+
+  it("leaves the digest out when the application has none, and when the target cannot be pinned: such a baseline is read as changed", async () => {
+    for (const identity of [undefined, { unpinned: { "rag:Kb": "no version" } }]) {
+      mocks.planSaveOf.mockClear();
+      mocks.collectSurfaces.mockResolvedValue({
+        surfaces: new Map(),
+        root: "/project",
+        projectPolicy: "policy-1",
+        applicationDigestOf: () => undefined,
+        targetIdentityOf: () => Promise.resolve(identity),
+      });
+      await savePlanOf(context(), { report: node, tier: EvalTier.Core, asked: "a.json" });
+      await savePlanOf(context(), { report, tier: EvalTier.Core, asked: "a.json" });
+
+      for (const call of mocks.planSaveOf.mock.calls)
+        expect(call[0].runtime).toStrictEqual({ coreVersion: "9", projectPolicy: "policy-1" });
+    }
   });
 });

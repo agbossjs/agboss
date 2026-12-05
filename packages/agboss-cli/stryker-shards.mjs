@@ -151,6 +151,7 @@ export const SHARDS = {
       "src/eval/signers-pin.ts",
       "src/eval/suite-surfaces-cli.ts",
       "src/eval/surfaces-cli.ts",
+      "src/eval/target-identity.ts",
     ],
   },
   // #1464, #1467, #1485, #1468, #866: the gate's own run — its stages and stops, the eval stage (plan, stage, drift,

@@ -4162,6 +4162,15 @@ export interface SurrogateStream {
 }
 
 // @public
+export interface TargetIdentity {
+    readonly digest?: string;
+    readonly unpinned: Readonly<Record<string, string>>;
+}
+
+// @public
+export function targetIdentityOf(world: TargetWorld, meta: EvalSuiteMeta): Promise<TargetIdentity | undefined>;
+
+// @public
 export function textRequestOf(graph: RuntimeGraph, text: string): StartRequest;
 
 // @public

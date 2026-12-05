@@ -130,11 +130,31 @@ async function saved(): Promise<Project> {
     runtime,
   });
   mkdirSync(join(one.root, "eval-suites/baselines"), { recursive: true });
+  const file = join(one.root, "eval-suites/baselines/node-eval-suite.baseline.json");
+  writeFileSync(file, baselineTextOf({ ...baselineOf({ core, full }), suite: "node-eval-suite" }));
+  // a baseline of a node suite records the target it measured (decision 145): what the project says it is now
+  const target = await targetDigestOf(one);
+  const withTarget = (section: typeof core): typeof core => ({
+    ...section,
+    runtime: { ...runtime, targetDigest: target },
+  });
   writeFileSync(
-    join(one.root, "eval-suites/baselines/node-eval-suite.baseline.json"),
-    baselineTextOf({ ...baselineOf({ core, full }), suite: "node-eval-suite" }),
+    file,
+    baselineTextOf({
+      ...baselineOf({ core: withTarget(core), full: withTarget(full) }),
+      suite: "node-eval-suite",
+    }),
   );
   return one;
+}
+
+/** The digest of the node suite's target now: a baseline that records none says it in the reason of its change. */
+async function targetDigestOf(one: Project): Promise<string> {
+  const reason = (await planOf(one)).reasons.find(
+    (found) => found.code === "runtime-changed" && found.part === "targetDigest",
+  );
+  if (typeof reason?.current !== "string") throw new Error("the plan names no target digest");
+  return reason.current;
 }
 
 interface Planned {
@@ -242,5 +262,72 @@ describe("eval plan --affected on a suite of one node", () => {
     writeFileSync(baseline, JSON.stringify(raw));
 
     expect((await planOf(one)).reasons).toEqual([{ code: "runtime-unrecorded" }]);
+  });
+});
+
+describe("eval plan --affected: the target of a node suite (decision 145)", () => {
+  /** A copy of the saved project with one file edited, and what the plan of its node suite says. */
+  const afterEdit = async (file: string, from: string, to: string): Promise<Planned> => {
+    const next = copied(await saved());
+    next.edit(file, from, to);
+    return planOf(next);
+  };
+
+  it("is affected by a change of the target's prompt, naming the digest and no surface: the suite's policy is not what moved", async () => {
+    const found = await afterEdit(
+      "desk.application.ts",
+      'prompt: inline("Look the order up.")',
+      'prompt: inline("Look the order up, politely.")',
+    );
+
+    expect(found.isAffected).toBe(true);
+    expect(found.reasons).toEqual([
+      expect.objectContaining({ code: "runtime-changed", part: "targetDigest" }),
+    ]);
+  });
+
+  it("is affected by a change of the target's model, of its tool's code, of its own code and of the code of its transport provider", async () => {
+    for (const [from, to] of [
+      ['model: "cli/desk",', 'model: "cli/other",'],
+      ["shipped` });", "shipped!` });"],
+      ["`It says: ${result.text}`", "`It reads: ${result.text}`"],
+      ["export class LookupAgent {}", "export class LookupAgent {\n  note = 1;\n}"],
+    ] as const) {
+      const found = await afterEdit("desk.application.ts", from, to);
+      expect(found.isAffected, from).toBe(true);
+      expect(
+        found.reasons.filter(
+          (reason) => reason.code === "runtime-changed" && reason.part === "targetDigest",
+        ),
+        from,
+      ).toHaveLength(1);
+    }
+  });
+
+  it("is affected by a baseline written before the digest existed: it records none, and none is not the one now", async () => {
+    const one = await saved();
+    const baseline = join(one.root, "eval-suites/baselines/node-eval-suite.baseline.json");
+    const raw = JSON.parse(readFileSync(baseline, "utf8")) as {
+      sections: Record<string, { runtime: { targetDigest?: string } }>;
+    };
+    for (const section of Object.values(raw.sections)) delete section.runtime.targetDigest;
+    writeFileSync(baseline, JSON.stringify(raw));
+
+    expect((await planOf(one)).reasons).toEqual([
+      expect.objectContaining({
+        code: "runtime-changed",
+        part: "targetDigest",
+      }),
+    ]);
+  });
+
+  it("leaves a suite whose target did not change unaffected: the signed policy was not asked to change", async () => {
+    const found = await afterEdit(
+      "desk.application.ts",
+      "// `agboss eval run --affected`",
+      "// an edit that is a comment: `agboss eval run --affected`",
+    );
+
+    expect(found).toMatchObject({ isAffected: false, reasons: [] });
   });
 });

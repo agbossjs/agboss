@@ -141,4 +141,5 @@ export {
   stepReplayManifestOf,
   type ReplayWorld,
 } from "./replay/world.js";
+export { targetIdentityOf, type TargetIdentity } from "./replay/world-target.js";
 export { replayReportOf } from "./replay/report.js";

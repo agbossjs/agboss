@@ -8,8 +8,11 @@ import type { BaselineRuntime, CompactBaselineSection } from "./baseline-compact
  * prove unchanged runs):
  *
  * - its baseline (at the ref asked, else on disk) has a section for the tier of the run;
- * - the surfaces that section was measured against are exactly the surfaces now — the suite's policy with its
- *   target's code, its judges, its cases;
+ * - the surfaces that section was measured against are exactly the surfaces now — the suite's policy, its judges,
+ *   its cases;
+ * - what the suite runs is what it ran: a workflow suite's application and a node suite's target (its code, tools,
+ *   knowledge bases, prompt and model — `targetDigest`, decision 145) are recorded in the section's runtime, not in a
+ *   surface a person signs, so a change of the system under test asks no signature (decision 123);
  * - the section is not waiting for a rescore, and was made on the `@agboss/core`, the lockfile and the project
  *   policy (`gates.yaml`, scripts, test-runner config, the compiler options that change what runs: a tsconfig
  *   change invalidates every suite, decision 80) the project has now;
@@ -28,6 +31,7 @@ export type AffectedReason =
   | { readonly code: "closure-incomplete"; readonly classes: readonly string[] }
   | { readonly code: "closure-missing"; readonly classes: readonly string[] }
   | { readonly code: "runtime-unrecorded" }
+  | { readonly code: "target-unpinned"; readonly parts: readonly string[] }
   | {
       readonly code: "runtime-changed";
       readonly part: keyof BaselineRuntime;
@@ -45,6 +49,8 @@ export interface SuiteStanding {
   readonly incomplete: readonly string[];
   readonly missing: readonly string[];
   readonly runtime: BaselineRuntime;
+  /** A node suite whose target has no digest: the parts that cannot be established (decision 145); the suite is always affected. */
+  readonly targetUnpinned?: readonly string[];
 }
 
 /** What the baseline says of the suite. */
@@ -64,6 +70,7 @@ const RUNTIME_PARTS: readonly (keyof BaselineRuntime)[] = [
   "lockfileDigest",
   "projectPolicy",
   "applicationDigest",
+  "targetDigest",
 ];
 
 function runtimeReasonsOf(
@@ -79,11 +86,8 @@ function runtimeReasonsOf(
   }));
 }
 
-/** The reasons a suite is affected; none = proven unchanged. */
-export function affectedReasonsOf(
-  now: SuiteStanding,
-  baseline: BaselineStanding,
-): readonly AffectedReason[] {
+/** What the suite is now says by itself: a surface that cannot be hashed, code the analyzer cannot vouch for, a target that cannot be pinned. */
+function standingReasonsOf(now: SuiteStanding): readonly AffectedReason[] {
   const reasons: AffectedReason[] = [];
   if (now.unhashable !== undefined)
     reasons.push({ code: "surface-unhashable", message: now.unhashable });
@@ -91,6 +95,17 @@ export function affectedReasonsOf(
     reasons.push({ code: "closure-incomplete", classes: [...now.incomplete].sort() });
   if (now.missing.length > 0)
     reasons.push({ code: "closure-missing", classes: [...now.missing].sort() });
+  if (now.targetUnpinned !== undefined && now.targetUnpinned.length > 0)
+    reasons.push({ code: "target-unpinned", parts: [...now.targetUnpinned].sort() });
+  return reasons;
+}
+
+/** The reasons a suite is affected; none = proven unchanged. */
+export function affectedReasonsOf(
+  now: SuiteStanding,
+  baseline: BaselineStanding,
+): readonly AffectedReason[] {
+  const reasons = [...standingReasonsOf(now)];
   if (baseline.kind === "none") return [...reasons, { code: "no-baseline", tier: baseline.tier }];
   if (baseline.kind === "unreadable")
     return [...reasons, { code: "baseline-unreadable", message: baseline.message }];
@@ -117,6 +132,8 @@ const SENTENCES: Sentences = {
   "closure-incomplete": (reason) =>
     `the analyzer cannot see all the code of ${reason.classes.join(", ")} (a dynamic import)`,
   "closure-missing": (reason) => `the project's files do not reach ${reason.classes.join(", ")}`,
+  "target-unpinned": (reason) =>
+    `the target of the suite cannot be pinned (${reason.parts.join(", ")})`,
   "runtime-unrecorded": () => "its baseline records no core version or lockfile digest",
   "runtime-changed": (reason) => `${reason.part} changed`,
 };

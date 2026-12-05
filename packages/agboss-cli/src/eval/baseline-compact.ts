@@ -65,6 +65,14 @@ export interface BaselineRuntime {
   readonly projectPolicy?: string;
   /** A workflow suite only: the identity of the application it runs on (`applicationIdentityOf`); a node suite runs the node alone. */
   readonly applicationDigest?: string;
+  /**
+   * A node suite only (decision 145): the identity of the node it runs (`targetIdentityOf`) — its code and its bound
+   * tools, judges, guardrails and policies, its knowledge bases, the prompt and model identity of its slots, the
+   * application's operational configuration. It is not in the suite's policy surface, which a person signs: a change of
+   * the system under test moves this and makes the suite affected, and asks no signature (decision 123). A baseline
+   * without it is read as changed.
+   */
+  readonly targetDigest?: string;
 }
 
 /** A waiver in force when the section was saved: the ledger record that allowed a loosening. */

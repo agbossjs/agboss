@@ -6,7 +6,7 @@
 /**
  * The `replay` shard (#863): the manifest of a replay and its reasons, the entry and its fail-closed lookup, the session that
  * decides replayed or live, and the run, the workflow step and the judge verdict through it. The builders of a node's and a judge's manifest
- * from the project (`world*.ts`) are reviewed in `tests/docs/non-sharded-src.ts`.
+ * from the project (`world.ts`, `world-parts.ts`, `world-rag.ts`; `world-target.ts`, the identity a node suite's baseline records — a suite is skipped on it — is mutated) are reviewed in `tests/docs/non-sharded-src.ts`.
  */
 export function replayShard() {
   return {
@@ -14,7 +14,9 @@ export function replayShard() {
     // the step replay's seam in the runtime (decision 142): where a step is asked, how it is keyed
     mutate: [
       "src/eval/replay/*.ts",
-      "!src/eval/replay/world*.ts",
+      "!src/eval/replay/world.ts",
+      "!src/eval/replay/world-parts.ts",
+      "!src/eval/replay/world-rag.ts",
       "src/flow/runtime/step-replay.ts",
     ],
   };

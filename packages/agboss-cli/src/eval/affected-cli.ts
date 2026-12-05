@@ -4,6 +4,7 @@ import {
   SurfaceError,
   type FoundEvalSuite,
   type Surface,
+  type TargetIdentity,
 } from "@agboss/core/internal";
 import { EvalTier } from "@agboss/core/eval";
 import type { Class } from "@agboss/core";
@@ -20,6 +21,7 @@ import { usageError } from "../cli/errors.js";
 import { baselineSourceOf, type BaselineSource } from "./affected-baseline.js";
 import { policySurfaceOf } from "./project-policy.js";
 import { applicationIdentityOf } from "./application-identity.js";
+import { targetIdentityOfFound } from "./target-identity.js";
 import { runtimeIdentityOf } from "./runtime-identity.js";
 import type { BaselineRuntime } from "./baseline-compact.js";
 import { contextOf, type SourceContext } from "./source-context.js";
@@ -109,6 +111,16 @@ async function hashedOf(
   }
 }
 
+/** The runtime with the digest of the target of a node suite (decision 145); a target that cannot be pinned has none, and says which parts. */
+function identityOf(
+  runtime: BaselineRuntime,
+  target: TargetIdentity | undefined,
+): Pick<SuiteStanding, "runtime" | "targetUnpinned"> {
+  if (target === undefined) return { runtime };
+  if (target.digest === undefined) return { runtime, targetUnpinned: Object.keys(target.unpinned) };
+  return { runtime: { ...runtime, targetDigest: target.digest } };
+}
+
 /** What one suite is now: its surfaces of the tier, how far the analyzer vouches for the code behind them, the runtime. */
 async function standingOf(
   context: CommandContext,
@@ -126,6 +138,11 @@ async function standingOf(
     },
   };
   const hashed = await hashedOf(() => surfacesOfFound(context, loaded, tracked, found, work));
+  const isNodeSuite = isNode(loaded.application, found);
+  // a node suite runs its target alone (decision 145): its identity is in the standing, through the same tracked digests
+  const target = isNodeSuite
+    ? await targetIdentityOfFound(context, loaded, tracked, found, work)
+    : undefined;
   const unhashable = policy.failure ?? hashed.failure;
   const surfaces = hashed.surfaces;
   // a suite's file is not reached from the application: its class needs no digest, only a closure that is incomplete is a finding
@@ -133,7 +150,7 @@ async function standingOf(
   const cases = caseIdsOf(loaded.application, found, how.tier);
   const classes = [...touched.classes.values()];
   // a workflow suite runs on the whole application (#863): its identity is in the standing too
-  const application = isNode(loaded.application, found)
+  const application = isNodeSuite
     ? undefined
     : applicationIdentityOf(root, loaded.path.file, loaded.application, known);
   if (application !== undefined) classes.push(loaded.application);
@@ -144,11 +161,14 @@ async function standingOf(
     ...(unhashable === undefined ? {} : { unhashable }),
     incomplete: namesOf("incomplete"),
     missing: namesOf("unknown"),
-    runtime: {
-      ...runtime,
-      ...(policy.surface === undefined ? {} : { projectPolicy: policy.surface.hash }),
-      ...(application?.digest === undefined ? {} : { applicationDigest: application.digest }),
-    },
+    ...identityOf(
+      {
+        ...runtime,
+        ...(policy.surface === undefined ? {} : { projectPolicy: policy.surface.hash }),
+        ...(application?.digest === undefined ? {} : { applicationDigest: application.digest }),
+      },
+      target,
+    ),
   };
 }
 

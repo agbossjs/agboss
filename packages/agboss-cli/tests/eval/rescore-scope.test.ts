@@ -149,3 +149,36 @@ describe("judgesToRescore", () => {
     ).toBe("eval.rescore-nothing");
   });
 });
+
+describe("judgesToRescore: the target of a node suite (decision 145)", () => {
+  const targetChanged: AffectedReason = {
+    code: "runtime-changed",
+    part: "targetDigest",
+    recorded: "t1",
+    current: "t2",
+  };
+
+  it("rescores a judge change that left the target's digest as it was: the reasons hold the judge alone", () => {
+    expect([...judgesToRescore(reportOf(), found, [judgeChanged("tone")])]).toEqual(["tone"]);
+  });
+
+  it("refuses a change of the target, with it or without a judge change: the run is of agents that are not these", () => {
+    for (const reasons of [[targetChanged], [judgeChanged("tone"), targetChanged]]) {
+      const refused = refusal(() => judgesToRescore(reportOf(), found, reasons));
+
+      expect(refused.code).toBe("eval.rescore-stale");
+      expect(refused.message).toContain("more than the judges changed — targetDigest changed");
+    }
+  });
+
+  it("refuses a target that cannot be pinned: nothing proves the agents are the ones measured", () => {
+    const refused = refusal(() =>
+      judgesToRescore(reportOf(), found, [
+        judgeChanged("tone"),
+        { code: "target-unpinned", parts: ["rag:Kb"] },
+      ]),
+    );
+
+    expect(refused.message).toContain("the target of the suite cannot be pinned (rag:Kb)");
+  });
+});

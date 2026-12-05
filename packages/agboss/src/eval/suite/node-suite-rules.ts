@@ -20,14 +20,24 @@ import { VariantRelationKind } from "./variant-relation.js";
  * `[eval.expected-not-applicable]`).
  */
 
-/** What kind of node the suite's target is; none when it is neither an agent nor a router. */
-export function nodeKindOf(
+/** The target of a suite and what kind of node it is; none when there is no target or it is neither an agent nor a router. */
+export function nodeOf(
   meta: EvalSuiteMeta,
-): ComponentKind.Agent | ComponentKind.Router | undefined {
-  if (meta.target === undefined) return undefined;
-  const kind = declarationOf(meta.target)?.kind;
-  return kind === ComponentKind.Agent || kind === ComponentKind.Router ? kind : undefined;
+):
+  | { readonly target: Class; readonly kind: ComponentKind.Agent | ComponentKind.Router }
+  | undefined {
+  const { target } = meta;
+  if (target === undefined) return undefined;
+  const kind = declarationOf(target)?.kind;
+  return kind === ComponentKind.Agent || kind === ComponentKind.Router
+    ? { target, kind }
+    : undefined;
 }
+
+/** What kind of node the suite's target is; none when it is neither an agent nor a router. */
+export const nodeKindOf = (
+  meta: EvalSuiteMeta,
+): ComponentKind.Agent | ComponentKind.Router | undefined => nodeOf(meta)?.kind;
 
 /**
  * The tools of an agent target a repeat would repeat for real, by name (#884, #1459): one that is not

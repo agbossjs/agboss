@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { SurfaceError, type Surface } from "@agboss/core/internal";
+import { SurfaceError, type Surface, type TargetIdentity } from "@agboss/core/internal";
 import { loadCliApplication } from "../cli/cli-application.js";
 import {
   flagOption,
@@ -12,6 +12,7 @@ import { compareText } from "../analysis/closure-text.js";
 import { contextOf } from "./source-context.js";
 import { applicationIdentityOf } from "./application-identity.js";
 import { suiteSurfaces } from "./suite-surfaces-cli.js";
+import { targetIdentityReaderOf } from "./target-identity.js";
 import { gatesOf, policySurfaceOf, runnerBoundaryWarningOf } from "./project-policy.js";
 import { readIntentFiles, type IntentFiles } from "./intent-files.js";
 import { projectRootOf } from "./project-root.js";
@@ -62,6 +63,8 @@ export interface CollectedSurfaces {
   readonly projectPolicy: string;
   /** The identity of the application a workflow suite runs on, read on demand (#863); none when the analyzer holds no such class. */
   readonly applicationDigestOf: () => string | undefined;
+  /** The identity of the node a suite of one node runs (decision 145), read on demand; `undefined` for a workflow suite or an unknown name. */
+  readonly targetIdentityOf: (suite: string) => Promise<TargetIdentity | undefined>;
   /** The intent changes of the project (#1449): items of the ledger, read from `eval-suites/intent-changes/`. */
   readonly intentFiles: IntentFiles;
   /** What the static source analysis could not vouch for (#1467): an item it touches has no source digest, and is not signed. */
@@ -109,6 +112,7 @@ export async function collectSurfaces(
     sourceProblems,
     applicationDigestOf: () =>
       applicationIdentityOf(root, loaded.path.file, loaded.application, known).digest,
+    targetIdentityOf: targetIdentityReaderOf(context, loaded, known),
   };
 }
 

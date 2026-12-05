@@ -13,6 +13,7 @@ import type { SuiteFiles } from "../surface/suite-surfaces.js";
 import { replayManifestOf, type ReplayManifest } from "./manifest.js";
 import {
   codePart,
+  type TargetWorld,
   dependenciesOf,
   digestText,
   endpointParts,
@@ -77,21 +78,16 @@ export async function nodeReplayManifestOf(
 }
 
 /**
- * The manifest of one node of a workflow a suite runs (decision 142): the same parts as a suite of that one node — its code and
- * the classes its output may depend on, its prompts and models with their endpoints, its knowledge bases' data, the runtime and
- * the application's operational configuration, the suite's tool mode and cassettes.
+ * The parts of a node's own dependencies: its code, its tools, judges, guardrails and policies (its own and what the
+ * application and its workflows add for every node) and its knowledge bases' identities. Shared by the replay manifest
+ * and `targetDigestOf` (decision 145).
  */
-export async function stepReplayManifestOf(
-  world: ReplayWorld,
-  meta: EvalSuiteMeta,
-  node: { readonly component: Class; readonly kind: ComponentKind.Agent | ComponentKind.Router },
-): Promise<ReplayManifest> {
-  const { component: target, kind } = node;
-  const parts: Parts = {};
-  const unpinned: Unpinned = {};
-  runtimeParts(world, parts, unpinned);
-  const profile = profileManifestOf(world.assembled);
-  parts["runtime:config"] = profile.runtimeConfigHash;
+export async function dependencyPartsOf(
+  world: TargetWorld,
+  target: Class,
+  parts: Parts,
+  unpinned: Unpinned,
+): Promise<void> {
   const name = idOf(target);
   codePart(world, `code:${name}`, target, parts, unpinned);
   const inherited = inheritedOf(world.assembled);
@@ -109,6 +105,26 @@ export async function stepReplayManifestOf(
       unpinned[id] = `${rag.name} has neither @Rag({ version }) nor fingerprint()`;
     else parts[id] = digestText(identity);
   }
+}
+
+/**
+ * The manifest of one node of a workflow a suite runs (decision 142): the same parts as a suite of that one node — its code and
+ * the classes its output may depend on, its prompts and models with their endpoints, its knowledge bases' data, the runtime and
+ * the application's operational configuration, the suite's tool mode and cassettes.
+ */
+export async function stepReplayManifestOf(
+  world: ReplayWorld,
+  meta: EvalSuiteMeta,
+  node: { readonly component: Class; readonly kind: ComponentKind.Agent | ComponentKind.Router },
+): Promise<ReplayManifest> {
+  const { component: target, kind } = node;
+  const parts: Parts = {};
+  const unpinned: Unpinned = {};
+  runtimeParts(world, parts, unpinned);
+  const profile = profileManifestOf(world.assembled);
+  parts["runtime:config"] = profile.runtimeConfigHash;
+  const name = idOf(target);
+  await dependencyPartsOf(world, target, parts, unpinned);
   const suffix = `/${kind === ComponentKind.Agent ? "agent" : "router"}:${name}`;
   slotParts(world, profile, slotsEndingWith(profile, suffix), parts, unpinned);
   suiteParts(world, meta, parts, unpinned);

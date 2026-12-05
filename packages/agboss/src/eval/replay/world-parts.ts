@@ -36,9 +36,15 @@ export const idOf = (cls: Class): string => {
   }
 };
 
+/** What a class's code part needs of the world: the analyzer's digest and how far it vouches for it. */
+export type CodeWorld = Pick<ReplayWorld, "sourceDigestOf" | "closureOf">;
+
+/** A code world that also holds the assembled application: where a node's inherited classes and slots are read. */
+export type TargetWorld = CodeWorld & Pick<ReplayWorld, "assembled">;
+
 /** A class's code as a part, or the reason it cannot be one. */
 export function codePart(
-  world: ReplayWorld,
+  world: CodeWorld,
   name: string,
   cls: Class,
   parts: Parts,
@@ -64,7 +70,7 @@ export function runtimeParts(world: ReplayWorld, parts: Parts, unpinned: Unpinne
 }
 
 /** The providers of the application by name. */
-function providersOf(assembled: AssembledApplication): ReadonlyMap<string, Class> {
+export function providersOf(assembled: AssembledApplication): ReadonlyMap<string, Class> {
   const listed = [
     ...assembled.providers.filter(isModelProviderClass),
     ...assembled.workflows.flatMap((workflow) => workflow.modelProviders),

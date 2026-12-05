@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   applicationIdentityOf: vi.fn(),
   baselineSourceOf: vi.fn(),
   checkEvalSuite: vi.fn(),
+  targetIdentityOfFound: vi.fn(),
 }));
 vi.mock("../../src/eval/suite-surfaces-cli.js", () => ({ surfacesOfFound: mocks.surfacesOfFound }));
 vi.mock("../../src/eval/source-context.js", () => ({ contextOf: mocks.contextOf }));
@@ -30,6 +31,9 @@ vi.mock("../../src/eval/application-identity.js", () => ({
 }));
 vi.mock("../../src/eval/affected-baseline.js", () => ({
   baselineSourceOf: mocks.baselineSourceOf,
+}));
+vi.mock("../../src/eval/target-identity.js", () => ({
+  targetIdentityOfFound: mocks.targetIdentityOfFound,
 }));
 vi.mock("../../src/eval/surfaces-cli.js", () => ({ rootOf: () => "/root" }));
 vi.mock("@agboss/core/internal", async (importActual) => ({
@@ -80,6 +84,7 @@ beforeEach(() => {
   mocks.checkEvalSuite.mockReturnValue(nodeMeta);
   mocks.surfacesOfFound.mockResolvedValue([]);
   mocks.applicationIdentityOf.mockReturnValue({ digest: "app-digest", isComplete: true });
+  mocks.targetIdentityOfFound.mockResolvedValue({ digest: "target-digest", unpinned: {} });
 });
 
 describe("the standing of a suite", () => {
@@ -113,7 +118,7 @@ describe("the standing of a suite", () => {
     expect(core?.surfaces["judge:j"]).toBe("h-judge:j");
   });
 
-  it("is, for a suite of one node, the runtime of the project and its policy, with no application", async () => {
+  it("is, for a suite of one node, the runtime of the project, its policy and the digest of its target, with no application", async () => {
     const standing = (await standingsOf(contextWith(), loaded, [found("s")], EvalTier.Full)).get(
       "s",
     );
@@ -122,8 +127,10 @@ describe("the standing of a suite", () => {
       coreVersion: "1.2.3",
       lockfileDigest: "lock",
       projectPolicy: "policy-hash",
+      targetDigest: "target-digest",
     });
     expect(mocks.applicationIdentityOf).not.toHaveBeenCalled();
+    expect(standing).not.toHaveProperty("targetUnpinned");
     expect(standing?.incomplete).toEqual([]);
     expect(standing?.missing).toEqual([]);
     expect(standing).not.toHaveProperty("unhashable");
@@ -153,6 +160,39 @@ describe("the standing of a suite", () => {
     await standingsOf(contextWith(), loaded, [found("s")], EvalTier.Full);
 
     expect(asked).toBeUndefined();
+  });
+
+  it("holds a suite of one node to the closure of what its target's digest asked for, and names the parts a target cannot be pinned by (decision 145)", async () => {
+    closure = { ClassB: "incomplete" };
+    mocks.targetIdentityOfFound.mockImplementation(
+      (_context: unknown, _loaded: unknown, how: { sourceDigestOf: (cls: unknown) => unknown }) => {
+        how.sourceDigestOf(ClassB);
+        return Promise.resolve({ unpinned: { "rag:Kb": "no version", "code:ClassB": "dynamic" } });
+      },
+    );
+
+    const standing = (await standingsOf(contextWith(), loaded, [found("s")], EvalTier.Full)).get(
+      "s",
+    );
+
+    expect(standing?.incomplete).toEqual(["ClassB"]);
+    expect(standing?.targetUnpinned).toEqual(["rag:Kb", "code:ClassB"]);
+    expect(standing?.runtime).not.toHaveProperty("targetDigest");
+  });
+
+  it("reads the identity of the target for a node suite only, and a suite with no identity has none to be pinned by", async () => {
+    mocks.checkEvalSuite.mockReturnValue({ target: undefined, cases: [] });
+    await standingsOf(contextWith(), loaded, [found("w")], EvalTier.Core);
+    expect(mocks.targetIdentityOfFound).not.toHaveBeenCalled();
+
+    mocks.checkEvalSuite.mockReturnValue(nodeMeta);
+    mocks.targetIdentityOfFound.mockResolvedValue(undefined);
+    const standing = (await standingsOf(contextWith(), loaded, [found("s")], EvalTier.Core)).get(
+      "s",
+    );
+
+    expect(standing?.runtime).not.toHaveProperty("targetDigest");
+    expect(standing).not.toHaveProperty("targetUnpinned");
   });
 
   it("is, for a suite of a workflow, the identity of the application it runs on, and the application's own closure", async () => {
@@ -328,7 +368,12 @@ describe("what is decided of each suite", () => {
 
   it("is unaffected where the baseline is what the suite is now, and affected for each reason it is not", async () => {
     mocks.surfacesOfFound.mockResolvedValue([surface("suite-policy:s", "p")]);
-    const runtime = { coreVersion: "1.2.3", lockfileDigest: "lock", projectPolicy: "policy-hash" };
+    const runtime = {
+      coreVersion: "1.2.3",
+      lockfileDigest: "lock",
+      projectPolicy: "policy-hash",
+      targetDigest: "target-digest",
+    };
 
     mocks.baselineSourceOf.mockReturnValue(baselineOf(section({ "suite-policy:s": "p" }, runtime)));
     const same = await decide(undefined, {});
@@ -386,7 +431,12 @@ describe("what is decided of each suite", () => {
 
   it("holds a suite whose baseline in the working tree is not the one at the ref, outside a person's own run only", async () => {
     mocks.surfacesOfFound.mockResolvedValue([surface("suite-policy:s", "p")]);
-    const runtime = { coreVersion: "1.2.3", lockfileDigest: "lock", projectPolicy: "policy-hash" };
+    const runtime = {
+      coreVersion: "1.2.3",
+      lockfileDigest: "lock",
+      projectPolicy: "policy-hash",
+      targetDigest: "target-digest",
+    };
     mocks.baselineSourceOf.mockReturnValue(
       baselineOf(section({ "suite-policy:s": "p" }, runtime), {
         ref: "main",

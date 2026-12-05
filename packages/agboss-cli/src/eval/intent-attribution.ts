@@ -11,6 +11,7 @@ import {
   type CaseAttribution,
   type DraftIntent,
   type ItemStatus,
+  type TargetIdentity,
   type VerifiedRecord,
 } from "@agboss/core/internal";
 import type { CorrelatedProvider, EvalCaseReport, EvalRunReport } from "@agboss/core/eval";
@@ -47,6 +48,7 @@ export function manifestChangedOf(
   found: Analysis,
   report: EvalRunReport,
   section: CompactBaselineSection | undefined,
+  target?: TargetIdentity,
 ): boolean {
   if (section === undefined) return true;
   const surfaces = Object.fromEntries(
@@ -69,7 +71,11 @@ export function manifestChangedOf(
         ...runtimeIdentityOf(found.root),
         projectPolicy: found.projectPolicy,
         ...(application === undefined ? {} : { applicationDigest: application }),
+        ...(target?.digest === undefined ? {} : { targetDigest: target.digest }),
       },
+      ...(target === undefined || target.digest !== undefined
+        ? {}
+        : { targetUnpinned: Object.keys(target.unpinned) }),
     },
     { kind: "found", section: { ...section, surfaces: recorded } },
   );
@@ -77,6 +83,7 @@ export function manifestChangedOf(
     (one) =>
       one.code === "runtime-changed" ||
       one.code === "runtime-unrecorded" ||
+      one.code === "target-unpinned" ||
       one.code === "pending-rescore" ||
       (one.code === "surface-changed" && !one.itemId.startsWith("case:")),
   );
@@ -142,8 +149,9 @@ export function attributionsFor(
   section: CompactBaselineSection | undefined,
   baseBatches: ReadonlySet<string> | undefined,
   correlated: readonly CorrelatedProvider[],
+  target?: TargetIdentity,
 ): ReadonlyMap<string, CaseAttribution> {
-  const manifestChanged = manifestChangedOf(found, report, section);
+  const manifestChanged = manifestChangedOf(found, report, section, target);
   const drafts = draftsOf(found, report.workflow.name);
   const out = new Map<string, CaseAttribution>();
   for (const one of report.cases) {
@@ -204,6 +212,7 @@ export async function attributedOf(
     section,
     baseBatchesOf(context, found, ref),
     correlated,
+    report.target === undefined ? undefined : await found.targetIdentityOf(report.suite),
   );
   if (attributions.size === 0) return { report, lines: [] };
   const cases = report.cases.map((one): EvalCaseReport => {

@@ -320,10 +320,33 @@ describe("whether a manifest changed", () => {
     ).toBe(false);
   });
 
+  it("names the target's digest for a suite of one node, and a target that cannot be pinned as the reason (decision 145)", () => {
+    const node = asFixture<Report>({ suite: "s", target: { node: "n" } });
+    mocks.affectedReasonsOf.mockReturnValue([]);
+
+    manifestChangedOf(found, node, section, { digest: "t1", unpinned: {} });
+    manifestChangedOf(found, node, section, { unpinned: { "rag:Kb": "no version" } });
+    manifestChangedOf(found, node, section);
+    const [withDigest, unpinned, none] = mocks.affectedReasonsOf.mock.calls.map(
+      ([standing]) => standing as { runtime: object; targetUnpinned?: string[] },
+    );
+
+    expect(withDigest?.runtime).toEqual({
+      coreVersion: "1.2.3",
+      projectPolicy: "policy-hash",
+      targetDigest: "t1",
+    });
+    expect(withDigest).not.toHaveProperty("targetUnpinned");
+    expect(unpinned?.runtime).toEqual({ coreVersion: "1.2.3", projectPolicy: "policy-hash" });
+    expect(unpinned?.targetUnpinned).toEqual(["rag:Kb"]);
+    expect(none).not.toHaveProperty("targetUnpinned");
+  });
+
   it("is true for a runtime that changed or was never recorded, a rescore a pending change asks for, a surface that is not a case's", () => {
     for (const reasons of [
       [{ code: "runtime-changed" }],
       [{ code: "runtime-unrecorded" }],
+      [{ code: "target-unpinned", parts: ["rag:Kb"] }],
       [{ code: "pending-rescore" }],
       [{ code: "surface-changed", itemId: "judge:j" }],
       [{ code: "surface-changed", itemId: "suite-policy:s" }],
@@ -584,6 +607,38 @@ describe("the run with each failed approved case's attribution", () => {
     expect(result.lines).toEqual(["failed approved cases:", "  a: attributed-kind"]);
     expect(mocks.analyse).toHaveBeenCalledWith(expect.anything(), "eval run");
     expect(mocks.baseRefOf).toHaveBeenCalledWith(expect.anything(), "eval run");
+  });
+
+  it("reads the identity of the target of a suite of one node, and of no workflow suite, for what the case's manifest is held to (decision 145)", async () => {
+    told();
+    mocks.baseRefOf.mockReturnValue(undefined);
+    const identityOf = vi.fn().mockResolvedValue({ digest: "t1", unpinned: {} });
+    const withIdentity = asFixture<Analysis>({
+      ...analysis(),
+      surfaces: new Map([["case:s/a", { itemId: "case:s/a", hash: "h", parts: {} }]]),
+      targetIdentityOf: identityOf,
+    });
+    mocks.analyse.mockResolvedValue(withIdentity);
+    const section = asFixture<NonNullable<Section>>({ surfaces: {} });
+
+    await attributedOf(
+      contextOf(),
+      asFixture<Report>({
+        suite: "s",
+        target: { node: "n" },
+        workflow: { name: "w" },
+        cases: [{ name: "a", passHatK: false }],
+      }),
+      section,
+    );
+    await attributedOf(contextOf(), report(caseOf("a")), section);
+
+    expect(identityOf).toHaveBeenCalledExactlyOnceWith("s");
+    const [node, workflow] = mocks.affectedReasonsOf.mock.calls.map(
+      ([standing]) => (standing as { runtime: object }).runtime,
+    );
+    expect(node).toHaveProperty("targetDigest", "t1");
+    expect(workflow).not.toHaveProperty("targetDigest");
   });
 
   it("takes no provider as correlated where none is given: the drift of a failed case is told on the case alone", async () => {

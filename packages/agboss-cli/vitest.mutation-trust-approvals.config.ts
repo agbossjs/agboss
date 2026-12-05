@@ -31,6 +31,7 @@ export default defineConfig({
       "tests/eval/review-cli-units.test.ts",
       "tests/eval/find-provenance-units.test.ts",
       "tests/eval/surfaces-cli-units.test.ts",
+      "tests/eval/target-identity.test.ts",
       "tests/eval/suite-surfaces-units.test.ts",
       "tests/eval/signers-pin-units.test.ts",
       "tests/eval/intent-files-seal.test.ts",
