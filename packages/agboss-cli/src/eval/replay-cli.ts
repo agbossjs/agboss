@@ -3,17 +3,11 @@ import { dirname } from "node:path";
 import {
   checkEvalSuite,
   JudgeGateTrigger,
-  judgeReplayManifestOf,
-  modelJudgesOf,
-  nodeReplayManifestOf,
-  stepNodesOf,
-  stepReplayManifestOf,
   EvalWorkers,
   type ChaosOptions,
   type EvalReplay,
   type EvalRunOptions,
   type FoundEvalSuite,
-  type ReplayManifest,
   type ReplayWorld,
 } from "@agboss/core/internal";
 import { tsconfigDigestOf } from "../build.js";
@@ -21,12 +15,13 @@ import { assembleApplication, type CliApplication } from "../cli/cli-application
 import { flagOption, textOption, type CommandContext } from "../cli/context.js";
 import { analyse } from "./approve-analysis.js";
 import { attestedCacheFor, NOT_ATTESTED, type AttestedCache } from "./cache-attestation.js";
+import { addManifestsOf, type Manifests } from "./replay-manifests.js";
 import { policyTextOf, replayWindowOf } from "./policy-text.js";
 import { DEFAULT_LOCAL_TTL_MS, triggerOf } from "./judge-gate-cli.js";
 import { replayStoreOf } from "./replay-store.js";
 import { runtimeIdentityOf } from "./runtime-identity.js";
 import { contextOf } from "./source-context.js";
-import { isNodeSuite, meterOf, type Shared } from "./run-shared.js";
+import { meterOf, type Shared } from "./run-shared.js";
 import { rootOf } from "./surfaces-cli.js";
 
 /**
@@ -181,31 +176,6 @@ export async function sharedOfRun(
 }
 
 const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex");
-
-/** The manifests of a run's suites: a suite of one node's node, a workflow suite's steps by node, every model judge. */
-interface Manifests {
-  readonly nodes: Map<string, ReplayManifest | undefined>;
-  readonly steps: Map<string, ReplayManifest>;
-  readonly judges: Map<string, ReplayManifest>;
-}
-
-/** What one suite rests on: its node (a suite of one node) or the agents and model routers of its workflow, and its model judges. */
-async function addManifestsOf(
-  into: Manifests,
-  world: ReplayWorld,
-  found: FoundEvalSuite,
-  meta: ReturnType<typeof checkEvalSuite>,
-): Promise<void> {
-  if (isNodeSuite(found)) into.nodes.set(found.name, await nodeReplayManifestOf(world, meta));
-  else
-    for (const node of stepNodesOf(world.assembled, meta))
-      into.steps.set(`${found.name}\0${node.id}`, await stepReplayManifestOf(world, meta, node));
-  for (const judge of modelJudgesOf(meta))
-    into.judges.set(
-      `${found.name}\0${judge.meta.name}`,
-      judgeReplayManifestOf(world, judge.cls, meta),
-    );
-}
 
 /** A run's replay session over the project's cache folder; its manifests are made here, once, from the project as it is now. */
 export async function replaySessionOf(
