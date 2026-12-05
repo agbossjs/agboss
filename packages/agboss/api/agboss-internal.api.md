@@ -3509,6 +3509,11 @@ export interface ReplayWorld {
 
 // @public
 export class RescoreBudgetExceeded extends Error {
+    constructor(options: PlainErrorOptions);
+    // (undocumented)
+    static readonly code: "eval.rescore-budget-exceeded";
+    // (undocumented)
+    readonly code: "eval.rescore-budget-exceeded";
     // (undocumented)
     name: string;
 }
@@ -4886,6 +4891,8 @@ export const writtenCasesOf: (cls: Class) => readonly EvalCase[] | undefined;
 // src/eval/rescore/rescore-report.ts - (ae-undocumented) Missing documentation for "report".
 // src/eval/rescore/rescorer.ts - (ae-undocumented) Missing documentation for "built".
 // src/eval/rescore/rescorer.ts - (ae-undocumented) Missing documentation for "meter".
+// src/eval/rescore/rescorer.ts - (ae-undocumented) Missing documentation for "code".
+// src/eval/rescore/rescorer.ts - (ae-undocumented) Missing documentation for "code".
 // src/eval/rescore/rescorer.ts - (ae-undocumented) Missing documentation for "name".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "visitNumber".
 // src/eval/run/divergence.ts - (ae-undocumented) Missing documentation for "reason".
