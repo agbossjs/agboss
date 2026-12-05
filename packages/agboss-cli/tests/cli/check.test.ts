@@ -44,7 +44,7 @@ describe("#198 AC3: agboss check runs every key-free validation", () => {
       ]),
     );
     // the quoted line is the user's source, whole
-    expect(call.stdout).toContain("|       .toAgent(Researcher),");
+    expect(call.stdout).toContain("|     .toAgent(Researcher), onAgent(Coder)");
     expect(call.stderr).toMatch(/^agboss check: \d+ problem\(s\) in /);
   });
 
