@@ -49,6 +49,10 @@ const gateWarningsOf = vi.fn();
 vi.mock("../../src/eval/judge-gate-cli.js", () => ({
   gateWarningsOf: (...args: unknown[]) => gateWarningsOf(...args) as unknown,
 }));
+const checkJudgesUnchanged = vi.fn();
+vi.mock("../../src/eval/judge-changed.js", () => ({
+  checkJudgesUnchanged: (...args: unknown[]) => checkJudgesUnchanged(...args) as unknown,
+}));
 const sharedOfRun = vi.fn();
 vi.mock("../../src/eval/replay-cli.js", () => ({
   sharedOfRun: (...args: unknown[]) => sharedOfRun(...args) as unknown,
@@ -98,6 +102,7 @@ beforeEach(() => {
     baselineOf,
     settledAllOf,
     gateWarningsOf,
+    checkJudgesUnchanged,
     sharedOfRun,
   ])
     mock.mockReset();
@@ -244,6 +249,52 @@ describe("eval run --all", () => {
       suites: [report("a")],
       skipped: [{ suite: "b", why: "unaffected" }],
     });
+  });
+
+  it("asks whether a judge changed since a baseline, of the suites it is to run and at the tier, before anything is read, shared or built (decision 144.3)", async () => {
+    affectedOf.mockResolvedValue({ suites: [suiteOf("a")] });
+    const order: string[] = [];
+    checkJudgesUnchanged.mockImplementation(() => {
+      order.push("check");
+      return Promise.resolve();
+    });
+    for (const [name, mock, value] of [
+      ["baseline", baselineOf, undefined],
+      ["shared", sharedOfRun, { token: "shared" }],
+      ["built", shared.buildOf, { app: { warnings: [], close: closed } }],
+      ["gate", gateWarningsOf, []],
+    ] as const)
+      mock.mockImplementation(() => {
+        order.push(name);
+        return Promise.resolve(value);
+      });
+
+    await runAllOf(contextOf({ tier: "core" }), loaded, undefined);
+
+    expect(checkJudgesUnchanged).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      loaded,
+      [suiteOf("a")],
+      EvalTier.Core,
+    );
+    expect(order).toEqual(["check", "baseline", "shared", "built", "gate"]);
+  });
+
+  it("is ended by the changed judge before any of that: no baseline read, no session, no build, no run, no Judge Gate", async () => {
+    const stop = new CliError("eval-blocked", "eval.judge-changed", "a judge changed");
+    checkJudgesUnchanged.mockRejectedValue(stop);
+
+    await expect(runAllOf(contextOf(), loaded, undefined)).rejects.toBe(stop);
+
+    for (const mock of [
+      baselineOf,
+      sharedOfRun,
+      shared.buildOf,
+      gateWarningsOf,
+      core.runSuiteOn,
+      shared.nodeRanOf,
+    ])
+      expect(mock).not.toHaveBeenCalled();
   });
 
   it("builds the application once for suites that need it, and never for suites of nodes only", async () => {

@@ -20,6 +20,7 @@ import { checkAllOptions, runAllOf } from "./run-all.js";
 import { concurrencyOf, runOptionsOf, runsOf, suiteOf, tierOf } from "./run-options.js";
 import { finishedOf } from "./run-settle.js";
 import { gateWarningsOf, isGateSkipped, triggerOf } from "./judge-gate-cli.js";
+import { checkJudgesUnchanged } from "./judge-changed.js";
 import { attestedOfRun, runReplayTtlOf, replaySessionOf } from "./replay-cli.js";
 import { rootOf } from "./surfaces-cli.js";
 import {
@@ -54,6 +55,8 @@ async function runOneOf(
   chaos: ChaosOptions | undefined,
 ): Promise<CommandOutcome> {
   const options = runOptionsOf(context, runsOf(context), chaos);
+  // before the replay session, the Judge Gate and any model: a changed judge ends the run at $0 (decision 144.3)
+  await checkJudgesUnchanged(context, loaded, [found], tierOf(context));
   const root = rootOf(context, loaded.path.file);
   const trigger = triggerOf(context);
   const attested = attestedOfRun(context, root, trigger);

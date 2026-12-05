@@ -425,7 +425,7 @@ file) · 5 quality (`agboss eval run`: a case regressed against its baseline, `e
 the policy promoted, an invalid `gates.yaml`; `eval run --save-baseline` when the baseline would not match
 the protected surfaces, #864) · 8 eval blocked (a judge, a budget, a holdout or a simulator stopped the
 eval: `eval run` with `--max-spend` / `--max-tokens` reached, `eval.budget-exceeded`, #864; a model judge
-that is not reliable: `eval.judge-unreliable`, `eval.judge-inconclusive`, #871; fixtures nobody approved are
+that is not reliable: `eval.judge-unreliable`, `eval.judge-inconclusive`, #871; a judge that changed since the baseline was measured: `eval.judge-changed`, #871, at $0 before the Judge Gate and any agent call; fixtures nobody approved are
 `judge.unapproved-fixtures`, exit 7 — the state of the approvals, the project gate's layer). `agboss explain <code>` names the layer of any code and the exit
 code of a command that fails on it.
 

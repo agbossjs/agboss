@@ -24,6 +24,13 @@ export const GATE_EVAL_CODES: readonly CliCode[] = [
     fix: "remove the link; the protected gate writes the attestation again",
   },
   {
+    code: "eval.judge-changed",
+    kind: "eval-blocked",
+    means:
+      "a judge of the suite changed since its baseline was measured (or the baseline waits for a rescore): a baseline measured under another judge cannot be compared with a run scored by this one, so the run stopped at $0 before the Judge Gate and any agent call",
+    fix: "agboss eval rescore-baseline --from-run <run.json> --save-baseline scores the saved run again with the new judge; or measure everything again with agboss eval run --suite <name> --save-baseline",
+  },
+  {
     code: "eval.rescore-no-baseline",
     kind: "eval-blocked",
     means:

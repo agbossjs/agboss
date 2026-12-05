@@ -95,6 +95,7 @@ export const SHARDS = {
       "src/eval/baseline-schema.ts",
       "src/eval/baseline-waivers.ts",
       "src/eval/baseline.ts",
+      "src/eval/judge-changed.ts",
     ],
   },
   // #1466, #1467, #1485: what the gate reads outside the code — the project's policy area, the runtime and node

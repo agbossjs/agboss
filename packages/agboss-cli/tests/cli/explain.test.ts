@@ -57,6 +57,19 @@ describe("agboss explain", () => {
     expect(error.result).not.toHaveProperty("statement");
   });
 
+  it("#871: eval.judge-changed is registered: exit 8, what stopped and the rescore that fixes it", async () => {
+    const call = await agboss(["explain", "eval.judge-changed"]);
+
+    expect(call.code).toBe(0);
+    expect(call.stdout).toContain("eval.judge-changed");
+    expect(call.stdout).toContain("before the Judge Gate and any agent call");
+    expect(call.stdout).toContain(
+      "agboss eval rescore-baseline --from-run <run.json> --save-baseline",
+    );
+    const json = envelope(await agboss(["explain", "eval.judge-changed", "--json"]));
+    expect(JSON.stringify(json.result)).toContain("eval-blocked");
+  });
+
   it("takes the code as `check` prints it, in brackets", async () => {
     const call = await agboss(["explain", "[input.outdated-on-path]"]);
 

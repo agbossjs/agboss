@@ -32,6 +32,7 @@ import { COMMAND, concurrencyOf, runOptionsOf, runsOf, tierOf } from "./run-opti
 import type { Settled } from "./run-settle.js";
 import { settledAllOf } from "./run-all-settle.js";
 import { gateWarningsOf } from "./judge-gate-cli.js";
+import { checkJudgesUnchanged } from "./judge-changed.js";
 import { sharedOfRun } from "./replay-cli.js";
 import { buildOf, isNodeSuite, nodeRanOf, runningOf } from "./run-shared.js";
 
@@ -156,6 +157,8 @@ export async function runAllOf(
   const concurrency = concurrencyOf(context, chaos);
   const every = await allSuitesOf(context, loaded.application, gated.only);
   const { suites, skipped } = await affectedOf(context, loaded, every, gated.trigger);
+  // before the Judge Gate, before any model: a judge that changed since a baseline was measured ends the run at $0 (decision 144.3)
+  await checkJudgesUnchanged(context, loaded, suites, tierOf(context));
   for (const found of suites) baselineOf(context, found.name, tierOf(context));
   const shared = await sharedOfRun(context, loaded, suites, { options, concurrency, chaos, gated });
   const built: BuiltApplication | undefined = suites.every(isNodeSuite)

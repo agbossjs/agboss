@@ -102,8 +102,17 @@ export function baselineSourceOf(
       isModifiedSinceRef: here !== text,
     };
   }
+  return { file, standing: baselineStandingAt(context, file, tier) };
+}
+
+/** What the baseline file on disk says of the tier: none when there is no file (a path relative to the working directory). */
+export function baselineStandingAt(
+  context: CommandContext,
+  file: string,
+  tier: EvalTier,
+): BaselineStanding {
   const full = resolve(context.io.cwd, file);
-  if (!existsSync(full)) return { file, standing: none };
+  if (!existsSync(full)) return { kind: "none", tier };
   // Stryker disable next-line StringLiteral: with no encoding the file is read as bytes, and `JSON.parse` takes their UTF-8 text: the same text
-  return { file, standing: standingOfText(readFileSync(full, "utf8"), tier) };
+  return standingOfText(readFileSync(full, "utf8"), tier);
 }
