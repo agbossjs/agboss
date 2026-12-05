@@ -13,7 +13,7 @@ import { ErasureKind } from "./execution-erasure.js";
 import { erasedPauses } from "./in-memory-pause-erase.js";
 import { Injectable } from "../components/decorators.js";
 import { InMemoryPauseStore } from "./in-memory-pause-store.js";
-import { IN_MEMORY_DATABASE, type InMemoryDatabase } from "./in-memory-database.js";
+import { IN_MEMORY_DATABASE } from "./in-memory-database.js";
 
 /**
  * The built-in default: paused executions in memory — another application instance cannot resume
@@ -42,10 +42,6 @@ export class InMemoryPausedExecutionRepository
       },
     };
   };
-
-  constructor(database?: InMemoryDatabase) {
-    super(database);
-  }
 
   /** The key the write guard works under (#1471). */
   bindActorKeyring(keyring: ActorKeyring | undefined): void {

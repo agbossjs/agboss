@@ -29,7 +29,6 @@ export function baseRefOf(context: CommandContext, command: string): string | un
 export function textAtRef(cwd: string, ref: string, file: string): string | undefined {
   try {
     return git(cwd, ["show", `${ref}:./${relative(cwd, file).split("\\").join("/")}`]);
-    // Stryker disable next-line BlockStatement: an empty catch ends the function without a return, which is `undefined`: the same value
   } catch {
     return undefined;
   }
