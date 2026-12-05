@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { canonicalDigest } from "../../trust/canonical.js";
 import { ManifestSchema, REPLAY_ENTRY_SCHEMA, type ReplayKind } from "./entry.js";
-import { replayManifestOf, type ReplayManifest } from "./manifest.js";
+import { isPortablePartName, replayManifestOf, type ReplayManifest } from "./manifest.js";
 
 /**
  * The last manifest recorded for a suite's runs, or a judge's verdicts: a key rests on the manifest's digest, so a
@@ -30,9 +30,8 @@ export function lastManifestOf(raw: unknown, kind: ReplayKind): ReplayManifest |
   const read = LastSchema.safeParse(raw);
   if (!read.success || read.data.schema !== REPLAY_ENTRY_SCHEMA || read.data.kind !== kind)
     return undefined;
-  try {
-    return replayManifestOf(read.data.manifest.parts, read.data.manifest.unpinned);
-  } catch {
-    return undefined;
-  }
+  const { parts, unpinned } = read.data.manifest;
+  return [...Object.keys(parts), ...Object.keys(unpinned)].every(isPortablePartName)
+    ? replayManifestOf(parts, unpinned)
+    : undefined;
 }

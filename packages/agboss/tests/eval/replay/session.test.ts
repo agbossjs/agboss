@@ -202,6 +202,34 @@ describe("replayedOrLive", () => {
     expect(replay.decisions[0]).toMatchObject({ outcome: "live", reason: "unpinned" });
   });
 
+  it("a value that cannot be keyed is live, unpinned, never read or written", async () => {
+    const store = new MemoryStore();
+    const replay = sessionOf(store);
+    const unkeyed: ReplayAsk<Value> = { ...askOf(), keyParts: undefined };
+
+    const done = await replayedOrLive(replay, unkeyed, () => Promise.resolve({ answer: "x" }));
+
+    expect(done).toEqual({ value: { answer: "x" }, isReplayed: false });
+    expect(store.writes).toBe(0);
+    expect(replay.decisions[0]).toMatchObject({ outcome: "live", reason: "unpinned" });
+    expect(previewOf(replay, unkeyed)).toEqual({ outcome: "live", reason: "unpinned" });
+  });
+
+  it("every live path says it is not a replay: disabled, unpinned, not recorded, write failed", async () => {
+    const live = () => Promise.resolve({ answer: "x" });
+    const store = new MemoryStore();
+    store.failing = true;
+    const results = [
+      await replayedOrLive(sessionOf(store, { ttlMs: 0 }), askOf(), live),
+      await replayedOrLive(sessionOf(store), askOf(undefined, { manifestOverride: "none" }), live),
+      await replayedOrLive(sessionOf(store), askOf(undefined, { recordable: false }), live),
+      await replayedOrLive(sessionOf(store), askOf(), live),
+    ];
+
+    for (const one of results)
+      expect(one).toStrictEqual({ value: { answer: "x" }, isReplayed: false });
+  });
+
   it("a manifest with an unpinned dependency is live with the reason named, and never recorded", async () => {
     const store = new MemoryStore();
     const replay = sessionOf(store);
@@ -210,8 +238,11 @@ describe("replayedOrLive", () => {
       { "rag:docs": "has neither version nor fingerprint()" },
     );
 
-    await replayedOrLive(replay, askOf(unpinned), () => Promise.resolve({ answer: "x" }));
+    const done = await replayedOrLive(replay, askOf(unpinned), () =>
+      Promise.resolve({ answer: "x" }),
+    );
 
+    expect(done).toStrictEqual({ value: { answer: "x" }, isReplayed: false });
     expect(store.writes).toBe(0);
     expect(replay.decisions[0]).toMatchObject({
       outcome: "live",
@@ -241,6 +272,7 @@ describe("replayedOrLive", () => {
 
     expect(done).toEqual({ value: { answer: "x" }, isReplayed: false });
     expect(replay.decisions[0]).toMatchObject({ outcome: "live", reason: "write-failed" });
+    expect(store.writes).toBe(0);
   });
 
   it("a poisoned file in the key's place is run live: the value is the live one and the entry is replaced", async () => {

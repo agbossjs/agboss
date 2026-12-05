@@ -49,7 +49,6 @@ const payloadOf = (raw: unknown): { value: string } | undefined =>
 const recorded = (at = NOW) => {
   const key = keyOf();
   const entry = entryOf(key, manifest, payload, at);
-  if (entry === undefined) throw new Error("not recorded");
   return { key, entry, file: replayFileOf(key) };
 };
 
@@ -200,6 +199,22 @@ describe("attacks: every one is a miss that says why", () => {
     expect(lookup(raw, recorded().file)).toEqual({ kind: "miss", reason });
   });
 
+  it("a digest that is not exactly 64 hex digits, anywhere in the entry, is no entry", () => {
+    const { entry, file } = recorded();
+    const bad = ["x" + digest("a"), digest("a") + "x", digest("a").slice(1), digest("A")];
+
+    for (const value of bad) {
+      expect(lookup({ ...entry, payloadDigest: value }, file), value).toEqual({
+        kind: "miss",
+        reason: "malformed",
+      });
+      expect(
+        lookup({ ...entry, keyParts: { ...entry.keyParts, manifest: value } }, file),
+        value,
+      ).toEqual({ kind: "miss", reason: "malformed" });
+    }
+  });
+
   it("an entry with an extra field, a foreign schema or a malformed time is no entry", () => {
     const { entry, file } = recorded();
 
@@ -224,27 +239,30 @@ describe("attacks: every one is a miss that says why", () => {
   it("a payload that is not the kind of value the caller reads is bad-payload, even with a matching digest", () => {
     const key = keyOf();
     const odd = entryOf(key, manifest, { other: true }, NOW);
-    if (odd === undefined) throw new Error("not recorded");
 
     expect(lookup(odd, replayFileOf(key))).toEqual({ kind: "miss", reason: "bad-payload" });
   });
 });
 
 describe("entryOf: what is recorded", () => {
-  it("records nothing for a manifest with an unpinned dependency, nor under a key of another manifest", () => {
+  it("keeps an entry whatever the manifest, and one of an unpinned manifest or of another key is never found again", () => {
     const unpinned = replayManifestOf({ core: digest("a") }, { "rag:docs": "no identity" });
+    const key = keyOf({ manifest: manifestDigestOf(unpinned) });
+    const kept = entryOf(key, unpinned, payload, NOW);
 
-    expect(
-      entryOf(keyOf({ manifest: manifestDigestOf(unpinned) }), unpinned, payload, NOW),
-    ).toBeUndefined();
-    expect(entryOf(keyOf({ manifest: digest("9") }), manifest, payload, NOW)).toBeUndefined();
+    expect(kept.file).toBe(replayFileOf(key));
+    expect(lookup(kept, kept.file, { keyParts: key, manifest: unpinned })).toMatchObject({
+      reason: "unpinned",
+    });
+    const other = entryOf(keyOf({ manifest: digest("9") }), manifest, payload, NOW);
+    expect(lookup(other, other.file)).toEqual({ kind: "miss", reason: "wrong-key" });
   });
 
   it("digests the payload as the file will read it: what JSON drops is no part of it", () => {
     const entry = entryOf(keyOf(), manifest, { value: "x", dropped: undefined }, NOW);
 
-    expect(entry?.payload).toEqual({ value: "x" });
-    expect(entry?.payloadDigest).toBe(canonicalDigest({ value: "x" }));
+    expect(entry.payload).toEqual({ value: "x" });
+    expect(entry.payloadDigest).toBe(canonicalDigest({ value: "x" }));
   });
 
   it("names its file by its key: the same key, the same file; any part of the key, another", () => {
@@ -254,5 +272,10 @@ describe("entryOf: what is recorded", () => {
     expect(base).toMatch(/^replay-run-[0-9a-f]{32}\.json$/u);
     expect(replayFileOf(keyOf({ runIndex: 2 }))).not.toBe(base);
     expect(replayFileOf(keyOf({ kind: "judge" }))).toMatch(/^replay-judge-/u);
+    const suffix = (file: string): string => file.slice(file.lastIndexOf("-") + 1);
+    // the kind and the judge are in the digest, not only in the name's prefix
+    expect(suffix(replayFileOf(keyOf({ kind: "judge" })))).not.toBe(suffix(base));
+    expect(suffix(replayFileOf(keyOf({ judge: "grounded" })))).not.toBe(suffix(base));
+    expect(suffix(replayFileOf(keyOf({ artifacts: digest("e") })))).not.toBe(suffix(base));
   });
 });

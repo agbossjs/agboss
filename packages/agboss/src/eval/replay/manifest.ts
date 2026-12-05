@@ -33,12 +33,7 @@ const PORTABLE_NAME = /^[A-Za-z0-9_@<][A-Za-z0-9_.@:/<>#+ -]*$/u;
 
 /** The name, when it is portable; a failure naming it otherwise (a path or a separator of an OS never enters a manifest). */
 export function portablePartName(name: string): string {
-  if (
-    !PORTABLE_NAME.test(name) ||
-    name.includes("..") ||
-    name.includes("//") ||
-    /^[A-Za-z]:/u.test(name)
-  )
+  if (!isPortablePartName(name))
     throw new SurfaceError({
       path: `replay:${name}`,
       reason: "a manifest part's name is not portable",
@@ -48,8 +43,21 @@ export function portablePartName(name: string): string {
 
 const DIGEST = /^[0-9a-f]{64}$/u;
 
-const sortedOf = <T>(record: Readonly<Record<string, T>>): Record<string, T> =>
-  Object.fromEntries(Object.entries(record).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+const sortedOf = <T>(record: Readonly<Record<string, T>>): Record<string, T> => {
+  const known = new Map(Object.entries(record));
+  // the default order of `sort` is by UTF-16 code unit: the same on every machine and locale
+  return Object.fromEntries([...known.keys()].sort().map((name) => [name, known.get(name) as T]));
+};
+
+/** Whether `name` is a portable part name. */
+export function isPortablePartName(name: string): boolean {
+  return (
+    PORTABLE_NAME.test(name) &&
+    !name.includes("..") &&
+    !name.includes("//") &&
+    !/^[A-Za-z]:/u.test(name)
+  );
+}
 
 /**
  * The manifest of `parts` and `unpinned`. A digest that is not a sha-256 in hex fails closed: a part that was
@@ -110,16 +118,20 @@ const LABELS: Readonly<Record<string, string>> = {
   input: "input",
 };
 
-const labelOf = (part: string): string => LABELS[part.split(":", 1)[0] ?? ""] ?? "dependency";
+/** Where the kind of a part ends: its first `:`, else its end. */
+const kindEnd = (part: string): number => (part.includes(":") ? part.indexOf(":") : part.length);
 
-/** The part without its kind: `tool:issue-refund-tool` is `issue-refund-tool`. */
+const labelOf = (part: string): string => LABELS[part.slice(0, kindEnd(part))] ?? "dependency";
+
+/** The part without its kind: `tool:issue-refund-tool` is `issue-refund-tool`; one with no kind is itself. */
 const subjectOf = (part: string): string =>
-  part.includes(":") ? part.slice(part.indexOf(":") + 1) : part;
+  part.includes(":") ? part.slice(kindEnd(part) + 1) : part;
 
-const lineOf = (part: string, change: Invalidation["change"], why?: string): string =>
-  change === "unpinned"
-    ? `${part} cannot be pinned (${why ?? "no identity"}): never replayed`
-    : `${labelOf(part)} ${change}: ${subjectOf(part)}`;
+const changeLine = (part: string, change: "changed" | "added" | "removed"): string =>
+  `${labelOf(part)} ${change}: ${subjectOf(part)}`;
+
+const unpinnedLine = (part: string, why: string): string =>
+  `${part} cannot be pinned (${why}): never replayed`;
 
 /**
  * Why a recorded manifest is not the manifest of now, one entry per differing part in code-unit order; none when they
@@ -132,7 +144,7 @@ export function invalidationsOf(
   const found: Invalidation[] = Object.entries(now.unpinned).map(([part, why]) => ({
     part,
     change: "unpinned",
-    message: lineOf(part, "unpinned", why),
+    message: unpinnedLine(part, why),
   }));
   if (recorded === undefined) return found;
   const names = new Set([...Object.keys(recorded.parts), ...Object.keys(now.parts)]);
@@ -141,7 +153,7 @@ export function invalidationsOf(
     const after = now.parts[part];
     if (before === after) continue;
     const change = before === undefined ? "added" : after === undefined ? "removed" : "changed";
-    found.push({ part, change, message: lineOf(part, change) });
+    found.push({ part, change, message: changeLine(part, change) });
   }
   return found;
 }

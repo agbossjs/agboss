@@ -52,6 +52,46 @@ describe("replayManifestOf", () => {
   });
 });
 
+describe("what the manifest refuses names the part", () => {
+  it("a name or a digest refused is named by its part, with the reason", () => {
+    const thrown = (run: () => unknown): { path: string; reason: string } => {
+      try {
+        run();
+      } catch (error) {
+        return error as { path: string; reason: string };
+      }
+      throw new Error("not refused");
+    };
+
+    expect(thrown(() => replayManifestOf({ "C:\\x": digest("a") }))).toMatchObject({
+      path: "replay:C:\\x",
+      reason: "a manifest part's name is not portable",
+    });
+    expect(thrown(() => replayManifestOf({ core: "x" }))).toMatchObject({
+      path: "replay:core",
+      reason: "a manifest part's digest is not a sha-256",
+    });
+  });
+
+  it("a digest is exactly 64 lowercase hex digits: nothing before, nothing after", () => {
+    for (const bad of ["x" + digest("a"), digest("a") + "x", digest("a").slice(1)])
+      expect(() => replayManifestOf({ core: bad }), bad).toThrow(/not a sha-256/u);
+  });
+
+  it("the parts are in code-unit order whatever order they came in", () => {
+    const names = ["b", "a", "cc:1", "cc", "B", "aa:z"];
+    const forward = replayManifestOf(Object.fromEntries(names.map((name) => [name, digest("a")])));
+    const backward = replayManifestOf(
+      Object.fromEntries([...names].reverse().map((name) => [name, digest("a")])),
+    );
+    const unpinned = replayManifestOf({}, Object.fromEntries(names.map((name) => [name, "why"])));
+
+    expect(Object.keys(forward.parts)).toEqual(["B", "a", "aa:z", "b", "cc", "cc:1"]);
+    expect(Object.keys(backward.parts)).toEqual(Object.keys(forward.parts));
+    expect(Object.keys(unpinned.unpinned)).toEqual(["B", "a", "aa:z", "b", "cc", "cc:1"]);
+  });
+});
+
 describe("portablePartName: the same names on every OS", () => {
   it.each([
     "code:desk-agent",
@@ -122,6 +162,65 @@ describe("invalidationsOf: why a recorded manifest is not the manifest of now", 
       ["removed", "@agboss/core version removed: core"],
       ["changed", "model settings changed: refunds-workflow/agent:desk-agent"],
       ["added", "knowledge-base data added: docs"],
+    ]);
+  });
+
+  it("every kind of part has its label, and one with no kind or an unknown one is a dependency", () => {
+    const labels: Record<string, string> = {
+      code: "code",
+      tool: "tool implementation",
+      guardrail: "guardrail",
+      policy: "PII or guardrail policy",
+      prompt: "prompt",
+      model: "model settings",
+      endpoint: "transport endpoint",
+      core: "@agboss/core version",
+      lockfile: "dependency lockfile",
+      tsconfig: "tsconfig",
+      rag: "knowledge-base data",
+      mode: "tool eval mode",
+      file: "file content",
+      judge: "judge",
+      input: "input",
+    };
+    const none = replayManifestOf({});
+
+    for (const [kind, label] of Object.entries(labels))
+      expect(
+        invalidationsOf(none, replayManifestOf({ [`${kind}:x`]: digest("a") }))[0]?.message,
+      ).toBe(`${label} added: x`);
+    expect(invalidationsOf(none, replayManifestOf({ "other:x": digest("a") }))[0]?.message).toBe(
+      "dependency added: x",
+    );
+    expect(invalidationsOf(none, replayManifestOf({ plain: digest("a") }))[0]?.message).toBe(
+      "dependency added: plain",
+    );
+    expect(invalidationsOf(none, replayManifestOf({ core: digest("a") }))[0]?.message).toBe(
+      "@agboss/core version added: core",
+    );
+  });
+
+  it("the reasons are in code-unit order of the parts, and the text joins them with a semicolon", () => {
+    const before = replayManifestOf({ "tool:b": digest("1"), "tool:a": digest("1") });
+    const now = replayManifestOf({ "tool:b": digest("2"), "tool:a": digest("2") });
+    const found = invalidationsOf(before, now);
+
+    expect(found.map((one) => one.part)).toEqual(["tool:a", "tool:b"]);
+    expect(invalidationText(found)).toBe(
+      "tool implementation changed: a; tool implementation changed: b",
+    );
+    expect(invalidationText([])).toBe("");
+  });
+
+  it("a part only now has, sorting before one only the record has, is listed first", () => {
+    const found = invalidationsOf(
+      replayManifestOf({ "tool:zz": digest("1") }),
+      replayManifestOf({ "tool:aa": digest("1") }),
+    );
+
+    expect(found.map((one) => [one.part, one.change])).toEqual([
+      ["tool:aa", "added"],
+      ["tool:zz", "removed"],
     ]);
   });
 

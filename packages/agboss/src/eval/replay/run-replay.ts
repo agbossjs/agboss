@@ -69,27 +69,30 @@ function replayedOf(stored: EvalRunResult, run: number, recordedAt: string): Eva
 export function runAskOf(ask: RunReplayAsk): ReplayAsk<EvalRunResult> {
   const identity = ask.replay.caseIdentityOf(ask.suite, ask.caseName);
   return {
-    keyParts: {
-      kind: "run",
-      suite: ask.suite,
-      caseName: ask.caseName,
-      caseIdentity: identity ?? "",
-      judge: null,
-      artifacts: null,
-      runIndex: ask.run,
-      variantIndex: ask.variantIndex ?? null,
-      visitNumber: 1,
-      copyNumber: null,
-      itemIndex: null,
-      quorumGroup: null,
-    },
     // a case whose identity cannot be established is never replayed
-    manifest: identity === undefined ? undefined : ask.replay.manifestOfNode(ask.suite),
+    keyParts:
+      identity === undefined
+        ? undefined
+        : {
+            kind: "run",
+            suite: ask.suite,
+            caseName: ask.caseName,
+            caseIdentity: identity,
+            judge: null,
+            artifacts: null,
+            runIndex: ask.run,
+            variantIndex: ask.variantIndex ?? null,
+            visitNumber: 1,
+            copyNumber: null,
+            itemIndex: null,
+            quorumGroup: null,
+          },
+    manifest: ask.replay.manifestOfNode(ask.suite),
     decision: { kind: "run", suite: ask.suite, caseName: ask.caseName, run: ask.run },
     // a recorded value is a live run: an entry that says it was replayed was not written by this code
     payloadOf: (payload) => {
       const read = runResultOf(payload);
-      return read?.isReplayed === true ? undefined : read;
+      return read === undefined || read.isReplayed === true ? undefined : read;
     },
     costOf: (value) => ({
       usd: Number(value.totalUsd),
@@ -107,7 +110,5 @@ export async function runThroughReplay(
   live: () => Promise<EvalRunResult>,
 ): Promise<EvalRunResult> {
   const done = await replayedOrLive(ask.replay, runAskOf(ask), live);
-  return done.isReplayed && done.recordedAt !== undefined
-    ? replayedOf(done.value, ask.run, done.recordedAt)
-    : done.value;
+  return done.isReplayed ? replayedOf(done.value, ask.run, done.recordedAt) : done.value;
 }

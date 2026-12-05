@@ -285,3 +285,180 @@ describe("what is stored of a verdict", () => {
     expect(digestOf({})).not.toBe(digestOf({ isResultTruncated: true }));
   });
 });
+
+describe("the keys and the costs of a verdict", () => {
+  it("a replayed verdict without a cost has none to keep; one with a cost keeps both parts apart; metrics round trip", async () => {
+    const files = store();
+    const replay = sessionOf(files);
+    const costless = (): Promise<EvalCheckResult> =>
+      Promise.resolve(
+        markVerdict({
+          check: "grounded",
+          kind: EvalCheckKind.Judge,
+          status: CheckStatus.Passed,
+          metrics: { score: 0.5, label: "ok", flag: true },
+        }),
+      );
+    await judgeThroughReplay(ask(replay), "grounded", turnOf(), costless);
+
+    const again = await judgeThroughReplay(ask(replay), "grounded", turnOf(), costless);
+    const onlyUsd = markVerdict({ ...(await costless()), spentUsd: usd(0.5) });
+    await judgeThroughReplay(ask(replay, 2), "grounded", turnOf(), () => Promise.resolve(onlyUsd));
+    const second = await judgeThroughReplay(ask(replay, 2), "grounded", turnOf(), costless);
+    const onlyTokens = markVerdict({ ...(await costless()), spentTokens: 9 });
+    await judgeThroughReplay(ask(replay, 3), "grounded", turnOf(), () =>
+      Promise.resolve(onlyTokens),
+    );
+    const third = await judgeThroughReplay(ask(replay, 3), "grounded", turnOf(), costless);
+
+    expect(again).toStrictEqual({
+      check: "grounded",
+      kind: EvalCheckKind.Judge,
+      status: CheckStatus.Passed,
+      metrics: { score: 0.5, label: "ok", flag: true },
+      isReplayed: true,
+    });
+    expect(Object.keys(second)).toContain("replayedUsd");
+    expect(Object.keys(second)).not.toContain("replayedTokens");
+    expect(Object.keys(third)).toContain("replayedTokens");
+    expect(Object.keys(third)).not.toContain("replayedUsd");
+  });
+
+  it("the decision of a verdict names its suite, case, run and judge, and what the replay saved", async () => {
+    const files = store();
+    const replay = sessionOf(files);
+    await judgeThroughReplay(ask(replay), "grounded", turnOf(), () =>
+      Promise.resolve(verdict(true)),
+    );
+    await judgeThroughReplay(ask(replay), "grounded", turnOf(), () =>
+      Promise.resolve(verdict(true)),
+    );
+
+    expect(replay.decisions).toEqual([
+      {
+        kind: "judge",
+        suite: "desk-eval-suite",
+        caseName: "refund",
+        run: 1,
+        judge: "grounded",
+        outcome: "live",
+        reason: "absent",
+      },
+      {
+        kind: "judge",
+        suite: "desk-eval-suite",
+        caseName: "refund",
+        run: 1,
+        judge: "grounded",
+        outcome: "replayed",
+        savedUsd: 0.25,
+        savedTokens: 400,
+      },
+    ]);
+  });
+
+  it("a verdict with only a token cost saves no money, and one with only money saves no tokens", async () => {
+    const files = store();
+    const replay = sessionOf(files);
+    const tokens = markVerdict({
+      check: "grounded",
+      kind: EvalCheckKind.Judge,
+      status: CheckStatus.Passed,
+      spentTokens: 5,
+    });
+    await judgeThroughReplay(ask(replay), "grounded", turnOf(), () => Promise.resolve(tokens));
+    await judgeThroughReplay(ask(replay), "grounded", turnOf(), () => Promise.resolve(tokens));
+
+    expect(replay.decisions.at(-1)).toMatchObject({ savedUsd: 0, savedTokens: 5 });
+  });
+
+  it("the key holds the variant when there is one", async () => {
+    const files = store();
+    const replay = sessionOf(files);
+    const live = (): Promise<EvalCheckResult> => Promise.resolve(verdict(true));
+    await judgeThroughReplay(ask(replay), "grounded", turnOf(), live);
+
+    await judgeThroughReplay({ ...ask(replay), variantIndex: 1 }, "grounded", turnOf(), live);
+
+    expect(replay.decisions.map((one) => one.outcome)).toEqual(["live", "live"]);
+  });
+});
+
+describe("what the judge was shown, as a digest", () => {
+  const digestOf = (turn: JudgedTurn) => judgedArtifactsDigestOf(turn);
+
+  it("is defined for a turn that ended at no finish, and differs from one that did", () => {
+    const none = digestOf(turnOf({ finish: undefined }));
+
+    expect(none).toMatch(/^[0-9a-f]{64}$/u);
+    expect(none).not.toBe(digestOf(turnOf()));
+  });
+
+  it("follows the iteration and the error code of a tool call, and each field of a retrieval", () => {
+    const base = digestOf(turnOf({ toolCalls: [callOf()] }));
+    const withIteration = (iteration: number | undefined) =>
+      digestOf(
+        turnOf({
+          toolCalls: [
+            callOf({
+              step: asFixture<ToolCallRecord["step"]>({
+                component: { name: "get-order-tool" },
+                nodeId: "get-order-tool",
+                visitNumber: 1,
+                toolLoopIteration: iteration,
+              }),
+            }),
+          ],
+        }),
+      );
+    const retrieval = (over: Record<string, unknown>) =>
+      digestOf(
+        turnOf({
+          retrievals: [
+            asFixture<JudgedTurn["retrievals"][number]>({
+              rag: "docs",
+              query: "q",
+              results: [],
+              mode: RagCallMode.Tool,
+              agent: "desk",
+              ...over,
+            }),
+          ],
+        }),
+      );
+
+    expect(withIteration(1)).toBe(base);
+    expect(withIteration(2)).not.toBe(base);
+    expect(withIteration(undefined)).not.toBe(base);
+    expect(digestOf(turnOf({ toolCalls: [callOf({ error: { code: "x" } })] }))).not.toBe(
+      digestOf(turnOf({ toolCalls: [callOf({ error: { code: "y" } })] })),
+    );
+    expect(digestOf(turnOf({ toolCalls: [callOf({ error: { code: "x" } })] }))).not.toBe(base);
+    const plain = retrieval({});
+    expect(plain).toMatch(/^[0-9a-f]{64}$/u);
+    expect(plain).not.toBe(digestOf(turnOf()));
+    expect(retrieval({ callId: "c1" })).not.toBe(retrieval({ callId: "c2" }));
+    for (const change of [
+      { rag: "other" },
+      { query: "other" },
+      { results: [{ id: "1", source: "s", text: "t", score: 1 }] },
+      { mode: RagCallMode.Context },
+      { agent: "other" },
+      { callId: "c1" },
+    ])
+      expect(retrieval(change), JSON.stringify(change)).not.toBe(plain);
+  });
+});
+
+describe("a failure that is not an uncanonical value", () => {
+  it("is not hidden: the digest throws it", () => {
+    const hostile = turnOf();
+    Object.defineProperty(hostile, "task", {
+      get: () => {
+        throw new Error("boom");
+      },
+    });
+
+    expect(() => judgedArtifactsDigestOf(hostile)).toThrow("boom");
+  });
+});

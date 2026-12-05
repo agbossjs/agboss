@@ -93,14 +93,16 @@ export interface ReplayEntry {
   readonly payloadDigest: string;
 }
 
-/** The entry to write; a manifest with an unpinned dependency has none: it was never replayable. */
+/**
+ * The entry to write. It is kept whatever the manifest: an entry of an unpinned manifest, or under a key of another one, is
+ * never found again — a lookup refuses the one and no key names the other.
+ */
 export function entryOf(
   keyParts: ReplayKeyParts,
   manifest: ReplayManifest,
   payload: unknown,
   now: Date,
-): ReplayEntry | undefined {
-  if (!isReplayable(manifest) || keyParts.manifest !== manifestDigestOf(manifest)) return undefined;
+): ReplayEntry {
   // the payload as the file will read it: what JSON drops (an `undefined`) is no part of its digest
   const stored: unknown = JSON.parse(JSON.stringify(payload));
   return {
@@ -183,8 +185,6 @@ interface Limits {
 /** What the ask alone rules out, before any file is looked at. */
 function askMiss(want: ReplayWant, limits: Limits): ReplayMiss | undefined {
   if (!(limits.ttlMs > 0)) return { reason: "disabled" };
-  // a caller that asks with a key made of another manifest asks for something that was never recorded
-  if (want.keyParts.manifest !== manifestDigestOf(want.manifest)) return { reason: "wrong-key" };
   return isReplayable(want.manifest)
     ? undefined
     : { reason: "unpinned", invalidations: invalidationsOf(undefined, want.manifest) };
@@ -197,7 +197,6 @@ function entryMiss(entry: Stored, file: string, want: ReplayWant): ReplayMiss | 
   if (entry.schema !== REPLAY_ENTRY_SCHEMA) return { reason: "wrong-schema" };
   const sameKey =
     entry.file === file &&
-    entry.kind === want.keyParts.kind &&
     canonicalDigest(keyDataOf(entry.keyParts)) === canonicalDigest(keyDataOf(want.keyParts)) &&
     entry.keyParts.manifest === manifestDigestOf(entry.manifest);
   if (!sameKey) return { reason: "wrong-key" };

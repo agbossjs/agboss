@@ -77,7 +77,9 @@ export interface EvalReplay {
 
 /** What is asked of the session for one value. */
 export interface ReplayAsk<T> {
-  readonly keyParts: Omit<ReplayKeyParts, "manifest" | "profile" | "chaos" | "clockEpoch">;
+  /** What the value is keyed by besides the session's and the manifest; `undefined`: it cannot be keyed, it is live. */
+  readonly keyParts:
+    Omit<ReplayKeyParts, "manifest" | "profile" | "chaos" | "clockEpoch"> | undefined;
   readonly manifest: ReplayManifest | undefined;
   readonly decision: Pick<ReplayDecision, "kind" | "suite" | "caseName" | "run" | "judge">;
   /** The stored payload as a `T`; `undefined` for one that is not. */
@@ -90,19 +92,29 @@ export interface ReplayAsk<T> {
 
 type Decided = Omit<ReplayDecision, "kind" | "suite" | "caseName" | "run" | "judge">;
 
-/** What the cache says of one value asked for now. */
-interface Looked<T> {
+/** What `replayedOrLive` gives: the value, and when it was recorded when it is a replay. */
+export type Replayed<T> =
+  | { readonly value: T; readonly isReplayed: true; readonly recordedAt: string }
+  | { readonly value: T; readonly isReplayed: false };
+
+/** Where a value is kept: its key, its file and the manifest it rests on. */
+interface Asked {
   readonly keyParts: ReplayKeyParts;
   readonly file: string;
   readonly manifest: ReplayManifest;
-  readonly found: ReplayLookup<T>;
 }
 
-/** The ask's key and the lookup of it, for a session that reads; `undefined` when it cannot (no ttl, no manifest). */
-function lookedUp<T>(replay: EvalReplay, ask: ReplayAsk<T>): Looked<T> | Decided {
+type Miss = Extract<ReplayLookup<never>, { readonly kind: "miss" }>;
+
+/** The ask's key and the lookup of it, for a session that reads; a decision when it cannot (no ttl, no key, no manifest). */
+function lookedUp<T>(
+  replay: EvalReplay,
+  ask: ReplayAsk<T>,
+): { readonly asked: Asked; readonly found: ReplayLookup<T> } | Decided {
   const { manifest } = ask;
   if (!(replay.ttlMs > 0)) return { outcome: "live", reason: "disabled" };
-  if (manifest === undefined) return { outcome: "live", reason: "unpinned" };
+  if (manifest === undefined || ask.keyParts === undefined)
+    return { outcome: "live", reason: "unpinned" };
   const keyParts: ReplayKeyParts = {
     ...ask.keyParts,
     profile: replay.profile ?? null,
@@ -118,15 +130,14 @@ function lookedUp<T>(replay: EvalReplay, ask: ReplayAsk<T>): Looked<T> | Decided
     { now: replay.now(), ttlMs: replay.ttlMs },
     ask.payloadOf,
   );
-  return { keyParts, file, manifest, found };
+  return { asked: { keyParts, file, manifest }, found };
 }
 
-const isLooked = <T>(value: Looked<T> | Decided): value is Looked<T> => "keyParts" in value;
+const isDecision = (value: object): value is Decided => "outcome" in value;
 
 /** Why a miss is a miss: the dependency that changed since the last recording when there is one, else the miss's own reason. */
-function missOf<T>(replay: EvalReplay, looked: Looked<T>): Decided {
-  const { keyParts, manifest, found } = looked;
-  if (found.kind === "hit") throw new Error("a hit is no miss");
+function missOf(replay: EvalReplay, asked: Asked, found: Miss): Decided {
+  const { keyParts, manifest } = asked;
   const last = lastManifestOf(
     replay.store.read(replayLastFileOf(keyParts.kind, keyParts.suite, keyParts.judge)),
     keyParts.kind,
@@ -146,12 +157,11 @@ function missOf<T>(replay: EvalReplay, looked: Looked<T>): Decided {
  */
 export function previewOf<T>(replay: EvalReplay, ask: ReplayAsk<T>): Decided {
   const looked = lookedUp(replay, ask);
-  if (!isLooked(looked)) return looked;
-  if (looked.found.kind === "hit") {
-    const saved = ask.costOf(looked.found.payload);
-    return { outcome: "replayed", savedUsd: saved.usd, savedTokens: saved.tokens };
-  }
-  return missOf(replay, looked);
+  if (isDecision(looked)) return looked;
+  const { found, asked } = looked;
+  if (found.kind === "miss") return missOf(replay, asked, found);
+  const saved = ask.costOf(found.payload);
+  return { outcome: "replayed", savedUsd: saved.usd, savedTokens: saved.tokens };
 }
 
 /**
@@ -163,22 +173,22 @@ export async function replayedOrLive<T>(
   replay: EvalReplay,
   ask: ReplayAsk<T>,
   live: () => Promise<T>,
-): Promise<{ readonly value: T; readonly isReplayed: boolean; readonly recordedAt?: string }> {
+): Promise<Replayed<T>> {
   const decide = (more: Decided): void => {
     replay.decisions.push({ ...ask.decision, ...more });
   };
   const looked = lookedUp(replay, ask);
-  if (!isLooked(looked)) {
+  if (isDecision(looked)) {
     decide(looked);
     return { value: await live(), isReplayed: false };
   }
-  const { found, keyParts, file, manifest } = looked;
+  const { found, asked } = looked;
   if (found.kind === "hit") {
     const saved = ask.costOf(found.payload);
     decide({ outcome: "replayed", savedUsd: saved.usd, savedTokens: saved.tokens });
     return { value: found.payload, isReplayed: true, recordedAt: found.recordedAt };
   }
-  const why = missOf(replay, looked);
+  const why = missOf(replay, asked, found);
   const value = await live();
   // a manifest with an unpinned dependency was never replayable: nothing is recorded, and the reason stays "unpinned"
   if (found.reason === "unpinned") {
@@ -189,9 +199,9 @@ export async function replayedOrLive<T>(
     decide({ ...why, reason: "not-recorded" });
     return { value, isReplayed: false };
   }
+  const { keyParts, file, manifest } = asked;
   const entry = entryOf(keyParts, manifest, value, replay.now());
   try {
-    if (entry === undefined) throw new Error("not replayable");
     replay.store.write(file, entry);
     replay.store.write(replayLastFileOf(keyParts.kind, keyParts.suite, keyParts.judge), {
       schema: entry.schema,

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { canonicalDigest } from "../../trust/canonical.js";
+import { canonicalDigest, SurfaceError } from "../../trust/canonical.js";
 import { storedUsd } from "../../finops/cost-report.js";
 import { usd } from "../../units/index.js";
 import { CheckStatus } from "../suite/checks.js";
@@ -57,8 +57,10 @@ export function judgedArtifactsDigestOf(turn: JudgedTurn): string | undefined {
       })),
       history: turn.history,
     });
-  } catch {
-    return undefined;
+  } catch (error) {
+    // a value the canonical form cannot say has no digest; any other failure is not hidden
+    if (error instanceof SurfaceError) return undefined;
+    throw error;
   }
 }
 
@@ -110,28 +112,29 @@ export async function judgeThroughReplay(
 ): Promise<EvalCheckResult> {
   const artifacts = judgedArtifactsDigestOf(turn);
   const { replay } = ask;
-  const manifest =
-    artifacts === undefined || replay.caseIdentityOf(ask.suite, ask.caseName) === undefined
-      ? undefined
-      : replay.manifestOfJudge(ask.suite, judge);
+  const identity = replay.caseIdentityOf(ask.suite, ask.caseName);
+  // what cannot be keyed — a case or a turn with no identity — is never replayed
+  const isKeyed = artifacts !== undefined && identity !== undefined;
   const done = await replayedOrLive(
     replay,
     {
-      keyParts: {
-        kind: "judge",
-        suite: ask.suite,
-        caseName: ask.caseName,
-        caseIdentity: replay.caseIdentityOf(ask.suite, ask.caseName) ?? "",
-        judge,
-        artifacts: artifacts ?? null,
-        runIndex: ask.run,
-        variantIndex: ask.variantIndex ?? null,
-        visitNumber: null,
-        copyNumber: null,
-        itemIndex: null,
-        quorumGroup: null,
-      },
-      manifest,
+      keyParts: isKeyed
+        ? {
+            kind: "judge",
+            suite: ask.suite,
+            caseName: ask.caseName,
+            caseIdentity: identity,
+            judge,
+            artifacts,
+            runIndex: ask.run,
+            variantIndex: ask.variantIndex ?? null,
+            visitNumber: null,
+            copyNumber: null,
+            itemIndex: null,
+            quorumGroup: null,
+          }
+        : undefined,
+      manifest: isKeyed ? replay.manifestOfJudge(ask.suite, judge) : undefined,
       decision: { kind: "judge", suite: ask.suite, caseName: ask.caseName, run: ask.run, judge },
       payloadOf: storedVerdictOf,
       costOf: (value) => ({ usd: Number(value.spentUsd ?? 0), tokens: value.spentTokens ?? 0 }),
