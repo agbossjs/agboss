@@ -21,6 +21,9 @@ import {
 } from "../../src/graph/agent-loop/model-pii.js";
 import { attemptOf } from "../../src/graph/agent-loop/answer-stream.js";
 import { reportNodeEvent } from "../../src/flow/observers/execution-event.js";
+import type { AgentLoopDeps } from "../../src/graph/agent-loop/deps.js";
+import { ModelSnapshotMismatchError } from "../../src/flow/runtime/hold-errors.js";
+import { asFixture } from "../helpers/as-fixture.js";
 
 vi.mock("../../src/graph/agent-loop/answer-stream.js", async (original) => ({
   ...(await original<typeof import("../../src/graph/agent-loop/answer-stream.js")>()),
@@ -576,5 +579,57 @@ describe("#1366: what the observer hears of a model call", () => {
     await node(stateOf(), undefined);
 
     expect(attempt.end).toHaveBeenCalledOnce();
+  });
+});
+
+describe("#1461: a reply from another model snapshot than the attested one", () => {
+  const mismatch = new ModelSnapshotMismatchError({
+    slot: "s",
+    sealed: "snap-1",
+    served: "snap-2",
+  });
+
+  /** The node with a snapshot guard that answers `held`, and the replies the guard was asked about. */
+  const guarded = (held: ModelSnapshotMismatchError | undefined) => {
+    const parts = setup();
+    const snapshotGuard = vi.fn((_response: unknown) => held);
+    const node = makeModelNode(asFixture<AgentLoopDeps>({ ...parts.deps, snapshotGuard }));
+    return { ...parts, node, snapshotGuard };
+  };
+
+  it("is retracted and held: the guard's own error, after the call's spend is counted, before any move is made of it", async () => {
+    const { node, attempt, budgets, snapshotGuard } = guarded(mismatch);
+
+    const failure = await node(stateOf(), undefined).catch((e: unknown) => e);
+
+    expect(failure).toBe(mismatch);
+    expect(snapshotGuard).toHaveBeenCalledOnce();
+    expect(snapshotGuard.mock.calls[0]?.[0]).toBeInstanceOf(AIMessage);
+    expect(attempt.discard).toHaveBeenCalledExactlyOnceWith(
+      StreamDiscardReason.ModelSnapshotMismatch,
+    );
+    expect(budgets.tally).toHaveBeenCalledOnce();
+    expect(budgets.tally.mock.calls[0]?.[0].map((u) => u.costUsd)).toEqual([0.125, 0.25]);
+    expect(outgoingMove).not.toHaveBeenCalled();
+  });
+
+  it("an agent with no stream of its answer is held all the same, with the guard's error", async () => {
+    const { node } = guarded(mismatch);
+    vi.mocked(attemptOf).mockReturnValue(undefined);
+
+    const failure = await node(stateOf(), undefined).catch((e: unknown) => e);
+
+    expect(failure).toBe(mismatch);
+  });
+
+  it("a reply the guard lets through is kept: nothing is retracted for it and the move is made", async () => {
+    const { node, attempt, snapshotGuard } = guarded(undefined);
+
+    const out = await node(stateOf(), undefined);
+
+    expect(snapshotGuard).toHaveBeenCalledOnce();
+    expect(attempt.discard).not.toHaveBeenCalled();
+    expect(outgoingMove).toHaveBeenCalledOnce();
+    expect(out).toMatchObject({ modelCalls: 1 });
   });
 });
