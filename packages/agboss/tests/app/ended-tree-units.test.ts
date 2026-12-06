@@ -10,7 +10,15 @@ import { ExecutionCancelledError } from "../../src/core/errors.js";
 import { ExecutionStoppedError } from "../../src/app/lease-stopped.js";
 import { ExecutionStatus } from "../../src/app/types.js";
 import type { AppDeps } from "../../src/app/app-deps.js";
-import { endedWithoutPass, type EndedTreeParts } from "../../src/app/ended-tree.js";
+import {
+  endedWithoutPass,
+  assertUndoReadable,
+  undoBlockedError,
+  type EndedTreeParts,
+} from "../../src/app/ended-tree.js";
+import { InterruptKind } from "../../src/app/interrupt-requests.js";
+import { ExecutionError } from "../../src/core/error-families/run-errors.js";
+import { asFixture } from "../helpers/as-fixture.js";
 
 vi.mock("../../src/app/compensation/root-unwind.js", () => ({
   markTreeUnwinding: () => {
@@ -256,5 +264,53 @@ describe("#633: endedWithoutPass", () => {
     await endedWithoutPass(parts, STATE, end());
 
     expect(kept.unwound).toBe(1);
+  });
+});
+
+describe("#1458: the cancel of a tree whose checkpoint no key opens is refused up front", () => {
+  const deps: AppDeps = asFixture<AppDeps>({});
+
+  it.each([
+    { name: "no command", command: undefined, isUnreadable: true, isRefused: true },
+    { name: "an empty command", command: {}, isUnreadable: true, isRefused: true },
+    {
+      name: "a cancel",
+      command: { kind: InterruptKind.Cancel },
+      isUnreadable: true,
+      isRefused: true,
+    },
+    {
+      name: "a stop, which undoes nothing and is not asked",
+      command: { kind: InterruptKind.Stop },
+      isUnreadable: true,
+      isRefused: false,
+    },
+    {
+      name: "a cancel of a readable checkpoint",
+      command: { kind: InterruptKind.Cancel },
+      isUnreadable: false,
+      isRefused: false,
+    },
+    { name: "no command, readable", command: undefined, isUnreadable: false, isRefused: false },
+  ])("$name: refused = $isRefused", async ({ command, isUnreadable, isRefused }) => {
+    kept.isUnreadable = isUnreadable;
+
+    const outcome = await assertUndoReadable(deps, STATE, command).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    kept.isUnreadable = false;
+
+    if (isRefused) expect(outcome).toBeInstanceOf(ExecutionError.HoldUndoBlocked);
+    else expect(outcome).toBeUndefined();
+  });
+
+  it("names the run and what to do, and says nothing of any value", () => {
+    const error = undoBlockedError(STATE);
+
+    expect(error).toBeInstanceOf(ExecutionError.HoldUndoBlocked);
+    expect(error.message).toBe(
+      "execution root-1 cannot be cancelled: its checkpoint cannot be unsealed, so its undo cannot be read — restore the PII secret and cancel again, or stop it (app.stop)",
+    );
   });
 });
