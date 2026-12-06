@@ -64,6 +64,10 @@ describe("the built-ins", () => {
     expect(files.maxFileSize).toBe(DEFAULT_FILE_LIMITS.maxFileSize);
     expect(files.allowedMediaTypes).toEqual([...DEFAULT_FILE_LIMITS.allowedMediaTypes]);
     expect(files.isTypesExplicit).toBe(false);
+    expect(Object.hasOwn(files, "transcriptionMaxTokens")).toBe(false);
+    expect(
+      resolvedFilesOf(levels({ defaults: { transcriptionMaxTokens: 512 } })).transcriptionMaxTokens,
+    ).toBe(512);
   });
 
   it("a PII policy makes the transcription the default view", () => {

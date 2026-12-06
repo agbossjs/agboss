@@ -172,6 +172,48 @@ describe("an agent's files of its sources", () => {
     expect(files?.answerFiles).toBe(AnswerFiles.SeenInVisit);
   });
 
+  it("a workflow declared with no defaults object at all still resolves the built-ins", () => {
+    @Agent({
+      name: "bare-defaults-agent",
+      description: "Reads",
+      prompt: inline("Read."),
+      model: "local/reader",
+      input: { bundle: BundleDto },
+      files: ModelFiles.of({}),
+    })
+    class BareDefaultsAgent {}
+
+    @WorkflowStart({ name: "bare-defaults-start", description: "A bundle", input: BundleDto })
+    class BareDefaultsStart {}
+
+    @WorkflowFinish({
+      name: "bare-defaults-finish",
+      description: "Done",
+      output: WorkflowFinishTextDto,
+    })
+    class BareDefaultsFinish {}
+
+    @Workflow({
+      name: "bare-defaults-workflow",
+      version: "1.0.0",
+      historyTtl: Ttl.Forever,
+      flow: [onStart(BareDefaultsStart).toAgent(BareDefaultsAgent).toFinish(BareDefaultsFinish)],
+    })
+    class BareDefaultsWorkflow {}
+
+    const agent = agentMetaOf(BareDefaultsAgent);
+    const files = agentFilesOf(agent, {
+      owner: undefined,
+      workflow: BareDefaultsWorkflow,
+      agents: [agent],
+      pii: { byElement: new Map() },
+      options: ComponentOptions.none,
+    });
+
+    expect(files?.maxFiles).toBe(5);
+    expect(files?.views).toEqual([FileView.Original]);
+  });
+
   it("the workflow's declared defaults over the owner's, the agent's own over both", () => {
     const mini = miniWorkflow(ModelFiles.of({ maxFileSize: kilobytes(2) }), {
       files: { maxFiles: 3 },

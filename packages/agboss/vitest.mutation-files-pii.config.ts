@@ -18,7 +18,9 @@ export default defineConfig({
       "tests/pii/*.test.ts",
       // #1401: the sealed checkpoint and the piiSecret rule
       "tests/app/sealed-checkpointer.test.ts",
+      "tests/app/sealed-checkpointer-units.test.ts",
       "tests/application/pii-secret-durable.test.ts",
+      "tests/application/sealed-infrastructure.test.ts",
       "tests/run/file-processors-hash.test.ts",
       // #1356: the inline offload
       "tests/config/file-policies-shelf.test.ts",
