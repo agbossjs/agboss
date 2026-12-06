@@ -124,7 +124,7 @@ export function removeLeftovers(
   const warnings: SkillsWarning[] = [];
   for (const folder of [join(root, ".agents"), join(root, CLAUDE_SKILLS_ROOT)]) {
     for (const path of leftoversIn(folder)) {
-      if (!isIdle(Date.now() - statSync(path).mtime.getTime())) continue;
+      if (!isIdle(Date.now() - Math.round(statSync(path).mtimeMs))) continue;
       const owner = leftoverOwner(basename(path), names);
       const owned = bundle.filter((skill) => owner === undefined || skill.name === owner);
       const lives = owned.flatMap((skill) => [

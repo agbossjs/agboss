@@ -14,11 +14,11 @@ import {
 export const SEEN_MARKER = "seen-future";
 
 /**
- * Whole-millisecond mtime (`Stats.mtime`, matching `Date.now()` and `new Date(ms)`). `Stats.mtimeMs`
+ * Whole-millisecond mtime, rounded (matching `Date.now()` and the `new Date(Math.round(ms))` writers). `Stats.mtimeMs`
  * carries sub-millisecond fractions — and on Node 22 `futimesSync` with `new Date(ms)` truncates
  * ~half of timestamps to `ms - 0.001` — which would otherwise shift whole-ms age and skew bounds.
  */
-export const mtimeOf = (path: string): number => lstatSync(path).mtime.getTime();
+export const mtimeOf = (path: string): number => Math.round(lstatSync(path).mtimeMs);
 
 /**
  * How long ago `path` was last written, signed (negative: the time lies ahead); undefined when it

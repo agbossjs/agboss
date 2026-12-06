@@ -39,7 +39,7 @@ function markerAge(marker: string, print: string, clock: LockClock): number {
     const seen = lstatSync(marker, { throwIfNoEntry: false });
     if (seen?.isFile() === true) {
       const [text, written] = readFileSync(marker, "utf8").split("\n");
-      const wallAge = clock.wall() - seen.mtime.getTime();
+      const wallAge = clock.wall() - Math.round(seen.mtimeMs);
       const monoAge = written === undefined ? NaN : clock.mono() - Number(written);
       if (text === print && wallAge >= -SKEW_MS && monoAge >= 0)
         return Math.max(0, Math.min(wallAge, monoAge));
