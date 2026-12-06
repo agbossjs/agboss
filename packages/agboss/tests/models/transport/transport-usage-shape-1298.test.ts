@@ -134,7 +134,12 @@ describe("#1298 AC1: a stream's settled usage is checked before the breaker is t
       const { error, told, released } = await consumedWith({ usage: USAGE, cost });
 
       expect(error).toBeInstanceOf(ConfigError.ModelCost);
-      expect(error).toMatchObject({ code: "config.model-cost", field: "cost" });
+      expect(error).toMatchObject({
+        code: "config.model-cost",
+        field: "cost",
+        message:
+          "p: stream(request).result reported a cost that is no amount (a finite, non-negative number)",
+      });
       expect(told).toEqual([]);
       expect(released).toEqual([0]);
     },
@@ -203,6 +208,9 @@ describe("#1298 AC2: complete()'s response is checked the same way", () => {
     "a cost that is %s is ConfigError.ModelCost, as a stream's is",
     (_name, cost) => {
       expect(() => aiMessageOf(response({ cost }), "m", "p")).toThrow(ConfigError.ModelCost);
+      expect(() => aiMessageOf(response({ cost }), "m", "p")).toThrow(
+        "p: complete(request) reported a cost that is no amount (a finite, non-negative number)",
+      );
     },
   );
 
@@ -231,9 +239,13 @@ describe("#1298 AC2: complete()'s response is checked the same way", () => {
     expect(
       aiMessageOf(response({ usage: left }), "m", "p").usage_metadata?.input_token_details,
     ).toEqual({ cache_read: 0, cache_creation: 0 });
-    for (const [, bad] of BAD_TOKENS.filter(([name]) => name !== "null"))
+    for (const [, bad] of BAD_TOKENS.filter(([name]) => name !== "null")) {
       expect(() =>
         aiMessageOf(response({ usage: { ...USAGE, cacheReadTokens: bad } }), "m", "p"),
       ).toThrow(ConfigError.ModelProvider);
+      expect(() =>
+        aiMessageOf(response({ usage: { ...USAGE, cacheWriteTokens: bad } }), "m", "p"),
+      ).toThrow(ConfigError.ModelProvider);
+    }
   });
 });

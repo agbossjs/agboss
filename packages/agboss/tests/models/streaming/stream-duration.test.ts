@@ -7,7 +7,10 @@
 import { describe, expect, it } from "vitest";
 import { InMemoryDatabase } from "../../../src/infrastructure/in-memory-database.js";
 import { ModelFailure, RetryPolicy } from "../../../src/models/index.js";
-import { StreamTooLongError } from "../../../src/models/calls/event-stream-guard.js";
+import {
+  StreamStalledError,
+  StreamTooLongError,
+} from "../../../src/models/calls/event-stream-guard.js";
 import { failureOfError } from "../../../src/models/model-failure.js";
 import { resilientFetch } from "../../../src/models/resilient-fetch.js";
 import { VirtualClock } from "../../../src/testing/clock.js";
@@ -87,6 +90,35 @@ const failureOf = (promise: Promise<unknown>): Promise<unknown> =>
     (error: unknown) => error,
   );
 
+/** A server that writes `chunksBeforeStall` chunks every `gap` ms, then never writes again. */
+function trickleThenStall(
+  clock: VirtualClock,
+  gap: number,
+  chunksBeforeStall: number,
+  seen: { cancelled: number },
+): typeof fetch {
+  return () => {
+    let written = 0;
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (written === chunksBeforeStall) {
+          await new Promise<void>(() => undefined);
+          return;
+        }
+        await clock.sleep(milliseconds(gap));
+        written += 1;
+        controller.enqueue(encoder.encode(delta(`c${String(written)}`)));
+      },
+      cancel() {
+        seen.cancelled += 1;
+      },
+    });
+    return Promise.resolve(
+      new Response(body, { headers: { "content-type": "text/event-stream" } }),
+    );
+  };
+}
+
 describe("#1462: maxStreamDuration bounds a streamed answer in total", () => {
   it("a trickle with a chunk every 10 s (never 20 s quiet) fails as a timeout at the ceiling, once, never retried", async () => {
     const clock = new VirtualClock();
@@ -112,4 +144,37 @@ describe("#1462: maxStreamDuration bounds a streamed answer in total", () => {
     expect(text).toContain('"c5"');
     expect(seen.cancelled).toBe(0);
   });
+
+  it.each([
+    [
+      "stall arrives while ceiling still has room (totalLeft > stallLeft)",
+      1,
+      StreamStalledError,
+      "the model's stream stalled: no data for 20000 ms",
+    ],
+    [
+      "ceiling and stall expire at the exact same instant (totalLeft === stallLeft)",
+      4,
+      StreamTooLongError,
+      "the model's stream ran past its 60000 ms ceiling",
+    ],
+  ] as const)(
+    "distinguishes stall from ceiling when %s",
+    async (_caseName, chunksBeforeStall, expectedClass, expectedMessage) => {
+      const clock = new VirtualClock();
+      const seen = { cancelled: 0 };
+      const { call, breaker } = clientOf(
+        clock,
+        trickleThenStall(clock, 10_000, chunksBeforeStall, seen),
+        minutes(1),
+      );
+
+      const failure = await advanceUntil(clock, failureOf(call()), seconds(1), 120);
+
+      expect(failure).toBeInstanceOf(expectedClass);
+      expect((failure as Error).message).toBe(expectedMessage);
+      expect(seen.cancelled).toBe(1);
+      expect(await breaker.isOpen()).toBe(true);
+    },
+  );
 });

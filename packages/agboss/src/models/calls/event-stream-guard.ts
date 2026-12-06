@@ -88,6 +88,20 @@ interface Quiet {
   waited: number;
 }
 
+function waitBoundOf(
+  idle: Idle,
+  waited: number,
+): { readonly delay: number; readonly reason: () => Error } {
+  const stallLeft = idle.timeout - waited;
+  const stalled = (): Error => new StreamStalledError(idle.timeout);
+  const { total } = idle;
+  if (total === undefined) return { delay: stallLeft, reason: stalled };
+  const totalLeft = total.limit - (idle.clock.monotonicNow() - total.startedAt);
+  return totalLeft <= stallLeft
+    ? { delay: totalLeft, reason: () => new StreamTooLongError(total.limit) }
+    : { delay: stallLeft, reason: stalled };
+}
+
 /**
  * One read of the body under the stall bound: the idle timer counts only while this waits for the
  * provider, and a read that brings no progress (a `:` comment) does not restart it: what is left of
@@ -99,21 +113,8 @@ async function readWithin(
   quiet: Quiet,
 ): Promise<Awaited<ReturnType<Reader["read"]>>> {
   if (idle === undefined) return await reader.read();
-  const stallLeft = idle.timeout - quiet.waited;
-  const totalLeft =
-    idle.total === undefined
-      ? Infinity
-      : idle.total.limit - (idle.clock.monotonicNow() - idle.total.startedAt);
-  const { total } = idle;
-  const stall = (): Error =>
-    total !== undefined && totalLeft <= stallLeft
-      ? new StreamTooLongError(total.limit)
-      : new StreamStalledError(idle.timeout);
-  const timer = timeoutOn(
-    idle.clock,
-    Math.max(0, Math.min(stallLeft, totalLeft)) as Milliseconds,
-    stall,
-  );
+  const bound = waitBoundOf(idle, quiet.waited);
+  const timer = timeoutOn(idle.clock, Math.max(0, bound.delay) as Milliseconds, bound.reason);
   const stalled = new Promise<never>((_resolve, reject) => {
     timer.signal.addEventListener("abort", () => {
       reject(timer.signal.reason as Error); // what the timer aborted with, made above

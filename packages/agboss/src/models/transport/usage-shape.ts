@@ -9,11 +9,11 @@ import { ConfigError } from "../../core/error-families/config-errors.js";
 
 /** A token count: a whole, non-negative, safe number — never NaN, Infinity, a fraction, a negative or a text. */
 export const isTokenCount = (value: unknown): value is number =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  Number.isSafeInteger(value) && Number(value) >= 0;
 
 /** A cost the provider reported: left out, or a finite non-negative amount. */
 export const isReportedCost = (value: unknown): boolean =>
-  value === undefined || (typeof value === "number" && Number.isFinite(value) && value >= 0);
+  value === undefined || (Number.isFinite(value) && Number(value) >= 0);
 
 /**
  * Whether `usage` counts input and output tokens as token counts, and its cached-token counts — which a
