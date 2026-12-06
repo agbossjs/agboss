@@ -34,5 +34,5 @@ export const optsOutOfLeaseCheck = (store: object): boolean =>
 /** The reason a store gives for opting out of the atomic lease check (Decision 104): its trimmed text, `undefined` when none or blank. */
 export function leaseCheckReasonOf(store: object): string | undefined {
   const reason = storeDescriptorOf(store).leaseCheckReason?.trim();
-  return reason === undefined || reason === "" ? undefined : reason;
+  return reason === "" ? undefined : reason;
 }

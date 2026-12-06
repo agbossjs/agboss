@@ -7,7 +7,10 @@ import { ExecutionError } from "../../src/core/error-families/run-errors.js";
  * no origin; the entry checks run in their order (name, business key, the key's shape) and a key's
  * join is its own; a result of exactly `maxResultSize` bytes is stored.
  */
+import { EffectErasedError } from "../../src/core/erasure-errors.js";
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
+import { effectKeyIdentityOf } from "../../src/infrastructure/fenced-effect-key.js";
+import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
 import { effectKeyForTesting } from "../../src/testing/contracts/effect-key.js";
 import { storeMismatch } from "../../src/infrastructure/idempotency-errors.js";
 import { describe, expect, it } from "vitest";
@@ -322,6 +325,63 @@ describe("#533: a store beside another lease store", () => {
     expect(error.name).toBe("IdempotencyError.StoreMismatch");
     expect(error.message).toBe(
       "InMemoryFencedEffectRepository checks the leases of InMemoryExecutionLeaseRepository, but the application's leases are in SqliteExecutionLeaseRepository: list the idempotency store of that lease store's database in @Application({ providers })",
+    );
+  });
+});
+
+describe("#1471: erasure and scope keys on the in-memory fenced-effect store", () => {
+  it("records ownerId and threadId on stored rows only when present", async () => {
+    const { database, leases, effects } = storesOn();
+    const lease = await held(leases);
+    const keyed = effectKeyForTesting(keyOf(lease, "with-keys"), {
+      ownerId: "owner-1",
+      threadId: "thread-1",
+    });
+    const bare = keyOf(lease, "without-keys");
+
+    await effects.runOnce(keyed, () => ({ ok: 1 }));
+    await effects.runOnce(bare, () => ({ ok: 2 }));
+
+    const keyedRow = database.fencedEffectResults.get(effectKeyIdentityOf(keyed));
+    const bareRow = database.fencedEffectResults.get(effectKeyIdentityOf(bare));
+    expect(keyedRow).toMatchObject({
+      tenantId: "default",
+      rootExecutionId: "execution-1",
+      ownerId: "owner-1",
+      threadId: "thread-1",
+    });
+    expect(bareRow).toBeDefined();
+    expect(Object.keys(bareRow ?? {})).not.toContain("ownerId");
+    expect(Object.keys(bareRow ?? {})).not.toContain("threadId");
+  });
+
+  it("eraseData tombstones matching rows and refuses subsequent replays with EffectErasedError", async () => {
+    const { leases, effects } = storesOn();
+    const lease = await held(leases);
+    const key = effectKeyForTesting(keyOf(lease, "charge"), {
+      ownerId: "owner-1",
+      threadId: "thread-1",
+    });
+    await effects.runOnce(key, () => ({ chargeId: "ch-1" }));
+
+    const report = await effects.eraseData({
+      jobId: "job-1",
+      scope: { kind: ErasureKind.Owner, tenantId: "default", ownerId: "owner-1" },
+    });
+
+    expect(report.tombstoned).toEqual({ fenced_effect_results: 1 });
+    await expect(effects.runOnce(key, () => ({ chargeId: "ch-2" }))).rejects.toBeInstanceOf(
+      EffectErasedError,
+    );
+  });
+
+  it("refuses any write on a tree marked erased with ExecutionError.Erased", async () => {
+    const { leases, effects } = storesOn();
+    const lease = await held(leases);
+    await leases.markErased({ tenantId: "default", rootExecutionId: "execution-1" });
+
+    await expect(effects.runOnce(keyOf(lease, "after-erase"), () => ({ ok: 1 }))).rejects.toBeInstanceOf(
+      ExecutionError.Erased,
     );
   });
 });
