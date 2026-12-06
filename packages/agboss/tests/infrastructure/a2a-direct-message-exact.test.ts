@@ -9,6 +9,7 @@ import {
   A2ADirectMessageSaveStatus,
   type NewA2ADirectMessage,
 } from "../../src/infrastructure/a2a-direct-message.repository.js";
+import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
 import { InMemoryA2ADirectMessageRepository } from "../../src/infrastructure/in-memory-a2a-direct-message.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { SqliteA2ADirectMessageRepository } from "../../src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.js";
@@ -116,5 +117,54 @@ describe.each(stores)("#1356: the direct-message store %s", (_kind, make) => {
     expect(await store.findByKey(keyOf("edge"))).toBeDefined();
     expect(await store.findByKey(keyOf("other", "orders"))).toBeDefined();
     expect(await store.findByKey(keyOf("flying"))).toBeDefined();
+  });
+
+  it("erases direct messages in the requested owner or tenant scope through eraseData", async () => {
+    const store = make();
+    const alice = message("m-alice");
+    const bob: NewA2ADirectMessage = { ...message("m-bob"), ownerId: "bob", contextId: "ctx-bob" };
+    const otherTenant: NewA2ADirectMessage = { ...message("m-other"), tenantId: "other" };
+    await store.saveIfAbsent(alice);
+    await store.saveIfAbsent(bob);
+    await store.saveIfAbsent(otherTenant);
+
+    const ownerReport = await store.eraseData({
+      jobId: "job-owner",
+      scope: { kind: ErasureKind.Owner, tenantId: "default", ownerId: "alice" },
+    });
+
+    expect(ownerReport).toEqual({
+      erased: { a2a_direct_messages: 1 },
+      tombstoned: {},
+      cleared: {},
+      notSelected: [],
+    });
+    expect(
+      await store.findByKey({ tenantId: "default", ownerId: "alice", messageId: "m-alice" }),
+    ).toBeUndefined();
+    expect(
+      await store.findByKey({ tenantId: "default", ownerId: "bob", messageId: "m-bob" }),
+    ).toBeDefined();
+    expect(
+      await store.findByKey({ tenantId: "other", ownerId: "alice", messageId: "m-other" }),
+    ).toBeDefined();
+
+    const tenantReport = await store.eraseData({
+      jobId: "job-tenant",
+      scope: { kind: ErasureKind.Tenant, tenantId: "default" },
+    });
+
+    expect(tenantReport).toEqual({
+      erased: { a2a_direct_messages: 1 },
+      tombstoned: {},
+      cleared: {},
+      notSelected: [],
+    });
+    expect(
+      await store.findByKey({ tenantId: "default", ownerId: "bob", messageId: "m-bob" }),
+    ).toBeUndefined();
+    expect(
+      await store.findByKey({ tenantId: "other", ownerId: "alice", messageId: "m-other" }),
+    ).toBeDefined();
   });
 });

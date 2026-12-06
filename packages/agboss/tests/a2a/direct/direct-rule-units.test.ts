@@ -22,8 +22,11 @@ import { Injectable, McpServer } from "../../../src/components/decorators.js";
 import { InjectionToken, type Class, type Token } from "../../../src/components/injection.js";
 import { McpServerClient } from "../../../src/components/mcp-client.js";
 import { Port } from "../../../src/components/port.js";
+import type { ServiceEffectClass } from "../../../src/components/service-effect.js";
 import { McpTransport } from "../../../src/config/mcp-server-config.js";
+import { defineEnv } from "../../../src/index.js";
 import { Clock } from "../../../src/infrastructure/clock.js";
+import { FencedEffectRepository } from "../../../src/infrastructure/fenced-effect.repository.js";
 import { messageSkillViolations } from "../../../src/a2a/a2a-message-skill-rule.js";
 import type { ApplicationOptions } from "../../../src/application/application.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
@@ -352,6 +355,11 @@ class ReachBoundStart {}
 
 const READS_TOKEN = new InjectionToken<string>("reads-token", { effect: "reads" });
 const WRITES_TOKEN = new InjectionToken<string>("writes-token", { effect: "writes-external" });
+const READ_TOKEN = new InjectionToken<{ read(): string }>("read-token", { effect: "reads" });
+const WRITE_TOKEN = new InjectionToken<{ send(): void }>("write-token", {
+  effect: "writes-external",
+});
+const EMPTY_ENV = defineEnv({});
 
 @Injectable({ effect: "reads", deps: [Idempotency] })
 class DeclaredReadsService {}
@@ -465,5 +473,163 @@ describe("#1459: declaredEffectOf, trusted statements in effectOf, and effectsOf
       DeclaredWritesPortImpl,
       Idempotency,
     ]);
+  });
+});
+
+@Injectable({ effect: "pure" })
+class PureService {}
+
+@Injectable({ effect: "reads", deps: [Idempotency] })
+class TrustedReaderHidingEffect {}
+
+@Injectable({ effect: "writes-idempotent", reason: "SQL upsert" })
+class IdempotentWriterService {}
+
+@Injectable({ effect: "writes-db", deps: [FencedEffectRepository] })
+class TrustedDbWriterHidingFence {}
+
+@Injectable({ effect: "writes-external" })
+class ExternalWriterService {}
+
+@A2AAgent({ name: "reading-peer-a2a-agent", url: "https://peer.example", effect: "reads" })
+class ReadingA2APeer extends A2AClient {}
+
+@McpServer({
+  name: "reading-mcp-server",
+  transport: McpTransport.Stdio,
+  command: "unused",
+  tools: {},
+  effect: "reads",
+})
+class ReadingMcpServer extends McpServerClient<Record<string, never>> {}
+
+@Port({ effect: "reads" })
+abstract class DeclaredReadingPort {
+  abstract read(): string;
+}
+
+@Port({ effect: "writes-db" })
+abstract class DeclaredWritingPort {
+  abstract write(): void;
+}
+
+abstract class MultiEffectPort {
+  abstract act(): void;
+}
+
+@Injectable({
+  injectAs: [MultiEffectPort],
+  effect: "writes-external",
+  deps: [FencedEffectRepository],
+})
+class DirectEffectPortImpl implements MultiEffectPort {
+  act(): void {
+    return undefined;
+  }
+}
+
+@Injectable({ injectAs: [MultiEffectPort], effect: "reads", deps: [Idempotency] })
+class TrustedReaderPortImpl implements MultiEffectPort {
+  act(): void {
+    return undefined;
+  }
+}
+
+@Injectable({ injectAs: [MultiEffectPort], deps: [Idempotency] })
+class UndeclaredPortImpl implements MultiEffectPort {
+  act(): void {
+    return undefined;
+  }
+}
+
+@Injectable({ deps: [DeclaredReadingPort] })
+class UsesDeclaredReadingPort {}
+
+@Injectable({ deps: [DeclaredWritingPort] })
+class UsesDeclaredWritingPort {}
+
+@Injectable({ deps: [TrustedReaderHidingEffect] })
+class UsesTrustedReader {}
+
+@Injectable({ deps: [TrustedDbWriterHidingFence] })
+class UsesTrustedDbWriter {}
+
+@Injectable({ deps: [MultiEffectPort] })
+class UsesMultiEffectPort {}
+
+@Injectable({ deps: [ReachViaWriter, FencedEffectRepository, RuleA2AAgent, ReachWriter] })
+class UsesManyEffects {}
+
+describe("#1459: declaredEffectOf env/pure/idempotent coverage and injectAs multi-effect reach", () => {
+  it.each<readonly [string, Token, ServiceEffectClass | undefined]>([
+    ["env contract token", EMPTY_ENV, undefined],
+    ["plain data token", REGION, undefined],
+    ["reading token", READ_TOKEN, "reads"],
+    ["writing token", WRITE_TOKEN, "writes-external"],
+    ["undeclared service", ReachHarmless, undefined],
+    ["pure service", PureService, "pure"],
+    ["reading service", TrustedReaderHidingEffect, "reads"],
+    ["idempotent writer service", IdempotentWriterService, "writes-idempotent"],
+    ["db writer service", TrustedDbWriterHidingFence, "writes-db"],
+    ["external writer service", ExternalWriterService, "writes-external"],
+    ["reading A2A peer", ReadingA2APeer, "reads"],
+    ["default A2A peer", RuleA2AAgent, "writes-external"],
+    ["reading MCP server", ReadingMcpServer, "reads"],
+    ["default MCP server", PortMcpServer, "writes-external"],
+    ["declared reading port", DeclaredReadingPort, "reads"],
+    ["declared writing port", DeclaredWritingPort, "writes-db"],
+    ["undecorated class", ReachUndecorated, undefined],
+  ])("declaredEffectOf(%s) returns %s", (_label, token, expected) => {
+    expect(declaredEffectOf(token)).toBe(expected);
+  });
+
+  it("effectOf trusts a declared reading service, port or port implementation without walking its hidden deps", () => {
+    expect(effectOf(UsesTrustedReader, [])).toBeUndefined();
+    expect(effectOf(UsesDeclaredReadingPort, [])).toBeUndefined();
+    expect(effectOf(UsesDeclaredReadingPort, [ReachWritingPortImpl])).toBeUndefined();
+    expect(effectOf(UsesDeclaredWritingPort, [])).toBe(DeclaredWritingPort);
+    expect(effectOf(UsesMultiEffectPort, [TrustedReaderPortImpl])).toBeUndefined();
+    expect(effectOf(UsesMultiEffectPort, [TrustedReaderPortImpl, UndeclaredPortImpl])).toBe(
+      Idempotency,
+    );
+  });
+
+  it.each<readonly [string, Token, readonly Class[], readonly Token[]]>([
+    ["harmless chain", ReachViaHarmless, [], []],
+    ["cycle of deps", LoopService, [], []],
+    ["core clock and subclass", ReachUsesOwnClock, [], []],
+    ["trusted reading service hiding Idempotency", UsesTrustedReader, [], []],
+    ["unbound declared reading port", UsesDeclaredReadingPort, [], []],
+    [
+      "declared reading port with writing impl",
+      UsesDeclaredReadingPort,
+      [ReachWritingPortImpl],
+      [],
+    ],
+    ["declared writing port", UsesDeclaredWritingPort, [], [DeclaredWritingPort]],
+    [
+      "trusted writing service stops before its own deps",
+      UsesTrustedDbWriter,
+      [],
+      [TrustedDbWriterHidingFence],
+    ],
+    ["unbound undecorated port fails closed", ReachUsesPort, [], [ReachPort]],
+    ["bound harmless port", ReachUsesPort, [ReachHarmlessPortImpl], []],
+    ["bound undeclared writing port impl", ReachUsesPort, [ReachWritingPortImpl], [Idempotency]],
+    ["port with trusted reading impl only", UsesMultiEffectPort, [TrustedReaderPortImpl], []],
+    [
+      "port with direct effect, trusted reading and undeclared writing impls",
+      UsesMultiEffectPort,
+      [DirectEffectPortImpl, TrustedReaderPortImpl, UndeclaredPortImpl],
+      [DirectEffectPortImpl, Idempotency],
+    ],
+    [
+      "multiple effects in order met, each once",
+      UsesManyEffects,
+      [],
+      [Idempotency, FencedEffectRepository, RuleA2AAgent],
+    ],
+  ])("effectsOf(%s) finds the exact ordered effect tokens", (_label, token, bound, expected) => {
+    expect(effectsOf(token, bound)).toEqual(expected);
   });
 });
