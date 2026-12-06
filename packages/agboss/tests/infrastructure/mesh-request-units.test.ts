@@ -238,8 +238,8 @@ describe("#1374: the SQLite mesh request store on its own", () => {
     const store = new SqliteMeshRequestRepository(connectionTo(path));
     await store.saveIfAbsent(at(NINE));
     await store.eraseData({
-      jobId: "job-1",
       scope: { kind: ErasureKind.Tenant, tenantId: "acme" },
+      keys: () => Promise.resolve({ roots: [], threads: [] }),
     });
 
     await expect(store.scrubStorage()).resolves.toEqual({ file: path, isClean: true });
@@ -264,8 +264,8 @@ describe.each(erasableStores)("#1471: the mesh request store %s eraseData", (_ki
     await store.saveIfAbsent(at(NINE, otherTenant));
 
     const ownerReport = await store.eraseData({
-      jobId: "job-owner",
       scope: { kind: ErasureKind.Owner, tenantId: "acme", ownerId: "alice" },
+      keys: () => Promise.resolve({ roots: [], threads: [] }),
     });
 
     expect(ownerReport).toEqual({
@@ -277,8 +277,8 @@ describe.each(erasableStores)("#1471: the mesh request store %s eraseData", (_ki
     expect(await store.findByKey(KEY)).toBeDefined();
 
     const tenantReport = await store.eraseData({
-      jobId: "job-tenant",
       scope: { kind: ErasureKind.Tenant, tenantId: "acme" },
+      keys: () => Promise.resolve({ roots: [], threads: [] }),
     });
 
     expect(tenantReport).toEqual({

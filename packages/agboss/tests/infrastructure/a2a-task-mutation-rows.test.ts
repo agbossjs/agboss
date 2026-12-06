@@ -7,7 +7,7 @@ import {
   A2ATaskState,
   type A2ATaskRepository,
 } from "../../src/infrastructure/a2a-task.repository.js";
-import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
+import { ErasureKind, type ErasableStore } from "../../src/infrastructure/execution-erasure.js";
 import { InMemoryA2ATaskRepository } from "../../src/infrastructure/in-memory-a2a-task.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { SqliteA2ATaskRepository } from "../../src/infrastructure/sqlite/sqlite-a2a-task.repository.js";
@@ -39,7 +39,7 @@ it("a status written with its cancel time reads it back as that Date", async () 
   expect(read?.status.cancelRequestedAt).toEqual(new Date("2026-01-05T09:00:00.000Z"));
 });
 
-const STORES: readonly (readonly [string, () => A2ATaskRepository])[] = [
+const STORES: readonly (readonly [string, () => A2ATaskRepository & ErasableStore])[] = [
   ["in-memory", () => new InMemoryA2ATaskRepository(new InMemoryDatabase())],
   ["SQLite", () => new SqliteA2ATaskRepository(connectionTo(temporarySqlitePath()))],
 ];
@@ -68,8 +68,8 @@ describe.each(STORES)("#1471: %s A2ATaskRepository.eraseData", (_kind, makeStore
     });
 
     const ownerReport = await tasks.eraseData({
-      jobId: "job-owner",
       scope: { kind: ErasureKind.Owner, tenantId: "default", ownerId: "alice" },
+      keys: () => Promise.resolve({ roots: [], threads: [] }),
     });
 
     expect(ownerReport).toEqual({
@@ -91,8 +91,8 @@ describe.each(STORES)("#1471: %s A2ATaskRepository.eraseData", (_kind, makeStore
     expect(await tasks.findById(keyOf(otherTenant))).toBeDefined();
 
     const tenantReport = await tasks.eraseData({
-      jobId: "job-tenant",
       scope: { kind: ErasureKind.Tenant, tenantId: "default" },
+      keys: () => Promise.resolve({ roots: [], threads: [] }),
     });
 
     expect(tenantReport).toEqual({

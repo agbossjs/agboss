@@ -238,7 +238,7 @@ describe("#1459: nested Idempotency calls and named callback effect scopes", () 
       const { key } = await frame.keyIn("execution-1");
 
       const error = await rejectionOf(
-        frame.inFrame(key, () => frame.idempotency.fenced("outer", () => call(frame))),
+        frame.inFrame(key, () => frame.idempotency.fenced<unknown>("outer", () => call(frame))),
       );
 
       expect(error).toBeInstanceOf(IdempotencyError.NestedEffect);
@@ -341,7 +341,7 @@ describe("#1459: nested Idempotency calls and named callback effect scopes", () 
         target: "gateway",
         request: { amount: 1 },
         send: () => Promise.resolve({ ok: true }),
-        recovery: OutboundRecovery.permanentLookup(() => {
+        recovery: OutboundRecovery.permanentLookup<{ ok: boolean }>(() => {
           guardCall({ service: "Reader", effect: "reads" });
           guardCall({ service: "Db", effect: "writes-db" });
           return Reconciliation.notExecuted();

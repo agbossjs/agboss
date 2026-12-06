@@ -365,8 +365,8 @@ describe("#1471: erasure and scope keys on the in-memory fenced-effect store", (
     await effects.runOnce(key, () => ({ chargeId: "ch-1" }));
 
     const report = await effects.eraseData({
-      jobId: "job-1",
       scope: { kind: ErasureKind.Owner, tenantId: "default", ownerId: "owner-1" },
+      keys: () => Promise.resolve({ roots: [], threads: [] }),
     });
 
     expect(report.tombstoned).toEqual({ fenced_effect_results: 1 });

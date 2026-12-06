@@ -9,7 +9,7 @@ import {
   A2ADirectMessageSaveStatus,
   type NewA2ADirectMessage,
 } from "../../src/infrastructure/a2a-direct-message.repository.js";
-import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
+import { ErasureKind, type ErasableStore } from "../../src/infrastructure/execution-erasure.js";
 import { InMemoryA2ADirectMessageRepository } from "../../src/infrastructure/in-memory-a2a-direct-message.repository.js";
 import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { SqliteA2ADirectMessageRepository } from "../../src/infrastructure/sqlite/sqlite-a2a-direct-message.repository.js";
@@ -37,7 +37,7 @@ const keyOf = (id: string, endpoint = "quotes") => {
   return { tenantId, ownerId, messageId };
 };
 
-const stores: readonly (readonly [string, () => A2ADirectMessageRepository])[] = [
+const stores: readonly (readonly [string, () => A2ADirectMessageRepository & ErasableStore])[] = [
   ["in memory", () => new InMemoryA2ADirectMessageRepository(new InMemoryDatabase())],
   ["SQLite", () => new SqliteA2ADirectMessageRepository(connectionTo(temporarySqlitePath()))],
 ];
@@ -129,8 +129,8 @@ describe.each(stores)("#1356: the direct-message store %s", (_kind, make) => {
     await store.saveIfAbsent(otherTenant);
 
     const ownerReport = await store.eraseData({
-      jobId: "job-owner",
       scope: { kind: ErasureKind.Owner, tenantId: "default", ownerId: "alice" },
+      keys: () => Promise.resolve({ roots: [], threads: [] }),
     });
 
     expect(ownerReport).toEqual({
@@ -150,8 +150,8 @@ describe.each(stores)("#1356: the direct-message store %s", (_kind, make) => {
     ).toBeDefined();
 
     const tenantReport = await store.eraseData({
-      jobId: "job-tenant",
       scope: { kind: ErasureKind.Tenant, tenantId: "default" },
+      keys: () => Promise.resolve({ roots: [], threads: [] }),
     });
 
     expect(tenantReport).toEqual({

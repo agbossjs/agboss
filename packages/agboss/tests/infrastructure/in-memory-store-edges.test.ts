@@ -183,8 +183,8 @@ describe("#533: the in-memory outbound-call store", () => {
     await expect(stores.calls.findByKey(missing)).resolves.toBeUndefined();
 
     const report = await stores.calls.eraseData({
-      jobId: "job-1",
       scope: { kind: ErasureKind.Owner, tenantId: "default", ownerId: "owner-1" },
+      keys: () => Promise.resolve({ roots: [], threads: [] }),
     });
 
     expect(report.tombstoned).toEqual({ outbound_calls: 1 });
