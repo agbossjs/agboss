@@ -9,14 +9,23 @@
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
 import { hours, minutes, Ttl } from "../../../src/units/index.js";
 import { describe, expect, it } from "vitest";
+import { A2AAgent, A2AClient } from "../../../src/a2a/index.js";
 import { A2AEndpoint, A2AReply } from "../../../src/a2a/a2a-endpoint.decorator.js";
-import { boundClassesOf, effectOf } from "../../../src/a2a/a2a-effect-reach.js";
+import {
+  boundClassesOf,
+  declaredEffectOf,
+  effectOf,
+  effectsOf,
+} from "../../../src/a2a/a2a-effect-reach.js";
 import { Idempotency } from "../../../src/app/idempotency.js";
-import { Injectable } from "../../../src/components/decorators.js";
+import { Injectable, McpServer } from "../../../src/components/decorators.js";
+import { InjectionToken, type Class, type Token } from "../../../src/components/injection.js";
+import { McpServerClient } from "../../../src/components/mcp-client.js";
+import { Port } from "../../../src/components/port.js";
+import { McpTransport } from "../../../src/config/mcp-server-config.js";
 import { Clock } from "../../../src/infrastructure/clock.js";
 import { messageSkillViolations } from "../../../src/a2a/a2a-message-skill-rule.js";
 import type { ApplicationOptions } from "../../../src/application/application.js";
-import type { Class } from "../../../src/components/injection.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../../src/dto/index.js";
 import { declarationOf } from "../../../src/flow/decorators/declaration.js";
 import { Workflow } from "../../../src/flow/decorators/workflow.js";
@@ -340,3 +349,121 @@ describe("#1319: the classes an application can bind to a port", () => {
   input: WorkflowStartTextDto,
 })
 class ReachBoundStart {}
+
+const READS_TOKEN = new InjectionToken<string>("reads-token", { effect: "reads" });
+const WRITES_TOKEN = new InjectionToken<string>("writes-token", { effect: "writes-external" });
+
+@Injectable({ effect: "reads", deps: [Idempotency] })
+class DeclaredReadsService {}
+
+@Injectable({ effect: "writes-db", deps: [Idempotency] })
+class DeclaredWritesService {}
+
+@Port({ effect: "reads" })
+abstract class DeclaredReadsPort {
+  abstract read(): void;
+}
+
+@Port({ effect: "writes-db" })
+abstract class DeclaredWritesPort {
+  abstract write(): void;
+}
+
+@A2AAgent({ name: "reads-a2a-agent", url: "https://peer.example", effect: "reads" })
+class DeclaredReadsA2AAgent extends A2AClient {}
+
+@McpServer({
+  name: "reads-mcp-server",
+  transport: McpTransport.Stdio,
+  command: "unused",
+  tools: {},
+  effect: "reads",
+})
+class DeclaredReadsMcpServer extends McpServerClient<Record<string, never>> {}
+
+@Injectable({ effect: "reads", deps: [Idempotency] })
+class DeclaredReadsPortImpl extends ReachPort {
+  port(): void {
+    return undefined;
+  }
+}
+
+@Injectable({ effect: "writes-db", deps: [Idempotency] })
+class DeclaredWritesPortImpl extends ReachPort {
+  port(): void {
+    return undefined;
+  }
+}
+
+@Injectable({ deps: [DeclaredReadsService] })
+class UsesDeclaredReads {}
+
+@Injectable({ deps: [DeclaredWritesService] })
+class UsesDeclaredWrites {}
+
+@Injectable({ deps: [DeclaredReadsPort] })
+class UsesDeclaredReadsPort {}
+
+@Injectable({ deps: [DeclaredWritesPort] })
+class UsesDeclaredWritesPort {}
+
+@Injectable({ deps: [Idempotency, RuleA2AAgent] })
+class UsesTwoEffects {}
+
+@Injectable({ deps: [ReachWriter] })
+class DiamondLeft {}
+
+@Injectable({ deps: [ReachWriter] })
+class DiamondRight {}
+
+@Injectable({ deps: [DiamondLeft, DiamondRight] })
+class UsesDiamond {}
+
+describe("#1459: declaredEffectOf, trusted statements in effectOf, and effectsOf", () => {
+  it.each<[string, Token, string | undefined]>([
+    ["InjectionToken with statement", READS_TOKEN, "reads"],
+    ["InjectionToken with writing statement", WRITES_TOKEN, "writes-external"],
+    ["InjectionToken without statement", REGION, undefined],
+    ["@Injectable with effect", DeclaredReadsService, "reads"],
+    ["@Injectable without effect", ReachHarmless, undefined],
+    ["@A2AAgent with explicit reads effect", DeclaredReadsA2AAgent, "reads"],
+    ["@A2AAgent without effect defaults to writes-external", RuleA2AAgent, "writes-external"],
+    ["@McpServer with explicit reads effect", DeclaredReadsMcpServer, "reads"],
+    ["@McpServer without effect defaults to writes-external", PortMcpServer, "writes-external"],
+    ["@Port with reads effect", DeclaredReadsPort, "reads"],
+    ["@Port with writes-db effect", DeclaredWritesPort, "writes-db"],
+    ["undecorated class", ReachUndecorated, undefined],
+  ])("declaredEffectOf(%s) -> %s", (_label, token, expected) => {
+    expect(declaredEffectOf(token)).toBe(expected);
+  });
+
+  it("effectOf trusts non-writing statements on deps and port implementations", () => {
+    expect(effectOf(UsesDeclaredReads, [])).toBeUndefined();
+    expect(effectOf(UsesDeclaredReadsPort, [])).toBeUndefined();
+    expect(effectOf(UsesDeclaredWrites, [])).toBe(DeclaredWritesService);
+    expect(effectOf(UsesDeclaredWritesPort, [])).toBe(DeclaredWritesPort);
+    expect(effectOf(ReachUsesPort, [DeclaredReadsPortImpl])).toBeUndefined();
+    expect(effectOf(ReachUsesPort, [DeclaredReadsPortImpl, ReachWritingPortImpl])).toBe(
+      Idempotency,
+    );
+  });
+
+  it("effectsOf collects every reachable effect in order, stops at statements, resolves ports, and handles cycles", () => {
+    expect(effectsOf(UsesTwoEffects, [])).toEqual([Idempotency, RuleA2AAgent]);
+    expect(effectsOf(UsesDiamond, [])).toEqual([Idempotency]);
+    expect(effectsOf(LoopService, [])).toEqual([]);
+    expect(effectsOf(ReachViaHarmless, [])).toEqual([]);
+    expect(effectsOf(ReachViaWriter, [])).toEqual([Idempotency]);
+    expect(effectsOf(UsesDeclaredWrites, [])).toEqual([DeclaredWritesService]);
+    expect(effectsOf(UsesDeclaredReads, [])).toEqual([]);
+    expect(effectsOf(UsesDeclaredReadsPort, [])).toEqual([]);
+    expect(effectsOf(ReachUsesPort, [])).toEqual([ReachPort]);
+    expect(effectsOf(ReachUsesPort, [DeclaredWritesPortImpl])).toEqual([DeclaredWritesPortImpl]);
+    expect(effectsOf(ReachUsesPort, [DeclaredReadsPortImpl])).toEqual([]);
+    expect(effectsOf(ReachUsesPort, [ReachWritingPortImpl])).toEqual([Idempotency]);
+    expect(effectsOf(ReachUsesPort, [DeclaredWritesPortImpl, ReachWritingPortImpl])).toEqual([
+      DeclaredWritesPortImpl,
+      Idempotency,
+    ]);
+  });
+});

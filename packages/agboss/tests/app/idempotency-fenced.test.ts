@@ -11,9 +11,10 @@ import { ConfigError } from "../../src/core/error-families/config-errors.js";
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
 import { OutboundCallError } from "../../src/core/error-families/outbound-call-errors.js";
 import { ExecutionContextUnavailableError } from "../../src/flow/context/errors.js";
-import { runInFrame, type FrameLease } from "../../src/flow/context/frame.js";
+import { runInFrame, type FrameLease, type FrameSpec } from "../../src/flow/context/frame.js";
 import { OutboundRecovery, Reconciliation } from "../../src/index.js";
 import { hours, seconds } from "../../src/units/index.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { testFrame } from "../helpers/frame.js";
 import { outboundFrame, rejectionOf } from "../helpers/outbound-frame.js";
 
@@ -22,6 +23,38 @@ const NOTHING = "— nothing was recorded, run or sent";
 function callFenced(idempotency: object, name: unknown, fn: unknown): Promise<unknown> {
   const method = Reflect.get(idempotency, "fenced") as (...args: unknown[]) => Promise<unknown>;
   return Reflect.apply(method, idempotency, [name, fn]);
+}
+
+function frameWith(overrides: {
+  readonly signal?: AbortSignal;
+  readonly lease?: FrameLease;
+}): FrameSpec {
+  const base = testFrame();
+  return {
+    ...base,
+    execution: {
+      ...base.execution,
+      ...(overrides.signal === undefined ? {} : { signal: overrides.signal }),
+      ...(overrides.lease === undefined ? {} : { lease: overrides.lease }),
+    },
+  };
+}
+
+function leaseStub(overrides: {
+  readonly renewNow?: () => Promise<void>;
+  readonly assertHeld?: () => void;
+}): FrameLease {
+  return {
+    tenantId: "default",
+    leaseExecutionId: "exec-1",
+    scopeKey: "default:exec-1",
+    token: 1,
+    trustedUntil: Number.POSITIVE_INFINITY,
+    isYielded: false,
+    assertHeld: overrides.assertHeld ?? (() => undefined),
+    renewNow: overrides.renewNow ?? (() => Promise.resolve()),
+    enterStep: () => Promise.resolve(() => undefined),
+  };
 }
 
 describe("#1459: Idempotency.fenced option, context and lease checks", () => {
@@ -322,5 +355,82 @@ describe("#1459: nested Idempotency calls and named callback effect scopes", () 
     expect((reconcileCause as Error).message).toContain(
       `the reconcile of sendOnce "${failKey.name}"`,
     );
+  });
+});
+
+describe("#1459: Idempotency.fenced lease stub and missing-classifier checks", () => {
+  it("refuses a non-function callback via asFixture before reading the frame", async () => {
+    const frame = outboundFrame();
+    const error = await rejectionOf(frame.idempotency.fenced("put", asFixture<() => number>({})));
+
+    expect(error).toBeInstanceOf(ConfigError.Option);
+    expect((error as Error).message).toBe(
+      "Idempotency.fenced: fn is not a function — nothing was recorded, run or sent",
+    );
+  });
+
+  it("throws the abort reason when the step signal is already aborted, without calling renewNow or assertHeld", async () => {
+    const frame = outboundFrame();
+    const controller = new AbortController();
+    const reason = new Error("step-aborted");
+    controller.abort(reason);
+    const events: string[] = [];
+    const lease = leaseStub({
+      renewNow: () => {
+        events.push("renewNow");
+        return Promise.resolve();
+      },
+      assertHeld: () => {
+        events.push("assertHeld");
+      },
+    });
+
+    const error = await rejectionOf(
+      runInFrame(frameWith({ signal: controller.signal, lease }), () =>
+        frame.idempotency.fenced("put", () => {
+          events.push("fn");
+          return 1;
+        }),
+      ),
+    );
+
+    expect(error).toBe(reason);
+    expect(events).toEqual([]);
+  });
+
+  it("refuses a second external write in sendOnce send and leaves isDefiniteFailure unset when omitted so no classifier-threw warning is logged", async () => {
+    const frame = outboundFrame();
+    const { key: sendKey } = await frame.keyIn("execution-send", "order:send");
+    const sendRefused = await rejectionOf(
+      inComponent("step-s", "idempotent", () =>
+        frame.send(sendKey, {
+          target: "gateway",
+          request: { amount: 1 },
+          send: () => {
+            guardCall({ service: "Stripe", effect: "writes-external" });
+            guardCall({ service: "Stripe", effect: "writes-external" });
+            return Promise.resolve({ ok: true });
+          },
+          recovery: OutboundRecovery.replayWithin(seconds(60)),
+        }),
+      ),
+    );
+    expect(sendRefused).toBeInstanceOf(IdempotencyError.UnprotectedWrite);
+    expect(sendRefused).toMatchObject({ scope: "send" });
+    expect((sendRefused as Error).message).toContain(`the send of sendOnce "${sendKey.name}"`);
+
+    const { key } = await frame.keyIn("execution-no-classifier", "order:no-classifier");
+    await expect(
+      frame.send(key, {
+        target: "gateway",
+        request: { amount: 1 },
+        send: () => Promise.reject(new Error("transient")),
+        recovery: OutboundRecovery.replayWithin(seconds(60)),
+      }),
+    ).rejects.toThrow("transient");
+
+    expect(
+      frame.logger.entries.filter((entry) => entry.code === "outbound-call.classifier-threw"),
+    ).toEqual([]);
   });
 });

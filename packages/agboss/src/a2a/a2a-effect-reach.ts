@@ -37,7 +37,8 @@ export function depsOf(token: Token): readonly Token[] {
  */
 export function declaredEffectOf(token: Token): ServiceEffectClass | undefined {
   if (token instanceof InjectionToken) return token.statement?.effect;
-  return typeof token === "function" ? classEffectOf(token) : undefined;
+  // a value token or an `EnvContract` is in no registry (`WeakMap.get` returns `undefined`)
+  return classEffectOf(token as Class);
 }
 
 /** What a class says: a service's, an MCP server's or an A2A agent's own, a port's. */
@@ -105,7 +106,6 @@ const isUnresolvedPort = (dep: Token, bound: readonly Class[]): dep is Class =>
   typeof dep === "function" &&
   componentOf(dep) === undefined &&
   declarationOf(dep) === undefined &&
-  portEffectOf(dep) === undefined &&
   !EFFECT_TOKENS.has(dep) &&
   !isCoreToken(dep) &&
   !CONTAINER_DEFAULTS.has(dep) &&
