@@ -5,12 +5,16 @@
  */
 import type { FlowNodeKind } from "../../../src/flow/ast.js";
 import { ComponentKind } from "../../../src/flow/runtime/records.js";
+import { DecisionModel } from "../../../src/components/decision-model.js";
+import { SpendRecorder } from "../../../src/components/spend-recorder.js";
 import { LimitError } from "../../../src/core/error-families/limit-errors.js";
 import { describe, expect, it } from "vitest";
 import { EdgeKind } from "../../../src/flow/analyse/flow-graph.js";
 import type { AnalysisContext } from "../../../src/flow/analyse/rules/context.js";
 import { catchesLimit, limitHandlerRules } from "../../../src/flow/analyse/rules/limit-handlers.js";
+import { Action } from "../../../src/flow/decorators/action.js";
 import { AGBossError } from "../../../src/core/errors.js";
+import { seconds } from "../../../src/units/index.js";
 import { edge, graphOf, node } from "./graph-fixture.js";
 
 const TAIL =
@@ -166,6 +170,98 @@ describe("#1366: what a side path after a limit reaches", () => {
     };
 
     expect(rules(twice)).toHaveLength(1);
+  });
+
+  it("lists spending actions sorted by name with their nodes, both alone and beside a model node", () => {
+    @Action({
+      name: "zebra-action",
+      description: "Records spend",
+      effect: "read-only",
+      timeout: seconds(10),
+      deps: [SpendRecorder],
+    })
+    class ZebraAction {
+      execute(): Promise<void> {
+        return Promise.resolve();
+      }
+    }
+
+    @Action({
+      name: "alpha-action",
+      description: "Calls decision model",
+      effect: "read-only",
+      timeout: seconds(10),
+      deps: [DecisionModel],
+    })
+    class AlphaAction {
+      execute(): Promise<void> {
+        return Promise.resolve();
+      }
+    }
+
+    const zebra = { ...node("zebra-action", ComponentKind.Action), component: ZebraAction };
+    const alpha = { ...node("alpha-action", ComponentKind.Action), component: AlphaAction };
+    const actionsOnly = {
+      graph: graphOf(
+        [node("A", ComponentKind.Agent), zebra, alpha, node("F", ComponentKind.WorkflowFinish)],
+        [
+          edge("A", "zebra-action", EdgeKind.Error, { error: LimitError }),
+          edge("zebra-action", "alpha-action"),
+          edge("alpha-action", "F"),
+        ],
+        [],
+      ),
+      walked: {
+        errorHandlers: [{ node: "A", step: { error: LimitError } }],
+        joinErrorHandlers: [],
+      },
+    };
+
+    expect(rules(actionsOnly)).toEqual([
+      {
+        code: "graph.limit-handler-uses-model",
+        message:
+          "A: .onError(LimitError, …) can catch a limit and reaches " +
+          "alpha-action spends through its deps (DecisionModel) — an action after a limit spends nothing; " +
+          "zebra-action spends through its deps (SpendRecorder) — an action after a limit spends nothing; " +
+          "catch a narrower class, or give the action no dependency that spends",
+        nodes: ["A", "alpha-action", "zebra-action"],
+      },
+    ]);
+
+    const withModel = {
+      graph: graphOf(
+        [
+          node("A", ComponentKind.Agent),
+          zebra,
+          alpha,
+          node("M", ComponentKind.Agent),
+          node("F", ComponentKind.WorkflowFinish),
+        ],
+        [
+          edge("A", "zebra-action", EdgeKind.Error, { error: LimitError }),
+          edge("zebra-action", "alpha-action"),
+          edge("alpha-action", "M"),
+          edge("M", "F"),
+        ],
+        [],
+      ),
+      walked: {
+        errorHandlers: [{ node: "A", step: { error: LimitError } }],
+        joinErrorHandlers: [],
+      },
+    };
+
+    expect(rules(withModel)).toEqual([
+      {
+        code: "graph.limit-handler-uses-model",
+        message:
+          `A: .onError(LimitError, …) can catch a limit and reaches M${TAIL}; also ` +
+          "alpha-action spends through its deps (DecisionModel) — an action after a limit spends nothing; " +
+          "zebra-action spends through its deps (SpendRecorder) — an action after a limit spends nothing",
+        nodes: ["A", "M", "alpha-action", "zebra-action"],
+      },
+    ]);
   });
 });
 

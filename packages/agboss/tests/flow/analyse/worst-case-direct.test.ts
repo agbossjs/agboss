@@ -222,6 +222,27 @@ describe("#1366: [limits.max-steps-below-worst-case]", () => {
     ]);
   });
 
+  it("omits the through clause when the bounded worst case exceeds maxSteps with no loops", () => {
+    const launched = graphOf(
+      [start("S"), agent("L"), agent("B"), finish("F")],
+      [
+        edge("S", "L"),
+        edge("L", "B", EdgeKind.Launch),
+        join("L", "F", [branch("B", 2, true)], { maxItems: 3 }),
+      ],
+      ["S"],
+    );
+
+    expect(warned(launched, 2)).toEqual([
+      {
+        code: "limits.max-steps-below-worst-case",
+        message:
+          "the worst case from S takes 7 steps, but maxSteps is 2: a run that long fails with LimitError.Steps before its maxVisits ends it — set maxSteps: 7",
+        nodes: ["S"],
+      },
+    ]);
+  });
+
   it("says nothing of a bound that [limits.max-steps-too-low] already refuses: one error for one bound", () => {
     const chain = graphOf(
       [start("S"), agent("A"), agent("B"), finish("F")],
@@ -239,6 +260,7 @@ describe("#1366: [limits.max-steps-below-worst-case]", () => {
     expect(warned(loop(3), -1)).toEqual([]);
     expect(warned(loop(3), "5")).toEqual([]);
     expect(warned(loop(undefined), 1)).toEqual([]);
+    expect(warned(loop(undefined), 5)).toEqual([]);
     const handled = (error: unknown) =>
       graphOf(
         [start("S"), agent("A", 3), agent("B"), agent("H"), finish("F")],
