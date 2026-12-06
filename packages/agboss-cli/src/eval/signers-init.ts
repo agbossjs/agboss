@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   APPROVAL_NAMESPACE,
@@ -12,6 +12,7 @@ import {
   textToSign,
 } from "@agboss/core/internal";
 import {
+  flagOption,
   requiredText,
   textOption,
   type CommandContext,
@@ -30,6 +31,7 @@ function signPolicy(
   root: string,
   key: string,
   genesis: string,
+  command: string,
 ): string | undefined {
   if (!["gates.yaml", "gates.yml"].some((name) => existsSync(join(root, name)))) return undefined;
   const policy = policySurfaceOf(root, {});
@@ -43,7 +45,7 @@ function signPolicy(
       parts: policy.parts,
       previous: [],
       changeKind: ChangeKind.Structural,
-      reason: "signers init: the initial project policy",
+      reason: `${command}: the initial project policy`,
     },
   ]);
   const signature = signWithSshKeygen(
@@ -58,15 +60,21 @@ function signPolicy(
   return ledger;
 }
 
-/** `agboss signers init --key <path> [--id <name>]`: the first approver; signs an existing `gates.yaml` so the gate is green on Day 1. */
-export async function signersInitCommand(context: CommandContext): Promise<CommandOutcome> {
+/** `--key <path>` for `signers init` and `signers reset`, or a usage error naming it. */
+function requireKey(context: CommandContext, command: string): string {
   const key = requiredText(context.values, "key");
   if (key === "")
     throw usageError(
-      "signers init",
+      command,
       "usage.missing-argument",
       "--key <path> names the approver's key (its .pub beside it)",
     );
+  return key;
+}
+
+/** `agboss signers init --key <path> [--id <name>]`: the first approver; signs an existing `gates.yaml` so the gate is green on Day 1. */
+export async function signersInitCommand(context: CommandContext): Promise<CommandOutcome> {
+  const key = requireKey(context, "signers init");
   const root = context.io.cwd;
   const { signers: file } = trustPathsOf(context, root);
   if (existsSync(file))
@@ -99,10 +107,71 @@ export async function signersInitCommand(context: CommandContext): Promise<Comma
     "with one approver nobody could sign the recovery of a lost key: add a second with `agboss signers add`",
   );
   // decision 68: an existing gates.yaml is signed at once, so `gate check` is green on Day 1
-  const ledger = signPolicy(context, root, key, genesis);
+  const ledger = signPolicy(context, root, key, genesis, "signers init");
   if (ledger !== undefined) context.say(`the project policy signed → ${ledger}`);
   return {
     result: { registryGenesisHash: genesis, signer: id },
     created: ledger === undefined ? [file] : [file, ledger],
+  };
+}
+
+/** Replacing an existing registry or approval ledger needs an explicit `--yes`. */
+function assertResetConfirmed(context: CommandContext, key: string, hasExisting: boolean): void {
+  if (!hasExisting || flagOption(context.values, "yes")) return;
+  throw usageError(
+    "signers reset",
+    "usage.confirmation-required",
+    "agboss signers reset replaces the signers registry and clears the approval ledger: pass --yes to confirm",
+    {
+      hint: "pass --yes to replace signers.jsonl and clear eval/approvals.jsonl",
+      nextCommand: `agboss signers reset --key ${key} --yes`,
+      humanActionRequired: true,
+    },
+  );
+}
+
+/** `agboss signers reset --key <path> [--id <name>] [--yes]`: starts over with a fresh genesis, clears the ledger, re-signs gates.yaml and overwrites the local pin. */
+export async function signersResetCommand(context: CommandContext): Promise<CommandOutcome> {
+  const key = requireKey(context, "signers reset");
+  requireHuman(context, "signers reset", `agboss signers reset --key ${key} --yes`);
+  const root = context.io.cwd;
+  const { signers: file, ledger } = trustPathsOf(context, root);
+  const hadLedger = existsSync(ledger);
+  assertResetConfirmed(context, key, existsSync(file) || hadLedger);
+  const id = textOption(context.values, "id") ?? "approver";
+  const signer = signerOf(id, publicKeyTextOf(key), SignerRole.Approver);
+  const written = appendRecord(
+    context,
+    "signers reset",
+    key,
+    { op: "genesis", signer, timestamp: new Date().toISOString() },
+    { replace: true },
+  );
+  rmSync(ledger, { force: true });
+  const genesis = genesisHashOf(written.record);
+  const head = registryRecordHash(written.record);
+  const pinFile = saveLocalPin(root, trustedEnvOf(context.io), genesis, 0, head, { force: true });
+  context.say(`registry reset → ${file}`);
+  if (hadLedger) context.say(`approval ledger cleared → ${ledger}`);
+  context.say(
+    `pinned locally (${pinFile}); update the pin in CI too: AGBOSS_SIGNERS_ROOT=${genesis} AGBOSS_SIGNERS_CHECKPOINT=0:${head}`,
+  );
+  context.warn(
+    "with one approver nobody could sign the recovery of a lost key: add a second with `agboss signers add`",
+  );
+  context.warn(
+    "previous approvals were cleared: re-approve your eval suites with `agboss eval approve`",
+  );
+  const signedLedger = signPolicy(context, root, key, genesis, "signers reset");
+  if (signedLedger !== undefined) context.say(`the project policy signed → ${signedLedger}`);
+  return {
+    result: {
+      registryGenesisHash: genesis,
+      minimumSequence: 0,
+      minimumHead: head,
+      signer: id,
+      clearedLedger: hadLedger,
+    },
+    modified: signedLedger === undefined ? [file] : [file, signedLedger],
   };
 }

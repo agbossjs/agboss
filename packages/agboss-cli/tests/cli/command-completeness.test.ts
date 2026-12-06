@@ -87,6 +87,7 @@ describe("#1494: every command documents itself", () => {
       "eval approve",
       "eval deprecate",
       "signers init",
+      "signers reset",
       "signers add",
       "signers retire",
       "signers revoke",

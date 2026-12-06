@@ -47,7 +47,7 @@ vi.mock("@agboss/core/internal", async (importActual) => ({
   textToSign: (payload: unknown) => `text(${JSON.stringify(payload)})`,
 }));
 
-const { signersInitCommand } = await import("../../src/eval/signers-init.js");
+const { signersInitCommand, signersResetCommand } = await import("../../src/eval/signers-init.js");
 
 const base = mkdtempSync(join(tmpdir(), "agboss-signers-init-"));
 let seq = 0;
@@ -60,7 +60,7 @@ const projectDir = (gates?: string): string => {
 
 const said: string[] = [];
 const warned: string[] = [];
-const contextOf = (root: string, values: Record<string, string>): CommandContext =>
+const contextOf = (root: string, values: Record<string, string | boolean>): CommandContext =>
   asFixture<CommandContext>({
     values,
     positionals: [],
@@ -237,5 +237,188 @@ describe("signers init", () => {
     });
     expect(mocks.appendRecord).not.toHaveBeenCalled();
     expect(mocks.requireHuman).not.toHaveBeenCalled();
+  });
+});
+
+describe("signers reset", () => {
+  it("refuses without a key before checking human touch or confirmation", async () => {
+    const root = projectDir();
+
+    await expect(signersResetCommand(contextOf(root, { key: "" }))).rejects.toMatchObject({
+      kind: "usage",
+      code: "usage.missing-argument",
+      message:
+        "--key <path> names the approver's key (its .pub beside it) — see agboss help signers reset",
+    });
+    expect(mocks.requireHuman).not.toHaveBeenCalled();
+    expect(mocks.appendRecord).not.toHaveBeenCalled();
+  });
+
+  it("requires --yes when signers.jsonl or eval/approvals.jsonl exists, without writing or deleting anything", async () => {
+    const withSigners = projectDir();
+    writeFileSync(join(withSigners, "signers.jsonl"), "OLD\n");
+
+    await expect(
+      signersResetCommand(contextOf(withSigners, { key: "/keys/me" })),
+    ).rejects.toMatchObject({
+      kind: "usage",
+      code: "usage.confirmation-required",
+      message:
+        "agboss signers reset replaces the signers registry and clears the approval ledger: pass --yes to confirm — see agboss help signers reset",
+      advice: {
+        hint: "pass --yes to replace signers.jsonl and clear eval/approvals.jsonl",
+        nextCommand: "agboss signers reset --key /keys/me --yes",
+        humanActionRequired: true,
+      },
+    });
+    expect(mocks.requireHuman).toHaveBeenCalledWith(
+      expect.anything(),
+      "signers reset",
+      "agboss signers reset --key /keys/me --yes",
+    );
+    expect(mocks.appendRecord).not.toHaveBeenCalled();
+
+    const withLedger = projectDir();
+    const ledger = join(withLedger, "eval", "approvals.jsonl");
+    mkdirSync(dirname(ledger), { recursive: true });
+    writeFileSync(ledger, "OLD-BATCH\n");
+
+    await expect(
+      signersResetCommand(contextOf(withLedger, { key: "/keys/me" })),
+    ).rejects.toMatchObject({
+      kind: "usage",
+      code: "usage.confirmation-required",
+    });
+    expect(readFileSync(ledger, "utf8")).toBe("OLD-BATCH\n");
+    expect(mocks.appendRecord).not.toHaveBeenCalled();
+  });
+
+  it("needs no --yes when neither signers.jsonl nor eval/approvals.jsonl exists", async () => {
+    const root = projectDir();
+
+    const outcome = await signersResetCommand(contextOf(root, { key: "/keys/me" }));
+
+    expect(mocks.appendRecord).toHaveBeenCalledWith(
+      expect.anything(),
+      "signers reset",
+      "/keys/me",
+      {
+        op: "genesis",
+        signer: expect.objectContaining({ id: "who" }),
+        timestamp: expect.stringMatching(/^\d{4}-\d\d-\d\dT/u),
+      },
+      { replace: true },
+    );
+    expect(mocks.signerOf).toHaveBeenCalledWith("approver", "ssh-ed25519 KEY", "approver");
+    expect(mocks.saveLocalPin).toHaveBeenCalledWith(
+      root,
+      { TRUSTED: "1" },
+      "GENESIS",
+      0,
+      "RECORDHASH",
+      { force: true },
+    );
+    expect(said).toEqual([
+      `registry reset → ${join(root, "signers.jsonl")}`,
+      "pinned locally (/config/pin.json); update the pin in CI too: AGBOSS_SIGNERS_ROOT=GENESIS AGBOSS_SIGNERS_CHECKPOINT=0:RECORDHASH",
+    ]);
+    expect(warned).toEqual([
+      "with one approver nobody could sign the recovery of a lost key: add a second with `agboss signers add`",
+      "previous approvals were cleared: re-approve your eval suites with `agboss eval approve`",
+    ]);
+    expect(outcome).toStrictEqual({
+      result: {
+        registryGenesisHash: "GENESIS",
+        minimumSequence: 0,
+        minimumHead: "RECORDHASH",
+        signer: "approver",
+        clearedLedger: false,
+      },
+      modified: [join(root, "signers.jsonl")],
+    });
+  });
+
+  it.each(["gates.yaml", "gates.yml"])(
+    "clears the old ledger, replaces signers, forces the local pin and re-signs %s with --yes",
+    async (name) => {
+      const root = projectDir(name);
+      const signers = join(root, "signers.jsonl");
+      const ledger = join(root, "eval", "approvals.jsonl");
+      writeFileSync(signers, "OLD-SIGNERS\n");
+      mkdirSync(dirname(ledger), { recursive: true });
+      writeFileSync(ledger, "OLD-APPROVAL\n");
+
+      const outcome = await signersResetCommand(
+        contextOf(root, { key: "/keys/me", id: "alice", yes: true }),
+      );
+
+      expect(mocks.signerOf).toHaveBeenCalledWith("alice", "ssh-ed25519 KEY", "approver");
+      expect(readFileSync(ledger, "utf8")).toBe("LINE(SIG)\n");
+      expect(mocks.batchPayloadOf).toHaveBeenCalledWith(
+        "GENESIS",
+        "SHA256:signer",
+        expect.stringMatching(/^\d{4}-\d\d-\d\dT/u),
+        [
+          expect.objectContaining({
+            itemId: "project-policy",
+            reason: "signers reset: the initial project policy",
+          }),
+        ],
+      );
+      expect(said).toEqual([
+        `registry reset → ${signers}`,
+        `approval ledger cleared → ${ledger}`,
+        "pinned locally (/config/pin.json); update the pin in CI too: AGBOSS_SIGNERS_ROOT=GENESIS AGBOSS_SIGNERS_CHECKPOINT=0:RECORDHASH",
+        `the project policy signed → ${ledger}`,
+      ]);
+      expect(outcome).toStrictEqual({
+        result: {
+          registryGenesisHash: "GENESIS",
+          minimumSequence: 0,
+          minimumHead: "RECORDHASH",
+          signer: "alice",
+          clearedLedger: true,
+        },
+        modified: [signers, ledger],
+      });
+    },
+  );
+
+  it("leaves the cleared ledger removed when there is no gates.yaml", async () => {
+    const root = projectDir();
+    const ledger = join(root, "eval", "approvals.jsonl");
+    mkdirSync(dirname(ledger), { recursive: true });
+    writeFileSync(ledger, "OLD-APPROVAL\n");
+
+    const outcome = await signersResetCommand(contextOf(root, { key: "/keys/me", yes: true }));
+
+    expect(existsSync(ledger)).toBe(false);
+    expect(mocks.signWithSshKeygen).not.toHaveBeenCalled();
+    expect(outcome).toStrictEqual({
+      result: {
+        registryGenesisHash: "GENESIS",
+        minimumSequence: 0,
+        minimumHead: "RECORDHASH",
+        signer: "approver",
+        clearedLedger: true,
+      },
+      modified: [join(root, "signers.jsonl")],
+    });
+  });
+
+  it("leaves the existing ledger intact if appendRecord fails", async () => {
+    const root = projectDir();
+    const ledger = join(root, "eval", "approvals.jsonl");
+    mkdirSync(dirname(ledger), { recursive: true });
+    writeFileSync(ledger, "KEEP-ME\n");
+    mocks.appendRecord.mockImplementation(() => {
+      throw new Error("signing failed");
+    });
+
+    await expect(
+      signersResetCommand(contextOf(root, { key: "/keys/me", yes: true })),
+    ).rejects.toThrow("signing failed");
+    expect(readFileSync(ledger, "utf8")).toBe("KEEP-ME\n");
+    expect(mocks.saveLocalPin).not.toHaveBeenCalled();
   });
 });

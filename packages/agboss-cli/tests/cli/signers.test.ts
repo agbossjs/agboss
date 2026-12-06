@@ -45,6 +45,7 @@ describe("a hardware-key project refuses where nobody can touch the key", () => 
     const { dir } = project(undefined);
     for (const argv of [
       ["signers", "init", "--key", "/keys/me"],
+      ["signers", "reset", "--key", "/keys/me", "--yes"],
       ["signers", "add", "--key", "/keys/me", "--new-key", "/keys/you", "--id", "you"],
     ]) {
       const call = await agboss([...argv, "--json"], dir);
@@ -293,6 +294,50 @@ describe.skipIf(!hasOpenSsh)("a software-key project signs end to end", () => {
     // what alice signed and is still in force is stale: the project policy she signed at init and the retirement she signed
     const stale = await agboss(["eval", "review", "--list", ...common, "--json"], dir);
     expect(envelope(stale).result).toMatchObject({ states: { stale: 2 } });
+
+    // reset replaces the registry with a fresh genesis, clears old approvals, re-signs gates.yaml and overwrites the local pin
+    const charlie = key("charlie");
+    const unconfirmed = await agboss(
+      ["signers", "reset", "--key", charlie, "--id", "charlie", "--json"],
+      dir,
+    );
+    expect(unconfirmed.code).toBe(2);
+    expect(envelope(unconfirmed)).toMatchObject({
+      ok: false,
+      error: { code: "usage.confirmation-required" },
+    });
+    expect(ledgerOf(dir)).toHaveLength(4);
+
+    const reset = await agboss(
+      ["signers", "reset", "--key", charlie, "--id", "charlie", "--yes", "--json"],
+      dir,
+    );
+    expect(reset.code).toBe(0);
+    expect(reset.stderr).toContain("AGBOSS_SIGNERS_ROOT=");
+    expect(reset.stderr).toContain("AGBOSS_SIGNERS_CHECKPOINT=0:");
+    expect(reset.stderr).toContain("agboss eval approve");
+    const resetResult = envelope(reset).result as {
+      registryGenesisHash: string;
+      minimumSequence: number;
+      minimumHead: string;
+      signer: string;
+      clearedLedger: boolean;
+    };
+    expect(resetResult.registryGenesisHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(resetResult.registryGenesisHash).not.toBe(genesis);
+    expect(resetResult.minimumSequence).toBe(0);
+    expect(resetResult.signer).toBe("charlie");
+    expect(resetResult.clearedLedger).toBe(true);
+    expect(readFileSync(join(dir, "signers.jsonl"), "utf8").trim().split("\n")).toHaveLength(1);
+    expect(ledgerOf(dir)).toHaveLength(1);
+    const afterReset = envelope(await agboss(["signers", "list", "--json"], dir)).result as {
+      registryGenesisHash: string;
+      signers: { id: string; status: string }[];
+      findings: unknown[];
+    };
+    expect(afterReset.registryGenesisHash).toBe(resetResult.registryGenesisHash);
+    expect(afterReset.signers.map((one) => `${one.id}:${one.status}`)).toEqual(["charlie:active"]);
+    expect(afterReset.findings).toEqual([]);
   }, 180_000);
 });
 

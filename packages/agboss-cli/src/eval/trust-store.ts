@@ -100,22 +100,24 @@ export function pinOf(
   };
 }
 
-/** Writes the local pin: the sequence and the hash of its record only ever advance together. */
+/** Writes the local pin: the sequence and the hash of its record only ever advance together, unless `force` resets the root. */
 export function saveLocalPin(
   root: string,
   env: NodeJS.ProcessEnv,
   genesisHash: string,
   sequence: number,
   head: string,
+  options: { readonly force?: boolean } = {},
 ): string {
   const file = pinFileOf(root, env);
-  const before = existsSync(file)
-    ? (JSON.parse(readFileSync(file, "utf8")) as {
-        minimumSequence?: number;
-        minimumHead?: string;
-        registryGenesisHash?: string;
-      })
-    : {};
+  const before =
+    options.force === true || !existsSync(file)
+      ? {}
+      : (JSON.parse(readFileSync(file, "utf8")) as {
+          minimumSequence?: number;
+          minimumHead?: string;
+          registryGenesisHash?: string;
+        });
   if (before.registryGenesisHash !== undefined && before.registryGenesisHash !== genesisHash)
     throw new CliError(
       "conflict",

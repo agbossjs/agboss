@@ -8,6 +8,7 @@ import type { CommandContext } from "../../src/cli/context.js";
 
 const mocks = vi.hoisted(() => ({
   init: vi.fn(),
+  reset: vi.fn(),
   pin: vi.fn(),
   add: vi.fn(),
   list: vi.fn(),
@@ -15,7 +16,10 @@ const mocks = vi.hoisted(() => ({
   retire: vi.fn(),
   revoke: vi.fn(),
 }));
-vi.mock("../../src/eval/signers-init.js", () => ({ signersInitCommand: mocks.init }));
+vi.mock("../../src/eval/signers-init.js", () => ({
+  signersInitCommand: mocks.init,
+  signersResetCommand: mocks.reset,
+}));
 vi.mock("../../src/eval/signers-pin.js", () => ({ signersPinCommand: mocks.pin }));
 vi.mock("../../src/eval/signers-cli.js", () => ({
   signersAddCommand: mocks.add,
@@ -37,6 +41,7 @@ beforeEach(() => {
 describe("agboss signers", () => {
   it.each([
     ["init", "init"],
+    ["reset", "reset"],
     ["add", "add"],
     ["retire", "retire"],
     ["revoke", "revoke"],
@@ -63,7 +68,7 @@ describe("agboss signers", () => {
         kind: "usage",
         code: "usage.missing-argument",
         message:
-          "expected agboss signers init | add | retire | revoke | require-hardware | list | pin — see agboss help signers",
+          "expected agboss signers init | reset | add | retire | revoke | require-hardware | list | pin — see agboss help signers",
       });
       for (const mock of Object.values(mocks)) expect(mock).not.toHaveBeenCalled();
     },

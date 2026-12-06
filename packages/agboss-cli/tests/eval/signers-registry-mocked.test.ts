@@ -13,6 +13,7 @@ import type { CommandContext } from "../../src/cli/context.js";
 
 const mocks = vi.hoisted(() => ({
   readTrust: vi.fn(),
+  signingModeOf: vi.fn(),
   trustPathsOf: vi.fn(),
   publicKeyTextOf: vi.fn(),
   signWithSshKeygen: vi.fn(),
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("../../src/eval/trust-store.js", () => ({
   readTrust: mocks.readTrust,
+  signingModeOf: mocks.signingModeOf,
   trustPathsOf: mocks.trustPathsOf,
 }));
 vi.mock("../../src/eval/ssh-sign.js", () => ({
@@ -67,6 +69,7 @@ beforeEach(() => {
   }));
   mocks.signWithSshKeygen.mockReturnValue("SIGNATURE");
   mocks.readTrust.mockReturnValue({ mode: "ssh-key", registryText: undefined });
+  mocks.signingModeOf.mockReturnValue("none");
   mocks.verifyRegistry.mockReturnValue({ findings: [], records: [] });
 });
 
@@ -275,5 +278,38 @@ describe("appendRecord", () => {
     appendRecord(contextOf(), "signers add", "/keys/alice", record());
 
     expect(readFileSync(file, "utf8")).toContain("SIGNATURE");
+  });
+
+  it("starts a fresh chain with replace: true, ignoring prior records and verifying against signingModeOf", () => {
+    const file = fileOf();
+    mocks.readTrust.mockReturnValue({ mode: "hardware", registryText: "existing text" });
+    mocks.signingModeOf.mockReturnValue("ssh-key");
+    mocks.verifyRegistry.mockReturnValue({ findings: [], records: [{ seq: 0 }] });
+
+    const written = appendRecord(
+      contextOf(),
+      "signers reset",
+      "/keys/bob",
+      record({ op: "genesis" }),
+      { replace: true },
+    );
+
+    expect(written.record).toStrictEqual({ seq: 0, signature: "SIGNATURE" });
+    expect(readFileSync(file, "utf8")).toBe(
+      `${JSON.stringify({ seq: 0, signature: "SIGNATURE" })}\n`,
+    );
+    expect(mocks.nextRegistryPayload).toHaveBeenCalledWith(
+      undefined,
+      undefined,
+      record({ op: "genesis" }),
+      "SHA256:signer",
+    );
+    expect(mocks.signingModeOf).toHaveBeenCalledWith(dir);
+    expect(mocks.readTrust).not.toHaveBeenCalled();
+    expect(mocks.verifyRegistry).toHaveBeenCalledExactlyOnceWith(
+      `${JSON.stringify({ seq: 0, signature: "SIGNATURE" })}\n`,
+      {},
+      "ssh-key",
+    );
   });
 });

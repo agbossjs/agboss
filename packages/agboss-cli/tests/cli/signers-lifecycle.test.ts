@@ -496,7 +496,7 @@ describe.skipIf(!hasOpenSsh)("the registry's lifecycle", () => {
         kind: "usage",
         code: "usage.missing-argument",
         message:
-          "expected agboss signers init | add | retire | revoke | require-hardware | list | pin — see agboss help signers",
+          "expected agboss signers init | reset | add | retire | revoke | require-hardware | list | pin — see agboss help signers",
       });
   });
 });

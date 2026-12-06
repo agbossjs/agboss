@@ -1236,6 +1236,8 @@ renaming it, reordering keys or moving a case to another file changes nothing, a
 form cannot say (`NaN`, a cycle) is an error, never a silent gap.
 
 ```bash
+agboss signers init --key ~/.ssh/id_ed25519_sk --id lead      # start signers.jsonl, pin locally, sign gates.yaml
+agboss signers reset --key ~/.ssh/id_ed25519_sk --id lead --yes  # start over (e.g. from a template or ssh-key → hardware): fresh genesis, cleared ledger, re-signed gates.yaml, new CI pin
 agboss eval surfaces --suite desk-eval-suite      # every surface, its parts and its hash — nothing runs
 agboss eval review --list --json                  # the same, read-only, for a script or an agent: items, what changed, the command that signs each
 agboss eval approve --key ~/.ssh/id_ed25519_sk    # one touch of the key signs everything that waits

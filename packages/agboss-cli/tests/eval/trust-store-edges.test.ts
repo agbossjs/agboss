@@ -287,6 +287,27 @@ describe("the local pin", () => {
     expect(existsSync(file)).toBe(true);
   });
 
+  it("is overwritten with a new root and reset sequence when force is true (signers reset), and still refuses when force is false", () => {
+    const root = folder();
+    const env = home();
+    const file = saveLocalPin(root, env, "g", 5, "h5");
+
+    expect(() => saveLocalPin(root, env, "another", 0, "h0", { force: false })).toThrow(CliError);
+    expect(read(file)).toMatchObject({
+      registryGenesisHash: "g",
+      minimumSequence: 5,
+      minimumHead: "h5",
+    });
+
+    const again = saveLocalPin(root, env, "another", 0, "h0", { force: true });
+    expect(again).toBe(file);
+    expect(read(file)).toMatchObject({
+      registryGenesisHash: "another",
+      minimumSequence: 0,
+      minimumHead: "h0",
+    });
+  });
+
   it("is kept in the home folder's .config when XDG_CONFIG_HOME names none", () => {
     const root = folder();
     mocks.home = folder();

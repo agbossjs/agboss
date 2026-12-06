@@ -1,7 +1,8 @@
-/** `agboss signers init | add | retire | revoke | require-hardware | list | pin` (#1467, ADR-0038): the registry of who may approve. */
+/** `agboss signers init | reset | add | retire | revoke | require-hardware | list | pin` (#1467, ADR-0038): the registry of who may approve. */
 import type { CommandSpec, ExitCodeDoc } from "./command-spec.js";
 import { EXIT } from "./command-spec.js";
 import { flag, text, type OptionSpec } from "./options.js";
+import { signersResetSpec } from "./signers-reset-command.js";
 
 const KEY = text(
   "key",
@@ -27,11 +28,11 @@ const SIGNING_EXITS: readonly [ExitCodeDoc, ...ExitCodeDoc[]] = [
 export const SIGNERS_COMMAND: CommandSpec = {
   category: "Trust & Governance",
   summary:
-    "who may approve: the signers' registry, an append-only chain in the repository with its first record pinned outside it — start it (init), add, retire or revoke a signer, require hardware keys from a record on, list them, show the pin",
+    "who may approve: the signers' registry, an append-only chain in the repository with its first record pinned outside it — start (init) or reset it, add, retire or revoke a signer, require hardware keys from a record on, list them, show the pin",
   description:
-    "The registry signers.jsonl: every record signed by an approver the registry already holds, the first one pinned outside the repository. In a project that requires a hardware key (signing.mode: hardware) init, add, retire and revoke need a person to touch the key: in a shell with none they stop at once with usage.human-touch-required and the command to hand to a person.",
-  usage: "agboss signers <init|add|retire|revoke|require-hardware|list|pin> [options]",
-  positionals: "init | add | retire | revoke | require-hardware | list | pin",
+    "The registry signers.jsonl: every record signed by an approver the registry already holds, the first one pinned outside the repository. In a project that requires a hardware key (signing.mode: hardware) init, reset, add, retire and revoke need a person to touch the key: in a shell with none they stop at once with usage.human-touch-required and the command to hand to a person.",
+  usage: "agboss signers <init|reset|add|retire|revoke|require-hardware|list|pin> [options]",
+  positionals: "init | reset | add | retire | revoke | require-hardware | list | pin",
   options: [],
   subcommands: {
     init: {
@@ -52,6 +53,7 @@ export const SIGNERS_COMMAND: CommandSpec = {
       exitCodes: SIGNING_EXITS,
       seeAlso: ["agboss signers pin", "agboss eval approve"],
     },
+    reset: signersResetSpec(KEY, FILES),
     add: {
       category: "Trust & Governance",
       summary: "append a signer: a record signed by an approver the registry already holds",

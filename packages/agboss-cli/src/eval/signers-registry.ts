@@ -16,7 +16,7 @@ import { trustedEnvOf, type CommandContext } from "../cli/context.js";
 import { CliError, usageError } from "../cli/errors.js";
 import { humanTouchError } from "../cli/human-touch.js";
 import { publicKeyTextOf, signWithSshKeygen } from "./ssh-sign.js";
-import { readTrust, trustPathsOf } from "./trust-store.js";
+import { readTrust, signingModeOf, trustPathsOf } from "./trust-store.js";
 
 /**
  * What the `signers` commands share (#1467): the refusal where nobody can touch a hardware key, a signer
@@ -64,15 +64,16 @@ function recordsOf(context: CommandContext): readonly RegistryRecord[] {
     : verifyRegistry(trust.registryText, {}, trust.mode).records;
 }
 
-/** Signs and appends one record; the chain is verified with the record in it before anything is written. */
+/** Signs and appends one record (or starts a fresh chain when `replace` is true); the chain is verified with the record in it before anything is written. */
 export function appendRecord(
   context: CommandContext,
   command: string,
   signerKey: string,
   next: NewRegistryRecord,
+  options: { readonly replace?: boolean } = {},
 ): { readonly record: RegistryRecord; readonly file: string } {
   const { signers: file } = trustPathsOf(context, context.io.cwd);
-  const before = recordsOf(context);
+  const before = options.replace === true ? [] : recordsOf(context);
   const signing = publicKeyOfLine(publicKeyTextOf(signerKey));
   if (signing === undefined)
     throw usageError(
@@ -97,7 +98,11 @@ export function appendRecord(
     ),
   };
   const text = `${[...before, record].map((one) => JSON.stringify(one)).join("\n")}\n`;
-  const after = verifyRegistry(text, {}, readTrust(context, context.io.cwd).mode);
+  const mode =
+    options.replace === true
+      ? signingModeOf(context.io.cwd)
+      : readTrust(context, context.io.cwd).mode;
+  const after = verifyRegistry(text, {}, mode);
   const broken = after.findings.filter((one) => one.severity === "error");
   if (broken.length > 0)
     throw new CliError(
