@@ -115,8 +115,13 @@ describe("#1382: [a2a.cost-per-call-invalid] at assembly", () => {
   });
 
   it("no price is no invalid price: [a2a.cost-per-call-invalid] is not reported (a foreign peer is refused by [a2a.unpriced-foreign-peer], #1455)", async () => {
-    expect((await violationsOf(undefined)).map((one) => one.code)).toEqual([
-      "a2a.unpriced-foreign-peer",
+    expect(await violationsOf(undefined)).toEqual([
+      {
+        code: "a2a.unpriced-foreign-peer",
+        message:
+          "priced-a2a-agent calls a peer that is not an AGBoss application and has no costPerCall — its spend is invisible to the application's budgets; set @A2AAgent({ costPerCall: usd(…) })",
+        nodes: ["priced-application"],
+      },
     ]);
   });
 });
