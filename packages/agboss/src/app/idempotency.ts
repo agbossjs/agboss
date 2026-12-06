@@ -142,6 +142,7 @@ export class Idempotency {
     if (typeof fn !== "function") throw refused("fenced", "fn is not a function");
     const context = liveExecutionContextOf(undefined, "Idempotency");
     context.signal.throwIfAborted();
+    // Stryker disable next-line OptionalChaining: equivalent: context.signal above already threw ExecutionContextUnavailableError when no frame is open
     const lease = currentFrame()?.execution.lease;
     await lease?.renewNow();
     lease?.assertHeld();
