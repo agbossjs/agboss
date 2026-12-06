@@ -14,12 +14,19 @@ import {
 export const SEEN_MARKER = "seen-future";
 
 /**
+ * Whole-millisecond mtime (`Stats.mtime`, matching `Date.now()` and `new Date(ms)`). `Stats.mtimeMs`
+ * carries sub-millisecond fractions — and on Node 22 `futimesSync` with `new Date(ms)` truncates
+ * ~half of timestamps to `ms - 0.001` — which would otherwise shift whole-ms age and skew bounds.
+ */
+export const mtimeOf = (path: string): number => lstatSync(path).mtime.getTime();
+
+/**
  * How long ago `path` was last written, signed (negative: the time lies ahead); undefined when it
  * cannot be stat'ed. What to make of a time far ahead is the caller's (`readHolder`, `observed`).
  */
 export function ageOf(path: string, now: number = Date.now()): number | undefined {
   try {
-    return now - lstatSync(path).mtimeMs;
+    return now - mtimeOf(path);
   } catch {
     return undefined;
   }
@@ -54,7 +61,8 @@ export function writeBeside(path: string, text: string, at: number = Date.now())
     const fd = openSync(temp, "wx");
     try {
       writeSync(fd, text);
-      futimesSync(fd, new Date(at), new Date(at));
+      const stamp = new Date(Math.round(at));
+      futimesSync(fd, stamp, stamp);
     } finally {
       closeSync(fd);
     }

@@ -3,7 +3,7 @@ import type { FaultCluster } from "../cluster.js";
 import type { FaultPod } from "../pod.js";
 import type { RunnableFaultScenario } from "../scenario.js";
 import { StoreHoldPoint } from "../store-points.js";
-import { eventsOf, expectThat, heldAt, holdStore } from "./kit.js";
+import { eventsOf, expectThat, heldAt, holdStore, release } from "./kit.js";
 import { answerOn, pausedOrderOn, pauseStateOn, type PausedOrder } from "./pause-kit.js";
 
 /**
@@ -64,12 +64,20 @@ export async function runDropped(
   const b = await cluster.pod("b");
   const order = await pausedOrderOn(cluster, a, "o-25", undefined, { cancelled: true });
   await restedOn(a, order);
+  // pod a's sweep of resting cancelled trees (#1152) must not take the lease between b's
+  // requestCancel and b's hold, or a ends the tree first and b never reaches pausedRun.delete
+  const armId = String(
+    await holdStore(a, StoreHoldPoint.LeaseAcquire, order.rootExecutionId, { times: 1000 }),
+  );
   await holdStore(b, StoreHoldPoint.PausedRunDelete, order.rootExecutionId, {
     phase: HoldPhase.After,
   });
   await b.command({ op: "cancel", tag: "cancel-25", threadId: threadOf(order) });
   await heldAt(cluster, b, StoreHoldPoint.PausedRunDelete, order.rootExecutionId);
   await b.kill();
+  await a.command({ op: "disarm", armId });
+  for (const held of eventsOf(cluster, "held", a).filter((event) => event.armId === armId))
+    await release(a, held);
   await cluster.ended(order.rootExecutionId);
   await expectEndedCancelled(cluster, a, order);
   return a;

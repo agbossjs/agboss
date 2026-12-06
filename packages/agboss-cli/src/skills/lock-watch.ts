@@ -8,16 +8,14 @@ import {
   readFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { isRegular, SEEN_MARKER, unlinkEntry, writeBeside } from "./lock-files.js";
+import { isRegular, mtimeOf, SEEN_MARKER, unlinkEntry, writeBeside } from "./lock-files.js";
 import { OWNER_PREFIX, SKEW_MS } from "./lock-owner.js";
 import { realClock, type LockClock } from "./lock-clock.js";
 
 /** What a holder's refresh changes: the owner file's mtime (none: the folder holds no owner file). */
 export function fingerprintOf(lock: string, token: string | undefined): string {
   try {
-    return token === undefined
-      ? "none"
-      : String(lstatSync(join(lock, `${OWNER_PREFIX}${token}`)).mtimeMs);
+    return token === undefined ? "none" : String(mtimeOf(join(lock, `${OWNER_PREFIX}${token}`)));
   } catch {
     return "none";
   }
@@ -41,7 +39,7 @@ function markerAge(marker: string, print: string, clock: LockClock): number {
     const seen = lstatSync(marker, { throwIfNoEntry: false });
     if (seen?.isFile() === true) {
       const [text, written] = readFileSync(marker, "utf8").split("\n");
-      const wallAge = clock.wall() - seen.mtimeMs;
+      const wallAge = clock.wall() - seen.mtime.getTime();
       const monoAge = written === undefined ? NaN : clock.mono() - Number(written);
       if (text === print && wallAge >= -SKEW_MS && monoAge >= 0)
         return Math.max(0, Math.min(wallAge, monoAge));

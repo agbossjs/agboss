@@ -9,9 +9,15 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LOCK } from "../../src/skills/lock.js";
 import type { LockClock } from "../../src/skills/lock-clock.js";
-import { OWNER_PREFIX, newOwner, readHolder } from "../../src/skills/lock-owner.js";
-import { SEEN_MARKER } from "../../src/skills/lock-files.js";
-import { fingerprintOf, forgetObserved } from "../../src/skills/lock-watch.js";
+import {
+  isStale,
+  OWNER_PREFIX,
+  newOwner,
+  readHolder,
+  SKEW_MS,
+} from "../../src/skills/lock-owner.js";
+import { mtimeOf, SEEN_MARKER } from "../../src/skills/lock-files.js";
+import { fingerprintOf, forgetObserved, observedMs } from "../../src/skills/lock-watch.js";
 import { syncAgboss as syncSkills } from "./agboss-skill.js";
 import { lockOf, noHome, oldProject, writeLock } from "./lock-helpers.js";
 
@@ -91,7 +97,8 @@ function untilTaken(
 }
 
 const stamp = (path: string, wallMs: number): void => {
-  utimesSync(path, new Date(wallMs), new Date(wallMs));
+  const at = new Date(Math.round(wallMs));
+  utimesSync(path, at, at);
 };
 const stampLock = (root: string, wallMs: number): void => {
   for (const name of readdirSync(lockOf(root))) stamp(join(lockOf(root), name), wallMs);
@@ -137,7 +144,7 @@ describe(
       clock.step(3 * HOUR);
       foreignLockAt(root, clock.wall() + 10 * MIN);
       expect(check(root, clock)).toBe(false);
-      const written = lstatSync(markerOf(root)).mtimeMs;
+      const written = mtimeOf(markerOf(root));
       expect(written).toBeGreaterThan(Date.now() + 2 * HOUR);
 
       clock.step(-3 * HOUR);
@@ -183,7 +190,7 @@ describe(
 
       expect(check(root, clock)).toBe(false);
 
-      expect(Math.abs(lstatSync(markerOf(root)).mtimeMs - clock.wall())).toBeLessThan(2 * waitMs);
+      expect(Math.abs(mtimeOf(markerOf(root)) - clock.wall())).toBeLessThan(2 * waitMs);
     });
 
     it("a marker that is a minute ahead is a skew, not the future: it is kept as it is", () => {
@@ -191,12 +198,51 @@ describe(
       const root = oldProject();
       foreignLockAt(root, clock.wall() + HOUR);
       expect(check(root, clock)).toBe(false);
-      const before = lstatSync(markerOf(root)).mtimeMs;
+      const before = mtimeOf(markerOf(root));
       stamp(markerOf(root), before + 30_000);
 
       expect(check(root, clock)).toBe(false);
 
-      expect(lstatSync(markerOf(root)).mtimeMs).toBe(before + 30_000);
+      expect(mtimeOf(markerOf(root))).toBe(before + 30_000);
+    });
+
+    it("fractional sub-millisecond mtimes on disk use whole-millisecond Date precision consistently", () => {
+      const clock = new FakeClock();
+      // 1796582137672 ms: the CI timestamp where Node 22 utimesSync truncates to 1796582137671.999
+      const targetWall = 1_796_582_137_672;
+      clock.step(targetWall - clock.wall());
+      const root = oldProject();
+      foreignLockAt(root, targetWall + HOUR);
+      expect(check(root, clock)).toBe(false);
+      const afterCheck = mtimeOf(markerOf(root));
+      utimesSync(markerOf(root), (afterCheck - 0.001) / 1000, (afterCheck - 0.001) / 1000);
+      expect(Number.isInteger(lstatSync(markerOf(root)).mtimeMs)).toBe(false);
+
+      const before = mtimeOf(markerOf(root));
+      expect(before).toBe(afterCheck);
+      stamp(markerOf(root), before + 30_000);
+      expect(check(root, clock)).toBe(false);
+      expect(mtimeOf(markerOf(root))).toBe(before + 30_000);
+
+      // at the exact +SKEW_MS bound, a +0.4 ms kernel fraction stays skew and is not rewritten
+      const skewSec = (clock.wall() + SKEW_MS + 0.4) / 1000;
+      utimesSync(markerOf(root), skewSec, skewSec);
+      expect(Number.isInteger(lstatSync(markerOf(root)).mtimeMs)).toBe(false);
+      const token = readHolder(lockOf(root), clock.wall())?.token;
+      forgetObserved();
+      expect(observedMs(lockOf(root), token, clock)).toBe(0);
+      expect(mtimeOf(markerOf(root))).toBe(clock.wall() + SKEW_MS);
+
+      // at the exact staleMs bound, a -0.001 ms fraction is age staleMs, not prematurely stale
+      const boundaryRoot = oldProject();
+      writeLock(boundaryRoot, foreign);
+      const staleSec = (clock.wall() - staleMs - 0.001) / 1000;
+      for (const name of readdirSync(lockOf(boundaryRoot)))
+        utimesSync(join(lockOf(boundaryRoot), name), staleSec, staleSec);
+      utimesSync(lockOf(boundaryRoot), staleSec, staleSec);
+      const holder = readHolder(lockOf(boundaryRoot), clock.wall());
+      expect(holder?.ageMs).toBe(staleMs);
+      expect(holder !== undefined && isStale(holder, staleMs)).toBe(false);
     });
 
     it("a marker from before a reboot (its monotonic time is ahead of this boot) starts the watch over", () => {

@@ -26,7 +26,7 @@ import {
   type Holder,
   type LockOwner,
 } from "./lock-owner.js";
-import { unlinkEntry } from "./lock-files.js";
+import { ageOf, unlinkEntry } from "./lock-files.js";
 import { observedMs, renewOwner } from "./lock-watch.js";
 import { realClock, type LockClock } from "./lock-clock.js";
 
@@ -129,8 +129,10 @@ function sweepCrashed(agents: string, staleMs: number, now: number): void {
     if (!name.startsWith(`${LOCK_NAME}-new-`)) continue;
     const path = join(agents, name);
     try {
-      const age = now - lstatSync(path).mtimeMs;
-      if (age < -SKEW_MS) lutimesSync(path, new Date(now), new Date(now));
+      const age = ageOf(path, now);
+      if (age === undefined) continue;
+      const stamp = new Date(Math.round(now));
+      if (age < -SKEW_MS) lutimesSync(path, stamp, stamp);
       else if (age > staleMs) rmSync(path, { recursive: true, force: true });
     } catch {
       // gone meanwhile: nothing to sweep
