@@ -556,5 +556,95 @@
     "anchor": "): <C extends abstract new () => TDto>(value: C, context: ClassDecoratorContext<C>) => void {",
     "kind": "runtime-error",
     "reason": "the mutated class decorator's body is empty where the test files load it: '(0 , decorators[i]) is not a function' while they load, outside any test; Stryker counts an error, not a kill"
+  },
+  {
+    "shard": "erasure",
+    "file": "src/infrastructure/sqlite/sqlite-actor-anonymise.ts",
+    "mutator": "BooleanLiteral",
+    "replacement": "true",
+    "anchor": "return request.anonymiseOrgId ? [raw, { id: request.pseudonym, drain: false }] : [raw];",
+    "kind": "wall-clock",
+    "reason": "setting drain to true on the pseudonym pass keeps offset at 0 while rewritten rows stay indexed under request.pseudonym, so done is never 0 and the async loop awaits connection.serve forever; passesOf runs once before the loop so Stryker's hit counter never fires; reproduced alone (--concurrency 1 --timeoutMS 180000) as a wall-clock Timeout (217.4 s)"
+  },
+  {
+    "shard": "erasure",
+    "file": "src/infrastructure/sqlite/sqlite-actor-anonymise.ts",
+    "mutator": "AssignmentOperator",
+    "replacement": "offset -= pass.drain ? 0 : BATCH",
+    "anchor": "for (let offset = 0; ; offset += pass.drain ? 0 : BATCH) {",
+    "kind": "wall-clock",
+    "reason": "negative OFFSET in SQLite reads as 0, so the non-draining pseudonym pass re-reads the same rows forever (done > 0): runs into Stryker's hit limit alone (29 s) and hits the wall-clock limit under 3 workers in the full cold run"
+  },
+  {
+    "shard": "erasure",
+    "file": "src/infrastructure/turn-store-actors.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "transaction: (work) => inImmediateTransaction(db, work),",
+    "kind": "wall-clock",
+    "reason": "transaction returns undefined, so anonymisedOnSqlite gets done = undefined (never 0) and loops forever awaiting Promise.resolve(undefined), a microtask loop no timer ends; reproduced alone (--concurrency 1 --timeoutMS 180000) as a wall-clock Timeout (219.0 s)"
+  },
+  {
+    "shard": "erasure",
+    "file": "src/infrastructure/turn-store-actors.ts",
+    "mutator": "ArrowFunction",
+    "replacement": "() => undefined",
+    "anchor": "serve: (work) => Promise.resolve(work()),",
+    "kind": "wall-clock",
+    "reason": "serve returns undefined, so anonymisedOnSqlite awaits undefined, gets done = undefined (never 0), and loops forever in a microtask loop no timer ends; reproduced alone (--concurrency 1 --timeoutMS 180000) as a wall-clock Timeout (210.6 s)"
+  },
+  {
+    "shard": "erasure",
+    "file": "src/core/actors/actor-tables.ts",
+    "mutator": "ObjectLiteral",
+    "replacement": "{}",
+    "anchor": "export const PAUSES_ACTORS: ActorTable = {",
+    "kind": "runtime-error",
+    "reason": "BASELINE_ACTOR_TRIGGERS calls actorTriggerOf(PAUSES_ACTORS) at module load, reading table.keys.map(...) on {}: throws Cannot read properties of undefined (reading 'map') while test files load, outside any test; reproduced alone (--concurrency 1) as RuntimeError"
+  },
+  {
+    "shard": "erasure",
+    "file": "src/core/actors/actor-tables.ts",
+    "mutator": "ObjectLiteral",
+    "replacement": "{}",
+    "anchor": "export const PAUSED_RUNS_ACTORS: ActorTable = {",
+    "kind": "runtime-error",
+    "reason": "BASELINE_ACTOR_TRIGGERS calls actorTriggerOf(PAUSED_RUNS_ACTORS) at module load, reading table.keys.map(...) on {}: throws Cannot read properties of undefined (reading 'map') while test files load, outside any test; reproduced alone (--concurrency 1) as RuntimeError"
+  },
+  {
+    "shard": "erasure",
+    "file": "src/core/actors/actor-tables.ts",
+    "mutator": "ObjectLiteral",
+    "replacement": "{}",
+    "anchor": "export const NOTICES_ACTORS: ActorTable = {",
+    "kind": "runtime-error",
+    "reason": "BASELINE_ACTOR_TRIGGERS calls actorTriggerOf(NOTICES_ACTORS) at module load, reading table.keys.map(...) on {}: throws Cannot read properties of undefined (reading 'map') while test files load, outside any test; reproduced alone (--concurrency 1) as RuntimeError"
+  },
+  {
+    "shard": "erasure",
+    "file": "src/core/actors/actor-tables.ts",
+    "mutator": "ObjectLiteral",
+    "replacement": "{}",
+    "anchor": "export const ANSWERS_ACTORS: ActorTable = {",
+    "kind": "runtime-error",
+    "reason": "TURN_ACTOR_TRIGGERS calls actorTriggerOf(ANSWERS_ACTORS) at module load, reading table.keys.map(...) on {}: throws Cannot read properties of undefined (reading 'map') while test files load, outside any test; reproduced alone (--concurrency 1) as RuntimeError"
+  },
+  {
+    "shard": "erasure",
+    "file": "src/core/actors/actor-tables.ts",
+    "mutator": "ObjectLiteral",
+    "replacement": "{}",
+    "anchor": "export const TRANSITIONS_ACTORS: ActorTable = {",
+    "kind": "runtime-error",
+    "reason": "BASELINE_ACTOR_TRIGGERS and TURN_ACTOR_TRIGGERS call actorTriggerOf(TRANSITIONS_ACTORS) at module load, reading table.keys.map(...) on {}: throws Cannot read properties of undefined (reading 'map') while test files load, outside any test; reproduced alone (--concurrency 1) as RuntimeError"
+  },
+  {
+    "shard": "erasure",
+    "file": "src/core/actors/actor-tables.ts",
+    "mutator": "ObjectLiteral",
+    "replacement": "{}",
+    "anchor": "export const HISTORY_ACTORS: ActorTable = {",
+    "kind": "runtime-error",
+    "reason": "BASELINE_ACTOR_TRIGGERS calls actorTriggerOf(HISTORY_ACTORS) at module load, reading table.keys.map(...) on {}: throws Cannot read properties of undefined (reading 'map') while test files load, outside any test; reproduced alone (--concurrency 1) as RuntimeError"
   }
 ]
