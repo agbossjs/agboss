@@ -6,10 +6,13 @@ import {
   HAND_OVER_KINDS,
   isHandOverError,
   isHandOverRecord,
+  isNoHandlerRecord,
 } from "../../src/core/error-families/hand-over.js";
 import { leaseLostBeforeStartError } from "../../src/app/lease-lost.js";
 import { ExecutionLeaseLostError } from "../../src/app/lease-lost.js";
 import { ExecutionError, ExecutionErrorKind } from "../../src/core/error-families/run-errors.js";
+import { HeldStepError } from "../../src/flow/runtime/hold-errors.js";
+import { HoldReason } from "../../src/infrastructure/execution-hold.js";
 
 describe("isHandOverRecord", () => {
   it("takes the record of the standalone ApplicationStoppingError", () => {
@@ -32,6 +35,23 @@ describe("isHandOverRecord", () => {
     expect(
       isHandOverRecord(errorRecordOf(new ExecutionError.OutputInvalid({ message: "x" }))),
     ).toBe(false);
+  });
+});
+
+describe("isNoHandlerRecord", () => {
+  it.each([
+    {
+      name: "a step the runtime did not run (execution.hold)",
+      error: new HeldStepError(HoldReason.RequiredInputMissing, "held"),
+      isNoHandler: true,
+    },
+    {
+      name: "a plain failure of a step",
+      error: new ExecutionError.OutputInvalid({ message: "x" }),
+      isNoHandler: false,
+    },
+  ])("$name: the record has no handler = $isNoHandler", ({ error, isNoHandler }) => {
+    expect(isNoHandlerRecord(errorRecordOf(error))).toBe(isNoHandler);
   });
 });
 
