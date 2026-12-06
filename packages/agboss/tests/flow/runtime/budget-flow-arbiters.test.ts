@@ -9,7 +9,15 @@ import { usd } from "../../../src/units/index.js";
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../../src/finops/usage.js";
-import { LiveArbiterModel } from "../../../src/flow/runtime/launch/arbiter-live.js";
+import {
+  LiveArbiterModel,
+  modelCallBoundOf,
+} from "../../../src/flow/runtime/launch/arbiter-live.js";
+import type { ArbiterOptions } from "../../../src/flow/decorators/arbiter.js";
+import type { ArbiterClass } from "../../../src/flow/ast.js";
+import { VirtualClock } from "../../../src/testing/clock.js";
+import { seconds } from "../../../src/units/index.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 import { judgeAnswer } from "../../../src/flow/runtime/launch/arbiters.js";
 
 vi.mock("../../../src/flow/decorators/arbiter.js", async (importOriginal) => ({
@@ -647,5 +655,97 @@ describe("#1283: a hybrid arbiter's own model calls are budgeted, charged and ke
 
     expect(failure).toBeInstanceOf(StepError.Arbiter);
     expect(beforeModelCall).not.toHaveBeenCalled();
+  });
+});
+
+describe("#1462: a code arbiter against its bounds", () => {
+  it("a method that runs past the cascade timeout fails as StepError.CodeTimeout of the arbiter, named by its declared name", async () => {
+    const clock = new VirtualClock();
+    const arbiter = codeArbiter("desk-arbiter", () => clock.sleep(seconds(10)).then(() => true));
+    const { deps } = depsOf({}, { codeBound: { timeout: seconds(5), clock } });
+
+    const pending = judgeAnswer(asFixture<ArbiterClass>(arbiter), site, deps).catch((e: unknown) => e);
+    await clock.advance(seconds(10));
+    const failure = await pending;
+
+    expect(failure).toBeInstanceOf(StepError.CodeTimeout);
+    expect(failure).toMatchObject({
+      codeName: "desk-arbiter",
+      codeKind: "arbiter",
+      timeout: seconds(5),
+    });
+    expect((failure as Error).message).toBe(
+      `The arbiter "desk-arbiter" ran past its timeout of ${String(seconds(5))} ms`,
+    );
+  });
+
+  it("one with no cascade bound runs as long as it takes", async () => {
+    const clock = new VirtualClock();
+    const arbiter = codeArbiter("desk-arbiter", () => clock.sleep(seconds(10)).then(() => true));
+    const { deps } = depsOf({});
+
+    const pending = judgeAnswer(asFixture<ArbiterClass>(arbiter), site, deps);
+    await clock.advance(seconds(10));
+
+    expect((await pending).isAccepted).toBe(true);
+  });
+});
+
+describe("#1462: the model calls the code of an arbiter may make", () => {
+  const asking = (live: LiveArbiterModel) => live.decide({ state: "s", questions: {} });
+
+  it("the call past maxModelCalls is refused before the budgets are checked and any request is made, by the arbiter's declared name", async () => {
+    const live = new LiveArbiterModel("ClassName");
+    const arbiter = {
+      name: "ClassName",
+      declaration: {
+        options: { name: "declared-name", deps: [LiveArbiterModel], maxModelCalls: 1 },
+      },
+      methods: [{ targets: [Agent], method: "isCounted" }],
+      instance: {
+        isCounted: async () => {
+          await asking(live);
+          await asking(live);
+          return true;
+        },
+      },
+    };
+    const calls: string[] = [];
+    const models = {
+      judge: vi.fn(),
+      metered: (call: { spent: UsageRecord[]; beforeCall: () => Promise<void> }) => ({
+        model: "m",
+        invoke: vi.fn(),
+        decide: async () => {
+          await call.beforeCall();
+          calls.push(`decide#${String(calls.length)}`);
+          call.spent.push(record(0.25, "arbiter"));
+          return { ok: { type: "boolean", probability: 0.9 } };
+        },
+      }),
+    };
+    const { deps, beforeModelCall } = depsOf({ ClassName: models });
+
+    const failure = await judgeAnswer(asFixture<ArbiterClass>(arbiter), site, deps).catch((e: unknown) => e);
+
+    expect(failure).toBeInstanceOf(LimitError.Agent);
+    expect(failure).toMatchObject({
+      key: "arbiters.declared-name.maxModelCalls",
+      limit: 1,
+      actual: 2,
+    });
+    expect(beforeModelCall).toHaveBeenCalledOnce();
+    expect(calls).toEqual(["decide#0"]);
+  });
+
+  it("an arbiter that declares none has no bound; a class with no declaration is named by its class", () => {
+    const plain = asFixture<ArbiterClass>({ name: "PlainClass" });
+    const bound = modelCallBoundOf(plain, asFixture<ArbiterOptions>({ maxModelCalls: 1 }));
+
+    expect(modelCallBoundOf(plain, asFixture<ArbiterOptions>({}))).toBeUndefined();
+    bound?.take();
+    expect(() => {
+      bound?.take();
+    }).toThrow(expect.objectContaining({ key: "arbiters.PlainClass.maxModelCalls" }));
   });
 });
