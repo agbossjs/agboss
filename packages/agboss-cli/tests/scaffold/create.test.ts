@@ -63,6 +63,8 @@ describe("#268 AC8: agboss create", () => {
         "CLAUDE.md",
         ".agents/skills/agboss/SKILL.md",
         ".agents/skills/agboss/.agboss-skills.json",
+        ".agents/skills/agboss-pipeline/SKILL.md",
+        ".agents/skills/agboss-pipeline/.agboss-skills.json",
         ".agents/skills/agboss/references/01-composition-and-architecture.md",
         ".agents/skills/agboss/references/12-end-to-end-recipes.md",
       ]),

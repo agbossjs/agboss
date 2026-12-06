@@ -7,7 +7,10 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { cliSkillsSource } from "../../src/skills/source.js";
 import { agboss, envelope, fixture } from "./agboss.js";
+
+const BUNDLE_NAMES = cliSkillsSource()?.skills.map((skill) => skill.name) ?? [];
 
 const WORKFLOW = fixture("test-workflow/test.workflow.ts");
 
@@ -37,15 +40,13 @@ describe("#305 AC4, #1464: agboss check --sync-only syncs the project skills", (
     expect((envelope(call).result as { skills: unknown }).skills).toMatchObject({
       status: "synced",
       folder: ".agents/skills",
-      skills: [
-        {
-          name: "agboss",
-          status: "installed",
-          folder: ".agents/skills/agboss",
-          removed: [],
-          link: { path: ".claude/skills/agboss", status: "linked" },
-        },
-      ],
+      skills: BUNDLE_NAMES.map((name) => ({
+        name,
+        status: "installed",
+        folder: `.agents/skills/${name}`,
+        removed: [],
+        link: { path: `.claude/skills/${name}`, status: "linked" },
+      })),
     });
   });
 

@@ -80,18 +80,26 @@ describe("agboss create / agboss generate end to end", () => {
     const out = check();
 
     // #305 AC3: the coding agents' files; the skills create wrote are current for agboss check
-    for (const file of ["AGENTS.md", "CLAUDE.md", ".agents/skills/agboss/SKILL.md"])
+    for (const file of [
+      "AGENTS.md",
+      "CLAUDE.md",
+      ".agents/skills/agboss/SKILL.md",
+      ".agents/skills/agboss-pipeline/SKILL.md",
+    ])
       expect(existsSync(join(project, file)), file).toBe(true);
     // #983 AC1: fresh project: one copy, the Claude link resolves to it
     expect(linkWarnings).toEqual([]);
-    expect(lstatSync(join(project, ".claude/skills/agboss")).isSymbolicLink()).toBe(true);
-    expect(
-      new Set(
-        [".agents/skills/agboss/SKILL.md", ".claude/skills/agboss/SKILL.md"].map((file) =>
-          realpathSync(join(project, file)),
-        ),
-      ).size,
-    ).toBe(1);
+    for (const skill of ["agboss", "agboss-pipeline"]) {
+      expect(lstatSync(join(project, ".claude/skills", skill)).isSymbolicLink(), skill).toBe(true);
+      expect(
+        new Set(
+          [`.agents/skills/${skill}/SKILL.md`, `.claude/skills/${skill}/SKILL.md`].map((file) =>
+            realpathSync(join(project, file)),
+          ),
+        ).size,
+        skill,
+      ).toBe(1);
+    }
     expect(agbossIn(project, ["check"]).out).not.toContain("skills:");
     expect(out).toContain("desk-workflow 0.1.0");
     // #272: the generated workflow is one path — start → main router → an agent → the finish

@@ -12,6 +12,7 @@ import { SKILL_COVERAGE } from "../skills/coverage.js";
 import { checkDocs, repo, scratch } from "./docs-check.js";
 
 const SKILLS = join(repo, "packages/agboss/skills/agboss");
+const SKILLS_ROOT = join(repo, "packages/agboss/skills");
 const VERSION = (
   JSON.parse(readFileSync(join(repo, "packages/agboss/package.json"), "utf8")) as {
     version: string;
@@ -23,12 +24,15 @@ afterAll(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-/** Writes skill files (path inside `skills/agboss/` → Markdown) into a fresh folder and checks them. */
-function checkSkills(files: Readonly<Record<string, string>>): ReturnType<typeof checkDocs> {
+/** Writes skill files (path inside `skills/<folder>/` → Markdown) into a fresh folder and checks them. */
+function checkSkills(
+  files: Readonly<Record<string, string>>,
+  folder = "agboss",
+): ReturnType<typeof checkDocs> {
   const dir = scratch();
   dirs.push(dir);
   const paths = Object.entries(files).map(([path, markdown]) => {
-    const file = join(dir, "skills/agboss", path);
+    const file = join(dir, "skills", folder, path);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, markdown);
     return file;
@@ -195,5 +199,33 @@ describe("#305: the project skills in check:docs", { timeout: 300_000 }, () => {
     );
     expect(failing.stderr).toContain("npm test takes only AGBOSS_VCR_MODE (CI is not one)");
     expect(failing.stderr).toContain("`agboss gate check` has no option --cassette");
+  });
+
+  it("#1003 AC1/AC3: the shipped agboss-pipeline skill and its playbooks pass frontmatter, code, and CLI checks", async () => {
+    const pipelineDir = join(SKILLS_ROOT, "agboss-pipeline");
+    const playbooks = readdirSync(join(pipelineDir, "playbooks")).sort();
+    const files = Object.fromEntries([
+      ["SKILL.md", readFileSync(join(pipelineDir, "SKILL.md"), "utf8")],
+      ...playbooks.map((name) => [
+        `playbooks/${name}`,
+        readFileSync(join(pipelineDir, "playbooks", name), "utf8"),
+      ]),
+    ]) as Record<string, string>;
+
+    const result = await checkSkills(files, "agboss-pipeline");
+
+    expect(playbooks.length).toBeGreaterThanOrEqual(4);
+    expect(result.stderr).not.toContain("Docs out of date");
+    expect(result.status).toBe(0);
+  });
+
+  it("#1003 AC1: a procedural skill with a mismatched folder name fails frontmatter validation", async () => {
+    const result = await checkSkills(
+      { "SKILL.md": `${header(VERSION)}\n# Pipeline\n` },
+      "agboss-pipeline",
+    );
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("frontmatter name is the folder name agboss-pipeline");
   });
 });

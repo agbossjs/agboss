@@ -6,8 +6,11 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { cliSkillsSource } from "../../src/skills/source.js";
 import { workflowDeclaration, writeApplication } from "../scaffold/application-fixture.js";
 import { agboss, envelope } from "./agboss.js";
+
+const BUNDLE_NAMES = cliSkillsSource()?.skills.map((skill) => skill.name) ?? [];
 
 const DESK = { module: "src/desk/desk.workflow.ts", className: "Desk", name: "desk-workflow" };
 
@@ -59,7 +62,7 @@ describe("#305 AC4: agboss generate syncs the project skills", () => {
     expect(isSyncedByDryRun).toBe(false);
     expect((envelope(call).result as { skills: unknown }).skills).toMatchObject({
       status: "synced",
-      skills: [{ name: "agboss", status: "installed" }],
+      skills: BUNDLE_NAMES.map((name) => ({ name, status: "installed" })),
     });
   });
 });

@@ -15,7 +15,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { cliSkillsSource } from "../../src/skills/source.js";
 import { agboss, envelope } from "./agboss.js";
+
+const BUNDLE_NAMES = cliSkillsSource()?.skills.map((skill) => skill.name) ?? [];
 
 const REFERENCE = "references/02-flow-dsl-all-combinations.md";
 
@@ -58,7 +61,9 @@ describe("#999: agboss --version", () => {
     const result = envelope(call).result as Versions;
     expect(result.cliVersion).toMatch(/^\d+\.\d+\.\d+/);
     expect(result.coreVersion).toBe(result.cliVersion);
-    expect(result.skills).toEqual([{ name: "agboss", version: result.coreVersion, revision: 0 }]);
+    expect(result.skills).toEqual(
+      BUNDLE_NAMES.map((name) => ({ name, version: result.coreVersion, revision: 0 })),
+    );
     expect(envelope(call).warnings).toEqual([]);
   });
 
@@ -103,13 +108,16 @@ describe("#999: agboss skills sync | status", () => {
     const status = await agboss(["skills", "status", "--json"], root);
 
     expect(sync.code).toBe(0);
-    expect(existsSync(join(root, ".agents/skills/agboss/SKILL.md"))).toBe(true);
+    for (const name of BUNDLE_NAMES)
+      expect(existsSync(join(root, ".agents/skills", name, "SKILL.md")), name).toBe(true);
     const result = envelope(status).result as {
       skills: { skills: { name: string; status: string }[] };
       versions: Versions;
     };
-    expect(result.skills.skills).toMatchObject([{ name: "agboss", status: "current" }]);
-    expect(result.versions.skills).toHaveLength(1);
+    expect(result.skills.skills).toMatchObject(
+      BUNDLE_NAMES.map((name) => ({ name, status: "current" })),
+    );
+    expect(result.versions.skills).toHaveLength(BUNDLE_NAMES.length);
   });
 
   it("status of a project never synced says what a sync would do and writes nothing", async () => {
