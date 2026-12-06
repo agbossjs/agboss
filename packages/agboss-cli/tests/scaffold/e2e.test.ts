@@ -84,12 +84,13 @@ describe("agboss create / agboss generate end to end", () => {
       "AGENTS.md",
       "CLAUDE.md",
       ".agents/skills/agboss/SKILL.md",
+      ".agents/skills/agboss-evolve/SKILL.md",
       ".agents/skills/agboss-pipeline/SKILL.md",
     ])
       expect(existsSync(join(project, file)), file).toBe(true);
     // #983 AC1: fresh project: one copy, the Claude link resolves to it
     expect(linkWarnings).toEqual([]);
-    for (const skill of ["agboss", "agboss-pipeline"]) {
+    for (const skill of ["agboss", "agboss-evolve", "agboss-pipeline"]) {
       expect(lstatSync(join(project, ".claude/skills", skill)).isSymbolicLink(), skill).toBe(true);
       expect(
         new Set(
