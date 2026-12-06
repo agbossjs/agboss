@@ -664,7 +664,9 @@ describe("#1462: a code arbiter against its bounds", () => {
     const arbiter = codeArbiter("desk-arbiter", () => clock.sleep(seconds(10)).then(() => true));
     const { deps } = depsOf({}, { codeBound: { timeout: seconds(5), clock } });
 
-    const pending = judgeAnswer(asFixture<ArbiterClass>(arbiter), site, deps).catch((e: unknown) => e);
+    const pending = judgeAnswer(asFixture<ArbiterClass>(arbiter), site, deps).catch(
+      (e: unknown) => e,
+    );
     await clock.advance(seconds(10));
     const failure = await pending;
 
@@ -726,7 +728,9 @@ describe("#1462: the model calls the code of an arbiter may make", () => {
     };
     const { deps, beforeModelCall } = depsOf({ ClassName: models });
 
-    const failure = await judgeAnswer(asFixture<ArbiterClass>(arbiter), site, deps).catch((e: unknown) => e);
+    const failure = await judgeAnswer(asFixture<ArbiterClass>(arbiter), site, deps).catch(
+      (e: unknown) => e,
+    );
 
     expect(failure).toBeInstanceOf(LimitError.Agent);
     expect(failure).toMatchObject({

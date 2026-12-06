@@ -8,7 +8,12 @@ import { AGBossError } from "../../src/core/errors.js";
 import { cancelHeldIn, liftedTree, liftHeldIn } from "../../src/app/hold-changes.js";
 import { PauseStatus } from "../../src/infrastructure/pause-record.js";
 import { StatusTrigger, ThreadStatus } from "../../src/turns/index.js";
-import { HoldLiftRefused, listHeldIn, type HoldSurface, type LiftBuild } from "../../src/app/hold-commands.js";
+import {
+  HoldLiftRefused,
+  listHeldIn,
+  type HoldSurface,
+  type LiftBuild,
+} from "../../src/app/hold-commands.js";
 import { HeldChangeOutcome } from "../../src/app/hold-types.js";
 import { StoreClock, StoreTimeSource } from "../../src/infrastructure/clock.js";
 import { HoldReason } from "../../src/infrastructure/execution-hold.js";
@@ -516,7 +521,8 @@ describe("#1465: lifting a NoCompatibleBuild hold checks the lifting build's ran
     latestRank: (tenantId: string, rootExecutionId: string) => number | undefined,
   ): LiftBuild => ({
     rank: () => Promise.resolve(rank),
-    latestRank: (tenantId, rootExecutionId) => Promise.resolve(latestRank(tenantId, rootExecutionId)),
+    latestRank: (tenantId, rootExecutionId) =>
+      Promise.resolve(latestRank(tenantId, rootExecutionId)),
   });
 
   it.each([
@@ -525,7 +531,11 @@ describe("#1465: lifting a NoCompatibleBuild hold checks the lifting build's ran
       HoldReason.CheckpointUnreadable,
       buildOf(1, () => 5),
     ],
-    ["NoCompatibleBuild when no build is wired on the surface", HoldReason.NoCompatibleBuild, undefined],
+    [
+      "NoCompatibleBuild when no build is wired on the surface",
+      HoldReason.NoCompatibleBuild,
+      undefined,
+    ],
     [
       "NoCompatibleBuild when no previous build rank is recorded",
       HoldReason.NoCompatibleBuild,

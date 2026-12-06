@@ -380,8 +380,8 @@ describe("#1471: erasure and scope keys on the in-memory fenced-effect store", (
     const lease = await held(leases);
     await leases.markErased({ tenantId: "default", rootExecutionId: "execution-1" });
 
-    await expect(effects.runOnce(keyOf(lease, "after-erase"), () => ({ ok: 1 }))).rejects.toBeInstanceOf(
-      ExecutionError.Erased,
-    );
+    await expect(
+      effects.runOnce(keyOf(lease, "after-erase"), () => ({ ok: 1 })),
+    ).rejects.toBeInstanceOf(ExecutionError.Erased);
   });
 });
