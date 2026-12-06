@@ -8138,7 +8138,15 @@ export interface PollSchedule {
 export function Port(options: PortEffectOptions): <C extends Class>(value: C) => C;
 
 // @public
-export type PortEffectOptions = Required<Pick<ServiceEffectOptions, "effect">> & ServiceEffectOptions;
+export type PortEffectOptions = {
+    readonly effect: "pure" | "reads" | "writes-db" | "writes-external";
+    readonly reason?: never;
+    readonly fenced?: never;
+} | {
+    readonly effect: "writes-idempotent";
+    readonly reason: string;
+    readonly fenced?: true;
+};
 
 // @public
 export type PortInstances<TPorts> = TPorts extends abstract new (...args: never[]) => infer TInstance ? TInstance : TPorts extends readonly [infer THead, ...infer TRest] ? PortInstances<THead> & PortInstances<TRest> : unknown;
@@ -8484,6 +8492,8 @@ export interface RecordedElsewhereLedgerMark {
 export interface RecordedServiceEffect {
     // (undocumented)
     readonly effect?: ServiceEffectClass;
+    // (undocumented)
+    readonly fenced?: true;
     // (undocumented)
     readonly reason?: string;
 }
@@ -11392,6 +11402,7 @@ interface WrongKind<TName extends string, TLabel extends string> {
 // src/components/prompt-source.ts - (ae-undocumented) Missing documentation for "inline".
 // src/components/service-effect.ts - (ae-undocumented) Missing documentation for "effect".
 // src/components/service-effect.ts - (ae-undocumented) Missing documentation for "reason".
+// src/components/service-effect.ts - (ae-undocumented) Missing documentation for "fenced".
 // src/components/spend-recorder.ts - (ae-undocumented) Missing documentation for "cost".
 // src/components/spend-recorder.ts - (ae-undocumented) Missing documentation for "record".
 // src/components/spend-recorder.ts - (ae-undocumented) Missing documentation for "code".

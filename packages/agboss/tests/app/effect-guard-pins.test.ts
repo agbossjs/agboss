@@ -6,6 +6,7 @@
 import { setImmediate as nextTick } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { A2AAgent, A2AClient } from "../../src/a2a/index.js";
+import { Idempotency } from "../../src/app/idempotency.js";
 import {
   assertNoEffectScope,
   guarded,
@@ -18,12 +19,15 @@ import {
   type GuardedEffect,
 } from "../../src/app/effect-guard.js";
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
-import { Injectable, McpServer } from "../../src/components/decorators.js";
+import { Injectable, McpServer, Tool } from "../../src/components/decorators.js";
+import { WorkflowStartTextDto } from "../../src/dto/index.js";
 import { McpServerClient } from "../../src/components/mcp-client.js";
 import { McpTransport } from "../../src/config/mcp-server-config.js";
 import { InjectionToken } from "../../src/components/injection.js";
 import { Port } from "../../src/components/port.js";
+import type { PortEffectOptions } from "../../src/components/service-effect.js";
 import { usd } from "../../src/units/index.js";
+import { asFixture } from "../helpers/as-fixture.js";
 
 type Effect = Parameters<typeof guardCall>[0]["effect"];
 
@@ -100,12 +104,84 @@ describe("every cell of the matrix, scope by effect", () => {
   );
 
   it.each(["run-once", "send", "fenced"] as const)(
-    "%s is held for an idempotent step only",
+    "%s is not held for an at-least-once step or for no step at all, and refuses writes in a read-only step",
     (kind) => {
-      for (const declared of ["at-least-once", "read-only", "no step"] as const)
+      for (const declared of ["at-least-once", "no step"] as const)
         for (const effect of EFFECTS) expect(refusalOf(kind, effect, declared)).toBeUndefined();
+      for (const effect of ["pure", "reads"] as const)
+        expect(refusalOf(kind, effect, "read-only")).toBeUndefined();
+      for (const effect of ["writes-idempotent", "writes-db", "writes-external"] as const)
+        expect(refusalOf(kind, effect, "read-only")).toBeInstanceOf(
+          IdempotencyError.UnprotectedWrite,
+        );
     },
   );
+
+  it("a read-only step permits pure and reads in its body and refuses every write with a read-only hint", () => {
+    for (const effect of ["pure", "reads"] as const)
+      expect(refusalOf("body", effect, "read-only", "ro-step")).toBeUndefined();
+    for (const effect of ["writes-idempotent", "writes-db", "writes-external"] as const) {
+      const refused = refusalOf("body", effect, "read-only", "ro-step");
+      expect(refused).toBeInstanceOf(IdempotencyError.UnprotectedWrite);
+      expect(refused?.message).toBe(
+        `ro-step called S (${effect}) in its own body: a read-only step reads only; no write runs in it — the call was refused, nothing was written`,
+      );
+    }
+    expect(refusalOf("is-definite-failure", "pure", "read-only", "ro-step")).toBeUndefined();
+    const lookupInDefinite = refusalOf("is-definite-failure", "reads", "read-only", "ro-step");
+    expect(lookupInDefinite).toBeInstanceOf(IdempotencyError.UnprotectedWrite);
+    expect(lookupInDefinite?.message).toContain("a lookup reads only; no write runs in it");
+  });
+
+  it("a self-fenced writes-idempotent call is permitted in an idempotent step's body only, and refused in every other scope and in read-only", () => {
+    const callSelfFenced = (
+      kind: EffectScopeKind | "body",
+      declared: GuardedEffect | "no step",
+    ): IdempotencyError.UnprotectedWrite | undefined => {
+      const invoke = (): void => {
+        guardCall(
+          asFixture<Parameters<typeof guardCall>[0]>({
+            service: "Facade",
+            effect: "writes-idempotent",
+            selfFenced: true,
+          }),
+        );
+      };
+      const work = (): void => {
+        if (kind === "body") invoke();
+        else inEffectScope(kind, "x", invoke);
+      };
+      try {
+        if (declared === "no step") work();
+        else inComponent("step-action", declared, work);
+      } catch (error) {
+        if (error instanceof IdempotencyError.UnprotectedWrite) return error;
+        throw error;
+      }
+      return undefined;
+    };
+
+    expect(callSelfFenced("body", "idempotent")).toBeUndefined();
+    expect(callSelfFenced("body", "at-least-once")).toBeUndefined();
+    expect(callSelfFenced("body", "no step")).toBeUndefined();
+    const roRefusal = callSelfFenced("body", "read-only");
+    expect(roRefusal).toBeInstanceOf(IdempotencyError.UnprotectedWrite);
+    expect(roRefusal?.message).toBe(
+      "step-action called Facade (writes-idempotent) in its own body: a read-only step reads only; no write runs in it — the call was refused, nothing was written",
+    );
+    for (const kind of KINDS) {
+      const refused = callSelfFenced(kind, "idempotent");
+      expect(refused).toBeInstanceOf(IdempotencyError.UnprotectedWrite);
+      expect(refused?.scope).toBe(kind);
+      expect(refused?.message).toContain(
+        "a self-fenced service fences its own writes through Idempotency and is called in the step's own body",
+      );
+    }
+    for (const kind of ["reconcile", "is-definite-failure", "poll"] as const)
+      expect(callSelfFenced(kind, "at-least-once")).toBeInstanceOf(
+        IdempotencyError.UnprotectedWrite,
+      );
+  });
 });
 
 describe("a send makes one external write, and counts that and nothing else", () => {
@@ -606,5 +682,145 @@ describe("the proxy a service is handed", () => {
     expect(inStep(() => viaToken.call("search"))).toBeInstanceOf(IdempotencyError.UnprotectedWrite);
     // a tool's entry replaces the statement's effect, whatever it is: `search` reads in any case
     expect(inStep(() => reads.call("search"))).toBeUndefined();
+    // Object.prototype keys like "toString" are never read as toolEffects overrides
+    expect(
+      caught(() => {
+        inComponent("step-action", "idempotent", () => {
+          const proxy = guarded({ call: (_tool: unknown): string => "c" }, NotesServer, {
+            effect: "writes-external",
+            label: undefined,
+          });
+          proxy.call("toString");
+        });
+      }),
+    ).toBeInstanceOf(IdempotencyError.UnprotectedWrite);
+    expect(
+      caught(() => {
+        inComponent("step-action", "read-only", () => {
+          reads.call("toString");
+        });
+      }),
+    ).toBeUndefined();
+  });
+
+  it("statementOfToken marks selfFenced on @Port({ fenced: true }) and Idempotency-owning @Injectable, and guarded caches by selfFenced", () => {
+    @Port(
+      asFixture<PortEffectOptions>({
+        effect: "writes-idempotent",
+        reason: "fenced",
+        fenced: true,
+      }),
+    )
+    abstract class SelfFencedPortPin {
+      abstract put(): string;
+    }
+
+    @Port(asFixture<PortEffectOptions>({ effect: "reads", fenced: true }))
+    abstract class BadReadsFencedPortPin {
+      abstract get(): string;
+    }
+
+    @Port(asFixture<PortEffectOptions>({ effect: "writes-db", fenced: true }))
+    abstract class BadDbFencedPortPin {
+      abstract save(): string;
+    }
+
+    @Injectable({
+      deps: [Idempotency],
+      effect: "writes-idempotent",
+      reason: "fenced",
+    })
+    class SelfFencedSvcPin {
+      put(): string {
+        return "ok";
+      }
+    }
+
+    @Injectable({
+      deps: [Idempotency],
+      effect: "writes-db",
+    })
+    class DbWithIdempotencyPin {
+      save(): string {
+        return "ok";
+      }
+    }
+
+    @Port({ effect: "writes-idempotent", reason: "leaf upsert" })
+    abstract class LeafIdempotentPortPin {
+      abstract upsert(): string;
+    }
+
+    @Tool({
+      name: "pin-tool",
+      description: "A tool has component metadata with effect, yet is no service",
+      effect: "read-only",
+      input: WorkflowStartTextDto,
+      output: WorkflowStartTextDto,
+    })
+    class PinTool {
+      execute(input: WorkflowStartTextDto): WorkflowStartTextDto {
+        return input;
+      }
+    }
+
+    expect(statementOfToken(SelfFencedPortPin)).toEqual({
+      effect: "writes-idempotent",
+      label: "SelfFencedPortPin",
+      selfFenced: true,
+    });
+    expect(statementOfToken(BadReadsFencedPortPin)).toEqual({
+      effect: "reads",
+      label: "BadReadsFencedPortPin",
+    });
+    expect(statementOfToken(BadDbFencedPortPin)).toEqual({
+      effect: "writes-db",
+      label: "BadDbFencedPortPin",
+    });
+    expect(statementOfToken(SelfFencedSvcPin)).toEqual({
+      effect: "writes-idempotent",
+      label: undefined,
+      selfFenced: true,
+    });
+    expect(statementOfToken(DbWithIdempotencyPin)).toEqual({
+      effect: "writes-db",
+      label: undefined,
+    });
+    expect(statementOfToken(LeafIdempotentPortPin)).toEqual({
+      effect: "writes-idempotent",
+      label: "LeafIdempotentPortPin",
+    });
+    expect(statementOfToken(PinTool)).toBeUndefined();
+
+    const instance = new SelfFencedSvcPin();
+    const leafProxy = guarded(instance, SelfFencedSvcPin, {
+      effect: "writes-idempotent",
+      label: "PortA",
+    });
+    const fencedProxy = guarded(
+      instance,
+      SelfFencedSvcPin,
+      asFixture<Parameters<typeof guarded>[2]>({
+        effect: "writes-idempotent",
+        label: "PortA",
+        selfFenced: true,
+      }),
+    );
+    expect(fencedProxy).not.toBe(leafProxy);
+    expect(
+      guarded(
+        instance,
+        SelfFencedSvcPin,
+        asFixture<Parameters<typeof guarded>[2]>({
+          effect: "writes-idempotent",
+          label: "PortA",
+          selfFenced: true,
+        }),
+      ),
+    ).toBe(fencedProxy);
+    expect(inComponent("step-action", "idempotent", () => fencedProxy.put())).toBe("ok");
+    expect(() => inComponent("step-action", "idempotent", () => leafProxy.put())).toThrow(
+      IdempotencyError.UnprotectedWrite,
+    );
   });
 });

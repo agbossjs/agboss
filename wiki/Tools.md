@@ -79,7 +79,10 @@ Every `@Tool` says what a repeat of its call does — the one required option `e
 
 - `effect: "read-only"` — it changes nothing outside the run. Only such tools may be called by an agent
   of a direct-reply A2A skill (`[a2a.message-skill-tool]`), and `agboss check` refuses it over a service
-  that writes (`[effect.read-only-reaches-write]`).
+  that writes (`[effect.read-only-reaches-write]`). Over a mixed `@McpServer` (`toolEffects` naming at
+  least one `"reads"` tool), a `read-only` step may call literal `"reads"` tools (`this.mcp.call("read_note", …)`);
+  a writing tool, a computed tool name or a leaked `this.mcp` reference fails closed with
+  `[effect.read-only-reaches-write]`, and the run-time guard refuses a writing tool call before the server runs.
 - `effect: "idempotent"` — every write goes through `Idempotency` (`runOnce`, `sendOnce`) or a mesh
   `@A2AAgent`, so a takeover or a timeout that runs the call again repeats nothing
   (`[effect.idempotent-unprotected]` when it reaches none of them). A `FencedEffectRepository` protects the
@@ -171,6 +174,14 @@ export class FindMailTool {
   `"writes-external"` (a call that does something, inside `Idempotency.sendOnce`).
 - An implementation says at least what each port it serves says (`[effect.port-incompatible]`). A
   tool that injects a port is checked against the port's statement alone.
+- A `writes-idempotent` facade that fences its own writes through `Idempotency` (`deps: [Idempotency, …]`)
+  — or an abstract `@Port({ effect: "writes-idempotent", reason, fenced: true })` (`fenced` is valid only
+  with `writes-idempotent`, `[effect.invalid]` otherwise; every bound implementer must reach `Idempotency`,
+  `[effect.port-incompatible]`) — is **self-fenced**: an `idempotent` step calls it directly in `execute()`
+  (never inside `runOnce`, `sendOnce`, `fenced`, `reconcile`, `poll` or `isDefiniteFailure`), and
+  `agboss check` walks the service's own public methods so its writes sit inside `runOnce`, `sendOnce` or
+  `fenced`. A leaf `writes-idempotent` service or port without `Idempotency` / `fenced: true` still runs
+  inside `Idempotency.fenced` or `runOnce`.
 - A service that holds a client must say so: `[effect.service-undeclared]` when its constructor or
   `deps` reach a port, a token, a third-party client or a framework token that does I/O, or its code
   or a helper module it imports uses `fetch`, `process.env` and the like, or loads a runtime
@@ -182,14 +193,16 @@ export class FindMailTool {
 - A component that is read-only by kind — a router, a judge, a guardrail, a `@ToolApproval` or
   `@ExternalTask` and its async hooks — injects nothing that writes (`[effect.read-only-kind]`).
 - In an `idempotent` tool or action a write goes through `Idempotency` callback of its kind: a
-  `writes-db` call inside `runOnce`, a `writes-external` call inside `sendOnce`'s `send`, a
-  `writes-idempotent` call inside `fenced` or `runOnce`; anything else is
-  `[effect.unprotected-write]`.
-- The same rule holds at run time ([ADR-0041](ADR-0041-A-write-is-checked-twice)): the container hands a
-  class a service that says what it does behind a guard, and a call an `idempotent` step makes outside the
-  callback of its kind — or a second external call in one `sendOnce` — throws
-  `IdempotencyError.UnprotectedWrite` before the service runs. `Idempotency.fenced(name, fn)` is the
-  lightweight fence for a `writes-idempotent` write; an `at-least-once` step is not wrapped.
+  `writes-db` call inside `runOnce`, a `writes-external` call inside `sendOnce`'s `send`, a leaf
+  `writes-idempotent` call inside `fenced` or `runOnce`, and a self-fenced `writes-idempotent` facade
+  directly in `execute()`; anything else (including a computed or writing `@McpServer` tool call outside
+  its scope) is `[effect.unprotected-write]`.
+- The same rule holds at run time ([ADR-0041](ADR-0041-A-write-is-checked-twice)) for both `idempotent`
+  and `read-only` steps: the container hands a class a service that says what it does behind a guard, and
+  a call an `idempotent` step makes outside the callback of its kind — a second external call in one
+  `sendOnce`, or any write in a `read-only` step — throws `IdempotencyError.UnprotectedWrite` before the
+  service runs. `Idempotency.fenced(name, fn)` is the lightweight fence for a leaf `writes-idempotent`
+  write; an `at-least-once` step is not wrapped.
 
 ## Names
 

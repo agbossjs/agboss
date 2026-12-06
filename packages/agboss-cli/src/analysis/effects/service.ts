@@ -53,7 +53,9 @@ function undeclaredReasons(
     if (dep.kind !== "project" || seen.has(dep.declaration)) continue;
     seen.add(dep.declaration);
     const below =
-      statedEffect(dep.declaration) === undefined ? serviceOf(project, dep.declaration) : undefined;
+      statedEffect(dep.declaration, project) === undefined
+        ? serviceOf(project, dep.declaration)
+        : undefined;
     if (below !== undefined) reasons.push(...undeclaredReasons(project, below, seen));
   }
   return [...new Set(reasons)];
@@ -78,7 +80,7 @@ export function serviceFindings(
   if (component.decorator !== "Injectable") return [];
   // a FileRedactor or a FileTranscriber is read-only by kind: it states no effect, `ambientFindings` and `kindFindings` read it
   if (isReadOnlyKind(component)) return [];
-  if (statedEffect(component.declaration) !== undefined) return [];
+  if (statedEffect(component.declaration, project) !== undefined) return [];
   const reasons = [
     ...undeclaredReasons(project, component, new Set()),
     ...codeReasons(project, component),

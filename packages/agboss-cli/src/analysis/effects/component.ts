@@ -1,7 +1,9 @@
+import ts from "typescript";
 import type { SourceComponent } from "../components.js";
 import type { SourceProject } from "../source-project.js";
 import { allowsAmbient, ambientIo, closureOf, usedIoModules } from "./code.js";
 import { depsOf, statedEffect, type Dep } from "./declared.js";
+import { mcpServerOf } from "./mcp.js";
 import { at, isReadOnlyKind, isStep, WRITING, type EffectFinding } from "./model.js";
 
 /**
@@ -29,21 +31,33 @@ export function ambientFindings(
   ];
 }
 
-/** The name of a dependency that writes (a service, port or token that says so, or the framework's own write stores). */
-export function writingDep(dep: Dep): string | undefined {
+function projectWritingDep(
+  project: SourceProject,
+  declaration: ts.Declaration,
+  name: string,
+): string | undefined {
+  if (ts.isClassDeclaration(declaration)) {
+    const mcp = mcpServerOf(project, declaration);
+    if (mcp !== undefined)
+      return !mcp.isMixed && WRITING.has(mcp.effectiveOverall) ? name : undefined;
+  }
+  const stated = statedEffect(declaration, project);
+  return stated !== undefined && WRITING.has(stated) ? name : undefined;
+}
+
+/** The name of a dependency that writes (a service, port or token that says so, or the framework's own write stores; a mixed MCP server is checked per call in `writes.ts`). */
+export function writingDep(project: SourceProject, dep: Dep): string | undefined {
   if (dep.kind === "framework")
     return dep.name === "Idempotency" || dep.name === "FencedEffectRepository"
       ? dep.name
       : undefined;
-  if (dep.kind !== "project") return undefined;
-  const stated = statedEffect(dep.declaration);
-  return stated !== undefined && WRITING.has(stated) ? dep.name : undefined;
+  return dep.kind === "project" ? projectWritingDep(project, dep.declaration, dep.name) : undefined;
 }
 
 /** Read-only by kind (decision 73): the component injects nothing that writes. */
 export function kindFindings(project: SourceProject, component: SourceComponent): EffectFinding[] {
   if (!isReadOnlyKind(component)) return [];
-  const writing = depsOf(project, component).flatMap((one) => writingDep(one) ?? []);
+  const writing = depsOf(project, component).flatMap((one) => writingDep(project, one) ?? []);
   if (writing.length === 0) return [];
   return [
     {

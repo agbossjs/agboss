@@ -1,6 +1,7 @@
 import ts from "typescript";
 import { frameworkDecoratorName, frameworkImportOf, type SourceComponent } from "../components.js";
 import type { SourceProject } from "../source-project.js";
+import { mcpServerOf } from "./mcp.js";
 import type { Effect } from "./model.js";
 
 /**
@@ -44,16 +45,16 @@ export const decoratorNamed = (
   (ts.getDecorators(declaration) ?? []).find((one) => frameworkDecoratorName(one) === name);
 
 /** What a service or a port class says: its `effect` literal, or the default of an MCP server or an A2A agent. */
-function classEffect(node: ts.ClassDeclaration): Effect | undefined {
+function classEffect(node: ts.ClassDeclaration, project?: SourceProject): Effect | undefined {
   for (const name of ["Injectable", "Port"]) {
     const said = literalOf(optionsOf(decoratorNamed(node, name)), "effect");
     if (said !== undefined) return said as Effect;
   }
-  for (const name of ["McpServer", "A2AAgent"]) {
-    const decorator = decoratorNamed(node, name);
-    if (decorator !== undefined)
-      return (literalOf(optionsOf(decorator), "effect") ?? "writes-external") as Effect;
-  }
+  const mcp = mcpServerOf(project, node);
+  if (mcp !== undefined) return mcp.effectiveOverall;
+  const a2a = decoratorNamed(node, "A2AAgent");
+  if (a2a !== undefined)
+    return (literalOf(optionsOf(a2a), "effect") ?? "writes-external") as Effect;
   return undefined;
 }
 
@@ -68,8 +69,8 @@ function tokenEffect(node: ts.VariableDeclaration): Effect | undefined {
 }
 
 /** What the project's class or token says it does; undefined: it says nothing. */
-export function statedEffect(node: ts.Node): Effect | undefined {
-  if (ts.isClassDeclaration(node)) return classEffect(node);
+export function statedEffect(node: ts.Node, project?: SourceProject): Effect | undefined {
+  if (ts.isClassDeclaration(node)) return classEffect(node, project);
   return ts.isVariableDeclaration(node) ? tokenEffect(node) : undefined;
 }
 
@@ -101,4 +102,33 @@ export function depsOf(project: SourceProject, component: SourceComponent): read
   const deps = propertyOf(optionsOf(component.decoratorNode), "deps")?.initializer;
   if (deps === undefined || !ts.isArrayLiteralExpression(deps)) return [];
   return deps.elements.flatMap((one) => depOf(project, one) ?? []);
+}
+
+/** Whether a component's decorator lists `Idempotency` in `deps`. */
+export const hasIdempotencyDep = (project: SourceProject, component: SourceComponent): boolean =>
+  depsOf(project, component).some((dep) => dep.kind === "framework" && dep.name === "Idempotency");
+
+/** Whether `declaration` is a self-fenced `writes-idempotent` `@Port` (`fenced: true`) or `@Injectable` (`Idempotency` in `deps`). */
+export function isSelfFencedDeclaration(
+  project: SourceProject,
+  declaration: ts.Declaration,
+): boolean {
+  if (!ts.isClassDeclaration(declaration)) return false;
+  const portOpts = optionsOf(decoratorNamed(declaration, "Port"));
+  if (portOpts !== undefined) {
+    return (
+      literalOf(portOpts, "effect") === "writes-idempotent" &&
+      propertyOf(portOpts, "fenced")?.initializer.kind === ts.SyntaxKind.TrueKeyword
+    );
+  }
+  const injectable = decoratorNamed(declaration, "Injectable");
+  if (injectable === undefined) return false;
+  if (literalOf(optionsOf(injectable), "effect") !== "writes-idempotent") return false;
+  return hasIdempotencyDep(project, {
+    file: "",
+    className: declaration.name?.text ?? "default",
+    decorator: "Injectable",
+    declaration,
+    decoratorNode: injectable,
+  });
 }

@@ -2,7 +2,13 @@ import { ComponentKind } from "../flow/runtime/records.js";
 import type { ApplicationOptions } from "../application/application.js";
 import { Idempotency } from "../app/idempotency.js";
 import { FencedEffectRepository } from "../infrastructure/fenced-effect.repository.js";
-import { boundClassesOf, declaredEffectOf, effectsOf } from "../a2a/a2a-effect-reach.js";
+import {
+  boundClassesOf,
+  declaredEffectOf,
+  depsOf,
+  effectsOf,
+  isMixedMcpServer,
+} from "../a2a/a2a-effect-reach.js";
 import { A2AMesh } from "../a2a/client/a2a-guard-errors.js";
 import { flowClassesOf, withChildWorkflows } from "../flow/analyse/child-workflow.js";
 import { declarationOf } from "../flow/decorators/declaration.js";
@@ -136,10 +142,22 @@ function statementProblems(cls: Class, { effect, reason }: Statement): RuleViola
       ];
 }
 
+/** Whether a mixed `@McpServer` is only injected directly on `cls` (so AST checks every `this.mcp.call`), never hidden behind an undeclared wrapper. */
+function isDirectOnlyMixedMcp(cls: Class, bound: readonly Class[], target: Token): boolean {
+  if (!isMixedMcpServer(target)) return false;
+  const direct = depsOf(cls);
+  if (!direct.includes(target)) return false;
+  return !direct.some((dep) => dep !== target && effectsOf(dep, bound).includes(target));
+}
+
 /** The problems of one step's statement against what it reaches. */
 function reachProblems(cls: Class, effect: unknown, bound: readonly Class[]): RuleViolation[] {
   const name = nameOf(cls);
-  const reached = effectsOf(cls, bound);
+  const allReached = effectsOf(cls, bound);
+  const reached =
+    effect === "read-only"
+      ? allReached.filter((one) => !isDirectOnlyMixedMcp(cls, bound, one))
+      : allReached;
   if (effect === "read-only" && reached.length > 0)
     return [
       violation(
@@ -189,12 +207,13 @@ function undoProblems(cls: Class): RuleViolation[] {
 /** `[effect.*]` of an application: every tool and action against its own statement and what it reaches. */
 export function effectViolations(options: ApplicationOptions): RuleViolation[] {
   const bound = boundClassesOf(options);
-  return [...serviceViolations(bound), ...stepViolations(options, bound)];
+  const steps = stepsOf(options);
+  return [...serviceViolations(bound, steps), ...stepViolations(steps, bound)];
 }
 
 /** The problems of every tool and action. */
-function stepViolations(options: ApplicationOptions, bound: readonly Class[]): RuleViolation[] {
-  return stepsOf(options).flatMap((cls) => {
+function stepViolations(steps: readonly Class[], bound: readonly Class[]): RuleViolation[] {
+  return steps.flatMap((cls) => {
     const statement = statementOf(cls);
     if (statement === undefined) return [];
     const own = statementProblems(cls, statement);

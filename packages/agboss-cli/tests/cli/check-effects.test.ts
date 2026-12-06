@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { agboss, envelope, fixture } from "./agboss.js";
 
 const EFFECTS = fixture("cli/effects.application.ts");
+const D146 = fixture("cli/effects-d146.application.ts");
 
 interface Problem {
   readonly file: string;
@@ -22,5 +23,16 @@ describe("#1459: agboss check reports a service that says nothing of what it doe
     expect(effects[0]?.message).toContain("Notifier says nothing of what it does");
     expect(effects[0]?.message).toContain("its code uses fetch");
     expect(effects[0]?.file).toMatch(/effects\.application\.ts$/);
+  });
+
+  it("Decision 146 attacks: refuses a read-only step calling a writing MCP tool by computed name and a self-fenced facade writing outside runOnce", async () => {
+    const call = await agboss(["check", "--json", "--application", D146], process.cwd());
+
+    expect(call.code).toBe(3);
+    const result = envelope(call).result as { checks: string[]; problems: Problem[] };
+    expect(result.problems.map((one) => one.code).sort()).toEqual([
+      "effect.read-only-reaches-write",
+      "effect.unprotected-write",
+    ]);
   });
 });

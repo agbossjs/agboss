@@ -205,3 +205,81 @@ describe("#1492 a channel's poll() reads only", () => {
     ).toEqual(["effect.unprotected-write BadChannel"]);
   });
 });
+
+describe("#1459 Decision 146 item 1: self-fenced writes-idempotent services and fenced ports in AST", () => {
+  const FACADE_BASE = `${HEAD}@Injectable({ effect: "writes-db" })\nexport class Repo { save(x: string) { return x; } }\n@Injectable({ effect: "writes-external" })\nexport class Mail { send(x: string) { return x; } }\n@Injectable({ effect: "writes-idempotent", reason: "PUT" })\nexport class LeafPut { put(x: string) { return x; } }\n@Port({ effect: "writes-idempotent", reason: "fenced by impl", fenced: true })\nexport abstract class FencedPayPort { abstract charge(x: string): Promise<string>; }\n@Port({ effect: "writes-idempotent", reason: "leaf upsert" })\nexport abstract class LeafPayPort { abstract upsert(x: string): Promise<string>; }\n`;
+
+  it("allows calling a self-fenced service or fenced port in an idempotent step's body, and forbids it inside every Idempotency callback and poll", () => {
+    expect(
+      findingsOf({
+        "src/base.ts": FACADE_BASE,
+        "src/facade.ts": `${HEAD}import { Repo, FencedPayPort } from "./base.js";\n@Injectable({ deps: [Idempotency, Repo], effect: "writes-idempotent", reason: "runOnce", injectAs: [FencedPayPort] })\nexport class CleanFacade {\n  constructor(private readonly idempotency: Idempotency, private readonly repo: Repo) {}\n  async charge(x: string) { return await this.idempotency.runOnce({ name: "c", execute: () => this.store(x) }); }\n  onDestroy() { return undefined; }\n  private store(x: string) { return this.repo.save(x); }\n}\n`,
+        "src/ok.action.ts": `${HEAD}import { FencedPayPort } from "./base.js";\nimport { CleanFacade } from "./facade.js";\n@Action({ timeout: 30000, effect: "idempotent", deps: [FencedPayPort, CleanFacade] })\nexport class OkBodyAction {\n  constructor(private readonly port: FencedPayPort, private readonly svc: CleanFacade) {}\n  async execute() { await this.port.charge("1"); return await this.helper(); }\n  private helper() { return this.svc.charge("2"); }\n}\n`,
+        "src/bad.action.ts": `import { Action, Channel, Idempotency, OutboundRecovery } from "@agboss/core";\nimport { FencedPayPort, LeafPayPort } from "./base.js";\n@Action({ timeout: 30000, effect: "idempotent", deps: [Idempotency, FencedPayPort, LeafPayPort] })\nexport class MisusedAction {\n  constructor(private readonly idempotency: Idempotency, private readonly port: FencedPayPort, private readonly leaf: LeafPayPort) {}\n  async execute() {\n    await this.leaf.upsert("bad-body");\n    await this.idempotency.runOnce({ name: "r", execute: () => this.port.charge("in-run-once") });\n    await this.idempotency.fenced("f", () => this.port.charge("in-fenced"));\n    await this.idempotency.sendOnce({\n      name: "s", target: "t", ttl: 1, timeout: 1, request: {},\n      send: () => this.port.charge("in-send"),\n      isDefiniteFailure: () => { void this.port.charge("in-def"); return false; },\n      recovery: OutboundRecovery.permanentLookup(async () => this.port.charge("in-reconcile")),\n    });\n  }\n}\n@Channel({ name: "p-channel", target: Target, ttl: 1, deps: [FencedPayPort] })\nexport class PollFacadeChannel {\n  constructor(private readonly port: FencedPayPort) {}\n  send() { return 1; }\n  async poll() { return await this.port.charge("in-poll"); }\n}\nclass Target {}\n`,
+      }),
+    ).toEqual([
+      "effect.unprotected-write MisusedAction",
+      "effect.unprotected-write MisusedAction",
+      "effect.unprotected-write MisusedAction",
+      "effect.unprotected-write MisusedAction",
+      "effect.unprotected-write MisusedAction",
+      "effect.unprotected-write MisusedAction",
+      "effect.unprotected-write PollFacadeChannel",
+    ]);
+  });
+
+  it("attack: walks public methods of Idempotency-owning @Injectable services so unfenced writes inside the facade are refused", () => {
+    expect(
+      findingsOf({
+        "src/base.ts": FACADE_BASE,
+        "src/broken.ts": `${HEAD}import { Repo, Mail } from "./base.js";\n@Injectable({ deps: [Idempotency, Repo, Mail], effect: "writes-idempotent", reason: "claims runOnce" })\nexport class BrokenFacade {\n  constructor(private readonly idempotency: Idempotency, private readonly repo: Repo, private readonly mail: Mail) {}\n  async saveBare(x: string) { return this.innerBare(x); }\n  async wrongGuard(x: string) { return await this.idempotency.runOnce({ name: "w", execute: () => this.mail.send(x) }); }\n  readonly arrowBare = (x: string) => this.repo.save(x);\n  private innerBare(x: string) { return this.repo.save(x); }\n}\n`,
+      }),
+    ).toEqual([
+      "effect.unprotected-write BrokenFacade",
+      "effect.unprotected-write BrokenFacade",
+      "effect.unprotected-write BrokenFacade",
+    ]);
+  });
+});
+
+describe("#1459 Decision 146 item 2: static toolEffects on @McpServer in AST", () => {
+  const MCP_SERVERS = `import { McpServer, McpServerClient, McpTransport } from "@agboss/core/mcp";\nconst tools = { read_doc: { output: Object }, write_doc: { output: Object }, put_doc: { output: Object } };\n@McpServer({ name: "mixed", transport: McpTransport.Http, url: "https://x", tools, toolEffects: { read_doc: "reads", put_doc: "writes-idempotent" } })\nexport class MixedMcp extends McpServerClient<typeof tools> {}\nconst readTools = { list_docs: { output: Object }, get_doc: { output: Object } };\n@McpServer({ name: "all-reads", transport: McpTransport.Http, url: "https://x", tools: readTools, toolEffects: { list_docs: "reads", get_doc: "reads" } })\nexport class AllReadsMcp extends McpServerClient<typeof readTools> {}\n@McpServer({ name: "files", transport: McpTransport.Http, url: "https://x", tools: { read_f: { output: Object }, write_f: { output: Object } }, effect: "reads", toolEffects: { write_f: "writes-external" } })\nexport class FilesMixedMcp extends McpServerClient<never> {}\n@McpServer({ name: "all-writes", transport: McpTransport.Http, url: "https://x", tools: { write_f: { output: Object } }, effect: "reads", toolEffects: { write_f: "writes-external" } })\nexport class AllWritesMcp extends McpServerClient<never> {}\n`;
+
+  it("all-reads toolEffects server is not writing; mixed server allows literal reads in read-only steps and READ_ONLY_KINDS, and fails closed on writing tool, computed name or leaked this.mcp", () => {
+    expect(
+      findingsOf({
+        "src/mcp.ts": MCP_SERVERS,
+        "src/ok.ts": `${HEAD}import { MixedMcp, AllReadsMcp, FilesMixedMcp } from "./mcp.js";\n@Tool({ effect: "read-only", deps: [MixedMcp, AllReadsMcp, FilesMixedMcp] })\nexport class OkReadTool {\n  constructor(private readonly mixed: MixedMcp, private readonly all: AllReadsMcp, private readonly files: FilesMixedMcp) {}\n  async execute(name: "list_docs" | "get_doc") {\n    await this.all.call(name);\n    await this.files.call("read_f");\n    return await this.helper();\n  }\n  private helper() { const go = () => this.mixed.call("read_doc"); return go(); }\n}\n@Router({ deps: [MixedMcp, AllReadsMcp] })\nexport class OkRouter {\n  constructor(private readonly mixed: MixedMcp, private readonly all: AllReadsMcp) {}\n  async route() { await this.all.call("get_doc"); return await this.mixed.call("read_doc"); }\n}\n`,
+        "src/attacks.ts": `${HEAD}import { MixedMcp, FilesMixedMcp, AllWritesMcp } from "./mcp.js";\nconst pick = (w: boolean): "read_doc" | "write_doc" => (w ? "write_doc" : "read_doc");\n@Tool({ effect: "read-only", deps: [MixedMcp] })\nexport class ComputedNameTool {\n  constructor(private readonly mcp: MixedMcp) {}\n  execute(flag: boolean) { return this.mcp.call(pick(flag)); }\n}\n@Action({ timeout: 30000, effect: "read-only", deps: [FilesMixedMcp] })\nexport class LiteralWriteAction {\n  constructor(private readonly mcp: FilesMixedMcp) {}\n  execute() { return this.mcp.call("write_f"); }\n}\n@Action({ timeout: 30000, effect: "read-only", deps: [MixedMcp] })\nexport class LeakedMcpAction {\n  constructor(private readonly mcp: MixedMcp) {}\n  execute() { const leaked = this.mcp; return leaked; }\n}\n@Tool({ effect: "read-only", deps: [MixedMcp] })\nexport class DestructuredThisTool {\n  constructor(private readonly mcp: MixedMcp) {}\n  execute() { const { mcp } = this; return mcp.call("write_doc"); }\n}\n@Router({ deps: [MixedMcp] })\nexport class BadMixedRouter {\n  constructor(private readonly mcp: MixedMcp) {}\n  route(t: "read_doc" | "write_doc") { return this.mcp.call(t); }\n}\n@Router({ deps: [AllWritesMcp] })\nexport class AllWritesRouter {\n  constructor(private readonly mcp: AllWritesMcp) {}\n}\n`,
+      }),
+    ).toEqual([
+      "effect.read-only-reaches-write ComputedNameTool",
+      "effect.read-only-reaches-write LiteralWriteAction",
+      "effect.read-only-reaches-write LeakedMcpAction",
+      "effect.read-only-reaches-write DestructuredThisTool",
+      "effect.read-only-reaches-write BadMixedRouter",
+      "effect.read-only-kind AllWritesRouter",
+    ]);
+  });
+
+  it("in idempotent steps, reconcile and poll: literal reads pass, writing tools require their guard, and computed names or leaked this.mcp fail closed with [effect.unprotected-write]", () => {
+    expect(
+      findingsOf({
+        "src/mcp.ts": MCP_SERVERS,
+        "src/ok.ts": `import { Action, Channel, Idempotency, OutboundRecovery } from "@agboss/core";\nimport { MixedMcp } from "./mcp.js";\n@Action({ timeout: 30000, effect: "idempotent", deps: [Idempotency, MixedMcp] })\nexport class CleanIdempotentMcpAction {\n  constructor(private readonly idempotency: Idempotency, private readonly mcp: MixedMcp) {}\n  async execute() {\n    await this.mcp.call("read_doc");\n    await this.idempotency.fenced("p", () => this.mcp.call("put_doc"));\n    await this.idempotency.sendOnce({\n      name: "s", target: "t", ttl: 1, timeout: 1, request: {},\n      send: () => this.mcp.call("write_doc"),\n      recovery: OutboundRecovery.permanentLookup(() => this.mcp.call("read_doc")),\n    });\n  }\n}\n@Channel({ name: "ok-mcp-channel", target: Target, ttl: 1, deps: [MixedMcp] })\nexport class OkMcpChannel {\n  constructor(private readonly mcp: MixedMcp) {}\n  send() { return this.mcp.call("write_doc"); }\n  poll() { return this.mcp.call("read_doc"); }\n}\nclass Target {}\n`,
+        "src/bad.ts": `import { Action, Channel, Idempotency, OutboundRecovery } from "@agboss/core";\nimport { MixedMcp } from "./mcp.js";\n@Action({ timeout: 30000, effect: "idempotent", deps: [Idempotency, MixedMcp] })\nexport class BadIdempotentMcpAction {\n  constructor(private readonly idempotency: Idempotency, private readonly mcp: MixedMcp) {}\n  async execute(dyn: "read_doc" | "write_doc") {\n    await this.mcp.call("write_doc");\n    await this.mcp.call("put_doc");\n    await this.mcp.call(dyn);\n    const leaked = this.mcp;\n    void leaked;\n    await this.idempotency.runOnce({ name: "r", execute: () => this.mcp.call("write_doc") });\n    await this.idempotency.sendOnce({\n      name: "s", target: "t", ttl: 1, timeout: 1, request: {},\n      send: () => this.mcp.call("put_doc"),\n      isDefiniteFailure: () => { void this.mcp.call("read_doc"); return false; },\n      recovery: OutboundRecovery.permanentLookup(() => this.mcp.call("write_doc")),\n    });\n  }\n}\n@Channel({ name: "bad-mcp-channel", target: Target, ttl: 1, deps: [MixedMcp] })\nexport class BadMcpChannel {\n  constructor(private readonly mcp: MixedMcp) {}\n  send() { return 1; }\n  poll(dyn: "read_doc" | "write_doc") { void this.mcp.call("write_doc"); return this.mcp.call(dyn); }\n}\nclass Target {}\n`,
+      }),
+    ).toEqual([
+      "effect.unprotected-write BadIdempotentMcpAction",
+      "effect.unprotected-write BadIdempotentMcpAction",
+      "effect.unprotected-write BadIdempotentMcpAction",
+      "effect.unprotected-write BadIdempotentMcpAction",
+      "effect.unprotected-write BadIdempotentMcpAction",
+      "effect.unprotected-write BadIdempotentMcpAction",
+      "effect.unprotected-write BadIdempotentMcpAction",
+      "effect.unprotected-write BadIdempotentMcpAction",
+      "effect.unprotected-write BadMcpChannel",
+      "effect.unprotected-write BadMcpChannel",
+    ]);
+  });
+});

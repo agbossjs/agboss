@@ -239,7 +239,7 @@ export const SABOTAGES: readonly Sabotage[] = [
     id: "guard-never-enforces-idempotent",
     attacks: "S9",
     file: GUARD,
-    from: 'return component?.effect === "idempotent";',
+    from: 'return component?.effect === "idempotent" || component?.effect === "read-only";',
     to: "return false;",
     witnesses: GUARD_TESTS,
   },

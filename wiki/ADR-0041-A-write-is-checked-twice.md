@@ -1,6 +1,6 @@
 # ADR-0041: A write is checked twice — by the source, and by a guard in the call
 
-Status: accepted (#1459; #1453 decisions 41, 48 and 57). Builds on ADR-0026 (fenced effects check the lease in the same transaction) and ADR-0027 (an intent before every outbound call).
+Status: accepted (#1459; #1453 decisions 41, 48, 57 and 146). Builds on ADR-0026 (fenced effects check the lease in the same transaction) and ADR-0027 (an intent before every outbound call).
 
 ## Context
 
@@ -23,29 +23,37 @@ call makes — had one statement for both.
    (with per-tool overrides) and an `@A2AAgent`; `writes-idempotent` carries a `reason`. `agboss check` takes it
    on trust; every tool and action above it is checked against it (`[effect.*]`). A service that says it reads
    and writes is not caught: the guarantee is relative to what services say.
-2. **Hybrid guard.** Layer 1 (`agboss check`, the language layer) walks the class from `execute()` through its
-   own methods and local arrow helpers and reports `[effect.unprotected-write]` only for a writing field call
-   that no `Idempotency` callback of its kind encloses. Layer 2 is a run-time guard that holds across any
-   closure or module the source walk cannot follow.
+2. **Hybrid guard.** Layer 1 (`agboss check`, the language layer) walks `execute()` of `idempotent` and
+   `read-only` steps, `Channel.poll()`, and the public methods of `Idempotency`-owning `@Injectable` services
+   through their own methods and local arrow helpers: it reports `[effect.unprotected-write]` for a writing call
+   outside the `Idempotency` callback of its kind, and `[effect.read-only-reaches-write]` when a `read-only` step
+   (or read-only component kind) calls a writing `@McpServer` tool, uses a non-literal tool name, or leaks
+   `this.mcp`. Layer 2 is a run-time guard that holds across any closure or module the source walk cannot follow,
+   for both `idempotent` and `read-only` steps.
 3. **The guard is an `AsyncLocalStorage` scope stack, and a per-port proxy.** The container hands a consumer a
    service (or a port) behind a proxy that carries the statement of the token asked for: a class that serves a
-   reading and a writing port is one instance, and each port sees its own statement. `pure` and unstated services
-   get no proxy. A call checks two scopes: the component's (the step runner opens one around `execute` of an
-   `idempotent` tool, action and undo) and the innermost `Idempotency` scope.
+   reading and a writing port is one instance, and each port sees its own statement; an `@McpServer` resolves
+   `toolEffects[tool] ?? effect` per `call(tool, …)`. `pure` and unstated services get no proxy. A call checks
+   two scopes: the component's (the step runner opens one around `execute` of an `idempotent` or `read-only`
+   tool, action and undo) and the innermost `Idempotency` scope.
 4. **The matrix** (what an `idempotent` component may call, by scope):
 
-   | scope                         | permits                                                    |
-   | ----------------------------- | ---------------------------------------------------------- |
-   | none (directly in `execute`)  | `pure`, `reads`                                            |
-   | `runOnce` `execute`           | `pure`, `reads`, `writes-db`, `writes-idempotent`          |
-   | `sendOnce` `send`             | `pure`, `reads`, `writes-external` — at most one call      |
-   | `sendOnce` `reconcile`        | `pure`, `reads`                                            |
-   | `sendOnce` `isDefiniteFailure`| `pure`                                                     |
-   | `Idempotency.fenced`          | `pure`, `reads`, `writes-idempotent`                       |
+   | scope                         | permits                                                                     |
+   | ----------------------------- | --------------------------------------------------------------------------- |
+   | none (directly in `execute`)  | `pure`, `reads`, self-fenced `writes-idempotent` (`Idempotency` / `fenced`) |
+   | `runOnce` `execute`           | `pure`, `reads`, `writes-db`, leaf `writes-idempotent`                      |
+   | `sendOnce` `send`             | `pure`, `reads`, `writes-external` — at most one call                       |
+   | `sendOnce` `reconcile`        | `pure`, `reads`                                                             |
+   | `Channel.poll`                | `pure`, `reads`                                                             |
+   | `sendOnce` `isDefiniteFailure`| `pure`                                                                      |
+   | `Idempotency.fenced`          | `pure`, `reads`, leaf `writes-idempotent`                                   |
 
-   `reconcile` and `isDefiniteFailure` are enforced for every component; the rest only for `idempotent` ones:
-   an `at-least-once` component has said that it repeats, and is not wrapped. Nested `runOnce`, `sendOnce` and
-   `fenced` are refused.
+   A self-fenced `writes-idempotent` service (`@Injectable({ effect: "writes-idempotent", reason, deps: [Idempotency, …] })`)
+   or `@Port({ effect: "writes-idempotent", reason, fenced: true })` opens `runOnce` / `sendOnce` / `fenced` inside
+   its own methods, so it is permitted in `execute()`'s body and refused inside every inner scope (and in `read-only`
+   steps). `reconcile`, `poll` and `isDefiniteFailure` are enforced for every component; `read-only` steps permit
+   `pure` and `reads` only; an `at-least-once` component has said that it repeats, and is not wrapped. Nested
+   `runOnce`, `sendOnce` and `fenced` are refused.
 5. **`Idempotency.fenced(name, fn)`** is the lightweight fence for a naturally idempotent write: it refuses to
    run inside `runOnce` or another scope, throws if the step is aborted, renews the lease (`renewNow`, which
    reads the cancel and erasure mark of ADR-0030 and ADR-0037, no new store contract) and asserts it held

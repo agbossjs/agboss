@@ -1,5 +1,7 @@
+import { Idempotency } from "../app/idempotency.js";
+import { depsOf, effectsOf } from "../a2a/a2a-effect-reach.js";
 import { violation, type RuleViolation } from "../graph/rule-error.js";
-import { injectAsOf, type Class } from "./injection.js";
+import { injectAsOf, type Class, type Token } from "./injection.js";
 import { componentOf } from "./metadata.js";
 import {
   covers,
@@ -38,27 +40,97 @@ function ownStatementViolations(
   return [violation(code, texts[problem], [cls.name])];
 }
 
-/** The ports a bound class serves that say more than the class does. */
-function portViolations(cls: Class, own: RecordedServiceEffect | undefined): RuleViolation[] {
+/** Every `@Port` a class serves: its `injectAs` list and any `@Port` superclass it extends. */
+function servedPortsOf(cls: Class): readonly Class[] {
+  const ports = [...injectAsOf(cls)];
+  for (
+    let at: unknown = Object.getPrototypeOf(cls);
+    typeof at === "function";
+    at = Object.getPrototypeOf(at)
+  ) {
+    const parent = at as Class;
+    if (portEffectOf(parent) !== undefined && !ports.includes(parent)) ports.push(parent);
+  }
+  return ports;
+}
+
+/** Every `@Port` class reached by the application's bound classes and steps. */
+function portsInApplication(bound: readonly Class[], steps: readonly Class[]): readonly Class[] {
+  const ports = new Set<Class>();
+  const seen = new Set<Token>();
+  const visit = (token: Token): void => {
+    if (seen.has(token)) return;
+    seen.add(token);
+    if (typeof token === "function" && portEffectOf(token) !== undefined) ports.add(token);
+    for (const dep of depsOf(token)) visit(dep);
+  };
+  for (const cls of bound) {
+    visit(cls);
+    for (const port of servedPortsOf(cls)) ports.add(port);
+  }
+  for (const step of steps) visit(step);
+  return [...ports];
+}
+
+/** `[effect.invalid]` when a `@Port` sets `fenced` without `effect: "writes-idempotent"` or not `true`. */
+function portOptionViolations(ports: readonly Class[]): RuleViolation[] {
+  return ports.flatMap((port) => {
+    const recorded = portEffectOf(port) as
+      { readonly effect?: unknown; readonly fenced?: unknown } | undefined;
+    if (recorded?.fenced === undefined) return [];
+    if (recorded.effect === "writes-idempotent" && recorded.fenced === true) return [];
+    return [
+      violation(
+        "effect.invalid",
+        `${port.name} sets fenced, which belongs only as fenced: true on @Port({ effect: "writes-idempotent", reason, fenced: true })`,
+        [port.name],
+      ),
+    ];
+  });
+}
+
+/** The ports a bound class serves that say more than the class does, or require `Idempotency` it lacks. */
+function portViolations(
+  cls: Class,
+  own: RecordedServiceEffect | undefined,
+  bound: readonly Class[],
+): RuleViolation[] {
   const impl = own?.effect ?? "pure";
   if (!isServiceEffect(impl)) return [];
-  return injectAsOf(cls).flatMap((port) => {
-    const declared = portEffectOf(port)?.effect;
-    if (declared === undefined || covers(impl, declared)) return [];
+  return servedPortsOf(cls).flatMap((port) => {
+    const portStatement = portEffectOf(port);
+    const declared = portStatement?.effect;
+    if (declared === undefined) return [];
+    if (!covers(impl, declared))
+      return [
+        violation(
+          "effect.port-incompatible",
+          `${cls.name} says ${impl} but serves ${port.name}, which says ${declared} — an implementation says at least what each port it serves says`,
+          [cls.name],
+        ),
+      ];
+    const needsIdempotency =
+      declared === "writes-idempotent" &&
+      (portStatement as { readonly fenced?: unknown }).fenced === true;
+    if (!needsIdempotency || effectsOf(cls, bound).includes(Idempotency)) return [];
     return [
       violation(
         "effect.port-incompatible",
-        `${cls.name} says ${impl} but serves ${port.name}, which says ${declared} — an implementation says at least what each port it serves says`,
+        `${cls.name} serves ${port.name} (fenced: true), which promises its implementation fences its own writes through Idempotency, but ${cls.name} reaches no Idempotency in deps`,
         [cls.name],
       ),
     ];
   });
 }
 
-/** The problems of what a service, an MCP server or an A2A agent says of itself, and of the ports it serves. */
-export function serviceViolations(bound: readonly Class[]): RuleViolation[] {
-  return bound.flatMap((cls) => {
+/** The problems of what a service, an MCP server, an A2A agent or a port says of itself, and of the ports served. */
+export function serviceViolations(
+  bound: readonly Class[],
+  steps: readonly Class[] = [],
+): RuleViolation[] {
+  const onBound = bound.flatMap((cls) => {
     const own = bornStatementOf(cls);
-    return [...ownStatementViolations(cls, own), ...portViolations(cls, own)];
+    return [...ownStatementViolations(cls, own), ...portViolations(cls, own, bound)];
   });
+  return [...portOptionViolations(portsInApplication(bound, steps)), ...onBound];
 }

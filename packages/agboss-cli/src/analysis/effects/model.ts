@@ -112,6 +112,7 @@ export interface EffectFinding {
     | "effect.service-undeclared"
     | "effect.ambient-io"
     | "effect.read-only-kind"
+    | "effect.read-only-reaches-write"
     | "effect.unprotected-write";
   readonly component: SourceComponent;
   readonly file: string;

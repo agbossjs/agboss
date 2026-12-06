@@ -32,9 +32,20 @@ export type ServiceEffectOptions =
       readonly reason: string;
     };
 
-/** What an abstract `@Port` says: the effect is required. */
-export type PortEffectOptions = Required<Pick<ServiceEffectOptions, "effect">> &
-  ServiceEffectOptions;
+/** What an abstract `@Port` says: the effect is required; `fenced: true` marks a `writes-idempotent` port whose implementations fence their own writes through `Idempotency`. */
+export type PortEffectOptions =
+  | {
+      readonly effect: "pure" | "reads" | "writes-db" | "writes-external";
+      readonly reason?: never;
+      readonly fenced?: never;
+    }
+  | {
+      readonly effect: "writes-idempotent";
+      /** What makes a repeat harmless (`"SQL ON CONFLICT DO NOTHING"`): printed by `agboss describe`; not empty. */
+      readonly reason: string;
+      /** `true` when every bound implementation fences its own writes through `Idempotency` (#1459, Decision 146). */
+      readonly fenced?: true;
+    };
 
 /** What an `@McpServer` and an `@A2AAgent` can say: they never write the application's own database. */
 export type ExternalEffectOptions =
@@ -51,6 +62,7 @@ export type ExternalEffectOptions =
 export interface RecordedServiceEffect {
   readonly effect?: ServiceEffectClass;
   readonly reason?: string;
+  readonly fenced?: true;
 }
 
 const CLASSES: readonly ServiceEffectClass[] = [

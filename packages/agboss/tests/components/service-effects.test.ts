@@ -6,14 +6,17 @@
  */
 import { describe, expect, it } from "vitest";
 import { A2AAgent, A2AClient } from "../../src/a2a/index.js";
+import type { ApplicationOptions } from "../../src/application/application.js";
+import { Idempotency } from "../../src/app/idempotency.js";
 import { effectViolations } from "../../src/components/effect-rules.js";
 import { allowancesOf, AllowAmbientEffects } from "../../src/components/allowances.js";
-import { Injectable } from "../../src/components/decorators.js";
+import { Injectable, McpServer, type McpServerOptions } from "../../src/components/decorators.js";
 import { InjectionToken, provide, type Class } from "../../src/components/injection.js";
-import { McpServer } from "../../src/components/decorators.js";
-import { McpServerClient } from "../../src/components/mcp-client.js";
+import { McpServerClient, type ServerTools } from "../../src/components/mcp-client.js";
 import { McpTransport } from "../../src/config/mcp-server-config.js";
 import { Port } from "../../src/components/port.js";
+import type { PortEffectOptions } from "../../src/components/service-effect.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import { WorkflowFinishTextDto, WorkflowStartTextDto } from "../../src/dto/index.js";
 import { Action } from "../../src/flow/decorators/action.js";
 import { Workflow } from "../../src/flow/decorators/workflow.js";
@@ -412,5 +415,316 @@ describe("#1459: @AllowAmbientEffects, the one escape hatch of this check", () =
     }
 
     expect(codes(problemsOf([SilentProbe]))).toEqual(["effect.undeclared"]);
+  });
+});
+
+@Injectable({
+  deps: [Idempotency],
+  effect: "writes-idempotent",
+  reason: "fences its writes through Idempotency.sendOnce",
+})
+class SelfFencedPayments {}
+
+@Port(
+  asFixture<PortEffectOptions>({
+    effect: "writes-idempotent",
+    reason: "every implementer fences its writes through Idempotency",
+    fenced: true,
+  }),
+)
+abstract class FencedPaymentPort {
+  abstract charge(id: string): string;
+}
+
+@Port({
+  effect: "writes-idempotent",
+  reason: "SQL UPSERT by client key",
+})
+abstract class LeafPaymentPort {
+  abstract upsert(id: string): string;
+}
+
+@Injectable({
+  injectAs: [FencedPaymentPort],
+  deps: [Idempotency],
+  effect: "writes-idempotent",
+  reason: "uses Idempotency.sendOnce",
+})
+class FencedPaymentImpl implements FencedPaymentPort {
+  constructor(readonly idempotency: Idempotency) {}
+  charge(id: string): string {
+    return id;
+  }
+}
+
+@Injectable({
+  injectAs: [FencedPaymentPort],
+  effect: "writes-idempotent",
+  reason: "HTTP PUT without Idempotency",
+})
+class UnfencedPaymentImpl implements FencedPaymentPort {
+  charge(id: string): string {
+    return id;
+  }
+}
+
+@Injectable({
+  effect: "writes-idempotent",
+  reason: "extends FencedPaymentPort without Idempotency",
+})
+class UnfencedSubclassPaymentImpl extends FencedPaymentPort {
+  override charge(id: string): string {
+    return id;
+  }
+}
+
+@Port(asFixture<PortEffectOptions>({ effect: "reads", fenced: true }))
+abstract class BadReadsFencedPort {
+  abstract find(id: string): string;
+}
+
+@Port(asFixture<PortEffectOptions>({ effect: "writes-idempotent", reason: "r", fenced: false }))
+abstract class BadFalseFencedPort {
+  abstract put(id: string): string;
+}
+
+describe("#1459 Decision 146 item 1: self-fenced writes-idempotent services and fenced ports", () => {
+  it("an idempotent step over a self-fenced service or fenced port passes without direct Idempotency; a read-only step still fails", () => {
+    @Action({
+      timeout: seconds(30),
+      name: "self-fenced-svc-action",
+      description: "x",
+      effect: "idempotent",
+      deps: [SelfFencedPayments],
+    })
+    class SelfFencedSvcAction {
+      execute(): Promise<void> {
+        return Promise.resolve();
+      }
+    }
+
+    @Action({
+      timeout: seconds(30),
+      name: "self-fenced-port-action",
+      description: "x",
+      effect: "idempotent",
+      deps: [FencedPaymentPort],
+    })
+    class SelfFencedPortAction {
+      execute(): Promise<void> {
+        return Promise.resolve();
+      }
+    }
+
+    @Action({
+      timeout: seconds(30),
+      name: "self-fenced-read-action",
+      description: "x",
+      effect: "read-only",
+      deps: [FencedPaymentPort],
+    })
+    class SelfFencedReadAction {
+      execute(): Promise<void> {
+        return Promise.resolve();
+      }
+    }
+
+    @Action({
+      timeout: seconds(30),
+      name: "leaf-idempotent-svc-action",
+      description: "x",
+      effect: "idempotent",
+      deps: [Upserter],
+    })
+    class LeafSvcAction {
+      execute(): Promise<void> {
+        return Promise.resolve();
+      }
+    }
+
+    @Action({
+      timeout: seconds(30),
+      name: "leaf-idempotent-port-action",
+      description: "x",
+      effect: "idempotent",
+      deps: [LeafPaymentPort],
+    })
+    class LeafPortAction {
+      execute(): Promise<void> {
+        return Promise.resolve();
+      }
+    }
+
+    expect(problemsOf([SelfFencedSvcAction])).toEqual([]);
+    expect(problemsOf([SelfFencedPortAction], { services: [FencedPaymentImpl] })).toEqual([]);
+    expect(codes(problemsOf([SelfFencedReadAction], { services: [FencedPaymentImpl] }))).toEqual([
+      "effect.read-only-reaches-write",
+    ]);
+    expect(codes(problemsOf([LeafSvcAction]))).toEqual(["effect.idempotent-unprotected"]);
+    expect(codes(problemsOf([LeafPortAction]))).toEqual(["effect.idempotent-unprotected"]);
+  });
+
+  it("each bound implementer of a fenced port must reach Idempotency in deps, else [effect.port-incompatible]", () => {
+    const ok = effectViolations(
+      asFixture<ApplicationOptions>({
+        name: "svc-effect-app",
+        workflows: [],
+        services: [FencedPaymentImpl],
+      }),
+    );
+    const missingViaInjectAs = effectViolations(
+      asFixture<ApplicationOptions>({
+        name: "svc-effect-app",
+        workflows: [],
+        services: [UnfencedPaymentImpl],
+      }),
+    );
+    const missingViaExtends = effectViolations(
+      asFixture<ApplicationOptions>({
+        name: "svc-effect-app",
+        workflows: [],
+        services: [UnfencedSubclassPaymentImpl],
+      }),
+    );
+
+    expect(ok).toEqual([]);
+    expect(missingViaInjectAs.map((one) => one.code)).toEqual(["effect.port-incompatible"]);
+    expect(missingViaExtends.map((one) => one.code)).toEqual(["effect.port-incompatible"]);
+  });
+
+  it("fenced on @Port without writes-idempotent, or not true, is [effect.invalid]", () => {
+    @Action({
+      timeout: seconds(30),
+      name: "bad-fenced-reads-action",
+      description: "x",
+      effect: "read-only",
+      deps: [BadReadsFencedPort],
+    })
+    class UsesBadReadsPort {
+      execute(): Promise<void> {
+        return Promise.resolve();
+      }
+    }
+
+    @Injectable({
+      injectAs: [BadFalseFencedPort],
+      deps: [Idempotency],
+      effect: "writes-idempotent",
+      reason: "r",
+    })
+    class ServesBadFalsePort {
+      put(id: string): string {
+        return id;
+      }
+    }
+
+    expect(codes(problemsOf([UsesBadReadsPort]))).toEqual(["effect.invalid"]);
+    expect(
+      effectViolations(
+        asFixture<ApplicationOptions>({
+          name: "svc-effect-app",
+          workflows: [],
+          services: [ServesBadFalsePort],
+        }),
+      ).map((one) => one.code),
+    ).toEqual(["effect.invalid"]);
+  });
+});
+
+@McpServer(
+  asFixture<McpServerOptions<ServerTools>>({
+    name: "all-reads-overrides",
+    tools: { list_items: {}, get_item: {} },
+    transport: McpTransport.Stdio,
+    command: "node",
+    toolEffects: { list_items: "reads", get_item: "reads" },
+  }),
+)
+class AllReadsOverridesServer extends McpServerClient<ServerTools> {}
+
+@McpServer(
+  asFixture<McpServerOptions<ServerTools>>({
+    name: "mixed-overrides",
+    tools: { get_item: {}, delete_item: {} },
+    transport: McpTransport.Stdio,
+    command: "node",
+    toolEffects: { get_item: "reads" },
+  }),
+)
+class MixedOverridesServer extends McpServerClient<ServerTools> {}
+
+@McpServer(
+  asFixture<McpServerOptions<ServerTools>>({
+    name: "all-writes-overrides",
+    tools: { delete_item: {} },
+    transport: McpTransport.Stdio,
+    command: "node",
+    effect: "reads",
+    toolEffects: { delete_item: "writes-external" },
+  }),
+)
+class AllWritesOverridesServer extends McpServerClient<ServerTools> {}
+
+@Injectable({ deps: [MixedOverridesServer] })
+class UndeclaredMixedWrapper {}
+
+describe("#1459 Decision 146 item 2: assembly-time MCP toolEffects", () => {
+  it("an all-reads toolEffects server is not writing; a mixed server defers direct read-only steps to AST; an all-writes server or indirect wrapper fails at assembly", () => {
+    @Action({
+      timeout: seconds(30),
+      name: "all-reads-mcp-action",
+      description: "x",
+      effect: "read-only",
+      deps: [AllReadsOverridesServer],
+    })
+    class AllReadsMcpAction {
+      execute(): Promise<void> {
+        return Promise.resolve();
+      }
+    }
+
+    @Action({
+      timeout: seconds(30),
+      name: "mixed-mcp-direct-action",
+      description: "x",
+      effect: "read-only",
+      deps: [MixedOverridesServer],
+    })
+    class MixedMcpDirectAction {
+      execute(): Promise<void> {
+        return Promise.resolve();
+      }
+    }
+
+    @Action({
+      timeout: seconds(30),
+      name: "mixed-mcp-indirect-action",
+      description: "x",
+      effect: "read-only",
+      deps: [UndeclaredMixedWrapper],
+    })
+    class MixedMcpIndirectAction {
+      execute(): Promise<void> {
+        return Promise.resolve();
+      }
+    }
+
+    @Action({
+      timeout: seconds(30),
+      name: "all-writes-mcp-action",
+      description: "x",
+      effect: "read-only",
+      deps: [AllWritesOverridesServer],
+    })
+    class AllWritesMcpAction {
+      execute(): Promise<void> {
+        return Promise.resolve();
+      }
+    }
+
+    expect(problemsOf([AllReadsMcpAction])).toEqual([]);
+    expect(problemsOf([MixedMcpDirectAction])).toEqual([]);
+    expect(codes(problemsOf([MixedMcpIndirectAction]))).toEqual(["effect.read-only-reaches-write"]);
+    expect(codes(problemsOf([AllWritesMcpAction]))).toEqual(["effect.read-only-reaches-write"]);
   });
 });

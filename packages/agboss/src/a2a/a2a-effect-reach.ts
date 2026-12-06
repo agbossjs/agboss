@@ -41,12 +41,58 @@ export function declaredEffectOf(token: Token): ServiceEffectClass | undefined {
   return classEffectOf(token as Class);
 }
 
+interface McpEffectSummary {
+  readonly effect: ServiceEffectClass;
+  readonly isMixed: boolean;
+}
+
+/** What an `@McpServer` does across its declared tools and `toolEffects` (#1459, Decision 146). */
+function mcpSummaryOf(meta: {
+  readonly tools: Record<string, unknown>;
+  readonly effect?: ServiceEffectClass | undefined;
+  readonly toolEffects?: Readonly<Record<string, string>> | undefined;
+}): McpEffectSummary {
+  const fallback: ServiceEffectClass = meta.effect ?? "writes-external";
+  const overrides = meta.toolEffects;
+  const toolNames = Object.keys(meta.tools);
+  if (toolNames.length === 0) return { effect: fallback, isMixed: false };
+  const effective = toolNames.map((name) =>
+    overrides !== undefined && Object.hasOwn(overrides, name)
+      ? (overrides[name] as ServiceEffectClass)
+      : fallback,
+  );
+  const firstWrite = effective.find((one) => isWriting(one));
+  if (firstWrite === undefined) return { effect: "reads", isMixed: false };
+  return {
+    effect: effective.includes("writes-external") ? "writes-external" : firstWrite,
+    isMixed: effective.some((one) => !isWriting(one)),
+  };
+}
+
+/** Whether `token` is a mixed `@McpServer` (at least one reading tool and at least one writing tool). */
+export function isMixedMcpServer(token: Token): boolean {
+  const meta = componentOf(token);
+  return meta?.kind === "mcp-server" && mcpSummaryOf(meta.meta).isMixed;
+}
+
+/** Whether `token` is a self-fenced `writes-idempotent` `@Port` (`fenced: true`) or `@Injectable` (`Idempotency` in `deps`). */
+function isSelfFenced(token: Token): boolean {
+  const port = portEffectOf(token as Class);
+  if (port !== undefined) return port.effect === "writes-idempotent" && port.fenced === true;
+  const meta = componentOf(token);
+  return (
+    meta?.kind === "injectable" &&
+    meta.meta.effect === "writes-idempotent" &&
+    meta.meta.deps.includes(Idempotency)
+  );
+}
+
 /** What a class says: a service's, an MCP server's or an A2A agent's own, a port's. */
 function classEffectOf(cls: Class): ServiceEffectClass | undefined {
   const meta = componentOf(cls);
   if (meta?.kind === "injectable") return meta.meta.effect;
-  if (meta?.kind === "a2a-agent" || meta?.kind === "mcp-server")
-    return meta.meta.effect ?? "writes-external";
+  if (meta?.kind === "a2a-agent") return meta.meta.effect ?? "writes-external";
+  if (meta?.kind === "mcp-server") return mcpSummaryOf(meta.meta).effect;
   return portEffectOf(cls)?.effect;
 }
 
@@ -154,6 +200,10 @@ function effectBehind(dep: Token, bound: readonly Class[], seen: Set<Token>): To
 export function effectsOf(token: Token, bound: readonly Class[]): readonly Token[] {
   const found = new Set<Token>();
   const seen = new Set<Token>();
+  const addEffect = (target: Token): void => {
+    found.add(target);
+    if (isSelfFenced(target)) found.add(Idempotency);
+  };
   const walk = (from: Token): void => {
     for (const dep of depsOf(from)) {
       if (seen.has(dep)) continue;
@@ -163,7 +213,7 @@ export function effectsOf(token: Token, bound: readonly Class[]): readonly Token
   };
   const visit = (dep: Token): void => {
     if (isEffect(dep)) {
-      found.add(dep);
+      addEffect(dep);
       return;
     }
     // trusted: a statement stands for everything below it
@@ -173,7 +223,7 @@ export function effectsOf(token: Token, bound: readonly Class[]): readonly Token
       return;
     }
     for (const impl of implementersOf(dep, bound)) {
-      if (isEffect(impl)) found.add(impl);
+      if (isEffect(impl)) addEffect(impl);
       else if (!isDeclared(impl)) walk(impl);
     }
     walk(dep);

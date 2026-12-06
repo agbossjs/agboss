@@ -16,13 +16,18 @@ import {
   declaredEffectOf,
   effectOf,
   effectsOf,
+  isMixedMcpServer,
 } from "../../../src/a2a/a2a-effect-reach.js";
 import { Idempotency } from "../../../src/app/idempotency.js";
 import { Injectable, McpServer } from "../../../src/components/decorators.js";
 import { InjectionToken, type Class, type Token } from "../../../src/components/injection.js";
 import { McpServerClient } from "../../../src/components/mcp-client.js";
 import { Port } from "../../../src/components/port.js";
-import type { ServiceEffectClass } from "../../../src/components/service-effect.js";
+import type {
+  PortEffectOptions,
+  ServiceEffectClass,
+} from "../../../src/components/service-effect.js";
+import { asFixture } from "../../helpers/as-fixture.js";
 import { McpTransport } from "../../../src/config/mcp-server-config.js";
 import { defineEnv } from "../../../src/index.js";
 import { Clock } from "../../../src/infrastructure/clock.js";
@@ -631,5 +636,216 @@ describe("#1459: declaredEffectOf env/pure/idempotent coverage and injectAs mult
     ],
   ])("effectsOf(%s) finds the exact ordered effect tokens", (_label, token, bound, expected) => {
     expect(effectsOf(token, bound)).toEqual(expected);
+  });
+});
+
+@Injectable({
+  deps: [Idempotency],
+  effect: "writes-idempotent",
+  reason: "fences writes with Idempotency",
+})
+class SelfFencedInjectable {}
+
+@Port(
+  asFixture<PortEffectOptions>({
+    effect: "writes-idempotent",
+    reason: "fences writes with Idempotency",
+    fenced: true,
+  }),
+)
+abstract class SelfFencedPort {
+  abstract act(): void;
+}
+
+@Port({
+  effect: "writes-idempotent",
+  reason: "SQL UPSERT by client key",
+})
+abstract class LeafIdempotentPort {
+  abstract act(): void;
+}
+
+@Port(
+  asFixture<PortEffectOptions>({
+    effect: "reads",
+    fenced: true,
+  }),
+)
+abstract class MalformedReadsFencedPort {
+  abstract read(): void;
+}
+
+@Injectable({
+  injectAs: [MultiEffectPort],
+  deps: [Idempotency],
+  effect: "writes-idempotent",
+  reason: "self-fenced impl of undecorated port",
+})
+class SelfFencedUndecoratedPortImpl implements MultiEffectPort {
+  act(): void {
+    return undefined;
+  }
+}
+
+const allReadTools = {
+  read_a: { output: WorkflowFinishTextDto },
+  read_b: { output: WorkflowFinishTextDto },
+};
+
+@McpServer({
+  name: "all-reads-tools-mcp",
+  transport: McpTransport.Stdio,
+  command: "unused",
+  tools: allReadTools,
+  toolEffects: { read_a: "reads", read_b: "reads" },
+})
+class AllReadsByToolEffectsMcp extends McpServerClient<typeof allReadTools> {}
+
+@McpServer({
+  name: "mixed-mcp",
+  transport: McpTransport.Stdio,
+  command: "unused",
+  tools: allReadTools,
+  toolEffects: { read_a: "reads" },
+})
+class MixedByToolEffectsMcp extends McpServerClient<typeof allReadTools> {}
+
+@McpServer({
+  name: "reads-overridden-to-writes-mcp",
+  transport: McpTransport.Stdio,
+  command: "unused",
+  tools: allReadTools,
+  effect: "reads",
+  toolEffects: { read_a: "writes-external", read_b: "writes-external" },
+})
+class AllOverriddenWritesMcp extends McpServerClient<typeof allReadTools> {}
+
+@McpServer({
+  name: "reads-overridden-to-idempotent-mcp",
+  transport: McpTransport.Stdio,
+  command: "unused",
+  tools: { put_a: { output: WorkflowFinishTextDto } },
+  effect: "reads",
+  toolEffects: { put_a: "writes-idempotent" },
+})
+class AllOverriddenIdempotentMcp extends McpServerClient<{
+  readonly put_a: { readonly output: typeof WorkflowFinishTextDto };
+}> {}
+
+@Injectable({ deps: [SelfFencedInjectable] })
+class UsesSelfFencedInjectable {}
+
+@Injectable({ deps: [SelfFencedPort] })
+class UsesSelfFencedPort {}
+
+@Injectable({ deps: [LeafIdempotentPort] })
+class UsesLeafIdempotentPort {}
+
+@Injectable({ deps: [IdempotentWriterService] })
+class UsesLeafIdempotentService {}
+
+@Injectable({ deps: [MalformedReadsFencedPort] })
+class UsesMalformedReadsFencedPort {}
+
+@Injectable({ deps: [AllReadsByToolEffectsMcp] })
+class UsesAllReadsByToolEffectsMcp {}
+
+@Injectable({ deps: [MixedByToolEffectsMcp] })
+class UsesMixedByToolEffectsMcp {}
+
+@Injectable({ deps: [AllOverriddenWritesMcp] })
+class UsesAllOverriddenWritesMcp {}
+
+@Port(
+  asFixture<PortEffectOptions>({
+    effect: "writes-db",
+    fenced: true,
+  }),
+)
+abstract class MalformedWritesDbFencedPort {
+  abstract save(): void;
+}
+
+@Injectable({
+  deps: [Idempotency],
+  effect: "writes-db",
+})
+class DbServiceWithIdempotency {
+  save(): void {
+    return undefined;
+  }
+}
+
+@McpServer({
+  name: "empty-tools-mcp",
+  transport: McpTransport.Stdio,
+  command: "unused",
+  tools: {},
+})
+class EmptyToolsMcp extends McpServerClient<Record<string, never>> {}
+
+const protoAndReadTools = {
+  toString: { output: WorkflowFinishTextDto },
+  read_a: { output: WorkflowFinishTextDto },
+};
+
+@McpServer({
+  name: "idempotent-plus-external-mcp",
+  transport: McpTransport.Stdio,
+  command: "unused",
+  tools: allReadTools,
+  toolEffects: { read_a: "writes-idempotent", read_b: "writes-external" },
+})
+class IdempotentPlusExternalMcp extends McpServerClient<typeof allReadTools> {}
+
+@McpServer(
+  asFixture<Parameters<typeof McpServer>[0]>({
+    name: "proto-tool-mcp",
+    transport: McpTransport.Stdio,
+    command: "unused",
+    tools: protoAndReadTools,
+    toolEffects: { read_a: "reads" },
+  }),
+)
+class ProtoToolMcp extends McpServerClient<typeof protoAndReadTools> {}
+
+@Injectable({ deps: [MalformedWritesDbFencedPort] })
+class UsesMalformedWritesDbFencedPort {}
+
+@Injectable({ deps: [DbServiceWithIdempotency] })
+class UsesDbServiceWithIdempotency {}
+
+describe("#1459 Decision 146: self-fenced writes-idempotent and MCP toolEffects reach", () => {
+  it("effectsOf adds both the token and Idempotency for self-fenced writes-idempotent, and keeps leaf writes-idempotent strict", () => {
+    expect(effectsOf(UsesSelfFencedInjectable, [])).toEqual([SelfFencedInjectable, Idempotency]);
+    expect(effectsOf(UsesSelfFencedPort, [])).toEqual([SelfFencedPort, Idempotency]);
+    expect(effectsOf(UsesMultiEffectPort, [SelfFencedUndecoratedPortImpl])).toEqual([
+      SelfFencedUndecoratedPortImpl,
+      Idempotency,
+    ]);
+    expect(effectsOf(UsesLeafIdempotentPort, [])).toEqual([LeafIdempotentPort]);
+    expect(effectsOf(UsesLeafIdempotentService, [])).toEqual([IdempotentWriterService]);
+    expect(effectsOf(UsesMalformedReadsFencedPort, [])).toEqual([]);
+    expect(effectsOf(UsesMalformedWritesDbFencedPort, [])).toEqual([MalformedWritesDbFencedPort]);
+    expect(effectsOf(UsesDbServiceWithIdempotency, [])).toEqual([DbServiceWithIdempotency]);
+  });
+
+  it("declaredEffectOf, isMixedMcpServer and effectsOf classify all-reads, mixed, empty and all-writes MCP servers", () => {
+    expect(declaredEffectOf(AllReadsByToolEffectsMcp)).toBe("reads");
+    expect(declaredEffectOf(EmptyToolsMcp)).toBe("writes-external");
+    expect(declaredEffectOf(MixedByToolEffectsMcp)).toBe("writes-external");
+    expect(declaredEffectOf(AllOverriddenWritesMcp)).toBe("writes-external");
+    expect(declaredEffectOf(AllOverriddenIdempotentMcp)).toBe("writes-idempotent");
+    expect(declaredEffectOf(IdempotentPlusExternalMcp)).toBe("writes-external");
+    expect(declaredEffectOf(ProtoToolMcp)).toBe("writes-external");
+    expect(isMixedMcpServer(MixedByToolEffectsMcp)).toBe(true);
+    expect(isMixedMcpServer(AllReadsByToolEffectsMcp)).toBe(false);
+    expect(isMixedMcpServer(AllOverriddenWritesMcp)).toBe(false);
+    expect(isMixedMcpServer(EmptyToolsMcp)).toBe(false);
+    expect(isMixedMcpServer(SelfFencedInjectable)).toBe(false);
+    expect(effectsOf(UsesAllReadsByToolEffectsMcp, [])).toEqual([]);
+    expect(effectOf(UsesAllReadsByToolEffectsMcp, [])).toBeUndefined();
+    expect(effectsOf(UsesMixedByToolEffectsMcp, [])).toEqual([MixedByToolEffectsMcp]);
+    expect(effectsOf(UsesAllOverriddenWritesMcp, [])).toEqual([AllOverriddenWritesMcp]);
   });
 });

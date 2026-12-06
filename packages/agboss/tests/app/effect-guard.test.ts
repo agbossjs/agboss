@@ -13,12 +13,17 @@ import {
   Idempotency,
   Injectable,
   OutboundRecovery,
+  provide,
   Reconciliation,
 } from "../../src/index.js";
+import { McpServer } from "../../src/components/decorators.js";
+import { McpServerClient } from "../../src/components/mcp-client.js";
+import { McpTransport } from "../../src/config/mcp-server-config.js";
 import { Port } from "../../src/components/port.js";
 import { IdempotencyError } from "../../src/core/error-families/effect-errors.js";
 import { hours, seconds } from "../../src/units/index.js";
 import { testUnit } from "../../src/testing/index.js";
+import { asFixture } from "../helpers/as-fixture.js";
 import {
   assertNoEffectScope,
   guardCall,
@@ -345,14 +350,20 @@ describe("the matrix, on the guard's own functions", () => {
       }).toThrow(IdempotencyError.UnprotectedWrite);
   });
 
-  it("outside a component, or in a read-only or at-least-once one, only reconcile, poll and isDefiniteFailure are held", () => {
+  it("outside a component or in an at-least-once one, only reconcile, poll and isDefiniteFailure are held; read-only is held like idempotent", () => {
     expect(call("writes-db")).not.toThrow();
     expect(() => {
       inComponent("step", "at-least-once", call("writes-db"));
     }).not.toThrow();
     expect(() => {
-      inComponent("step", "read-only", call("writes-db"));
+      inComponent("step", "read-only", call("reads"));
     }).not.toThrow();
+    expect(() => {
+      inComponent("step", "read-only", call("pure"));
+    }).not.toThrow();
+    expect(() => {
+      inComponent("step", "read-only", call("writes-db"));
+    }).toThrow(IdempotencyError.UnprotectedWrite);
     expect(() => {
       inComponent("step", "at-least-once", () => {
         inEffectScope("reconcile", "x", call("writes-db"));
@@ -379,5 +390,212 @@ describe("the matrix, on the guard's own functions", () => {
         assertNoEffectScope("Idempotency.fenced");
       }).not.toThrow();
     });
+  });
+});
+
+@Port({
+  effect: "writes-idempotent",
+  reason: "fences writes through Idempotency",
+  fenced: true,
+})
+abstract class FencedChargePort {
+  abstract charge(id: string): Promise<string>;
+}
+
+@Injectable({
+  injectAs: [FencedChargePort],
+  deps: [Idempotency, MailPort],
+  effect: "writes-idempotent",
+  reason: "fences charges through Idempotency.sendOnce",
+})
+class StripeGatewayFacade implements FencedChargePort {
+  constructor(
+    private readonly idempotency: Idempotency,
+    private readonly mail: MailPort,
+  ) {}
+
+  async charge(id: string): Promise<string> {
+    const out = await this.idempotency.sendOnce({
+      name: "charge",
+      target: "stripe",
+      operation: "charge",
+      request: { id },
+      timeout: seconds(5),
+      ttl: hours(1),
+      send: () => this.mail.send(id),
+      recovery: OutboundRecovery.replayWithin(hours(1)),
+    });
+    return out.result;
+  }
+}
+
+@Injectable({
+  deps: [Idempotency, Ledger],
+  effect: "writes-idempotent",
+  reason: "claims to fence writes through Idempotency.runOnce",
+})
+class BrokenSelfFencedFacade {
+  constructor(
+    readonly idempotency: Idempotency,
+    private readonly ledger: Ledger,
+  ) {}
+
+  writeUnfenced(id: string): string {
+    return this.ledger.write(id);
+  }
+}
+
+@Action({
+  timeout: seconds(30),
+  name: "facade-charge-action",
+  description: "Calls a self-fenced port in its body",
+  effect: "idempotent",
+  input: { message: WorkflowStartTextDto },
+  deps: [FencedChargePort],
+})
+class FacadeChargeAction {
+  constructor(private readonly gateway: FencedChargePort) {}
+  async execute(): Promise<string> {
+    return await this.gateway.charge("ord-1");
+  }
+}
+
+@Action({
+  timeout: seconds(30),
+  name: "facade-in-fenced-action",
+  description: "Wraps a self-fenced port in Idempotency.fenced",
+  effect: "idempotent",
+  input: { message: WorkflowStartTextDto },
+  deps: [Idempotency, FencedChargePort],
+})
+class FacadeInFencedAction {
+  constructor(
+    private readonly idempotency: Idempotency,
+    private readonly gateway: FencedChargePort,
+  ) {}
+  async execute(): Promise<string> {
+    return await this.idempotency.fenced("outer", () => this.gateway.charge("ord-2"));
+  }
+}
+
+@Action({
+  timeout: seconds(30),
+  name: "broken-facade-action",
+  description: "Calls a self-fenced facade whose own method writes outside runOnce",
+  effect: "idempotent",
+  input: { message: WorkflowStartTextDto },
+  deps: [BrokenSelfFencedFacade],
+})
+class BrokenFacadeAction {
+  constructor(private readonly facade: BrokenSelfFencedFacade) {}
+  execute(): string {
+    return this.facade.writeUnfenced("bad");
+  }
+}
+
+const mixedMcpTools = {
+  read_note: { input: WorkflowStartTextDto, output: WorkflowStartTextDto },
+  delete_note: { input: WorkflowStartTextDto, output: WorkflowStartTextDto },
+};
+
+@McpServer({
+  name: "unit-notes",
+  transport: McpTransport.Http,
+  url: "https://notes.example/mcp",
+  tools: mixedMcpTools,
+  toolEffects: { read_note: "reads" },
+})
+class UnitNotesServer extends McpServerClient<typeof mixedMcpTools> {}
+
+const pickNoteTool = (write: boolean): "read_note" | "delete_note" =>
+  write ? "delete_note" : "read_note";
+
+@Action({
+  timeout: seconds(30),
+  name: "computed-mcp-read-action",
+  description: "Calls an MCP tool on a mixed server by computed name",
+  effect: "read-only",
+  input: { message: WorkflowStartTextDto },
+  deps: [UnitNotesServer],
+})
+class ComputedMcpReadAction {
+  constructor(private readonly notes: UnitNotesServer) {}
+  async execute(write: boolean): Promise<WorkflowStartTextDto> {
+    const toolName = pickNoteTool(write);
+    return await this.notes.call(toolName, { text: "1" });
+  }
+}
+
+describe("#1459 Decision 146: self-fenced facades and runtime read-only MCP insurance", () => {
+  it("a self-fenced service or fenced port runs in the step's body and opens sendOnce inside without NestedEffect, and is refused inside fenced", async () => {
+    calls.length = 0;
+    const runner = testUnit(FacadeChargeAction, {
+      services: [StripeGatewayFacade, MailDesk],
+    });
+    const out = await runner({});
+    expect(out.output).toBe("ord-1");
+    expect(calls).toEqual(["send ord-1"]);
+
+    calls.length = 0;
+    const nested = testUnit(FacadeInFencedAction, {
+      services: [StripeGatewayFacade, MailDesk],
+    });
+    const error = await unprotected(() => nested({}));
+    expect(error).toMatchObject({
+      component: "facade-in-fenced-action",
+      port: "FencedChargePort",
+      service: "StripeGatewayFacade",
+      effect: "writes-idempotent",
+      scope: "fenced",
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("attack: a self-fenced facade whose own method writes outside runOnce is refused before the underlying service runs", async () => {
+    calls.length = 0;
+    const runner = testUnit(BrokenFacadeAction, {
+      services: [BrokenSelfFencedFacade, Ledger],
+    });
+    const error = await unprotected(() => runner({}));
+    expect(error).toMatchObject({
+      component: "broken-facade-action",
+      service: "Ledger",
+      effect: "writes-db",
+      scope: "body",
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("attack: a read-only step calling a writing MCP tool by a computed name is refused at runtime before the server runs", async () => {
+    const mcpCalls: string[] = [];
+    const fakeNotes = asFixture<UnitNotesServer>(
+      Object.assign(Object.create(UnitNotesServer.prototype) as object, {
+        call: (tool: string, args: { readonly text: string }) => {
+          mcpCalls.push(`${tool} ${args.text}`);
+          return Promise.resolve({ text: `${tool}:${args.text}` });
+        },
+      }),
+    );
+    const runner = testUnit(ComputedMcpReadAction, {
+      services: [provide(UnitNotesServer, fakeNotes)],
+    });
+
+    const readOut = await runner(false);
+    expect(readOut.output).toEqual({ text: "read_note:1" });
+    expect(mcpCalls).toEqual(["read_note 1"]);
+
+    mcpCalls.length = 0;
+    const error = await unprotected(() => runner(true));
+    expect(error).toMatchObject({
+      component: "computed-mcp-read-action",
+      service: "UnitNotesServer",
+      effect: "writes-external",
+      scope: "body",
+    });
+    expect(mcpCalls).toEqual([]);
+  });
+
+  it("Reconciliation stays imported and usable", () => {
+    expect(Reconciliation.notExecuted()).toBeDefined();
   });
 });
