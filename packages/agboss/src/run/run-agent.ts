@@ -105,9 +105,10 @@ const budgetLeftOf = (meter: { budgetUsd(): number; remainingTokens(): number })
 async function openedRecord<TName extends string>(
   deps: AgentExecutionDeps<TName>,
   turn: Parameters<AgentExecutionDeps<TName>["turns"]["append"]>[0],
+  runId: string,
 ): Promise<string> {
   const { id } = await deps.turns.append(turn);
-  if (turn.runId !== null) await deps.buildStamp?.stamp(turn.tenantId, turn.runId);
+  await deps.buildStamp?.stamp(turn.tenantId, runId);
   return id;
 }
 
@@ -147,7 +148,7 @@ async function runOnce<TName extends string>(
     // the compactions due run before the thread is read: a CompactionError fails it here (S132)
     const read = await memoryBeforeRun(deps, before);
     // the record is `running` while the tree moves: what recovery continues (#265 S30)
-    turnId = await openedRecord(deps, { ...base, ...runningOutcome([], usd(0)) });
+    turnId = await openedRecord(deps, { ...base, ...runningOutcome([], usd(0)) }, runId);
     const graph = executionGraphOf(deps, { budgets: budgets.meter });
     const memory = { history: read.history, memory: read.memory, usage: [...read.usage] };
     const kept = { budgetUsd, budgets: budgets.records, ...memory, runId };
