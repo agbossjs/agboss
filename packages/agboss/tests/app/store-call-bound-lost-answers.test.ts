@@ -83,19 +83,16 @@ describe("#720 twin (lost-claim-reclaim): claims never answered", () => {
     clock,
   }) => {
     const [a] = await bothReady(apps);
-    const call = execute(a, YieldOneWorkflowStart, item("lost"), { threadId: "thread-lost" });
-    let done: unknown;
-    void call.then((value) => (done = value));
-    // the first execution of a cold process (a mutation run's initial test run, three at once) outlasts the default 4 s (the test has 20 s)
-    await until(() => databaseOf(a).childQueue.size === 1, "the child is queued", 15_000);
-    const [child] = [...databaseOf(a).childQueue.values()];
-    // the store claims the child for an instance and the answer never arrives: twice
+    // arm before starting: empty polls are not holdable (#1126), so the first two real child claims are held without racing the worker
     processHoldPoints.arm({
       point: StoreHoldPoint.ChildClaim,
       phase: HoldPhase.After,
-      key: child?.executionId ?? "no child",
       times: 2,
     });
+    const call = execute(a, YieldOneWorkflowStart, item("lost"), { threadId: "thread-lost" });
+    let done: unknown;
+    void call.then((value) => (done = value));
+    await until(() => processHoldPoints.held.length === 1, "the first claim is held", 15_000);
     for (let second = 0; second < 240 && done === undefined; second += 1) {
       await clock.advance(seconds(1));
       await settle();

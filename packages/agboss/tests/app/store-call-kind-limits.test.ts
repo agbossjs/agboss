@@ -117,17 +117,37 @@ describe("#1069: the lease store's own calls", () => {
 });
 
 describe("#1069: long calls", () => {
-  it("the maintenance deletes are long, and only `delete…Before` whole", () => {
-    expect(MAINTENANCE_METHODS.test("deleteOutcomesBefore")).toBe(true);
-    expect(MAINTENANCE_METHODS.test("deleteBefore")).toBe(true);
-    expect(MAINTENANCE_METHODS.test("xdeleteOutcomesBefore")).toBe(false);
-    expect(MAINTENANCE_METHODS.test("deleteOutcomesBeforeNow")).toBe(false);
-    expect(limitOf(Kv, "deleteOutcomesBefore")).toEqual({
-      kind: StoreCallKind.Long,
-      bound: LONG_CALL_BOUND,
-      lease: undefined,
-    });
-    expect(limitOf(Kv, "deleteOutcomesBeforeNow").kind).toBe(StoreCallKind.Unleased);
+  it("the maintenance sweeps and compactions are long, and only whole matching names", () => {
+    for (const method of [
+      "deleteOutcomesBefore",
+      "deleteBefore",
+      "compactPayloadsBefore",
+      "compactBefore",
+      "deleteExpired",
+      "deleteIdleThreads",
+    ]) {
+      expect(MAINTENANCE_METHODS.test(method), method).toBe(true);
+      expect(limitOf(Kv, method)).toEqual({
+        kind: StoreCallKind.Long,
+        bound: LONG_CALL_BOUND,
+        lease: undefined,
+      });
+    }
+    for (const method of [
+      "xdeleteOutcomesBefore",
+      "deleteOutcomesBeforeNow",
+      "delete-Before",
+      "xcompactPayloadsBefore",
+      "compactPayloadsBeforeNow",
+      "compact-Before",
+      "xdeleteExpired",
+      "deleteExpiredNow",
+      "xdeleteIdleThreads",
+      "deleteIdleThreadsNow",
+    ]) {
+      expect(MAINTENANCE_METHODS.test(method), method).toBe(false);
+      expect(limitOf(Kv, method).kind).toBe(StoreCallKind.Unleased);
+    }
   });
 
   it("a call of any contract of the long set is long, not of one only", () => {
