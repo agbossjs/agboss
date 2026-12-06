@@ -10,11 +10,14 @@ import { currentFrame } from "../../src/flow/context/frame.js";
 import { CostSource, ZERO_USAGE, type UsageRecord } from "../../src/finops/usage.js";
 import {
   bindRagRuntime,
+  canDeleteScope,
+  deleteScopeOf,
   indexOf,
   isRagSource,
   RagSource,
   type RagRuntime,
 } from "../../src/rag/rag-source.js";
+import { RagScope, type RagDeleteOptions } from "../../src/rag/types.js";
 import { callerOfSpend } from "../../src/finops/explicit-caller.js";
 import { ExecutionContextUnavailableError } from "../../src/flow/context/errors.js";
 import { retrievalRecordsOf } from "../../src/rag/retrieval-spend.js";
@@ -49,11 +52,14 @@ const sourceOf = (retrieval: unknown) => {
   return { source, retrieve };
 };
 
-const frameOf = (reportUsage?: (record: UsageRecord) => void) =>
+const frameOf = (
+  reportUsage?: (record: UsageRecord) => void,
+  reportRetrieval?: (record: unknown) => void,
+) =>
   ({
     isClosed: () => false,
     execution: { tenant: { tenantId: "tenant-1" }, signal: new AbortController().signal },
-    services: { reportUsage },
+    services: { reportUsage, reportRetrieval },
   }) as never;
 
 beforeEach(() => {
@@ -63,18 +69,22 @@ beforeEach(() => {
 
 describe("#1366: a knowledge base's search spend", () => {
   it("answers the pipeline's results only: no cost, tokens or usage leak into the output", async () => {
+    const results = [{ source: "a.md", text: "A", score: 0.5 }];
     const { source, retrieve } = sourceOf({
-      results: [{ source: "a.md", text: "A", score: 0.5 }],
+      results,
       costUsd: usd(0.25),
       tokens: 40,
       usage: [record(0.5)],
     });
-    vi.mocked(currentFrame).mockReturnValue(frameOf(vi.fn()));
+    const reportRetrieval = vi.fn();
+    vi.mocked(currentFrame).mockReturnValue(frameOf(vi.fn(), reportRetrieval));
 
     const out = await source.search("q", { topK: 2 });
 
-    expect(out).toEqual({ results: [{ source: "a.md", text: "A", score: 0.5 }] });
+    expect(out).toEqual({ results });
     expect(retrieve).toHaveBeenCalledWith("q", { topK: 2, signal: expect.any(AbortSignal) });
+    expect(reportRetrieval).toHaveBeenCalledOnce();
+    expect(reportRetrieval).toHaveBeenCalledWith({ rag: "docs-rag", query: "q", results });
   });
 
   it("the call's topK defaults to the @Rag's, and a filter goes through as it is", async () => {
@@ -216,6 +226,35 @@ describe("#1356: the core's way into a source", () => {
     expect(await indexOf({ index }, options as never)).toBe(report);
     expect(index).toHaveBeenCalledWith(options);
     expect(await indexOf({}, options as never)).toBeUndefined();
+  });
+
+  it.each([
+    ["a source with deleteScope", { deleteScope: () => 1 }, true],
+    ["a RagSource subclass without deleteScope", new Docs(), false],
+    ["a plain object without deleteScope", {}, false],
+    ["an object whose deleteScope is not a function", { deleteScope: "nope" }, false],
+  ])("canDeleteScope for %s", (_label, source, expected) => {
+    expect(canDeleteScope(source)).toBe(expected);
+  });
+
+  it("deleteScopeOf calls deleteScope bound to the source with the options, or returns 0 when absent", async () => {
+    const options: RagDeleteOptions = {
+      tenantId: "tenant-1",
+      scopeId: "owner-1",
+      scope: RagScope.Owner,
+    };
+    const seen: { receiver: unknown; options: RagDeleteOptions }[] = [];
+    const deletable = {
+      count: 4,
+      deleteScope(this: { count: number }, opts: RagDeleteOptions): number {
+        seen.push({ receiver: this, options: opts });
+        return this.count;
+      },
+    };
+
+    expect(await deleteScopeOf(deletable, options)).toBe(4);
+    expect(seen).toEqual([{ receiver: deletable, options }]);
+    expect(await deleteScopeOf({}, options)).toBe(0);
   });
 });
 
