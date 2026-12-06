@@ -170,4 +170,82 @@ describe("eval run: a judge changed since the baseline", () => {
 
     for (const call of calls) expect(codeOf(call)).not.toBe("eval.judge-changed");
   });
+
+  it("eval surfaces collects suite-only and case-only code @Judge classes without listing them in @Application providers", async () => {
+    const root = mkdtempSync(join(tmpdir(), "agboss-eval-only-judges-"));
+    roots.push(root);
+    cpSync(SOURCE, root, { recursive: true });
+    const app = join(root, "desk.application.ts");
+    writeFileSync(
+      app,
+      readFileSync(app, "utf8").replaceAll(
+        "../../../../../agboss/tests/flow/fixtures/",
+        FRAMEWORK_FIXTURES,
+      ),
+    );
+    writeFileSync(
+      join(root, "eval-suites/eval-only.judges.ts"),
+      `import { Judge, JudgeVerdict } from "@agboss/core";
+import { WorkflowFinishTextDto } from "@agboss/core/dto";
+
+@Judge({ name: "suite-only-judge", description: "Suite-level code judge", output: WorkflowFinishTextDto })
+export class SuiteOnlyJudge {
+  judge(): JudgeVerdict {
+    return JudgeVerdict.passed();
+  }
+}
+
+@Judge({ name: "case-only-judge", description: "Case-level code judge", output: WorkflowFinishTextDto })
+export class CaseOnlyJudge {
+  judge(): JudgeVerdict {
+    return JudgeVerdict.passed();
+  }
+}
+`,
+    );
+    writeFileSync(
+      join(root, "eval-suites/eval-only.eval-suite.ts"),
+      `import { EvalSuite, evalCase, turn } from "@agboss/core/eval";
+import { AskWorkflowStart } from "../desk.application.js";
+import { CaseOnlyJudge, SuiteOnlyJudge } from "./eval-only.judges.js";
+
+// @ts-expect-error -- a project fixture
+@EvalSuite({
+  name: "eval-only-judges-eval-suite",
+  description: "Suite with eval-only code judges",
+  start: AskWorkflowStart,
+  judges: [SuiteOnlyJudge],
+  cases: [
+    evalCase({
+      name: "checks-both-judges",
+      turns: [turn({ text: "Where is order 7?" })],
+      judges: [CaseOnlyJudge],
+    }),
+  ],
+})
+export class EvalOnlyJudgesEvalSuite {}
+`,
+    );
+
+    const call = await agboss(
+      [
+        "eval",
+        "surfaces",
+        "--suite",
+        "eval-only-judges-eval-suite",
+        "--application",
+        app,
+        "--json",
+      ],
+      root,
+      ENV,
+    );
+
+    expect(call.code, call.stderr).toBe(0);
+    const surfaces = (envelope(call).result as { surfaces: { itemId: string; hash: string }[] })
+      .surfaces;
+    const byId = new Map(surfaces.map((one) => [one.itemId, one.hash]));
+    expect(byId.get("judge:suite-only-judge")).toMatch(/^[0-9a-f]{64}$/u);
+    expect(byId.get("judge:case-only-judge")).toMatch(/^[0-9a-f]{64}$/u);
+  });
 });

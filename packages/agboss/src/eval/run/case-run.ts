@@ -1,4 +1,5 @@
 import type { BuiltApplication } from "../../application/create-app.js";
+import type { IdGenerator } from "../../infrastructure/clock.js";
 import type { AttemptTime } from "./attempt-time.js";
 import type { SpendMeter } from "./spend-meter.js";
 import type { AppDeps } from "../../app/app-deps.js";
@@ -72,7 +73,7 @@ export interface SuiteRunParts {
   /** `FastGate` stops at the first failure, of a run and of a variant, and runs no variants of a failed case (#864). */
   readonly mode: EvalRunMode;
   /** Every attempt (a run, a variant) runs on an instance of its own built from this one (#884); absent: on `app`. */
-  readonly isolation?: { readonly built: BuiltApplication };
+  readonly isolation?: { readonly built: BuiltApplication; readonly idGenerator?: IdGenerator };
   /** The attempt's virtual business clock and what its executions did meanwhile, when the case scripts time (#886). */
   readonly time?: AttemptTime;
   /** The suite's spend meter (#884). */

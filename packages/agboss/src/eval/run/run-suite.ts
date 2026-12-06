@@ -1,4 +1,5 @@
 import { runTokensOf } from "./case-result.js";
+import { SequentialIdGenerator } from "../../testing/id-generator.js";
 import { usd, type Usd } from "../../units/index.js";
 import type { BuiltApplication } from "../../application/create-app.js";
 import type { ChaosOptions } from "../chaos/chaos-failure.js";
@@ -136,7 +137,7 @@ function partsOf(
     mode: how.mode,
     meter: how.meter,
     criterionLoader: criterionLoaderOf(built.assembled, workflow.deps.config.name, process.env),
-    ...(how.isIsolated ? { isolation: { built } } : {}),
+    ...(how.isIsolated ? { isolation: { built, idGenerator: new SequentialIdGenerator() } } : {}),
     ...(how.replay === undefined ? {} : { replay: how.replay }),
   };
 }

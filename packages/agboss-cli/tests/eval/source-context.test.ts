@@ -157,6 +157,32 @@ describe("closureOf", () => {
     expect(contextOfTool("import(String(Math.random()))").closureOf(named("T"))).toBe("incomplete");
     expect(contextOfTool("1").closureOf(named("Nobody"))).toBe("unknown");
   });
+
+  it("digests @Judge classes reachable only from eval-suites/ without importing them from the application, and leaves non-judges out", () => {
+    const project = sourceProject({
+      "src/desk.application.ts": "export const app = 1;\n",
+      "eval-suites/suite-only.judge.ts": [
+        'import { Judge } from "@agboss/core";',
+        '@Judge({ name: "suite-only-judge" })',
+        "export class SuiteOnlyJudge { judge() { return { passed: true }; } }",
+        "",
+      ].join("\n"),
+      "eval-suites/a.eval-suite.ts": [
+        'import { EvalSuite } from "@agboss/core/eval";',
+        'import { SuiteOnlyJudge } from "./suite-only.judge.js";',
+        '@EvalSuite({ name: "a-eval-suite", judges: [SuiteOnlyJudge], cases: [] })',
+        "export class SuiteOnlyEvalSuite {}",
+        "",
+      ].join("\n"),
+    });
+    const context = contextOf(project.root, project.applicationFile);
+
+    expect(context.sourceDigestOf?.(named("SuiteOnlyJudge"))).toMatch(/^[0-9a-f]{64}$/u);
+    expect(context.closureOf(named("SuiteOnlyJudge"))).toBe("complete");
+    // non-judge classes in eval-suites/ are not pulled in through the judge fallback
+    expect(context.sourceDigestOf?.(named("SuiteOnlyEvalSuite"))).toBeUndefined();
+    expect(context.suiteClosureOf(named("SuiteOnlyEvalSuite"))).toBeUndefined();
+  });
 });
 
 describe("withSuiteClosure", () => {

@@ -254,7 +254,7 @@ export async function createWorkflowDeps(
   const { clock, records: turns, checkpointer } = parts.infrastructure;
   const contexts = parts.contexts ?? contextsOutsideExecution(bundle.config, clock);
   const started = await appModelsFor(bundle, options, parts);
-  const { gateway, pricing, ...models } = started;
+  const { gateway, evalGateway, pricing, ...models } = started;
   const lifecycle = lifecycleOf(options.container, parts.infrastructure, parts.created);
   const services = servicesFor(bundle, gateway, contexts, lifecycle.options, pricing, clock);
   const { tools, config } = await startedModels(bundle, started, services, lifecycle);
@@ -281,7 +281,7 @@ export async function createWorkflowDeps(
     budgets,
     ...buildDepsOf(parts),
     turns,
-    evaluation: evaluationFor({ turns, budgets }, gateway),
+    evaluation: evaluationFor({ turns, budgets }, evalGateway ?? gateway),
     tracing,
     contexts,
     ...clockPartsOf(parts.infrastructure),

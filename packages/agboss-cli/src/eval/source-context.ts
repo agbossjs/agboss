@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { relative } from "node:path";
+import { dirname, relative } from "node:path";
 import type { Class } from "@agboss/core";
-import type { SurfaceContext } from "@agboss/core/internal";
+import { evalSuiteFilesOf, type SurfaceContext } from "@agboss/core/internal";
 import { closureOfStatement } from "../analysis/closure.js";
 import { normalizedClosureText } from "../analysis/closure-text.js";
 import { componentsOf } from "../analysis/components.js";
@@ -45,23 +45,43 @@ function suiteClosuresOf(project: SourceProject): ReadonlyMap<string, string> {
   return found;
 }
 
+/** Digests of `@Judge` classes reached from `eval-suites/`, so eval-only judges need not be listed in `@Application({ providers })`. */
+function judgeDigestsOfSuites(
+  root: string,
+  application: string,
+): ReadonlyMap<string, ComponentDigest> {
+  const files = evalSuiteFilesOf(dirname(application)).map((file) => relative(root, file));
+  const project = openProjectSource({ root, files });
+  const judgeNames = new Set(
+    componentsOf(project)
+      .filter((one) => one.decorator === "Judge")
+      .map((one) => one.className),
+  );
+  return new Map([...componentDigestsOf(project)].filter(([name]) => judgeNames.has(name)));
+}
+
 /**
  * The digest a context gives a class: the source closure of the component, by its class name — the
- * project opened from the application's file, and only when a surface asks for one.
+ * project opened from the application's file, and only when a surface asks for one. `@Judge` classes
+ * referenced only by `eval-suites/` are digested from the suites' files without needing `@Application({ providers })`.
  */
 export function contextOf(root: string, application: string): SourceContext {
   let project: SourceProject | undefined;
   let digests: ReadonlyMap<string, ComponentDigest> | undefined;
+  let suiteJudges: ReadonlyMap<string, ComponentDigest> | undefined;
   let suites: ReadonlyMap<string, string> | undefined;
   const projectOf = (): SourceProject =>
     (project ??= openProjectSource({ root, files: [relative(root, application)] }));
   const digestsOf = (): ReadonlyMap<string, ComponentDigest> =>
     (digests ??= componentDigestsOf(projectOf()));
+  const componentOf = (cls: Class): ComponentDigest | undefined =>
+    digestsOf().get(cls.name) ??
+    (suiteJudges ??= judgeDigestsOfSuites(root, application)).get(cls.name);
   return {
-    sourceDigestOf: (cls) => digestsOf().get(cls.name)?.digest,
+    sourceDigestOf: (cls) => componentOf(cls)?.digest,
     suiteClosureOf: (cls) => (suites ??= suiteClosuresOf(projectOf())).get(cls.name),
     closureOf: (cls) => {
-      const found = digestsOf().get(cls.name);
+      const found = componentOf(cls);
       if (found === undefined) return "unknown";
       return found.complete ? "complete" : "incomplete";
     },

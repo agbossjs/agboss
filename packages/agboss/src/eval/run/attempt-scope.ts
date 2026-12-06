@@ -65,7 +65,10 @@ export async function withAttemptApp<T>(
   return inOwnChildSignals(async () => {
     const time = timeOf(written);
     const built = await isolation.built.rebuild(
-      attemptChangeOf(isolation.built, parts.suite.name, time === undefined ? {} : { time }),
+      attemptChangeOf(isolation.built, parts.suite.name, {
+        ...(time === undefined ? {} : { time }),
+        ...(isolation.idGenerator === undefined ? {} : { idGenerator: isolation.idGenerator }),
+      }),
     );
     try {
       const workflow = built.workflows.find(

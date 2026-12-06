@@ -27,6 +27,8 @@ import {
   type EvalAttempt,
 } from "../../src/eval/index.js";
 import { runSuiteOn } from "../../src/eval/run/run-suite.js";
+import { calibrateJudges } from "../../src/eval/calibrate/calibrate.js";
+import { Judge, JudgeVerdict, type JudgeInput } from "../../src/index.js";
 import { SpendMeter } from "../../src/eval/run/spend-meter.js";
 import { attemptOf } from "../../src/eval/run/attempt-scope.js";
 import { TestEnvironment } from "../../src/testing/environment.js";
@@ -169,6 +171,70 @@ describe("#884: each attempt has its own stores", () => {
       .thenReturn(callTool(GetOrderTool, { orderId: "7" }), answer("Shipped."));
     const report = await runSuiteOn(built, IsolatedEvalSuite, { runs: 1, isolateAttempts: false });
     expect(report.cases[0]?.passed).toBe(1);
+  });
+
+  it("gives every isolated attempt a unique executionId and threadId so eval calibrate does not collide", async () => {
+    @Judge({
+      name: "always-ok-judge",
+      description: "Passes every desk answer",
+      output: DeskAnswerDto,
+    })
+    class AlwaysOkJudge {
+      judge(_input: JudgeInput<DeskAnswerDto>): JudgeVerdict {
+        return JudgeVerdict.passed();
+      }
+    }
+
+    @EvalSuite({
+      name: "unique-ids-eval-suite",
+      start: DeskWorkflowStart,
+      runs: 2,
+      cascade: EvalCascade.RunAll,
+      judges: [AlwaysOkJudge],
+      cases: [
+        evalCase({
+          name: "first-case",
+          tenant: { tenantId: "eval-acme", plan: "pro" },
+          execution: { userId: "eval-user-1" },
+          turns: [turn({ text: "Where is order 7?" })],
+        }),
+        evalCase({
+          name: "second-case",
+          tenant: { tenantId: "eval-acme", plan: "pro" },
+          execution: { userId: "eval-user-1" },
+          turns: [turn({ text: "Where is order 8?" })],
+        }),
+      ],
+    })
+    class UniqueIdsEvalSuite {}
+
+    const { env, built } = await evalApp();
+    env
+      .mockModel(DeskAgent)
+      .thenReturn(answer("One."), answer("Two."), answer("Three."), answer("Four."));
+
+    const report = await runSuiteOn(built, UniqueIdsEvalSuite, {
+      mode: EvalRunMode.StabilityMeasurement,
+      runs: 2,
+    });
+
+    const runs = report.cases.flatMap((c) => c.runResults.map((r) => ({ caseName: c.name, r })));
+    expect(runs).toHaveLength(4);
+    const executionIds = runs.map(({ r }) => r.executionId);
+    const threadIds = runs.map(({ r }) => r.threadId);
+    expect(new Set(executionIds).size).toBe(4);
+    expect(new Set(threadIds).size).toBe(4);
+
+    const labels = runs.map(({ caseName, r }) => ({
+      runId: `${caseName}#${String(r.run)}`,
+      executionId: r.executionId ?? "",
+      judge: "always-ok-judge",
+      labeler: "anna",
+      passed: true,
+      failureTags: [],
+    }));
+    const calibration = calibrateJudges(report, labels);
+    expect(calibration.kind).toBe("calibrated");
   });
 });
 

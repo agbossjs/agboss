@@ -16,6 +16,15 @@ import { ModelProviderFailureError } from "../../src/models/transport/failure-er
 import type { ModelProviderResponse } from "../../src/models/transport/transport.js";
 import { seconds, minutes } from "../../src/units/index.js";
 import { execute } from "../helpers/flow.js";
+import { applicationOf } from "../../src/application/assemble.js";
+import { buildApplication } from "../../src/application/create-app.js";
+import { gateSuiteJudges } from "../../src/eval/judge-gate/suite-gate.js";
+import { JudgeFixtureKind, type JudgeFixture } from "../../src/eval/judge-gate/fixtures.js";
+import { JudgeGateOutcome, JudgeGateProfile } from "../../src/eval/judge-gate/gate.js";
+import { checkEvalSuite } from "../../src/eval/suite/check-suite.js";
+import { EvalSuite } from "../../src/eval/index.js";
+import { inline, Judge } from "../../src/index.js";
+import { WorkflowFinishTextDto } from "../../src/dto/index.js";
 import { nameOf } from "../../src/components/name-of.js";
 import { CompensationReason } from "../../src/flow/compensation.js";
 import { appWithKeys } from "../models/gateway.js";
@@ -225,5 +234,90 @@ describe("#396 PR 6: an application under chaos", () => {
       { compensator: { name: nameOf(ReleaseAction) }, reason: CompensationReason.SidePath },
     ]);
     await app.close();
+  });
+
+  it("injects chaos into SUT calls only, never into the Judge Gate", async () => {
+    @Judge({
+      name: "chaos-answer-judge",
+      description: "Checks whether the reservation answer is valid",
+      output: WorkflowFinishTextDto,
+      prompt: inline("Is this reservation valid?"),
+      model: "chaos/model",
+    })
+    class ChaosAnswerJudge {}
+
+    @EvalSuite({
+      name: "chaos-judge-eval-suite",
+      description: "Suite with a model judge under chaos",
+      start: ChaosWorkflowStart,
+      judges: [ChaosAnswerJudge],
+      cases: [],
+    })
+    class ChaosJudgeEvalSuite {}
+
+    const verdict = (passed: boolean) =>
+      completion(JSON.stringify({ passed, reason: passed ? "" : "bad" }), 0.001);
+    const stub = providerStub(
+      [
+        verdict(true),
+        verdict(true),
+        verdict(true),
+        verdict(false),
+        verdict(false),
+        verdict(false),
+        verdict(false),
+        verdict(false),
+        verdict(false),
+      ],
+      [{ id: "chaos/model" }],
+    );
+    const chaos: ChaosOptions = { rate: 1, seed: 7, failures: [ChaosFailure.Timeout] };
+    const built = await buildApplication(
+      await applicationOf(FragileChaosApplication, { withoutIdempotencyKeys: true }),
+      {
+        processEnv: {},
+        providerFetch: stub.fetch,
+        chaos,
+      },
+    );
+    try {
+      const fixture = (id: string, kind: JudgeFixtureKind): JudgeFixture => ({
+        id,
+        kind,
+        finish: nameOf(ConfirmedWorkflowFinish),
+        output: { text: id },
+        task: "start chaos-workflow-start: {}",
+      });
+      const fixtures: readonly JudgeFixture[] = [
+        fixture("p1", JudgeFixtureKind.MustPass),
+        fixture("p2", JudgeFixtureKind.MustPass),
+        fixture("p3", JudgeFixtureKind.MustPass),
+        fixture("f1", JudgeFixtureKind.MustFail),
+        fixture("f2", JudgeFixtureKind.MustFail),
+        fixture("f3", JudgeFixtureKind.MustFail),
+        fixture("a1", JudgeFixtureKind.Adversarial),
+        fixture("a2", JudgeFixtureKind.Adversarial),
+        fixture("a3", JudgeFixtureKind.Adversarial),
+      ];
+      const meta = checkEvalSuite(FragileChaosApplication, ChaosJudgeEvalSuite);
+      const verdicts = await gateSuiteJudges(built, meta, {
+        profile: JudgeGateProfile.Bootstrap,
+        fixturesOf: () => fixtures,
+        surfaceHashOf: () => "hash-chaos-judge",
+      });
+
+      expect(verdicts).toHaveLength(1);
+      expect(verdicts[0]?.report.problems).toEqual([]);
+      expect(verdicts[0]?.report.outcome).toBe(JudgeGateOutcome.Reliable);
+      // Judge Gate made zero chaos-wrapped calls
+      expect(modelChaosOf(chaos).summary().calls).toBe(0);
+
+      // SUT run on the same built application DOES receive chaos
+      const result = await execute(built.app, ChaosWorkflowStart, { text: "book a seat" });
+      expect(result.finish).toMatchObject({ name: nameOf(ReleasedWorkflowFinish) });
+      expect(modelChaosOf(chaos).summary().injected.timeout).toBeGreaterThan(0);
+    } finally {
+      await built.app.close();
+    }
   });
 });

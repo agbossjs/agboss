@@ -114,11 +114,13 @@ const sharedRateLimitsOf = (base: BuiltApplication): ReadonlyMap<Class, unknown>
   return new Map<Class, unknown>([[shared.constructor as Class, shared]]);
 };
 
-/** What an attempt pins: the business time (`given.now`); none = the instance's clock as it is. */
+/** What an attempt pins: the business time (`given.now`) and shared id generator; none = fresh defaults. */
 export interface AttemptPin {
   readonly now?: Date;
   /** The attempt's business clock and observer, when its case scripts time (#886); then `now` is its start. */
   readonly time?: AttemptTime;
+  /** Shared id generator for the suite run so execution and thread ids stay unique across attempts (#884). */
+  readonly idGenerator?: IdGenerator;
 }
 
 /**
@@ -138,8 +140,8 @@ export function attemptChangeOf(
       piiTestKey: evalPiiKeyOf(suite),
       // a worker of another instance inside the attempt: an OtherWorker or IsolatedWorker child is run in place
       virtualWorker: true,
-      // ids of the attempt's own: `thread-1`, `execution-1`, … — the same on every run of the suite
-      idGenerator: new SequentialIdGenerator(),
+      // ids unique across every attempt of the suite run (#884, decision 146)
+      idGenerator: pin.idGenerator ?? new SequentialIdGenerator(),
       // the business time pinned (a pause's deadline, a budget's day, a memory's ttl); the runtime's
       // — leases, rate limits, timeouts — stays on the instance's own clock
       ...(pin.time === undefined
