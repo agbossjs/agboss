@@ -1,4 +1,4 @@
-import { builtinModules } from "node:module";
+import { builtinModules, isBuiltin } from "node:module";
 import ts from "typescript";
 import { present } from "./present.js";
 import type { SourceProject } from "./source-project.js";
@@ -72,7 +72,7 @@ export function importTargetOf(
   const bare = specifier.replace(/^node:/, "");
   // a `node:` name this Node has no module of is no built-in: it stays a package, with its prefix, so that nothing mistakes it for a pure one;
   // a name of the modules that exist only under `node:` (`node:test`) is a built-in with it, and a package without
-  if (BUILTINS.has(bare) || BUILTINS.has(specifier)) return { kind: "builtin", module: bare };
+  if (BUILTINS.has(bare) || isBuiltin(specifier)) return { kind: "builtin", module: bare };
   const path = projectPathOf(project, from, specifier);
   if (path !== undefined) return { kind: "project", path };
   if (packageOf(specifier).startsWith("@agboss/")) return { kind: "agboss", module: specifier };
