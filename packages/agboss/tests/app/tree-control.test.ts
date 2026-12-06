@@ -7,8 +7,24 @@ import { ExecutionError } from "../../src/core/error-families/run-errors.js";
 import { describe, expect, it } from "vitest";
 import { DurableExecutionStatus, ExecutionCancelOutcome } from "../../src/app/execution-control.js";
 import { executionStateOf } from "../../src/app/execution-trees.js";
+import { applicationContextOf } from "../../src/flow/context/application-context.js";
+import {
+  executionIdsOf,
+  IdGenerator,
+  reservedExecutionIdsOf,
+  StoreClock,
+  StoreTimeSource,
+} from "../../src/infrastructure/clock.js";
+import { ErasureKind } from "../../src/infrastructure/execution-erasure.js";
+import { InMemoryExecutionLeaseRepository } from "../../src/infrastructure/execution-lease.repository.js";
+import { InMemoryDatabase } from "../../src/infrastructure/in-memory-database.js";
 import { KeyTextRule } from "../../src/index.js";
-import { instanceExecutionControlOf, type ControlledWorkflow } from "../../src/app/tree-control.js";
+import {
+  instanceExecutionControlOf,
+  runIdOf,
+  withReservedExecutionId,
+  type ControlledWorkflow,
+} from "../../src/app/tree-control.js";
 
 /** A workflow of the test's: the threads it has, and what it was asked. */
 function workflowOf(name: string, threads: readonly string[], asked: string[]): ControlledWorkflow {
@@ -101,4 +117,69 @@ describe("#906: a tree read with a thread id that is no key names the rule", () 
 
     await expect(read).rejects.toMatchObject({ rule: KeyTextRule.Length });
   });
+});
+
+class FixedIds extends IdGenerator {
+  newThreadId(): string {
+    return "minted-thread";
+  }
+
+  newExecutionId(): string {
+    return "minted-exec";
+  }
+}
+
+describe("#1471: runIdOf records the root's owner and thread keys when claiming its execution id", () => {
+  it.each([
+    ["minted id", { ownerId: "u-1", threadId: "t-1" }, "minted-exec"],
+    [
+      "reserved id",
+      withReservedExecutionId({ ownerId: "u-1", threadId: "t-1" }, "task-1"),
+      "task-1",
+    ],
+  ] as const)(
+    "forwards ownerId and threadId for a %s so owner and thread erasures find the tree",
+    async (_kind, call, expectedId) => {
+      const database = new InMemoryDatabase();
+      const clock = new StoreClock(StoreTimeSource.Test, { now: () => new Date(0) });
+      const context = applicationContextOf({
+        name: "tree-control-test",
+        version: "1.0.0",
+        instanceId: "instance-1",
+        startedAt: new Date(0),
+        profiles: ["test"],
+      });
+      const leases = new InMemoryExecutionLeaseRepository(clock, context, database);
+      const ids = new FixedIds();
+      const minted = executionIdsOf(ids, leases);
+      const reserved = reservedExecutionIdsOf(ids, leases);
+
+      const claimed = await runIdOf(call, "acme", minted, reserved);
+
+      expect(claimed).toBe(expectedId);
+      await expect(runIdOf(call, "acme", minted, reserved)).rejects.toBeInstanceOf(
+        ExecutionError.DuplicateExecutionId,
+      );
+      const expectedTree = {
+        tenantId: "acme",
+        rootExecutionId: expectedId,
+        ownerId: "u-1",
+        threadId: "t-1",
+        isCancelRequested: false,
+        isErased: false,
+      };
+      expect(
+        await leases.treesOfScope(
+          { kind: ErasureKind.Owner, tenantId: "acme", ownerId: "u-1" },
+          { limit: 10 },
+        ),
+      ).toEqual({ items: [expectedTree] });
+      expect(
+        await leases.treesOfScope(
+          { kind: ErasureKind.Thread, tenantId: "acme", threadId: "t-1" },
+          { limit: 10 },
+        ),
+      ).toEqual({ items: [expectedTree] });
+    },
+  );
 });
